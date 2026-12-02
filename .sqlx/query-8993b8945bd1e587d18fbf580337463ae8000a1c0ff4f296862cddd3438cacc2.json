@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO scan_history (root_id, completed_at, report_json) VALUES (?, ?, '{}')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "8993b8945bd1e587d18fbf580337463ae8000a1c0ff4f296862cddd3438cacc2"
+}

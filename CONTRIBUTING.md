@@ -1,0 +1,47 @@
+# Contributing to RAbbitDen
+
+RAbbitDen is a local-first RetroAchievements launcher and creator toolkit. Its CLI is RADen, invoked as `raden`. The project currently contains a preparatory local inventory foundation; it does not yet provide a complete RA identification, emulator, patching, or achievement-sync workflow.
+
+## Find and define work
+
+Use [Issues](https://github.com/boburning/rabbitden/issues) and the [RAbbitDen Project](https://github.com/users/boburning/projects/2) for the live backlog. Check for an existing issue before filing another one. Keep reusable adapter or capability work together; the [93-entry scope inventory](docs/PRODUCT-SCOPE.md) provides traceability without requiring a ticket for every game or scope row.
+
+An implementation issue should state the user outcome, affected scope IDs and workflow clauses, dependencies, acceptance criteria, and the evidence needed to close it. Preserve conditional requirements as conditional. Raise a material architecture change in its issue and update the relevant decision record; ordinary reversible implementation choices do not require repeated approval.
+
+## Work through delivery
+
+The shared workflow is **Backlog → Ready → In progress → Review → Verification → Done**.
+
+1. Take a Ready issue whose dependencies are satisfied, and mark it In progress when work starts.
+2. Read [AGENTS.md](AGENTS.md), the [documentation index](docs/README.md), and the contracts relevant to that issue. Agents and human contributors use the same requirements and commands.
+3. Work on a focused branch. Keep domain behavior in the Rust core, the native shell thin, and the GUI/CLI on shared contracts.
+4. Open a PR linked to the issue. Describe the problem, changed behavior, verification, and remaining limits. Consequential changes need an independent review of the affected state, failure, and recovery boundaries.
+5. Move to Verification when review and implementation are ready. Attach the actual acceptance evidence and retain any unresolved platform or recovery gaps. A merge alone is not completion.
+6. Close the issue and mark Done only when its acceptance criteria are met. Use `Refs #…` while follow-up verification remains; use an automatic closing keyword only when closure is justified by the same change.
+
+Do not maintain a second active backlog in Markdown. Keep durable product decisions, architectural contracts, and contributor commands in the repository, with dated verification where useful. Preserve historical reports instead of editing them to imply that a later check ran.
+
+## Set up and verify
+
+Use the versions pinned in `.node-version`, `rust-toolchain.toml`, and the root `packageManager` declaration. [Development setup](docs/DEVELOPMENT.md) covers the SQLx tool, native prerequisites, and each supported command.
+
+```sh
+npm ci
+npm run check
+```
+
+The portable aggregate is not the complete native/platform matrix. Run relevant [native, Storybook browser, and dependency checks](docs/DEVELOPMENT.md) for the behavior being changed. A static Storybook build does not execute its browser stories; MockRuntime IPC does not exercise a real WebView or folder picker. Documentation-only changes can use `npm run check:docs` without rerunning unrelated application suites.
+
+Tests should exercise meaningful behavior and failure boundaries. File mutation, patch verification, migrations, recovery, identity, and IPC deserve explicit evidence. Do not add tests that merely repeat implementation or expand the full matrix without a concrete risk or required gate.
+
+Frontend work follows [Modern Web Guidance and Impeccable](docs/FRONTEND-GUIDANCE.md), the accepted component owners, and the actual native-engine qualification rules. Consult version-matched primary documentation when behavior or dependencies change.
+
+## Data and integration boundaries
+
+Preserve source games and saves. Use first-party synthetic or appropriately licensed fixtures; do not commit ROMs, BIOS files, downloaded game art, credentials, personal libraries, or private conversation exports. Redact diagnostic attachments before posting them. A generic fingerprint does not prove RetroAchievements compatibility, and local progress does not prove server-confirmed credit.
+
+No telemetry, in-app AI, mandatory hosted backend, or additional service spending is authorized. Repository setup does not activate a bot or authorize a paid runner. See [SECURITY.md](SECURITY.md) for sensitive reports.
+
+## License and contributions
+
+RAbbitDen uses **GPL-3.0-or-later**, as explicitly approved by the owner on 2026-12-02. By submitting a contribution for inclusion, you agree to provide it under the same project license and confirm that you have the necessary rights to contribute it. See [LICENSE](LICENSE) and the [license decision](docs/architecture/decisions/0006-project-license.md). Keep existing third-party license notices and provenance, and identify any additional third-party material in the PR. This does not waive the separate packaging, dependency, signing, or platform qualifications required for release.

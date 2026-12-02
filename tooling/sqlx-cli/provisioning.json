@@ -1,0 +1,24 @@
+{
+  "package": "sqlx-cli",
+  "version": "0.9.1",
+  "source": "https://static.crates.io/crates/sqlx-cli/sqlx-cli-0.9.1.crate",
+  "sha256": "7e99f14841a9fe8e5650ccda3dd7607f1f22c33af86b17b4872488a2146bcdfe",
+  "features": [
+    "sqlite"
+  ],
+  "default_features": false,
+  "sqlite_override": "0.39.1",
+  "source_changes": false,
+  "upstream_tool_maintenance_advisory": "RUSTSEC-2026-0543: chrono remains an upstream CLI-only dependency; app graph is checked separately.",
+  "lockfile": "Cargo.lock",
+  "lockfile_sha256": "569069b13986d4aad278f237934c5866cc6b36f8181d0f26e0e30968c8066c92",
+  "provisioning_steps": [
+    "Download source and verify sha256 against this record.",
+    "Extract the published crate without editing its source.",
+    "Replace its Cargo.lock with the sibling committed Cargo.lock.",
+    "Run cargo install --path <extracted-source> --locked --no-default-features --features sqlite --force."
+  ],
+  "upstream_lock_sqlite_version": "0.37.0",
+  "validated_lock_sqlite_version": "0.39.1",
+  "validated_lock_pin_project_lite_version": "0.2.19"
+}

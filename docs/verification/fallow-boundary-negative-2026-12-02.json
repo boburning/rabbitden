@@ -1,0 +1,6 @@
+{
+  "purpose": "A component importing the native adapter must fail the configured architecture gate.",
+  "exitCode": 1,
+  "detectedNativeImport": true,
+  "probeRemoved": true
+}

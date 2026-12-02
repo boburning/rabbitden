@@ -1,0 +1,107 @@
+use serde::{Deserialize, Serialize};
+
+// Specta exports u32 as a non-null TypeScript number. These overrides only
+// describe the wire representation; Rust retains u64 and the scanner rejects
+// values beyond JSON's exact integer range. Floating overrides allow null (NaN).
+
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryRoot {
+    pub id: String,
+    pub path: String,
+    pub added_at: String,
+    pub last_scanned_at: Option<String>,
+}
+
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Compatibility {
+    NotChecked,
+}
+
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Availability {
+    Present,
+    Missing,
+}
+
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryEntry {
+    pub id: String,
+    pub root_id: String,
+    pub path: String,
+    pub relative_path: String,
+    pub file_name: String,
+    pub extension: Option<String>,
+    #[cfg_attr(feature = "bindings", specta(type = u32))]
+    pub size_bytes: u64,
+    pub sha256: String,
+    pub compatibility: Compatibility,
+    pub availability: Availability,
+    pub first_seen_at: String,
+    pub scanned_at: String,
+}
+
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanIssue {
+    pub path: String,
+    pub code: String,
+    pub message: String,
+}
+
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanReport {
+    pub root_id: String,
+    pub root_path: String,
+    pub started_at: String,
+    pub completed_at: String,
+    #[cfg_attr(feature = "bindings", specta(type = u32))]
+    pub files_scanned: u64,
+    #[cfg_attr(feature = "bindings", specta(type = u32))]
+    pub files_added: u64,
+    #[cfg_attr(feature = "bindings", specta(type = u32))]
+    pub files_updated: u64,
+    #[cfg_attr(feature = "bindings", specta(type = u32))]
+    pub files_unchanged: u64,
+    #[cfg_attr(feature = "bindings", specta(type = u32))]
+    pub files_missing: u64,
+    #[cfg_attr(feature = "bindings", specta(type = u32))]
+    pub symlinks_skipped: u64,
+    #[cfg_attr(feature = "bindings", specta(type = u32))]
+    pub failed_files: u64,
+    pub complete: bool,
+    pub issues: Vec<ScanIssue>,
+}
+
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LibrarySnapshot {
+    pub schema_version: u8,
+    pub roots: Vec<LibraryRoot>,
+    pub entries: Vec<LibraryEntry>,
+    pub last_scan: Option<ScanReport>,
+}
+
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Capabilities {
+    pub local_inventory: bool,
+    pub ra_identification: bool,
+    pub account_sync: bool,
+    pub emulator_launch: bool,
+    pub patching: bool,
+    pub creator_studio: bool,
+    pub offline_proxy: bool,
+}

@@ -1,0 +1,42 @@
+# Development dependency policy. RAbbitDen's GPL-3.0-or-later grant is in LICENSE
+# and the README; third-party dependencies retain their own obligations.
+[graph]
+all-features = true
+
+[advisories]
+# Retain every upstream maintenance/unsoundness finding; no advisory is ignored.
+# `npm run check:dependencies` uses --warn unmaintained: maintenance advisories
+# stay visible, while vulnerabilities, unsoundness, sources, and license errors
+# still fail. In particular, Specta's published function-binding implementation
+# depends on the unmaintained paste macro; newer published RCs retain it too.
+unmaintained = "all"
+unsound = "all"
+ignore = []
+
+[bans]
+# Native platform stacks legitimately have parallel transitive major versions.
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+
+[licenses]
+# These cover the current dependency inventory. Keep dependency notices and
+# file-level obligations; this list is not a redistribution/legal sign-off.
+confidence-threshold = 0.93
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "MIT",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Zlib",
+]
+# Unpublished workspace members declare the selected GPL-3.0-or-later license.
+# Keep the existing workspace exemption; third-party dependencies remain checked.
+private = { ignore = true }

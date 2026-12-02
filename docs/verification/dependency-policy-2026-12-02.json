@@ -1,0 +1,158 @@
+{
+  "recordedDate": "2026-12-02",
+  "tool": "cargo-deny",
+  "version": "0.22.2",
+  "command": "cargo deny --locked check --warn unmaintained",
+  "exitCode": 0,
+  "result": "Configured policy passed with visible warnings; not a warning-free dependency graph",
+  "appLockSha256": "e45330b319624fa64db13cd1bad70cea32a46f508ec658a79532e5ed6d0fc68e",
+  "policySha256": "bbb8cdc2342b4f076a5a5719162a74abcda8e1e3f18cec150acbf2747a48691f",
+  "sourceReportSha256": "a7c93d6ade6feb622d0f1e4e826a6d1dd0b2f4a482ed1b72a9a0d5d4347f2c47",
+  "allFeatures": true,
+  "advisoryIgnoreList": [],
+  "diagnostics": [
+    {
+      "severity": "warning",
+      "code": "duplicate",
+      "message": "found 3 duplicate entries for crate 'base64'",
+      "advisory": null
+    },
+    {
+      "severity": "warning",
+      "code": "duplicate",
+      "message": "found 2 duplicate entries for crate 'block-buffer'",
+      "advisory": null
+    },
+    {
+      "severity": "warning",
+      "code": "duplicate",
+      "message": "found 2 duplicate entries for crate 'cpufeatures'",
+      "advisory": null
+    },
+    {
+      "severity": "warning",
+      "code": "duplicate",
+      "message": "found 2 duplicate entries for crate 'crypto-common'",
+      "advisory": null
+    },
+    {
+      "severity": "warning",
+      "code": "duplicate",
+      "message": "found 2 duplicate entries for crate 'digest'",
+      "advisory": null
+    },
+    {
+      "severity": "warning",
+      "code": "duplicate",
+      "message": "found 2 duplicate entries for crate 'getrandom'",
+      "advisory": null
+    },
+    {
+      "severity": "warning",
+      "code": "duplicate",
+      "message": "found 3 duplicate entries for crate 'hashbrown'",
+      "advisory": null
+    },
+    {
+      "severity": "warning",
+      "code": "duplicate",
+      "message": "found 2 duplicate entries for crate 'indexmap'",
+      "advisory": null
+    },
+    {
+      "severity": "warning",
+      "code": "duplicate",
+      "message": "found 2 duplicate entries for crate 'miniz_oxide'",
+      "advisory": null
+    },
+    {
+      "severity": "warning",
+      "code": "duplicate",
+      "message": "found 2 duplicate entries for crate 'r-efi'",
+      "advisory": null
+    },
+    {
+      "severity": "warning",
+      "code": "duplicate",
+      "message": "found 2 duplicate entries for crate 'sha2'",
+      "advisory": null
+    },
+    {
+      "severity": "warning",
+      "code": "duplicate",
+      "message": "found 2 duplicate entries for crate 'syn'",
+      "advisory": null
+    },
+    {
+      "severity": "warning",
+      "code": "duplicate",
+      "message": "found 2 duplicate entries for crate 'system-deps'",
+      "advisory": null
+    },
+    {
+      "severity": "warning",
+      "code": "duplicate",
+      "message": "found 2 duplicate entries for crate 'thiserror'",
+      "advisory": null
+    },
+    {
+      "severity": "warning",
+      "code": "duplicate",
+      "message": "found 2 duplicate entries for crate 'thiserror-impl'",
+      "advisory": null
+    },
+    {
+      "severity": "warning",
+      "code": "duplicate",
+      "message": "found 2 duplicate entries for crate 'windows-link'",
+      "advisory": null
+    },
+    {
+      "severity": "warning",
+      "code": "duplicate",
+      "message": "found 3 duplicate entries for crate 'windows-sys'",
+      "advisory": null
+    },
+    {
+      "severity": "warning",
+      "code": "unmaintained",
+      "message": "paste - no longer maintained",
+      "advisory": "RUSTSEC-2024-0436"
+    }
+  ],
+  "summary": {
+    "advisories": {
+      "errors": 0,
+      "helps": 0,
+      "notes": 0,
+      "warnings": 1
+    },
+    "bans": {
+      "errors": 0,
+      "helps": 0,
+      "notes": 0,
+      "warnings": 17
+    },
+    "licenses": {
+      "errors": 0,
+      "helps": 437,
+      "notes": 3,
+      "warnings": 0
+    },
+    "sources": {
+      "errors": 0,
+      "helps": 0,
+      "notes": 0,
+      "warnings": 0
+    }
+  },
+  "fixedFindings": [
+    "SQLite vulnerability no longer reported after libsqlite3-sys0.39.1",
+    "App Chrono maintenance advisory removed by Jiff1.1.0",
+    "Yanked app pin-project-lite0.2.18 updated to0.2.19"
+  ],
+  "maintenanceDisposition": "Published pinned Specta function bindings depend on paste; its unmaintained advisory stays visible. Vulnerability, unsoundness, source, and license errors remain blocking.",
+  "toolBoundary": "SQLx CLI-only Chrono maintenance advisory is documented separately in tooling/sqlx-cli/provisioning.json.",
+  "projectLicense": "Pending; dependency-policy success does not license the application.",
+  "historicalLicenseNote": "The projectLicense field records the state at this dependency-check run. The owner subsequently approved GPL-3.0-or-later on 2026-12-02; see docs/architecture/decisions/0006-project-license.md. This record is not a new execution of the dependency gate."
+}

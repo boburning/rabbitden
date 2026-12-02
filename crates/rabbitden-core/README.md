@@ -1,0 +1,56 @@
+# RAbbitDen core
+
+The framework-independent core currently implements a read-only filesystem inventory persisted in SQLite. Both the native shell and `raden` use this crate. It makes no network request, modifies no scanned source file, and does not identify games or establish RetroAchievements compatibility.
+
+## Public API
+
+```rust,ignore
+let database = rabbitden_core::default_data_dir()?.join("library.sqlite3");
+let library = rabbitden_core::Library::open(database).await?;
+let before = library.snapshot().await?;
+let report = library.scan("/path/to/games").await?;
+let after = library.snapshot().await?;
+let capabilities = rabbitden_core::capabilities();
+```
+
+`Library` is cloneable. Clones share the SQLx pool and an in-process scan mutex. The default data directory is the operating system's local application-data directory plus `rabbitden`. A caller can choose another database path explicitly. `database_path()` returns the canonical path of the opened database.
+
+`snapshot()` returns one consistent SQLite read transaction: roots, indexed entries, and the latest committed scan report. JSON models use camelCase; enums use snake_case. The TypeScript contract is generated from the Rust models, rather than maintained independently:
+
+```sh
+cargo run --locked -p rabbitden-core --features bindings --example export_contracts
+cargo run --locked -p rabbitden-core --features bindings --example export_contracts -- --check
+```
+
+The second command verifies the checked-in contract without modifying it.
+
+## Scanning semantics
+
+- Canonicalize the selected root and require an existing directory. An explicitly selected root symlink resolves to its target; subsequent traversal does not follow root or descendant symlinks.
+- Include every regular file, regardless of extension. A suffix is stored as a hint only; it is not a console, format, or achievement-support determination. Directories, symlinks, and special files are not indexed as files.
+- Exclude the library's own SQLite file and its WAL, shared-memory, and rollback-journal siblings when they are under the selected root.
+- Read files in a blocking worker, using a fixed-size buffer rather than loading a complete game into memory. SHA-256 is a local whole-file fingerprint and is never sent to RetroAchievements or represented as its identification hash.
+- Rehash every file on every scan. An unchanged result means the digest matched an already-present entry, rather than merely matching the file's size and modification time.
+- Detect changes in observed length and modification time during reading. Unix also checks device/inode identity. Report a changing file as an issue, not a successful fingerprint.
+- Reject paths that cannot be represented faithfully as UTF-8. Issue display uses lossy text only for the error message; no lossy path becomes an inventory identity.
+- A file size above the JSON contract's exact integer range is an explicit issue. This is a numeric-transport representation boundary, not an arbitrary ROM-size cap.
+
+Root identity is SHA-256 of its canonical path string. Entry identity is SHA-256 of root identity plus a separator and relative path. The same path retains its entry identity when content changes. Identical files at two paths remain separate entries; overlapping selected roots also retain separate root membership.
+
+## Persistence and failure handling
+
+The first SQLx migration defines roots, entries, and scan history. SQLite foreign keys and WAL are enabled. Unknown/newer migration versions and invalid databases fail to open; there is no automatic reset or destructive repair.
+
+A scan acquires SQLite's writer lock before reading the filesystem. It records the root, inventory changes, missing statuses, and scan report in one transaction. This serializes writers from another CLI/native process using the same database. WAL readers can continue reading the previous committed snapshot. The 30-second busy timeout applies to database contention, not the length of a scan; contention is reported as a database error if waiting expires.
+
+An entry absent from a **complete** traversal is marked missing and retained. Missing entries that reappear reuse their original identity and first-seen timestamp. A partial traversal commits successfully read files and its issues, but does not mark unseen earlier entries missing. The latest scan report's `complete` field and issues must remain visible alongside earlier file observations; an old presence record is not proof that the file still exists now.
+
+## Current boundaries
+
+Inventory metadata is collected in memory before commit; snapshots return complete arrays. Pagination, streaming result batches, cancellation/progress events, watcher-driven updates, and measured large-library throughput are not implemented. There is no optimistic claim of constant-memory metadata handling.
+
+Symlink skipping protects normal traversal. The scanner is not a security sandbox against an adversary replacing ancestor directories during a scan. Windows file identity checks are weaker than Unix because this version does not compare native file IDs. Neither behavior is sufficient to authorize a later patch or emulator launch without revalidation.
+
+Android storage-provider URIs and persisted SAF grants require a platform adapter; they are not interchangeable with this desktop path API. No Android runtime support is claimed by this slice.
+
+Every entry's compatibility remains `not_checked`. RA hashing/matching, account synchronization, emulator launch, patching, Creator Studio runtime integration, and RAOfflineProxy are reported as unavailable until their adapters exist.

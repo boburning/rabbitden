@@ -1,0 +1,40 @@
+name: Bug report
+description: Report a reproducible problem in the current implementation.
+title: "Bug: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check existing issues first. For sensitive findings, read SECURITY.md and use a private reporting route when available. Do not attach credentials, personal libraries, ROMs, BIOS files, or private saves.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened?
+      description: Explain the visible problem and its impact.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Reproduction steps
+      description: Include a small synthetic example where possible.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Build and environment
+      description: Commit/build, operating system, native app or browser preview, and relevant emulator/adapter details.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence and recovery
+      description: Redacted logs, screenshots, observed recovery behavior, or related issues. Distinguish a real native session from sample data.

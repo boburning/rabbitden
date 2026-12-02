@@ -1,0 +1,26 @@
+{
+  "date": "2026-12-02",
+  "tool": "modern-web-guidance",
+  "version": "1.0.3",
+  "source": "https://developer.chrome.com/docs/modern-web-guidance",
+  "commands": {
+    "search": "accessible responsive data table keyboard scrolling reduced motion indeterminate loading",
+    "retrieve": [
+      "responsive-table",
+      "spinner"
+    ],
+    "legacyScan": "apps/desktop/src --json"
+  },
+  "retrievedGuideSha256": "e5b15c2486ca48b12cf8bdf1524fd2048d90df17332e2c555c6211cbc0aa3641",
+  "legacyScan": {
+    "targetDir": "apps/desktop/src",
+    "totalFindings": 0,
+    "guides": [],
+    "activeRuleCount": 52,
+    "activeGuideCount": 38,
+    "scannedFileCount": 41,
+    "note": "No legacy patterns found across 38 guides (52 rules; ~20% of the guidance corpus). Use 'search <topic>' for feature-specific guidance.",
+    "skippedDocsAndTestsCount": 2
+  },
+  "scope": "Read-only guidance retrieval and static heuristic analysis; not full accessibility, performance, engine compatibility, or browser qualification."
+}

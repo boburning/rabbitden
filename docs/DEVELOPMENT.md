@@ -1,0 +1,139 @@
+# Development guide
+
+Start with [AGENTS.md](../AGENTS.md), the [decision register](DECISIONS.md), and [implementation status](IMPLEMENTATION-STATUS.md). The production code lives in this repository; the old Site is reference material. Current command is **`raden`**, branded **RADen**. No `rden` alias is promised.
+
+## Toolchain
+
+The bootstrap environment uses Rust **1.100.1** (pinned in `rust-toolchain.toml`), Node **24.22.3** (pinned in `.node-version`), and npm **11.19.1**. The root manifest defines the supported Node engine range (`^24.11.0 || >=26.0.0`); not every intervening Node release is supported. Use the actual lockfiles for resolved dependencies. Future upgrades change the pin/lockfile and relevant compatibility checks together. These versions describe this bootstrap, not a permanently maintained list in app UI.
+
+Install Rust through the official [rustup workflow](https://rustup.rs/) and the Node version required by the root manifest. `cargo` installs the pinned toolchain when needed. Desktop development additionally needs the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for the host OS. Core and CLI commands are deliberately usable without desktop GUI system libraries.
+
+The [dependency register](DEPENDENCIES.md) and [planning adherence audit](PLANNING-ADHERENCE.md) preserve the selected stack and original timing, including Vite+, Specta result contracts, offline-capable Query, file-based Router, shadcn/Base UI, SQLx offline checks, and early Storybook/native automation. The earlier plain-Vite tooling exception was a mistaken interpretation and is withdrawn. Use compatible published versions in the manifests/lockfiles; a documentation example is not evidence that its version is available in the registry.
+
+## Commands
+
+Run from the repository root unless noted:
+
+```sh
+npm install
+npm run dev
+npm run check:frontend
+npm run test:frontend
+npm run typecheck
+npm run build
+npm run check
+npm run desktop:dev
+npm run desktop:build
+```
+
+`dev` serves a browser preview. It cannot access native folders through Tauri and must identify its samples explicitly. `desktop:dev` starts the native shell after the host prerequisites are available. `check:frontend` uses the selected Vite+ formatting, type-aware lint, and type checks; `test:frontend` covers application contracts. `check` also checks SQLx schema/offline metadata, so install the documented SQLx CLI first. The aggregate's implementation is in [scripts/check.mjs](../scripts/check.mjs); actual successful executions are recorded in current status.
+
+```sh
+npm run storybook
+npm run build:storybook
+npm run test:stories
+npm run check:architecture
+npm run check:dependencies
+```
+
+Storybook uses the same typed application client through synthetic scenarios. Its static build and its browser-based Vitest play tests are separate checks; browser tests need a functioning supported browser installation. Fallow architecture checks enforce the declared import/call/cycle boundaries. `check:dependencies` requires cargo-deny **0.22.2** and evaluates the tracked policy. Its explicit unmaintained-warning policy is not a claim that every dependency is actively maintained; report unresolved advisories and their disposition with the result. Dependency checks, Storybook browser tests, and native checks are deliberately visible separate commands, not silently assumed parts of a successful portable aggregate.
+
+```sh
+cargo run -p raden-cli --bin raden -- --help
+cargo run -p raden-cli --bin raden -- --data-dir /tmp/rabbitden-demo scan /path/to/games --json
+cargo run -p raden-cli --bin raden -- --data-dir /tmp/rabbitden-demo library --json
+cargo run -p raden-cli --bin raden -- doctor --json
+cargo fmt --all -- --check
+cargo test --locked
+cargo clippy --locked --all-targets -- -D warnings
+```
+
+Use disposable directories and synthetic files for examples/tests. Do not add game ROMs, BIOS files, account tokens, or personal saves to the repository. The first scan fingerprints bytes and inventories files; it does not establish RA compatibility. Exact argument placement and availability are defined by `--help` and the source. No account sign-in is needed for this first local slice.
+
+### Generated contracts
+
+```sh
+npm run contracts:generate
+cargo run --locked -p rabbitden-core --features bindings --example export_contracts -- --check
+npm run contracts:native
+npm run check:native-contracts
+npm run test:native
+```
+
+Specta generates the core's shared types only when the optional `bindings` feature is selected. Normal core/CLI builds have no Specta or Tauri dependency. The native tauri-specta exporter uses the same `command_builder` registry as actual Tauri dispatch and generates command names, arguments, and typed result/error contracts. The frontend translates expected errors centrally into `ApplicationError`, while keeping transport failures separate. Native binding generation opens no window, but still compiles native dependencies and needs the corresponding host prerequisites. The portable aggregate checks core contract drift; the native contract check and MockRuntime IPC tests are separate explicit commands. The dialog plugin is enabled only for the desktop runtime feature, not the headless bindings/test path. Do not hand-maintain generated IPC declarations. A meaningful event contract still needs its own implementation and verification.
+
+### SQLx checked queries and offline metadata
+
+The committed query metadata and migrations are checked together. Prepare/check commands create a disposable database, apply the tracked migrations, validate the installed CLI version against `Cargo.lock`, and isolate database environment variables to their child processes. They do not modify a personal library database.
+
+```sh
+npm run db:prepare
+npm run db:check
+```
+
+`prepare` regenerates the checked query metadata after an intentional schema/query change. Review the resulting diff. `check` detects drift without accepting it. Ordinary offline compilation uses the committed metadata; it does not need a running database service. Query macros supplement rather than replace behavior, migration, and recovery tests.
+
+The selected SQLx CLI **0.9.1** needs the repository's reviewed tool lockfile. Its published historical lock resolves an older bundled SQLite, so do not replace this provisioning process with a blind upstream `cargo install --locked` command. The [tool provenance record](../tooling/sqlx-cli/provisioning.json) contains the source URL/checksum, features, and [tool dependency lock](../tooling/sqlx-cli/Cargo.lock).
+
+1. Download the official crate from `https://static.crates.io/crates/sqlx-cli/sqlx-cli-0.9.1.crate` into a temporary directory.
+2. Verify its SHA-256 is `7e99f14841a9fe8e5650ccda3dd7607f1f22c33af86b17b4872488a2146bcdfe`, then extract it without changing its source.
+3. Replace the extracted crate's `Cargo.lock` with `tooling/sqlx-cli/Cargo.lock`. The preserved lock selects `libsqlite3-sys` **0.39.1**. Verify the lock checksum against `provisioning.json` if copying it outside the repository.
+4. Install that extracted source with the following command, replacing the path with its actual temporary location:
+
+```sh
+cargo install --path /path/to/extracted/sqlx-cli-0.9.1 --locked --no-default-features --features sqlite --force
+cargo sqlx --version
+npm run db:check
+```
+
+The CLI's upstream Chrono maintenance advisory is recorded as a development-tool issue in the provenance file; it is not part of the application dependency graph. The final tool lock also updates `pin-project-lite` to 0.2.19; its exact current checksum is in the provenance record. [Installation and migration smoke evidence](verification/sqlx-cli-2026-12-02.json) confirms that the installed build used that lock. Recheck both app and tool graphs on upgrades. The [verification record](verification/2026-12-02-bootstrap.json) distinguishes the initial SQLx checks from the revalidated security-corrected cohort.
+
+### Modern Web Guidance
+
+Read [FRONTEND-GUIDANCE.md](FRONTEND-GUIDANCE.md) before changing an interaction or adopting a newer platform feature. Use the pinned local tools:
+
+```sh
+npm run guidance:search -- "accessible responsive table"
+npm run guidance:read -- "responsive-table,spinner,dialog"
+```
+
+Keep actual WebKit/WebView2/Android WebView targets in scope. Guidance retrieval does not install a global skill, start an updater, enable Origin Trials, or add an in-app agent.
+
+## Working on a feature
+
+1. Read the [GitHub issue](https://github.com/boburning/rabbitden/issues), its dependencies and acceptance criteria, then the relevant [PRODUCT-SCOPE.md](PRODUCT-SCOPE.md) rows, [ROADMAP.md](ROADMAP.md) milestone, and source contract.
+2. Identify the owner of the domain state. Extend it instead of putting a second implementation in a UI event handler.
+3. Define the public contract and error/freshness behavior before parallel shell/UI changes. Keep camelCase JSON consistent across consumers.
+4. Add representative fixture or integration coverage for consequential state transitions. Keep synthetic evidence labeled and deterministic.
+5. Implement UI empty/loading/error/unknown/success states using actual core results. Native-only actions stay unavailable in the browser preview.
+6. Run the smallest sufficient verification set, review the diff, and update the issue and [Project](https://github.com/users/boburning/projects/2) with actual evidence and remaining limits. Update durable docs when their contracts change.
+
+Independent reviewers should focus on identity, source preservation, permission boundaries, partial failures, stale evidence, and migration/recovery risks. Cosmetic changes do not need a new test harness. Do not count prototype test totals as validation of the new implementation.
+
+## Documentation and provenance
+
+- `DECISIONS.md` records accepted choices and unresolved decisions.
+- ADRs explain material boundaries and their consequences.
+- `PRODUCT-SCOPE.md` keeps feature continuity with stable IDs.
+- GitHub Issues and the RAbbitDen Project own live priorities, dependencies, and delivery status.
+- `IMPLEMENTATION-STATUS.md` records the dated bootstrap handoff, including actual commands/results and remaining limits.
+- `INTEGRATIONS.md` owns upstream data/authority contracts and refresh policy.
+- `DEPENDENCIES.md` owns selected-tool adoption, deferred gates, and the dynamic/scaling adherence matrix.
+- `PLANNING-ADHERENCE.md` maps the authoritative user attachment to evidence and the original incomplete foundation acceptance.
+- `FRONTEND-GUIDANCE.md` reconciles web-platform guidance with the selected component owners and target engines.
+- `docs/research/prototype/` is an immutable historical snapshot; its manifest records hashes.
+- `SOURCE-PROVENANCE.md` identifies the private planning evidence without publishing raw dialogue or internal account identifiers.
+
+Preserve the historical files rather than renaming their content to make it look current. When external guidance changes, add the new source/revision and update the maintained contract. A future source refresh must not silently rewrite the previous evidence.
+
+## Environment limits for this bootstrap
+
+The host initially lacked Linux GUI development prerequisites, and privileged package installation is unavailable. A task-local SDK using official Debian GTK/WebKit development packages was provisioned without changing host system packages; a C include/link/run smoke passed. Current native contract drift, two MockRuntime IPC tests, and full native compilation passed after the final lock update. The corrected portable aggregate and desktop/narrow browser reviews also passed. Storybook browser execution remains blocked by unavailable Chromium and a failed official browser download; its static build and six application-contract tests passed. See [implementation status](IMPLEMENTATION-STATUS.md) for exact scope and remaining original acceptance.
+
+Successful native compilation and MockRuntime IPC tests are distinct from launching a window, exercising the real WebView bridge/native folder dialogs/OS permissions, packaging, or qualifying Windows/macOS/Android. Normal contributors should provision the official Tauri prerequisites for their own host; the temporary SDK is not a bundled application dependency or a claim of a supported release environment.
+
+The original bootstrap was a local source snapshot. The owner subsequently authorized the public [boburning/rabbitden repository](https://github.com/boburning/rabbitden) and GitHub backlog. Repository setup does not establish hosted CI, bot activation, package publication, or native release qualification; record each actual result separately.
+
+## Cost and release boundaries
+
+Keep ordinary local development useful without network services. Dependency installation and future explicit metadata refresh are separate from application telemetry. Do not add paid tooling, hosted services, or store/signing purchases. The owner selected [GPL-3.0-or-later](architecture/decisions/0006-project-license.md); preserve third-party notices and complete the actual dependency, packaging, signing, and platform review before a public release.

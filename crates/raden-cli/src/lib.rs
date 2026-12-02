@@ -1,0 +1,180 @@
+use clap::{Parser, Subcommand};
+use rabbitden_core::{Availability, Library, capabilities, default_data_dir};
+use serde::Serialize;
+use std::{
+    io::{self, Write},
+    path::PathBuf,
+    process::ExitCode,
+};
+
+#[derive(Parser)]
+#[command(
+    name = "raden",
+    version,
+    about = "RAbbitDen — your local game library",
+    long_about = "RAbbitDen inventories local files without modifying them. SHA-256 fingerprints do not verify RetroAchievements compatibility. No network access or account is required."
+)]
+struct Arguments {
+    /// Store the local database in this directory instead of the OS app-data folder.
+    #[arg(long, global = true, value_name = "DIRECTORY")]
+    data_dir: Option<PathBuf>,
+    /// Write one machine-readable JSON value to stdout.
+    #[arg(long, global = true)]
+    json: bool,
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Read and fingerprint every regular file below a directory. Sources stay untouched.
+    Scan { path: PathBuf },
+    /// Show persisted inventory, including history for missing files.
+    Library,
+    /// Report implemented capabilities and the local database location. Does not create a database.
+    Doctor,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DoctorReport {
+    application: &'static str,
+    version: &'static str,
+    platform: &'static str,
+    data_directory: String,
+    database_path: String,
+    database_exists: bool,
+    capabilities: rabbitden_core::Capabilities,
+    network_required: bool,
+    telemetry: bool,
+}
+
+pub fn main_entry() -> ExitCode {
+    let args = Arguments::parse();
+    let json_output = args.json;
+    let runtime = match tokio::runtime::Runtime::new() {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            eprintln!("Could not initialize the local runtime: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    match runtime.block_on(run(args)) {
+        Ok(code) => ExitCode::from(code),
+        Err(error) => {
+            if json_output {
+                let result = serde_json::json!({"error": {"code": error.code(), "message": error.to_string()}});
+                // stdout stays a parseable JSON result even for application errors.
+                let _ = write_json(&result);
+            } else {
+                eprintln!("{}: {error}", error.code());
+            }
+            ExitCode::FAILURE
+        }
+    }
+}
+
+async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
+    let data_dir = match args.data_dir {
+        Some(dir) => dir,
+        None => default_data_dir()?,
+    };
+    let database = data_dir.join("library.sqlite3");
+    if matches!(args.command, Command::Doctor) {
+        let report = DoctorReport {
+            application: "RAbbitDen",
+            version: env!("CARGO_PKG_VERSION"),
+            platform: std::env::consts::OS,
+            data_directory: data_dir.to_string_lossy().into_owned(),
+            database_path: database.to_string_lossy().into_owned(),
+            database_exists: database.is_file(),
+            capabilities: capabilities(),
+            network_required: false,
+            telemetry: false,
+        };
+        if args.json {
+            emit_json(&report)?;
+        } else {
+            println!("RAbbitDen {} ({})", report.version, report.platform);
+            println!("Database: {}", report.database_path);
+            println!("Local file inventory: available");
+            println!(
+                "RA identification, account sync, emulator launch, patches, Studio, offline proxy: not implemented"
+            );
+            println!("Network required: no. Telemetry: none.");
+        }
+        return Ok(0);
+    }
+    let library = Library::open(&database).await?;
+    match args.command {
+        Command::Scan { path } => {
+            let report = library.scan(path).await?;
+            if args.json {
+                emit_json(&report)?;
+            } else {
+                println!("{}", report.root_path);
+                println!(
+                    "{} files fingerprinted · {} added · {} changed · {} unchanged",
+                    report.files_scanned,
+                    report.files_added,
+                    report.files_updated,
+                    report.files_unchanged
+                );
+                println!(
+                    "{} newly missing · {} symlinks skipped · {} scan issues",
+                    report.files_missing, report.symlinks_skipped, report.failed_files
+                );
+                println!("RetroAchievements compatibility: not checked.");
+                for issue in &report.issues {
+                    eprintln!("{}: {} ({})", issue.code, issue.path, issue.message);
+                }
+                if !report.complete {
+                    eprintln!("Partial scan: unseen entries were not marked missing.");
+                }
+            }
+            // Partial success is explicit, and useful for scripts/automation.
+            Ok(if report.complete { 0 } else { 3 })
+        }
+        Command::Library => {
+            let snapshot = library.snapshot().await?;
+            if args.json {
+                emit_json(&snapshot)?;
+            } else if snapshot.entries.is_empty() {
+                println!("Your library is empty. Run: raden scan <directory>");
+            } else {
+                for entry in &snapshot.entries {
+                    let availability = if entry.availability == Availability::Present {
+                        "present"
+                    } else {
+                        "missing"
+                    };
+                    println!(
+                        "{availability}\t{} bytes\t{}\tRA: not checked",
+                        entry.size_bytes, entry.path
+                    );
+                }
+                println!(
+                    "{} files across {} roots",
+                    snapshot.entries.len(),
+                    snapshot.roots.len()
+                );
+            }
+            Ok(0)
+        }
+        Command::Doctor => unreachable!("doctor returns before database initialization"),
+    }
+}
+
+fn write_json(value: &impl Serialize) -> io::Result<()> {
+    let stdout = io::stdout();
+    let mut out = stdout.lock();
+    serde_json::to_writer_pretty(&mut out, value)?;
+    writeln!(out)
+}
+
+fn emit_json(value: &impl Serialize) -> rabbitden_core::Result<()> {
+    write_json(value).map_err(|source| rabbitden_core::Error::Io {
+        path: PathBuf::from("stdout"),
+        source,
+    })
+}

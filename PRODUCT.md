@@ -1,0 +1,60 @@
+# RAbbitDen
+
+<!-- impeccable:product-schema 1 -->
+
+## Platform
+
+web
+
+The present interface is React in a Tauri desktop WebView. The product targets Windows, Linux, macOS, and Android; Android needs native storage and lifecycle adapters and is not shipped by this bootstrap. A browser render is a clearly labeled preview, not the native application.
+
+## Stack
+
+The accepted implementation baseline is Tauri 2, React and strict TypeScript, Vite+, a framework-independent Rust core, and SQLite. The desktop shell and **RADen** CLI (`raden`) call the same Rust domain API. This is a new production implementation, separate from the static Sites prototype and from Portcove.
+
+## Users
+
+RetroAchievements players who need a reliable home for their game collections, compatible copies, progress, and supported emulators; achievement creators who need portable authoring, validation, evidence, and maintenance tools.
+
+## Product Purpose
+
+Make achievement readiness understandable and repairable while keeping a player's games, saves, and private information under their control. Connect the player's library to trustworthy evidence about compatibility and session state. Give creators a path from set planning through native authoring and release handoff.
+
+## Current Implemented Scope
+
+This first slice inventories local files, computes SHA-256 file fingerprints, persists results in SQLite, and presents them through a shared CLI and desktop interface. The Library interface has an empty state, folder selection, scanning and recovery states, search, folder/availability filters, file details, and last-scan results.
+
+Real data enters the interface only through native commands. A browser visitor may explicitly explore synthetic samples; those samples stay in memory, carry a visible label, and do not imply native filesystem access, compatibility, or progress.
+
+## Capabilities and Constraints
+
+- The user selected **RAbbitDen** for the application and **RADen** for the CLI, invoked as **`raden`**. The full-name command and repository/package base are `rabbitden`.
+- No additional spending now. No mandatory backend, telemetry, analytics, or in-application AI. Coding agents assist development; they are not a product feature.
+- Original game files and saves must be preserved. File inventory reads source data and writes metadata to the application database.
+- A SHA-256 fingerprint is not an official RetroAchievements game hash. All scanned files remain **compatibility not checked** until the rcheevos and authoritative matching integration exists.
+- Player-facing mode names are **Casual** and **Hardcore**. Technical `softcore` values refer to Casual. Requested mode, observed mode, and viewed progress must remain separate.
+- Account synchronization, emulator launch/setup, verified patch preparation, native session observations, RAOfflineProxy integration, and Creator Studio are planned. The bootstrap does not claim these capabilities.
+- Android support is a target, not a claim that arbitrary file paths, emulators, or background processes work there.
+- The owner approved **GPL-3.0-or-later** on 2026-12-02; [LICENSE](LICENSE) and [ADR 0006](docs/architecture/decisions/0006-project-license.md) record the project grant. Third-party notices remain in force.
+
+## Brand Commitments
+
+The user requested the RetroAchievements website as the original style reference and approved the evolving prototype. Preserve its charcoal surfaces, warm gold emphasis, blue information/links, task-focused layout, and clear status language. The new identity uses a rabbit mascot with the **RA** letters subtly distinguished. The mascot's personal name is not finalized.
+
+## Evidence on Hand
+
+The retained prototype is **RetroAchievements Hub — Launcher Prototype**. Its source, feature reports, official-document review ledger, community research, and native companion describe prior exploration. They are references and scope evidence, not proof that the corresponding native functionality has shipped here.
+
+The implementation imports generated contracts from `packages/contracts/src/index.ts`. `docs/IMPLEMENTATION-STATUS.md` owns the current delivery and validation status.
+
+## Product Principles
+
+1. Explain what is known, unknown, requested, and observed.
+2. Keep the player's originals and saves intact.
+3. Make GUI and CLI behavior agree by sharing the core.
+4. Prefer derived metadata and capability declarations over manual compatibility tables.
+5. Preserve the user's next action when a workflow fails or disconnects.
+
+## Accessibility
+
+Use semantic controls, visible keyboard focus, written status labels, readable contrast, reduced-motion support, and responsive layouts. Do not make hover, color, animation, or mouse-only row selection the sole way to use a feature.

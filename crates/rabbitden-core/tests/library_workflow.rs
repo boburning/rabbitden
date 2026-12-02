@@ -1,0 +1,187 @@
+use rabbitden_core::{Availability, Compatibility, Library};
+use std::fs;
+use tempfile::TempDir;
+
+async fn setup() -> (TempDir, std::path::PathBuf, Library) {
+    let temp = TempDir::new().unwrap();
+    let games = temp.path().join("games");
+    fs::create_dir(&games).unwrap();
+    let library = Library::open(temp.path().join("state/library.sqlite3"))
+        .await
+        .unwrap();
+    (temp, games, library)
+}
+
+#[tokio::test]
+async fn scan_persists_fingerprints_and_preserves_sources_without_claiming_ra_support() {
+    let (temp, games, library) = setup().await;
+    fs::create_dir(games.join("nested")).unwrap();
+    fs::write(games.join("sample.sfc"), b"abc").unwrap();
+    fs::write(games.join("nested/notes.txt"), b"user notes").unwrap();
+    let report = library.scan(&games).await.unwrap();
+    assert!(report.complete);
+    assert_eq!(report.files_scanned, 2);
+    assert_eq!(report.files_added, 2);
+    assert_eq!(fs::read(games.join("sample.sfc")).unwrap(), b"abc");
+    assert_eq!(
+        fs::read(games.join("nested/notes.txt")).unwrap(),
+        b"user notes"
+    );
+
+    let reopened = Library::open(temp.path().join("state/library.sqlite3"))
+        .await
+        .unwrap();
+    let snapshot = reopened.snapshot().await.unwrap();
+    assert_eq!(snapshot.roots.len(), 1);
+    assert_eq!(snapshot.entries.len(), 2);
+    assert!(
+        snapshot
+            .entries
+            .iter()
+            .all(|e| e.compatibility == Compatibility::NotChecked)
+    );
+    let sample = snapshot
+        .entries
+        .iter()
+        .find(|e| e.file_name == "sample.sfc")
+        .unwrap();
+    assert_eq!(
+        sample.sha256,
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
+    assert_eq!(sample.size_bytes, 3);
+    let second = reopened.scan(&games).await.unwrap();
+    assert_eq!(second.files_unchanged, 2);
+    assert_eq!(second.files_added, 0);
+    assert_eq!(reopened.snapshot().await.unwrap().entries.len(), 2);
+}
+
+#[tokio::test]
+async fn same_size_and_mtime_changes_are_rehashed() {
+    let (_temp, games, library) = setup().await;
+    let path = games.join("sample.bin");
+    fs::write(&path, b"abc").unwrap();
+    library.scan(&games).await.unwrap();
+    let original = fs::metadata(&path).unwrap().modified().unwrap();
+    let first = library.snapshot().await.unwrap().entries.remove(0);
+    fs::write(&path, b"xyz").unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_times(fs::FileTimes::new().set_modified(original))
+        .unwrap();
+    let report = library.scan(&games).await.unwrap();
+    let updated = library.snapshot().await.unwrap().entries.remove(0);
+    assert_eq!(report.files_updated, 1);
+    assert_eq!(report.files_unchanged, 0);
+    assert_eq!(first.id, updated.id);
+    assert_eq!(first.first_seen_at, updated.first_seen_at);
+    assert_ne!(first.sha256, updated.sha256);
+}
+
+#[tokio::test]
+async fn missing_files_remain_in_history_and_can_reappear() {
+    let (_temp, games, library) = setup().await;
+    let path = games.join("sample.bin");
+    fs::write(&path, b"abc").unwrap();
+    library.scan(&games).await.unwrap();
+    let original_id = library.snapshot().await.unwrap().entries[0].id.clone();
+    fs::remove_file(&path).unwrap();
+    let report = library.scan(&games).await.unwrap();
+    assert_eq!(report.files_missing, 1);
+    assert_eq!(
+        library.snapshot().await.unwrap().entries[0].availability,
+        Availability::Missing
+    );
+    fs::write(&path, b"abc").unwrap();
+    let report = library.scan(&games).await.unwrap();
+    let entry = library.snapshot().await.unwrap().entries.remove(0);
+    assert_eq!(report.files_updated, 1);
+    assert_eq!(entry.id, original_id);
+    assert_eq!(entry.availability, Availability::Present);
+}
+
+#[tokio::test]
+async fn scan_does_not_inventory_its_own_database_or_journal() {
+    let temp = TempDir::new().unwrap();
+    let library = Library::open(temp.path().join("library.sqlite3"))
+        .await
+        .unwrap();
+    fs::write(temp.path().join("sample.txt"), b"abc").unwrap();
+    let report = library.scan(temp.path()).await.unwrap();
+    assert_eq!(report.files_scanned, 1);
+    assert_eq!(
+        library.snapshot().await.unwrap().entries[0].file_name,
+        "sample.txt"
+    );
+}
+
+#[tokio::test]
+async fn invalid_root_and_corrupt_database_fail_without_resetting_data() {
+    let (temp, games, library) = setup().await;
+    let file = games.join("sample.txt");
+    fs::write(&file, b"abc").unwrap();
+    library.scan(&games).await.unwrap();
+    assert!(library.scan(&file).await.is_err());
+    assert!(library.scan(games.join("does-not-exist")).await.is_err());
+    assert_eq!(library.snapshot().await.unwrap().entries.len(), 1);
+    let corrupt = temp.path().join("corrupt.sqlite3");
+    fs::write(&corrupt, b"not a database").unwrap();
+    assert!(Library::open(&corrupt).await.is_err());
+    assert_eq!(fs::read(&corrupt).unwrap(), b"not a database");
+
+    // An older application must refuse a database migrated by a newer build,
+    // without replacing it or discarding the inventory that is already there.
+    let database_path = temp.path().join("state/library.sqlite3");
+    let pool = sqlx::SqlitePool::connect_with(
+        sqlx::sqlite::SqliteConnectOptions::new().filename(&database_path),
+    )
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time) VALUES (2, 'future fixture', 1, x'00', 0)")
+        .execute(&pool).await.unwrap();
+    assert!(matches!(
+        Library::open(&database_path).await,
+        Err(rabbitden_core::Error::Migration(_))
+    ));
+    let retained: i64 = sqlx::query_scalar("SELECT count(*) FROM library_entries")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(retained, 1);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn skips_symlinks_and_partial_scans_do_not_mark_unseen_files_missing() {
+    use std::{
+        ffi::OsString,
+        os::unix::{ffi::OsStringExt, fs::symlink},
+    };
+    let (temp, games, library) = setup().await;
+    let original = games.join("original.bin");
+    fs::write(&original, b"abc").unwrap();
+    let outside = temp.path().join("outside");
+    fs::create_dir(&outside).unwrap();
+    fs::write(outside.join("private.bin"), b"must not be indexed").unwrap();
+    symlink(&outside, games.join("linked-directory")).unwrap();
+    symlink(outside.join("private.bin"), games.join("linked-file")).unwrap();
+    let report = library.scan(&games).await.unwrap();
+    assert_eq!(report.files_scanned, 1);
+    assert_eq!(report.symlinks_skipped, 2);
+    fs::remove_file(original).unwrap();
+    let unrepresentable = games.join(OsString::from_vec(vec![b'f', 0xff]));
+    fs::write(&unrepresentable, b"invalid UTF-8 path").unwrap();
+    let partial = library.scan(&games).await.unwrap();
+    assert!(!partial.complete);
+    assert_eq!(partial.failed_files, 1);
+    assert_eq!(partial.issues[0].code, "unsupported_path");
+    assert_eq!(partial.files_missing, 0);
+    assert_eq!(
+        library.snapshot().await.unwrap().entries[0].availability,
+        Availability::Present
+    );
+    fs::remove_file(unrepresentable).unwrap();
+    assert_eq!(library.scan(&games).await.unwrap().files_missing, 1);
+}

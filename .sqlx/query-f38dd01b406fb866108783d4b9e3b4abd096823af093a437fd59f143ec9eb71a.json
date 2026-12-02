@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE scan_history SET completed_at = ?, report_json = ? WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "f38dd01b406fb866108783d4b9e3b4abd096823af093a437fd59f143ec9eb71a"
+}

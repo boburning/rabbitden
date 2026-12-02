@@ -1,0 +1,50 @@
+import { isTauri } from '@tauri-apps/api/core';
+import { open } from '@tauri-apps/plugin-dialog';
+import type { Capabilities, LibrarySnapshot, ScanReport } from '@rabbitden/contracts';
+import { commands, type CommandError } from '@rabbitden/contracts/native';
+import { ApplicationError } from './errors';
+
+export const isDesktop = isTauri();
+
+type CommandOutcome<T> = { status: 'ok'; data: T } | { status: 'error'; error: CommandError };
+
+/** A native framework rejection is not guaranteed to match the Rust error type. */
+function isApplicationError(error: unknown): error is CommandError {
+  return (
+    !!error &&
+    typeof error === 'object' &&
+    'kind' in error &&
+    error.kind === 'application' &&
+    'code' in error &&
+    typeof error.code === 'string' &&
+    'message' in error &&
+    typeof error.message === 'string'
+  );
+}
+
+function unwrapCommand<T>(result: CommandOutcome<T>): T {
+  if (result.status === 'ok') return result.data;
+  if (isApplicationError(result.error)) throw new ApplicationError(result.error);
+  throw new Error('The native command could not be completed.', { cause: result.error });
+}
+
+export async function getLibrary(): Promise<LibrarySnapshot> {
+  return unwrapCommand(await commands.getLibrary());
+}
+
+export function getCapabilities(): Promise<Capabilities> {
+  return commands.getCapabilities();
+}
+
+export async function scanLibrary(rootPath: string): Promise<ScanReport> {
+  return unwrapCommand(await commands.scanLibrary(rootPath));
+}
+
+export async function chooseFolder(): Promise<string | null> {
+  const result = await open({
+    directory: true,
+    multiple: false,
+    title: 'Add a folder to RAbbitDen',
+  });
+  return typeof result === 'string' ? result : null;
+}

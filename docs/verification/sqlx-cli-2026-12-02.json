@@ -1,0 +1,31 @@
+{
+  "sqlx_cli": "sqlx-cli-sqlx 0.9.1",
+  "pin_project_lite": "0.2.19",
+  "libsqlite3_sys": "0.39.1",
+  "source_archive_sha256": "7e99f14841a9fe8e5650ccda3dd7607f1f22c33af86b17b4872488a2146bcdfe",
+  "tool_lock_sha256": "569069b13986d4aad278f237934c5866cc6b36f8181d0f26e0e30968c8066c92",
+  "source_changes_except_dependency_lock": [],
+  "app_lock_unchanged": true,
+  "installed_build_lock_matches_committed": true,
+  "commands": [
+    {
+      "command": "cargo sqlx database create",
+      "exit_code": 0,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "command": "cargo sqlx migrate run --source crates/rabbitden-core/migrations",
+      "exit_code": 0,
+      "stdout": "Applied 1/migrate local inventory (655.32\u00b5s)",
+      "stderr": ""
+    },
+    {
+      "command": "cargo sqlx migrate info --source crates/rabbitden-core/migrations",
+      "exit_code": 0,
+      "stdout": "1/installed local inventory",
+      "stderr": ""
+    }
+  ],
+  "remaining_tool_maintenance_advisory": "RUSTSEC-2026-0543: chrono remains an upstream CLI-only dependency; app graph is checked separately."
+}

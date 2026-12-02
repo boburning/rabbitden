@@ -1,0 +1,14 @@
+{
+  "name": "@rabbitden/contracts",
+  "version": "0.1.0",
+  "license": "GPL-3.0-or-later",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./native": "./src/native.ts"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "2.13.0"
+  }
+}

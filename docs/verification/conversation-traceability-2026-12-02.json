@@ -1,0 +1,700 @@
+{
+  "format": "rabbitden-conversation-traceability",
+  "version": 1,
+  "auditedDate": "2026-12-02",
+  "baselineCommit": "489eab628dfc32532ce7a76a280b18f1e4f1d10d",
+  "requestCount": 44,
+  "completeVerbatimTranscriptAvailable": false,
+  "scope": "The 44 visible project user requests plus recovered excerpts, attached planning and archived research. Summaries preserve intent; absent assistant lists are not reconstructed.",
+  "authorityOrder": [
+    "Later explicit user corrections and constraints",
+    "User-provided planning attachment and accepted defaults",
+    "Confirmed product/prototype behavior",
+    "Conditional recommendations and historical follow-ons",
+    "Actual implementation evidence for delivery claims"
+  ],
+  "requests": [
+    {
+      "id": "REQ-01",
+      "summary": "Existing launcher research",
+      "summaryIsVerbatim": false,
+      "source": "Private project planning record; accepted intent summarized for public traceability",
+      "disposition": "historical_research_retained",
+      "evidence": [
+        "docs/SOURCE-PROVENANCE.md"
+      ],
+      "scopeIds": [
+        "LIB-02",
+        "RUN-01"
+      ],
+      "notes": "Historical landscape/proposal recovered; no fresh competitor verification. Later explicit build choice controls."
+    },
+    {
+      "id": "REQ-02",
+      "summary": "Create an RA-styled prototype using Impeccable, with compatibility, patches, progress, emulator login/modes and Creator tooling",
+      "summaryIsVerbatim": false,
+      "source": "Private project planning record; accepted intent summarized for public traceability",
+      "disposition": "retained_with_contract_corrections",
+      "evidence": [
+        "PRODUCT.md",
+        "DESIGN.md",
+        "docs/FRONTEND-GUIDANCE.md",
+        "docs/PRODUCT-SCOPE.md",
+        "docs/SOURCE-PROVENANCE.md"
+      ],
+      "scopeIds": [
+        "LIB-02",
+        "RUN-01",
+        "RUN-02",
+        "RUN-04",
+        "PLAY-01",
+        "STU-01"
+      ],
+      "notes": "Prototype scope retained; native integrations remain planned. Impeccable expectation made explicit alongside Modern Web Guidance."
+    },
+    {
+      "id": "REQ-03",
+      "summary": "Keep iterating the identified Sites prototype",
+      "summaryIsVerbatim": false,
+      "source": "Private project planning record; accepted intent summarized for public traceability",
+      "disposition": "historical_prototype_retained",
+      "evidence": [
+        "docs/research/prototype/PRODUCT.md",
+        "docs/SOURCE-PROVENANCE.md"
+      ],
+      "scopeIds": [
+        "LIB-03",
+        "RUN-03",
+        "PLAY-03"
+      ],
+      "notes": "Recovered iteration-2 behavior remains scoped to prototype simulation."
+    },
+    {
+      "id": "REQ-04",
+      "summary": "Incorporate RAOfflineProxy",
+      "summaryIsVerbatim": false,
+      "source": "Private project planning record; accepted intent summarized for public traceability",
+      "disposition": "retained_planned",
+      "evidence": [
+        "docs/INTEGRATIONS.md",
+        "docs/research/prototype/RAOFFLINEPROXY-INTEGRATION.md",
+        "docs/SOURCE-PROVENANCE.md"
+      ],
+      "scopeIds": [
+        "OFF-03",
+        "OFF-04",
+        "OFF-05",
+        "OFF-06"
+      ],
+      "notes": "Casual route, durable pending outcomes and restoration retained; no native implementation claim."
+    },
+    {
+      "id": "REQ-05",
+      "summary": "Architecture for macOS, Linux, Windows and Android",
+      "summaryIsVerbatim": false,
+      "source": "Private project planning record; accepted intent summarized for public traceability",
+      "disposition": "retained_incomplete_early_acceptance",
+      "evidence": [
+        "docs/architecture/README.md",
+        "docs/architecture/decisions/0004-platform-delivery.md",
+        "docs/PLANNING-ADHERENCE.md"
+      ],
+      "scopeIds": [
+        "DOC-06",
+        "UX-04"
+      ],
+      "notes": "Four-platform native proofs remain early requirements; browser or compile evidence does not qualify every platform."
+    },
+    {
+      "id": "REQ-06",
+      "summary": "Deep-dive achievement-creation docs and iterate Creator Studio",
+      "summaryIsVerbatim": false,
+      "source": "Private project planning record; accepted intent summarized for public traceability",
+      "disposition": "retained_with_contract_corrections",
+      "evidence": [
+        "docs/research/prototype/CREATOR-STUDIO-RESEARCH.md",
+        "docs/WORKFLOW-CONTRACTS.md",
+        "docs/PRODUCT-SCOPE.md"
+      ],
+      "scopeIds": [
+        "STU-01",
+        "STU-05",
+        "STU-07",
+        "STU-09",
+        "STU-13",
+        "STU-19"
+      ],
+      "notes": "Learning/role entry and distinct evidence promoted to maintained contracts."
+    },
+    {
+      "id": "REQ-07",
+      "summary": "Does a frontend already exist?",
+      "summaryIsVerbatim": false,
+      "source": "Private project planning record; accepted intent summarized for public traceability",
+      "disposition": "response_evidence_partial",
+      "evidence": [
+        "docs/SOURCE-PROVENANCE.md",
+        "docs/DECISIONS.md"
+      ],
+      "scopeIds": [],
+      "notes": "Related landscape survives, but the exact intervening assistant response is unavailable. Later build decisions settle direction; no current competitor conclusion is claimed."
+    },
+    {
+      "id": "REQ-08",
+      "summary": "Review RA documents and website for additions",
+      "summaryIsVerbatim": false,
+      "source": "Private project planning record; accepted intent summarized for public traceability",
+      "disposition": "historical_review_retained",
+      "evidence": [
+        "docs/research/prototype/AUDIT-IMPLEMENTATION.md",
+        "docs/research/prototype/docs/RA-DOCUMENTATION-COVERAGE.json",
+        "docs/PRODUCT-SCOPE.md"
+      ],
+      "scopeIds": [
+        "DOC-01",
+        "DOC-02"
+      ],
+      "notes": "Historical review retained without claiming a new crawl."
+    },
+    {
+      "id": "REQ-09",
+      "summary": "Update the prototype for the preceding findings",
+      "summaryIsVerbatim": false,
+      "source": "Private project planning record; accepted intent summarized for public traceability",
+      "disposition": "historical_iteration_mapped",
+      "evidence": [
+        "docs/research/prototype/AUDIT-IMPLEMENTATION.md",
+        "docs/research/prototype/PRODUCT.md"
+      ],
+      "scopeIds": [],
+      "notes": "Archived findings/implementation map preserved; exact preceding assistant list is not fully recovered."
+    },
+    {
+      "id": "REQ-10",
+      "summary": "Read all RA docs and iterate exhaustively",
+      "summaryIsVerbatim": false,
+      "source": "Private project planning record; accepted intent summarized for public traceability",
+      "disposition": "historical_corpus_accounted",
+      "evidence": [
+        "docs/research/prototype/docs/RA-DOCUMENTATION-COVERAGE.json",
+        "docs/research/prototype/docs/DOCUMENTATION-ITERATION-6.md",
+        "docs/verification/ra-document-continuity-2026-12-02.json"
+      ],
+      "scopeIds": [
+        "DOC-01",
+        "DOC-02",
+        "RUN-10",
+        "STU-19"
+      ],
+      "notes": "All 132 pinned ledger entries mapped; not a fresh review of every present-day page, external link, video or image."
+    },
+    {
+      "id": "REQ-11",
+      "summary": "Continue iterating the prototype",
+      "summaryIsVerbatim": false,
+      "source": "Private project planning record; accepted intent summarized for public traceability",
+      "disposition": "historical_iteration_mapped",
+      "evidence": [
+        "docs/research/prototype/docs/CONNECTED-WORKSPACES-ITERATION-7.md",
+        "docs/research/prototype/PRODUCT.md"
+      ],
+      "scopeIds": [],
+      "notes": "Recorded connected player/creator workspaces retained; absent intermediate wording is not reconstructed."
+    },
+    {
+      "id": "REQ-12",
+      "summary": "Think big and research forums/Reddit player feedback",
+      "summaryIsVerbatim": false,
+      "source": "Private project planning record; accepted intent summarized for public traceability",
+      "disposition": "historical_research_retained",
+      "evidence": [
+        "docs/research/prototype/docs/COMMUNITY-RESEARCH-PLAYERS-8.md",
+        "docs/research/prototype/docs/COMMUNITY-RESEARCH-CONTINUITY-8.md",
+        "docs/research/prototype/docs/COMMUNITY-ITERATION-8.md"
+      ],
+      "scopeIds": [
+        "DIS-02",
+        "PLAY-05",
+        "PLAY-06",
+        "SAVE-03",
+        "UX-02"
+      ],
+      "notes": "Dated findings preserved; not revalidated current consensus."
+    },
+    {
+      "id": "REQ-13",
+      "summary": "Keep iterating on the next big feature",
+      "summaryIsVerbatim": false,
+      "source": "Private project planning record; accepted intent summarized for public traceability",
+      "disposition": "historical_iteration_mapped",
+      "evidence": [
+        "docs/research/prototype/docs/COMPANION-ITERATION-9.md",
+        "docs/research/prototype/PRODUCT.md"
+      ],
+      "scopeIds": [
+        "OFF-01",
+        "OFF-02"
+      ],
+      "notes": "Recorded companion iteration retained without a universal integration promise."
+    },
+    {
+      "id": "REQ-14",
+      "summary": "Implement native companion bridge, travel packs, versioned credited guides and play-along collections",
+      "summaryIsVerbatim": false,
+      "source": "Private project planning record; accepted intent summarized for public traceability",
+      "disposition": "retained_with_contract_corrections",
+      "evidence": [
+        "docs/research/prototype/docs/COMPANION-INTEGRATION-9.md",
+        "docs/research/prototype/docs/PLAY-HUB-ITERATION-10.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "scopeIds": [
+        "OFF-01",
+        "OFF-02",
+        "OFF-07",
+        "OFF-08",
+        "COM-01",
+        "COM-02",
+        "COM-03",
+        "COM-04"
+      ],
+      "notes": "Explicit list fully retained with recovery/import/adoption details; native capabilities remain planned."
+    },
+    {
+      "id": "REQ-15",
+      "summary": "Anything else from prior research?",
+      "summaryIsVerbatim": false,
+      "source": "Private project planning record; accepted intent summarized for public traceability",
+      "disposition": "historical_iteration_mapped",
+      "evidence": [
+        "docs/research/prototype/docs/PROTOTYPE-ITERATION-11.md",
+        "docs/research/prototype/PRODUCT.md"
+      ],
+      "scopeIds": [],
+      "notes": "Recorded follow-ons mapped; absent preceding assistant prose is not invented."
+    },
+    {
+      "id": "REQ-16",
+      "summary": "Add all suggestions; prototype should look good rather than prioritize functionality or unit tests",
+      "summaryIsVerbatim": false,
+      "source": "Private project planning record; accepted intent summarized for public traceability",
+      "disposition": "scope_specific_constraint_retained",
+      "evidence": [
+        "docs/research/prototype/docs/PROTOTYPE-ITERATION-11.md",
+        "docs/DECISIONS.md",
+        "docs/IMPLEMENTATION-STATUS.md"
+      ],
+      "scopeIds": [],
+      "notes": "Visual-first preference applies to prototype iteration. Real file/core implementation retains meaningful quality checks; no application tests added for this documentation audit."
+    },
+    {
+      "id": "REQ-17",
+      "summary": "Anything else from community feedback or RA docs?",
+      "summaryIsVerbatim": false,
+      "source": "Private project planning record; accepted intent summarized for public traceability",
+      "disposition": "historical_iteration_mapped",
+      "evidence": [
+        "docs/research/prototype/docs/PROTOTYPE-ITERATION-12.md",
+        "docs/research/prototype/AUDIT-IMPLEMENTATION.md"
+      ],
+      "scopeIds": [],
+      "notes": "Recorded source-backed additions retain prototype/native boundaries."
+    },
+    {
+      "id": "REQ-18",
+      "summary": "Update the prototype for all preceding suggestions",
+      "summaryIsVerbatim": false,
+      "source": "Private project planning record; accepted intent summarized for public traceability",
+      "disposition": "historical_iteration_mapped",
+      "evidence": [
+        "docs/research/prototype/docs/PROTOTYPE-ITERATION-12.md",
+        "docs/research/prototype/PRODUCT.md"
+      ],
+      "scopeIds": [],
+      "notes": "Iteration-12 player/community/Creator scope retained; absent proposal wording is not reconstructed."
+    },
+    {
+      "id": "REQ-19",
+      "summary": "More player-feedback or official-site additions?",
+      "summaryIsVerbatim": false,
+      "source": "Private project planning record; accepted intent summarized for public traceability",
+      "disposition": "historical_iteration_mapped",
+      "evidence": [
+        "docs/research/prototype/docs/ITERATION-13-LIBRARY.md",
+        "docs/research/prototype/docs/ITERATION-13-DISCOVERY.md",
+        "docs/research/prototype/docs/ITERATION-13-HISTORY.md"
+      ],
+      "scopeIds": [],
+      "notes": "Library/discovery/history rationale retained; no new feedback research in this audit."
+    },
+    {
+      "id": "REQ-20",
+      "summary": "Implement all preceding prototype additions",
+      "summaryIsVerbatim": false,
+      "source": "Private project planning record; accepted intent summarized for public traceability",
+      "disposition": "historical_iteration_mapped",
+      "evidence": [
+        "docs/research/prototype/docs/PROTOTYPE-ITERATION-13.md",
+        "docs/research/prototype/PRODUCT.md"
+      ],
+      "scopeIds": [],
+      "notes": "Recorded iteration-13 families retained, not claimed as native delivery."
+    },
+    {
+      "id": "REQ-21",
+      "summary": "Senior UX/UI cleanup and polish pass",
+      "summaryIsVerbatim": false,
+      "source": "Private project planning record; accepted intent summarized for public traceability",
+      "disposition": "historical_design_retained",
+      "evidence": [
+        "docs/research/prototype/PRODUCT.md",
+        "docs/research/prototype/docs/ITERATION-13-DESIGN-COMPARISON.md",
+        "docs/research/prototype/.impeccable/review/audit-v14/documentation.md",
+        "docs/research/prototype/.impeccable/review/audit-v14/verdict.md",
+        "DESIGN.md"
+      ],
+      "scopeIds": [
+        "UX-03",
+        "UX-04",
+        "UX-05",
+        "UX-06"
+      ],
+      "notes": "Collection-first hierarchy, disclosures, phone actions and accessibility remain references; old screenshots/tests were not rerun."
+    },
+    {
+      "id": "REQ-22",
+      "summary": "Make development as agentic as possible; architecture implications",
+      "summaryIsVerbatim": false,
+      "source": "Private project planning record; accepted intent summarized for public traceability",
+      "disposition": "clarified_by_later_requests",
+      "evidence": [
+        "docs/DECISIONS.md",
+        "AGENTS.md"
+      ],
+      "scopeIds": [],
+      "notes": "Subsequent corrections specify agentic development rather than a product agent.",
+      "supersededOrClarifiedBy": [
+        "REQ-23",
+        "REQ-24"
+      ]
+    },
+    {
+      "id": "REQ-23",
+      "summary": "Correction: agentic development, not an agent in the app",
+      "summaryIsVerbatim": false,
+      "source": "Private project planning record; accepted intent summarized for public traceability",
+      "disposition": "confirmed_retained",
+      "evidence": [
+        "docs/DECISIONS.md",
+        "AGENTS.md",
+        "PRODUCT.md"
+      ],
+      "scopeIds": [],
+      "notes": "No in-app AI, LLM service or mandatory agent runtime."
+    },
+    {
+      "id": "REQ-24",
+      "summary": "Choose dependencies/architecture for coding-agent ease and quality",
+      "summaryIsVerbatim": false,
+      "source": "Private project planning record; accepted intent summarized for public traceability",
+      "disposition": "retained_with_incomplete_gates",
+      "evidence": [
+        "docs/DEPENDENCIES.md",
+        "docs/PLANNING-ADHERENCE.md",
+        "docs/DEVELOPMENT.md",
+        "docs/architecture/decisions/0005-development-workflow.md"
+      ],
+      "scopeIds": [],
+      "notes": "Selected owners/pins/contracts/tooling retained. Native automation, event proof and blocked story execution remain open."
+    },
+    {
+      "id": "REQ-25",
+      "summary": "Dynamic/scalable app with minimal manual updates; automatic versus manual work",
+      "summaryIsVerbatim": false,
+      "source": "Private project planning record; accepted intent summarized for public traceability",
+      "disposition": "retained_with_contract_corrections",
+      "evidence": [
+        "docs/INTEGRATIONS.md",
+        "docs/DEPENDENCIES.md",
+        "docs/architecture/decisions/0003-dynamic-integrations.md"
+      ],
+      "scopeIds": [],
+      "notes": "Restore battery scheduling, missed-event reconciliation and usage/source rules. F0 does not implement the dynamic pipeline."
+    },
+    {
+      "id": "REQ-26",
+      "summary": "Anything else before implementation?",
+      "summaryIsVerbatim": false,
+      "source": "Private project planning record; accepted intent summarized for public traceability",
+      "disposition": "retained_with_qualification_open",
+      "evidence": [
+        "docs/SOURCE-PROVENANCE.md",
+        "docs/PLANNING-ADHERENCE.md",
+        "docs/DECISIONS.md"
+      ],
+      "scopeIds": [],
+      "notes": "Platform feasibility, recovery, identity, distribution, rights and actual user-validation gates remain visible."
+    },
+    {
+      "id": "REQ-27",
+      "summary": "Recommend remaining choices and explain why",
+      "summaryIsVerbatim": false,
+      "source": "Private project planning record; accepted intent summarized for public traceability",
+      "disposition": "accepted_defaults_retained",
+      "evidence": [
+        "docs/SOURCE-PROVENANCE.md",
+        "docs/DECISIONS.md"
+      ],
+      "scopeIds": [],
+      "notes": "Later agreement supplies defaults; routine engineering choices do not require fresh approval."
+    },
+    {
+      "id": "REQ-28",
+      "summary": "Explain proprietary reuse; agree with other recommendations; no spending; memorable RA-pun name",
+      "summaryIsVerbatim": false,
+      "source": "Private project planning record; accepted intent summarized for public traceability",
+      "disposition": "confirmed_constraints_with_license_open",
+      "evidence": [
+        "docs/DECISIONS.md",
+        "docs/architecture/decisions/0006-project-license.md",
+        "docs/SOURCE-PROVENANCE.md"
+      ],
+      "scopeIds": [],
+      "notes": "No spending and other accepted defaults retained. At the time of this request the license recommendation was unfinalized after the explicit question; the owner later approved GPL-3.0-or-later during public setup on 2026-12-02. Naming was also subsequently settled."
+    },
+    {
+      "id": "REQ-29",
+      "summary": "Deeper GitHub research for naming conflicts",
+      "summaryIsVerbatim": false,
+      "source": "Private project planning record; accepted intent summarized for public traceability",
+      "disposition": "response_evidence_partial",
+      "evidence": [
+        "docs/SOURCE-PROVENANCE.md",
+        "docs/DECISIONS.md"
+      ],
+      "scopeIds": [],
+      "notes": "Later comparison survives, but not complete searches/results. No fresh name/trademark/global CLI clearance is claimed."
+    },
+    {
+      "id": "REQ-30",
+      "summary": "Keep iterating names; current options disliked",
+      "summaryIsVerbatim": false,
+      "source": "Private project planning record; accepted intent summarized for public traceability",
+      "disposition": "superseded_by_final_choice",
+      "evidence": [
+        "docs/DECISIONS.md",
+        "docs/SOURCE-PROVENANCE.md"
+      ],
+      "scopeIds": [],
+      "notes": "Exploration is historical; selected product/CLI control.",
+      "supersededOrClarifiedBy": [
+        "REQ-37",
+        "REQ-39"
+      ]
+    },
+    {
+      "id": "REQ-31",
+      "summary": "Short name with a CLI",
+      "summaryIsVerbatim": false,
+      "source": "Private project planning record; accepted intent summarized for public traceability",
+      "disposition": "confirmed_retained",
+      "evidence": [
+        "docs/DECISIONS.md",
+        "crates/raden-cli/src/main.rs"
+      ],
+      "scopeIds": [],
+      "notes": "Short executable raden; full-name executable shares implementation."
+    },
+    {
+      "id": "REQ-32",
+      "summary": "RAbbit theme with a rabbit mascot and short CLI",
+      "summaryIsVerbatim": false,
+      "source": "Private project planning record; accepted intent summarized for public traceability",
+      "disposition": "confirmed_retained",
+      "evidence": [
+        "docs/DECISIONS.md",
+        "PRODUCT.md",
+        "DESIGN.md"
+      ],
+      "scopeIds": [],
+      "notes": "Rabbit theme retained; mascot name/art remain separate."
+    },
+    {
+      "id": "REQ-33",
+      "summary": "Consider RAbbitFluffle and RAF",
+      "summaryIsVerbatim": false,
+      "source": "Private project planning record; accepted intent summarized for public traceability",
+      "disposition": "superseded_by_final_choice",
+      "evidence": [
+        "docs/DECISIONS.md"
+      ],
+      "scopeIds": [],
+      "notes": "Not current product/executable names.",
+      "supersededOrClarifiedBy": [
+        "REQ-37",
+        "REQ-39"
+      ]
+    },
+    {
+      "id": "REQ-34",
+      "summary": "Consider RAFluffle",
+      "summaryIsVerbatim": false,
+      "source": "Private project planning record; accepted intent summarized for public traceability",
+      "disposition": "superseded_by_final_choice",
+      "evidence": [
+        "docs/DECISIONS.md"
+      ],
+      "scopeIds": [],
+      "notes": "Not the current product name.",
+      "supersededOrClarifiedBy": [
+        "REQ-37"
+      ]
+    },
+    {
+      "id": "REQ-35",
+      "summary": "Consider RAbbitFluffle and RABF",
+      "summaryIsVerbatim": false,
+      "source": "Private project planning record; accepted intent summarized for public traceability",
+      "disposition": "superseded_by_final_choice",
+      "evidence": [
+        "docs/DECISIONS.md"
+      ],
+      "scopeIds": [],
+      "notes": "Not current product/executable names.",
+      "supersededOrClarifiedBy": [
+        "REQ-37",
+        "REQ-39"
+      ]
+    },
+    {
+      "id": "REQ-36",
+      "summary": "Compare RAbbitDen and RAD while retaining the theme",
+      "summaryIsVerbatim": false,
+      "source": "Private project planning record; accepted intent summarized for public traceability",
+      "disposition": "superseded_by_final_choice",
+      "evidence": [
+        "docs/SOURCE-PROVENANCE.md",
+        "docs/DECISIONS.md"
+      ],
+      "scopeIds": [],
+      "notes": "Product RAbbitDen retained; rad not adopted.",
+      "supersededOrClarifiedBy": [
+        "REQ-37",
+        "REQ-39"
+      ]
+    },
+    {
+      "id": "REQ-37",
+      "summary": "Choose RAbbitDen and rden",
+      "summaryIsVerbatim": false,
+      "source": "Private project planning record; accepted intent summarized for public traceability",
+      "disposition": "product_retained_cli_superseded",
+      "evidence": [
+        "docs/SOURCE-PROVENANCE.md",
+        "docs/DECISIONS.md"
+      ],
+      "scopeIds": [],
+      "notes": "Product and RAbbitDen Studio retained; later explicit CLI correction controls.",
+      "supersededOrClarifiedBy": [
+        "REQ-39"
+      ]
+    },
+    {
+      "id": "REQ-38",
+      "summary": "Start implementation and document decisions/details",
+      "summaryIsVerbatim": false,
+      "source": "Private project planning record; accepted intent summarized for public traceability",
+      "disposition": "in_progress_with_documentation",
+      "evidence": [
+        "docs/IMPLEMENTATION-STATUS.md",
+        "docs/README.md",
+        "docs/ROADMAP.md"
+      ],
+      "scopeIds": [],
+      "notes": "Real F0 exists; F1 complete player/dynamic/native acceptance remains incomplete."
+    },
+    {
+      "id": "REQ-39",
+      "summary": "Change CLI to RADen instead of RDen",
+      "summaryIsVerbatim": false,
+      "source": "Private project planning record; accepted intent summarized for public traceability",
+      "disposition": "confirmed_retained",
+      "evidence": [
+        "docs/DECISIONS.md",
+        "crates/raden-cli/Cargo.toml",
+        "docs/SOURCE-PROVENANCE.md"
+      ],
+      "scopeIds": [],
+      "notes": "Brand RADen, executable raden; no old rden alias."
+    },
+    {
+      "id": "REQ-40",
+      "summary": "Which is better, rden or raden?",
+      "summaryIsVerbatim": false,
+      "source": "Private project planning record; accepted intent summarized for public traceability",
+      "disposition": "latest_explicit_choice_retained",
+      "evidence": [
+        "docs/DECISIONS.md",
+        "docs/SOURCE-PROVENANCE.md"
+      ],
+      "scopeIds": [],
+      "notes": "Retain the preceding explicit RADen correction; exact intervening response is not reconstructed."
+    },
+    {
+      "id": "REQ-41",
+      "summary": "Adhere to prior dependency, dynamic and scaling decisions",
+      "summaryIsVerbatim": false,
+      "source": "Private project planning record; accepted intent summarized for public traceability",
+      "disposition": "retained_incomplete_gates_explicit",
+      "evidence": [
+        "docs/DEPENDENCIES.md",
+        "docs/INTEGRATIONS.md",
+        "docs/PLANNING-ADHERENCE.md"
+      ],
+      "scopeIds": [],
+      "notes": "Actual ownership checked; missed early gates are not renamed into original deferrals."
+    },
+    {
+      "id": "REQ-42",
+      "summary": "Check against attached prior conversation",
+      "summaryIsVerbatim": false,
+      "source": "Private project planning record; accepted intent summarized for public traceability",
+      "disposition": "attachment_preserved_and_mapped",
+      "evidence": [
+        "docs/SOURCE-PROVENANCE.md",
+        "docs/PLANNING-ADHERENCE.md"
+      ],
+      "scopeIds": [],
+      "notes": "All 1,352 attachment lines reviewed; original acceptance controls F1."
+    },
+    {
+      "id": "REQ-43",
+      "summary": "Use Chrome Modern Web Guidance for frontend",
+      "summaryIsVerbatim": false,
+      "source": "Private project planning record; accepted intent summarized for public traceability",
+      "disposition": "retained_guidance_implemented",
+      "evidence": [
+        "docs/FRONTEND-GUIDANCE.md",
+        "docs/verification/modern-web-guidance-2026-12-02.json",
+        "package.json"
+      ],
+      "scopeIds": [],
+      "notes": "Pinned development CLI/commands and component boundary retained; no new browser or guidance-tool execution claimed by this doc audit."
+    },
+    {
+      "id": "REQ-44",
+      "summary": "Audit the entire conversation for anything missed",
+      "summaryIsVerbatim": false,
+      "source": "Private project planning record; accepted intent summarized for public traceability",
+      "disposition": "completed_bounded_audit",
+      "evidence": [
+        "docs/CONVERSATION-AUDIT.md",
+        "docs/WORKFLOW-CONTRACTS.md",
+        "docs/verification/conversation-audit-2026-12-02.json"
+      ],
+      "scopeIds": [],
+      "notes": "Visible requests, recovered excerpts, plan, archive and pinned-ledger continuity reviewed; unseen assistant replies are an explicit limit."
+    }
+  ],
+  "publicExportNote": "Project-only summaries and accepted requirements are public. Original private dialogue, attachment bytes, conversation identifiers and Library identifiers are excluded; source hashes are in docs/SOURCE-PROVENANCE.md. This is the historical 44-request audit, not the live backlog. The project license was subsequently approved as GPL-3.0-or-later during public setup on 2026-12-02; see decision D22 and ADR 0006."
+}

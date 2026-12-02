@@ -1,0 +1,100 @@
+{
+  "format": "rabbitden-conversation-audit-verification",
+  "version": 1,
+  "recordedDate": "2026-12-02",
+  "baselineCommit": "489eab628dfc32532ce7a76a280b18f1e4f1d10d",
+  "changeBoundary": "Documentation, provenance and traceability only; application code, lockfiles and dependencies unchanged.",
+  "freshOfficialCrawlPerformed": false,
+  "applicationTestsAdded": false,
+  "applicationTestSuiteRerun": false,
+  "nativeOrBrowserQualificationPerformed": false,
+  "checks": [
+    {
+      "name": "maintained_document_links",
+      "command": "node scripts/check-docs.mjs",
+      "status": "passed",
+      "checkedTargets": 299,
+      "note": "Local path existence; historical research is preserved unchanged and excluded. Does not check remote URLs or all fragments."
+    },
+    {
+      "name": "request_scope_continuity_integrity",
+      "status": "passed",
+      "requests": 44,
+      "requestEvidenceReferences": 112,
+      "uniqueScopeRows": 93,
+      "workflowContracts": 8,
+      "historicalRaEntries": 132,
+      "note": "All IDs, local evidence paths, source ledger order/blob identities, and scope/workflow mappings checked."
+    },
+    {
+      "name": "source_provenance",
+      "status": "passed",
+      "archives": [
+        {
+          "source": "docs/research/prototype",
+          "fileCount": 27,
+          "bytes": 729428,
+          "hashesMatch": true
+        },
+        {
+          "source": "private conversation excerpts",
+          "fileCount": 3,
+          "bytes": 34135,
+          "hashesMatch": true,
+          "includedInPublicSnapshot": false,
+          "publicProvenance": "docs/SOURCE-PROVENANCE.md"
+        },
+        {
+          "source": "private planning attachment",
+          "fileCount": 1,
+          "bytes": 92091,
+          "lines": 1352,
+          "hashesMatch": true,
+          "includedInPublicSnapshot": false,
+          "publicProvenance": "docs/SOURCE-PROVENANCE.md"
+        }
+      ],
+      "note": "Original SHA-256/byte counts match; recovered copies also compared directly to their materialized originals."
+    },
+    {
+      "name": "change_boundary",
+      "status": "passed",
+      "changedTrackedFiles": 13,
+      "newFiles": 10,
+      "applicationChanges": false,
+      "dependencyChanges": false
+    },
+    {
+      "name": "diff_hygiene",
+      "status": "passed_for_maintained_changes",
+      "verbatimArchiveWhitespaceFindings": 36,
+      "fullStagedCheckExitCode": 2,
+      "note": "The full staged diff reports original whitespace in the three byte-preserved conversation excerpts. Their bytes/hashes are verified unchanged. Maintained documentation/JSON pass the scoped whitespace check. No global Git setting or quality policy was changed.",
+      "commandSummary": "Historical staged diff whitespace check, excluding the private verbatim conversation archive."
+    },
+    {
+      "name": "corrected_contract_command",
+      "command": "cargo run --locked -p rabbitden-core --features bindings --example export_contracts -- --check",
+      "status": "passed",
+      "exitCode": 0,
+      "output": "Rust/TypeScript contracts match.",
+      "environmentNote": "Initial shell attempt exited 127 because cargo was not on PATH. Re-ran with the existing Rust toolchain on PATH; no tool installation or dependency change.",
+      "nonmutating": true
+    }
+  ],
+  "independentReview": {
+    "player": "93 unique scope rows verified; counts/spoiler/RomM/readiness semantics approved. Suggested guide journal/status/finish preservation added.",
+    "creatorCompanion": "Workflow contracts and maintained integration changes approved within documentation-continuity scope.",
+    "architecture": "Roadmap, dynamic maintenance, conditional release/feed and contributor command changes approved. Final audit report and traceability/source-map counts and claims independently reviewed; no consequential defects found."
+  },
+  "overall": "passed_with_explicit_scope_limits",
+  "notCertified": [
+    "A complete transcript of every earlier assistant response",
+    "Current official RA policies or all current website content",
+    "Fresh competitor or naming clearance",
+    "New native functionality, browser-story execution or platform certification",
+    "Application-wide security or performance",
+    "Completion of F1"
+  ],
+  "publicExportNote": "Historical verification from the private pre-publication source. Private dialogue and planning attachment are excluded from this public snapshot; public source hashes are in docs/SOURCE-PROVENANCE.md. Counts and results below describe the original audit and were not rerun by the publication cleanup."
+}

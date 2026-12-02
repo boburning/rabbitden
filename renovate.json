@@ -1,0 +1,86 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "enabledManagers": [
+    "npm",
+    "cargo",
+    "rust-toolchain",
+    "nodenv"
+  ],
+  "automerge": false,
+  "prConcurrentLimit": 3,
+  "prHourlyLimit": 1,
+  "packageRules": [
+    {
+      "description": "Updates stay reviewable until real platform checks qualify automerge.",
+      "matchPackageNames": [
+        "*"
+      ],
+      "automerge": false
+    },
+    {
+      "matchManagers": [
+        "npm"
+      ],
+      "rangeStrategy": "pin"
+    },
+    {
+      "groupName": "Specta command bindings",
+      "matchManagers": [
+        "cargo"
+      ],
+      "matchPackageNames": [
+        "specta",
+        "specta-typescript",
+        "specta-serde",
+        "tauri-specta"
+      ],
+      "rangeStrategy": "pin"
+    },
+    {
+      "groupName": "Tauri platform integration",
+      "matchPackageNames": [
+        "tauri",
+        "tauri-build",
+        "tauri-plugin-*",
+        "@tauri-apps/**"
+      ]
+    },
+    {
+      "groupName": "Vite+ toolchain",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchPackageNames": [
+        "vite-plus",
+        "@voidzero-dev/**",
+        "vite",
+        "vitest",
+        "@vitest/**",
+        "@vitejs/**",
+        "oxlint",
+        "oxfmt",
+        "typescript"
+      ]
+    },
+    {
+      "groupName": "Storybook component environment",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchPackageNames": [
+        "storybook",
+        "@storybook/**"
+      ]
+    },
+    {
+      "groupName": "TanStack routing",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchPackageNames": [
+        "@tanstack/react-router",
+        "@tanstack/router-*"
+      ]
+    }
+  ]
+}

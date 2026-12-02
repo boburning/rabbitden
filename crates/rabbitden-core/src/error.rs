@@ -1,0 +1,75 @@
+use std::path::PathBuf;
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+/// Stable machine-readable application failures shared by CLI and native IPC.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[serde(rename_all = "snake_case")]
+pub enum ErrorCode {
+    DataDirectoryUnavailable,
+    InvalidRoot,
+    UnsupportedPath,
+    FilesystemError,
+    DatabaseError,
+    MigrationError,
+    InvalidStoredData,
+    ScanTaskError,
+}
+
+impl std::fmt::Display for ErrorCode {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::DataDirectoryUnavailable => "data_directory_unavailable",
+            Self::InvalidRoot => "invalid_root",
+            Self::UnsupportedPath => "unsupported_path",
+            Self::FilesystemError => "filesystem_error",
+            Self::DatabaseError => "database_error",
+            Self::MigrationError => "migration_error",
+            Self::InvalidStoredData => "invalid_stored_data",
+            Self::ScanTaskError => "scan_task_error",
+        })
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("Cannot determine your application data directory; pass --data-dir explicitly")]
+    DataDirectoryUnavailable,
+    #[error("The scan root must be an existing directory: {0}")]
+    InvalidRoot(PathBuf),
+    #[error("This path cannot be represented as UTF-8 and was not indexed: {0:?}")]
+    UnsupportedPath(PathBuf),
+    #[error("Cannot access {path}: {source}")]
+    Io {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("The local library database could not complete the operation: {0}")]
+    Database(#[from] sqlx::Error),
+    #[error("The local library database could not apply its migrations: {0}")]
+    Migration(#[from] sqlx::migrate::MigrateError),
+    #[error("Stored scan metadata could not be read: {0}")]
+    Serialization(#[from] serde_json::Error),
+    #[error("The local library contains an unsupported value: {0}")]
+    InvalidStoredValue(String),
+    #[error("The filesystem scan could not finish: {0}")]
+    ScanTask(#[from] tokio::task::JoinError),
+}
+
+impl Error {
+    /// Stable classification for CLI JSON and future native diagnostics.
+    pub fn code(&self) -> ErrorCode {
+        match self {
+            Self::DataDirectoryUnavailable => ErrorCode::DataDirectoryUnavailable,
+            Self::InvalidRoot(_) => ErrorCode::InvalidRoot,
+            Self::UnsupportedPath(_) => ErrorCode::UnsupportedPath,
+            Self::Io { .. } => ErrorCode::FilesystemError,
+            Self::Database(_) => ErrorCode::DatabaseError,
+            Self::Migration(_) => ErrorCode::MigrationError,
+            Self::Serialization(_) | Self::InvalidStoredValue(_) => ErrorCode::InvalidStoredData,
+            Self::ScanTask(_) => ErrorCode::ScanTaskError,
+        }
+    }
+}

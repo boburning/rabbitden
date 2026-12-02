@@ -1,0 +1,144 @@
+{
+  "schemaVersion": 1,
+  "capturedOn": "2026-12-02",
+  "sourceCommit": "32cffdea331302570df415fc1fb95d39a089d797",
+  "sourceUrl": "https://retroachievements-hub-concept.boburning.chatgpt.site",
+  "scope": "Text documentation only; original bytes retained. No raster artwork, ROMs, binaries, credentials, user data, or source Git history copied.",
+  "files": [
+    {
+      "path": ".impeccable/review/audit-v14/documentation.md",
+      "bytes": 12204,
+      "sha256": "5b45898f4ad9f667497d213d390aaf20e5d182388182d8b068fe23e45a181f40"
+    },
+    {
+      "path": ".impeccable/review/audit-v14/finish-review.md",
+      "bytes": 10039,
+      "sha256": "5b43604f5b4b15fa21ab9851c2e2de66c269bebfac45a2442e511c1cc5e67a34"
+    },
+    {
+      "path": ".impeccable/review/audit-v14/verdict.md",
+      "bytes": 1134,
+      "sha256": "b844a4aa5108b6184c43b593bde407791d7492534bdbf1e22dcf3bd7d1bac158"
+    },
+    {
+      "path": ".impeccable/review/audit-v14/verification.md",
+      "bytes": 5118,
+      "sha256": "23c989cccf63c999f69ad49c67e2a32dd0f3e00a61bb61d9b4c5532fa69507fa"
+    },
+    {
+      "path": "AUDIT-IMPLEMENTATION.md",
+      "bytes": 36667,
+      "sha256": "8925204c31ae746d77660e38d64dfb3ae4b5e2e88573052ec8d53e534f1107b7"
+    },
+    {
+      "path": "CREATOR-STUDIO-RESEARCH.md",
+      "bytes": 34667,
+      "sha256": "275800a60db7ed966465f33a50d40966b5108952057199a75a9bdfc93170a5f9"
+    },
+    {
+      "path": "DESIGN.md",
+      "bytes": 27346,
+      "sha256": "6f680093022bfd7f301e4104949d5eb06af94cf9a7e9ec34a1033f851b22d387"
+    },
+    {
+      "path": "PRODUCT.md",
+      "bytes": 61968,
+      "sha256": "c2becad1a7cb3ee8fefadf392751c83d0d699b6186398c260e65c59de4003d3d"
+    },
+    {
+      "path": "RAOFFLINEPROXY-INTEGRATION.md",
+      "bytes": 24781,
+      "sha256": "5a699d45a5092491478755938402950563c4a85fb8573444f4a5e0bd88bb59a8"
+    },
+    {
+      "path": "README.md",
+      "bytes": 53904,
+      "sha256": "1561f7638e7f0e4f9244fcc91d6063126cd16296bb6d73953eea309ecf467b9f"
+    },
+    {
+      "path": "docs/COMMUNITY-ITERATION-8.md",
+      "bytes": 11836,
+      "sha256": "155ffa369081f976a5762d8a28b0c19a8f52b54ceff8805cdd28e1dadeb54e25"
+    },
+    {
+      "path": "docs/COMMUNITY-RESEARCH-CONTINUITY-8.md",
+      "bytes": 11458,
+      "sha256": "e844adc6e2445d378c780a31acaab2b84416cf22a2cab767638d3ab786248a12"
+    },
+    {
+      "path": "docs/COMMUNITY-RESEARCH-PLAYERS-8.md",
+      "bytes": 13019,
+      "sha256": "4e85f735f2745bcce41671729bb06adb9fb5114d47ec2b77052fbd79f1a16d84"
+    },
+    {
+      "path": "docs/COMPANION-INTEGRATION-9.md",
+      "bytes": 15100,
+      "sha256": "6962b50517dfacbcdf46095fc7f350a638c370b42382caded3c20c70faa5bd17"
+    },
+    {
+      "path": "docs/COMPANION-ITERATION-9.md",
+      "bytes": 18717,
+      "sha256": "be43fdcb0e87d7c57dac8adb5038ca7324e2a9a67cda95b8092d6be2e3c9fdc3"
+    },
+    {
+      "path": "docs/CONNECTED-WORKSPACES-ITERATION-7.md",
+      "bytes": 10566,
+      "sha256": "cbd701e2b14f6c02129505b906e4d1dc1dc76bdbca0cffecf8ced7e4b0f7879b"
+    },
+    {
+      "path": "docs/DOCUMENTATION-ITERATION-6.md",
+      "bytes": 13417,
+      "sha256": "d7ecea7ff349aeee91bfeb12355ff6b1c45251547cbdc81a9c2f9a37b83a3365"
+    },
+    {
+      "path": "docs/ITERATION-13-DESIGN-COMPARISON.md",
+      "bytes": 21134,
+      "sha256": "3d1a70724811cef21dea183c9cbe03ae398f6adf4dab877e5ace245338544019"
+    },
+    {
+      "path": "docs/ITERATION-13-DISCOVERY.md",
+      "bytes": 3504,
+      "sha256": "1a3d5c154dc945ddcce0c56d402a87d26e887f0736369c4cd316e94c7e352c74"
+    },
+    {
+      "path": "docs/ITERATION-13-HISTORY.md",
+      "bytes": 3890,
+      "sha256": "237762150c4224ccdfd9fcd971fffd7452f0495110e626e69fba6099345cd570"
+    },
+    {
+      "path": "docs/ITERATION-13-LIBRARY.md",
+      "bytes": 5411,
+      "sha256": "4cfab589ed10365131663e5f71ef4d73b3e24b9166bbffe899d4647228a2f943"
+    },
+    {
+      "path": "docs/PLAY-HUB-ITERATION-10.md",
+      "bytes": 21009,
+      "sha256": "e848e5c66bc611b5be7d5e966b01917d4117c0db8b7526024db8ea8cdb2c527b"
+    },
+    {
+      "path": "docs/PROTOTYPE-ITERATION-11.md",
+      "bytes": 3934,
+      "sha256": "82604c742f1e2ca9206fd4d8b9caf151d6624f0b43492bf3225f8e6b69e65d1a"
+    },
+    {
+      "path": "docs/PROTOTYPE-ITERATION-12.md",
+      "bytes": 12592,
+      "sha256": "4eb71c879a8486c1a978eb96b9b8b5d95b8961f7956060e8621d112fb2e1ea60"
+    },
+    {
+      "path": "docs/PROTOTYPE-ITERATION-13.md",
+      "bytes": 6571,
+      "sha256": "9610a81873beb1b538b36ca578b7cf40e506d5db2c9bc78b9cfb04eaf18d1b41"
+    },
+    {
+      "path": "docs/RA-DOCUMENTATION-COVERAGE.json",
+      "bytes": 273993,
+      "sha256": "9fad9933d8af86426ede92c20338d306f2639700d8e7aab130afb8e339eb9538"
+    },
+    {
+      "path": "native-companion/README.md",
+      "bytes": 15449,
+      "sha256": "079889a4f5088d3b38530f4831bc439a2d8f4a6c82a0a79b3ff232fd714363f5"
+    }
+  ]
+}

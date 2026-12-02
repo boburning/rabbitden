@@ -1,0 +1,38 @@
+name: Implementation or change
+description: Define a cohesive capability, improvement, investigation, or decision.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        GitHub Issues and the RAbbitDen Project own live work. Link existing scope IDs and workflow contracts instead of duplicating the full plan. Group reusable capability work; do not create one issue per game.
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Problem and intended outcome
+      description: State the user or contributor outcome and why this work is needed.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope and retained contracts
+      description: Relevant PRODUCT-SCOPE IDs, WF clauses, architectural owners, and conditional boundaries.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria and evidence
+      description: Observable success, meaningful failure/recovery cases, platform boundaries, and whole-population accounting where relevant. Include dynamic refresh and scale criteria when the capability depends on them.
+    validations:
+      required: true
+  - type: textarea
+    id: dependencies
+    attributes:
+      label: Dependencies and blockers
+      description: Link prerequisite issues and explain what remains needed; use Ready only when those dependencies are satisfied.
+  - type: textarea
+    id: sources
+    attributes:
+      label: Sources and implementation notes
+      description: Current primary-source links, relevant code, existing evidence, and any unresolved decision. Do not treat a prototype result as native qualification.

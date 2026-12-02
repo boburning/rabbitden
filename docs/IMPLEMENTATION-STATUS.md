@@ -1,0 +1,143 @@
+# Implementation status — bootstrap 0.1.0
+
+Recorded 2026-12-02. Product: **RAbbitDen**. CLI: **RADen**, invoked as **`raden`**. The earlier `rden` name is superseded; no old alias ships. Current inventory is **F0 preparatory implementation**, not a complete launcher release or completion of the original F1 production-foundation milestone.
+
+## Public source and live backlog
+
+The owner authorized the public [boburning/rabbitden repository](https://github.com/boburning/rabbitden) and [RAbbitDen Project](https://github.com/users/boburning/projects/2). [Issues](https://github.com/boburning/rabbitden/issues) now own the live backlog, dependencies, blockers, and delivery status. This document preserves the dated bootstrap evidence and its limits; public setup does not rerun the checks below or complete any native product capability.
+
+The public source is a reviewed snapshot of the existing foundation and conversation audit. Accepted decisions, all 93 scope entries, workflow contracts, and verification history remain; raw private dialogue and internal account identifiers are excluded. See [source provenance](SOURCE-PROVENANCE.md). The owner approved **GPL-3.0-or-later** on 2026-12-02; [ADR 0006](architecture/decisions/0006-project-license.md), LICENSE, and first-party package metadata record the grant. Release signing/package identity remains pending. No hosted CI, bot activation, paid service, or release is claimed by this source-publication record.
+
+## Whole-conversation continuity pass
+
+The [conversation audit](CONVERSATION-AUDIT.md) now covers the 44 visible user requests, complete attached planning text, three recovered excerpts, archived prototype research and all 132 entries of its historical official-doc ledger. It restores a dedicated player-testing workflow and detailed player/Creator/companion/travel/collection contracts, preserves conditional RomM/live-data follow-ons, and fixes roadmap ordering and the core generation command. The scope inventory now has **93 rows**. These are documentation/traceability corrections, not newly implemented native features or a fresh crawl of the RA website.
+
+The audit adds no application code, dependencies or services. Its own [verification record](verification/conversation-audit-2026-12-02.json) distinguishes documentation/source-integrity checks from the earlier runtime/build evidence below. Existing F0/F1, browser-story, native/platform and scaling limitations remain in force.
+
+## Authoritative-plan reconciliation
+
+The private planning attachment revealed additional concrete omissions. [PLANNING-ADHERENCE.md](PLANNING-ADHERENCE.md) maps every original requirement category to code/evidence or unfinished work; [source provenance](SOURCE-PROVENANCE.md) retains its digest. The earlier plain-Vite tooling exception and later timing assigned to some initial tools were incorrect interpretations. The selected foundation tools and behaviors now have corrective implementation. The recorded **`npm run check` portable aggregate, native generation/drift/MockRuntime/full compilation, and desktop/narrow browser reviews passed**. The configured dependency-policy gate passed with visible warnings documented below.
+
+The official Vite+ 1.8.0 migration, file-based Router, offline-capable local Query, shared shadcn/Base UI controls, and typed full-app Storybook scenarios are implemented. Vite+ formatting/type-aware lint/strict checks, six meaningful frontend tests, the app build, and the Storybook static build pass. Storybook browser execution is **blocked**: its attempted run executed zero stories because Chromium was unavailable and the official browser download returned HTTP 403. The [Modern Web Guidance policy](FRONTEND-GUIDANCE.md) and semantic table/progress changes are also implemented; native-engine qualification remains separate.
+
+Specta result-object errors and the central application-error/transport boundary are implemented; regenerated native bindings and two MockRuntime tests pass. Normal core/CLI dependencies exclude Specta/Tauri. Corrected SQLx/CLI 0.9.1 with SQLite binding 0.39.1 and Jiff 1.1.0 passes checked-query/offline preparation, fresh offline compilation, schema-drift rejection, six core/two CLI tests, Clippy, and native compilation. The initial SQLite vulnerability and app Chrono advisory are gone from the checked graph. The final `pin-project-lite` 0.2.19 update removes the yanked-package warning; cargo-deny passes its configured policy with one paste-maintenance warning and 17 duplicate-version groups. Renovate configuration validation passed without activating a bot.
+
+Fallow import/call/cycle rules pass, and a deliberate forbidden-native-import probe was correctly rejected. Current health analysis still reports 18 advisory threshold findings. These are separate outcomes; the architecture gate does not make the codebase complexity-free.
+
+The current portable aggregate and desktop preview have been rechecked after reconciliation. Historical review results remain scoped to the changes they inspected. Real native application automation, the command-event example, Android storage/handoff, other desktop native paths, and the original index/patch/emulator/reprocessing loop remain incomplete early acceptance.
+
+## Dependency alignment and verification
+
+The first scaffold used `ts-rs` and omitted Query/Router/Base UI seams. A first correction added them, but the authoritative attachment required more precise behavior and initial tooling. The [dependency register](DEPENDENCIES.md) now distinguishes implemented corrections, incomplete early acceptance, and genuine feature-time dependencies. Vite+ is the selected toolchain; its correction is not an optional future migration.
+
+The standalone Specta exporter and native tauri-specta exporter have compiled and run successfully, and their drift checks pass. The native exporter generates `packages/contracts/src/native.ts` from the same `command_builder` registry used for Tauri dispatch; frontend wrappers call these generated bindings. The compatible published Specta/tauri-specta `rc.25` and exporter `0.0.12` cohort is exactly pinned.
+
+The portable aggregate, native compilation/IPC, and desktop/narrow browser reviews pass after the authoritative-plan corrections and final `pin-project-lite` lock update. MockRuntime does not exercise an actual native window, WebView bridge, folder dialog, or OS permissions.
+
+## Delivered source and exercised behavior
+
+| Area | Current state | Verification boundary |
+| --- | --- | --- |
+| Shared core | Framework-independent Rust library; SQLite through SQLx; tracked initial migration; atomic scan snapshots/history. | Core workflow tests and independent CLI smoke exercised on Linux. |
+| File inventory | Read-only recursive regular-file scan, streaming SHA-256, content rehash on every scan, changed/unchanged counts, retained missing-file history, explicit read issues. | Original bytes preserved; same-size/mtime content changes detected; normal symlinks and the inventory database/journals excluded. |
+| Compatibility | Every current file is `not_checked`. | No RA identity adapter, account/API call, game match, or compatibility certification exists yet. |
+| CLI | `raden scan PATH`, `raden library`, `raden doctor`; global `--json` and `--data-dir`; full-name `rabbitden` binary shares implementation. | Compiled and exercised across processes; explicit success/error/usage/partial-scan exits. |
+| Contracts | Specta domain types and tauri-specta native command bindings; frontend calls generated wrappers. | Both exporters and nonmutating drift checks passed; strict frontend type checking passed. |
+| Frontend | Vite+, offline-capable local Query, file-based Router, shared shadcn/Base UI controls, first-run empty state, filters/details, retained scans/issues, and truthful roadmap. | Formatting/type-aware lint/types, six application-contract tests, app build, Storybook static build, and current desktop/narrow browser reviews pass. Storybook browser tests remain blocked. |
+| Browser preview | Starts empty; explicit temporary sample exploration; samples never write into the real database. | No native folder access, local-service probing, account request, or simulated compatibility success. |
+| Native shell | Tauri 2 commands, narrow dialog capability, local CSP, shared core-owned data directory, lazy database initialization/retry, desktop icons. | Full native Rust `cargo check` and two MockRuntime IPC tests passed. Real window/WebView/dialog/permission and package execution remain unverified. |
+| Project documentation | Decision register, dependency/adherence matrix, 93-row scope, workflow contracts, roadmap, six ADRs, dynamic integration/scale contracts, development guide, implementation map. | Maintained link and audit-integrity evidence are recorded separately; scope rows are not shipped-feature claims. |
+| Research preservation | 27 original prototype text files, 729,428 bytes, plus provenance and archive guide; includes 132-document historical RA coverage ledger. | All archived file hashes match prototype commit `32cffdea331302570df415fc1fb95d39a089d797`. |
+
+## Portable verification
+
+The implementation has six meaningful core workflow tests and two CLI integration tests. They cover source preservation/persistence, rehash correctness, missing/reappearing files, self-database exclusion, invalid roots/corrupt or newer schemas without reset, symlinks and incomplete scans, JSON command behavior, and the full-name binary.
+
+An independent CLI smoke used temporary first-party synthetic files and a separate data directory. It exercised read-only doctor, two-file scan, unchanged rescan, same-length content mutation, missing history, process-to-process persistence, `not_checked` identity, and structured invalid-root errors. No user ROMs or private files were needed.
+
+The root verification entry point, **`npm run check`, passed on the current corrected source** on 2026-12-02, after the application lock moved from `pin-project-lite` 0.2.18 to 0.2.19:
+
+| Check | Recorded result |
+| --- | --- |
+| Rust formatting | `cargo fmt --all -- --check` passed. |
+| SQLx schema/offline metadata | `db:check` passed against the tracked migrations and ten metadata records. |
+| Core and CLI behavior | `cargo test --locked` passed: six core workflow tests and two CLI integration tests. |
+| Rust lint | `cargo clippy --locked --all-targets -- -D warnings` passed. |
+| Generated core contracts | Specta Rust-to-TypeScript contract drift check passed without modifying generated output. |
+| Frontend formatting/lint/types | Vite+ formatting, type-aware lint, and strict checking passed. |
+| Frontend application contracts | Six meaningful Vitest checks passed. |
+| Frontend architecture | Fallow import/call/cycle gate passed. |
+| Frontend production build | Vite+ production build passed. |
+| Maintained documentation | 202 local documentation links resolved in the aggregate run; the final documentation follow-up passed with 210 links. |
+
+The independent CLI smoke passed before dependency alignment; the current aggregate reran the six core and two CLI tests afterward. The new frontend tests cover offline local operations, failed-scan evidence refresh, and the generated native client's success/application-error/transport-error paths. See [the verification record](verification/2026-12-02-bootstrap.json) for the machine-readable result. Native platform checks are separate; passing the portable command does not certify them.
+
+## Native compilation and IPC verification
+
+The host initially lacked Linux GUI development packages. A task-local SDK built from official Debian GTK/WebKit development packages matched the installed runtime without changing host system packages. A C include/link/run smoke passed before Rust verification.
+
+| Check | Recorded result |
+| --- | --- |
+| Full native shell compilation | `cargo check --locked -p rabbitden-desktop` passed with the SDK. |
+| Native command generation | `npm run contracts:native` compiled real Tauri dependencies and ran the MockRuntime exporter successfully. |
+| Native command drift | `npm run check:native-contracts` passed against the committed generated output. |
+| Native command behavior | `npm run test:native` passed two meaningful MockRuntime IPC tests. |
+
+The final native drift check, two IPC tests, and full runtime compile all passed after the application lock update. The IPC tests dispatch through the registered `get_capabilities`, `get_library`, and `scan_library` commands, including the `rootPath` argument and preservation of source bytes. They confirm a typed `kind: application`/`filesystem_error` result and successful lazy-initialization retry after a storage failure. These tests exercise the command registry and real core/storage code through Tauri's test runtime. They do not exercise an actual WebView, native dialog, desktop permissions, packaging, or Android.
+
+## Independent review
+
+A reviewer inspected the shared core/CLI, migrations, native shell, contracts, and frontend state. Three concrete findings were addressed:
+
+- Persisted incomplete-scan warnings now restore on startup/refresh, with a retained details entry after dismissal.
+- Selected file details are scoped to the displayed filtered entries.
+- Native SQLite initialization is lazy so storage/migration failures reach the frontend and failed initialization can retry, instead of terminating before the error view loads.
+
+The reviewer confirmed these source changes. A final consequential review after dependency alignment also found no blocking issue within its scope: Specta command registration/arguments/errors, Query client keys/invalidation/reload, native/fixture isolation, restored partial-scan evidence, route filters/selection, Base UI integration, and narrow permissions. Source review does not replace real native-window execution or erase the advisory complexity findings below.
+
+## Browser review
+
+The current corrected desktop browser preview passed first-run empty state, explicit sample exploration, file details, search clearing a filtered-out selection, and file-based route navigation with browser Back restoring the search query. Restarting the development server after the toolchain migration resolved a stale blank preview. No application error was observed in the current reviewed state.
+
+Current **390 × 844** review passed empty and populated layouts without horizontal clipping. The semantic table retains File/Availability columns, places size under the file, and exposes a named keyboard-focusable overflow region. DOM measurements found equal client/scroll widths for the document and table region. The Base UI Sheet aligned after its transition, initially focused its close control, wrapped Shift+Tab to the last navigation link and Tab back to the close control, and returned focus to the navigation trigger after Escape dismissal completed. The temporary iframe harness was removed.
+
+These checks exercise the web preview and its temporary sample data. They do not verify native folder access, the real WebView IPC bridge, emulator integration, or Android execution.
+
+## Fallow analysis and remaining cleanup
+
+[The preserved current Fallow 3.52.0 health report](verification/fallow-2026-12-02.json) analyzed **55 files and 152 functions**, with **18 functions above its default thresholds**. The tool classified three findings as critical, five as high, and ten as moderate. The strongest direct complexity findings are `App` (cyclomatic 22, cognitive 35) and `LibraryView` (cyclomatic 13, cognitive 20). The [earlier pre-reconciliation snapshot](verification/fallow-2026-12-02-pre-reconciliation.json) remains available as history.
+
+This is **an executed advisory analysis with remaining findings**, not a clean health pass. Many findings depend on the tool's estimated-coverage CRAP score, including inferred test reachability; no measured frontend coverage was supplied, so those scores do not prove actual test coverage or a functional failure. The concrete complexity hotspots remain cleanup targets before expanding those workspaces. No thresholds were suppressed to manufacture a pass, and no extra test suite was added merely to improve a metric.
+
+The separate `check:architecture` gate passed its import/call/cycle rules with zero detected cycles. A [deliberate forbidden-native-import probe](verification/fallow-boundary-negative-2026-12-02.json) failed the gate as intended and was removed. This verifies enforcement rather than relying on an empty positive result alone.
+
+## SQLx and dependency-policy correction
+
+The [SQLx evidence record](verification/sqlx-2026-12-02.json) covers ten real checked-query metadata records, positive preparation/checking, explicit `SQLX_OFFLINE=true` compilation with a fresh core compile observed, and an intentional schema rename rejected without changing either original or copied metadata. The new timestamp implementation preserves existing UTC RFC3339 values with nine fractional digits.
+
+The SQLx CLI is provisioned from unchanged official source using the repository's reviewed tool lock; [development setup](DEVELOPMENT.md#sqlx-checked-queries-and-offline-metadata) records checksums and commands. The [final CLI installation/migration smoke](verification/sqlx-cli-2026-12-02.json) passed after its own `pin-project-lite` update to 0.2.19. Its upstream Chrono maintenance advisory is a disclosed development-tool issue, separate from the application graph.
+
+The [final dependency-policy evidence](verification/dependency-policy-2026-12-02.json) records cargo-deny 0.22.2 exiting zero with **18 warnings**: unmaintained paste from the published Specta binding cohort and 17 duplicate-version groups. No advisory is ignored; maintenance findings remain warnings while vulnerabilities, unsoundness, source, and license errors remain blocking. No yanked-package or security/license/source error was reported by the final configured check. This is a configured policy pass, not a warning-free dependency graph or redistribution approval. The project license was pending during that run and was subsequently approved as GPL-3.0-or-later during public setup; this does not relabel the old dependency check as a new execution.
+
+## Current limits
+
+- No official RA hashing/game matching, account authentication, progress refresh, award submission, emulator install/login/launch, patch application, save mutation, native observer migration, proxy process, or Creator Studio backend has shipped.
+- The core collects file metadata in memory and returns complete snapshots. Pagination, streamed results, cancellable jobs, progress events, and measured large-library throughput are next foundation work. The 64 KiB read buffer is an I/O chunk, not a file-size cap.
+- Files are fully rehashed; unchanged size/mtime does not bypass content reads. Scans acquire a database writer transaction so another process may receive a contention timeout rather than corrupting state.
+- Incomplete scans keep older unseen observations rather than claiming absence. Per-entry freshness/scan provenance will be expanded before compatibility results depend on it.
+- Normal traversal skips symlinks. Adversarial replacement of ancestor directories during scanning is not hardened; Windows file identity currently relies on length/time instead of native file IDs.
+- Non-UTF-8 paths return explicit issues instead of storing a lossy identity. The JSON-number contract reports sizes it cannot represent exactly rather than rounding.
+- Native compilation, generated binding drift, and MockRuntime IPC passed. Real native-window/WebView/folder-dialog/permission behavior and packaged execution remain unverified. Windows/macOS/Android runtime verification is also pending; browser review is not Android qualification.
+- The original bootstrap was local. The public repository and GitHub backlog were subsequently authorized; hosted CI, signed installers, public release packages, and paid services remain outside the evidence recorded here.
+- The GPL-3.0-or-later project grant is settled in [ADR 0006](architecture/decisions/0006-project-license.md); actual bundled-artifact, signing, and distribution qualification remains open.
+
+## Next implementation slice
+
+1. Complete the original early native/event proofs: real desktop window/WebView and automation, dialogs/permissions, data-directory parity, failure/retry/restart, a meaningful generated event, and the Android storage/Rust/handoff/re-entry path. Linux compile success does not qualify the other operating systems.
+2. Introduce paginated SQL inventory and a core-owned durable scan job with bounded/checkpointed work, progress/cancellation/retry, and restart recovery, retaining atomic and incomplete-scan semantics.
+3. Add the official system index and bounded rcheevos identification with authoritative matching data, system-aware fixtures, and source/freshness records. Do not relabel generic SHA-256 as an RA hash. Connect automatic patch discovery and the first verified RetroArch route rather than treating inventory as a finished launcher.
+4. Prove the original dynamic/player milestone: change an upstream fixture and reprocess affected records without per-game edits; account for the entire requested collection; preserve user choices and recovery evidence; complete actual content handoff, observation, and progress. Portable Studio can advance in parallel within its permitted-source contract.
+
+The [full roadmap](ROADMAP.md) retains all player, creator, offline, guide, collection, save, and platform work beyond this first slice.
+
+The [dynamic/scaling adherence matrix](DEPENDENCIES.md#dynamic-and-scaling-adherence-audit) is a required adoption checklist before broader integrations. Current full snapshots and synchronous scans are not the final scaling architecture; remote manifests, signed snapshot activation, dependency invalidation, cache/import jobs, and download/event coordination remain unimplemented.

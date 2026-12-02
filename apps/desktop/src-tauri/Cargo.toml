@@ -1,0 +1,44 @@
+[package]
+name = "rabbitden-desktop"
+version = "0.1.0"
+edition = "2024"
+license.workspace = true
+publish = false
+
+[lib]
+name = "rabbitden_desktop"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[features]
+default = ["desktop-runtime"]
+desktop-runtime = ["tauri/wry", "tauri/compression", "tauri/common-controls-v6", "tauri/dynamic-acl", "tauri/x11", "tauri/dbus", "dep:tauri-plugin-dialog"]
+bindings = ["tauri/test"]
+
+[[bin]]
+name = "rabbitden-desktop"
+path = "src/main.rs"
+required-features = ["desktop-runtime"]
+
+[[example]]
+name = "export_bindings"
+required-features = ["bindings"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+rabbitden-core = { path = "../../../crates/rabbitden-core", features = ["bindings"] }
+serde = { workspace = true }
+tokio = { workspace = true }
+tauri = { version = "=2.13.0", default-features = false }
+tauri-plugin-dialog = { version = "2", optional = true }
+specta.workspace = true
+specta-typescript.workspace = true
+tauri-specta.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

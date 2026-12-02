@@ -1,0 +1,30 @@
+{
+  "upstream": "shadcn/ui",
+  "registryStyle": "base-nova",
+  "retrievedAt": "2026-12-02",
+  "licenseFile": "LICENSE.shadcn",
+  "foundation": "@base-ui/react@1.9.0",
+  "customization": "Repository-owned adaptations preserve Base UI behavior and shadcn component/variant composition. Utility classes are mapped to the existing RAbbitDen token styles; imports and icons use the local utility and Lucide. Unused sheet header/footer and native-select optgroup exports are omitted. Review registry changes instead of overwriting local source.",
+  "sources": [
+    {
+      "component": "button",
+      "url": "https://ui.shadcn.com/r/styles/base-nova/button.json",
+      "sha256": "9ba7e870178813f0552b818a913a2792fb500c779e36395740b4973e3025d427"
+    },
+    {
+      "component": "input",
+      "url": "https://ui.shadcn.com/r/styles/base-nova/input.json",
+      "sha256": "bbad1bba130ac9750a61844eeb8f043e8a710846e07689fa85398b80a46c2741"
+    },
+    {
+      "component": "sheet",
+      "url": "https://ui.shadcn.com/r/styles/base-nova/sheet.json",
+      "sha256": "72b36d92af7fcbc9bd2d1d4ef0cbc65f4fc8178f7bb2bedaf657460f15011cf4"
+    },
+    {
+      "component": "native-select",
+      "url": "https://ui.shadcn.com/r/styles/base-nova/native-select.json",
+      "sha256": "743d128b09f67c1921e3c302e778834639e5be92c454205cabfb61eed34b4ff1"
+    }
+  ]
+}

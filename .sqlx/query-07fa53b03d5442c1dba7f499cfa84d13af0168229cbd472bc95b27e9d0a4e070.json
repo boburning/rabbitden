@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO library_roots (id, path, added_at) VALUES (?, ?, ?) ON CONFLICT(id) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "07fa53b03d5442c1dba7f499cfa84d13af0168229cbd472bc95b27e9d0a4e070"
+}

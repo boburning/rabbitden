@@ -1,0 +1,30 @@
+[package]
+name = "raden-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "RAbbitDen local library command-line interface"
+default-run = "raden"
+
+[[bin]]
+name = "raden"
+path = "src/main.rs"
+
+[[bin]]
+name = "rabbitden"
+path = "src/bin/rabbitden.rs"
+
+[dependencies]
+clap.workspace = true
+rabbitden-core = { path = "../rabbitden-core" }
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

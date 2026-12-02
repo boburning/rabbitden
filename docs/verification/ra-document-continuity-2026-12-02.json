@@ -1,0 +1,2666 @@
+{
+  "format": "rabbitden-historical-ra-source-continuity",
+  "version": 1,
+  "auditedDate": "2026-12-02",
+  "sourceLedger": "docs/research/prototype/docs/RA-DOCUMENTATION-COVERAGE.json",
+  "sourceLedgerSha256": "9fad9933d8af86426ede92c20338d306f2639700d8e7aab130afb8e339eb9538",
+  "sourceCommit": "6baeb57192906fcb18e84c7fae398dbfca0ff86d",
+  "entryCount": 132,
+  "freshOfficialCrawlPerformed": false,
+  "reviewBoundary": "Reviewed all 132 historical ledger entries and associated retained scope; did not re-fetch or reread 132 current official full-text pages. Historical remaining_gaps describe pre-iteration-6 state and are not automatically current defects or accepted new features.",
+  "records": [
+    {
+      "index": 1,
+      "path": "docs/.wip/Docs-To-Do-List.md",
+      "sourceUrl": "https://github.com/RetroAchievements/docs/blob/6baeb57192906fcb18e84c7fae398dbfca0ff86d/docs/.wip/Docs-To-Do-List.md",
+      "sourceBlobSha": "94f779f8e4a21298de47b0a0b40a164c69436ca3",
+      "disposition": "wip_reference_only",
+      "scopeIds": [
+        "DOC-01",
+        "DOC-02"
+      ],
+      "workflowContracts": [],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Preserve historical/WIP status; do not enforce draft prose as current policy or create a feature from a task list."
+    },
+    {
+      "index": 2,
+      "path": "docs/.wip/WIP---Dev-Tips---Code-Notes-En-Masse.md",
+      "sourceUrl": "https://github.com/RetroAchievements/docs/blob/6baeb57192906fcb18e84c7fae398dbfca0ff86d/docs/.wip/WIP---Dev-Tips---Code-Notes-En-Masse.md",
+      "sourceBlobSha": "4f415a0bf9ddf7ee633139c0c0914ce94ff4e80c",
+      "disposition": "wip_reference_only",
+      "scopeIds": [
+        "DOC-01",
+        "DOC-02"
+      ],
+      "workflowContracts": [],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Preserve historical/WIP status; do not enforce draft prose as current policy or create a feature from a task list."
+    },
+    {
+      "index": 3,
+      "path": "docs/.wip/WIP-CoC-FAQ.md",
+      "sourceUrl": "https://github.com/RetroAchievements/docs/blob/6baeb57192906fcb18e84c7fae398dbfca0ff86d/docs/.wip/WIP-CoC-FAQ.md",
+      "sourceBlobSha": "b552876be0123724dde77e721269df2ea3711533",
+      "disposition": "wip_reference_only",
+      "scopeIds": [
+        "DOC-01",
+        "DOC-02"
+      ],
+      "workflowContracts": [],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Preserve historical/WIP status; do not enforce draft prose as current policy or create a feature from a task list."
+    },
+    {
+      "index": 4,
+      "path": "docs/.wip/WIP-Content-Guidelines.md",
+      "sourceUrl": "https://github.com/RetroAchievements/docs/blob/6baeb57192906fcb18e84c7fae398dbfca0ff86d/docs/.wip/WIP-Content-Guidelines.md",
+      "sourceBlobSha": "f36842d337193b21d1b97019076ed3addff8b172",
+      "disposition": "wip_reference_only",
+      "scopeIds": [
+        "DOC-01",
+        "DOC-02"
+      ],
+      "workflowContracts": [],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Preserve historical/WIP status; do not enforce draft prose as current policy or create a feature from a task list."
+    },
+    {
+      "index": 5,
+      "path": "docs/.wip/WIP-Overview.md",
+      "sourceUrl": "https://github.com/RetroAchievements/docs/blob/6baeb57192906fcb18e84c7fae398dbfca0ff86d/docs/.wip/WIP-Overview.md",
+      "sourceBlobSha": "faf7c92ffbfc357d94af736a91c9e665ac5ae700",
+      "disposition": "wip_reference_only",
+      "scopeIds": [
+        "DOC-01",
+        "DOC-02"
+      ],
+      "workflowContracts": [],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Preserve historical/WIP status; do not enforce draft prose as current policy or create a feature from a task list."
+    },
+    {
+      "index": 6,
+      "path": "docs/.wip/WIP-User-Code-of-Conduct.md",
+      "sourceUrl": "https://github.com/RetroAchievements/docs/blob/6baeb57192906fcb18e84c7fae398dbfca0ff86d/docs/.wip/WIP-User-Code-of-Conduct.md",
+      "sourceBlobSha": "1e91a959d56a5c7eea7586d28473df9505f962ca",
+      "disposition": "wip_reference_only",
+      "scopeIds": [
+        "DOC-01",
+        "DOC-02"
+      ],
+      "workflowContracts": [],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Preserve historical/WIP status; do not enforce draft prose as current policy or create a feature from a task list."
+    },
+    {
+      "index": 7,
+      "path": "docs/.wip/WIP-‐-How-Does-RetroAchievements-Work.md",
+      "sourceUrl": "https://github.com/RetroAchievements/docs/blob/6baeb57192906fcb18e84c7fae398dbfca0ff86d/docs/.wip/WIP-%E2%80%90-How-Does-RetroAchievements-Work.md",
+      "sourceBlobSha": "2c85ca27832f0db5223341a1cf7d6674e384f014",
+      "disposition": "wip_reference_only",
+      "scopeIds": [
+        "DOC-01",
+        "DOC-02"
+      ],
+      "workflowContracts": [],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Preserve historical/WIP status; do not enforce draft prose as current policy or create a feature from a task list."
+    },
+    {
+      "index": 8,
+      "path": "docs/developer-docs/achievement-design.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/achievement-design.html",
+      "sourceBlobSha": "1803d7c5b8c8913d00833e2a7c822a5114e83ef3",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-03",
+        "STU-05"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 9,
+      "path": "docs/developer-docs/achievement-development-overview.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/achievement-development-overview.html",
+      "sourceBlobSha": "d9918ddab301686a7cd79d9687f6f8fdfc59c0a5",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-19",
+        "STU-01"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 10,
+      "path": "docs/developer-docs/achievement-scoring.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/achievement-scoring.html",
+      "sourceBlobSha": "55dc1af43b06959924214edff8c9a6e5859886c4",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-03",
+        "STU-05"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 11,
+      "path": "docs/developer-docs/achievement-templates.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/achievement-templates.html",
+      "sourceBlobSha": "178a64dfdf3a885cc3470b07d9bbf66835d4061f",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-07",
+        "STU-19"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 12,
+      "path": "docs/developer-docs/alt-groups.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/alt-groups.html",
+      "sourceBlobSha": "6b6ebe858073ea8c3c16ca4e967228ff12c74a79",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-07",
+        "STU-09",
+        "STU-19"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 13,
+      "path": "docs/developer-docs/am-i-ready-for-review.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/am-i-ready-for-review.html",
+      "sourceBlobSha": "af25ac2973c7a9805b900ca25e346941cba3bc95",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-13"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 14,
+      "path": "docs/developer-docs/badge-and-icon-creation.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/badge-and-icon-creation.html",
+      "sourceBlobSha": "3e92b0edae7f46cebaaeccc5e243b708a8793e65",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-17"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 15,
+      "path": "docs/developer-docs/bitcount-size.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/bitcount-size.html",
+      "sourceBlobSha": "c1a02d02610f53cb3e53667c02a4e62a666694fe",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-07",
+        "STU-19"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 16,
+      "path": "docs/developer-docs/condition-syntax.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/condition-syntax.html",
+      "sourceBlobSha": "247b7acbd1a42f0f3e140b08d54b64a568f076bb",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-07"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 17,
+      "path": "docs/developer-docs/console-specific-tips.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/console-specific-tips.html",
+      "sourceBlobSha": "940d413c14dd0e857d3789b0f8be872ca87b78b4",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-08",
+        "STU-09",
+        "STU-19"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 18,
+      "path": "docs/developer-docs/delta-values.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/delta-values.html",
+      "sourceBlobSha": "4c447b43f700259d04fab194b9a39dd19183992b",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-07",
+        "STU-09",
+        "STU-19"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 19,
+      "path": "docs/developer-docs/developer-welcome.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/developer-welcome.html",
+      "sourceBlobSha": "adcd7bbd5c967118c10bf20267c523beea6f6e68",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-04",
+        "STU-13",
+        "STU-14",
+        "STU-19"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 20,
+      "path": "docs/developer-docs/devjam.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/devjam.html",
+      "sourceBlobSha": "1cf9a14c95ad7f1367d5e1d4ec46894fc6b424e1",
+      "disposition": "dated_event_or_role_reference",
+      "scopeIds": [
+        "DOC-01",
+        "STU-04",
+        "STU-13"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Historical DevJam/DevQuest context and handoffs remain reference material; no live eligibility feed, automatic credit, or new event-coordinator product is implied."
+    },
+    {
+      "index": 21,
+      "path": "docs/developer-docs/devjam/1-sg1000.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/devjam/1-sg1000.html",
+      "sourceBlobSha": "bc015217678c68c6a6dab6ac4e90369ec96eedda",
+      "disposition": "dated_event_or_role_reference",
+      "scopeIds": [
+        "DOC-01",
+        "STU-04",
+        "STU-13"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Historical DevJam/DevQuest context and handoffs remain reference material; no live eligibility feed, automatic credit, or new event-coordinator product is implied."
+    },
+    {
+      "index": 22,
+      "path": "docs/developer-docs/devjam/10-mastersystem-gamegear.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/devjam/10-mastersystem-gamegear.html",
+      "sourceBlobSha": "05537418f2d928c47938fc522fe7a2ed6fbc8180",
+      "disposition": "dated_event_or_role_reference",
+      "scopeIds": [
+        "DOC-01",
+        "STU-04",
+        "STU-13"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Historical DevJam/DevQuest context and handoffs remain reference material; no live eligibility feed, automatic credit, or new event-coordinator product is implied."
+    },
+    {
+      "index": 23,
+      "path": "docs/developer-docs/devjam/11-fds.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/devjam/11-fds.html",
+      "sourceBlobSha": "49d3698aee9ff8501e4b171fb1b92e8f90ca1b86",
+      "disposition": "dated_event_or_role_reference",
+      "scopeIds": [
+        "DOC-01",
+        "STU-04",
+        "STU-13"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Historical DevJam/DevQuest context and handoffs remain reference material; no live eligibility feed, automatic credit, or new event-coordinator product is implied."
+    },
+    {
+      "index": 24,
+      "path": "docs/developer-docs/devjam/12-catch-up-vol1.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/devjam/12-catch-up-vol1.html",
+      "sourceBlobSha": "a7d0bf1db2d57aed6f5f040c9cfa83f045bc2d32",
+      "disposition": "dated_event_or_role_reference",
+      "scopeIds": [
+        "DOC-01",
+        "STU-04",
+        "STU-13"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Historical DevJam/DevQuest context and handoffs remain reference material; no live eligibility feed, automatic credit, or new event-coordinator product is implied."
+    },
+    {
+      "index": 25,
+      "path": "docs/developer-docs/devjam/2-saturn.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/devjam/2-saturn.html",
+      "sourceBlobSha": "c05d0c7bdd59a47e082d57366b4eab8cbb6c7f8f",
+      "disposition": "dated_event_or_role_reference",
+      "scopeIds": [
+        "DOC-01",
+        "STU-04",
+        "STU-13"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Historical DevJam/DevQuest context and handoffs remain reference material; no live eligibility feed, automatic credit, or new event-coordinator product is implied."
+    },
+    {
+      "index": 26,
+      "path": "docs/developer-docs/devjam/3-pce.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/devjam/3-pce.html",
+      "sourceBlobSha": "040e5bb25ede84376954dfabd9b31d086f862922",
+      "disposition": "dated_event_or_role_reference",
+      "scopeIds": [
+        "DOC-01",
+        "STU-04",
+        "STU-13"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Historical DevJam/DevQuest context and handoffs remain reference material; no live eligibility feed, automatic credit, or new event-coordinator product is implied."
+    },
+    {
+      "index": 27,
+      "path": "docs/developer-docs/devjam/4-arcade.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/devjam/4-arcade.html",
+      "sourceBlobSha": "3d3ffac77026a274e263cd20ac7e4b509fc65d27",
+      "disposition": "dated_event_or_role_reference",
+      "scopeIds": [
+        "DOC-01",
+        "STU-04",
+        "STU-13"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Historical DevJam/DevQuest context and handoffs remain reference material; no live eligibility feed, automatic credit, or new event-coordinator product is implied."
+    },
+    {
+      "index": 28,
+      "path": "docs/developer-docs/devjam/5-pc88.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/devjam/5-pc88.html",
+      "sourceBlobSha": "81fa383091a58b38b9386dab823e6f61e4a88daf",
+      "disposition": "dated_event_or_role_reference",
+      "scopeIds": [
+        "DOC-01",
+        "STU-04",
+        "STU-13"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Historical DevJam/DevQuest context and handoffs remain reference material; no live eligibility feed, automatic credit, or new event-coordinator product is implied."
+    },
+    {
+      "index": 29,
+      "path": "docs/developer-docs/devjam/6-appleii.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/devjam/6-appleii.html",
+      "sourceBlobSha": "3a683fe5eb7c3ec13dba664131c204d6335d1f6a",
+      "disposition": "dated_event_or_role_reference",
+      "scopeIds": [
+        "DOC-01",
+        "STU-04",
+        "STU-13"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Historical DevJam/DevQuest context and handoffs remain reference material; no live eligibility feed, automatic credit, or new event-coordinator product is implied."
+    },
+    {
+      "index": 30,
+      "path": "docs/developer-docs/devjam/7-segacd-32x.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/devjam/7-segacd-32x.html",
+      "sourceBlobSha": "57662c6610288f401c439901d058ca26f449cfa4",
+      "disposition": "dated_event_or_role_reference",
+      "scopeIds": [
+        "DOC-01",
+        "STU-04",
+        "STU-13"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Historical DevJam/DevQuest context and handoffs remain reference material; no live eligibility feed, automatic credit, or new event-coordinator product is implied."
+    },
+    {
+      "index": 31,
+      "path": "docs/developer-docs/devjam/8-msx.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/devjam/8-msx.html",
+      "sourceBlobSha": "7f754c0dc5ea1c935c08e3bd032124f7b8771fa1",
+      "disposition": "dated_event_or_role_reference",
+      "scopeIds": [
+        "DOC-01",
+        "STU-04",
+        "STU-13"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Historical DevJam/DevQuest context and handoffs remain reference material; no live eligibility feed, automatic credit, or new event-coordinator product is implied."
+    },
+    {
+      "index": 32,
+      "path": "docs/developer-docs/devjam/9-catch-up.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/devjam/9-catch-up.html",
+      "sourceBlobSha": "3a9c9acf5726e8e662206c943e03287ff2b3dad0",
+      "disposition": "dated_event_or_role_reference",
+      "scopeIds": [
+        "DOC-01",
+        "STU-04",
+        "STU-13"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Historical DevJam/DevQuest context and handoffs remain reference material; no live eligibility feed, automatic credit, or new event-coordinator product is implied."
+    },
+    {
+      "index": 33,
+      "path": "docs/developer-docs/devquests.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/devquests.html",
+      "sourceBlobSha": "c666d0ce943926f408bf068a2feb5af3ee46491a",
+      "disposition": "dated_event_or_role_reference",
+      "scopeIds": [
+        "DOC-01",
+        "STU-04",
+        "STU-13"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Historical DevJam/DevQuest context and handoffs remain reference material; no live eligibility feed, automatic credit, or new event-coordinator product is implied."
+    },
+    {
+      "index": 34,
+      "path": "docs/developer-docs/difficulty-scale-and-balance.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/difficulty-scale-and-balance.html",
+      "sourceBlobSha": "f61c0ddabd15fabcc106a39207f914d64bbd4db5",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-03",
+        "STU-05"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 35,
+      "path": "docs/developer-docs/emulator-hotkeys-for-developers.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/emulator-hotkeys-for-developers.html",
+      "sourceBlobSha": "da3bd5f67a0bf8c96c9a95d2a85063b9b9c603ce",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-12",
+        "STU-19"
+      ],
+      "workflowContracts": [
+        "WF-05",
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 36,
+      "path": "docs/developer-docs/emulator-setup-for-developers.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/emulator-setup-for-developers.html",
+      "sourceBlobSha": "d409d932261196df4c0f1c436a9d562bab6939e8",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-12",
+        "STU-19"
+      ],
+      "workflowContracts": [
+        "WF-05",
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 37,
+      "path": "docs/developer-docs/flags/addaddress.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/flags/addaddress.html",
+      "sourceBlobSha": "7091c4c2ba5e5348aaef8dafea245fd2734d8592",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-07",
+        "STU-09",
+        "STU-19"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 38,
+      "path": "docs/developer-docs/flags/addhits-subhits.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/flags/addhits-subhits.html",
+      "sourceBlobSha": "18de1884404ead032bac5865cfa99d513c1f262c",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-07",
+        "STU-09",
+        "STU-19"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 39,
+      "path": "docs/developer-docs/flags/addsource.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/flags/addsource.html",
+      "sourceBlobSha": "1b1e214ea5b0edc82533289020832a5138a355a2",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-07",
+        "STU-09",
+        "STU-19"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 40,
+      "path": "docs/developer-docs/flags/andnext-ornext.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/flags/andnext-ornext.html",
+      "sourceBlobSha": "f7d83b463200a3a92a727102fabe8590dfff0a3b",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-07",
+        "STU-09",
+        "STU-19"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 41,
+      "path": "docs/developer-docs/flags/measured.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/flags/measured.html",
+      "sourceBlobSha": "534181aa92e5272021c9079167b8c4c54d1c8747",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-07",
+        "STU-09",
+        "STU-19"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 42,
+      "path": "docs/developer-docs/flags/pauseif.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/flags/pauseif.html",
+      "sourceBlobSha": "5dca2ff862b8ebb5ca9c54ebcf781b2063b1aa81",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-07",
+        "STU-09",
+        "STU-19"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 43,
+      "path": "docs/developer-docs/flags/remember.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/flags/remember.html",
+      "sourceBlobSha": "d9b8561c58f8d45e9a6971faa931b5cff79254c7",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-07",
+        "STU-09",
+        "STU-19"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 44,
+      "path": "docs/developer-docs/flags/resetif.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/flags/resetif.html",
+      "sourceBlobSha": "9355cb5b27e0797814cfaf316068cc7656d17a08",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-07",
+        "STU-09",
+        "STU-19"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 45,
+      "path": "docs/developer-docs/flags/resetnextif.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/flags/resetnextif.html",
+      "sourceBlobSha": "3ac5a5fa533e075e9e5abbebf1743f4850d62f83",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-07",
+        "STU-09",
+        "STU-19"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 46,
+      "path": "docs/developer-docs/flags/subsource.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/flags/subsource.html",
+      "sourceBlobSha": "8e976125f42bef553f3f10d1896797a6e023a93a",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-07",
+        "STU-09",
+        "STU-19"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 47,
+      "path": "docs/developer-docs/flags/trigger.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/flags/trigger.html",
+      "sourceBlobSha": "e2f8ace4ef547e8cd6442e4b82d6c09d457ea272",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-07",
+        "STU-09",
+        "STU-19"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 48,
+      "path": "docs/developer-docs/game-identification.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/game-identification.html",
+      "sourceBlobSha": "c8aed8f6256623be39366167b51b0ca6a78e11d6",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "LIB-02",
+        "RUN-01"
+      ],
+      "workflowContracts": [
+        "WF-03"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 49,
+      "path": "docs/developer-docs/getting-started-as-an-achievement-developer.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/getting-started-as-an-achievement-developer.html",
+      "sourceBlobSha": "34cfec7a364e30291189995695d5f9cb79b242e2",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-07",
+        "STU-08",
+        "STU-19"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 50,
+      "path": "docs/developer-docs/hit-counts.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/hit-counts.html",
+      "sourceBlobSha": "9f9f02742360ef0ffc0d2e092e06269ba92909e4",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-07",
+        "STU-09"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 51,
+      "path": "docs/developer-docs/how-to-become-an-achievement-developer.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/how-to-become-an-achievement-developer.html",
+      "sourceBlobSha": "57f6b5b8bb11819a58464e7c64594cc624702558",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-04",
+        "STU-19"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 52,
+      "path": "docs/developer-docs/index.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/",
+      "sourceBlobSha": "e2c2e0f96dd17dc6d181fbfd01830b711fc01724",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "DOC-01",
+        "STU-19"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 53,
+      "path": "docs/developer-docs/jr-dev-rules.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/jr-dev-rules.html",
+      "sourceBlobSha": "f158fda79e40f4d49dacf5008e91ba6b68c60ab0",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-04",
+        "STU-13",
+        "STU-19"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 54,
+      "path": "docs/developer-docs/leaderboards.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/leaderboards.html",
+      "sourceBlobSha": "e75cf020988ab2ec53ff3b74a1d9daad6cfe5c4c",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-11"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 55,
+      "path": "docs/developer-docs/libretro-core-support.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/libretro-core-support.html",
+      "sourceBlobSha": "bebe2c583af7cc4f5c4d872bb4a77b72c7e8c941",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "RUN-04",
+        "STU-12"
+      ],
+      "workflowContracts": [
+        "WF-05",
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 56,
+      "path": "docs/developer-docs/memory-inspector.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/memory-inspector.html",
+      "sourceBlobSha": "9da6b4c376e03289b9ff4da22a1227d52eb1b030",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-08"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 57,
+      "path": "docs/developer-docs/minimum-required-versions-for-logic-features.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/minimum-required-versions-for-logic-features.html",
+      "sourceBlobSha": "9ad1459cc92162cdff43ff814b088f877ebd5aae",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-07",
+        "STU-19"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 58,
+      "path": "docs/developer-docs/prior-values.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/prior-values.html",
+      "sourceBlobSha": "10ad57f97924468c610319104813751d701a56c4",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-07",
+        "STU-09"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 59,
+      "path": "docs/developer-docs/ratools.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/ratools.html",
+      "sourceBlobSha": "d34b8f67d7eca40bffbd031ba1abc055792fdc28",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-06",
+        "STU-07",
+        "STU-19"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 60,
+      "path": "docs/developer-docs/real-examples.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/real-examples.html",
+      "sourceBlobSha": "3ea7f425bbd20b2ff7be7ef3541d82f5d103f75c",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-07",
+        "STU-09",
+        "STU-19"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 61,
+      "path": "docs/developer-docs/real-examples/circumvent-the-problem-of-a-counter-incrementing-twice-in-the-same-frame.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/real-examples/circumvent-the-problem-of-a-counter-incrementing-twice-in-the-same-frame.html",
+      "sourceBlobSha": "e215523ce1bc0f971b170ed23b4e1748143ffe4e",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-07",
+        "STU-09",
+        "STU-19"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 62,
+      "path": "docs/developer-docs/real-examples/creating-a-timer-with-reset-if-hits-based-on-the-speed-of-the-game.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/real-examples/creating-a-timer-with-reset-if-hits-based-on-the-speed-of-the-game.html",
+      "sourceBlobSha": "20dac6c416c9d94b35de5dc53204a7dcee51f45f",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-07",
+        "STU-09",
+        "STU-19"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 63,
+      "path": "docs/developer-docs/real-examples/using-add-source-and-deltas-for-collectibles-and-similar-achievements.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/real-examples/using-add-source-and-deltas-for-collectibles-and-similar-achievements.html",
+      "sourceBlobSha": "7c45545f8a19bdb742f8a60fcaa9ed8931daafc3",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-07",
+        "STU-09",
+        "STU-19"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 64,
+      "path": "docs/developer-docs/real-examples/using-delta-values-and-hit-counts-to-detect-an-increment.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/real-examples/using-delta-values-and-hit-counts-to-detect-an-increment.html",
+      "sourceBlobSha": "3b7f3d7dec0defe1bbfb2cc5a1386a5f60128a77",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-07",
+        "STU-09",
+        "STU-19"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 65,
+      "path": "docs/developer-docs/real-examples/using-hit-counts-as-a-timer.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/real-examples/using-hit-counts-as-a-timer.html",
+      "sourceBlobSha": "12dcdcc59bf9e08ea1463c78f67594ea5336c91a",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-07",
+        "STU-09",
+        "STU-19"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 66,
+      "path": "docs/developer-docs/recall.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/recall.html",
+      "sourceBlobSha": "ca8c5dad1f666a61c3165fc17863a86b9547d2e8",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-07",
+        "STU-09",
+        "STU-19"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 67,
+      "path": "docs/developer-docs/retraining.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/retraining.html",
+      "sourceBlobSha": "a33830b139cb82115961c9b43ac0ac5f5646d7d9",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-04",
+        "STU-13",
+        "STU-19"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 68,
+      "path": "docs/developer-docs/rich-presence.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/rich-presence.html",
+      "sourceBlobSha": "fbf2e9ed31c6839bf73528c6f3b08c82b57308d8",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-10"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 69,
+      "path": "docs/developer-docs/rollouts.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/rollouts.html",
+      "sourceBlobSha": "1106502d875749a44e8fcfe752d476c8ee45912a",
+      "disposition": "dated_event_or_role_reference",
+      "scopeIds": [
+        "DOC-01",
+        "STU-04",
+        "STU-13"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Rollout sign-offs and source context inform official handoff; historical pending dates do not certify platform support or require a new rollout coordinator."
+    },
+    {
+      "index": 70,
+      "path": "docs/developer-docs/save-and-password-protection.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/save-and-password-protection.html",
+      "sourceBlobSha": "892f55b91c153c50eb8f1a089915933ad03274b0",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-09",
+        "STU-15"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 71,
+      "path": "docs/developer-docs/tips-and-tricks.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/tips-and-tricks.html",
+      "sourceBlobSha": "239fb57c3e68fe42db5446e167b7c649207c37a2",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-08",
+        "STU-09",
+        "STU-19"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 72,
+      "path": "docs/developer-docs/unsupported-emulators-and-cores.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/unsupported-emulators-and-cores.html",
+      "sourceBlobSha": "ad5c22526602e25a0d2babf3c063c3d9c33054a5",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "RUN-04"
+      ],
+      "workflowContracts": [],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 73,
+      "path": "docs/developer-docs/value-definition.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/value-definition.html",
+      "sourceBlobSha": "1235b95a223e2f431e8a475097aa166b8a37bcd3",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-10",
+        "STU-11"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 74,
+      "path": "docs/developer-docs/why-delta.md",
+      "sourceUrl": "https://docs.retroachievements.org/developer-docs/why-delta.html",
+      "sourceBlobSha": "6dc3379e3ed7ccfbc2233a35a7ffc6f56d9ac76e",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-07",
+        "STU-09"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 75,
+      "path": "docs/general/about-us.md",
+      "sourceUrl": "https://docs.retroachievements.org/general/about-us.html",
+      "sourceBlobSha": "fdad4659342d5e70d101b6bd95da94e87e8e68dd",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "DOC-01",
+        "PLAY-08"
+      ],
+      "workflowContracts": [],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 76,
+      "path": "docs/general/contributing-to-the-docs.md",
+      "sourceUrl": "https://docs.retroachievements.org/general/contributing-to-the-docs.html",
+      "sourceBlobSha": "f8d3429d49123eb23414de9d6aa57c9fe07f75c9",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "DOC-01"
+      ],
+      "workflowContracts": [],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 77,
+      "path": "docs/general/emulator-support-and-issues.md",
+      "sourceUrl": "https://docs.retroachievements.org/general/emulator-support-and-issues.html",
+      "sourceBlobSha": "94fa4d90686a4f14b4ac354944dc085027f3acbf",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "RUN-04",
+        "RUN-09"
+      ],
+      "workflowContracts": [],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 78,
+      "path": "docs/general/events.md",
+      "sourceUrl": "https://docs.retroachievements.org/general/events.html",
+      "sourceBlobSha": "7a83d232f92bb02f11c5fa7945f6eeca8ebaad71",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "COM-08",
+        "DOC-01"
+      ],
+      "workflowContracts": [],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 79,
+      "path": "docs/general/faq.md",
+      "sourceUrl": "https://docs.retroachievements.org/general/faq.html",
+      "sourceBlobSha": "9dfe13e2bd6da88e7a66556cf7d4c9be3b8f28a0",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "PLAY-02",
+        "PLAY-08",
+        "PLAY-09",
+        "PLAY-10",
+        "RUN-07",
+        "DOC-01"
+      ],
+      "workflowContracts": [
+        "WF-05"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 80,
+      "path": "docs/general/glossary.md",
+      "sourceUrl": "https://docs.retroachievements.org/general/glossary.html",
+      "sourceBlobSha": "c3e3bb63462a34cd8d6597e90aab871a954cb6de",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "DOC-01",
+        "PLAY-01",
+        "PLAY-02",
+        "HIST-04"
+      ],
+      "workflowContracts": [],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 81,
+      "path": "docs/general/hardcore-compliance-requirements.md",
+      "sourceUrl": "https://docs.retroachievements.org/general/hardcore-compliance-requirements.html",
+      "sourceBlobSha": "e7576b02c489909f5bbd80d999772158ad7ae0a8",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "RUN-04",
+        "RUN-06",
+        "RUN-07",
+        "UX-01",
+        "OFF-01",
+        "STU-12"
+      ],
+      "workflowContracts": [
+        "WF-03",
+        "WF-05",
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 82,
+      "path": "docs/general/how-ra-works.md",
+      "sourceUrl": "https://docs.retroachievements.org/general/how-ra-works.html",
+      "sourceBlobSha": "0e598bc126b8f3cb1e30760e20c9fd3da4663172",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-07",
+        "STU-10",
+        "STU-11",
+        "DOC-01"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 83,
+      "path": "docs/general/index.md",
+      "sourceUrl": "https://docs.retroachievements.org/general/index.html",
+      "sourceBlobSha": "97efe364ac2b95c2e3b82d5eb0127b19fa434e21",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "DOC-01"
+      ],
+      "workflowContracts": [],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 84,
+      "path": "docs/general/overlay-themes.md",
+      "sourceUrl": "https://docs.retroachievements.org/general/overlay-themes.html",
+      "sourceBlobSha": "c3289b2f67a3abb04b2464285237739485a17b64",
+      "disposition": "external_tool_reference",
+      "scopeIds": [
+        "DOC-01",
+        "UX-01"
+      ],
+      "workflowContracts": [
+        "WF-03",
+        "WF-05"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Native overlay theme gallery is reference material, not a universal theme-import API or committed new theme engine."
+    },
+    {
+      "index": 85,
+      "path": "docs/general/rabot.md",
+      "sourceUrl": "https://docs.retroachievements.org/general/rabot.html",
+      "sourceBlobSha": "70ab54575a5f5cc8936394b48e36d3fb3ae53e4e",
+      "disposition": "external_tool_reference",
+      "scopeIds": [
+        "DOC-01"
+      ],
+      "workflowContracts": [],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Discord/RABot handoff; commands are not invented local commands or RA website APIs."
+    },
+    {
+      "index": 86,
+      "path": "docs/general/setup-guide.md",
+      "sourceUrl": "https://docs.retroachievements.org/general/setup-guide.html",
+      "sourceBlobSha": "20201cae9bbf65a87431c67a842e7bc3753cbe77",
+      "disposition": "wip_reference_only",
+      "scopeIds": [
+        "DOC-01",
+        "RUN-04"
+      ],
+      "workflowContracts": [],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Partially WIP setup page; refresh actual emulator prerequisites instead of inventing configuration contracts."
+    },
+    {
+      "index": 87,
+      "path": "docs/general/standalone-support.md",
+      "sourceUrl": "https://docs.retroachievements.org/general/standalone-support.html",
+      "sourceBlobSha": "4359fb736121f90703ebc992fe0077a98d074251",
+      "disposition": "external_authority_reference",
+      "scopeIds": [
+        "DOC-01"
+      ],
+      "workflowContracts": [],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Standalone game-support proposals remain official/reference material; the launcher is not itself a new standalone game integration."
+    },
+    {
+      "index": 88,
+      "path": "docs/general/teams/devquest-team.md",
+      "sourceUrl": "https://docs.retroachievements.org/general/teams/devquest-team.html",
+      "sourceBlobSha": "d71310369e2f1f167acc370e816a9f3deb216235",
+      "disposition": "external_authority_reference",
+      "scopeIds": [
+        "DOC-01",
+        "STU-04",
+        "STU-13"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Team-administered quest credit/votes/rosters remain source-linked reference, not a local entitlement calculator."
+    },
+    {
+      "index": 89,
+      "path": "docs/general/teams/qa-team.md",
+      "sourceUrl": "https://docs.retroachievements.org/general/teams/qa-team.html",
+      "sourceBlobSha": "efb91bc2cd5d2c7914104cad19afc0cedeedca69",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "DOC-01",
+        "PLAY-08",
+        "STU-15",
+        "STU-16"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 90,
+      "path": "docs/general/tutorials/how-to-configure-obs-studio.md",
+      "sourceUrl": "https://docs.retroachievements.org/general/tutorials/how-to-configure-obs-studio.html",
+      "sourceBlobSha": "0e54caed45d4f72b426a0e759f671078e2bd2734",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "RUN-09",
+        "PLAY-09"
+      ],
+      "workflowContracts": [],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 91,
+      "path": "docs/general/tutorials/how-to-play-subsets.md",
+      "sourceUrl": "https://docs.retroachievements.org/general/tutorials/how-to-play-subsets.html",
+      "sourceBlobSha": "31da6d125c7eea2b2552ec95c2329f92d3ee2f1c",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "RUN-02",
+        "RUN-05"
+      ],
+      "workflowContracts": [
+        "WF-03"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 92,
+      "path": "docs/general/tutorials/multi-disc-games.md",
+      "sourceUrl": "https://docs.retroachievements.org/general/tutorials/multi-disc-games.html",
+      "sourceBlobSha": "58612b5dbc0e93f90ce426506302b69d8be61be9",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "LIB-09",
+        "SAVE-01",
+        "RUN-04"
+      ],
+      "workflowContracts": [],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 93,
+      "path": "docs/general/tutorials/turbo-button.md",
+      "sourceUrl": "https://docs.retroachievements.org/general/tutorials/turbo-button.html",
+      "sourceBlobSha": "1c62bb42648d83d06f65512ff58738d80989f357",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "RUN-09"
+      ],
+      "workflowContracts": [],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 94,
+      "path": "docs/general/tutorials/working-with-dlc-for-the-psp.md",
+      "sourceUrl": "https://docs.retroachievements.org/general/tutorials/working-with-dlc-for-the-psp.html",
+      "sourceBlobSha": "edbbc6ba996fd922a04c38e9ebbd0de4d72838df",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "RUN-09"
+      ],
+      "workflowContracts": [],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 95,
+      "path": "docs/general/useful-links.md",
+      "sourceUrl": "https://docs.retroachievements.org/general/useful-links.html",
+      "sourceBlobSha": "5c5486a61466f09c7a7179dfc02ecb1c3c55fc55",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "DOC-01",
+        "STU-19"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 96,
+      "path": "docs/general/ways-to-contribute.md",
+      "sourceUrl": "https://docs.retroachievements.org/general/ways-to-contribute.html",
+      "sourceBlobSha": "19953088b059bd6a6868814d2c8bd507beff8f08",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "DOC-01",
+        "PLAY-08",
+        "RUN-10",
+        "STU-17"
+      ],
+      "workflowContracts": [
+        "WF-01",
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 97,
+      "path": "docs/guidelines/content/achievement-set-requirements.md",
+      "sourceUrl": "https://docs.retroachievements.org/guidelines/content/achievement-set-requirements.html",
+      "sourceBlobSha": "4feb8ae7bd61f22dcd504af194b07fc7638961d5",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-03",
+        "STU-05",
+        "STU-09",
+        "STU-10",
+        "STU-17"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 98,
+      "path": "docs/guidelines/content/achievement-set-revisions.md",
+      "sourceUrl": "https://docs.retroachievements.org/guidelines/content/achievement-set-revisions.html",
+      "sourceBlobSha": "b656064dd54af033bb8e9d0335399b6db418a6c2",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-05",
+        "STU-13",
+        "STU-15",
+        "STU-16"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 99,
+      "path": "docs/guidelines/content/achievements-for-rom-hacks.md",
+      "sourceUrl": "https://docs.retroachievements.org/guidelines/content/achievements-for-rom-hacks.html",
+      "sourceBlobSha": "a2dc0f53eac856315e5e0861dd0a6415971cd26e",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "LIB-08",
+        "RUN-02",
+        "STU-05"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 100,
+      "path": "docs/guidelines/content/adding-hashes.md",
+      "sourceUrl": "https://docs.retroachievements.org/guidelines/content/adding-hashes.html",
+      "sourceBlobSha": "2f160d8bd3b84fe3be8c73b4e7a42be9339e0f8d",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-05",
+        "STU-08",
+        "STU-09",
+        "RUN-10"
+      ],
+      "workflowContracts": [
+        "WF-01",
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 101,
+      "path": "docs/guidelines/content/badge-and-icon-guidelines.md",
+      "sourceUrl": "https://docs.retroachievements.org/guidelines/content/badge-and-icon-guidelines.html",
+      "sourceBlobSha": "cf78b3c029ecd65467ba2de3b2de7a1fa1c7a682",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-17"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 102,
+      "path": "docs/guidelines/content/code-notes.md",
+      "sourceUrl": "https://docs.retroachievements.org/guidelines/content/code-notes.html",
+      "sourceBlobSha": "0ee69d62f76b1d76403b57dadcc33c6fd2dd9bd1",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-08"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 103,
+      "path": "docs/guidelines/content/editing-leaderboards.md",
+      "sourceUrl": "https://docs.retroachievements.org/guidelines/content/editing-leaderboards.html",
+      "sourceBlobSha": "b0177540eaae746480fffe4bea90174e908305ea",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-11",
+        "STU-15",
+        "STU-16"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 104,
+      "path": "docs/guidelines/content/game-info-and-hub-guidelines.md",
+      "sourceUrl": "https://docs.retroachievements.org/guidelines/content/game-info-and-hub-guidelines.html",
+      "sourceBlobSha": "62d2d688d3cc8443a99232ac0d58ea4e6f01150b",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "LIB-08",
+        "DIS-05",
+        "STU-05",
+        "STU-17"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 105,
+      "path": "docs/guidelines/content/games-with-parallel-releases.md",
+      "sourceUrl": "https://docs.retroachievements.org/guidelines/content/games-with-parallel-releases.html",
+      "sourceBlobSha": "d5aa6604972e7f18146f355abdcccbcb5b964814",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "LIB-08",
+        "STU-05",
+        "STU-13",
+        "STU-18"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 106,
+      "path": "docs/guidelines/content/genre-definitions.md",
+      "sourceUrl": "https://docs.retroachievements.org/guidelines/content/genre-definitions.html",
+      "sourceBlobSha": "8ef8cdef760b7e51eace8950fe2491f6bbc45be0",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "DIS-01",
+        "STU-05",
+        "DOC-01"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 107,
+      "path": "docs/guidelines/content/hash-labels.md",
+      "sourceUrl": "https://docs.retroachievements.org/guidelines/content/hash-labels.html",
+      "sourceBlobSha": "98a9a40d7618492b1f8ab2addd050127d126423b",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-05",
+        "LIB-02",
+        "RUN-02"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 108,
+      "path": "docs/guidelines/content/player-compatibility-testing.md",
+      "sourceUrl": "https://docs.retroachievements.org/guidelines/content/player-compatibility-testing.html",
+      "sourceBlobSha": "d40bd661d57fad95221b4f003cc89cff5e9a4c8b",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "RUN-10"
+      ],
+      "workflowContracts": [
+        "WF-01"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 109,
+      "path": "docs/guidelines/content/progression-and-win-condition-guidelines.md",
+      "sourceUrl": "https://docs.retroachievements.org/guidelines/content/progression-and-win-condition-guidelines.html",
+      "sourceBlobSha": "84699ca07b737a86e5f8ab5540b57184882dce00",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "PLAY-02",
+        "STU-03",
+        "STU-05"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 110,
+      "path": "docs/guidelines/content/screenshot-guidelines.md",
+      "sourceUrl": "https://docs.retroachievements.org/guidelines/content/screenshot-guidelines.html",
+      "sourceBlobSha": "99b299f9d55e4cdd33c30d37e576da5c5aa32953",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-17"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 111,
+      "path": "docs/guidelines/content/set-plagiarism.md",
+      "sourceUrl": "https://docs.retroachievements.org/guidelines/content/set-plagiarism.html",
+      "sourceBlobSha": "bd878c3746cd97bc752f2d0efcbdddb640ffa32e",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-06",
+        "STU-17",
+        "STU-18"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 112,
+      "path": "docs/guidelines/content/subset_design.md",
+      "sourceUrl": "https://docs.retroachievements.org/guidelines/content/subset_design.html",
+      "sourceBlobSha": "56ffc7b5418b7586758fbd08551fe6f9d027812f",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-03",
+        "STU-05"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 113,
+      "path": "docs/guidelines/content/subsets.md",
+      "sourceUrl": "https://docs.retroachievements.org/guidelines/content/subsets.html",
+      "sourceBlobSha": "648a805101db68848d01cc0812ed384a49072b5a",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "RUN-05"
+      ],
+      "workflowContracts": [
+        "WF-03"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 114,
+      "path": "docs/guidelines/content/unwelcome-concepts.md",
+      "sourceUrl": "https://docs.retroachievements.org/guidelines/content/unwelcome-concepts.html",
+      "sourceBlobSha": "d62a598178a8f6eaf98319f5ab80b9ed80b6bed6",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-05"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 115,
+      "path": "docs/guidelines/content/working-with-the-right-rom.md",
+      "sourceUrl": "https://docs.retroachievements.org/guidelines/content/working-with-the-right-rom.html",
+      "sourceBlobSha": "726942f378829cfa3d1218c87655f7bdb63f7a9e",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-05",
+        "STU-09",
+        "LIB-02",
+        "LIB-08",
+        "RUN-02"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 116,
+      "path": "docs/guidelines/content/writing-policy.md",
+      "sourceUrl": "https://docs.retroachievements.org/guidelines/content/writing-policy.html",
+      "sourceBlobSha": "a734e6ddcafce3af04d69958e676421988317f32",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-05",
+        "STU-11",
+        "STU-17"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 117,
+      "path": "docs/guidelines/developers/claims-system.md",
+      "sourceUrl": "https://docs.retroachievements.org/guidelines/developers/claims-system.html",
+      "sourceBlobSha": "bc01be177d1b0980c2dc325c6ff2bf454b29c3a0",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-04",
+        "STU-13"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 118,
+      "path": "docs/guidelines/developers/code-of-conduct.md",
+      "sourceUrl": "https://docs.retroachievements.org/guidelines/developers/code-of-conduct.html",
+      "sourceBlobSha": "3a9ebc5fb27fd53ca9e345a8c798d4e2429f4dd1",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-04",
+        "STU-13",
+        "STU-15",
+        "DOC-01"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 119,
+      "path": "docs/guidelines/developers/credit.md",
+      "sourceUrl": "https://docs.retroachievements.org/guidelines/developers/credit.html",
+      "sourceBlobSha": "0caaf98cded4977394b36f27404c5dde6bcbe130",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-18",
+        "PLAY-03"
+      ],
+      "workflowContracts": [
+        "WF-03",
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 120,
+      "path": "docs/guidelines/developers/handling-tickets.md",
+      "sourceUrl": "https://docs.retroachievements.org/guidelines/developers/handling-tickets.html",
+      "sourceBlobSha": "1c66124cc9ebf4332aa5eae3589c7298aba97545",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-15",
+        "PLAY-08"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 121,
+      "path": "docs/guidelines/developers/maintainership.md",
+      "sourceUrl": "https://docs.retroachievements.org/guidelines/developers/maintainership.html",
+      "sourceBlobSha": "0ab64511eba97de1726de281391c2ca054d37b14",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-16",
+        "STU-18"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 122,
+      "path": "docs/guidelines/developers/refactor-requirements.md",
+      "sourceUrl": "https://docs.retroachievements.org/guidelines/developers/refactor-requirements.html",
+      "sourceBlobSha": "8e60ca0155f4e1a4798a45b29afa2a7de5a6f186",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "STU-16"
+      ],
+      "workflowContracts": [
+        "WF-08"
+      ],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 123,
+      "path": "docs/guidelines/users/code-of-conduct.md",
+      "sourceUrl": "https://docs.retroachievements.org/guidelines/users/code-of-conduct.html",
+      "sourceBlobSha": "0b36aff0a37bf648b82a894dc31eff4f7c3cba49",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "PLAY-08",
+        "PLAY-10",
+        "DOC-01"
+      ],
+      "workflowContracts": [],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 124,
+      "path": "docs/guidelines/users/global-leaderboard-and-achievement-hunting-rules.md",
+      "sourceUrl": "https://docs.retroachievements.org/guidelines/users/global-leaderboard-and-achievement-hunting-rules.html",
+      "sourceBlobSha": "028b8aca23b19fab2a3a5478fa76382731038b31",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "PLAY-01",
+        "PLAY-08",
+        "PLAY-09",
+        "PLAY-10",
+        "RUN-09"
+      ],
+      "workflowContracts": [],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 125,
+      "path": "docs/guidelines/users/retroachievements-manifesto.md",
+      "sourceUrl": "https://docs.retroachievements.org/guidelines/users/retroachievements-manifesto.html",
+      "sourceBlobSha": "cc8a6e7da126f9d32422fb5f42693116ccb560d6",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "DOC-01"
+      ],
+      "workflowContracts": [],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 126,
+      "path": "docs/index.md",
+      "sourceUrl": "https://docs.retroachievements.org/",
+      "sourceBlobSha": "2d00afa7e06881622241d9f40bb706e9279943e0",
+      "disposition": "retained_feature_or_contract",
+      "scopeIds": [
+        "DOC-01"
+      ],
+      "workflowContracts": [],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Current official meaning must be rechecked at implementation; this maps the historical review, not live policy."
+    },
+    {
+      "index": 127,
+      "path": "docs/orphaned/achievement-logic-features.md",
+      "sourceUrl": "https://github.com/RetroAchievements/docs/blob/6baeb57192906fcb18e84c7fae398dbfca0ff86d/docs/orphaned/achievement-logic-features.md",
+      "sourceBlobSha": "7d5404798dd3b551e0130a42c8491a90ca98ff1d",
+      "disposition": "historical_reference_only",
+      "scopeIds": [
+        "DOC-01",
+        "DOC-02"
+      ],
+      "workflowContracts": [],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Orphaned/historical sources retain their status. Prefer current dedicated sources; old download links, support tables and checksum shorthand do not certify current behavior."
+    },
+    {
+      "index": 128,
+      "path": "docs/orphaned/free-games.md",
+      "sourceUrl": "https://github.com/RetroAchievements/docs/blob/6baeb57192906fcb18e84c7fae398dbfca0ff86d/docs/orphaned/free-games.md",
+      "sourceBlobSha": "2b71b6d9b11fa436f6766d32d032c02d3100ed4d",
+      "disposition": "historical_reference_only",
+      "scopeIds": [
+        "DOC-01",
+        "DOC-02"
+      ],
+      "workflowContracts": [],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Orphaned/historical sources retain their status. Prefer current dedicated sources; old download links, support tables and checksum shorthand do not certify current behavior."
+    },
+    {
+      "index": 129,
+      "path": "docs/orphaned/load-state-feature.md",
+      "sourceUrl": "https://github.com/RetroAchievements/docs/blob/6baeb57192906fcb18e84c7fae398dbfca0ff86d/docs/orphaned/load-state-feature.md",
+      "sourceBlobSha": "ec97f98c76f176dc4184dc6c2e9011aa294e3d68",
+      "disposition": "historical_reference_only",
+      "scopeIds": [
+        "DOC-01",
+        "DOC-02"
+      ],
+      "workflowContracts": [],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Orphaned/historical sources retain their status. Prefer current dedicated sources; old download links, support tables and checksum shorthand do not certify current behavior."
+    },
+    {
+      "index": 130,
+      "path": "docs/orphaned/my-game-is-not-loading-achievements.md",
+      "sourceUrl": "https://github.com/RetroAchievements/docs/blob/6baeb57192906fcb18e84c7fae398dbfca0ff86d/docs/orphaned/my-game-is-not-loading-achievements.md",
+      "sourceBlobSha": "dd92950ac97f28c961ed49c75c71a0969ea62e4d",
+      "disposition": "historical_reference_only",
+      "scopeIds": [
+        "DOC-01",
+        "DOC-02"
+      ],
+      "workflowContracts": [],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Orphaned/historical sources retain their status. Prefer current dedicated sources; old download links, support tables and checksum shorthand do not certify current behavior."
+    },
+    {
+      "index": 131,
+      "path": "docs/orphaned/ralibretro.md",
+      "sourceUrl": "https://github.com/RetroAchievements/docs/blob/6baeb57192906fcb18e84c7fae398dbfca0ff86d/docs/orphaned/ralibretro.md",
+      "sourceBlobSha": "4ec0633addf943eb3451bd61d1fcb417bf7fd836",
+      "disposition": "historical_reference_only",
+      "scopeIds": [
+        "DOC-01",
+        "DOC-02"
+      ],
+      "workflowContracts": [],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Orphaned/historical sources retain their status. Prefer current dedicated sources; old download links, support tables and checksum shorthand do not certify current behavior."
+    },
+    {
+      "index": 132,
+      "path": "docs/orphaned/system-x-wen.md",
+      "sourceUrl": "https://github.com/RetroAchievements/docs/blob/6baeb57192906fcb18e84c7fae398dbfca0ff86d/docs/orphaned/system-x-wen.md",
+      "sourceBlobSha": "ca9890d8fb9b8d67253627b16a0725b52d7c97c3",
+      "disposition": "historical_reference_only",
+      "scopeIds": [
+        "DOC-01",
+        "DOC-02"
+      ],
+      "workflowContracts": [],
+      "maintainedEvidence": [
+        "docs/PRODUCT-SCOPE.md",
+        "docs/INTEGRATIONS.md",
+        "docs/WORKFLOW-CONTRACTS.md"
+      ],
+      "notes": "Orphaned/historical sources retain their status. Prefer current dedicated sources; old download links, support tables and checksum shorthand do not certify current behavior."
+    }
+  ]
+}

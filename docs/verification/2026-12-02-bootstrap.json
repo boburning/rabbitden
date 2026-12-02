@@ -1,0 +1,409 @@
+{
+  "recordedDate": "2026-12-02",
+  "product": "RAbbitDen",
+  "cli": "raden",
+  "coreTests": {
+    "passed": 6
+  },
+  "cliTests": {
+    "passed": 2
+  },
+  "independentCliSmoke": "passed before dependency alignment; core and CLI workflow tests reran successfully after alignment",
+  "independentSourceReview": "Bounded source reviews found no blocking issue in their recorded scopes; initial three findings were corrected. This is not native runtime or universal final-code certification.",
+  "independentReviewScope": [
+    "Specta command registry, arguments, and errors",
+    "Query client keys, invalidation, and reload",
+    "native and fixture isolation",
+    "restored partial-scan evidence",
+    "route filters and selected details",
+    "Base UI integration and narrow permissions"
+  ],
+  "portableAggregate": "passed after authoritative-plan corrections and pin-project-lite0.2.19 update",
+  "portableCommand": "npm run check",
+  "portableChecks": [
+    {
+      "name": "Rust formatting",
+      "command": "cargo fmt --all -- --check",
+      "result": "passed"
+    },
+    {
+      "name": "SQLx schema and offline metadata",
+      "command": "npm run db:check",
+      "result": "passed"
+    },
+    {
+      "name": "Core and CLI behavior",
+      "command": "cargo test --locked",
+      "result": "passed",
+      "coreWorkflowTests": 6,
+      "cliIntegrationTests": 2
+    },
+    {
+      "name": "Rust lint",
+      "command": "cargo clippy --locked --all-targets -- -D warnings",
+      "result": "passed"
+    },
+    {
+      "name": "Generated core contracts",
+      "command": "cargo run --locked -p rabbitden-core --features bindings --example export_contracts -- --check",
+      "result": "passed"
+    },
+    {
+      "name": "Vite+ formatting, type-aware lint, and strict checking",
+      "command": "npm run check:frontend",
+      "result": "passed"
+    },
+    {
+      "name": "Frontend application contracts",
+      "command": "npm run test:frontend",
+      "result": "passed",
+      "tests": 6
+    },
+    {
+      "name": "Frontend architecture boundaries",
+      "command": "npm run check:architecture",
+      "result": "passed"
+    },
+    {
+      "name": "Frontend production build",
+      "command": "npm run build",
+      "result": "passed",
+      "chunks": [
+        {
+          "role": "main",
+          "kilobytes": 436.29,
+          "gzipKilobytes": 140.16
+        },
+        {
+          "role": "library",
+          "kilobytes": 18.65,
+          "gzipKilobytes": 6.32
+        },
+        {
+          "role": "roadmap",
+          "kilobytes": 3.14,
+          "gzipKilobytes": 1.34
+        },
+        {
+          "role": "helper",
+          "kilobytes": 11.96,
+          "gzipKilobytes": 4.69
+        },
+        {
+          "role": "shield",
+          "kilobytes": 0.73,
+          "gzipKilobytes": 0.42
+        }
+      ],
+      "cssKilobytes": 29.15,
+      "cssGzipKilobytes": 6.52
+    },
+    {
+      "name": "Maintained documentation links",
+      "command": "node scripts/check-docs.mjs",
+      "result": "passed",
+      "aggregateLinksChecked": 202,
+      "followUpLinksChecked": 210
+    }
+  ],
+  "coreSpectaExporter": "passed",
+  "nativeBindingsExporter": {
+    "result": "passed corrected result-object command registry",
+    "command": "npm run contracts:native",
+    "scope": "Real Tauri dependencies compile; MockRuntime exporter uses the same command_builder registry as native dispatch"
+  },
+  "nativeBindingsDriftCheck": {
+    "result": "passed after final app pin-project-lite0.2.19 update",
+    "command": "npm run check:native-contracts"
+  },
+  "nativeDesktopCompile": {
+    "result": "passed after final app pin-project-lite0.2.19 update",
+    "command": "cargo check --locked -p rabbitden-desktop"
+  },
+  "nativeIpcTests": {
+    "result": "passed after final app pin-project-lite0.2.19 update",
+    "passed": 2,
+    "command": "npm run test:native",
+    "runtime": "Tauri MockRuntime",
+    "checked": [
+      "get_capabilities/get_library/scan_library registered dispatch",
+      "rootPath argument and source-byte preservation",
+      "typed kind=application filesystem_error on storage failure",
+      "lazy initialization retries successfully"
+    ],
+    "boundary": "Does not exercise a real native window, WebView bridge, folder dialog, OS permissions, or packaged application"
+  },
+  "nativeSdkPreparation": "Task-local official Debian GTK/WebKit development SDK; C include/link/run smoke passed; host system packages unchanged",
+  "nativeDesktopRuntime": "Real window/WebView/native folder dialog/OS permission and packaged execution not verified",
+  "windowsRuntime": "not verified",
+  "macosRuntime": "not verified",
+  "androidRuntime": "not implemented or verified",
+  "browserReview": {
+    "desktop": {
+      "result": "passed current corrected source after restarting migrated development server",
+      "viewport": {
+        "width": 1363,
+        "height": 936
+      },
+      "checked": [
+        "first-run empty state",
+        "explicit synthetic sample inventory",
+        "file details",
+        "search clearing filtered-out selected details",
+        "file-based routes and browser Back restoring search"
+      ],
+      "console": "No current application warning or error observed",
+      "applicationConsole": "No application errors observed in current review"
+    },
+    "narrow": {
+      "result": "passed current corrected source",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "surface": "temporary iframe harness",
+      "checked": [
+        "empty and populated layouts",
+        "no horizontal clipping",
+        "File/Availability table semantics retained with size under file",
+        "named keyboard-focusable table region",
+        "Base UI Sheet initial focus on close control",
+        "Shift+Tab to Console last link and Tab return to close control",
+        "Escape after hidden returns focus to Open navigation trigger"
+      ],
+      "layoutEvidence": {
+        "documentClientWidth": 380,
+        "documentScrollWidth": 380,
+        "tableRegionClientWidth": 340,
+        "tableRegionScrollWidth": 340,
+        "sheetBoundsAfterTransition": [
+          0,
+          252
+        ]
+      },
+      "focusEvidence": "DOM-verified",
+      "temporaryHarness": "removed after review"
+    },
+    "scope": "Browser preview and synthetic sample data; not native desktop or Android qualification"
+  },
+  "dependencyAdherence": {
+    "register": "docs/DEPENDENCIES.md",
+    "state": "Selected dependency corrections implemented and portable aggregate passed; original native/event/Android/dynamic workflow acceptance remains incomplete and Storybook browser execution is blocked",
+    "spectaCohort": {
+      "specta": "=2.0.0-rc.25",
+      "tauri-specta": "=2.0.0-rc.25",
+      "specta-typescript": "=0.0.12",
+      "specta-serde": "=0.0.12"
+    },
+    "frontendCohort": {
+      "@tanstack/react-query": "5.108.4",
+      "@tanstack/react-router": "1.170.46",
+      "@base-ui/react": "1.9.0",
+      "vite-plus": "1.8.0",
+      "viteCoreAlias": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
+      "vitest": "5.1.1",
+      "storybook": "11.0.1",
+      "typescriptApi": "npm:@typescript/typescript6@6.0.2"
+    },
+    "viteChoice": "Vite+ selected for initial scaffold; earlier plain-Vite tooling exception was incorrect and is withdrawn",
+    "shadcnScope": "Repository-owned Button/Input/NativeSelect/Sheet controls adapted from official Base UI registry with source provenance and MIT notice; design tokens retained",
+    "dynamicScaleMatrix": "docs/DEPENDENCIES.md#dynamic-and-scaling-adherence-audit",
+    "scaleBoundary": "File bytes stream, but scan metadata/snapshots remain whole-library; durable jobs, remote manifests, cache/invalidation, paged queries, and download/event coordination not implemented",
+    "deferredDevelopmentTools": [
+      "CodeMirror 6 at actual editor implementation",
+      "TanStack Table/Virtual at large-library implementation"
+    ]
+  },
+  "fallow": {
+    "version": "3.52.0",
+    "commandScope": "health analysis",
+    "result": "executed advisory analysis with remaining findings; not a clean pass",
+    "report": "docs/verification/fallow-2026-12-02.json",
+    "reportSha256": "7c125b8fe951082a6fd6c4317057954f704833cb7a3c68ce673611feacddebe7",
+    "filesAnalyzed": 55,
+    "functionsAnalyzed": 152,
+    "functionsAboveDefaultThresholds": 18,
+    "toolSeverityCounts": {
+      "critical": 3,
+      "high": 5,
+      "moderate": 10
+    },
+    "strongestComplexityFindings": [
+      {
+        "function": "App",
+        "cyclomatic": 22,
+        "cognitive": 35
+      },
+      {
+        "function": "LibraryView",
+        "cyclomatic": 13,
+        "cognitive": 20
+      }
+    ],
+    "coverage": "Estimated by tool, including test reachability; no measured frontend coverage supplied. CRAP scores do not establish actual coverage or a functional failure.",
+    "scope": "Current correction-source health analysis; advisory findings remain. Architecture gate and deliberate negative probe passed separately.",
+    "reportSchemaVersion": 13,
+    "previousReport": "docs/verification/fallow-2026-12-02-pre-reconciliation.json"
+  },
+  "remoteRepository": "not created; no authenticated GitHub or repository-creation capability available",
+  "hostedCi": "not configured or claimed",
+  "researchFilesPreserved": 27,
+  "researchBytesPreserved": 729428,
+  "prototypeCommit": "32cffdea331302570df415fc1fb95d39a089d797",
+  "verificationScope": "Current corrected F0 source passed portable aggregate, native generation/drift/MockRuntime/full compilation, configured dependency policy with warnings, and desktop/narrow browser review. Original F1 remains incomplete.",
+  "planningAttachment": {
+    "bytes": 92091,
+    "lines": 1352,
+    "sha256": "8d9cd1e1ef2bb671a6e7d655dcb76c8b18513636516b727ccaf810d3b34aad4b",
+    "audit": "docs/PLANNING-ADHERENCE.md",
+    "originalFoundationStatus": "incomplete; local inventory is preparatory F0",
+    "includedInPublicSnapshot": false,
+    "publicProvenance": "docs/SOURCE-PROVENANCE.md"
+  },
+  "spectaResultCorrection": {
+    "result": "passed native export and two MockRuntime tests",
+    "errorMode": "tagged discriminated application result; typed ErrorCode; central ApplicationError translation; transport failures separate",
+    "normalCliCoreDependencyIsolation": "passed: normal raden-cli dependency tree contains no Specta or Tauri",
+    "eventExample": "not yet proved"
+  },
+  "sqlxOfflineCorrection": {
+    "initialResult": "10 checked query sites; genuine CLI0.8.6 metadata; prepare/check/fresh offline build passed; intentional renamed-column migration correctly failed without metadata mutation",
+    "currentStatus": "passed corrected SQLx cohort",
+    "report": "docs/verification/sqlx-2026-12-02.json",
+    "cohort": {
+      "sqlx": "0.9.1",
+      "sqlxCli": "0.9.1",
+      "libsqlite3-sys": "0.39.1",
+      "jiff": "1.1.0"
+    },
+    "queryMetadataRecords": 10,
+    "prepare": "passed",
+    "check": "passed",
+    "freshOfflineCoreCompilation": "passed with SQLX_OFFLINE=true; fresh core compile observed",
+    "negativeSchemaProbe": "renamed column rejected; original and copied metadata preserved byte-for-byte",
+    "coreTestsPassed": 6,
+    "cliTestsPassed": 2,
+    "clippy": "passed",
+    "nativeCompile": "passed with task-local SDK; no real window",
+    "timestampCompatibility": "UTC RFC3339 with nine fractional digits preserved",
+    "reportScope": "SQLx/Jiff correction before final pin-project-lite update; final dependency policy is recorded separately",
+    "cliFinalProvisioningEvidence": "docs/verification/sqlx-cli-2026-12-02.json",
+    "cliFinalToolLockSha256": "569069b13986d4aad278f237934c5866cc6b36f8181d0f26e0e30968c8066c92"
+  },
+  "dependencyPolicy": {
+    "tool": "cargo-deny 0.22.2",
+    "initialResult": "failed; no advisory ignores added",
+    "findings": [
+      "libsqlite3-sys 0.30.1: RUSTSEC-2026-0459",
+      "chrono 0.4.45: RUSTSEC-2026-0543",
+      "paste: RUSTSEC-2024-0436"
+    ],
+    "currentStatus": "configured gate exited0 after final pin-project-lite0.2.19 with18 visible warnings:paste maintenance1 and17duplicate groups; no yanked warning or reported vulnerability/license/source errors",
+    "postSqlxWarnings": {
+      "unmaintained": [
+        "paste RUSTSEC-2024-0436"
+      ],
+      "duplicateGroups": 17,
+      "yanked": [
+        "pin-project-lite"
+      ],
+      "warningCount": 19,
+      "scope": "Intermediate SQLx/Jiff correction before final pin-project-lite update; superseded by finalReport"
+    },
+    "fixedAppFindings": [
+      "bundled SQLite vulnerability absent after libsqlite3-sys0.39.1",
+      "Chrono maintenance advisory absent from app graph after Jiff replacement"
+    ],
+    "maintenancePolicy": "No advisory ignores; --warn unmaintained keeps maintenance findings visible while vulnerabilities/unsoundness/source/license errors remain blocking",
+    "toolOnlyAdvisory": "SQLx CLI upstream Chrono maintenance advisory disclosed in tooling/sqlx-cli/provisioning.json; separate from app graph",
+    "pinProjectLite": "app and SQLx tool lock updated to0.2.19; final app gate and installed CLI migration smoke passed",
+    "finalReport": "docs/verification/dependency-policy-2026-12-02.json",
+    "finalWarningCount": 18,
+    "finalDuplicateGroups": 17,
+    "finalMaintenanceAdvisories": [
+      "RUSTSEC-2024-0436: paste"
+    ]
+  },
+  "renovateConfiguration": {
+    "validatorVersion": "45.12.1",
+    "result": "passed",
+    "botActivated": false
+  },
+  "frontendCorrection": {
+    "result": "passed Vite+ formatting, type-aware lint, strict type checking, six application-contract tests, and application production build",
+    "checkedCodeFiles": 44,
+    "frontendTestsPassed": 6,
+    "testedBoundaries": [
+      "offline local read/picker/scan",
+      "failed scan refreshes retained evidence",
+      "generated native success",
+      "typed application error",
+      "framework string error",
+      "JavaScript Error transport failure"
+    ],
+    "query": "local operations use networkMode always; remote defaults unchanged",
+    "router": "file-based typed routes and plugin-generated tree",
+    "checker": "Vite+ managed tsrs 7.1.0-beta.tsrs4",
+    "typescriptApi": "exact npm alias @typescript/typescript6 6.0.2 for Storybook compatibility; separate from managed checker",
+    "browserRecheck": "passed current desktop and390x844 narrow preview; native engines remain unqualified"
+  },
+  "storybook": {
+    "version": "11.0.1",
+    "integration": "addon-vitest with Playwright browser provider",
+    "staticBuild": "passed",
+    "fixtureScenarios": [
+      "offline local application",
+      "library read error",
+      "retained partial-scan evidence"
+    ],
+    "browserExecution": "blocked",
+    "storiesExecuted": 0,
+    "blocker": "No usable Chromium executable; official browser download returned HTTP 403",
+    "buildAdvisory": "Storybook development iframe bundle exceeds 500 kB; no product runtime performance claim"
+  },
+  "architectureRules": {
+    "command": "npm run check:architecture",
+    "result": "passed declared import/call/cycle boundaries with zero detected cycles",
+    "negativeProbe": "passed: forbidden native import caused exit1; probe removed",
+    "negativeProbeRecord": "docs/verification/fallow-boundary-negative-2026-12-02.json"
+  },
+  "modernWebGuidance": {
+    "packageVersion": "1.0.3",
+    "register": "docs/FRONTEND-GUIDANCE.md",
+    "commands": [
+      "npm run guidance:search -- <query>",
+      "npm run guidance:read -- <guide-ids>"
+    ],
+    "policy": "Baseline Widely available default with actual WebKit/WebView2/Android WebView qualification; Base UI Sheet retains sole modal interaction ownership",
+    "implementedPatterns": [
+      "named keyboard-focusable table overflow region and caption",
+      "container-responsive table",
+      "labeled native indeterminate progress",
+      "reduced-motion handling"
+    ],
+    "globalSkillInstalled": false,
+    "automaticSkillUpdater": false,
+    "originTrialsEnabled": false,
+    "runtimeAi": false,
+    "evidence": "docs/verification/modern-web-guidance-2026-12-02.json",
+    "localRetrieval": "search and responsive-table/spinner retrieval executed",
+    "heuristicScan": {
+      "findings": 0,
+      "files": 41,
+      "rules": 52,
+      "guides": 38,
+      "coverage": "approximately20% of guidance corpus; not accessibility/performance/compatibility certification"
+    }
+  },
+  "openOriginalFoundationGates": [
+    "real native window/WebView/dialog/permissions and WebdriverIO app automation",
+    "meaningful generated event example",
+    "actual Android storage/Rust identification/emulator handoff/re-entry and16KB compatibility",
+    "Windows/macOS native operations and packaging",
+    "Storybook browser play-test execution and repository-version agent guidance setup",
+    "real system index, automatic patch discovery, emulator integration, changed-upstream reprocessing",
+    "full player/progress/recovery workflow and durable jobs/paged scaling/complete collection accounting"
+  ],
+  "independentReviewScopeNote": "The earlier broad F0 review predates the authoritative-plan corrections. Subsequent SQLx/security/tooling work was reviewed and verified separately; current aggregate/browser/native evidence is recorded by gate.",
+  "publicExportNote": "This is historical bootstrap evidence recorded before public GitHub setup. Private source material is omitted from the public snapshot; see docs/SOURCE-PROVENANCE.md. GitHub now owns live delivery status; historical results are not claims of a new test run."
+}

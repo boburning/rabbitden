@@ -1,0 +1,231 @@
+{
+  "rules": {
+    "boundary-violation": "error",
+    "circular-dependencies": "error"
+  },
+  "boundaries": {
+    "zones": [
+      {
+        "name": "native",
+        "patterns": [
+          "apps/desktop/src/lib/native.ts"
+        ]
+      },
+      {
+        "name": "native-bindings",
+        "patterns": [
+          "packages/contracts/src/native.ts"
+        ]
+      },
+      {
+        "name": "contracts",
+        "patterns": [
+          "packages/contracts/src/index.ts"
+        ]
+      },
+      {
+        "name": "client",
+        "patterns": [
+          "apps/desktop/src/lib/application-client.ts"
+        ]
+      },
+      {
+        "name": "utilities",
+        "patterns": [
+          "apps/desktop/src/lib/{errors,format,library-state,library-search,utils}.ts"
+        ]
+      },
+      {
+        "name": "application",
+        "patterns": [
+          "apps/desktop/src/lib/library-queries.ts",
+          "apps/desktop/src/lib/application-context.tsx",
+          "apps/desktop/src/lib/client-context.tsx",
+          "apps/desktop/src/lib/query-client.ts"
+        ]
+      },
+      {
+        "name": "fixtures",
+        "patterns": [
+          "apps/desktop/src/lib/samples.ts"
+        ]
+      },
+      {
+        "name": "shared-ui",
+        "patterns": [
+          "apps/desktop/src/components/ui/**",
+          "apps/desktop/src/styles.css",
+          "apps/desktop/src/tokens.css"
+        ]
+      },
+      {
+        "name": "features",
+        "patterns": [
+          "apps/desktop/src/components/*.tsx"
+        ]
+      },
+      {
+        "name": "composition",
+        "patterns": [
+          "apps/desktop/src/{App,main,router,routeTree.gen}.tsx",
+          "apps/desktop/src/routeTree.gen.ts",
+          "apps/desktop/src/routes/**",
+          "apps/desktop/src/screens/**",
+          "apps/desktop/index.html"
+        ]
+      },
+      {
+        "name": "scenarios",
+        "patterns": [
+          "apps/desktop/src/scenarios/**"
+        ]
+      }
+    ],
+    "rules": [
+      {
+        "from": "native",
+        "allow": [
+          "native-bindings",
+          "utilities"
+        ],
+        "allowTypeOnly": [
+          "contracts"
+        ]
+      },
+      {
+        "from": "native-bindings",
+        "allow": []
+      },
+      {
+        "from": "contracts",
+        "allow": []
+      },
+      {
+        "from": "client",
+        "allow": [
+          "native",
+          "utilities",
+          "fixtures"
+        ],
+        "allowTypeOnly": [
+          "contracts"
+        ]
+      },
+      {
+        "from": "utilities",
+        "allow": [],
+        "allowTypeOnly": [
+          "contracts",
+          "native-bindings"
+        ]
+      },
+      {
+        "from": "application",
+        "allow": [
+          "client",
+          "utilities"
+        ],
+        "allowTypeOnly": [
+          "contracts"
+        ]
+      },
+      {
+        "from": "fixtures",
+        "allow": [
+          "utilities"
+        ],
+        "allowTypeOnly": [
+          "contracts"
+        ]
+      },
+      {
+        "from": "shared-ui",
+        "allow": [
+          "utilities"
+        ],
+        "allowTypeOnly": [
+          "contracts"
+        ]
+      },
+      {
+        "from": "features",
+        "allow": [
+          "shared-ui",
+          "utilities",
+          "application"
+        ],
+        "allowTypeOnly": [
+          "contracts"
+        ]
+      },
+      {
+        "from": "composition",
+        "allow": [
+          "features",
+          "shared-ui",
+          "utilities",
+          "application",
+          "client"
+        ],
+        "allowTypeOnly": [
+          "contracts"
+        ]
+      },
+      {
+        "from": "scenarios",
+        "allow": [
+          "composition",
+          "features",
+          "shared-ui",
+          "utilities",
+          "application",
+          "client",
+          "fixtures"
+        ],
+        "allowTypeOnly": [
+          "contracts"
+        ]
+      }
+    ],
+    "coverage": {
+      "requireAllFiles": true,
+      "allowUnmatched": [
+        "scripts/**",
+        "apps/desktop/*.ts",
+        "apps/desktop/.storybook/**",
+        "apps/desktop/src/**/*.test.*",
+        "apps/desktop/src/**/*.stories.*",
+        "apps/desktop/src/test/**",
+        "vite.config.ts"
+      ]
+    },
+    "calls": {
+      "forbidden": [
+        {
+          "from": "shared-ui",
+          "callee": [
+            "invoke",
+            "commands.*",
+            "fetch"
+          ]
+        },
+        {
+          "from": "features",
+          "callee": [
+            "invoke",
+            "commands.*",
+            "fetch"
+          ]
+        },
+        {
+          "from": "composition",
+          "callee": [
+            "invoke",
+            "commands.*",
+            "fetch"
+          ]
+        }
+      ]
+    }
+  }
+}

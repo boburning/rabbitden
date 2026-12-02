@@ -1,0 +1,149 @@
+{
+  "sqlx_version": "0.9.1",
+  "sqlx_cli_version": "0.9.1",
+  "libsqlite3_sys_version": "0.39.1",
+  "jiff_version": "1.1.0",
+  "query_metadata_count": 10,
+  "prepare_exit": 0,
+  "check_exit": 0,
+  "core_tests_passed": 6,
+  "cli_tests_passed": 2,
+  "clippy_exit": 0,
+  "drift_check_exit": 1,
+  "drift_rejected": true,
+  "check_preserved_metadata": true,
+  "original_repo_metadata_preserved": true,
+  "native_compile": {
+    "exit_code": 0,
+    "command": "cargo check --locked -p rabbitden-desktop",
+    "environment": "task-local official Debian native SDK",
+    "window_run": false
+  },
+  "cargo_deny": {
+    "exit_code": 0,
+    "diagnostics": [
+      {
+        "severity": "warning",
+        "code": "duplicate",
+        "message": "found 3 duplicate entries for crate 'base64'",
+        "advisory": null
+      },
+      {
+        "severity": "warning",
+        "code": "duplicate",
+        "message": "found 2 duplicate entries for crate 'block-buffer'",
+        "advisory": null
+      },
+      {
+        "severity": "warning",
+        "code": "duplicate",
+        "message": "found 2 duplicate entries for crate 'cpufeatures'",
+        "advisory": null
+      },
+      {
+        "severity": "warning",
+        "code": "duplicate",
+        "message": "found 2 duplicate entries for crate 'crypto-common'",
+        "advisory": null
+      },
+      {
+        "severity": "warning",
+        "code": "duplicate",
+        "message": "found 2 duplicate entries for crate 'digest'",
+        "advisory": null
+      },
+      {
+        "severity": "warning",
+        "code": "duplicate",
+        "message": "found 2 duplicate entries for crate 'getrandom'",
+        "advisory": null
+      },
+      {
+        "severity": "warning",
+        "code": "duplicate",
+        "message": "found 3 duplicate entries for crate 'hashbrown'",
+        "advisory": null
+      },
+      {
+        "severity": "warning",
+        "code": "duplicate",
+        "message": "found 2 duplicate entries for crate 'indexmap'",
+        "advisory": null
+      },
+      {
+        "severity": "warning",
+        "code": "duplicate",
+        "message": "found 2 duplicate entries for crate 'miniz_oxide'",
+        "advisory": null
+      },
+      {
+        "severity": "warning",
+        "code": "duplicate",
+        "message": "found 2 duplicate entries for crate 'r-efi'",
+        "advisory": null
+      },
+      {
+        "severity": "warning",
+        "code": "duplicate",
+        "message": "found 2 duplicate entries for crate 'sha2'",
+        "advisory": null
+      },
+      {
+        "severity": "warning",
+        "code": "duplicate",
+        "message": "found 2 duplicate entries for crate 'syn'",
+        "advisory": null
+      },
+      {
+        "severity": "warning",
+        "code": "duplicate",
+        "message": "found 2 duplicate entries for crate 'system-deps'",
+        "advisory": null
+      },
+      {
+        "severity": "warning",
+        "code": "duplicate",
+        "message": "found 2 duplicate entries for crate 'thiserror'",
+        "advisory": null
+      },
+      {
+        "severity": "warning",
+        "code": "duplicate",
+        "message": "found 2 duplicate entries for crate 'thiserror-impl'",
+        "advisory": null
+      },
+      {
+        "severity": "warning",
+        "code": "duplicate",
+        "message": "found 2 duplicate entries for crate 'windows-link'",
+        "advisory": null
+      },
+      {
+        "severity": "warning",
+        "code": "duplicate",
+        "message": "found 3 duplicate entries for crate 'windows-sys'",
+        "advisory": null
+      },
+      {
+        "severity": "warning",
+        "code": "unmaintained",
+        "message": "paste - no longer maintained",
+        "advisory": "RUSTSEC-2024-0436"
+      },
+      {
+        "severity": "warning",
+        "code": "yanked",
+        "message": "detected yanked crate (try `cargo update -p pin-project-lite`)",
+        "advisory": null
+      }
+    ]
+  },
+  "explicit_offline_core_check": {
+    "exit_code": 0,
+    "command": "SQLX_OFFLINE=true cargo check --locked -p rabbitden-core --lib",
+    "fresh_compile_observed": true
+  },
+  "timestamp_format": "UTC RFC3339 with nine fractional digits, preserving pre-change Nanos formatting",
+  "cli_provenance": "tooling/sqlx-cli/provisioning.json",
+  "cli_source_unchanged_except_lock": true
+}
