@@ -57,6 +57,35 @@ async fn scan_persists_fingerprints_and_preserves_sources_without_claiming_ra_su
 }
 
 #[tokio::test]
+async fn empty_and_streamed_files_keep_standard_sha256_fingerprints() {
+    let (_temp, games, library) = setup().await;
+    fs::write(games.join("empty.bin"), b"").unwrap();
+    // RFC 6234's million-'a' vector crosses the scanner's read-buffer boundary.
+    fs::write(games.join("streamed.bin"), vec![b'a'; 1_000_000]).unwrap();
+    let report = library.scan(&games).await.unwrap();
+    assert!(report.complete);
+    assert_eq!(report.files_scanned, 2);
+    let snapshot = library.snapshot().await.unwrap();
+    for (name, expected) in [
+        (
+            "empty.bin",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        ),
+        (
+            "streamed.bin",
+            "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0",
+        ),
+    ] {
+        let entry = snapshot
+            .entries
+            .iter()
+            .find(|entry| entry.file_name == name)
+            .unwrap();
+        assert_eq!(entry.sha256, expected, "{name}");
+    }
+}
+
+#[tokio::test]
 async fn same_size_and_mtime_changes_are_rehashed() {
     let (_temp, games, library) = setup().await;
     let path = games.join("sample.bin");

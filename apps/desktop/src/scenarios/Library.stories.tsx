@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, userEvent, within } from 'storybook/test';
+import { expect, within } from 'storybook/test';
 import { onlineManager } from '@tanstack/react-query';
 import { ApplicationScenario } from './ApplicationScenario';
 
@@ -16,16 +16,43 @@ export const OfflineInventory: Story = {
     onlineManager.setOnline(false);
     return () => onlineManager.setOnline(online);
   },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
+  play: async ({ canvas, userEvent }) => {
     await expect(await canvas.findByRole('table')).toBeVisible();
     await expect(canvas.getByText('Moonlit Meadow.gbc')).toBeVisible();
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'View details for Moonlit Meadow.gbc' }),
+    );
+    await expect(
+      await canvas.findByRole('complementary', { name: 'Selected file details' }),
+    ).toHaveTextContent('Moonlit Meadow.gbc');
     await userEvent.selectOptions(
       canvas.getByRole('combobox', { name: 'File availability' }),
       'missing',
     );
     await expect(await canvas.findByText('Signal Lost.bin')).toBeVisible();
     await expect(canvas.queryByText('Moonlit Meadow.gbc')).not.toBeInTheDocument();
+    await expect(
+      canvas.queryByRole('complementary', { name: 'Selected file details' }),
+    ).not.toBeInTheDocument();
+
+    const libraryLink = canvas.getByRole('link', { name: /^Library/ });
+    const consoleLink = canvas.getByRole('link', { name: /^Console/ });
+    await userEvent.click(consoleLink);
+    await userEvent.selectOptions(
+      canvas.getByRole('combobox', { name: 'File availability' }),
+      'missing',
+    );
+    await expect(consoleLink).toHaveClass('active');
+    await expect(consoleLink).toHaveAttribute('aria-current', 'page');
+    await expect(libraryLink).toHaveClass('active');
+    await expect(canvas.getByRole('link', { name: /^Handheld/ })).not.toHaveClass('active');
+
+    const roadmapLink = canvas.getByRole('link', { name: 'What’s next' });
+    await userEvent.click(roadmapLink);
+    await expect(await canvas.findByRole('heading', { name: 'Growing the den' })).toBeVisible();
+    await expect(roadmapLink).toHaveClass('active');
+    await expect(libraryLink).not.toHaveClass('active');
+    await expect(consoleLink).not.toHaveClass('active');
   },
 };
 
@@ -43,8 +70,7 @@ export const ReadFailure: Story = {
 
 export const RetainedPartialScan: Story = {
   args: { scenario: 'partial' },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
+  play: async ({ canvas, userEvent }) => {
     await expect(await canvas.findByText('Scan finished with issues')).toBeVisible();
     await expect(canvas.getByText(/Previously recorded files stay in the library/)).toBeVisible();
     await userEvent.click(canvas.getByRole('button', { name: 'Dismiss scan result' }));
@@ -57,5 +83,10 @@ export const RetainedPartialScan: Story = {
     await expect(
       canvas.getByText('The file could not be read. Its previous observation has been retained.'),
     ).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'Dismiss scan result' }));
+    await userEvent.click(canvas.getByRole('button', { name: 'Add folder' }));
+    await expect(await canvas.findByRole('heading', { name: 'Handheld', level: 1 })).toBeVisible();
+    await expect(await canvas.findByText('Scan finished with issues')).toBeVisible();
+    await expect(canvas.queryByText('Signal Lost.bin')).not.toBeInTheDocument();
   },
 };

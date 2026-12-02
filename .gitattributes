@@ -1,0 +1,2 @@
+# The SQLx provisioner verifies this reviewed lock's exact SHA-256 on every OS.
+tooling/sqlx-cli/Cargo.lock text eol=lf

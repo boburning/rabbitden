@@ -1,18 +1,100 @@
-import { createContext, useContext } from 'react';
+import { createContext, useContext, useState } from 'react';
+import { useNavigate } from '@tanstack/react-router';
+import type { ScanReport } from '@rabbitden/contracts';
 import type { ApplicationClient } from './application-client';
-import type { useLibraryData } from './library-queries';
+import { samplePreviewClient } from './application-client';
+import { useApplicationClient } from './client-context';
+import { useLibraryData } from './library-queries';
+import { errorMessage } from './errors';
 
-export interface ApplicationContextValue {
+interface ApplicationContextValue {
   client: ApplicationClient;
   data: ReturnType<typeof useLibraryData>;
-  addFolder: () => Promise<void>;
-  scanFolder: (path: string) => Promise<void>;
+  visibleError: string | null;
+  scanReport: ScanReport | null;
+  addFolder: () => void;
+  scanFolder: (path: string) => void;
   refresh: () => Promise<void>;
   exploreSamples: () => void;
+  leaveSamples: () => void;
+  dismissError: () => void;
+  dismissScan: () => void;
   showLastScan: () => void;
 }
 
 export const ApplicationContext = createContext<ApplicationContextValue | null>(null);
+
+/** The app root coordinates user actions; Query remains the sole owner of library data. */
+export function useApplicationController(): ApplicationContextValue {
+  const [previewSamples, setPreviewSamples] = useState(false);
+  const [dismissedError, setDismissedError] = useState<string | null>(null);
+  const [dismissedScan, setDismissedScan] = useState<string | null>(null);
+  const navigate = useNavigate();
+  const initialClient = useApplicationClient();
+  const preview = initialClient.environment === 'preview';
+  const client = preview && previewSamples ? samplePreviewClient : initialClient;
+  const data = useLibraryData(client);
+  const { snapshot, busy, busyRoot, canScan } = data;
+  const currentError = data.error ? errorMessage(data.error) : null;
+  const scanKey = snapshot.lastScan
+    ? `${snapshot.lastScan.rootId}:${snapshot.lastScan.completedAt}`
+    : null;
+
+  async function refresh() {
+    if (busy) return;
+    setDismissedError(null);
+    setDismissedScan(null);
+    await data.reload();
+  }
+
+  function scanFolder(path: string) {
+    if (!canScan || busy) return;
+    setDismissedError(null);
+    setDismissedScan(null);
+    data.scan.mutate(path, {
+      onSuccess: (report) => {
+        // The mutation's onSettled refresh finishes before this navigation callback.
+        void navigate({ to: '/library', search: { folder: report.rootId } });
+      },
+    });
+  }
+
+  function addFolder() {
+    if (!canScan || busy) return;
+    setDismissedError(null);
+    data.picker.mutate(undefined, {
+      onSuccess: (path) => {
+        if (path) scanFolder(path);
+      },
+    });
+  }
+
+  function exploreSamples() {
+    if (!preview) return;
+    setPreviewSamples(true);
+    void navigate({ to: '/library', search: {} });
+  }
+
+  function leaveSamples() {
+    setPreviewSamples(false);
+    void navigate({ to: '/library', search: {} });
+  }
+
+  return {
+    client,
+    data,
+    visibleError: currentError === dismissedError ? null : currentError,
+    scanReport: !busyRoot && scanKey !== dismissedScan ? snapshot.lastScan : null,
+    addFolder,
+    scanFolder,
+    refresh,
+    exploreSamples,
+    leaveSamples,
+    dismissError: () => setDismissedError(currentError),
+    dismissScan: () => setDismissedScan(scanKey),
+    showLastScan: () => setDismissedScan(null),
+  };
+}
 
 export function useApplication() {
   const context = useContext(ApplicationContext);

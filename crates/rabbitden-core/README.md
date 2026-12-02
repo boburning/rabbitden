@@ -22,7 +22,7 @@ cargo run --locked -p rabbitden-core --features bindings --example export_contra
 cargo run --locked -p rabbitden-core --features bindings --example export_contracts -- --check
 ```
 
-The second command verifies the checked-in contract without modifying it.
+The second command verifies the checked-in contract without modifying it. Core export enables Specta's type derivation only; command/function introspection is scoped to the desktop registry.
 
 ## Scanning semantics
 
@@ -31,7 +31,7 @@ The second command verifies the checked-in contract without modifying it.
 - Exclude the library's own SQLite file and its WAL, shared-memory, and rollback-journal siblings when they are under the selected root.
 - Read files in a blocking worker, using a fixed-size buffer rather than loading a complete game into memory. SHA-256 is a local whole-file fingerprint and is never sent to RetroAchievements or represented as its identification hash.
 - Rehash every file on every scan. An unchanged result means the digest matched an already-present entry, rather than merely matching the file's size and modification time.
-- Detect changes in observed length and modification time during reading. Unix also checks device/inode identity. Report a changing file as an issue, not a successful fingerprint.
+- Detect changes in observed length and modification time during reading. Retain the original open handle and compare it with the current path reopened through the same no-follow checks using `same-file`. Report a replaced or changing file as an issue, not a successful fingerprint.
 - Reject paths that cannot be represented faithfully as UTF-8. Issue display uses lossy text only for the error message; no lossy path becomes an inventory identity.
 - A file size above the JSON contract's exact integer range is an explicit issue. This is a numeric-transport representation boundary, not an arbitrary ROM-size cap.
 
@@ -49,7 +49,7 @@ An entry absent from a **complete** traversal is marked missing and retained. Mi
 
 Inventory metadata is collected in memory before commit; snapshots return complete arrays. Pagination, streaming result batches, cancellation/progress events, watcher-driven updates, and measured large-library throughput are not implemented. There is no optimistic claim of constant-memory metadata handling.
 
-Symlink skipping protects normal traversal. The scanner is not a security sandbox against an adversary replacing ancestor directories during a scan. Windows file identity checks are weaker than Unix because this version does not compare native file IDs. Neither behavior is sufficient to authorize a later patch or emulator launch without revalidation.
+Symlink skipping protects normal traversal. The scanner is not a security sandbox against an adversary replacing ancestor directories during a scan. `same-file` uses platform file identity, including Windows volume/file IDs, but documents possible false positives on some filesystems. The replacement/symlink tests have run on Linux; Windows/filesystem qualification remains open. Inventory observations do not authorize a later patch or emulator launch without revalidation.
 
 Android storage-provider URIs and persisted SAF grants require a platform adapter; they are not interchangeable with this desktop path API. No Android runtime support is claimed by this slice.
 

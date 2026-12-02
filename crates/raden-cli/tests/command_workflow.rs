@@ -11,8 +11,9 @@ fn cli_json_scans_and_reads_the_same_database_without_network() {
     fs::write(games.join("fixture.bin"), b"abc").unwrap();
     let run = |command: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_raden"))
+            .current_dir(temp.path())
             .arg("--data-dir")
-            .arg(&data)
+            .arg("state")
             .arg("--json")
             .args(command)
             .output()

@@ -1,4 +1,5 @@
 use crate::ScanIssue;
+use same_file::Handle;
 use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File, OpenOptions},
@@ -110,8 +111,13 @@ fn scan_file(root: &Path, path: &Path) -> Result<ScannedFile, (&'static str, io:
             io::Error::other("File type changed while scanning"),
         ));
     }
-    let mut file = open_no_follow(path).map_err(|e| ("file_unreadable", e))?;
-    let opened = file.metadata().map_err(|e| ("file_unreadable", e))?;
+    let mut file = open_no_follow(path)
+        .and_then(Handle::from_file)
+        .map_err(|e| ("file_unreadable", e))?;
+    let opened = file
+        .as_file()
+        .metadata()
+        .map_err(|e| ("file_unreadable", e))?;
     if !opened.is_file() {
         return Err((
             "file_changed",
@@ -130,28 +136,17 @@ fn scan_file(root: &Path, path: &Path) -> Result<ScannedFile, (&'static str, io:
     let mut buffer = [0_u8; 64 * 1024];
     let mut read_bytes = 0_u64;
     loop {
-        let count = file.read(&mut buffer).map_err(|e| ("file_unreadable", e))?;
+        let count = file
+            .as_file_mut()
+            .read(&mut buffer)
+            .map_err(|e| ("file_unreadable", e))?;
         if count == 0 {
             break;
         }
         digest.update(&buffer[..count]);
         read_bytes += count as u64;
     }
-    let after = file.metadata().map_err(|e| ("file_unreadable", e))?;
-    let current = fs::symlink_metadata(path).map_err(|e| ("file_changed", e))?;
-    if !current.is_file()
-        || read_bytes != opened.len()
-        || opened.len() != after.len()
-        || after.len() != current.len()
-        || opened.modified().ok() != after.modified().ok()
-        || after.modified().ok() != current.modified().ok()
-        || !same_file(&opened, &current)
-    {
-        return Err((
-            "file_changed",
-            io::Error::other("File changed while being read; scan it again"),
-        ));
-    }
+    verify_unchanged(path, &file, &opened, read_bytes)?;
     Ok(ScannedFile {
         path: path_string,
         relative_path,
@@ -161,8 +156,43 @@ fn scan_file(root: &Path, path: &Path) -> Result<ScannedFile, (&'static str, io:
             .and_then(|s| s.to_str())
             .map(str::to_ascii_lowercase),
         size_bytes: read_bytes,
-        sha256: format!("{:x}", digest.finalize()),
+        sha256: hex::encode(digest.finalize()),
     })
+}
+
+fn verify_unchanged(
+    path: &Path,
+    file: &Handle,
+    opened: &fs::Metadata,
+    read_bytes: u64,
+) -> Result<(), (&'static str, io::Error)> {
+    let after = file
+        .as_file()
+        .metadata()
+        .map_err(|e| ("file_unreadable", e))?;
+    // Keep both handles open for identity checks, including Windows file IDs.
+    // Reuse the no-follow opener so a replacement symlink is never traversed.
+    let current = open_no_follow(path)
+        .and_then(Handle::from_file)
+        .map_err(|e| ("file_changed", e))?;
+    let current_metadata = current
+        .as_file()
+        .metadata()
+        .map_err(|e| ("file_changed", e))?;
+    if !current_metadata.is_file()
+        || read_bytes != opened.len()
+        || opened.len() != after.len()
+        || after.len() != current_metadata.len()
+        || opened.modified().ok() != after.modified().ok()
+        || after.modified().ok() != current_metadata.modified().ok()
+        || file != &current
+    {
+        return Err((
+            "file_changed",
+            io::Error::other("File changed while being read; scan it again"),
+        ));
+    }
+    Ok(())
 }
 
 fn open_no_follow(path: &Path) -> io::Result<File> {
@@ -190,19 +220,65 @@ fn open_no_follow(path: &Path) -> io::Result<File> {
     Ok(file)
 }
 
-#[cfg(unix)]
-fn same_file(left: &fs::Metadata, right: &fs::Metadata) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    left.dev() == right.dev() && left.ino() == right.ino()
-}
-
-#[cfg(not(unix))]
-fn same_file(_left: &fs::Metadata, _right: &fs::Metadata) -> bool {
-    // Windows compares length and modification time above. Native file IDs are
-    // a later hardening step; a SHA-256 inventory is never RA verification.
-    true
-}
-
 pub(crate) fn identity(value: &str) -> String {
-    format!("{:x}", Sha256::digest(value.as_bytes()))
+    hex::encode(Sha256::digest(value.as_bytes()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn replacement_with_matching_size_and_mtime_is_rejected() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("game.bin");
+        fs::write(&path, b"abc").unwrap();
+        let mut file = Handle::from_file(open_no_follow(&path).unwrap()).unwrap();
+        let opened = file.as_file().metadata().unwrap();
+        let mut bytes = Vec::new();
+        let read_bytes = file.as_file_mut().read_to_end(&mut bytes).unwrap() as u64;
+        verify_unchanged(&path, &file, &opened, read_bytes).unwrap();
+
+        let retained = temp.path().join("original.bin");
+        fs::rename(&path, &retained).unwrap();
+        fs::write(&path, b"xyz").unwrap();
+        File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_times(fs::FileTimes::new().set_modified(opened.modified().unwrap()))
+            .unwrap();
+        let replacement = fs::metadata(&path).unwrap();
+        assert_eq!(opened.len(), replacement.len());
+        assert_eq!(opened.modified().unwrap(), replacement.modified().unwrap());
+        assert_eq!(
+            verify_unchanged(&path, &file, &opened, read_bytes)
+                .unwrap_err()
+                .0,
+            "file_changed"
+        );
+        assert_eq!(bytes, b"abc");
+        assert_eq!(fs::read(retained).unwrap(), b"abc");
+        assert_eq!(fs::read(path).unwrap(), b"xyz");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn replacement_symlink_to_the_open_file_is_not_followed() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("game.bin");
+        fs::write(&path, b"abc").unwrap();
+        let file = Handle::from_file(open_no_follow(&path).unwrap()).unwrap();
+        let opened = file.as_file().metadata().unwrap();
+        let retained = temp.path().join("original.bin");
+        fs::rename(&path, &retained).unwrap();
+        std::os::unix::fs::symlink(&retained, &path).unwrap();
+        assert_eq!(
+            verify_unchanged(&path, &file, &opened, opened.len())
+                .unwrap_err()
+                .0,
+            "file_changed"
+        );
+        assert_eq!(fs::read(retained).unwrap(), b"abc");
+    }
 }

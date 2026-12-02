@@ -1,4 +1,3 @@
-import { IndeterminateProgress } from '@/components/ui/indeterminate-progress';
 import { Button } from '@/components/ui/button';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -9,41 +8,29 @@ import {
   SheetDescription,
   SheetClose,
 } from './components/ui/sheet';
-import { Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
-import { AlertCircle, ChevronRight, Info, Menu, Monitor, X } from 'lucide-react';
+import { Outlet, useRouterState } from '@tanstack/react-router';
+import { ChevronRight, Info, Menu, Monitor, X } from 'lucide-react';
 import { ApplicationNavigation } from './components/ApplicationNavigation';
-import { ScanSummary } from './components/ScanSummary';
-import { ApplicationContext } from './lib/application-context';
-import { samplePreviewClient } from './lib/application-client';
-import { useApplicationClient } from './lib/client-context';
-import { useLibraryData } from './lib/library-queries';
-import { errorMessage } from './lib/errors';
-import { folderName } from './lib/format';
+import { ApplicationStatus } from './components/ApplicationStatus';
+import { ApplicationContext, useApplicationController } from './lib/application-context';
 
 export function App() {
-  const [previewSamples, setPreviewSamples] = useState(false);
   const [navigationOpen, setNavigationOpen] = useState(false);
-  const [dismissedError, setDismissedError] = useState<string | null>(null);
-  const [dismissedScan, setDismissedScan] = useState<string | null>(null);
   const navigationTriggerRef = useRef<HTMLButtonElement>(null);
   const navigationCloseRef = useRef<HTMLButtonElement>(null);
   const mainRef = useRef<HTMLElement>(null);
-  const navigate = useNavigate();
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
-  const initialClient = useApplicationClient();
-  const native = initialClient.environment === 'native';
-  const preview = initialClient.environment === 'preview';
-  const client = preview && previewSamples ? samplePreviewClient : initialClient;
-  const data = useLibraryData(client);
-  const { snapshot, loading, busy, busyRoot, canScan } = data;
-  const currentError = data.error ? errorMessage(data.error) : null;
-  const visibleError = currentError === dismissedError ? null : currentError;
-  const scanKey = snapshot.lastScan
-    ? `${snapshot.lastScan.rootId}:${snapshot.lastScan.completedAt}`
-    : null;
-  const scanReport = !busyRoot && scanKey !== dismissedScan ? snapshot.lastScan : null;
-  const pageTitle =
-    pathname === '/library' ? 'Library' : pathname === '/roadmap' ? 'What’s next' : 'Workspace';
+  const pageTitle = useRouterState({
+    select: ({ matches, location }) => {
+      const match = matches.at(-1);
+      return match?.pathname === location.pathname
+        ? (match.staticData.pageTitle ?? 'Workspace')
+        : 'Workspace';
+    },
+  });
+  const application = useApplicationController();
+  const { client, exploreSamples, leaveSamples } = application;
+  const native = client.environment === 'native';
+  const preview = client.environment === 'preview';
 
   useEffect(() => {
     const desktopQuery = window.matchMedia('(min-width: 761px)');
@@ -54,58 +41,8 @@ export function App() {
     return () => desktopQuery.removeEventListener('change', closeOnDesktop);
   }, []);
 
-  async function refresh() {
-    if (busy) return;
-    setDismissedError(null);
-    setDismissedScan(null);
-    await data.reload();
-  }
-
-  async function scanFolder(path: string) {
-    if (!canScan || busy) return;
-    setDismissedError(null);
-    setDismissedScan(null);
-    try {
-      const report = await data.scan.mutateAsync(path);
-      await navigate({ to: '/library', search: { folder: report.rootId } });
-    } catch {
-      // Query owns the error and the refreshed inventory; the layout presents them.
-    }
-  }
-
-  async function addFolder() {
-    if (!canScan || busy) return;
-    setDismissedError(null);
-    try {
-      const path = await data.picker.mutateAsync();
-      if (path) await scanFolder(path);
-    } catch {
-      // The folder-picker mutation exposes the failure through the same error view.
-    }
-  }
-
-  function exploreSamples() {
-    if (!preview) return;
-    setPreviewSamples(true);
-    void navigate({ to: '/library', search: {} });
-  }
-
-  function leaveSamples() {
-    setPreviewSamples(false);
-    void navigate({ to: '/library', search: {} });
-  }
-
-  const context = {
-    client,
-    data,
-    addFolder,
-    scanFolder,
-    refresh,
-    exploreSamples,
-    showLastScan: () => setDismissedScan(null),
-  };
   return (
-    <ApplicationContext.Provider value={context}>
+    <ApplicationContext.Provider value={application}>
       <Sheet open={navigationOpen} onOpenChange={setNavigationOpen}>
         <div className="app-shell">
           <a
@@ -181,43 +118,7 @@ export function App() {
               </div>
             )}
             <main ref={mainRef} id="main-content" className="main-content" tabIndex={-1}>
-              {visibleError && (
-                <div className="message error-message" role="alert">
-                  <AlertCircle size={20} />
-                  <div>
-                    <strong>We couldn’t finish that operation</strong>
-                    <p>{visibleError}</p>
-                  </div>
-                  <Button
-                    variant="secondary"
-                    type="button"
-                    onClick={() => void refresh()}
-                    disabled={loading || busy}
-                  >
-                    Reload library
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    type="button"
-                    onClick={() => setDismissedError(currentError)}
-                    aria-label="Dismiss error"
-                  >
-                    <X size={18} />
-                  </Button>
-                </div>
-              )}
-              {busyRoot && (
-                <div className="message scan-message" role="status" aria-live="polite">
-                  <IndeterminateProgress label="Scanning local files" />
-                  <div>
-                    <strong>Scanning {folderName(busyRoot)}…</strong>
-                    <p>Reading your files in place. Larger collections can take a little longer.</p>
-                  </div>
-                </div>
-              )}
-              {scanReport && (
-                <ScanSummary report={scanReport} onDismiss={() => setDismissedScan(scanKey)} />
-              )}
+              <ApplicationStatus />
               <Outlet />
             </main>
             <footer className="workspace-footer">

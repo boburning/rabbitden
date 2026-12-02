@@ -81,8 +81,6 @@ export function useLibraryData(client: ApplicationClient) {
   return {
     snapshot,
     indexes,
-    library,
-    capabilities,
     picker,
     scan,
     reload,

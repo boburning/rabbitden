@@ -11,14 +11,18 @@
   "source_changes": false,
   "upstream_tool_maintenance_advisory": "RUSTSEC-2026-0543: chrono remains an upstream CLI-only dependency; app graph is checked separately.",
   "lockfile": "Cargo.lock",
-  "lockfile_sha256": "569069b13986d4aad278f237934c5866cc6b36f8181d0f26e0e30968c8066c92",
+  "lockfile_sha256": "236578186d161ef5768d6821836e187bdf47197a712e15563899b403f7acb75e",
   "provisioning_steps": [
+    "Use npm run db:provision; the following verified steps are implemented in scripts/provision-sqlx-cli.mjs.",
     "Download source and verify sha256 against this record.",
     "Extract the published crate without editing its source.",
     "Replace its Cargo.lock with the sibling committed Cargo.lock.",
-    "Run cargo install --path <extracted-source> --locked --no-default-features --features sqlite --force."
+    "Run cargo install --path <extracted-source> --root <repository>/target/sqlx-cli --locked --no-default-features --features sqlite --force.",
+    "Verify the installed CLI and retain this record beside the installation; npm run db:check requires the local executable and matching record."
   ],
   "upstream_lock_sqlite_version": "0.37.0",
   "validated_lock_sqlite_version": "0.39.1",
-  "validated_lock_pin_project_lite_version": "0.2.19"
+  "validated_lock_pin_project_lite_version": "0.2.19",
+  "validated_lock_crypto_bigint_version": "0.7.9",
+  "validated_lock_ctutils_version": "0.4.8"
 }
