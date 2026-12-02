@@ -26,7 +26,8 @@ fn invoke(window: &WebviewWindow<MockRuntime>, command: &str, body: Value) -> Re
             cmd: command.into(),
             callback: CallbackFn(0),
             error: CallbackFn(1),
-            url: "tauri://localhost".parse().expect("test origin"),
+            // The runtime owns the platform-specific local origin.
+            url: window.url().expect("mock webview origin"),
             body: InvokeBody::Json(body),
             headers: Default::default(),
             invoke_key: INVOKE_KEY.into(),
