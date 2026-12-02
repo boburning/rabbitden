@@ -15,8 +15,8 @@ The shared workflow is **Backlog → Ready → In progress → Review → Verifi
 1. Take a Ready issue whose dependencies are satisfied, and mark it In progress when work starts.
 2. Read [AGENTS.md](AGENTS.md), the [documentation index](docs/README.md), and the contracts relevant to that issue. Agents and human contributors use the same requirements and commands.
 3. Work on a focused branch. Keep domain behavior in the Rust core, the native shell thin, and the GUI/CLI on shared contracts.
-4. Open a PR linked to the issue. Describe the problem, changed behavior, verification, and remaining limits. Consequential changes need an independent review of the affected state, failure, and recovery boundaries.
-5. Move to Verification when review and implementation are ready. Attach the actual acceptance evidence and retain any unresolved platform or recovery gaps. A merge alone is not completion.
+4. Open a PR linked to the issue. Describe the problem, changed behavior, verification, and remaining limits. Consequential changes need an independent review of the affected state, failure, and recovery boundaries. Repair concrete findings and keep the final head unchanged while CI finishes; routine corrections do not need another approval stage.
+5. Merge through the normal protected PR route after review and the `Required` CI result pass for that head. Refresh against `main` for conflicts or relevant interactions, not merely because an unrelated change merged. Move to Verification while any issue acceptance remains outstanding; attach the actual evidence and retain unresolved platform or recovery gaps. A merge alone is not completion.
 6. Close the issue and mark Done only when its acceptance criteria are met. Use `Refs #…` while follow-up verification remains; use an automatic closing keyword only when closure is justified by the same change.
 
 Do not maintain a second active backlog in Markdown. Keep durable product decisions, architectural contracts, and contributor commands in the repository, with dated verification where useful. Preserve historical reports instead of editing them to imply that a later check ran.
@@ -28,12 +28,14 @@ Use the versions pinned in `.node-version`, `rust-toolchain.toml`, and the root 
 ```sh
 npm ci
 npm run db:provision
-npm run check
+npm run dev
 ```
 
-The portable aggregate is not the complete native/platform matrix. Run relevant [native, Storybook browser, and dependency checks](docs/DEVELOPMENT.md) for the behavior being changed. A static Storybook build does not execute its browser stories; MockRuntime IPC does not exercise a real WebView or folder picker. Documentation-only changes can use `npm run check:docs` without rerunning unrelated application suites.
+Use focused local checks for feedback. `npm run check` is available as the complete portable aggregate; running it locally is not a prerequisite for obtaining the same evidence from hosted CI. The [CI selection and verification contract](docs/DEVELOPMENT.md#github-actions-checks) defines which checks a change requires. Known inert documentation changes can use `npm run check:docs` without rerunning application suites; shared, executable or unknown inputs retain broader checks.
 
-Tests should exercise meaningful behavior and failure boundaries. File mutation, patch verification, migrations, recovery, identity, and IPC deserve explicit evidence. Do not add tests that merely repeat implementation or expand the full matrix without a concrete risk or required gate.
+Run relevant [native, Storybook browser, and dependency checks](docs/DEVELOPMENT.md) for the behavior being changed. A static Storybook build does not execute its browser stories; MockRuntime IPC does not exercise a real WebView or folder picker. The explicit native matrix provides compilation, binding and MockRuntime coverage on its named desktop targets. Real windows, devices, emulator handoff, installation and recovery remain feature/release acceptance, with evidence attached to their existing issues. Keep that unfinished acceptance visible without blocking unrelated merges.
+
+Tests should exercise meaningful behavior and failure boundaries. File mutation, patch verification, migrations, recovery, identity, and IPC deserve explicit evidence. Prefer representative synthetic fixtures and invariants; routine changes to upstream records must not require hardcoded production-count updates or per-game compiled tests. Do not add tests that merely repeat implementation or expand the full matrix without a concrete risk or required gate.
 
 Frontend work follows [Modern Web Guidance and Impeccable](docs/FRONTEND-GUIDANCE.md), the accepted component owners, and the actual native-engine qualification rules. Consult version-matched primary documentation when behavior or dependencies change.
 

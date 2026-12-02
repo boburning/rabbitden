@@ -1,0 +1,78 @@
+name: Native checks
+
+on:
+  workflow_call:
+    inputs:
+      full-platforms:
+        description: Check Windows and macOS hosts as well as the Linux baseline.
+        type: boolean
+        default: false
+  workflow_dispatch:
+    inputs:
+      full-platforms:
+        description: Also check Windows and macOS; this does not qualify native windows or packages.
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Standard public-repository runners only. The caller selects native changes;
+# the full desktop matrix is explicit integration evidence, not every PR's gate.
+# https://docs.github.com/en/actions/reference/runners/github-hosted-runners
+jobs:
+  desktop:
+    name: Native contracts and runtime (${{ matrix.os }})
+    if: ${{ github.event.repository.private == false }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # macos-15 is ARM64. This is not qualification of every CPU or OS version.
+        os: ${{ fromJSON(inputs.full-platforms && '["ubuntu-24.04", "windows-2025", "macos-15"]' || '["ubuntu-24.04"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      CARGO_TERM_COLOR: always
+      SQLX_OFFLINE: 'true'
+    steps:
+      - name: Preserve generated contract bytes on Windows
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Linux Tauri prerequisites
+        if: runner.os == 'Linux'
+        # Official host prerequisites; no window or virtual display is required
+        # for the exporter, MockRuntime tests, or native compilation.
+        # https://v2.tauri.app/start/prerequisites/#linux
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y \
+            libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev \
+            libssl-dev libayatana-appindicator3-dev librsvg2-dev
+      - name: Install the repository Rust toolchain
+        run: rustup show active-toolchain
+      - name: Check generated native command contracts
+        run: cargo run --locked -p rabbitden-desktop --no-default-features --features bindings --example export_bindings -- --check
+      - name: Test native commands through MockRuntime IPC
+        run: cargo test --locked -p rabbitden-desktop --no-default-features --features bindings
+      - name: Compile the default desktop runtime
+        run: cargo check --locked -p rabbitden-desktop
+      - name: Record verification boundary
+        shell: bash
+        run: |
+          printf 'Runner: %s / %s\n\n' "$RUNNER_OS" "$RUNNER_ARCH" >> "$GITHUB_STEP_SUMMARY"
+          cat >> "$GITHUB_STEP_SUMMARY" <<'SUMMARY'
+          Native command contract drift, MockRuntime IPC behavior, and the
+          default desktop runtime compilation passed on this runner's OS/CPU.
+          These checks use real host dependencies but do not launch a window.
+          WebView/dialog/permission behavior, driver automation, Android,
+          install/update recovery, signing, and publication remain separate
+          evidence in #19, #20, #21, #36, and #39.
+          SUMMARY
