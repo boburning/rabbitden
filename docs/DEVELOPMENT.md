@@ -89,6 +89,21 @@ npm run db:check
 
 The CLI's upstream Chrono maintenance advisory is recorded as a development-tool issue in the provenance file; it is not part of the application dependency graph. The final tool lock also updates `pin-project-lite` to 0.2.19; its exact current checksum is in the provenance record. [Installation and migration smoke evidence](verification/sqlx-cli-2026-12-02.json) confirms that the installed build used that lock. Recheck both app and tool graphs on upgrades. The [verification record](verification/2026-12-02-bootstrap.json) distinguishes the initial SQLx checks from the revalidated security-corrected cohort.
 
+### Repository-version Storybook guidance
+
+Read the installed Storybook's project-specific instructions before adding component/stories or changing its configuration:
+
+```sh
+npm exec --offline --no --workspace @rabbitden/desktop -- storybook skills component-docs
+npm exec --offline --no --workspace @rabbitden/desktop -- storybook skills write-stories
+npm exec --offline --no --workspace @rabbitden/desktop -- storybook skills test-stories
+npm exec --offline --no --workspace @rabbitden/desktop -- storybook skills setup
+```
+
+The dependency-use audit executed `component-docs` and `write-stories` against locked Storybook 11.0.1 and received project-specific React/Vite guidance. These commands read guidance from the installed package and do not require global/repository skill installation, another MCP service, a paid account or a runtime dependency. Keep the repository's typed fixture client, Vite+ test owner and focused-test policy when applying upstream guidance. [Official agent guidance](https://storybook.js.org/docs/ai/connect) describes the supported CLI route.
+
+Storybook 11's Vitest addon applies project and addon preview annotations automatically. Do not reintroduce a Vitest setup file calling `setProjectAnnotations` for these stories. Custom preview behavior belongs in `.storybook/preview.ts`. The first actual hosted browser run exposed the obsolete duplicate setup; the correction follows the official [migration guide](https://storybook.js.org/docs/releases/migration-guide) and the installed addon's setup/template behavior.
+
 ### Modern Web Guidance
 
 Read [FRONTEND-GUIDANCE.md](FRONTEND-GUIDANCE.md) before changing an interaction or adopting a newer platform feature. Use the pinned local tools:
