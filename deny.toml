@@ -14,8 +14,8 @@ unsound = "all"
 ignore = []
 
 [bans]
-# Review duplicate parents, ranges, features and target scope before accepting
-# upstream constraints. Consolidate compatible overlaps in the reviewed lock.
+# Duplicates are review signals, not a zero-warning target. Investigate concrete
+# API conflicts, material costs and avoidable direct-dependency overlaps.
 multiple-versions = "warn"
 wildcards = "deny"
 allow-wildcard-paths = true
