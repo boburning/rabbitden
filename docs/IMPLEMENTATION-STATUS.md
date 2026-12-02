@@ -22,7 +22,7 @@ The active [main ruleset](https://github.com/boburning/rabbitden/rules/28605586)
 
 ## External dependency review follow-up — 2026-12-02
 
-The approved review follow-up removes `tailwind-merge` and the separate TanStack Router CLI, scopes Tokio's test macros to core dev-dependencies, enforces Modern Web Guidance's telemetry opt-out, and adopts Renovate's maintained Vite+ grouping preset. Existing CI selection, verified SQLx tool reuse and proportionate duplicate-warning policy remain intact. [Issue #36](https://github.com/boburning/rabbitden/issues/36) retains the broader maintenance acceptance.
+[PR #47](https://github.com/boburning/rabbitden/pull/47) implements the approved review follow-up: it removes `tailwind-merge` and the separate TanStack Router CLI, scopes Tokio's test macros to core dev-dependencies, enforces Modern Web Guidance's telemetry opt-out, and adopts Renovate's maintained Vite+ grouping preset. [Hosted run 46972888280](https://github.com/boburning/rabbitden/actions/runs/46972888280) passed all five jobs at `7185ce1e6a89535bff6a01695481aa7ab8a5a691`; the merge `9f27a7f1334ce07a5c88034d9499ed737df8b054` has the identical source tree. Existing CI selection, verified SQLx tool reuse and proportionate duplicate-warning policy remain intact. [Issue #36](https://github.com/boburning/rabbitden/issues/36) retains the broader maintenance acceptance.
 
 Local verification on Node 24.22.3/Rust 1.100.1 passed: a disposable missing-tree/new-route/watched-rename probe through the real Vite plugin; frontend formatting/lint/types, eight unit tests and production build; all nine core unit/integration tests and normal CLI compilation; Rust formatting and normal core/CLI feature-tree isolation. The npm lock removes the two direct packages and CLI-only `cac`, with no other version changes. The Cargo lock is unchanged.
 
@@ -96,11 +96,19 @@ Fallow import/call/cycle rules pass, and a deliberate forbidden-native-import pr
 
 The current portable aggregate and desktop preview have been rechecked after reconciliation. Historical review results remain scoped to the changes they inspected. Real native application automation, the command-event example, Android storage/handoff, other desktop native paths, and the original index/patch/emulator/reprocessing loop remain incomplete early acceptance.
 
+## Published Specta cohort qualification — 2026-12-02
+
+[PR #48](https://github.com/boburning/rabbitden/pull/48) upgrades the exact published cohort to Specta/macros **2.0.0-rc.28**, Tauri Specta **2.0.0-rc.29**, and the Serde/TypeScript/util exporters **0.0.15**. Only those six resolved versions change. The registry requirements resolve against unchanged published Tauri 2.13.0, without a Git patch or handwritten exporter/application adapter change. The standalone domain contracts remain byte-identical.
+
+Regenerated native commands accept optional `InvokeOptions` and distinguish Serde output/input shapes. `getLibrary` returns the strict serialization shape, retaining required nullable fields. Explicit result-object errors and central expected-error/transport handling remain unchanged. The existing frontend success case now checks nullable fields and `Number.MAX_SAFE_INTEGER` through a mocked invoke; this proves JavaScript transport/type preservation, not end-to-end Rust numeric bounds or out-of-range rejection.
+
+Local qualification passed both generators and drift checks, both native MockRuntime IPC tests, default Linux desktop compilation, all eight frontend unit tests, formatting/lint/types and Fallow's unused gate. Read-only dependency trees still exclude Specta/Tauri from normal core/CLI builds and the TypeScript exporter from default desktop builds. Cargo-deny's configured policy passed using cached advisory data; duplicate warnings and the existing `paste` maintenance warning remain visible. Hosted checks belong to the implementing PR's exact head. This evidence does not certify a real window, WebView/device, package or release; [#36](https://github.com/boburning/rabbitden/issues/36) and the existing native/event delivery issues retain their remaining acceptance.
+
 ## Dependency alignment and verification
 
 The first scaffold used `ts-rs` and omitted Query/Router/Base UI seams. A first correction added them, but the authoritative attachment required more precise behavior and initial tooling. The [dependency register](DEPENDENCIES.md) now distinguishes implemented corrections, incomplete early acceptance, and genuine feature-time dependencies. Vite+ is the selected toolchain; its correction is not an optional future migration.
 
-The standalone Specta exporter and native tauri-specta exporter have compiled and run successfully, and their drift checks pass. The native exporter generates `packages/contracts/src/native.ts` from the same `command_builder` registry used for Tauri dispatch; frontend wrappers call these generated bindings. The compatible published Specta/tauri-specta `rc.25` and exporter `0.0.12` cohort is exactly pinned.
+The standalone Specta exporter and native tauri-specta exporter compiled and ran successfully at the original alignment, and their drift checks passed. The native exporter generates `packages/contracts/src/native.ts` from the same `command_builder` registry used for Tauri dispatch; frontend wrappers call these generated bindings. That verification used the exactly pinned Specta/tauri-specta `rc.25` and exporter `0.0.12` cohort; the later published-cohort qualification above records its replacement.
 
 The portable aggregate, native compilation/IPC, and desktop/narrow browser reviews pass after the authoritative-plan corrections and final `pin-project-lite` lock update. MockRuntime does not exercise an actual native window, WebView bridge, folder dialog, or OS permissions.
 

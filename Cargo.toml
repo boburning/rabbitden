@@ -24,10 +24,10 @@ sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio
 tempfile = "3"
 thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "sync"] }
-specta = { version = "=2.0.0-rc.25", features = ["derive"] }
-specta-typescript = "=0.0.12"
-specta-serde = "=0.0.12"
-tauri-specta = { version = "=2.0.0-rc.25" }
+specta = { version = "=2.0.0-rc.28", features = ["derive"] }
+specta-typescript = "=0.0.15"
+specta-serde = "=0.0.15"
+tauri-specta = { version = "=2.0.0-rc.29" }
 walkdir = "2.5"
 
 [workspace.lints.rust]
