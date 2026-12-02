@@ -99,6 +99,21 @@ npm run guidance:read -- "responsive-table,spinner,dialog"
 
 Keep actual WebKit/WebView2/Android WebView targets in scope. Guidance retrieval does not install a global skill, start an updater, enable Origin Trials, or add an in-app agent.
 
+## GitHub Actions checks
+
+The [CI workflow](../.github/workflows/ci.yml) runs on pull requests, pushes to `main`, and manual dispatch. It reads the Rust, Node, and npm versions from the repository's existing toolchain files and package metadata. Its two jobs provide a portable baseline:
+
+| Job | Executed checks |
+| --- | --- |
+| Portable core and contracts | Rust formatting; `cargo test --locked` for the default core/CLI members; Clippy with warnings denied; generated domain-contract drift. Compilation uses the committed SQLx offline metadata. |
+| Frontend and documentation | Locked npm installation; frontend formatting, typed lint and types; application-contract tests; Fallow architecture boundaries; production build; maintained documentation links. |
+
+**This workflow is a subset of `npm run check`, not the full aggregate.** It does not install the specially provisioned SQLx CLI or run `db:check`. A schema/query change still requires the documented SQLx preparation/check process. Dependency-advisory checks, Storybook browser stories, native generation/IPC/window/device checks, emulator integration, and packaging remain separate gates with their own actual evidence. Both CI jobs state these limits in their run summaries; a green workflow cannot complete those gates or F1.
+
+The jobs use standard `ubuntu-24.04` GitHub-hosted runners and run only while the repository is public. GitHub's [Actions billing documentation](https://docs.github.com/en/billing/concepts/product-billing/github-actions), checked on 2026-12-02, identifies standard hosted runners in public repositories as free and distinguishes larger-runner and storage charges. This workflow uses no larger/self-hosted runner, cache, artifact upload, paid service, schedule, or deployment. The token has only `contents: read`, checkout does not persist credentials, official actions are pinned by commit, and superseded runs are canceled. Review the no-additional-spending constraint before changing those boundaries.
+
+The configured command sets were locally exercised during public setup on 2026-12-02; see the separately dated [CI setup evidence](IMPLEMENTATION-STATUS.md#portable-ci-setup--2026-12-02). The **first hosted run is pending observation**. Record its exact source commit and outcome in GitHub before claiming hosted verification passed or requiring its check names in repository rules. The original bootstrap and its historical test results predate this configuration.
+
 ## Working on a feature
 
 1. Read the [GitHub issue](https://github.com/boburning/rabbitden/issues), its dependencies and acceptance criteria, then the relevant [PRODUCT-SCOPE.md](PRODUCT-SCOPE.md) rows, [ROADMAP.md](ROADMAP.md) milestone, and source contract.
@@ -132,7 +147,7 @@ The host initially lacked Linux GUI development prerequisites, and privileged pa
 
 Successful native compilation and MockRuntime IPC tests are distinct from launching a window, exercising the real WebView bridge/native folder dialogs/OS permissions, packaging, or qualifying Windows/macOS/Android. Normal contributors should provision the official Tauri prerequisites for their own host; the temporary SDK is not a bundled application dependency or a claim of a supported release environment.
 
-The original bootstrap was a local source snapshot. The owner subsequently authorized the public [boburning/rabbitden repository](https://github.com/boburning/rabbitden) and GitHub backlog. Repository setup does not establish hosted CI, bot activation, package publication, or native release qualification; record each actual result separately.
+The original bootstrap was a local source snapshot with no hosted CI. The owner subsequently authorized the public [boburning/rabbitden repository](https://github.com/boburning/rabbitden) and GitHub backlog. Public setup now includes the portable CI configuration above; its first hosted result remains pending. Bot activation, package publication, and native release qualification still require separate evidence.
 
 ## Cost and release boundaries
 

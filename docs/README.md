@@ -6,6 +6,8 @@ RAbbitDen is the application; `raden` is its CLI. This repository is the durable
 
 Use [GitHub Issues](https://github.com/boburning/rabbitden/issues) and the [RAbbitDen Project](https://github.com/users/boburning/projects/2) for current priorities, dependencies, assignments, blockers, and delivery status. The documents below specify retained requirements, architectural decisions, and dated evidence; they are not a parallel issue tracker. Start with the relevant issue, then read the matching scope IDs, workflow contract, and implementation owner.
 
+The [scope-to-issue map](SCOPE-ISSUES.json) connects all 93 retained requirements to their primary delivery issue. [F1 acceptance](https://github.com/boburning/rabbitden/issues/37) tracks the original production foundation across workstreams.
+
 ## Read in this order
 
 1. [Current implementation and verification](IMPLEMENTATION-STATUS.md): what exists, what ran, and the next concrete slice.

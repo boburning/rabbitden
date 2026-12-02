@@ -1,0 +1,518 @@
+{
+  "schema_version": 1,
+  "repository": "https://github.com/boburning/rabbitden",
+  "project": "https://github.com/users/boburning/projects/2",
+  "purpose": "Requirement-to-issue ownership only. GitHub owns live status, priorities, dependencies and completion evidence. Update these links when scope ownership changes; do not copy live status into this file.",
+  "scope_document": "PRODUCT-SCOPE.md",
+  "scope_count": 93,
+  "scope_owners": {
+    "COM-01": {
+      "delivery_key": "P-04",
+      "issue_number": 30,
+      "url": "https://github.com/boburning/rabbitden/issues/30"
+    },
+    "COM-02": {
+      "delivery_key": "P-04",
+      "issue_number": 30,
+      "url": "https://github.com/boburning/rabbitden/issues/30"
+    },
+    "COM-03": {
+      "delivery_key": "P-04",
+      "issue_number": 30,
+      "url": "https://github.com/boburning/rabbitden/issues/30"
+    },
+    "COM-04": {
+      "delivery_key": "P-04",
+      "issue_number": 30,
+      "url": "https://github.com/boburning/rabbitden/issues/30"
+    },
+    "COM-05": {
+      "delivery_key": "P-06",
+      "issue_number": 34,
+      "url": "https://github.com/boburning/rabbitden/issues/34"
+    },
+    "COM-06": {
+      "delivery_key": "P-06",
+      "issue_number": 34,
+      "url": "https://github.com/boburning/rabbitden/issues/34"
+    },
+    "COM-07": {
+      "delivery_key": "P-06",
+      "issue_number": 34,
+      "url": "https://github.com/boburning/rabbitden/issues/34"
+    },
+    "COM-08": {
+      "delivery_key": "P-06",
+      "issue_number": 34,
+      "url": "https://github.com/boburning/rabbitden/issues/34"
+    },
+    "DIS-01": {
+      "delivery_key": "I-01",
+      "issue_number": 11,
+      "url": "https://github.com/boburning/rabbitden/issues/11"
+    },
+    "DIS-02": {
+      "delivery_key": "P-03",
+      "issue_number": 32,
+      "url": "https://github.com/boburning/rabbitden/issues/32"
+    },
+    "DIS-03": {
+      "delivery_key": "P-03",
+      "issue_number": 32,
+      "url": "https://github.com/boburning/rabbitden/issues/32"
+    },
+    "DIS-04": {
+      "delivery_key": "P-03",
+      "issue_number": 32,
+      "url": "https://github.com/boburning/rabbitden/issues/32"
+    },
+    "DIS-05": {
+      "delivery_key": "P-03",
+      "issue_number": 32,
+      "url": "https://github.com/boburning/rabbitden/issues/32"
+    },
+    "DIS-06": {
+      "delivery_key": "P-03",
+      "issue_number": 32,
+      "url": "https://github.com/boburning/rabbitden/issues/32"
+    },
+    "DIS-07": {
+      "delivery_key": "P-03",
+      "issue_number": 32,
+      "url": "https://github.com/boburning/rabbitden/issues/32"
+    },
+    "DOC-01": {
+      "delivery_key": "I-03",
+      "issue_number": 13,
+      "url": "https://github.com/boburning/rabbitden/issues/13"
+    },
+    "DOC-02": {
+      "delivery_key": "I-03",
+      "issue_number": 13,
+      "url": "https://github.com/boburning/rabbitden/issues/13"
+    },
+    "DOC-03": {
+      "delivery_key": "F-02",
+      "issue_number": 10,
+      "url": "https://github.com/boburning/rabbitden/issues/10"
+    },
+    "DOC-04": {
+      "delivery_key": "F-02",
+      "issue_number": 10,
+      "url": "https://github.com/boburning/rabbitden/issues/10"
+    },
+    "DOC-05": {
+      "delivery_key": "R-01",
+      "issue_number": 36,
+      "url": "https://github.com/boburning/rabbitden/issues/36"
+    },
+    "DOC-06": {
+      "delivery_key": "R-01",
+      "issue_number": 36,
+      "url": "https://github.com/boburning/rabbitden/issues/36"
+    },
+    "HIST-01": {
+      "delivery_key": "P-07",
+      "issue_number": 35,
+      "url": "https://github.com/boburning/rabbitden/issues/35"
+    },
+    "HIST-02": {
+      "delivery_key": "P-07",
+      "issue_number": 35,
+      "url": "https://github.com/boburning/rabbitden/issues/35"
+    },
+    "HIST-03": {
+      "delivery_key": "P-07",
+      "issue_number": 35,
+      "url": "https://github.com/boburning/rabbitden/issues/35"
+    },
+    "HIST-04": {
+      "delivery_key": "P-07",
+      "issue_number": 35,
+      "url": "https://github.com/boburning/rabbitden/issues/35"
+    },
+    "LIB-01": {
+      "delivery_key": "F-01",
+      "issue_number": 9,
+      "url": "https://github.com/boburning/rabbitden/issues/9"
+    },
+    "LIB-02": {
+      "delivery_key": "I-01",
+      "issue_number": 11,
+      "url": "https://github.com/boburning/rabbitden/issues/11"
+    },
+    "LIB-03": {
+      "delivery_key": "P-01",
+      "issue_number": 28,
+      "url": "https://github.com/boburning/rabbitden/issues/28"
+    },
+    "LIB-04": {
+      "delivery_key": "P-01",
+      "issue_number": 28,
+      "url": "https://github.com/boburning/rabbitden/issues/28"
+    },
+    "LIB-05": {
+      "delivery_key": "P-01",
+      "issue_number": 28,
+      "url": "https://github.com/boburning/rabbitden/issues/28"
+    },
+    "LIB-06": {
+      "delivery_key": "P-01",
+      "issue_number": 28,
+      "url": "https://github.com/boburning/rabbitden/issues/28"
+    },
+    "LIB-07": {
+      "delivery_key": "E-03",
+      "issue_number": 16,
+      "url": "https://github.com/boburning/rabbitden/issues/16"
+    },
+    "LIB-08": {
+      "delivery_key": "I-01",
+      "issue_number": 11,
+      "url": "https://github.com/boburning/rabbitden/issues/11"
+    },
+    "LIB-09": {
+      "delivery_key": "E-03",
+      "issue_number": 16,
+      "url": "https://github.com/boburning/rabbitden/issues/16"
+    },
+    "LIB-10": {
+      "delivery_key": "P-01",
+      "issue_number": 28,
+      "url": "https://github.com/boburning/rabbitden/issues/28"
+    },
+    "LIB-11": {
+      "delivery_key": "E-05",
+      "issue_number": 18,
+      "url": "https://github.com/boburning/rabbitden/issues/18"
+    },
+    "OFF-01": {
+      "delivery_key": "O-01",
+      "issue_number": 24,
+      "url": "https://github.com/boburning/rabbitden/issues/24"
+    },
+    "OFF-02": {
+      "delivery_key": "O-01",
+      "issue_number": 24,
+      "url": "https://github.com/boburning/rabbitden/issues/24"
+    },
+    "OFF-03": {
+      "delivery_key": "O-02",
+      "issue_number": 27,
+      "url": "https://github.com/boburning/rabbitden/issues/27"
+    },
+    "OFF-04": {
+      "delivery_key": "O-02",
+      "issue_number": 27,
+      "url": "https://github.com/boburning/rabbitden/issues/27"
+    },
+    "OFF-05": {
+      "delivery_key": "O-02",
+      "issue_number": 27,
+      "url": "https://github.com/boburning/rabbitden/issues/27"
+    },
+    "OFF-06": {
+      "delivery_key": "O-02",
+      "issue_number": 27,
+      "url": "https://github.com/boburning/rabbitden/issues/27"
+    },
+    "OFF-07": {
+      "delivery_key": "O-03",
+      "issue_number": 31,
+      "url": "https://github.com/boburning/rabbitden/issues/31"
+    },
+    "OFF-08": {
+      "delivery_key": "O-03",
+      "issue_number": 31,
+      "url": "https://github.com/boburning/rabbitden/issues/31"
+    },
+    "PLAY-01": {
+      "delivery_key": "I-02",
+      "issue_number": 12,
+      "url": "https://github.com/boburning/rabbitden/issues/12"
+    },
+    "PLAY-02": {
+      "delivery_key": "I-02",
+      "issue_number": 12,
+      "url": "https://github.com/boburning/rabbitden/issues/12"
+    },
+    "PLAY-03": {
+      "delivery_key": "P-02",
+      "issue_number": 29,
+      "url": "https://github.com/boburning/rabbitden/issues/29"
+    },
+    "PLAY-04": {
+      "delivery_key": "P-02",
+      "issue_number": 29,
+      "url": "https://github.com/boburning/rabbitden/issues/29"
+    },
+    "PLAY-05": {
+      "delivery_key": "P-02",
+      "issue_number": 29,
+      "url": "https://github.com/boburning/rabbitden/issues/29"
+    },
+    "PLAY-06": {
+      "delivery_key": "P-02",
+      "issue_number": 29,
+      "url": "https://github.com/boburning/rabbitden/issues/29"
+    },
+    "PLAY-07": {
+      "delivery_key": "P-02",
+      "issue_number": 29,
+      "url": "https://github.com/boburning/rabbitden/issues/29"
+    },
+    "PLAY-08": {
+      "delivery_key": "P-05",
+      "issue_number": 33,
+      "url": "https://github.com/boburning/rabbitden/issues/33"
+    },
+    "PLAY-09": {
+      "delivery_key": "P-05",
+      "issue_number": 33,
+      "url": "https://github.com/boburning/rabbitden/issues/33"
+    },
+    "PLAY-10": {
+      "delivery_key": "I-02",
+      "issue_number": 12,
+      "url": "https://github.com/boburning/rabbitden/issues/12"
+    },
+    "RUN-01": {
+      "delivery_key": "E-02",
+      "issue_number": 15,
+      "url": "https://github.com/boburning/rabbitden/issues/15"
+    },
+    "RUN-02": {
+      "delivery_key": "E-01",
+      "issue_number": 14,
+      "url": "https://github.com/boburning/rabbitden/issues/14"
+    },
+    "RUN-03": {
+      "delivery_key": "E-01",
+      "issue_number": 14,
+      "url": "https://github.com/boburning/rabbitden/issues/14"
+    },
+    "RUN-04": {
+      "delivery_key": "E-02",
+      "issue_number": 15,
+      "url": "https://github.com/boburning/rabbitden/issues/15"
+    },
+    "RUN-05": {
+      "delivery_key": "I-02",
+      "issue_number": 12,
+      "url": "https://github.com/boburning/rabbitden/issues/12"
+    },
+    "RUN-06": {
+      "delivery_key": "E-02",
+      "issue_number": 15,
+      "url": "https://github.com/boburning/rabbitden/issues/15"
+    },
+    "RUN-07": {
+      "delivery_key": "O-01",
+      "issue_number": 24,
+      "url": "https://github.com/boburning/rabbitden/issues/24"
+    },
+    "RUN-08": {
+      "delivery_key": "O-01",
+      "issue_number": 24,
+      "url": "https://github.com/boburning/rabbitden/issues/24"
+    },
+    "RUN-09": {
+      "delivery_key": "E-02",
+      "issue_number": 15,
+      "url": "https://github.com/boburning/rabbitden/issues/15"
+    },
+    "RUN-10": {
+      "delivery_key": "P-05",
+      "issue_number": 33,
+      "url": "https://github.com/boburning/rabbitden/issues/33"
+    },
+    "SAVE-01": {
+      "delivery_key": "E-03",
+      "issue_number": 16,
+      "url": "https://github.com/boburning/rabbitden/issues/16"
+    },
+    "SAVE-02": {
+      "delivery_key": "E-03",
+      "issue_number": 16,
+      "url": "https://github.com/boburning/rabbitden/issues/16"
+    },
+    "SAVE-03": {
+      "delivery_key": "E-03",
+      "issue_number": 16,
+      "url": "https://github.com/boburning/rabbitden/issues/16"
+    },
+    "SAVE-04": {
+      "delivery_key": "F-02",
+      "issue_number": 10,
+      "url": "https://github.com/boburning/rabbitden/issues/10"
+    },
+    "STU-01": {
+      "delivery_key": "C-01",
+      "issue_number": 22,
+      "url": "https://github.com/boburning/rabbitden/issues/22"
+    },
+    "STU-02": {
+      "delivery_key": "C-01",
+      "issue_number": 22,
+      "url": "https://github.com/boburning/rabbitden/issues/22"
+    },
+    "STU-03": {
+      "delivery_key": "C-01",
+      "issue_number": 22,
+      "url": "https://github.com/boburning/rabbitden/issues/22"
+    },
+    "STU-04": {
+      "delivery_key": "C-01",
+      "issue_number": 22,
+      "url": "https://github.com/boburning/rabbitden/issues/22"
+    },
+    "STU-05": {
+      "delivery_key": "C-01",
+      "issue_number": 22,
+      "url": "https://github.com/boburning/rabbitden/issues/22"
+    },
+    "STU-06": {
+      "delivery_key": "C-02",
+      "issue_number": 23,
+      "url": "https://github.com/boburning/rabbitden/issues/23"
+    },
+    "STU-07": {
+      "delivery_key": "C-02",
+      "issue_number": 23,
+      "url": "https://github.com/boburning/rabbitden/issues/23"
+    },
+    "STU-08": {
+      "delivery_key": "C-02",
+      "issue_number": 23,
+      "url": "https://github.com/boburning/rabbitden/issues/23"
+    },
+    "STU-09": {
+      "delivery_key": "C-03",
+      "issue_number": 25,
+      "url": "https://github.com/boburning/rabbitden/issues/25"
+    },
+    "STU-10": {
+      "delivery_key": "C-02",
+      "issue_number": 23,
+      "url": "https://github.com/boburning/rabbitden/issues/23"
+    },
+    "STU-11": {
+      "delivery_key": "C-02",
+      "issue_number": 23,
+      "url": "https://github.com/boburning/rabbitden/issues/23"
+    },
+    "STU-12": {
+      "delivery_key": "C-03",
+      "issue_number": 25,
+      "url": "https://github.com/boburning/rabbitden/issues/25"
+    },
+    "STU-13": {
+      "delivery_key": "C-04",
+      "issue_number": 26,
+      "url": "https://github.com/boburning/rabbitden/issues/26"
+    },
+    "STU-14": {
+      "delivery_key": "C-04",
+      "issue_number": 26,
+      "url": "https://github.com/boburning/rabbitden/issues/26"
+    },
+    "STU-15": {
+      "delivery_key": "C-04",
+      "issue_number": 26,
+      "url": "https://github.com/boburning/rabbitden/issues/26"
+    },
+    "STU-16": {
+      "delivery_key": "C-04",
+      "issue_number": 26,
+      "url": "https://github.com/boburning/rabbitden/issues/26"
+    },
+    "STU-17": {
+      "delivery_key": "C-04",
+      "issue_number": 26,
+      "url": "https://github.com/boburning/rabbitden/issues/26"
+    },
+    "STU-18": {
+      "delivery_key": "C-04",
+      "issue_number": 26,
+      "url": "https://github.com/boburning/rabbitden/issues/26"
+    },
+    "STU-19": {
+      "delivery_key": "C-01",
+      "issue_number": 22,
+      "url": "https://github.com/boburning/rabbitden/issues/22"
+    },
+    "UX-01": {
+      "delivery_key": "P-07",
+      "issue_number": 35,
+      "url": "https://github.com/boburning/rabbitden/issues/35"
+    },
+    "UX-02": {
+      "delivery_key": "P-07",
+      "issue_number": 35,
+      "url": "https://github.com/boburning/rabbitden/issues/35"
+    },
+    "UX-03": {
+      "delivery_key": "P-02",
+      "issue_number": 29,
+      "url": "https://github.com/boburning/rabbitden/issues/29"
+    },
+    "UX-04": {
+      "delivery_key": "X-03",
+      "issue_number": 21,
+      "url": "https://github.com/boburning/rabbitden/issues/21"
+    },
+    "UX-05": {
+      "delivery_key": "X-03",
+      "issue_number": 21,
+      "url": "https://github.com/boburning/rabbitden/issues/21"
+    },
+    "UX-06": {
+      "delivery_key": "P-01",
+      "issue_number": 28,
+      "url": "https://github.com/boburning/rabbitden/issues/28"
+    }
+  },
+  "workstreams": {
+    "EPIC-F": {
+      "issue_number": 1,
+      "title": "[Epic] Core, persistence and scale",
+      "url": "https://github.com/boburning/rabbitden/issues/1"
+    },
+    "EPIC-I": {
+      "issue_number": 2,
+      "title": "[Epic] RetroAchievements identity and dynamic data",
+      "url": "https://github.com/boburning/rabbitden/issues/2"
+    },
+    "EPIC-E": {
+      "issue_number": 3,
+      "title": "[Epic] Preparation, emulators and saves",
+      "url": "https://github.com/boburning/rabbitden/issues/3"
+    },
+    "EPIC-X": {
+      "issue_number": 4,
+      "title": "[Epic] Native platforms and accessible controls",
+      "url": "https://github.com/boburning/rabbitden/issues/4"
+    },
+    "EPIC-C": {
+      "issue_number": 5,
+      "title": "[Epic] RAbbitDen Studio",
+      "url": "https://github.com/boburning/rabbitden/issues/5"
+    },
+    "EPIC-O": {
+      "issue_number": 6,
+      "title": "[Epic] Companion, offline play and travel",
+      "url": "https://github.com/boburning/rabbitden/issues/6"
+    },
+    "EPIC-P": {
+      "issue_number": 7,
+      "title": "[Epic] Player workspace, discovery and community",
+      "url": "https://github.com/boburning/rabbitden/issues/7"
+    },
+    "EPIC-R": {
+      "issue_number": 8,
+      "title": "[Epic] Maintenance and distribution",
+      "url": "https://github.com/boburning/rabbitden/issues/8"
+    }
+  },
+  "foundation_gate": "https://github.com/boburning/rabbitden/issues/37"
+}

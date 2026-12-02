@@ -6,6 +6,8 @@ The full historical details are retained in the [prototype archive](research/pro
 
 The [conversation audit](CONVERSATION-AUDIT.md) reconciles the visible requests and recovered source material. [Retained workflow contracts](WORKFLOW-CONTRACTS.md) make recovery, ownership and state-transition details explicit before the corresponding implementation. The inventory contains **93 scope rows**, including conditional follow-ons; it is not a count of implemented features.
 
+The [scope-to-issue map](SCOPE-ISSUES.json) assigns every row to one primary GitHub delivery issue. It records ownership, not a duplicate completion status.
+
 ## Delivery tracks
 
 **F** foundation/shared core; **I** identity/account data; **E** emulators/preparation/saves; **C** Creator Studio; **O** companion/offline/continuity; **P** player/discovery/community/history; **X** platform qualification/accessibility/distribution. Tracks are dependency-ordered in the [roadmap](ROADMAP.md), not a commitment to implement every item in one release.

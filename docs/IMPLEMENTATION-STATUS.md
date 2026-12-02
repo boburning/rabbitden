@@ -4,9 +4,25 @@ Recorded 2026-12-02. Product: **RAbbitDen**. CLI: **RADen**, invoked as **`raden
 
 ## Public source and live backlog
 
-The owner authorized the public [boburning/rabbitden repository](https://github.com/boburning/rabbitden) and [RAbbitDen Project](https://github.com/users/boburning/projects/2). [Issues](https://github.com/boburning/rabbitden/issues) now own the live backlog, dependencies, blockers, and delivery status. This document preserves the dated bootstrap evidence and its limits; public setup does not rerun the checks below or complete any native product capability.
+The owner authorized the public [boburning/rabbitden repository](https://github.com/boburning/rabbitden) and [RAbbitDen Project](https://github.com/users/boburning/projects/2). [Issues](https://github.com/boburning/rabbitden/issues) now own the live backlog, dependencies, blockers, and delivery status. This document preserves the dated bootstrap evidence and its limits. The separately dated CI setup below records the subset rerun for publication; it does not relabel all historical checks as new executions or complete any native product capability.
 
-The public source is a reviewed snapshot of the existing foundation and conversation audit. Accepted decisions, all 93 scope entries, workflow contracts, and verification history remain; raw private dialogue and internal account identifiers are excluded. See [source provenance](SOURCE-PROVENANCE.md). The owner approved **GPL-3.0-or-later** on 2026-12-02; [ADR 0006](architecture/decisions/0006-project-license.md), LICENSE, and first-party package metadata record the grant. Release signing/package identity remains pending. No hosted CI, bot activation, paid service, or release is claimed by this source-publication record.
+The public source is a reviewed snapshot of the existing foundation and conversation audit. Accepted decisions, all 93 scope entries, workflow contracts, and verification history remain; raw private dialogue and internal account identifiers are excluded. See [source provenance](SOURCE-PROVENANCE.md). The owner approved **GPL-3.0-or-later** on 2026-12-02; [ADR 0006](architecture/decisions/0006-project-license.md), LICENSE, and first-party package metadata record the grant. Release signing/package identity remains pending. Portable CI is configured and locally validated below; its first hosted result remains pending. No bot activation, paid service, or release is claimed by this source-publication record.
+
+## Portable CI setup — 2026-12-02
+
+The new [CI workflow](../.github/workflows/ci.yml) defines two public-repository jobs: **Portable core and contracts** and **Frontend and documentation**. It uses standard GitHub-hosted Ubuntu runners, read-only repository permissions, commit-pinned official actions, and repository-owned toolchain pins. It adds no schedule, secrets, publishing, cache/artifact storage, or paid runner. [Development guidance](DEVELOPMENT.md#github-actions-checks) defines its cost and verification boundaries.
+
+The configured command sets were exercised locally against the reviewed public source using Rust 1.100.1, Node 24.22.3, and npm 11.19.1. The local validation reused cached Cargo dependencies and installed the locked npm graph offline; it does not prove a fresh hosted download or hosted runner execution.
+
+| Local CI setup verification | Result |
+| --- | --- |
+| Workflow definition | YAML parsed; event/permission/public-runner/action-pin guards checked; all 14 shell steps passed syntax checking. |
+| Core and contracts | Rust formatting, eight core/CLI integration tests, Clippy with warnings denied, and generated domain-contract drift all passed with `SQLX_OFFLINE=true`. |
+| Frontend | Formatting/typed lint/types, six application-contract tests, Fallow boundary/cycle checks, and production build all passed. |
+| Documentation | Maintained local links passed before and after the CI documentation update. |
+| Hosted execution | **Pending**: no actual GitHub run result is claimed in this record. Record the exact commit and run outcome when observed. |
+
+This is **a subset of the portable aggregate**: it does not run SQLx schema/metadata regeneration (`db:check`). It also does not rerun dependency advisories, Storybook browser stories, native bindings/IPC/window/dialog/device checks, emulator sessions, or package/update qualification. Historical evidence for those checks remains separately attributed below; missing early acceptance remains open. No application behavior or dependency resolution changed during this CI setup.
 
 ## Whole-conversation continuity pass
 
@@ -128,7 +144,7 @@ The [final dependency-policy evidence](verification/dependency-policy-2026-12-02
 - Normal traversal skips symlinks. Adversarial replacement of ancestor directories during scanning is not hardened; Windows file identity currently relies on length/time instead of native file IDs.
 - Non-UTF-8 paths return explicit issues instead of storing a lossy identity. The JSON-number contract reports sizes it cannot represent exactly rather than rounding.
 - Native compilation, generated binding drift, and MockRuntime IPC passed. Real native-window/WebView/folder-dialog/permission behavior and packaged execution remain unverified. Windows/macOS/Android runtime verification is also pending; browser review is not Android qualification.
-- The original bootstrap was local. The public repository and GitHub backlog were subsequently authorized; hosted CI, signed installers, public release packages, and paid services remain outside the evidence recorded here.
+- The original bootstrap was local. Public setup subsequently added the repository, GitHub backlog, and locally validated portable CI configuration; its first hosted run remains pending. Signed installers, public release packages, and paid services remain outside the evidence recorded here.
 - The GPL-3.0-or-later project grant is settled in [ADR 0006](architecture/decisions/0006-project-license.md); actual bundled-artifact, signing, and distribution qualification remains open.
 
 ## Next implementation slice

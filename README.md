@@ -8,6 +8,8 @@ This repository starts the actual application implementation. The [published pro
 
 Development takes place in [boburning/rabbitden](https://github.com/boburning/rabbitden). [GitHub Issues](https://github.com/boburning/rabbitden/issues) and the [RAbbitDen Project](https://github.com/users/boburning/projects/2) hold the live backlog, priorities, dependencies, and delivery evidence. The workflow is **Backlog → Ready → In progress → Review → Verification → Done**. Work is grouped by reusable capabilities and complete player/creator outcomes, with the existing 93 scope IDs retained for coverage.
 
+The [scope-to-issue map](docs/SCOPE-ISSUES.json) links all 93 retained requirements to their delivery owners. The [F1 acceptance gate](https://github.com/boburning/rabbitden/issues/37) remains open.
+
 Repository documents hold the durable decisions and contracts. The roadmap describes milestone acceptance; dated verification records describe what actually ran. New work and current status belong in GitHub, rather than a second Markdown task list. See [CONTRIBUTING.md](CONTRIBUTING.md) to begin and [SECURITY.md](SECURITY.md) for sensitive reports.
 
 ## Start here
