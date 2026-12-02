@@ -264,18 +264,6 @@
           ]
         },
         {
-          "selected_child_version": "1.9.3",
-          "parent": "schemars",
-          "parent_version": "0.8.22",
-          "requirement": "^2.0",
-          "kind": "normal",
-          "target": null,
-          "optional": true,
-          "features": [
-            "serde"
-          ]
-        },
-        {
           "selected_child_version": "2.14.2",
           "parent": "plist",
           "parent_version": "1.10.5",
