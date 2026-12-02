@@ -34,6 +34,11 @@ jobs:
           persist-credentials: false
       - name: Install the repository Rust toolchain
         run: rustup show active-toolchain
+      - name: Install the repository Node version
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
       - name: Check Rust dependency advisories, licenses, bans, and sources
         uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         with:
@@ -41,6 +46,10 @@ jobs:
           command-arguments: --warn unmaintained
       - name: Check Rust formatting
         run: cargo fmt --all -- --check
+      - name: Provision the reviewed SQLx CLI
+        run: node scripts/provision-sqlx-cli.mjs
+      - name: Check SQLx schema and offline metadata
+        run: node scripts/sqlx.mjs --check
       - name: Test the core and CLI
         run: cargo test --locked
       - name: Check the core and CLI with Clippy
@@ -50,12 +59,14 @@ jobs:
       - name: Record verification boundary
         run: |
           cat >> "$GITHUB_STEP_SUMMARY" <<'SUMMARY'
-          The core/CLI behavior, generated domain contracts, and configured Rust
-          dependency policy were checked using the committed SQLx offline metadata.
+          The core/CLI behavior, generated domain contracts, configured Rust
+          dependency policy, and SQLx schema/offline metadata drift were checked.
+          The SQLx CLI was built from verified official source with the reviewed
+          tool lock, and schema checks used a disposable migrated SQLite database.
           Maintenance advisories remain visible warnings; vulnerabilities,
-          unsoundness, source and license errors fail the dependency gate. SQLx
-          schema/metadata regeneration, native IPC/window/device behavior, and
-          packaging remain separate documented gates in `docs/DEVELOPMENT.md`.
+          unsoundness, source and license errors fail the dependency gate.
+          Native IPC/window/device behavior and packaging remain separate
+          documented gates in `docs/DEVELOPMENT.md`.
           SUMMARY
 
   frontend:
@@ -102,6 +113,8 @@ jobs:
         run: npm run test:stories
       - name: Check architecture boundaries
         run: npm run check:architecture
+      - name: Check unused code and dependency hygiene
+        run: npm run check:unused
       - name: Build the interface
         run: npm run build
       - name: Check maintained documentation links
@@ -111,7 +124,8 @@ jobs:
           cat >> "$GITHUB_STEP_SUMMARY" <<'SUMMARY'
           Frontend checks, application-contract tests, Storybook interactions in
           Chromium, production npm dependency advisories, architecture boundaries,
-          production build, and documentation links ran. The npm advisory gate
+          unused code/dependency hygiene, production build, and documentation
+          links ran. The npm advisory gate
           fails on high or critical findings in the production graph; development
           dependency advisories remain a separate review. Native-window automation,
           other WebView engines, devices, and emulator qualification remain explicit

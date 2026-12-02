@@ -27,6 +27,7 @@ Use the versions pinned in `.node-version`, `rust-toolchain.toml`, and the root 
 
 ```sh
 npm ci
+npm run db:provision
 npm run check
 ```
 

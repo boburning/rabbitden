@@ -15,6 +15,7 @@ const checks = [
   ["Generated domain contracts", "cargo", ["run", "--locked", "--quiet", "-p", "rabbitden-core", "--features", "bindings", "--example", "export_contracts", "--", "--check"]],
   ["Frontend formatting, typed lint, and types", process.execPath, [npmCli, "run", "check:frontend"]],
   ["Frontend application contracts", process.execPath, [npmCli, "run", "test:frontend"]],
+  ["Unused frontend code and dependency hygiene", process.execPath, [npmCli, "run", "check:unused"]],
   ["Frontend architecture boundaries", process.execPath, [npmCli, "run", "check:architecture"]],
   ["Frontend production build", process.execPath, [npmCli, "run", "build"]],
   ["Maintained documentation links", process.execPath, ["scripts/check-docs.mjs"]],

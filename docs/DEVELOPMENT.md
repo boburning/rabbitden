@@ -16,6 +16,7 @@ Run from the repository root unless noted:
 
 ```sh
 npm ci
+npm run db:provision
 npm run dev
 npm run check:frontend
 npm run test:frontend
@@ -26,18 +27,19 @@ npm run desktop:dev
 npm run desktop:build
 ```
 
-`dev` serves a browser preview. It cannot access native folders through Tauri and must identify its samples explicitly. `desktop:dev` starts the native shell after the host prerequisites are available. `check:frontend` uses the selected Vite+ formatting, type-aware lint, and type checks; `test:frontend` covers application contracts. `check` also checks SQLx schema/offline metadata, so install the documented SQLx CLI first. The aggregate's implementation is in [scripts/check.mjs](../scripts/check.mjs); actual successful executions are recorded in current status.
+`dev` serves a browser preview. It cannot access native folders through Tauri and must identify its samples explicitly. `desktop:dev` starts the native shell after the host prerequisites are available. `check:frontend` uses the selected Vite+ formatting, type-aware lint, and type checks; `test:frontend` covers application contracts. `check` also checks SQLx schema/offline metadata: run `db:provision` once after cloning and again when the reviewed tool record changes. The aggregate's implementation is in [scripts/check.mjs](../scripts/check.mjs); actual successful executions are recorded in current status.
 
 ```sh
 npm run storybook
 npm run build:storybook
 npm run test:stories
 npm run check:architecture
+npm run check:unused
 npm run check:dependencies
 npm audit --omit=dev --audit-level=high
 ```
 
-Storybook uses the same typed application client through synthetic scenarios. Its static build and its browser-based Vitest play tests are separate checks; browser tests need a functioning supported browser installation. Fallow architecture checks enforce the declared import/call/cycle boundaries. `check:dependencies` requires cargo-deny **0.22.2** and evaluates the tracked policy. Its explicit unmaintained-warning policy is not a claim that every dependency is actively maintained; report unresolved advisories and their disposition with the result. The npm advisory command checks production dependencies and fails for high/critical findings; it does not certify development dependencies or licenses. These checks remain explicit local commands outside `npm run check`; the CI workflow below additionally enforces the dependency and Chromium-story gates.
+Storybook uses the same typed application client through synthetic scenarios. Its static build and its browser-based Vitest play tests are separate checks; browser tests need a functioning supported browser installation. Fallow architecture checks enforce import/call/cycle boundaries; `check:unused` invokes native dead-code analysis with `--fail-on-issues` to reject enabled unused-code and dependency/resolution findings, including warnings. Both are part of the local aggregate and CI. This is not a complexity, estimated-coverage or duplication gate. `check:dependencies` requires cargo-deny **0.22.2** and evaluates the tracked policy. Its explicit unmaintained-warning policy is not a claim that every dependency is actively maintained; report unresolved advisories and their disposition with the result. The npm advisory command checks production dependencies and fails for high/critical findings; it does not certify development dependencies or licenses. Dependency-policy and Chromium-story checks remain explicit local commands outside `npm run check`, and are additionally enforced by CI.
 
 ```sh
 cargo run -p raden-cli --bin raden -- --help
@@ -61,33 +63,31 @@ npm run check:native-contracts
 npm run test:native
 ```
 
-Specta generates the core's shared types only when the optional `bindings` feature is selected. Normal core/CLI builds have no Specta or Tauri dependency. The native tauri-specta exporter uses the same `command_builder` registry as actual Tauri dispatch and generates command names, arguments, and typed result/error contracts. The desktop `bindings` feature enables `specta-typescript` and `tauri-specta/typescript`; normal desktop builds retain the command registry without the exporter dependency. The frontend translates expected errors centrally into `ApplicationError`, while keeping transport failures separate. Native binding generation opens no window, but still compiles native dependencies and needs the corresponding host prerequisites. The portable aggregate checks core contract drift; the native contract check and MockRuntime IPC tests are separate explicit commands. The dialog plugin is enabled only for the desktop runtime feature, not the headless bindings/test path. Do not hand-maintain generated IPC declarations. A meaningful event contract still needs its own implementation and verification.
+Specta generates the core's shared types only when the optional `bindings` feature is selected. Normal core/CLI builds have no Specta or Tauri dependency. The standalone core exporter enables type derivation; Specta's `function` feature and its `paste` dependency are needed only by the desktop command registry. The native tauri-specta exporter uses the same `command_builder` registry as actual Tauri dispatch and generates command names, arguments, and typed result/error contracts. The desktop `bindings` feature enables `specta-typescript` and `tauri-specta/typescript`; normal desktop builds retain the command registry without the exporter dependency. The frontend translates expected errors centrally into `ApplicationError`, while keeping transport failures separate. Native binding generation opens no window, but still compiles native dependencies and needs the corresponding host prerequisites. The portable aggregate checks core contract drift; the native contract check and MockRuntime IPC tests are separate explicit commands. The dialog plugin is enabled only for the desktop runtime feature, not the headless bindings/test path. Do not hand-maintain generated IPC declarations. A meaningful event contract still needs its own implementation and verification.
 
 ### SQLx checked queries and offline metadata
 
 The committed query metadata and migrations are checked together. Prepare/check commands create a disposable database, apply the tracked migrations, validate the installed CLI version against `Cargo.lock`, and isolate database environment variables to their child processes. They do not modify a personal library database.
 
 ```sh
+npm run db:provision
 npm run db:prepare
 npm run db:check
 ```
 
 `prepare` regenerates the checked query metadata after an intentional schema/query change. Review the resulting diff. `check` detects drift without accepting it. Ordinary offline compilation uses the committed metadata; it does not need a running database service. Query macros supplement rather than replace behavior, migration, and recovery tests.
 
-The selected SQLx CLI **0.9.1** needs the repository's reviewed tool lockfile. Its published historical lock resolves an older bundled SQLite, so do not replace this provisioning process with a blind upstream `cargo install --locked` command. The [tool provenance record](../tooling/sqlx-cli/provisioning.json) contains the source URL/checksum, features, and [tool dependency lock](../tooling/sqlx-cli/Cargo.lock).
+The selected SQLx CLI **0.9.1** needs the repository's reviewed tool lockfile. Its published historical lock resolves an older bundled SQLite, so do not replace this process with a blind upstream `cargo install --locked`. The [provisioner](../scripts/provision-sqlx-cli.mjs) reads the [tool provenance record](../tooling/sqlx-cli/provisioning.json), verifies both the official archive and [reviewed lock](../tooling/sqlx-cli/Cargo.lock) before extraction/build, and installs the unchanged upstream source into ignored `target/sqlx-cli`. It uses Node's built-in download/hash facilities, `tar`, and Cargo with locked SQLite-only features. No global installation or PATH edit is needed.
 
-1. Download the official crate from `https://static.crates.io/crates/sqlx-cli/sqlx-cli-0.9.1.crate` into a temporary directory.
-2. Verify its SHA-256 is `7e99f14841a9fe8e5650ccda3dd7607f1f22c33af86b17b4872488a2146bcdfe`, then extract it without changing its source.
-3. Replace the extracted crate's `Cargo.lock` with `tooling/sqlx-cli/Cargo.lock`. The preserved lock selects `libsqlite3-sys` **0.39.1**. Verify the lock checksum against `provisioning.json` if copying it outside the repository.
-4. Install that extracted source with the following command, replacing the path with its actual temporary location:
+To reuse an already-downloaded official crate archive, with the same checksum validation:
 
 ```sh
-cargo install --path /path/to/extracted/sqlx-cli-0.9.1 --locked --no-default-features --features sqlite --force
-cargo sqlx --version
-npm run db:check
+npm run db:provision -- --archive /path/to/sqlx-cli-0.9.1.crate
 ```
 
-The CLI's upstream Chrono maintenance advisory is recorded as a development-tool issue in the provenance file; it is not part of the application dependency graph. The final tool lock also updates `pin-project-lite` to 0.2.19; its exact current checksum is in the provenance record. [Installation and migration smoke evidence](verification/sqlx-cli-2026-12-02.json) confirms that the installed build used that lock. Recheck both app and tool graphs on upgrades. The [verification record](verification/2026-12-02-bootstrap.json) distinguishes the initial SQLx checks from the revalidated security-corrected cohort.
+Cargo still needs the selected toolchain and dependency downloads or a populated local cache. The checker requires the local executable and its matching provisioning receipt, verifies the current reviewed lock checksum and application SQLx version, and invokes that exact executable. A missing/stale installation fails with the `db:provision` command instead of falling back to an unverified global tool. Git attributes preserve LF bytes for the checksum-verified tool lock on Windows checkouts.
+
+The CLI's upstream Chrono maintenance advisory is recorded as a development-tool issue in the provenance file; it is not part of the application dependency graph. Recheck both app and tool graphs on upgrades and update the lock/checksum together. The earlier [installation and migration smoke](verification/sqlx-cli-2026-12-02.json) and [bootstrap record](verification/2026-12-02-bootstrap.json) retain their historical tool resolution; subsequent cleanup evidence belongs to [implementation status](IMPLEMENTATION-STATUS.md) and [#36](https://github.com/boburning/rabbitden/issues/36).
 
 ### Repository-version Storybook guidance
 
@@ -121,22 +121,24 @@ The [CI workflow](../.github/workflows/ci.yml) runs on pull requests, pushes to 
 
 | Job | Executed checks |
 | --- | --- |
-| Portable core and contracts | Rust formatting; `cargo test --locked` for the default core/CLI members; Clippy with warnings denied; generated domain-contract drift; cargo-deny using the pinned official action and existing maintenance-warning policy. Compilation uses the committed SQLx offline metadata. |
-| Frontend and documentation | Locked npm installation; high/critical production npm advisory gate; frontend formatting, typed lint and types; application-contract tests; Fallow architecture boundaries; production build; the existing Storybook/Vitest play tests in the lockfile's Playwright Chromium; maintained documentation links. Storybook telemetry is explicitly disabled. |
+| Portable core and contracts | Rust formatting; verified local SQLx CLI provisioning; disposable-schema/offline-metadata drift and offline compilation; `cargo test --locked` for the default core/CLI members; Clippy with warnings denied; generated domain-contract drift; cargo-deny using the pinned official action and existing maintenance-warning policy. |
+| Frontend and documentation | Locked npm installation; high/critical production npm advisory gate; frontend formatting, typed lint and types; application-contract tests; Fallow architecture and unused-code gates; production build; the existing Storybook/Vitest play tests in the lockfile's Playwright Chromium; maintained documentation links. Storybook telemetry is explicitly disabled. |
 
-**CI and `npm run check` cover different explicit boundaries.** CI adds dependency checks and Chromium stories, but does not install the specially provisioned SQLx CLI or run `db:check`. A schema/query change still requires the documented SQLx preparation/check process. Native generation/IPC/window/device checks, other WebViews, emulator integration, and packaging remain separate gates with their own actual evidence. Both CI jobs state these limits in their run summaries; a green workflow cannot complete those gates or F1. The cargo-deny action is pinned by commit and maintained through Renovate's GitHub Actions manager; its reviewed v2.1.5 image contains the documented cargo-deny 0.22.2.
+**CI and `npm run check` share the SQLx schema/metadata gate.** CI provisions the reviewed CLI and invokes the same checker as the local commands; it additionally runs dependency checks and Chromium stories. A schema/query change still requires an intentional `db:prepare` and review of its metadata diff. Native generation/IPC/window/device checks, other WebViews, emulator integration, and packaging remain separate gates with their own actual evidence. Both CI jobs state these limits in their run summaries; a green workflow cannot complete those gates or F1. The cargo-deny action is pinned by commit and maintained through Renovate's GitHub Actions manager; its reviewed v2.1.5 image contains the documented cargo-deny 0.22.2.
 
 The jobs use standard `ubuntu-24.04` GitHub-hosted runners and run only while the repository is public. GitHub's [Actions billing documentation](https://docs.github.com/en/billing/concepts/product-billing/github-actions), checked on 2026-12-02, identifies standard hosted runners in public repositories as free and distinguishes larger-runner and storage charges. This workflow uses no larger/self-hosted runner, cache, artifact upload, paid service, schedule, or deployment. The token has only `contents: read`, checkout does not persist credentials, official actions are pinned by commit, and superseded runs are canceled. Review the no-additional-spending constraint before changing those boundaries.
 
-The original portable workflow passed in [run 46949774319](https://github.com/boburning/rabbitden/actions/runs/46949774319) at `263f60b1b4c7e70bbc54d2a995dc2af67e91713d`; see the separately dated [CI setup evidence](IMPLEMENTATION-STATUS.md#portable-ci-setup--2026-12-02). That result does not validate the later dependency-policy/browser additions. Record their exact PR commit and hosted outcome in GitHub before claiming they passed or requiring their check names in repository rules.
+The dependency-policy and Chromium-story additions passed both jobs in [run 46955855385](https://github.com/boburning/rabbitden/actions/runs/46955855385) at `d0f89be9a24a98cfc07442753fd968f4f41a7900`, including all five stories and eight application-contract tests. [PR #41](https://github.com/boburning/rabbitden/pull/41) merged the identical source tree. The separately dated [original CI setup evidence](IMPLEMENTATION-STATUS.md#portable-ci-setup--2026-12-02) preserves the narrower earlier run. Record later changes and hosted outcomes against their own exact commits.
 
 ### Dependency maintenance ownership
 
 Renovate covers npm, Cargo, the Rust/Node toolchain files and digest-pinned GitHub Actions. Its configuration enables a Dependency Dashboard and built-in lockfile maintenance, with separate compatibility groups for Specta, Tauri, Vite+/Vitest/TypeScript aliases, Storybook, Router, React/types and Tailwind. Automerge remains disabled. Verify actual repository access and an observed run/dashboard/update before claiming the bot is operational; [#36](https://github.com/boburning/rabbitden/issues/36) owns activation and remaining maintenance acceptance.
 
-The separately provisioned SQLx CLI lock and checksum record must be updated and validated together with SQLx changes. They are not an ordinary standalone Cargo workspace automatically covered by the Cargo manager. Preserve the reviewed SQLite resolution; reuse the existing provision/check workflow when adding its hosted gate, rather than introducing a second schema validator. Copied shadcn component sources also require reviewed upstream diffs against their provenance; updating Base UI alone cannot update those files. Follow the [capability-ownership review](DEPENDENCIES.md#capability-ownership-and-reuse) for both cases.
+The separately provisioned SQLx CLI lock and checksum record must be updated and validated together with SQLx changes. They are not an ordinary standalone Cargo workspace automatically covered by the Cargo manager. Preserve the reviewed SQLite resolution and use the shared local/CI provisioner and schema checker. Copied shadcn component sources also require reviewed upstream diffs against their provenance; updating Base UI alone cannot update those files. Follow the [capability-ownership review](DEPENDENCIES.md#capability-ownership-and-reuse) for both cases.
 
 ## Working on a feature
+
+During the current pre-release foundation, the owner requires a clean starting point without backward-compatibility scaffolding. Change internal APIs directly and remove replaced code; do not retain unused exports, old aliases or adapters solely for hypothetical consumers. This does not remove accepted product behavior such as the shared RADen/full-name CLI or original-file preservation. Establish external compatibility and upgrade contracts before durable releases accumulate user data.
 
 1. Read the [GitHub issue](https://github.com/boburning/rabbitden/issues), its dependencies and acceptance criteria, then the relevant [PRODUCT-SCOPE.md](PRODUCT-SCOPE.md) rows, [ROADMAP.md](ROADMAP.md) milestone, and source contract.
 2. Identify the owner of the domain state and consult the [dependency capability map](DEPENDENCIES.md#capability-ownership-and-reuse). Inspect the installed-version API and release notes before building custom infrastructure or adding a second owner. Extend the shared domain implementation instead of duplicating it in a UI event handler.
@@ -165,11 +167,11 @@ Preserve the historical files rather than renaming their content to make it look
 
 ## Environment limits for this bootstrap
 
-The host initially lacked Linux GUI development prerequisites, and privileged package installation is unavailable. A task-local SDK using official Debian GTK/WebKit development packages was provisioned without changing host system packages; a C include/link/run smoke passed. Current native contract drift, two MockRuntime IPC tests, and full native compilation passed after the final lock update. The corrected portable aggregate and desktop/narrow browser reviews also passed. Storybook browser execution remains blocked by unavailable Chromium and a failed official browser download; its static build and six application-contract tests passed. See [implementation status](IMPLEMENTATION-STATUS.md) for exact scope and remaining original acceptance.
+The bootstrap host initially lacked Linux GUI development prerequisites. A task-local SDK using official Debian GTK/WebKit development packages was provisioned without changing host system packages; a C include/link/run smoke passed. Native contract drift, two MockRuntime IPC tests, and full native compilation passed with that SDK. The original local Storybook attempt was blocked by unavailable Chromium; hosted [run 46955855385](https://github.com/boburning/rabbitden/actions/runs/46955855385) subsequently executed all five stories and eight application-contract tests successfully. See [implementation status](IMPLEMENTATION-STATUS.md) for the dated evidence and remaining original acceptance.
 
 Successful native compilation and MockRuntime IPC tests are distinct from launching a window, exercising the real WebView bridge/native folder dialogs/OS permissions, packaging, or qualifying Windows/macOS/Android. Normal contributors should provision the official Tauri prerequisites for their own host; the temporary SDK is not a bundled application dependency or a claim of a supported release environment.
 
-The original bootstrap was a local source snapshot with no hosted CI. The owner subsequently authorized the public [boburning/rabbitden repository](https://github.com/boburning/rabbitden) and GitHub backlog. The first portable hosted run passed as recorded above; later CI additions need their own exact-commit results. Bot activation, package publication, and native release qualification still require separate evidence.
+The original bootstrap was a local source snapshot with no hosted CI. The owner subsequently authorized the public [boburning/rabbitden repository](https://github.com/boburning/rabbitden) and GitHub backlog. Portable, dependency-policy and Chromium-story checks now have the hosted evidence above. Bot activation, package publication, and native release qualification still require separate evidence.
 
 ## Cost and release boundaries
 

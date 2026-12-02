@@ -1,47 +1,27 @@
 import { IndeterminateProgress } from '@/components/ui/indeterminate-progress';
 import { Button } from '@/components/ui/button';
 import { FolderPlus } from 'lucide-react';
-import type { LibraryRoot, LibrarySnapshot } from '@rabbitden/contracts';
 import { EmptyLibrary } from './EmptyLibrary';
 import { LibraryInventory } from './LibraryInventory';
+import { useApplication } from '../lib/application-context';
 import { folderName, plural } from '../lib/format';
 import type { LibrarySearch } from '../lib/library-search';
 
 interface Props {
-  snapshot: LibrarySnapshot;
-  rootIndex: ReadonlyMap<string, LibraryRoot>;
-  rootCounts: ReadonlyMap<string, number>;
   search: LibrarySearch;
   onSearchChange: (search: LibrarySearch, replace?: boolean) => void;
-  loading: boolean;
-  busy: boolean;
-  canScan: boolean;
-  sample: boolean;
-  browser: boolean;
-  onAddFolder: () => void;
-  onExplore: () => void;
 }
 
-export function LibraryView({
-  snapshot,
-  rootIndex,
-  rootCounts,
-  search,
-  onSearchChange,
-  loading,
-  busy,
-  canScan,
-  sample,
-  browser,
-  onAddFolder,
-  onExplore,
-}: Props) {
-  const root = search.folder ? rootIndex.get(search.folder) : undefined;
+export function LibraryView({ search, onSearchChange }: Props) {
+  const { client, data, addFolder, exploreSamples } = useApplication();
+  const { snapshot, indexes, loading, busy, canScan } = data;
+  const browser = client.environment === 'preview';
+  const root = search.folder ? indexes.roots.get(search.folder) : undefined;
   const folderCount = search.folder
-    ? (rootCounts.get(search.folder) ?? 0)
+    ? (indexes.rootCounts.get(search.folder) ?? 0)
     : snapshot.entries.length;
   const collectionLabel = root ? 'in this folder' : `in ${plural(snapshot.roots.length, 'folder')}`;
-  const sourceLabel = sample ? 'synthetic examples' : 'stored on this device';
+  const sourceLabel = client.samples ? 'synthetic examples' : 'stored on this device';
   return (
     <>
       <header className="page-heading">
@@ -56,7 +36,7 @@ export function LibraryView({
         <Button
           variant="default"
           type="button"
-          onClick={onAddFolder}
+          onClick={addFolder}
           disabled={!canScan || busy || loading}
           title={browser ? 'Folder scanning is available in the desktop application.' : undefined}
         >
@@ -75,16 +55,16 @@ export function LibraryView({
           browser={browser}
           canScan={canScan}
           busy={busy}
-          onExplore={onExplore}
-          onAddFolder={onAddFolder}
+          onExplore={exploreSamples}
+          onAddFolder={addFolder}
         />
       ) : (
         <LibraryInventory
           entries={snapshot.entries}
-          rootIndex={rootIndex}
+          rootIndex={indexes.roots}
           search={search}
           onSearchChange={onSearchChange}
-          sample={sample}
+          sample={client.samples}
         />
       )}
     </>

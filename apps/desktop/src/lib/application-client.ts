@@ -14,7 +14,7 @@ export interface ApplicationClient {
   scanFolder(rootPath: string): Promise<ScanReport>;
 }
 
-export const nativeClient: ApplicationClient = {
+const nativeClient: ApplicationClient = {
   id: 'native',
   environment: 'native',
   samples: false,
@@ -57,6 +57,6 @@ export function createFixtureClient(
   };
 }
 
-export const emptyPreviewClient = createFixtureClient('preview-empty', emptyLibrary);
+const emptyPreviewClient = createFixtureClient('preview-empty', emptyLibrary);
 export const samplePreviewClient = createFixtureClient('preview-samples', sampleLibrary(), true);
 export const defaultClient = isDesktop ? nativeClient : emptyPreviewClient;

@@ -27,16 +27,10 @@ pub struct Library {
 impl Library {
     pub async fn open(path: impl AsRef<Path>) -> Result<Self> {
         let requested = path.as_ref();
-        let absolute = if requested.is_absolute() {
-            requested.to_path_buf()
-        } else {
-            std::env::current_dir()
-                .map_err(|source| Error::Io {
-                    path: requested.into(),
-                    source,
-                })?
-                .join(requested)
-        };
+        let absolute = std::path::absolute(requested).map_err(|source| Error::Io {
+            path: requested.into(),
+            source,
+        })?;
         if let Some(parent) = absolute.parent() {
             fs::create_dir_all(parent).map_err(|source| Error::Io {
                 path: parent.into(),

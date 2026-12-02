@@ -88,12 +88,15 @@ describe('query recovery policy', () => {
 });
 
 describe('local application operations', () => {
-  it('reads, chooses a folder, and scans while the browser reports offline', async () => {
+  it('completes offline operations and refreshes data before success callbacks', async () => {
     onlineManager.setOnline(false);
     const client = createLibraryScenario('offline');
     const cache = createApplicationQueryClient();
     const observer = new QueryObserver(cache, libraryQueryOptions(client));
     const unsubscribe = observer.subscribe(() => undefined);
+    const scanner = new MutationObserver(cache, scanMutationOptions(client, cache));
+    const unsubscribeScanner = scanner.subscribe(() => undefined);
+    const onScanSuccess = vi.fn(() => cache.getQueryData(applicationKeys.library(client.id)));
     try {
       const snapshot = await cache.fetchQuery(libraryQueryOptions(client));
       expect(snapshot.entries).toHaveLength(6);
@@ -104,15 +107,12 @@ describe('local application operations', () => {
       const picker = new MutationObserver(cache, selectFolderMutationOptions(client));
       const root = await picker.mutate();
       if (!root) throw new Error('The fixture must supply its synthetic folder.');
-      const scanner = new MutationObserver(cache, scanMutationOptions(client, cache));
-      const report = await scanner.mutate(root);
+      const report = await scanner.mutate(root, { onSuccess: onScanSuccess });
       expect(report.complete).toBe(true);
-      expect(cache.getQueryData(applicationKeys.library(client.id))).toHaveProperty(
-        'lastScan',
-        report,
-      );
+      expect(onScanSuccess).toHaveReturnedWith(expect.objectContaining({ lastScan: report }));
     } finally {
       unsubscribe();
+      unsubscribeScanner();
       cache.clear();
     }
   });

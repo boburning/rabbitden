@@ -8,6 +8,10 @@ export function createApplicationRouter(history: RouterHistory = createHashHisto
 }
 
 declare module '@tanstack/react-router' {
+  interface StaticDataRouteOption {
+    pageTitle?: string;
+  }
+
   interface Register {
     router: ReturnType<typeof createApplicationRouter>;
   }

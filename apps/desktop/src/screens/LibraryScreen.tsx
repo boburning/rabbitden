@@ -7,11 +7,10 @@ import { folderName, formatDate } from '../lib/format';
 import type { LibrarySearch } from '../lib/library-search';
 
 export function LibraryScreen() {
-  const { client, data, addFolder, scanFolder, refresh, exploreSamples, showLastScan } =
-    useApplication();
+  const { client, data, scanFolder, refresh, showLastScan } = useApplication();
   const search = useSearch({ from: '/library' });
   const navigate = useNavigate({ from: '/library' });
-  const { snapshot, indexes, loading, busy, canScan } = data;
+  const { snapshot, loading, busy, canScan } = data;
   const native = client.environment !== 'preview';
 
   function updateSearch(next: LibrarySearch, replace = false) {
@@ -20,21 +19,7 @@ export function LibraryScreen() {
 
   return (
     <>
-      <LibraryView
-        key={client.id}
-        snapshot={snapshot}
-        rootIndex={indexes.roots}
-        rootCounts={indexes.rootCounts}
-        search={search}
-        onSearchChange={updateSearch}
-        loading={loading}
-        busy={busy}
-        canScan={canScan}
-        sample={client.samples}
-        browser={!native}
-        onAddFolder={() => void addFolder()}
-        onExplore={exploreSamples}
-      />
+      <LibraryView key={client.id} search={search} onSearchChange={updateSearch} />
       {snapshot.roots.length > 0 && (
         <section className="folder-management" aria-label="Folder scans">
           <div className="section-heading">
@@ -82,7 +67,7 @@ export function LibraryScreen() {
                   variant="secondary"
                   size="sm"
                   type="button"
-                  onClick={() => void scanFolder(root.path)}
+                  onClick={() => scanFolder(root.path)}
                   disabled={!canScan || busy || loading}
                   title={
                     client.samples

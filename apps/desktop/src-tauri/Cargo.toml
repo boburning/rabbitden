@@ -32,7 +32,7 @@ serde = { workspace = true }
 tokio = { workspace = true }
 tauri = { version = "=2.13.0", default-features = false }
 tauri-plugin-dialog = { version = "2", optional = true }
-specta.workspace = true
+specta = { workspace = true, features = ["function"] }
 specta-typescript = { workspace = true, optional = true }
 tauri-specta.workspace = true
 

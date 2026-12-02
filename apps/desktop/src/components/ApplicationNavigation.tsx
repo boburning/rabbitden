@@ -1,6 +1,6 @@
 import { Button } from '@/components/ui/button';
 import type { ReactNode } from 'react';
-import { Link, useRouterState, useSearch } from '@tanstack/react-router';
+import { Link } from '@tanstack/react-router';
 import { Folder, FolderPlus, HardDrive, Library, Route, Terminal } from 'lucide-react';
 import { Brand } from './Brand';
 import { useApplication } from '../lib/application-context';
@@ -15,9 +15,6 @@ interface Props {
 export function ApplicationNavigation({ onNavigate, closeButton }: Props) {
   const { client, data, addFolder } = useApplication();
   const { snapshot, indexes, canScan, busy, loading } = data;
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
-  const search = useSearch({ strict: false });
-  const inLibrary = pathname === '/library';
   return (
     <>
       <div className="brand-row">
@@ -28,9 +25,10 @@ export function ApplicationNavigation({ onNavigate, closeButton }: Props) {
         <Link
           to="/library"
           search={{}}
-          className={inLibrary ? 'nav-item active' : 'nav-item'}
+          className="nav-item"
+          activeOptions={{ exact: true, includeSearch: false }}
+          activeProps={{ className: 'active' }}
           onClick={onNavigate}
-          aria-current={inLibrary ? 'page' : undefined}
         >
           <Library size={20} />
           <span>Library</span>
@@ -40,9 +38,10 @@ export function ApplicationNavigation({ onNavigate, closeButton }: Props) {
         </Link>
         <Link
           to="/roadmap"
-          className={pathname === '/roadmap' ? 'nav-item active' : 'nav-item'}
+          className="nav-item"
+          activeOptions={{ exact: true, includeSearch: false }}
+          activeProps={{ className: 'active' }}
           onClick={onNavigate}
-          aria-current={pathname === '/roadmap' ? 'page' : undefined}
         >
           <Route size={20} />
           <span>What’s next</span>
@@ -56,7 +55,7 @@ export function ApplicationNavigation({ onNavigate, closeButton }: Props) {
             type="button"
             onClick={() => {
               onNavigate();
-              void addFolder();
+              addFolder();
             }}
             aria-label="Add a library folder"
             disabled={!canScan || busy || loading}
@@ -73,10 +72,11 @@ export function ApplicationNavigation({ onNavigate, closeButton }: Props) {
                 to="/library"
                 search={{ folder: root.id }}
                 key={root.id}
-                className={`folder-nav-item ${inLibrary && search.folder === root.id ? 'active' : ''}`}
+                className="folder-nav-item"
+                activeOptions={{ includeSearch: true }}
+                activeProps={{ className: 'active' }}
                 title={root.path}
                 onClick={onNavigate}
-                aria-current={inLibrary && search.folder === root.id ? 'true' : undefined}
               >
                 <Folder size={16} />
                 <span>{folderName(root.path)}</span>
