@@ -17,7 +17,7 @@ concurrency:
 # larger or self-hosted runners, add caches/artifacts, or remove the public-only
 # guard without reviewing the project's no-additional-spending constraint.
 # https://docs.github.com/en/billing/concepts/product-billing/github-actions
-# These are portable checks, not native, browser-story, or release qualification.
+# These are portable and Chromium story checks, not native or release qualification.
 jobs:
   core:
     name: Portable core and contracts
@@ -34,6 +34,11 @@ jobs:
           persist-credentials: false
       - name: Install the repository Rust toolchain
         run: rustup show active-toolchain
+      - name: Check Rust dependency advisories, licenses, bans, and sources
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          arguments: --locked --all-features
+          command-arguments: --warn unmaintained
       - name: Check Rust formatting
         run: cargo fmt --all -- --check
       - name: Test the core and CLI
@@ -45,9 +50,11 @@ jobs:
       - name: Record verification boundary
         run: |
           cat >> "$GITHUB_STEP_SUMMARY" <<'SUMMARY'
-          The core/CLI behavior and generated domain contracts were checked using
-          the committed SQLx offline metadata. SQLx schema/metadata regeneration,
-          dependency-advisory checks, native IPC/window/device behavior, and
+          The core/CLI behavior, generated domain contracts, and configured Rust
+          dependency policy were checked using the committed SQLx offline metadata.
+          Maintenance advisories remain visible warnings; vulnerabilities,
+          unsoundness, source and license errors fail the dependency gate. SQLx
+          schema/metadata regeneration, native IPC/window/device behavior, and
           packaging remain separate documented gates in `docs/DEVELOPMENT.md`.
           SUMMARY
 
@@ -56,6 +63,8 @@ jobs:
     if: ${{ github.event.repository.private == false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    env:
+      STORYBOOK_DISABLE_TELEMETRY: '1'
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -81,10 +90,16 @@ jobs:
           NODE
       - name: Install locked frontend dependencies
         run: npm ci --no-audit --no-fund
+      - name: Check production npm dependency advisories
+        run: npm audit --omit=dev --audit-level=high
       - name: Check frontend formatting, typed lint, and types
         run: npm run check:frontend
       - name: Test application contracts
         run: npm run test:frontend
+      - name: Install the locked Playwright Chromium browser
+        run: npm exec --offline --no -- playwright install --with-deps chromium
+      - name: Test Storybook interactions in Chromium
+        run: npm run test:stories
       - name: Check architecture boundaries
         run: npm run check:architecture
       - name: Build the interface
@@ -94,8 +109,11 @@ jobs:
       - name: Record verification boundary
         run: |
           cat >> "$GITHUB_STEP_SUMMARY" <<'SUMMARY'
-          Frontend checks, application-contract tests, architecture boundaries,
-          production build, and documentation links ran. This job does not run
-          Storybook browser stories, native-window automation, or device and
-          emulator qualification. Those remain explicit implementation gates.
+          Frontend checks, application-contract tests, Storybook interactions in
+          Chromium, production npm dependency advisories, architecture boundaries,
+          production build, and documentation links ran. The npm advisory gate
+          fails on high or critical findings in the production graph; development
+          dependency advisories remain a separate review. Native-window automation,
+          other WebView engines, devices, and emulator qualification remain explicit
+          implementation gates.
           SUMMARY
