@@ -15,7 +15,7 @@ The [dependency register](DEPENDENCIES.md) and [planning adherence audit](PLANNI
 Run from the repository root unless noted:
 
 ```sh
-npm install
+npm ci
 npm run dev
 npm run check:frontend
 npm run test:frontend
@@ -34,9 +34,10 @@ npm run build:storybook
 npm run test:stories
 npm run check:architecture
 npm run check:dependencies
+npm audit --omit=dev --audit-level=high
 ```
 
-Storybook uses the same typed application client through synthetic scenarios. Its static build and its browser-based Vitest play tests are separate checks; browser tests need a functioning supported browser installation. Fallow architecture checks enforce the declared import/call/cycle boundaries. `check:dependencies` requires cargo-deny **0.22.2** and evaluates the tracked policy. Its explicit unmaintained-warning policy is not a claim that every dependency is actively maintained; report unresolved advisories and their disposition with the result. Dependency checks, Storybook browser tests, and native checks are deliberately visible separate commands, not silently assumed parts of a successful portable aggregate.
+Storybook uses the same typed application client through synthetic scenarios. Its static build and its browser-based Vitest play tests are separate checks; browser tests need a functioning supported browser installation. Fallow architecture checks enforce the declared import/call/cycle boundaries. `check:dependencies` requires cargo-deny **0.22.2** and evaluates the tracked policy. Its explicit unmaintained-warning policy is not a claim that every dependency is actively maintained; report unresolved advisories and their disposition with the result. The npm advisory command checks production dependencies and fails for high/critical findings; it does not certify development dependencies or licenses. These checks remain explicit local commands outside `npm run check`; the CI workflow below additionally enforces the dependency and Chromium-story gates.
 
 ```sh
 cargo run -p raden-cli --bin raden -- --help
@@ -60,7 +61,7 @@ npm run check:native-contracts
 npm run test:native
 ```
 
-Specta generates the core's shared types only when the optional `bindings` feature is selected. Normal core/CLI builds have no Specta or Tauri dependency. The native tauri-specta exporter uses the same `command_builder` registry as actual Tauri dispatch and generates command names, arguments, and typed result/error contracts. The frontend translates expected errors centrally into `ApplicationError`, while keeping transport failures separate. Native binding generation opens no window, but still compiles native dependencies and needs the corresponding host prerequisites. The portable aggregate checks core contract drift; the native contract check and MockRuntime IPC tests are separate explicit commands. The dialog plugin is enabled only for the desktop runtime feature, not the headless bindings/test path. Do not hand-maintain generated IPC declarations. A meaningful event contract still needs its own implementation and verification.
+Specta generates the core's shared types only when the optional `bindings` feature is selected. Normal core/CLI builds have no Specta or Tauri dependency. The native tauri-specta exporter uses the same `command_builder` registry as actual Tauri dispatch and generates command names, arguments, and typed result/error contracts. The desktop `bindings` feature enables `specta-typescript` and `tauri-specta/typescript`; normal desktop builds retain the command registry without the exporter dependency. The frontend translates expected errors centrally into `ApplicationError`, while keeping transport failures separate. Native binding generation opens no window, but still compiles native dependencies and needs the corresponding host prerequisites. The portable aggregate checks core contract drift; the native contract check and MockRuntime IPC tests are separate explicit commands. The dialog plugin is enabled only for the desktop runtime feature, not the headless bindings/test path. Do not hand-maintain generated IPC declarations. A meaningful event contract still needs its own implementation and verification.
 
 ### SQLx checked queries and offline metadata
 
@@ -105,19 +106,25 @@ The [CI workflow](../.github/workflows/ci.yml) runs on pull requests, pushes to 
 
 | Job | Executed checks |
 | --- | --- |
-| Portable core and contracts | Rust formatting; `cargo test --locked` for the default core/CLI members; Clippy with warnings denied; generated domain-contract drift. Compilation uses the committed SQLx offline metadata. |
-| Frontend and documentation | Locked npm installation; frontend formatting, typed lint and types; application-contract tests; Fallow architecture boundaries; production build; maintained documentation links. |
+| Portable core and contracts | Rust formatting; `cargo test --locked` for the default core/CLI members; Clippy with warnings denied; generated domain-contract drift; cargo-deny using the pinned official action and existing maintenance-warning policy. Compilation uses the committed SQLx offline metadata. |
+| Frontend and documentation | Locked npm installation; high/critical production npm advisory gate; frontend formatting, typed lint and types; application-contract tests; Fallow architecture boundaries; production build; the existing Storybook/Vitest play tests in the lockfile's Playwright Chromium; maintained documentation links. Storybook telemetry is explicitly disabled. |
 
-**This workflow is a subset of `npm run check`, not the full aggregate.** It does not install the specially provisioned SQLx CLI or run `db:check`. A schema/query change still requires the documented SQLx preparation/check process. Dependency-advisory checks, Storybook browser stories, native generation/IPC/window/device checks, emulator integration, and packaging remain separate gates with their own actual evidence. Both CI jobs state these limits in their run summaries; a green workflow cannot complete those gates or F1.
+**CI and `npm run check` cover different explicit boundaries.** CI adds dependency checks and Chromium stories, but does not install the specially provisioned SQLx CLI or run `db:check`. A schema/query change still requires the documented SQLx preparation/check process. Native generation/IPC/window/device checks, other WebViews, emulator integration, and packaging remain separate gates with their own actual evidence. Both CI jobs state these limits in their run summaries; a green workflow cannot complete those gates or F1. The cargo-deny action is pinned by commit and maintained through Renovate's GitHub Actions manager; its reviewed v2.1.5 image contains the documented cargo-deny 0.22.2.
 
 The jobs use standard `ubuntu-24.04` GitHub-hosted runners and run only while the repository is public. GitHub's [Actions billing documentation](https://docs.github.com/en/billing/concepts/product-billing/github-actions), checked on 2026-12-02, identifies standard hosted runners in public repositories as free and distinguishes larger-runner and storage charges. This workflow uses no larger/self-hosted runner, cache, artifact upload, paid service, schedule, or deployment. The token has only `contents: read`, checkout does not persist credentials, official actions are pinned by commit, and superseded runs are canceled. Review the no-additional-spending constraint before changing those boundaries.
 
-The configured command sets were locally exercised during public setup on 2026-12-02; see the separately dated [CI setup evidence](IMPLEMENTATION-STATUS.md#portable-ci-setup--2026-12-02). The **first hosted run is pending observation**. Record its exact source commit and outcome in GitHub before claiming hosted verification passed or requiring its check names in repository rules. The original bootstrap and its historical test results predate this configuration.
+The original portable workflow passed in [run 46949774319](https://github.com/boburning/rabbitden/actions/runs/46949774319) at `263f60b1b4c7e70bbc54d2a995dc2af67e91713d`; see the separately dated [CI setup evidence](IMPLEMENTATION-STATUS.md#portable-ci-setup--2026-12-02). That result does not validate the later dependency-policy/browser additions. Record their exact PR commit and hosted outcome in GitHub before claiming they passed or requiring their check names in repository rules.
+
+### Dependency maintenance ownership
+
+Renovate covers npm, Cargo, the Rust/Node toolchain files and digest-pinned GitHub Actions. Its configuration enables a Dependency Dashboard and built-in lockfile maintenance, with separate compatibility groups for Specta, Tauri, Vite+/Vitest/TypeScript aliases, Storybook, Router, React/types and Tailwind. Automerge remains disabled. Verify actual repository access and an observed run/dashboard/update before claiming the bot is operational; [#36](https://github.com/boburning/rabbitden/issues/36) owns activation and remaining maintenance acceptance.
+
+The separately provisioned SQLx CLI lock and checksum record must be updated and validated together with SQLx changes. They are not an ordinary standalone Cargo workspace automatically covered by the Cargo manager. Preserve the reviewed SQLite resolution; reuse the existing provision/check workflow when adding its hosted gate, rather than introducing a second schema validator. Copied shadcn component sources also require reviewed upstream diffs against their provenance; updating Base UI alone cannot update those files. Follow the [capability-ownership review](DEPENDENCIES.md#capability-ownership-and-reuse) for both cases.
 
 ## Working on a feature
 
 1. Read the [GitHub issue](https://github.com/boburning/rabbitden/issues), its dependencies and acceptance criteria, then the relevant [PRODUCT-SCOPE.md](PRODUCT-SCOPE.md) rows, [ROADMAP.md](ROADMAP.md) milestone, and source contract.
-2. Identify the owner of the domain state. Extend it instead of putting a second implementation in a UI event handler.
+2. Identify the owner of the domain state and consult the [dependency capability map](DEPENDENCIES.md#capability-ownership-and-reuse). Inspect the installed-version API and release notes before building custom infrastructure or adding a second owner. Extend the shared domain implementation instead of duplicating it in a UI event handler.
 3. Define the public contract and error/freshness behavior before parallel shell/UI changes. Keep camelCase JSON consistent across consumers.
 4. Add representative fixture or integration coverage for consequential state transitions. Keep synthetic evidence labeled and deterministic.
 5. Implement UI empty/loading/error/unknown/success states using actual core results. Native-only actions stay unavailable in the browser preview.
@@ -147,7 +154,7 @@ The host initially lacked Linux GUI development prerequisites, and privileged pa
 
 Successful native compilation and MockRuntime IPC tests are distinct from launching a window, exercising the real WebView bridge/native folder dialogs/OS permissions, packaging, or qualifying Windows/macOS/Android. Normal contributors should provision the official Tauri prerequisites for their own host; the temporary SDK is not a bundled application dependency or a claim of a supported release environment.
 
-The original bootstrap was a local source snapshot with no hosted CI. The owner subsequently authorized the public [boburning/rabbitden repository](https://github.com/boburning/rabbitden) and GitHub backlog. Public setup now includes the portable CI configuration above; its first hosted result remains pending. Bot activation, package publication, and native release qualification still require separate evidence.
+The original bootstrap was a local source snapshot with no hosted CI. The owner subsequently authorized the public [boburning/rabbitden repository](https://github.com/boburning/rabbitden) and GitHub backlog. The first portable hosted run passed as recorded above; later CI additions need their own exact-commit results. Bot activation, package publication, and native release qualification still require separate evidence.
 
 ## Cost and release boundaries
 

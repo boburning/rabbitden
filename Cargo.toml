@@ -25,7 +25,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync"] }
 specta = { version = "=2.0.0-rc.25", features = ["derive", "function"] }
 specta-typescript = "=0.0.12"
 specta-serde = "=0.0.12"
-tauri-specta = { version = "=2.0.0-rc.25", features = ["typescript"] }
+tauri-specta = { version = "=2.0.0-rc.25" }
 walkdir = "2.5"
 
 [workspace.lints.rust]

@@ -4,9 +4,16 @@
     "npm",
     "cargo",
     "rust-toolchain",
-    "nodenv"
+    "nodenv",
+    "github-actions"
   ],
   "automerge": false,
+  "dependencyDashboard": {
+    "enabled": true
+  },
+  "lockFileMaintenance": {
+    "enabled": true
+  },
   "prConcurrentLimit": 3,
   "prHourlyLimit": 1,
   "packageRules": [
@@ -22,6 +29,13 @@
         "npm"
       ],
       "rangeStrategy": "pin"
+    },
+    {
+      "groupName": "GitHub Actions",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "pinDigests": true
     },
     {
       "groupName": "Specta command bindings",
@@ -59,7 +73,8 @@
         "@vitejs/**",
         "oxlint",
         "oxfmt",
-        "typescript"
+        "typescript",
+        "@typescript/typescript6"
       ]
     },
     {
@@ -80,6 +95,28 @@
       "matchPackageNames": [
         "@tanstack/react-router",
         "@tanstack/router-*"
+      ]
+    },
+    {
+      "groupName": "React runtime and types",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchPackageNames": [
+        "react",
+        "react-dom",
+        "@types/react",
+        "@types/react-dom"
+      ]
+    },
+    {
+      "groupName": "Tailwind CSS integration",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchPackageNames": [
+        "tailwindcss",
+        "@tailwindcss/**"
       ]
     }
   ]

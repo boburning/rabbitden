@@ -12,7 +12,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 [features]
 default = ["desktop-runtime"]
 desktop-runtime = ["tauri/wry", "tauri/compression", "tauri/common-controls-v6", "tauri/dynamic-acl", "tauri/x11", "tauri/dbus", "dep:tauri-plugin-dialog"]
-bindings = ["tauri/test"]
+bindings = ["tauri/test", "dep:specta-typescript", "tauri-specta/typescript"]
 
 [[bin]]
 name = "rabbitden-desktop"
@@ -33,7 +33,7 @@ tokio = { workspace = true }
 tauri = { version = "=2.13.0", default-features = false }
 tauri-plugin-dialog = { version = "2", optional = true }
 specta.workspace = true
-specta-typescript.workspace = true
+specta-typescript = { workspace = true, optional = true }
 tauri-specta.workspace = true
 
 [dev-dependencies]

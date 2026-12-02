@@ -21,6 +21,7 @@ export const libraryQueryOptions = (client: ApplicationClient) =>
     queryKey: applicationKeys.library(client.id),
     queryFn: () => client.readLibrary(),
     networkMode: 'always',
+    retry: false,
   });
 
 export const capabilitiesQueryOptions = (client: ApplicationClient) =>
@@ -28,6 +29,7 @@ export const capabilitiesQueryOptions = (client: ApplicationClient) =>
     queryKey: applicationKeys.capabilities(client.id),
     queryFn: () => client.readCapabilities(),
     networkMode: 'always',
+    retry: false,
   });
 
 export const selectFolderMutationOptions = (client: ApplicationClient) =>

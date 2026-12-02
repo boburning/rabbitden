@@ -3,8 +3,7 @@ import { QueryClient } from '@tanstack/react-query';
 export function createApplicationQueryClient() {
   return new QueryClient({
     defaultOptions: {
-      // Local operations select networkMode themselves; future remote queries retain normal semantics.
-      queries: { retry: false, refetchOnWindowFocus: true, refetchOnReconnect: false },
+      // Query options own local read policy; remote reads retain Query's recovery defaults.
       mutations: { retry: false },
     },
   });
