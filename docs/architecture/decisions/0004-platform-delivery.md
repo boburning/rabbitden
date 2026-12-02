@@ -2,7 +2,7 @@
 
 - Date: 2026-12-02
 - Status: Implementation baseline; per-platform qualification pending
-- Related decisions: D03, D04, A04, A08
+- Related decisions: D03, D04, D23, A04, A08
 
 ## Decision
 
@@ -24,7 +24,18 @@ The [historical release discussion](../../SOURCE-PROVENANCE.md#private-planning-
 
 ### Identity before durable external builds
 
-The current `org.rabbitden.app` identifier is provisional. Settle publisher/account ownership, stable package identifiers, signing-key ownership/backup, stable versus preview data separation, update ownership, and channel-change export/migration before users accumulate data in external builds intended to update in place. Keys stay outside the repository and ordinary agent context. These identity decisions are earlier than the final public-release stage; schema backup/reader-version compatibility must also be defined.
+The owner approved the following identity and isolation contract on **2026-12-02**, recorded as D23 and in [issue #39](https://github.com/boburning/rabbitden/issues/39):
+
+| Channel | Approved application identity |
+| --- | --- |
+| Stable | `io.github.boburning.rabbitden` |
+| Preview | `io.github.boburning.rabbitden.preview` |
+
+Stable and preview use distinct data, configuration, and cache locations. Preview must not silently open, migrate, or overwrite the stable store. Transfer between channels is a deliberate reviewed export/import or migration with defined schema directions, destination backup, and recovery behavior. Preserve shared core ownership and desktop/CLI parity; implement channel-aware storage rather than relying on a package identifier to choose paths indirectly.
+
+This records an accepted choice, not completed implementation. Tauri still uses the provisional `org.rabbitden.app` identifier and bundling remains disabled. The shared core currently resolves a single `rabbitden` data directory; existing bootstrap data needs an explicit adoption/migration path. Apply the approved identities consistently to Tauri, Android, platform packages, and release metadata before durable external builds. [Issue #10](https://github.com/boburning/rabbitden/issues/10) supplies recovery/migration behavior and [issue #36](https://github.com/boburning/rabbitden/issues/36) owns package/install/update qualification; #39 retains the identity/isolation implementation gate.
+
+The verified publishing account is `boburning`. Signing-key custody/backup, release credentials, update ownership, and each platform's available no-added-cost distribution route still require concrete qualification. Keys stay outside the repository and ordinary agent context. No purchase or new service is authorized. These requirements apply before users accumulate durable data in external builds intended to update in place.
 
 ## Qualification
 
