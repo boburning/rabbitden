@@ -1,5 +1,8 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "group:vitePlus"
+  ],
   "enabledManagers": [
     "npm",
     "cargo",
@@ -67,19 +70,20 @@
       ]
     },
     {
-      "groupName": "Vite+ toolchain",
+      "groupName": "Vite plugins",
       "matchManagers": [
         "npm"
       ],
       "matchPackageNames": [
-        "vite-plus",
-        "@voidzero-dev/**",
-        "vite",
-        "vitest",
-        "@vitest/**",
-        "@vitejs/**",
-        "oxlint",
-        "oxfmt",
+        "@vitejs/**"
+      ]
+    },
+    {
+      "groupName": "TypeScript API compatibility",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchPackageNames": [
         "typescript",
         "@typescript/typescript6"
       ]
