@@ -14,7 +14,8 @@ unsound = "all"
 ignore = []
 
 [bans]
-# Native platform stacks legitimately have parallel transitive major versions.
+# Review duplicate parents, ranges, features and target scope before accepting
+# upstream constraints. Consolidate compatible overlaps in the reviewed lock.
 multiple-versions = "warn"
 wildcards = "deny"
 allow-wildcard-paths = true
