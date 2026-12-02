@@ -11,17 +11,47 @@ permissions:
 
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  # Finish an active main integration run; keep only the newest pending push.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# Standard hosted runners are free for public repositories. Do not substitute
-# larger or self-hosted runners, add caches/artifacts, or remove the public-only
-# guard without reviewing the project's no-additional-spending constraint.
+# Standard hosted runners and the default bounded cache allowance are free for
+# public repositories. Keep the repository cache limit at or below 10 GB and the
+# spending budget at zero. Artifacts/larger runners need a separate cost review.
 # https://docs.github.com/en/billing/concepts/product-billing/github-actions
-# These are portable and Chromium story checks, not native or release qualification.
+# Never path-filter this workflow: Required must report on every PR.
 jobs:
+  select:
+    name: Select checks and validate documentation
+    if: ${{ github.event.repository.private == false }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      core: ${{ steps.select.outputs.core }}
+      frontend: ${{ steps.select.outputs.frontend }}
+      native: ${{ steps.select.outputs.native }}
+    steps:
+      - name: Check out the tested merge and its parents
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Install the repository Node version
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Test CI selection and failed-check handling
+        run: node --test scripts/ci.test.mjs
+      - name: Check maintained documentation links
+        run: node scripts/check-docs.mjs
+      - name: Select component checks
+        id: select
+        run: node scripts/ci.mjs select
+
   core:
     name: Portable core and contracts
-    if: ${{ github.event.repository.private == false }}
+    needs: select
+    if: ${{ needs.select.outputs.core == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -46,6 +76,16 @@ jobs:
           command-arguments: --warn unmaintained
       - name: Check Rust formatting
         run: cargo fmt --all -- --check
+      - name: Test SQLx tool reuse and invalid-install recovery
+        run: node --test scripts/sqlx-tool.test.mjs
+      - name: Restore the reviewed SQLx installation
+        id: sqlx-cache
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: target/sqlx-cli
+          key: sqlx-cli-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'tooling/sqlx-cli/Cargo.lock', 'tooling/sqlx-cli/provisioning.json', 'scripts/provision-sqlx-cli.mjs', 'scripts/sqlx.mjs', 'scripts/sqlx-tool.mjs') }}
+      # Always verify the restored receipt and exact executable version. A
+      # missing/invalid installation is rebuilt; cache presence is not evidence.
       - name: Provision the reviewed SQLx CLI
         run: node scripts/provision-sqlx-cli.mjs
       - name: Check SQLx schema and offline metadata
@@ -57,12 +97,16 @@ jobs:
       - name: Check generated domain contracts
         run: cargo run --locked -p rabbitden-core --features bindings --example export_contracts -- --check
       - name: Record verification boundary
+        env:
+          SQLX_CACHE_HIT: ${{ steps.sqlx-cache.outputs.cache-hit }}
         run: |
+          printf 'SQLx exact-key cache hit: %s\n\n' "$SQLX_CACHE_HIT" >> "$GITHUB_STEP_SUMMARY"
           cat >> "$GITHUB_STEP_SUMMARY" <<'SUMMARY'
           The core/CLI behavior, generated domain contracts, configured Rust
           dependency policy, and SQLx schema/offline metadata drift were checked.
-          The SQLx CLI was built from verified official source with the reviewed
-          tool lock, and schema checks used a disposable migrated SQLite database.
+          The SQLx CLI was either reused after receipt/version verification or
+          built from verified official source with the reviewed tool lock.
+          Schema checks used a disposable migrated SQLite database.
           Maintenance advisories remain visible warnings; vulnerabilities,
           unsoundness, source and license errors fail the dependency gate.
           Native IPC/window/device behavior and packaging remain separate
@@ -70,8 +114,9 @@ jobs:
           SUMMARY
 
   frontend:
-    name: Frontend and documentation
-    if: ${{ github.event.repository.private == false }}
+    name: Frontend
+    needs: select
+    if: ${{ needs.select.outputs.frontend == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -117,17 +162,41 @@ jobs:
         run: npm run check:unused
       - name: Build the interface
         run: npm run build
-      - name: Check maintained documentation links
-        run: npm run check:docs
       - name: Record verification boundary
         run: |
           cat >> "$GITHUB_STEP_SUMMARY" <<'SUMMARY'
           Frontend checks, application-contract tests, Storybook interactions in
           Chromium, production npm dependency advisories, architecture boundaries,
-          unused code/dependency hygiene, production build, and documentation
-          links ran. The npm advisory gate
+          unused code/dependency hygiene, and production build ran. The npm advisory gate
           fails on high or critical findings in the production graph; development
           dependency advisories remain a separate review. Native-window automation,
           other WebView engines, devices, and emulator qualification remain explicit
           implementation gates.
           SUMMARY
+
+  native:
+    name: Native integration
+    needs: select
+    if: ${{ needs.select.outputs.native == 'true' }}
+    uses: ./.github/workflows/native.yml
+
+  required:
+    name: Required
+    needs: [select, core, frontend, native]
+    if: ${{ always() && github.event.repository.private == false }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the repository Node version
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Require every selected job to succeed
+        env:
+          CI_NEEDS: ${{ toJSON(needs) }}
+        run: node scripts/ci.mjs required

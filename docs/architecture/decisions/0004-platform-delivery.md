@@ -37,6 +37,18 @@ This records an accepted choice, not completed implementation. Tauri still uses 
 
 The verified publishing account is `boburning`. Signing-key custody/backup, release credentials, update ownership, and each platform's available no-added-cost distribution route still require concrete qualification. Keys stay outside the repository and ordinary agent context. No purchase or new service is authorized. These requirements apply before users accumulate durable data in external builds intended to update in place.
 
+### Release candidate and publication boundary
+
+Release automation belongs to [issue #36](https://github.com/boburning/rabbitden/issues/36), with identity/isolation in [#39](https://github.com/boburning/rabbitden/issues/39) and migration/recovery in [#10](https://github.com/boburning/rabbitden/issues/10). These existing issues own the missing implementation. A workflow that only compiles the provisional shell cannot certify an installable preview or stable release. Keep bundling and publication disabled until the selected channel's identity, storage, upgrade/recovery and distribution requirements are implemented and proved.
+
+For each candidate, bind the source commit, version, channel, application identity, target OS/architecture, toolchain/lockfiles and resulting artifact digests. Build independent targets in parallel without signing or publication credentials. Apply any required signing/notarization in its scoped stage, then qualify the resulting distributable bytes on the named target: install, launch, relevant native behavior, channel isolation, update and recovery, and uninstall behavior for retained user data. A target with missing evidence remains unqualified; it cannot silently inherit another target's pass.
+
+Promote those same qualified bytes and their matching metadata. Do not rebuild from a moving branch during publication, overwrite an existing version, or treat a checksum from an earlier unsigned package as proof for a later signed one. A rebuild or other byte-changing step creates a new candidate and invalidates the affected artifact checks. A preview-to-stable change that alters identity or storage likewise needs its own candidate; channel labels do not override D23's isolation.
+
+Only the publication stage receives the narrowly scoped credentials it needs, after its candidate checks succeed. Serialize updates to the same channel/feed so concurrent runs cannot overwrite its pointer out of order. On failure, retain the prior available release and the failed candidate's diagnostic result; retry only failed stages whose inputs remain unchanged. Do not advertise an incomplete target or publish update metadata before its matching assets are available. Define withdrawal and compatible recovery through the same channel owner before enabling automatic updates.
+
+This is the implementation contract for future package delivery, not a claim that release credentials, signed artifacts, an updater, or a release workflow exist. The current hosted native checks can supply compilation and MockRuntime evidence while that product work proceeds; ordinary PRs remain independent of publication credentials.
+
 ## Qualification
 
 Cross-compilation, a successful unit test, a responsive browser capture, and actual device execution are different evidence. Track OS/CPU/WebView/build/adapter combinations explicitly. Linux native compilation and MockRuntime command tests have run using a task-local SDK; actual native-window automation and Windows/macOS/Android native workflows remain incomplete. See [implementation status](../../IMPLEMENTATION-STATUS.md) for checks of the current source, and the [original acceptance audit](../../PLANNING-ADHERENCE.md#original-foundation-acceptance) for what is still required.

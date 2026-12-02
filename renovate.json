@@ -8,14 +8,21 @@
     "github-actions"
   ],
   "automerge": false,
+  "rebaseWhen": "conflicted",
+  "timezone": "America/New_York",
   "dependencyDashboard": {
     "enabled": true
   },
   "lockFileMaintenance": {
-    "enabled": true
+    "enabled": true,
+    "schedule": ["before 6am on monday"]
   },
   "prConcurrentLimit": 3,
   "prHourlyLimit": 1,
+  "vulnerabilityAlerts": {
+    "enabled": true,
+    "automerge": false
+  },
   "packageRules": [
     {
       "description": "Updates stay reviewable until real platform checks qualify automerge.",

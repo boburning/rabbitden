@@ -16,7 +16,21 @@ The [authoritative planning audit](../../PLANNING-ADHERENCE.md) preserves the or
 
 Use version-matched primary library documentation and Context7 when available. Apply the repository's [Modern Web Guidance policy](../../FRONTEND-GUIDANCE.md) through its pinned development commands; review support for the actual native web engines. A tool's installation advice does not authorize a global auto-updater, experimental feature opt-in, paid service, or runtime AI feature.
 
-No specific model, provider, or subscription is required by the product or hardcoded into this repository's rules. Choose coding/review tools by the task and available budget. No in-app model calls, telemetry, or mandatory hosted agent service is introduced. Hosted CI is not assumed to be configured or free; local commands remain the baseline.
+No specific model, provider, or subscription is required by the product or hardcoded into this repository's rules. Choose coding/review tools by the task and available budget. No in-app model calls, telemetry, or mandatory hosted agent service is introduced. Public-repository CI uses standard GitHub-hosted runners under the no-additional-spending constraint; local commands remain usable independently.
+
+## Merge, feature, and release evidence
+
+Use one stable `Required` merge result backed by the checks relevant to the complete change. Known inert prose can take the documentation path; shared, executable or unknown inputs select broader checks. The result must reject failed, canceled or unexpectedly missing selected work. It must still appear when expensive work is deliberately unnecessary. Keep the selector small and conservative; do not introduce a custom risk-scoring, approval-receipt or generalized evidence-reuse system.
+
+Ordinary merge checks establish confidence in the changed source. Feature completion also requires the owning issue's actual native, device, recovery or integration acceptance. Public release requires qualification of the exact channel and distributable artifact under [ADR 0004](0004-platform-delivery.md#release-candidate-and-publication-boundary). Neither a portable green check nor an unqualified native compilation closes those wider boundaries. Missing original early acceptance remains open on its existing issue and does not become a prerequisite for every unrelated change.
+
+Local checks provide focused feedback; duplicating the entire hosted suite locally is optional. Independent review covers consequential behavior and authority changes. Reviewers identify concrete defects and reassess affected repairs; there is no fixed quota of reviewers, review rounds or evidence forms. Formatting and inert prose do not acquire a new review ceremony. Freeze the final source head during checks and merge against that reviewed SHA. Refresh the base for conflicts or meaningful interactions, rather than requiring every branch to track unrelated `main` advances.
+
+Full portable integration on `main` checks the combined source. Let an active integration run finish while newer pushes coalesce into the latest pending run. A canceled or superseded intermediate run is not evidence for its commit. Investigate and repair or revert a broken integration before dependent delivery; retain the failure and the repaired result. Release candidates require their own successful verification, even if a newer `main` run passed.
+
+Test stable domain contracts using representative fixtures and invariants. Avoid coupling live catalog counts or one-game expectations to compiled application sources. Data updates should pass their data/schema contracts; adapter or engine behavior changes select the corresponding consumers. Native platform checks remain explicit and bounded, with the actual OS/architecture and runtime boundary visible.
+
+Treat feedback latency as an engineering budget, not another merge gate. Separate queue, setup, compilation, test execution and cancellation cost using GitHub's existing run/job timings. Cache verified tool inputs within the included storage allowance, preserve cold-run correctness, and add parallelism only for measured work. The [development guide](../../DEVELOPMENT.md#feedback-cost-and-retries) owns operational targets and retry rules. CI timing records contain build data only; they add no product telemetry.
 
 ## Documentation contract
 

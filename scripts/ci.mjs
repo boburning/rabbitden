@@ -1,0 +1,92 @@
+import { execFileSync } from "node:child_process";
+import { appendFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+
+const lanes = ["core", "frontend", "native"];
+const rootDocumentation = new Set(["README.md", "AGENTS.md", "CONTRIBUTING.md", "DESIGN.md", "PRODUCT.md", "SECURITY.md", "LICENSE"]);
+
+// These are component boundaries, not a per-test dependency graph. Unknown
+// inputs run everything; native and generated contracts include their consumers.
+export function selectChecks(paths) {
+  const selected = { core: false, frontend: false, native: false };
+  for (const path of paths) {
+    if (rootDocumentation.has(path) || /^docs\/.*\.md$/i.test(path) ||
+        /^docs\/(?:verification\/.*|SCOPE-ISSUES)\.json$/.test(path) ||
+        path === ".github/PULL_REQUEST_TEMPLATE.md" || /^\.github\/ISSUE_TEMPLATE\/.*\.(?:md|ya?ml)$/.test(path)) continue;
+    if (path.startsWith("apps/desktop/src-tauri/") || path.startsWith("packages/contracts/") ||
+        path.startsWith("crates/rabbitden-core/") || path.startsWith(".sqlx/")) {
+      for (const lane of lanes) selected[lane] = true;
+    } else if (path === "apps/desktop/package.json") {
+      // This manifest owns Tauri as well as the interface dependencies.
+      for (const lane of lanes) selected[lane] = true;
+    } else if (path.startsWith("apps/desktop/")) {
+      selected.frontend = true;
+    } else if (path.startsWith("crates/raden-cli/") || path.startsWith("tooling/sqlx-cli/") ||
+        /^scripts\/(?:provision-sqlx-cli|sqlx|sqlx-tool(?:\.test)?)\.mjs$/.test(path)) {
+      selected.core = true;
+    } else if (path !== "scripts/check-docs.mjs") {
+      for (const lane of lanes) selected[lane] = true;
+    }
+  }
+  return selected;
+}
+
+export function requiredFailures(needs) {
+  const failures = [];
+  if (needs.select?.result !== "success") {
+    return [`Selection/documentation checks did not succeed (${needs.select?.result ?? "missing"}).`];
+  }
+  for (const lane of lanes) {
+    const expected = needs.select.outputs?.[lane];
+    const result = needs[lane]?.result;
+    if (!["true", "false"].includes(expected)) {
+      failures.push(`Missing or invalid selection for ${lane}.`);
+    } else if (expected === "true" && result !== "success") {
+      failures.push(`Required ${lane} checks did not succeed (${result ?? "missing"}).`);
+    } else if (expected === "false" && !["success", "skipped"].includes(result)) {
+      failures.push(`Unselected ${lane} checks had an unexpected result (${result ?? "missing"}).`);
+    }
+  }
+  return failures;
+}
+
+function summarize(text) {
+  console.log(text);
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${text}\n`);
+}
+
+function select() {
+  let selected = { core: true, frontend: true, native: true };
+  let reason = "Full integration checks for main/manual runs.";
+  if (process.env.GITHUB_EVENT_NAME === "pull_request") {
+    // checkout's default PR ref is the test merge. A depth of two includes its
+    // first parent (the tested base) and captures the whole PR, without an API
+    // pagination/file limit or fetching the repository's entire history.
+    const parents = execFileSync("git", ["rev-list", "--parents", "-n", "1", "HEAD"], { encoding: "utf8" }).trim().split(/\s+/);
+    if (parents.length === 3) {
+      const paths = execFileSync("git", ["diff", "--no-renames", "--name-only", "-z", "HEAD^1", "HEAD", "--"], { encoding: "utf8" }).split("\0").filter(Boolean);
+      selected = selectChecks(paths);
+      reason = `Selected checks from all ${paths.length} changed paths against the tested merge parent. Renames include both paths.`;
+    } else {
+      reason = "PR checkout is not a two-parent test merge; running all checks conservatively.";
+    }
+  }
+  for (const lane of lanes) {
+    if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `${lane}=${selected[lane]}\n`);
+  }
+  summarize(`## CI selection\n\n${reason}\n\n${lanes.map(lane => `- ${lane}: ${selected[lane] ? "required" : "not affected"}`).join("\n")}`);
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  try {
+    if (process.argv[2] === "select") select();
+    else if (process.argv[2] === "required") {
+      const failures = requiredFailures(JSON.parse(process.env.CI_NEEDS ?? "null"));
+      summarize(failures.length ? `## CI failed\n\n${failures.join("\n")}` : "## Required CI passed\n\nEvery selected job succeeded. Unaffected jobs were explicitly skipped. Native window/device and release acceptance remain separate.");
+      if (failures.length) process.exitCode = 1;
+    } else throw new Error("Usage: node scripts/ci.mjs <select | required>");
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = 1;
+  }
+}
