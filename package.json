@@ -36,8 +36,8 @@
     "check:unused": "fallow dead-code --fail-on-issues",
     "check:architecture": "fallow architecture --boundaries --cycles",
     "check:dependencies": "cargo deny --locked check --warn unmaintained",
-    "guidance:search": "modern-web-guidance search",
-    "guidance:read": "modern-web-guidance retrieve"
+    "guidance:search": "node scripts/guidance.mjs search",
+    "guidance:read": "node scripts/guidance.mjs retrieve"
   },
   "devDependencies": {
     "@tauri-apps/cli": "2.13.0",

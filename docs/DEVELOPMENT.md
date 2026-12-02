@@ -29,6 +29,8 @@ npm run desktop:build
 
 `dev` serves a browser preview. It cannot access native folders through Tauri and must identify its samples explicitly. `desktop:dev` starts the native shell after the host prerequisites are available. `check:frontend` uses the selected Vite+ formatting, type-aware lint, and type checks; `test:frontend` covers application contracts. `check` also checks SQLx schema/offline metadata: run `db:provision` once after cloning and again when the reviewed tool record changes. The aggregate's implementation is in [scripts/check.mjs](../scripts/check.mjs); actual successful executions are recorded in current status. Use focused local commands for development feedback. A complete local aggregate is available when useful; it is not a required duplicate of the hosted merge checks.
 
+TanStack's Vite plugin owns route generation during normal development and builds. After adding, renaming or removing a route, run `npm run dev` to regenerate `apps/desktop/src/routeTree.gen.ts`, then run strict checks and commit the generated tree with the route change. No separate Router CLI or generation command is required.
+
 ```sh
 npm run storybook
 npm run build:storybook
@@ -113,7 +115,7 @@ npm run guidance:search -- "accessible responsive table"
 npm run guidance:read -- "responsive-table,spinner,dialog"
 ```
 
-Keep actual WebKit/WebView2/Android WebView targets in scope. Guidance retrieval does not install a global skill, start an updater, enable Origin Trials, or add an in-app agent.
+These commands use the installed package's declared CLI and force `DISABLE_TELEMETRY=1`, even if the calling environment supplies another value. The [Node launcher](../scripts/guidance.mjs) preserves arguments and failures across platforms without another package. Keep actual WebKit/WebView2/Android WebView targets in scope. Guidance retrieval does not install a global skill, start an updater, enable Origin Trials, or add an in-app agent.
 
 ## GitHub Actions checks
 
@@ -147,11 +149,13 @@ Freeze the candidate head while final review/checks run. Retry a failed job on u
 
 ### Dependency maintenance ownership
 
-Renovate covers npm, Cargo, the Rust/Node toolchain files and digest-pinned GitHub Actions. Its configuration enables a Dependency Dashboard and separate compatibility groups for Specta, Tauri, Vite+/Vitest/TypeScript aliases, Storybook, Router, React/types and Tailwind. Routine proposals remain available throughout the week, limited to three concurrent PRs and one new PR per hour. `rebaseWhen: "conflicted"` avoids resetting checks for unrelated base advances; the delivering reviewer still checks relevant interactions before merge. Lockfile maintenance runs in the Monday-before-6-a.m. `America/New_York` window. Automerge remains disabled.
+Renovate covers npm, Cargo, the Rust/Node toolchain files and digest-pinned GitHub Actions. Its configuration enables a Dependency Dashboard and separate compatibility groups for Specta, Tauri, Storybook, Router, React/types and Tailwind. The maintained `group:vitePlus` preset owns Vite+/Vitest membership; TypeScript API aliases and Vite plugins retain separate groups. Routine proposals remain available throughout the week, limited to three concurrent PRs and one new PR per hour. `rebaseWhen: "conflicted"` avoids resetting checks for unrelated base advances; the delivering reviewer still checks relevant interactions before merge. Lockfile maintenance runs in the Monday-before-6-a.m. `America/New_York` window. Automerge remains disabled.
+
+For Vite+ updates, use the target release's `vp migrate` through the package manager and check the Vite alias, Vitest/browser-provider pins and overrides against its bundled versions. The [official upgrade guide](https://viteplus.dev/guide/upgrade-project) explains why a grouped bot PR may still need alignment. The [dependency policy](DEPENDENCIES.md#dependency-policy) records the TypeScript 6 API alias's retirement condition.
 
 Vulnerability-alert fixes remain enabled and use Renovate's built-in exemption from ordinary scheduling and rate limits; they still require review and applicable CI. This depends on GitHub's dependency graph/alerts and the bot's actual read access. [Renovate's official options](https://docs.renovatebot.com/configuration-options/#vulnerabilityalerts), reviewed on 2026-12-02, define those exceptions; config alone is not proof of an active security feed. Verify repository access and an observed run/dashboard/update before claiming the bot is operational; [#36](https://github.com/boburning/rabbitden/issues/36) owns activation and remaining maintenance acceptance. Routine limits control workload, not a mandatory delay before a ready fix can merge.
 
-The separately provisioned SQLx CLI lock and checksum record must be updated and validated together with SQLx changes. They are not an ordinary standalone Cargo workspace automatically covered by the Cargo manager. Preserve the reviewed SQLite resolution and use the shared local/CI provisioner and schema checker. Copied shadcn component sources also require reviewed upstream diffs against their provenance; updating Base UI alone cannot update those files. Follow the [capability-ownership review](DEPENDENCIES.md#capability-ownership-and-reuse) for both cases.
+The separately provisioned SQLx CLI lock and checksum record must be updated and validated together with SQLx changes. They are not an ordinary standalone Cargo workspace automatically covered by the Cargo manager. SQLx's [upstream release notes](https://github.com/transact-rs/sqlx/blob/main/CHANGELOG.md#cargolock-removed-from-tracking) explicitly recommend owning a lockfile when reproducible CLI builds are required after removal of their tracked lock. Preserve the reviewed SQLite resolution and use the shared local/CI provisioner and schema checker. Copied shadcn component sources also require reviewed upstream diffs against their provenance; updating Base UI alone cannot update those files. Follow the [capability-ownership review](DEPENDENCIES.md#capability-ownership-and-reuse) for both cases.
 
 ## Working on a feature
 
