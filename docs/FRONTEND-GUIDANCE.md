@@ -14,6 +14,8 @@ npm run guidance:read -- "responsive-table"
 npm run guidance:read -- "spinner,dialog"
 ```
 
+The supported commands resolve the installed CLI's declared entry point and force `DISABLE_TELEMETRY=1`, including when the calling shell supplies a conflicting value. This applies the upstream [telemetry opt-out](https://github.com/GoogleChrome/modern-web-guidance#telemetry) through the repository's [Node launcher](../scripts/guidance.mjs), without a shell-specific environment prefix or another dependency. Command arguments and failures are preserved. The package remains a development tool outside the shipped application.
+
 Search for the actual interaction, read the relevant guide and browser support information, then apply the useful pattern within the existing component owners. Record any material compatibility decision with the change. The official [getting-started guide](https://developer.chrome.com/docs/modern-web-guidance/get-started) explicitly supports searching and retrieving guidance without installing an agent skill. The repository uses that route; no global skill installation, automatic skill updater, Origin Trial, volatile-feature opt-in, or runtime AI integration is required.
 
 The package pin makes the local tooling version reproducible. It is not a promise that every remotely retrieved guide is immutable. Record the source URL and review date when a recommendation changes an architectural or platform decision. Version-aware library documentation still comes from Context7 when available and the relevant primary documentation.
