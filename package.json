@@ -1,21 +1,17 @@
 {
   "name": "rabbitden",
   "version": "0.1.0",
-  "license": "GPL-3.0-or-later",
   "private": true,
-  "type": "module",
+  "license": "GPL-3.0-or-later",
   "workspaces": [
     "apps/desktop",
     "packages/contracts"
   ],
-  "engines": {
-    "node": "^24.11.0 || >=26.0.0",
-    "npm": ">=11.0.0"
-  },
+  "type": "module",
   "scripts": {
     "dev": "npm run dev --workspace @rabbitden/desktop --",
     "build": "npm run build --workspace @rabbitden/desktop",
-    "typecheck": "npm run typecheck:tooling && npm run typecheck --workspace @rabbitden/desktop",
+    "typecheck": "vp check --no-fmt --no-lint apps/desktop/src apps/desktop/.storybook apps/desktop/vite.config.ts vite.config.ts scripts tooling/native-smoke/linux.ts",
     "typecheck:tooling": "vp check --no-fmt --no-lint scripts tooling/native-smoke/linux.ts vite.config.ts",
     "desktop:dev": "npm run tauri --workspace @rabbitden/desktop -- dev",
     "desktop:build": "npm run tauri --workspace @rabbitden/desktop -- build --no-bundle",
@@ -31,7 +27,7 @@
     "db:provision": "node scripts/provision-sqlx-cli.ts",
     "db:prepare": "node scripts/sqlx.ts prepare",
     "db:check": "node scripts/sqlx.ts --check",
-    "check:frontend": "npm run check --workspace @rabbitden/desktop",
+    "check:frontend": "vp check --deny-warnings apps/desktop/src apps/desktop/.storybook apps/desktop/vite.config.ts vite.config.ts apps/desktop/tsconfig.json apps/desktop/tsconfig.node.json apps/desktop/tsconfig.stories.json apps/desktop/components.json tsconfig.json",
     "test:frontend": "npm run test --workspace @rabbitden/desktop",
     "test:stories": "npm run test:stories --workspace @rabbitden/desktop",
     "storybook": "npm run storybook --workspace @rabbitden/desktop",
@@ -40,20 +36,25 @@
     "check:architecture": "fallow architecture --boundaries --cycles",
     "check:dependencies": "cargo deny --locked check --warn unmaintained",
     "guidance:search": "node scripts/guidance.ts search",
-    "guidance:read": "node scripts/guidance.ts retrieve"
+    "guidance:read": "node scripts/guidance.ts retrieve",
+    "format:frontend": "vp fmt apps/desktop/src apps/desktop/.storybook apps/desktop/vite.config.ts vite.config.ts apps/desktop/tsconfig.json apps/desktop/tsconfig.node.json apps/desktop/tsconfig.stories.json apps/desktop/components.json tsconfig.json"
   },
   "devDependencies": {
     "@tauri-apps/cli": "2.13.0",
     "@types/node": "24.19.4",
-    "vite-plus": "1.8.0",
     "fallow": "3.52.0",
     "modern-web-guidance": "1.0.3",
-    "typescript": "npm:@typescript/typescript6@6.0.2"
+    "typescript": "npm:@typescript/typescript6@6.0.2",
+    "vite-plus": "1.8.0"
   },
   "overrides": {
+    "typescript": "npm:@typescript/typescript6@6.0.2",
     "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8001",
-    "vitest": "5.1.1",
-    "typescript": "npm:@typescript/typescript6@6.0.2"
+    "vitest": "5.1.1"
+  },
+  "engines": {
+    "node": "^24.11.0 || >=26.0.0",
+    "npm": ">=11.0.0"
   },
   "packageManager": "npm@11.19.1"
 }

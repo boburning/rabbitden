@@ -63,7 +63,9 @@ export function App() {
               <div className="breadcrumb">
                 <SheetTrigger
                   ref={navigationTriggerRef}
-                  render={<Button variant="ghost" className="mobile-menu" />}
+                  render={
+                    <Button variant="ghost" className="mobile-menu" aria-label="Open navigation" />
+                  }
                   aria-label="Open navigation"
                 >
                   <Menu size={21} />
@@ -144,7 +146,13 @@ export function App() {
             closeButton={
               <SheetClose
                 ref={navigationCloseRef}
-                render={<Button variant="ghost" className="mobile-nav-close" />}
+                render={
+                  <Button
+                    variant="ghost"
+                    className="mobile-nav-close"
+                    aria-label="Close navigation"
+                  />
+                }
                 aria-label="Close navigation"
               >
                 <X size={20} />

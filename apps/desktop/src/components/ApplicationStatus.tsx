@@ -62,7 +62,7 @@ export function ApplicationStatus() {
     dismissError,
     dismissScan,
   } = useApplication();
-  const { loading, busy, busyRoot, activeScan, latestScan } = data;
+  const { refreshing, busy, busyRoot, activeScan, latestScan } = data;
   const recoveryLabel = latestScan && recoveryLabels[latestScan.state];
   const recovery = !busyRoot && recoveryLabel ? latestScan : undefined;
   const scanLabel = busyRoot
@@ -84,7 +84,7 @@ export function ApplicationStatus() {
             variant="secondary"
             type="button"
             onClick={() => void refresh()}
-            disabled={loading || busy}
+            disabled={refreshing || busy}
           >
             Reload library
           </Button>

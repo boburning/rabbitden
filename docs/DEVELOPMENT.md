@@ -32,7 +32,7 @@ npm run desktop:build
 
 ### TypeScript for repository tooling
 
-Maintain first-party Node scripts as TypeScript and include them in strict checking. Retain JavaScript only for a concrete loader/runtime requirement or generated/third-party output. The root [TypeScript project](../tsconfig.json) covers `scripts/**/*.ts` and the root Vite+ configuration with Node types and `NodeNext` resolution. The [native smoke project](../tooling/native-smoke/tsconfig.json) extends those settings and adds DOM types for callbacks executed in the WebView; its WebdriverIO dependency remains in its separate dev-only package and lockfile.
+Maintain first-party Node scripts as TypeScript and include them in strict checking. Retain JavaScript only for a concrete loader/runtime requirement or generated/third-party output. The [script TypeScript project](../scripts/tsconfig.json) covers maintained scripts with Node types and `NodeNext` resolution. The root [solution](../tsconfig.json) references the script and desktop projects; the desktop Node configuration owns the Vite+ configurations. The [native smoke project](../tooling/native-smoke/tsconfig.json) extends those settings and adds DOM types for callbacks executed in the WebView; its WebdriverIO dependency remains in its separate dev-only package and lockfile.
 
 Install both existing dependency graphs before the comprehensive tooling commands:
 
@@ -46,6 +46,8 @@ npm run test:tooling
 `check:tooling` uses the existing Vite+ formatter, typed linter and type checker. `typecheck:tooling` checks the same TypeScript files without formatting/lint; root `typecheck` includes tooling and the desktop workspace. `test:tooling` runs the existing Node CI/SQLx behavior tests. The portable `check` aggregate includes the tooling checks and tests. Type-checking the native smoke needs no GUI, native binary or platform matrix; executing it remains the explicit Linux-native check below.
 
 Scripts execute directly with the supported Node runtime, for example `node scripts/ci.ts select` and `node --test scripts/ci.test.ts`. Use erasable TypeScript syntax, explicit `.ts` relative imports and `import type`; keep JSON/environment inputs validated at runtime. Node [strips types without checking them](https://nodejs.org/api/typescript.html), so execution is separate from the strict check. No loader, emitted JavaScript or additional runtime dependency is required. Selection, documentation checks, SQLx provisioning and the final CI aggregate continue to work before npm dependencies are installed.
+
+Frontend checks run from the repository root, including when invoked through the desktop workspace scripts. The root [TypeScript solution](../tsconfig.json) selects separate projects for production WebView source, browser stories/preview annotations, and Node tooling/unit tests. `typecheck` and `check:frontend` cover all three projects and both Vite configuration files. Browser lint rules also reject Node globals and built-in imports, including in stories whose dependencies expose ambient Node declarations. Keep new files in their actual runtime scope and follow the [React and TypeScript conventions](FRONTEND-GUIDANCE.md#react-and-typescript-correctness).
 
 Desktop commands default to stable. To run or build the native preview channel, pass the preview configuration file. Its package identity selects a separate workspace in the Rust core.
 

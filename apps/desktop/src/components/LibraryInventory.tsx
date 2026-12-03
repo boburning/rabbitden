@@ -7,7 +7,7 @@ import type { LibraryEntry, LibraryRoot } from '@rabbitden/contracts';
 import { FileDetails } from './FileDetails';
 import { FileTable } from './FileTable';
 import { plural } from '../lib/format';
-import type { AvailabilityFilter, LibrarySearch } from '../lib/library-search';
+import type { LibrarySearch } from '../lib/library-search';
 
 interface Props {
   entries: readonly LibraryEntry[];
@@ -75,9 +75,11 @@ export function LibraryInventory({ entries, rootIndex, search, onSearchChange, s
         <NativeSelect
           id="availability"
           value={availability}
-          onChange={(event) =>
-            onSearchChange({ ...search, availability: event.target.value as AvailabilityFilter })
-          }
+          onChange={(event) => {
+            const value = event.target.value;
+            if (value === 'all' || value === 'present' || value === 'missing')
+              onSearchChange({ ...search, availability: value });
+          }}
         >
           <NativeSelectOption value="all">All files</NativeSelectOption>
           <NativeSelectOption value="present">Present</NativeSelectOption>
