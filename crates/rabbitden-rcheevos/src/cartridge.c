@@ -22,3 +22,8 @@ int rabbitden_hash_game_boy(const uint8_t* bytes, size_t length, uint8_t hash[33
 {
     return hash_rom(bytes, length, hash, RC_CONSOLE_GAMEBOY);
 }
+
+int rabbitden_hash_game_boy_color(const uint8_t* bytes, size_t length, uint8_t hash[33])
+{
+    return hash_rom(bytes, length, hash, RC_CONSOLE_GAMEBOY_COLOR);
+}

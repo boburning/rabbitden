@@ -3,19 +3,22 @@ mod archive;
 use super::ra_catalog::{self, RaListingMatch};
 use crate::{Error, Library, Result, jobs, scanner::read_verified_copy};
 use rabbitden_rcheevos::{
-    CartridgeHashError, MAX_GAME_BOY_BYTES, MAX_INES_BYTES, VERSION, hash_game_boy, hash_ines,
+    CartridgeHashError, MAX_GAME_BOY_BYTES, MAX_INES_BYTES, VERSION, hash_game_boy,
+    hash_game_boy_color, hash_ines,
 };
 use serde::Serialize;
 use sqlx::SqliteConnection;
 use std::path::Path;
 
 const GAME_BOY_SYSTEM_ID: u32 = 4;
+const GAME_BOY_COLOR_SYSTEM_ID: u32 = 6;
 pub(super) const NES_SYSTEM_ID: u32 = 7;
 pub(super) const MAX_CARTRIDGE_SOURCE_BYTES: usize = 16 * 1024 * 1024;
 
 #[derive(Clone, Copy)]
 enum DesktopCartridge {
     GameBoy,
+    GameBoyColor,
     Nes,
 }
 
@@ -23,6 +26,7 @@ impl DesktopCartridge {
     fn for_system(id: u32) -> Option<Self> {
         match id {
             GAME_BOY_SYSTEM_ID => Some(Self::GameBoy),
+            GAME_BOY_COLOR_SYSTEM_ID => Some(Self::GameBoyColor),
             NES_SYSTEM_ID => Some(Self::Nes),
             _ => None,
         }
@@ -30,7 +34,7 @@ impl DesktopCartridge {
 
     fn max_bytes(self) -> usize {
         match self {
-            Self::GameBoy => MAX_GAME_BOY_BYTES,
+            Self::GameBoy | Self::GameBoyColor => MAX_GAME_BOY_BYTES,
             Self::Nes => MAX_INES_BYTES,
         }
     }
@@ -38,6 +42,7 @@ impl DesktopCartridge {
     fn hash(self, bytes: &[u8]) -> std::result::Result<String, CartridgeHashError> {
         match self {
             Self::GameBoy => hash_game_boy(bytes),
+            Self::GameBoyColor => hash_game_boy_color(bytes),
             Self::Nes => hash_ines(bytes),
         }
     }

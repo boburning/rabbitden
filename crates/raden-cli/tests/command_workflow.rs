@@ -2265,7 +2265,7 @@ fn probes_one_scanned_ines_copy_with_official_hashing_and_tracks_changed_bytes()
     );
     assert_ne!(first_probe["copyId"], variant["copyId"]);
     assert_eq!(
-        probe("fixture.bin", "6")["result"]["state"],
+        probe("fixture.bin", "5")["result"]["state"],
         "unsupported_system"
     );
     assert_eq!(
@@ -2291,8 +2291,9 @@ fn probes_one_scanned_ines_copy_with_official_hashing_and_tracks_changed_bytes()
 }
 
 #[test]
-fn identifies_a_game_boy_copy_with_the_official_whole_image_hash() {
+fn identifies_game_boy_and_game_boy_color_copies_by_system() {
     const RA_HASH: &str = "8145426a211b5f84e9ee23fe2daade70";
+    const COLOR_RA_HASH: &str = "ed9d4652370e70128c513e52754c7df1";
     let temp = TempDir::new().unwrap();
     let games = temp.path().join("games");
     fs::create_dir(&games).unwrap();
@@ -2307,9 +2308,15 @@ fn identifies_a_game_boy_copy_with_the_official_whole_image_hash() {
     color[0x143] = 0xc0;
     color[0x14d] = 0x27;
     fs::write(games.join("color.gb"), &color).unwrap();
-    color[0x143] = 0x81;
-    color[0x14d] = 0x66;
-    fs::write(games.join("noncanonical-color.gb"), color).unwrap();
+    fs::write(games.join("truncated.gbc"), &color[..0x150]).unwrap();
+    let mut dual_mode = color.clone();
+    dual_mode[0x143] = 0x80;
+    dual_mode[0x14d] = 0x67;
+    fs::write(games.join("dual-mode.gbc"), &dual_mode).unwrap();
+    let mut noncanonical = color.clone();
+    noncanonical[0x143] = 0x81;
+    noncanonical[0x14d] = 0x66;
+    fs::write(games.join("noncanonical-color.gb"), noncanonical).unwrap();
 
     let run = |arguments: &[&str]| {
         let output = Command::new(env!("CARGO_BIN_EXE_raden"))
@@ -2370,8 +2377,48 @@ fn identifies_a_game_boy_copy_with_the_official_whole_image_hash() {
     assert_eq!(matched["state"], "listed_compatible");
     assert_eq!(matched["listing"]["pageGameId"], 100);
     assert_eq!(matched["observation"], result["identity"]["observation"]);
+
+    for (name, expected) in [
+        ("synthetic.bin", "unsupported_format"),
+        ("truncated.gbc", "rejected_image"),
+        ("noncanonical-color.gb", "unsupported_format"),
+    ] {
+        let rejected = run(&["identify-ra-copy", copy_id(name), "--system-id", "6"]);
+        assert_eq!(rejected["probe"]["result"]["state"], expected);
+        assert!(rejected["identity"].is_null());
+    }
+    let dual = run(&[
+        "identify-ra-copy",
+        copy_id("dual-mode.gbc"),
+        "--system-id",
+        "6",
+    ]);
+    assert_eq!(
+        dual["probe"]["result"]["raHash"],
+        "6d6655e177ba5571fe87bc9af2c80f44"
+    );
+    let selected_color = copy_id("color.gb");
+    let result = run(&["identify-ra-copy", selected_color, "--system-id", "6"]);
+    assert_eq!(result["probe"]["result"]["raHash"], COLOR_RA_HASH);
+    assert_eq!(result["identity"]["state"], "unknown");
+
+    capture["systemId"] = 6.into();
+    capture["pageGameId"] = 101.into();
+    capture["sourceUrl"] = "https://retroachievements.org/game/101/hashes".into();
+    capture["hashes"][0]["md5"] = COLOR_RA_HASH.into();
+    fs::write(&capture_path, serde_json::to_vec(&capture).unwrap()).unwrap();
+    run(&["import-ra-capture", "hashes.json"]);
+    let matched_color = run(&["ra-identity", selected_color, "--system-id", "6"]);
+    assert_eq!(matched_color["state"], "listed_compatible");
+    assert_eq!(matched_color["listing"]["pageGameId"], 101);
+    assert_eq!(
+        matched_color["observation"],
+        result["identity"]["observation"]
+    );
+    assert_eq!(run(&lookup), matched);
     assert_eq!(run(&["library"]), inventory);
     assert_eq!(fs::read(game).unwrap(), image);
+    assert_eq!(fs::read(games.join("color.gb")).unwrap(), color);
 }
 
 #[test]
