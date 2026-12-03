@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT defaults.include_bonus AS 'include_bonus?', choices.opted_in AS 'opted_in?',\n                    catalog.source_type AS 'source_type?'\n             FROM ra_account_profiles AS profiles\n             LEFT JOIN ra_account_subset_defaults AS defaults USING (account_ulid)\n             LEFT JOIN ra_game_subset_choices AS choices\n                 ON choices.account_ulid = profiles.account_ulid AND choices.game_id = ? AND choices.set_id = ?\n             LEFT JOIN ra_game_sets AS catalog ON catalog.game_id = ? AND catalog.set_id = ?\n             WHERE profiles.account_ulid = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "include_bonus?",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ra_account_subset_defaults",
+            "name": "include_bonus"
+          }
+        }
+      },
+      {
+        "name": "opted_in?",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ra_game_subset_choices",
+            "name": "opted_in"
+          }
+        }
+      },
+      {
+        "name": "source_type?",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_game_sets",
+            "name": "source_type"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": [
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "2f7af8c7dcbb630e0b0341cb7abd72b32d223757878586e6ce37dfa9170ea29e"
+}

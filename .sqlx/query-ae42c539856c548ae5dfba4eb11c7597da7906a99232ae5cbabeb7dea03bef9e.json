@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM ra_account_subset_defaults WHERE account_ulid = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "ae42c539856c548ae5dfba4eb11c7597da7906a99232ae5cbabeb7dea03bef9e"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO ra_account_subset_defaults (account_ulid, include_bonus) VALUES (?, ?)\n                 ON CONFLICT(account_ulid) DO UPDATE SET include_bonus = excluded.include_bonus",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "7d52da955eed2667b5c222f3d6e5abc9d92ae9afd536daacf4f9c982dcba6865"
+}

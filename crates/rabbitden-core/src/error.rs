@@ -37,6 +37,7 @@ pub enum ErrorCode {
     CredentialStoreUnavailable,
     InvalidCredentialInput,
     InvalidRaAccountIdentifier,
+    InvalidRaSubsetChoice,
     RaWebApiKeyMissing,
     RaWebApiAccessDenied,
     RaWebApiRateLimited,
@@ -78,6 +79,7 @@ impl std::fmt::Display for ErrorCode {
             Self::CredentialStoreUnavailable => "credential_store_unavailable",
             Self::InvalidCredentialInput => "invalid_credential_input",
             Self::InvalidRaAccountIdentifier => "invalid_ra_account_identifier",
+            Self::InvalidRaSubsetChoice => "invalid_ra_subset_choice",
             Self::RaWebApiKeyMissing => "ra_web_api_key_missing",
             Self::RaWebApiAccessDenied => "ra_web_api_access_denied",
             Self::RaWebApiRateLimited => "ra_web_api_rate_limited",
@@ -114,6 +116,8 @@ pub enum Error {
     InvalidCredentialInput(&'static str),
     #[error("{0}")]
     InvalidRaAccountIdentifier(&'static str),
+    #[error("Choose a Bonus or Challenge set from the saved catalog for this game")]
+    InvalidRaSubsetChoice,
     #[error(transparent)]
     RaWebApi(#[from] RaWebApiFailure),
     #[error("The scan root must be an existing directory: {0}")]
@@ -204,6 +208,7 @@ impl Error {
             Self::CredentialStoreUnavailable => ErrorCode::CredentialStoreUnavailable,
             Self::InvalidCredentialInput(_) => ErrorCode::InvalidCredentialInput,
             Self::InvalidRaAccountIdentifier(_) => ErrorCode::InvalidRaAccountIdentifier,
+            Self::InvalidRaSubsetChoice => ErrorCode::InvalidRaSubsetChoice,
             Self::RaWebApi(failure) => match failure {
                 RaWebApiFailure::KeyMissing => ErrorCode::RaWebApiKeyMissing,
                 RaWebApiFailure::AccessDenied => ErrorCode::RaWebApiAccessDenied,

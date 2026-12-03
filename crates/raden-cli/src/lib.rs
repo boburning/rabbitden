@@ -13,6 +13,7 @@ use rabbitden_core::{
     preview_workspace_restore, replace_workspace, restore_workspace_backup,
     undo_workspace_replacement,
 };
+use rabbitden_core::{RaSubsetChoice, RaSubsetChoiceSource, RaSubsetDefault, RaSubsetPreference};
 use serde::Serialize;
 use std::{
     io::{self, Write},
@@ -102,6 +103,23 @@ enum LaunchModeChoice {
     Clear,
 }
 
+#[derive(Clone, Copy, ValueEnum)]
+enum SubsetChoiceArgument {
+    Include,
+    Exclude,
+    Clear,
+}
+
+impl From<SubsetChoiceArgument> for Option<RaSubsetChoice> {
+    fn from(choice: SubsetChoiceArgument) -> Self {
+        match choice {
+            SubsetChoiceArgument::Include => Some(RaSubsetChoice::Include),
+            SubsetChoiceArgument::Exclude => Some(RaSubsetChoice::Exclude),
+            SubsetChoiceArgument::Clear => None,
+        }
+    }
+}
+
 #[derive(Subcommand)]
 enum RaAccountCommand {
     /// Show the locally selected RetroAchievements profile.
@@ -154,6 +172,20 @@ enum Command {
     ImportRaGameSets { capture: PathBuf },
     /// Show the saved achievement sets for one RetroAchievements game.
     RaGameSets { game_id: u32 },
+    /// Show or save the local Bonus set default for an account.
+    RaSubsetDefault {
+        account_ulid: String,
+        /// Include Bonus sets, exclude them, or clear the default.
+        choice: Option<SubsetChoiceArgument>,
+    },
+    /// Show or save a local Bonus or Challenge set choice for one game.
+    RaSubsetChoice {
+        account_ulid: String,
+        game_id: NonZeroU32,
+        set_id: NonZeroU32,
+        /// Include the set, exclude it, or clear the game override.
+        choice: Option<SubsetChoiceArgument>,
+    },
     /// Manage a RetroAchievements Web API key in this device's credential store.
     RaCredentials {
         #[command(subcommand)]
@@ -406,7 +438,7 @@ pub fn main_entry() -> ExitCode {
             if !matches!(
                 error.kind(),
                 ErrorKind::DisplayHelp | ErrorKind::DisplayVersion
-            ) && std::env::args_os().skip(1).any(|argument| {
+            ) && let Some(command) = std::env::args_os().skip(1).find(|argument| {
                 argument == "ra-credentials"
                     || argument == "refresh-ra-supported-files"
                     || argument == "refresh-ra-account-profile"
@@ -414,9 +446,18 @@ pub fn main_entry() -> ExitCode {
                     || argument == "refresh-ra-game-progress"
                     || argument == "ra-game-progress"
                     || argument == "ra-account"
+                    || argument == "ra-subset-default"
+                    || argument == "ra-subset-choice"
             }) {
                 // Clap's normal diagnostic includes unexpected arguments verbatim.
-                eprintln!("Invalid credential command. Use raden --help for syntax.");
+                let hint = if command == "ra-subset-default" {
+                    "Invalid subset preference command. Use raden ra-subset-default --help for syntax."
+                } else if command == "ra-subset-choice" {
+                    "Invalid subset preference command. Use raden ra-subset-choice --help for syntax."
+                } else {
+                    "Invalid credential command. Use raden --help for syntax."
+                };
+                eprintln!("{hint}");
                 return ExitCode::from(2);
             }
             error.exit();
@@ -772,6 +813,35 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Command::RaGameSets { game_id } => {
             game_sets_output(library.ra_game_sets(game_id).await?, args.json)
         }
+        Command::RaSubsetDefault {
+            account_ulid,
+            choice,
+        } => {
+            if let Some(choice) = choice {
+                library
+                    .save_ra_subset_default(&account_ulid, choice.into())
+                    .await?;
+            }
+            subset_default_output(library.ra_subset_default(&account_ulid).await?, args.json)
+        }
+        Command::RaSubsetChoice {
+            account_ulid,
+            game_id,
+            set_id,
+            choice,
+        } => {
+            if let Some(choice) = choice {
+                library
+                    .save_ra_subset_choice(&account_ulid, game_id, set_id, choice.into())
+                    .await?;
+            }
+            subset_choice_output(
+                library
+                    .ra_subset_preference(&account_ulid, game_id, set_id)
+                    .await?,
+                args.json,
+            )
+        }
         Command::ImportRaSupportedFiles { capture } => supported_file_import_output(
             library.import_ra_supported_files(capture).await?,
             args.json,
@@ -1067,16 +1137,7 @@ fn game_sets_output(catalog: Option<RaGameSets>, json: bool) -> rabbitden_core::
             println!("The capture lists no achievement sets for this game.");
         }
         for set in catalog.sets {
-            let kind = match set.kind {
-                RaSetKind::Base => "Base",
-                RaSetKind::Bonus => "Bonus",
-                RaSetKind::Challenge => "Challenge",
-                RaSetKind::Specialty => "Specialty",
-                RaSetKind::Exclusive => "Exclusive",
-                RaSetKind::PlannedBonus => "Planned Bonus",
-                RaSetKind::PlannedChallenge => "Planned Challenge",
-                RaSetKind::PlannedSpecialty => "Planned Specialty",
-            };
+            let kind = set_kind_label(set.kind);
             if let Some(title) = set.title {
                 println!("{kind} set {} ({title})", set.set_id);
             } else {
@@ -1089,6 +1150,77 @@ fn game_sets_output(catalog: Option<RaGameSets>, json: bool) -> rabbitden_core::
         );
     } else {
         println!("No saved achievement-set capture for that game.");
+    }
+    Ok(0)
+}
+
+fn set_kind_label(kind: RaSetKind) -> &'static str {
+    match kind {
+        RaSetKind::Base => "Base",
+        RaSetKind::Bonus => "Bonus",
+        RaSetKind::Challenge => "Challenge",
+        RaSetKind::Specialty => "Specialty",
+        RaSetKind::Exclusive => "Exclusive",
+        RaSetKind::PlannedBonus => "Planned Bonus",
+        RaSetKind::PlannedChallenge => "Planned Challenge",
+        RaSetKind::PlannedSpecialty => "Planned Specialty",
+    }
+}
+
+fn subset_choice_label(choice: RaSubsetChoice) -> &'static str {
+    match choice {
+        RaSubsetChoice::Include => "Include",
+        RaSubsetChoice::Exclude => "Exclude",
+    }
+}
+
+fn subset_default_output(default: RaSubsetDefault, json: bool) -> rabbitden_core::Result<u8> {
+    if json {
+        emit_json(&default)?;
+    } else {
+        println!("Account ULID {}", default.account_ulid);
+        if let Some(choice) = default.bonus_choice {
+            println!(
+                "Local Bonus set default is {}.",
+                subset_choice_label(choice)
+            );
+        } else {
+            println!("No local Bonus set default saved.");
+        }
+    }
+    Ok(0)
+}
+
+fn subset_choice_output(preference: RaSubsetPreference, json: bool) -> rabbitden_core::Result<u8> {
+    if json {
+        emit_json(&preference)?;
+        return Ok(0);
+    }
+    println!(
+        "RetroAchievements game {}, set {}",
+        preference.game_id, preference.set_id
+    );
+    println!("Account ULID {}", preference.account_ulid);
+    if let Some(kind) = preference.catalog_kind {
+        println!("{} set in the saved catalog.", set_kind_label(kind));
+    } else {
+        println!("The saved catalog has no match for this set.");
+    }
+    if let Some(choice) = preference.game_override {
+        println!("Saved game override is {}.", subset_choice_label(choice));
+    }
+    if let Some(effective) = preference.effective {
+        let source = match effective.source {
+            RaSubsetChoiceSource::GameOverride => "game override",
+            RaSubsetChoiceSource::AccountDefault => "account default",
+            RaSubsetChoiceSource::ChallengeOptIn => "Challenge set opt-in rule",
+        };
+        println!(
+            "Local preference is {} ({source}).",
+            subset_choice_label(effective.choice)
+        );
+    } else {
+        println!("No effective local subset preference.");
     }
     Ok(0)
 }

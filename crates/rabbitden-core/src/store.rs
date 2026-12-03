@@ -30,6 +30,7 @@ mod ra_game_index;
 mod ra_game_sets;
 mod ra_identity;
 mod ra_provider;
+mod ra_subset_preferences;
 mod ra_supported_files;
 mod watch_root;
 pub use launch_mode::{LaunchModePreference, PlayMode};
@@ -44,6 +45,10 @@ pub use ra_identity::{
     RaHashProbe, RaHashStatus, RaIdentification, RaIdentity, RaIdentityState, RaObservation,
 };
 pub use ra_provider::PreparedAndroidRaCheck;
+pub use ra_subset_preferences::{
+    RaEffectiveSubsetChoice, RaSubsetChoice, RaSubsetChoiceSource, RaSubsetDefault,
+    RaSubsetPreference,
+};
 pub use ra_supported_files::{
     RaPatchReference, RaSupportedFile, RaSupportedFileImport, RaSupportedFileSource,
     RaSupportedFileSourceKind, RaSupportedFiles,

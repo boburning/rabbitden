@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT defaults.include_bonus AS 'include_bonus?'\n             FROM ra_account_profiles AS profiles\n             LEFT JOIN ra_account_subset_defaults AS defaults USING (account_ulid)\n             WHERE profiles.account_ulid = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "include_bonus?",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ra_account_subset_defaults",
+            "name": "include_bonus"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "16db760ae6706cda2294f414292276c048cd73ec574016fb2d45555bf4170fa4"
+}

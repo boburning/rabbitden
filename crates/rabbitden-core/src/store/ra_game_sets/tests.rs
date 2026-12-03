@@ -1,8 +1,10 @@
 use super::*;
 use crate::{
-    LibraryLocation, WorkspaceRestoreTarget, preview_workspace_restore, restore_workspace_backup,
+    LibraryLocation, RaSubsetChoice, RaSubsetChoiceSource, WorkspaceRestoreTarget,
+    preview_workspace_restore, restore_workspace_backup,
 };
 use serde_json::{Value, json};
+use std::num::NonZeroU32;
 
 const GAME: u32 = 101;
 
@@ -171,5 +173,208 @@ async fn complete_game_set_capture_replaces_its_scope_and_survives_recovery() {
     assert_eq!(
         restored.ra_game_sets(GAME + 1).await.unwrap().unwrap().sets[0].set_id,
         92
+    );
+}
+
+#[tokio::test]
+async fn subset_overrides_keep_their_account_and_game_scope_across_catalog_updates() {
+    let temp = tempfile::tempdir().unwrap();
+    let location = LibraryLocation::Explicit(temp.path().join("library.sqlite3"));
+    let library = location.open().await.unwrap();
+    let account = "00000000000000000000000ABC";
+    let other_account = "00000000000000000000000ABD";
+    for account_ulid in [account, other_account] {
+        sqlx::query(
+            "INSERT INTO ra_account_profiles VALUES (?, 'Synthetic profile', 0, 0, 0, ?, '2026-01-01T00:00:00Z', ?)",
+        )
+        .bind(account_ulid)
+        .bind(format!("https://retroachievements.org/API/API_GetUserProfile.php?u={account_ulid}"))
+        .bind("a".repeat(64))
+        .execute(&library.pool)
+        .await
+        .unwrap();
+    }
+    let file = temp.path().join("catalog.json");
+    let baseline = [
+        (91, "core"),
+        (92, "bonus"),
+        (93, "challenge"),
+        (94, "specialty"),
+    ];
+    import(
+        &library,
+        &file,
+        &capture(GAME, "2026-01-01T00:00:00Z", &baseline),
+    )
+    .await
+    .unwrap();
+    import(
+        &library,
+        &file,
+        &capture(GAME + 1, "2026-01-01T00:00:00Z", &[(92, "bonus")]),
+    )
+    .await
+    .unwrap();
+    let game_id = NonZeroU32::new(GAME).unwrap();
+    let another_game = NonZeroU32::new(GAME + 1).unwrap();
+    let bonus = NonZeroU32::new(92).unwrap();
+    let challenge = NonZeroU32::new(93).unwrap();
+    let specialty = NonZeroU32::new(94).unwrap();
+    let include = Some(RaSubsetChoice::Include);
+    let exclude = Some(RaSubsetChoice::Exclude);
+
+    assert!(
+        library
+            .ra_subset_preference(account, game_id, bonus)
+            .await
+            .unwrap()
+            .effective
+            .is_none()
+    );
+    library
+        .save_ra_subset_default(account, include)
+        .await
+        .unwrap();
+    library
+        .save_ra_subset_default(other_account, exclude)
+        .await
+        .unwrap();
+    let activity = library
+        .ra_subset_preference(account, game_id, challenge)
+        .await
+        .unwrap()
+        .effective
+        .unwrap();
+    assert_eq!(activity.choice, RaSubsetChoice::Exclude);
+    assert!(matches!(
+        activity.source,
+        RaSubsetChoiceSource::ChallengeOptIn
+    ));
+    library
+        .save_ra_subset_choice(account, game_id, challenge, include)
+        .await
+        .unwrap();
+    assert_eq!(
+        library
+            .ra_subset_preference(account, game_id, challenge)
+            .await
+            .unwrap()
+            .effective
+            .unwrap()
+            .choice,
+        RaSubsetChoice::Include
+    );
+    assert!(
+        library
+            .save_ra_subset_choice(account, game_id, specialty, include)
+            .await
+            .is_err()
+    );
+
+    library
+        .save_ra_subset_choice(account, game_id, bonus, exclude)
+        .await
+        .unwrap();
+    let local = library
+        .ra_subset_preference(account, game_id, bonus)
+        .await
+        .unwrap()
+        .effective
+        .unwrap();
+    assert_eq!(local.choice, RaSubsetChoice::Exclude);
+    assert!(matches!(local.source, RaSubsetChoiceSource::GameOverride));
+    let other = library
+        .ra_subset_preference(other_account, game_id, bonus)
+        .await
+        .unwrap()
+        .effective
+        .unwrap();
+    assert_eq!(other.choice, RaSubsetChoice::Exclude);
+    assert!(matches!(other.source, RaSubsetChoiceSource::AccountDefault));
+    let another = library
+        .ra_subset_preference(account, another_game, bonus)
+        .await
+        .unwrap()
+        .effective
+        .unwrap();
+    assert_eq!(another.choice, RaSubsetChoice::Include);
+
+    import(
+        &library,
+        &file,
+        &capture(GAME, "2026-01-02T00:00:00Z", &[(92, "specialty")]),
+    )
+    .await
+    .unwrap();
+    let retyped = library
+        .ra_subset_preference(account, game_id, bonus)
+        .await
+        .unwrap();
+    assert_eq!(retyped.catalog_kind, Some(RaSetKind::Specialty));
+    assert_eq!(retyped.game_override, exclude);
+    assert!(retyped.effective.is_none());
+    assert_eq!(
+        library
+            .save_ra_subset_choice(account, game_id, bonus, include)
+            .await
+            .unwrap_err()
+            .code(),
+        crate::ErrorCode::InvalidRaSubsetChoice
+    );
+    import(
+        &library,
+        &file,
+        &capture(GAME, "2026-01-03T00:00:00Z", &[(91, "core")]),
+    )
+    .await
+    .unwrap();
+    let unlisted = library
+        .ra_subset_preference(account, game_id, bonus)
+        .await
+        .unwrap();
+    assert_eq!(unlisted.game_override, exclude);
+    assert!(unlisted.catalog_kind.is_none());
+    assert!(unlisted.effective.is_none());
+
+    let backup = temp.path().join("subset-choices.sqlite3");
+    location.backup_workspace(&backup).await.unwrap();
+    let dest = temp.path().join("restored-choices");
+    tokio::fs::create_dir(&dest).await.unwrap();
+    let target = WorkspaceRestoreTarget::Directory(&dest);
+    let preview = preview_workspace_restore(&backup, target).await.unwrap();
+    restore_workspace_backup(&backup, target, preview.fingerprint.as_deref().unwrap())
+        .await
+        .unwrap();
+    let restored = Library::open(dest.join("library.sqlite3")).await.unwrap();
+    import(
+        &restored,
+        &file,
+        &capture(GAME, "2026-01-04T00:00:00Z", &baseline),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        restored
+            .ra_subset_preference(account, game_id, bonus)
+            .await
+            .unwrap()
+            .effective
+            .unwrap()
+            .choice,
+        RaSubsetChoice::Exclude
+    );
+    restored
+        .save_ra_subset_choice(account, game_id, bonus, None)
+        .await
+        .unwrap();
+    assert_eq!(
+        restored
+            .ra_subset_preference(account, game_id, bonus)
+            .await
+            .unwrap()
+            .effective
+            .unwrap()
+            .choice,
+        RaSubsetChoice::Include
     );
 }
