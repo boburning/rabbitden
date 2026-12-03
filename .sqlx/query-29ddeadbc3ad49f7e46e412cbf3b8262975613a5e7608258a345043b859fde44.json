@@ -1,0 +1,74 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT set_id, source_type, title, published_achievements, updated_at\n             FROM ra_game_sets WHERE game_id = ? ORDER BY set_id LIMIT 65",
+  "describe": {
+    "columns": [
+      {
+        "name": "set_id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ra_game_sets",
+            "name": "set_id"
+          }
+        }
+      },
+      {
+        "name": "source_type",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_game_sets",
+            "name": "source_type"
+          }
+        }
+      },
+      {
+        "name": "title",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_game_sets",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "published_achievements",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ra_game_sets",
+            "name": "published_achievements"
+          }
+        }
+      },
+      {
+        "name": "updated_at",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_game_sets",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      true
+    ]
+  },
+  "hash": "29ddeadbc3ad49f7e46e412cbf3b8262975613a5e7608258a345043b859fde44"
+}
