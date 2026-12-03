@@ -10,9 +10,12 @@ on:
       - crates/rabbitden-core/src/schema.rs
       - crates/rabbitden-core/src/storage.rs
       - crates/rabbitden-core/src/store.rs
+      - crates/rabbitden-core/src/store/ra_identity.rs
+      - crates/rabbitden-core/src/store/ra_provider.rs
       - crates/rabbitden-core/migrations/**
       - .sqlx/**
       - crates/rabbitden-core/Cargo.toml
+      - crates/rabbitden-rcheevos/**
       - Cargo.toml
       - Cargo.lock
       - rust-toolchain.toml
