@@ -7,7 +7,7 @@ use std::{
     path::Path,
 };
 
-const MAX_PATCH_BYTES: usize = 16 * 1024 * 1024;
+use super::super::MAX_BPS_PATCH_BYTES as MAX_PATCH_BYTES;
 
 pub(super) struct AppliedPatch {
     pub(super) bytes: Vec<u8>,

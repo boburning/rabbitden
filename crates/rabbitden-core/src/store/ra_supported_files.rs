@@ -17,6 +17,11 @@ use {
 
 const MAX_FILES: usize = 1024;
 
+#[cfg(feature = "ra-web-api")]
+mod download;
+#[cfg(feature = "ra-web-api")]
+pub use download::{RaPatchArchiveReceipt, RaPatchDownload, RaPatchTransferFailure};
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Capture {
