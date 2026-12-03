@@ -24,6 +24,8 @@ use std::{
 };
 
 mod credentials;
+#[cfg(target_os = "linux")]
+mod retroarch;
 mod saves;
 mod watch;
 
@@ -289,6 +291,20 @@ enum Command {
         /// Download and apply a catalog BPS archive. Give the target RA hash if several are listed.
         #[arg(long, conflicts_with = "bps_patch", value_name = "TARGET_MD5")]
         catalog_patch: Option<Option<String>>,
+    },
+    /// Check that a listed NES cartridge runs in a local RetroArch and FCEUmm installation.
+    #[cfg(target_os = "linux")]
+    ProbeRetroarch {
+        copy_id: String,
+        /// Game ID from an imported NES/Famicom Supported Game Hashes listing.
+        #[arg(long)]
+        page_game_id: NonZeroU32,
+        /// Path to an installed RetroArch executable you trust.
+        #[arg(long)]
+        executable: PathBuf,
+        /// Path to the installed FCEUmm core (fceumm_libretro.so).
+        #[arg(long)]
+        core: PathBuf,
     },
     /// Save a copy of a local save file in the workspace.
     SaveSnapshot {
@@ -1191,6 +1207,23 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             }
             let completed = matches!(preparation, RaPreparation::Prepared { copy } if copy.directory_sync_error.is_none());
             Ok(u8::from(!completed))
+        }
+        #[cfg(target_os = "linux")]
+        Command::ProbeRetroarch {
+            copy_id,
+            page_game_id,
+            executable,
+            core,
+        } => {
+            let result =
+                retroarch::probe(&library, &copy_id, page_game_id.get(), &executable, &core)
+                    .await?;
+            if args.json {
+                emit_json(&result)?;
+            } else {
+                result.print();
+            }
+            Ok(u8::from(!result.completed()))
         }
         Command::InspectDiscPlaylist { copy_id } => {
             let review = library.inspect_disc_playlist(&copy_id).await?;
