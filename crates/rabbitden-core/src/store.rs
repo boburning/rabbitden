@@ -148,6 +148,13 @@ impl Library {
             .to_str()
             .ok_or_else(|| Error::UnsupportedPath(root.clone()))?
             .to_owned();
+        let selected_root = root_to_rebind
+            .map(|_| scanner::open_root_directory(&root))
+            .transpose()
+            .map_err(|error| Error::RebindIncomplete {
+                path: root.clone(),
+                issue: error.to_string(),
+            })?;
         let started_at = now();
 
         // Acquire SQLite's writer lock before reading the filesystem. This also
@@ -189,12 +196,18 @@ impl Library {
             previous.insert(row.relative_path, (row.sha256, row.availability));
         }
         let database = self.database_path.clone();
-        let replacement = root_to_rebind.map(|_| root.clone());
-        let collected =
-            tokio::task::spawn_blocking(move || scanner::collect(&root, &database)).await?;
-        if let (Some(path), Some(issue)) = (replacement, collected.issues.first()) {
+        let (collected, selected_root) = tokio::task::spawn_blocking(move || {
+            let collected = scanner::collect(&root, &database, selected_root.as_ref())?;
+            Ok::<_, std::io::Error>((collected, selected_root))
+        })
+        .await?
+        .map_err(|error| Error::RebindIncomplete {
+            path: PathBuf::from(&root_path),
+            issue: error.to_string(),
+        })?;
+        if let (Some(_), Some(issue)) = (root_to_rebind, collected.issues.first()) {
             return Err(Error::RebindIncomplete {
-                path,
+                path: PathBuf::from(&root_path),
                 issue: format!("{} ({})", issue.path, issue.message),
             });
         }
@@ -283,6 +296,12 @@ impl Library {
         )
         .execute(&mut *transaction)
         .await?;
+        scanner::verify_root(Path::new(&report.root_path), selected_root.as_ref()).map_err(
+            |error| Error::RebindIncomplete {
+                path: PathBuf::from(&report.root_path),
+                issue: error.to_string(),
+            },
+        )?;
         transaction.commit().await?;
         Ok(report)
     }

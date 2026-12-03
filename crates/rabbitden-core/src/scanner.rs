@@ -27,7 +27,47 @@ pub(crate) struct ScanCollection {
     pub symlinks_skipped: u64,
 }
 
-pub(crate) fn collect(root: &Path, database: &Path) -> ScanCollection {
+pub(crate) fn open_root_directory(path: &Path) -> io::Result<Handle> {
+    let metadata = fs::symlink_metadata(path)?;
+    if !metadata.is_dir() {
+        return Err(io::Error::other("The scan root is no longer a directory"));
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if metadata.file_attributes() & 0x0000_0400 != 0 {
+            return Err(io::Error::other("The scan root is a reparse point"));
+        }
+    }
+    let handle = Handle::from_path(path)?;
+    if !handle.as_file().metadata()?.is_dir() {
+        return Err(io::Error::other("The scan root is no longer a directory"));
+    }
+    Ok(handle)
+}
+
+pub(crate) fn collect(
+    root: &Path,
+    database: &Path,
+    selected_root: Option<&Handle>,
+) -> io::Result<ScanCollection> {
+    verify_root(root, selected_root)?;
+    let collected = collect_entries(root, database);
+    verify_root(root, selected_root)?;
+    Ok(collected)
+}
+
+pub(crate) fn verify_root(path: &Path, selected_root: Option<&Handle>) -> io::Result<()> {
+    if let Some(selected) = selected_root {
+        let current = open_root_directory(path)?;
+        if &current != selected {
+            return Err(io::Error::other("The selected scan directory changed"));
+        }
+    }
+    Ok(())
+}
+
+fn collect_entries(root: &Path, database: &Path) -> ScanCollection {
     let mut result = ScanCollection::default();
     let excluded = database_files(database);
     for entry in WalkDir::new(root)
@@ -46,6 +86,14 @@ pub(crate) fn collect(root: &Path, database: &Path) -> ScanCollection {
                 continue;
             }
         };
+        if entry.depth() == 0 && !entry.file_type().is_dir() {
+            result.issues.push(ScanIssue {
+                path: root.to_string_lossy().into_owned(),
+                code: "root_not_directory".into(),
+                message: "The scan root is no longer a directory".into(),
+            });
+            break;
+        }
         if entry.file_type().is_symlink() {
             result.symlinks_skipped += 1;
             continue;
@@ -223,6 +271,25 @@ fn open_no_follow(path: &Path) -> io::Result<File> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_replacement_root_must_keep_the_selected_directory_identity() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("replacement");
+        fs::create_dir(&root).unwrap();
+        let selected = open_root_directory(&root).unwrap();
+        let database = temp.path().join("library.sqlite3");
+        assert!(collect(&root, &database, Some(&selected)).is_ok());
+        fs::rename(&root, temp.path().join("original")).unwrap();
+        fs::create_dir(&root).unwrap();
+        assert!(collect(&root, &database, Some(&selected)).is_err());
+        fs::remove_dir(&root).unwrap();
+        fs::write(&root, b"not a directory").unwrap();
+        assert!(collect(&root, &database, Some(&selected)).is_err());
+        let normal_scan = collect(&root, &database, None).unwrap();
+        assert!(normal_scan.files.is_empty());
+        assert_eq!(normal_scan.issues[0].code, "root_not_directory");
+    }
 
     #[test]
     fn replacement_with_matching_size_and_mtime_is_rejected() {
