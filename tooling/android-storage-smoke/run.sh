@@ -42,14 +42,20 @@ start() {
 
 restart() {
   adb shell am force-stop "$fixture_package"
+  if adb shell pidof "$fixture_package"; then
+    echo 'The fixture process is still running after force-stop' >&2
+    return 1
+  fi
   start
+  adb shell pidof "$fixture_package"
 }
 
 # Poll the real accessibility tree and return the center of a visible node.
 find_control() {
   local label=$1
   for attempt in {1..15}; do
-    if adb shell uiautomator dump /sdcard/rabbitden-smoke-ui.xml >/dev/null &&
+    if adb shell rm -f /sdcard/rabbitden-smoke-ui.xml &&
+        adb shell uiautomator dump /sdcard/rabbitden-smoke-ui.xml >/dev/null &&
         adb exec-out cat /sdcard/rabbitden-smoke-ui.xml > ui.xml &&
         python3 - "$label" <<'PY'
 import re
