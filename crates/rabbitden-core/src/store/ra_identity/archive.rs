@@ -12,8 +12,9 @@ use zip::{
     result::{ZipError, ZipResult},
     unstable::{
         format::{
-            blocks::{Zip32CentralDirectoryEnd, ZipCentralEntryBlock},
+            blocks::{Zip32CentralDirectoryEnd, ZipCentralEntryBlock, ZipLocalEntryBlock},
             data_descriptor::{ZipDataDescriptor, ZipDataDescriptorBlock},
+            flags::ZipFlags,
         },
         stream::{ZipStreamReader, ZipStreamVisitor},
     },
@@ -175,7 +176,6 @@ fn descriptor_zip_member(bytes: &[u8], cartridge: DesktopCartridge) -> Option<Ve
             if selected.is_some()
                 || !entry.is_file()
                 || !matches!(unix_type, 0 | 0o100000)
-                || entry.encrypted()
                 || entry.size() > cartridge.max_bytes() as u64
             {
                 return None;
@@ -245,8 +245,21 @@ fn bounded_zip32_directory(bytes: &[u8]) -> Option<u64> {
         return None;
     }
     let mut directory = bytes.get(end.central_directory_offset as usize..footer_offset)?;
+    let supported_flags = u16::from(ZipFlags::CompressionSetting)
+        | u16::from(ZipFlags::CompressionSetting2)
+        | u16::from(ZipFlags::UsingDataDescriptor)
+        | u16::from(ZipFlags::LanguageEncoding);
     for _ in 0..count {
         let entry = ZipCentralEntryBlock::parse(&mut directory).ok()?;
+        let mut local_header =
+            bytes.get(entry.offset as usize..end.central_directory_offset as usize)?;
+        let local = ZipLocalEntryBlock::parse(&mut local_header).ok()?;
+        if entry.disk_number != 0
+            || entry.flags & !supported_flags != 0
+            || local.flags != entry.flags
+        {
+            return None;
+        }
         let variable_size = usize::from(entry.file_name_length)
             + usize::from(entry.extra_field_length)
             + usize::from(entry.file_comment_length);
@@ -502,6 +515,24 @@ mod tests {
         bad_count[footer + 8..footer + 12].copy_from_slice(&[1, 0, 1, 0]);
         assert_eq!(
             hash_image(DesktopCartridge::GameBoy, &bad_count),
+            Err(CartridgeHashError::UnsupportedFormat)
+        );
+
+        let mut bad_disk = bytes.clone();
+        let directory = bounded_zip32_directory(&bytes).unwrap() as usize;
+        bad_disk[directory + 34] = 1;
+        assert_eq!(
+            hash_image(DesktopCartridge::GameBoy, &bad_disk),
+            Err(CartridgeHashError::UnsupportedFormat)
+        );
+
+        let mut patched_data = bytes.clone();
+        let patched_flag = u16::from(ZipFlags::CompressedPatchedData) as u8;
+        patched_data[6] |= patched_flag;
+        assert!(bounded_zip32_directory(&patched_data).is_none());
+        patched_data[directory + 8] |= patched_flag;
+        assert_eq!(
+            hash_image(DesktopCartridge::GameBoy, &patched_data),
             Err(CartridgeHashError::UnsupportedFormat)
         );
     }
