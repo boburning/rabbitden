@@ -89,8 +89,7 @@ impl Library {
         path: impl AsRef<Path>,
     ) -> Result<RaSupportedFileImport> {
         let bytes = read_capture(path.as_ref()).await?;
-        let mut capture: Capture = serde_json::from_slice(&bytes)
-            .map_err(|_| invalid("Invalid supported-file capture JSON"))?;
+        let mut capture = parse_capture(&bytes)?;
         capture.validate()?;
         let observed_at = parse_capture_time(&capture.captured_at)?;
         let captured_at = format!("{observed_at:.9}");
@@ -194,7 +193,8 @@ impl Library {
         let files = rows
             .into_iter()
             .map(|row| {
-                let patch = match row.patch_url {
+                // A structurally valid backup can contain rows that bypassed the importer.
+                let patch = match row.patch_url.filter(|url| is_rapatches_archive(url)) {
                     Some(archive_url) => RaPatchReference::Rapatches { archive_url },
                     None if row.has_patch_reference != 0 => RaPatchReference::Unqualified,
                     None => RaPatchReference::Absent,
@@ -250,26 +250,67 @@ impl Capture {
     }
 }
 
+fn parse_capture(bytes: &[u8]) -> Result<Capture> {
+    let bad_shape =
+        || invalid("Expected a Supported Game Files JSON object and a Results array of objects");
+    let document: serde_json::Value = serde_json::from_slice(bytes).map_err(|_| bad_shape())?;
+    let rows = document
+        .pointer("/response/Results")
+        .and_then(serde_json::Value::as_array);
+    if rows.is_none_or(|rows| rows.iter().any(|row| !row.is_object())) {
+        return Err(bad_shape());
+    }
+    // Typed deserialization also rejects duplicate keys rather than normalizing them.
+    serde_json::from_slice(bytes).map_err(|_| invalid("Invalid supported-file capture JSON"))
+}
+
 fn source_url(game_id: u32) -> String {
     format!("https://retroachievements.org/API/API_GetGameHashes.php?i={game_id}")
 }
 
 fn is_rapatches_archive(url: &str) -> bool {
-    // Recognize only the documented main-branch archive forms. The retained
-    // reference is metadata and does not authorize fetching or following a redirect.
-    let path = url
-        .strip_prefix("https://github.com/RetroAchievements/RAPatches/raw/main/")
-        .or_else(|| {
-            url.strip_prefix("https://raw.githubusercontent.com/RetroAchievements/RAPatches/main/")
-        });
-    path.is_some_and(|path| {
-        (path.ends_with(".zip") || path.ends_with(".7z"))
-            && path.split('/').all(|segment| {
-                !matches!(segment, "" | "." | "..")
-                    && segment.split("%20").all(|part| {
-                        part.bytes()
-                            .all(|byte| byte.is_ascii_alphanumeric() || b"-._~+()".contains(&byte))
-                    })
+    // A retained link is a source declaration. Downloading and validating an
+    // archive requires a separate operation.
+    const PREFIXES: &[&str] = &[
+        "https://github.com/RetroAchievements/RAPatches/raw/main/",
+        "https://github.com/RetroAchievements/RAPatches/raw/refs/heads/main/",
+        "https://raw.githubusercontent.com/RetroAchievements/RAPatches/main/",
+        "https://raw.githubusercontent.com/RetroAchievements/RAPatches/refs/heads/main/",
+    ];
+    PREFIXES
+        .iter()
+        .find_map(|prefix| url.strip_prefix(prefix))
+        .is_some_and(|path| {
+            (path.ends_with(".zip") || path.ends_with(".7z"))
+                && path.split('/').all(is_archive_path_segment)
+        })
+}
+
+fn is_archive_path_segment(segment: &str) -> bool {
+    let mut decoded = Vec::with_capacity(segment.len());
+    let mut bytes = segment.bytes();
+    while let Some(byte) = bytes.next() {
+        let decoded_byte = if byte == b'%' {
+            let mut hex = || {
+                bytes
+                    .next()
+                    .and_then(|digit| char::from(digit).to_digit(16))
+            };
+            let (Some(high), Some(low)) = (hex(), hex()) else {
+                return false;
+            };
+            (high * 16 + low) as u8
+        } else if byte.is_ascii_alphanumeric() || b"-._~!$&'()*+,;=:@".contains(&byte) {
+            byte
+        } else {
+            return false;
+        };
+        decoded.push(decoded_byte);
+    }
+    std::str::from_utf8(&decoded).is_ok_and(|name| {
+        !matches!(name, "" | "." | "..")
+            && !name.chars().any(|character| {
+                character.is_control() || matches!(character, '/' | '\\' | '?' | '#' | '%')
             })
     })
 }

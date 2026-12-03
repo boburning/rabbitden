@@ -2602,6 +2602,8 @@ fn rematches_game_index_ownership_without_reopening_the_copy() {
 
 #[test]
 fn imports_supported_files_with_qualified_patch_references_and_retains_them_on_restore() {
+    use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
+
     let temp = TempDir::new().unwrap();
     let invoke = |workspace, arguments: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_raden"))
@@ -2648,10 +2650,24 @@ fn imports_supported_files_with_qualified_patch_references_and_retains_them_on_r
 
     let archive =
         "https://github.com/RetroAchievements/RAPatches/raw/main/NES/Synthetic%20Patch.zip";
+    let canonical = "https://github.com/RetroAchievements/RAPatches/raw/refs/heads/main/NES/Creator%27s%20Patch.7z";
     let first = capture(
         "2026-01-01T00:00:00Z",
         vec![
             file("A".repeat(32), Some(archive)),
+            file("d".repeat(32), Some(canonical)),
+            file(
+                "e".repeat(32),
+                Some(
+                    "https://github.com/RetroAchievements/RAPatches/raw/main/NES/%2e%2e/Other.zip",
+                ),
+            ),
+            file(
+                "f".repeat(32),
+                Some(
+                    "https://github.com/RetroAchievements/RAPatches/raw/main/NES/Fake%2fOther.zip",
+                ),
+            ),
             file("b".repeat(32), None),
             file(
                 "c".repeat(32),
@@ -2664,7 +2680,7 @@ fn imports_supported_files_with_qualified_patch_references_and_retains_them_on_r
     save(&first);
     let receipt = run("workspace", &import);
     assert_eq!(receipt["updated"], true);
-    assert_eq!(receipt["receivedFiles"], 3);
+    assert_eq!(receipt["receivedFiles"], 6);
     assert_eq!(run("workspace", &import)["updated"], false);
     let supported = run("workspace", &lookup);
     assert_eq!(supported["source"], receipt["source"]);
@@ -2682,10 +2698,24 @@ fn imports_supported_files_with_qualified_patch_references_and_retains_them_on_r
         supported["files"][2]["patch"],
         serde_json::json!({"state": "unqualified"})
     );
+    assert_eq!(supported["files"][3]["patch"]["archiveUrl"], canonical);
+    for file in &supported["files"].as_array().unwrap()[4..] {
+        assert_eq!(file["patch"], serde_json::json!({"state": "unqualified"}));
+    }
 
     let mut invalid = capture("2026-01-02T00:00:00Z", vec![]);
     invalid["statusCode"] = 404.into();
     save(&invalid);
+    assert!(!invoke("workspace", &import).status.success());
+    let mut positional = capture("2026-01-02T00:00:00Z", vec![]);
+    positional["response"] = serde_json::json!([[]]);
+    save(&positional);
+    assert!(!invoke("workspace", &import).status.success());
+    positional["response"] = serde_json::json!({
+        "Results": [["d".repeat(32), "Synthetic record", [], null]]
+    });
+    positional["receivedCount"] = 1.into();
+    save(&positional);
     assert!(!invoke("workspace", &import).status.success());
     invalid["statusCode"] = 200.into();
     invalid["receivedCount"] = 1.into();
@@ -2778,4 +2808,40 @@ fn imports_supported_files_with_qualified_patch_references_and_retains_them_on_r
         ],
     );
     assert_eq!(run("workspace", &lookup), empty);
+
+    // A valid backup schema alone does not prove that its archive URLs passed import.
+    let forged = temp.path().join("forged.sqlite3");
+    fs::copy(temp.path().join("supported-backup.sqlite3"), &forged).unwrap();
+    tokio::runtime::Runtime::new().unwrap().block_on(async {
+        let mut db = SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(forged))
+            .await
+            .unwrap();
+        sqlx::query("UPDATE ra_supported_files SET patch_url = ? WHERE patch_url IS NOT NULL")
+            .bind("https://example.invalid/private.zip?token=fixture")
+            .execute(&mut db)
+            .await
+            .unwrap();
+        db.close().await.unwrap();
+    });
+    fs::create_dir(temp.path().join("forged-restore")).unwrap();
+    let preview = run(
+        "workspace",
+        &["preview-restore", "forged.sqlite3", "forged-restore"],
+    );
+    run(
+        "workspace",
+        &[
+            "restore-workspace",
+            "forged.sqlite3",
+            "forged-restore",
+            "--fingerprint",
+            preview["fingerprint"].as_str().unwrap(),
+        ],
+    );
+    let readback = run("forged-restore", &lookup);
+    assert_eq!(
+        readback["files"][0]["patch"],
+        serde_json::json!({"state": "unqualified"})
+    );
+    assert!(!readback.to_string().contains("token=fixture"));
 }

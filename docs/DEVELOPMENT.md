@@ -247,7 +247,7 @@ Each capture takes up to 50 game rows and 256 KiB. The cache accepts system page
 }
 ```
 
-`raden ra-supported-files <game-id>` shows the captured file hashes, names, and labels with the source and capture time. It keeps RAPatches main-branch ZIP and 7z archive references in the supported GitHub URL forms. Other reported references show as unqualified and their URLs are discarded. These are source declarations for preparation review. A captured reference does not verify a patch archive, the input it expects, or an output.
+`raden ra-supported-files <game-id>` shows the captured file hashes, names, and labels with the source and capture time. It keeps RAPatches main-branch ZIP and 7z references from GitHub raw URLs, including `refs/heads/main` links and safely escaped path names. Other reported references show as unqualified and their URLs are discarded. These are source declarations for preparation review. A captured reference does not verify a patch archive, the input it expects, or an output.
 
 One game capture is limited to 1,024 records and 256 KiB. A newer complete response replaces the earlier file list. An empty successful response records an empty list. Invalid, older, or conflicting captures leave the last usable list intact. The import never reads a game file or downloads a patch. Full workspace backups retain the captures.
 
