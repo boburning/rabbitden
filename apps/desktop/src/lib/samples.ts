@@ -46,6 +46,7 @@ export function sampleLibrary(): LibrarySnapshot {
     ],
     entries,
     lastScan: {
+      jobId: 'sample-scan',
       rootId: 'console',
       rootPath: '/example/Games/Console',
       startedAt: scannedAt,
@@ -58,7 +59,7 @@ export function sampleLibrary(): LibrarySnapshot {
       symlinksSkipped: 0,
       failedFiles: 0,
       complete: true,
-      issues: [],
+      issueCount: 0,
     },
   };
 }

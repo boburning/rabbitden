@@ -1,9 +1,24 @@
+import type { LibraryPageRequest } from '@rabbitden/contracts';
+
 type AvailabilityFilter = 'all' | 'present' | 'missing';
 
 export interface LibrarySearch {
   folder?: string;
   q?: string;
   availability?: AvailabilityFilter;
+  cursor?: string;
+}
+
+interface LibraryPageHistory {
+  scope: string;
+  cursor: string;
+  previous: readonly (string | null)[];
+}
+
+declare module '@tanstack/history' {
+  interface HistoryState {
+    libraryPages?: LibraryPageHistory;
+  }
 }
 
 /** URL values only filter local records; they never grant filesystem access. */
@@ -13,5 +28,19 @@ export function validateLibrarySearch(raw: Record<string, unknown>): LibrarySear
   if (typeof raw.q === 'string' && raw.q) search.q = raw.q;
   if (raw.availability === 'present' || raw.availability === 'missing')
     search.availability = raw.availability;
+  if (typeof raw.cursor === 'string' && raw.cursor) search.cursor = raw.cursor;
   return search;
+}
+
+export function libraryPageRequest(search: LibrarySearch): LibraryPageRequest {
+  return {
+    rootId: search.folder ?? null,
+    availability:
+      search.availability === 'present' || search.availability === 'missing'
+        ? search.availability
+        : null,
+    query: search.q?.trim() || null,
+    pageSize: 50,
+    cursor: search.cursor ?? null,
+  };
 }

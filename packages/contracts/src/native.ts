@@ -8,13 +8,13 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 
 /** Commands */
 export const commands = {
-	getLibraryReport: (revision: string, options?: InvokeOptions) => typedError<ScanReport | null, CommandError>(__TAURI_INVOKE("get_library_report", { revision }, options)),
-	getLibraryOverview: (options?: InvokeOptions) => typedError<LibraryOverview_Serialize, CommandError>(__TAURI_INVOKE("get_library_overview", undefined, options)),
-	getLibraryPage: (request: LibraryPageRequest_Deserialize, options?: InvokeOptions) => typedError<LibraryPage_Serialize, CommandError>(__TAURI_INVOKE("get_library_page", { request }, options)),
-	scanLibrary: (rootPath: string, options?: InvokeOptions) => typedError<ScanReport, CommandError>(__TAURI_INVOKE("scan_library", { rootPath }, options)),
-	getScanJobs: (options?: InvokeOptions) => typedError<ScanJob_Serialize[], CommandError>(__TAURI_INVOKE("get_scan_jobs", undefined, options)),
-	cancelScan: (jobId: string, options?: InvokeOptions) => typedError<ScanJob_Serialize, CommandError>(__TAURI_INVOKE("cancel_scan", { jobId }, options)),
-	retryScan: (jobId: string, options?: InvokeOptions) => typedError<ScanReport, CommandError>(__TAURI_INVOKE("retry_scan", { jobId }, options)),
+	getLibraryOverview: (options?: InvokeOptions) => typedError<LibraryOverview_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_library_overview", undefined, options)),
+	getLibraryPage: (request: LibraryPageRequest_Deserialize, options?: InvokeOptions) => typedError<LibraryPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_library_page", { request }, options)),
+	scanLibrary: (rootPath: string, options?: InvokeOptions) => typedError<ScanReport, CommandError_Serialize>(__TAURI_INVOKE("scan_library", { rootPath }, options)),
+	getScanJobs: (options?: InvokeOptions) => typedError<ScanJob_Serialize[], CommandError_Serialize>(__TAURI_INVOKE("get_scan_jobs", undefined, options)),
+	getScanIssues: (request: ScanIssuePageRequest_Deserialize, options?: InvokeOptions) => typedError<ScanIssuePage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_scan_issues", { request }, options)),
+	cancelScan: (jobId: string, options?: InvokeOptions) => typedError<ScanJob_Serialize, CommandError_Serialize>(__TAURI_INVOKE("cancel_scan", { jobId }, options)),
+	retryScan: (jobId: string, options?: InvokeOptions) => typedError<ScanReport, CommandError_Serialize>(__TAURI_INVOKE("retry_scan", { jobId }, options)),
 	getCapabilities: (options?: InvokeOptions) => __TAURI_INVOKE<Capabilities>("get_capabilities", undefined, options),
 };
 
@@ -36,12 +36,16 @@ export type Capabilities = {
 	offlineProxy: boolean,
 };
 
-export type CommandError = { kind: "application"; code: ErrorCode; message: string };
+export type CommandError = CommandError_Serialize | CommandError_Deserialize;
+
+export type CommandError_Deserialize = { kind: "application"; code: ErrorCode; message: string; recordingCode?: ErrorCode | null };
+
+export type CommandError_Serialize = { kind: "application"; code: ErrorCode; message: string; recordingCode: ErrorCode | null };
 
 export type Compatibility = "not_checked";
 
 /**  Stable machine-readable application failures shared by CLI and native IPC. */
-export type ErrorCode = "data_directory_unavailable" | "invalid_root" | "root_not_found" | "root_path_in_use" | "rebind_incomplete" | "unsupported_path" | "filesystem_error" | "database_error" | "migration_error" | "invalid_stored_data" | "invalid_library_page" | "library_changed" | "backup_destination_in_use" | "invalid_workspace_backup" | "workspace_is_backup" | "workspace_restore_unavailable" | "workspace_restore_changed" | "scan_in_progress" | "scan_cancelled" | "scan_job_not_found" | "scan_job_not_retryable" | "scan_task_error";
+export type ErrorCode = "data_directory_unavailable" | "invalid_root" | "root_not_found" | "root_path_in_use" | "rebind_incomplete" | "unsupported_path" | "filesystem_error" | "database_error" | "migration_error" | "invalid_stored_data" | "invalid_library_page" | "invalid_scan_issue_page" | "library_changed" | "backup_destination_in_use" | "invalid_workspace_backup" | "workspace_is_backup" | "workspace_restore_unavailable" | "workspace_restore_changed" | "scan_in_progress" | "scan_cancelled" | "scan_job_not_found" | "scan_job_not_retryable" | "scan_task_error";
 
 /**  Counts describe the last published inventory, before search filters. */
 export type LibraryCounts = {
@@ -82,23 +86,23 @@ export type LibraryEntry_Serialize = {
 	scannedAt: string,
 };
 
-/**  Read navigation and inventory totals without serializing file rows or reports. */
+/**  Read navigation, inventory totals, and a small report from one publication. */
 export type LibraryOverview = LibraryOverview_Serialize | LibraryOverview_Deserialize;
 
-/**  Read navigation and inventory totals without serializing file rows or reports. */
+/**  Read navigation, inventory totals, and a small report from one publication. */
 export type LibraryOverview_Deserialize = {
 	revision: string,
-	lastScanAt?: string | null,
 	counts: LibraryCounts,
 	roots: LibraryRootOverview_Deserialize[],
+	lastScan?: ScanReport | null,
 };
 
-/**  Read navigation and inventory totals without serializing file rows or reports. */
+/**  Read navigation, inventory totals, and a small report from one publication. */
 export type LibraryOverview_Serialize = {
 	revision: string,
-	lastScanAt: string | null,
 	counts: LibraryCounts,
 	roots: LibraryRootOverview_Serialize[],
+	lastScan: ScanReport | null,
 };
 
 export type LibraryPage = LibraryPage_Serialize | LibraryPage_Deserialize;
@@ -163,8 +167,41 @@ export type LibraryRoot_Serialize = {
 
 export type ScanIssue = {
 	path: string,
-	code: string,
+	code: ScanIssueCode,
 	message: string,
+};
+
+export type ScanIssueCode = "entry_unreadable" | "root_not_directory" | "unsupported_path" | "outside_root" | "file_unreadable" | "file_changed" | "size_not_representable" | "scan_cancelled";
+
+export type ScanIssuePage = ScanIssuePage_Serialize | ScanIssuePage_Deserialize;
+
+/**  A bounded detail query. The cursor is opaque and belongs to one scan job. */
+export type ScanIssuePageRequest = ScanIssuePageRequest_Serialize | ScanIssuePageRequest_Deserialize;
+
+/**  A bounded detail query. The cursor is opaque and belongs to one scan job. */
+export type ScanIssuePageRequest_Deserialize = {
+	jobId: string,
+	pageSize: number,
+	cursor?: string | null,
+};
+
+/**  A bounded detail query. The cursor is opaque and belongs to one scan job. */
+export type ScanIssuePageRequest_Serialize = {
+	jobId: string,
+	pageSize: number,
+	cursor: string | null,
+};
+
+export type ScanIssuePage_Deserialize = {
+	jobId: string,
+	issues: ScanIssue[],
+	nextCursor?: string | null,
+};
+
+export type ScanIssuePage_Serialize = {
+	jobId: string,
+	issues: ScanIssue[],
+	nextCursor: string | null,
 };
 
 export type ScanJob = ScanJob_Serialize | ScanJob_Deserialize;
@@ -204,6 +241,7 @@ export type ScanProgressChanged_Deserialize = ScanUpdate | null;
 export type ScanProgressChanged_Serialize = ScanUpdate | null;
 
 export type ScanReport = {
+	jobId: string,
 	rootId: string,
 	rootPath: string,
 	startedAt: string,
@@ -215,8 +253,8 @@ export type ScanReport = {
 	filesMissing: number,
 	symlinksSkipped: number,
 	failedFiles: number,
+	issueCount: number,
 	complete: boolean,
-	issues: ScanIssue[],
 };
 
 /**  A notification about a persisted scan attempt. Read the job list to reconcile missed updates. */

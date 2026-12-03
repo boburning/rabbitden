@@ -1,0 +1,5 @@
+# Fixtures and assertions should fail loudly. Production invariants use local
+# #[expect(..., reason = "...")] attributes instead of hiding recoverable errors.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true

@@ -1,12 +1,13 @@
 import {
   mutationOptions,
   queryOptions,
+  useIsFetching,
   useMutation,
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
 import type { QueryClient } from '@tanstack/react-query';
-import type { LibraryPageRequest } from '@rabbitden/contracts';
+import type { LibraryPageRequest, ScanIssuePageRequest } from '@rabbitden/contracts';
 import { useEffect, useMemo } from 'react';
 import type { ApplicationClient } from './application-client';
 import { ApplicationError } from './errors';
@@ -15,16 +16,19 @@ import { emptyOverview } from './library-state';
 export const applicationKeys = {
   all: (clientId: string) => ['application', clientId] as const,
   library: (clientId: string) => [...applicationKeys.all(clientId), 'library'] as const,
-  libraryPages: (clientId: string) => [...applicationKeys.all(clientId), 'library-pages'] as const,
-  libraryReports: (clientId: string) =>
-    [...applicationKeys.all(clientId), 'library-reports'] as const,
+  overview: (clientId: string) => [...applicationKeys.library(clientId), 'overview'] as const,
+  pages: (clientId: string) => [...applicationKeys.library(clientId), 'page'] as const,
+  page: (clientId: string, request: LibraryPageRequest, revision: string) =>
+    [...applicationKeys.pages(clientId), request, revision] as const,
+  issues: (clientId: string, request: ScanIssuePageRequest) =>
+    [...applicationKeys.all(clientId), 'scan-issues', request] as const,
   scanJobs: (clientId: string) => [...applicationKeys.all(clientId), 'scan-jobs'] as const,
   capabilities: (clientId: string) => [...applicationKeys.all(clientId), 'capabilities'] as const,
 };
 
-export const libraryQueryOptions = (client: ApplicationClient) =>
+export const libraryOverviewQueryOptions = (client: ApplicationClient) =>
   queryOptions({
-    queryKey: applicationKeys.library(client.id),
+    queryKey: applicationKeys.overview(client.id),
     queryFn: () => client.readLibraryOverview(),
     networkMode: 'always',
     retry: false,
@@ -32,35 +36,35 @@ export const libraryQueryOptions = (client: ApplicationClient) =>
 
 export const libraryPageQueryOptions = (
   client: ApplicationClient,
-  revision: string,
   request: LibraryPageRequest,
+  revision: string,
 ) =>
   queryOptions({
-    queryKey: [...applicationKeys.libraryPages(client.id), revision, request] as const,
+    queryKey: applicationKeys.page(client.id, request, revision),
     queryFn: async () => {
       const page = await client.readLibraryPage(request);
       if (page.revision !== revision)
         throw new ApplicationError({
           code: 'library_changed',
-          message: 'The library changed. Reload the first page.',
+          message:
+            'The library changed while this page was loading. Reload the library to match its totals and files.',
         });
       return page;
     },
+    // A route keeps one page. Visited scopes must not grow an inventory cache.
+    gcTime: 0,
     networkMode: 'always',
     retry: false,
-    gcTime: 0,
   });
 
-function libraryReportQueryOptions(client: ApplicationClient, revision: string) {
-  return queryOptions({
-    queryKey: [...applicationKeys.libraryReports(client.id), revision] as const,
-    queryFn: () => client.readLibraryReport(revision),
-    enabled: revision !== '0',
+export const scanIssueQueryOptions = (client: ApplicationClient, request: ScanIssuePageRequest) =>
+  queryOptions({
+    queryKey: applicationKeys.issues(client.id, request),
+    queryFn: () => client.readScanIssues(request),
+    gcTime: 0,
     networkMode: 'always',
     retry: false,
-    gcTime: 0,
   });
-}
 
 export const capabilitiesQueryOptions = (client: ApplicationClient) =>
   queryOptions({
@@ -83,7 +87,7 @@ export const scanMutationOptions = (client: ApplicationClient, queryClient: Quer
     mutationKey: scanMutationKey(client),
     mutationFn: (rootPath: string) => client.scanFolder(rootPath),
     networkMode: 'always',
-    // A failed command may have persisted scan evidence.
+    // A failed command may have persisted scan evidence; refresh its authoritative reads.
     onSettled: () => refreshScanEvidence(queryClient, client),
     retry: false,
   });
@@ -136,15 +140,18 @@ function useScanUpdates(client: ApplicationClient, queryClient: QueryClient) {
 }
 
 function operationError(error: Error | null) {
-  return error instanceof ApplicationError && error.code === 'scan_cancelled' ? null : error;
+  return error instanceof ApplicationError &&
+    error.code === 'scan_cancelled' &&
+    error.recordingCode === null
+    ? null
+    : error;
 }
 
 /** Query owns application data; UI components do not keep parallel snapshot copies. */
 export function useLibraryData(client: ApplicationClient) {
   const queryClient = useQueryClient();
-  const library = useQuery(libraryQueryOptions(client));
-  const overview = library.data ?? emptyOverview;
-  const report = useQuery(libraryReportQueryOptions(client, overview.revision));
+  const library = useQuery(libraryOverviewQueryOptions(client));
+  const inventoryFetching = useIsFetching({ queryKey: applicationKeys.library(client.id) }) > 0;
   const capabilities = useQuery(capabilitiesQueryOptions(client));
   const picker = useMutation(selectFolderMutationOptions(client));
   const scan = useMutation(scanMutationOptions(client, queryClient));
@@ -176,7 +183,7 @@ export function useLibraryData(client: ApplicationClient) {
   const latestScan = jobs.data?.[0];
   const activeScan = latestScan?.state === 'running' ? latestScan : undefined;
   const completedAt = jobs.data?.find((job) => job.state === 'completed')?.updatedAt;
-  const shownScanAt = overview.lastScanAt;
+  const shownScanAt = library.data?.lastScan?.completedAt;
   const hasInventory = library.data !== undefined;
   const writingScan = scan.isPending || retry.isPending;
   useEffect(() => {
@@ -186,6 +193,7 @@ export function useLibraryData(client: ApplicationClient) {
   }, [client.id, completedAt, hasInventory, queryClient, shownScanAt, writingScan]);
   const busy =
     scan.isPending || picker.isPending || retry.isPending || cancel.isPending || !!activeScan;
+  const overview = library.data ?? emptyOverview;
   const rootIndex = useMemo(
     () => new Map(overview.roots.map(({ root }) => [root.id, root])),
     [overview.roots],
@@ -199,14 +207,6 @@ export function useLibraryData(client: ApplicationClient) {
     cancel.reset();
     await Promise.all([
       refreshScanEvidence(queryClient, client),
-      queryClient.invalidateQueries({
-        queryKey: applicationKeys.libraryPages(client.id),
-        type: 'active',
-      }),
-      queryClient.invalidateQueries({
-        queryKey: applicationKeys.libraryReports(client.id),
-        type: 'active',
-      }),
       queryClient.invalidateQueries({ queryKey: applicationKeys.capabilities(client.id) }),
     ]);
   }
@@ -215,7 +215,6 @@ export function useLibraryData(client: ApplicationClient) {
     library,
     overview,
     rootIndex,
-    lastReport: report.data ?? null,
     picker,
     scan,
     cancel,
@@ -226,8 +225,7 @@ export function useLibraryData(client: ApplicationClient) {
     reloadRead: () => refreshScanEvidence(queryClient, client),
     canScan: client.environment !== 'preview' && capabilities.data?.localInventory === true,
     loading: library.isPending,
-    refreshing:
-      library.isFetching || report.isFetching || capabilities.isFetching || jobs.isFetching,
+    refreshing: inventoryFetching || capabilities.isFetching || jobs.isFetching,
     busy,
     busyRoot:
       activeScan?.rootPath ??
@@ -241,7 +239,6 @@ export function useLibraryData(client: ApplicationClient) {
       cancel.error ??
       picker.error ??
       capabilities.error ??
-      (hasInventory && !jobs.isFetching ? jobs.error : null) ??
-      report.error,
+      (hasInventory && !jobs.isFetching ? jobs.error : null),
   };
 }

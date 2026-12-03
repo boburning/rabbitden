@@ -64,13 +64,17 @@ jobs:
         run: cargo test --locked -p rabbitden-desktop --no-default-features --features bindings
       - name: Compile the default desktop runtime
         run: cargo check --locked -p rabbitden-desktop
+      - name: Check native runtime, commands, tests, and exporter with Clippy
+        env:
+          CARGO_BUILD_WARNINGS: deny
+        run: cargo clippy --locked -p rabbitden-desktop --all-targets --features bindings
       - name: Record verification boundary
         shell: bash
         run: |
           printf 'Runner: %s / %s\n\n' "$RUNNER_OS" "$RUNNER_ARCH" >> "$GITHUB_STEP_SUMMARY"
           cat >> "$GITHUB_STEP_SUMMARY" <<'SUMMARY'
           Native command contract drift, MockRuntime IPC behavior, and the
-          default desktop runtime compilation passed on this runner's OS/CPU.
+          default desktop runtime compilation and Clippy passed on this runner's OS/CPU.
           These checks use real host dependencies but do not launch a window.
           WebView/dialog/permission behavior, driver automation, Android,
           install/update recovery, signing, and publication remain separate

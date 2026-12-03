@@ -4,11 +4,13 @@ import type { ErrorCode } from '@rabbitden/contracts';
 export class ApplicationError extends Error {
   readonly kind = 'application';
   readonly code: ErrorCode;
+  readonly recordingCode: ErrorCode | null;
 
-  constructor(error: { code: ErrorCode; message: string }) {
+  constructor(error: { code: ErrorCode; message: string; recordingCode?: ErrorCode | null }) {
     super(error.message);
     this.name = 'ApplicationError';
     this.code = error.code;
+    this.recordingCode = error.recordingCode ?? null;
   }
 }
 

@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE scan_jobs SET updated_at = updated_at WHERE id = ? AND state = 'running' RETURNING cancel_requested",
+  "describe": {
+    "columns": [
+      {
+        "name": "cancel_requested",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "scan_jobs",
+            "name": "cancel_requested"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "2963f3fdd0c1c713a6268cd1ccedb98f716f2f425ee6f6790bf6568204d516f0"
+}

@@ -11,25 +11,11 @@ const SEARCH_BATCH_SIZE: usize = 128;
 pub(crate) async fn latest_scan_report(
     connection: &mut SqliteConnection,
 ) -> Result<Option<ScanReport>> {
-    let revision = published_revision(connection).await?;
-    scan_report(connection, revision).await
-}
-
-pub(crate) async fn scan_report(
-    connection: &mut SqliteConnection,
-    revision: i64,
-) -> Result<Option<ScanReport>> {
-    if revision == 0 {
-        return Ok(None);
-    }
-    let report = sqlx::query_scalar!(
-        "SELECT report_json FROM scan_history WHERE id = ?",
-        revision
-    )
-    .fetch_optional(connection)
-    .await?
-    .ok_or(Error::LibraryChanged)?;
-    Ok(Some(serde_json::from_str(&report)?))
+    let report =
+        sqlx::query_scalar!("SELECT report_json FROM scan_history ORDER BY id DESC LIMIT 1")
+            .fetch_optional(connection)
+            .await?;
+    Ok(report.map(|json| serde_json::from_str(&json)).transpose()?)
 }
 
 #[derive(Deserialize, Serialize)]
@@ -92,10 +78,7 @@ pub(crate) async fn page(
 
 pub(crate) async fn overview(pool: &SqlitePool) -> Result<LibraryOverview> {
     let mut transaction = pool.begin().await?;
-    let published =
-        sqlx::query!("SELECT id, completed_at FROM scan_history ORDER BY id DESC LIMIT 1")
-            .fetch_optional(&mut *transaction)
-            .await?;
+    let revision = published_revision(&mut transaction).await?;
     let rows = sqlx::query!(
         r#"SELECT r.id, r.path, r.added_at, r.last_scanned_at,
                   count(e.root_id) AS "files!: i64",
@@ -107,6 +90,7 @@ pub(crate) async fn overview(pool: &SqlitePool) -> Result<LibraryOverview> {
     )
     .fetch_all(&mut *transaction)
     .await?;
+    let last_scan = latest_scan_report(&mut transaction).await?;
     transaction.commit().await?;
     let mut counts = LibraryCounts::default();
     let roots = rows
@@ -132,10 +116,10 @@ pub(crate) async fn overview(pool: &SqlitePool) -> Result<LibraryOverview> {
         })
         .collect();
     Ok(LibraryOverview {
-        revision: published.as_ref().map_or(0, |scan| scan.id).to_string(),
-        last_scan_at: published.map(|scan| scan.completed_at),
+        revision: revision.to_string(),
         counts,
         roots,
+        last_scan,
     })
 }
 

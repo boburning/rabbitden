@@ -8,6 +8,10 @@ use tauri::{
     webview::InvokeRequest,
 };
 
+#[expect(
+    clippy::expect_used,
+    reason = "A failed mock application must fail its test"
+)]
 fn application(database_path: PathBuf) -> tauri::App<MockRuntime> {
     let commands = command_builder::<MockRuntime>();
     let app = mock_builder()
@@ -19,6 +23,10 @@ fn application(database_path: PathBuf) -> tauri::App<MockRuntime> {
     app
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "Mock IPC fixtures require a valid window origin and JSON response"
+)]
 fn invoke(window: &WebviewWindow<MockRuntime>, command: &str, body: Value) -> Result<Value, Value> {
     get_ipc_response(
         window,
@@ -51,6 +59,7 @@ fn registered_commands_scan_and_read_through_the_tauri_boundary() {
     assert_eq!(capabilities["raIdentification"], false);
     let empty = invoke(&window, "get_library_overview", json!({})).expect("empty inventory");
     assert_eq!(empty["counts"]["files"], 0);
+    assert_eq!(empty["lastScan"], Value::Null);
     let (send, receive) = mpsc::channel();
     ScanProgressChanged::listen_any(&app, move |event| {
         send.send(event.payload.0).expect("event receiver");
@@ -88,25 +97,41 @@ fn registered_commands_scan_and_read_through_the_tauri_boundary() {
     );
     assert_eq!(overview["roots"][0]["root"]["id"], report["rootId"]);
     assert_eq!(page["revision"], overview["revision"]);
-    let saved = invoke(
+    assert_eq!(page["entries"][0]["compatibility"], "not_checked");
+    assert_eq!(overview["lastScan"], report);
+    assert_eq!(report["jobId"], completed.job_id);
+    assert_eq!(report["issueCount"], 0);
+    assert!(report.get("issues").is_none());
+    assert_eq!(page["nextCursor"], Value::Null);
+    let diagnostics = invoke(
         &window,
-        "get_library_report",
-        json!({"revision": overview["revision"]}),
+        "get_scan_issues",
+        json!({"request": {"jobId": report["jobId"], "pageSize": 1}}),
     )
-    .expect("persisted report");
-    assert_eq!(report, saved);
+    .expect("persisted scan diagnostics");
+    assert_eq!(diagnostics["jobId"], report["jobId"]);
+    assert_eq!(diagnostics["issues"], json!([]));
+    assert_eq!(diagnostics["nextCursor"], Value::Null);
+    let invalid_page = invoke(
+        &window,
+        "get_scan_issues",
+        json!({"request": {"jobId": report["jobId"], "pageSize": 201}}),
+    )
+    .expect_err("bounded diagnostic request");
+    assert_eq!(invalid_page["code"], "invalid_scan_issue_page");
     let later =
         invoke(&window, "scan_library", json!({"rootPath": root})).expect("another publication");
     assert_eq!(later["filesAdded"], 0);
-    let prior = invoke(
+    let current = invoke(&window, "get_library_overview", json!({})).expect("current overview");
+    assert_ne!(current["revision"], overview["revision"]);
+    assert_eq!(current["lastScan"], later);
+    let prior_diagnostics = invoke(
         &window,
-        "get_library_report",
-        json!({"revision": overview["revision"]}),
+        "get_scan_issues",
+        json!({"request": {"jobId": report["jobId"], "pageSize": 1}}),
     )
-    .expect("previous revision report");
-    assert_eq!(prior, report);
-    assert_eq!(page["entries"][0]["compatibility"], "not_checked");
-    assert_eq!(page["nextCursor"], Value::Null);
+    .expect("previous attempt diagnostics");
+    assert_eq!(prior_diagnostics, diagnostics);
     assert_eq!(
         fs::read(root.join("synthetic.bin")).expect("original"),
         b"first-party synthetic bytes"
@@ -126,6 +151,7 @@ fn storage_failure_is_structured_and_lazy_initialization_can_retry() {
     let error = invoke(&window, "get_library_overview", json!({})).expect_err("storage error");
     assert_eq!(error["kind"], "application");
     assert_eq!(error["code"], "filesystem_error");
+    assert_eq!(error["recordingCode"], Value::Null);
     assert!(
         error["message"]
             .as_str()

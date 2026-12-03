@@ -9,7 +9,7 @@ export const emptyLibrary: LibrarySnapshot = {
 
 export const emptyOverview: LibraryOverview = {
   revision: '0',
-  lastScanAt: null,
-  counts: { files: 0, present: 0, missing: 0 },
   roots: [],
+  counts: { files: 0, present: 0, missing: 0 },
+  lastScan: null,
 };

@@ -53,6 +53,7 @@ function ScanAction({
 /** Operation feedback stays available across routes, including retained scan warnings. */
 export function ApplicationStatus() {
   const {
+    client,
     data,
     visibleError,
     scanReport,
@@ -132,7 +133,13 @@ export function ApplicationStatus() {
           />
         </div>
       )}
-      {scanReport && <ScanSummary report={scanReport} onDismiss={dismissScan} />}
+      {scanReport && (
+        <ScanSummary
+          key={`${client.id}:${scanReport.jobId}`}
+          report={scanReport}
+          onDismiss={dismissScan}
+        />
+      )}
     </>
   );
 }

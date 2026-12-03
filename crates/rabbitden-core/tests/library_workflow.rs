@@ -2,6 +2,10 @@ use rabbitden_core::{Availability, Compatibility, Library};
 use std::fs;
 use tempfile::TempDir;
 
+#[expect(
+    clippy::unwrap_used,
+    reason = "A failed fixture setup must fail its test"
+)]
 async fn setup() -> (TempDir, std::path::PathBuf, Library) {
     let temp = TempDir::new().unwrap();
     let games = temp.path().join("games");
@@ -295,7 +299,19 @@ async fn skips_symlinks_and_partial_scans_do_not_mark_unseen_files_missing() {
     let partial = library.scan(&games).await.unwrap();
     assert!(!partial.complete);
     assert_eq!(partial.failed_files, 1);
-    assert_eq!(partial.issues[0].code, "unsupported_path");
+    assert_eq!(partial.issue_count, 1);
+    let issues = library
+        .scan_issues(rabbitden_core::ScanIssuePageRequest {
+            job_id: partial.job_id,
+            page_size: 10,
+            cursor: None,
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        issues.issues[0].code,
+        rabbitden_core::ScanIssueCode::UnsupportedPath
+    );
     assert_eq!(partial.files_missing, 0);
     assert_eq!(
         library.snapshot().await.unwrap().entries[0].availability,

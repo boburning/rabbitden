@@ -1,6 +1,7 @@
 import type {
   Capabilities,
   LibrarySnapshot,
+  ScanIssue,
   ScanJob,
   ScanReport,
   ScanUpdate,
@@ -20,6 +21,7 @@ export type LibraryScenario =
   | 'partial'
   | 'paged'
   | 'page-recovery'
+  | 'cancel-recording-error'
   | 'scan-recovery';
 
 const fixtureCapabilities: Capabilities = {
@@ -36,6 +38,7 @@ export function fixtureScanReport(snapshot: LibrarySnapshot, complete = true): S
   const root = snapshot.roots[0];
   if (!root) throw new Error('The library scenario requires a synthetic folder.');
   return {
+    jobId: 'fixture-scan',
     rootId: root.id,
     rootPath: root.path,
     startedAt: '2026-12-02T12:00:00Z',
@@ -48,15 +51,7 @@ export function fixtureScanReport(snapshot: LibrarySnapshot, complete = true): S
     symlinksSkipped: 0,
     failedFiles: complete ? 0 : 1,
     complete,
-    issues: complete
-      ? []
-      : [
-          {
-            path: `${root.path}/Pocket Circuit.gb`,
-            code: 'read_error',
-            message: 'The file could not be read. Its previous observation has been retained.',
-          },
-        ],
+    issueCount: complete ? 0 : 1,
   };
 }
 
@@ -81,9 +76,15 @@ export function createLibraryScenario(scenario: LibraryScenario): ApplicationCli
   let pageReads = 0;
   let scanFailed = false;
   if (scenario === 'partial') snapshot.lastScan = fixtureScanReport(snapshot, false);
-  const preview = createFixtureClient(`scenario-${scenario}`, snapshot, true);
+  const source = createFixtureClient(`scenario-${scenario}`, snapshot, true, [
+    {
+      path: `${snapshot.roots[0]?.path}/Pocket Circuit.gb`,
+      code: 'file_unreadable',
+      message: 'The file could not be read. Its previous observation has been retained.',
+    },
+  ]);
   const fixture: ApplicationClient = {
-    ...preview,
+    ...source,
     environment: 'fixture',
     readLibraryOverview: async () => {
       reads += 1;
@@ -100,7 +101,7 @@ export function createLibraryScenario(scenario: LibraryScenario): ApplicationCli
               ? 'The local library is still unavailable. Your files are unchanged.'
               : 'The local library could not be opened. Your files are unchanged.',
         });
-      return preview.readLibraryOverview();
+      return source.readLibraryOverview();
     },
     readScanJobs: async () => {
       if (scenario === 'read-recovery' && reads < 2)
@@ -117,7 +118,7 @@ export function createLibraryScenario(scenario: LibraryScenario): ApplicationCli
           code: 'database_error',
           message: 'The first page is temporarily unavailable.',
         });
-      return preview.readLibraryPage(request);
+      return source.readLibraryPage(request);
     },
     readCapabilities: async () => ({ ...fixtureCapabilities }),
     selectFolder: async () => snapshot.roots[0]?.path ?? null,
@@ -135,7 +136,9 @@ export function createLibraryScenario(scenario: LibraryScenario): ApplicationCli
   };
   if (scenario === 'persisted-scan-recovery')
     return scanRecoveryFixture(fixture, snapshot, 'interrupted');
-  return scenario === 'scan-recovery' ? scanRecoveryFixture(fixture, snapshot) : fixture;
+  return scenario === 'scan-recovery' || scenario === 'cancel-recording-error'
+    ? scanRecoveryFixture(fixture, snapshot, undefined, scenario === 'cancel-recording-error')
+    : fixture;
 }
 
 export function createScanActivityScenario(resumed = false) {
@@ -156,6 +159,7 @@ function scanRecoveryFixture(
   fixture: ApplicationClient,
   snapshot: LibrarySnapshot,
   initialState?: 'running' | 'interrupted',
+  recordingFailure = false,
 ) {
   const report = fixtureScanReport(snapshot);
   const jobs: ScanJob[] = [];
@@ -230,12 +234,19 @@ function scanRecoveryFixture(
       if (!job || job.id !== jobId || job.state !== 'running' || !rejectActiveScan) {
         throw new Error('Unexpected fixture cancellation');
       }
-      job.state = 'cancelled';
+      // A failed final write leaves the persisted job running, with cancellation requested.
+      job.state = recordingFailure ? 'running' : 'cancelled';
       job.cancelRequested = true;
-      job.errorCode = 'scan_cancelled';
+      job.errorCode = recordingFailure ? null : 'scan_cancelled';
       announce(job);
       rejectActiveScan(
-        new ApplicationError({ code: 'scan_cancelled', message: 'Fixture scan cancelled' }),
+        new ApplicationError({
+          code: 'scan_cancelled',
+          recordingCode: recordingFailure ? 'database_error' : null,
+          message: recordingFailure
+            ? 'The scan was cancelled, but its final status could not be saved.'
+            : 'Fixture scan cancelled',
+        }),
       );
       rejectActiveScan = undefined;
       return structuredClone(job);
@@ -249,7 +260,7 @@ function scanRecoveryFixture(
       ) {
         throw new Error('Unexpected fixture retry');
       }
-      snapshot.lastScan = report;
+      snapshot.lastScan = { ...report, jobId: 'fixture-retry' };
       const completed: ScanJob = {
         ...previous,
         id: 'fixture-retry',
@@ -261,7 +272,104 @@ function scanRecoveryFixture(
       };
       jobs.unshift(completed);
       announce(completed);
-      return structuredClone(report);
+      return structuredClone(snapshot.lastScan);
     },
   } satisfies ApplicationClient & { finishWithoutEvent(): void; failActiveScan(): void };
+}
+
+export function createPagedLibraryScenario() {
+  const snapshot = sampleLibrary();
+  const firstEntry = snapshot.entries[0];
+  if (!firstEntry) throw new Error('The paged scenario needs a synthetic source entry.');
+  const entry = firstEntry;
+  snapshot.entries = Array.from({ length: 123 }, (_, index) => {
+    const fileName = `Synthetic file ${String(index + 1).padStart(3, '0')}.bin`;
+    const rootId = index < 75 ? 'console' : 'handheld';
+    return {
+      ...entry,
+      id: `paged-${index + 1}`,
+      rootId,
+      fileName,
+      relativePath: fileName,
+      path: `/example/Games/${rootId === 'console' ? 'Console' : 'Handheld'}/${fileName}`,
+      extension: 'bin',
+      availability: index % 3 === 0 ? 'missing' : 'present',
+    };
+  });
+  const issues: ScanIssue[] = Array.from({ length: 57 }, (_, index) => ({
+    path: `/example/Games/Handheld/Unreadable ${String(index + 1).padStart(3, '0')}.bin`,
+    code: 'file_unreadable',
+    message: `Synthetic diagnostic ${String(index + 1).padStart(3, '0')}. The previous observation was retained.`,
+  }));
+  snapshot.lastScan = { ...fixtureScanReport(snapshot, false), issueCount: issues.length };
+  const source = createFixtureClient('scenario-paged-library', snapshot, true, issues);
+  let pageFailure = false;
+  let issueFailure = false;
+  let issueReads = 0;
+  let publishBeforePage = false;
+  let revision = 0;
+  function publishRevision() {
+    revision += 1;
+    if (snapshot.lastScan)
+      snapshot.lastScan = { ...snapshot.lastScan, jobId: `fixture-revision-${revision}` };
+    const fileName = `Synthetic file ${String(snapshot.entries.length + 1).padStart(3, '0')}.bin`;
+    snapshot.entries.push({
+      ...entry,
+      id: `published-${revision}`,
+      rootId: 'console',
+      fileName,
+      relativePath: fileName,
+      path: `/example/Games/Console/${fileName}`,
+      extension: 'bin',
+    });
+  }
+  return {
+    ...source,
+    environment: 'fixture',
+    readCapabilities: async () => ({ ...fixtureCapabilities }),
+    get issueReads() {
+      return issueReads;
+    },
+    publishRevision,
+    publishBeforeNextPageRead() {
+      publishBeforePage = true;
+    },
+    failNextPageRead() {
+      pageFailure = true;
+    },
+    failNextIssueRead() {
+      issueFailure = true;
+    },
+    readLibraryPage: async (request) => {
+      if (publishBeforePage) {
+        publishBeforePage = false;
+        publishRevision();
+      }
+      if (pageFailure) {
+        pageFailure = false;
+        throw new ApplicationError({
+          code: 'database_error',
+          message: 'The requested file page could not be read.',
+        });
+      }
+      return source.readLibraryPage(request);
+    },
+    readScanIssues: async (request) => {
+      issueReads += 1;
+      if (issueFailure) {
+        issueFailure = false;
+        throw new ApplicationError({
+          code: 'database_error',
+          message: 'The requested issue page could not be read.',
+        });
+      }
+      return source.readScanIssues(request);
+    },
+  } satisfies ApplicationClient & {
+    readonly issueReads: number;
+    publishRevision(): void;
+    publishBeforeNextPageRead(): void;
+    failNextPageRead(): void;
+    failNextIssueRead(): void;
+  };
 }

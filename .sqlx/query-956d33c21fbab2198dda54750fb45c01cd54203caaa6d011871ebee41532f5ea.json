@@ -1,16 +1,16 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT report_json FROM scan_history WHERE id = ?",
+  "query": "SELECT id FROM scan_jobs WHERE id = ?",
   "describe": {
     "columns": [
       {
-        "name": "report_json",
+        "name": "id",
         "ordinal": 0,
         "type_info": "Text",
         "origin": {
           "Table": {
-            "table": "scan_history",
-            "name": "report_json"
+            "table": "scan_jobs",
+            "name": "id"
           }
         }
       }
@@ -22,5 +22,5 @@
       false
     ]
   },
-  "hash": "36229ed74b91ccb01ccbcda4f89d8843907044a5ece431ee5d2eca351bf4db5f"
+  "hash": "956d33c21fbab2198dda54750fb45c01cd54203caaa6d011871ebee41532f5ea"
 }

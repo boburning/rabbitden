@@ -23,3 +23,5 @@ Follow the [review contract](https://github.com/boburning/rabbitden/blob/main/do
 ## Remaining limits and review focus
 
 State material platform, data, migration, recovery, or integration limits relevant to this change. Link changed durable contracts when behavior changes. Keep private diagnostics and credentials out of the PR.
+
+For backend changes, identify the existing domain/transaction owner, how partial failure preserves published and user data, and how reads/work remain bounded. State any schema/contract migration or revision/invalidation consequence. Explain a new abstraction or lint exception through the concrete behavior it protects; do not repeat unrelated checks.

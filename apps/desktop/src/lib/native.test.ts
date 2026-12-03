@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
-import type { LibraryPage, LibraryPageRequest } from '@rabbitden/contracts';
+import type { LibraryPage, ScanIssuePage } from '@rabbitden/contracts';
 import { ApplicationError } from './errors';
-import { getLibraryOverview, getLibraryPage, scanLibrary } from './native';
+import { getLibraryOverview, getLibraryPage, getScanIssues, scanLibrary } from './native';
+import { libraryPageRequest } from './library-search';
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock('@tauri-apps/api/core', async (importOriginal) => ({
@@ -12,9 +13,9 @@ vi.mock('@tauri-apps/api/core', async (importOriginal) => ({
 beforeEach(() => invoke.mockReset());
 
 describe('generated native command boundary', () => {
-  it('preserves nullable fields and safe integers through the generated command', async () => {
+  it('preserves nullable fields and safe integers through the bounded command', async () => {
     const page = {
-      revision: '10',
+      revision: 'revision-1',
       nextCursor: null,
       entries: [
         {
@@ -33,22 +34,35 @@ describe('generated native command boundary', () => {
         },
       ],
     } satisfies LibraryPage;
-    const request: LibraryPageRequest = {
-      pageSize: 1,
-      rootId: null,
-      availability: null,
-      query: 'synthetic',
-      cursor: null,
-    };
+    const request = libraryPageRequest({ folder: 'root', q: 'synthetic' });
     invoke.mockResolvedValueOnce(page);
     await expect(getLibraryPage(request)).resolves.toEqual(page);
     expect(invoke).toHaveBeenCalledWith('get_library_page', { request }, undefined);
+  });
+
+  it('forwards the selected diagnostic page through the generated command', async () => {
+    const request = { jobId: 'scan-1', cursor: 'page-2', pageSize: 25 };
+    const page = {
+      jobId: request.jobId,
+      issues: [
+        {
+          path: '/games/synthetic',
+          code: 'file_changed',
+          message: 'The file changed during this scan.',
+        },
+      ],
+      nextCursor: null,
+    } satisfies ScanIssuePage;
+    invoke.mockResolvedValueOnce(page);
+    await expect(getScanIssues(request)).resolves.toEqual(page);
+    expect(invoke).toHaveBeenCalledWith('get_scan_issues', { request }, undefined);
   });
 
   it('translates an expected native failure into a typed application error', async () => {
     invoke.mockRejectedValueOnce({
       kind: 'application',
       code: 'invalid_root',
+      recordingCode: null,
       message: 'Select an existing folder.',
     });
     const result = scanLibrary('/example/missing');
@@ -56,6 +70,7 @@ describe('generated native command boundary', () => {
     await expect(result).rejects.toMatchObject({
       kind: 'application',
       code: 'invalid_root',
+      recordingCode: null,
       message: 'Select an existing folder.',
     });
     expect(invoke).toHaveBeenCalledWith(
@@ -65,12 +80,43 @@ describe('generated native command boundary', () => {
     );
   });
 
+  it('preserves a recording failure alongside the original cancellation', async () => {
+    invoke.mockRejectedValueOnce({
+      kind: 'application',
+      code: 'scan_cancelled',
+      recordingCode: 'database_error',
+      message: 'The scan was cancelled, but its final status could not be saved.',
+    });
+    const result = scanLibrary('/example/Games');
+    await expect(result).rejects.toBeInstanceOf(ApplicationError);
+    await expect(result).rejects.toMatchObject({
+      kind: 'application',
+      code: 'scan_cancelled',
+      recordingCode: 'database_error',
+      message: 'The scan was cancelled, but its final status could not be saved.',
+    });
+  });
+
+  it('keeps malformed native application payloads out of the typed error family', async () => {
+    const malformed = {
+      kind: 'application',
+      code: 'scan_cancelled',
+      recordingCode: 42,
+      message: 'Malformed native payload.',
+    };
+    invoke.mockRejectedValueOnce(malformed);
+    const result = scanLibrary('/example/Games');
+    await expect(result).rejects.not.toBeInstanceOf(ApplicationError);
+    await expect(result).rejects.toHaveProperty('cause', malformed);
+  });
+
   it('keeps a framework string rejection out of the application-error family', async () => {
     invoke.mockRejectedValueOnce('command transport unavailable');
     const result = getLibraryOverview();
     await expect(result).rejects.toBeInstanceOf(Error);
     await expect(result).rejects.not.toBeInstanceOf(ApplicationError);
     await expect(result).rejects.toHaveProperty('cause', 'command transport unavailable');
+    expect(invoke).toHaveBeenCalledWith('get_library_overview', undefined, undefined);
   });
 
   it('preserves JavaScript transport errors without reclassifying them', async () => {

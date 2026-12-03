@@ -36,6 +36,13 @@ fn cli_json_scans_and_reads_the_same_database_without_network() {
     );
     let report: Value = serde_json::from_slice(&scan.stdout).unwrap();
     assert_eq!(report["filesAdded"], 1);
+    assert_eq!(report["issueCount"], 0);
+    assert!(report.get("issues").is_none());
+    let diagnostics = run(&["scan-issues", report["jobId"].as_str().unwrap()]);
+    assert!(diagnostics.status.success(), "{diagnostics:?}");
+    let diagnostics: Value = serde_json::from_slice(&diagnostics.stdout).unwrap();
+    assert_eq!(diagnostics["issues"], serde_json::json!([]));
+    assert_eq!(diagnostics["jobId"], report["jobId"]);
     let library = run(&["library"]);
     assert!(library.status.success());
     let snapshot: Value = serde_json::from_slice(&library.stdout).unwrap();
@@ -347,7 +354,8 @@ fn indexed_pages_keep_duplicate_paths_distinct_and_reject_stale_cursors() {
         &serde_json::json!({"files": 0, "present": 0, "missing": 0})
     );
     assert!(overview.get("entries").is_none());
-    assert!(overview.get("lastScan").is_none());
+    assert!(overview["lastScan"]["jobId"].is_string());
+    assert!(overview["lastScan"].get("issues").is_none());
     let first_cursor = first["nextCursor"].as_str().unwrap();
     let different_filter = run(
         &["library-page", "--cursor", first_cursor, "--root", child_id],
@@ -542,6 +550,135 @@ fn concurrent_first_open_migrates_one_workspace() {
         let jobs: Value = serde_json::from_slice(&output.stdout).unwrap();
         assert_eq!(jobs, serde_json::json!([]));
     }
+}
+
+#[test]
+fn abrupt_scan_process_death_preserves_publication_and_recovers_for_retry() {
+    use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
+    use std::time::{Duration, Instant};
+
+    // Reap a failed fixture as well as the intentionally killed process.
+    struct ScanProcess(std::process::Child);
+    impl Drop for ScanProcess {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    let temp = TempDir::new().unwrap();
+    let workspace = temp.path().join("workspace");
+    let root = temp.path().join("files");
+    fs::create_dir(&root).unwrap();
+    let original = root.join("original.bin");
+    fs::write(&original, b"original source bytes").unwrap();
+    let run = |args: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_raden"))
+            .arg("--data-dir")
+            .arg(&workspace)
+            .arg("--json")
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    run(&["scan", root.to_str().unwrap()]);
+    let published = run(&["library"]);
+    let overview = run(&["library-overview"]);
+
+    // Enough bounded batches to observe a committed stage, without a large file
+    // or a timer determining whether the child has reached the failure boundary.
+    for index in 0..4096 {
+        fs::write(
+            root.join(format!("new-{index:04}.bin")),
+            b"new synthetic file",
+        )
+        .unwrap();
+    }
+    let mut process = ScanProcess(
+        Command::new(env!("CARGO_BIN_EXE_raden"))
+            .arg("--data-dir")
+            .arg(&workspace)
+            .args(["--json", "scan"])
+            .arg(&root)
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let database = workspace.join("library.sqlite3");
+    let abandoned = runtime.block_on(async {
+        let options = SqliteConnectOptions::new()
+            .filename(&database)
+            .busy_timeout(Duration::from_secs(5));
+        let mut inspection = SqliteConnection::connect_with(&options).await.unwrap();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            assert!(
+                process.0.try_wait().unwrap().is_none(),
+                "scan finished before a committed staging batch was observed"
+            );
+            // Hold the SQLite writer after observing the boundary so publication
+            // cannot race with the process kill. This is test coordination only.
+            sqlx::query("BEGIN IMMEDIATE")
+                .execute(&mut inspection)
+                .await
+                .unwrap();
+            let staged = sqlx::query_scalar::<_, String>(
+                "SELECT id FROM scan_jobs WHERE state = 'running' AND EXISTS (SELECT 1 FROM scan_staged_files WHERE job_id = scan_jobs.id)",
+            )
+            .fetch_optional(&mut inspection)
+            .await
+            .unwrap();
+            if let Some(job_id) = staged {
+                process.0.kill().unwrap();
+                assert!(!process.0.wait().unwrap().success());
+                sqlx::query("ROLLBACK")
+                    .execute(&mut inspection)
+                    .await
+                    .unwrap();
+                break job_id;
+            }
+            sqlx::query("ROLLBACK")
+                .execute(&mut inspection)
+                .await
+                .unwrap();
+            assert!(Instant::now() < deadline, "no committed staging batch");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    });
+
+    // These are new CLI processes, acquiring the released OS lock and reopening
+    // the real WAL-backed workspace rather than sharing the killed runtime.
+    assert_eq!(run(&["library"]), published);
+    assert_eq!(run(&["library-overview"]), overview);
+    let recovered = run(&["scan-jobs"]);
+    assert_eq!(recovered[0]["id"], abandoned);
+    assert_eq!(recovered[0]["state"], "interrupted");
+    let staged: i64 = runtime.block_on(async {
+        let options = SqliteConnectOptions::new()
+            .filename(&database)
+            .read_only(true);
+        let mut inspection = SqliteConnection::connect_with(&options).await.unwrap();
+        sqlx::query_scalar("SELECT count(*) FROM scan_staged_files")
+            .fetch_one(&mut inspection)
+            .await
+            .unwrap()
+    });
+    assert_eq!(staged, 0, "abandoned staged rows are removed on recovery");
+    assert_eq!(run(&["library"]), published);
+    let retried = run(&["retry-scan", &abandoned]);
+    assert_eq!(retried["complete"], true);
+    assert_eq!(retried["filesAdded"], 4096);
+    assert_eq!(retried["filesUnchanged"], 1);
+    let attempts = run(&["scan-jobs"]);
+    assert_eq!(attempts[0]["retryOf"], abandoned);
+    assert_eq!(attempts[0]["state"], "completed");
+    assert_eq!(attempts[1]["state"], "interrupted");
+    assert_eq!(run(&["library-overview"])["counts"]["files"], 4097);
+    assert_eq!(fs::read(&original).unwrap(), b"original source bytes");
 }
 
 #[cfg(unix)]

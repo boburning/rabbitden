@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT report_json FROM scan_history ORDER BY id DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "report_json",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scan_history",
+            "name": "report_json"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "ade4eb219b04ab0ec526329321b023ad6467bf4d553f65a7caa282e86280474f"
+}

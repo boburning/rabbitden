@@ -50,7 +50,8 @@
       {
         "name": "fixtures",
         "patterns": [
-          "apps/desktop/src/lib/samples.ts"
+          "apps/desktop/src/lib/samples.ts",
+          "apps/desktop/src/lib/fixture-library.ts"
         ]
       },
       {

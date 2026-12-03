@@ -57,6 +57,10 @@ pub(crate) async fn create(
         ));
     }
     let output = available_destination(requested)?;
+    #[expect(
+        clippy::expect_used,
+        reason = "available_destination joins a filename onto an existing canonical directory"
+    )]
     let staged = StagedDatabase::new(
         output
             .parent()

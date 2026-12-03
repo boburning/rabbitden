@@ -5,6 +5,8 @@ import type {
   LibraryOverview,
   LibraryPage,
   LibraryPageRequest,
+  ScanIssuePage,
+  ScanIssuePageRequest,
   ScanJob,
   ScanReport,
   ScanUpdate,
@@ -25,6 +27,8 @@ function isApplicationError(error: unknown): error is CommandError {
     error.kind === 'application' &&
     'code' in error &&
     typeof error.code === 'string' &&
+    'recordingCode' in error &&
+    (error.recordingCode === null || typeof error.recordingCode === 'string') &&
     'message' in error &&
     typeof error.message === 'string'
   );
@@ -44,8 +48,8 @@ export async function getLibraryPage(request: LibraryPageRequest): Promise<Libra
   return unwrapCommand(await commands.getLibraryPage(request));
 }
 
-export async function getLibraryReport(revision: string): Promise<ScanReport | null> {
-  return unwrapCommand(await commands.getLibraryReport(revision));
+export async function getScanIssues(request: ScanIssuePageRequest): Promise<ScanIssuePage> {
+  return unwrapCommand(await commands.getScanIssues(request));
 }
 
 export function getCapabilities(): Promise<Capabilities> {

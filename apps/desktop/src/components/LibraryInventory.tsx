@@ -1,25 +1,24 @@
 import { Button } from '@/components/ui/button';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useLocation, useNavigate } from '@tanstack/react-router';
 import { AlertCircle, ChevronLeft, ChevronRight, Info, Search, ShieldCheck, X } from 'lucide-react';
 import { Input } from './ui/input';
+import { IndeterminateProgress } from './ui/indeterminate-progress';
 import { NativeSelect, NativeSelectOption } from './ui/native-select';
-import type { LibraryRoot } from '@rabbitden/contracts';
+import type { LibraryEntry, LibraryRoot } from '@rabbitden/contracts';
 import { FileDetails } from './FileDetails';
 import { FileTable } from './FileTable';
 import { plural } from '../lib/format';
-import type { LibrarySearch } from '../lib/library-search';
-import { useApplication } from '../lib/application-context';
 import { ApplicationError, errorMessage } from '../lib/errors';
+import { useApplication } from '../lib/application-context';
 import { applicationKeys, libraryPageQueryOptions } from '../lib/library-queries';
-import { IndeterminateProgress } from './ui/indeterminate-progress';
+import { libraryPageRequest, validateLibrarySearch } from '../lib/library-search';
+import type { LibrarySearch } from '../lib/library-search';
 
-const PAGE_SIZE = 50;
 const SEARCH_DELAY_MS = 180;
-const FIRST_PAGE: readonly string[] = [];
 
 interface Props {
-  revision: string;
   rootIndex: ReadonlyMap<string, LibraryRoot>;
   search: LibrarySearch;
   onSearchChange: (search: LibrarySearch, replace?: boolean) => void;
@@ -29,9 +28,11 @@ interface Props {
 function PageNavigation({
   prev,
   next,
+  first,
 }: {
   prev: (() => void) | undefined;
   next: (() => void) | undefined;
+  first: (() => void) | undefined;
 }) {
   const navigation = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
@@ -42,6 +43,20 @@ function PageNavigation({
   }, []);
   return (
     <nav ref={navigation} className="library-pagination" aria-label="Library pages">
+      {first && (
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          onClick={(event) => {
+            if (document.activeElement === event.currentTarget)
+              event.currentTarget.closest('main')?.focus();
+            first();
+          }}
+        >
+          First page
+        </Button>
+      )}
       <Button
         type="button"
         variant="secondary"
@@ -66,7 +81,15 @@ function PageNavigation({
   );
 }
 
-function PageReadFailure({ error, retry }: { error: Error; retry: () => void }) {
+function PageReadFailure({
+  error,
+  retained,
+  retry,
+}: {
+  error: Error;
+  retained: boolean;
+  retry: () => void;
+}) {
   const button = useRef<HTMLButtonElement>(null);
   function focusResults(control: HTMLButtonElement | null) {
     if (control && document.activeElement === control)
@@ -77,11 +100,14 @@ function PageReadFailure({ error, retry }: { error: Error; retry: () => void }) 
     return () => focusResults(control);
   }, []);
   return (
-    <div className="message warning-message" role="alert">
-      <AlertCircle size={20} />
+    <div className="message warning-message library-read-warning" role="alert">
+      <AlertCircle size={20} aria-hidden="true" />
       <div>
-        <strong>Couldn’t read this page</strong>
-        <p>{errorMessage(error)}</p>
+        <strong>{retained ? 'Couldn’t refresh these files' : 'Couldn’t load these files'}</strong>
+        <p>
+          {retained ? 'Showing the last successful read. ' : ''}
+          {errorMessage(error)}
+        </p>
       </div>
       <Button
         ref={button}
@@ -98,58 +124,95 @@ function PageReadFailure({ error, retry }: { error: Error; retry: () => void }) 
   );
 }
 
-export function LibraryInventory({ revision, rootIndex, search, onSearchChange, sample }: Props) {
-  const { client } = useApplication();
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [pagination, setPagination] = useState<{
-    scope: string;
-    cursors: readonly string[];
-  } | null>(null);
+export function LibraryInventory({ rootIndex, search, onSearchChange, sample }: Props) {
+  const { client, data } = useApplication();
+  const { library, overview } = data;
+  const { isFetching: overviewFetching, refetch: refetchOverview } = library;
   const queryClient = useQueryClient();
+  const navigate = useNavigate({ from: '/library' });
+  const history = useLocation({ select: (location) => location.state.libraryPages });
+  const searchId = useId();
+  const [pageNotice, setPageNotice] = useState<string | null>(null);
+  const reconciledScope = useRef<string | null>(null);
   const query = search.q ?? '';
   const [settledQuery, setSettledQuery] = useState(query);
   const appliedQuery = query ? settledQuery : '';
   const searchPending = query !== appliedQuery;
   useEffect(() => {
-    // Let a burst of keystrokes settle before starting another SQLite search.
     if (query === settledQuery) return;
     const delay = window.setTimeout(() => setSettledQuery(query), SEARCH_DELAY_MS);
     return () => window.clearTimeout(delay);
   }, [query, settledQuery]);
-  const availability = search.availability === 'all' ? null : (search.availability ?? null);
-  const rootId = search.folder ?? null;
-  const scope = JSON.stringify([revision, rootId, availability, appliedQuery]);
-  const activePagination = pagination?.scope === scope ? pagination : null;
-  const cursors = activePagination?.cursors ?? FIRST_PAGE;
+
+  const request = libraryPageRequest({ ...search, q: appliedQuery });
   const page = useQuery({
-    ...libraryPageQueryOptions(client, revision, {
-      rootId,
-      availability,
-      query: appliedQuery || null,
-      pageSize: PAGE_SIZE,
-      cursor: cursors.at(-1) ?? null,
-    }),
+    ...libraryPageQueryOptions(client, request, overview.revision),
     enabled: !searchPending,
   });
+  const changed = page.error instanceof ApplicationError && page.error.code === 'library_changed';
+  const invalidCursor =
+    !!search.cursor &&
+    page.error instanceof ApplicationError &&
+    (changed || page.error.code === 'invalid_library_page');
+  const scopeKey = JSON.stringify([client.id, request.rootId, request.availability, request.query]);
+  const pageScope = JSON.stringify([scopeKey, overview.revision]);
+  const previous =
+    history?.scope === pageScope && history.cursor === request.cursor ? history.previous : [];
+
   useEffect(() => {
-    if (page.error instanceof ApplicationError && page.error.code === 'library_changed') {
-      void queryClient.invalidateQueries({ queryKey: applicationKeys.library(client.id) });
+    if (searchPending) return;
+    if (search.cursor && invalidCursor) {
+      setPageNotice(
+        changed
+          ? 'The library changed. Returned to the first page of the current inventory.'
+          : 'That page is no longer available. Returned to the first page.',
+      );
+      onSearchChange(validateLibrarySearch({ ...search, cursor: null }), true);
     }
-  }, [client.id, page.error, queryClient]);
-  const entries = searchPending ? undefined : page.data?.entries;
-  const selected = entries?.find((entry) => entry.id === selectedId);
+    // Reconcile one publication race per filter scope. Explicit retry starts a new attempt.
+    if (changed && !overviewFetching && reconciledScope.current !== scopeKey) {
+      reconciledScope.current = scopeKey;
+      void refetchOverview();
+    }
+  }, [
+    search,
+    searchPending,
+    invalidCursor,
+    changed,
+    scopeKey,
+    overviewFetching,
+    refetchOverview,
+    onSearchChange,
+  ]);
+
+  async function reloadPage() {
+    if (!changed) {
+      await page.refetch();
+      return;
+    }
+    reconciledScope.current = null;
+    await refetchOverview();
+    await queryClient.invalidateQueries({ queryKey: applicationKeys.pages(client.id) });
+  }
+
+  function changeFilters(next: LibrarySearch, replace = false) {
+    setPageNotice(null);
+    onSearchChange(validateLibrarySearch({ ...next, cursor: null }), replace);
+  }
+
+  function changePage(cursor: string | null, prior: readonly (string | null)[]) {
+    void navigate({
+      search: validateLibrarySearch({ ...search, cursor }),
+      state: cursor ? { libraryPages: { scope: pageScope, cursor, previous: prior } } : {},
+    });
+  }
+
+  const entries = invalidCursor || searchPending ? undefined : page.data?.entries;
   const next = page.data?.nextCursor;
-  const showPagination = !!next || activePagination !== null;
+  const showPagination = !!request.cursor || !!next;
   const waiting = page.isFetching || searchPending;
-  const changePage = (target: readonly string[]) => {
-    setSelectedId(null);
-    setPagination({ scope, cursors: target });
-  };
-  const changeFilters = (next: LibrarySearch, replace?: boolean) => {
-    setPagination(null);
-    onSearchChange(next, replace);
-  };
-  const changeQuery = (next: string) => changeFilters({ ...search, q: next }, true);
+  const pageLabel =
+    request.cursor && previous[0] !== null ? 'this page' : `page ${previous.length + 1}`;
 
   return (
     <>
@@ -164,20 +227,21 @@ export function LibraryInventory({ revision, rootIndex, search, onSearchChange, 
         </p>
       </div>
       <div className="library-toolbar">
-        <label className="search-field">
+        <label className="search-field" htmlFor={searchId}>
           <Search size={18} />
           <span className="sr-only">Search files</span>
           <Input
+            id={searchId}
             type="search"
             value={query}
-            onChange={(event) => changeQuery(event.target.value)}
+            onChange={(event) => changeFilters({ ...search, q: event.target.value }, true)}
             placeholder="Find a file…"
           />
           {query && (
             <Button
               type="button"
               variant="ghost"
-              onClick={() => changeQuery('')}
+              onClick={() => changeFilters({ ...search, q: '' }, true)}
               aria-label="Clear search"
             >
               <X size={15} />
@@ -189,7 +253,7 @@ export function LibraryInventory({ revision, rootIndex, search, onSearchChange, 
         </label>
         <NativeSelect
           id="availability"
-          value={availability ?? 'all'}
+          value={search.availability ?? 'all'}
           onChange={(event) => {
             const value = event.target.value;
             if (value === 'all' || value === 'present' || value === 'missing')
@@ -205,74 +269,133 @@ export function LibraryInventory({ revision, rootIndex, search, onSearchChange, 
         >
           <span className="results-count" role="status">
             {entries &&
-              !searchPending &&
               (showPagination
-                ? `${plural(entries.length, 'file')} on page ${cursors.length + 1}`
+                ? `${plural(entries.length, 'file')} on ${pageLabel}`
                 : plural(entries.length, 'file'))}
           </span>
           {showPagination && (
             <PageNavigation
               prev={
-                !waiting && cursors.length > 0 ? () => changePage(cursors.slice(0, -1)) : undefined
+                !waiting && previous.length > 0
+                  ? () => changePage(previous.at(-1) ?? null, previous.slice(0, -1))
+                  : undefined
               }
-              next={!waiting && next ? () => changePage([...cursors, next]) : undefined}
+              next={
+                !waiting && !invalidCursor && next
+                  ? () => changePage(next, [...previous, request.cursor])
+                  : undefined
+              }
+              first={
+                !waiting && request.cursor && previous[0] !== null
+                  ? () => changePage(null, [])
+                  : undefined
+              }
             />
           )}
         </div>
       </div>
-      <div className={`library-content ${selected ? 'has-selection' : ''}`}>
-        <div
-          className="file-list-region"
-          role="region"
-          aria-label="Library results"
-          tabIndex={-1}
-          aria-busy={waiting}
-        >
-          {page.isError && !waiting && (
-            <PageReadFailure error={page.error} retry={() => void page.refetch()} />
-          )}
-          {(page.isPending || searchPending) && (
-            <div className="loading-library">
-              <IndeterminateProgress label="Opening this page" /> Opening this page…
-            </div>
-          )}
-          {entries?.length === 0 ? (
-            <div className="no-results">
-              <Search size={30} />
-              <h2>No files match</h2>
-              <p>Try a different name or clear your filters.</p>
-              <Button type="button" variant="secondary" onClick={() => changeFilters({})}>
-                Clear filters
-              </Button>
-            </div>
-          ) : (
-            entries && (
-              <FileTable
-                entries={entries}
-                rootIndex={rootIndex}
-                selectedId={selectedId}
-                onSelect={setSelectedId}
-              />
-            )
-          )}
-          <div className="inventory-footer">
-            <ShieldCheck size={15} />
-            <span>
-              {sample
-                ? 'Sample inventory · no connection to your files or RetroAchievements'
-                : 'Read-only inventory · original files are never modified'}
-            </span>
-          </div>
-        </div>
-        {selected && (
-          <FileDetails
-            key={`${selected.id}-${selected.sha256}`}
-            entry={selected}
-            sample={sample}
-            onClose={() => setSelectedId(null)}
-          />
-        )}
-      </div>
+      {pageNotice && (
+        <p className="page-notice" role="status">
+          {pageNotice}
+        </p>
+      )}
+      <InventoryResults
+        key={JSON.stringify([request, overview.revision, query])}
+        entries={entries}
+        rootIndex={rootIndex}
+        sample={sample}
+        waiting={waiting}
+        loading={page.isPending || searchPending || invalidCursor}
+        error={page.isError && !invalidCursor && !waiting ? page.error : null}
+        onRetry={() => void reloadPage()}
+        onClearFilters={() => changeFilters({})}
+      />
     </>
+  );
+}
+
+function InventoryResults({
+  entries,
+  rootIndex,
+  sample,
+  waiting,
+  loading,
+  error,
+  onRetry,
+  onClearFilters,
+}: {
+  entries: readonly LibraryEntry[] | undefined;
+  rootIndex: ReadonlyMap<string, LibraryRoot>;
+  sample: boolean;
+  waiting: boolean;
+  loading: boolean;
+  error: Error | null;
+  onRetry: () => void;
+  onClearFilters: () => void;
+}) {
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const region = useRef<HTMLDivElement>(null);
+  const selected = entries?.find((entry) => entry.id === selectedId);
+  useLayoutEffect(() => {
+    const results = region.current;
+    return () => {
+      if (results?.contains(document.activeElement)) results.closest('main')?.focus();
+    };
+  }, []);
+  return (
+    <div className={`library-content ${selected ? 'has-selection' : ''}`}>
+      <div
+        ref={region}
+        className="file-list-region"
+        role="region"
+        aria-label="Library results"
+        tabIndex={-1}
+        aria-busy={waiting}
+      >
+        {error && (
+          <PageReadFailure error={error} retained={entries !== undefined} retry={onRetry} />
+        )}
+        {loading && (
+          <div className="loading-library">
+            <IndeterminateProgress label="Opening this page" /> Opening this page…
+          </div>
+        )}
+        {entries?.length === 0 ? (
+          <div className="no-results">
+            <Search size={30} />
+            <h2>No files match</h2>
+            <p>Try a different name or clear your filters.</p>
+            <Button type="button" variant="secondary" onClick={onClearFilters}>
+              Clear filters
+            </Button>
+          </div>
+        ) : (
+          entries && (
+            <FileTable
+              entries={entries}
+              rootIndex={rootIndex}
+              selectedId={selectedId}
+              onSelect={setSelectedId}
+            />
+          )
+        )}
+        <div className="inventory-footer">
+          <ShieldCheck size={15} />
+          <span>
+            {sample
+              ? 'Sample inventory · no connection to your files or RetroAchievements'
+              : 'Read-only inventory · original files are never modified'}
+          </span>
+        </div>
+      </div>
+      {selected && (
+        <FileDetails
+          key={`${selected.id}-${selected.sha256}`}
+          entry={selected}
+          sample={sample}
+          onClose={() => setSelectedId(null)}
+        />
+      )}
+    </div>
   );
 }

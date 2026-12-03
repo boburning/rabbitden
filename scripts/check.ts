@@ -7,7 +7,12 @@ if (!npmCli) {
   console.error('Run this entry point with npm run check.');
   process.exit(1);
 }
-const checks: readonly (readonly [label: string, command: string, args: readonly string[]])[] = [
+const checks: readonly (readonly [
+  label: string,
+  command: string,
+  args: readonly string[],
+  environment?: Readonly<Record<string, string>>,
+])[] = [
   [
     'Repository tooling formatting, typed lint, and types',
     process.execPath,
@@ -15,9 +20,15 @@ const checks: readonly (readonly [label: string, command: string, args: readonly
   ],
   ['Repository tooling behavior', process.execPath, [npmCli, 'run', 'test:tooling']],
   ['Rust formatting', 'cargo', ['fmt', '--all', '--', '--check']],
+  ['Core and CLI dependency boundaries', process.execPath, ['scripts/check-backend-boundaries.ts']],
   ['SQLx schema and offline metadata', process.execPath, ['scripts/sqlx.ts', '--check']],
   ['Core and CLI behavior', 'cargo', ['test', '--locked']],
-  ['Core and CLI lint', 'cargo', ['clippy', '--locked', '--all-targets', '--', '-D', 'warnings']],
+  [
+    'Core and CLI lint',
+    'cargo',
+    ['clippy', '--locked', '--all-targets'],
+    { CARGO_BUILD_WARNINGS: 'deny' },
+  ],
   [
     'Generated domain contracts',
     'cargo',
@@ -50,9 +61,14 @@ const checks: readonly (readonly [label: string, command: string, args: readonly
   ['Frontend production build', process.execPath, [npmCli, 'run', 'build']],
   ['Maintained documentation links', process.execPath, ['scripts/check-docs.ts']],
 ];
-for (const [label, command, args] of checks) {
+for (const [label, command, args, environment] of checks) {
   process.stdout.write(`\n${label}\n`);
-  const result = spawnSync(command, args, { cwd, stdio: 'inherit', shell: false });
+  const result = spawnSync(command, args, {
+    cwd,
+    stdio: 'inherit',
+    shell: false,
+    env: { ...process.env, ...environment },
+  });
   if (result.error) {
     console.error(`${command} could not run: ${result.error.message}`);
     process.exit(1);

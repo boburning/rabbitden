@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO scan_issues (job_id, path, code, message)\n           SELECT ?, value ->> '$.value.path', value ->> '$.value.code', value ->> '$.value.message'\n           FROM json_each(?) WHERE value ->> '$.kind' = 'issue'\n           ORDER BY CAST(key AS INTEGER)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "f158b927af1e049c29e4b519f8b8fbfcd81137869bc60b08f3c6015f20ff9a0e"
+}

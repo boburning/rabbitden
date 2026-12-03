@@ -11,17 +11,20 @@ import type { LibraryScenario } from './library-scenarios';
 interface Props {
   scenario: LibraryScenario;
   client?: ApplicationClient;
+  initialEntry?: string;
 }
 
 export function ApplicationScenario(props: Props) {
-  return <ScenarioRuntime key={props.scenario} {...props} />;
+  return (
+    <ScenarioRuntime key={`${props.scenario}:${props.initialEntry ?? '/library'}`} {...props} />
+  );
 }
 
-function ScenarioRuntime({ scenario, client }: Props) {
+function ScenarioRuntime({ scenario, client, initialEntry = '/library' }: Props) {
   const [runtime] = useState(() => ({
     client: client ?? createLibraryScenario(scenario),
     queryClient: createApplicationQueryClient(),
-    router: createApplicationRouter(createMemoryHistory({ initialEntries: ['/library'] })),
+    router: createApplicationRouter(createMemoryHistory({ initialEntries: [initialEntry] })),
   }));
   useEffect(() => () => runtime.queryClient.clear(), [runtime]);
   return (

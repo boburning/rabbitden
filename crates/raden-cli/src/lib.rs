@@ -1,8 +1,9 @@
 use clap::{CommandFactory, Parser, Subcommand, ValueEnum, error::ErrorKind};
 use rabbitden_core::{
-    Availability, Channel, Error, LibraryEntry, LibraryLocation, LibraryPageRequest, ScanJob,
-    ScanReport, WorkspaceBackup, WorkspaceRestorePlan, WorkspaceRestoreStatus, capabilities,
-    inspect_workspace_backup, preview_workspace_restore, restore_workspace_backup,
+    Availability, Channel, Error, LibraryEntry, LibraryLocation, LibraryPageRequest,
+    ScanIssuePageRequest, ScanJob, ScanReport, WorkspaceBackup, WorkspaceRestorePlan,
+    WorkspaceRestoreStatus, capabilities, inspect_workspace_backup, preview_workspace_restore,
+    restore_workspace_backup,
 };
 use serde::Serialize;
 use std::{
@@ -70,6 +71,16 @@ enum Command {
     Rebind { root_id: String, path: PathBuf },
     /// Show recent scan attempts and recover interrupted jobs.
     ScanJobs,
+    /// Read one page of saved diagnostics for a scan attempt.
+    ScanIssues {
+        job_id: String,
+        /// Number of diagnostics per page.
+        #[arg(long, default_value_t = 50)]
+        page_size: u16,
+        /// Continue from the previous page's cursor for the same attempt.
+        #[arg(long)]
+        cursor: Option<String>,
+    },
     /// Request cancellation before a scan publishes its inventory.
     CancelScan { job_id: String },
     /// Start a new attempt for a cancelled, interrupted or failed scan.
@@ -154,7 +165,15 @@ pub fn main_entry() -> ExitCode {
         Ok(code) => ExitCode::from(code),
         Err(error) => {
             if json_output {
-                let result = serde_json::json!({"error": {"code": error.code(), "message": error.to_string()}});
+                let recording_code = match &error {
+                    Error::ScanFailureRecording { recording, .. } => Some(recording.code()),
+                    _ => None,
+                };
+                let result = serde_json::json!({"error": {
+                    "code": error.code(),
+                    "message": error.to_string(),
+                    "recordingCode": recording_code,
+                }});
                 // stdout stays a parseable JSON result even for application errors.
                 let _ = write_json(&result);
             } else {
@@ -268,6 +287,31 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                 emit_json(&job)?;
             } else {
                 print_job(&job);
+            }
+            Ok(0)
+        }
+        Command::ScanIssues {
+            job_id,
+            page_size,
+            cursor,
+        } => {
+            let page = library
+                .scan_issues(ScanIssuePageRequest {
+                    job_id,
+                    page_size,
+                    cursor,
+                })
+                .await?;
+            if args.json {
+                emit_json(&page)?;
+            } else {
+                for issue in &page.issues {
+                    println!("{}: {} ({})", issue.code, issue.path, issue.message);
+                }
+                println!("{} diagnostics on this page", page.issues.len());
+                if let Some(cursor) = &page.next_cursor {
+                    println!("Next page cursor: {cursor}");
+                }
             }
             Ok(0)
         }
@@ -443,11 +487,14 @@ fn scan_output(report: ScanReport, json: bool) -> rabbitden_core::Result<u8> {
         );
         println!(
             "{} newly missing · {} symlinks skipped · {} scan issues",
-            report.files_missing, report.symlinks_skipped, report.failed_files
+            report.files_missing, report.symlinks_skipped, report.issue_count
         );
         println!("RetroAchievements compatibility: not checked.");
-        for issue in &report.issues {
-            eprintln!("{}: {} ({})", issue.code, issue.path, issue.message);
+        if report.issue_count != 0 {
+            eprintln!(
+                "Read saved diagnostics with: raden scan-issues {}",
+                report.job_id
+            );
         }
         if !report.complete {
             eprintln!("Partial scan: unseen entries were not marked missing.");
