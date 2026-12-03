@@ -236,6 +236,8 @@ These commands use the installed package's declared CLI and force `DISABLE_TELEM
 
 The [CI workflow](../.github/workflows/ci.yml) runs on pull requests, pushes to `main`, and manual dispatch. It reads the Rust, Node, and npm versions from the repository's toolchain files and package metadata. A conservative selector examines the complete PR change, including both sides of renames. Known inert documentation takes the short path; frontend, core, native, tooling and shared inputs select their consumers. Unknown inputs select broad checks. Changes to the workflow select all groups; selector/helper changes retain their selection tests and tooling checks. `main` and manual integration runs execute the full portable baseline and Linux native checks; the wider desktop matrix remains explicit.
 
+If the path list exceeds the process output buffer, the selector runs all checks. It discards the partial list. Other Git failures stop selection. Limits on batch size, page size, or output buffers must leave a way to process the full input, or report that the operation stopped.
+
 | Check group | Executed checks and boundary |
 | --- | --- |
 | Documentation and workflow selection | Maintained local links and the meaningful selection/result checks. No dependency install or application build is needed for a known inert documentation-only change. Normative or machine-consumed inputs retain their affected checks. |

@@ -623,6 +623,50 @@ try {
   console.log(
     'Native Recovery paged past 20 newer attempts and retried the retained cancelled scan.',
   );
+
+  await activeSession.$('table').waitForDisplayed();
+  await activeSession.setWindowSize(620, 540);
+  const menu = activeSession.$('button[aria-label="Open navigation"]');
+  await menu.waitForDisplayed();
+  const compactFits = () =>
+    activeSession.execute(
+      () =>
+        window.innerWidth < 700 &&
+        window.innerHeight < 600 &&
+        document.documentElement.scrollWidth <= window.innerWidth,
+    );
+  assert(await compactFits(), 'The compact Library window exceeded its viewport');
+  await activeSession.execute(
+    (button: unknown) => {
+      if (!(button instanceof HTMLElement)) throw new Error('The navigation control was missing');
+      button.focus();
+    },
+    await menu.getElement(),
+  );
+  await activeSession.keys(['Enter']);
+  const drawer = activeSession.$('.mobile-sidebar');
+  const drawerHasFocus = () =>
+    activeSession.execute(() => document.activeElement?.classList.contains('mobile-nav-close'));
+  await drawer.waitForDisplayed();
+  await activeSession.waitUntil(drawerHasFocus);
+  await activeSession.keys(['Escape']);
+  await drawer.waitForDisplayed({ reverse: true });
+  assert(
+    await activeSession.execute(() => document.activeElement?.classList.contains('mobile-menu')),
+  );
+  await activeSession.keys(['Enter']);
+  await activeSession.waitUntil(drawerHasFocus);
+  await activeSession.keys(['Tab']);
+  await activeSession.keys(['Tab']);
+  assert.equal(
+    await activeSession.execute(() => document.activeElement?.textContent?.trim()),
+    'Recovery',
+  );
+  await activeSession.keys(['Enter']);
+  await activeSession.$('h1=Workspace recovery').waitForDisplayed();
+  await drawer.waitForDisplayed({ reverse: true });
+  assert(await compactFits(), 'The compact Recovery window exceeded its viewport');
+  console.log('The compact native window reached Library and Recovery with keyboard drawer focus.');
 } finally {
   try {
     await session?.deleteSession();

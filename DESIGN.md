@@ -109,6 +109,8 @@ The navigation exposes Library, Recovery, and one roadmap page. Root folders com
 
 At 1190px the sidebar and detail pane narrow. At 990px details flow below the inventory and the first-run guide follows the primary action. At 760px the sidebar becomes a focus-managed drawer; the file list prioritizes filename and availability, with file size below the name. Tables keep semantic headers; columns hidden visually are supplemental, and their content remains in File details.
 
+The desktop opens at 1360 × 900. The window can shrink past the compact breakpoint, where Library and Recovery remain available through the drawer.
+
 ## Accessibility and motion
 
 All actions use semantic buttons or links. Every input has a programmatic label, focus is gold with an offset, error/scan feedback has live semantics, and source paths/fingerprints wrap. User selection, scrollbar colors, caret, and tabular numerals inherit the palette. Reduced-motion settings remove transitions and repeated spinner motion. No entrance motion hides content.

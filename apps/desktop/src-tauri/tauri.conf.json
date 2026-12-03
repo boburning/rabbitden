@@ -15,9 +15,7 @@
         "label": "main",
         "title": "RAbbitDen",
         "width": 1360,
-        "height": 900,
-        "minWidth": 840,
-        "minHeight": 600
+        "height": 900
       }
     ],
     "security": {
