@@ -17,6 +17,10 @@ pub enum ErrorCode {
     DatabaseError,
     MigrationError,
     InvalidStoredData,
+    ScanInProgress,
+    ScanCancelled,
+    ScanJobNotFound,
+    ScanJobNotRetryable,
     ScanTaskError,
 }
 
@@ -33,6 +37,10 @@ impl std::fmt::Display for ErrorCode {
             Self::DatabaseError => "database_error",
             Self::MigrationError => "migration_error",
             Self::InvalidStoredData => "invalid_stored_data",
+            Self::ScanInProgress => "scan_in_progress",
+            Self::ScanCancelled => "scan_cancelled",
+            Self::ScanJobNotFound => "scan_job_not_found",
+            Self::ScanJobNotRetryable => "scan_job_not_retryable",
             Self::ScanTaskError => "scan_task_error",
         })
     }
@@ -66,6 +74,14 @@ pub enum Error {
     Serialization(#[from] serde_json::Error),
     #[error("The local library contains an unsupported value: {0}")]
     InvalidStoredValue(String),
+    #[error("Another scan is active in this workspace")]
+    ScanInProgress,
+    #[error("Scan {0} was cancelled before publication")]
+    ScanCancelled(String),
+    #[error("The workspace does not contain scan {0}")]
+    ScanJobNotFound(String),
+    #[error("Scan {0} must be cancelled, interrupted, or failed before it can be retried")]
+    ScanJobNotRetryable(String),
     #[error("The filesystem scan could not finish: {0}")]
     ScanTask(#[from] tokio::task::JoinError),
 }
@@ -84,6 +100,10 @@ impl Error {
             Self::Database(_) => ErrorCode::DatabaseError,
             Self::Migration(_) => ErrorCode::MigrationError,
             Self::Serialization(_) | Self::InvalidStoredValue(_) => ErrorCode::InvalidStoredData,
+            Self::ScanInProgress => ErrorCode::ScanInProgress,
+            Self::ScanCancelled(_) => ErrorCode::ScanCancelled,
+            Self::ScanJobNotFound(_) => ErrorCode::ScanJobNotFound,
+            Self::ScanJobNotRetryable(_) => ErrorCode::ScanJobNotRetryable,
             Self::ScanTask(_) => ErrorCode::ScanTaskError,
         }
     }

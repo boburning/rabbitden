@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE scan_jobs SET state = CASE WHEN cancel_requested THEN 'cancelled' ELSE 'interrupted' END, error_code = CASE WHEN cancel_requested THEN 'scan_cancelled' END, updated_at = ? WHERE state = 'running'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "c1d9a067ef4e15890d0e5b15c7d90ca50521df1438aabac9747bfb65631d79d1"
+}

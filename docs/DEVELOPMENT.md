@@ -65,6 +65,14 @@ cargo clippy --locked --all-targets -- -D warnings
 
 Use disposable directories and synthetic files for examples/tests. Do not add game ROMs, BIOS files, account tokens, or personal saves to the repository. The first scan fingerprints bytes and inventories files; it does not establish RA compatibility. Exact argument placement and availability are defined by `--help` and the source. No account sign-in is needed for this first local slice.
 
+### Durable scan attempts
+
+The desktop scan command and `raden scan` use the same Rust job owner. The core allows one active scan per workspace. It uses `library.sqlite3-scan-lock` to identify a stopped worker without a timeout. The separate `library.sqlite3-schema-lock` file lets concurrent processes apply schema updates in order. Leave both coordination files in place while any process uses the workspace.
+
+`raden scan-jobs --json` shows up to 50 attempts with their state, examined-file count, and timestamps. `raden cancel-scan <job-id>` records a request for the active worker. If publication has already started, the command waits for its transaction and reports the saved outcome. `raden retry-scan <job-id>` creates a linked attempt for a cancelled, interrupted, or failed job. It starts the saved folder from the beginning. Both commands accept `--channel` or `--data-dir` to select the same workspace as the first scan.
+
+The scanner records progress while reading files and opens the inventory writer transaction for publication. Publication saves the job state and inventory together. Progress counts files whose reads finished or returned an error. Cancellation checks run between read buffers. A blocked operating-system read can delay the worker. An incomplete published scan keeps earlier presence for unseen files and retains its issue report.
+
 ### Generated contracts
 
 ```sh

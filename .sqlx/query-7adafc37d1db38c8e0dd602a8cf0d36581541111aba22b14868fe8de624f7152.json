@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO scan_jobs (id, root_path, rebind_root_id, retry_of, state, started_at, updated_at) VALUES (lower(hex(randomblob(16))), ?, ?, ?, 'running', ?, ?) RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scan_jobs",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "7adafc37d1db38c8e0dd602a8cf0d36581541111aba22b14868fe8de624f7152"
+}

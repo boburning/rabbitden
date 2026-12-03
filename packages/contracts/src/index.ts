@@ -17,7 +17,7 @@ export type Capabilities = {
 export type Compatibility = "not_checked";
 
 /**  Stable machine-readable application failures shared by CLI and native IPC. */
-export type ErrorCode = "data_directory_unavailable" | "invalid_root" | "root_not_found" | "root_path_in_use" | "rebind_incomplete" | "unsupported_path" | "filesystem_error" | "database_error" | "migration_error" | "invalid_stored_data" | "scan_task_error";
+export type ErrorCode = "data_directory_unavailable" | "invalid_root" | "root_not_found" | "root_path_in_use" | "rebind_incomplete" | "unsupported_path" | "filesystem_error" | "database_error" | "migration_error" | "invalid_stored_data" | "scan_in_progress" | "scan_cancelled" | "scan_job_not_found" | "scan_job_not_retryable" | "scan_task_error";
 
 export type LibraryEntry = {
 	id: string,
@@ -53,6 +53,21 @@ export type ScanIssue = {
 	code: string,
 	message: string,
 };
+
+export type ScanJob = {
+	id: string,
+	rootPath: string,
+	rebindRootId: string | null,
+	retryOf: string | null,
+	state: ScanJobState,
+	cancelRequested: boolean,
+	filesExamined: number,
+	startedAt: string,
+	updatedAt: string,
+	errorCode: ErrorCode | null,
+};
+
+export type ScanJobState = "running" | "completed" | "cancelled" | "interrupted" | "failed";
 
 export type ScanReport = {
 	rootId: string,

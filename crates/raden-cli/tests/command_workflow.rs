@@ -1,5 +1,8 @@
 use serde_json::Value;
-use std::{fs, process::Command};
+use std::{
+    fs,
+    process::{Command, Stdio},
+};
 use tempfile::TempDir;
 
 #[test]
@@ -56,6 +59,44 @@ fn cli_json_scans_and_reads_the_same_database_without_network() {
     let relocated: Value = serde_json::from_slice(&run(&["library"]).stdout).unwrap();
     assert_eq!(relocated["entries"][0]["id"], snapshot["entries"][0]["id"]);
     assert_eq!(fs::read(moved.join("fixture.bin")).unwrap(), b"abc");
+
+    let jobs = run(&["scan-jobs"]);
+    assert!(jobs.status.success(), "{jobs:?}");
+    let jobs: Value = serde_json::from_slice(&jobs.stdout).unwrap();
+    assert_eq!(jobs[0]["state"], "completed");
+    assert_eq!(jobs[0]["filesExamined"], 1);
+    assert_eq!(jobs[0]["rebindRootId"], report["rootId"]);
+    let id = jobs[0]["id"].as_str().unwrap();
+    let retry = run(&["retry-scan", id]);
+    assert_eq!(retry.status.code(), Some(1));
+    let error: Value = serde_json::from_slice(&retry.stdout).unwrap();
+    assert_eq!(error["error"]["code"], "scan_job_not_retryable");
+}
+
+#[test]
+fn concurrent_first_open_migrates_one_workspace() {
+    let temp = TempDir::new().unwrap();
+    let workspace = temp.path().join("new");
+    let processes: Vec<_> = (0..6)
+        .map(|_| {
+            Command::new(env!("CARGO_BIN_EXE_raden"))
+                .arg("--data-dir")
+                .arg(&workspace)
+                .args(["--json", "scan-jobs"])
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap()
+        })
+        .collect();
+    let outputs: Vec<_> = processes
+        .into_iter()
+        .map(|process| process.wait_with_output().unwrap())
+        .collect();
+    for output in outputs {
+        assert!(output.status.success(), "{output:?}");
+        let jobs: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(jobs, serde_json::json!([]));
+    }
 }
 
 #[test]

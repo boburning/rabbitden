@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE scan_jobs SET state = CASE WHEN cancel_requested OR NOT ? THEN 'cancelled' ELSE 'failed' END, error_code = CASE WHEN cancel_requested THEN 'scan_cancelled' ELSE ? END, files_examined = ?, updated_at = ? WHERE id = ? AND state = 'running' RETURNING state",
+  "describe": {
+    "columns": [
+      {
+        "name": "state",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scan_jobs",
+            "name": "state"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "aaf39c1d3225899579cfa432a8840e964072c6ec4819a76bb70b0617aa26caf8"
+}

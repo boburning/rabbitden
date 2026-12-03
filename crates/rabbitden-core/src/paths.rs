@@ -1,0 +1,99 @@
+use crate::{Error, Result};
+use std::{
+    fs::{File, OpenOptions, TryLockError},
+    io,
+    path::{Path, PathBuf},
+};
+
+const SCAN_LOCK_SUFFIX: &str = "-scan-lock";
+const SCHEMA_LOCK_SUFFIX: &str = "-schema-lock";
+
+fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_os_string();
+    name.push(suffix);
+    PathBuf::from(name)
+}
+
+pub(crate) fn workspace_files(database: &Path) -> [PathBuf; 6] {
+    [
+        "",
+        "-wal",
+        "-shm",
+        "-journal",
+        SCAN_LOCK_SUFFIX,
+        SCHEMA_LOCK_SUFFIX,
+    ]
+    .map(|suffix| with_suffix(database, suffix))
+}
+
+pub(crate) fn try_claim_scan(database: &Path) -> Result<Option<File>> {
+    let path = with_suffix(database, SCAN_LOCK_SUFFIX);
+    let lock = open_workspace_lock(&path).map_err(|source| Error::Io {
+        path: path.clone(),
+        source,
+    })?;
+    match lock.try_lock() {
+        Ok(()) => Ok(Some(lock)),
+        Err(TryLockError::WouldBlock) => Ok(None),
+        Err(TryLockError::Error(source)) => Err(Error::Io { path, source }),
+    }
+}
+
+pub(crate) async fn claim_schema(database: &Path) -> Result<File> {
+    // SQLx's SQLite migrator lock is a no-op. Serialize migration discovery and
+    // application across processes without acquiring the scanner's long-lived lock.
+    let path = with_suffix(database, SCHEMA_LOCK_SUFFIX);
+    tokio::task::spawn_blocking(move || {
+        let io_error = |source| Error::Io {
+            path: path.clone(),
+            source,
+        };
+        let lock = open_workspace_lock(&path).map_err(io_error)?;
+        lock.lock().map_err(io_error)?;
+        Ok(lock)
+    })
+    .await?
+}
+
+pub(crate) fn open_no_follow(path: &Path) -> io::Result<File> {
+    let mut options = OpenOptions::new();
+    options.read(true);
+    open_checked(&mut options, path)
+}
+
+fn open_workspace_lock(path: &Path) -> io::Result<File> {
+    let mut options = OpenOptions::new();
+    options.read(true).write(true).create(true).truncate(false);
+    let file = open_checked(&mut options, path)?;
+    if !file.metadata()?.is_file() {
+        return Err(io::Error::other(
+            "The workspace lock must be a regular file",
+        ));
+    }
+    Ok(file)
+}
+
+fn open_checked(options: &mut OpenOptions, path: &Path) -> io::Result<File> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // Open directories too, and obtain the link itself for reparse points.
+        const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+        const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+        options.custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    let file = options.open(path)?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if file.metadata()?.file_attributes() & 0x0000_0400 != 0 {
+            return Err(io::Error::other("Reparse points are not followed"));
+        }
+    }
+    Ok(file)
+}

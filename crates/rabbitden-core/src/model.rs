@@ -58,6 +58,34 @@ pub struct ScanIssue {
 }
 
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ScanJobState {
+    Running,
+    Completed,
+    Cancelled,
+    Interrupted,
+    Failed,
+}
+
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanJob {
+    pub id: String,
+    pub root_path: String,
+    pub rebind_root_id: Option<String>,
+    pub retry_of: Option<String>,
+    pub state: ScanJobState,
+    pub cancel_requested: bool,
+    #[cfg_attr(feature = "bindings", specta(type = u32))]
+    pub files_examined: u64,
+    pub started_at: String,
+    pub updated_at: String,
+    pub error_code: Option<crate::ErrorCode>,
+}
+
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ScanReport {

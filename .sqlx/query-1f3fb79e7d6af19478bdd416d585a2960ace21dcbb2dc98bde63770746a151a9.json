@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE scan_jobs SET cancel_requested = 1, updated_at = ? WHERE id = ? AND state = 'running' AND cancel_requested = 0",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "1f3fb79e7d6af19478bdd416d585a2960ace21dcbb2dc98bde63770746a151a9"
+}
