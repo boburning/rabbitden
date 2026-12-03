@@ -16,11 +16,11 @@ type SchemaObject = (String, String, String, String);
 
 pub(crate) async fn open_read_only(path: &Path) -> Result<SqlitePool> {
     require_database_file(path)?;
-    Ok(SqlitePoolOptions::new()
+    SqlitePoolOptions::new()
         .max_connections(1)
         .connect_with(inspection_options(path).read_only(true))
         .await
-        .map_err(|error| database_open_error(path, error.into()))?)
+        .map_err(|error| database_open_error(path, error.into()))
 }
 
 pub(crate) fn database_open_error(path: &Path, error: Error) -> Error {
