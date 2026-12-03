@@ -243,11 +243,45 @@ export const RetryAnOlderAttempt: Story = {
     await expect(await canvas.findByText('/fixtures/older')).toBeVisible();
     await expect(older).toHaveFocus();
     await expect(older).toHaveAttribute('aria-disabled', 'true');
+    const newest = canvas.getByRole('button', { name: 'Newest attempts' });
+    newest.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText('/fixtures/newer')).toBeVisible();
+    await expect(newest).toHaveFocus();
+    await expect(newest).toHaveAttribute('aria-disabled', 'true');
+    older.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText('/fixtures/older')).toBeVisible();
     const retry = canvas.getByRole('button', { name: 'Retry scan' });
     retry.focus();
     await userEvent.keyboard('{Enter}');
     await expect(retryOlder).toHaveBeenCalledWith(olderAttempt.id);
     await expect(await canvas.findByText('The saved folder is unavailable.')).toBeVisible();
+  },
+};
+
+let observedState: ScanJob['state'];
+function observedAttempt(): ScanJob {
+  return { ...latestAttempt, rootPath: '/fixtures/external', state: observedState };
+}
+
+export const ReconcileHistoryWithoutAnEvent: Story = {
+  beforeEach: () => {
+    observedState = 'running';
+  },
+  args: {
+    client: {
+      ...fixture(),
+      readScanActivity: async () => ({ latest: observedAttempt(), lastCompletedAt: null }),
+      readScanJobPage: async () => ({ jobs: [observedAttempt()], nextCursor: null }),
+    },
+  },
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByRole('button', { name: 'Cancel scan' })).toBeVisible();
+    await userEvent.click(await canvas.findByText('Scan history'));
+    await expect(await canvas.findByText(/^Scanning ·/)).toBeVisible();
+    observedState = 'interrupted';
+    await expect(await canvas.findByText(/^Interrupted ·/)).toBeVisible();
   },
 };
 

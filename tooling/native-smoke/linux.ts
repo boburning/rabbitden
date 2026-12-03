@@ -594,6 +594,15 @@ try {
     await activeSession.execute(() => document.activeElement?.textContent ?? ''),
     /Older attempts/,
   );
+  const newestAttempts = activeSession.$('button=Newest attempts');
+  await newestAttempts.click();
+  await olderAttempts.waitForEnabled();
+  assert.match(
+    await activeSession.execute(() => document.activeElement?.textContent ?? ''),
+    /Newest attempts/,
+  );
+  await olderAttempts.click();
+  await historyRetry.waitForDisplayed();
   await historyRetry.click();
   await activeSession.waitUntil(
     () => {

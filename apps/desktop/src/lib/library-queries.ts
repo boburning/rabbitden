@@ -134,10 +134,6 @@ function useScanUpdates(client: ApplicationClient, queryClient: QueryClient) {
           void refreshScanEvidence(queryClient, client);
         } else {
           void refreshJobs();
-          if (update && (update.state !== 'running' || update.filesExamined === 0))
-            void queryClient.invalidateQueries({
-              queryKey: applicationKeys.scanHistory(client.id),
-            });
         }
       })
       .then(
@@ -201,11 +197,17 @@ export function useLibraryData(client: ApplicationClient) {
   });
   useScanUpdates(client, queryClient);
   const latestScan = jobs.data?.latest ?? undefined;
+  const latestScanId = latestScan?.id;
+  const latestScanState = latestScan?.state;
   const activeScan = latestScan?.state === 'running' ? latestScan : undefined;
   const completedAt = jobs.data?.lastCompletedAt;
   const shownScanAt = library.data?.lastScan?.completedAt;
   const hasInventory = library.data !== undefined;
   const writingScan = scan.isPending || retry.isPending;
+  useEffect(() => {
+    if (latestScanId && latestScanState)
+      void queryClient.invalidateQueries({ queryKey: applicationKeys.scanHistory(client.id) });
+  }, [client.id, latestScanId, latestScanState, queryClient]);
   useEffect(() => {
     if (hasInventory && completedAt && completedAt !== shownScanAt && !writingScan) {
       void queryClient.invalidateQueries({ queryKey: applicationKeys.library(client.id) });

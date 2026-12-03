@@ -30,9 +30,14 @@ export function ScanHistory() {
 
 function ScanHistoryPage() {
   const { client } = useApplication();
-  const [position, setPosition] = useState<{ cursor: string | null; number: number }>({
+  const [position, setPosition] = useState<{
+    cursor: string | null;
+    number: number;
+    hasNavigated: boolean;
+  }>({
     cursor: null,
     number: 1,
+    hasNavigated: false,
   });
   const feedback = useRef<HTMLParagraphElement>(null);
   const page = useQuery(scanJobPageQueryOptions(client, { pageSize: 20, cursor: position.cursor }));
@@ -73,14 +78,14 @@ function ScanHistoryPage() {
           ))}
         </ul>
       )}
-      {(position.cursor || next) && (
+      {(position.hasNavigated || next) && (
         <nav className="page-controls" aria-label="Scan history pages">
           <Button
             variant="secondary"
             size="sm"
             disabled={!position.cursor || page.isFetching}
             focusableWhenDisabled
-            onClick={() => setPosition({ cursor: null, number: 1 })}
+            onClick={() => setPosition({ cursor: null, number: 1, hasNavigated: true })}
           >
             Newest attempts
           </Button>
@@ -90,7 +95,8 @@ function ScanHistoryPage() {
             disabled={!next || page.isFetching}
             focusableWhenDisabled
             onClick={() => {
-              if (next) setPosition({ cursor: next, number: position.number + 1 });
+              if (next)
+                setPosition({ cursor: next, number: position.number + 1, hasNavigated: true });
             }}
           >
             Older attempts
