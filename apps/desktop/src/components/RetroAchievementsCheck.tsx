@@ -1,0 +1,134 @@
+import { Button } from '@/components/ui/button';
+import { IndeterminateProgress } from '@/components/ui/indeterminate-progress';
+import { useRef } from 'react';
+import type { RaHashStatus, RaIdentity } from '@rabbitden/contracts';
+import { useRetroAchievementsCheck, type RetroAchievementsRequest } from '../lib/library-queries';
+import { errorMessage } from '../lib/errors';
+import { formatDate } from '../lib/format';
+
+function savedStatus(identity: RaIdentity) {
+  switch (identity.state) {
+    case 'listed_compatible':
+      return 'Listed as compatible';
+    case 'multiple_listings':
+      return 'Listed on multiple pages';
+    case 'unknown':
+      return 'No match in the imported catalog';
+    case 'unobserved':
+      return 'No saved file check';
+    case 'copy_unavailable':
+      return 'File unavailable';
+    case 'copy_changed':
+      return 'File changed since its saved check. Check it again.';
+    case 'engine_changed':
+      return 'Hashing engine changed. Check the file again.';
+    case 'unsupported_system':
+      return 'System unsupported';
+  }
+}
+
+function probeStatus(result: RaHashStatus) {
+  switch (result.state) {
+    case 'unsupported_system':
+      return 'System unsupported';
+    case 'unsupported_format':
+      return 'File format unsupported. Choose a conventional NES or Famicom cartridge image.';
+    case 'rejected_image':
+      return 'Couldn’t read a complete NES or Famicom image.';
+    case 'engine_rejected':
+      return 'The hashing engine rejected this image.';
+    case 'copy_unavailable':
+      return 'File unavailable. Check your folder connection and rescan.';
+    case 'copy_changed':
+      return 'File changed. Rescan its folder before checking again.';
+    case 'computed':
+      return 'Hash calculated. Reload the saved check for its catalog result.';
+  }
+}
+
+export function RetroAchievementsCheck({
+  clientId,
+  service,
+  copyId,
+  available,
+}: RetroAchievementsRequest & { available: boolean }) {
+  const checkButton = useRef<HTMLButtonElement>(null);
+  const { saved, check, checking } = useRetroAchievementsCheck({ clientId, service, copyId });
+  const probeFailure =
+    check.data && !check.data.identity ? probeStatus(check.data.probe.result) : null;
+  const checkError = check.error ? errorMessage(check.error) : probeFailure;
+  const result = checkError || checking ? undefined : saved.data;
+  const listing = result?.state === 'listed_compatible' ? result.listing : undefined;
+  const status = checkError || (result ? savedStatus(result) : null);
+
+  return (
+    <div className="ra-file-check">
+      <p>Checks NES or Famicom cartridge images against imported listings.</p>
+      <div className="ra-check-actions">
+        <Button
+          ref={checkButton}
+          type="button"
+          size="sm"
+          variant="secondary"
+          disabled={!available || checking || saved.isPending}
+          focusableWhenDisabled
+          onClick={() => check.mutate()}
+        >
+          Check file
+        </Button>
+        {saved.isError && (
+          <Button
+            type="button"
+            size="sm"
+            variant="link"
+            disabled={saved.isFetching}
+            focusableWhenDisabled
+            onClick={() => {
+              checkButton.current?.focus();
+              void saved.refetch();
+            }}
+          >
+            Reload saved check
+          </Button>
+        )}
+      </div>
+      {(saved.isPending || checking) && (
+        <div className="ra-check-progress">
+          <IndeterminateProgress label={checking ? 'Checking file' : 'Opening saved check'} />
+          <span>{checking ? 'Checking file…' : 'Opening saved check…'}</span>
+        </div>
+      )}
+      <p className="status-text" role="status">
+        {status}
+      </p>
+      {result?.state === 'unknown' && (
+        <p>
+          Import a listing with <code>raden import-ra-capture</code>.
+        </p>
+      )}
+      {listing && (
+        <div className="ra-source">
+          <strong>{listing.title}</strong>
+          <p>RetroAchievements page {listing.pageGameId}</p>
+          <p>Captured {formatDate(listing.capturedAt)}</p>
+        </div>
+      )}
+      {result?.observation && (
+        <dl className="detail-facts">
+          <div>
+            <dt>Saved RetroAchievements hash</dt>
+            <dd className="fingerprint">{result.observation.raHash}</dd>
+          </div>
+        </dl>
+      )}
+      {saved.isError && (
+        <p role="alert">
+          {result
+            ? 'Couldn’t refresh the saved check. Showing the most recent result. '
+            : 'Couldn’t read the saved check. '}
+          {errorMessage(saved.error)}
+        </p>
+      )}
+    </div>
+  );
+}

@@ -104,6 +104,13 @@ export async function chooseFolder(title = 'Add a folder to RAbbitDen'): Promise
   return typeof result === 'string' ? result : null;
 }
 
+export const retroAchievements = {
+  read: async (copyId: string, systemId: number) =>
+    unwrapCommand(await commands.getRaIdentity(copyId, systemId)),
+  check: async (copyId: string, systemId: number) =>
+    unwrapCommand(await commands.identifyRaCopy(copyId, systemId)),
+};
+
 export const workspaceRecovery = {
   selectOutput: () =>
     save({ title: 'Save workspace backup', defaultPath: 'rabbitden-backup.sqlite3' }),

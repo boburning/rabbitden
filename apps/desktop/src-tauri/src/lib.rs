@@ -1,12 +1,12 @@
 use rabbitden_core::{
     Capabilities, Channel, ErrorCode, Library, LibraryLocation, LibraryOverview, LibraryPage,
-    LibraryPageRequest, PortableBinding, PortableCopyPage, PortableLibrary, ScanActivity,
-    ScanIssuePage, ScanIssuePageRequest, ScanJob, ScanJobPage, ScanJobPageRequest, ScanReport,
-    ScanUpdate, WorkspaceBackup, WorkspaceReplacementReceipt, WorkspaceReplacementReview,
-    WorkspaceRestorePlan, WorkspaceRestoreTarget, backup_restore_destination, capabilities,
-    inspect_portable_copies, inspect_portable_library, preview_workspace_replacement,
-    preview_workspace_replacement_undo, preview_workspace_restore, replace_workspace,
-    restore_workspace_backup, undo_workspace_replacement,
+    LibraryPageRequest, PortableBinding, PortableCopyPage, PortableLibrary, RaIdentification,
+    RaIdentity, ScanActivity, ScanIssuePage, ScanIssuePageRequest, ScanJob, ScanJobPage,
+    ScanJobPageRequest, ScanReport, ScanUpdate, WorkspaceBackup, WorkspaceReplacementReceipt,
+    WorkspaceReplacementReview, WorkspaceRestorePlan, WorkspaceRestoreTarget,
+    backup_restore_destination, capabilities, inspect_portable_copies, inspect_portable_library,
+    preview_workspace_replacement, preview_workspace_replacement_undo, preview_workspace_restore,
+    replace_workspace, restore_workspace_backup, undo_workspace_replacement,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -121,6 +121,36 @@ async fn get_library_page(
         .library()
         .await?
         .library_page(request)
+        .await
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn get_ra_identity(
+    copy_id: String,
+    system_id: u32,
+    state: State<'_, AppState>,
+) -> Result<RaIdentity, CommandError> {
+    state
+        .library()
+        .await?
+        .ra_identity(&copy_id, system_id)
+        .await
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn identify_ra_copy(
+    copy_id: String,
+    system_id: u32,
+    state: State<'_, AppState>,
+) -> Result<RaIdentification, CommandError> {
+    state
+        .library()
+        .await?
+        .identify_ra_copy(&copy_id, system_id)
         .await
         .map_err(CommandError::inventory)
 }
@@ -412,6 +442,8 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
         .commands(tauri_specta::collect_commands![
             get_library_overview,
             get_library_page,
+            get_ra_identity,
+            identify_ra_copy,
             scan_library,
             refresh_root,
             get_scan_activity,

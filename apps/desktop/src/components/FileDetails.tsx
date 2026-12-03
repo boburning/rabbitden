@@ -2,6 +2,8 @@ import { Button } from '@/components/ui/button';
 import { useEffect, useRef, useState } from 'react';
 import { Check, Copy, File, Info, X } from 'lucide-react';
 import type { LibraryEntry } from '@rabbitden/contracts';
+import { useApplication } from '../lib/application-context';
+import { RetroAchievementsCheck } from './RetroAchievementsCheck';
 import { formatBytes, formatDate } from '../lib/format';
 
 function CopyText({ value, label }: { value: string; label: string }) {
@@ -45,6 +47,7 @@ export function FileDetails({
   sample: boolean;
   onClose: () => void;
 }) {
+  const { client } = useApplication();
   const panel = useRef<HTMLElement>(null);
   useEffect(() => {
     if (window.matchMedia('(max-width: 990px)').matches) {
@@ -75,11 +78,19 @@ export function FileDetails({
           <h4>RetroAchievements</h4>
           <Info size={16} />
         </div>
-        <p className="status-text">Compatibility not checked</p>
-        <p>
-          Official game identification is not available in this build. An inventoried file is not
-          yet a verified match.
-        </p>
+        {client.retroAchievements ? (
+          <RetroAchievementsCheck
+            clientId={client.id}
+            service={client.retroAchievements}
+            copyId={entry.id}
+            available={entry.availability === 'present'}
+          />
+        ) : (
+          <>
+            <p className="status-text">Compatibility not checked</p>
+            <p>File checks use local files in the desktop application.</p>
+          </>
+        )}
       </section>
       <section className="detail-section">
         <div className="section-title">

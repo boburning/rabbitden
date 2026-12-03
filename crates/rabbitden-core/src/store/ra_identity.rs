@@ -9,6 +9,7 @@ pub(super) const NES_SYSTEM_ID: u32 = 7;
 
 /// An on-demand identification observation for a selected library copy.
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RaHashProbe {
     pub copy_id: String,
@@ -17,13 +18,13 @@ pub struct RaHashProbe {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(
     tag = "state",
     rename_all = "snake_case",
     rename_all_fields = "camelCase"
 )]
 pub enum RaHashStatus {
-    /// The engine calculated a hash. Matching uses a separate source catalog.
     Computed {
         ra_hash: String,
         file_sha256: String,
@@ -38,6 +39,7 @@ pub enum RaHashStatus {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RaIdentity {
     pub copy_id: String,
@@ -48,6 +50,7 @@ pub struct RaIdentity {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum RaIdentityState {
     Unobserved,
@@ -61,6 +64,7 @@ pub enum RaIdentityState {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RaObservation {
     pub ra_hash: String,
@@ -70,6 +74,7 @@ pub struct RaObservation {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RaIdentification {
     pub probe: RaHashProbe,

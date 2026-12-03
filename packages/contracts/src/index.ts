@@ -125,6 +125,45 @@ export type LibrarySnapshot = {
 	lastScan: ScanReport | null,
 };
 
+/**  An on-demand identification observation for a selected library copy. */
+export type RaHashProbe = {
+	copyId: string,
+	systemId: number,
+	result: RaHashStatus,
+};
+
+export type RaHashStatus = { state: "computed"; raHash: string; fileSha256: string; engineVersion: string } | { state: "unsupported_system" } | { state: "unsupported_format" } | { state: "rejected_image" } | { state: "engine_rejected" } | { state: "copy_unavailable" } | { state: "copy_changed" };
+
+export type RaIdentification = {
+	probe: RaHashProbe,
+	/**  Current interpretation of the saved observation when this probe verified the input. */
+	identity: RaIdentity | null,
+};
+
+export type RaIdentity = {
+	copyId: string,
+	systemId: number,
+	observation: RaObservation | null,
+} & RaIdentityState;
+
+export type RaIdentityState = { state: "unobserved" } | { state: "copy_unavailable" } | { state: "copy_changed" } | { state: "engine_changed" } | { state: "unsupported_system" } | { state: "unknown" } | { state: "multiple_listings" } | { state: "listed_compatible"; listing: RaListingMatch };
+
+export type RaListingMatch = {
+	pageGameId: number,
+	title: string,
+	sourceUrl: string,
+	capturedAt: string,
+	captureSha256: string,
+	labels: string[],
+};
+
+export type RaObservation = {
+	raHash: string,
+	fileSha256: string,
+	engineVersion: string,
+	observedAt: string,
+};
+
 export type ScanActivity = {
 	latest: ScanJob | null,
 	lastCompletedAt: string | null,

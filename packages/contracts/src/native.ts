@@ -10,6 +10,8 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 export const commands = {
 	getLibraryOverview: (options?: InvokeOptions) => typedError<LibraryOverview_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_library_overview", undefined, options)),
 	getLibraryPage: (request: LibraryPageRequest_Deserialize, options?: InvokeOptions) => typedError<LibraryPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_library_page", { request }, options)),
+	getRaIdentity: (copyId: string, systemId: number, options?: InvokeOptions) => typedError<RaIdentity_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_ra_identity", { copyId, systemId }, options)),
+	identifyRaCopy: (copyId: string, systemId: number, options?: InvokeOptions) => typedError<RaIdentification_Serialize, CommandError_Serialize>(__TAURI_INVOKE("identify_ra_copy", { copyId, systemId }, options)),
 	scanLibrary: (rootPath: string, options?: InvokeOptions) => typedError<ScanReport, CommandError_Serialize>(__TAURI_INVOKE("scan_library", { rootPath }, options)),
 	refreshRoot: (rootId: string, options?: InvokeOptions) => typedError<ScanReport, CommandError_Serialize>(__TAURI_INVOKE("refresh_root", { rootId }, options)),
 	getScanActivity: (options?: InvokeOptions) => typedError<ScanActivity_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_scan_activity", undefined, options)),
@@ -239,6 +241,61 @@ export type PortableLibrary_Serialize = {
 export type PortableRoot = {
 	id: string,
 	copyCount: number,
+};
+
+/**  An on-demand identification observation for a selected library copy. */
+export type RaHashProbe = {
+	copyId: string,
+	systemId: number,
+	result: RaHashStatus,
+};
+
+export type RaHashStatus = { state: "computed"; raHash: string; fileSha256: string; engineVersion: string } | { state: "unsupported_system" } | { state: "unsupported_format" } | { state: "rejected_image" } | { state: "engine_rejected" } | { state: "copy_unavailable" } | { state: "copy_changed" };
+
+export type RaIdentification = RaIdentification_Serialize | RaIdentification_Deserialize;
+
+export type RaIdentification_Deserialize = {
+	probe: RaHashProbe,
+	/**  Current interpretation of the saved observation when this probe verified the input. */
+	identity?: RaIdentity_Deserialize | null,
+};
+
+export type RaIdentification_Serialize = {
+	probe: RaHashProbe,
+	/**  Current interpretation of the saved observation when this probe verified the input. */
+	identity: RaIdentity_Serialize | null,
+};
+
+export type RaIdentity = RaIdentity_Serialize | RaIdentity_Deserialize;
+
+export type RaIdentityState = { state: "unobserved" } | { state: "copy_unavailable" } | { state: "copy_changed" } | { state: "engine_changed" } | { state: "unsupported_system" } | { state: "unknown" } | { state: "multiple_listings" } | { state: "listed_compatible"; listing: RaListingMatch };
+
+export type RaIdentity_Deserialize = {
+	copyId: string,
+	systemId: number,
+	observation?: RaObservation | null,
+} & RaIdentityState;
+
+export type RaIdentity_Serialize = {
+	copyId: string,
+	systemId: number,
+	observation: RaObservation | null,
+} & RaIdentityState;
+
+export type RaListingMatch = {
+	pageGameId: number,
+	title: string,
+	sourceUrl: string,
+	capturedAt: string,
+	captureSha256: string,
+	labels: string[],
+};
+
+export type RaObservation = {
+	raHash: string,
+	fileSha256: string,
+	engineVersion: string,
+	observedAt: string,
 };
 
 export type RestoreDestination = { kind: "directory"; path: string } | { kind: "channel"; channel: WorkspaceChannel };
