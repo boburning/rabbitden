@@ -7,23 +7,39 @@ use std::{
 
 const SCAN_LOCK_SUFFIX: &str = "-scan-lock";
 const SCHEMA_LOCK_SUFFIX: &str = "-schema-lock";
+const WORKSPACE_SIDECARS: [&str; 5] = [
+    "-wal",
+    "-shm",
+    "-journal",
+    SCAN_LOCK_SUFFIX,
+    SCHEMA_LOCK_SUFFIX,
+];
 
-fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+pub(crate) fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     let mut name = path.as_os_str().to_os_string();
     name.push(suffix);
     PathBuf::from(name)
 }
 
 pub(crate) fn workspace_files(database: &Path) -> [PathBuf; 6] {
-    [
-        "",
-        "-wal",
-        "-shm",
-        "-journal",
-        SCAN_LOCK_SUFFIX,
-        SCHEMA_LOCK_SUFFIX,
-    ]
-    .map(|suffix| with_suffix(database, suffix))
+    std::array::from_fn(|index| {
+        if index == 0 {
+            database.to_path_buf()
+        } else {
+            with_suffix(database, WORKSPACE_SIDECARS[index - 1])
+        }
+    })
+}
+
+pub(crate) fn has_workspace_sidecar_suffix(path: &Path) -> bool {
+    let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+        return false;
+    };
+    #[cfg(windows)]
+    let name = name.to_ascii_lowercase();
+    WORKSPACE_SIDECARS
+        .iter()
+        .any(|suffix| name.ends_with(suffix))
 }
 
 pub(crate) fn try_claim_scan(database: &Path) -> Result<Option<File>> {

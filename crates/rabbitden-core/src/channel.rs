@@ -1,4 +1,4 @@
-use crate::{Error, Library, Result, paths::workspace_files};
+use crate::{Error, Library, Result, WorkspaceBackup, backup, paths::workspace_files};
 use directories::BaseDirs;
 use std::{
     fs, io,
@@ -134,12 +134,19 @@ pub enum LibraryLocation {
 impl LibraryLocation {
     pub async fn open(&self) -> Result<Library> {
         match self {
-            Self::Channel(channel) => {
-                let mut library = Library::open(channel.checked_database_path()?).await?;
-                library.source_channel = Some(*channel);
-                Ok(library)
-            }
+            Self::Channel(channel) => Library::open(channel.checked_database_path()?).await,
             Self::Explicit(path) => Library::open(path).await,
+        }
+    }
+
+    /// Copy a workspace that already exists without opening it for updates.
+    pub async fn backup_workspace(&self, output: impl AsRef<Path>) -> Result<WorkspaceBackup> {
+        let output = output.as_ref();
+        match self {
+            Self::Channel(channel) => {
+                backup::create(&channel.checked_database_path()?, Some(*channel), output).await
+            }
+            Self::Explicit(path) => backup::create(path, None, output).await,
         }
     }
 }

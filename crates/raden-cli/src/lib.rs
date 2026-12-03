@@ -204,12 +204,13 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Some(channel) => LibraryLocation::Channel(channel),
         None => LibraryLocation::Explicit(database),
     };
+    if let Command::BackupWorkspace { destination } = &args.command {
+        let backup = location.backup_workspace(destination).await?;
+        return backup_output(&backup, args.json);
+    }
     let library = location.open().await?;
     match args.command {
-        Command::BackupWorkspace { destination } => {
-            let backup = library.backup_workspace(destination).await?;
-            backup_output(&backup, args.json)
-        }
+        Command::BackupWorkspace { .. } => unreachable!("backup reads an existing workspace"),
         Command::Scan { path } => scan_output(library.scan(path).await?, args.json),
         Command::Rebind { root_id, path } => {
             scan_output(library.rebind_root(&root_id, path).await?, args.json)

@@ -105,6 +105,14 @@ fn workspace_backup_has_a_verified_receipt_and_keeps_existing_files() {
     assert_eq!(receipt["sourcePlatform"], std::env::consts::OS);
 
     let absent_workspace = temp.path().join("absent");
+    let absent_output = temp.path().join("empty backup.sqlite3");
+    run(
+        &absent_workspace,
+        &["backup-workspace", absent_output.to_str().unwrap()],
+        1,
+    );
+    assert!(!absent_workspace.exists());
+    assert!(!absent_output.exists());
     let inspection = run(&absent_workspace, &["inspect-backup", destination], 0);
     assert_eq!(inspection, receipt);
     assert!(!absent_workspace.exists());
@@ -112,10 +120,19 @@ fn workspace_backup_has_a_verified_receipt_and_keeps_existing_files() {
     let error = run(&data, &["backup-workspace", destination], 1);
     assert_eq!(error["error"]["code"], "backup_destination_in_use");
     assert_eq!(fs::read(&output).unwrap(), saved_bytes);
-    let reserved = data.join("library.sqlite3-journal");
-    let error = run(&data, &["backup-workspace", reserved.to_str().unwrap()], 1);
-    assert_eq!(error["error"]["code"], "backup_destination_in_use");
-    assert!(!reserved.exists());
+    let other_workspace = temp.path().join("other");
+    run(&other_workspace, &["library"], 0);
+    for name in [
+        "library.sqlite3-journal",
+        "library.sqlite3-wal",
+        "custom.sqlite3-scan-lock",
+    ] {
+        let reserved = other_workspace.join(name);
+        assert!(!reserved.exists());
+        let error = run(&data, &["backup-workspace", reserved.to_str().unwrap()], 1);
+        assert_eq!(error["error"]["code"], "backup_destination_in_use");
+        assert!(!reserved.exists());
+    }
 
     let direct = temp.path().join("false-workspace");
     fs::create_dir(&direct).unwrap();
