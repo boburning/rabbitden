@@ -25,6 +25,7 @@ test "$XDG_DATA_HOME" = "$PWD"
 test "$XDG_STATE_HOME" = "$PWD"
 test "$XDG_CACHE_HOME" = "$PWD"
 test "$XDG_RUNTIME_DIR" = "$PWD"
+test "$(/usr/bin/stat -c %a "$XDG_RUNTIME_DIR")" = 700
 test "$TMPDIR" = "$PWD"
 test -z "${RADEN_FIXTURE_HOST_VALUE:-}"
 test "$1" = --config && test "$2" = retroarch.cfg && test "$3" = -L

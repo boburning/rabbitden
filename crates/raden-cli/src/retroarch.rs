@@ -3,12 +3,20 @@
 use rabbitden_core::{Error, Library, RaPreparation, Result};
 use serde::Serialize;
 use std::{
-    fs, io,
+    fs,
+    future::ready,
+    io,
+    os::unix::fs::PermissionsExt as _,
     path::{Path, PathBuf},
     process::Stdio,
     time::Duration,
 };
-use tokio::{io::AsyncReadExt as _, process::Command, time::timeout};
+use tokio::{
+    io::AsyncReadExt as _,
+    process::Command,
+    signal::unix::{SignalKind, signal},
+    time::timeout,
+};
 
 const CARTRIDGE: &str = "cartridge.nes";
 const CONFIG: &str = "retroarch.cfg";
@@ -121,15 +129,34 @@ pub(super) async fn probe(
     }
     let executable = canonical_file(executable)?;
     let core = canonical_file(core)?;
+    let mut interrupt = signal(SignalKind::interrupt())
+        .map_err(|error| file_error(Path::new(&executable), error))?;
+    let mut terminate = signal(SignalKind::terminate())
+        .map_err(|error| file_error(Path::new(&executable), error))?;
+    let cancelled = async {
+        tokio::select! {
+            _ = interrupt.recv() => {},
+            _ = terminate.recv() => {},
+        }
+    };
+    tokio::pin!(cancelled);
     let workspace = tempfile::Builder::new()
         .prefix("raden-retroarch-")
+        .permissions(fs::Permissions::from_mode(0o700))
         .tempdir()
         .map_err(|error| file_error(&std::env::temp_dir(), error))?;
     let directory =
         fs::canonicalize(workspace.path()).map_err(|error| file_error(workspace.path(), error))?;
+    // The core owns the publication task. Let it settle before removing the workspace.
     let preparation = library
         .prepare_ra_copy(copy_id, 7, page_game_id, &directory.join(CARTRIDGE))
-        .await?;
+        .await;
+    tokio::select! {
+        biased;
+        () = &mut cancelled => return Ok(ProbeResult::Interrupted),
+        () = ready(()) => {},
+    }
+    let preparation = preparation?;
     let RaPreparation::Prepared { copy } = preparation else {
         return Ok(ProbeResult::PreparationRefused {
             preparation: Box::new(preparation),
@@ -186,14 +213,14 @@ pub(super) async fn probe(
             .await
     };
     let completed = tokio::select! {
+        biased;
+        () = &mut cancelled => {
+            child.kill().await.map_err(|error| file_error(Path::new(&executable), error))?;
+            return Ok(ProbeResult::Interrupted);
+        }
         result = timeout(TIMEOUT, async {
             tokio::try_join!(child.wait(), drain_log)
         }) => result,
-        interrupt = tokio::signal::ctrl_c() => {
-            child.kill().await.map_err(|error| file_error(Path::new(&executable), error))?;
-            interrupt.map_err(|error| file_error(Path::new(&executable), error))?;
-            return Ok(ProbeResult::Interrupted);
-        }
     };
     let exit = match completed {
         Ok(Ok((status, _))) => status,
