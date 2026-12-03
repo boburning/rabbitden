@@ -18,6 +18,7 @@ use std::{
     process::ExitCode,
 };
 
+mod credentials;
 mod watch;
 
 #[derive(Parser)]
@@ -119,6 +120,11 @@ enum Command {
     ImportRaCapture { capture: PathBuf },
     /// Import one bounded captured RetroAchievements system game-index page.
     ImportRaGameIndex { capture: PathBuf },
+    /// Manage a RetroAchievements Web API key in device-local credential storage.
+    RaCredentials {
+        #[command(subcommand)]
+        command: credentials::Command,
+    },
     /// Import one captured RetroAchievements Supported Game Files response.
     ImportRaSupportedFiles { capture: PathBuf },
     /// Read a game's supported hashes, labels, and declared patch references.
@@ -321,7 +327,23 @@ struct DoctorReport {
 }
 
 pub fn main_entry() -> ExitCode {
-    let args = Arguments::parse();
+    let args = match Arguments::try_parse() {
+        Ok(args) => args,
+        Err(error) => {
+            if !matches!(
+                error.kind(),
+                ErrorKind::DisplayHelp | ErrorKind::DisplayVersion
+            ) && std::env::args_os()
+                .skip(1)
+                .any(|argument| argument == "ra-credentials")
+            {
+                // Clap's normal diagnostic includes unexpected arguments verbatim.
+                eprintln!("Invalid credential command. Use raden ra-credentials --help.");
+                return ExitCode::from(2);
+            }
+            error.exit();
+        }
+    };
     if args.channel.is_some() && args.data_dir.is_some() {
         Arguments::command()
             .error(
@@ -364,6 +386,15 @@ pub fn main_entry() -> ExitCode {
 
 async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
     match &args.command {
+        Command::RaCredentials { command } => {
+            let location = match (&args.data_dir, args.channel) {
+                (Some(path), _) => LibraryLocation::Explicit(path.join("library.sqlite3")),
+                (None, channel) => {
+                    LibraryLocation::Channel(channel.map_or(Channel::Stable, Channel::from))
+                }
+            };
+            return credentials::run(command, &location, args.json).await;
+        }
         Command::InspectBackup { path } => {
             return backup_output(&inspect_workspace_backup(path).await?, args.json);
         }
@@ -882,7 +913,8 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Command::Diagnostics { .. } => unreachable!(
             "diagnostics can read an existing workspace without opening it for updates"
         ),
-        Command::InspectBackup { .. }
+        Command::RaCredentials { .. }
+        | Command::InspectBackup { .. }
         | Command::InspectLibraryExport { .. }
         | Command::PreviewRestore { .. }
         | Command::RestoreWorkspace { .. }

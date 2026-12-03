@@ -12,6 +12,8 @@ mod issues;
 mod jobs;
 mod model;
 mod paths;
+#[cfg(feature = "native-credentials")]
+pub mod ra_credentials;
 mod restore;
 mod scan;
 mod scanner;

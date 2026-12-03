@@ -34,6 +34,8 @@ pub enum ErrorCode {
     ScanJobNotFound,
     ScanJobNotRetryable,
     ScanTaskError,
+    CredentialStoreUnavailable,
+    InvalidCredentialInput,
 }
 
 impl std::fmt::Display for ErrorCode {
@@ -66,6 +68,8 @@ impl std::fmt::Display for ErrorCode {
             Self::ScanJobNotFound => "scan_job_not_found",
             Self::ScanJobNotRetryable => "scan_job_not_retryable",
             Self::ScanTaskError => "scan_task_error",
+            Self::CredentialStoreUnavailable => "credential_store_unavailable",
+            Self::InvalidCredentialInput => "invalid_credential_input",
         })
     }
 }
@@ -74,6 +78,10 @@ impl std::fmt::Display for ErrorCode {
 pub enum Error {
     #[error("Cannot determine your application data directory; pass --data-dir explicitly")]
     DataDirectoryUnavailable,
+    #[error("The native credential store is unavailable. Unlock or start it and try again")]
+    CredentialStoreUnavailable,
+    #[error("{0}")]
+    InvalidCredentialInput(&'static str),
     #[error("The scan root must be an existing directory: {0}")]
     InvalidRoot(PathBuf),
     #[error("The library does not contain root {0}")]
@@ -159,6 +167,8 @@ impl Error {
     pub fn code(&self) -> ErrorCode {
         match self {
             Self::DataDirectoryUnavailable => ErrorCode::DataDirectoryUnavailable,
+            Self::CredentialStoreUnavailable => ErrorCode::CredentialStoreUnavailable,
+            Self::InvalidCredentialInput(_) => ErrorCode::InvalidCredentialInput,
             Self::InvalidRoot(_) => ErrorCode::InvalidRoot,
             Self::RootNotFound(_) => ErrorCode::RootNotFound,
             Self::RootBindingChanged => ErrorCode::RootBindingChanged,
