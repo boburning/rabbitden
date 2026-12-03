@@ -14,7 +14,7 @@ let after = library.snapshot().await?;
 let capabilities = rabbitden_core::capabilities();
 ```
 
-`Library` is cloneable. Clones share the SQLx pool and a lock for scans in the same process. Each channel has separate data, configuration, and cache paths under its application identifier. A caller can choose another database path explicitly. `database_path()` returns the canonical path of the opened database.
+`Library` is cloneable. Clones share the SQLx pool. One operating-system lock coordinates scan workers across processes in a workspace. Each channel has separate data, configuration, and cache paths under its application identifier. A caller can choose another database path explicitly. `database_path()` returns the canonical path of the opened database.
 
 `snapshot()` returns one consistent SQLite read transaction: roots, indexed entries, and the latest committed scan report. JSON models use camelCase; enums use snake_case. The TypeScript contract is generated from the Rust models, rather than maintained independently:
 
@@ -29,7 +29,7 @@ The second command verifies the checked-in contract without modifying it. Core e
 
 - Canonicalize the selected root and require an existing directory. An explicitly selected root symlink resolves to its target; subsequent traversal does not follow root or descendant symlinks.
 - Include every regular file, regardless of extension. A suffix is stored as a hint only; it is not a console, format, or achievement-support determination. Directories, symlinks, and special files are not indexed as files.
-- Exclude the library's own SQLite file and its WAL, shared-memory, and rollback-journal siblings when they are under the selected root.
+- Exclude the library's SQLite database, its journal files, and the workspace lock files when they are under the selected root.
 - Read files in a blocking worker, using a fixed-size buffer rather than loading a complete game into memory. SHA-256 is a local whole-file fingerprint and is never sent to RetroAchievements or represented as its identification hash.
 - Rehash every file on every scan. An unchanged result means the digest matched an already-present entry, rather than merely matching the file's size and modification time.
 - Detect changes in observed length and modification time during reading. Retain the original open handle and compare it with the current path reopened through the same no-follow checks using `same-file`. Report a replaced or changing file as an issue, not a successful fingerprint.
@@ -42,17 +42,19 @@ SQLite allocates a permanent identifier when a workspace first records a root or
 
 ## Persistence and failure handling
 
-The first SQLx migration defines roots, entries, and scan history. SQLite foreign keys and WAL are enabled. Unknown/newer migration versions and invalid databases fail to open; there is no automatic reset or destructive repair.
+SQLx migrations define roots, entries, scan history, attempts, and staging. SQLite foreign keys and WAL are enabled. The core serializes migration discovery and application across processes. Unknown newer versions and invalid databases fail to open and retain their existing files.
 
-A scan acquires SQLite's writer lock before reading the filesystem. It records the root, inventory changes, missing statuses, and scan report in one transaction. This serializes writers from another CLI/native process using the same database. WAL readers can continue reading the previous committed snapshot. The 30-second busy timeout applies to database contention, not the length of a scan; contention is reported as a database error if waiting expires.
+The worker sends file observations through a bounded queue. SQLite stores up to 128 observations per staging transaction without changing the visible inventory. Publication updates the root, entries, missing statuses, scan report, and job state together. It clears the staged rows in the same transaction. WAL readers can keep reading the previous committed snapshot. The 30-second busy timeout applies to database contention.
+
+`scan_jobs()` reports recent attempts and recovers an abandoned worker. `cancel_scan(id)` requests cancellation before publication. `retry_scan(id)` starts a new attempt from the beginning of the saved folder. Cancellation and restart recovery discard staged observations and preserve the last published inventory.
 
 An entry absent from a **complete** traversal is marked missing and retained. Missing entries that reappear reuse their original identity and first-seen timestamp. A partial traversal commits successfully read files and its issues, but does not mark unseen earlier entries missing. The latest scan report's `complete` field and issues must remain visible alongside earlier file observations; an old presence record is not proof that the file still exists now.
 
 ## Current boundaries
 
-Inventory metadata is collected in memory before commit; snapshots return complete arrays. Pagination, streaming result batches, cancellation/progress events, watcher-driven updates, and measured large-library throughput are not implemented. There is no optimistic claim of constant-memory metadata handling.
+Snapshots and scan issue reports still return complete arrays. Resumable traversal, paged queries, native progress events, and watcher-driven updates remain tracked in [#9](https://github.com/boburning/rabbitden/issues/9). Directory traversal memory and publication time still need broader scale qualification.
 
-Symlink skipping protects normal traversal. The scanner is not a security sandbox against an adversary replacing ancestor directories during a scan. `same-file` uses platform file identity, including Windows volume/file IDs, but documents possible false positives on some filesystems. The replacement/symlink tests have run on Linux; Windows/filesystem qualification remains open. Inventory observations do not authorize a later patch or emulator launch without revalidation.
+Symlink skipping and opened-handle comparisons protect ordinary traversal. `same-file` uses platform file identity, including Windows volume and file IDs. Ancestor replacement races and some filesystems remain outside those guarantees. Any later patch or emulator launch must revalidate the selected source.
 
 Android storage-provider URIs and persisted SAF grants require a platform adapter; they are not interchangeable with this desktop path API. No Android runtime support is claimed by this slice.
 
