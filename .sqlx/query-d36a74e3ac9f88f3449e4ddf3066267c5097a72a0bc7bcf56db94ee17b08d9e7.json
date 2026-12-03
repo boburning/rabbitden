@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "INSERT INTO library_roots (id, path, added_at)\n                   VALUES (lower(hex(randomblob(16))), ?, ?)\n                   ON CONFLICT(path) DO UPDATE SET path = excluded.path\n                   RETURNING id AS \"id!: String\"",
+  "query": "UPDATE library_roots SET locator = ?\n           WHERE id = ? AND storage_kind = 'desktop_directory' AND NOT EXISTS (\n               SELECT 1 FROM library_roots WHERE locator = ? AND id <> ?\n           )\n           RETURNING id AS \"id!: String\"",
   "describe": {
     "columns": [
       {
@@ -16,11 +16,11 @@
       }
     ],
     "parameters": {
-      "Right": 2
+      "Right": 4
     },
     "nullable": [
       false
     ]
   },
-  "hash": "c3b0b7ff4fb06705cf37768e81724d39cdcfcda6a23220a0fcdb6dfd719873b9"
+  "hash": "d36a74e3ac9f88f3449e4ddf3066267c5097a72a0bc7bcf56db94ee17b08d9e7"
 }

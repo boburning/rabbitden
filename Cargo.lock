@@ -2865,6 +2865,7 @@ version = "0.1.0"
 dependencies = [
  "jni",
  "rabbitden-core",
+ "tokio",
 ]
 
 [[package]]

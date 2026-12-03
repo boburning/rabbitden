@@ -91,14 +91,48 @@ start() {
   adb shell am start -W -n "$fixture_package/.StorageSmokeActivity"
 }
 
-restart() {
+stop() {
   adb shell am force-stop "$fixture_package"
   if adb shell pidof "$fixture_package"; then
     echo 'The fixture process is still running after force-stop' >&2
     return 1
   fi
+}
+
+restart() {
+  stop
   start
   adb shell pidof "$fixture_package"
+}
+
+# Read a stopped fixture's private SQLite workspace without logging its locator.
+root_identity() {
+  local capture
+  capture=$(mktemp -d "$scratch/root-snapshot.XXXXXX")
+  adb exec-out run-as "$fixture_package" cat databases/storage-smoke.sqlite3 > "$capture/registry.sqlite3"
+  if adb shell run-as "$fixture_package" test -f databases/storage-smoke.sqlite3-wal; then
+    adb exec-out run-as "$fixture_package" cat databases/storage-smoke.sqlite3-wal > "$capture/registry.sqlite3-wal"
+  fi
+  python3 - "$capture/registry.sqlite3" <<'PY'
+import json
+import re
+import sqlite3
+import sys
+
+with sqlite3.connect(sys.argv[1]) as store:
+    rows = store.execute(
+        "SELECT id, locator FROM library_roots WHERE storage_kind = 'android_document_tree'"
+    ).fetchall()
+if len(rows) != 1 or not re.fullmatch(r"[a-f0-9]{32}", rows[0][0]):
+    sys.exit("Expected one core-owned provider root ID")
+expected = {
+    "authority": "com.android.externalstorage.documents",
+    "document_id": list(map(ord, "primary:Documents/RabbitDenFeasibility")),
+}
+if json.loads(rows[0][1]) != expected:
+    sys.exit("Expected the provider's tree identity without a platform grant")
+print(rows[0][0])
+PY
 }
 
 # Poll the real accessibility tree and return the center of a visible node.
@@ -165,7 +199,9 @@ tap 'Choose folder'
 tap 'Use this folder'
 tap 'Allow'
 find_control "$fixture_status"
-restart
+stop
+registered_root=$(root_identity)
+start
 find_control "$fixture_status"
 echo 'Rust resolved the nested provider document before and after Android process restart'
 
@@ -238,8 +274,16 @@ echo 'Android recovered the pending picker after process death and reopened its 
 
 tap 'Release access'
 find_control 'Retained read access unavailable'
-restart
+stop
+test "$(root_identity)" = "$registered_root"
+start
 find_control 'Retained read access unavailable'
+tap 'Choose folder'
+tap 'Use this folder'
+tap 'Allow'
+find_control "Reopened verified copy: $fixture_fingerprint"
+stop
+test "$(root_identity)" = "$registered_root"
 test "$(adb exec-out cat "$fixture_document" | sha256sum | cut -d' ' -f1)" = "$fixture_digest"
 adb exec-out cat "$fixture_directory/fixture.txt" | cmp shadow.txt -
-echo 'Android reported loss of retained access after restart'
+echo 'Android reported loss of retained access after restart and kept the core root ID after regrant'

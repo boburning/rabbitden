@@ -1,16 +1,16 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id FROM library_roots WHERE id = ?",
+  "query": "SELECT locator FROM library_roots WHERE id = ? AND storage_kind = 'desktop_directory'",
   "describe": {
     "columns": [
       {
-        "name": "id",
+        "name": "locator",
         "ordinal": 0,
         "type_info": "Text",
         "origin": {
           "Table": {
             "table": "library_roots",
-            "name": "id"
+            "name": "locator"
           }
         }
       }
@@ -22,5 +22,5 @@
       false
     ]
   },
-  "hash": "f172bef5f0b9afd6e398523ad7807436caa33b140528cf4d5877a643895d1752"
+  "hash": "5f374c2b85cb7735b8b3751a94289f74ebe2ce3da15003f31a5ab7e91dc3f4e2"
 }

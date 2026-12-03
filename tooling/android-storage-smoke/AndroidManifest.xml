@@ -1,8 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="io.github.boburning.rabbitden.storagesmoke">
     <uses-sdk android:minSdkVersion="35" android:targetSdkVersion="35" />
+    <!-- The emulator harness reads its synthetic SQLite workspace through run-as. -->
     <application android:label="RAbbitDen storage smoke" android:allowBackup="false" android:extractNativeLibs="false"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        android:theme="@android:style/Theme.Material.Light.NoActionBar" android:debuggable="true">
         <activity android:name=".StorageSmokeActivity" android:exported="true" />
     </application>
 </manifest>

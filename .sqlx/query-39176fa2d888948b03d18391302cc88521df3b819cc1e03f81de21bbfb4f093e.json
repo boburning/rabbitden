@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO library_roots (id, locator, added_at)\n                   VALUES (lower(hex(randomblob(16))), ?, ?)\n                   ON CONFLICT(locator) DO UPDATE SET locator = excluded.locator\n                   WHERE storage_kind = 'desktop_directory'\n                   RETURNING id AS \"id!: String\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "library_roots",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "39176fa2d888948b03d18391302cc88521df3b819cc1e03f81de21bbfb4f093e"
+}

@@ -1,4 +1,4 @@
-use rabbitden_core::{Availability, Compatibility, Library};
+use rabbitden_core::{Availability, Compatibility, ErrorCode, Library, storage::DocumentTree};
 use std::fs;
 use tempfile::TempDir;
 
@@ -14,6 +14,69 @@ async fn setup() -> (TempDir, std::path::PathBuf, Library) {
         .await
         .unwrap();
     (temp, games, library)
+}
+
+#[tokio::test]
+async fn provider_tree_identity_survives_reopen_and_stays_out_of_desktop_paths() {
+    let (temp, games, library) = setup().await;
+    let original = DocumentTree::new("example.provider", &[0x61, 0xd800]).unwrap();
+    let different_code_units = DocumentTree::new("example.provider", &[0x61, 0xfffd]).unwrap();
+    let different_provider = DocumentTree::new("example.other", &[0x61, 0xd800]).unwrap();
+
+    let (first, repeated) = tokio::join!(
+        library.register_android_tree(&original),
+        library.register_android_tree(&original),
+    );
+    let root_id = first.unwrap();
+    assert_eq!(repeated.unwrap(), root_id);
+    assert_ne!(
+        library
+            .register_android_tree(&different_code_units)
+            .await
+            .unwrap(),
+        root_id
+    );
+    assert_ne!(
+        library
+            .register_android_tree(&different_provider)
+            .await
+            .unwrap(),
+        root_id
+    );
+    fs::write(games.join("ordinary-file.bin"), b"local bytes").unwrap();
+    let desktop = library.scan(&games).await.unwrap();
+    assert_ne!(desktop.root_id, root_id);
+    drop(library);
+
+    let library = Library::open(temp.path().join("state/library.sqlite3"))
+        .await
+        .unwrap();
+    assert_eq!(
+        library.register_android_tree(&original).await.unwrap(),
+        root_id
+    );
+    let snapshot = library.snapshot().await.unwrap();
+    assert_eq!(snapshot.roots.len(), 1);
+    assert_eq!(snapshot.roots[0].id, desktop.root_id);
+    let overview = library.library_overview().await.unwrap();
+    assert_eq!(overview.roots.len(), 1);
+    assert_eq!(overview.roots[0].root.id, desktop.root_id);
+    assert_eq!(
+        library.refresh_root(&root_id).await.unwrap_err().code(),
+        ErrorCode::RootNotFound
+    );
+    assert_eq!(
+        library
+            .rebind_root(&root_id, &games)
+            .await
+            .unwrap_err()
+            .code(),
+        ErrorCode::RootNotFound
+    );
+    assert_eq!(
+        library.register_android_tree(&original).await.unwrap(),
+        root_id
+    );
 }
 
 #[tokio::test]

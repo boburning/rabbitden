@@ -3,18 +3,56 @@
 
 use jni::{
     JNIEnv,
-    objects::{JObject, JString, JValue},
+    objects::{JCharArray, JObject, JString, JValue},
     sys::{jboolean, jint, jlong, jstring},
 };
 use rabbitden_core::{
+    Library,
     fingerprint::{LocalFingerprint, fingerprint_copy, fingerprint_reader},
-    storage::EntryKind,
+    storage::{DocumentTree, EntryKind},
 };
 use std::{
     fs::File,
     os::{fd::BorrowedFd, unix::fs::MetadataExt},
     ptr,
 };
+
+/// Register the identity of a provider tree in the core's private workspace.
+///
+/// # Safety
+/// The JVM must supply valid JNI arguments. The caller checks the retained grant.
+#[allow(
+    unsafe_code,
+    reason = "JNI symbol export for the private smoke database"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_io_github_boburning_rabbitden_storagesmoke_StorageSmokeActivity_registerDocumentTree(
+    mut env: JNIEnv<'_>,
+    _activity: JObject<'_>,
+    database_path: JString<'_>,
+    provider_authority: JString<'_>,
+    document_id: JCharArray<'_>,
+) -> jstring {
+    let registered = (|| {
+        let path: String = env.get_string(&database_path).ok()?.into();
+        let authority: String = env.get_string(&provider_authority).ok()?.into();
+        let length = usize::try_from(env.get_array_length(&document_id).ok()?).ok()?;
+        let mut id = vec![0; length];
+        env.get_char_array_region(&document_id, 0, &mut id).ok()?;
+        let tree = DocumentTree::new(&authority, &id)?;
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .ok()?;
+        runtime.block_on(async {
+            let library = Library::open(path).await.ok()?;
+            library.register_android_tree(&tree).await.ok()
+        })
+    })();
+    registered
+        .and_then(|root| env.new_string(root).ok())
+        .map_or(ptr::null_mut(), JString::into_raw)
+}
 
 /// Select a unique child from the provider cursor. Keep document IDs opaque.
 ///
