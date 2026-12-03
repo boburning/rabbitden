@@ -1,3 +1,5 @@
+mod archive;
+
 use super::ra_catalog::{self, RaListingMatch};
 use crate::{Error, Library, Result, jobs, scanner::read_verified_copy};
 use rabbitden_rcheevos::{
@@ -337,8 +339,7 @@ pub(super) async fn match_ra_observation(
 fn analyze_cartridge(source: &ProbeSource, cartridge: DesktopCartridge) -> Result<RaHashStatus> {
     let size = u64::try_from(source.size_bytes)
         .map_err(|_| Error::InvalidStoredValue("Negative library copy size".into()))?;
-    let max_bytes = cartridge.max_bytes();
-    if size > max_bytes as u64 {
+    if size > archive::MAX_SOURCE_BYTES as u64 {
         return Ok(RaHashStatus::UnsupportedFormat);
     }
     let Some(bytes) = read_verified_copy(
@@ -346,12 +347,13 @@ fn analyze_cartridge(source: &ProbeSource, cartridge: DesktopCartridge) -> Resul
         Path::new(&source.relative_path),
         size,
         &source.sha256,
-        max_bytes,
+        archive::MAX_SOURCE_BYTES,
     )?
     else {
         return Ok(RaHashStatus::CopyChanged);
     };
-    Ok(verified_hash_status(cartridge.hash(&bytes), &source.sha256))
+    let hash = archive::hash_image(cartridge, &bytes);
+    Ok(verified_hash_status(hash, &source.sha256))
 }
 
 pub(super) fn hash_verified_nes(bytes: &[u8], file_sha256: &str) -> RaHashStatus {

@@ -36,6 +36,7 @@ reqwest = { workspace = true, optional = true }
 same-file.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sevenz-rust2 = { version = "=0.27.0", default-features = false }
 sha2.workspace = true
 sqlx.workspace = true
 tempfile.workspace = true
@@ -43,6 +44,7 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["time"] }
 specta = { workspace = true, optional = true }
 zeroize = { workspace = true, optional = true }
+zip = { version = "=9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 dbus-secret-service-keyring-store = { version = "=1.1.0", features = ["crypto-rust", "vendored"], optional = true }
@@ -59,6 +61,7 @@ windows-namespace-request-sys.workspace = true
 windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
 
 [dev-dependencies]
+sevenz-rust2 = { version = "=0.27.0", default-features = false, features = ["compress"] }
 tokio = { workspace = true, features = ["io-util", "macros", "net"] }
 specta-typescript.workspace = true
 specta-serde.workspace = true
