@@ -322,7 +322,7 @@ mod tests {
             .unwrap();
         let scan = library.scan(&original).await.unwrap();
         let copy_id = library.snapshot().await.unwrap().entries.remove(0).id;
-        let old_source = probe_source(&mut *library.pool.acquire().await.unwrap(), &copy_id)
+        let old_source = probe_source(&mut library.pool.acquire().await.unwrap(), &copy_id)
             .await
             .unwrap()
             .unwrap();
