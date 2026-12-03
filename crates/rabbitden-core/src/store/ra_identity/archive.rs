@@ -1,15 +1,20 @@
 use super::DesktopCartridge;
 use rabbitden_rcheevos::CartridgeHashError;
-use sevenz_rust2::{ArchiveReader, Password};
+use sevenz_rust2::{Archive, BlockDecoder, EncoderMethod, Password};
 use std::{
     io::{Cursor, Read},
     path::Path,
 };
-use zip::ZipArchive;
+use zip::{
+    read::{ZipFile, ZipFileEntry},
+    result::{ZipError, ZipResult},
+    unstable::stream::{ZipStreamReader, ZipStreamVisitor},
+};
 
 pub(super) const MAX_SOURCE_BYTES: usize = 16 * 1024 * 1024;
 const MAX_ARCHIVE_ENTRIES: usize = 128;
-const MAX_7Z_MEMORY_KIB: usize = 32 * 1024;
+const MAX_7Z_HEADER_KIB: usize = 128;
+const MAX_7Z_DICTIONARY_KIB: usize = 32 * 1024;
 const MAX_7Z_TOTAL_BYTES: u64 = 16 * 1024 * 1024;
 
 /// Identify a cartridge inside a verified archive without extracting files to disk.
@@ -17,19 +22,29 @@ pub(super) fn hash_image(
     cartridge: DesktopCartridge,
     bytes: &[u8],
 ) -> Result<String, CartridgeHashError> {
-    let unpacked = if bytes.starts_with(b"PK\x03\x04") {
+    let unpacked = if zip_signature(bytes) {
         Some(zip_member(bytes, cartridge))
-    } else if bytes.starts_with(b"7z\xbc\xaf\x27\x1c") {
+    } else if seven_zip_signature(bytes) {
         Some(seven_zip_member(bytes, cartridge))
     } else {
         None
     };
     match unpacked {
-        Some(Some(image)) => cartridge.hash(&image),
-        Some(None) => Err(CartridgeHashError::UnsupportedFormat),
+        Some(Some(image)) if !zip_signature(&image) && !seven_zip_signature(&image) => {
+            cartridge.hash(&image)
+        }
+        Some(_) => Err(CartridgeHashError::UnsupportedFormat),
         None if bytes.len() > cartridge.max_bytes() => Err(CartridgeHashError::UnsupportedFormat),
         None => cartridge.hash(bytes),
     }
+}
+
+fn zip_signature(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"PK\x03\x04") || bytes.starts_with(b"PK\x05\x06")
+}
+
+fn seven_zip_signature(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"7z\xbc\xaf\x27\x1c")
 }
 
 fn candidate(name: &str, cartridge: DesktopCartridge) -> bool {
@@ -44,40 +59,79 @@ fn candidate(name: &str, cartridge: DesktopCartridge) -> bool {
 }
 
 fn zip_member(bytes: &[u8], cartridge: DesktopCartridge) -> Option<Vec<u8>> {
-    let mut archive = ZipArchive::new(Cursor::new(bytes)).ok()?;
-    if archive.len() > MAX_ARCHIVE_ENTRIES || archive.has_duplicate_names() {
-        return None;
-    }
-    let mut selected = None;
-    for index in 0..archive.len() {
-        let entry = archive.by_index_raw(index).ok()?;
-        if entry.is_dir() || !candidate(&entry.name().ok()?, cartridge) {
-            continue;
+    let mut selected = ZipCartridge {
+        cartridge,
+        local_count: 0,
+        central_count: 0,
+        image: None,
+    };
+    // The visitor stops each pass before the reader can retain excessive metadata.
+    // The reader validates local headers against the central directory before returning.
+    ZipStreamReader::new(Cursor::new(bytes))
+        .enforce_header_consistency(true)
+        .visit(&mut selected)
+        .ok()?;
+    selected.image
+}
+
+struct ZipCartridge {
+    cartridge: DesktopCartridge,
+    local_count: usize,
+    central_count: usize,
+    image: Option<Vec<u8>>,
+}
+
+impl ZipStreamVisitor for ZipCartridge {
+    fn visit_file<R: Read>(&mut self, file: &mut ZipFile<'_, R>) -> ZipResult<()> {
+        count_zip_entry(&mut self.local_count)?;
+        if file.is_dir() || !candidate(&file.name()?, self.cartridge) {
+            return Ok(());
         }
-        if selected.is_some() || !entry.is_file() || entry.encrypted() {
-            return None;
+        let size = file.size();
+        if self.image.is_some() || file.encrypted() || size > self.cartridge.max_bytes() as u64 {
+            return Err(ZipError::UnsupportedArchive(
+                "Unsupported cartridge selection",
+            ));
         }
-        selected = Some(index);
+        let mut image = Vec::with_capacity(size as usize);
+        file.take(size + 1).read_to_end(&mut image)?;
+        if image.len() as u64 != size {
+            return Err(ZipError::UnsupportedArchive("Incomplete cartridge member"));
+        }
+        self.image = Some(image);
+        Ok(())
     }
-    let mut entry = archive.by_index(selected?).ok()?;
-    let size = entry.size();
-    if size > cartridge.max_bytes() as u64 {
-        return None;
+
+    fn visit_additional_metadata(&mut self, entry: &ZipFileEntry<'_>) -> ZipResult<()> {
+        count_zip_entry(&mut self.central_count)?;
+        let unix_type = entry.unix_mode().unwrap_or(0) & 0o170000;
+        if !entry.is_dir()
+            && candidate(&entry.name()?, self.cartridge)
+            && (!entry.is_file() || !matches!(unix_type, 0 | 0o100000))
+        {
+            return Err(ZipError::UnsupportedArchive(
+                "Cartridge member is not a regular file",
+            ));
+        }
+        Ok(())
     }
-    let mut image = Vec::with_capacity(size as usize);
-    entry.by_ref().take(size + 1).read_to_end(&mut image).ok()?;
-    (image.len() as u64 == size).then_some(image)
+}
+
+fn count_zip_entry(count: &mut usize) -> ZipResult<()> {
+    *count += 1;
+    if *count > MAX_ARCHIVE_ENTRIES {
+        return Err(ZipError::UnsupportedArchive("Too many archive entries"));
+    }
+    Ok(())
 }
 
 fn seven_zip_member(bytes: &[u8], cartridge: DesktopCartridge) -> Option<Vec<u8>> {
-    let mut reader = ArchiveReader::new_with_memory_limit(
-        Cursor::new(bytes),
-        Password::empty(),
-        MAX_7Z_MEMORY_KIB,
-    )
-    .ok()?;
-    reader.set_thread_count(1);
-    let archive = reader.archive();
+    let mut source = Cursor::new(bytes);
+    let password = Password::empty();
+    // The crate also uses this limit for decoded header buffers. Use a separate,
+    // smaller limit for metadata so file counts cannot drive large allocations.
+    let archive =
+        Archive::read_with_memory_limit(&mut source, &password, MAX_7Z_HEADER_KIB).ok()?;
     if archive.files.len() > MAX_ARCHIVE_ENTRIES {
         return None;
     }
@@ -99,28 +153,48 @@ fn seven_zip_member(bytes: &[u8], cartridge: DesktopCartridge) -> Option<Vec<u8>
         if selected.is_some()
             || entry.is_anti_item
             || !entry.has_stream
-            || (attributes & 0x400 != 0)
+            || (attributes & 0x410 != 0)
             || !matches!(unix_type, 0 | 0o100000)
             || archive.is_file_encrypted(index)
             || entry.size > cartridge.max_bytes() as u64
         {
             return None;
         }
-        selected = Some(entry);
+        selected = Some((index, entry));
     }
-    let member = selected?;
-    if archive
-        .files
-        .iter()
-        .filter(|entry| entry.name == member.name)
-        .count()
-        != 1
+    let (index, member) = selected?;
+    let block_index = archive.stream_map.file_block_index[index]?;
+    let block = archive.blocks.get(block_index)?;
+    let [coder] = block.coders.as_slice() else {
+        return None;
+    };
+    if !matches!(
+        coder.encoder_method_id(),
+        EncoderMethod::ID_COPY | EncoderMethod::ID_LZMA | EncoderMethod::ID_LZMA2
+    ) || block.get_unpack_size() > MAX_7Z_TOTAL_BYTES
     {
         return None;
     }
+
+    let decoder = BlockDecoder::new_with_memory_limit(
+        1,
+        MAX_7Z_DICTIONARY_KIB,
+        block_index,
+        &archive,
+        &password,
+        &mut source,
+    );
     let size = member.size;
-    let name = member.name.clone();
-    let image = reader.read_file(&name).ok()?;
+    let mut image = Vec::with_capacity(size as usize);
+    // Finish the block to verify its CRC even if the selected entry appears first.
+    decoder
+        .for_each_entries(&mut |entry, reader| {
+            if std::ptr::eq(entry, member) {
+                reader.take(size + 1).read_to_end(&mut image)?;
+            }
+            Ok(true)
+        })
+        .ok()?;
     (image.len() as u64 == size).then_some(image)
 }
 
@@ -184,7 +258,7 @@ mod tests {
                 ("readme.txt", b"Synthetic fixture"),
             ];
             fs::write(games.join(format!("{system}.zip")), zip(&entries)).unwrap();
-            fs::write(games.join(format!("{system}.7z")), seven_zip(&entries)).unwrap();
+            fs::write(games.join(format!("{system}.7z")), seven_zip(&entries[..1])).unwrap();
         }
 
         let library = Library::open(temp.path().join("workspace/library.sqlite3"))
@@ -224,8 +298,40 @@ mod tests {
     }
 
     #[test]
+    fn zip_requires_consistent_headers_and_rejects_nested_cartridges() {
+        let mut image = vec![0_u8; 32_768];
+        image[0x14d] = 0xe7;
+        let mut zip_with_mismatched_name = zip(&[("game.gb", &image)]);
+        let central_name = zip_with_mismatched_name
+            .windows(b"game.gb".len())
+            .rposition(|window| window == b"game.gb")
+            .unwrap();
+        zip_with_mismatched_name[central_name] = b'x';
+        assert_eq!(
+            hash_image(DesktopCartridge::GameBoy, &zip_with_mismatched_name),
+            Err(CartridgeHashError::UnsupportedFormat)
+        );
+
+        // An archive signature can occur in bytes that still pass a cartridge's size
+        // and checksum checks. Do not treat a nested container as a cartridge.
+        image[..4].copy_from_slice(b"PK\x03\x04");
+        assert_eq!(
+            hash_image(DesktopCartridge::GameBoy, &zip(&[("nested.gb", &image)])),
+            Err(CartridgeHashError::UnsupportedFormat)
+        );
+    }
+
+    #[test]
     fn archives_with_multiple_or_oversized_candidates_are_unsupported() {
         let two = [("one.gb", &b"first"[..]), ("two.gb", &b"second"[..])];
+        let many_names: Vec<_> = (0..=MAX_ARCHIVE_ENTRIES)
+            .map(|i| format!("{i}.txt"))
+            .collect();
+        let mut many: Vec<_> = many_names
+            .iter()
+            .map(|name| (name.as_str(), &b"x"[..]))
+            .collect();
+        many.insert(0, two[0]);
         let oversized = vec![0; DesktopCartridge::GameBoy.max_bytes() + 1];
         let oversized = [("large.gb", oversized.as_slice())];
         for archive in [
