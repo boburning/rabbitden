@@ -125,6 +125,20 @@ export type LibrarySnapshot = {
 	lastScan: ScanReport | null,
 };
 
+export type RaAccountGameProgress = {
+	accountUlid: string,
+	gameId: number,
+	systemId: number,
+	title: string,
+	publishedAchievements: number,
+	unlockedAchievements: number,
+	hardcoreUnlocks: number,
+	highestAward: RaOfficialAward | null,
+	sourceUrl: string,
+	fetchedAt: string,
+	responseSha256: string,
+};
+
 export type RaGameOwner = {
 	gameId: number,
 	title: string,
@@ -180,7 +194,20 @@ export type RaObservation = {
 	observedAt: string,
 };
 
+export type RaOfficialAward = {
+	kind: RaOfficialAwardKind,
+	awardedAt: string,
+};
+
+export type RaOfficialAwardKind = "mastered" | "completed" | "beaten_hardcore" | "beaten_casual";
+
 export type RaOwnerState = { state: "hash_unavailable" } | { state: "unknown" } | { state: "multiple_games" } | { state: "matched"; game: RaGameOwner };
+
+export type RaSelectedGameProgress = {
+	accountUlid: string,
+	displayName: string,
+	progress: RaAccountGameProgress | null,
+};
 
 export type ScanActivity = {
 	latest: ScanJob | null,

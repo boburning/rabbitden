@@ -11,6 +11,7 @@ export const commands = {
 	getLibraryOverview: (options?: InvokeOptions) => typedError<LibraryOverview_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_library_overview", undefined, options)),
 	getLibraryPage: (request: LibraryPageRequest_Deserialize, options?: InvokeOptions) => typedError<LibraryPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_library_page", { request }, options)),
 	getRaGameOwnership: (copyId: string, systemId: number, options?: InvokeOptions) => typedError<RaGameOwnership_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_ra_game_ownership", { copyId, systemId }, options)),
+	getRaSavedGameProgress: (gameId: number, options?: InvokeOptions) => typedError<RaSelectedGameProgress_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_saved_game_progress", { gameId }, options)),
 	identifyRaCopy: (copyId: string, systemId: number, options?: InvokeOptions) => typedError<RaIdentification_Serialize, CommandError_Serialize>(__TAURI_INVOKE("identify_ra_copy", { copyId, systemId }, options)),
 	scanLibrary: (rootPath: string, options?: InvokeOptions) => typedError<ScanReport, CommandError_Serialize>(__TAURI_INVOKE("scan_library", { rootPath }, options)),
 	refreshRoot: (rootId: string, options?: InvokeOptions) => typedError<ScanReport, CommandError_Serialize>(__TAURI_INVOKE("refresh_root", { rootId }, options)),
@@ -243,6 +244,36 @@ export type PortableRoot = {
 	copyCount: number,
 };
 
+export type RaAccountGameProgress = RaAccountGameProgress_Serialize | RaAccountGameProgress_Deserialize;
+
+export type RaAccountGameProgress_Deserialize = {
+	accountUlid: string,
+	gameId: number,
+	systemId: number,
+	title: string,
+	publishedAchievements: number,
+	unlockedAchievements: number,
+	hardcoreUnlocks: number,
+	highestAward?: RaOfficialAward | null,
+	sourceUrl: string,
+	fetchedAt: string,
+	responseSha256: string,
+};
+
+export type RaAccountGameProgress_Serialize = {
+	accountUlid: string,
+	gameId: number,
+	systemId: number,
+	title: string,
+	publishedAchievements: number,
+	unlockedAchievements: number,
+	hardcoreUnlocks: number,
+	highestAward: RaOfficialAward | null,
+	sourceUrl: string,
+	fetchedAt: string,
+	responseSha256: string,
+};
+
 export type RaGameOwner = RaGameOwner_Serialize | RaGameOwner_Deserialize;
 
 export type RaGameOwner_Deserialize = {
@@ -334,11 +365,32 @@ export type RaObservation = {
 	observedAt: string,
 };
 
+export type RaOfficialAward = {
+	kind: RaOfficialAwardKind,
+	awardedAt: string,
+};
+
+export type RaOfficialAwardKind = "mastered" | "completed" | "beaten_hardcore" | "beaten_casual";
+
 export type RaOwnerState = RaOwnerState_Serialize | RaOwnerState_Deserialize;
 
 export type RaOwnerState_Deserialize = { state: "hash_unavailable" } | { state: "unknown" } | { state: "multiple_games" } | { state: "matched"; game: RaGameOwner_Deserialize };
 
 export type RaOwnerState_Serialize = { state: "hash_unavailable" } | { state: "unknown" } | { state: "multiple_games" } | { state: "matched"; game: RaGameOwner_Serialize };
+
+export type RaSelectedGameProgress = RaSelectedGameProgress_Serialize | RaSelectedGameProgress_Deserialize;
+
+export type RaSelectedGameProgress_Deserialize = {
+	accountUlid: string,
+	displayName: string,
+	progress?: RaAccountGameProgress_Deserialize | null,
+};
+
+export type RaSelectedGameProgress_Serialize = {
+	accountUlid: string,
+	displayName: string,
+	progress: RaAccountGameProgress_Serialize | null,
+};
 
 export type RestoreDestination = { kind: "directory"; path: string } | { kind: "channel"; channel: WorkspaceChannel };
 

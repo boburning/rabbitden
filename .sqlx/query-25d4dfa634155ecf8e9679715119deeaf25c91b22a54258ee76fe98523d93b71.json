@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT profiles.account_ulid, profiles.display_name\n             FROM ra_account_selection AS selection\n             JOIN ra_account_profiles AS profiles ON profiles.account_ulid = selection.account_ulid\n             WHERE selection.singleton = 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "account_ulid",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_account_profiles",
+            "name": "account_ulid"
+          }
+        }
+      },
+      {
+        "name": "display_name",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_account_profiles",
+            "name": "display_name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "25d4dfa634155ecf8e9679715119deeaf25c91b22a54258ee76fe98523d93b71"
+}

@@ -5,6 +5,7 @@ import type { RaHashStatus, RaIdentity, RaOwnerState } from '@rabbitden/contract
 import { useRetroAchievementsCheck, type RetroAchievementsRequest } from '../lib/library-queries';
 import { errorMessage } from '../lib/errors';
 import { formatDate } from '../lib/format';
+import { RetroAchievementsProgress } from './RetroAchievementsProgress';
 
 function savedStatus(identity: RaIdentity) {
   switch (identity.state) {
@@ -145,6 +146,13 @@ export function RetroAchievementsCheck(request: RetroAchievementsRequest) {
             <dd className="fingerprint">{result.observation.raHash}</dd>
           </div>
         </dl>
+      )}
+      {game && (
+        <RetroAchievementsProgress
+          clientId={request.clientId}
+          service={request.service}
+          gameId={game.gameId}
+        />
       )}
       {saved.isError && (
         <p role="alert">

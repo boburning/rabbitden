@@ -53,7 +53,8 @@ button {
 }
 button:disabled,
 .scan-job-action[aria-disabled='true'],
-.recovery-workspace button[aria-disabled='true'] {
+.recovery-workspace button[aria-disabled='true'],
+.ra-progress-heading button[aria-disabled='true'] {
   cursor: not-allowed;
   opacity: 0.46;
 }
@@ -1279,6 +1280,38 @@ input[type='search']::-webkit-search-cancel-button {
 .ra-file-check .detail-facts,
 .ra-file-check .detail-facts > div {
   margin: 0;
+}
+.ra-saved-progress {
+  display: grid;
+  gap: 6px;
+  margin-top: 6px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.ra-progress-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  column-gap: 8px;
+}
+.ra-progress-heading h5,
+.ra-progress-account {
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+.ra-progress-facts {
+  display: grid;
+  gap: 5px;
+  max-inline-size: 22rem;
+}
+.detail-facts.ra-progress-facts > div {
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  column-gap: 8px;
 }
 .path-text {
   color: var(--muted);

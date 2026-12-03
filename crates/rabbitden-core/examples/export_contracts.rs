@@ -22,6 +22,7 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         .register::<DiagnosticPreview>()
         .register::<RaIdentification>()
         .register::<RaGameOwnership>()
+        .register::<RaSelectedGameProgress>()
         .register::<Capabilities>()
         .register::<ErrorCode>();
     let output = Typescript::default()
