@@ -355,12 +355,21 @@ echo 'Android retained the logical root and copy IDs and the selected byte obser
 # bytes. The provider must keep its logical copy ID and save the outer SHA-256.
 python3 - <<'PYFIXTURE'
 import gzip
+import io
 from pathlib import Path
 import zipfile
 
 image = Path("fixture.txt").read_bytes()
-with zipfile.ZipFile("fixture.zip", "w", zipfile.ZIP_DEFLATED) as archive:
+class Stream(io.BytesIO):
+    def seek(self, *_):
+        raise OSError("Fixture output is not seekable")
+
+stream = Stream()
+with zipfile.ZipFile(stream, "w", zipfile.ZIP_DEFLATED) as archive:
     archive.writestr("nested/fixture.nes", image)
+zip_bytes = stream.getvalue()
+assert b"PK\x07\x08" in zip_bytes, "Expected a streaming ZIP data descriptor"
+Path("fixture.zip").write_bytes(zip_bytes)
 Path("fixture.gz").write_bytes(gzip.compress(image, mtime=0))
 PYFIXTURE
 raw_fixture_fingerprint=$fixture_fingerprint

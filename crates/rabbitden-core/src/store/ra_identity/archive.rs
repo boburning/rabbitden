@@ -7,9 +7,16 @@ use std::{
     path::Path,
 };
 use zip::{
-    read::{ZipFile, ZipFileEntry},
+    ZipArchive,
+    read::{ArchiveOffset, Config, ZipFile, ZipFileEntry},
     result::{ZipError, ZipResult},
-    unstable::stream::{ZipStreamReader, ZipStreamVisitor},
+    unstable::{
+        format::{
+            blocks::{Zip32CentralDirectoryEnd, ZipCentralEntryBlock},
+            data_descriptor::{ZipDataDescriptor, ZipDataDescriptorBlock},
+        },
+        stream::{ZipStreamReader, ZipStreamVisitor},
+    },
 };
 
 const MAX_ARCHIVE_ENTRIES: usize = 128;
@@ -82,6 +89,10 @@ fn candidate(name: &str, cartridge: DesktopCartridge) -> bool {
 }
 
 fn zip_member(bytes: &[u8], cartridge: DesktopCartridge) -> Option<Vec<u8>> {
+    streaming_zip_member(bytes, cartridge).or_else(|| descriptor_zip_member(bytes, cartridge))
+}
+
+fn streaming_zip_member(bytes: &[u8], cartridge: DesktopCartridge) -> Option<Vec<u8>> {
     let mut selected = ZipCartridge {
         cartridge,
         local_count: 0,
@@ -116,12 +127,7 @@ impl ZipStreamVisitor for ZipCartridge {
                 "Unsupported cartridge selection",
             ));
         }
-        let mut image = Vec::with_capacity(size as usize);
-        file.take(size + 1).read_to_end(&mut image)?;
-        if image.len() as u64 != size {
-            return Err(ZipError::UnsupportedArchive("Incomplete cartridge member"));
-        }
-        self.image = Some(image);
+        self.image = Some(read_zip_image(file)?);
         Ok(())
     }
 
@@ -146,6 +152,109 @@ fn count_zip_entry(count: &mut usize) -> ZipResult<()> {
         return Err(ZipError::UnsupportedArchive("Too many archive entries"));
     }
     Ok(())
+}
+
+fn descriptor_zip_member(bytes: &[u8], cartridge: DesktopCartridge) -> Option<Vec<u8>> {
+    let directory_start = bounded_zip32_directory(bytes)?;
+    let config = Config {
+        archive_offset: ArchiveOffset::Known(0),
+    };
+    let mut archive = ZipArchive::with_config(config, Cursor::new(bytes)).ok()?;
+    archive.validate_header_consistency().ok()?;
+
+    let mut ranges = Vec::with_capacity(archive.len());
+    let mut selected = None;
+    let mut has_descriptor = false;
+    for index in 0..archive.len() {
+        let entry = archive.by_index_raw(index).ok()?;
+        let start = entry.header_start();
+        let mut end = entry.data_start()?.checked_add(entry.compressed_size())?;
+        let uses_descriptor = entry.flags().is_using_data_descriptor();
+        if !entry.is_dir() && candidate(&entry.name().ok()?, cartridge) {
+            let unix_type = entry.unix_mode().unwrap_or(0) & 0o170000;
+            if selected.is_some()
+                || !entry.is_file()
+                || !matches!(unix_type, 0 | 0o100000)
+                || entry.encrypted()
+                || entry.size() > cartridge.max_bytes() as u64
+            {
+                return None;
+            }
+            selected = Some(index);
+        }
+        drop(entry);
+        if uses_descriptor {
+            let metadata = archive.by_index_with_data_descriptor(index).ok()?;
+            let Some(ZipDataDescriptor::ZipDataDescriptorBlock(descriptor)) =
+                metadata.data_descriptor()
+            else {
+                return None;
+            };
+            if descriptor.crc32 != metadata.crc32()
+                || u64::from(descriptor.compressed_size) != metadata.compressed_size()
+                || u64::from(descriptor.uncompressed_size) != metadata.size()
+            {
+                return None;
+            }
+            has_descriptor = true;
+            end = end.checked_add(ZipDataDescriptorBlock::SIZE as u64)?;
+        }
+        ranges.push((start, end));
+    }
+    // The pinned consistency check accounts for headers and compressed data.
+    // Include each descriptor in the physical layout before identifying a member.
+    ranges.sort_unstable();
+    let end = ranges
+        .into_iter()
+        .try_fold(0, |previous_end, (start, end)| {
+            (start == previous_end).then_some(end)
+        })?;
+    if !has_descriptor || end != directory_start {
+        return None;
+    }
+    read_zip_image(&mut archive.by_index(selected?).ok()?).ok()
+}
+
+fn read_zip_image<R: Read>(entry: &mut ZipFile<'_, R>) -> ZipResult<Vec<u8>> {
+    let size = entry.size();
+    let mut image = Vec::with_capacity(size as usize);
+    entry.take(size + 1).read_to_end(&mut image)?;
+    if image.len() as u64 != size {
+        return Err(ZipError::UnsupportedArchive("Incomplete cartridge member"));
+    }
+    Ok(image)
+}
+
+fn bounded_zip32_directory(bytes: &[u8]) -> Option<u64> {
+    // The seekable reader indexes entries during construction. Only allow a
+    // terminal ZIP32 footer whose bounded central directory directly precedes it.
+    // This gives the reader one terminal directory with no fallback on parse errors.
+    let footer_offset = bytes.len().checked_sub(22)?;
+    let mut footer = bytes.get(footer_offset..)?;
+    let end = Zip32CentralDirectoryEnd::parse(&mut footer).ok()?;
+    let count = usize::from(end.number_of_files);
+    if !footer.is_empty()
+        || end.may_be_zip64()
+        || end.disk_number != 0
+        || end.disk_with_central_directory != 0
+        || end.number_of_files_on_this_disk != end.number_of_files
+        || !(1..=MAX_ARCHIVE_ENTRIES).contains(&count)
+        || u64::from(end.central_directory_offset) + u64::from(end.central_directory_size)
+            != footer_offset as u64
+    {
+        return None;
+    }
+    let mut directory = bytes.get(end.central_directory_offset as usize..footer_offset)?;
+    for _ in 0..count {
+        let entry = ZipCentralEntryBlock::parse(&mut directory).ok()?;
+        let variable_size = usize::from(entry.file_name_length)
+            + usize::from(entry.extra_field_length)
+            + usize::from(entry.file_comment_length);
+        directory = directory.get(variable_size..)?;
+    }
+    directory
+        .is_empty()
+        .then_some(u64::from(end.central_directory_offset))
 }
 
 fn seven_zip_member(bytes: &[u8], cartridge: DesktopCartridge) -> Option<Vec<u8>> {
@@ -356,6 +465,43 @@ mod tests {
         image[..3].copy_from_slice(&[0x1f, 0x8b, 0x08]);
         assert_eq!(
             hash_image(DesktopCartridge::GameBoy, &gzip(&image)),
+            Err(CartridgeHashError::UnsupportedFormat)
+        );
+    }
+
+    #[test]
+    fn zip_data_descriptors_must_match_the_bounded_directory() {
+        let mut image = vec![0_u8; 32_768];
+        image[0x14d] = 0xe7;
+        let mut writer = ZipWriter::new_stream(Vec::new());
+        let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+        writer.start_file("nested/game.gb", options).unwrap();
+        writer.write_all(&image).unwrap();
+        writer.start_file("readme.txt", options).unwrap();
+        writer.write_all(b"synthetic fixture").unwrap();
+        let bytes = writer.finish().unwrap().into_inner();
+        assert!(streaming_zip_member(&bytes, DesktopCartridge::GameBoy).is_none());
+        assert_eq!(
+            hash_image(DesktopCartridge::GameBoy, &bytes),
+            DesktopCartridge::GameBoy.hash(&image)
+        );
+
+        let mut bad_crc = bytes.clone();
+        let descriptor = bad_crc
+            .windows(4)
+            .position(|window| window == b"PK\x07\x08")
+            .unwrap();
+        bad_crc[descriptor + 4] ^= 1;
+        assert_eq!(
+            hash_image(DesktopCartridge::GameBoy, &bad_crc),
+            Err(CartridgeHashError::UnsupportedFormat)
+        );
+
+        let mut bad_count = bytes.clone();
+        let footer = bad_count.len() - 22;
+        bad_count[footer + 8..footer + 12].copy_from_slice(&[1, 0, 1, 0]);
+        assert_eq!(
+            hash_image(DesktopCartridge::GameBoy, &bad_count),
             Err(CartridgeHashError::UnsupportedFormat)
         );
     }
