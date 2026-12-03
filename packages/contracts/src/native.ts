@@ -8,6 +8,7 @@ import type { InvokeOptions } from "@tauri-apps/api/core";
 /** Commands */
 export const commands = {
 	getLibrary: (options?: InvokeOptions) => typedError<LibrarySnapshot_Serialize, CommandError>(__TAURI_INVOKE("get_library", undefined, options)),
+	getLibraryPage: (request: LibraryPageRequest_Deserialize, options?: InvokeOptions) => typedError<LibraryPage_Serialize, CommandError>(__TAURI_INVOKE("get_library_page", { request }, options)),
 	scanLibrary: (rootPath: string, options?: InvokeOptions) => typedError<ScanReport, CommandError>(__TAURI_INVOKE("scan_library", { rootPath }, options)),
 	getCapabilities: (options?: InvokeOptions) => __TAURI_INVOKE<Capabilities>("get_capabilities", undefined, options),
 };
@@ -30,7 +31,7 @@ export type CommandError = { kind: "application"; code: ErrorCode; message: stri
 export type Compatibility = "not_checked";
 
 /**  Stable machine-readable application failures shared by CLI and native IPC. */
-export type ErrorCode = "data_directory_unavailable" | "invalid_root" | "root_not_found" | "root_path_in_use" | "rebind_incomplete" | "unsupported_path" | "filesystem_error" | "database_error" | "migration_error" | "invalid_stored_data" | "scan_in_progress" | "scan_cancelled" | "scan_job_not_found" | "scan_job_not_retryable" | "scan_task_error";
+export type ErrorCode = "data_directory_unavailable" | "invalid_root" | "root_not_found" | "root_path_in_use" | "rebind_incomplete" | "unsupported_path" | "filesystem_error" | "database_error" | "migration_error" | "invalid_stored_data" | "invalid_library_page" | "library_changed" | "scan_in_progress" | "scan_cancelled" | "scan_job_not_found" | "scan_job_not_retryable" | "scan_task_error";
 
 export type LibraryEntry = LibraryEntry_Serialize | LibraryEntry_Deserialize;
 
@@ -62,6 +63,34 @@ export type LibraryEntry_Serialize = {
 	availability: Availability,
 	firstSeenAt: string,
 	scannedAt: string,
+};
+
+export type LibraryPage = LibraryPage_Serialize | LibraryPage_Deserialize;
+
+export type LibraryPageRequest = LibraryPageRequest_Serialize | LibraryPageRequest_Deserialize;
+
+export type LibraryPageRequest_Deserialize = {
+	rootId?: string | null,
+	availability?: Availability | null,
+	pageSize: number,
+	cursor?: string | null,
+};
+
+export type LibraryPageRequest_Serialize = {
+	rootId: string | null,
+	availability: Availability | null,
+	pageSize: number,
+	cursor: string | null,
+};
+
+export type LibraryPage_Deserialize = {
+	entries: LibraryEntry_Deserialize[],
+	nextCursor?: string | null,
+};
+
+export type LibraryPage_Serialize = {
+	entries: LibraryEntry_Serialize[],
+	nextCursor: string | null,
 };
 
 export type LibraryRoot = LibraryRoot_Serialize | LibraryRoot_Deserialize;

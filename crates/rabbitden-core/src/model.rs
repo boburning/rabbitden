@@ -124,6 +124,24 @@ pub struct LibrarySnapshot {
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct LibraryPageRequest {
+    pub root_id: Option<String>,
+    pub availability: Option<Availability>,
+    pub page_size: u16,
+    pub cursor: Option<String>,
+}
+
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryPage {
+    pub entries: Vec<LibraryEntry>,
+    pub next_cursor: Option<String>,
+}
+
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Capabilities {
     pub local_inventory: bool,
     pub ra_identification: bool,

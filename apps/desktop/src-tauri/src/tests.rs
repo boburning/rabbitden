@@ -57,6 +57,16 @@ fn registered_commands_scan_and_read_through_the_tauri_boundary() {
     let saved = invoke(&window, "get_library", json!({})).expect("persisted inventory");
     assert_eq!(saved["entries"][0]["compatibility"], "not_checked");
     assert_eq!(saved["lastScan"]["complete"], true);
+    let page = invoke(
+        &window,
+        "get_library_page",
+        json!({
+            "request": { "pageSize": 1, "availability": "present", "rootId": report["rootId"] }
+        }),
+    )
+    .expect("persisted inventory page");
+    assert_eq!(page["entries"], saved["entries"]);
+    assert_eq!(page["nextCursor"], Value::Null);
     assert_eq!(
         fs::read(root.join("synthetic.bin")).expect("original"),
         b"first-party synthetic bytes"
