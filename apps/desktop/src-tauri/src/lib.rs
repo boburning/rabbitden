@@ -137,6 +137,20 @@ async fn scan_library(
 
 #[tauri::command]
 #[specta::specta]
+async fn refresh_root(
+    root_id: String,
+    state: State<'_, AppState>,
+) -> Result<ScanReport, CommandError> {
+    state
+        .library()
+        .await?
+        .refresh_root(&root_id)
+        .await
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
 async fn get_scan_activity(state: State<'_, AppState>) -> Result<ScanActivity, CommandError> {
     state
         .library()
@@ -264,6 +278,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             get_library_overview,
             get_library_page,
             scan_library,
+            refresh_root,
             get_scan_activity,
             get_scan_job_page,
             get_scan_issues,

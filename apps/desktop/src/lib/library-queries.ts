@@ -97,10 +97,17 @@ export const selectFolderMutationOptions = (client: ApplicationClient) =>
     retry: false,
   });
 
+export type ScanRequest =
+  | { kind: 'path'; rootPath: string }
+  | { kind: 'root'; rootId: string; rootPath: string };
+
 export const scanMutationOptions = (client: ApplicationClient, queryClient: QueryClient) =>
   mutationOptions({
     mutationKey: scanMutationKey(client),
-    mutationFn: (rootPath: string) => client.scanFolder(rootPath),
+    mutationFn: (request: ScanRequest) =>
+      request.kind === 'path'
+        ? client.scanFolder(request.rootPath)
+        : client.refreshRoot(request.rootId),
     networkMode: 'always',
     // A failed command may have persisted scan evidence; refresh its authoritative reads.
     onSettled: () => refreshScanEvidence(queryClient, client),
@@ -253,7 +260,7 @@ export function useLibraryData(client: ApplicationClient) {
     busy,
     busyRoot:
       activeScan?.rootPath ??
-      (scan.isPending ? scan.variables : undefined) ??
+      (scan.isPending ? scan.variables?.rootPath : undefined) ??
       (retry.isPending ? retry.variables?.rootPath : undefined) ??
       null,
     // The library view owns read failures and retained-data warnings separately from actions.

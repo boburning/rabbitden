@@ -8,8 +8,10 @@ import {
   open,
   opendir,
   readFile,
+  rename,
   rm,
   stat,
+  symlink,
   writeFile,
 } from 'node:fs/promises';
 import { constants } from 'node:fs';
@@ -625,6 +627,42 @@ try {
   );
 
   await activeSession.$('table').waitForDisplayed();
+  const publishedBeforeRedirect = readCli('library');
+  const moved = join(scratch, 'Moved synthetic games');
+  const unrelated = join(scratch, 'Unrelated games');
+  await mkdir(unrelated);
+  await writeFile(join(unrelated, 'unrelated.bin'), 'unrelated source');
+  await rename(folder, moved);
+  try {
+    await symlink(unrelated, folder);
+    const refreshRoot = activeSession.$('button=Rescan');
+    await refreshRoot.waitForEnabled();
+    await activeSession.execute(
+      (button: unknown) => {
+        if (!(button instanceof HTMLElement)) throw new Error('The rescan control was missing');
+        button.focus();
+      },
+      await refreshRoot.getElement(),
+    );
+    await activeSession.keys(['Enter']);
+    await activeSession
+      .$('[role="alert"]')
+      .$('p=The saved folder location changed. Review its current location before scanning again.')
+      .waitForDisplayed();
+    assert.equal(await activeSession.$('strong=Inventory updated').isDisplayed(), false);
+    assert.equal(
+      await activeSession.execute(() => document.activeElement?.textContent?.trim()),
+      'Rescan',
+    );
+    assert.deepEqual(readCli('library'), publishedBeforeRedirect);
+    assert.deepEqual(await readFile(join(moved, 'fixture.nes')), bytes);
+    await activeSession.$('button[aria-label="Dismiss error"]').click();
+  } finally {
+    await rm(folder, { force: true });
+    await rename(moved, folder);
+  }
+  console.log('Native Rescan refused a redirected registered folder and preserved its inventory.');
+
   await activeSession.setWindowSize(620, 540);
   const menu = activeSession.$('button[aria-label="Open navigation"]');
   await menu.waitForDisplayed();

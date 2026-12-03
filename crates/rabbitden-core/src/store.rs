@@ -3,7 +3,7 @@ use crate::{
     ScanActivity, ScanIssuePage, ScanIssuePageRequest, ScanJob, ScanJobPage, ScanJobPageRequest,
     ScanJobState, ScanReport, ScanUpdate, backup, inventory, issues, jobs,
     paths::{claim_schema, try_claim_scan},
-    scan,
+    scan::{self, ScanTarget},
     schema::{self, MIGRATIONS},
 };
 use sqlx::{
@@ -106,8 +106,22 @@ impl Library {
             &self.pool,
             &self.database_path,
             &self.scan_updates,
-            root.as_ref().into(),
+            ScanTarget::Path(root.as_ref().into()),
             None,
+        )
+        .await
+    }
+
+    /// Rescan the current location of a registered root without changing its binding.
+    pub async fn refresh_root(&self, root_id: &str) -> Result<ScanReport> {
+        scan::schedule(
+            &self.pool,
+            &self.database_path,
+            &self.scan_updates,
+            ScanTarget::Refresh {
+                root_id: root_id.into(),
+                reviewed_path: None,
+            },
             None,
         )
         .await
@@ -123,8 +137,10 @@ impl Library {
             &self.pool,
             &self.database_path,
             &self.scan_updates,
-            replacement.as_ref().into(),
-            Some(root_id.into()),
+            ScanTarget::Rebind {
+                root_id: root_id.into(),
+                replacement: replacement.as_ref().into(),
+            },
             None,
         )
         .await
@@ -180,12 +196,24 @@ impl Library {
         if !jobs::can_retry(job.state) {
             return Err(Error::ScanJobNotRetryable(id.into()));
         }
+        let target = if let Some(root_id) = job.refresh_root_id {
+            ScanTarget::Refresh {
+                root_id,
+                reviewed_path: Some(job.root_path),
+            }
+        } else if let Some(root_id) = job.rebind_root_id {
+            ScanTarget::Rebind {
+                root_id,
+                replacement: job.root_path.into(),
+            }
+        } else {
+            ScanTarget::Path(job.root_path.into())
+        };
         scan::schedule(
             &self.pool,
             &self.database_path,
             &self.scan_updates,
-            job.root_path.into(),
-            job.rebind_root_id,
+            target,
             Some(job.id),
         )
         .await

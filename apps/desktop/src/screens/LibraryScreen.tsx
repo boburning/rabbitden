@@ -7,7 +7,7 @@ import { folderName, formatDate } from '../lib/format';
 import type { LibrarySearch } from '../lib/library-search';
 
 export function LibraryScreen() {
-  const { client, data, scanFolder, refresh, showLastScan } = useApplication();
+  const { client, data, refreshRoot, refresh, showLastScan } = useApplication();
   const search = useSearch({ from: '/library' });
   const navigate = useNavigate({ from: '/library' });
   const { overview, loading, refreshing, busy, canScan } = data;
@@ -67,8 +67,9 @@ export function LibraryScreen() {
                   variant="secondary"
                   size="sm"
                   type="button"
-                  onClick={() => scanFolder(root.path)}
+                  onClick={() => refreshRoot(root)}
                   disabled={!canScan || busy || loading}
+                  focusableWhenDisabled={canScan}
                   title={
                     client.samples
                       ? 'Rescanning requires a real folder in the desktop app.'

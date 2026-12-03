@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT sequence, id, root_path, rebind_root_id, retry_of, state, cancel_requested, files_examined, started_at, updated_at, error_code FROM scan_jobs WHERE sequence <= ? ORDER BY sequence DESC LIMIT ?",
+  "query": "SELECT sequence, id, root_path, rebind_root_id, refresh_root_id, retry_of, state, cancel_requested, files_examined, started_at, updated_at, error_code FROM scan_jobs WHERE id = ?",
   "describe": {
     "columns": [
       {
@@ -48,8 +48,19 @@
         }
       },
       {
-        "name": "retry_of",
+        "name": "refresh_root_id",
         "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scan_jobs",
+            "name": "refresh_root_id"
+          }
+        }
+      },
+      {
+        "name": "retry_of",
+        "ordinal": 5,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -60,7 +71,7 @@
       },
       {
         "name": "state",
-        "ordinal": 5,
+        "ordinal": 6,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -71,7 +82,7 @@
       },
       {
         "name": "cancel_requested",
-        "ordinal": 6,
+        "ordinal": 7,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -82,7 +93,7 @@
       },
       {
         "name": "files_examined",
-        "ordinal": 7,
+        "ordinal": 8,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -93,7 +104,7 @@
       },
       {
         "name": "started_at",
-        "ordinal": 8,
+        "ordinal": 9,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -104,7 +115,7 @@
       },
       {
         "name": "updated_at",
-        "ordinal": 9,
+        "ordinal": 10,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -115,7 +126,7 @@
       },
       {
         "name": "error_code",
-        "ordinal": 10,
+        "ordinal": 11,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -126,12 +137,13 @@
       }
     ],
     "parameters": {
-      "Right": 2
+      "Right": 1
     },
     "nullable": [
       false,
       false,
       false,
+      true,
       true,
       true,
       false,
@@ -142,5 +154,5 @@
       true
     ]
   },
-  "hash": "647fdf25e3f13ed589cefb56cf1ecd08532767a72eff943e4e81b26be3866823"
+  "hash": "0ca3de0d002ab70dd2e9949bfbe0b1d2e622ef3cda186f67ab1106f1c1d190b7"
 }

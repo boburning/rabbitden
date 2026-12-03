@@ -26,13 +26,15 @@ pub(crate) async fn start(
     pool: &SqlitePool,
     root_path: &str,
     rebind_root_id: Option<&str>,
+    refresh_root_id: Option<&str>,
     retry_of: Option<&str>,
     started_at: &str,
 ) -> Result<String> {
     Ok(sqlx::query_scalar!(
-        "INSERT INTO scan_jobs (id, root_path, rebind_root_id, retry_of, state, started_at, updated_at) VALUES (lower(hex(randomblob(16))), ?, ?, ?, 'running', ?, ?) RETURNING id",
+        "INSERT INTO scan_jobs (id, root_path, rebind_root_id, refresh_root_id, retry_of, state, started_at, updated_at) VALUES (lower(hex(randomblob(16))), ?, ?, ?, ?, 'running', ?, ?) RETURNING id",
         root_path,
         rebind_root_id,
+        refresh_root_id,
         retry_of,
         started_at,
         started_at,
@@ -150,7 +152,7 @@ pub(crate) async fn page(pool: &SqlitePool, request: &ScanJobPageRequest) -> Res
     let limit = i64::from(request.page_size) + 1;
     let mut rows = sqlx::query_as!(
         StoredJob,
-        "SELECT sequence, id, root_path, rebind_root_id, retry_of, state, cancel_requested, files_examined, started_at, updated_at, error_code FROM scan_jobs WHERE sequence <= ? ORDER BY sequence DESC LIMIT ?",
+        "SELECT sequence, id, root_path, rebind_root_id, refresh_root_id, retry_of, state, cancel_requested, files_examined, started_at, updated_at, error_code FROM scan_jobs WHERE sequence <= ? ORDER BY sequence DESC LIMIT ?",
         ceiling,
         limit,
     )
@@ -175,7 +177,7 @@ pub(crate) async fn activity(pool: &SqlitePool) -> Result<ScanActivity> {
     let mut snapshot = pool.begin().await?;
     let latest = sqlx::query_as!(
         StoredJob,
-        "SELECT sequence, id, root_path, rebind_root_id, retry_of, state, cancel_requested, files_examined, started_at, updated_at, error_code FROM scan_jobs ORDER BY sequence DESC LIMIT 1",
+        "SELECT sequence, id, root_path, rebind_root_id, refresh_root_id, retry_of, state, cancel_requested, files_examined, started_at, updated_at, error_code FROM scan_jobs ORDER BY sequence DESC LIMIT 1",
     )
     .fetch_optional(&mut *snapshot)
     .await?
@@ -208,7 +210,7 @@ pub(crate) async fn validate_history(pool: &SqlitePool) -> Result<()> {
 pub(crate) async fn find(pool: &SqlitePool, id: &str) -> Result<ScanJob> {
     sqlx::query_as!(
         StoredJob,
-        "SELECT sequence, id, root_path, rebind_root_id, retry_of, state, cancel_requested, files_examined, started_at, updated_at, error_code FROM scan_jobs WHERE id = ?",
+        "SELECT sequence, id, root_path, rebind_root_id, refresh_root_id, retry_of, state, cancel_requested, files_examined, started_at, updated_at, error_code FROM scan_jobs WHERE id = ?",
         id,
     )
     .fetch_optional(pool)
@@ -222,6 +224,7 @@ struct StoredJob {
     id: String,
     root_path: String,
     rebind_root_id: Option<String>,
+    refresh_root_id: Option<String>,
     retry_of: Option<String>,
     state: String,
     cancel_requested: i64,
@@ -244,6 +247,7 @@ impl TryFrom<StoredJob> for ScanJob {
             id: job.id,
             root_path: job.root_path,
             rebind_root_id: job.rebind_root_id,
+            refresh_root_id: job.refresh_root_id,
             retry_of: job.retry_of,
             state,
             cancel_requested: job.cancel_requested != 0,

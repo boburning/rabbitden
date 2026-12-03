@@ -68,6 +68,10 @@ export async function scanLibrary(rootPath: string): Promise<ScanReport> {
   return unwrapCommand(await commands.scanLibrary(rootPath));
 }
 
+export async function refreshRoot(rootId: string): Promise<ScanReport> {
+  return unwrapCommand(await commands.refreshRoot(rootId));
+}
+
 export async function getScanActivity(): Promise<ScanActivity> {
   return unwrapCommand(await commands.getScanActivity());
 }
