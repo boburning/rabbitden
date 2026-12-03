@@ -141,9 +141,9 @@ async fn plan(
 }
 
 async fn capture(source: &Path, temporary_parent: PathBuf) -> Result<(StagedOutput, [u8; 32])> {
+    verify_backup_container(source).await?;
     let path = source.to_path_buf();
-    tokio::task::spawn_blocking(move || {
-        verify_backup_container(&path)?;
+    let captured = tokio::task::spawn_blocking(move || {
         let staged = StagedOutput::new(&temporary_parent)?;
         let mut source = retained_identity(&path)?;
         let input = source.as_file_mut();
@@ -180,11 +180,12 @@ async fn capture(source: &Path, temporary_parent: PathBuf) -> Result<(StagedOutp
         {
             return Err(Error::WorkspaceRestoreChanged);
         }
-        verify_backup_container(&path)?;
         Ok((staged, hash.finalize().into()))
     })
     .await
-    .map_err(|error| file_error(source, io::Error::other(error)))?
+    .map_err(|error| file_error(source, io::Error::other(error)))??;
+    verify_backup_container(source).await?;
+    Ok(captured)
 }
 
 impl Destination {
