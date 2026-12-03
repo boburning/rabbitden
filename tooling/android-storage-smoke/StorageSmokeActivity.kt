@@ -4,6 +4,7 @@ package io.github.boburning.rabbitden.storagesmoke
 import android.app.Activity
 import android.content.ContentResolver
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.database.Cursor
 import android.net.Uri
 import android.os.Bundle
@@ -31,6 +32,7 @@ private const val FIXTURE_AUTHORITY = "com.android.externalstorage.documents"
 private const val FIXTURE_TREE = "primary:Documents/RabbitDenFeasibility"
 private const val OUTPUT_TREE = "primary:Documents/RabbitDenOutputFeasibility"
 private val UNAVAILABLE_DOCUMENT_FLAGS = Document.FLAG_VIRTUAL_DOCUMENT or Document.FLAG_PARTIAL
+private val ENTRY_COLUMNS = arrayOf(Document.COLUMN_MIME_TYPE, Document.COLUMN_FLAGS, Document.COLUMN_SIZE)
 
 class StorageSmokeActivity : Activity() {
     private lateinit var status: TextView
@@ -64,6 +66,13 @@ class StorageSmokeActivity : Activity() {
         directory: Boolean,
         unavailableFlags: Int,
     ): String?
+    private external fun readByteDocumentSize(cursor: Cursor, directoryMime: String, unavailableFlags: Int): Long
+    private external fun canCreateFiles(
+        cursor: Cursor,
+        directoryMime: String,
+        unavailableFlags: Int,
+        createFlag: Int,
+    ): Boolean
 
     private data class ReviewedSource(val uri: Uri, val fingerprint: String)
     private data class SavedCopy(val tree: Uri, val document: Uri, val fingerprint: String)
@@ -269,6 +278,14 @@ class StorageSmokeActivity : Activity() {
 
     private fun copyVerified(source: ReviewedSource, tree: Uri): Boolean {
         val reviewedSize = source.fingerprint.substringBefore(' ').toLongOrNull() ?: return false
+        if (checkCallingOrSelfUriPermission(tree, WRITE) != PackageManager.PERMISSION_GRANTED) return false
+        val folder = DocumentsContract.buildDocumentUriUsingTree(tree, OUTPUT_TREE)
+        val allowsCreation = resolver.query(folder, ENTRY_COLUMNS, null, null, null)?.use { entry ->
+            entry.moveToFirst() && canCreateFiles(
+                entry, Document.MIME_TYPE_DIR, UNAVAILABLE_DOCUMENT_FLAGS, Document.FLAG_DIR_SUPPORTS_CREATE,
+            )
+        } ?: false
+        if (!allowsCreation) return false
         val staged = File.createTempFile("verified-copy-", ".tmp", app.cacheDir)
         try {
             val stagedFingerprint = resolver.openFileDescriptor(source.uri, "r")?.use { input ->
@@ -279,7 +296,6 @@ class StorageSmokeActivity : Activity() {
                 result
             }
             if (stagedFingerprint != source.fingerprint) return false
-            val folder = DocumentsContract.buildDocumentUriUsingTree(tree, OUTPUT_TREE)
             val destination = DocumentsContract.createDocument(resolver, folder, "text/plain", COPY_NAME)
                 ?: return false
             val copied = resolver.openFileDescriptor(destination, "rw")?.use { output ->
@@ -367,18 +383,14 @@ class StorageSmokeActivity : Activity() {
     private fun byteDocumentSize(document: Uri): Long? =
         resolver.query(
             document,
-            arrayOf(Document.COLUMN_SIZE, Document.COLUMN_MIME_TYPE, Document.COLUMN_FLAGS),
+            ENTRY_COLUMNS,
             null,
             null,
             null,
         )?.use { entry ->
             if (!entry.moveToFirst()) return@use null
-            val mime = entry.getString(1) ?: return@use null
-            if (mime == Document.MIME_TYPE_DIR || (entry.getInt(2) and UNAVAILABLE_DOCUMENT_FLAGS) != 0) {
-                return@use null
-            }
-            // Android uses null when a provider does not know the size.
-            if (entry.isNull(0)) -1L else entry.getLong(0).takeIf { it >= 0 }
+            // Rust returns -1 for an unknown size and a lower value for unavailable bytes.
+            readByteDocumentSize(entry, Document.MIME_TYPE_DIR, UNAVAILABLE_DOCUMENT_FLAGS).takeIf { it >= -1 }
         }
 
     private fun fixtureDocument(tree: Uri): DocumentReference? {
@@ -393,7 +405,7 @@ class StorageSmokeActivity : Activity() {
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(parent.tree, parent.id)
         val id = resolver.query(
             children,
-            arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE, Document.COLUMN_FLAGS),
+            ENTRY_COLUMNS + arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME),
             null,
             null,
             null,

@@ -2,7 +2,7 @@ use crate::{
     ScanIssue, ScanIssueCode,
     fingerprint::{FingerprintError, fingerprint_reader},
     paths::{open_no_follow, workspace_files},
-    storage::EntryKind,
+    storage::StorageEntry,
 };
 use cap_fs_ext::{FollowSymlinks, OpenOptionsFollowExt};
 use cap_std::fs::{Dir, OpenOptions};
@@ -230,13 +230,16 @@ fn scan_file(
     let opened = file
         .metadata()
         .map_err(|e| (ScanIssueCode::FileUnreadable, e))?;
-    if EntryKind::from(opened.file_type()) != EntryKind::ByteFile {
+    let StorageEntry::ByteFile {
+        declared_size: Some(declared_size),
+    } = StorageEntry::from(&opened)
+    else {
         return Err((
             ScanIssueCode::FileChanged,
             io::Error::other("Opened object is not a regular file"),
         ));
-    }
-    if opened.len() > JSON_MAX_EXACT_INTEGER {
+    };
+    if declared_size > JSON_MAX_EXACT_INTEGER {
         return Err((
             ScanIssueCode::SizeNotRepresentable,
             io::Error::other(
@@ -244,7 +247,7 @@ fn scan_file(
             ),
         ));
     }
-    let fingerprint = fingerprint_reader(&mut file, Some(opened.len()), || progress.check())
+    let fingerprint = fingerprint_reader(&mut file, Some(declared_size), || progress.check())
         .map_err(|error| match error {
             FingerprintError::Cancelled(error) => (ScanIssueCode::ScanCancelled, error),
             FingerprintError::Io(error) => (ScanIssueCode::FileUnreadable, error),

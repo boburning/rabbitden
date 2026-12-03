@@ -9,7 +9,7 @@ use jni::{
 use rabbitden_core::{
     Library,
     fingerprint::{LocalFingerprint, fingerprint_copy, fingerprint_reader},
-    storage::{DocumentTree, EntryKind},
+    storage::{DocumentTree, StorageEntry},
 };
 use std::{
     fs::File,
@@ -120,17 +120,12 @@ pub unsafe extern "system" fn Java_io_github_boburning_rabbitden_storagesmoke_St
     directory: jboolean,
     unavailable_flags: jint,
 ) -> jstring {
-    let requested = if directory == 0 {
-        EntryKind::ByteFile
-    } else {
-        EntryKind::Directory
-    };
     select_document(
         &mut env,
         &cursor,
         &display_name,
         &directory_mime,
-        requested,
+        directory != 0,
         unavailable_flags,
     )
     .ok()
@@ -143,12 +138,12 @@ fn select_document<'local>(
     cursor: &JObject<'_>,
     expected_name: &JString<'_>,
     directory_mime: &JString<'_>,
-    requested: EntryKind,
+    directory: bool,
     unavailable_flags: jint,
 ) -> jni::errors::Result<Option<JString<'local>>> {
     let mut selected = None;
     while env.call_method(cursor, "moveToNext", "()Z", &[])?.z()? {
-        let name = cursor_string(env, cursor, 1)?;
+        let name = cursor_string(env, cursor, 4)?;
         let name = env.auto_local(name);
         if name.as_raw().is_null()
             || !env
@@ -162,30 +157,14 @@ fn select_document<'local>(
         {
             continue;
         }
-        let mime = cursor_string(env, cursor, 2)?;
-        let mime = env.auto_local(mime);
-        let flags = env
-            .call_method(cursor, "getInt", "(I)I", &[JValue::Int(3)])?
-            .i()?;
-        let kind = if mime.as_raw().is_null() || flags & unavailable_flags != 0 {
-            EntryKind::Other
-        } else if env
-            .call_method(
-                directory_mime,
-                "equals",
-                "(Ljava/lang/Object;)Z",
-                &[JValue::Object(&mime)],
-            )?
-            .z()?
-        {
-            EntryKind::Directory
-        } else {
-            EntryKind::ByteFile
-        };
-        if kind != requested {
+        let entry = provider_entry(env, cursor, directory_mime, unavailable_flags, 0)?;
+        if !matches!(
+            (directory, entry),
+            (true, StorageEntry::Directory { .. }) | (false, StorageEntry::ByteFile { .. })
+        ) {
             continue;
         }
-        let id = JString::from(cursor_string(env, cursor, 0)?);
+        let id = JString::from(cursor_string(env, cursor, 3)?);
         if selected.is_some()
             || id.as_raw().is_null()
             || env.call_method(&id, "isEmpty", "()Z", &[])?.z()?
@@ -196,6 +175,129 @@ fn select_document<'local>(
         selected = Some(id);
     }
     Ok(selected)
+}
+
+/// Check the selected document's provider metadata before Kotlin opens its byte stream.
+/// # Safety
+/// The JVM must supply valid JNI arguments and keep the positioned cursor open.
+#[allow(unsafe_code, reason = "JNI export for the private provider cursor")]
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_io_github_boburning_rabbitden_storagesmoke_StorageSmokeActivity_readByteDocumentSize(
+    mut env: JNIEnv<'_>,
+    _activity: JObject<'_>,
+    cursor: JObject<'_>,
+    directory_mime: JString<'_>,
+    unavailable_flags: jint,
+) -> jlong {
+    match provider_entry(&mut env, &cursor, &directory_mime, unavailable_flags, 0) {
+        Ok(StorageEntry::ByteFile { declared_size }) => {
+            declared_size.map_or(-1, |size| size as jlong)
+        }
+        _ => -2,
+    }
+}
+
+/// Check whether a provider directory advertises file creation.
+/// # Safety
+/// The JVM must supply valid JNI arguments and keep the positioned cursor open.
+#[allow(unsafe_code, reason = "JNI export for the private provider cursor")]
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_io_github_boburning_rabbitden_storagesmoke_StorageSmokeActivity_canCreateFiles(
+    mut env: JNIEnv<'_>,
+    _activity: JObject<'_>,
+    cursor: JObject<'_>,
+    directory_mime: JString<'_>,
+    unavailable_flags: jint,
+    create_flag: jint,
+) -> jboolean {
+    matches!(
+        provider_entry(
+            &mut env,
+            &cursor,
+            &directory_mime,
+            unavailable_flags,
+            create_flag
+        ),
+        Ok(StorageEntry::Directory {
+            can_create_file: true
+        })
+    )
+    .into()
+}
+
+// Kotlin uses the same first three columns for a tree cursor and a single document.
+fn provider_entry(
+    env: &mut JNIEnv<'_>,
+    cursor: &JObject<'_>,
+    directory_mime: &JString<'_>,
+    unavailable_flags: jint,
+    create_flag: jint,
+) -> jni::errors::Result<StorageEntry> {
+    let mime = cursor_string(env, cursor, 0)?;
+    let mime = env.auto_local(mime);
+    if mime.as_raw().is_null() || cursor_is_null(env, cursor, 1)? {
+        return Ok(StorageEntry::Other);
+    }
+    let flags = env
+        .call_method(cursor, "getInt", "(I)I", &[JValue::Int(1)])?
+        .i()?;
+    let directory = env
+        .call_method(
+            directory_mime,
+            "equals",
+            "(Ljava/lang/Object;)Z",
+            &[JValue::Object(&mime)],
+        )?
+        .z()?;
+    let size = if directory || cursor_is_null(env, cursor, 2)? {
+        None
+    } else {
+        Some(
+            env.call_method(cursor, "getLong", "(I)J", &[JValue::Int(2)])?
+                .j()?,
+        )
+    };
+    Ok(classify_entry(
+        directory,
+        flags & unavailable_flags != 0,
+        flags & create_flag != 0,
+        size,
+    ))
+}
+
+fn classify_entry(
+    directory: bool,
+    unavailable: bool,
+    creates_files: bool,
+    size: Option<jlong>,
+) -> StorageEntry {
+    if unavailable {
+        StorageEntry::Other
+    } else if directory {
+        StorageEntry::Directory {
+            can_create_file: creates_files,
+        }
+    } else if let Some(size) = size {
+        match u64::try_from(size) {
+            Ok(size) => StorageEntry::ByteFile {
+                declared_size: Some(size),
+            },
+            Err(_) => StorageEntry::Other,
+        }
+    } else {
+        StorageEntry::ByteFile {
+            declared_size: None,
+        }
+    }
+}
+
+fn cursor_is_null(
+    env: &mut JNIEnv<'_>,
+    cursor: &JObject<'_>,
+    column: jint,
+) -> jni::errors::Result<bool> {
+    env.call_method(cursor, "isNull", "(I)Z", &[JValue::Int(column)])?
+        .z()
 }
 
 fn cursor_string<'local>(
@@ -301,4 +403,47 @@ fn java_fingerprint(env: &JNIEnv<'_>, result: Option<LocalFingerprint>) -> jstri
                 .ok()
         })
         .map_or(ptr::null_mut(), JString::into_raw)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn provider_metadata_keeps_byte_access_and_output_creation_distinct() {
+        assert_eq!(
+            classify_entry(true, false, false, None),
+            StorageEntry::Directory {
+                can_create_file: false
+            }
+        );
+        assert_eq!(
+            classify_entry(true, false, true, None),
+            StorageEntry::Directory {
+                can_create_file: true
+            }
+        );
+        assert_eq!(
+            classify_entry(false, false, true, None),
+            StorageEntry::ByteFile {
+                declared_size: None
+            }
+        );
+        assert_eq!(
+            classify_entry(false, false, false, Some(0)),
+            StorageEntry::ByteFile {
+                declared_size: Some(0)
+            }
+        );
+        for directory in [false, true] {
+            assert_eq!(
+                classify_entry(directory, true, true, Some(0)),
+                StorageEntry::Other
+            );
+        }
+        assert_eq!(
+            classify_entry(false, false, false, Some(-1)),
+            StorageEntry::Other
+        );
+    }
 }

@@ -1,7 +1,7 @@
 //! Source references and entry kinds shared by local paths and document providers.
 
 use serde::Serialize;
-use std::fs::FileType;
+use std::fs::Metadata;
 
 /// An Android document tree's provider identity, without the device grant.
 #[derive(Serialize)]
@@ -24,20 +24,26 @@ impl<'a> DocumentTree<'a> {
     }
 }
 
-/// The access that an adapter can provide for an observed entry.
+/// Storage facts observed by an adapter within its access scope.
+/// The adapter still owns the handle or grant required for each operation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EntryKind {
-    Directory,
-    ByteFile,
+pub enum StorageEntry {
+    Directory { can_create_file: bool },
+    ByteFile { declared_size: Option<u64> },
     Other,
 }
 
-impl From<FileType> for EntryKind {
-    fn from(file_type: FileType) -> Self {
-        if file_type.is_dir() {
-            Self::Directory
-        } else if file_type.is_file() {
-            Self::ByteFile
+impl From<&Metadata> for StorageEntry {
+    fn from(metadata: &Metadata) -> Self {
+        if metadata.is_dir() {
+            // A desktop metadata read alone does not grant output access.
+            Self::Directory {
+                can_create_file: false,
+            }
+        } else if metadata.is_file() {
+            Self::ByteFile {
+                declared_size: Some(metadata.len()),
+            }
         } else {
             Self::Other
         }
