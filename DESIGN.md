@@ -93,7 +93,7 @@ The desktop shell has a navigation column, utility bar, and flexible work region
 
 The information banner distinguishes inventory from compatibility. Browser previews have a separate persistent environment banner and require an explicit action to show synthetic examples. Exiting samples discards those values; they are never written into the native database.
 
-The navigation exposes the implemented Library and one honest roadmap page. It does not create inactive destinations for the full planned product. Root folders are derived from the persisted snapshot.
+The navigation exposes Library, Recovery, and one roadmap page. Root folders come from the published inventory.
 
 ## Interaction and recovery
 
@@ -102,6 +102,7 @@ The navigation exposes the implemented Library and one honest roadmap page. It d
 - File buttons open an inline detail pane. At compact widths the pane follows the list and receives focus/scroll so the result is findable.
 - Search and availability filters update the displayed scope. Folder counts describe the selected folder; search-result counts describe the filtered rows.
 - Copy actions report success or provide a manual selection fallback. Source files are never modified by these controls.
+- Workspace Recovery uses native file and folder pickers. Its inline review shows the backup contents, destination, and any conflict before enabling restore.
 - The compact navigation drawer closes on Escape, traps focus while open, and restores focus afterward. Its close and scrim controls are labeled.
 
 ## Responsive behavior

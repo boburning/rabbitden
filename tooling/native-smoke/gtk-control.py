@@ -1,4 +1,4 @@
-"""Locate a visible control in the native GTK folder picker via AT-SPI."""
+"""Locate a visible control in a native GTK dialog via AT-SPI."""
 
 import sys
 
@@ -20,8 +20,8 @@ def find_visible(node, name):
     return None
 
 
-dialog = find_visible(Atspi.get_desktop(0), "Add a folder to RAbbitDen")
-control = find_visible(dialog, sys.argv[1]) if dialog else None
+dialog = find_visible(Atspi.get_desktop(0), sys.argv[1])
+control = find_visible(dialog, sys.argv[2]) if dialog else None
 if not control:
     sys.exit(2)
 rect = Atspi.Component.get_extents(control, Atspi.CoordType.SCREEN)

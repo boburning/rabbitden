@@ -139,6 +139,65 @@ fn registered_commands_scan_and_read_through_the_tauri_boundary() {
 }
 
 #[test]
+fn workspace_recovery_round_trips_through_registered_commands() {
+    let directory = tempfile::tempdir().unwrap();
+    let sources = directory.path().join("source");
+    let restored_dir = directory.path().join("restored");
+    let backup = directory.path().join("backup.sqlite3");
+    fs::create_dir(&sources).unwrap();
+    fs::create_dir(&restored_dir).unwrap();
+    fs::write(sources.join("synthetic.bin"), b"unchanged source").unwrap();
+    let first = application(directory.path().join("active/library.sqlite3"));
+    let window = WebviewWindowBuilder::new(&first, "main", Default::default())
+        .build()
+        .unwrap();
+    invoke(&window, "scan_library", json!({ "rootPath": sources })).unwrap();
+
+    let saved = invoke(
+        &window,
+        "create_workspace_backup",
+        json!({ "destination": backup }),
+    )
+    .unwrap();
+    assert_eq!(saved["files"], 1);
+    let destination = json!({ "kind": "directory", "path": restored_dir });
+    let review = invoke(
+        &window,
+        "preview_restore",
+        json!({ "backupPath": backup, "destination": destination }),
+    )
+    .unwrap();
+    assert_eq!(review["status"], "ready");
+    assert!(!restored_dir.join("library.sqlite3").exists());
+    let refusal = invoke(
+        &window,
+        "restore_workspace",
+        json!({ "backupPath": backup, "destination": destination, "fingerprint": "obsolete" }),
+    )
+    .unwrap_err();
+    assert_eq!(refusal["code"], "workspace_restore_changed");
+    let restored = invoke(
+        &window,
+        "restore_workspace",
+        json!({ "backupPath": backup, "destination": destination, "fingerprint": review["fingerprint"] }),
+    )
+    .unwrap();
+    assert_eq!(restored["status"], "restored");
+
+    let second = application(restored_dir.join("library.sqlite3"));
+    let reopened = WebviewWindowBuilder::new(&second, "main", Default::default())
+        .build()
+        .unwrap();
+    let original = invoke(&window, "get_library_overview", json!({})).unwrap();
+    let recovered = invoke(&reopened, "get_library_overview", json!({})).unwrap();
+    assert_eq!(original, recovered);
+    assert_eq!(
+        fs::read(sources.join("synthetic.bin")).unwrap(),
+        b"unchanged source"
+    );
+}
+
+#[test]
 fn storage_failure_is_structured_and_lazy_initialization_can_retry() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let blocker = directory.path().join("blocked");

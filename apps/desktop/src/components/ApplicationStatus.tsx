@@ -50,8 +50,8 @@ function ScanAction({
   );
 }
 
-/** Operation feedback stays available across routes, including retained scan warnings. */
-export function ApplicationStatus() {
+/** Active operations and retained scan warnings are available across routes. */
+export function ApplicationStatus({ showScanReport }: { showScanReport: boolean }) {
   const {
     client,
     data,
@@ -133,7 +133,7 @@ export function ApplicationStatus() {
           />
         </div>
       )}
-      {scanReport && (
+      {showScanReport && scanReport && (
         <ScanSummary
           key={`${client.id}:${scanReport.jobId}`}
           report={scanReport}

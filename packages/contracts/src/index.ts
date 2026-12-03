@@ -14,9 +14,6 @@ export type Capabilities = {
 	offlineProxy: boolean,
 };
 
-/**  Selects an application identity and its platform-local storage namespace. */
-export type Channel = "stable" | "preview";
-
 export type Compatibility = "not_checked";
 
 export type DiagnosticInventory = {
@@ -42,7 +39,7 @@ export type DiagnosticRuntime = {
 	version: string,
 	operatingSystem: string,
 	architecture: string,
-	channel: Channel | null,
+	channel: WorkspaceChannel | null,
 	capabilities: Capabilities,
 };
 
@@ -188,17 +185,20 @@ export type WorkspaceBackup = {
 	formatVersion: number,
 	schemaVersion: number,
 	createdAt: string,
-	sourceChannel: Channel | null,
+	sourceChannel: WorkspaceChannel | null,
 	sourcePlatform: string,
 	roots: number,
 	files: number,
 	scanAttempts: number,
 };
 
+/**  Selects an application identity and its platform-local storage namespace. */
+export type WorkspaceChannel = "stable" | "preview";
+
 export type WorkspaceRestorePlan = {
 	backup: WorkspaceBackup,
 	databasePath: string,
-	destinationChannel: Channel | null,
+	destinationChannel: WorkspaceChannel | null,
 	status: WorkspaceRestoreStatus,
 	fingerprint: string | null,
 };

@@ -27,6 +27,9 @@ export function App() {
         : 'Workspace';
     },
   });
+  const showScanReport = useRouterState({
+    select: ({ matches }) => !matches.some((match) => match.routeId === '/recovery'),
+  });
   const application = useApplicationController();
   const { client, exploreSamples, leaveSamples } = application;
   const native = client.environment === 'native';
@@ -120,7 +123,7 @@ export function App() {
               </div>
             )}
             <main ref={mainRef} id="main-content" className="main-content" tabIndex={-1}>
-              <ApplicationStatus />
+              <ApplicationStatus showScanReport={showScanReport} />
               <Outlet />
             </main>
             <footer className="workspace-footer">

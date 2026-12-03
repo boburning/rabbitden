@@ -1,12 +1,13 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main-library",
-  "description": "Local library inventory in the main RAbbitDen window. No shell, HTTP, or broad filesystem plugin access.",
+  "description": "Local library inventory and workspace recovery in the main RAbbitDen window. No shell, HTTP, or broad filesystem plugin access.",
   "windows": [
     "main"
   ],
   "permissions": [
     "core:default",
-    "dialog:allow-open"
+    "dialog:allow-open",
+    "dialog:allow-save"
   ]
 }

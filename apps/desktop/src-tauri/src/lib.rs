@@ -1,12 +1,12 @@
-#[cfg(feature = "desktop-runtime")]
-use rabbitden_core::Channel;
 use rabbitden_core::{
-    Capabilities, ErrorCode, Library, LibraryLocation, LibraryOverview, LibraryPage,
+    Capabilities, Channel, ErrorCode, Library, LibraryLocation, LibraryOverview, LibraryPage,
     LibraryPageRequest, ScanIssuePage, ScanIssuePageRequest, ScanJob, ScanReport, ScanUpdate,
-    capabilities,
+    WorkspaceBackup, WorkspaceRestorePlan, WorkspaceRestoreTarget, capabilities,
+    preview_workspace_restore, restore_workspace_backup,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
+use std::path::Path;
 use std::sync::Arc;
 #[cfg(any(feature = "desktop-runtime", all(test, feature = "bindings")))]
 use tauri::Manager;
@@ -191,6 +191,58 @@ fn get_capabilities() -> Capabilities {
     capabilities()
 }
 
+#[derive(Debug, Deserialize, Type)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum RestoreDestination {
+    Directory { path: String },
+    Channel { channel: Channel },
+}
+
+impl RestoreDestination {
+    fn target(&self) -> WorkspaceRestoreTarget<'_> {
+        match self {
+            Self::Directory { path } => WorkspaceRestoreTarget::Directory(Path::new(path)),
+            Self::Channel { channel } => WorkspaceRestoreTarget::Channel(*channel),
+        }
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn create_workspace_backup(
+    destination: String,
+    state: State<'_, AppState>,
+) -> Result<WorkspaceBackup, CommandError> {
+    state
+        .location
+        .backup_workspace(destination)
+        .await
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn preview_restore(
+    backup_path: String,
+    destination: RestoreDestination,
+) -> Result<WorkspaceRestorePlan, CommandError> {
+    preview_workspace_restore(backup_path, destination.target())
+        .await
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn restore_workspace(
+    backup_path: String,
+    destination: RestoreDestination,
+    fingerprint: String,
+) -> Result<WorkspaceRestorePlan, CommandError> {
+    restore_workspace_backup(backup_path, destination.target(), &fingerprint)
+        .await
+        .map_err(CommandError::inventory)
+}
+
 /// One command registry owns both native dispatch and generated IPC bindings.
 pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
     tauri_specta::Builder::new()
@@ -202,6 +254,9 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             get_scan_issues,
             cancel_scan,
             retry_scan,
+            create_workspace_backup,
+            preview_restore,
+            restore_workspace,
             get_capabilities
         ])
         .events(tauri_specta::collect_events![ScanProgressChanged])

@@ -53,7 +53,8 @@ button {
   cursor: pointer;
 }
 button:disabled,
-.scan-job-action[aria-disabled='true'] {
+.scan-job-action[aria-disabled='true'],
+.recovery-workspace button[aria-disabled='true'] {
   cursor: not-allowed;
   opacity: 0.46;
 }
@@ -506,6 +507,79 @@ button {
 .page-heading > .button {
   margin-top: 3px;
   flex-shrink: 0;
+}
+.recovery-workspace {
+  max-width: 54rem;
+}
+.recovery-section {
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.recovery-section + .recovery-section {
+  margin-top: 20px;
+}
+.recovery-section-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+}
+.recovery-section-heading h2 {
+  font-size: 18px;
+  font-weight: 600;
+}
+.recovery-section-heading p,
+.recovery-details p {
+  margin-top: 4px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.recovery-fields,
+.workspace-recovery-actions,
+.recovery-details,
+.recovery-feedback:not(:empty) {
+  margin-top: 16px;
+}
+.recovery-fields {
+  display: grid;
+  gap: 10px;
+}
+.recovery-field,
+.workspace-recovery-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.recovery-field label,
+.recovery-details dt {
+  font-size: 14px;
+  color: var(--muted);
+}
+.recovery-workspace code {
+  overflow-wrap: anywhere;
+}
+.recovery-feedback {
+  font-size: 14px;
+}
+.recovery-error {
+  color: var(--red);
+}
+.recovery-details {
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.recovery-details dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 8px 14px;
+}
+.recovery-details dd {
+  margin: 0;
+  min-width: 0;
 }
 .button {
   border: 1px solid transparent;

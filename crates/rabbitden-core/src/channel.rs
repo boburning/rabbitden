@@ -35,7 +35,7 @@ pub(crate) fn is_default_workspace_directory(selected: &same_file::Handle) -> Re
 /// Selects an application identity and its platform-local storage namespace.
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[serde(rename = "WorkspaceChannel", rename_all = "snake_case")]
 pub enum Channel {
     Stable,
     Preview,

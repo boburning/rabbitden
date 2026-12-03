@@ -1,5 +1,5 @@
 import { isTauri } from '@tauri-apps/api/core';
-import { open } from '@tauri-apps/plugin-dialog';
+import { open, save } from '@tauri-apps/plugin-dialog';
 import type {
   Capabilities,
   LibraryOverview,
@@ -11,7 +11,12 @@ import type {
   ScanReport,
   ScanUpdate,
 } from '@rabbitden/contracts';
-import { commands, events, type CommandError } from '@rabbitden/contracts/native';
+import {
+  commands,
+  events,
+  type CommandError,
+  type RestoreDestination,
+} from '@rabbitden/contracts/native';
 import { ApplicationError } from './errors';
 
 export const isDesktop = isTauri();
@@ -79,11 +84,24 @@ export async function watchScanUpdates(handler: (update: ScanUpdate | null) => v
   };
 }
 
-export async function chooseFolder(): Promise<string | null> {
+export async function chooseFolder(title = 'Add a folder to RAbbitDen'): Promise<string | null> {
   const result = await open({
     directory: true,
     multiple: false,
-    title: 'Add a folder to RAbbitDen',
+    title,
   });
   return typeof result === 'string' ? result : null;
 }
+
+export const workspaceRecovery = {
+  selectOutput: () =>
+    save({ title: 'Save workspace backup', defaultPath: 'rabbitden-backup.sqlite3' }),
+  selectArchive: () =>
+    open({ title: 'Choose workspace backup', multiple: false, directory: false }),
+  selectDirectory: () => chooseFolder('Choose a restore folder'),
+  backup: async (path: string) => unwrapCommand(await commands.createWorkspaceBackup(path)),
+  preview: async (archive: string, destination: RestoreDestination) =>
+    unwrapCommand(await commands.previewRestore(archive, destination)),
+  restore: async (archive: string, destination: RestoreDestination, fingerprint: string) =>
+    unwrapCommand(await commands.restoreWorkspace(archive, destination, fingerprint)),
+};
