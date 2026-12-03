@@ -34,7 +34,8 @@ pub use restore::{
 pub use store::{
     DesktopWatchRoot, Library, PreparedAndroidRaCheck, RaCaptureImport, RaGameIndexImport,
     RaGameOwner, RaGameOwnership, RaHashProbe, RaHashStatus, RaIdentification, RaIdentity,
-    RaIdentityState, RaListingMatch, RaObservation, RaOwnerState,
+    RaIdentityState, RaListingMatch, RaObservation, RaOwnerState, RaPatchReference,
+    RaSupportedFile, RaSupportedFileImport, RaSupportedFileSource, RaSupportedFiles,
 };
 pub use transfer::{
     PortableBinding, PortableCopy, PortableCopyPage, PortableLibrary, PortableRoot,

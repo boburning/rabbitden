@@ -26,6 +26,7 @@ mod ra_catalog;
 mod ra_game_index;
 mod ra_identity;
 mod ra_provider;
+mod ra_supported_files;
 mod watch_root;
 pub use ra_catalog::{RaCaptureImport, RaListingMatch};
 pub use ra_game_index::{RaGameIndexImport, RaGameOwner, RaGameOwnership, RaOwnerState};
@@ -33,6 +34,10 @@ pub use ra_identity::{
     RaHashProbe, RaHashStatus, RaIdentification, RaIdentity, RaIdentityState, RaObservation,
 };
 pub use ra_provider::PreparedAndroidRaCheck;
+pub use ra_supported_files::{
+    RaPatchReference, RaSupportedFile, RaSupportedFileImport, RaSupportedFileSource,
+    RaSupportedFiles,
+};
 pub use watch_root::DesktopWatchRoot;
 
 fn provider_document_key(document_id: &[u16]) -> Result<Vec<u8>> {
