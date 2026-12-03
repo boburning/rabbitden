@@ -6,6 +6,103 @@ use std::{
 use tempfile::TempDir;
 
 #[test]
+fn occupied_replacement_rejects_database_aliases_and_backup_sidecar_paths() {
+    let temp = TempDir::new().unwrap();
+    for directory in ["games", "owner", "alias"] {
+        fs::create_dir(temp.path().join(directory)).unwrap();
+    }
+    fs::write(temp.path().join("games/fixture.bin"), b"game fixture").unwrap();
+    let run = |arguments: &[&str], expected| {
+        let output = Command::new(env!("CARGO_BIN_EXE_raden"))
+            .current_dir(temp.path())
+            .args(["--data-dir", "source", "--json"])
+            .args(arguments)
+            .output()
+            .unwrap();
+        assert_eq!(
+            output.status.code(),
+            Some(expected),
+            "{arguments:?} {output:?}"
+        );
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    run(&["scan", "games"], 0);
+    run(&["backup-workspace", "archive.sqlite3"], 0);
+    let keep = run(&["preview-restore", "archive.sqlite3", "owner"], 0);
+    run(
+        &[
+            "restore-workspace",
+            "archive.sqlite3",
+            "owner",
+            "--fingerprint",
+            keep["fingerprint"].as_str().unwrap(),
+        ],
+        0,
+    );
+    let preview = |incoming, destination, preserved| {
+        run(
+            &[
+                "preview-replace",
+                incoming,
+                destination,
+                "--preserved-backup",
+                preserved,
+            ],
+            1,
+        )
+    };
+    let database = temp.path().join("owner/library.sqlite3");
+    let alias = temp.path().join("alias/library.sqlite3");
+    let old_bytes = fs::read(&database).unwrap();
+    fs::hard_link(&database, &alias).unwrap();
+    let blocked = preview("archive.sqlite3", "alias", "archive.sqlite3");
+    assert!(
+        blocked["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("is linked")
+    );
+    assert_eq!(fs::read(&database).unwrap(), old_bytes);
+    assert!(!temp.path().join("alias/library.sqlite3-wal").exists());
+    fs::remove_file(alias).unwrap();
+
+    let archive = fs::read(temp.path().join("archive.sqlite3")).unwrap();
+    let sidecar = temp.path().join("owner/library.sqlite3-shm");
+    fs::write(&sidecar, &archive).unwrap();
+    for (incoming, preserved) in [
+        ("archive.sqlite3", "owner/library.sqlite3-shm"),
+        ("owner/library.sqlite3-shm", "archive.sqlite3"),
+    ] {
+        let error = preview(incoming, "owner", preserved);
+        assert!(
+            error["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("sidecar paths")
+        );
+        assert_eq!(fs::read(&sidecar).unwrap(), archive);
+    }
+    fs::remove_file(sidecar).unwrap();
+
+    let unrelated = temp.path().join("other");
+    fs::write(&unrelated, b"unrelated file").unwrap();
+    fs::hard_link(
+        &unrelated,
+        temp.path().join("owner/library.sqlite3-journal"),
+    )
+    .unwrap();
+    let blocked = preview("archive.sqlite3", "owner", "archive.sqlite3");
+    assert!(
+        blocked["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("is linked")
+    );
+    assert_eq!(fs::read(unrelated).unwrap(), b"unrelated file");
+    assert_eq!(fs::read(database).unwrap(), old_bytes);
+}
+
+#[test]
 fn occupied_replacement_requires_a_current_review_and_preserves_both_backups() {
     let temp = TempDir::new().unwrap();
     let incoming_games = temp.path().join("incoming-games");

@@ -54,10 +54,10 @@ impl From<ChannelArgument> for Channel {
 
 #[derive(Args)]
 struct RestoreDestination {
-    /// Existing directory for a separate workspace.
+    /// Existing directory for the selected workspace.
     #[arg(required_unless_present = "to_channel")]
     directory: Option<PathBuf>,
-    /// Restore into the default storage of this channel if it is unused.
+    /// Select the default storage of this channel.
     #[arg(long, value_enum, conflicts_with_all = ["directory", "channel", "data_dir"])]
     to_channel: Option<ChannelArgument>,
 }

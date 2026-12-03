@@ -69,6 +69,22 @@ async fn occupied_replacement_rejects_noninventory_changes_and_preserves_live_re
 
     let preserved = temp.path().join("current-destination.sqlite3");
     location.backup_workspace(&preserved).await.unwrap();
+    let unfinished = temp.path().join("unfinished.sqlite3");
+    fs::copy(&source, &unfinished).unwrap();
+    let mut archive =
+        SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&unfinished))
+            .await
+            .unwrap();
+    sqlx::query("UPDATE scan_jobs SET state = 'running', scan_id = NULL WHERE id = ?")
+        .bind(&new.job_id)
+        .execute(&mut archive)
+        .await
+        .unwrap();
+    archive.close().await.unwrap();
+    let error = preview_workspace_replacement(&unfinished, &preserved, target)
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("unfinished scans"), "{error}");
     let review = preview_workspace_replacement(&source, &preserved, target)
         .await
         .unwrap();

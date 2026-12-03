@@ -7,7 +7,7 @@ use crate::{
     Channel, Error, InventoryDifferenceCounts, Result, WorkspaceBackup,
     WorkspaceInventoryComparison, WorkspaceRestoreStatus,
     backup::{StagedOutput, connect, file_error, inspect_workspace_backup},
-    paths::try_claim_scan,
+    paths::{has_workspace_sidecar_suffix, try_claim_scan, workspace_files},
     schema::{inspect_workspace, open_read_only},
 };
 use serde::Serialize;
@@ -16,6 +16,7 @@ use sqlx::{AssertSqlSafe, SqliteConnection, sqlite::SqliteConnectOptions};
 use std::{
     fs,
     hash::{DefaultHasher, Hash, Hasher},
+    io,
     path::Path,
     time::{Duration, SystemTime},
 };
@@ -61,8 +62,24 @@ struct Archive {
 }
 
 impl Archive {
-    async fn read(requested: &Path) -> Result<Self> {
+    async fn read(requested: &Path, destination: &Path) -> Result<Self> {
+        const PATH_CONFLICT: &str =
+            "Select backup files outside workspace database and sidecar paths";
         let source = canonicalize(requested)?;
+        if source == destination || has_workspace_sidecar_suffix(&source) {
+            return Err(unavailable(PATH_CONFLICT));
+        }
+        let source_identity = workspace_file_identity(&source)?;
+        for companion in workspace_files(destination) {
+            match workspace_file_identity(&companion) {
+                Ok(identity) if identity == source_identity => {
+                    return Err(unavailable(PATH_CONFLICT));
+                }
+                Ok(_) => (),
+                Err(Error::Io { source, .. }) if source.kind() == io::ErrorKind::NotFound => (),
+                Err(error) => return Err(error),
+            }
+        }
         let original_stamp = archive_stamp(&source)?;
         let (staged, digest) = capture(&source, std::env::temp_dir()).await?;
         verify_staged_rollback_header(staged.path())?;
@@ -110,8 +127,9 @@ pub async fn preview_workspace_replacement(
 ) -> Result<WorkspaceReplacementReview> {
     let destination = occupied_destination(target)?;
     let identity = workspace_file_identity(&destination.database)?;
-    let incoming = Archive::read(incoming.as_ref()).await?;
-    let preserved = Archive::read(preserved.as_ref()).await?;
+    let incoming = Archive::read(incoming.as_ref(), &destination.database).await?;
+    let preserved = Archive::read(preserved.as_ref(), &destination.database).await?;
+    require_unlinked_files(&destination.database)?;
     let reader = open_read_only(&destination.database).await?;
     let result = async {
         let mut read = reader.begin().await?;
@@ -125,6 +143,7 @@ pub async fn preview_workspace_replacement(
     reader.close().await;
     let (inventory_comparison, pending_copy_comparison) = result?;
     destination.verify(target, false)?;
+    require_unlinked_files(&destination.database)?;
     if workspace_file_identity(&destination.database)? != identity {
         return Err(Error::WorkspaceRestoreChanged);
     }
@@ -150,12 +169,13 @@ pub async fn replace_workspace(
 ) -> Result<WorkspaceReplacementReceipt> {
     let destination = occupied_destination(target)?;
     let identity = workspace_file_identity(&destination.database)?;
-    let incoming = Archive::read(incoming.as_ref()).await?;
-    let preserved = Archive::read(preserved.as_ref()).await?;
+    let incoming = Archive::read(incoming.as_ref(), &destination.database).await?;
+    let preserved = Archive::read(preserved.as_ref(), &destination.database).await?;
     if fingerprint(&destination, &identity, &incoming, &preserved)? != reviewed_fingerprint {
         return Err(Error::WorkspaceRestoreChanged);
     }
     let _scan_lock = try_claim_scan(&destination.database)?.ok_or(Error::ScanInProgress)?;
+    require_unlinked_files(&destination.database)?;
     let workspace = connect(
         SqliteConnectOptions::new()
             .filename(&destination.database)
@@ -167,6 +187,7 @@ pub async fn replace_workspace(
         attach_and_confirm(&mut write, &destination, &incoming, &preserved).await?;
         let revision = replace_state(&mut write).await?;
         destination.verify(target, false)?;
+        require_unlinked_files(&destination.database)?;
         if workspace_file_identity(&destination.database)? != identity {
             return Err(Error::WorkspaceRestoreChanged);
         }
@@ -192,7 +213,40 @@ fn occupied_destination(target: WorkspaceRestoreTarget<'_>) -> Result<Destinatio
             "Select an occupied workspace with a regular database file",
         ));
     }
+    require_unlinked_files(&destination.database)?;
     Ok(destination)
+}
+
+fn require_unlinked_files(database: &Path) -> Result<()> {
+    for path in workspace_files(database) {
+        let metadata = match fs::symlink_metadata(&path) {
+            Ok(metadata) => metadata,
+            Err(error) if path != database && error.kind() == io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(file_error(&path, error)),
+        };
+        if !metadata.is_file() || !has_one_link(&path, &metadata)? {
+            return Err(unavailable(
+                "The workspace database or a sidecar is linked or is not a regular file",
+            ));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn has_one_link(_path: &Path, metadata: &fs::Metadata) -> Result<bool> {
+    use std::os::unix::fs::MetadataExt;
+    // A separate file descriptor could release existing POSIX SQLite locks.
+    Ok(metadata.nlink() == 1)
+}
+
+#[cfg(windows)]
+fn has_one_link(path: &Path, _metadata: &fs::Metadata) -> Result<bool> {
+    use cap_fs_ext::MetadataExt;
+    let metadata = crate::paths::open_no_follow(path)
+        .and_then(|file| cap_std::fs::Metadata::from_file(&file))
+        .map_err(|error| file_error(path, error))?;
+    Ok(metadata.nlink() == 1)
 }
 
 fn fingerprint(
@@ -250,6 +304,23 @@ async fn attach_and_confirm(
         .bind(path_text(preserved.staged.path())?)
         .execute(&mut *connection)
         .await?;
+    sqlx::query("ATTACH DATABASE ? AS incoming")
+        .bind(path_text(incoming.staged.path())?)
+        .execute(&mut *connection)
+        .await?;
+    let unfinished: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM incoming.scan_jobs WHERE state = 'running')
+             OR EXISTS (SELECT 1 FROM incoming.scan_staged_files)
+             OR EXISTS (SELECT 1 FROM preserved.scan_jobs WHERE state = 'running')
+             OR EXISTS (SELECT 1 FROM preserved.scan_staged_files)",
+    )
+    .fetch_one(&mut *connection)
+    .await?;
+    if unfinished {
+        return Err(unavailable(
+            "A backup contains unfinished scans. Save a new workspace backup for replacement",
+        ));
+    }
     for table in CONTENT_TABLES
         .iter()
         .copied()
@@ -261,10 +332,6 @@ async fn attach_and_confirm(
             ));
         }
     }
-    sqlx::query("ATTACH DATABASE ? AS incoming")
-        .bind(path_text(incoming.staged.path())?)
-        .execute(connection)
-        .await?;
     Ok(())
 }
 
