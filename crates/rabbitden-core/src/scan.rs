@@ -79,6 +79,7 @@ impl Operation {
         target: ScanTarget,
         retry_of: Option<String>,
     ) -> Result<ScanReport> {
+        let _lock = try_claim_scan(&self.database_path)?.ok_or(Error::ScanInProgress)?;
         let (requested, root_to_rebind, root_to_refresh) = match target {
             ScanTarget::Path(path) => (path, None, None),
             ScanTarget::Rebind {
@@ -96,6 +97,13 @@ impl Operation {
                 (PathBuf::from(stored), None, Some(root_id))
             }
         };
+        if let (Some(root_id), Some(prior)) = (
+            root_to_rebind.as_deref().or(root_to_refresh.as_deref()),
+            retry_of.as_deref(),
+        ) && jobs::has_later_rebind(&self.pool, root_id, prior).await?
+        {
+            return Err(Error::RootBindingChanged);
+        }
         let root = fs::canonicalize(&requested).map_err(|source| Error::Io {
             path: requested.clone(),
             source,
@@ -136,18 +144,7 @@ impl Operation {
                     }
                 }
             })?;
-        let _lock = try_claim_scan(&self.database_path)?.ok_or(Error::ScanInProgress)?;
-        if let (Some(root_id), Some(prior)) = (
-            root_to_rebind.as_deref().or(root_to_refresh.as_deref()),
-            retry_of.as_deref(),
-        ) && jobs::has_later_rebind(&self.pool, root_id, prior).await?
-        {
-            return Err(Error::RootBindingChanged);
-        }
-        if let Some(root_id) = &root_to_refresh {
-            if self.registered_path(root_id).await? != root_path {
-                return Err(Error::RootBindingChanged);
-            }
+        if root_to_refresh.is_some() {
             verify_refresh_path(&root)?;
         }
         jobs::recover(&self.pool).await?;

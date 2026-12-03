@@ -140,6 +140,7 @@ fn saved_root_retries_refuse_a_superseded_binding() {
     let retried = run(&["retry-scan", "fixture-interrupted-refresh"], 0);
     assert_eq!(retried["rootId"], root);
     assert_eq!(retried["filesUnchanged"], 1);
+    #[cfg(unix)]
     let published = run(&["library"], 0);
     fs::rename(&games, &moved).unwrap();
     #[cfg(unix)]
@@ -157,6 +158,8 @@ fn saved_root_retries_refuse_a_superseded_binding() {
         run(&["rebind", root, moved.to_str().unwrap()], 0)["rootId"],
         root
     );
+    let refused = run(&["retry-scan", "fixture-interrupted-rebind"], 1);
+    assert_eq!(refused["error"]["code"], "root_binding_changed");
     fs::create_dir(&games).unwrap();
     fs::write(games.join("new.bin"), b"unrelated").unwrap();
     let rebound = run(&["library"], 0);
