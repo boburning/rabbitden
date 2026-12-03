@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO ra_account_selection (singleton, account_ulid) VALUES (1, ?)\n             ON CONFLICT(singleton) DO UPDATE SET account_ulid = excluded.account_ulid",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "6cb156742dc14becd08563ed18e26386ac6da15fd276bbefc9467cefc8c3bd98"
+}

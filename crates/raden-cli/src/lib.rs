@@ -102,6 +102,16 @@ enum LaunchModeChoice {
     Clear,
 }
 
+#[derive(Subcommand)]
+enum RaAccountCommand {
+    /// Show the locally selected RetroAchievements profile.
+    Show,
+    /// Choose a saved profile by its stable RetroAchievements account ULID.
+    Select { account_ulid: String },
+    /// Clear the local account choice.
+    Clear,
+}
+
 impl From<LaunchModeChoice> for Option<PlayMode> {
     fn from(choice: LaunchModeChoice) -> Self {
         match choice {
@@ -153,10 +163,25 @@ enum Command {
     RefreshRaAccountProfile { identifier: String },
     /// Read a saved RetroAchievements profile by its stable account ULID.
     RaAccountProfile { account_ulid: String },
+    /// Choose which saved profile RADen uses for progress.
+    RaAccount {
+        #[command(subcommand)]
+        command: RaAccountCommand,
+    },
     /// Refresh RetroAchievements progress and the highest game award for one account and game.
-    RefreshRaGameProgress { account_ulid: String, game_id: u32 },
+    RefreshRaGameProgress {
+        game_id: u32,
+        /// Use this account ULID instead of the local account selection.
+        #[arg(long, value_name = "ULID")]
+        account: Option<String>,
+    },
     /// Show saved RetroAchievements progress for one account and game.
-    RaGameProgress { account_ulid: String, game_id: u32 },
+    RaGameProgress {
+        game_id: u32,
+        /// Use this account ULID instead of the local account selection.
+        #[arg(long, value_name = "ULID")]
+        account: Option<String>,
+    },
     /// Show the saved launch mode preference.
     LaunchMode {
         /// Use this RetroAchievements game ID to check for an override.
@@ -384,6 +409,7 @@ pub fn main_entry() -> ExitCode {
                     || argument == "ra-account-profile"
                     || argument == "refresh-ra-game-progress"
                     || argument == "ra-game-progress"
+                    || argument == "ra-account"
             }) {
                 // Clap's normal diagnostic includes unexpected arguments verbatim.
                 eprintln!("Invalid credential command. Use raden --help for syntax.");
@@ -626,13 +652,13 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Some(channel) => LibraryLocation::Channel(channel),
         None => LibraryLocation::Explicit(database),
     };
-    if let Command::RefreshRaGameProgress {
-        account_ulid,
-        game_id,
-    } = &args.command
-    {
+    if let Command::RefreshRaGameProgress { game_id, account } = &args.command {
+        let account = match account {
+            Some(account) => account.clone(),
+            None => require_selected_account(&location.open().await?).await?,
+        };
         let progress = location
-            .refresh_ra_account_game_progress(account_ulid, *game_id)
+            .refresh_ra_account_game_progress(&account, *game_id)
             .await?;
         return game_progress_output(Some(progress), args.json);
     }
@@ -740,17 +766,33 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             library.import_ra_supported_files(capture).await?,
             args.json,
         ),
-        Command::RaGameProgress {
-            account_ulid,
-            game_id,
-        } => game_progress_output(
-            library
-                .ra_account_game_progress(&account_ulid, game_id)
-                .await?,
-            args.json,
-        ),
+        Command::RaGameProgress { game_id, account } => {
+            let progress = match account {
+                Some(account) => library.ra_account_game_progress(&account, game_id).await?,
+                None => library.selected_ra_account_game_progress(game_id).await?,
+            };
+            game_progress_output(progress, args.json)
+        }
         Command::RaAccountProfile { account_ulid } => {
             profile_output(library.ra_account_profile(&account_ulid).await?, args.json)
+        }
+        Command::RaAccount { command } => {
+            let profile = match command {
+                RaAccountCommand::Show => library.selected_ra_account().await?,
+                RaAccountCommand::Select { account_ulid } => {
+                    library.select_ra_account(Some(&account_ulid)).await?
+                }
+                RaAccountCommand::Clear => library.select_ra_account(None).await?,
+            };
+            if !args.json {
+                if profile.is_some() {
+                    println!("Selected RetroAchievements account for progress");
+                } else {
+                    println!("No RetroAchievements account selected for progress.");
+                    return Ok(0);
+                }
+            }
+            profile_output(profile, args.json)
         }
         Command::LaunchMode { game_id } => {
             launch_mode_output(library.launch_mode_preference(game_id).await?, args.json)
@@ -1004,6 +1046,18 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         | Command::PreviewUndoReplacement { .. }
         | Command::UndoReplacement { .. } => unreachable!("recovery commands use explicit paths"),
     }
+}
+
+async fn require_selected_account(
+    library: &rabbitden_core::Library,
+) -> rabbitden_core::Result<String> {
+    library
+        .selected_ra_account()
+        .await?
+        .map(|profile| profile.account_ulid)
+        .ok_or(Error::InvalidRaAccountIdentifier(
+            "Choose a saved profile with raden ra-account select, or pass --account",
+        ))
 }
 
 fn launch_mode_output(preference: LaunchModePreference, json: bool) -> rabbitden_core::Result<u8> {

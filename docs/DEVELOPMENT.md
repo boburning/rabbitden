@@ -267,11 +267,13 @@ The stable and preview channels have separate credential slots. An explicit work
 
 `raden ra-account-profile <account-ulid>` reads the saved name, separate Hardcore and Casual point totals, rank tracking status, and response provenance without a network or key. A profile fetched with a Web API key does not establish that the key belongs to the requested account, that the user is signed in to an emulator, or that earning is available. The saved profile includes the local request time. Full workspace backups retain profile data. The OS credential stays outside the backup.
 
+After you save a profile, use `raden ra-account select <account-ulid>` to choose it for progress commands in this workspace. `raden ra-account show` displays that profile offline. `raden ra-account clear` clears the choice. Saved profiles and progress remain available. A full workspace backup includes the selection. Runtime sign-in and credential access require separate evidence on each device.
+
 ### Read progress for one RetroAchievements game
 
-`raden refresh-ra-game-progress <account-ulid> <game-id>` uses the saved Web API key to request progress for one account and game. RADen saves the published achievement count, total unlocks, and Hardcore unlocks that RetroAchievements reports. It also saves the highest game award and the time RetroAchievements granted it, if present. A Beaten award keeps its reported Casual or Hardcore mode. RADen uses the reported award for Completion and Mastery. The 256 KiB response limit includes any achievement details returned by the API. RADen saves the summary and its source details.
+`raden refresh-ra-game-progress <game-id>` uses the saved Web API key to request progress for the selected account and game. RADen saves the published achievement count, total unlocks, and Hardcore unlocks that RetroAchievements reports. It also saves the highest game award and the time RetroAchievements granted it, if present. A Beaten award keeps its reported Casual or Hardcore mode. RADen uses the reported award for Completion and Mastery. The 256 KiB response limit includes any achievement details returned by the API. RADen saves the summary and its source details.
 
-`raden ra-game-progress <account-ulid> <game-id>` shows the saved progress offline. If a refresh fails, the previous record remains available. Emulator sign-in, loaded achievement sets, and earning eligibility require separate evidence. Full workspace backups include the saved progress. Credentials stay in the OS store. [User Game Progress API](https://api-docs.retroachievements.org/v1/get-game-info-and-user-progress.html)
+`raden ra-game-progress <game-id>` shows the saved progress offline. Pass `--account <account-ulid>` to either command to use another account for that request. If a refresh fails, the previous record remains available. Emulator sign-in, loaded achievement sets, and earning eligibility require separate evidence. Full workspace backups include the saved progress. Credentials stay in the OS store. [User Game Progress API](https://api-docs.retroachievements.org/v1/get-game-info-and-user-progress.html)
 
 ### Remember a launch mode
 
