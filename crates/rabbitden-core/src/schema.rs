@@ -3,7 +3,7 @@ use sqlx::{
     Connection, SqliteConnection, SqlitePool,
     sqlite::{SqliteConnectOptions, SqlitePoolOptions},
 };
-use std::{fs, path::Path, time::Duration};
+use std::{fs, io, path::Path, time::Duration};
 
 pub(crate) static MIGRATIONS: sqlx::migrate::Migrator = sqlx::migrate!();
 pub(crate) const BACKUP_APPLICATION_ID: i32 = i32::from_be_bytes(*b"RABK");
@@ -12,10 +12,22 @@ const SQLITE_READONLY_ROLLBACK: &str = "776";
 type SchemaObject = (String, String, String, String);
 
 pub(crate) async fn open_read_only(path: &Path) -> Result<SqlitePool> {
+    require_database_file(path)?;
     Ok(SqlitePoolOptions::new()
         .max_connections(1)
         .connect_with(inspection_options(path).read_only(true))
         .await?)
+}
+
+pub(crate) fn require_database_file(path: &Path) -> Result<()> {
+    let io_error = |source| Error::Io {
+        path: path.to_path_buf(),
+        source,
+    };
+    if !fs::symlink_metadata(path).map_err(io_error)?.is_file() {
+        return Err(io_error(io::Error::other("Select a regular database file")));
+    }
+    Ok(())
 }
 
 pub(crate) async fn application_id(connection: &mut SqliteConnection) -> Result<i32> {

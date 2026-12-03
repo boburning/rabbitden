@@ -5,7 +5,7 @@ use crate::{
     paths::{has_workspace_sidecar_suffix, open_no_follow, with_suffix},
     schema::{
         BACKUP_APPLICATION_ID, MIGRATIONS, application_id, applied_version, open_read_only,
-        schema_objects,
+        require_database_file, schema_objects,
     },
 };
 use sqlx::{
@@ -97,12 +97,7 @@ pub async fn inspect_workspace_backup(path: impl AsRef<Path>) -> Result<Workspac
 }
 
 pub(crate) async fn verify_backup_container(path: &Path) -> Result<()> {
-    let metadata = fs::symlink_metadata(path).map_err(|error| file_error(path, error))?;
-    if !metadata.is_file() {
-        return Err(Error::InvalidWorkspaceBackup(
-            "Select a regular database file",
-        ));
-    }
+    require_database_file(path)?;
     for suffix in ["-journal", "-wal", "-shm"] {
         let sidecar = with_suffix(path, suffix);
         match fs::symlink_metadata(&sidecar) {
@@ -130,7 +125,7 @@ pub(crate) async fn verify_backup_container(path: &Path) -> Result<()> {
     result?;
 
     // The immutable connection does not report the on-disk journal format.
-    // Only an identified backup reaches a raw header read.
+    // Recheck the marker in the header used to decide if this file is standalone.
     let mut file = open_no_follow(path).map_err(|error| file_error(path, error))?;
     let mut header = [0; 72];
     file.read_exact(&mut header)

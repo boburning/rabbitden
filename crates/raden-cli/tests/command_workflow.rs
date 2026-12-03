@@ -341,6 +341,26 @@ fn workspace_backup_has_a_verified_receipt_and_keeps_existing_files() {
         1,
     );
     assert_eq!(not_backup["error"]["code"], "invalid_workspace_backup");
+
+    let invalid_workspace = temp.path().join("non-file workspace");
+    let database_directory = invalid_workspace.join("library.sqlite3");
+    fs::create_dir_all(&database_directory).unwrap();
+    let non_file = database_directory.to_str().unwrap();
+    for args in [
+        vec!["library"],
+        vec!["inspect-backup", non_file],
+        vec!["backup-workspace", absent_output.to_str().unwrap()],
+        vec!["diagnostics", "--include", "inventory"],
+    ] {
+        let error = run(&invalid_workspace, &args, 1);
+        assert_eq!(error["error"]["code"], "filesystem_error", "{args:?}");
+    }
+    assert!(!absent_output.exists());
+    assert!(
+        !invalid_workspace
+            .join("library.sqlite3-schema-lock")
+            .exists()
+    );
     assert_eq!(run(&data, &["library"], 0), previous);
     assert_eq!(fs::read(&fixture).unwrap(), b"test bytes");
 }
