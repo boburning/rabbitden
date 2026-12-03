@@ -66,7 +66,7 @@ Sources: [audit implementation map](research/prototype/AUDIT-IMPLEMENTATION.md),
 | ID | Capability to retain | Delivery and boundary |
 | --- | --- | --- |
 | PLAY-01 | Independent Casual/Hardcore progress viewing and remembered launch preference with per-game overrides. | I/P: ask once; recommend Hardcore for supported online use, keep Casual available, preserve imported choices, and distinguish observed session mode. |
-| PLAY-02 | Typed Beaten, Completed, and Mastered milestones with history and trophy showcase. | I/P: use official semantics/results; completion percentage alone cannot establish Beaten. |
+| PLAY-02 | Typed Beaten, Completed, and Mastered milestones with history and a showcase of game awards. | I/P: use official semantics/results; completion percentage alone cannot establish Beaten. |
 | PLAY-03 | Game workspace with Overview, Play plan, Achievements, Sets & Files, Progress, and Help; source-attributed contributor roles and official contributor handoff. | P: use current implemented surfaces rather than empty navigation to future features. |
 | PLAY-04 | Achievement inspector, earned/locked/missable/pinned filters, grid/list parity, notes, and checklists. | I/P: local planning never awards achievements. |
 | PLAY-05 | Personal finish goals; Active/Paused/Satisfied status; focused goals; Where I left off/My next step and wrap-up history. | P: personal status is independent of official milestones and detected location. |

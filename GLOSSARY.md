@@ -2,6 +2,8 @@
 
 Shared language for RAbbitDen and RetroAchievements. Official RetroAchievements names take precedence for the concepts RA defines.
 
+Definitions cover implemented features and accepted product concepts. [Product scope](docs/PRODUCT-SCOPE.md) and [implementation status](docs/IMPLEMENTATION-STATUS.md) own their requirements and delivery evidence.
+
 ## Language
 
 ### Games and achievement sets
@@ -104,13 +106,49 @@ A description of the player's current activity in a **Game**, derived from game 
 
 Sources: [Official glossary](https://docs.retroachievements.org/general/glossary.html), [FAQ](https://docs.retroachievements.org/general/faq.html), [How RA Works](https://docs.retroachievements.org/general/how-ra-works.html), and [Progression and Win Condition Guidelines](https://docs.retroachievements.org/guidelines/content/progression-and-win-condition-guidelines.html).
 
+### Library and workspace
+
+**Workspace**:
+RAbbitDen's local collection of library records, observations, and history. Its records are separate from the **Game files** and **Saves** they describe.
+
+**Library root**:
+A registered source under which RAbbitDen tracks **Local copies**, such as a desktop folder or an Android document tree.
+_Also called_: Library folder for a desktop source.
+
+**Storage binding**:
+The association between a **Library root** and its location on the current device. A rebind can change that location while preserving root and copy identities.
+
+**Library entry**:
+An inventory record of a file observed under a **Library root**. Pending imported copy identities do not become entries until their files are observed locally.
+
+**Scan attempt**:
+One execution of a scan of a **Library root**, with its own outcome and diagnostics. Retrying starts a new attempt.
+
+**Scan report**:
+A summary of the observations published by a **Scan attempt**, including whether the traversal was complete. A completed attempt can publish an incomplete report.
+
+**Portable library export**:
+A transferable record of desktop **Library root** and **Local copy** identities with relative paths. It excludes game bytes, device paths, and local scan observations, so importing it does not establish **Local availability**.
+
+**Workspace backup**:
+A recovery copy of a **Workspace**'s local records, including saved locations and history. It does not contain the game files, saves, or save states those records describe.
+
+**Workspace restore**:
+Recovery from a **Workspace backup** into an unused destination.
+_Distinguish from_: **Workspace replacement** at an occupied destination.
+
+**Workspace replacement**:
+Replacing an existing **Workspace**'s records with those from a reviewed **Workspace backup**, while preserving a matching backup of the destination. Undo applies only while the installed workspace and required backups still match that replacement.
+
+Sources: RAbbitDen's [scan workflow](docs/DEVELOPMENT.md#durable-scan-attempts), [Android storage boundary](docs/DEVELOPMENT.md#android-retained-storage-feasibility), [portable library transfer](docs/DEVELOPMENT.md#portable-desktop-library-export-and-binding), and [workspace recovery](docs/DEVELOPMENT.md#local-workspace-backup).
+
 ### Game files and compatibility
 
 **Game file**:
 A file containing game content, such as a ROM image or disc image. Its filename alone does not establish file integrity or **Readiness**.
 
 **Local copy**:
-A locally held instance of game content, distinct from its catalog **Game**.
+A particular instance of game content tracked by a **Workspace**, distinct from its catalog **Game**. Its identity can remain recorded when its files are missing or have not yet been observed locally.
 _Also called_: Copy, when its local scope is clear.
 
 **Prepared copy**:
@@ -121,6 +159,12 @@ The identifier calculated using RetroAchievements' rules for a **System**, which
 _Also called_: RetroAchievements hash or game hash in RA documentation.
 _Distinguish from_: A **File fingerprint**.
 
+**RA hash observation**:
+A saved calculation of a **Local copy**'s **RA hash** for a **System**, with evidence of the content and hashing method used. Changes to that content or method can require a fresh observation.
+
+**Source capture**:
+Information saved from an external source, together with its origin and capture time. It describes what that source reported then.
+
 **Supported Game Hashes**:
 The official game-page listing of supported **RA hashes**. An entry describes hash compatibility, not a downloadable game.
 
@@ -128,20 +172,42 @@ The official game-page listing of supported **RA hashes**. An entry describes ha
 The official API documentation name for a game's supported-file records, including **RA hashes** and related metadata.
 _Distinguish from_: The website's **Supported Game Hashes** label and the player's **Local copies**.
 
+**Listed compatibility**:
+A match between a usable **RA hash observation** and one captured **Supported Game Hashes** listing for the selected **System**. It is separate from identifying the **Indexed game** or establishing achievement-set support and **Readiness**.
+
+**Indexed game**:
+The **Game** associated with an **RA hash** by a captured RetroAchievements game index for a **System**. The association is separate from **Listed compatibility** and does not establish an exact **Achievement set**.
+_Also called_: Owning game in the identification workflow.
+
 **File fingerprint**:
-A digest of a file's bytes used for local identity and integrity checks. It does not establish **Achievement compatibility**.
+A digest of a file's bytes used to compare content and check integrity. It is separate from a **Local copy**'s identity and does not establish **Achievement compatibility**.
 
 **Local availability**:
-Whether RAbbitDen last observed a **Local copy** at its registered location.
+The last recorded presence or absence of a **Local copy** at its registered location. Imported copy identities have no established availability until their files are observed locally.
 _Distinguish from_: **Achievement compatibility** and **Readiness**.
 
 **Achievement compatibility**:
 Evidence that a **Local copy** matches supported game content for an **Achievement set**. Compatibility alone does not establish **Readiness**.
 
 **Readiness**:
-RAbbitDen's assessment of a selected **Local copy**, **Achievement set**, emulator, account, play mode, and **Save** against known play requirements. Unknown requirements remain unresolved.
+RAbbitDen's assessment of whether a selected **Local copy** can meet the known requirements for a **Play session**. It includes the requested **Achievement sets** and mode, emulator/build, **RetroAchievements account**, initialization, required support files, and applicable **Save** compatibility or conflicts, with unknown prerequisites kept explicit.
 
-Sources: [Game Identification](https://docs.retroachievements.org/developer-docs/game-identification.html), [the Supported Game Hashes page](https://retroachievements.org/game/1/hashes), [Supported Game Files API](https://api-docs.retroachievements.org/v1/get-game-hashes.html), and [RAbbitDen's readiness contract](docs/WORKFLOW-CONTRACTS.md#wf-03--player-counts-preferences-and-attributed-context).
+Sources: [Game Identification](https://docs.retroachievements.org/developer-docs/game-identification.html), [the Supported Game Hashes page](https://retroachievements.org/game/1/hashes), [Supported Game Files API](https://api-docs.retroachievements.org/v1/get-game-hashes.html), [All System Games and Hashes API](https://api-docs.retroachievements.org/v1/get-game-list.html), and RAbbitDen's [hash-matching workflow](docs/DEVELOPMENT.md#check-a-retroachievements-hash-offline) and [readiness contract](docs/WORKFLOW-CONTRACTS.md#wf-03--player-counts-preferences-and-attributed-context).
+
+### RetroAchievements accounts
+
+**RetroAchievements account**:
+A player's identity on RetroAchievements, maintained independently of their current username or display name.
+_Also called_: RA account.
+
+**User profile**:
+Information RetroAchievements reports for a **RetroAchievements account**, including the current display name and **Casual** and **Hardcore** point totals. A saved profile reflects its retrieval time and does not establish a signed-in **Play session** or identify the owner of the **Web API key** used to fetch it.
+_Repository wording_: Account profile.
+
+**Web API key**:
+A private credential used to request data from the RetroAchievements Web API. Saving the key locally does not establish that it is valid or that an emulator is signed in.
+
+Sources: [User Profile API](https://api-docs.retroachievements.org/v1/get-user-profile.html), [Web API access](https://api-docs.retroachievements.org/getting-started.html), and RAbbitDen's [account and session model](docs/INTEGRATIONS.md#account-and-session-model) and [profile workflow](docs/DEVELOPMENT.md#read-a-retroachievements-account-profile).
 
 ### Emulators and play sessions
 
@@ -156,6 +222,13 @@ _Distinguish from_: A standalone emulator application.
 
 **Play session**:
 A particular run of a **Game** in an emulator or standalone integration.
+
+**Requested sets**:
+The **Achievement sets** selected for a **Play session**, using account defaults and any explicit per-game overrides. A local selection does not establish that RetroAchievements saved the preference.
+
+**Loaded sets**:
+The **Achievement sets** reported as loaded by the runtime for a **Play session**.
+_Distinguish from_: **Requested sets**.
 
 **Requested mode**:
 The **Casual** or **Hardcore** mode chosen for a **Play session**.
@@ -175,7 +248,7 @@ _Existing wording_: Pending award in RAbbitDen's workflow contracts.
 An **Achievement unlock** reported by RetroAchievements for the relevant account and mode.
 _Distinguish from_: A local observation, pending record, or personal checklist.
 
-Sources: [Official glossary](https://docs.retroachievements.org/general/glossary.html), [RAbbitDen's account and session model](docs/INTEGRATIONS.md#account-and-session-model), and [the companion observation contract](docs/WORKFLOW-CONTRACTS.md#wf-05--companion-and-native-capability-boundaries).
+Sources: [Official glossary](https://docs.retroachievements.org/general/glossary.html), [RAbbitDen's account and session model](docs/INTEGRATIONS.md#account-and-session-model), [set preferences](docs/WORKFLOW-CONTRACTS.md#wf-03--player-counts-preferences-and-attributed-context), and [the companion observation contract](docs/WORKFLOW-CONTRACTS.md#wf-05--companion-and-native-capability-boundaries).
 
 ### Saves, travel, and personal plans
 
@@ -185,9 +258,6 @@ _Distinguish from_: A **Save state** or **Workspace backup**.
 
 **Save state**:
 An emulator's snapshot of a running **Game**.
-
-**Workspace backup**:
-A recovery copy of RAbbitDen's local records. It is separate from backups of game files, saves, or save states.
 
 **Travel pack**:
 A group of selected **Games** and their preparation context for travel. Importing that context does not establish local **Readiness**.
@@ -214,9 +284,9 @@ _Distinguish from_: Official achievement progress and a published **Play guide**
 A shared, versioned selection of **Games** that people can pursue together.
 
 **Participation**:
-A player's private progress through a selected revision of a **Play-along collection**, with a link to their personal **Shelf**.
+A player's private progress through a selected revision of a **Play-along collection**. Its linked personal **Shelf** can be deleted and recreated without deleting that participation.
 
-Sources: RAbbitDen's [save continuity](docs/WORKFLOW-CONTRACTS.md#wf-02--optional-remote-library-and-save-continuity), [travel](docs/WORKFLOW-CONTRACTS.md#wf-06--travel-import-departure-and-return), and [guide and collection](docs/WORKFLOW-CONTRACTS.md#wf-07--guide-and-collection-adoption) contracts, plus [workspace recovery](docs/DEVELOPMENT.md#local-workspace-backup).
+Sources: RAbbitDen's [save continuity](docs/WORKFLOW-CONTRACTS.md#wf-02--optional-remote-library-and-save-continuity), [travel](docs/WORKFLOW-CONTRACTS.md#wf-06--travel-import-departure-and-return), and [guide and collection](docs/WORKFLOW-CONTRACTS.md#wf-07--guide-and-collection-adoption) contracts.
 
 ### Achievement development
 
