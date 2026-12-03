@@ -3284,6 +3284,7 @@ dependencies = [
  "windows-namespace-request-sys",
  "windows-native-keyring-store",
  "windows-sys 0.61.2",
+ "xps-rs",
  "zeroize",
  "zip",
 ]
@@ -5816,6 +5817,16 @@ dependencies = [
  "libc",
  "once_cell",
  "pkg-config",
+]
+
+[[package]]
+name = "xps-rs"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5616f2f218fc32b09e9ddabc74430eec68768b200e8e3c234c785c1767d76207"
+dependencies = [
+ "crc32fast",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

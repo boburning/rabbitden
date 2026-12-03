@@ -45,6 +45,7 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["time"] }
 specta = { workspace = true, optional = true }
 zeroize = { workspace = true, optional = true }
+xps-rs = { version = "=0.1.0", default-features = false }
 zip = { version = "=9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]

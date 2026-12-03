@@ -263,6 +263,9 @@ enum Command {
         /// Path for the new raw cartridge file.
         #[arg(long)]
         output: PathBuf,
+        /// Apply a local BPS patch before checking the prepared cartridge.
+        #[arg(long)]
+        bps_patch: Option<PathBuf>,
     },
     /// Match a saved RetroAchievements hash against the current imported catalog.
     RaIdentity {
@@ -992,15 +995,31 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             system_id,
             page_game_id,
             output,
+            bps_patch,
         } => {
-            let preparation = library
-                .prepare_ra_copy(&copy_id, system_id, page_game_id.get(), &output)
-                .await?;
+            let preparation = if let Some(patch) = bps_patch {
+                library
+                    .prepare_ra_copy_with_bps(
+                        &copy_id,
+                        system_id,
+                        page_game_id.get(),
+                        &output,
+                        &patch,
+                    )
+                    .await?
+            } else {
+                library
+                    .prepare_ra_copy(&copy_id, system_id, page_game_id.get(), &output)
+                    .await?
+            };
             if args.json {
                 emit_json(&preparation)?;
             } else {
                 match &preparation {
                     RaPreparation::CopyRejected { reason } => print_ra_probe(reason),
+                    RaPreparation::PatchRejected { reason } => {
+                        eprintln!("BPS patch rejected. {reason}")
+                    }
                     RaPreparation::ListingUnverified { ra_hash } => {
                         eprintln!("Hash {ra_hash} needs a unique match to the selected listing.");
                     }
@@ -1014,6 +1033,9 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                         println!("Prepared {}", copy.output.display());
                         println!("RetroAchievements hash {}", copy.ra_hash);
                         println!("Output SHA-256 {}", copy.output_sha256);
+                        if let Some(patch) = &copy.patch {
+                            println!("BPS patch SHA-256 {}", patch.patch_sha256);
+                        }
                         if let Some(error) = &copy.directory_sync_error {
                             eprintln!(
                                 "The output was created. The operating system could not sync its directory. {error}"
