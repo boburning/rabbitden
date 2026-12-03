@@ -163,7 +163,7 @@ Sources: [Official glossary](https://docs.retroachievements.org/general/glossary
 | **Achievement compatibility** | Evidence connecting the copy to supported content for an achievement set. |
 | **Readiness** | Whether the proposed play session meets its known requirements, including any unresolved prerequisites. |
 
-A listing or game-index match alone does not establish readiness. The [readiness contract](docs/WORKFLOW-CONTRACTS.md#wf-03--player-counts-preferences-and-attributed-context) defines the prerequisite and conflict checks.
+A listing or game-index match alone does not establish readiness. See the [readiness requirements](docs/PRODUCT-SCOPE.md#compatibility-preparation-and-launch) and [conflict checks](docs/WORKFLOW-CONTRACTS.md#wf-03--player-counts-preferences-and-attributed-context).
 
 **Prepared copy**:
 A separate **Game copy** produced by a reviewed preparation or patch operation. Its source copy remains intact.
