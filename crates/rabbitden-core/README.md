@@ -5,15 +5,16 @@ The framework-independent core currently implements a read-only filesystem inven
 ## Public API
 
 ```rust,ignore
-let database = rabbitden_core::default_data_dir()?.join("library.sqlite3");
-let library = rabbitden_core::Library::open(database).await?;
+let library = rabbitden_core::LibraryLocation::Channel(rabbitden_core::Channel::Stable)
+    .open()
+    .await?;
 let before = library.snapshot().await?;
 let report = library.scan("/path/to/games").await?;
 let after = library.snapshot().await?;
 let capabilities = rabbitden_core::capabilities();
 ```
 
-`Library` is cloneable. Clones share the SQLx pool and an in-process scan mutex. The default data directory is the operating system's local application-data directory plus `rabbitden`. A caller can choose another database path explicitly. `database_path()` returns the canonical path of the opened database.
+`Library` is cloneable. Clones share the SQLx pool and a lock for scans in the same process. Each channel has separate data, configuration, and cache paths under its application identifier. A caller can choose another database path explicitly. `database_path()` returns the canonical path of the opened database.
 
 `snapshot()` returns one consistent SQLite read transaction: roots, indexed entries, and the latest committed scan report. JSON models use camelCase; enums use snake_case. The TypeScript contract is generated from the Rust models, rather than maintained independently:
 

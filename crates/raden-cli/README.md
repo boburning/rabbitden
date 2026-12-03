@@ -12,7 +12,13 @@ cargo run -p raden-cli --bin raden -- doctor --json
 
 `scan` fingerprints regular files and persists the results. `library` reads the saved snapshot. `doctor` reports the database location and implemented capabilities without creating a data directory or database. Doctor does not prove that a native platform build works, that an emulator is installed, or that an existing database is healthy.
 
-`--data-dir /path/to/state` overrides the directory that contains `library.sqlite3`. The option and `--json` are global and can appear before or after the subcommand. The default is the shared core's platform application-data path, so CLI and desktop use the same local library.
+`--channel stable` and `--channel preview` select the same local libraries as their desktop builds. RADen defaults to stable. Run `raden --channel preview doctor --json` to see the preview data, configuration, and cache paths.
+
+The default paths reject directory or file links that redirect channel storage. If you need to inspect a specific workspace, use its explicit path.
+
+If a workspace uses a custom path, pass `--data-dir /path/to/state` to select the directory with `library.sqlite3`. Choose either `--data-dir` or `--channel`. These options and `--json` can appear before or after the subcommand.
+
+The former bootstrap directory is `rabbitden` under the operating system's local application-data directory. The new channel defaults leave it in place. Use `--data-dir` with that directory to inspect its inventory. Workspace adoption and transfer are tracked in [#10](https://github.com/boburning/rabbitden/issues/10).
 
 ## Output and exit codes
 
