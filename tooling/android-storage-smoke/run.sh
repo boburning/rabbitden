@@ -3,11 +3,14 @@
 set -euo pipefail
 
 : "${ANDROID_HOME:?Android SDK is required}"
+: "${ANDROID_NDK_HOME:?Android NDK r28c is required}"
 sdk_bin="$ANDROID_HOME/build-tools/35.0.1"
 android_jar="$ANDROID_HOME/platforms/android-35/android.jar"
+ndk_bin="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+android_clang="$ndk_bin/x86_64-linux-android35-clang"
+native_entry=lib/x86_64/librabbitden_storage_smoke.so
 fixture_package=io.github.boburning.rabbitden.storagesmoke
 fixture_directory=/sdcard/Documents/RabbitDenFeasibility
-fixture_text='Synthetic Android storage probe'
 source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
@@ -18,7 +21,15 @@ adb shell getprop ro.build.fingerprint
 adb shell svc power stayon true
 adb shell settings put system screen_off_timeout 1800000
 
-# Build a debug-only fixture from the runner's Kotlin compiler and SDK tools.
+# Build the native reader and package the fixture outside the checkout.
+(
+  cd "$source_dir"
+  CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$android_clang" \
+    CC_x86_64_linux_android="$android_clang" AR_x86_64_linux_android="$ndk_bin/llvm-ar" \
+    SQLX_OFFLINE=true cargo build --locked --release --target x86_64-linux-android \
+    --manifest-path native/Cargo.toml --target-dir "$scratch/target"
+)
+# Build the fixture Activity from the runner's Kotlin compiler and SDK tools.
 kotlinc -version
 kotlinc "$source_dir/StorageSmokeActivity.kt" -jvm-target 17 -include-runtime -no-reflect \
   -classpath "$android_jar" -d smoke.jar
@@ -29,7 +40,15 @@ echo '4707833a0187bc2715a0f7da0193954a27e411bfdf2f4ebdd320d35fdb630a35  r8.jar' 
 java -cp r8.jar com.android.tools.r8.D8 --lib "$android_jar" --min-api 35 --output . smoke.jar
 "$sdk_bin/aapt" package -f -M "$source_dir/AndroidManifest.xml" -I "$android_jar" -F unsigned.apk
 "$sdk_bin/aapt" add unsigned.apk classes.dex
-"$sdk_bin/zipalign" -f 4 unsigned.apk aligned.apk
+python3 - "$native_entry" <<'PY'
+import sys
+import zipfile
+
+entry = sys.argv[1]
+with zipfile.ZipFile("unsigned.apk", "a", compression=zipfile.ZIP_STORED) as apk:
+    apk.write("target/x86_64-linux-android/release/librabbitden_storage_smoke.so", entry)
+PY
+"$sdk_bin/zipalign" -f -P 16 4 unsigned.apk aligned.apk
 RABBITDEN_SMOKE_KEY_PASSWORD=$(openssl rand -hex 16)
 export RABBITDEN_SMOKE_KEY_PASSWORD
 keytool -genkeypair -noprompt -keystore smoke.jks -storepass:env RABBITDEN_SMOKE_KEY_PASSWORD \
@@ -37,9 +56,22 @@ keytool -genkeypair -noprompt -keystore smoke.jks -storepass:env RABBITDEN_SMOKE
 "$sdk_bin/apksigner" sign --ks smoke.jks --ks-pass env:RABBITDEN_SMOKE_KEY_PASSWORD \
   --out smoke.apk aligned.apk
 unset RABBITDEN_SMOKE_KEY_PASSWORD
+"$sdk_bin/zipalign" -c -P 16 -v 4 smoke.apk
+unzip -p smoke.apk "$native_entry" > packaged-reader.so
+cmp packaged-reader.so target/x86_64-linux-android/release/librabbitden_storage_smoke.so
+"$ndk_bin/llvm-readelf" -lW packaged-reader.so | python3 -c '
+import sys
+
+loads = [line.split() for line in sys.stdin if line.strip().startswith("LOAD ")]
+if not loads or any(int(segment[-1], 0) < 16384 for segment in loads):
+    sys.exit("The packaged Rust library does not have 16 KB ELF alignment")
+print("Packaged Rust library has 16 KB ELF alignment")
+'
 adb install smoke.apk
 adb shell mkdir -p "$fixture_directory"
-printf '%s\n' "$fixture_text" > fixture.txt
+python3 -c 'from pathlib import Path; Path("fixture.txt").write_bytes(bytes(range(256)) * 768)'
+fixture_digest=$(sha256sum fixture.txt | cut -d' ' -f1)
+fixture_status="Read through Rust: $(wc -c < fixture.txt) $fixture_digest"
 adb push fixture.txt "$fixture_directory/fixture.txt"
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
@@ -121,13 +153,14 @@ echo 'Android keyboard opened and canceled the picker without persisting a grant
 tap 'Choose folder'
 tap 'Use this folder'
 tap 'Allow'
-find_control "Read fixture: $fixture_text"
+find_control "$fixture_status"
 restart
-find_control "Read fixture: $fixture_text"
-echo 'Android accepted touch input and reopened the retained tree in a fresh process'
+find_control "$fixture_status"
+echo 'Rust read the retained document before and after Android process restart'
 
 tap 'Release access'
 find_control 'Retained read access unavailable'
 restart
 find_control 'Retained read access unavailable'
+test "$(adb exec-out cat "$fixture_directory/fixture.txt" | sha256sum | cut -d' ' -f1)" = "$fixture_digest"
 echo 'Android reported loss of retained access after restart'

@@ -1,5 +1,10 @@
 [workspace]
-members = ["crates/rabbitden-core", "crates/raden-cli", "apps/desktop/src-tauri"]
+members = [
+    "crates/rabbitden-core",
+    "crates/raden-cli",
+    "apps/desktop/src-tauri",
+    "tooling/android-storage-smoke/native",
+]
 default-members = ["crates/rabbitden-core", "crates/raden-cli"]
 resolver = "3"
 

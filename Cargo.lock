@@ -2764,6 +2764,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "rabbitden-storage-smoke"
+version = "0.1.0"
+dependencies = [
+ "jni",
+ "rabbitden-core",
+]
+
+[[package]]
 name = "raden-cli"
 version = "0.1.0"
 dependencies = [

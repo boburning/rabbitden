@@ -270,9 +270,11 @@ The dependency-policy and Chromium-story additions passed the earlier two-job wo
 
 ### Android retained-storage feasibility
 
-The [Android storage smoke workflow](../.github/workflows/android-storage-smoke.yml) boots the official API 35 x86-64 image with 16 KB pages on a standard Ubuntu runner. It builds a disposable Kotlin APK from [the smoke source](../tooling/android-storage-smoke/StorageSmokeActivity.kt) with the SDK tools and a throwaway signing key. [Issue #20](https://github.com/boburning/rabbitden/issues/20) records the observed device results.
+The [Android storage smoke workflow](../.github/workflows/android-storage-smoke.yml) boots the official API 35 x86-64 image with 16 KB pages on a standard Ubuntu runner. The workflow builds a disposable APK with the Android SDK, NDK r28c, and a throwaway signing key. It checks the packaged Rust library's ELF segments and APK alignment before installation. [Android page-alignment guidance](https://developer.android.com/guide/practices/page-sizes)
 
-The smoke exercises the system tree picker, keyboard cancellation, touch selection, retained read access through process restart, and loss of access after release. It uses one synthetic text file, read-only provider access, and a private test app identity. RAbbitDen's Rust identification, native-library page alignment, background work, external emulator handoff, and physical input still require their own qualification.
+The [Kotlin fixture](../tooling/android-storage-smoke/StorageSmokeActivity.kt) uses the Android system tree picker and keeps the read grant. Kotlin opens the document and lends Rust its file descriptor, which is an operating system handle. Rust duplicates the descriptor and closes the duplicate after reading. Kotlin keeps the original open during the call. It handles provider errors and closes the original normally. The [smoke-only JNI bridge](../tooling/android-storage-smoke/native/src/lib.rs) contains the scoped unsafe handoff. The core, RADen, and desktop keep their existing unsafe-code prohibition. [Android descriptor ownership](https://developer.android.com/reference/android/os/ParcelFileDescriptor)
+
+The smoke uses one synthetic file and compares the byte count and SHA-256 from shared Rust with values from the fixture on the runner. It checks the result before and after a process restart. It also checks keyboard cancellation, touch selection, loss of access after release, and unchanged source bytes. This fingerprint covers local bytes. Official identification, production Android storage, background scheduling, prepared output, external emulator handoff, and physical-device checks remain in [#20](https://github.com/boburning/rabbitden/issues/20).
 
 ### Feedback, cost, and retries
 

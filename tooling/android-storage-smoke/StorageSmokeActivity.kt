@@ -7,22 +7,37 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
+import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import java.util.concurrent.Executors
 
 private const val REQUEST_TREE = 1
 private const val READ = Intent.FLAG_GRANT_READ_URI_PERMISSION
 private const val FIXTURE_NAME = "fixture.txt"
+private const val FIXTURE_AUTHORITY = "com.android.externalstorage.documents"
 private const val FIXTURE_TREE = "primary:Documents/RabbitDenFeasibility"
 
 class StorageSmokeActivity : Activity() {
     private lateinit var status: TextView
     private val state by lazy { getSharedPreferences("storage_smoke", MODE_PRIVATE) }
+    private val reader = Executors.newSingleThreadExecutor()
+    private var readGeneration = 0
+
+    private external fun fingerprint(descriptor: Int): String?
+
+    private companion object {
+        init {
+            System.loadLibrary("rabbitden_storage_smoke")
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        status = TextView(this)
+        status = TextView(this).apply {
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
         val choose = Button(this).apply {
             text = "Choose folder"
             isAllCaps = false
@@ -45,10 +60,16 @@ class StorageSmokeActivity : Activity() {
         showStoredAccess()
     }
 
+    override fun onDestroy() {
+        reader.shutdownNow()
+        super.onDestroy()
+    }
+
     @Suppress("DEPRECATION")
     private fun chooseFolder() {
+        readGeneration += 1
         val initial = DocumentsContract.buildDocumentUri(
-            "com.android.externalstorage.documents", FIXTURE_TREE,
+            FIXTURE_AUTHORITY, FIXTURE_TREE,
         )
         startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
             addFlags(READ or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
@@ -69,7 +90,7 @@ class StorageSmokeActivity : Activity() {
             status.text = "Read access missing"
             return
         }
-        if (DocumentsContract.getTreeDocumentId(tree) != FIXTURE_TREE) {
+        if (tree.authority != FIXTURE_AUTHORITY || DocumentsContract.getTreeDocumentId(tree) != FIXTURE_TREE) {
             status.text = "Choose the synthetic fixture folder"
             return
         }
@@ -90,6 +111,7 @@ class StorageSmokeActivity : Activity() {
     }
 
     private fun showStoredAccess() {
+        val generation = ++readGeneration
         val tree = state.getString("tree", null)?.let(Uri::parse)
         if (tree == null) {
             status.text = "No selected folder"
@@ -99,14 +121,19 @@ class StorageSmokeActivity : Activity() {
             status.text = "Retained read access unavailable"
             return
         }
-        // Only the tiny synthetic test fixture is read here.
-        val result = runCatching { readFixture(tree) }.getOrNull()
-        status.text = if (result == null) "Fixture unavailable" else "Read fixture: $result"
+        reader.execute {
+            val result = runCatching { readFixture(tree) }.getOrNull()
+            runOnUiThread {
+                if (!isDestroyed && generation == readGeneration) {
+                    status.text = if (result == null) "Fixture could not be read" else "Read through Rust: $result"
+                }
+            }
+        }
     }
 
     private fun readFixture(tree: Uri): String? {
         val treeId = DocumentsContract.getTreeDocumentId(tree)
-        if (treeId != FIXTURE_TREE) return null
+        if (tree.authority != FIXTURE_AUTHORITY || treeId != FIXTURE_TREE) return null
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, treeId)
         val fixtureId = contentResolver.query(
             children,
@@ -121,9 +148,12 @@ class StorageSmokeActivity : Activity() {
             null
         } ?: return null
         val fixture = DocumentsContract.buildDocumentUriUsingTree(tree, fixtureId)
-        return contentResolver.openInputStream(fixture)?.use { stream ->
-            val bytes = stream.readNBytes(128)
-            if (bytes.size == 128) null else bytes.toString(Charsets.UTF_8).trim()
+        return contentResolver.openFileDescriptor(fixture, "r")?.use { descriptor ->
+            // Rust duplicates this borrowed fd. Android still owns the original
+            // and handles provider errors and close signals.
+            val result = fingerprint(descriptor.fd)
+            descriptor.checkError()
+            result
         }
     }
 }

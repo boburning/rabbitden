@@ -6,6 +6,11 @@ on:
     paths:
       - .github/workflows/android-storage-smoke.yml
       - tooling/android-storage-smoke/**
+      - crates/rabbitden-core/src/fingerprint.rs
+      - crates/rabbitden-core/Cargo.toml
+      - Cargo.toml
+      - Cargo.lock
+      - rust-toolchain.toml
 
 permissions:
   contents: read
@@ -19,6 +24,10 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Install the repository Rust toolchain and Android target
+        run: |
+          rustup show active-toolchain
+          rustup target add x86_64-linux-android
       - name: Boot an API 35 emulator with 16 KB pages
         shell: bash
         run: |
@@ -36,7 +45,7 @@ jobs:
           if [[ ! -x "$command_tools/sdkmanager" ]]; then
             command_tools="$ANDROID_HOME/cmdline-tools/latest/bin"
           fi
-          "$command_tools/sdkmanager" --install emulator "$image"
+          "$command_tools/sdkmanager" --install emulator "$image" 'ndk;28.2.13676358'
           "$command_tools/avdmanager" create avd --name rabbitden-storage --package "$image" \
             --device pixel_2 --path "$ANDROID_AVD_HOME/rabbitden-storage.avd"
           emulator="$ANDROID_HOME/emulator/emulator"
@@ -57,8 +66,9 @@ jobs:
           done
           tail -80 "$RUNNER_TEMP/emulator.log"
           exit 1
-      - name: Verify real Android picker, retained access, and process restart
-        run: bash tooling/android-storage-smoke/run.sh
+      - name: Verify retained Android access and the shared Rust read
+        run: |
+          ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358" bash tooling/android-storage-smoke/run.sh
       - name: Stop the emulator
         if: always()
         run: adb emu kill || true
