@@ -93,6 +93,8 @@ export function useRetroAchievementsCheck({ clientId, service, copyId }: RetroAc
     onSuccess: async (checked) => {
       if (!checked.identity) return;
       await cache.cancelQueries({ queryKey, exact: true });
+      // Retain the confirmed result when the follow-up read fails.
+      if (cache.getQueryState(queryKey)) cache.setQueryData(queryKey, checked.identity);
       await cache.invalidateQueries({ queryKey, exact: true });
     },
   });

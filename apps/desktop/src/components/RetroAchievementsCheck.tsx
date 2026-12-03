@@ -123,9 +123,9 @@ export function RetroAchievementsCheck({
       )}
       {saved.isError && (
         <p role="alert">
-          {saved.data
-            ? 'Couldn’t refresh the saved check. Showing the last result. '
-            : 'Couldn’t open the saved check. '}
+          {result
+            ? 'Couldn’t refresh the saved check. Showing the most recent result. '
+            : 'Couldn’t read the saved check. '}
           {errorMessage(saved.error)}
         </p>
       )}

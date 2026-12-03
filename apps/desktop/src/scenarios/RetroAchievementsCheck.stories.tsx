@@ -65,10 +65,10 @@ export const SavedResultAndChangedFile: Story = {
     client: {
       ...createLibraryScenario('offline'),
       retroAchievements: {
-        read: async (copy, system) =>
-          checked && copy === copyId
-            ? compatible
-            : { copyId: copy, systemId: system, observation: null, state: 'unobserved' },
+        read: async (copy, system) => {
+          if (checked && copy === copyId) throw new Error('The saved check read is unavailable.');
+          return { copyId: copy, systemId: system, observation: null, state: 'unobserved' };
+        },
         check,
       },
     },
@@ -87,6 +87,9 @@ export const SavedResultAndChangedFile: Story = {
     await userEvent.keyboard('{Enter}');
     await expect(await canvas.findByText('Listed as compatible')).toBeVisible();
     await expect(canvas.getByText('Synthetic Orbit Runner')).toBeVisible();
+    await expect(
+      canvas.getByText(/Couldn’t refresh the saved check. Showing the most recent result/),
+    ).toBeVisible();
     await expect(check).toHaveBeenCalledWith(copyId, systemId);
     await expect(action).toHaveFocus();
     await userEvent.keyboard('{Enter}');
