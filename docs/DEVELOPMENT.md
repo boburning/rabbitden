@@ -193,14 +193,14 @@ A workspace schema is the database layout recorded by its migrations. A migratio
 
 | Move | What the build supports |
 | --- | --- |
-| Open an older live workspace in a newer build | The newer build checks the migration records and layout. It applies its remaining migrations in order if it recognizes the earlier layout. |
-| Open a newer live workspace in an older build | The older build refuses the unknown migration and preserves the stored records. Use the build that last updated the workspace. |
-| Restore a whole-workspace backup | Use a build that matches the backup's schema and format. Run it on the operating system that created the backup. Stable and preview can exchange a reviewed backup under those conditions. Use a separate destination or the occupied-destination workflow. |
-| Transfer desktop folder identities between builds | Use a portable library export when both builds support its format. Choose a folder on the destination device and rescan it. |
+| Open a live workspace with a recognized layout | The build checks its migration records and layout. If the layout matches an earlier schema it supports, it applies the remaining migrations in order. |
+| Open a live workspace with an unknown migration or mismatched layout | The build refuses to open the workspace and preserves the stored records. If another build applied the latest migration, use that build. |
+| Restore a whole-workspace backup | Use a build that matches the backup's schema and format. Run it on the operating system that created the backup. Stable and preview can exchange a reviewed backup under those conditions. If the destination is occupied, replacement also requires the same schema in that workspace. |
+| Transfer desktop folder identities between builds | Use a portable library export when both builds support its format. Bind the saved identity to a folder on the destination device. Rescan the folder. |
 
-Before an update, use the outgoing build to save a backup of the channel you plan to update. Keep that backup and the outgoing build. Update the selected channel through its application or the matching RADen command.
+Before an update, let active work finish. Close the application and any RADen processes that use that workspace. Save a backup with the outgoing build. Keep that backup and the outgoing build. In the newer build, open Library in the same channel or run `raden --channel <same-channel> library`.
 
-If an update stops during a migration, reopen the workspace with the intended newer build. SQLite rolls back an unfinished transaction. RAbbitDen checks the committed layout before it continues. If RAbbitDen reports damaged data or mismatched migrations, keep the workspace files and use the saved backup.
+If an update stops during a migration, reopen the workspace with the intended newer build. SQLite rolls back an unfinished transaction. RAbbitDen checks the committed layout before it continues. If the build reports damaged data or mismatched migrations, keep those workspace files. Recover separately from the saved backup.
 
 If you need the outgoing build again, use it to preview and restore the pre-update backup to a separate directory. Open that directory with `raden --data-dir <recovery-directory> library` from the outgoing build. Keep the updated workspace available for work saved after the backup.
 
