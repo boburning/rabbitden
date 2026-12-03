@@ -38,6 +38,7 @@ pub struct RaPreparedCopy {
     pub output: PathBuf,
     pub output_sha256: String,
     pub output_bytes: usize,
+    pub directory_sync_error: Option<String>,
     pub ra_hash: String,
     pub engine_version: &'static str,
     pub listing: RaListingMatch,
@@ -93,6 +94,7 @@ impl Library {
         {
             return Ok(RaPreparation::InvalidOutputExtension { expected });
         }
+        require_serializable_path(&output)?;
         drop(read);
 
         let (source, verified) = tokio::task::spawn_blocking(move || {
@@ -119,6 +121,7 @@ impl Library {
         let (staged, output, output_sha256) = match staged {
             Ok(staged) => staged,
             Err(Error::BackupDestinationInUse(output)) => {
+                require_serializable_path(&output)?;
                 return Ok(RaPreparation::OutputExists { output });
             }
             Err(error) => return Err(error),
@@ -132,14 +135,14 @@ impl Library {
             return Ok(RaPreparation::ListingUnverified { ra_hash });
         };
         let publication = tokio::task::spawn_blocking(move || {
-            let publication = staged.publish(&output);
+            let publication = staged.publish_with_directory_sync(&output);
             (output, publication)
         })
         .await?;
         drop(guard);
         let (output, publication) = publication;
         match publication {
-            Ok(()) => Ok(RaPreparation::Prepared {
+            Ok(directory_error) => Ok(RaPreparation::Prepared {
                 copy: Box::new(RaPreparedCopy {
                     copy_id,
                     system_id,
@@ -147,6 +150,7 @@ impl Library {
                     output,
                     output_sha256,
                     output_bytes,
+                    directory_sync_error: directory_error.map(|error| error.to_string()),
                     ra_hash,
                     engine_version: VERSION,
                     listing,
@@ -197,6 +201,7 @@ async fn selected_listing(
 
 fn stage_image(output: &Path, image: &[u8]) -> Result<(StagedOutput, PathBuf, String)> {
     let output = available_destination(output)?;
+    require_serializable_path(&output)?;
     let parent = output.parent().ok_or_else(|| {
         file_error(
             &output,
@@ -219,6 +224,19 @@ fn stage_image(output: &Path, image: &[u8]) -> Result<(StagedOutput, PathBuf, St
         ));
     }
     Ok((staged, output, hex::encode(Sha256::digest(checked))))
+}
+
+fn require_serializable_path(path: &Path) -> Result<()> {
+    if path.to_str().is_none() {
+        return Err(file_error(
+            path,
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "The prepared copy path must be representable in its JSON receipt",
+            ),
+        ));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -286,6 +304,29 @@ mod tests {
         assert_eq!(copied.ra_hash, RA_HASH);
         assert_eq!(fs::read(&output).unwrap(), image);
         assert_eq!(fs::read(&source).unwrap(), archive);
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::{ffi::OsStrExt, fs::symlink};
+
+            let undecodable = std::ffi::OsStr::from_bytes(b"\xff.nes");
+            let output = temp.path().join(undecodable);
+            assert!(matches!(
+                library.prepare_ra_copy(&copy_id, 7, 99, &output).await,
+                Err(Error::Io { source, .. }) if source.kind() == io::ErrorKind::InvalidInput
+            ));
+            assert!(!output.exists());
+
+            let directory = temp.path().join(undecodable);
+            let alias = temp.path().join("output");
+            fs::create_dir(&directory).unwrap();
+            symlink(&directory, &alias).unwrap();
+            assert!(matches!(
+                library.prepare_ra_copy(&copy_id, 7, 99, &alias.join("raw.nes")).await,
+                Err(Error::Io { source, .. }) if source.kind() == io::ErrorKind::InvalidInput
+            ));
+            assert!(!directory.join("raw.nes").exists());
+        }
 
         let other_output = temp.path().join("other.nes");
         listing["pageGameId"] = 100.into();

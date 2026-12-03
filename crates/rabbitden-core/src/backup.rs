@@ -405,6 +405,14 @@ impl StagedOutput {
     }
 
     pub(crate) fn publish(self, output: &Path) -> Result<()> {
+        match self.publish_with_directory_sync(output)? {
+            Some(error) => Err(file_error(output.parent().unwrap_or(output), error)),
+            None => Ok(()),
+        }
+    }
+
+    /// Publish a new file and return any directory sync error after it becomes visible.
+    pub(crate) fn publish_with_directory_sync(self, output: &Path) -> Result<Option<io::Error>> {
         let current = open_no_follow(&self.file)
             .and_then(same_file::Handle::from_file)
             .map_err(|error| file_error(&self.file, error))?;
@@ -417,6 +425,11 @@ impl StagedOutput {
         self.file()
             .sync_all()
             .map_err(|error| file_error(&self.file, error))?;
+        #[cfg(unix)]
+        let directory = output
+            .parent()
+            .map(|parent| fs::File::open(parent).map_err(|error| file_error(parent, error)))
+            .transpose()?;
         drop((self.identity, current));
         // If another process claimed the destination, its content stays intact.
         self.file
@@ -426,11 +439,9 @@ impl StagedOutput {
                 _ => file_error(output, error.error),
             })?;
         #[cfg(unix)]
-        if let Some(parent) = output.parent() {
-            fs::File::open(parent)
-                .and_then(|directory| directory.sync_all())
-                .map_err(|error| file_error(parent, error))?;
-        }
-        Ok(())
+        let directory_error = directory.and_then(|directory| directory.sync_all().err());
+        #[cfg(not(unix))]
+        let directory_error = None;
+        Ok(directory_error)
     }
 }

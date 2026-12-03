@@ -1014,13 +1014,16 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                         println!("Prepared {}", copy.output.display());
                         println!("RetroAchievements hash {}", copy.ra_hash);
                         println!("Output SHA-256 {}", copy.output_sha256);
+                        if let Some(error) = &copy.directory_sync_error {
+                            eprintln!(
+                                "The output was created. The operating system could not sync its directory. {error}"
+                            );
+                        }
                     }
                 }
             }
-            Ok(u8::from(!matches!(
-                preparation,
-                RaPreparation::Prepared { .. }
-            )))
+            let completed = matches!(preparation, RaPreparation::Prepared { copy } if copy.directory_sync_error.is_none());
+            Ok(u8::from(!completed))
         }
         Command::RaIdentity { copy_id, system_id } => {
             let identity = library.ra_identity(&copy_id, system_id).await?;
