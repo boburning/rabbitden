@@ -33,6 +33,10 @@ raden rebind <root-id> /path/to/moved/games --json
 
 RADen scans the replacement and keeps the root ID and the IDs of its existing file entries. A missing file keeps its history. If another root uses the replacement, the directory changes during the operation, or the scan cannot finish, RADen keeps the previous binding.
 
+## Replace an occupied workspace
+
+An occupied workspace can be replaced after saving its current backup and reviewing the changes with `preview-replace`. See [the replacement commands and verification rules](../../docs/DEVELOPMENT.md#review-and-replace-an-occupied-workspace-with-raden).
+
 ## Scan attempts and saved diagnostics
 
 `raden scan-jobs --json` reads one page of attempts, with 50 per page by default. Pass `nextCursor` to `--cursor` to read older attempts. The first page recovers an abandoned worker after it acquires the workspace lock. `cancel-scan <job-id>` requests cancellation before publication. `retry-scan <job-id>` creates a linked new attempt from the saved folder's beginning. Cancelled or interrupted work leaves the last published inventory intact.

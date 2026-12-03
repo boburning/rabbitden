@@ -18,6 +18,12 @@ use std::{
 };
 
 mod comparison;
+mod replacement;
+
+pub use replacement::{
+    WorkspaceReplacementReceipt, WorkspaceReplacementReview, preview_workspace_replacement,
+    replace_workspace,
+};
 
 /// A separate local directory or the default storage of a deliberately chosen channel.
 #[derive(Clone, Copy)]

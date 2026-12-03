@@ -1,11 +1,13 @@
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum, error::ErrorKind};
 use rabbitden_core::{
-    Availability, Channel, DiagnosticSelection, Error, LibraryEntry, LibraryLocation,
-    LibraryPageRequest, PortableCopyPage, PortableLibrary, ReconciliationProblem,
+    Availability, Channel, DiagnosticSelection, Error, InventoryDifferenceCounts, LibraryEntry,
+    LibraryLocation, LibraryPageRequest, PortableCopyPage, PortableLibrary, ReconciliationProblem,
     ReconciliationReport, ScanIssuePageRequest, ScanJob, ScanJobPageRequest, ScanReport,
-    WorkspaceBackup, WorkspaceRestorePlan, WorkspaceRestoreStatus, WorkspaceRestoreTarget,
-    capabilities, inspect_portable_copies, inspect_portable_library, inspect_workspace_backup,
-    preview_workspace_restore, restore_workspace_backup,
+    WorkspaceBackup, WorkspaceInventoryComparison, WorkspaceReplacementReview,
+    WorkspaceRestorePlan, WorkspaceRestoreStatus, WorkspaceRestoreTarget, capabilities,
+    inspect_portable_copies, inspect_portable_library, inspect_workspace_backup,
+    preview_workspace_replacement, preview_workspace_restore, replace_workspace,
+    restore_workspace_backup,
 };
 use serde::Serialize;
 use std::{
@@ -52,10 +54,10 @@ impl From<ChannelArgument> for Channel {
 
 #[derive(Args)]
 struct RestoreDestination {
-    /// Existing directory for a separate workspace.
+    /// Existing directory for the selected workspace.
     #[arg(required_unless_present = "to_channel")]
     directory: Option<PathBuf>,
-    /// Restore into the default storage of this channel if it is unused.
+    /// Select the default storage of this channel.
     #[arg(long, value_enum, conflicts_with_all = ["directory", "channel", "data_dir"])]
     to_channel: Option<ChannelArgument>,
 }
@@ -165,6 +167,27 @@ enum Command {
         #[command(flatten)]
         destination: RestoreDestination,
         /// Fingerprint printed by preview-restore for this backup and destination.
+        #[arg(long)]
+        fingerprint: String,
+    },
+    /// Review an occupied workspace replacement against a saved backup of that destination.
+    PreviewReplace {
+        path: PathBuf,
+        #[command(flatten)]
+        destination: RestoreDestination,
+        /// Backup of the occupied workspace's current contents.
+        #[arg(long)]
+        preserved_backup: PathBuf,
+    },
+    /// Replace an occupied workspace only if the reviewed destination still matches its backup.
+    ReplaceWorkspace {
+        path: PathBuf,
+        #[command(flatten)]
+        destination: RestoreDestination,
+        /// Backup of the occupied workspace used in the review.
+        #[arg(long)]
+        preserved_backup: PathBuf,
+        /// Fingerprint printed by preview-replace for these backups and this destination.
         #[arg(long)]
         fingerprint: String,
     },
@@ -293,6 +316,34 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                 &restore_workspace_backup(path, destination.target()?, fingerprint).await?,
                 args.json,
             );
+        }
+        Command::PreviewReplace {
+            path,
+            destination,
+            preserved_backup,
+        } => {
+            return replacement_review_output(
+                &preview_workspace_replacement(path, preserved_backup, destination.target()?)
+                    .await?,
+                args.json,
+            );
+        }
+        Command::ReplaceWorkspace {
+            path,
+            destination,
+            preserved_backup,
+            fingerprint,
+        } => {
+            let receipt =
+                replace_workspace(path, preserved_backup, destination.target()?, fingerprint)
+                    .await?;
+            if args.json {
+                emit_json(&receipt)?;
+            } else {
+                println!("Replaced workspace: {}", receipt.database_path);
+                println!("Preserved backup: {}", receipt.preserved_backup);
+            }
+            return Ok(0);
         }
         _ => {}
     }
@@ -550,7 +601,9 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Command::InspectBackup { .. }
         | Command::InspectLibraryExport { .. }
         | Command::PreviewRestore { .. }
-        | Command::RestoreWorkspace { .. } => unreachable!("recovery commands use explicit paths"),
+        | Command::RestoreWorkspace { .. }
+        | Command::PreviewReplace { .. }
+        | Command::ReplaceWorkspace { .. } => unreachable!("recovery commands use explicit paths"),
     }
 }
 
@@ -611,13 +664,7 @@ fn restore_output(plan: &WorkspaceRestorePlan, json: bool) -> rabbitden_core::Re
             WorkspaceRestoreStatus::Restored => println!("Restored this workspace."),
         }
         if let Some(comparison) = &plan.inventory_comparison {
-            println!("Inventory differences");
-            for (label, counts) in [("Folders", &comparison.roots), ("Files", &comparison.files)] {
-                println!(
-                    "{label} · {} only in backup · {} only in destination · {} changed",
-                    counts.only_in_backup, counts.only_in_destination, counts.changed
-                );
-            }
+            print_inventory_comparison(comparison);
         } else if plan.status == WorkspaceRestoreStatus::DestinationInUse {
             println!("Inventory comparison is unavailable for this destination.");
         }
@@ -634,6 +681,37 @@ fn restore_output(plan: &WorkspaceRestorePlan, json: bool) -> rabbitden_core::Re
         }
     }
     Ok(0)
+}
+
+fn replacement_review_output(
+    review: &WorkspaceReplacementReview,
+    json: bool,
+) -> rabbitden_core::Result<u8> {
+    if json {
+        emit_json(review)?;
+    } else {
+        backup_output(&review.incoming, false)?;
+        println!("Destination: {}", review.database_path);
+        println!("Preserved backup: {}", review.preserved.path);
+        print_inventory_comparison(&review.inventory_comparison);
+        print_difference_counts("Pending copy identities", &review.pending_copy_comparison);
+        println!("Replacement fingerprint: {}", review.fingerprint);
+    }
+    Ok(0)
+}
+
+fn print_inventory_comparison(comparison: &WorkspaceInventoryComparison) {
+    println!("Inventory differences");
+    for (label, counts) in [("Folders", &comparison.roots), ("Files", &comparison.files)] {
+        print_difference_counts(label, counts);
+    }
+}
+
+fn print_difference_counts(label: &str, counts: &InventoryDifferenceCounts) {
+    println!(
+        "{label} · {} only in backup · {} only in destination · {} changed",
+        counts.only_in_backup, counts.only_in_destination, counts.changed
+    );
 }
 
 fn backup_output(backup: &WorkspaceBackup, json: bool) -> rabbitden_core::Result<u8> {

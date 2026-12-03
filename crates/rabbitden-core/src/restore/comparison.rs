@@ -41,7 +41,7 @@ async fn compare(
 }
 
 #[cfg(unix)]
-fn workspace_file_identity(path: &Path) -> Result<(u64, u64)> {
+pub(super) fn workspace_file_identity(path: &Path) -> Result<(u64, u64)> {
     use std::os::unix::fs::MetadataExt;
 
     // Closing a separately opened descriptor would release this process's
@@ -55,7 +55,7 @@ fn workspace_file_identity(path: &Path) -> Result<(u64, u64)> {
 }
 
 #[cfg(windows)]
-fn workspace_file_identity(path: &Path) -> Result<same_file::Handle> {
+pub(super) fn workspace_file_identity(path: &Path) -> Result<same_file::Handle> {
     super::retained_identity(path)
 }
 
@@ -75,8 +75,14 @@ async fn query_inventory(
         .bind(path_text(backup)?)
         .execute(&mut *read)
         .await?;
+    Ok(Some(attached_inventory(&mut read).await?))
+}
+
+pub(super) async fn attached_inventory(
+    read: &mut SqliteConnection,
+) -> Result<WorkspaceInventoryComparison> {
     let roots = counts(
-        &mut read,
+        read,
         "SELECT count(*) FILTER (WHERE local.id IS NULL),
                 count(*) FILTER (WHERE saved.id IS NULL),
                 count(*) FILTER (WHERE saved.id IS NOT NULL AND local.id IS NOT NULL
@@ -86,7 +92,7 @@ async fn query_inventory(
     )
     .await?;
     let files = counts(
-        &mut read,
+        read,
         "SELECT count(*) FILTER (WHERE local.id IS NULL),
                 count(*) FILTER (WHERE saved.id IS NULL),
                 count(*) FILTER (WHERE saved.id IS NOT NULL AND local.id IS NOT NULL
@@ -99,7 +105,22 @@ async fn query_inventory(
          FULL OUTER JOIN incoming.library_entries AS saved ON local.id = saved.id",
     )
     .await?;
-    Ok(Some(WorkspaceInventoryComparison { roots, files }))
+    Ok(WorkspaceInventoryComparison { roots, files })
+}
+
+pub(super) async fn attached_pending_copies(
+    read: &mut SqliteConnection,
+) -> Result<InventoryDifferenceCounts> {
+    counts(
+        read,
+        "SELECT count(*) FILTER (WHERE local.id IS NULL),
+                count(*) FILTER (WHERE saved.id IS NULL),
+                count(*) FILTER (WHERE saved.id IS NOT NULL AND local.id IS NOT NULL
+                    AND (saved.root_id IS NOT local.root_id OR saved.relative_path IS NOT local.relative_path))
+         FROM main.portable_copy_anchors AS local
+         FULL OUTER JOIN incoming.portable_copy_anchors AS saved ON local.id = saved.id",
+    )
+    .await
 }
 
 async fn counts(
