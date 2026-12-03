@@ -604,9 +604,7 @@ try {
     });
   });
   assert.equal(typeof eventListener, 'number');
-  const rescan = activeSession.$(
-    `//div[@class="folder-activity"][div/strong="${localFolderName}"]//button[normalize-space(.)="Rescan"]`,
-  );
+  const rescan = activeSession.$('button=Rescan');
   await rescan.waitForEnabled();
   await rescan.click();
   try {
@@ -949,9 +947,11 @@ try {
 
   await activeSession.$('a=Open bound folder').click();
   await activeSession.waitUntil(async () => (await activeSession.getUrl()).includes(portableRoot));
-  const rescan = activeSession.$('button=Rescan');
-  await rescan.waitForDisplayed();
-  await rescan.click();
+  const rescanBound = activeSession.$(
+    `//div[@class="folder-activity"][div/strong="${localFolderName}"]//button[normalize-space(.)="Rescan"]`,
+  );
+  await rescanBound.waitForEnabled();
+  await rescanBound.click();
   await activeSession.waitUntil(() =>
     readCli('library').entries.some(
       (entry) =>
