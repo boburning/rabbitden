@@ -2,14 +2,25 @@
 use rabbitden_core::Channel;
 use rabbitden_core::{
     Capabilities, ErrorCode, Library, LibraryLocation, LibraryPage, LibraryPageRequest,
-    LibrarySnapshot, ScanReport, capabilities,
+    LibrarySnapshot, ScanJob, ScanReport, ScanUpdate, capabilities,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use specta::Type;
-#[cfg(feature = "desktop-runtime")]
+use std::sync::Arc;
+#[cfg(any(feature = "desktop-runtime", all(test, feature = "bindings")))]
 use tauri::Manager;
+#[cfg(any(feature = "desktop-runtime", all(test, feature = "bindings")))]
+use tauri::Runtime;
 use tauri::State;
-use tokio::sync::OnceCell;
+use tauri_specta::Event;
+use tokio::sync::{OnceCell, broadcast};
+
+#[derive(Clone, Debug, Deserialize, Serialize, Type)]
+struct ScanProgressChanged(Option<ScanUpdate>);
+
+impl Event for ScanProgressChanged {
+    const NAME: &'static str = "scan-progress-changed";
+}
 
 #[derive(Clone, Debug, Serialize, Type)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -29,6 +40,7 @@ impl CommandError {
 struct AppState {
     location: LibraryLocation,
     library: OnceCell<Library>,
+    emit_scan_update: Arc<dyn Fn(Option<ScanUpdate>) + Send + Sync>,
 }
 
 impl AppState {
@@ -36,10 +48,37 @@ impl AppState {
         // Opening is lazy so storage/migration failures reach the interface.
         // Failed initialization is not cached: Reload library can retry safely.
         self.library
-            .get_or_try_init(|| self.location.open())
+            .get_or_try_init(|| async {
+                let library = self.location.open().await?;
+                let mut updates = library.subscribe_scan_updates();
+                let emit_scan_update = Arc::clone(&self.emit_scan_update);
+                tauri::async_runtime::spawn(async move {
+                    loop {
+                        let update = match updates.recv().await {
+                            Ok(update) => Some(update),
+                            Err(broadcast::error::RecvError::Lagged(_)) => None,
+                            Err(broadcast::error::RecvError::Closed) => break,
+                        };
+                        emit_scan_update(update);
+                    }
+                });
+                Ok::<_, rabbitden_core::Error>(library)
+            })
             .await
             .map_err(CommandError::inventory)
     }
+}
+
+#[cfg(any(feature = "desktop-runtime", all(test, feature = "bindings")))]
+fn manage_library<R: Runtime>(app: &tauri::App<R>, location: LibraryLocation) {
+    let handle = app.handle().clone();
+    app.manage(AppState {
+        location,
+        library: OnceCell::new(),
+        emit_scan_update: Arc::new(move |update| {
+            let _ = ScanProgressChanged(update).emit(&handle);
+        }),
+    });
 }
 
 #[tauri::command]
@@ -83,6 +122,42 @@ async fn scan_library(
 
 #[tauri::command]
 #[specta::specta]
+async fn get_scan_jobs(state: State<'_, AppState>) -> Result<Vec<ScanJob>, CommandError> {
+    state
+        .library()
+        .await?
+        .scan_jobs()
+        .await
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn cancel_scan(job_id: String, state: State<'_, AppState>) -> Result<ScanJob, CommandError> {
+    state
+        .library()
+        .await?
+        .cancel_scan(&job_id)
+        .await
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn retry_scan(
+    job_id: String,
+    state: State<'_, AppState>,
+) -> Result<ScanReport, CommandError> {
+    state
+        .library()
+        .await?
+        .retry_scan(&job_id)
+        .await
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
 fn get_capabilities() -> Capabilities {
     capabilities()
 }
@@ -94,8 +169,12 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             get_library,
             get_library_page,
             scan_library,
+            get_scan_jobs,
+            cancel_scan,
+            retry_scan,
             get_capabilities
         ])
+        .events(tauri_specta::collect_events![ScanProgressChanged])
         .error_handling(tauri_specta::ErrorHandlingMode::Result)
 }
 
@@ -110,14 +189,12 @@ pub fn run() {
     let commands = command_builder::<tauri::Wry>();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(commands.invoke_handler())
         .setup(move |app| {
-            app.manage(AppState {
-                location: LibraryLocation::Channel(channel),
-                library: OnceCell::new(),
-            });
+            commands.mount_events(app);
+            manage_library(app, LibraryLocation::Channel(channel));
             Ok(())
         })
-        .invoke_handler(commands.invoke_handler())
         .run(context)
         .expect("RAbbitDen could not initialize its native window");
 }

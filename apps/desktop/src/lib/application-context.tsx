@@ -14,6 +14,8 @@ interface ApplicationContextValue {
   scanReport: ScanReport | null;
   addFolder: () => void;
   scanFolder: (path: string) => void;
+  cancelScan: (jobId: string) => void;
+  retryScan: (jobId: string) => void;
   refresh: () => Promise<void>;
   exploreSamples: () => void;
   leaveSamples: () => void;
@@ -69,6 +71,24 @@ export function useApplicationController(): ApplicationContextValue {
     });
   }
 
+  function cancelScan(jobId: string) {
+    if (data.activeScan?.id !== jobId || data.activeScan.cancelRequested || data.cancel.isPending)
+      return;
+    setDismissedError(null);
+    data.cancel.mutate(jobId);
+  }
+
+  function retryScan(jobId: string) {
+    if (!canScan || busy || data.latestScan?.id !== jobId) return;
+    setDismissedError(null);
+    setDismissedScan(null);
+    data.retry.mutate(jobId, {
+      onSuccess: (report) => {
+        void navigate({ to: '/library', search: { folder: report.rootId } });
+      },
+    });
+  }
+
   function exploreSamples() {
     if (!preview) return;
     setPreviewSamples(true);
@@ -87,6 +107,8 @@ export function useApplicationController(): ApplicationContextValue {
     scanReport: !busyRoot && scanKey !== dismissedScan ? snapshot.lastScan : null,
     addFolder,
     scanFolder,
+    cancelScan,
+    retryScan,
     refresh,
     exploreSamples,
     leaveSamples,

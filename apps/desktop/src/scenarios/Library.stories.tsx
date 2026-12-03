@@ -90,3 +90,25 @@ export const RetainedPartialScan: Story = {
     await expect(canvas.queryByText('Signal Lost.bin')).not.toBeInTheDocument();
   },
 };
+
+export const CancelAndRetryScan: Story = {
+  args: { scenario: 'scan-recovery' },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: 'Add folder' }));
+    await expect(await canvas.findByText('3 files examined')).toBeVisible();
+    const cancel = canvas.getByRole('button', { name: 'Cancel scan' });
+    cancel.focus();
+    await userEvent.keyboard('{Enter}');
+    const retry = await canvas.findByRole('button', { name: 'Retry scan' });
+    await expect(retry).toBeEnabled();
+    await expect(cancel).not.toBeInTheDocument();
+    await expect(retry).not.toHaveFocus();
+    await expect(canvas.getByRole('main')).toHaveFocus();
+    await expect(canvas.getByText('Moonlit Meadow.gbc')).toBeVisible();
+    retry.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByRole('heading', { level: 1, name: 'Handheld' })).toBeVisible();
+    await expect(await canvas.findByText('Inventory updated')).toBeVisible();
+    await expect(canvas.queryByRole('alert')).not.toBeInTheDocument();
+  },
+};

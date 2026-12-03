@@ -1,10 +1,16 @@
-import type { Capabilities, LibrarySnapshot, ScanReport } from '@rabbitden/contracts';
+import type {
+  Capabilities,
+  LibrarySnapshot,
+  ScanJob,
+  ScanReport,
+  ScanUpdate,
+} from '@rabbitden/contracts';
 import type { ApplicationClient } from '../lib/application-client';
 import { createFixtureClient } from '../lib/application-client';
 import { ApplicationError } from '../lib/errors';
 import { sampleLibrary } from '../lib/samples';
 
-export type LibraryScenario = 'offline' | 'read-error' | 'partial';
+export type LibraryScenario = 'offline' | 'read-error' | 'partial' | 'scan-recovery';
 
 const fixtureCapabilities: Capabilities = {
   localInventory: true,
@@ -48,7 +54,7 @@ export function fixtureScanReport(snapshot: LibrarySnapshot, complete = true): S
 export function createLibraryScenario(scenario: LibraryScenario): ApplicationClient {
   const snapshot = sampleLibrary();
   if (scenario === 'partial') snapshot.lastScan = fixtureScanReport(snapshot, false);
-  return {
+  const fixture: ApplicationClient = {
     ...createFixtureClient(`scenario-${scenario}`, snapshot, true),
     environment: 'fixture',
     readLibrary: async () => {
@@ -64,6 +70,91 @@ export function createLibraryScenario(scenario: LibraryScenario): ApplicationCli
     scanFolder: async () => {
       snapshot.lastScan = fixtureScanReport(snapshot, scenario !== 'partial');
       return structuredClone(snapshot.lastScan);
+    },
+  };
+  return scenario === 'scan-recovery' ? scanRecoveryFixture(fixture, snapshot) : fixture;
+}
+
+function scanRecoveryFixture(
+  fixture: ApplicationClient,
+  snapshot: LibrarySnapshot,
+): ApplicationClient {
+  const report = fixtureScanReport(snapshot);
+  const jobs: ScanJob[] = [];
+  const listeners = new Set<(update: ScanUpdate | null) => void>();
+  let rejectActiveScan: ((reason: Error) => void) | undefined;
+  function announce(job: ScanJob) {
+    for (const handler of listeners) {
+      handler({
+        jobId: job.id,
+        rootPath: job.rootPath,
+        state: job.state,
+        filesExamined: job.filesExamined,
+      });
+    }
+  }
+  return {
+    ...fixture,
+    readScanJobs: async () => structuredClone(jobs),
+    watchScanUpdates: async (handler) => {
+      listeners.add(handler);
+      return () => listeners.delete(handler);
+    },
+    scanFolder: (path) =>
+      new Promise((_, reject) => {
+        if (jobs.length > 0 || path !== report.rootPath) {
+          reject(new Error('Unexpected fixture scan'));
+          return;
+        }
+        rejectActiveScan = reject;
+        const job: ScanJob = {
+          id: 'fixture-scan',
+          rootPath: path,
+          rebindRootId: null,
+          retryOf: null,
+          state: 'running',
+          cancelRequested: false,
+          filesExamined: 3,
+          startedAt: report.startedAt,
+          updatedAt: report.startedAt,
+          errorCode: null,
+        };
+        jobs.unshift(job);
+        announce(job);
+      }),
+    cancelScan: async (jobId) => {
+      const job = jobs[0];
+      if (!job || job.id !== jobId || job.state !== 'running' || !rejectActiveScan) {
+        throw new Error('Unexpected fixture cancellation');
+      }
+      job.state = 'cancelled';
+      job.cancelRequested = true;
+      job.errorCode = 'scan_cancelled';
+      announce(job);
+      rejectActiveScan(
+        new ApplicationError({ code: 'scan_cancelled', message: 'Fixture scan cancelled' }),
+      );
+      rejectActiveScan = undefined;
+      return structuredClone(job);
+    },
+    retryScan: async (jobId) => {
+      const previous = jobs[0];
+      if (!previous || previous.id !== jobId || previous.state !== 'cancelled') {
+        throw new Error('Unexpected fixture retry');
+      }
+      snapshot.lastScan = report;
+      const completed: ScanJob = {
+        ...previous,
+        id: 'fixture-retry',
+        retryOf: previous.id,
+        state: 'completed',
+        cancelRequested: false,
+        updatedAt: report.completedAt,
+        errorCode: null,
+      };
+      jobs.unshift(completed);
+      announce(completed);
+      return structuredClone(report);
     },
   };
 }

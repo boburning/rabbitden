@@ -1,6 +1,6 @@
 use super::*;
 use serde_json::{Value, json};
-use std::{fs, path::PathBuf};
+use std::{fs, path::PathBuf, sync::mpsc, time::Duration};
 use tauri::{
     WebviewWindow, WebviewWindowBuilder,
     ipc::{CallbackFn, InvokeBody},
@@ -9,14 +9,14 @@ use tauri::{
 };
 
 fn application(database_path: PathBuf) -> tauri::App<MockRuntime> {
-    mock_builder()
-        .manage(AppState {
-            location: LibraryLocation::Explicit(database_path),
-            library: OnceCell::new(),
-        })
-        .invoke_handler(command_builder::<MockRuntime>().invoke_handler())
+    let commands = command_builder::<MockRuntime>();
+    let app = mock_builder()
+        .invoke_handler(commands.invoke_handler())
         .build(mock_context(noop_assets()))
-        .expect("mock application")
+        .expect("mock application");
+    commands.mount_events(&app);
+    manage_library(&app, LibraryLocation::Explicit(database_path));
+    app
 }
 
 fn invoke(window: &WebviewWindow<MockRuntime>, command: &str, body: Value) -> Result<Value, Value> {
@@ -51,9 +51,28 @@ fn registered_commands_scan_and_read_through_the_tauri_boundary() {
     assert_eq!(capabilities["raIdentification"], false);
     let empty = invoke(&window, "get_library", json!({})).expect("empty inventory");
     assert_eq!(empty["entries"].as_array().expect("entries").len(), 0);
+    let (send, receive) = mpsc::channel();
+    ScanProgressChanged::listen_any(&app, move |event| {
+        send.send(event.payload.0).expect("event receiver");
+    });
     let report =
         invoke(&window, "scan_library", json!({"rootPath": root})).expect("camelCase scan command");
     assert_eq!(report["filesScanned"], 1);
+    let receive_update = || {
+        receive
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap()
+            .unwrap()
+    };
+    let started = receive_update();
+    let completed = receive_update();
+    assert_eq!(started.state, rabbitden_core::ScanJobState::Running);
+    assert_eq!(completed.state, rabbitden_core::ScanJobState::Completed);
+    assert_eq!(started.job_id, completed.job_id);
+    assert_eq!(completed.files_examined, 1);
+    let jobs = invoke(&window, "get_scan_jobs", json!({})).expect("persisted scan jobs");
+    assert_eq!(jobs[0]["id"], completed.job_id);
+    assert_eq!(jobs[0]["state"], "completed");
     let saved = invoke(&window, "get_library", json!({})).expect("persisted inventory");
     assert_eq!(saved["entries"][0]["compatibility"], "not_checked");
     assert_eq!(saved["lastScan"]["complete"], true);

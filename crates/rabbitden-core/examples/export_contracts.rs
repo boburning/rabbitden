@@ -10,6 +10,7 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         .register::<LibraryPageRequest>()
         .register::<LibraryPage>()
         .register::<ScanJob>()
+        .register::<ScanUpdate>()
         .register::<Capabilities>()
         .register::<ErrorCode>();
     let output = Typescript::default()

@@ -4,13 +4,22 @@
 
 import { invoke as __TAURI_INVOKE } from "@tauri-apps/api/core";
 import type { InvokeOptions } from "@tauri-apps/api/core";
+import * as __TAURI_EVENT from "@tauri-apps/api/event";
 
 /** Commands */
 export const commands = {
 	getLibrary: (options?: InvokeOptions) => typedError<LibrarySnapshot_Serialize, CommandError>(__TAURI_INVOKE("get_library", undefined, options)),
 	getLibraryPage: (request: LibraryPageRequest_Deserialize, options?: InvokeOptions) => typedError<LibraryPage_Serialize, CommandError>(__TAURI_INVOKE("get_library_page", { request }, options)),
 	scanLibrary: (rootPath: string, options?: InvokeOptions) => typedError<ScanReport, CommandError>(__TAURI_INVOKE("scan_library", { rootPath }, options)),
+	getScanJobs: (options?: InvokeOptions) => typedError<ScanJob_Serialize[], CommandError>(__TAURI_INVOKE("get_scan_jobs", undefined, options)),
+	cancelScan: (jobId: string, options?: InvokeOptions) => typedError<ScanJob_Serialize, CommandError>(__TAURI_INVOKE("cancel_scan", { jobId }, options)),
+	retryScan: (jobId: string, options?: InvokeOptions) => typedError<ScanReport, CommandError>(__TAURI_INVOKE("retry_scan", { jobId }, options)),
 	getCapabilities: (options?: InvokeOptions) => __TAURI_INVOKE<Capabilities>("get_capabilities", undefined, options),
+};
+
+/** Events */
+export const events = {
+	scanProgressChanged: makeEvent<ScanProgressChanged_Serialize, ScanProgressChanged_Deserialize>("scan-progress-changed"),
 };
 
 /* Types */
@@ -131,6 +140,42 @@ export type ScanIssue = {
 	message: string,
 };
 
+export type ScanJob = ScanJob_Serialize | ScanJob_Deserialize;
+
+export type ScanJobState = "running" | "completed" | "cancelled" | "interrupted" | "failed";
+
+export type ScanJob_Deserialize = {
+	id: string,
+	rootPath: string,
+	rebindRootId?: string | null,
+	retryOf?: string | null,
+	state: ScanJobState,
+	cancelRequested: boolean,
+	filesExamined: number,
+	startedAt: string,
+	updatedAt: string,
+	errorCode?: ErrorCode | null,
+};
+
+export type ScanJob_Serialize = {
+	id: string,
+	rootPath: string,
+	rebindRootId: string | null,
+	retryOf: string | null,
+	state: ScanJobState,
+	cancelRequested: boolean,
+	filesExamined: number,
+	startedAt: string,
+	updatedAt: string,
+	errorCode: ErrorCode | null,
+};
+
+export type ScanProgressChanged = ScanProgressChanged_Serialize | ScanProgressChanged_Deserialize;
+
+export type ScanProgressChanged_Deserialize = ScanUpdate | null;
+
+export type ScanProgressChanged_Serialize = ScanUpdate | null;
+
 export type ScanReport = {
 	rootId: string,
 	rootPath: string,
@@ -147,6 +192,14 @@ export type ScanReport = {
 	issues: ScanIssue[],
 };
 
+/**  A notification about a persisted scan attempt. Read the job list to reconcile missed updates. */
+export type ScanUpdate = {
+	jobId: string,
+	rootPath: string,
+	state: ScanJobState,
+	filesExamined: number,
+};
+
 /* Tauri Specta runtime */
 async function typedError<T, E>(result: Promise<T>): Promise<{ status: "ok"; data: T } | { status: "error"; error: E }> {
     try {
@@ -155,4 +208,29 @@ async function typedError<T, E>(result: Promise<T>): Promise<{ status: "ok"; dat
         if (e instanceof Error) throw e;
         return { status: "error", error: e as any };
     }
+}
+
+type EventEmit<T> = [T] extends [null] ? () => Promise<void> : (payload: T) => Promise<void>;
+
+type EventEmitTo<T> = [T] extends [null] ? (target: __TAURI_EVENT.EventTarget | string) => Promise<void> : (target: __TAURI_EVENT.EventTarget | string, payload: T) => Promise<void>;
+
+function makeEvent<TListen, TEmit = TListen>(name: string, serialize?: (payload: TEmit) => unknown, deserialize?: (payload: any) => TListen) {
+    const mapEvent = (cb: __TAURI_EVENT.EventCallback<TListen>) => (event: __TAURI_EVENT.Event<any>) => cb({ ...event, payload: deserialize ? deserialize(event.payload) : event.payload });
+    const mapPayload = (payload: TEmit) => serialize ? serialize(payload) : payload;
+
+    const base = {
+        listen: (cb: __TAURI_EVENT.EventCallback<TListen>) => __TAURI_EVENT.listen(name, mapEvent(cb)),
+        once: (cb: __TAURI_EVENT.EventCallback<TListen>) => __TAURI_EVENT.once(name, mapEvent(cb)),
+        emit: ((payload: TEmit) => __TAURI_EVENT.emit(name, mapPayload(payload)) as unknown) as EventEmit<TEmit>,
+        emitTo: ((to: __TAURI_EVENT.EventTarget | string, payload: TEmit) => __TAURI_EVENT.emitTo(to, name, mapPayload(payload)) as unknown) as EventEmitTo<TEmit>
+    };
+
+    const fn = (target: import("@tauri-apps/api/webview").Webview | import("@tauri-apps/api/window").Window) => ({
+        listen: (cb: __TAURI_EVENT.EventCallback<TListen>) => target.listen(name, mapEvent(cb)),
+        once: (cb: __TAURI_EVENT.EventCallback<TListen>) => target.once(name, mapEvent(cb)),
+        emit: ((payload: TEmit) => target.emit(name, mapPayload(payload)) as unknown) as EventEmit<TEmit>,
+        emitTo: ((to: __TAURI_EVENT.EventTarget | string, payload: TEmit) => target.emitTo(to, name, mapPayload(payload)) as unknown) as EventEmitTo<TEmit>
+    });
+
+    return Object.assign(fn, base);
 }

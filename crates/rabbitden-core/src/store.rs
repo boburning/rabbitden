@@ -1,6 +1,6 @@
 use crate::{
     Error, LibraryPage, LibraryPageRequest, LibraryRoot, LibrarySnapshot, Result, ScanJob,
-    ScanJobState, ScanReport, inventory, jobs,
+    ScanJobState, ScanReport, ScanUpdate, inventory, jobs,
     paths::{claim_schema, try_claim_scan},
     scanner::{self, ScanDiagnostics, ScanProgress, ScannedFile},
     staging,
@@ -17,7 +17,10 @@ use std::{
     time::Duration,
 };
 
-use tokio::{sync::mpsc, time::Instant};
+use tokio::{
+    sync::{broadcast, mpsc},
+    time::Instant,
+};
 
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
 
@@ -26,6 +29,7 @@ const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
 pub struct Library {
     pool: SqlitePool,
     database_path: PathBuf,
+    scan_updates: broadcast::Sender<ScanUpdate>,
 }
 
 struct ScanRun {
@@ -58,11 +62,17 @@ impl Library {
         Ok(Self {
             pool,
             database_path,
+            scan_updates: broadcast::Sender::new(16),
         })
     }
 
     pub fn database_path(&self) -> &Path {
         &self.database_path
+    }
+
+    /// Subscribe to updates from this core instance. The scan job list is authoritative.
+    pub fn subscribe_scan_updates(&self) -> broadcast::Receiver<ScanUpdate> {
+        self.scan_updates.subscribe()
     }
 
     /// Read one consistent snapshot, including its latest committed scan report.
@@ -222,17 +232,36 @@ impl Library {
             selected_root,
         });
         let progress = Arc::new(ScanProgress::default());
+        self.announce_scan(&run, ScanJobState::Running, 0);
         let result = self.collect(&run, &progress).await;
         let result = match result {
             Ok(collected) => self.publish(&run, collected, progress.examined()).await,
             Err(error) => Err(error),
         };
-        if let Err(error) = &result
-            && jobs::fail(&self.pool, &run.id, progress.examined(), error).await?
-        {
-            return Err(Error::ScanCancelled(run.id.clone()));
+        let examined = progress.examined();
+        if let Err(error) = &result {
+            if let Some(state) = jobs::fail(&self.pool, &run.id, examined, error).await? {
+                self.announce_scan(&run, state, examined);
+                if state == ScanJobState::Cancelled {
+                    return Err(Error::ScanCancelled(run.id.clone()));
+                }
+            }
+        } else {
+            self.announce_scan(&run, ScanJobState::Completed, examined);
         }
         result
+    }
+
+    fn announce_scan(&self, run: &ScanRun, state: ScanJobState, examined: i64) {
+        if self.scan_updates.receiver_count() == 0 {
+            return;
+        }
+        let _ = self.scan_updates.send(ScanUpdate {
+            job_id: run.id.clone(),
+            root_path: run.root_path.clone(),
+            state,
+            files_examined: examined as u64,
+        });
     }
 
     async fn collect(
@@ -257,9 +286,7 @@ impl Library {
                 },
             )
         });
-        let staging_outcome = self
-            .stage_observations(&run.id, progress, &mut receiver)
-            .await;
+        let staging_outcome = self.stage_observations(run, progress, &mut receiver).await;
         if staging_outcome.is_err() {
             progress.cancel();
         }
@@ -276,12 +303,13 @@ impl Library {
 
     async fn stage_observations(
         &self,
-        id: &str,
+        run: &ScanRun,
         progress: &ScanProgress,
         receiver: &mut mpsc::Receiver<ScannedFile>,
     ) -> Result<()> {
         let mut files = Vec::with_capacity(staging::BATCH_SIZE);
         let mut checkpoint_at = Instant::now() + PROGRESS_INTERVAL;
+        let mut last_reported = 0;
         loop {
             let until_full = staging::BATCH_SIZE - files.len();
             let received =
@@ -291,15 +319,20 @@ impl Library {
             let checkpoint_due = Instant::now() >= checkpoint_at;
             if (closed || checkpoint_due || files.len() == staging::BATCH_SIZE) && !files.is_empty()
             {
-                staging::write(&self.pool, id, &files).await?;
+                staging::write(&self.pool, &run.id, &files).await?;
                 files.clear();
             }
             if closed {
                 return Ok(());
             }
             if checkpoint_due {
-                if jobs::checkpoint(&self.pool, id, progress.examined()).await? {
-                    return Err(Error::ScanCancelled(id.into()));
+                let examined = progress.examined();
+                if jobs::checkpoint(&self.pool, &run.id, examined).await? {
+                    return Err(Error::ScanCancelled(run.id.clone()));
+                }
+                if examined != last_reported {
+                    self.announce_scan(run, ScanJobState::Running, examined);
+                    last_reported = examined;
                 }
                 checkpoint_at = Instant::now() + PROGRESS_INTERVAL;
             }

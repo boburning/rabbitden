@@ -96,3 +96,11 @@ export type ScanReport = {
 	complete: boolean,
 	issues: ScanIssue[],
 };
+
+/**  A notification about a persisted scan attempt. Read the job list to reconcile missed updates. */
+export type ScanUpdate = {
+	jobId: string,
+	rootPath: string,
+	state: ScanJobState,
+	filesExamined: number,
+};
