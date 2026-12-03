@@ -233,7 +233,7 @@ pub(super) fn probe(copy_id: &str, system_id: u32, result: RaHashStatus) -> RaHa
     }
 }
 
-fn unmatched(copy_id: &str, system_id: u32, result: RaHashStatus) -> RaIdentification {
+pub(super) fn unmatched(copy_id: &str, system_id: u32, result: RaHashStatus) -> RaIdentification {
     RaIdentification {
         probe: probe(copy_id, system_id, result),
         identity: None,
@@ -256,25 +256,12 @@ async fn interpret(
     .fetch_optional(&mut *read)
     .await?;
     let source = probe_source(read, copy_id).await?;
-    let state = match (source, &observation) {
-        (None, _) => RaIdentityState::CopyUnavailable,
-        _ if system_id != NES_SYSTEM_ID => RaIdentityState::UnsupportedSystem,
-        (Some(source), _) if source.availability != "present" => RaIdentityState::CopyUnavailable,
-        (_, None) => RaIdentityState::Unobserved,
-        (Some(source), Some(saved)) if source.sha256 != saved.file_sha256 => {
-            RaIdentityState::CopyChanged
-        }
-        (_, Some(saved)) if saved.engine_version != VERSION => RaIdentityState::EngineChanged,
-        (_, Some(saved)) => {
-            let mut candidates = ra_catalog::matches(read, system, &saved.ra_hash).await?;
-            if candidates.len() > 1 {
-                RaIdentityState::MultipleListings
-            } else {
-                match candidates.pop() {
-                    Some(listing) => RaIdentityState::ListedCompatible { listing },
-                    None => RaIdentityState::Unknown,
-                }
-            }
+    let state = match source {
+        None => RaIdentityState::CopyUnavailable,
+        Some(_) if system_id != NES_SYSTEM_ID => RaIdentityState::UnsupportedSystem,
+        Some(source) if source.availability != "present" => RaIdentityState::CopyUnavailable,
+        Some(source) => {
+            match_ra_observation(read, system_id, &source.sha256, observation.as_ref()).await?
         }
     };
     Ok(RaIdentity {
@@ -282,6 +269,34 @@ async fn interpret(
         system_id,
         observation,
         state,
+    })
+}
+
+pub(super) async fn match_ra_observation(
+    read: &mut SqliteConnection,
+    system_id: u32,
+    current_sha256: &str,
+    observation: Option<&RaObservation>,
+) -> Result<RaIdentityState> {
+    if system_id != NES_SYSTEM_ID {
+        return Ok(RaIdentityState::UnsupportedSystem);
+    }
+    let Some(saved) = observation else {
+        return Ok(RaIdentityState::Unobserved);
+    };
+    if current_sha256 != saved.file_sha256 {
+        return Ok(RaIdentityState::CopyChanged);
+    }
+    if saved.engine_version != VERSION {
+        return Ok(RaIdentityState::EngineChanged);
+    }
+    let mut candidates = ra_catalog::matches(read, i64::from(system_id), &saved.ra_hash).await?;
+    if candidates.len() > 1 {
+        return Ok(RaIdentityState::MultipleListings);
+    }
+    Ok(match candidates.pop() {
+        Some(listing) => RaIdentityState::ListedCompatible { listing },
+        None => RaIdentityState::Unknown,
     })
 }
 

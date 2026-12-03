@@ -45,7 +45,7 @@ class StorageSmokeActivity : Activity() {
     private val databasePath: String get() = app.getDatabasePath("storage-smoke.sqlite3").path
     private val state by lazy { app.getSharedPreferences("storage_smoke", MODE_PRIVATE) }
     private val copyReceipt by lazy { AtomicFile(File(app.filesDir, "verified-copy.json")) }
-    private val probeReceipt by lazy { AtomicFile(File(app.filesDir, "ra-probe.json")) }
+    private val identityReceipt by lazy { AtomicFile(File(app.filesDir, "ra-check.json")) }
     private var readGeneration = 0
     private var source: ReviewedSource? = null
     private var pendingCopy: ReviewedSource? = null
@@ -61,7 +61,7 @@ class StorageSmokeActivity : Activity() {
         descriptor: ParcelFileDescriptor,
         declaredSize: Long,
     ): String?
-    private external fun probeDocument(
+    private external fun identifyDocument(
         databasePath: String,
         rootId: String,
         documentId: CharArray,
@@ -382,12 +382,12 @@ class StorageSmokeActivity : Activity() {
         val observed = resolver.openFileDescriptor(uri, "r")?.use { descriptor ->
             observeDocument(databasePath, rootId, documentId, descriptor, size)
         } ?: return null
-        val probe = runCatching {
+        val checked = runCatching {
             resolver.openFileDescriptor(uri, "r")?.use { descriptor ->
-                probeDocument(databasePath, rootId, documentId, descriptor, NES_FAMICOM_SYSTEM)
+                identifyDocument(databasePath, rootId, documentId, descriptor, NES_FAMICOM_SYSTEM)
             }
         }.getOrNull()
-        writeReceipt(probeReceipt, probe ?: "null")
+        writeReceipt(identityReceipt, checked ?: "null")
         return ReviewedSource(uri, observed)
     }
 
