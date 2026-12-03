@@ -1,11 +1,13 @@
 use super::{
     provider_document_key,
-    ra_identity::{NES_SYSTEM_ID, hash_verified_nes, match_ra_observation, probe, unmatched},
+    ra_identity::{
+        MAX_CARTRIDGE_SOURCE_BYTES, NES_SYSTEM_ID, hash_verified_nes, match_ra_observation, probe,
+        unmatched,
+    },
 };
 use crate::{
     Error, Library, RaHashStatus, RaIdentification, RaIdentity, RaObservation, Result, jobs,
 };
-use rabbitden_rcheevos::MAX_INES_BYTES;
 use sha2::{Digest, Sha256};
 use sqlx::SqliteConnection;
 use std::io::Read;
@@ -197,7 +199,7 @@ async fn interpret_provider(
 fn analyze_provider_nes(reader: impl Read, source: &ProviderProbeSource) -> Result<RaHashStatus> {
     let size = u64::try_from(source.size_bytes)
         .map_err(|_| Error::InvalidStoredValue("Invalid provider copy size".into()))?;
-    if size > MAX_INES_BYTES as u64 {
+    if size > MAX_CARTRIDGE_SOURCE_BYTES as u64 {
         return Ok(RaHashStatus::UnsupportedFormat);
     }
     let mut bytes = Vec::with_capacity(size as usize + 1);
@@ -237,6 +239,60 @@ mod tests {
             .record_android_document(root, DOCUMENT_ID, &fingerprint)
             .await
             .unwrap()
+    }
+
+    #[tokio::test]
+    async fn provider_archive_probe_keeps_the_outer_fingerprint() {
+        use flate2::{Compression, write::GzEncoder};
+        use std::io::Write;
+
+        let temp = tempfile::tempdir().unwrap();
+        let library = Library::open(temp.path().join("workspace/library.sqlite3"))
+            .await
+            .unwrap();
+        let tree = DocumentTree::new("example.documents", &[0x31]).unwrap();
+        let root = library.register_android_tree(&tree).await.unwrap();
+        let cartridge = image();
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
+        encoder.write_all(&cartridge).unwrap();
+        let archive = encoder.finish().unwrap();
+        let copy = record(&library, &root, &archive).await;
+
+        let prepared = library
+            .prepare_android_ra_check(
+                &root,
+                DOCUMENT_ID,
+                NES_SYSTEM_ID,
+                Cursor::new(archive.clone()),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        let result = prepared.complete().await.unwrap();
+        let observed = result.identity.unwrap().observation.unwrap();
+        assert_eq!(result.probe.copy_id, copy);
+        assert_eq!(observed.ra_hash, "ce338fe6899778aacfc28414f2d9498b");
+        assert_eq!(observed.file_sha256, hex::encode(Sha256::digest(&archive)));
+
+        // The archive observation cannot authorize raw or changed provider bytes.
+        let replaced = library
+            .prepare_android_ra_check(&root, DOCUMENT_ID, NES_SYSTEM_ID, Cursor::new(cartridge))
+            .await
+            .unwrap()
+            .unwrap()
+            .complete()
+            .await
+            .unwrap();
+        assert!(matches!(replaced.probe.result, RaHashStatus::CopyChanged));
+        let retained = library
+            .android_ra_identity(&root, DOCUMENT_ID, NES_SYSTEM_ID)
+            .await
+            .unwrap()
+            .unwrap()
+            .observation
+            .unwrap();
+        assert_eq!(retained.observed_at, observed.observed_at);
+        assert_eq!(retained.file_sha256, observed.file_sha256);
     }
 
     #[tokio::test]
