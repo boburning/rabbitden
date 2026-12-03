@@ -187,6 +187,23 @@ Run `raden preview-restore <file> --to-channel <stable-or-preview>`. The preview
 
 Open the new inventory with `raden --channel <same-channel> library` or the matching desktop application. The transfer keeps root IDs, entry IDs, and scan history. It copies local inventory paths, so rescan or rebind them before relying on access. It leaves the source backup, the other channel, configuration, and cache in place. [Channel isolation and transfer](https://github.com/boburning/rabbitden/issues/39)
 
+#### Workspace update and recovery directions
+
+A workspace schema is the database layout recorded by its migrations. A migration updates that layout. Use these rules for the current pre-release builds.
+
+| Move | What the build supports |
+| --- | --- |
+| Open an older live workspace in a newer build | The newer build checks the migration records and layout. It applies its remaining migrations in order if it recognizes the earlier layout. |
+| Open a newer live workspace in an older build | The older build refuses the unknown migration and preserves the stored records. Use the build that last updated the workspace. |
+| Restore a whole-workspace backup | Use a build that matches the backup's schema and format. Run it on the operating system that created the backup. Stable and preview can exchange a reviewed backup under those conditions. Use a separate destination or the occupied-destination workflow. |
+| Transfer desktop folder identities between builds | Use a portable library export when both builds support its format. Choose a folder on the destination device and rescan it. |
+
+Before an update, use the outgoing build to save a backup of the channel you plan to update. Keep that backup and the outgoing build. Update the selected channel through its application or the matching RADen command.
+
+If an update stops during a migration, reopen the workspace with the intended newer build. SQLite rolls back an unfinished transaction. RAbbitDen checks the committed layout before it continues. If RAbbitDen reports damaged data or mismatched migrations, keep the workspace files and use the saved backup.
+
+If you need the outgoing build again, use it to preview and restore the pre-update backup to a separate directory. Open that directory with `raden --data-dir <recovery-directory> library` from the outgoing build. Keep the updated workspace available for work saved after the backup.
+
 [Issue #10](https://github.com/boburning/rabbitden/issues/10) tracks restore preview, destination backup, undo, portable adoption, and diagnostic export. The local format uses [SQLite VACUUM INTO](https://www.sqlite.org/lang_vacuum.html#vacuuminto) and [SQLite's format marker](https://www.sqlite.org/fileformat.html#application_id).
 
 If the selected destination is occupied and its workspace uses the current schema, restore review can compare saved folder and file records with the last committed destination inventory. The desktop and `raden preview-restore` report what exists only in the backup, what exists only in the destination, and which matching records changed. Counts match logical IDs. Updated locations, file fingerprints and saved presence count as changes. Scan timestamps and history are outside this comparison. Review reads the destination through SQLite and leaves its stored records intact. SQLite can update its WAL coordination files while taking a read snapshot. **Restore workspace** and `raden restore-workspace` apply to an unused destination. [SQLite read-only WAL behavior](https://sqlite.org/wal.html#read_only_databases)

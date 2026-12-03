@@ -33,6 +33,8 @@ The owner approved the following identity and isolation contract on **2026-12-02
 
 Stable and preview use distinct data, configuration, and cache locations. Preview must not silently open, migrate, or overwrite the stable store. Transfer between channels is a deliberate reviewed export/import or migration with defined schema directions, destination backup, and recovery behavior. Preserve shared core ownership and desktop/CLI parity; implement channel-aware storage rather than relying on a package identifier to choose paths indirectly.
 
+The pre-release workspace supports forward migration of a recognized live schema and exact-schema restoration of a local backup. Save a backup with the outgoing build before testing an update. Use that same build to recover the saved backup into a separate workspace. Portable folder transfer follows its own file format and requires destination access. [Workspace update and recovery directions](../../DEVELOPMENT.md#workspace-update-and-recovery-directions)
+
 The default Tauri configuration uses the stable identifier. The preview configuration overrides it with the preview identifier. The Rust core selects paths from the operating system and adds the channel identifier and a `data`, `config`, or `cache` directory. RADen defaults to stable and also accepts `--channel preview`. The former `rabbitden` data directory stays in place for explicit adoption.
 
 The native shell rejects an unknown identifier and a linked channel namespace before starting its WebView. The core rejects storage links on default channel paths before it opens SQLite.
