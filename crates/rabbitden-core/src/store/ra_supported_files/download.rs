@@ -53,6 +53,12 @@ pub(in crate::store) struct CatalogPatchReference {
     pub extension: &'static str,
 }
 
+pub(in crate::store) enum CatalogPatchSelection {
+    None,
+    Single(CatalogPatchReference),
+    Multiple(Vec<String>),
+}
+
 pub(in crate::store) async fn fetch_patch_archive(
     url: String,
 ) -> std::result::Result<Zeroizing<Vec<u8>>, RaPatchTransferFailure> {
@@ -84,6 +90,40 @@ impl Library {
             .ra_supported_files(game_id)
             .await?
             .and_then(|catalog| select_reference(catalog, target_ra_hash)))
+    }
+
+    pub(in crate::store) async fn discover_catalog_patch(
+        &self,
+        game_id: u32,
+    ) -> Result<CatalogPatchSelection> {
+        let Some(catalog) = self.ra_supported_files(game_id).await? else {
+            return Ok(CatalogPatchSelection::None);
+        };
+        let mut references = catalog.files.into_iter().filter_map(|file| {
+            let RaPatchReference::Rapatches { archive_url } = file.patch else {
+                return None;
+            };
+            let mut hash = file.ra_hash.clone();
+            if !normalize_ra_hash(&mut hash) || hash != file.ra_hash {
+                return None;
+            }
+            let (url, extension) = download_reference(&archive_url)?;
+            Some((hash, url, extension))
+        });
+        let Some((target_ra_hash, download_url, extension)) = references.next() else {
+            return Ok(CatalogPatchSelection::None);
+        };
+        if let Some((second, _, _)) = references.next() {
+            let mut targets = vec![target_ra_hash, second];
+            targets.extend(references.map(|(hash, _, _)| hash));
+            return Ok(CatalogPatchSelection::Multiple(targets));
+        }
+        Ok(CatalogPatchSelection::Single(CatalogPatchReference {
+            source: catalog.source,
+            target_ra_hash,
+            download_url,
+            extension,
+        }))
     }
 
     async fn download_ra_patch_with<F>(

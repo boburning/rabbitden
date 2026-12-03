@@ -286,9 +286,9 @@ enum Command {
         /// Apply a local BPS file or a single patch in ZIP, 7z, or gzip.
         #[arg(long)]
         bps_patch: Option<PathBuf>,
-        /// Download and apply the catalog BPS archive listed for this exact target RA hash.
-        #[arg(long, conflicts_with = "bps_patch")]
-        catalog_patch: Option<String>,
+        /// Download and apply a catalog BPS archive. Give the target RA hash if several are listed.
+        #[arg(long, conflicts_with = "bps_patch", value_name = "TARGET_MD5")]
+        catalog_patch: Option<Option<String>>,
     },
     /// Save a copy of a local save file in the workspace.
     SaveSnapshot {
@@ -1111,7 +1111,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                         system_id,
                         page_game_id.get(),
                         &output,
-                        &hash,
+                        hash.as_deref(),
                     )
                     .await?
             } else if let Some(patch) = bps_patch {
@@ -1141,6 +1141,14 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                         eprintln!(
                             "No qualified RAPatches archive is listed for the selected game and target hash."
                         );
+                    }
+                    RaPreparation::PatchSelectionRequired { target_ra_hashes } => {
+                        eprintln!(
+                            "Several catalog patches are listed. Choose a target with --catalog-patch <target-md5>."
+                        );
+                        for hash in target_ra_hashes {
+                            eprintln!("{hash}");
+                        }
                     }
                     RaPreparation::PatchReferenceChanged => {
                         eprintln!("The catalog patch reference changed during preparation.");
