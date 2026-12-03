@@ -96,18 +96,19 @@ fn notifications_refresh_nested_files_without_reacting_to_the_workspaces_own_wri
     for number in 0..8 {
         fs::write(nested.join(format!("new-{number}.bin")), b"new contents").unwrap();
     }
+    fs::write(workspace.join("real-file.bin"), b"another user file").unwrap();
     // The interval is intentionally longer than the test timeout.
     // Only a real filesystem hint can trigger this refresh.
     let notified = watch.read();
     assert_eq!(notified["trigger"], "notification");
-    assert_eq!(notified["scan"]["filesScanned"], 9);
+    assert_eq!(notified["scan"]["filesScanned"], 10);
     match watch.lines.recv_timeout(Duration::from_secs(1)) {
         Err(RecvTimeoutError::Timeout) => (),
         Ok(line) => {
             // Some backends deliver a final directory modification after the first scan starts.
             let trailing: Value = serde_json::from_str(&line).unwrap();
             assert_eq!(trailing["trigger"], "notification");
-            assert_eq!(trailing["scan"]["filesUnchanged"], 9);
+            assert_eq!(trailing["scan"]["filesUnchanged"], 10);
             assert!(matches!(
                 watch.lines.recv_timeout(Duration::from_secs(1)),
                 Err(RecvTimeoutError::Timeout)
@@ -116,7 +117,7 @@ fn notifications_refresh_nested_files_without_reacting_to_the_workspaces_own_wri
         Err(other) => panic!("watch-root stopped after the notification: {other}"),
     }
     let inventory = read_json(raden(&workspace).arg("library"));
-    assert_eq!(inventory["entries"].as_array().unwrap().len(), 9);
+    assert_eq!(inventory["entries"].as_array().unwrap().len(), 10);
     assert_eq!(fs::read(first).unwrap(), b"unchanged");
 }
 

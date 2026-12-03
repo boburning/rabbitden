@@ -27,9 +27,11 @@ impl DesktopWatchRoot {
     }
 
     /// Filter events from the watch's own database, sidecars, and scan scratch.
-    pub fn ignores_notification(&self, path: &Path) -> bool {
+    pub fn ignores_notification(&self, path: &Path, directory_notice: bool) -> bool {
+        let workspace = self.database.parent();
         self.workspace_files.iter().any(|file| file == path)
-            || (path.parent() == self.database.parent()
+            || (directory_notice && workspace == Some(path))
+            || (path.parent() == workspace
                 && path.file_name().is_some_and(|name| {
                     name.as_encoded_bytes()
                         .starts_with(SCAN_SCRATCH_PREFIX.as_bytes())

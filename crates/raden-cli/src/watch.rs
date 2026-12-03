@@ -1,4 +1,7 @@
-use notify::{Config, Event, RecommendedWatcher, RecursiveMode, Watcher, event::EventKindMask};
+use notify::{
+    Config, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher,
+    event::{EventKindMask, ModifyKind},
+};
 use rabbitden_core::{DesktopWatchRoot, Error, Library, Result, ScanReport};
 use serde::Serialize;
 use std::{cell::Cell, path::PathBuf, time::Duration};
@@ -126,12 +129,17 @@ fn native_notifications(
     let mut watcher = RecommendedWatcher::new(
         move |result: notify::Result<Event>| {
             if result.as_ref().is_ok_and(|event| {
+                // Some backends report the scratch file's parent as modified.
+                let directory_notice = matches!(
+                    event.kind,
+                    EventKind::Modify(ModifyKind::Any | ModifyKind::Metadata(_))
+                );
                 !event.need_rescan()
                     && !event.paths.is_empty()
                     && event
                         .paths
                         .iter()
-                        .all(|path| root.ignores_notification(path))
+                        .all(|path| root.ignores_notification(path, directory_notice))
             }) {
                 return;
             }
