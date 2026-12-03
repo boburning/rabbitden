@@ -18,9 +18,13 @@ adb shell getprop ro.build.fingerprint
 
 # Build a debug-only fixture from the runner's Kotlin compiler and SDK tools.
 kotlinc -version
-kotlinc "$source_dir/StorageSmokeActivity.kt" -jvm-target 17 -include-runtime \
+kotlinc "$source_dir/StorageSmokeActivity.kt" -jvm-target 17 -include-runtime -no-reflect \
   -classpath "$android_jar" -d smoke.jar
-"$sdk_bin/d8" --lib "$android_jar" --min-api 35 --output . smoke.jar
+# The SDK 35 D8 cannot read the hosted Kotlin 2.4 metadata.
+curl --fail --silent --show-error --location --output r8.jar \
+  https://dl.google.com/dl/android/maven2/com/android/tools/r8/9.5.34/r8-9.5.34.jar
+echo '4707833a0187bc2715a0f7da0193954a27e411bfdf2f4ebdd320d35fdb630a35  r8.jar' | sha256sum --check
+java -cp r8.jar com.android.tools.r8.D8 --lib "$android_jar" --min-api 35 --output . smoke.jar
 "$sdk_bin/aapt" package -f -M "$source_dir/AndroidManifest.xml" -I "$android_jar" -F unsigned.apk
 "$sdk_bin/aapt" add unsigned.apk classes.dex
 "$sdk_bin/zipalign" -f 4 unsigned.apk aligned.apk
@@ -53,9 +57,11 @@ restart() {
 # Poll the real accessibility tree and return the center of a visible node.
 find_control() {
   local label=$1
-  for attempt in {1..15}; do
+  local max_attempts=${2:-15}
+  for ((attempt=1; attempt<=max_attempts; attempt++)); do
     if adb shell rm -f /sdcard/rabbitden-smoke-ui.xml &&
         adb shell uiautomator dump /sdcard/rabbitden-smoke-ui.xml >/dev/null &&
+        adb shell test -s /sdcard/rabbitden-smoke-ui.xml &&
         adb exec-out cat /sdcard/rabbitden-smoke-ui.xml > ui.xml &&
         python3 - "$label" <<'PY'
 import re
@@ -63,7 +69,10 @@ import sys
 import xml.etree.ElementTree as ET
 
 label = sys.argv[1].casefold()
-root = ET.parse("ui.xml").getroot()
+try:
+    root = ET.parse("ui.xml").getroot()
+except ET.ParseError:
+    sys.exit(1)
 for node in root.iter("node"):
     if node.get("text", "").casefold() != label:
         continue
@@ -93,7 +102,12 @@ start
 find_control 'No selected folder'
 adb shell input keyevent KEYCODE_ENTER
 find_control 'Use this folder'
-adb shell input keyevent KEYCODE_BACK
+for attempt in {1..5}; do
+  adb shell input keyevent KEYCODE_BACK
+  if find_control 'Picker canceled' 2 >/dev/null; then
+    break
+  fi
+done
 find_control 'Picker canceled'
 restart
 find_control 'No selected folder'
