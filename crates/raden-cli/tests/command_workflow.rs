@@ -125,13 +125,22 @@ fn workspace_backup_has_a_verified_receipt_and_keeps_existing_files() {
     for name in [
         "library.sqlite3-journal",
         "library.sqlite3-wal",
+        "custom.sqlite3-wal",
         "custom.sqlite3-scan-lock",
     ] {
         let reserved = other_workspace.join(name);
-        assert!(!reserved.exists());
+        let before = match fs::read(&reserved) {
+            Ok(bytes) => Some(bytes),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => panic!("Could not read {reserved:?}: {error}"),
+        };
         let error = run(&data, &["backup-workspace", reserved.to_str().unwrap()], 1);
         assert_eq!(error["error"]["code"], "backup_destination_in_use");
-        assert!(!reserved.exists());
+        if let Some(bytes) = before {
+            assert_eq!(fs::read(&reserved).unwrap(), bytes);
+        } else {
+            assert!(!reserved.exists(), "{reserved:?}");
+        }
     }
 
     let direct = temp.path().join("false-workspace");
