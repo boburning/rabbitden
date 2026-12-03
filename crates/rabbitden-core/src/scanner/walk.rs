@@ -1,4 +1,4 @@
-use super::ScanProgress;
+use super::{FileIdentity, ScanProgress};
 use cap_fs_ext::DirExt;
 use cap_std::fs::Dir;
 use std::{
@@ -48,46 +48,41 @@ enum Entries {
         entries: ReadNames,
     },
     Buffered {
-        identity: DirectoryIdentity,
+        anchor: BufferedDirectory,
         names: std::vec::IntoIter<io::Result<OsString>>,
     },
 }
 
-#[derive(PartialEq, Eq)]
-struct DirectoryIdentity {
-    #[cfg(unix)]
-    device: u64,
-    #[cfg(unix)]
-    inode: u64,
+enum BufferedDirectory {
+    ByIdentity(FileIdentity),
     #[cfg(windows)]
-    file_id: windows_namespace_request_sys::file_id::FileIdInfo,
+    Retained(Dir),
 }
 
-impl DirectoryIdentity {
-    fn read(directory: &Dir) -> io::Result<Self> {
-        #[cfg(unix)]
-        {
-            use cap_std::fs::MetadataExt;
-            let metadata = directory.dir_metadata()?;
-            Ok(Self {
-                device: metadata.dev(),
-                inode: metadata.ino(),
-            })
-        }
+impl BufferedDirectory {
+    fn remember(directory: &Dir) -> io::Result<Self> {
+        let identity = FileIdentity::read(&directory.try_clone()?.into_std_file())?;
         #[cfg(windows)]
-        {
-            Ok(Self {
-                file_id: windows::directory_id(directory)?,
-            })
+        if identity.is_legacy() {
+            // Legacy file indexes can be reused after closing a directory.
+            // Release the enumeration buffer and keep this directory pinned.
+            return Ok(Self::Retained(directory.try_clone()?));
         }
+        Ok(Self::ByIdentity(identity))
     }
 
     fn reopen(&self, root: &Dir, relative: &Path) -> io::Result<Dir> {
-        let directory = reopen(root, relative)?;
-        if self != &Self::read(&directory)? {
-            return Err(io::Error::other("The directory changed during the scan"));
+        match self {
+            #[cfg(windows)]
+            Self::Retained(directory) => directory.try_clone(),
+            Self::ByIdentity(expected) => {
+                let directory = reopen(root, relative)?;
+                if *expected != FileIdentity::read(&directory.try_clone()?.into_std_file())? {
+                    return Err(io::Error::other("The directory changed during the scan"));
+                }
+                Ok(directory)
+            }
         }
-        Ok(directory)
     }
 }
 
@@ -114,14 +109,14 @@ impl Frame {
 
     fn spill(&mut self, progress: &ScanProgress) -> io::Result<()> {
         if let Entries::Open { directory, entries } = &mut self.entries {
-            let identity = DirectoryIdentity::read(directory)?;
+            let anchor = BufferedDirectory::remember(directory)?;
             let mut names = Vec::new();
             for entry in entries {
                 progress.check()?;
                 names.push(entry);
             }
             self.entries = Entries::Buffered {
-                identity,
+                anchor,
                 names: names.into_iter(),
             };
         }
@@ -187,8 +182,8 @@ pub(super) fn walk(
         let reopened;
         let directory = match &frame.entries {
             Entries::Open { directory, .. } => directory,
-            Entries::Buffered { identity, .. } => {
-                reopened = match identity.reopen(root, &frame.relative) {
+            Entries::Buffered { anchor, .. } => {
+                reopened = match anchor.reopen(root, &frame.relative) {
                     Ok(directory) => directory,
                     Err(error) => {
                         visit(Entry::Unreadable {
@@ -293,9 +288,9 @@ mod tests {
         fs::rename(&directory, temp.path().join("original")).unwrap();
         fs::create_dir(&directory).unwrap();
         fs::write(directory.join("fixture.bin"), b"replacement").unwrap();
-        let Entries::Buffered { identity, .. } = frame.entries else {
+        let Entries::Buffered { anchor, .. } = frame.entries else {
             panic!("the test frame must be buffered");
         };
-        assert!(identity.reopen(&root.directory, relative).is_err());
+        assert!(anchor.reopen(&root.directory, relative).is_err());
     }
 }

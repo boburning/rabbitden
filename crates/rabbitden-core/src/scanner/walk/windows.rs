@@ -4,7 +4,6 @@ use cap_std::fs::Dir;
 use std::{ffi::OsString, io, mem::offset_of, os::windows::ffi::OsStringExt};
 use windows_namespace_request_sys::{
     AlignedBuf,
-    file_id::{FileIdInfo, QueryFileIdInfo},
     query::{FileInformationClass, PerformIntoError, QueryFileInformation},
 };
 use windows_sys::Win32::{
@@ -47,12 +46,6 @@ pub(super) fn read_names(directory: &Dir) -> io::Result<ReadNames> {
         first: true,
         finished: false,
     })
-}
-
-pub(super) fn directory_id(directory: &Dir) -> io::Result<FileIdInfo> {
-    QueryFileIdInfo::new(directory.try_clone()?.into_std_file())
-        .perform()
-        .map_err(|error| io::Error::from_raw_os_error(error.code() as i32))
 }
 
 impl ReadNames {
