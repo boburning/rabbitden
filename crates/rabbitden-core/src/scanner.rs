@@ -1,18 +1,24 @@
 use crate::{
     ScanIssue, ScanIssueCode,
     fingerprint::{FingerprintError, fingerprint_reader},
-    paths::{open_no_follow, open_scan_directory, workspace_files},
+    paths::{open_no_follow, workspace_files},
 };
+#[cfg(unix)]
 use cap_fs_ext::{FollowSymlinks, OpenOptionsFollowExt};
+#[cfg(unix)]
 use cap_std::fs::{Dir, OpenOptions};
 use same_file::Handle;
 use serde::Serialize;
+#[cfg(unix)]
+use std::ffi::OsStr;
 use std::{
-    ffi::OsStr,
     fs, io,
     path::Path,
     sync::atomic::{AtomicBool, AtomicI64, Ordering::Relaxed},
 };
+#[cfg(not(unix))]
+mod path_walk;
+#[cfg(unix)]
 mod walk;
 
 // A transport representation limit, not a maximum ROM size or scan budget.
@@ -64,16 +70,29 @@ impl ScanProgress {
 }
 
 pub(crate) struct ScanRoot {
+    #[cfg(unix)]
     directory: Dir,
     identity: Handle,
 }
 
 pub(crate) fn open_root_directory(path: &Path) -> io::Result<ScanRoot> {
-    let file = open_scan_directory(path)?;
+    let file = open_no_follow(path)?;
+    if !file.metadata()?.is_dir() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotADirectory,
+            "The scan root is no longer a directory",
+        ));
+    }
     Ok(ScanRoot {
-        identity: Handle::from_file(file.try_clone()?)?,
-        directory: Dir::from_std_file(file),
+        #[cfg(unix)]
+        directory: Dir::from_std_file(file.try_clone()?),
+        identity: Handle::from_file(file)?,
     })
+}
+
+pub(crate) struct CollectedScan {
+    pub diagnostics: ScanDiagnostics,
+    pub opened_root: Option<ScanRoot>,
 }
 
 pub(crate) fn collect(
@@ -81,13 +100,35 @@ pub(crate) fn collect(
     database: &Path,
     selected_root: Option<&ScanRoot>,
     progress: &ScanProgress,
+    stage: impl FnMut(ScanObservation) -> io::Result<()>,
+) -> io::Result<CollectedScan> {
+    #[cfg(not(unix))]
+    {
+        verify_root(root, selected_root)?;
+        let diagnostics = path_walk::collect(root, database, progress, stage)?;
+        verify_root(root, selected_root)?;
+        Ok(CollectedScan {
+            diagnostics,
+            opened_root: None,
+        })
+    }
+    #[cfg(unix)]
+    collect_from_handle(root, database, selected_root, progress, stage)
+}
+
+#[cfg(unix)]
+fn collect_from_handle(
+    root: &Path,
+    database: &Path,
+    selected_root: Option<&ScanRoot>,
+    progress: &ScanProgress,
     mut stage: impl FnMut(ScanObservation) -> io::Result<()>,
-) -> io::Result<ScanDiagnostics> {
-    let opened;
+) -> io::Result<CollectedScan> {
+    let mut opened = None;
     let selected = match selected_root {
         Some(root) => root,
         None => {
-            opened = match open_root_directory(root) {
+            let directory = match open_root_directory(root) {
                 Ok(directory) => directory,
                 Err(error) => {
                     let code = if error.kind() == io::ErrorKind::NotADirectory {
@@ -100,16 +141,22 @@ pub(crate) fn collect(
                         code,
                         message: error.to_string(),
                     }))?;
-                    return Ok(ScanDiagnostics::default());
+                    return Ok(CollectedScan {
+                        diagnostics: ScanDiagnostics::default(),
+                        opened_root: None,
+                    });
                 }
             };
-            &opened
+            opened.insert(directory)
         }
     };
     verify_root(root, Some(selected))?;
-    let collected = collect_entries(root, database, &selected.directory, progress, stage)?;
+    let diagnostics = collect_entries(root, database, &selected.directory, progress, stage)?;
     verify_root(root, Some(selected))?;
-    Ok(collected)
+    Ok(CollectedScan {
+        diagnostics,
+        opened_root: opened,
+    })
 }
 
 pub(crate) fn verify_root(path: &Path, selected_root: Option<&ScanRoot>) -> io::Result<()> {
@@ -122,16 +169,17 @@ pub(crate) fn verify_root(path: &Path, selected_root: Option<&ScanRoot>) -> io::
     Ok(())
 }
 
+#[cfg(unix)]
 fn collect_entries(
     root: &Path,
     database: &Path,
-    directory: &Dir,
+    root_directory: &Dir,
     progress: &ScanProgress,
     mut stage: impl FnMut(ScanObservation) -> io::Result<()>,
 ) -> io::Result<ScanDiagnostics> {
     let mut result = ScanDiagnostics::default();
     let excluded = workspace_files(database);
-    walk::walk(directory, progress, |entry| {
+    walk::walk(root_directory, progress, |entry| {
         let (directory, name, relative) = match entry {
             walk::Entry::Symlink => {
                 result.symlinks_skipped += 1;
@@ -154,29 +202,54 @@ fn collect_entries(
         if excluded.iter().any(|excluded_path| excluded_path == &path) {
             return Ok(());
         }
-        let observation = match scan_file(&path, relative, directory, name, progress) {
-            Ok(file) => ScanObservation::File(file),
-            Err((ScanIssueCode::ScanCancelled, error)) => return Err(error),
-            Err((code, error)) => ScanObservation::Issue(ScanIssue {
-                path: path.to_string_lossy().into_owned(),
-                code,
-                message: error.to_string(),
-            }),
-        };
-        // A cancelled read emits no observation for a partially read file.
-        progress.files_examined.fetch_add(1, Relaxed);
-        stage(observation)
+        stage_file(
+            &path,
+            progress,
+            &mut stage,
+            scan_file(
+                &path,
+                relative,
+                progress,
+                || {
+                    open_read_at(directory, name)
+                        .map_err(|error| (ScanIssueCode::FileUnreadable, error))
+                },
+                || open_at_current_path(root_directory, relative),
+            ),
+        )
     })?;
     Ok(result)
+}
+
+type FileResult<T> = Result<T, (ScanIssueCode, io::Error)>;
+
+fn stage_file(
+    path: &Path,
+    progress: &ScanProgress,
+    stage: &mut impl FnMut(ScanObservation) -> io::Result<()>,
+    result: FileResult<ScannedFile>,
+) -> io::Result<()> {
+    let observation = match result {
+        Ok(file) => ScanObservation::File(file),
+        Err((ScanIssueCode::ScanCancelled, error)) => return Err(error),
+        Err((code, error)) => ScanObservation::Issue(ScanIssue {
+            path: path.to_string_lossy().into_owned(),
+            code,
+            message: error.to_string(),
+        }),
+    };
+    // A cancelled read emits no observation for a partially read file.
+    progress.files_examined.fetch_add(1, Relaxed);
+    stage(observation)
 }
 
 fn scan_file(
     path: &Path,
     relative: &Path,
-    directory: &Dir,
-    name: &OsStr,
     progress: &ScanProgress,
-) -> Result<ScannedFile, (ScanIssueCode, io::Error)> {
+    open: impl FnOnce() -> FileResult<Handle>,
+    reopen: impl FnOnce() -> io::Result<Handle>,
+) -> FileResult<ScannedFile> {
     let invalid_path = || {
         (
             ScanIssueCode::UnsupportedPath,
@@ -188,8 +261,12 @@ fn scan_file(
     };
     let path_string = path.to_str().ok_or_else(invalid_path)?.to_owned();
     let relative_path = relative.to_str().ok_or_else(invalid_path)?.to_owned();
-    let file_name = name.to_str().ok_or_else(invalid_path)?.to_owned();
-    let mut file = open_read_at(directory, name).map_err(|e| (ScanIssueCode::FileUnreadable, e))?;
+    let file_name = relative
+        .file_name()
+        .and_then(|part| part.to_str())
+        .ok_or_else(invalid_path)?
+        .to_owned();
+    let mut file = open()?;
     let opened = file
         .as_file()
         .metadata()
@@ -214,7 +291,7 @@ fn scan_file(
             FingerprintError::Io(error) => (ScanIssueCode::FileUnreadable, error),
         },
     )?;
-    verify_unchanged(directory, name, &file, &opened, fingerprint.size_bytes)?;
+    verify_unchanged(reopen, &file, &opened, fingerprint.size_bytes)?;
     Ok(ScannedFile {
         path: path_string,
         relative_path,
@@ -228,28 +305,19 @@ fn scan_file(
     })
 }
 
+#[cfg(unix)]
 fn open_read_at(directory: &Dir, name: &OsStr) -> io::Result<Handle> {
+    use cap_std::fs::OpenOptionsExt;
     let mut options = OpenOptions::new();
-    options.read(true).follow(FollowSymlinks::No);
-    #[cfg(unix)]
-    {
-        use cap_std::fs::OpenOptionsExt;
-        options.custom_flags(libc::O_NONBLOCK);
-    }
-    let file = directory.open_with(name, &options)?.into_std();
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        if file.metadata()?.file_attributes() & 0x0000_0400 != 0 {
-            return Err(io::Error::other("Reparse points are not followed"));
-        }
-    }
-    Handle::from_file(file)
+    options
+        .read(true)
+        .follow(FollowSymlinks::No)
+        .custom_flags(libc::O_NONBLOCK);
+    Handle::from_file(directory.open_with(name, &options)?.into_std())
 }
 
 fn verify_unchanged(
-    directory: &Dir,
-    name: &OsStr,
+    reopen: impl FnOnce() -> io::Result<Handle>,
     file: &Handle,
     opened: &fs::Metadata,
     read_bytes: u64,
@@ -258,9 +326,7 @@ fn verify_unchanged(
         .as_file()
         .metadata()
         .map_err(|e| (ScanIssueCode::FileUnreadable, e))?;
-    // Keep both handles open for identity checks, including Windows file IDs.
-    // Reuse the no-follow opener so a replacement symlink is never traversed.
-    let current = open_read_at(directory, name).map_err(|e| (ScanIssueCode::FileChanged, e))?;
+    let current = reopen().map_err(|e| (ScanIssueCode::FileChanged, e))?;
     let current_metadata = current
         .as_file()
         .metadata()
@@ -281,12 +347,24 @@ fn verify_unchanged(
     Ok(())
 }
 
+// The original parent may still permit reads after it moves away from this path.
+#[cfg(unix)]
+fn open_at_current_path(root: &Dir, relative: &Path) -> io::Result<Handle> {
+    let (Some(parent), Some(name)) = (relative.parent(), relative.file_name()) else {
+        return Err(io::Error::other("A scan file must have a relative name"));
+    };
+    if parent.as_os_str().is_empty() {
+        open_read_at(root, name)
+    } else {
+        open_read_at(&walk::reopen(root, parent)?, name)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::io::Read;
 
-    #[cfg(unix)]
     #[test]
     fn a_replacement_root_must_keep_the_selected_directory_identity() {
         let temp = tempfile::tempdir().unwrap();
@@ -354,20 +432,6 @@ mod tests {
         );
     }
 
-    #[cfg(windows)]
-    #[test]
-    fn opened_root_uses_windows_directory_sharing() {
-        let temp = tempfile::tempdir().unwrap();
-        let root = temp.path().join("selected");
-        let moved = temp.path().join("moved");
-        fs::create_dir(&root).unwrap();
-        let selected = open_root_directory(&root).unwrap();
-        assert!(fs::rename(&root, &moved).is_err());
-        assert!(verify_root(&root, Some(&selected)).is_ok());
-        drop(selected);
-        fs::rename(&root, &moved).unwrap();
-    }
-
     #[cfg(unix)]
     #[test]
     fn a_root_symlink_to_the_selected_directory_is_not_followed() {
@@ -386,13 +450,12 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("game.bin");
         fs::write(&path, b"abc").unwrap();
-        let directory = open_root_directory(temp.path()).unwrap().directory;
-        let name = OsStr::new("game.bin");
-        let mut file = open_read_at(&directory, name).unwrap();
+        let reopen = || Handle::from_file(open_no_follow(&path)?);
+        let mut file = reopen().unwrap();
         let opened = file.as_file().metadata().unwrap();
         let mut bytes = Vec::new();
         let read_bytes = file.as_file_mut().read_to_end(&mut bytes).unwrap() as u64;
-        verify_unchanged(&directory, name, &file, &opened, read_bytes).unwrap();
+        verify_unchanged(reopen, &file, &opened, read_bytes).unwrap();
 
         let retained = temp.path().join("original.bin");
         fs::rename(&path, &retained).unwrap();
@@ -407,7 +470,7 @@ mod tests {
         assert_eq!(opened.len(), replacement.len());
         assert_eq!(opened.modified().unwrap(), replacement.modified().unwrap());
         assert_eq!(
-            verify_unchanged(&directory, name, &file, &opened, read_bytes)
+            verify_unchanged(reopen, &file, &opened, read_bytes)
                 .unwrap_err()
                 .0,
             ScanIssueCode::FileChanged
@@ -431,11 +494,48 @@ mod tests {
         fs::rename(&path, &retained).unwrap();
         std::os::unix::fs::symlink(&retained, &path).unwrap();
         assert_eq!(
-            verify_unchanged(&directory, name, &file, &opened, opened.len())
-                .unwrap_err()
-                .0,
+            verify_unchanged(
+                || open_at_current_path(&directory, Path::new(name)),
+                &file,
+                &opened,
+                opened.len()
+            )
+            .unwrap_err()
+            .0,
             ScanIssueCode::FileChanged
         );
         assert_eq!(fs::read(retained).unwrap(), b"abc");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_file_from_a_moved_parent_is_rejected_at_its_original_path() {
+        let temp = tempfile::tempdir().unwrap();
+        let root_path = temp.path().join("root");
+        let parent_path = root_path.join("nested");
+        let relative = Path::new("nested/game.bin");
+        let name = OsStr::new("game.bin");
+        fs::create_dir_all(&parent_path).unwrap();
+        fs::write(root_path.join(relative), b"abc").unwrap();
+        let root = open_root_directory(&root_path).unwrap();
+        let parent = walk::reopen(&root.directory, Path::new("nested")).unwrap();
+        let file = open_read_at(&parent, name).unwrap();
+        let opened = file.as_file().metadata().unwrap();
+        let moved = temp.path().join("moved");
+        fs::rename(&parent_path, &moved).unwrap();
+        fs::create_dir(&parent_path).unwrap();
+        fs::write(root_path.join(relative), b"xyz").unwrap();
+        assert_eq!(open_read_at(&parent, name).unwrap(), file);
+        assert_eq!(
+            verify_unchanged(
+                || open_at_current_path(&root.directory, relative),
+                &file,
+                &opened,
+                opened.len()
+            )
+            .unwrap_err()
+            .0,
+            ScanIssueCode::FileChanged
+        );
     }
 }

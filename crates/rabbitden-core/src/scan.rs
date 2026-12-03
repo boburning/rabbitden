@@ -1,7 +1,7 @@
 use crate::{
     Error, Result, ScanJobState, ScanReport, ScanUpdate, jobs,
     paths::try_claim_scan,
-    scanner::{self, ScanDiagnostics, ScanObservation, ScanProgress, ScanRoot},
+    scanner::{self, CollectedScan, ScanObservation, ScanProgress, ScanRoot},
 };
 use sqlx::{SqliteConnection, SqlitePool};
 use std::{
@@ -209,7 +209,7 @@ impl Operation {
         &self,
         run: &Arc<ScanRun>,
         progress: &Arc<ScanProgress>,
-    ) -> Result<ScanDiagnostics> {
+    ) -> Result<CollectedScan> {
         let database = self.database_path.clone();
         let input = Arc::clone(run);
         let scanner_progress = Arc::clone(progress);
@@ -292,7 +292,7 @@ impl Operation {
     async fn publish(
         &self,
         run: &ScanRun,
-        collected: ScanDiagnostics,
+        collected: CollectedScan,
         examined: i64,
     ) -> Result<ScanReport> {
         let mut transaction = self.pool.begin().await?;
@@ -353,7 +353,7 @@ impl Operation {
             files_updated: counts.updated as u64,
             files_unchanged: counts.unchanged as u64,
             files_missing: 0,
-            symlinks_skipped: collected.symlinks_skipped,
+            symlinks_skipped: collected.diagnostics.symlinks_skipped,
             failed_files: issue_count,
             issue_count,
             complete: issue_count == 0,
@@ -403,7 +403,11 @@ impl Operation {
         .await?;
         jobs::complete(&mut transaction, &run.id, history_id, &completed_at).await?;
         staging::clear(&mut transaction, &run.id).await?;
-        scanner::verify_root(Path::new(&report.root_path), run.selected_root.as_ref())
+        let selected = run
+            .selected_root
+            .as_ref()
+            .or(collected.opened_root.as_ref());
+        scanner::verify_root(Path::new(&report.root_path), selected)
             .map_err(|error| scan_source_error(run, error))?;
         if run.root_to_refresh.is_some() {
             verify_refresh_path(Path::new(&report.root_path))?;
@@ -427,13 +431,13 @@ fn verify_refresh_path(path: &Path) -> Result<()> {
 
 fn scan_source_error(run: &ScanRun, source: io::Error) -> Error {
     let path = PathBuf::from(&run.root_path);
-    if run.root_to_refresh.is_some() {
-        Error::Io { path, source }
-    } else {
+    if run.root_to_rebind.is_some() {
         Error::RebindIncomplete {
             path,
             issue: source.to_string(),
         }
+    } else {
+        Error::Io { path, source }
     }
 }
 
@@ -475,6 +479,69 @@ mod tests {
         schema::MIGRATIONS,
     };
     use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_replaced_root_rolls_back_publication_after_collection() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("files");
+        fs::create_dir(&root).unwrap();
+        let file = root.join("source.bin");
+        fs::write(&file, b"published").unwrap();
+        let library = Library::open(temp.path().join("library.sqlite3"))
+            .await
+            .unwrap();
+        let first = library.scan(&root).await.unwrap();
+        let before = serde_json::to_value(library.snapshot().await.unwrap()).unwrap();
+        fs::write(&file, b"pending observation").unwrap();
+        let operation = Operation {
+            pool: SqlitePoolOptions::new()
+                .connect_with(
+                    SqliteConnectOptions::new()
+                        .filename(library.database_path())
+                        .foreign_keys(true),
+                )
+                .await
+                .unwrap(),
+            database_path: library.database_path().into(),
+            scan_updates: broadcast::Sender::new(1),
+        };
+        let _ownership = try_claim_scan(library.database_path()).unwrap().unwrap();
+        let started_at = jobs::now();
+        let id = jobs::start(
+            &operation.pool,
+            &first.root_path,
+            None,
+            None,
+            None,
+            &started_at,
+        )
+        .await
+        .unwrap();
+        let run = Arc::new(ScanRun {
+            id,
+            root_path: first.root_path,
+            root_to_rebind: None,
+            root_to_refresh: None,
+            started_at,
+            selected_root: None,
+        });
+        let progress = Arc::new(ScanProgress::default());
+        let collected = operation.collect(&run, &progress).await.unwrap();
+        assert_eq!(progress.examined(), 1);
+        fs::rename(&root, temp.path().join("original")).unwrap();
+        fs::create_dir(&root).unwrap();
+        assert!(matches!(
+            operation
+                .publish(&run, collected, progress.examined())
+                .await,
+            Err(Error::Io { .. })
+        ));
+        assert_eq!(
+            serde_json::to_value(library.snapshot().await.unwrap()).unwrap(),
+            before
+        );
+    }
 
     #[tokio::test]
     async fn cancellation_keeps_diagnostics_already_in_the_bounded_queue() {

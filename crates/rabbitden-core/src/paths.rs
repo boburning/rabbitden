@@ -79,26 +79,6 @@ pub(crate) fn open_no_follow(path: &Path) -> io::Result<File> {
     open_checked(&mut options, path)
 }
 
-pub(crate) fn open_scan_directory(path: &Path) -> io::Result<File> {
-    let mut options = OpenOptions::new();
-    options.read(true);
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::OpenOptionsExt;
-        // A Windows directory capability needs the directory to stay in place.
-        const SHARE_READ_WRITE: u32 = 0x0000_0001 | 0x0000_0002;
-        options.share_mode(SHARE_READ_WRITE);
-    }
-    let file = open_checked(&mut options, path)?;
-    if !file.metadata()?.is_dir() {
-        return Err(io::Error::new(
-            io::ErrorKind::NotADirectory,
-            "The scan root is no longer a directory",
-        ));
-    }
-    Ok(file)
-}
-
 fn open_workspace_lock(path: &Path) -> io::Result<File> {
     let mut options = OpenOptions::new();
     options.read(true).write(true).create(true).truncate(false);

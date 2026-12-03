@@ -1,6 +1,6 @@
 use super::ScanProgress;
 use cap_fs_ext::DirExt;
-use cap_std::fs::{Dir, ReadDir};
+use cap_std::fs::{Dir, MetadataExt, ReadDir};
 use std::{
     ffi::{OsStr, OsString},
     io,
@@ -25,8 +25,38 @@ pub(super) enum Entry<'a> {
 }
 
 enum Entries {
-    Open { directory: Dir, entries: ReadDir },
-    Buffered(std::vec::IntoIter<io::Result<OsString>>),
+    Open {
+        directory: Dir,
+        entries: ReadDir,
+    },
+    Buffered {
+        identity: DirectoryIdentity,
+        names: std::vec::IntoIter<io::Result<OsString>>,
+    },
+}
+
+#[derive(PartialEq, Eq)]
+struct DirectoryIdentity {
+    device: u64,
+    inode: u64,
+}
+
+impl DirectoryIdentity {
+    fn read(directory: &Dir) -> io::Result<Self> {
+        let metadata = directory.dir_metadata()?;
+        Ok(Self {
+            device: metadata.dev(),
+            inode: metadata.ino(),
+        })
+    }
+
+    fn reopen(&self, root: &Dir, relative: &Path) -> io::Result<Dir> {
+        let directory = reopen(root, relative)?;
+        if self != &Self::read(&directory)? {
+            return Err(io::Error::other("The directory changed during the scan"));
+        }
+        Ok(directory)
+    }
 }
 
 struct Frame {
@@ -48,41 +78,33 @@ impl Frame {
             Entries::Open { entries, .. } => entries
                 .next()
                 .map(|entry| entry.map(|entry| entry.file_name())),
-            Entries::Buffered(entries) => entries.next(),
+            Entries::Buffered { names, .. } => names.next(),
         }
     }
 
     fn spill(&mut self, progress: &ScanProgress) -> io::Result<()> {
-        if let Entries::Open { entries, .. } = &mut self.entries {
+        if let Entries::Open { directory, entries } = &mut self.entries {
+            let identity = DirectoryIdentity::read(directory)?;
             let mut names = Vec::new();
             for entry in entries {
                 progress.check()?;
                 names.push(entry.map(|entry| entry.file_name()));
             }
-            self.entries = Entries::Buffered(names.into_iter());
+            self.entries = Entries::Buffered {
+                identity,
+                names: names.into_iter(),
+            };
         }
         Ok(())
     }
 }
 
-fn reopen(root: &Dir, relative: &Path) -> io::Result<Dir> {
+pub(super) fn reopen(root: &Dir, relative: &Path) -> io::Result<Dir> {
     let mut directory = root.try_clone()?;
     for part in relative.components() {
-        directory = open_child(&directory, part.as_os_str())?;
+        directory = directory.open_dir_nofollow(part.as_os_str())?;
     }
     Ok(directory)
-}
-
-fn open_child(parent: &Dir, name: &OsStr) -> io::Result<Dir> {
-    let child = parent.open_dir_nofollow(name)?;
-    #[cfg(windows)]
-    {
-        use cap_std::fs::MetadataExt;
-        if child.dir_metadata()?.file_attributes() & 0x0000_0400 != 0 {
-            return Err(io::Error::other("Reparse points are not followed"));
-        }
-    }
-    Ok(child)
 }
 
 pub(super) fn walk(
@@ -122,8 +144,8 @@ pub(super) fn walk(
         let reopened;
         let directory = match &frame.entries {
             Entries::Open { directory, .. } => directory,
-            Entries::Buffered(_) => {
-                reopened = match reopen(root, &frame.relative) {
+            Entries::Buffered { identity, .. } => {
+                reopened = match identity.reopen(root, &frame.relative) {
                     Ok(directory) => directory,
                     Err(error) => {
                         visit(Entry::Unreadable {
@@ -156,7 +178,8 @@ pub(super) fn walk(
                 relative: &relative,
             })?;
         } else if entry_type.is_dir() {
-            let child = match open_child(directory, &name)
+            let child = match directory
+                .open_dir_nofollow(&name)
                 .and_then(|dir| Frame::open(relative.clone(), dir))
             {
                 Ok(child) => child,
@@ -212,5 +235,25 @@ mod tests {
         })
         .unwrap();
         assert_eq!(visited, expected);
+    }
+
+    #[test]
+    fn buffered_names_are_not_reused_in_a_replacement_directory() {
+        let temp = tempfile::tempdir().unwrap();
+        let relative = Path::new("selected");
+        let directory = temp.path().join(relative);
+        fs::create_dir(&directory).unwrap();
+        fs::write(directory.join("fixture.bin"), b"original").unwrap();
+        let root = super::super::open_root_directory(temp.path()).unwrap();
+        let mut frame =
+            Frame::open(relative.into(), reopen(&root.directory, relative).unwrap()).unwrap();
+        frame.spill(&ScanProgress::default()).unwrap();
+        fs::rename(&directory, temp.path().join("original")).unwrap();
+        fs::create_dir(&directory).unwrap();
+        fs::write(directory.join("fixture.bin"), b"replacement").unwrap();
+        let Entries::Buffered { identity, .. } = frame.entries else {
+            panic!("the test frame must be buffered");
+        };
+        assert!(identity.reopen(&root.directory, relative).is_err());
     }
 }
