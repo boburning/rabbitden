@@ -1,7 +1,7 @@
 import { Button } from '@/components/ui/button';
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
-import { Folder, FolderPlus, HardDrive, Library, Route, Terminal } from 'lucide-react';
+import { Archive, Folder, FolderPlus, HardDrive, Library, Route, Terminal } from 'lucide-react';
 import { Brand } from './Brand';
 import { useApplication } from '../lib/application-context';
 import { folderName } from '../lib/format';
@@ -33,6 +33,16 @@ export function ApplicationNavigation({ onNavigate, closeButton }: Props) {
           <Library size={20} />
           <span>Library</span>
           {overview.counts.files > 0 && <span className="nav-count">{overview.counts.files}</span>}
+        </Link>
+        <Link
+          to="/recovery"
+          className="nav-item"
+          activeOptions={{ exact: true }}
+          activeProps={{ className: 'active' }}
+          onClick={onNavigate}
+        >
+          <Archive size={20} />
+          <span>Recovery</span>
         </Link>
         <Link
           to="/roadmap"

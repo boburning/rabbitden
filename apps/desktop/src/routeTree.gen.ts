@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root';
 import { Route as IndexRouteImport } from './routes/index';
 import { Route as LibraryRouteImport } from './routes/library';
+import { Route as RecoveryRouteImport } from './routes/recovery';
 import { Route as RoadmapRouteImport } from './routes/roadmap';
 
 const IndexRoute = IndexRouteImport.update({
@@ -23,6 +24,11 @@ const LibraryRoute = LibraryRouteImport.update({
   path: '/library',
   getParentRoute: () => rootRouteImport,
 } as any);
+const RecoveryRoute = RecoveryRouteImport.update({
+  id: '/recovery',
+  path: '/recovery',
+  getParentRoute: () => rootRouteImport,
+} as any);
 const RoadmapRoute = RoadmapRouteImport.update({
   id: '/roadmap',
   path: '/roadmap',
@@ -32,30 +38,34 @@ const RoadmapRoute = RoadmapRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute;
   '/library': typeof LibraryRoute;
+  '/recovery': typeof RecoveryRoute;
   '/roadmap': typeof RoadmapRoute;
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute;
   '/library': typeof LibraryRoute;
+  '/recovery': typeof RecoveryRoute;
   '/roadmap': typeof RoadmapRoute;
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport;
   '/': typeof IndexRoute;
   '/library': typeof LibraryRoute;
+  '/recovery': typeof RecoveryRoute;
   '/roadmap': typeof RoadmapRoute;
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath;
-  fullPaths: '/' | '/library' | '/roadmap';
+  fullPaths: '/' | '/library' | '/recovery' | '/roadmap';
   fileRoutesByTo: FileRoutesByTo;
-  to: '/' | '/library' | '/roadmap';
-  id: '__root__' | '/' | '/library' | '/roadmap';
+  to: '/' | '/library' | '/recovery' | '/roadmap';
+  id: '__root__' | '/' | '/library' | '/recovery' | '/roadmap';
   fileRoutesById: FileRoutesById;
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute;
   LibraryRoute: typeof LibraryRoute;
+  RecoveryRoute: typeof RecoveryRoute;
   RoadmapRoute: typeof RoadmapRoute;
 }
 
@@ -75,6 +85,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LibraryRouteImport;
       parentRoute: typeof rootRouteImport;
     };
+    '/recovery': {
+      id: '/recovery';
+      path: '/recovery';
+      fullPath: '/recovery';
+      preLoaderRoute: typeof RecoveryRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
     '/roadmap': {
       id: '/roadmap';
       path: '/roadmap';
@@ -88,6 +105,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   LibraryRoute: LibraryRoute,
+  RecoveryRoute: RecoveryRoute,
   RoadmapRoute: RoadmapRoute,
 };
 export const routeTree = rootRouteImport

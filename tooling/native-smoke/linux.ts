@@ -52,7 +52,7 @@ const cli = fileURLToPath(new URL('../../target/debug/raden', import.meta.url));
 const gtkControl = fileURLToPath(new URL('./gtk-control.py', import.meta.url));
 const port = Number(process.env.RABBITDEN_WEBDRIVER_PORT ?? 4444);
 const driverUrl = `http://127.0.0.1:${port}`;
-const pickerTitle = '^Add a folder to RAbbitDen$';
+const pickerTitle = 'Add a folder to RAbbitDen';
 
 assert(Number.isInteger(port) && port >= 1024 && port < 65535, 'Invalid WebDriver port');
 await Promise.all([
@@ -91,8 +91,8 @@ function checkPort(portNumber: number): Promise<void> {
   });
 }
 
-function pickerWindow() {
-  const result = spawnSync('xdotool', ['search', '--onlyvisible', '--name', pickerTitle], {
+function pickerWindow(title = pickerTitle) {
+  const result = spawnSync('xdotool', ['search', '--onlyvisible', '--name', `^${title}$`], {
     encoding: 'utf8',
     timeout: 2000,
   });
@@ -104,11 +104,11 @@ function input(...args: string[]) {
   execFileSync('xdotool', args, { stdio: 'inherit', timeout: 4000 });
 }
 
-async function clickNative(session: Session, label: string) {
+async function clickNative(session: Session, label: string, title = pickerTitle) {
   let point: string[] | undefined;
   await session.waitUntil(
     () => {
-      const result = spawnSync('/usr/bin/python3', [gtkControl, label], {
+      const result = spawnSync('/usr/bin/python3', [gtkControl, title, label], {
         encoding: 'utf8',
         timeout: 2000,
       });
@@ -359,6 +359,51 @@ try {
   assert.equal(firstEntry.sha256, createHash('sha256').update(bytes).digest('hex'));
   assert.deepEqual(await readFile(source), bytes);
   console.log('GTK picker scan matched RADen inventory and preserved source bytes');
+
+  await activeSession.$('a=Recovery').click();
+  await activeSession.$('h1=Workspace recovery').waitForDisplayed();
+  const name = 'rabbitden-backup.sqlite3';
+  const archive = join(scratch, name);
+  const saveTitle = 'Save workspace backup';
+  await activeSession.$('button=Save backup').click();
+  await activeSession.waitUntil(() => Boolean(pickerWindow(saveTitle)));
+  await clickNative(activeSession, 'Home', saveTitle);
+  await clickNative(activeSession, 'Save', saveTitle);
+  await activeSession.waitUntil(
+    async () => (await activeSession.$('.recovery-feedback code').getText()) === archive,
+  );
+  assert((await stat(archive)).isFile());
+
+  const archiveTitle = 'Choose workspace backup';
+  await activeSession.$('button=Choose backup').click();
+  await activeSession.waitUntil(() => Boolean(pickerWindow(archiveTitle)));
+  await clickNative(activeSession, 'Home', archiveTitle);
+  await clickNative(activeSession, name, archiveTitle);
+  await clickNative(activeSession, 'Open', archiveTitle);
+  const recoveredName = 'Recovered workspace';
+  const recoveredPath = join(scratch, recoveredName);
+  await mkdir(recoveredPath);
+  const directoryTitle = 'Choose a restore folder';
+  await activeSession.$('button=Choose folder').click();
+  await activeSession.waitUntil(() => Boolean(pickerWindow(directoryTitle)));
+  await clickNative(activeSession, 'Home', directoryTitle);
+  await clickNative(activeSession, recoveredName, directoryTitle);
+  await clickNative(activeSession, 'Open', directoryTitle);
+  await activeSession.$('button=Review restore').click();
+  await activeSession.$('p=Ready to restore.').waitForDisplayed();
+  await activeSession.$('button=Restore workspace').click();
+  await activeSession.$('p=Workspace restored.').waitForDisplayed();
+  const recovered: unknown = JSON.parse(
+    execFileSync(cli, ['--data-dir', recoveredPath, 'library', '--json'], {
+      env,
+      encoding: 'utf8',
+    }),
+  );
+  assert(isSmokeLibrary(recovered), 'RADen could not reopen the workspace restored by the desktop');
+  assert.deepEqual(recovered, snapshot);
+  assert.deepEqual(readCli('library'), snapshot);
+  assert.deepEqual(await readFile(source), bytes);
+  console.log('GTK backup and restore preserved the inventory opened by RADen and source bytes');
 
   await activeSession.deleteSession();
   session = undefined;

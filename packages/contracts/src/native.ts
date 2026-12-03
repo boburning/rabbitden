@@ -15,6 +15,9 @@ export const commands = {
 	getScanIssues: (request: ScanIssuePageRequest_Deserialize, options?: InvokeOptions) => typedError<ScanIssuePage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_scan_issues", { request }, options)),
 	cancelScan: (jobId: string, options?: InvokeOptions) => typedError<ScanJob_Serialize, CommandError_Serialize>(__TAURI_INVOKE("cancel_scan", { jobId }, options)),
 	retryScan: (jobId: string, options?: InvokeOptions) => typedError<ScanReport, CommandError_Serialize>(__TAURI_INVOKE("retry_scan", { jobId }, options)),
+	createWorkspaceBackup: (destination: string, options?: InvokeOptions) => typedError<WorkspaceBackup_Serialize, CommandError_Serialize>(__TAURI_INVOKE("create_workspace_backup", { destination }, options)),
+	previewRestore: (backupPath: string, destination: RestoreDestination, options?: InvokeOptions) => typedError<WorkspaceRestorePlan_Serialize, CommandError_Serialize>(__TAURI_INVOKE("preview_restore", { backupPath, destination }, options)),
+	restoreWorkspace: (backupPath: string, destination: RestoreDestination, fingerprint: string, options?: InvokeOptions) => typedError<WorkspaceRestorePlan_Serialize, CommandError_Serialize>(__TAURI_INVOKE("restore_workspace", { backupPath, destination, fingerprint }, options)),
 	getCapabilities: (options?: InvokeOptions) => __TAURI_INVOKE<Capabilities>("get_capabilities", undefined, options),
 };
 
@@ -165,6 +168,8 @@ export type LibraryRoot_Serialize = {
 	lastScannedAt: string | null,
 };
 
+export type RestoreDestination = { kind: "directory"; path: string } | { kind: "channel"; channel: WorkspaceChannel };
+
 export type ScanIssue = {
 	path: string,
 	code: ScanIssueCode,
@@ -264,6 +269,55 @@ export type ScanUpdate = {
 	state: ScanJobState,
 	filesExamined: number,
 };
+
+export type WorkspaceBackup = WorkspaceBackup_Serialize | WorkspaceBackup_Deserialize;
+
+export type WorkspaceBackup_Deserialize = {
+	path: string,
+	formatVersion: number,
+	schemaVersion: number,
+	createdAt: string,
+	sourceChannel?: WorkspaceChannel | null,
+	sourcePlatform: string,
+	roots: number,
+	files: number,
+	scanAttempts: number,
+};
+
+export type WorkspaceBackup_Serialize = {
+	path: string,
+	formatVersion: number,
+	schemaVersion: number,
+	createdAt: string,
+	sourceChannel: WorkspaceChannel | null,
+	sourcePlatform: string,
+	roots: number,
+	files: number,
+	scanAttempts: number,
+};
+
+/**  Selects an application identity and its platform-local storage namespace. */
+export type WorkspaceChannel = "stable" | "preview";
+
+export type WorkspaceRestorePlan = WorkspaceRestorePlan_Serialize | WorkspaceRestorePlan_Deserialize;
+
+export type WorkspaceRestorePlan_Deserialize = {
+	backup: WorkspaceBackup_Deserialize,
+	databasePath: string,
+	destinationChannel?: WorkspaceChannel | null,
+	status: WorkspaceRestoreStatus,
+	fingerprint?: string | null,
+};
+
+export type WorkspaceRestorePlan_Serialize = {
+	backup: WorkspaceBackup_Serialize,
+	databasePath: string,
+	destinationChannel: WorkspaceChannel | null,
+	status: WorkspaceRestoreStatus,
+	fingerprint: string | null,
+};
+
+export type WorkspaceRestoreStatus = "ready" | "destination_in_use" | "reserved_destination" | "different_platform" | "restored";
 
 /* Tauri Specta runtime */
 async function typedError<T, E>(result: Promise<T>): Promise<{ status: "ok"; data: T } | { status: "error"; error: E }> {

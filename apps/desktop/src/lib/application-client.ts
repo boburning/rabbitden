@@ -23,6 +23,7 @@ import {
   retryScan,
   scanLibrary,
   watchScanUpdates,
+  workspaceRecovery,
 } from './native';
 import { emptyLibrary } from './library-state';
 import { sampleLibrary } from './samples';
@@ -33,6 +34,7 @@ export interface ApplicationClient {
   readonly id: string;
   readonly environment: 'native' | 'preview' | 'fixture';
   readonly samples: boolean;
+  readonly recovery: typeof workspaceRecovery | null;
   readLibraryOverview(): Promise<LibraryOverview>;
   readLibraryPage(request: LibraryPageRequest): Promise<LibraryPage>;
   readScanIssues(request: ScanIssuePageRequest): Promise<ScanIssuePage>;
@@ -49,6 +51,7 @@ const nativeClient: ApplicationClient = {
   id: 'native',
   environment: 'native',
   samples: false,
+  recovery: workspaceRecovery,
   readLibraryOverview: getLibraryOverview,
   readLibraryPage: getLibraryPage,
   readScanIssues: getScanIssues,
@@ -82,6 +85,7 @@ export function createFixtureClient(
     id,
     environment: 'preview',
     samples,
+    recovery: null,
     ...fixtureLibraryReads(snapshot, issues),
     readCapabilities: async () => ({ ...previewCapabilities }),
     selectFolder: async () => {
