@@ -6,7 +6,7 @@ use crate::{
 };
 use cap_fs_ext::{FollowSymlinks, OpenOptionsFollowExt};
 use cap_std::fs::{Dir, OpenOptions};
-use identity::FileIdentity;
+pub(crate) use identity::FileIdentity;
 use serde::Serialize;
 use std::ffi::OsStr;
 use std::{
@@ -67,7 +67,7 @@ impl ScanProgress {
 
 pub(crate) struct ScanRoot {
     directory: Dir,
-    identity: FileIdentity,
+    pub(crate) identity: FileIdentity,
 }
 
 pub(crate) fn open_root_directory(path: &Path) -> io::Result<ScanRoot> {

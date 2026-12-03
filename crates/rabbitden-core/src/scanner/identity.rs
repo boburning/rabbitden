@@ -1,7 +1,7 @@
 use std::{fs::File, io};
 
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum FileIdentity {
+pub(crate) enum FileIdentity {
     DeviceIndex {
         device: u64,
         index: u64,

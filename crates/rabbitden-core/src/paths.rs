@@ -7,6 +7,7 @@ use std::{
 
 const SCAN_LOCK_SUFFIX: &str = "-scan-lock";
 const SCHEMA_LOCK_SUFFIX: &str = "-schema-lock";
+pub(crate) const SCAN_SCRATCH_PREFIX: &str = ".rabbitden-scan-";
 const WORKSPACE_SIDECARS: [&str; 5] = [
     "-wal",
     "-shm",

@@ -38,6 +38,12 @@ allow = [
     "Unicode-3.0",
     "Zlib",
 ]
+exceptions = [
+    { crate = "inotify", allow = ["ISC"] },
+    { crate = "inotify-sys", allow = ["ISC"] },
+    { crate = "notify", allow = ["CC0-1.0"] },
+    { crate = "xxhash-rust", allow = ["BSL-1.0"] },
+]
 # Unpublished workspace members declare the selected GPL-3.0-or-later license.
 # Keep the existing workspace exemption; third-party dependencies remain checked.
 private = { ignore = true }
