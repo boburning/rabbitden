@@ -11,6 +11,7 @@ use std::path::Path;
 
 const GAME_BOY_SYSTEM_ID: u32 = 4;
 pub(super) const NES_SYSTEM_ID: u32 = 7;
+pub(super) const MAX_CARTRIDGE_SOURCE_BYTES: usize = 16 * 1024 * 1024;
 
 #[derive(Clone, Copy)]
 enum DesktopCartridge {
@@ -339,7 +340,7 @@ pub(super) async fn match_ra_observation(
 fn analyze_cartridge(source: &ProbeSource, cartridge: DesktopCartridge) -> Result<RaHashStatus> {
     let size = u64::try_from(source.size_bytes)
         .map_err(|_| Error::InvalidStoredValue("Negative library copy size".into()))?;
-    if size > archive::MAX_SOURCE_BYTES as u64 {
+    if size > MAX_CARTRIDGE_SOURCE_BYTES as u64 {
         return Ok(RaHashStatus::UnsupportedFormat);
     }
     let Some(bytes) = read_verified_copy(
@@ -347,23 +348,24 @@ fn analyze_cartridge(source: &ProbeSource, cartridge: DesktopCartridge) -> Resul
         Path::new(&source.relative_path),
         size,
         &source.sha256,
-        archive::MAX_SOURCE_BYTES,
+        MAX_CARTRIDGE_SOURCE_BYTES,
     )?
     else {
         return Ok(RaHashStatus::CopyChanged);
     };
-    let hash = archive::hash_image(cartridge, &bytes);
-    Ok(verified_hash_status(hash, &source.sha256))
+    Ok(hash_verified_cartridge(cartridge, &bytes, &source.sha256))
 }
 
 pub(super) fn hash_verified_nes(bytes: &[u8], file_sha256: &str) -> RaHashStatus {
-    verified_hash_status(hash_ines(bytes), file_sha256)
+    hash_verified_cartridge(DesktopCartridge::Nes, bytes, file_sha256)
 }
 
-fn verified_hash_status(
-    hash: std::result::Result<String, CartridgeHashError>,
+fn hash_verified_cartridge(
+    cartridge: DesktopCartridge,
+    bytes: &[u8],
     file_sha256: &str,
 ) -> RaHashStatus {
+    let hash = archive::hash_image(cartridge, bytes);
     match hash {
         Ok(ra_hash) => RaHashStatus::Computed {
             ra_hash,

@@ -349,3 +349,32 @@ test "$(observed_identities)" = "$registered_observation"
 test "$(adb exec-out cat "$fixture_document" | sha256sum | cut -d' ' -f1)" = "$fixture_digest"
 adb exec-out cat "$fixture_directory/fixture.txt" | cmp shadow.txt -
 echo 'Android retained the logical root and copy IDs and the selected byte observation through restart, revocation and regrant'
+
+
+# Reuse the retained document grant with independently compressed synthetic
+# bytes. The provider must keep its logical copy ID and save the outer SHA-256.
+python3 - <<'PYFIXTURE'
+import gzip
+from pathlib import Path
+import zipfile
+
+image = Path("fixture.txt").read_bytes()
+with zipfile.ZipFile("fixture.zip", "w", zipfile.ZIP_DEFLATED) as archive:
+    archive.writestr("nested/fixture.nes", image)
+Path("fixture.gz").write_bytes(gzip.compress(image, mtime=0))
+PYFIXTURE
+raw_fixture_fingerprint=$fixture_fingerprint
+for compressed in fixture.zip fixture.gz; do
+  adb push "$compressed" "$fixture_document"
+  fixture_digest=$(sha256sum "$compressed" | cut -d' ' -f1)
+  fixture_size=$(wc -c < "$compressed")
+  adb shell run-as "$fixture_package" rm -f files/ra-check.json
+  start
+  find_control "Reopened verified copy: $raw_fixture_fingerprint"
+  stop
+  test "$(observed_identities)" = "$registered_observation"
+  adb exec-out cat "$fixture_document" | cmp "$compressed" -
+  list_output > compressed-outputs
+  cmp after-copy compressed-outputs
+done
+echo 'Android verified ZIP and gzip NES hashes under the retained grant without changing source or output files'

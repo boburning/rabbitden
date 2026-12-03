@@ -12,7 +12,6 @@ use zip::{
     unstable::stream::{ZipStreamReader, ZipStreamVisitor},
 };
 
-pub(super) const MAX_SOURCE_BYTES: usize = 16 * 1024 * 1024;
 const MAX_ARCHIVE_ENTRIES: usize = 128;
 const MAX_7Z_HEADER_KIB: usize = 128;
 const MAX_7Z_DICTIONARY_KIB: usize = 32 * 1024;
