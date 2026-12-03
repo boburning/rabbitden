@@ -43,6 +43,25 @@ pub(crate) async fn start(
     .await?)
 }
 
+pub(crate) async fn has_later_rebind(
+    pool: &SqlitePool,
+    root_id: &str,
+    prior: &str,
+) -> Result<bool> {
+    let later = sqlx::query_scalar!(
+        "SELECT EXISTS (
+             SELECT 1 FROM scan_jobs
+             WHERE rebind_root_id = ? AND state = 'completed'
+               AND sequence > (SELECT sequence FROM scan_jobs WHERE id = ?)
+         )",
+        root_id,
+        prior,
+    )
+    .fetch_one(pool)
+    .await?;
+    Ok(later != 0)
+}
+
 pub(crate) async fn poll_cancel_requested(pool: &SqlitePool, id: &str) -> Result<bool> {
     let at = now();
     let requested = sqlx::query_scalar!(
