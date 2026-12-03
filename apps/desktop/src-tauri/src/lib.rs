@@ -1,12 +1,13 @@
 use rabbitden_core::{
     Capabilities, Channel, ErrorCode, Library, LibraryLocation, LibraryOverview, LibraryPage,
     LibraryPageRequest, PortableBinding, PortableCopyPage, PortableLibrary, RaGameOwnership,
-    RaIdentification, ScanActivity, ScanIssuePage, ScanIssuePageRequest, ScanJob, ScanJobPage,
-    ScanJobPageRequest, ScanReport, ScanUpdate, WorkspaceBackup, WorkspaceReplacementReceipt,
-    WorkspaceReplacementReview, WorkspaceRestorePlan, WorkspaceRestoreTarget,
-    backup_restore_destination, capabilities, inspect_portable_copies, inspect_portable_library,
-    preview_workspace_replacement, preview_workspace_replacement_undo, preview_workspace_restore,
-    replace_workspace, restore_workspace_backup, undo_workspace_replacement,
+    RaIdentification, RaSelectedGameProgress, ScanActivity, ScanIssuePage, ScanIssuePageRequest,
+    ScanJob, ScanJobPage, ScanJobPageRequest, ScanReport, ScanUpdate, WorkspaceBackup,
+    WorkspaceReplacementReceipt, WorkspaceReplacementReview, WorkspaceRestorePlan,
+    WorkspaceRestoreTarget, backup_restore_destination, capabilities, inspect_portable_copies,
+    inspect_portable_library, preview_workspace_replacement, preview_workspace_replacement_undo,
+    preview_workspace_restore, replace_workspace, restore_workspace_backup,
+    undo_workspace_replacement,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -136,6 +137,20 @@ async fn get_ra_game_ownership(
         .library()
         .await?
         .ra_game_ownership(&copy_id, system_id)
+        .await
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn get_ra_saved_game_progress(
+    game_id: u32,
+    state: State<'_, AppState>,
+) -> Result<Option<RaSelectedGameProgress>, CommandError> {
+    state
+        .library()
+        .await?
+        .ra_saved_game_progress(game_id)
         .await
         .map_err(CommandError::inventory)
 }
@@ -443,6 +458,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             get_library_overview,
             get_library_page,
             get_ra_game_ownership,
+            get_ra_saved_game_progress,
             identify_ra_copy,
             scan_library,
             refresh_root,

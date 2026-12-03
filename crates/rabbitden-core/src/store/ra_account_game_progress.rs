@@ -1,4 +1,4 @@
-use super::ra_account_profile::normalize_ulid;
+use super::ra_account_profile::{normalize_ulid, valid_display_name};
 use crate::{Error, Library, Result};
 use jiff::Timestamp;
 use serde::Serialize;
@@ -16,6 +16,7 @@ use {
 const PROGRESS_URL: &str = "https://retroachievements.org/API/API_GetGameInfoAndUserProgress.php";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum RaOfficialAwardKind {
     Mastered,
@@ -47,6 +48,7 @@ impl RaOfficialAwardKind {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RaOfficialAward {
     pub kind: RaOfficialAwardKind,
@@ -54,6 +56,7 @@ pub struct RaOfficialAward {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RaAccountGameProgress {
     pub account_ulid: String,
@@ -67,6 +70,15 @@ pub struct RaAccountGameProgress {
     pub source_url: String,
     pub fetched_at: String,
     pub response_sha256: String,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct RaSelectedGameProgress {
+    pub account_ulid: String,
+    pub display_name: String,
+    pub progress: Option<RaAccountGameProgress>,
 }
 
 #[cfg(feature = "ra-web-api")]
@@ -134,19 +146,47 @@ impl Library {
         &self,
         game_id: u32,
     ) -> Result<Option<RaAccountGameProgress>> {
+        let selected = self.ra_saved_game_progress(game_id).await?.ok_or(
+            Error::InvalidRaAccountIdentifier(
+                "Select a saved RetroAchievements profile or specify an account ULID",
+            ),
+        )?;
+        Ok(selected.progress)
+    }
+
+    /// Read the local account display details and any saved progress together.
+    pub async fn ra_saved_game_progress(
+        &self,
+        game_id: u32,
+    ) -> Result<Option<RaSelectedGameProgress>> {
+        validate_game_id(game_id)?;
         let mut read = self.pool.begin().await?;
-        let account_ulid = sqlx::query_scalar!(
-            "SELECT account_ulid FROM ra_account_selection WHERE singleton = 1"
+        let selected = sqlx::query!(
+            "SELECT profiles.account_ulid, profiles.display_name
+             FROM ra_account_selection AS selection
+             JOIN ra_account_profiles AS profiles ON profiles.account_ulid = selection.account_ulid
+             WHERE selection.singleton = 1"
         )
         .fetch_optional(&mut *read)
-        .await?
-        .ok_or(Error::InvalidRaAccountIdentifier(
-            "Select a saved RetroAchievements profile or specify an account ULID",
-        ))?;
-        let account_ulid = validate_scope(&account_ulid, game_id)?;
-        let progress = read_game_progress(&mut read, account_ulid, game_id).await?;
+        .await?;
+        let Some(selected) = selected else {
+            return Ok(None);
+        };
+        if normalize_ulid(&selected.account_ulid).as_deref() != Some(selected.account_ulid.as_str())
+            || !valid_display_name(&selected.display_name)
+        {
+            return Err(Error::InvalidStoredValue(
+                "Invalid selected RetroAchievements profile".into(),
+            ));
+        }
+        let progress =
+            read_game_progress(&mut read, selected.account_ulid.clone(), game_id).await?;
         read.commit().await?;
-        Ok(progress)
+        Ok(Some(RaSelectedGameProgress {
+            account_ulid: selected.account_ulid,
+            display_name: selected.display_name,
+            progress,
+        }))
     }
 
     #[cfg(feature = "ra-web-api")]
@@ -292,14 +332,19 @@ async fn read_game_progress(
 }
 
 fn validate_scope(account_ulid: &str, game_id: u32) -> Result<String> {
+    validate_game_id(game_id)?;
+    normalize_ulid(account_ulid).ok_or(Error::InvalidRaAccountIdentifier(
+        "Choose a stable RetroAchievements account ULID",
+    ))
+}
+
+fn validate_game_id(game_id: u32) -> Result<()> {
     if game_id == 0 {
         return Err(Error::InvalidRaCapture(
             "Choose a positive RetroAchievements game ID",
         ));
     }
-    normalize_ulid(account_ulid).ok_or(Error::InvalidRaAccountIdentifier(
-        "Choose a stable RetroAchievements account ULID",
-    ))
+    Ok(())
 }
 
 fn progress_query(account_ulid: &str, game_id: u32) -> String {

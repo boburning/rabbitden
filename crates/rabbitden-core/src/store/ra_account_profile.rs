@@ -290,7 +290,7 @@ fn matches_named_lookup(profile: &WebProfile, lookup: &str) -> bool {
         .is_some_and(|name| is_account_name(name) && name.eq_ignore_ascii_case(lookup))
 }
 
-fn valid_display_name(name: &str) -> bool {
+pub(super) fn valid_display_name(name: &str) -> bool {
     !name.trim().is_empty() && name.len() <= 512 && !name.chars().any(char::is_control)
 }
 

@@ -418,5 +418,12 @@ fn selected_copy_ra_commands_use_the_same_persisted_observation() {
     let saved = invoke(&window, "get_ra_game_ownership", input).unwrap();
     assert_eq!(saved["identity"], checked["identity"]);
     assert_eq!(saved["ownership"]["state"], "unknown");
+    let progress = invoke(
+        &window,
+        "get_ra_saved_game_progress",
+        json!({"gameId": 101}),
+    )
+    .unwrap();
+    assert!(progress.is_null());
     assert_eq!(fs::read(file).unwrap(), image);
 }

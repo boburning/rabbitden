@@ -15,6 +15,8 @@ type RetroAchievementsClient = NonNullable<ApplicationClient['retroAchievements'
 
 const copyId = 'sample-2';
 const systemId = 7;
+const owningGameId = 910000002;
+const accountUlid = '00000000000000000000000ABC';
 const observedAt = '2026-12-03T12:00:00Z';
 const observation = {
   raHash: 'e'.repeat(32),
@@ -38,6 +40,23 @@ const compatible = {
 } satisfies RaIdentity;
 let checked = false;
 let readUnavailable = false;
+const readProgress = fn<RetroAchievementsClient['readProgress']>(async () => ({
+  accountUlid,
+  displayName: 'Synthetic player',
+  progress: {
+    accountUlid,
+    gameId: owningGameId,
+    systemId,
+    title: 'Synthetic Orbit Runner base game',
+    publishedAchievements: 3,
+    unlockedAchievements: 3,
+    hardcoreUnlocks: 2,
+    highestAward: { kind: 'beaten_casual', awardedAt: observedAt },
+    sourceUrl: `https://retroachievements.org/API/API_GetGameInfoAndUserProgress.php?g=${owningGameId}&u=${accountUlid}&a=1`,
+    fetchedAt: observedAt,
+    responseSha256: 'c'.repeat(64),
+  },
+}));
 const check = fn<RetroAchievementsClient['check']>(async (copy, system) => {
   if (checked) {
     return {
@@ -83,7 +102,7 @@ export const SavedResultAndChangedFile: Story = {
             ownership: {
               state: 'matched',
               game: {
-                gameId: 910000002,
+                gameId: owningGameId,
                 title: 'Synthetic Orbit Runner base game',
                 publishedAchievements: 3,
                 achievementsModifiedAt: null,
@@ -96,6 +115,7 @@ export const SavedResultAndChangedFile: Story = {
           };
         },
         check,
+        readProgress,
       },
     },
   },
@@ -103,6 +123,7 @@ export const SavedResultAndChangedFile: Story = {
     checked = false;
     readUnavailable = false;
     check.mockClear();
+    readProgress.mockClear();
   },
   play: async ({ canvas, userEvent }) => {
     const file = await canvas.findByRole('button', { name: 'View details for Orbit Runner.nes' });
@@ -110,6 +131,47 @@ export const SavedResultAndChangedFile: Story = {
     await userEvent.keyboard('{Enter}');
     await expect(await canvas.findByText('Indexed RetroAchievements game 910000002')).toBeVisible();
     await expect(canvas.getByText('Public listing page 910000001')).toBeVisible();
+    await expect(await canvas.findByText('Beaten (Casual)')).toBeVisible();
+    await expect(canvas.getByText('Synthetic player')).toBeVisible();
+    await expect(canvas.getByText('2 of 3')).toBeVisible();
+    await expect(readProgress).toHaveBeenCalledWith(owningGameId);
+    await expect(readProgress).not.toHaveBeenCalledWith(compatible.listing.pageGameId);
+    const reload = canvas.getByRole('button', { name: 'Reload saved progress' });
+    let failReload: (() => void) | undefined;
+    readProgress.mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          failReload = () => reject(new Error('Saved progress is unavailable.'));
+        }),
+    );
+    await userEvent.click(reload);
+    try {
+      await expect(
+        await canvas.findByRole('progressbar', { name: 'Reloading saved progress' }),
+      ).toBeVisible();
+      await expect(reload).toHaveAttribute('aria-disabled', 'true');
+      await expect(canvas.getByText('Beaten (Casual)')).toBeVisible();
+    } finally {
+      failReload?.();
+    }
+    await expect(await canvas.findByText(/Couldn’t reload saved progress/)).toBeVisible();
+    await expect(canvas.getByText('Beaten (Casual)')).toBeVisible();
+    await expect(reload).toHaveFocus();
+    readProgress.mockResolvedValueOnce(null);
+    await userEvent.click(reload);
+    await expect(await canvas.findByText(/Choose a saved profile in RADen/)).toBeVisible();
+    await expect(canvas.queryByText('Beaten (Casual)')).not.toBeInTheDocument();
+    readProgress.mockRejectedValueOnce(new Error('Saved progress is unavailable.'));
+    await userEvent.click(reload);
+    await expect(await canvas.findByText(/Couldn’t reload saved progress/)).toBeVisible();
+    await expect(canvas.getByText(/Choose a saved profile in RADen/)).toBeVisible();
+    readProgress.mockResolvedValueOnce({
+      accountUlid,
+      displayName: 'Synthetic player',
+      progress: null,
+    });
+    await userEvent.click(reload);
+    await expect(await canvas.findByText(/No saved progress for this game/)).toBeVisible();
     const [rescan] = await canvas.findAllByRole('button', { name: 'Rescan' });
     if (!rescan) throw new Error('The registered fixture folder is missing');
     await userEvent.click(rescan);
@@ -118,6 +180,7 @@ export const SavedResultAndChangedFile: Story = {
       canvas.queryByText('Indexed RetroAchievements game 910000002'),
     ).not.toBeInTheDocument();
     await expect(canvas.queryByText('Public listing page 910000001')).not.toBeInTheDocument();
+    await expect(canvas.queryByRole('region', { name: 'Saved progress' })).not.toBeInTheDocument();
     const action = canvas.getByRole('button', { name: 'Check file' });
     action.focus();
     await userEvent.keyboard('{Enter}');

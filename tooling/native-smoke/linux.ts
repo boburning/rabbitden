@@ -446,6 +446,32 @@ try {
     .$('p=Matched Synthetic index owner in the imported game index.')
     .waitForDisplayed();
   await raDetail.$('p=Indexed RetroAchievements game 910000002').waitForDisplayed();
+  const savedProgress = raDetail.$('.ra-saved-progress');
+  await savedProgress.$('p=Choose a saved profile in RADen to view progress.').waitForDisplayed();
+  const accountUlid = '00000000000000000000000ABC';
+  execFileSync('/usr/bin/python3', [
+    '-c',
+    `import sqlite3, sys
+database, account = sys.argv[1:]
+with sqlite3.connect(database) as connection:
+    connection.execute(
+        "INSERT INTO ra_account_profiles VALUES (?, 'Synthetic player', 90, 25, 0, ?, '2026-01-02T00:00:00Z', ?)",
+        (account, f'https://retroachievements.org/API/API_GetUserProfile.php?u={account}', 'c' * 64))
+    connection.execute(
+        "INSERT INTO ra_account_game_progress VALUES (?, 910000002, 7, 'Synthetic index owner', 3, 3, 2, 'beaten-softcore', '2026-01-01T00:00:00Z', ?, '2026-01-02T00:00:00Z', ?)",
+        (account, f'https://retroachievements.org/API/API_GetGameInfoAndUserProgress.php?g=910000002&u={account}&a=1', 'd' * 64))`,
+    join(blockedDirectory, 'library.sqlite3'),
+    accountUlid,
+  ]);
+  runCli('ra-account', 'select', accountUlid);
+  const progress = runCli('ra-game-progress', '910000002');
+  assert(isRecord(progress) && isRecord(progress.highestAward));
+  assert.equal(progress.accountUlid, accountUlid);
+  assert.equal(progress.highestAward.kind, 'beaten_casual');
+  await savedProgress.$('button[aria-label="Reload saved progress"]').click();
+  await savedProgress.$('p=Synthetic player').waitForDisplayed();
+  await savedProgress.$('dd=Beaten (Casual)').waitForDisplayed();
+  await savedProgress.$('dd=2 of 3').waitForDisplayed();
   const ownership = runCli('ra-game-ownership', firstEntry.id, '--system-id', '7');
   assert(isRecord(ownership) && isRecord(ownership.ownership));
   assert.equal(ownership.ownership.state, 'matched');
@@ -468,7 +494,7 @@ try {
           if (!(section instanceof HTMLElement)) throw new Error('File details were missing');
           section.scrollIntoView({ block: 'center' });
         },
-        await raDetail.getElement(),
+        await savedProgress.getElement(),
       );
       assert(
         await activeSession.execute(
@@ -481,7 +507,7 @@ try {
     await activeSession.setWindowSize(1360, 900);
   }
   console.log(
-    'Native File details saved an official hash and displayed separate listing and game index results.',
+    'Native File details displayed separate listing and game index results, plus saved account progress.',
   );
 
   await activeSession.$('a=Recovery').click();

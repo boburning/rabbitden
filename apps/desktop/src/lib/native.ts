@@ -109,6 +109,8 @@ export const retroAchievements = {
     unwrapCommand(await commands.getRaGameOwnership(copyId, systemId)),
   check: async (copyId: string, systemId: number) =>
     unwrapCommand(await commands.identifyRaCopy(copyId, systemId)),
+  readProgress: async (gameId: number) =>
+    unwrapCommand(await commands.getRaSavedGameProgress(gameId)),
 };
 
 export const workspaceRecovery = {

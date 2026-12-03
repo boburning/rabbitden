@@ -79,6 +79,20 @@ export interface RetroAchievementsRequest {
 
 type SavedRaCheck = Pick<RaGameOwnership, 'identity'> & Partial<Pick<RaGameOwnership, 'ownership'>>;
 
+export function useSavedRetroAchievementsProgress(
+  clientId: string,
+  service: RetroAchievementsRequest['service'],
+  gameId: number,
+) {
+  return useQuery({
+    queryKey: [...applicationKeys.raChecks(clientId), 'selected-account-progress', gameId],
+    queryFn: () => service.readProgress(gameId),
+    gcTime: 0,
+    networkMode: 'always',
+    retry: false,
+  });
+}
+
 export function useRetroAchievementsCheck({
   clientId,
   service,

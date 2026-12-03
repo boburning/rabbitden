@@ -40,8 +40,8 @@ pub use store::{
     RaAccountGameProgress, RaAccountProfile, RaCaptureImport, RaGameIndexImport, RaGameOwner,
     RaGameOwnership, RaHashProbe, RaHashStatus, RaIdentification, RaIdentity, RaIdentityState,
     RaListingMatch, RaObservation, RaOfficialAward, RaOfficialAwardKind, RaOwnerState,
-    RaPatchReference, RaRankTracking, RaSupportedFile, RaSupportedFileImport,
-    RaSupportedFileSource, RaSupportedFileSourceKind, RaSupportedFiles,
+    RaPatchReference, RaRankTracking, RaSelectedGameProgress, RaSupportedFile,
+    RaSupportedFileImport, RaSupportedFileSource, RaSupportedFileSourceKind, RaSupportedFiles,
 };
 pub use transfer::{
     PortableBinding, PortableCopy, PortableCopyPage, PortableLibrary, PortableRoot,
