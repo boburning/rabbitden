@@ -6,10 +6,12 @@ use std::{fs, path::Path};
 
 /// A local folder binding with imported copy identities awaiting observation.
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct PortableBinding {
     pub root_id: String,
     pub folder: String,
+    #[cfg_attr(feature = "bindings", specta(type = u32))]
     pub copy_count: u64,
 }
 

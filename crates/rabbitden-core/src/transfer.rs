@@ -36,10 +36,13 @@ CREATE TABLE portable_copies (
 
 /// Counts and one page of the desktop identities in a portable library file.
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct PortableLibrary {
     pub format_version: u32,
+    #[cfg_attr(feature = "bindings", specta(type = u32))]
     pub root_count: i64,
+    #[cfg_attr(feature = "bindings", specta(type = u32))]
     pub copy_count: i64,
     pub roots: Vec<PortableRoot>,
     pub next_after: Option<String>,
@@ -47,14 +50,17 @@ pub struct PortableLibrary {
 
 /// A desktop folder identity and the number of relative copy anchors it owns.
 #[derive(Debug, Serialize, sqlx::FromRow)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct PortableRoot {
     pub id: String,
+    #[cfg_attr(feature = "bindings", specta(type = u32))]
     pub copy_count: i64,
 }
 
 /// Relative copy paths in one portable folder. These records represent identities only.
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct PortableCopyPage {
     pub root_id: String,
@@ -63,6 +69,7 @@ pub struct PortableCopyPage {
 }
 
 #[derive(Debug, Serialize, sqlx::FromRow)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct PortableCopy {
     pub id: String,

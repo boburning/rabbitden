@@ -104,6 +104,7 @@ The navigation exposes Library, Recovery, and one roadmap page. Root folders com
 - Search and availability filters update the displayed scope. Folder counts describe the selected folder; search-result counts describe the filtered rows.
 - Copy actions report success or provide a manual selection fallback. Source files are never modified by these controls.
 - Workspace Recovery uses native file and folder pickers. Its inline review shows the backup contents, destination, and any conflict before enabling restore. Keep-both restore is the default path. An occupied workspace with a readable current schema shows an inventory comparison and lets the user save or choose its current backup. An explicit replacement or undo review shows the two archive paths, workspace, and inventory differences before enabling apply. Changes to the selected workspace clear the review and current-backup selection. Scan history uses a disclosure with newest-first pages and inline actions to retry eligible attempts.
+- The transfer disclosure groups export and folder binding. It displays one page of folder IDs and a separate page of relative paths for the selected folder. Binding names the local directory and leaves file observation to a scan in Library.
 - The compact navigation drawer closes on Escape, traps focus while open, and restores focus afterward. Its close and scrim controls are labeled.
 
 ## Responsive behavior

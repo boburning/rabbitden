@@ -177,6 +177,8 @@ Pass a folder ID from the export and the directory chosen on this computer to `r
 
 The current binding command operates on one desktop folder at a time. The ordinary scan owns file enumeration, progress, cancellation, and restart. This portable binding does not verify provider access, compatibility, or launch readiness.
 
+In Desktop Recovery, open **Transfer library folders**. **Export folders** saves the current folder identities through the system picker. Select **Choose library export** to review another file, choose a folder ID, and expand **Review saved paths** to inspect its relative filenames. Select **Choose local folder**, then **Bind folder**. **Open bound folder** opens that folder in Library, where **Rescan** establishes its current files. The desktop reads bounded pages and uses the same transfer and binding rules as RADen.
+
 #### Adopt a workspace into stable or preview
 
 Back up a bootstrap workspace with `raden --data-dir <bootstrap-directory> backup-workspace <new-file>`. For an existing channel, use `raden --channel <source-channel> backup-workspace <new-file>`. Each command leaves the source available.

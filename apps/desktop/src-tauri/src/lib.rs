@@ -1,9 +1,10 @@
 use rabbitden_core::{
     Capabilities, Channel, ErrorCode, Library, LibraryLocation, LibraryOverview, LibraryPage,
-    LibraryPageRequest, ScanActivity, ScanIssuePage, ScanIssuePageRequest, ScanJob, ScanJobPage,
-    ScanJobPageRequest, ScanReport, ScanUpdate, WorkspaceBackup, WorkspaceReplacementReceipt,
-    WorkspaceReplacementReview, WorkspaceRestorePlan, WorkspaceRestoreTarget,
-    backup_restore_destination, capabilities, preview_workspace_replacement,
+    LibraryPageRequest, PortableBinding, PortableCopyPage, PortableLibrary, ScanActivity,
+    ScanIssuePage, ScanIssuePageRequest, ScanJob, ScanJobPage, ScanJobPageRequest, ScanReport,
+    ScanUpdate, WorkspaceBackup, WorkspaceReplacementReceipt, WorkspaceReplacementReview,
+    WorkspaceRestorePlan, WorkspaceRestoreTarget, backup_restore_destination, capabilities,
+    inspect_portable_copies, inspect_portable_library, preview_workspace_replacement,
     preview_workspace_replacement_undo, preview_workspace_restore, replace_workspace,
     restore_workspace_backup, undo_workspace_replacement,
 };
@@ -350,6 +351,58 @@ async fn apply_workspace_change(
     .map_err(CommandError::inventory)
 }
 
+#[tauri::command]
+#[specta::specta]
+async fn export_portable_folders(
+    path: String,
+    state: State<'_, AppState>,
+) -> Result<PortableLibrary, CommandError> {
+    state
+        .location
+        .export_portable_library(path)
+        .await
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn review_portable_folders(
+    path: String,
+    after: Option<String>,
+) -> Result<PortableLibrary, CommandError> {
+    inspect_portable_library(path, after.as_deref())
+        .await
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn review_portable_copies(
+    path: String,
+    root: String,
+    after: Option<String>,
+) -> Result<PortableCopyPage, CommandError> {
+    inspect_portable_copies(path, &root, after.as_deref())
+        .await
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn bind_portable_folder(
+    path: String,
+    root: String,
+    directory: String,
+    state: State<'_, AppState>,
+) -> Result<PortableBinding, CommandError> {
+    state
+        .library()
+        .await?
+        .bind_portable_root(path, &root, directory)
+        .await
+        .map_err(CommandError::inventory)
+}
+
 /// One command registry owns both native dispatch and generated IPC bindings.
 pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
     tauri_specta::Builder::new()
@@ -369,6 +422,10 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             restore_workspace,
             review_workspace_change,
             apply_workspace_change,
+            export_portable_folders,
+            review_portable_folders,
+            review_portable_copies,
+            bind_portable_folder,
             get_capabilities
         ])
         .events(tauri_specta::collect_events![ScanProgressChanged])

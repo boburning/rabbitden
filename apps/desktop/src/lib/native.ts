@@ -132,3 +132,18 @@ export const workspaceRecovery = {
     fingerprint: string,
   ) => unwrapCommand(await commands.applyWorkspaceChange(request, fingerprint)),
 };
+
+export const portableFolders = {
+  selectOutput: () =>
+    save({ title: 'Save library export', defaultPath: 'rabbitden-library-export.sqlite3' }),
+  selectArchive: () =>
+    open({ title: 'Open portable library export', multiple: false, directory: false }),
+  selectFolder: () => chooseFolder('Choose local library folder'),
+  export: async (path: string) => unwrapCommand(await commands.exportPortableFolders(path)),
+  readFolders: async (path: string, after: string | null) =>
+    unwrapCommand(await commands.reviewPortableFolders(path, after)),
+  readCopies: async (path: string, root: string, after: string | null) =>
+    unwrapCommand(await commands.reviewPortableCopies(path, root, after)),
+  bind: async (path: string, root: string, directory: string) =>
+    unwrapCommand(await commands.bindPortableFolder(path, root, directory)),
+};

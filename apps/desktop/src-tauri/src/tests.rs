@@ -151,6 +151,71 @@ fn registered_commands_scan_and_read_through_the_tauri_boundary() {
 }
 
 #[test]
+fn portable_folder_commands_bind_without_observing_and_scan_locally() {
+    let temp = tempfile::tempdir().unwrap();
+    let source = temp.path().join("source-files");
+    let local = temp.path().join("local-files");
+    fs::create_dir(&source).unwrap();
+    fs::create_dir(&local).unwrap();
+    fs::write(source.join("fixture.bin"), b"remote fixture").unwrap();
+    fs::write(local.join("fixture.bin"), b"actual local fixture").unwrap();
+    let archive = temp.path().join("portable.sqlite3");
+    let exporting = application(temp.path().join("source-workspace/library.sqlite3"));
+    let exporter = WebviewWindowBuilder::new(&exporting, "main", Default::default())
+        .build()
+        .unwrap();
+    let scan = invoke(&exporter, "scan_library", json!({ "rootPath": source })).unwrap();
+    let root = &scan["rootId"];
+    let output = invoke(
+        &exporter,
+        "export_portable_folders",
+        json!({ "path": archive }),
+    )
+    .unwrap();
+    assert_eq!(output["rootCount"], 1);
+    assert_eq!(output["copyCount"], 1);
+    let reading = application(temp.path().join("local-workspace/library.sqlite3"));
+    let importer = WebviewWindowBuilder::new(&reading, "main", Default::default())
+        .build()
+        .unwrap();
+    let reviewed = invoke(
+        &importer,
+        "review_portable_folders",
+        json!({ "path": archive, "after": null }),
+    )
+    .unwrap();
+    assert_eq!(&reviewed["roots"][0]["id"], root);
+    let paths = invoke(
+        &importer,
+        "review_portable_copies",
+        json!({ "path": archive, "root": root, "after": null }),
+    )
+    .unwrap();
+    assert_eq!(paths["copies"][0]["relativePath"], "fixture.bin");
+    let bound = invoke(
+        &importer,
+        "bind_portable_folder",
+        json!({ "path": archive, "root": root, "directory": local }),
+    )
+    .unwrap();
+    assert_eq!(&bound["rootId"], root);
+    let empty = invoke(&importer, "get_library_overview", json!({})).unwrap();
+    assert_eq!(empty["counts"]["files"], 0);
+    invoke(&importer, "refresh_root", json!({ "rootId": root })).unwrap();
+    let page = invoke(
+        &importer,
+        "get_library_page",
+        json!({ "request": { "rootId": root, "pageSize": 1 } }),
+    )
+    .unwrap();
+    assert_eq!(page["entries"][0]["id"], paths["copies"][0]["id"]);
+    assert_eq!(
+        page["entries"][0]["sizeBytes"],
+        b"actual local fixture".len()
+    );
+}
+
+#[test]
 fn workspace_recovery_round_trips_through_registered_commands() {
     let directory = tempfile::tempdir().unwrap();
     let sources = directory.path().join("source");

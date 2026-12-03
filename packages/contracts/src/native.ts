@@ -23,6 +23,10 @@ export const commands = {
 	restoreWorkspace: (backupPath: string, destination: RestoreDestination, fingerprint: string, options?: InvokeOptions) => typedError<WorkspaceRestorePlan_Serialize, CommandError_Serialize>(__TAURI_INVOKE("restore_workspace", { backupPath, destination, fingerprint }, options)),
 	reviewWorkspaceChange: (request: WorkspaceChangeRequest, options?: InvokeOptions) => typedError<WorkspaceReplacementReview_Serialize, CommandError_Serialize>(__TAURI_INVOKE("review_workspace_change", { request }, options)),
 	applyWorkspaceChange: (request: WorkspaceChangeRequest, fingerprint: string, options?: InvokeOptions) => typedError<WorkspaceReplacementReceipt, CommandError_Serialize>(__TAURI_INVOKE("apply_workspace_change", { request, fingerprint }, options)),
+	exportPortableFolders: (path: string, options?: InvokeOptions) => typedError<PortableLibrary_Serialize, CommandError_Serialize>(__TAURI_INVOKE("export_portable_folders", { path }, options)),
+	reviewPortableFolders: (path: string, after: string | null, options?: InvokeOptions) => typedError<PortableLibrary_Serialize, CommandError_Serialize>(__TAURI_INVOKE("review_portable_folders", { path, after }, options)),
+	reviewPortableCopies: (path: string, root: string, after: string | null, options?: InvokeOptions) => typedError<PortableCopyPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("review_portable_copies", { path, root, after }, options)),
+	bindPortableFolder: (path: string, root: string, directory: string, options?: InvokeOptions) => typedError<PortableBinding, CommandError_Serialize>(__TAURI_INVOKE("bind_portable_folder", { path, root, directory }, options)),
 	getCapabilities: (options?: InvokeOptions) => __TAURI_INVOKE<Capabilities>("get_capabilities", undefined, options),
 };
 
@@ -177,6 +181,62 @@ export type LibraryRoot_Serialize = {
 	path: string,
 	addedAt: string,
 	lastScannedAt: string | null,
+};
+
+/**  A local folder binding with imported copy identities awaiting observation. */
+export type PortableBinding = {
+	rootId: string,
+	folder: string,
+	copyCount: number,
+};
+
+export type PortableCopy = {
+	id: string,
+	relativePath: string,
+};
+
+/**  Relative copy paths in one portable folder. These records represent identities only. */
+export type PortableCopyPage = PortableCopyPage_Serialize | PortableCopyPage_Deserialize;
+
+/**  Relative copy paths in one portable folder. These records represent identities only. */
+export type PortableCopyPage_Deserialize = {
+	rootId: string,
+	copies: PortableCopy[],
+	nextAfter?: string | null,
+};
+
+/**  Relative copy paths in one portable folder. These records represent identities only. */
+export type PortableCopyPage_Serialize = {
+	rootId: string,
+	copies: PortableCopy[],
+	nextAfter: string | null,
+};
+
+/**  Counts and one page of the desktop identities in a portable library file. */
+export type PortableLibrary = PortableLibrary_Serialize | PortableLibrary_Deserialize;
+
+/**  Counts and one page of the desktop identities in a portable library file. */
+export type PortableLibrary_Deserialize = {
+	formatVersion: number,
+	rootCount: number,
+	copyCount: number,
+	roots: PortableRoot[],
+	nextAfter?: string | null,
+};
+
+/**  Counts and one page of the desktop identities in a portable library file. */
+export type PortableLibrary_Serialize = {
+	formatVersion: number,
+	rootCount: number,
+	copyCount: number,
+	roots: PortableRoot[],
+	nextAfter: string | null,
+};
+
+/**  A desktop folder identity and the number of relative copy anchors it owns. */
+export type PortableRoot = {
+	id: string,
+	copyCount: number,
 };
 
 export type RestoreDestination = { kind: "directory"; path: string } | { kind: "channel"; channel: WorkspaceChannel };
