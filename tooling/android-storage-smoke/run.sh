@@ -77,7 +77,10 @@ fixture_status="Read through Rust: $fixture_fingerprint"
 adb push fixture.txt "$fixture_directory/fixture.txt"
 : > existing.txt
 adb push existing.txt "$output_directory/rabbitden-verified-copy.txt"
-adb exec-out ls -1 "$output_directory" | LC_ALL=C sort > before-copy.txt
+list_output() {
+  adb exec-out find "$output_directory" -maxdepth 1 -type f -print0 | LC_ALL=C sort -z
+}
+list_output > before-copy
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 
@@ -172,8 +175,8 @@ for attempt in {1..5}; do
   fi
 done
 find_control 'Copy picker canceled'
-adb exec-out ls -1 "$output_directory" | LC_ALL=C sort > canceled-copy.txt
-cmp before-copy.txt canceled-copy.txt
+list_output > canceled-copy
+cmp before-copy canceled-copy
 
 tap 'Save a copy'
 find_control 'Use this folder'
@@ -193,11 +196,20 @@ tap 'Use this folder'
 tap 'Allow'
 find_control "Verified copy: $fixture_fingerprint"
 test "$(adb shell pidof "$fixture_package")" != "$copy_picker_pid"
-adb exec-out ls -1 "$output_directory" | LC_ALL=C sort > after-copy.txt
-LC_ALL=C comm -13 before-copy.txt after-copy.txt > created-copy.txt
-test "$(wc -l < created-copy.txt)" -eq 1
-copy_name=$(cat created-copy.txt)
-adb pull "$output_directory/$copy_name" copy.txt
+list_output > after-copy
+copy_path=$(python3 - <<'PY'
+import sys
+from pathlib import Path
+
+before = set(Path("before-copy").read_bytes().split(b"\0"))
+after = set(Path("after-copy").read_bytes().split(b"\0"))
+created = after - before
+if len(created) != 1 or not before <= after:
+    sys.exit("Expected exactly one new output file")
+sys.stdout.buffer.write(created.pop())
+PY
+)
+adb pull "$copy_path" copy.txt
 cmp fixture.txt copy.txt
 adb pull "$output_directory/rabbitden-verified-copy.txt" existing-after.txt
 cmp existing.txt existing-after.txt
