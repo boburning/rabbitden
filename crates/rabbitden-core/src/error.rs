@@ -90,6 +90,8 @@ pub enum Error {
     Database(#[from] sqlx::Error),
     #[error("The local library database could not apply its migrations: {0}")]
     Migration(#[from] sqlx::migrate::MigrateError),
+    #[error("Cannot open the workspace schema: {0}")]
+    InvalidWorkspaceSchema(&'static str),
     #[error("Stored scan metadata could not be read: {0}")]
     Serialization(#[from] serde_json::Error),
     #[error("The local library contains an unsupported value: {0}")]
@@ -144,7 +146,7 @@ impl Error {
             Self::UnsupportedPath(_) => ErrorCode::UnsupportedPath,
             Self::Io { .. } => ErrorCode::FilesystemError,
             Self::Database(_) => ErrorCode::DatabaseError,
-            Self::Migration(_) => ErrorCode::MigrationError,
+            Self::Migration(_) | Self::InvalidWorkspaceSchema(_) => ErrorCode::MigrationError,
             Self::Serialization(_) | Self::InvalidStoredValue(_) => ErrorCode::InvalidStoredData,
             Self::InvalidLibraryPage(_) => ErrorCode::InvalidLibraryPage,
             Self::InvalidScanIssuePage(_) => ErrorCode::InvalidScanIssuePage,

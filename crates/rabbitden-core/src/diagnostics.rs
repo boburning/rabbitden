@@ -1,8 +1,9 @@
 use crate::{
     Capabilities, Channel, Error, ErrorCode, LibraryCounts, LibraryLocation, Result,
-    backup::{StagedOutput, available_destination, file_error, has_backup_marker, open_read_only},
+    backup::{StagedOutput, available_destination, file_error, has_backup_marker},
     capabilities,
     channel::DATABASE,
+    schema::open_read_only,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};

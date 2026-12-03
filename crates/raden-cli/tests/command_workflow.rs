@@ -678,6 +678,37 @@ fn abrupt_scan_process_death_preserves_publication_and_recovers_for_retry() {
     use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
     use std::time::{Duration, Instant};
 
+    const CHILD_FIXTURE: &str = "RABBITDEN_TEST_SCAN_CRASH_FIXTURE";
+    if let Some(fixture) = std::env::var_os(CHILD_FIXTURE) {
+        let fixture = std::path::PathBuf::from(fixture);
+        let database = fixture.join("workspace/library.sqlite3");
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(async {
+            let library = rabbitden_core::Library::open(&database).await.unwrap();
+            let options = SqliteConnectOptions::new().filename(&database);
+            let mut connection = SqliteConnection::connect_with(&options).await.unwrap();
+            // Add the fault after normal startup has validated the real schema.
+            // The scan can stage rows, but only process death ends publication.
+            sqlx::query(
+                "CREATE TRIGGER hold_scan_publication BEFORE UPDATE OF state ON scan_jobs
+                 WHEN OLD.state = 'running' AND NEW.state = 'completed'
+                 BEGIN
+                   SELECT count(*) FROM (
+                     WITH RECURSIVE waiting(value) AS (
+                       VALUES(1) UNION ALL SELECT value FROM waiting
+                     ) SELECT value FROM waiting
+                   );
+                 END",
+            )
+            .execute(&mut connection)
+            .await
+            .unwrap();
+            connection.close().await.unwrap();
+            library.scan(fixture.join("files")).await.unwrap();
+        });
+        panic!("The test child returned from the publication barrier");
+    }
+
     // Reap a failed fixture as well as the intentionally killed process.
     struct ScanProcess(std::process::Child);
     impl Drop for ScanProcess {
@@ -722,33 +753,15 @@ fn abrupt_scan_process_death_preserves_publication_and_recovers_for_retry() {
         let options = SqliteConnectOptions::new()
             .filename(&database)
             .busy_timeout(Duration::from_secs(5));
-        let mut connection = SqliteConnection::connect_with(&options).await.unwrap();
-        // A disposable-schema barrier prevents a fast child from publishing
-        // before the observer is scheduled. The streaming recursive SELECT uses
-        // constant memory and can end only when this fixture kills the process.
-        // No production hook or platform-specific process suspension is needed.
-        sqlx::query(
-            "CREATE TRIGGER hold_scan_publication BEFORE UPDATE OF state ON scan_jobs
-             WHEN OLD.state = 'running' AND NEW.state = 'completed'
-             BEGIN
-               SELECT count(*) FROM (
-                 WITH RECURSIVE waiting(value) AS (
-                   VALUES(1) UNION ALL SELECT value FROM waiting
-                 ) SELECT value FROM waiting
-               );
-             END",
-        )
-        .execute(&mut connection)
-        .await
-        .unwrap();
-        connection
+        SqliteConnection::connect_with(&options).await.unwrap()
     });
     let mut process = ScanProcess(
-        Command::new(env!("CARGO_BIN_EXE_raden"))
-            .arg("--data-dir")
-            .arg(&workspace)
-            .args(["--json", "scan"])
-            .arg(&root)
+        Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "abrupt_scan_process_death_preserves_publication_and_recovers_for_retry",
+            ])
+            .env(CHILD_FIXTURE, temp.path())
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .spawn()
@@ -779,6 +792,15 @@ fn abrupt_scan_process_death_preserves_publication_and_recovers_for_retry() {
         }
     });
 
+    runtime.block_on(async {
+        // Remove the fault fixture before another process validates the schema.
+        sqlx::query("DROP TRIGGER hold_scan_publication")
+            .execute(&mut inspection)
+            .await
+            .unwrap();
+        inspection.close().await.unwrap();
+    });
+
     // These are new CLI processes, acquiring the released OS lock and reopening
     // the real WAL-backed workspace rather than sharing the killed runtime.
     assert_eq!(run(&["library"]), published);
@@ -798,13 +820,6 @@ fn abrupt_scan_process_death_preserves_publication_and_recovers_for_retry() {
     });
     assert_eq!(staged, 0, "abandoned staged rows are removed on recovery");
     assert_eq!(run(&["library"]), published);
-    runtime.block_on(async {
-        sqlx::query("DROP TRIGGER hold_scan_publication")
-            .execute(&mut inspection)
-            .await
-            .unwrap();
-        inspection.close().await.unwrap();
-    });
     let retried = run(&["retry-scan", &abandoned]);
     assert_eq!(retried["complete"], true);
     assert_eq!(retried["filesAdded"], NEW_FILES);

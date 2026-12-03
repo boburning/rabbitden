@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT version AS \"version!: i64\", success, checksum FROM _sqlx_migrations ORDER BY _sqlx_migrations.version",
+  "query": "SELECT version AS \"version!: i64\", success AS \"success!: i64\", checksum\n           FROM _sqlx_migrations ORDER BY _sqlx_migrations.version LIMIT ?",
   "describe": {
     "columns": [
       {
@@ -15,7 +15,7 @@
         }
       },
       {
-        "name": "success",
+        "name": "success!: i64",
         "ordinal": 1,
         "type_info": "Bool",
         "origin": {
@@ -38,7 +38,7 @@
       }
     ],
     "parameters": {
-      "Right": 0
+      "Right": 1
     },
     "nullable": [
       true,
@@ -46,5 +46,5 @@
       false
     ]
   },
-  "hash": "ae620e66f7076d24917809a296725fbc586425987bbb55893bf0b8c0839bee5c"
+  "hash": "12e32c30ea4c6ba8867193bfb18392d22b5d7b405da506025629cf011d0f4d64"
 }

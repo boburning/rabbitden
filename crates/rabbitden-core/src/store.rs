@@ -4,6 +4,7 @@ use crate::{
     inventory, issues, jobs,
     paths::{claim_schema, try_claim_scan},
     scan,
+    schema::{self, MIGRATIONS},
 };
 use sqlx::{
     SqlitePool,
@@ -15,8 +16,6 @@ use std::{
     time::Duration,
 };
 use tokio::sync::broadcast;
-
-pub(crate) static MIGRATIONS: sqlx::migrate::Migrator = sqlx::migrate!();
 
 /// One local inventory. Clones share a database pool.
 #[derive(Clone)]
@@ -38,6 +37,7 @@ impl Library {
             return Err(Error::WorkspaceIsBackup(database_path));
         }
         let _schema_lock = claim_schema(&database_path).await?;
+        schema::preflight(&database_path).await?;
         let options = SqliteConnectOptions::new()
             .filename(&database_path)
             .foreign_keys(true)

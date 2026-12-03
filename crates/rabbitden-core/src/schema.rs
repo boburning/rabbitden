@@ -1,0 +1,365 @@
+use crate::{Error, Result};
+use sqlx::{
+    Connection, SqliteConnection, SqlitePool,
+    sqlite::{SqliteConnectOptions, SqlitePoolOptions},
+};
+use std::{fs, path::Path, time::Duration};
+
+pub(crate) static MIGRATIONS: sqlx::migrate::Migrator = sqlx::migrate!();
+pub(crate) const BACKUP_APPLICATION_ID: i32 = i32::from_be_bytes(*b"RABK");
+const SQLITE_READONLY_ROLLBACK: &str = "776";
+
+type SchemaObject = (String, String, String, String);
+
+pub(crate) async fn open_read_only(path: &Path) -> Result<SqlitePool> {
+    Ok(SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(inspection_options(path).read_only(true))
+        .await?)
+}
+
+fn inspection_options(path: &Path) -> SqliteConnectOptions {
+    SqliteConnectOptions::new()
+        .filename(path)
+        .pragma("trusted_schema", "OFF")
+        .busy_timeout(Duration::from_secs(30))
+}
+
+/// The caller holds the schema lock through preflight and migration.
+pub(crate) async fn preflight(path: &Path) -> Result<()> {
+    let metadata = fs::metadata(path).map_err(|source| Error::Io {
+        path: path.into(),
+        source,
+    })?;
+    if !metadata.is_file() {
+        return Err(Error::InvalidWorkspaceSchema(
+            "Select a regular database file",
+        ));
+    }
+    if metadata.len() == 0 {
+        return Ok(());
+    }
+
+    match inspect_read_only(path).await {
+        Err(Error::Database(sqlx::Error::Database(error)))
+            if error.code().as_deref() == Some(SQLITE_READONLY_ROLLBACK) =>
+        {
+            // SQLite cannot show the last committed state until it rolls back
+            // the interrupted transaction. Read the schema with the existing
+            // journal mode to let SQLite recover it before validating again.
+            let mut recovery = SqliteConnection::connect_with(&inspection_options(path)).await?;
+            sqlx::query("SELECT count(*) FROM sqlite_schema")
+                .execute(&mut recovery)
+                .await?;
+            recovery.close().await?;
+            inspect_read_only(path).await
+        }
+        result => result,
+    }
+}
+
+async fn inspect_read_only(path: &Path) -> Result<()> {
+    // Read the committed WAL as well as the main database and use one snapshot.
+    let readonly = open_read_only(path).await?;
+    let result = inspect_workspace(&readonly, path).await;
+    readonly.close().await;
+    result
+}
+
+async fn inspect_workspace(pool: &SqlitePool, path: &Path) -> Result<()> {
+    let mut read = pool.begin().await?;
+    let application_id: i32 = sqlx::query_scalar("PRAGMA application_id")
+        .fetch_one(&mut *read)
+        .await?;
+    match application_id {
+        0 => (),
+        BACKUP_APPLICATION_ID => return Err(Error::WorkspaceIsBackup(path.into())),
+        _ => {
+            return Err(Error::InvalidWorkspaceSchema(
+                "The database belongs to another application",
+            ));
+        }
+    }
+
+    let has_receipts: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = '_sqlx_migrations')",
+    )
+    .fetch_one(&mut *read)
+    .await?;
+    if !has_receipts {
+        if schema_objects(&mut read, 1).await?.is_empty() {
+            return Ok(());
+        }
+        return Err(Error::InvalidWorkspaceSchema(
+            "Migration records are missing",
+        ));
+    }
+
+    let (version, current) = applied_version(&mut read).await?;
+    let template = SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(SqliteConnectOptions::new().in_memory(true))
+        .await?;
+    MIGRATIONS.run_to(version, &template).await?;
+    let expected = schema_objects(&mut *template.acquire().await?, i64::MAX).await?;
+    template.close().await;
+    if schema_objects(&mut read, expected.len() as i64 + 1).await? != expected {
+        return Err(Error::InvalidWorkspaceSchema(
+            "The tables and indexes differ from the recorded schema",
+        ));
+    }
+
+    if !current {
+        let integrity: String = sqlx::query_scalar("PRAGMA quick_check(1)")
+            .fetch_one(&mut *read)
+            .await?;
+        if integrity != "ok" {
+            return Err(Error::InvalidWorkspaceSchema(
+                "SQLite found damaged data before upgrade",
+            ));
+        }
+    }
+    Ok(())
+}
+
+pub(crate) async fn applied_version(connection: &mut SqliteConnection) -> Result<(i64, bool)> {
+    let mut expected = MIGRATIONS
+        .iter()
+        .filter(|migration| !migration.migration_type.is_down_migration());
+    let limit = expected.clone().count() as i64 + 1;
+    // The table belongs to the installed SQLx migrator. Keep the inspection
+    // read-only and bounded even when another SQLite database uses this name.
+    let records = sqlx::query!(
+        r#"SELECT version AS "version!: i64", success AS "success!: i64", checksum
+           FROM _sqlx_migrations ORDER BY _sqlx_migrations.version LIMIT ?"#,
+        limit,
+    )
+    .fetch_all(connection)
+    .await?;
+    let mut version = 0;
+    for record in records {
+        if !MIGRATIONS.version_exists(record.version) {
+            return Err(Error::InvalidWorkspaceSchema(
+                "A migration is unknown to this build. Open the workspace with the build that last updated it",
+            ));
+        }
+        if record.success != 1
+            || !expected.next().is_some_and(|migration| {
+                record.version == migration.version
+                    && record.checksum.as_slice() == migration.checksum.as_ref()
+            })
+        {
+            return Err(Error::InvalidWorkspaceSchema(
+                "Migration records are incomplete or do not match this build",
+            ));
+        }
+        version = record.version;
+    }
+    Ok((version, expected.next().is_none()))
+}
+
+pub(crate) async fn schema_objects(
+    connection: &mut SqliteConnection,
+    limit: i64,
+) -> Result<Vec<SchemaObject>> {
+    Ok(sqlx::query_as(
+        "SELECT type, name, tbl_name, sql FROM sqlite_schema
+         WHERE sql IS NOT NULL AND substr(name, 1, 7) <> 'sqlite_'
+         ORDER BY type, name LIMIT ?",
+    )
+    .bind(limit)
+    .fetch_all(connection)
+    .await?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{ErrorCode, Library};
+    use sqlx::sqlite::SqliteJournalMode;
+
+    #[tokio::test]
+    async fn incompatible_schema_is_rejected_before_sqlite_rewrites_the_file() {
+        let temp = tempfile::tempdir().unwrap();
+        for (name, change, message) in [
+            (
+                "future",
+                "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time)
+                 SELECT max(version) + 1, 'future', 1, X'00', 0 FROM _sqlx_migrations",
+                "unknown to this build",
+            ),
+            (
+                "gap",
+                "DELETE FROM _sqlx_migrations WHERE version = 1",
+                "records are incomplete",
+            ),
+            (
+                "damaged",
+                "DROP INDEX library_entries_path",
+                "tables and indexes differ",
+            ),
+            (
+                "foreign",
+                "DROP TABLE _sqlx_migrations",
+                "Migration records are missing",
+            ),
+        ] {
+            let path = temp.path().join(format!("{name}.sqlite3"));
+            let mut writer = SqliteConnection::connect_with(
+                &SqliteConnectOptions::new()
+                    .filename(&path)
+                    .create_if_missing(true)
+                    .journal_mode(SqliteJournalMode::Delete),
+            )
+            .await
+            .unwrap();
+            MIGRATIONS.run(&mut writer).await.unwrap();
+            sqlx::raw_sql(change).execute(&mut writer).await.unwrap();
+            writer.close().await.unwrap();
+
+            let original = fs::read(&path).unwrap();
+            assert_eq!(&original[18..20], &[1, 1]);
+            let error = Library::open(&path).await.err().expect(name);
+            assert_eq!(error.code(), ErrorCode::MigrationError, "{name}");
+            assert!(error.to_string().contains(message), "{name}: {error}");
+            assert_eq!(fs::read(&path).unwrap(), original, "{name}");
+        }
+    }
+
+    #[tokio::test]
+    async fn workspace_upgrade_resumes_after_an_uncommitted_schema_change() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("library.sqlite3");
+        let mut writer = SqliteConnection::connect_with(
+            &SqliteConnectOptions::new()
+                .filename(&path)
+                .create_if_missing(true)
+                .journal_mode(SqliteJournalMode::Wal),
+        )
+        .await
+        .unwrap();
+        MIGRATIONS.run_to(3, &mut writer).await.unwrap();
+        sqlx::query("INSERT INTO library_roots (id, path, added_at) VALUES (?, ?, ?)")
+            .bind("original-root")
+            .bind(temp.path().to_str().unwrap())
+            .bind("2026-12-02T12:00:00Z")
+            .execute(&mut writer)
+            .await
+            .unwrap();
+        let mut uncommitted = writer.begin().await.unwrap();
+        sqlx::query("DROP INDEX library_entries_root")
+            .execute(&mut *uncommitted)
+            .await
+            .unwrap();
+        drop(uncommitted);
+        writer.close().await.unwrap();
+
+        let workspace = Library::open(&path).await.unwrap();
+        let snapshot = workspace.snapshot().await.unwrap();
+        assert_eq!(snapshot.roots.len(), 1);
+        assert_eq!(snapshot.roots[0].id, "original-root");
+        let read = open_read_only(&path).await.unwrap();
+        assert!(
+            applied_version(&mut read.acquire().await.unwrap())
+                .await
+                .unwrap()
+                .1
+        );
+        read.close().await;
+        let reopened = Library::open(&path).await.unwrap();
+        assert_eq!(
+            reopened.snapshot().await.unwrap().roots[0].id,
+            "original-root"
+        );
+    }
+
+    #[tokio::test]
+    async fn preflight_reads_future_receipts_committed_in_the_wal() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("library.sqlite3");
+        let mut writer = SqliteConnection::connect_with(
+            &SqliteConnectOptions::new()
+                .filename(&path)
+                .create_if_missing(true)
+                .journal_mode(SqliteJournalMode::Wal),
+        )
+        .await
+        .unwrap();
+        MIGRATIONS.run(&mut writer).await.unwrap();
+        sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
+            .execute(&mut writer)
+            .await
+            .unwrap();
+        let original = fs::read(&path).unwrap();
+        sqlx::query(
+            "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time)
+             SELECT max(version) + 1, 'future', 1, X'00', 0 FROM _sqlx_migrations",
+        )
+        .execute(&mut writer)
+        .await
+        .unwrap();
+        assert_eq!(fs::read(&path).unwrap(), original);
+        let error = Library::open(&path).await.err().unwrap();
+        assert_eq!(error.code(), ErrorCode::MigrationError);
+        assert!(error.to_string().contains("unknown to this build"));
+        assert_eq!(fs::read(&path).unwrap(), original);
+        writer.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn startup_recovers_a_hot_rollback_journal_before_changing_mode() {
+        use crate::paths::with_suffix;
+
+        let temp = tempfile::tempdir().unwrap();
+        let original = temp.path().join("original.sqlite3");
+        let interrupted = temp.path().join("interrupted.sqlite3");
+        let mut writer = SqliteConnection::connect_with(
+            &SqliteConnectOptions::new()
+                .filename(&original)
+                .create_if_missing(true)
+                .journal_mode(SqliteJournalMode::Delete)
+                .pragma("cache_size", "4"),
+        )
+        .await
+        .unwrap();
+        MIGRATIONS.run(&mut writer).await.unwrap();
+        sqlx::query(
+            "INSERT INTO library_roots (id, path, added_at) VALUES ('kept', 'original', '2026-12-02T12:00:00Z')",
+        )
+        .execute(&mut writer)
+        .await
+        .unwrap();
+
+        let mut uncommitted = writer.begin().await.unwrap();
+        sqlx::query(
+            "WITH RECURSIVE fixtures(n) AS (VALUES(1) UNION ALL SELECT n + 1 FROM fixtures WHERE n < 32)
+             INSERT INTO library_roots (id, path, added_at)
+             SELECT 'uncommitted-' || n, printf('%04096d', n), '2026-12-02T12:00:00Z' FROM fixtures",
+        )
+        .execute(&mut *uncommitted)
+        .await
+        .unwrap();
+        // The tiny page cache forces writes to spill. Capture the database
+        // and journal together while the writer is stopped between statements.
+        fs::copy(&original, &interrupted).unwrap();
+        fs::copy(
+            with_suffix(&original, "-journal"),
+            with_suffix(&interrupted, "-journal"),
+        )
+        .unwrap();
+        uncommitted.rollback().await.unwrap();
+        writer.close().await.unwrap();
+
+        let Err(Error::Database(sqlx::Error::Database(error))) =
+            inspect_read_only(&interrupted).await
+        else {
+            panic!("The copied database must require SQLite rollback");
+        };
+        assert_eq!(error.code().as_deref(), Some(SQLITE_READONLY_ROLLBACK));
+        let workspace = Library::open(&interrupted).await.unwrap();
+        let snapshot = workspace.snapshot().await.unwrap();
+        assert_eq!(snapshot.roots.len(), 1);
+        assert_eq!(snapshot.roots[0].id, "kept");
+        assert!(!with_suffix(&interrupted, "-journal").exists());
+    }
+}

@@ -14,6 +14,7 @@ mod paths;
 mod restore;
 mod scan;
 mod scanner;
+mod schema;
 mod store;
 
 pub use backup::inspect_workspace_backup;
