@@ -37,8 +37,10 @@ function fixture(overrides: Partial<RecoveryClient> = {}): ApplicationClient {
     recovery: {
       selectArchive: async () => archive,
       selectOutput: async () => archive,
+      selectDestinationOutput: async () => null,
       selectDirectory: async () => directory,
       backup: async () => backup,
+      backupDestination: async () => backup,
       preview: async () => ready,
       restore: async () => complete,
       ...overrides,
@@ -120,9 +122,23 @@ export const ReviewChanged: Story = {
   },
 };
 
+const destinationArchive = '/fixtures/destination-backup.sqlite3';
+const saveDestinationBackup = fn<RecoveryClient['backupDestination']>(async () => ({
+  ...backup,
+  path: destinationArchive,
+}));
+const pickDestinationOutput = fn<RecoveryClient['selectDestinationOutput']>(
+  async () => destinationArchive,
+);
+
 export const DestinationInUse: Story = {
+  beforeEach: () => {
+    pickDestinationOutput.mockResolvedValueOnce(null);
+  },
   args: {
     client: fixture({
+      selectDestinationOutput: pickDestinationOutput,
+      backupDestination: saveDestinationBackup,
       preview: async (_archive, target) => ({
         ...ready,
         status: 'destination_in_use',
@@ -138,7 +154,7 @@ export const DestinationInUse: Story = {
     }),
   },
   play: async ({ canvas, userEvent }) => {
-    await userEvent.click(canvas.getByRole('button', { name: 'Choose backup' }));
+    await userEvent.click(await canvas.findByRole('button', { name: 'Choose backup' }));
     await userEvent.selectOptions(canvas.getByRole('combobox', { name: 'Restore to' }), 'stable');
     await userEvent.click(canvas.getByRole('button', { name: 'Review restore' }));
     await expect(
@@ -151,8 +167,23 @@ export const DestinationInUse: Story = {
       'aria-disabled',
       'true',
     );
+    const saveDestination = canvas.getByRole('button', { name: 'Back up destination' });
+    saveDestination.focus();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(saveDestination).toHaveAttribute('aria-disabled', 'false'));
+    await expect(saveDestinationBackup).not.toHaveBeenCalled();
+    await expect(saveDestination).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText(/Destination backup saved to/)).toBeVisible();
+    await expect(saveDestinationBackup).toHaveBeenCalledWith(
+      { kind: 'channel', channel: 'stable' },
+      ready.databasePath,
+      destinationArchive,
+    );
+    await expect(saveDestination).toHaveFocus();
     await userEvent.selectOptions(canvas.getByRole('combobox', { name: 'Restore to' }), 'preview');
     await expect(canvas.queryByRole('table', { name: 'Inventory differences' })).toBeNull();
+    await expect(canvas.queryByText(/Destination backup saved to/)).toBeNull();
     await userEvent.click(canvas.getByRole('button', { name: 'Review restore' }));
     await expect(await canvas.findByText(/Inventory comparison is unavailable/)).toBeVisible();
   },

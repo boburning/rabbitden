@@ -2,7 +2,8 @@ use rabbitden_core::{
     Capabilities, Channel, ErrorCode, Library, LibraryLocation, LibraryOverview, LibraryPage,
     LibraryPageRequest, ScanActivity, ScanIssuePage, ScanIssuePageRequest, ScanJob, ScanJobPage,
     ScanJobPageRequest, ScanReport, ScanUpdate, WorkspaceBackup, WorkspaceRestorePlan,
-    WorkspaceRestoreTarget, capabilities, preview_workspace_restore, restore_workspace_backup,
+    WorkspaceRestoreTarget, backup_restore_destination, capabilities, preview_workspace_restore,
+    restore_workspace_backup,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -261,6 +262,18 @@ async fn preview_restore(
 
 #[tauri::command]
 #[specta::specta]
+async fn create_restore_destination_backup(
+    destination: RestoreDestination,
+    reviewed_database_path: String,
+    output: String,
+) -> Result<WorkspaceBackup, CommandError> {
+    backup_restore_destination(destination.target(), &reviewed_database_path, output)
+        .await
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
 async fn restore_workspace(
     backup_path: String,
     destination: RestoreDestination,
@@ -285,6 +298,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             cancel_scan,
             retry_scan,
             create_workspace_backup,
+            create_restore_destination_backup,
             preview_restore,
             restore_workspace,
             get_capabilities

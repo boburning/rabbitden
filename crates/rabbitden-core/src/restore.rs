@@ -1,5 +1,5 @@
 use crate::{
-    Channel, Error, Result, WorkspaceRestorePlan, WorkspaceRestoreStatus,
+    Channel, Error, Result, WorkspaceBackup, WorkspaceRestorePlan, WorkspaceRestoreStatus,
     backup::{
         StagedOutput, file_error, inspect_workspace_backup, open_staged_database,
         verify_backup_container,
@@ -44,6 +44,24 @@ pub async fn preview_workspace_restore(
     let preview = plan(&source, &destination, &staged, &digest).await?;
     destination.verify(target, false)?;
     Ok(preview)
+}
+
+/// Back up the current contents of the occupied workspace selected in restore review.
+pub async fn backup_restore_destination(
+    target: WorkspaceRestoreTarget<'_>,
+    reviewed_database_path: &str,
+    output: impl AsRef<Path>,
+) -> Result<WorkspaceBackup> {
+    let destination = Destination::resolve(target)?;
+    if path_text(&destination.database)? != reviewed_database_path
+        || destination.status()? != WorkspaceRestoreStatus::DestinationInUse
+        || !fs::symlink_metadata(&destination.database).is_ok_and(|metadata| metadata.is_file())
+    {
+        return Err(Error::WorkspaceRestoreChanged);
+    }
+    destination.verify(target, false)?;
+    crate::backup::create_resolved(&destination.database, destination.channel, output.as_ref())
+        .await
 }
 
 /// Publish an unused local workspace only when the reviewed preview still matches.

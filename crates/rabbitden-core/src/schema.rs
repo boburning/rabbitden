@@ -258,10 +258,15 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn workspace_reads_keep_a_live_rollback_lock() {
-        use crate::{DiagnosticSelection, LibraryLocation, inspect_workspace_backup};
-        use std::process::Command;
+        use crate::{
+            Channel, DiagnosticSelection, LibraryLocation, WorkspaceRestoreTarget,
+            backup_restore_destination, inspect_workspace_backup,
+        };
+        use std::{path::PathBuf, process::Command};
 
+        const CASE: &str = "schema::tests::workspace_reads_keep_a_live_rollback_lock";
         const LOCK_PROBE: &str = "RABBITDEN_TEST_ROLLBACK_LOCK_PROBE";
+        const CHANNEL_FIXTURE: &str = "RABBITDEN_TEST_ROLLBACK_CHANNEL_FIXTURE";
         if let Some(path) = std::env::var_os(LOCK_PROBE) {
             let mut challenger = SqliteConnection::connect_with(
                 &SqliteConnectOptions::new()
@@ -281,7 +286,15 @@ mod tests {
         }
 
         let temp = tempfile::tempdir().unwrap();
-        let path = temp.path().join("workspace.sqlite3");
+        let channel_home = std::env::var_os(CHANNEL_FIXTURE).map(PathBuf::from);
+        let path = if let Some(home) = &channel_home {
+            let path = Channel::Stable.checked_database_path().unwrap();
+            assert!(path.starts_with(home));
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            path
+        } else {
+            temp.path().join("workspace.sqlite3")
+        };
         let mut owner = SqliteConnection::connect_with(
             &SqliteConnectOptions::new()
                 .filename(&path)
@@ -300,10 +313,7 @@ mod tests {
 
         let assert_contended = |stage| {
             let output = Command::new(std::env::current_exe().unwrap())
-                .args([
-                    "--exact",
-                    "schema::tests::workspace_reads_keep_a_live_rollback_lock",
-                ])
+                .args(["--exact", CASE])
                 .env(LOCK_PROBE, &path)
                 .output()
                 .unwrap();
@@ -330,7 +340,30 @@ mod tests {
         assert_contended("after workspace diagnostics");
         assert!(inspect_workspace_backup(&path).await.is_err());
         assert_contended("after rejecting the live workspace as a backup");
+        if channel_home.is_some() {
+            backup_restore_destination(
+                WorkspaceRestoreTarget::Channel(Channel::Stable),
+                path.to_str().unwrap(),
+                temp.path().join("destination-backup.sqlite3"),
+            )
+            .await
+            .unwrap();
+            assert_contended("after backing up the active stable destination");
+        }
         read.rollback().await.unwrap();
+        if cfg!(target_os = "linux") && channel_home.is_none() {
+            let output = Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", CASE])
+                .env(CHANNEL_FIXTURE, temp.path())
+                .env("HOME", temp.path())
+                .env("XDG_DATA_HOME", temp.path().join("data"))
+                .env("XDG_CONFIG_HOME", temp.path().join("config"))
+                .env("XDG_CACHE_HOME", temp.path().join("cache"))
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "channel fixture: {output:?}");
+            assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
+        }
     }
 
     #[tokio::test]

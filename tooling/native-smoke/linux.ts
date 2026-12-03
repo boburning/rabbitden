@@ -431,6 +431,34 @@ try {
     'true',
   );
   assert.equal(recoveredInventory(), occupiedInventory);
+  const backUpDestination = activeSession.$('button=Back up destination');
+  await activeSession.execute(
+    (button: unknown) => {
+      if (!(button instanceof HTMLElement))
+        throw new Error('The destination backup control was missing');
+      button.focus();
+    },
+    await backUpDestination.getElement(),
+  );
+  await activeSession.keys(['Enter']);
+  const destinationBackupTitle = 'Save destination backup';
+  const destinationBackupPath = join(scratch, 'rabbitden-destination-backup.sqlite3');
+  await activeSession.waitUntil(() => Boolean(pickerWindow(destinationBackupTitle)));
+  await clickNative(activeSession, 'Home', destinationBackupTitle);
+  await clickNative(activeSession, 'Save', destinationBackupTitle);
+  const destinationBackupStatus = activeSession.$('p*=Destination backup saved to');
+  await destinationBackupStatus.waitForDisplayed();
+  assert.equal(await destinationBackupStatus.$('code').getText(), destinationBackupPath);
+  const destinationBackup: unknown = JSON.parse(
+    execFileSync(cli, ['inspect-backup', destinationBackupPath, '--json'], {
+      env,
+      encoding: 'utf8',
+    }),
+  );
+  assert(isRecord(destinationBackup));
+  assert.equal(destinationBackup.roots, 2);
+  assert.equal(destinationBackup.files, 2);
+  assert.equal(recoveredInventory(), occupiedInventory);
   const captureDirectory = process.env.RABBITDEN_NATIVE_RESTORE_CAPTURES;
   if (captureDirectory) {
     await mkdir(captureDirectory, { recursive: true });
@@ -453,6 +481,7 @@ try {
     await captureComparison('occupied-restore-compact.png');
   }
   console.log('Occupied restore showed inventory differences and left the destination unchanged');
+  console.log('Recovery saved the occupied destination and RADen reopened its two-folder backup');
   await activeSession.$('.recovery-field select').selectByAttribute('value', channel);
   await activeSession.$('button=Review restore').click();
   await comparison.waitForDisplayed();
