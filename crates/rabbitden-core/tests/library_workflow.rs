@@ -1,7 +1,7 @@
 use rabbitden_core::{
-    Availability, Compatibility, ErrorCode, Library, LibraryLocation, WorkspaceRestoreTarget,
-    backup_restore_destination, fingerprint::fingerprint_reader, inspect_portable_library,
-    inspect_workspace_backup, storage::DocumentTree,
+    Availability, Compatibility, ErrorCode, Library, LibraryLocation, LibraryPageRequest,
+    WorkspaceRestoreTarget, backup_restore_destination, fingerprint::fingerprint_reader,
+    inspect_portable_library, inspect_workspace_backup, storage::DocumentTree,
 };
 use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
 use std::fs;
@@ -155,11 +155,22 @@ async fn portable_binding_rolls_back_prior_batches_on_a_copy_id_conflict() {
     fs::create_dir(&existing).unwrap();
     fs::create_dir(&replacement).unwrap();
     fs::write(existing.join("already-indexed.bin"), b"local").unwrap();
+    fs::write(existing.join("another.bin"), b"local second file").unwrap();
     let workspace = Library::open(temp.path().join("destination/library.sqlite3"))
         .await
         .unwrap();
     workspace.scan(&existing).await.unwrap();
     let before = workspace.snapshot().await.unwrap();
+    let before_overview = workspace.library_overview().await.unwrap();
+    let request = LibraryPageRequest {
+        root_id: None,
+        availability: None,
+        query: None,
+        page_size: 1,
+        cursor: None,
+    };
+    let before_page = workspace.library_page(request.clone()).await.unwrap();
+    assert!(before_page.next_cursor.is_some());
     let conflict = &before.entries[0].id;
     let mut export =
         SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&artifact))
@@ -193,6 +204,35 @@ async fn portable_binding_rolls_back_prior_batches_on_a_copy_id_conflict() {
         .unwrap();
     local.close().await.unwrap();
     assert_eq!(pending, 0);
+    assert_eq!(
+        workspace.library_overview().await.unwrap().revision,
+        before_overview.revision
+    );
+
+    let valid = temp.path().join("valid.sqlite3");
+    LibraryLocation::Explicit(source.database_path().into())
+        .export_portable_library(&valid)
+        .await
+        .unwrap();
+    workspace
+        .bind_portable_root(&valid, &root, &replacement)
+        .await
+        .unwrap();
+    let bound = workspace.library_overview().await.unwrap();
+    assert_eq!(bound.roots.len(), 2);
+    assert_ne!(bound.revision, before_overview.revision);
+    assert_eq!(
+        bound.last_scan.unwrap().job_id,
+        before_overview.last_scan.unwrap().job_id,
+    );
+    let old_page = workspace
+        .library_page(LibraryPageRequest {
+            cursor: before_page.next_cursor,
+            ..request
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(old_page.code(), ErrorCode::LibraryChanged);
 }
 
 #[tokio::test]

@@ -150,11 +150,19 @@ pub(crate) async fn overview(pool: &SqlitePool) -> Result<LibraryOverview> {
 
 async fn published_revision(connection: &mut SqliteConnection) -> Result<i64> {
     Ok(
-        sqlx::query_scalar!("SELECT id FROM scan_history ORDER BY id DESC LIMIT 1")
-            .fetch_optional(connection)
-            .await?
-            .unwrap_or(0),
+        sqlx::query_scalar!("SELECT revision FROM inventory_publication WHERE id = 1")
+            .fetch_one(connection)
+            .await?,
     )
+}
+
+pub(crate) async fn advance_revision(connection: &mut SqliteConnection) -> Result<()> {
+    sqlx::query_scalar!(
+        "UPDATE inventory_publication SET revision = revision + 1 WHERE id = 1 RETURNING revision"
+    )
+    .fetch_one(connection)
+    .await?;
+    Ok(())
 }
 
 async fn position(

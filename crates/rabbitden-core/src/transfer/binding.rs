@@ -1,5 +1,5 @@
 use super::{ROW_BATCH, invalid, open_portable, require_root, root_copies, verify, verify_id};
-use crate::{Error, Result, backup::file_error, jobs, paths::try_claim_scan, scanner};
+use crate::{Error, Result, backup::file_error, inventory, jobs, paths::try_claim_scan, scanner};
 use serde::Serialize;
 use sqlx::{SqliteConnection, SqlitePool};
 use std::{fs, path::Path};
@@ -48,47 +48,35 @@ async fn write_binding(
         scanner::open_root_directory(&folder).map_err(|error| file_error(&folder, error))?;
     let _scan_lock = try_claim_scan(database)?.ok_or(Error::ScanInProgress)?;
     let mut write = workspace.begin_with("BEGIN IMMEDIATE").await?;
-    let result = async {
-        let path_in_use: bool =
-            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM library_roots WHERE locator = ?)")
-                .bind(folder_text)
-                .fetch_one(&mut *write)
-                .await?;
-        if path_in_use {
-            return Err(Error::RootPathInUse(folder.clone()));
-        }
-        let root_written = sqlx::query(
-            "INSERT INTO library_roots (id, locator, added_at)
-             VALUES (?, ?, ?) ON CONFLICT(id) DO NOTHING",
-        )
-        .bind(root)
-        .bind(folder_text)
-        .bind(jobs::now())
-        .execute(&mut *write)
-        .await?;
-        if root_written.rows_affected() == 0 {
-            return Err(invalid("This workspace already contains the folder ID"));
-        }
-        let copy_count = write_anchors(read, &mut write, root).await?;
-        scanner::verify_root(&folder, Some(&selected))
-            .map_err(|error| file_error(&folder, error))?;
-        Ok(PortableBinding {
-            root_id: root.into(),
-            folder: folder_text.into(),
-            copy_count,
-        })
+    let path_in_use: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM library_roots WHERE locator = ?)")
+            .bind(folder_text)
+            .fetch_one(&mut *write)
+            .await?;
+    if path_in_use {
+        return Err(Error::RootPathInUse(folder.clone()));
     }
-    .await;
-    match result {
-        Ok(binding) => {
-            write.commit().await?;
-            Ok(binding)
-        }
-        Err(error) => {
-            write.rollback().await?;
-            Err(error)
-        }
+    let root_written = sqlx::query(
+        "INSERT INTO library_roots (id, locator, added_at)
+         VALUES (?, ?, ?) ON CONFLICT(id) DO NOTHING",
+    )
+    .bind(root)
+    .bind(folder_text)
+    .bind(jobs::now())
+    .execute(&mut *write)
+    .await?;
+    if root_written.rows_affected() == 0 {
+        return Err(invalid("This workspace already contains the folder ID"));
     }
+    let copy_count = write_anchors(read, &mut write, root).await?;
+    scanner::verify_root(&folder, Some(&selected)).map_err(|error| file_error(&folder, error))?;
+    inventory::advance_revision(&mut write).await?;
+    write.commit().await?;
+    Ok(PortableBinding {
+        root_id: root.into(),
+        folder: folder_text.into(),
+        copy_count,
+    })
 }
 
 async fn write_anchors(

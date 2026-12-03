@@ -250,6 +250,17 @@ async fn inspect_copy(copy: &SqlitePool, path: &Path) -> Result<WorkspaceBackup>
             "The SQLite integrity check failed",
         ));
     }
+    let valid_revision: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM inventory_publication WHERE id = 1
+         AND revision >= coalesce((SELECT max(id) FROM scan_history), 0))",
+    )
+    .fetch_one(copy)
+    .await?;
+    if !valid_revision {
+        return Err(Error::InvalidWorkspaceBackup(
+            "The published inventory revision is missing or invalid",
+        ));
+    }
     inventory::validate_scan_reports(copy)
         .await
         .map_err(|error| match error {

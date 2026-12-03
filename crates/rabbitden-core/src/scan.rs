@@ -430,6 +430,7 @@ impl Operation {
         if run.root_to_refresh.is_some() {
             verify_refresh_path(Path::new(&report.root_path))?;
         }
+        crate::inventory::advance_revision(&mut transaction).await?;
         transaction.commit().await?;
         Ok(report)
     }
