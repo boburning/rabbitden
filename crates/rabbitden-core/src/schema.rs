@@ -10,6 +10,7 @@ pub(crate) const BACKUP_APPLICATION_ID: i32 = i32::from_be_bytes(*b"RABK");
 const SQLITE_READONLY_ROLLBACK: &str = "776";
 pub(crate) const SQLITE_CORRUPT: &str = "11";
 pub(crate) const SQLITE_NOT_A_DATABASE: &str = "26";
+const SQLITE_CANNOT_OPEN: i32 = 14;
 
 type SchemaObject = (String, String, String, String);
 
@@ -18,7 +19,27 @@ pub(crate) async fn open_read_only(path: &Path) -> Result<SqlitePool> {
     Ok(SqlitePoolOptions::new()
         .max_connections(1)
         .connect_with(inspection_options(path).read_only(true))
-        .await?)
+        .await
+        .map_err(|error| database_open_error(path, error.into()))?)
+}
+
+pub(crate) fn database_open_error(path: &Path, error: Error) -> Error {
+    if let Error::Database(sqlx::Error::Database(detail)) = &error
+        && detail
+            .code()
+            .and_then(|code| code.parse::<i32>().ok())
+            .is_some_and(|code| {
+                // The low byte holds the primary SQLite result code.
+                code & 0xff == SQLITE_CANNOT_OPEN
+            })
+    {
+        Error::Io {
+            path: path.to_path_buf(),
+            source: io::Error::other(error),
+        }
+    } else {
+        error
+    }
 }
 
 pub(crate) fn require_database_file(path: &Path) -> Result<()> {
@@ -47,7 +68,8 @@ pub(crate) async fn reject_backup_marker(path: &Path) -> Result<()> {
         let pool = SqlitePoolOptions::new()
             .max_connections(1)
             .connect_with(inspection_options(path).read_only(true).immutable(true))
-            .await?;
+            .await
+            .map_err(|error| database_open_error(path, error.into()))?;
         let id = match pool.acquire().await {
             Ok(mut connection) => application_id(&mut connection).await,
             Err(error) => Err(error.into()),

@@ -98,7 +98,8 @@ pub async fn inspect_workspace_backup(path: impl AsRef<Path>) -> Result<Workspac
             .read_only(true)
             .immutable(true),
     )
-    .await?;
+    .await
+    .map_err(|error| crate::schema::database_open_error(&path, error))?;
     let result = inspect_copy(&copy, &path).await;
     copy.close().await;
     result
@@ -129,7 +130,8 @@ pub(crate) async fn verify_backup_container(path: &Path) -> Result<()> {
             .read_only(true)
             .locking_mode(SqliteLockingMode::Exclusive),
     )
-    .await?;
+    .await
+    .map_err(|error| crate::schema::database_open_error(path, error))?;
     let result = check_backup_format(&pool).await;
     pool.close().await;
     result

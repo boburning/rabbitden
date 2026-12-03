@@ -414,6 +414,28 @@ fn workspace_backup_has_a_verified_receipt_and_keeps_existing_files() {
     ] {
         assert!(!detached.join(name).exists(), "{name}");
     }
+    let unused = temp.path().join("unused restore");
+    fs::create_dir(&unused).unwrap();
+    for write_version in [2, 3] {
+        let path = temp
+            .path()
+            .join(format!("write-version-{write_version}.sqlite3"));
+        let mut unsupported = saved_bytes.clone();
+        unsupported[18] = write_version;
+        fs::write(&path, &unsupported).unwrap();
+        let path = path.to_str().unwrap();
+        let inspection = run(&absent_workspace, &["inspect-backup", path], 0);
+        assert_eq!(inspection["formatVersion"], receipt["formatVersion"]);
+        assert_eq!(inspection["files"], receipt["files"]);
+        let refusal = run(
+            &absent_workspace,
+            &["preview-restore", path, unused.to_str().unwrap()],
+            1,
+        );
+        assert_eq!(refusal["error"]["code"], "invalid_workspace_backup");
+        assert_eq!(fs::read(path).unwrap(), unsupported);
+    }
+    assert!(!unused.join("library.sqlite3").exists());
     assert_eq!(run(&data, &["library"], 0), previous);
     assert_eq!(fs::read(&fixture).unwrap(), b"test bytes");
 }
