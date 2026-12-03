@@ -1,6 +1,6 @@
 use crate::{
-    Error, LibraryPage, LibraryPageRequest, LibraryRoot, LibrarySnapshot, Result, ScanJob,
-    ScanJobState, ScanReport, ScanUpdate, backup, inventory, jobs,
+    Error, LibraryOverview, LibraryPage, LibraryPageRequest, LibraryRoot, LibrarySnapshot, Result,
+    ScanJob, ScanJobState, ScanReport, ScanUpdate, backup, inventory, jobs,
     paths::{claim_schema, try_claim_scan},
     scanner::{self, ScanDiagnostics, ScanProgress, ScannedFile},
     staging,
@@ -97,6 +97,11 @@ impl Library {
             entries,
             last_scan,
         })
+    }
+
+    /// Read counts and roots from a single published inventory revision.
+    pub async fn library_overview(&self) -> Result<LibraryOverview> {
+        inventory::overview(&self.pool).await
     }
 
     /// Read a bounded, consistently ordered page from the current inventory.

@@ -1,8 +1,8 @@
 #[cfg(feature = "desktop-runtime")]
 use rabbitden_core::Channel;
 use rabbitden_core::{
-    Capabilities, ErrorCode, Library, LibraryLocation, LibraryPage, LibraryPageRequest,
-    LibrarySnapshot, ScanJob, ScanReport, ScanUpdate, capabilities,
+    Capabilities, ErrorCode, Library, LibraryLocation, LibraryOverview, LibraryPage,
+    LibraryPageRequest, LibrarySnapshot, ScanJob, ScanReport, ScanUpdate, capabilities,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -94,6 +94,17 @@ async fn get_library(state: State<'_, AppState>) -> Result<LibrarySnapshot, Comm
 
 #[tauri::command]
 #[specta::specta]
+async fn get_library_overview(state: State<'_, AppState>) -> Result<LibraryOverview, CommandError> {
+    state
+        .library()
+        .await?
+        .library_overview()
+        .await
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
 async fn get_library_page(
     request: LibraryPageRequest,
     state: State<'_, AppState>,
@@ -167,6 +178,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
     tauri_specta::Builder::new()
         .commands(tauri_specta::collect_commands![
             get_library,
+            get_library_overview,
             get_library_page,
             scan_library,
             get_scan_jobs,

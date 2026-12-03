@@ -76,6 +76,8 @@ enum Command {
     RetryScan { job_id: String },
     /// Show persisted inventory, including history for missing files.
     Library,
+    /// Summarize persisted file counts by library root.
+    LibraryOverview,
     /// Write a private local recovery backup to a new file.
     BackupWorkspace { destination: PathBuf },
     /// Verify a local workspace backup and show its origin and inventory counts.
@@ -291,6 +293,27 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                 if let Some(cursor) = &page.next_cursor {
                     println!("Next page cursor: {cursor}");
                 }
+            }
+            Ok(0)
+        }
+        Command::LibraryOverview => {
+            let overview = library.library_overview().await?;
+            if args.json {
+                emit_json(&overview)?;
+            } else {
+                for root in &overview.roots {
+                    println!(
+                        "{} ({} files, {} missing)",
+                        root.root.path, root.counts.files, root.counts.missing
+                    );
+                }
+                println!(
+                    "{} files across {} folders ({} present, {} missing)",
+                    overview.counts.files,
+                    overview.roots.len(),
+                    overview.counts.present,
+                    overview.counts.missing
+                );
             }
             Ok(0)
         }

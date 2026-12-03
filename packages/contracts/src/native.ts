@@ -9,6 +9,7 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 /** Commands */
 export const commands = {
 	getLibrary: (options?: InvokeOptions) => typedError<LibrarySnapshot_Serialize, CommandError>(__TAURI_INVOKE("get_library", undefined, options)),
+	getLibraryOverview: (options?: InvokeOptions) => typedError<LibraryOverview_Serialize, CommandError>(__TAURI_INVOKE("get_library_overview", undefined, options)),
 	getLibraryPage: (request: LibraryPageRequest_Deserialize, options?: InvokeOptions) => typedError<LibraryPage_Serialize, CommandError>(__TAURI_INVOKE("get_library_page", { request }, options)),
 	scanLibrary: (rootPath: string, options?: InvokeOptions) => typedError<ScanReport, CommandError>(__TAURI_INVOKE("scan_library", { rootPath }, options)),
 	getScanJobs: (options?: InvokeOptions) => typedError<ScanJob_Serialize[], CommandError>(__TAURI_INVOKE("get_scan_jobs", undefined, options)),
@@ -42,6 +43,13 @@ export type Compatibility = "not_checked";
 /**  Stable machine-readable application failures shared by CLI and native IPC. */
 export type ErrorCode = "data_directory_unavailable" | "invalid_root" | "root_not_found" | "root_path_in_use" | "rebind_incomplete" | "unsupported_path" | "filesystem_error" | "database_error" | "migration_error" | "invalid_stored_data" | "invalid_library_page" | "library_changed" | "backup_destination_in_use" | "invalid_workspace_backup" | "workspace_is_backup" | "workspace_restore_unavailable" | "workspace_restore_changed" | "scan_in_progress" | "scan_cancelled" | "scan_job_not_found" | "scan_job_not_retryable" | "scan_task_error";
 
+/**  Counts describe the last published inventory, before search filters. */
+export type LibraryCounts = {
+	files: number,
+	present: number,
+	missing: number,
+};
+
 export type LibraryEntry = LibraryEntry_Serialize | LibraryEntry_Deserialize;
 
 export type LibraryEntry_Deserialize = {
@@ -74,6 +82,23 @@ export type LibraryEntry_Serialize = {
 	scannedAt: string,
 };
 
+/**  Read navigation and inventory totals without serializing file rows or reports. */
+export type LibraryOverview = LibraryOverview_Serialize | LibraryOverview_Deserialize;
+
+/**  Read navigation and inventory totals without serializing file rows or reports. */
+export type LibraryOverview_Deserialize = {
+	revision: string,
+	counts: LibraryCounts,
+	roots: LibraryRootOverview_Deserialize[],
+};
+
+/**  Read navigation and inventory totals without serializing file rows or reports. */
+export type LibraryOverview_Serialize = {
+	revision: string,
+	counts: LibraryCounts,
+	roots: LibraryRootOverview_Serialize[],
+};
+
 export type LibraryPage = LibraryPage_Serialize | LibraryPage_Deserialize;
 
 export type LibraryPageRequest = LibraryPageRequest_Serialize | LibraryPageRequest_Deserialize;
@@ -93,16 +118,30 @@ export type LibraryPageRequest_Serialize = {
 };
 
 export type LibraryPage_Deserialize = {
+	revision: string,
 	entries: LibraryEntry_Deserialize[],
 	nextCursor?: string | null,
 };
 
 export type LibraryPage_Serialize = {
+	revision: string,
 	entries: LibraryEntry_Serialize[],
 	nextCursor: string | null,
 };
 
 export type LibraryRoot = LibraryRoot_Serialize | LibraryRoot_Deserialize;
+
+export type LibraryRootOverview = LibraryRootOverview_Serialize | LibraryRootOverview_Deserialize;
+
+export type LibraryRootOverview_Deserialize = {
+	root: LibraryRoot_Deserialize,
+	counts: LibraryCounts,
+};
+
+export type LibraryRootOverview_Serialize = {
+	root: LibraryRoot_Serialize,
+	counts: LibraryCounts,
+};
 
 export type LibraryRoot_Deserialize = {
 	id: string,

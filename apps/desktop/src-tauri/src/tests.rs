@@ -84,6 +84,13 @@ fn registered_commands_scan_and_read_through_the_tauri_boundary() {
         }),
     )
     .expect("persisted inventory page");
+    let overview = invoke(&window, "get_library_overview", json!({})).expect("inventory overview");
+    assert_eq!(
+        overview["counts"],
+        json!({"files": 1, "present": 1, "missing": 0})
+    );
+    assert_eq!(overview["roots"][0]["root"]["id"], report["rootId"]);
+    assert_eq!(page["revision"], overview["revision"]);
     assert_eq!(page["entries"], saved["entries"]);
     assert_eq!(page["nextCursor"], Value::Null);
     assert_eq!(

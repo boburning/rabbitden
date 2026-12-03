@@ -1,0 +1,83 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT r.id, r.path, r.added_at, r.last_scanned_at,\n                  count(e.root_id) AS \"files!: i64\",\n                  count(*) FILTER (WHERE e.availability = 'present') AS \"present!: i64\",\n                  count(*) FILTER (WHERE e.availability = 'missing') AS \"missing!: i64\"\n           FROM library_roots r LEFT JOIN library_entries e ON e.root_id = r.id\n           GROUP BY r.id\n           ORDER BY r.path, r.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "library_roots",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "path",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "library_roots",
+            "name": "path"
+          }
+        }
+      },
+      {
+        "name": "added_at",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "library_roots",
+            "name": "added_at"
+          }
+        }
+      },
+      {
+        "name": "last_scanned_at",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "library_roots",
+            "name": "last_scanned_at"
+          }
+        }
+      },
+      {
+        "name": "files!: i64",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "present!: i64",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "missing!: i64",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "a80fd4b113788e6dd213b5f4ad18f643fea32130540146d67afa4761d07f85b4"
+}

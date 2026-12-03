@@ -133,6 +133,37 @@ pub struct LibrarySnapshot {
     pub last_scan: Option<ScanReport>,
 }
 
+/// Counts describe the last published inventory, before search filters.
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryCounts {
+    #[cfg_attr(feature = "bindings", specta(type = u32))]
+    pub files: u64,
+    #[cfg_attr(feature = "bindings", specta(type = u32))]
+    pub present: u64,
+    #[cfg_attr(feature = "bindings", specta(type = u32))]
+    pub missing: u64,
+}
+
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryRootOverview {
+    pub root: LibraryRoot,
+    pub counts: LibraryCounts,
+}
+
+/// Read navigation and inventory totals without serializing file rows or reports.
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryOverview {
+    pub revision: String,
+    pub counts: LibraryCounts,
+    pub roots: Vec<LibraryRootOverview>,
+}
+
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -147,6 +178,7 @@ pub struct LibraryPageRequest {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LibraryPage {
+    pub revision: String,
     pub entries: Vec<LibraryEntry>,
     pub next_cursor: Option<String>,
 }
