@@ -1,6 +1,6 @@
 use crate::{
     DesktopWatchRoot, Error, Result, ScanJobState, ScanReport, ScanUpdate, jobs,
-    paths::try_claim_scan,
+    paths::{try_claim_scan, verify_saved_root_path},
     scanner::{self, CollectedScan, CollectionFailure, ScanProgress, ScanRoot},
 };
 use sqlx::{SqliteConnection, SqlitePool};
@@ -153,7 +153,7 @@ impl Operation {
                 }
             })?;
         if root_to_refresh.is_some() {
-            verify_refresh_path(&root)?;
+            verify_saved_root_path(&root)?;
         }
         if let Some(anchor) = watch_anchor
             && !selected_root
@@ -443,23 +443,11 @@ impl Operation {
         scanner::verify_root(Path::new(&report.root_path), selected)
             .map_err(|error| scan_source_error(run, error))?;
         if run.root_to_refresh.is_some() {
-            verify_refresh_path(Path::new(&report.root_path))?;
+            verify_saved_root_path(Path::new(&report.root_path))?;
         }
         crate::inventory::advance_revision(&mut transaction).await?;
         transaction.commit().await?;
         Ok(report)
-    }
-}
-
-fn verify_refresh_path(path: &Path) -> Result<()> {
-    let current = fs::canonicalize(path).map_err(|source| Error::ScanSource {
-        path: path.into(),
-        source,
-    })?;
-    if current == path {
-        Ok(())
-    } else {
-        Err(Error::RootBindingChanged)
     }
 }
 

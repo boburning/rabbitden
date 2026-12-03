@@ -163,7 +163,7 @@ The desktop reads one inventory page and fetches diagnostic pages when requested
 
 ### Probe a RetroAchievements hash
 
-Run `raden probe-ra-hash <copy-id> --system-id 7` to calculate a RetroAchievements hash for a scanned NES/Famicom copy. The core opens the copy from its saved folder and compares the bytes with its SHA-256 scan observation. If the copy changed, rescan the folder. The probe preserves the source file and saved inventory.
+Run `raden probe-ra-hash <copy-id> --system-id 7` to calculate a RetroAchievements hash for a scanned NES/Famicom copy. The core opens the copy from its saved folder and compares the bytes with its SHA-256 scan observation. It checks the current saved copy again before reporting the hash. If the copy changed, rescan the folder. The probe preserves the source file and saved inventory.
 
 The first cohort covers conventional iNES images with the declared program, graphics, and optional trainer bytes. Other systems and file layouts return an unsupported result. A truncated iNES image returns a rejected result. A successful calculation reports an unknown catalog match with the RetroAchievements hash, input SHA-256, and engine version. Catalog matching and retained identity results remain in [#11](https://github.com/boburning/rabbitden/issues/11). [Pinned rcheevos source](../crates/rabbitden-rcheevos/UPSTREAM.md)
 

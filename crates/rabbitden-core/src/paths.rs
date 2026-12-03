@@ -16,6 +16,18 @@ const WORKSPACE_SIDECARS: [&str; 5] = [
     SCHEMA_LOCK_SUFFIX,
 ];
 
+pub(crate) fn verify_saved_root_path(path: &Path) -> Result<()> {
+    let current = std::fs::canonicalize(path).map_err(|source| Error::ScanSource {
+        path: path.into(),
+        source,
+    })?;
+    if current == path {
+        Ok(())
+    } else {
+        Err(Error::RootBindingChanged)
+    }
+}
+
 pub(crate) fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     let mut name = path.as_os_str().to_os_string();
     name.push(suffix);
