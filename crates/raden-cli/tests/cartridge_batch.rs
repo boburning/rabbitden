@@ -54,6 +54,16 @@ fn prepares_selected_items_in_order_and_preserves_files_when_some_items_fail() {
     invalid["catalogPatch"] = json!("unknown field");
     fs::write(&request, json!([first, invalid]).to_string()).unwrap();
     assert_eq!(run(&command, 1)["error"]["code"], "invalid_stored_data");
+    let tuple = json!(["missing", 7, 100, "outputs/tuple.nes", null]);
+    fs::write(&request, json!([first, tuple]).to_string()).unwrap();
+    assert_eq!(run(&command, 1)["error"]["code"], "invalid_stored_data");
+    let duplicate = first
+        .to_string()
+        .replacen('}', r#", "output":"outputs/duplicate.nes"}"#, 1);
+    fs::write(&request, format!("[{first},{duplicate}]")).unwrap();
+    assert_eq!(run(&command, 1)["error"]["code"], "invalid_stored_data");
+    fs::write(&request, format!("[{first}]{}", " ".repeat(64 * 1024))).unwrap();
+    assert_eq!(run(&command, 1)["error"]["code"], "invalid_stored_data");
     assert!(!workspace.join("outputs/first.nes").exists());
 
     fs::write(

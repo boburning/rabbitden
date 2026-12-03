@@ -1,17 +1,8 @@
-use rabbitden_core::{
-    Error, Library, RaPreparation, RaPreparationBatchOutcome, RaPreparationBatchRequest, Result,
-};
-use std::{
-    fs::{self, File},
-    io::{self, Read as _},
-    path::Path,
-};
-
-const MAX_REQUEST_BYTES: usize = 64 * 1024;
+use rabbitden_core::{Library, RaPreparation, RaPreparationBatchOutcome, Result};
+use std::path::Path;
 
 pub(super) async fn run(library: &Library, request: &Path, json: bool) -> Result<u8> {
-    let requests = read_request(request)?;
-    let batch = library.prepare_ra_batch(requests).await?;
+    let batch = library.prepare_ra_batch_from_file(request).await?;
     if json {
         super::emit_json(&batch)?;
     } else {
@@ -44,30 +35,4 @@ pub(super) async fn run(library: &Library, request: &Path, json: bool) -> Result
         }
     }
     Ok(u8::from(!batch.items.iter().all(|item| item.completed())))
-}
-
-fn read_request(path: &Path) -> Result<Vec<RaPreparationBatchRequest>> {
-    let file_error = |source| Error::Io {
-        path: path.to_owned(),
-        source,
-    };
-    if !fs::metadata(path).map_err(file_error)?.is_file() {
-        return Err(file_error(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "Choose a regular batch request file",
-        )));
-    }
-    let mut bytes = Vec::new();
-    File::open(path)
-        .map_err(file_error)?
-        .take((MAX_REQUEST_BYTES + 1) as u64)
-        .read_to_end(&mut bytes)
-        .map_err(file_error)?;
-    if bytes.len() > MAX_REQUEST_BYTES {
-        return Err(Error::InvalidStoredValue(
-            "The batch request exceeds 64 KiB".into(),
-        ));
-    }
-    serde_json::from_slice(&bytes)
-        .map_err(|error| Error::InvalidStoredValue(format!("Invalid batch request JSON. {error}")))
 }

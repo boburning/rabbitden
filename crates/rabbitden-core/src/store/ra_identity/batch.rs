@@ -1,9 +1,14 @@
 use super::RaPreparation;
-use crate::{Error, ErrorCode, Library, Result};
+use crate::{Error, ErrorCode, Library, Result, backup::file_error, paths::open_no_follow};
 use serde::{Deserialize, Serialize};
-use std::{num::NonZeroU32, path::PathBuf};
+use std::{
+    io::{self, Read as _},
+    num::NonZeroU32,
+    path::{Path, PathBuf},
+};
 
 const MAX_BATCH_ITEMS: usize = 32;
+const MAX_REQUEST_BYTES: usize = 64 * 1024;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -46,6 +51,13 @@ impl RaPreparationBatchItem {
 }
 
 impl Library {
+    /// Read a bounded local request before starting any preparation work.
+    pub async fn prepare_ra_batch_from_file(&self, path: &Path) -> Result<RaPreparationBatch> {
+        let path = path.to_owned();
+        let requests = tokio::task::spawn_blocking(move || read_request(&path)).await??;
+        self.prepare_ra_batch(requests).await
+    }
+
     /// Prepare selected cartridges in order using the single-copy publication engine.
     pub async fn prepare_ra_batch(
         &self,
@@ -95,4 +107,40 @@ impl Library {
         }
         Ok(RaPreparationBatch { items })
     }
+}
+
+fn read_request(path: &Path) -> Result<Vec<RaPreparationBatchRequest>> {
+    let file = open_no_follow(path).map_err(|error| file_error(path, error))?;
+    if !file
+        .metadata()
+        .map_err(|error| file_error(path, error))?
+        .is_file()
+    {
+        return Err(file_error(
+            path,
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Choose a regular batch request file",
+            ),
+        ));
+    }
+    let mut bytes = Vec::new();
+    file.take((MAX_REQUEST_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|error| file_error(path, error))?;
+    if bytes.len() > MAX_REQUEST_BYTES {
+        return Err(Error::InvalidStoredValue(
+            "The batch request exceeds 64 KiB".into(),
+        ));
+    }
+    let invalid = |error| Error::InvalidStoredValue(format!("Invalid batch request JSON. {error}"));
+    // Require named fields. The struct decoder also accepts positional arrays.
+    let request: Vec<serde_json::Value> = serde_json::from_slice(&bytes).map_err(invalid)?;
+    if !request.iter().all(serde_json::Value::is_object) {
+        return Err(Error::InvalidStoredValue(
+            "Each batch item must be a JSON object".into(),
+        ));
+    }
+    // Decode the original bytes to retain strict duplicate and unknown field checks.
+    serde_json::from_slice(&bytes).map_err(invalid)
 }
