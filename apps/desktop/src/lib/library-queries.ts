@@ -205,8 +205,10 @@ export function useLibraryData(client: ApplicationClient) {
   const hasInventory = library.data !== undefined;
   const writingScan = scan.isPending || retry.isPending;
   useEffect(() => {
-    if (latestScanId && latestScanState)
-      void queryClient.invalidateQueries({ queryKey: applicationKeys.scanHistory(client.id) });
+    if (!latestScanId || !latestScanState) return;
+    const history = { queryKey: applicationKeys.scanHistory(client.id) };
+    // Invalidation alone can reuse an unresolved first read from before the change.
+    void queryClient.cancelQueries(history).then(() => queryClient.invalidateQueries(history));
   }, [client.id, latestScanId, latestScanState, queryClient]);
   useEffect(() => {
     if (hasInventory && completedAt && completedAt !== shownScanAt && !writingScan) {

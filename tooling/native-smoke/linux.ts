@@ -595,7 +595,15 @@ try {
     /Older attempts/,
   );
   const newestAttempts = activeSession.$('button=Newest attempts');
-  await newestAttempts.click();
+  await activeSession.execute(
+    (button: unknown) => {
+      if (!(button instanceof HTMLElement))
+        throw new Error('The newest-attempts control was missing');
+      button.focus();
+    },
+    await newestAttempts.getElement(),
+  );
+  await activeSession.keys(['Enter']);
   await olderAttempts.waitForEnabled();
   assert.match(
     await activeSession.execute(() => document.activeElement?.textContent ?? ''),

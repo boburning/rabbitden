@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, fn } from 'storybook/test';
+import { expect, fn, waitFor } from 'storybook/test';
 import type { ScanJob, WorkspaceBackup, WorkspaceRestorePlan } from '@rabbitden/contracts';
 import { createFixtureClient, type ApplicationClient } from '../lib/application-client';
 import { ApplicationError } from '../lib/errors';
@@ -282,6 +282,44 @@ export const ReconcileHistoryWithoutAnEvent: Story = {
     await expect(await canvas.findByText(/^Scanning ·/)).toBeVisible();
     observedState = 'interrupted';
     await expect(await canvas.findByText(/^Interrupted ·/)).toBeVisible();
+  },
+};
+
+let finishFirstHistoryRead: () => void;
+const deferredHistory = fn<ApplicationClient['readScanJobPage']>(async () => ({
+  jobs: [observedAttempt()],
+  nextCursor: null,
+}));
+
+export const ReconcileDuringFirstHistoryRead: Story = {
+  beforeEach: () => {
+    observedState = 'running';
+    deferredHistory.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          const firstRead = { jobs: [observedAttempt()], nextCursor: null };
+          finishFirstHistoryRead = () => resolve(firstRead);
+        }),
+    );
+  },
+  args: {
+    client: {
+      ...fixture(),
+      readScanActivity: async () => ({ latest: observedAttempt(), lastCompletedAt: null }),
+      readScanJobPage: deferredHistory,
+    },
+  },
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByRole('button', { name: 'Cancel scan' })).toBeVisible();
+    await userEvent.click(await canvas.findByText('Scan history'));
+    try {
+      await waitFor(() => expect(deferredHistory).toHaveBeenCalledTimes(1));
+      observedState = 'interrupted';
+      await expect(await canvas.findByText(/^Interrupted ·/)).toBeVisible();
+    } finally {
+      finishFirstHistoryRead?.();
+    }
+    await expect(canvas.queryByText(/^Scanning ·/)).not.toBeInTheDocument();
   },
 };
 
