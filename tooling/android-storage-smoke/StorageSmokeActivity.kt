@@ -39,6 +39,7 @@ class StorageSmokeActivity : Activity() {
     private lateinit var release: Button
     private val app by lazy { applicationContext }
     private val resolver: ContentResolver get() = app.contentResolver
+    private val databasePath: String get() = app.getDatabasePath("storage-smoke.sqlite3").path
     private val state by lazy { app.getSharedPreferences("storage_smoke", MODE_PRIVATE) }
     private val copyReceipt by lazy { AtomicFile(File(app.filesDir, "verified-copy.json")) }
     private var readGeneration = 0
@@ -49,6 +50,13 @@ class StorageSmokeActivity : Activity() {
     private external fun fingerprint(descriptor: Int, declaredSize: Long): String?
     private external fun copyBytes(source: Int, output: Int, reviewedSize: Long): String?
     private external fun registerDocumentTree(databasePath: String, authority: String, documentId: CharArray): String?
+    private external fun observeDocument(
+        databasePath: String,
+        rootId: String,
+        documentId: CharArray,
+        descriptor: ParcelFileDescriptor,
+        declaredSize: Long,
+    ): String?
     private external fun findDocument(
         cursor: Cursor,
         name: String,
@@ -203,9 +211,7 @@ class StorageSmokeActivity : Activity() {
         storage.execute {
             val hasSource = hasReadGrant(tree)
             val result = runCatching {
-                if (!hasSource || !rememberTree(tree)) null else fixtureDocument(tree)?.let { uri ->
-                    fingerprintDocument(uri)?.let { ReviewedSource(uri, it) }
-                }
+                if (!hasSource) null else observeSelectedDocument(tree)
             }.getOrNull()
             val prior = runCatching { readCopy() }
             val saved = prior.getOrNull()
@@ -327,15 +333,26 @@ class StorageSmokeActivity : Activity() {
     private fun hasReadGrant(uri: Uri): Boolean =
         resolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission }
 
-    private fun rememberTree(tree: Uri): Boolean {
-        val authority = tree.authority ?: return false
+    private fun rememberTree(tree: Uri): String? {
+        val authority = tree.authority ?: return null
         val documentId = DocumentsContract.getTreeDocumentId(tree)
-        if (authority != FIXTURE_AUTHORITY || documentId != FIXTURE_TREE) return false
+        if (authority != FIXTURE_AUTHORITY || documentId != FIXTURE_TREE) return null
         return registerDocumentTree(
-            app.getDatabasePath("storage-smoke.sqlite3").path,
+            databasePath,
             authority,
             documentId.toCharArray(),
-        ) != null
+        )
+    }
+
+    private fun observeSelectedDocument(tree: Uri): ReviewedSource? {
+        val rootId = rememberTree(tree) ?: return null
+        val document = fixtureDocument(tree) ?: return null
+        val uri = document.uri()
+        val size = byteDocumentSize(uri) ?: return null
+        return resolver.openFileDescriptor(uri, "r")?.use { descriptor ->
+            observeDocument(databasePath, rootId, document.id.toCharArray(), descriptor, size)
+                ?.let { ReviewedSource(uri, it) }
+        }
     }
 
     private fun fingerprintDocument(document: Uri): String? {
@@ -364,12 +381,12 @@ class StorageSmokeActivity : Activity() {
             if (entry.isNull(0)) -1L else entry.getLong(0).takeIf { it >= 0 }
         }
 
-    private fun fixtureDocument(tree: Uri): Uri? {
+    private fun fixtureDocument(tree: Uri): DocumentReference? {
         val treeId = DocumentsContract.getTreeDocumentId(tree)
         if (tree.authority != FIXTURE_AUTHORITY || treeId != FIXTURE_TREE) return null
         val root = DocumentReference(tree, treeId)
         val folder = findChild(root, FIXTURE_FOLDER, directory = true) ?: return null
-        return findChild(folder, FIXTURE_NAME, directory = false)?.uri()
+        return findChild(folder, FIXTURE_NAME, directory = false)
     }
 
     private fun findChild(parent: DocumentReference, name: String, directory: Boolean): DocumentReference? {
