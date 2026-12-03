@@ -59,6 +59,15 @@ cargo run --locked -p raden-cli --bin raden -- --channel preview doctor --json
 
 The native preview build uses real local files. It has its own data, configuration, and cache directories. The browser preview continues to use temporary samples.
 
+To build local Debian candidates on a Linux host with the Tauri prerequisites, enable bundling for the command. The preview config supplies a separate product and executable name so the package manager and desktop launcher can keep both channels installed.
+
+```sh
+SQLX_OFFLINE=true npm run tauri --workspace @rabbitden/desktop -- build --bundles deb --ci --no-sign --config '{"bundle":{"active":true}}' -- --locked
+SQLX_OFFLINE=true npm run tauri --workspace @rabbitden/desktop -- build --bundles deb --ci --no-sign --config src-tauri/tauri.preview.conf.json --config '{"bundle":{"active":true}}' -- --locked
+```
+
+These commands build unsigned candidates. Review package bytes and platform behavior before promoting an artifact. Add `--debug` before the final `--` for local qualification of a debug package. To test the installed binary with the Linux smoke runner, set `RABBITDEN_NATIVE_BINARY` to its absolute path and select the matching channel with `RABBITDEN_NATIVE_CHANNEL`.
+
 TanStack's Vite plugin owns route generation during normal development and builds. After adding, renaming or removing a route, run `npm run dev` to regenerate `apps/desktop/src/routeTree.gen.ts`, then run strict checks and commit the generated tree with the route change. No separate Router CLI or generation command is required.
 
 ```sh
@@ -282,7 +291,13 @@ npm ci --prefix tooling/native-smoke --ignore-scripts
 npm --prefix tooling/native-smoke test
 ```
 
-The test opens the real debug application with an isolated display, home, and XDG directories. It uses WebDriver for the WebView and AT-SPI/xdotool for the GTK picker. It exercises application data failure and reload, picker cancellation, scan, compiled RADen parity, original-byte preservation, and a fresh desktop process reading the retained SQLite inventory. It saves a backup through the GTK dialog, reviews and restores it through the desktop, and reopens the restored inventory with RADen. It waits for the generated progress event in the WebView, cancels with the keyboard, and verifies that Retry works in a new desktop process. The 53-file paged inventory fixture opens the next page with the keyboard, verifies focus at the last page, and searches for a file outside the first page. Set `RABBITDEN_WEBDRIVER_PORT` to change the first of the two consecutive localhost driver ports (default `4444`). If you built the preview debug binary, set `RABBITDEN_NATIVE_CHANNEL=preview` to make RADen use preview storage. The smoke test is an explicit local check with its own dev-only npm lockfile. See [#19](https://github.com/boburning/rabbitden/issues/19), [#10](https://github.com/boburning/rabbitden/issues/10), and [implementation status](IMPLEMENTATION-STATUS.md#bounded-backend-and-desktop-inventory--2026-12-02) for recorded results.
+The test opens the real application with an isolated display, home, and XDG directories. It uses WebDriver for the WebView and AT-SPI/xdotool for the GTK picker. It exercises application data failure and reload, picker cancellation, scan, compiled RADen parity, original-byte preservation, and a fresh desktop process reading the retained SQLite inventory. It saves a backup through the GTK dialog, reviews and restores it through the desktop, and reopens the restored inventory with RADen. It waits for the generated progress event in the WebView, cancels with the keyboard, and verifies that Retry works in a new desktop process. The 53-file paged inventory fixture opens the next page with the keyboard, verifies focus at the last page, and searches for a file outside the first page. Set `RABBITDEN_WEBDRIVER_PORT` to change the first of the two consecutive localhost driver ports (default `4444`). The smoke test is an explicit local check with its own dev-only npm lockfile. See [#19](https://github.com/boburning/rabbitden/issues/19), [#10](https://github.com/boburning/rabbitden/issues/10), and [implementation status](IMPLEMENTATION-STATUS.md#bounded-backend-and-desktop-inventory--2026-12-02) for recorded results.
+
+For a debug preview built by Tauri, run the smoke test with the renamed binary and the preview channel. For an installed preview, use the installed binary's absolute path.
+
+```sh
+RABBITDEN_NATIVE_BINARY="$PWD/target/debug/rabbitden-preview" RABBITDEN_NATIVE_CHANNEL=preview npm --prefix tooling/native-smoke test
+```
 
 The dependency-policy and Chromium-story additions passed the earlier two-job workflow in [run 46955855385](https://github.com/boburning/rabbitden/actions/runs/46955855385) at `d0f89be9a24a98cfc07442753fd968f4f41a7900`, including all five stories and eight application-contract tests. [PR #41](https://github.com/boburning/rabbitden/pull/41) merged the identical source tree. This is historical evidence for that workflow; it does not certify later selection, cache or native changes. [Implementation status](IMPLEMENTATION-STATUS.md) and the implementing PR record each later hosted result against its own commit.
 
