@@ -1,0 +1,489 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import {
+  access,
+  mkdir,
+  mkdtemp,
+  open,
+  opendir,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import type {
+  LibraryEntry,
+  LibraryRoot,
+  ScanJob,
+  ScanJobState,
+} from '../../packages/contracts/src/index.ts';
+
+type Session = Awaited<ReturnType<typeof remote>>;
+type SmokeLibrary = {
+  roots: Pick<LibraryRoot, 'path'>[];
+  entries: Pick<LibraryEntry, 'id' | 'relativePath' | 'sha256'>[];
+};
+type SmokeJob = Pick<ScanJob, 'id' | 'state' | 'filesExamined' | 'retryOf'>;
+
+declare global {
+  interface Window {
+    rabbitdenSmokeScanEvents: unknown[];
+    __TAURI_INTERNALS__: {
+      invoke(command: string, args: Record<string, unknown>): Promise<unknown>;
+      transformCallback(callback: (event: { payload: unknown }) => void): number;
+    };
+  }
+}
+
+for (const key of ['NO_PROXY', 'no_proxy']) {
+  process.env[key] = [process.env[key], '127.0.0.1'].filter(Boolean).join(',');
+}
+const { remote } = await import('webdriverio');
+
+const desktop = fileURLToPath(new URL('../../target/debug/rabbitden-desktop', import.meta.url));
+const cli = fileURLToPath(new URL('../../target/debug/raden', import.meta.url));
+const gtkControl = fileURLToPath(new URL('./gtk-control.py', import.meta.url));
+const port = Number(process.env.RABBITDEN_WEBDRIVER_PORT ?? 4444);
+const driverUrl = `http://127.0.0.1:${port}`;
+const pickerTitle = '^Add a folder to RAbbitDen$';
+
+assert(Number.isInteger(port) && port >= 1024 && port < 65535, 'Invalid WebDriver port');
+await Promise.all([
+  access(desktop, constants.X_OK),
+  access(cli, constants.X_OK),
+  checkPort(port),
+  checkPort(port + 1),
+]);
+
+const scratch = await mkdtemp(join(tmpdir(), 'rabbitden-native-'));
+const data = join(scratch, 'data');
+const folderName = 'Synthetic games';
+const folder = join(scratch, folderName);
+const source = join(folder, 'fixture.nes');
+const bytes = Buffer.from('Synthetic inventory bytes\n');
+const channel = process.env.RABBITDEN_NATIVE_CHANNEL ?? 'stable';
+const env = {
+  ...process.env,
+  HOME: scratch,
+  XDG_DATA_HOME: data,
+  XDG_CONFIG_HOME: join(scratch, 'config'),
+  XDG_CACHE_HOME: join(scratch, 'cache'),
+  XDG_STATE_HOME: join(scratch, 'state'),
+  GDK_BACKEND: 'x11',
+  LIBGL_ALWAYS_SOFTWARE: '1',
+  LC_ALL: 'C.UTF-8',
+};
+
+function checkPort(portNumber: number): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const probe = createServer();
+    probe.once('error', reject);
+    probe.listen(portNumber, '127.0.0.1', () => {
+      probe.close((error) => (error ? reject(error) : resolve()));
+    });
+  });
+}
+
+function pickerWindow() {
+  const result = spawnSync('xdotool', ['search', '--onlyvisible', '--name', pickerTitle], {
+    encoding: 'utf8',
+    timeout: 2000,
+  });
+  if (result.error) throw result.error;
+  return result.stdout.trim().split('\n')[0] ?? '';
+}
+
+function input(...args: string[]) {
+  execFileSync('xdotool', args, { stdio: 'inherit', timeout: 4000 });
+}
+
+async function clickNative(session: Session, label: string) {
+  let point: string[] | undefined;
+  await session.waitUntil(
+    () => {
+      const result = spawnSync('/usr/bin/python3', [gtkControl, label], {
+        encoding: 'utf8',
+        timeout: 2000,
+      });
+      if (result.error) throw result.error;
+      if (result.status === 2) return false;
+      assert.equal(result.status, 0, result.stderr);
+      point = result.stdout.trim().split(' ');
+      return true;
+    },
+    { timeoutMsg: `GTK control missing: ${label}` },
+  );
+  assert(point, `GTK control coordinates missing: ${label}`);
+  input('mousemove', ...point, 'click', '1');
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isScanState(value: unknown): value is ScanJobState {
+  return (
+    value === 'running' ||
+    value === 'completed' ||
+    value === 'cancelled' ||
+    value === 'interrupted' ||
+    value === 'failed'
+  );
+}
+
+function isSmokeJob(value: unknown): value is SmokeJob {
+  return (
+    isRecord(value) &&
+    typeof value.id === 'string' &&
+    isScanState(value.state) &&
+    typeof value.filesExamined === 'number' &&
+    (value.retryOf === null || typeof value.retryOf === 'string')
+  );
+}
+
+function isSmokeLibrary(value: unknown): value is SmokeLibrary {
+  return (
+    isRecord(value) &&
+    Array.isArray(value.roots) &&
+    Array.isArray(value.entries) &&
+    value.roots.every((root: unknown) => isRecord(root) && typeof root.path === 'string') &&
+    value.entries.every(
+      (entry: unknown) =>
+        isRecord(entry) &&
+        typeof entry.id === 'string' &&
+        typeof entry.relativePath === 'string' &&
+        typeof entry.sha256 === 'string',
+    )
+  );
+}
+
+function readCli(command: 'doctor'): { dataDirectory: string };
+function readCli(command: 'library'): SmokeLibrary;
+function readCli(command: 'scan-jobs'): SmokeJob[];
+function readCli(
+  command: 'doctor' | 'library' | 'scan-jobs',
+): { dataDirectory: string } | SmokeLibrary | SmokeJob[] {
+  const args = ['--channel', channel, command, '--json'];
+  const result: unknown = JSON.parse(execFileSync(cli, args, { env, encoding: 'utf8' }));
+  if (command === 'doctor') {
+    assert(
+      isRecord(result) && typeof result.dataDirectory === 'string',
+      'Invalid RADen doctor result',
+    );
+    return { dataDirectory: result.dataDirectory };
+  }
+  if (command === 'library') {
+    assert(isSmokeLibrary(result), 'Invalid RADen library result');
+    // Preserve the whole decoded object for the original deep-equality checks;
+    // only the fields this smoke consumes are claimed by the narrowed type.
+    return result;
+  }
+  assert(Array.isArray(result) && result.every(isSmokeJob), 'Invalid RADen scan-jobs result');
+  return result;
+}
+
+function listenerPids(portNumber: number): string[] {
+  const listeners = execFileSync('ss', ['-Hltnp', 'sport', '=', `:${portNumber}`], {
+    encoding: 'utf8',
+    timeout: 2000,
+  });
+  return Array.from(listeners.matchAll(/pid=(\d+),/g), (match) => {
+    assert(match[1], 'Listener PID was missing');
+    return match[1];
+  });
+}
+
+async function ownsDriverListeners(driver: ChildProcess) {
+  if (!driver.pid || driver.exitCode !== null) return false;
+  if (!listenerPids(port).includes(String(driver.pid))) return false;
+  const children = await readFile(`/proc/${driver.pid}/task/${driver.pid}/children`, 'utf8').catch(
+    (error: unknown) => {
+      if (isRecord(error) && error.code === 'ENOENT') return '';
+      throw error;
+    },
+  );
+  return listenerPids(port + 1).some((pid) => children.trim().split(/\s+/).includes(pid));
+}
+
+function startSession() {
+  const capabilities: WebdriverIO.Capabilities & { 'tauri:options': { application: string } } = {
+    'tauri:options': { application: desktop },
+  };
+  return remote({
+    hostname: '127.0.0.1',
+    port,
+    path: '/',
+    logLevel: 'error',
+    connectionRetryCount: 0,
+    capabilities,
+  });
+}
+
+async function startOwnedSession(driver: ChildProcess) {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    if (driver.exitCode !== null) break;
+    if (await ownsDriverListeners(driver)) {
+      const status: unknown = await fetch(`${driverUrl}/status`, {
+        signal: AbortSignal.timeout(1000),
+      })
+        .then((response) => response.json())
+        .catch(() => null);
+      if (
+        isRecord(status) &&
+        isRecord(status.value) &&
+        status.value.ready === true &&
+        (await ownsDriverListeners(driver))
+      )
+        return startSession();
+    }
+    await delay(100);
+  }
+  throw new Error(
+    'Tauri WebDriver and its native child did not become ready on the assigned ports',
+  );
+}
+
+let driver: ChildProcess | undefined;
+let stopped: Promise<void> | undefined;
+let session: Session | undefined;
+let cleanup: Promise<void> | undefined;
+let interrupted = false;
+
+function cleanUp() {
+  cleanup ??= (async () => {
+    if (driver?.pid) {
+      try {
+        process.kill(-driver.pid, 'SIGTERM');
+      } catch (error) {
+        if (!isRecord(error) || error.code !== 'ESRCH') throw error;
+      }
+    }
+    await stopped;
+    await rm(scratch, { recursive: true, force: true });
+  })();
+  return cleanup;
+}
+
+for (const [signal, exitCode] of [
+  ['SIGINT', 130],
+  ['SIGTERM', 143],
+] as const) {
+  process.once(signal, () => {
+    interrupted = true;
+    void cleanUp().finally(() => process.exit(exitCode));
+  });
+}
+
+try {
+  await mkdir(folder);
+  await writeFile(source, bytes);
+  const { dataDirectory: blockedDirectory } = readCli('doctor');
+  assert.equal(
+    dirname(dirname(blockedDirectory)),
+    data,
+    'RADen resolved storage outside the fixture',
+  );
+  await mkdir(dirname(blockedDirectory), { recursive: true });
+  await writeFile(blockedDirectory, 'Block application data directory creation');
+  if (interrupted) throw new Error('Native smoke test interrupted');
+  const startedDriver = spawn(
+    'tauri-driver',
+    ['--port', String(port), '--native-port', String(port + 1)],
+    {
+      cwd: scratch,
+      detached: true,
+      env,
+      stdio: 'inherit',
+    },
+  );
+  driver = startedDriver;
+  stopped = new Promise((done) => startedDriver.once('close', () => done()));
+  startedDriver.once('error', (error) => console.error(error.message));
+  let activeSession = await startOwnedSession(startedDriver);
+  session = activeSession;
+
+  const alert = activeSession.$('[role="alert"]');
+  await alert.waitForDisplayed();
+  assert((await alert.getText()).includes(blockedDirectory));
+  await rm(blockedDirectory);
+  await activeSession.$('button=Reload library').click();
+  const addFolder = activeSession.$('button=Add folder');
+  const waitForIdle = () =>
+    activeSession.waitUntil(
+      async () => (await addFolder.isEnabled()) && !(await alert.isExisting()),
+    );
+  await waitForIdle();
+  const database = await stat(join(blockedDirectory, 'library.sqlite3'));
+  assert(
+    database.isFile() && database.size > 0,
+    'Reload did not initialize the application database',
+  );
+  console.log('Storage failure and reload passed');
+  console.log(await activeSession.execute(() => navigator.userAgent));
+
+  const beforeCancel = readCli('library');
+  assert.equal(beforeCancel.roots.length, 0);
+  await addFolder.click();
+  await activeSession.waitUntil(() => Boolean(pickerWindow()));
+  input('windowfocus', '--sync', pickerWindow(), 'key', 'Escape');
+  await activeSession.waitUntil(() => !pickerWindow());
+  await waitForIdle();
+  assert.deepEqual(readCli('library'), beforeCancel);
+  console.log('GTK folder picker canceled without adding a root');
+
+  await addFolder.click();
+  await activeSession.waitUntil(() => Boolean(pickerWindow()));
+  await clickNative(activeSession, 'Home');
+  await clickNative(activeSession, folderName);
+  await clickNative(activeSession, 'Open');
+  const fileChoice = activeSession.$('button.file-choice');
+  await fileChoice.waitForDisplayed();
+  assert.match(await fileChoice.getText(), /fixture\.nes/);
+  assert.equal(await activeSession.$('h1').getText(), folderName);
+  const snapshot = readCli('library');
+  assert.equal(snapshot.roots.length, 1);
+  const [firstRoot] = snapshot.roots;
+  assert(firstRoot, 'The scanned root was missing');
+  assert.equal(firstRoot.path, folder);
+  assert.equal(snapshot.entries.length, 1);
+  const [firstEntry] = snapshot.entries;
+  assert(firstEntry, 'The scanned entry was missing');
+  assert.equal(firstEntry.relativePath, 'fixture.nes');
+  assert.equal(firstEntry.sha256, createHash('sha256').update(bytes).digest('hex'));
+  assert.deepEqual(await readFile(source), bytes);
+  console.log('GTK picker scan matched RADen inventory and preserved source bytes');
+
+  await activeSession.deleteSession();
+  session = undefined;
+  activeSession = await startOwnedSession(startedDriver);
+  session = activeSession;
+  const restoredFile = activeSession.$('button.file-choice');
+  await restoredFile.waitForDisplayed();
+  assert.match(await restoredFile.getText(), /fixture\.nes/);
+  console.log('Fresh desktop process reopened persisted inventory');
+
+  const sparseSize = 256 * 1024 * 1024;
+  const fixtureNames = ['synthetic-a.bin', 'synthetic-b.bin', 'synthetic-c.bin'];
+  for (const name of fixtureNames) await writeFile(join(folder, name), '0', { flag: 'wx' });
+  const order: string[] = [];
+  for await (const entry of await opendir(folder)) order.push(entry.name);
+  // Both the scanner and opendir use directory order. Keep the first file small
+  // so there is an observed count before two slower reads give WebDriver time to cancel.
+  const largeNames = order
+    .slice(1)
+    .filter((name) => fixtureNames.includes(name))
+    .slice(0, 2);
+  assert.equal(largeNames.length, 2);
+  for (const name of largeNames) {
+    const file = await open(join(folder, name), 'r+');
+    try {
+      await file.truncate(sparseSize);
+    } finally {
+      await file.close();
+    }
+  }
+  const eventListener = await activeSession.execute(async () => {
+    const updates: unknown[] = [];
+    window.rabbitdenSmokeScanEvents = updates;
+    const api = window.__TAURI_INTERNALS__;
+    return api.invoke('plugin:event|listen', {
+      event: 'scan-progress-changed',
+      target: { kind: 'Any' },
+      handler: api.transformCallback(({ payload }) => updates.push(payload)),
+    });
+  });
+  assert.equal(typeof eventListener, 'number');
+  const rescan = activeSession.$('button=Rescan');
+  await rescan.waitForEnabled();
+  await rescan.click();
+  try {
+    await activeSession.waitUntil(
+      () =>
+        activeSession.execute(() =>
+          window.rabbitdenSmokeScanEvents.some(
+            (event) =>
+              typeof event === 'object' &&
+              event !== null &&
+              'state' in event &&
+              event.state === 'running' &&
+              'filesExamined' in event &&
+              typeof event.filesExamined === 'number' &&
+              event.filesExamined > 0,
+          ),
+        ),
+      {
+        interval: 40,
+        timeout: 15_000,
+        timeoutMsg: 'No observed running progress reached the native WebView',
+      },
+    );
+  } catch (error) {
+    const updates = await activeSession.execute(() => window.rabbitdenSmokeScanEvents);
+    const jobs = readCli('scan-jobs');
+    console.error(
+      'Observed events and persisted jobs:',
+      updates.map((update) => (isRecord(update) ? [update.state, update.filesExamined] : update)),
+      jobs.map((job) => [job.state, job.filesExamined]),
+    );
+    throw error;
+  }
+  await activeSession.waitUntil(
+    async () => /[1-9]\d* files? examined/.test(await activeSession.$('.scan-message').getText()),
+    { interval: 40, timeoutMsg: 'The native view did not show observed progress' },
+  );
+  const cancelScan = activeSession.$('button=Cancel scan');
+  await activeSession.execute(
+    (button: unknown) => {
+      if (!(button instanceof HTMLElement)) throw new Error('The scan cancel control was missing');
+      button.focus();
+    },
+    await cancelScan.getElement(),
+  );
+  await activeSession.keys(['Enter']);
+  await activeSession.$('button=Retry scan').waitForDisplayed();
+  assert.equal(await activeSession.execute(() => document.activeElement?.id), 'main-content');
+  const [cancelled] = readCli('scan-jobs');
+  assert(cancelled, 'The cancelled scan job was missing');
+  assert.equal(cancelled.state, 'cancelled');
+  assert.deepEqual(readCli('library'), snapshot);
+  for (const name of fixtureNames) {
+    const file = join(folder, name);
+    assert.equal((await stat(file)).size, largeNames.includes(name) ? sparseSize : 1);
+    await rm(file);
+  }
+  await activeSession.deleteSession();
+  activeSession = await startOwnedSession(startedDriver);
+  session = activeSession;
+  const retryScan = activeSession.$('button=Retry scan');
+  await retryScan.waitForDisplayed();
+  await retryScan.click();
+  await activeSession.waitUntil(
+    () => {
+      const [newest] = readCli('scan-jobs');
+      return newest?.state === 'completed' && newest.retryOf === cancelled.id;
+    },
+    { timeoutMsg: 'Retry did not publish through the native UI' },
+  );
+  const afterRetry = readCli('library');
+  assert.equal(afterRetry.entries.length, 1);
+  const [retriedEntry] = afterRetry.entries;
+  assert(retriedEntry, 'The retried scan entry was missing');
+  assert.equal(retriedEntry.id, firstEntry.id);
+  assert.deepEqual(await readFile(source), bytes);
+  console.log(
+    'Generated progress reached the native WebView. Keyboard cancellation preserved the inventory and retry worked after restart.',
+  );
+} finally {
+  try {
+    await session?.deleteSession();
+  } finally {
+    await cleanUp();
+  }
+}

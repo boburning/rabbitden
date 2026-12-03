@@ -9,7 +9,7 @@ This map points to the current code owners rather than duplicating their impleme
 | Read-only traversal/fingerprinting and scan issues | [`scanner.rs`](../../crates/rabbitden-core/src/scanner.rs) |
 | SQLite connection, migrations, snapshots and scan commit | [`store.rs`](../../crates/rabbitden-core/src/store.rs) |
 | Initial persisted schema | [`0001_local_inventory.sql`](../../crates/rabbitden-core/migrations/0001_local_inventory.sql) |
-| Checked SQLx queries and offline schema workflow | [`store.rs`](../../crates/rabbitden-core/src/store.rs), [`scripts/sqlx.mjs`](../../scripts/sqlx.mjs), [tool provisioning](../../tooling/sqlx-cli/provisioning.json) |
+| Checked SQLx queries and offline schema workflow | [`store.rs`](../../crates/rabbitden-core/src/store.rs), [`scripts/sqlx.ts`](../../scripts/sqlx.ts), [tool provisioning](../../tooling/sqlx-cli/provisioning.json) |
 | Domain errors | [`error.rs`](../../crates/rabbitden-core/src/error.rs) |
 | Exact scanner guarantees and limits | [core README](../../crates/rabbitden-core/README.md) |
 | `raden`/`rabbitden` parsing, JSON/text and exit codes | [`crates/raden-cli/src/lib.rs`](../../crates/raden-cli/src/lib.rs) and [CLI README](../../crates/raden-cli/README.md) |

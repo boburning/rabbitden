@@ -1,0 +1,181 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import test from 'node:test';
+import { requiredFailures, selectChecks } from './ci.ts';
+
+const all = { core: true, frontend: true, native: true, tooling: true };
+const none = { core: false, frontend: false, native: false, tooling: false };
+
+await test('inert docs skip app jobs, while code, contracts and unknown inputs select their consumers', () => {
+  assert.deepEqual(selectChecks(['README.md', 'docs/verification/evidence.json']), none);
+  assert.deepEqual(selectChecks(['apps/desktop/src/App.tsx']), { ...none, frontend: true });
+  assert.deepEqual(selectChecks(['apps/desktop/src/help.md']), { ...none, frontend: true });
+  assert.deepEqual(selectChecks(['crates/raden-cli/src/main.rs']), { ...none, core: true });
+  for (const path of [
+    'crates/rabbitden-core/src/model.rs',
+    'crates/rabbitden-core/fixtures/query.md',
+    'packages/contracts/src/native.ts',
+    'apps/desktop/src-tauri/src/lib.rs',
+    'apps/desktop/package.json',
+    'Cargo.lock',
+    'package-lock.json',
+    'tsconfig.json',
+    '.github/workflows/ci.yml',
+    'new-component/input.json',
+    'scripts/new-shared-sqlx-helper.ts',
+    'docs/new-generator.ts',
+    'unknown.md',
+  ]) {
+    assert.deepEqual(selectChecks([path]), all, path);
+  }
+});
+
+await test('tooling changes receive types and tests without unrelated app suites', () => {
+  for (const path of [
+    'scripts/check.ts',
+    'scripts/check-docs.ts',
+    'scripts/ci.ts',
+    'scripts/ci.test.ts',
+    'scripts/guidance.ts',
+    'tooling/native-smoke/linux.ts',
+    'tooling/native-smoke/tsconfig.json',
+    'tooling/native-smoke/package-lock.json',
+  ]) {
+    assert.deepEqual(selectChecks([path]), { ...none, tooling: true }, path);
+  }
+  for (const path of [
+    'scripts/provision-sqlx-cli.ts',
+    'scripts/sqlx.ts',
+    'scripts/sqlx-tool.ts',
+    'scripts/sqlx-tool.test.ts',
+    'tooling/sqlx-cli/provisioning.json',
+  ]) {
+    assert.deepEqual(selectChecks([path]), { ...none, core: true, tooling: true }, path);
+  }
+  assert.deepEqual(selectChecks(['scripts/check-docs.ts', 'apps/desktop/src/App.tsx']), {
+    ...none,
+    frontend: true,
+    tooling: true,
+  });
+});
+
+await test('renaming executable input to documentation cannot hide the removed code', () => {
+  assert.deepEqual(selectChecks(['apps/desktop/src/App.tsx', 'docs/old-App.md']), {
+    ...none,
+    frontend: true,
+  });
+  assert.deepEqual(selectChecks(['scripts/check.ts', 'docs/old-check.md']), {
+    ...none,
+    tooling: true,
+  });
+});
+
+function needs(
+  selection: Partial<Record<keyof typeof all, string>> = {
+    core: 'true',
+    frontend: 'true',
+    native: 'true',
+    tooling: 'true',
+  },
+) {
+  return {
+    select: { result: 'success', outputs: selection },
+    core: { result: selection.core === 'true' ? 'success' : 'skipped' },
+    frontend: { result: selection.frontend === 'true' ? 'success' : 'skipped' },
+    native: { result: selection.native === 'true' ? 'success' : 'skipped' },
+    tooling: { result: selection.tooling === 'true' ? 'success' : 'skipped' },
+  };
+}
+
+await test('aggregate accepts success and only intentional skips', () => {
+  assert.deepEqual(requiredFailures(needs()), []);
+  assert.deepEqual(
+    requiredFailures(
+      needs({ core: 'false', frontend: 'false', native: 'false', tooling: 'false' }),
+    ),
+    [],
+  );
+  for (const lane of ['core', 'frontend', 'native', 'tooling']) {
+    for (const result of ['failure', 'cancelled', 'skipped', undefined]) {
+      assert.equal(
+        requiredFailures({ ...needs(), [lane]: { result } }).length,
+        1,
+        `${lane}: ${result}`,
+      );
+    }
+  }
+  for (const result of ['failure', 'cancelled', 'skipped', undefined]) {
+    assert.equal(requiredFailures({ ...needs(), select: { result } }).length, 1, result);
+  }
+});
+
+await test('aggregate rejects missing selection/results and failed work even when unselected', () => {
+  const input = {
+    ...needs({ core: 'false', native: 'false', tooling: 'false' }),
+    core: { result: 'failure' },
+    native: undefined,
+  };
+  assert.equal(requiredFailures(input).length, 3);
+  for (const input of [null, [], 1, { select: { result: 'success', outputs: [] } }]) {
+    assert(requiredFailures(input).length > 0);
+  }
+});
+
+await test('CLI fails closed for bad aggregate inputs', () => {
+  const script = fileURLToPath(new URL('ci.ts', import.meta.url));
+  for (const value of ['null', '{', JSON.stringify(needs({ core: 'true' }))]) {
+    const result = spawnSync(process.execPath, [script, 'required'], {
+      env: { ...process.env, CI_NEEDS: value, GITHUB_STEP_SUMMARY: '' },
+      encoding: 'utf8',
+    });
+    assert.equal(result.status, 1);
+  }
+});
+
+await test('real Git merge selection includes deletion/rename and fails open to full work without a merge parent', () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'rabbitden-ci-'));
+  const git = (...args: string[]) => execFileSync('git', args, { cwd, stdio: 'pipe' });
+  const script = fileURLToPath(new URL('ci.ts', import.meta.url));
+  const output = join(cwd, 'output');
+  const run = () => {
+    writeFileSync(output, '');
+    execFileSync(process.execPath, [script, 'select'], {
+      cwd,
+      env: {
+        ...process.env,
+        GITHUB_EVENT_NAME: 'pull_request',
+        GITHUB_OUTPUT: output,
+        GITHUB_STEP_SUMMARY: '',
+      },
+    });
+    return readFileSync(output, 'utf8');
+  };
+  try {
+    git('init', '-b', 'main');
+    git('config', 'user.name', 'CI fixture');
+    git('config', 'user.email', 'ci-fixture@example.invalid');
+    writeFileSync(join(cwd, 'script.ts'), "console.log('fixture');\n");
+    git('add', 'script.ts');
+    git('commit', '-m', 'base');
+    assert.equal(run(), 'core=true\nfrontend=true\nnative=true\ntooling=true\n');
+    git('switch', '-c', 'docs');
+    writeFileSync(join(cwd, 'README.md'), 'Docs fixture\n');
+    git('add', 'README.md');
+    git('commit', '-m', 'docs');
+    git('switch', 'main');
+    git('merge', '--no-ff', 'docs', '-m', 'test docs merge');
+    assert.equal(run(), 'core=false\nfrontend=false\nnative=false\ntooling=false\n');
+    git('switch', '-c', 'rename');
+    git('mv', 'script.ts', 'script.md');
+    git('commit', '-m', 'rename code');
+    git('switch', 'main');
+    git('merge', '--no-ff', 'rename', '-m', 'test rename merge');
+    assert.equal(run(), 'core=true\nfrontend=true\nnative=true\ntooling=true\n');
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});

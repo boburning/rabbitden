@@ -1,10 +1,10 @@
 {
   "name": "rabbitden-native-smoke",
   "private": true,
-  "type": "module",
   "license": "GPL-3.0-or-later",
+  "type": "module",
   "scripts": {
-    "test": "dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' node linux.mjs"
+    "test": "dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' node linux.ts"
   },
   "devDependencies": {
     "webdriverio": "10.2.0"

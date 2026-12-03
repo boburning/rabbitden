@@ -1,6 +1,6 @@
 {
   "minimumVersion": "3.52.0",
-  "supportEntry": ["tooling/native-smoke/linux.mjs"],
+  "supportEntry": ["tooling/native-smoke/linux.ts"],
   "ignoreBinaries": ["ss", "tauri-driver", "xdotool"],
   "rules": {
     "boundary-violation": "error",
@@ -80,7 +80,7 @@
       {
         "name": "native-smoke",
         "patterns": [
-          "tooling/native-smoke/linux.mjs"
+          "tooling/native-smoke/linux.ts"
         ]
       },
       {
@@ -182,7 +182,10 @@
       },
       {
         "from": "native-smoke",
-        "allow": []
+        "allow": [],
+        "allowTypeOnly": [
+          "contracts"
+        ]
       },
       {
         "from": "scenarios",

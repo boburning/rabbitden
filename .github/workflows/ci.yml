@@ -29,6 +29,7 @@ jobs:
       core: ${{ steps.select.outputs.core }}
       frontend: ${{ steps.select.outputs.frontend }}
       native: ${{ steps.select.outputs.native }}
+      tooling: ${{ steps.select.outputs.tooling }}
     steps:
       - name: Check out the tested merge and its parents
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -41,12 +42,56 @@ jobs:
           node-version-file: .node-version
           package-manager-cache: false
       - name: Test CI selection and failed-check handling
-        run: node --test scripts/ci.test.mjs
+        run: node --test scripts/ci.test.ts
       - name: Check maintained documentation links
-        run: node scripts/check-docs.mjs
+        run: node scripts/check-docs.ts
       - name: Select component checks
         id: select
-        run: node scripts/ci.mjs select
+        run: node scripts/ci.ts select
+
+  tooling:
+    name: Node tooling
+    needs: select
+    if: ${{ needs.select.outputs.tooling == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the repository Node version
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Install the repository npm version
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync } from 'node:fs';
+          import { spawnSync } from 'node:child_process';
+          const { packageManager } = JSON.parse(readFileSync('package.json', 'utf8'));
+          if (!/^npm@\d+\.\d+\.\d+$/.test(packageManager)) {
+            throw new Error('package.json must pin an exact npm version');
+          }
+          const result = spawnSync('npm', ['install', '--global', packageManager, '--no-audit', '--no-fund'], { stdio: 'inherit' });
+          if (result.error) throw result.error;
+          process.exit(result.status ?? 1);
+          NODE
+      - name: Install locked tooling dependencies
+        run: |
+          npm ci --no-audit --no-fund
+          npm ci --prefix tooling/native-smoke --ignore-scripts --no-audit --no-fund
+      - name: Check tooling formatting, typed lint, and types
+        run: npm run check:tooling
+      - name: Test SQLx tool reuse and invalid-install recovery
+        run: node --test scripts/sqlx-tool.test.ts
+      - name: Check architecture boundaries for tooling-only work
+        if: ${{ needs.select.outputs.frontend != 'true' }}
+        run: npm run check:architecture
+      - name: Check unused code and dependency hygiene for tooling-only work
+        if: ${{ needs.select.outputs.frontend != 'true' }}
+        run: npm run check:unused
 
   core:
     name: Portable core and contracts
@@ -76,20 +121,18 @@ jobs:
           command-arguments: --warn unmaintained
       - name: Check Rust formatting
         run: cargo fmt --all -- --check
-      - name: Test SQLx tool reuse and invalid-install recovery
-        run: node --test scripts/sqlx-tool.test.mjs
       - name: Restore the reviewed SQLx installation
         id: sqlx-cache
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: target/sqlx-cli
-          key: sqlx-cli-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'tooling/sqlx-cli/Cargo.lock', 'tooling/sqlx-cli/provisioning.json', 'scripts/provision-sqlx-cli.mjs', 'scripts/sqlx.mjs', 'scripts/sqlx-tool.mjs') }}
+          key: sqlx-cli-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'tooling/sqlx-cli/Cargo.lock', 'tooling/sqlx-cli/provisioning.json', 'scripts/provision-sqlx-cli.ts', 'scripts/sqlx.ts', 'scripts/sqlx-tool.ts') }}
       # Always verify the restored receipt and exact executable version. A
       # missing/invalid installation is rebuilt; cache presence is not evidence.
       - name: Provision the reviewed SQLx CLI
-        run: node scripts/provision-sqlx-cli.mjs
+        run: node scripts/provision-sqlx-cli.ts
       - name: Check SQLx schema and offline metadata
-        run: node scripts/sqlx.mjs --check
+        run: node scripts/sqlx.ts --check
       - name: Test the core and CLI
         run: cargo test --locked
       - name: Check the core and CLI with Clippy
@@ -182,7 +225,7 @@ jobs:
 
   required:
     name: Required
-    needs: [select, core, frontend, native]
+    needs: [select, tooling, core, frontend, native]
     if: ${{ always() && github.event.repository.private == false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -199,4 +242,4 @@ jobs:
       - name: Require every selected job to succeed
         env:
           CI_NEEDS: ${{ toJSON(needs) }}
-        run: node scripts/ci.mjs required
+        run: node scripts/ci.ts required

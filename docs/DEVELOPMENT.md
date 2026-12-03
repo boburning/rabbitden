@@ -16,6 +16,7 @@ Run from the repository root unless noted:
 
 ```sh
 npm ci
+npm ci --prefix tooling/native-smoke --ignore-scripts
 npm run db:provision
 npm run dev
 npm run check:frontend
@@ -27,7 +28,24 @@ npm run desktop:dev
 npm run desktop:build
 ```
 
-`dev` serves a browser preview. It cannot access native folders through Tauri and must identify its samples explicitly. `desktop:dev` starts the native shell after the host prerequisites are available. `check:frontend` uses the selected Vite+ formatting, type-aware lint, and type checks; `test:frontend` covers application contracts. `check` also checks SQLx schema/offline metadata: run `db:provision` once after cloning and again when the reviewed tool record changes. The aggregate's implementation is in [scripts/check.mjs](../scripts/check.mjs); actual successful executions are recorded in current status. Use focused local commands for development feedback. A complete local aggregate is available when useful; it is not a required duplicate of the hosted merge checks.
+`dev` serves a browser preview. It cannot access native folders through Tauri and must identify its samples explicitly. `desktop:dev` starts the native shell after the host prerequisites are available. `check:frontend` uses the selected Vite+ formatting, type-aware lint, and type checks; `test:frontend` covers application contracts. `check` also checks SQLx schema/offline metadata: run `db:provision` once after cloning and again when the reviewed tool record changes. The aggregate's implementation is in [scripts/check.ts](../scripts/check.ts); actual successful executions are recorded in current status. Use focused local commands for development feedback. A complete local aggregate is available when useful; it is not a required duplicate of the hosted merge checks.
+
+### TypeScript for repository tooling
+
+Maintain first-party Node scripts as TypeScript and include them in strict checking. Retain JavaScript only for a concrete loader/runtime requirement or generated/third-party output. The root [TypeScript project](../tsconfig.json) covers `scripts/**/*.ts` and the root Vite+ configuration with Node types and `NodeNext` resolution. The [native smoke project](../tooling/native-smoke/tsconfig.json) extends those settings and adds DOM types for callbacks executed in the WebView; its WebdriverIO dependency remains in its separate dev-only package and lockfile.
+
+Install both existing dependency graphs before the comprehensive tooling commands:
+
+```sh
+npm ci
+npm ci --prefix tooling/native-smoke --ignore-scripts
+npm run check:tooling
+npm run test:tooling
+```
+
+`check:tooling` uses the existing Vite+ formatter, typed linter and type checker. `typecheck:tooling` checks the same TypeScript files without formatting/lint; root `typecheck` includes tooling and the desktop workspace. `test:tooling` runs the existing Node CI/SQLx behavior tests. The portable `check` aggregate includes the tooling checks and tests. Type-checking the native smoke needs no GUI, native binary or platform matrix; executing it remains the explicit Linux-native check below.
+
+Scripts execute directly with the supported Node runtime, for example `node scripts/ci.ts select` and `node --test scripts/ci.test.ts`. Use erasable TypeScript syntax, explicit `.ts` relative imports and `import type`; keep JSON/environment inputs validated at runtime. Node [strips types without checking them](https://nodejs.org/api/typescript.html), so execution is separate from the strict check. No loader, emitted JavaScript or additional runtime dependency is required. Selection, documentation checks, SQLx provisioning and the final CI aggregate continue to work before npm dependencies are installed.
 
 Desktop commands default to stable. To run or build the native preview channel, pass the preview configuration file. Its package identity selects a separate workspace in the Rust core.
 
@@ -107,7 +125,7 @@ npm run db:check
 
 `prepare` regenerates the checked query metadata after an intentional schema/query change. Review the resulting diff. `check` detects drift without accepting it. Ordinary offline compilation uses the committed metadata; it does not need a running database service. Query macros supplement rather than replace behavior, migration, and recovery tests.
 
-The selected SQLx CLI **0.9.1** needs the repository's reviewed tool lockfile. Its published historical lock resolves an older bundled SQLite, so do not replace this process with a blind upstream `cargo install --locked`. The [provisioner](../scripts/provision-sqlx-cli.mjs) reads the [tool provenance record](../tooling/sqlx-cli/provisioning.json), verifies both the official archive and [reviewed lock](../tooling/sqlx-cli/Cargo.lock) before extraction/build, and installs the unchanged upstream source into ignored `target/sqlx-cli`. It uses Node's built-in download/hash facilities, `tar`, and Cargo with locked SQLite-only features. No global installation or PATH edit is needed.
+The selected SQLx CLI **0.9.1** needs the repository's reviewed tool lockfile. Its published historical lock resolves an older bundled SQLite, so do not replace this process with a blind upstream `cargo install --locked`. The [provisioner](../scripts/provision-sqlx-cli.ts) reads the [tool provenance record](../tooling/sqlx-cli/provisioning.json), verifies both the official archive and [reviewed lock](../tooling/sqlx-cli/Cargo.lock) before extraction/build, and installs the unchanged upstream source into ignored `target/sqlx-cli`. It uses Node's built-in download/hash facilities, `tar`, and Cargo with locked SQLite-only features. No global installation or PATH edit is needed.
 
 To reuse an already-downloaded official crate archive, with the same checksum validation:
 
@@ -143,15 +161,16 @@ npm run guidance:search -- "accessible responsive table"
 npm run guidance:read -- "responsive-table,spinner,dialog"
 ```
 
-These commands use the installed package's declared CLI and force `DISABLE_TELEMETRY=1`, even if the calling environment supplies another value. The [Node launcher](../scripts/guidance.mjs) preserves arguments and failures across platforms without another package. Keep actual WebKit/WebView2/Android WebView targets in scope. Guidance retrieval does not install a global skill, start an updater, enable Origin Trials, or add an in-app agent.
+These commands use the installed package's declared CLI and force `DISABLE_TELEMETRY=1`, even if the calling environment supplies another value. The [Node launcher](../scripts/guidance.ts) preserves arguments and failures across platforms without another package. Keep actual WebKit/WebView2/Android WebView targets in scope. Guidance retrieval does not install a global skill, start an updater, enable Origin Trials, or add an in-app agent.
 
 ## GitHub Actions checks
 
-The [CI workflow](../.github/workflows/ci.yml) runs on pull requests, pushes to `main`, and manual dispatch. It reads the Rust, Node, and npm versions from the repository's toolchain files and package metadata. A conservative selector examines the complete PR change, including both sides of renames. Known inert documentation takes the short path; frontend, core, native and shared inputs select their consumers. Unknown inputs select broad checks. Changes to the workflow/selector cannot opt themselves out. `main` and manual integration runs execute the full portable baseline and Linux native checks; the wider desktop matrix remains explicit.
+The [CI workflow](../.github/workflows/ci.yml) runs on pull requests, pushes to `main`, and manual dispatch. It reads the Rust, Node, and npm versions from the repository's toolchain files and package metadata. A conservative selector examines the complete PR change, including both sides of renames. Known inert documentation takes the short path; frontend, core, native, tooling and shared inputs select their consumers. Unknown inputs select broad checks. Changes to the workflow select all groups; selector/helper changes retain their selection tests and tooling checks. `main` and manual integration runs execute the full portable baseline and Linux native checks; the wider desktop matrix remains explicit.
 
 | Check group | Executed checks and boundary |
 | --- | --- |
 | Documentation and workflow selection | Maintained local links and the meaningful selection/result checks. No dependency install or application build is needed for a known inert documentation-only change. Normative or machine-consumed inputs retain their affected checks. |
+| Node tooling | Locked root and isolated native-smoke npm installations; Vite+ formatting, typed lint and strict types for scripts/configuration/native smoke; SQLx reuse and recovery tests; existing Fallow architecture/unused gates when the frontend group is not selected. Known helper-only changes select this group without frontend/browser/native builds; SQLx script/provenance changes also select core checks. Unknown scripts retain the broad fallback. Type checking does not execute the real native smoke. |
 | Portable core and contracts | Rust formatting; reviewed SQLx CLI provisioning; disposable-schema/offline-metadata drift and offline compilation; `cargo test --locked` for default core/CLI members; Clippy with warnings denied; generated domain-contract drift; configured cargo-deny policy. |
 | Frontend | Locked npm installation; high/critical production npm advisory gate; frontend formatting, typed lint and types; application-contract tests; Fallow architecture and unused-code gates; production build; existing Storybook/Vitest play tests in the lockfile's Playwright Chromium. Storybook telemetry is explicitly disabled. |
 | Native checks | The reusable native workflow checks generated native bindings, runs MockRuntime IPC tests and compiles the default desktop runtime. Its ordinary call uses Linux; explicit full-platform execution also checks Windows and macOS ARM64. It does not launch a real window, exercise a device/emulator or create an installer. |
