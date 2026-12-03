@@ -4,6 +4,10 @@ set -euo pipefail
 
 : "${ANDROID_HOME:?Android SDK is required}"
 : "${ANDROID_NDK_HOME:?Android NDK r28c is required}"
+if ! command -v 7z >/dev/null; then
+  echo '7-Zip (7z) is required to generate the compressed fixture' >&2
+  exit 1
+fi
 sdk_bin="$ANDROID_HOME/build-tools/35.0.1"
 android_jar="$ANDROID_HOME/platforms/android-35/android.jar"
 ndk_bin="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
@@ -372,8 +376,11 @@ assert b"PK\x07\x08" in zip_bytes, "Expected a streaming ZIP data descriptor"
 Path("fixture.zip").write_bytes(zip_bytes)
 Path("fixture.gz").write_bytes(gzip.compress(image, mtime=0))
 PYFIXTURE
+cp fixture.txt fixture.nes
+7z a -t7z -m0=LZMA2 -md=16m -mhc=off fixture.7z fixture.nes
+
 raw_fixture_fingerprint=$fixture_fingerprint
-for compressed in fixture.zip fixture.gz; do
+for compressed in fixture.zip fixture.7z fixture.gz; do
   adb push "$compressed" "$fixture_document"
   fixture_digest=$(sha256sum "$compressed" | cut -d' ' -f1)
   fixture_size=$(wc -c < "$compressed")
@@ -386,4 +393,4 @@ for compressed in fixture.zip fixture.gz; do
   list_output > compressed-outputs
   cmp after-copy compressed-outputs
 done
-echo 'Android verified ZIP and gzip NES hashes under the retained grant without changing source or output files'
+echo 'Android verified ZIP, 7z, and gzip NES hashes under the retained grant without changing source or output files'
