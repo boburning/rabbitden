@@ -5,6 +5,7 @@ use crate::{
     paths::{claim_schema, try_claim_scan},
     scan::{self, ScanTarget},
     schema::{self, MIGRATIONS},
+    storage::DocumentTree,
 };
 use sqlx::{
     SqlitePool,
@@ -64,12 +65,12 @@ impl Library {
         self.scan_updates.subscribe()
     }
 
-    /// Explicit full inventory export. Normal browsing should use overview and pages.
+    /// Explicit desktop inventory export. Normal browsing should use overview and pages.
     pub async fn snapshot(&self) -> Result<LibrarySnapshot> {
         let mut transaction = self.pool.begin().await?;
         let roots = sqlx::query_as!(
             LibraryRoot,
-            "SELECT id, path, added_at, last_scanned_at FROM library_roots ORDER BY path, id",
+            "SELECT id, locator AS path, added_at, last_scanned_at FROM library_roots WHERE storage_kind = 'desktop_directory' ORDER BY locator, id",
         )
         .fetch_all(&mut *transaction)
         .await?;
@@ -82,6 +83,24 @@ impl Library {
             entries,
             last_scan,
         })
+    }
+
+    /// Persist a provider tree's logical root without persisting Android's grant.
+    /// The platform must check access before registering or using the tree.
+    pub async fn register_android_tree(&self, tree: &DocumentTree<'_>) -> Result<String> {
+        let locator = serde_json::to_string(tree)?;
+        let added_at = jobs::now();
+        Ok(sqlx::query_scalar!(
+            r#"INSERT INTO library_roots (id, locator, added_at, storage_kind)
+               VALUES (lower(hex(randomblob(16))), ?, ?, 'android_document_tree')
+               ON CONFLICT(locator) DO UPDATE SET locator = excluded.locator
+               WHERE storage_kind = 'android_document_tree'
+               RETURNING id AS "id!: String""#,
+            locator,
+            added_at,
+        )
+        .fetch_one(&self.pool)
+        .await?)
     }
 
     /// Read counts and roots from a single published inventory revision.

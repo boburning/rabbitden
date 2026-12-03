@@ -65,10 +65,13 @@ struct ScanRun {
 
 impl Operation {
     async fn registered_path(&self, root_id: &str) -> Result<String> {
-        sqlx::query_scalar!("SELECT path FROM library_roots WHERE id = ?", root_id)
-            .fetch_optional(&self.pool)
-            .await?
-            .ok_or_else(|| Error::RootNotFound(root_id.into()))
+        sqlx::query_scalar!(
+            "SELECT locator FROM library_roots WHERE id = ? AND storage_kind = 'desktop_directory'",
+            root_id
+        )
+        .fetch_optional(&self.pool)
+        .await?
+        .ok_or_else(|| Error::RootNotFound(root_id.into()))
     }
 
     async fn scan_location(
@@ -320,9 +323,10 @@ impl Operation {
             (None, Some(root_id)) => root_id.clone(),
             (None, None) => {
                 sqlx::query_scalar!(
-                    r#"INSERT INTO library_roots (id, path, added_at)
+                    r#"INSERT INTO library_roots (id, locator, added_at)
                    VALUES (lower(hex(randomblob(16))), ?, ?)
-                   ON CONFLICT(path) DO UPDATE SET path = excluded.path
+                   ON CONFLICT(locator) DO UPDATE SET locator = excluded.locator
+                   WHERE storage_kind = 'desktop_directory'
                    RETURNING id AS "id!: String""#,
                     run.root_path,
                     run.started_at,
@@ -447,9 +451,9 @@ async fn bind_existing_root(
     path: &str,
 ) -> Result<String> {
     let bound_id = sqlx::query_scalar!(
-        r#"UPDATE library_roots SET path = ?
-           WHERE id = ? AND NOT EXISTS (
-               SELECT 1 FROM library_roots WHERE path = ? AND id <> ?
+        r#"UPDATE library_roots SET locator = ?
+           WHERE id = ? AND storage_kind = 'desktop_directory' AND NOT EXISTS (
+               SELECT 1 FROM library_roots WHERE locator = ? AND id <> ?
            )
            RETURNING id AS "id!: String""#,
         path,
@@ -462,9 +466,12 @@ async fn bind_existing_root(
     if let Some(id) = bound_id {
         return Ok(id);
     }
-    let existing = sqlx::query_scalar!("SELECT id FROM library_roots WHERE id = ?", root_id)
-        .fetch_optional(connection)
-        .await?;
+    let existing = sqlx::query_scalar!(
+        "SELECT id FROM library_roots WHERE id = ? AND storage_kind = 'desktop_directory'",
+        root_id
+    )
+    .fetch_optional(connection)
+    .await?;
     match existing {
         Some(_) => Err(Error::RootPathInUse(path.into())),
         None => Err(Error::RootNotFound(root_id.into())),

@@ -48,6 +48,7 @@ class StorageSmokeActivity : Activity() {
 
     private external fun fingerprint(descriptor: Int, declaredSize: Long): String?
     private external fun copyBytes(source: Int, output: Int, reviewedSize: Long): String?
+    private external fun registerDocumentTree(databasePath: String, authority: String, documentId: CharArray): String?
     private external fun findDocument(
         cursor: Cursor,
         name: String,
@@ -202,7 +203,7 @@ class StorageSmokeActivity : Activity() {
         storage.execute {
             val hasSource = hasReadGrant(tree)
             val result = runCatching {
-                if (!hasSource) null else fixtureDocument(tree)?.let { uri ->
+                if (!hasSource || !rememberTree(tree)) null else fixtureDocument(tree)?.let { uri ->
                     fingerprintDocument(uri)?.let { ReviewedSource(uri, it) }
                 }
             }.getOrNull()
@@ -325,6 +326,17 @@ class StorageSmokeActivity : Activity() {
 
     private fun hasReadGrant(uri: Uri): Boolean =
         resolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission }
+
+    private fun rememberTree(tree: Uri): Boolean {
+        val authority = tree.authority ?: return false
+        val documentId = DocumentsContract.getTreeDocumentId(tree)
+        if (authority != FIXTURE_AUTHORITY || documentId != FIXTURE_TREE) return false
+        return registerDocumentTree(
+            app.getDatabasePath("storage-smoke.sqlite3").path,
+            authority,
+            documentId.toCharArray(),
+        ) != null
+    }
 
     private fun fingerprintDocument(document: Uri): String? {
         val size = byteDocumentSize(document) ?: return null

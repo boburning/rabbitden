@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id, path, added_at, last_scanned_at FROM library_roots ORDER BY path, id",
+  "query": "SELECT id, locator AS path, added_at, last_scanned_at FROM library_roots WHERE storage_kind = 'desktop_directory' ORDER BY locator, id",
   "describe": {
     "columns": [
       {
@@ -21,7 +21,7 @@
         "origin": {
           "Table": {
             "table": "library_roots",
-            "name": "path"
+            "name": "locator"
           }
         }
       },
@@ -58,5 +58,5 @@
       true
     ]
   },
-  "hash": "16264ff541afe35c7ebadc55511c987c694946671b0b58848c8d99b99e2c6314"
+  "hash": "46a7d7e7ca57b370097eec6622ed3e9aab985c0dcb692bba0627c85b2be8e914"
 }

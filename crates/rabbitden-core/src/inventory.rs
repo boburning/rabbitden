@@ -104,13 +104,14 @@ pub(crate) async fn overview(pool: &SqlitePool) -> Result<LibraryOverview> {
     let mut transaction = pool.begin().await?;
     let revision = published_revision(&mut transaction).await?;
     let rows = sqlx::query!(
-        r#"SELECT r.id, r.path, r.added_at, r.last_scanned_at,
+        r#"SELECT r.id, r.locator AS path, r.added_at, r.last_scanned_at,
                   count(e.root_id) AS "files!: i64",
                   count(*) FILTER (WHERE e.availability = 'present') AS "present!: i64",
                   count(*) FILTER (WHERE e.availability = 'missing') AS "missing!: i64"
            FROM library_roots r LEFT JOIN library_entries e ON e.root_id = r.id
+           WHERE r.storage_kind = 'desktop_directory'
            GROUP BY r.id
-           ORDER BY r.path, r.id"#
+           ORDER BY r.locator, r.id"#
     )
     .fetch_all(&mut *transaction)
     .await?;

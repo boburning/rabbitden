@@ -324,7 +324,7 @@ mod tests {
         .unwrap();
         MIGRATIONS.run(&mut writer).await.unwrap();
         sqlx::query(
-            "INSERT INTO library_roots (id, path, added_at) VALUES ('kept', 'original', '2026-12-02T12:00:00Z')",
+            "INSERT INTO library_roots (id, locator, added_at) VALUES ('kept', 'original', '2026-12-02T12:00:00Z')",
         )
         .execute(&mut writer)
         .await
@@ -333,7 +333,7 @@ mod tests {
         let mut uncommitted = writer.begin().await.unwrap();
         sqlx::query(
             "WITH RECURSIVE fixtures(n) AS (VALUES(1) UNION ALL SELECT n + 1 FROM fixtures WHERE n < 32)
-             INSERT INTO library_roots (id, path, added_at)
+             INSERT INTO library_roots (id, locator, added_at)
              SELECT 'uncommitted-' || n, printf('%04096d', n), '2026-12-02T12:00:00Z' FROM fixtures",
         )
         .execute(&mut *uncommitted)

@@ -1,16 +1,16 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT path FROM library_roots WHERE id = ?",
+  "query": "SELECT id FROM library_roots WHERE id = ? AND storage_kind = 'desktop_directory'",
   "describe": {
     "columns": [
       {
-        "name": "path",
+        "name": "id",
         "ordinal": 0,
         "type_info": "Text",
         "origin": {
           "Table": {
             "table": "library_roots",
-            "name": "path"
+            "name": "id"
           }
         }
       }
@@ -22,5 +22,5 @@
       false
     ]
   },
-  "hash": "c41c8069d33c53c28f472c1396aa7ac39d5a8058188a8739bda95a7d889326cd"
+  "hash": "9b30cf3374565b6682b07fd18b71e3a8205afd7d5d67dd401d3e6626c1ae99f0"
 }
