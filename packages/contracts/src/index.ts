@@ -125,6 +125,22 @@ export type LibrarySnapshot = {
 	lastScan: ScanReport | null,
 };
 
+export type RaGameOwner = {
+	gameId: number,
+	title: string,
+	publishedAchievements: number,
+	achievementsModifiedAt: string | null,
+	iconPath: string | null,
+	sourceUrl: string,
+	capturedAt: string,
+	captureSha256: string,
+};
+
+export type RaGameOwnership = {
+	identity: RaIdentity,
+	ownership: RaOwnerState,
+};
+
 /**  An on-demand identification observation for a selected library copy. */
 export type RaHashProbe = {
 	copyId: string,
@@ -163,6 +179,8 @@ export type RaObservation = {
 	engineVersion: string,
 	observedAt: string,
 };
+
+export type RaOwnerState = { state: "hash_unavailable" } | { state: "unknown" } | { state: "multiple_games" } | { state: "matched"; game: RaGameOwner };
 
 export type ScanActivity = {
 	latest: ScanJob | null,

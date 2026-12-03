@@ -194,7 +194,7 @@ A hash on one imported page returns `listed_compatible` with the page ID and the
 
 #### Import one game-index page
 
-RetroAchievements returns owning game IDs and compatible hashes on the same `API_GetGameList` row when the request includes hashes. Use a captured successful system page to record this separately from the public listing, which can include related achievement set hashes. `raden import-ra-game-index <file>` reads one offline page. `raden ra-game-ownership <copy-id> --system-id 7` reads the current game index and public listing against a saved hash. [RetroAchievements game-index API](https://api-docs.retroachievements.org/v1/get-game-list.html)
+RetroAchievements returns owning game IDs and compatible hashes on the same `API_GetGameList` row when the request includes hashes. Use a captured successful system page to record this separately from the public listing, which can include related achievement set hashes. `raden import-ra-game-index <file>` reads one offline page. `raden ra-game-ownership <copy-id> --system-id 7` reads the current game index and public listing against a saved hash. Desktop File details uses the same read and labels the indexed game and public listing page separately. [RetroAchievements game-index API](https://api-docs.retroachievements.org/v1/get-game-list.html)
 
 Save the response array inside the following capture format. This example uses synthetic data. Record the response count and use the documented credential-free form of the source URL. Keep the API key outside the capture. The program does no network I/O when reading a capture.
 

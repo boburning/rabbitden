@@ -10,6 +10,7 @@ import {
 import type { QueryClient } from '@tanstack/react-query';
 import type {
   LibraryPageRequest,
+  RaGameOwnership,
   ScanIssuePageRequest,
   ScanJob,
   ScanJobPageRequest,
@@ -72,15 +73,43 @@ export interface RetroAchievementsRequest {
   clientId: string;
   service: NonNullable<ApplicationClient['retroAchievements']>;
   copyId: string;
+  sha256: string;
+  available: boolean;
 }
 
-export function useRetroAchievementsCheck({ clientId, service, copyId }: RetroAchievementsRequest) {
+type SavedRaCheck = Pick<RaGameOwnership, 'identity'> & Partial<Pick<RaGameOwnership, 'ownership'>>;
+
+export function useRetroAchievementsCheck({
+  clientId,
+  service,
+  copyId,
+  sha256,
+  available,
+}: RetroAchievementsRequest) {
   const cache = useQueryClient();
-  const queryKey = [...applicationKeys.raChecks(clientId), copyId, NES_FAMICOM] as const;
+  const queryKey = [
+    ...applicationKeys.raChecks(clientId),
+    copyId,
+    NES_FAMICOM,
+    sha256,
+    available,
+  ] as const;
   const mutationKey = [...queryKey, 'check'] as const;
   const saved = useQuery({
     queryKey,
-    queryFn: () => service.read(copyId, NES_FAMICOM),
+    queryFn: async (): Promise<SavedRaCheck> => {
+      const result = await service.read(copyId, NES_FAMICOM);
+      if (
+        result.ownership.state !== 'hash_unavailable' &&
+        (!available || result.identity.observation?.fileSha256 !== sha256)
+      ) {
+        throw new ApplicationError({
+          code: 'library_changed',
+          message: 'The saved check and file details refer to different inventory observations.',
+        });
+      }
+      return result;
+    },
     gcTime: 0,
     networkMode: 'always',
     retry: false,
@@ -94,7 +123,13 @@ export function useRetroAchievementsCheck({ clientId, service, copyId }: RetroAc
       if (!checked.identity) return;
       await cache.cancelQueries({ queryKey, exact: true });
       // Retain the confirmed result when the follow-up read fails.
-      if (cache.getQueryState(queryKey)) cache.setQueryData(queryKey, checked.identity);
+      if (checked.identity.observation?.fileSha256 !== sha256) {
+        await cache.resetQueries({ queryKey, exact: true });
+        return;
+      }
+      if (cache.getQueryState(queryKey)) {
+        cache.setQueryData<SavedRaCheck>(queryKey, { identity: checked.identity });
+      }
       await cache.invalidateQueries({ queryKey, exact: true });
     },
   });

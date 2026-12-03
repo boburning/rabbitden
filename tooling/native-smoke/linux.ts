@@ -411,10 +411,44 @@ try {
     }),
   );
   runCli('import-ra-capture', capture);
+  const indexCapture = join(scratch, 'synthetic-ra-game-index.json');
+  await writeFile(
+    indexCapture,
+    JSON.stringify({
+      formatVersion: 1,
+      systemId: 7,
+      offset: 0,
+      requestedCount: 1,
+      receivedCount: 1,
+      statusCode: 200,
+      sourceUrl: 'https://retroachievements.org/API/API_GetGameList.php?i=7&h=1&o=0&c=1',
+      capturedAt: '2026-01-02T00:00:00Z',
+      response: [
+        {
+          ID: 910000002,
+          ConsoleID: 7,
+          Title: 'Synthetic index owner',
+          NumAchievements: 3,
+          DateModified: null,
+          ImageIcon: null,
+          Hashes: [raHash],
+        },
+      ],
+    }),
+  );
+  runCli('import-ra-game-index', indexCapture);
   await activeSession.$('button[aria-label="Close file details"]').click();
   await fileChoice.click();
   await raDetail.$('p=Listed as compatible').waitForDisplayed();
   assert.equal(await raDetail.$('strong').getText(), 'Synthetic cartridge listing');
+  await raDetail.$('p=Public listing page 910000001').waitForDisplayed();
+  await raDetail.$('p=Game index match for Synthetic index owner.').waitForDisplayed();
+  await raDetail.$('p=Indexed RetroAchievements game 910000002').waitForDisplayed();
+  const ownership = runCli('ra-game-ownership', firstEntry.id, '--system-id', '7');
+  assert(isRecord(ownership) && isRecord(ownership.ownership));
+  assert.equal(ownership.ownership.state, 'matched');
+  assert(isRecord(ownership.ownership.game));
+  assert.equal(ownership.ownership.game.gameId, 910000002);
   const listed = identity();
   assert(isRecord(listed) && listed.state === 'listed_compatible');
   assert.deepEqual(listed.observation, unknown.observation);
@@ -427,7 +461,13 @@ try {
       ['compact', 620, 540],
     ] as const) {
       await activeSession.setWindowSize(width, height);
-      await raDetail.scrollIntoView({ block: 'center' });
+      await activeSession.execute(
+        (section: unknown) => {
+          if (!(section instanceof HTMLElement)) throw new Error('File details were missing');
+          section.scrollIntoView({ block: 'center' });
+        },
+        await raDetail.getElement(),
+      );
       assert(
         await activeSession.execute(
           () => document.documentElement.scrollWidth <= window.innerWidth,
@@ -438,7 +478,9 @@ try {
     }
     await activeSession.setWindowSize(1360, 900);
   }
-  console.log('Native File details saved an official hash and rematched the imported listing.');
+  console.log(
+    'Native File details saved an official hash and displayed separate listing and game index results.',
+  );
 
   await activeSession.$('a=Recovery').click();
   await activeSession.$('h1=Workspace recovery').waitForDisplayed();

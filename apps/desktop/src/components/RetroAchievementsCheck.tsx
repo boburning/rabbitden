@@ -1,7 +1,7 @@
 import { Button } from '@/components/ui/button';
 import { IndeterminateProgress } from '@/components/ui/indeterminate-progress';
 import { useRef } from 'react';
-import type { RaHashStatus, RaIdentity } from '@rabbitden/contracts';
+import type { RaHashStatus, RaIdentity, RaOwnerState } from '@rabbitden/contracts';
 import { useRetroAchievementsCheck, type RetroAchievementsRequest } from '../lib/library-queries';
 import { errorMessage } from '../lib/errors';
 import { formatDate } from '../lib/format';
@@ -27,6 +27,20 @@ function savedStatus(identity: RaIdentity) {
   }
 }
 
+function ownerStatus(ownership: RaOwnerState | undefined) {
+  switch (ownership?.state) {
+    case 'matched':
+      return `Game index match for ${ownership.game.title}.`;
+    case 'multiple_games':
+      return 'Multiple owning games in the imported index.';
+    case 'unknown':
+      return 'No match in the imported game index.';
+    case 'hash_unavailable':
+    case undefined:
+      return null;
+  }
+}
+
 function probeStatus(result: RaHashStatus) {
   switch (result.state) {
     case 'unsupported_system':
@@ -46,31 +60,30 @@ function probeStatus(result: RaHashStatus) {
   }
 }
 
-export function RetroAchievementsCheck({
-  clientId,
-  service,
-  copyId,
-  available,
-}: RetroAchievementsRequest & { available: boolean }) {
+export function RetroAchievementsCheck(request: RetroAchievementsRequest) {
   const checkButton = useRef<HTMLButtonElement>(null);
-  const { saved, check, checking } = useRetroAchievementsCheck({ clientId, service, copyId });
+  const { saved, check, checking } = useRetroAchievementsCheck(request);
   const probeFailure =
     check.data && !check.data.identity ? probeStatus(check.data.probe.result) : null;
   const checkError = check.error ? errorMessage(check.error) : probeFailure;
-  const result = checkError || checking ? undefined : saved.data;
+  const staleSnapshot = saved.isError && saved.data?.ownership;
+  const data = checkError || checking || staleSnapshot ? undefined : saved.data;
+  const result = data?.identity;
+  const game = data?.ownership?.state === 'matched' ? data.ownership.game : undefined;
+  const indexStatus = ownerStatus(data?.ownership);
   const listing = result?.state === 'listed_compatible' ? result.listing : undefined;
   const status = checkError || (result ? savedStatus(result) : null);
 
   return (
     <div className="ra-file-check">
-      <p>Checks NES or Famicom cartridge images against imported listings.</p>
+      <p>Checks NES or Famicom cartridge images against imported RetroAchievements data.</p>
       <div className="ra-check-actions">
         <Button
           ref={checkButton}
           type="button"
           size="sm"
           variant="secondary"
-          disabled={!available || checking || saved.isPending}
+          disabled={!request.available || checking || saved.isPending}
           focusableWhenDisabled
           onClick={() => check.mutate()}
         >
@@ -98,21 +111,31 @@ export function RetroAchievementsCheck({
           <span>{checking ? 'Checking file…' : 'Opening saved check…'}</span>
         </div>
       )}
-      <p className="status-text" role="status">
-        {status}
-      </p>
-      {result?.state === 'unknown' && (
-        <p>
-          Import a listing with <code>raden import-ra-capture</code>.
-        </p>
-      )}
-      {listing && (
-        <div className="ra-source">
-          <strong>{listing.title}</strong>
-          <p>RetroAchievements page {listing.pageGameId}</p>
-          <p>Captured {formatDate(listing.capturedAt)}</p>
-        </div>
-      )}
+      <div className="ra-check-results" role="status">
+        {status && (
+          <div className="ra-source">
+            <p className="status-text">{status}</p>
+            {listing && (
+              <>
+                <strong>{listing.title}</strong>
+                <p>Public listing page {listing.pageGameId}</p>
+                <p>Captured {formatDate(listing.capturedAt)}</p>
+              </>
+            )}
+          </div>
+        )}
+        {indexStatus && (
+          <div className="ra-source">
+            <p className="status-text">{indexStatus}</p>
+            {game && (
+              <>
+                <p>Indexed RetroAchievements game {game.gameId}</p>
+                <p>Captured {formatDate(game.capturedAt)}</p>
+              </>
+            )}
+          </div>
+        )}
+      </div>
       {result?.observation && (
         <dl className="detail-facts">
           <div>

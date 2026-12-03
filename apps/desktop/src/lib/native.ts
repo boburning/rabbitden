@@ -106,7 +106,7 @@ export async function chooseFolder(title = 'Add a folder to RAbbitDen'): Promise
 
 export const retroAchievements = {
   read: async (copyId: string, systemId: number) =>
-    unwrapCommand(await commands.getRaIdentity(copyId, systemId)),
+    unwrapCommand(await commands.getRaGameOwnership(copyId, systemId)),
   check: async (copyId: string, systemId: number) =>
     unwrapCommand(await commands.identifyRaCopy(copyId, systemId)),
 };

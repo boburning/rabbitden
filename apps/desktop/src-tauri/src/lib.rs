@@ -1,7 +1,7 @@
 use rabbitden_core::{
     Capabilities, Channel, ErrorCode, Library, LibraryLocation, LibraryOverview, LibraryPage,
-    LibraryPageRequest, PortableBinding, PortableCopyPage, PortableLibrary, RaIdentification,
-    RaIdentity, ScanActivity, ScanIssuePage, ScanIssuePageRequest, ScanJob, ScanJobPage,
+    LibraryPageRequest, PortableBinding, PortableCopyPage, PortableLibrary, RaGameOwnership,
+    RaIdentification, ScanActivity, ScanIssuePage, ScanIssuePageRequest, ScanJob, ScanJobPage,
     ScanJobPageRequest, ScanReport, ScanUpdate, WorkspaceBackup, WorkspaceReplacementReceipt,
     WorkspaceReplacementReview, WorkspaceRestorePlan, WorkspaceRestoreTarget,
     backup_restore_destination, capabilities, inspect_portable_copies, inspect_portable_library,
@@ -127,15 +127,15 @@ async fn get_library_page(
 
 #[tauri::command]
 #[specta::specta]
-async fn get_ra_identity(
+async fn get_ra_game_ownership(
     copy_id: String,
     system_id: u32,
     state: State<'_, AppState>,
-) -> Result<RaIdentity, CommandError> {
+) -> Result<RaGameOwnership, CommandError> {
     state
         .library()
         .await?
-        .ra_identity(&copy_id, system_id)
+        .ra_game_ownership(&copy_id, system_id)
         .await
         .map_err(CommandError::inventory)
 }
@@ -442,7 +442,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
         .commands(tauri_specta::collect_commands![
             get_library_overview,
             get_library_page,
-            get_ra_identity,
+            get_ra_game_ownership,
             identify_ra_copy,
             scan_library,
             refresh_root,
