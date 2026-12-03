@@ -1,8 +1,17 @@
 {
   "files": [],
   "references": [
-    { "path": "./apps/desktop/tsconfig.json" },
-    { "path": "./apps/desktop/tsconfig.stories.json" },
-    { "path": "./apps/desktop/tsconfig.node.json" }
+    {
+      "path": "./apps/desktop/tsconfig.json"
+    },
+    {
+      "path": "./apps/desktop/tsconfig.stories.json"
+    },
+    {
+      "path": "./apps/desktop/tsconfig.node.json"
+    },
+    {
+      "path": "./scripts/tsconfig.json"
+    }
   ]
 }

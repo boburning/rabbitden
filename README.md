@@ -81,11 +81,13 @@ The native desktop shell and browser preview have deliberately different capabil
 ## Verify changes
 
 ```sh
+npm ci
+npm ci --prefix tooling/native-smoke --ignore-scripts
 npm run db:provision
 npm run check
 ```
 
-The portable check entry point runs Rust formatting, SQLx schema/offline-metadata consistency, meaningful core/CLI tests, Clippy, generated domain contracts, frontend formatting/type-aware lint/types, application-contract tests, unused-code checks, architecture boundaries, a production build, and maintained documentation links. Run `db:provision` once after cloning and again when the reviewed SQLx tool record changes. Storybook browser tests, dependency policy, native builds, and device sessions have separate commands and evidence in the [development guide](docs/DEVELOPMENT.md) and current status. Core/CLI checks do not require desktop WebKitGTK dependencies.
+The portable check entry point runs strict Node-tooling checks and behavior tests, Rust formatting, SQLx schema/offline-metadata consistency, meaningful core/CLI tests, Clippy, generated domain contracts, frontend formatting/type-aware lint/types, application-contract tests, unused-code checks, architecture boundaries, a production build, and maintained documentation links. The separate native-smoke npm install supplies types for its script; type checking does not launch a native window or require GUI prerequisites. Run `db:provision` once after cloning and again when the reviewed SQLx tool record changes. Storybook browser tests, dependency policy, native builds, and device sessions have separate commands and evidence in the [development guide](docs/DEVELOPMENT.md) and current status. Core/CLI checks do not require desktop WebKitGTK dependencies.
 
 ## Repository boundaries
 
