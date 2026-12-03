@@ -28,22 +28,11 @@ pub(crate) struct ScanCollection {
 }
 
 pub(crate) fn open_root_directory(path: &Path) -> io::Result<Handle> {
-    let metadata = fs::symlink_metadata(path)?;
-    if !metadata.is_dir() {
+    let file = open_no_follow(path)?;
+    if !file.metadata()?.is_dir() {
         return Err(io::Error::other("The scan root is no longer a directory"));
     }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        if metadata.file_attributes() & 0x0000_0400 != 0 {
-            return Err(io::Error::other("The scan root is a reparse point"));
-        }
-    }
-    let handle = Handle::from_path(path)?;
-    if !handle.as_file().metadata()?.is_dir() {
-        return Err(io::Error::other("The scan root is no longer a directory"));
-    }
-    Ok(handle)
+    Handle::from_file(file)
 }
 
 pub(crate) fn collect(
@@ -254,8 +243,10 @@ fn open_no_follow(path: &Path) -> io::Result<File> {
     #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt;
-        // OPEN_REPARSE_POINT makes an encountered symlink a handle to the link.
-        options.custom_flags(0x0020_0000);
+        // Open directories too, and obtain the link itself for reparse points.
+        const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+        const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+        options.custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT);
     }
     let file = options.open(path)?;
     #[cfg(windows)]
@@ -289,6 +280,19 @@ mod tests {
         let normal_scan = collect(&root, &database, None).unwrap();
         assert!(normal_scan.files.is_empty());
         assert_eq!(normal_scan.issues[0].code, "root_not_directory");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_root_symlink_to_the_selected_directory_is_not_followed() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("selected");
+        let moved = temp.path().join("moved");
+        fs::create_dir(&root).unwrap();
+        let selected = open_root_directory(&root).unwrap();
+        fs::rename(&root, &moved).unwrap();
+        std::os::unix::fs::symlink(&moved, &root).unwrap();
+        assert!(verify_root(&root, Some(&selected)).is_err());
     }
 
     #[test]
