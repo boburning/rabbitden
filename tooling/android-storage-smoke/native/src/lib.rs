@@ -3,15 +3,128 @@
 
 use jni::{
     JNIEnv,
-    objects::{JObject, JString},
-    sys::{jint, jlong, jstring},
+    objects::{JObject, JString, JValue},
+    sys::{jboolean, jint, jlong, jstring},
 };
-use rabbitden_core::fingerprint::{LocalFingerprint, fingerprint_copy, fingerprint_reader};
+use rabbitden_core::{
+    fingerprint::{LocalFingerprint, fingerprint_copy, fingerprint_reader},
+    storage::EntryKind,
+};
 use std::{
     fs::File,
     os::{fd::BorrowedFd, unix::fs::MetadataExt},
     ptr,
 };
+
+/// Select a unique child from the provider cursor. Keep document IDs opaque.
+///
+/// # Safety
+/// The JVM must supply valid JNI arguments and keep the cursor open for this call.
+#[allow(
+    unsafe_code,
+    reason = "JNI symbol export for the private provider cursor"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_io_github_boburning_rabbitden_storagesmoke_StorageSmokeActivity_findDocument(
+    mut env: JNIEnv<'_>,
+    _activity: JObject<'_>,
+    cursor: JObject<'_>,
+    display_name: JString<'_>,
+    directory_mime: JString<'_>,
+    directory: jboolean,
+    unavailable_flags: jint,
+) -> jstring {
+    let requested = if directory == 0 {
+        EntryKind::ByteFile
+    } else {
+        EntryKind::Directory
+    };
+    select_document(
+        &mut env,
+        &cursor,
+        &display_name,
+        &directory_mime,
+        requested,
+        unavailable_flags,
+    )
+    .ok()
+    .flatten()
+    .map_or(ptr::null_mut(), JString::into_raw)
+}
+
+fn select_document<'local>(
+    env: &mut JNIEnv<'local>,
+    cursor: &JObject<'_>,
+    expected_name: &JString<'_>,
+    directory_mime: &JString<'_>,
+    requested: EntryKind,
+    unavailable_flags: jint,
+) -> jni::errors::Result<Option<JString<'local>>> {
+    let mut selected = None;
+    while env.call_method(cursor, "moveToNext", "()Z", &[])?.z()? {
+        let name = cursor_string(env, cursor, 1)?;
+        let name = env.auto_local(name);
+        if name.as_raw().is_null()
+            || !env
+                .call_method(
+                    expected_name,
+                    "equals",
+                    "(Ljava/lang/Object;)Z",
+                    &[JValue::Object(&name)],
+                )?
+                .z()?
+        {
+            continue;
+        }
+        let mime = cursor_string(env, cursor, 2)?;
+        let mime = env.auto_local(mime);
+        let flags = env
+            .call_method(cursor, "getInt", "(I)I", &[JValue::Int(3)])?
+            .i()?;
+        let kind = if mime.as_raw().is_null() || flags & unavailable_flags != 0 {
+            EntryKind::Other
+        } else if env
+            .call_method(
+                directory_mime,
+                "equals",
+                "(Ljava/lang/Object;)Z",
+                &[JValue::Object(&mime)],
+            )?
+            .z()?
+        {
+            EntryKind::Directory
+        } else {
+            EntryKind::ByteFile
+        };
+        if kind != requested {
+            continue;
+        }
+        let id = JString::from(cursor_string(env, cursor, 0)?);
+        if selected.is_some()
+            || id.as_raw().is_null()
+            || env.call_method(&id, "isEmpty", "()Z", &[])?.z()?
+        {
+            return Ok(None);
+        }
+        // Return the provider's Java String without decoding or normalizing it.
+        selected = Some(id);
+    }
+    Ok(selected)
+}
+
+fn cursor_string<'local>(
+    env: &mut JNIEnv<'local>,
+    cursor: &JObject<'_>,
+    column: jint,
+) -> jni::errors::Result<JObject<'local>> {
+    env.call_method(
+        cursor,
+        "getString",
+        "(I)Ljava/lang/String;",
+        &[JValue::Int(column)],
+    )?
+    .l()
+}
 
 /// Reads a document while the smoke Activity keeps its descriptor open.
 ///
