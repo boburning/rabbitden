@@ -10,7 +10,7 @@
   --color-card-foreground: var(--text);
   --color-popover: var(--surface);
   --color-popover-foreground: var(--text);
-  --color-primary: var(--gold);
+  --color-primary: var(--primary);
   --color-primary-foreground: var(--action-ink);
   --color-secondary: var(--surface);
   --color-secondary-foreground: var(--text);
@@ -21,7 +21,7 @@
   --color-destructive: var(--red);
   --color-border: var(--line);
   --color-input: var(--input-line);
-  --color-ring: var(--gold);
+  --color-ring: var(--focus);
   --font-sans: var(--font-ui);
   --radius-lg: 8px;
   --radius-md: 6px;
@@ -34,7 +34,6 @@
 html {
   min-width: 320px;
   background: var(--bg);
-  color-scheme: dark;
 }
 body {
   margin: 0;
@@ -69,19 +68,19 @@ input:focus-visible,
 select:focus-visible,
 a:focus-visible,
 summary:focus-visible {
-  outline: 2px solid var(--gold);
-  outline-offset: 4px;
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
 }
 button,
 a {
   touch-action: manipulation;
 }
 ::selection {
-  background: var(--gold);
-  color: var(--action-ink);
+  background: var(--selected);
+  color: var(--selected-text);
 }
 input {
-  caret-color: var(--gold);
+  caret-color: var(--focus);
 }
 input::placeholder {
   color: var(--muted);
@@ -107,6 +106,7 @@ h3 {
   text-wrap: balance;
 }
 a {
+  color: var(--blue);
   text-underline-offset: 0.2em;
 }
 .nav-item,
@@ -135,7 +135,8 @@ button {
   top: -80px;
   padding: 10px 16px;
   color: var(--action-ink);
-  background: var(--gold);
+  background: var(--primary);
+  border: 1px solid var(--primary-line);
   border-radius: 8px;
 }
 .skip-link:focus {
@@ -297,9 +298,10 @@ button {
   font-weight: 550;
 }
 .nav-item.active {
-  background: var(--gold-dim);
-  border-color: var(--gold-line);
-  color: var(--gold);
+  background: var(--selected);
+  border-color: var(--selected-line);
+  color: var(--selected-text);
+  font-weight: 650;
 }
 .nav-item:hover:not(.active),
 .folder-nav-item:hover {
@@ -341,7 +343,7 @@ button {
   width: 100%;
   min-height: 39px;
   padding: 8px 12px;
-  border: 0;
+  border: 1px solid transparent;
   border-radius: 6px;
   background: transparent;
   text-align: left;
@@ -359,8 +361,10 @@ button {
   font-variant-numeric: tabular-nums;
 }
 .folder-nav-item.active {
-  background: var(--surface);
-  color: var(--text);
+  background: var(--selected);
+  border-color: var(--selected-line);
+  color: var(--selected-text);
+  font-weight: 650;
 }
 .sidebar-bottom {
   margin-top: auto;
@@ -481,6 +485,11 @@ button {
   background: var(--blue-dim);
   border-bottom-color: var(--blue-line);
   color: var(--blue-text);
+}
+.preview-banner.showing-samples button,
+.inventory-notice a {
+  color: var(--blue-text);
+  text-decoration: underline;
 }
 .main-content {
   padding: 32px 34px 48px;
@@ -697,15 +706,21 @@ button {
 }
 .button.primary {
   color: var(--action-ink);
-  background: var(--gold);
+  background: var(--primary);
+  border-color: var(--primary-line);
 }
 .button.primary:hover:not(:disabled) {
   background: var(--action-hover);
+  color: var(--action-hover-ink);
+}
+.button.primary:active:not(:disabled) {
+  background: var(--action-pressed);
+  color: var(--action-pressed-ink);
 }
 .button.secondary {
   background: var(--surface);
   color: var(--text);
-  border-color: var(--line);
+  border-color: var(--input-line);
 }
 .button.secondary:hover:not(:disabled) {
   background: var(--surface-hover);
@@ -897,8 +912,8 @@ button {
   color: var(--muted);
 }
 .search-field:focus-within {
-  outline: 2px solid var(--gold);
-  outline-offset: 2px;
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
 }
 .search-field input {
   padding: 9px 0;
@@ -1001,8 +1016,8 @@ input[type='search']::-webkit-search-cancel-button {
 .file-table-wrap:focus-visible,
 .scan-issue-list:focus-visible,
 .scan-issue-details:focus-visible {
-  outline: 2px solid var(--gold);
-  outline-offset: 4px;
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
   border-radius: 4px;
 }
 .file-table {
@@ -1065,6 +1080,17 @@ input[type='search']::-webkit-search-cancel-button {
 }
 .file-table tbody tr.selected {
   background: var(--selected);
+  color: var(--selected-text);
+}
+.file-table tbody tr.selected td {
+  border-bottom-color: var(--selected-line);
+}
+.file-table tbody tr.selected a {
+  color: var(--selected-link);
+  text-decoration: underline;
+}
+.file-table tbody tr.selected .file-label strong {
+  font-weight: 700;
 }
 .file-choice {
   display: flex;
@@ -1078,6 +1104,10 @@ input[type='search']::-webkit-search-cancel-button {
 }
 .file-choice:focus-visible {
   outline-offset: -4px;
+}
+.selected button:focus-visible,
+.selected a:focus-visible {
+  outline-color: var(--focus-on-selected);
 }
 .file-symbol {
   color: var(--gold);
@@ -1371,7 +1401,7 @@ input[type='search']::-webkit-search-cancel-button {
   gap: 8px 18px;
 }
 .incomplete-scan-link {
-  color: var(--gold);
+  color: var(--blue);
 }
 .folder-activity-list {
   border-top: 1px solid var(--line);
@@ -1501,7 +1531,7 @@ input[type='search']::-webkit-search-cancel-button {
 }
 .warning-message {
   background: var(--gold-dim);
-  color: var(--gold);
+  color: var(--warning);
 }
 .success-message {
   background: var(--green-dim);
@@ -2102,8 +2132,26 @@ input[type='search']::-webkit-search-cancel-button {
   }
 }
 @media (forced-colors: active) {
+  ::selection {
+    background: Highlight;
+    color: HighlightText;
+  }
+  .file-table tbody tr.selected {
+    --text: HighlightText;
+    --muted: HighlightText;
+    --gold: HighlightText;
+    --green: HighlightText;
+    --red: HighlightText;
+  }
+  .file-table tbody tr.selected .icon-button:hover {
+    background: Highlight;
+  }
+  * {
+    scrollbar-color: auto;
+  }
   .loading-spinner {
     border-color: CanvasText;
     border-top-color: Highlight;
+    border-bottom-color: Highlight;
   }
 }

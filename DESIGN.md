@@ -1,34 +1,39 @@
 ---
 name: RAbbitDen
-description: A charcoal desktop workspace inherited from the approved RetroAchievements Hub prototype.
+description: A gold and blue workspace with charcoal and warm neutral themes inherited from the approved RetroAchievements Hub prototype.
 colors:
-  bg: "#17191b"
-  sidebar: "#131517"
-  surface: "#202224"
-  surface-raised: "#272a2c"
-  surface-hover: "#2d3032"
-  line: "#35383a"
-  text: "#f1f0e8"
-  muted: "#a4a6a8"
-  gold: "#e9bd54"
-  gold-dim: "#362e1d"
-  gold-line: "#65542c"
-  green: "#8dc99b"
-  green-dim: "#25352a"
-  blue: "#78b5f2"
-  blue-dim: "#223142"
-  blue-line: "#364b61"
-  blue-text: "#c0d4e9"
-  blue-muted: "#aac1d8"
-  red: "#e79a92"
-  red-dim: "#3c2b29"
-  action-ink: "#211c10"
-  action-hover: "#f4ce70"
-  input-bg: "#181b1d"
-  input-line: "#4a5055"
-  selected: "#25303a"
-  scroll-thumb: "#756b53"
-  scrim: "rgba(0, 0, 0, .65)"
+  bg: "light-dark(#f7f5ef, #1a1a1a)"
+  sidebar: "var(--bg)"
+  surface: "light-dark(#fffcf5, #232323)"
+  surface-raised: "light-dark(#edeae2, #2a2a2a)"
+  surface-hover: "var(--surface-raised)"
+  line: "light-dark(#d2cfc6, #414141)"
+  text: "light-dark(#242424, #eeeae2)"
+  muted: "light-dark(#62646b, #a7a9b0)"
+  gold: "light-dark(#806000, #f5c542)"
+  gold-dim: "light-dark(#fff0c2, #332b18)"
+  gold-line: "var(--gold)"
+  primary: "#f5c542"
+  primary-line: "light-dark(#806000, #f5c542)"
+  green: "light-dark(#236b45, #76c99a)"
+  green-dim: "var(--surface)"
+  blue: "light-dark(#1767b0, #2c97fa)"
+  focus: "var(--blue)"
+  blue-dim: "var(--selected)"
+  blue-line: "var(--selected-line)"
+  blue-text: "var(--selected-text)"
+  blue-muted: "var(--selected-text)"
+  red: "light-dark(#ab3438, #f17878)"
+  warning: "light-dark(#8a490d, #f0a35e)"
+  red-dim: "var(--surface)"
+  action-ink: "#1a1a1a"
+  action-hover: "#ffd66b"
+  action-pressed: "#cc9900"
+  input-bg: "var(--surface)"
+  input-line: "light-dark(#807d76, #7b7e86)"
+  selected: "light-dark(#dfedfc, #1b344b)"
+  scroll-thumb: "var(--input-line)"
+  scrim: "rgba(0, 0, 0, 0.65)"
 typography:
   ui:
     fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif'
@@ -57,6 +62,7 @@ typography:
   data:
     fontFamily: "ui-monospace, SFMono-Regular, Consolas, monospace"
 rounded:
+  small: "4px"
   compact: "6px"
   control: "8px"
   surface: "12px"
@@ -79,13 +85,46 @@ The source of implemented tokens is `apps/desktop/src/tokens.css`. This file rec
 
 ## Visual principles
 
-- Gold identifies the principal action, selected navigation, and keyboard focus. Keep it concentrated.
+- Gold identifies the principal action, brand and achievement emphasis. Blue identifies links, selection and keyboard focus. Keep both accents concentrated in these roles.
 - Blue carries information and compatibility that is not yet known. Green means a successful operation or file presence, never inferred RA compatibility.
 - Write statuses in text. “Present” and “Missing” describe local inventory; “Compatibility not checked” describes official identification.
 - Use restrained borders and charcoal surface changes to organize work. Do not build a dashboard of empty numerical cards.
 - The rabbit identity belongs in the small, legible mark and wordmark. Ordinary tasks retain ordinary names: Library, Add folder, Search files, File details.
 - Use the platform system sans for application controls. Reserve monospace for paths, fingerprints, and CLI commands.
 - User files provide the eventual visual content. The bootstrap neither downloads game artwork nor invents artwork or progress to imply an identified game.
+
+## Final palette — 2026-12-03
+
+The reviewed palette is implemented in `apps/desktop/src/tokens.css`; shared controls, native form surfaces and browser chrome follow the system appearance preference through `color-scheme: light dark`. There is no separate JavaScript theme store or new settings control. The CSS color form of `light-dark()` is Baseline Widely Available; native-engine release qualification remains separate.
+
+| Role | Light | Dark |
+| --- | --- | --- |
+| Canvas | `#F7F5EF` | `#1A1A1A` |
+| Surface / raised surface | `#FFFCF5` / `#EDEAE2` | `#232323` / `#2A2A2A` |
+| Primary / secondary text | `#242424` / `#62646B` | `#EEEAE2` / `#A7A9B0` |
+| Decorative divider / necessary control boundary | `#D2CFC6` / `#807D76` | `#414141` / `#7B7E86` |
+| Primary fill / hover / pressed | `#F5C542` / `#FFD66B` / `#CC9900` | Same |
+| Text on every primary fill | `#1A1A1A` | Same |
+| Gold foreground / tinted surface | `#806000` / `#FFF0C2` | `#F5C542` / `#332B18` |
+| Link / focus | `#1767B0` | `#2C97FA` |
+| Selected surface | `#DFEDFC` | `#1B344B` |
+| Success / attention / error foreground | `#236B45` / `#8A490D` / `#AB3438` | `#76C99A` / `#F0A35E` / `#F17878` |
+
+Bright gold is a fill, while `--gold` is a theme-specific foreground. Light-theme primary controls use the darker gold boundary. Keep the blue focus outline separated from a gold fill by the surrounding surface. Use strong control borders for inputs and secondary buttons; the quieter divider is only for structural separation.
+
+Selected surfaces use neutral text and neutral underlined links. Dark source blue on the selected blue surface is only 4.22:1, so it is reserved there for icons or outlines. Information panels use the selected surface with explicit neutral text; status foregrounds remain on neutral surfaces, with attention text on the gold tint. Selected navigation and rows also gain a real border and heavier text, and status labels remain written out.
+
+Windows High Contrast uses system colors, including paired `Highlight`/`HighlightText` selection and primary interaction states. Focus inside a selected row uses `HighlightText`. Application colors never disable the browser's forced-color adjustment. Success/error panels use the neutral surface so the foreground status tokens keep their measured contrast in both themes.
+
+### Palette references
+
+Reviewed 2026-12-03. The adapted palette retains RetroAchievements' source charcoal surfaces, `#CC9900` gold and `#2C97FA` blue; `#F5C542` and the additional semantic values are RAbbitDen choices, not an official RetroAchievements brand specification.
+
+- [RetroAchievements source theme](https://github.com/RetroAchievements/RAWeb/blob/master/resources/css/theme.css).
+- [WCAG 2.2 text contrast](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html), [non-text contrast](https://www.w3.org/WAI/WCAG22/Understanding/non-text-contrast.html), and [use of color](https://www.w3.org/WAI/WCAG22/Understanding/use-of-color.html).
+- [MDN colors and luminance](https://developer.mozilla.org/en-US/docs/Web/Accessibility/Guides/Colors_and_Luminance), [OKLCH](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Values/color_value/oklch), and [light-dark()](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Values/color_value/light-dark).
+- [Material accessible color roles](https://developer.android.com/codelabs/m3-design-theming), [Adobe color wheel](https://www.adobe.com/express/learn/blog/color-wheel-explained), and [Adobe color contrast](https://www.adobe.com/uk/creativecloud/design/discover/color-contrast.html).
+- [Chrome Modern Web Guidance](https://developer.chrome.com/docs/modern-web-guidance), retrieved with the repository's pinned `guidance:search` and `guidance:read` commands for `color` and `dark-mode`.
 
 ## First Library surface
 
@@ -115,7 +154,7 @@ The desktop opens at 1360 × 900. The window can shrink past the compact breakpo
 
 ## Accessibility and motion
 
-All actions use semantic buttons or links. Every input has a programmatic label, focus is gold with an offset, error/scan feedback has live semantics, and source paths/fingerprints wrap. User selection, scrollbar colors, caret, and tabular numerals inherit the palette. Reduced-motion settings disable drawer movement, scrim fades, and spinner rotation. Control color transitions still communicate state, and the busy indicator retains its label. No entrance motion hides content.
+All actions use semantic buttons or links. Every input has a programmatic label, focus is blue with a 3px surface gap, error/scan feedback has live semantics, and source paths/fingerprints wrap. User selection, scrollbar colors, caret, and tabular numerals inherit the palette. Reduced-motion settings disable drawer movement, scrim fades, and spinner rotation. Control color transitions still communicate state, and the busy indicator retains its label. No entrance motion hides content.
 
 ## Verification boundary
 
