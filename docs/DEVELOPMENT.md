@@ -251,6 +251,12 @@ Each capture takes up to 50 game rows and 256 KiB. The cache accepts system page
 
 One game capture is limited to 1,024 records and 256 KiB. A newer complete response replaces the earlier file list. An empty successful response records an empty list. Invalid, older, or conflicting captures leave the last usable list intact. The import never reads a game file or downloads a patch. Full workspace backups retain the captures.
 
+### Store a RetroAchievements Web API key locally
+
+Use `raden ra-credentials store-key` and paste the key at the hidden prompt. `raden ra-credentials status` reports whether a key is stored, and `raden ra-credentials remove-key` removes it. For automation, pass one key through a private pipe to `store-key --stdin`. The command takes no key argument and prints only storage state. It makes no request to RetroAchievements.
+
+The stable and preview channels have separate credential slots. An explicit workspace uses its own slot. Create the workspace directory before selecting it with `--data-dir`. The credential lives in the OS store, outside SQLite, workspace archives, and portable exports. Enter it again on a new device. If the store is unavailable, the signed-out library and recovery commands remain usable. Store status alone does not establish that a key is valid or that an account is signed in.
+
 ### Local workspace backup
 
 In the desktop application, open **Recovery** and select **Save backup**. To restore, choose a backup and an unused folder or channel. Select **Review restore** to check the contents and destination. If the review is ready, select **Restore workspace**. The desktop and RADen use the same backup checks. The desktop uses the system file and folder pickers.

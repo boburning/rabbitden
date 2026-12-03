@@ -18,6 +18,7 @@ use std::{
     process::ExitCode,
 };
 
+mod credentials;
 mod watch;
 
 #[derive(Parser)]
@@ -119,6 +120,11 @@ enum Command {
     ImportRaCapture { capture: PathBuf },
     /// Import one bounded captured RetroAchievements system game-index page.
     ImportRaGameIndex { capture: PathBuf },
+    /// Manage a RetroAchievements Web API key in device-local credential storage.
+    RaCredentials {
+        #[command(subcommand)]
+        command: credentials::Command,
+    },
     /// Import one captured RetroAchievements Supported Game Files response.
     ImportRaSupportedFiles { capture: PathBuf },
     /// Read a game's supported hashes, labels, and declared patch references.
@@ -364,6 +370,20 @@ pub fn main_entry() -> ExitCode {
 
 async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
     match &args.command {
+        Command::RaCredentials { command } => {
+            let location = match (&args.data_dir, args.channel) {
+                (Some(_), Some(_)) => {
+                    return Err(Error::InvalidCredentialInput(
+                        "Choose a channel or an explicit workspace directory for the credential",
+                    ));
+                }
+                (Some(path), None) => LibraryLocation::Explicit(path.join("library.sqlite3")),
+                (None, channel) => {
+                    LibraryLocation::Channel(channel.map_or(Channel::Stable, Channel::from))
+                }
+            };
+            return credentials::run(command, &location, args.json).await;
+        }
         Command::InspectBackup { path } => {
             return backup_output(&inspect_workspace_backup(path).await?, args.json);
         }
@@ -882,7 +902,8 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Command::Diagnostics { .. } => unreachable!(
             "diagnostics can read an existing workspace without opening it for updates"
         ),
-        Command::InspectBackup { .. }
+        Command::RaCredentials { .. }
+        | Command::InspectBackup { .. }
         | Command::InspectLibraryExport { .. }
         | Command::PreviewRestore { .. }
         | Command::RestoreWorkspace { .. }
