@@ -2,32 +2,56 @@
 package io.github.boburning.rabbitden.storagesmoke
 
 import android.app.Activity
+import android.content.ContentResolver
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
+import android.util.AtomicFile
 import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import java.io.File
+import java.io.FileNotFoundException
 import java.util.concurrent.Executors
+import org.json.JSONObject
 
 private const val REQUEST_TREE = 1
+private const val REQUEST_COPY = 2
 private const val READ = Intent.FLAG_GRANT_READ_URI_PERMISSION
+private const val WRITE = Intent.FLAG_GRANT_WRITE_URI_PERMISSION
 private const val FIXTURE_NAME = "fixture.txt"
+private const val COPY_NAME = "rabbitden-verified-copy.txt"
 private const val FIXTURE_AUTHORITY = "com.android.externalstorage.documents"
 private const val FIXTURE_TREE = "primary:Documents/RabbitDenFeasibility"
+private const val OUTPUT_TREE = "primary:Documents/RabbitDenOutputFeasibility"
 
 class StorageSmokeActivity : Activity() {
     private lateinit var status: TextView
-    private val state by lazy { getSharedPreferences("storage_smoke", MODE_PRIVATE) }
-    private val reader = Executors.newSingleThreadExecutor()
+    private lateinit var choose: Button
+    private lateinit var saveCopy: Button
+    private lateinit var release: Button
+    private val app by lazy { applicationContext }
+    private val resolver: ContentResolver get() = app.contentResolver
+    private val state by lazy { app.getSharedPreferences("storage_smoke", MODE_PRIVATE) }
+    private val copyReceipt by lazy { AtomicFile(File(app.filesDir, "verified-copy.json")) }
     private var readGeneration = 0
+    private var source: ReviewedSource? = null
+    private var pendingCopy: ReviewedSource? = null
+    private var copying = false
 
     private external fun fingerprint(descriptor: Int): String?
+    private external fun copyBytes(source: Int, output: Int): String?
+
+    private data class ReviewedSource(val uri: Uri, val fingerprint: String)
+    private data class SavedCopy(val tree: Uri, val document: Uri, val fingerprint: String)
 
     private companion object {
+        val storage = Executors.newSingleThreadExecutor()
+
         init {
             System.loadLibrary("rabbitden_storage_smoke")
         }
@@ -35,16 +59,27 @@ class StorageSmokeActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val pendingUri = savedInstanceState?.getString("pendingCopyUri")
+        val pendingFingerprint = savedInstanceState?.getString("pendingCopyFingerprint")
+        if (pendingUri != null && pendingFingerprint != null) {
+            pendingCopy = ReviewedSource(Uri.parse(pendingUri), pendingFingerprint)
+        }
         status = TextView(this).apply {
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
-        val choose = Button(this).apply {
+        choose = Button(this).apply {
             text = "Choose folder"
             isAllCaps = false
             isFocusableInTouchMode = true
             setOnClickListener { chooseFolder() }
         }
-        val release = Button(this).apply {
+        saveCopy = Button(this).apply {
+            text = "Save a copy"
+            isAllCaps = false
+            isEnabled = false
+            setOnClickListener { chooseCopy() }
+        }
+        release = Button(this).apply {
             text = "Release access"
             isAllCaps = false
             setOnClickListener { releaseAccess() }
@@ -53,6 +88,7 @@ class StorageSmokeActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             setPadding(0, 96, 0, 0)
             addView(choose)
+            addView(saveCopy)
             addView(release)
             addView(status)
         })
@@ -60,9 +96,12 @@ class StorageSmokeActivity : Activity() {
         showStoredAccess()
     }
 
-    override fun onDestroy() {
-        reader.shutdownNow()
-        super.onDestroy()
+    override fun onSaveInstanceState(outState: Bundle) {
+        pendingCopy?.let {
+            outState.putString("pendingCopyUri", it.uri.toString())
+            outState.putString("pendingCopyFingerprint", it.fingerprint)
+        }
+        super.onSaveInstanceState(outState)
     }
 
     @Suppress("DEPRECATION")
@@ -77,9 +116,35 @@ class StorageSmokeActivity : Activity() {
         }, REQUEST_TREE)
     }
 
+    @Suppress("DEPRECATION")
+    private fun chooseCopy() {
+        val selected = source ?: return
+        if (copying || pendingCopy != null) return
+        pendingCopy = selected
+        val initial = DocumentsContract.buildDocumentUri(FIXTURE_AUTHORITY, OUTPUT_TREE)
+        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(READ or WRITE or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+            putExtra(DocumentsContract.EXTRA_INITIAL_URI, initial)
+        }, REQUEST_COPY)
+    }
+
     @Deprecated("Only this standalone Activity uses the platform callback.")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_COPY) {
+            val selected = pendingCopy
+            pendingCopy = null
+            val destination = data?.data
+            if (resultCode != RESULT_OK || destination == null) {
+                readGeneration += 1
+                source = selected ?: source
+                updateControls()
+                status.text = "Copy picker canceled"
+            } else {
+                saveResult(selected, destination, data.flags)
+            }
+            return
+        }
         if (requestCode != REQUEST_TREE) return
         val tree = data?.data
         if (resultCode != RESULT_OK || tree == null) {
@@ -95,7 +160,7 @@ class StorageSmokeActivity : Activity() {
             return
         }
         try {
-            contentResolver.takePersistableUriPermission(tree, READ)
+            resolver.takePersistableUriPermission(tree, READ)
         } catch (_: SecurityException) {
             status.text = "Read access could not be retained"
             return
@@ -106,36 +171,159 @@ class StorageSmokeActivity : Activity() {
 
     private fun releaseAccess() {
         val tree = state.getString("tree", null)?.let(Uri::parse) ?: return
-        contentResolver.releasePersistableUriPermission(tree, READ)
-        showStoredAccess()
+        storage.execute {
+            if (hasReadGrant(tree)) resolver.releasePersistableUriPermission(tree, READ)
+            runOnUiThread { if (!isDestroyed) showStoredAccess() }
+        }
     }
 
     private fun showStoredAccess() {
         val generation = ++readGeneration
+        source = null
+        updateControls()
         val tree = state.getString("tree", null)?.let(Uri::parse)
         if (tree == null) {
             status.text = "No selected folder"
             return
         }
-        if (contentResolver.persistedUriPermissions.none { it.uri == tree && it.isReadPermission }) {
-            status.text = "Retained read access unavailable"
-            return
-        }
-        reader.execute {
-            val result = runCatching { readFixture(tree) }.getOrNull()
+        storage.execute {
+            val hasSource = hasReadGrant(tree)
+            val result = runCatching {
+                if (!hasSource) null else fixtureDocument(tree)?.let { uri ->
+                    fingerprintDocument(uri)?.let { ReviewedSource(uri, it) }
+                }
+            }.getOrNull()
+            val prior = runCatching { readCopy() }
+            val saved = prior.getOrNull()
+            val copyFingerprint = if (saved != null) runCatching {
+                if (!hasReadGrant(saved.tree)) null
+                else fingerprintDocument(saved.document)?.takeIf { it == saved.fingerprint }
+            }.getOrNull() else null
             runOnUiThread {
                 if (!isDestroyed && generation == readGeneration) {
-                    status.text = if (result == null) "Fixture could not be read" else "Read through Rust: $result"
+                    source = result
+                    updateControls()
+                    status.text = when {
+                        !hasSource -> "Retained read access unavailable"
+                        result == null -> "Fixture could not be read"
+                        copyFingerprint != null -> "Reopened verified copy: $copyFingerprint"
+                        saved != null || prior.isFailure -> "Saved copy could not be verified"
+                        else -> "Read through Rust: ${result.fingerprint}"
+                    }
                 }
             }
         }
     }
 
-    private fun readFixture(tree: Uri): String? {
+    private fun updateControls() {
+        choose.isEnabled = !copying
+        release.isEnabled = !copying
+        saveCopy.isEnabled = source != null && !copying
+    }
+
+    private fun saveResult(selected: ReviewedSource?, tree: Uri, flags: Int) {
+        if (selected == null || tree.authority != FIXTURE_AUTHORITY ||
+            !DocumentsContract.isTreeUri(tree) ||
+            DocumentsContract.getTreeDocumentId(tree) != OUTPUT_TREE ||
+            (flags and (READ or WRITE)) != (READ or WRITE)
+        ) {
+            status.text = "Choose the separate output folder"
+            return
+        }
+        readGeneration += 1
+        copying = true
+        updateControls()
+        storage.execute {
+            val copied = runCatching { copyVerified(selected, tree) }.getOrDefault(false)
+            runOnUiThread {
+                if (!isDestroyed) {
+                    copying = false
+                    source = selected
+                    updateControls()
+                    status.text = if (copied) "Verified copy: ${selected.fingerprint}"
+                        else "Copy could not be verified. Check the destination."
+                }
+            }
+        }
+    }
+
+    private fun copyVerified(source: ReviewedSource, tree: Uri): Boolean {
+        val staged = File.createTempFile("verified-copy-", ".tmp", app.cacheDir)
+        try {
+            val stagedFingerprint = resolver.openFileDescriptor(source.uri, "r")?.use { input ->
+                val result = ParcelFileDescriptor.open(staged, ParcelFileDescriptor.MODE_READ_WRITE).use { output ->
+                    copyBytes(input.fd, output.fd)
+                }
+                input.checkError()
+                result
+            }
+            if (stagedFingerprint != source.fingerprint) return false
+            val folder = DocumentsContract.buildDocumentUriUsingTree(tree, OUTPUT_TREE)
+            val destination = DocumentsContract.createDocument(resolver, folder, "text/plain", COPY_NAME)
+                ?: return false
+            val copied = resolver.openFileDescriptor(destination, "rw")?.use { output ->
+                val result = ParcelFileDescriptor.open(staged, ParcelFileDescriptor.MODE_READ_ONLY).use { input ->
+                    copyBytes(input.fd, output.fd)
+                }
+                output.checkError()
+                result
+            }
+            if (copied != source.fingerprint || fingerprintDocument(destination) != source.fingerprint) return false
+            // Retain only read access after independently reopening the saved output.
+            val alreadyRetained = hasReadGrant(tree)
+            resolver.takePersistableUriPermission(tree, READ)
+            var recorded = false
+            try {
+                recorded = writeCopy(SavedCopy(tree, destination, source.fingerprint))
+                return recorded
+            } finally {
+                if (!recorded && !alreadyRetained) resolver.releasePersistableUriPermission(tree, READ)
+            }
+        } finally {
+            staged.delete()
+        }
+    }
+
+    private fun readCopy(): SavedCopy? {
+        val data = try {
+            JSONObject(copyReceipt.readFully().decodeToString())
+        } catch (_: FileNotFoundException) {
+            return null
+        }
+        return SavedCopy(Uri.parse(data.getString("tree")), Uri.parse(data.getString("document")),
+            data.getString("fingerprint"))
+    }
+
+    private fun writeCopy(copy: SavedCopy): Boolean {
+        val data = JSONObject().put("tree", copy.tree.toString())
+            .put("document", copy.document.toString()).put("fingerprint", copy.fingerprint)
+        val output = copyReceipt.startWrite()
+        try {
+            output.write(data.toString().encodeToByteArray())
+            output.fd.sync()
+        } catch (error: Exception) {
+            copyReceipt.failWrite(output)
+            throw error
+        }
+        copyReceipt.finishWrite(output)
+        return readCopy() == copy
+    }
+
+    private fun hasReadGrant(uri: Uri): Boolean =
+        resolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission }
+
+    private fun fingerprintDocument(document: Uri): String? =
+        resolver.openFileDescriptor(document, "r")?.use { descriptor ->
+            val result = fingerprint(descriptor.fd)
+            descriptor.checkError()
+            result
+        }
+
+    private fun fixtureDocument(tree: Uri): Uri? {
         val treeId = DocumentsContract.getTreeDocumentId(tree)
         if (tree.authority != FIXTURE_AUTHORITY || treeId != FIXTURE_TREE) return null
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, treeId)
-        val fixtureId = contentResolver.query(
+        val fixtureId = resolver.query(
             children,
             arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME),
             null,
@@ -147,13 +335,6 @@ class StorageSmokeActivity : Activity() {
             }
             null
         } ?: return null
-        val fixture = DocumentsContract.buildDocumentUriUsingTree(tree, fixtureId)
-        return contentResolver.openFileDescriptor(fixture, "r")?.use { descriptor ->
-            // Rust duplicates this borrowed fd. Android still owns the original
-            // and handles provider errors and close signals.
-            val result = fingerprint(descriptor.fd)
-            descriptor.checkError()
-            result
-        }
+        return DocumentsContract.buildDocumentUriUsingTree(tree, fixtureId)
     }
 }

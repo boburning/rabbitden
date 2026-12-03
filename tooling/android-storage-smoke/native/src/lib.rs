@@ -6,8 +6,12 @@ use jni::{
     objects::{JObject, JString},
     sys::{jint, jstring},
 };
-use rabbitden_core::fingerprint::fingerprint_reader;
-use std::{fs::File, os::fd::BorrowedFd, ptr};
+use rabbitden_core::fingerprint::{LocalFingerprint, fingerprint_copy, fingerprint_reader};
+use std::{
+    fs::File,
+    os::{fd::BorrowedFd, unix::fs::MetadataExt},
+    ptr,
+};
 
 /// Reads a document while the smoke Activity keeps its descriptor open.
 ///
@@ -24,18 +28,65 @@ pub unsafe extern "system" fn Java_io_github_boburning_rabbitden_storagesmoke_St
     _activity: JObject<'_>,
     descriptor: jint,
 ) -> jstring {
+    // SAFETY: The private Kotlin caller keeps the descriptor open for the call.
+    let result =
+        unsafe { duplicate(descriptor) }.and_then(|file| fingerprint_reader(file, || Ok(())).ok());
+    java_fingerprint(&env, result)
+}
+
+/// Copies between two local files whose handles remain open in the Activity.
+/// # Safety
+/// The JVM must supply valid JNI arguments. Both descriptors stay open for this call.
+#[allow(
+    unsafe_code,
+    reason = "JNI export and borrowed file descriptor handoff"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_io_github_boburning_rabbitden_storagesmoke_StorageSmokeActivity_copyBytes(
+    env: JNIEnv<'_>,
+    _activity: JObject<'_>,
+    source: jint,
+    output: jint,
+) -> jstring {
+    let result = (|| {
+        // SAFETY: The two private Kotlin handles are open during this call.
+        let input = unsafe { duplicate(source) }?;
+        let mut destination = unsafe { duplicate(output) }?;
+        let input_metadata = input.metadata().ok()?;
+        let destination_metadata = destination.metadata().ok()?;
+        if !input_metadata.is_file()
+            || !destination_metadata.is_file()
+            || destination_metadata.len() != 0
+            || (input_metadata.dev(), input_metadata.ino())
+                == (destination_metadata.dev(), destination_metadata.ino())
+        {
+            return None;
+        }
+        let fingerprint = fingerprint_copy(input, &mut destination, || Ok(())).ok()?;
+        destination.sync_all().ok()?;
+        Some(fingerprint)
+    })();
+    java_fingerprint(&env, result)
+}
+
+#[allow(
+    unsafe_code,
+    reason = "Clone the descriptor without taking ownership of the Android handle"
+)]
+unsafe fn duplicate(descriptor: jint) -> Option<File> {
     if descriptor < 0 {
-        return ptr::null_mut();
+        return None;
     }
-    // SAFETY: The private Kotlin caller keeps the ParcelFileDescriptor open
-    // until this synchronous JNI call returns.
+    // SAFETY: The private JNI callers keep the original descriptor alive.
     let borrowed = unsafe { BorrowedFd::borrow_raw(descriptor) };
-    let Ok(owned) = borrowed.try_clone_to_owned() else {
-        return ptr::null_mut();
-    };
-    let Ok(result) = fingerprint_reader(File::from(owned), || Ok(())) else {
-        return ptr::null_mut();
-    };
-    env.new_string(format!("{} {}", result.size_bytes, result.sha256))
+    borrowed.try_clone_to_owned().ok().map(File::from)
+}
+
+fn java_fingerprint(env: &JNIEnv<'_>, result: Option<LocalFingerprint>) -> jstring {
+    result
+        .and_then(|fingerprint| {
+            env.new_string(format!("{} {}", fingerprint.size_bytes, fingerprint.sha256))
+                .ok()
+        })
         .map_or(ptr::null_mut(), JString::into_raw)
 }

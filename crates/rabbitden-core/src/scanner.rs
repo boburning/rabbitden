@@ -1,6 +1,6 @@
 use crate::{
     ScanIssue, ScanIssueCode,
-    fingerprint::{FingerprintReadError, fingerprint_reader},
+    fingerprint::{FingerprintError, fingerprint_reader},
     paths::{open_no_follow, workspace_files},
 };
 use same_file::Handle;
@@ -209,8 +209,8 @@ fn scan_file(
     }
     let fingerprint = fingerprint_reader(file.as_file_mut(), || progress.check()).map_err(
         |error| match error {
-            FingerprintReadError::Cancelled(error) => (ScanIssueCode::ScanCancelled, error),
-            FingerprintReadError::Read(error) => (ScanIssueCode::FileUnreadable, error),
+            FingerprintError::Cancelled(error) => (ScanIssueCode::ScanCancelled, error),
+            FingerprintError::Io(error) => (ScanIssueCode::FileUnreadable, error),
         },
     )?;
     verify_unchanged(path, &file, &opened, fingerprint.size_bytes)?;
