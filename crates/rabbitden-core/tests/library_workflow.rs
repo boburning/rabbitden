@@ -138,6 +138,64 @@ async fn portable_inventory_preserves_only_desktop_anchors_and_rejects_unsafe_pa
 }
 
 #[tokio::test]
+async fn portable_binding_rolls_back_prior_batches_on_a_copy_id_conflict() {
+    let (temp, folder, source) = setup().await;
+    for index in 0..129 {
+        fs::write(folder.join(format!("{index:03}.bin")), b"source").unwrap();
+    }
+    let root = source.scan(&folder).await.unwrap().root_id;
+    let artifact = temp.path().join("portable.sqlite3");
+    LibraryLocation::Explicit(source.database_path().into())
+        .export_portable_library(&artifact)
+        .await
+        .unwrap();
+
+    let existing = temp.path().join("existing");
+    let replacement = temp.path().join("local");
+    fs::create_dir(&existing).unwrap();
+    fs::create_dir(&replacement).unwrap();
+    fs::write(existing.join("already-indexed.bin"), b"local").unwrap();
+    let workspace = Library::open(temp.path().join("destination/library.sqlite3"))
+        .await
+        .unwrap();
+    workspace.scan(&existing).await.unwrap();
+    let before = workspace.snapshot().await.unwrap();
+    let conflict = &before.entries[0].id;
+    let mut export =
+        SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&artifact))
+            .await
+            .unwrap();
+    sqlx::query("UPDATE portable_copies SET id = ? WHERE relative_path = '128.bin'")
+        .bind(conflict)
+        .execute(&mut export)
+        .await
+        .unwrap();
+    export.close().await.unwrap();
+
+    let error = workspace
+        .bind_portable_root(&artifact, &root, &replacement)
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("already contains a copy ID"));
+    let after = workspace.snapshot().await.unwrap();
+    assert_eq!(
+        serde_json::to_value(before).unwrap(),
+        serde_json::to_value(after).unwrap(),
+    );
+    let mut local = SqliteConnection::connect_with(
+        &SqliteConnectOptions::new().filename(workspace.database_path()),
+    )
+    .await
+    .unwrap();
+    let pending: i64 = sqlx::query_scalar("SELECT count(*) FROM portable_copy_anchors")
+        .fetch_one(&mut local)
+        .await
+        .unwrap();
+    local.close().await.unwrap();
+    assert_eq!(pending, 0);
+}
+
+#[tokio::test]
 async fn destination_backup_requires_the_reviewed_occupied_path() {
     let (temp, folder, library) = setup().await;
     let source = folder.join("source.bin");

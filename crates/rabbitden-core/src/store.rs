@@ -1,14 +1,15 @@
 use crate::{
     Error, LibraryOverview, LibraryPage, LibraryPageRequest, LibraryRoot, LibrarySnapshot,
-    ReconciliationProblem, ReconciliationReport, Result, ScanActivity, ScanIssuePage,
-    ScanIssuePageRequest, ScanJob, ScanJobPage, ScanJobPageRequest, ScanJobState, ScanReport,
-    ScanUpdate,
+    PortableBinding, ReconciliationProblem, ReconciliationReport, Result, ScanActivity,
+    ScanIssuePage, ScanIssuePageRequest, ScanJob, ScanJobPage, ScanJobPageRequest, ScanJobState,
+    ScanReport, ScanUpdate,
     fingerprint::LocalFingerprint,
     inventory, issues, jobs,
     paths::{claim_schema, try_claim_scan},
     scan::{self, ScanTarget},
     schema::{self, MIGRATIONS},
     storage::DocumentTree,
+    transfer,
 };
 use sqlx::{
     SqlitePool,
@@ -184,6 +185,23 @@ impl Library {
                 reviewed_path: None,
             },
             None,
+        )
+        .await
+    }
+
+    /// Bind a portable desktop folder ID to a chosen local path without importing observations.
+    pub async fn bind_portable_root(
+        &self,
+        artifact: impl AsRef<Path>,
+        root: &str,
+        folder: impl AsRef<Path>,
+    ) -> Result<PortableBinding> {
+        transfer::bind_root(
+            &self.pool,
+            &self.database_path,
+            artifact.as_ref(),
+            root,
+            folder.as_ref(),
         )
         .await
     }

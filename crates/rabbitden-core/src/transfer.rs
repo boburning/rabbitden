@@ -8,13 +8,18 @@ use crate::{
 };
 use serde::Serialize;
 use sqlx::{
-    SqliteConnection,
+    SqliteConnection, SqlitePool,
     sqlite::{SqliteConnectOptions, SqliteLockingMode},
 };
 use std::{
     fs, io,
     path::{Component, Path, PathBuf},
 };
+
+mod binding;
+
+pub use binding::PortableBinding;
+pub(crate) use binding::bind_root;
 
 const MARKER: i32 = i32::from_be_bytes(*b"RAPT");
 const VERSION: u32 = 1;
@@ -46,6 +51,22 @@ pub struct PortableLibrary {
 pub struct PortableRoot {
     pub id: String,
     pub copy_count: i64,
+}
+
+/// Relative copy paths in one portable folder. These records represent identities only.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PortableCopyPage {
+    pub root_id: String,
+    pub copies: Vec<PortableCopy>,
+    pub next_after: Option<String>,
+}
+
+#[derive(Debug, Serialize, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct PortableCopy {
+    pub id: String,
+    pub relative_path: String,
 }
 
 pub(crate) async fn export(database: &Path, requested: &Path) -> Result<PortableLibrary> {
@@ -83,7 +104,9 @@ async fn verify_source(read: &mut SqliteConnection, database: &Path) -> Result<(
     let invalid_source: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM library_roots WHERE id = '' AND storage_kind = 'desktop_directory')
              OR EXISTS (SELECT 1 FROM library_entries WHERE id = '')
-             OR EXISTS (SELECT 1 FROM pragma_foreign_key_check('library_entries'))",
+             OR EXISTS (SELECT 1 FROM portable_copy_anchors WHERE id = '')
+             OR EXISTS (SELECT 1 FROM pragma_foreign_key_check('library_entries'))
+             OR EXISTS (SELECT 1 FROM pragma_foreign_key_check('portable_copy_anchors'))",
     )
     .fetch_one(read)
     .await?;
@@ -146,11 +169,17 @@ async fn copy_roots(read: &mut SqliteConnection, write: &mut SqliteConnection) -
 async fn copy_entries(read: &mut SqliteConnection, write: &mut SqliteConnection) -> Result<()> {
     let mut after = String::new();
     loop {
-        let rows: Vec<(String, String, String)> = sqlx::query_as(
-            "SELECT e.id, e.root_id, e.relative_path FROM library_entries e
+        let rows: Vec<(String, String, String, bool)> = sqlx::query_as(
+            "SELECT e.id AS copy_id, e.root_id, e.relative_path, false AS already_portable FROM library_entries e
              JOIN library_roots r ON r.id = e.root_id
-             WHERE e.id > ? AND r.storage_kind = 'desktop_directory' ORDER BY e.id LIMIT ?",
+             WHERE e.id > ? AND r.storage_kind = 'desktop_directory'
+             UNION ALL
+             SELECT a.id, a.root_id, a.relative_path, true FROM portable_copy_anchors a
+             JOIN library_roots r ON r.id = a.root_id
+             WHERE a.id > ? AND r.storage_kind = 'desktop_directory'
+             ORDER BY copy_id LIMIT ?",
         )
+        .bind(&after)
         .bind(&after)
         .bind(ROW_BATCH)
         .fetch_all(&mut *read)
@@ -158,9 +187,14 @@ async fn copy_entries(read: &mut SqliteConnection, write: &mut SqliteConnection)
         if rows.is_empty() {
             return Ok(());
         }
-        for (id, root_id, native_path) in rows {
+        for (id, root_id, source_path, already_portable) in rows {
             verify_id(&id)?;
-            let path = portable_path(Path::new(&native_path))?;
+            let path = if already_portable {
+                verify_path(&source_path)?;
+                source_path
+            } else {
+                portable_path(Path::new(&source_path))?
+            };
             sqlx::query("INSERT INTO portable_copies VALUES (?, ?, ?)")
                 .bind(&id)
                 .bind(&root_id)
@@ -216,23 +250,10 @@ pub async fn inspect_portable_library(
     requested: impl AsRef<Path>,
     after: Option<&str>,
 ) -> Result<PortableLibrary> {
-    let requested = requested.as_ref();
-    let path = fs::canonicalize(requested).map_err(|error| file_error(requested, error))?;
-    require_database_file(&path)?;
-    if sqlite_companion(&path)?.is_some() {
-        return Err(invalid("The file has a SQLite sidecar"));
-    }
     if let Some(after) = after {
         verify_id(after)?;
     }
-    // A live workspace selected by mistake must keep its ordinary SQLite locks.
-    let pool = connect(
-        SqliteConnectOptions::new()
-            .filename(&path)
-            .read_only(true)
-            .locking_mode(SqliteLockingMode::Exclusive),
-    )
-    .await?;
+    let pool = open_portable(requested.as_ref()).await?;
     let result = async {
         let mut read = pool.begin().await?;
         verify(&mut read).await?;
@@ -241,6 +262,91 @@ pub async fn inspect_portable_library(
     .await;
     pool.close().await;
     result
+}
+
+/// Verify the artifact and read a page of relative copy paths for a single folder.
+pub async fn inspect_portable_copies(
+    requested: impl AsRef<Path>,
+    root: &str,
+    after: Option<&str>,
+) -> Result<PortableCopyPage> {
+    verify_id(root)?;
+    if let Some(after) = after {
+        verify_id(after)?;
+    }
+    let pool = open_portable(requested.as_ref()).await?;
+    let result = async {
+        let mut read = pool.begin().await?;
+        verify(&mut read).await?;
+        require_root(&mut read, root).await?;
+        let after_path = match after {
+            Some(id) => sqlx::query_scalar(
+                "SELECT relative_path FROM portable_copies WHERE id = ? AND root_id = ?",
+            )
+            .bind(id)
+            .bind(root)
+            .fetch_optional(&mut *read)
+            .await?
+            .ok_or(invalid("The copy cursor is outside the chosen folder"))?,
+            None => String::new(),
+        };
+        let mut copies = root_copies(&mut read, root, &after_path, ROOT_PAGE as i64 + 1).await?;
+        let more = copies.len() > ROOT_PAGE;
+        copies.truncate(ROOT_PAGE);
+        Ok(PortableCopyPage {
+            root_id: root.into(),
+            next_after: copies.last().filter(|_| more).map(|copy| copy.id.clone()),
+            copies,
+        })
+    }
+    .await;
+    pool.close().await;
+    result
+}
+
+async fn open_portable(requested: &Path) -> Result<SqlitePool> {
+    let path = fs::canonicalize(requested).map_err(|error| file_error(requested, error))?;
+    require_database_file(&path)?;
+    if sqlite_companion(&path)?.is_some() {
+        return Err(invalid("The file has a SQLite sidecar"));
+    }
+    // A live workspace selected by mistake must keep its ordinary SQLite locks.
+    connect(
+        SqliteConnectOptions::new()
+            .filename(&path)
+            .read_only(true)
+            .locking_mode(SqliteLockingMode::Exclusive),
+    )
+    .await
+}
+
+async fn require_root(read: &mut SqliteConnection, root: &str) -> Result<()> {
+    let exists: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM portable_roots WHERE id = ?)")
+            .bind(root)
+            .fetch_one(read)
+            .await?;
+    if !exists {
+        return Err(invalid("The export does not contain this folder ID"));
+    }
+    Ok(())
+}
+
+async fn root_copies(
+    read: &mut SqliteConnection,
+    root: &str,
+    after: &str,
+    limit: i64,
+) -> Result<Vec<PortableCopy>> {
+    Ok(sqlx::query_as(
+        "SELECT id, relative_path FROM portable_copies
+         WHERE root_id = ? AND relative_path > ? ORDER BY relative_path LIMIT ?",
+    )
+    .bind(root)
+    .bind(after)
+    .bind(limit)
+    .fetch_all(read)
+    .await?)
 }
 
 fn require_free_companions(path: &Path) -> Result<()> {

@@ -30,7 +30,10 @@ pub use restore::{
     restore_workspace_backup,
 };
 pub use store::Library;
-pub use transfer::{PortableLibrary, PortableRoot, inspect_portable_library};
+pub use transfer::{
+    PortableBinding, PortableCopy, PortableCopyPage, PortableLibrary, PortableRoot,
+    inspect_portable_copies, inspect_portable_library,
+};
 
 /// Capabilities reflect implemented adapters, not the prototype's feature list.
 pub fn capabilities() -> Capabilities {

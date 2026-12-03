@@ -1,11 +1,11 @@
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum, error::ErrorKind};
 use rabbitden_core::{
     Availability, Channel, DiagnosticSelection, Error, LibraryEntry, LibraryLocation,
-    LibraryPageRequest, PortableLibrary, ReconciliationProblem, ReconciliationReport,
-    ScanIssuePageRequest, ScanJob, ScanJobPageRequest, ScanReport, WorkspaceBackup,
-    WorkspaceRestorePlan, WorkspaceRestoreStatus, WorkspaceRestoreTarget, capabilities,
-    inspect_portable_library, inspect_workspace_backup, preview_workspace_restore,
-    restore_workspace_backup,
+    LibraryPageRequest, PortableCopyPage, PortableLibrary, ReconciliationProblem,
+    ReconciliationReport, ScanIssuePageRequest, ScanJob, ScanJobPageRequest, ScanReport,
+    WorkspaceBackup, WorkspaceRestorePlan, WorkspaceRestoreStatus, WorkspaceRestoreTarget,
+    capabilities, inspect_portable_copies, inspect_portable_library, inspect_workspace_backup,
+    preview_workspace_restore, restore_workspace_backup,
 };
 use serde::Serialize;
 use std::{
@@ -140,9 +140,18 @@ enum Command {
     /// Verify a portable library file and list its desktop folder IDs.
     InspectLibraryExport {
         path: PathBuf,
-        /// Continue after the last folder ID from the preceding page.
+        /// Show the relative copy paths under this folder ID.
+        #[arg(long)]
+        root: Option<String>,
+        /// Continue from the ID printed by the preceding page.
         #[arg(long)]
         after: Option<String>,
+    },
+    /// Bind a folder from a portable export to a local directory before scanning.
+    BindLibraryRoot {
+        export: PathBuf,
+        root_id: String,
+        directory: PathBuf,
     },
     /// Preview restoring a backup into an unused workspace.
     PreviewRestore {
@@ -257,7 +266,13 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Command::InspectBackup { path } => {
             return backup_output(&inspect_workspace_backup(path).await?, args.json);
         }
-        Command::InspectLibraryExport { path, after } => {
+        Command::InspectLibraryExport { path, root, after } => {
+            if let Some(root) = root {
+                return portable_copies_output(
+                    &inspect_portable_copies(path, root, after.as_deref()).await?,
+                    args.json,
+                );
+            }
             return portable_output(
                 &inspect_portable_library(path, after.as_deref()).await?,
                 args.json,
@@ -377,6 +392,26 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
     match args.command {
         Command::BackupWorkspace { .. } => unreachable!("backup reads an existing workspace"),
         Command::ExportLibrary { .. } => unreachable!("export reads an existing workspace"),
+        Command::BindLibraryRoot {
+            export,
+            root_id,
+            directory,
+        } => {
+            let binding = library
+                .bind_portable_root(export, &root_id, directory)
+                .await?;
+            if args.json {
+                emit_json(&binding)?;
+            } else {
+                println!("Bound {} to {}", binding.root_id, binding.folder);
+                println!("{} copy identities await a local scan", binding.copy_count);
+                println!(
+                    "Run refresh-root {} with the same workspace options.",
+                    binding.root_id
+                );
+            }
+            Ok(0)
+        }
         Command::Scan { path } => scan_output(library.scan(path).await?, args.json),
         Command::RefreshRoot { root_id } => {
             scan_output(library.refresh_root(&root_id).await?, args.json)
@@ -531,6 +566,20 @@ fn portable_output(transfer: &PortableLibrary, json: bool) -> rabbitden_core::Re
             println!("{} · {} copy anchors", root.id, root.copy_count);
         }
         if let Some(after) = &transfer.next_after {
+            println!("Continue with --after {after}");
+        }
+    }
+    Ok(0)
+}
+
+fn portable_copies_output(page: &PortableCopyPage, json: bool) -> rabbitden_core::Result<u8> {
+    if json {
+        emit_json(page)?;
+    } else {
+        for copy in &page.copies {
+            println!("{} · {:?}", copy.id, copy.relative_path);
+        }
+        if let Some(after) = &page.next_after {
             println!("Continue with --after {after}");
         }
     }
