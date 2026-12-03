@@ -194,7 +194,7 @@ impl Library {
     }
 }
 
-fn normalize_ulid(value: &str) -> Option<String> {
+pub(super) fn normalize_ulid(value: &str) -> Option<String> {
     const BASE32: &[u8] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
     if value.len() != 26 || !matches!(value.as_bytes()[0], b'0'..=b'7') {
         return None;
