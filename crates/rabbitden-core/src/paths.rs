@@ -79,6 +79,18 @@ pub(crate) fn open_no_follow(path: &Path) -> io::Result<File> {
     open_checked(&mut options, path)
 }
 
+#[cfg(windows)]
+pub(crate) fn open_scan_directory(path: &Path) -> io::Result<File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_READ, FILE_SHARE_WRITE};
+
+    let mut options = OpenOptions::new();
+    options
+        .read(true)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE);
+    open_checked(&mut options, path)
+}
+
 fn open_workspace_lock(path: &Path) -> io::Result<File> {
     let mut options = OpenOptions::new();
     options.read(true).write(true).create(true).truncate(false);

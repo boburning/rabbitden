@@ -1,11 +1,29 @@
-use super::ScanProgress;
+use super::{FileIdentity, ScanProgress};
 use cap_fs_ext::DirExt;
-use cap_std::fs::{Dir, MetadataExt, ReadDir};
+use cap_std::fs::Dir;
 use std::{
     ffi::{OsStr, OsString},
     io,
     path::{Path, PathBuf},
 };
+
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+use windows::{ReadNames, read_names};
+
+#[cfg(unix)]
+type ReadNames = std::iter::Map<
+    cap_std::fs::ReadDir,
+    fn(io::Result<cap_std::fs::DirEntry>) -> io::Result<OsString>,
+>;
+
+#[cfg(unix)]
+fn read_names(directory: &Dir) -> io::Result<ReadNames> {
+    Ok(directory
+        .entries()?
+        .map(|entry| entry.map(|entry| entry.file_name())))
+}
 
 // Keep the former WalkDir budget for live directory iterators. Deep traversal
 // buffers only the remaining names in one ancestor before opening another.
@@ -27,35 +45,44 @@ pub(super) enum Entry<'a> {
 enum Entries {
     Open {
         directory: Dir,
-        entries: ReadDir,
+        entries: ReadNames,
     },
     Buffered {
-        identity: DirectoryIdentity,
+        anchor: BufferedDirectory,
         names: std::vec::IntoIter<io::Result<OsString>>,
     },
 }
 
-#[derive(PartialEq, Eq)]
-struct DirectoryIdentity {
-    device: u64,
-    inode: u64,
+enum BufferedDirectory {
+    ByIdentity(FileIdentity),
+    #[cfg(windows)]
+    Retained(Dir),
 }
 
-impl DirectoryIdentity {
-    fn read(directory: &Dir) -> io::Result<Self> {
-        let metadata = directory.dir_metadata()?;
-        Ok(Self {
-            device: metadata.dev(),
-            inode: metadata.ino(),
-        })
+impl BufferedDirectory {
+    fn remember(directory: &Dir) -> io::Result<Self> {
+        let identity = FileIdentity::read(&directory.try_clone()?.into_std_file())?;
+        #[cfg(windows)]
+        if identity.is_legacy() {
+            // Legacy file indexes can be reused after closing a directory.
+            // Release the enumeration buffer and keep this directory pinned.
+            return Ok(Self::Retained(directory.try_clone()?));
+        }
+        Ok(Self::ByIdentity(identity))
     }
 
     fn reopen(&self, root: &Dir, relative: &Path) -> io::Result<Dir> {
-        let directory = reopen(root, relative)?;
-        if self != &Self::read(&directory)? {
-            return Err(io::Error::other("The directory changed during the scan"));
+        match self {
+            #[cfg(windows)]
+            Self::Retained(directory) => directory.try_clone(),
+            Self::ByIdentity(expected) => {
+                let directory = reopen(root, relative)?;
+                if *expected != FileIdentity::read(&directory.try_clone()?.into_std_file())? {
+                    return Err(io::Error::other("The directory changed during the scan"));
+                }
+                Ok(directory)
+            }
         }
-        Ok(directory)
     }
 }
 
@@ -66,7 +93,7 @@ struct Frame {
 
 impl Frame {
     fn open(relative: PathBuf, directory: Dir) -> io::Result<Self> {
-        let entries = directory.entries()?;
+        let entries = read_names(&directory)?;
         Ok(Self {
             relative,
             entries: Entries::Open { directory, entries },
@@ -75,23 +102,21 @@ impl Frame {
 
     fn next_name(&mut self) -> Option<io::Result<OsString>> {
         match &mut self.entries {
-            Entries::Open { entries, .. } => entries
-                .next()
-                .map(|entry| entry.map(|entry| entry.file_name())),
+            Entries::Open { entries, .. } => entries.next(),
             Entries::Buffered { names, .. } => names.next(),
         }
     }
 
     fn spill(&mut self, progress: &ScanProgress) -> io::Result<()> {
         if let Entries::Open { directory, entries } = &mut self.entries {
-            let identity = DirectoryIdentity::read(directory)?;
+            let anchor = BufferedDirectory::remember(directory)?;
             let mut names = Vec::new();
             for entry in entries {
                 progress.check()?;
-                names.push(entry.map(|entry| entry.file_name()));
+                names.push(entry);
             }
             self.entries = Entries::Buffered {
-                identity,
+                anchor,
                 names: names.into_iter(),
             };
         }
@@ -102,9 +127,22 @@ impl Frame {
 pub(super) fn reopen(root: &Dir, relative: &Path) -> io::Result<Dir> {
     let mut directory = root.try_clone()?;
     for part in relative.components() {
-        directory = directory.open_dir_nofollow(part.as_os_str())?;
+        directory = open_child(&directory, part.as_os_str())?;
     }
     Ok(directory)
+}
+
+fn open_child(directory: &Dir, name: &OsStr) -> io::Result<Dir> {
+    let child = directory.open_dir_nofollow(name)?;
+    #[cfg(windows)]
+    {
+        use cap_std::fs::MetadataExt;
+        use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+        if child.dir_metadata()?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return Err(io::Error::other("Reparse points are not followed"));
+        }
+    }
+    Ok(child)
 }
 
 pub(super) fn walk(
@@ -144,8 +182,8 @@ pub(super) fn walk(
         let reopened;
         let directory = match &frame.entries {
             Entries::Open { directory, .. } => directory,
-            Entries::Buffered { identity, .. } => {
-                reopened = match identity.reopen(root, &frame.relative) {
+            Entries::Buffered { anchor, .. } => {
+                reopened = match anchor.reopen(root, &frame.relative) {
                     Ok(directory) => directory,
                     Err(error) => {
                         visit(Entry::Unreadable {
@@ -178,8 +216,7 @@ pub(super) fn walk(
                 relative: &relative,
             })?;
         } else if entry_type.is_dir() {
-            let child = match directory
-                .open_dir_nofollow(&name)
+            let child = match open_child(directory, &name)
                 .and_then(|dir| Frame::open(relative.clone(), dir))
             {
                 Ok(child) => child,
@@ -248,12 +285,22 @@ mod tests {
         let mut frame =
             Frame::open(relative.into(), reopen(&root.directory, relative).unwrap()).unwrap();
         frame.spill(&ScanProgress::default()).unwrap();
-        fs::rename(&directory, temp.path().join("original")).unwrap();
-        fs::create_dir(&directory).unwrap();
-        fs::write(directory.join("fixture.bin"), b"replacement").unwrap();
-        let Entries::Buffered { identity, .. } = frame.entries else {
+        let Entries::Buffered { anchor, .. } = frame.entries else {
             panic!("the test frame must be buffered");
         };
-        assert!(identity.reopen(&root.directory, relative).is_err());
+        let renamed = fs::rename(&directory, temp.path().join("original"));
+        match &anchor {
+            BufferedDirectory::ByIdentity(_) => {
+                renamed.unwrap();
+                fs::create_dir(&directory).unwrap();
+                fs::write(directory.join("fixture.bin"), b"replacement").unwrap();
+                assert!(anchor.reopen(&root.directory, relative).is_err());
+            }
+            #[cfg(windows)]
+            BufferedDirectory::Retained(_) => {
+                assert!(renamed.is_err());
+                assert!(anchor.reopen(&root.directory, relative).is_ok());
+            }
+        }
     }
 }
