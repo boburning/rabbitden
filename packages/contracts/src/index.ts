@@ -20,7 +20,7 @@ export type Channel = "stable" | "preview";
 export type Compatibility = "not_checked";
 
 /**  Stable machine-readable application failures shared by CLI and native IPC. */
-export type ErrorCode = "data_directory_unavailable" | "invalid_root" | "root_not_found" | "root_path_in_use" | "rebind_incomplete" | "unsupported_path" | "filesystem_error" | "database_error" | "migration_error" | "invalid_stored_data" | "invalid_library_page" | "library_changed" | "backup_destination_in_use" | "invalid_workspace_backup" | "workspace_is_backup" | "scan_in_progress" | "scan_cancelled" | "scan_job_not_found" | "scan_job_not_retryable" | "scan_task_error";
+export type ErrorCode = "data_directory_unavailable" | "invalid_root" | "root_not_found" | "root_path_in_use" | "rebind_incomplete" | "unsupported_path" | "filesystem_error" | "database_error" | "migration_error" | "invalid_stored_data" | "invalid_library_page" | "library_changed" | "backup_destination_in_use" | "invalid_workspace_backup" | "workspace_is_backup" | "workspace_restore_unavailable" | "workspace_restore_changed" | "scan_in_progress" | "scan_cancelled" | "scan_job_not_found" | "scan_job_not_retryable" | "scan_task_error";
 
 export type LibraryEntry = {
 	id: string,
@@ -119,3 +119,12 @@ export type WorkspaceBackup = {
 	files: number,
 	scanAttempts: number,
 };
+
+export type WorkspaceRestorePlan = {
+	backup: WorkspaceBackup,
+	databasePath: string,
+	status: WorkspaceRestoreStatus,
+	fingerprint: string | null,
+};
+
+export type WorkspaceRestoreStatus = "ready" | "destination_in_use" | "reserved_destination" | "different_platform" | "restored";

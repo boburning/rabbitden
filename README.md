@@ -55,6 +55,8 @@ Use `raden library-page --json` to read one page. Pass the returned `nextCursor`
 
 Use `raden backup-workspace /path/to/new-backup.sqlite3` to save a private copy of the workspace inventory and scan history. Choose an unused filename in an existing folder. Use `raden inspect-backup /path/to/new-backup.sqlite3 --json` to verify the file and read its format and inventory counts. This local backup contains the workspace's saved source paths.
 
+To recover to a separate directory, first run `raden preview-restore <backup> <existing-directory>`. If the preview is ready, pass its fingerprint to `raden restore-workspace <backup> <existing-directory> --fingerprint <fingerprint>`. Open the result with `raden --data-dir <existing-directory> library`.
+
 ```sh
 cargo build --locked -p raden-cli --release
 ```

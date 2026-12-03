@@ -91,6 +91,10 @@ The current desktop interface and `raden library` still read the inventory snaps
 
 `raden inspect-backup <file>` opens a standalone backup read-only and reports its format, workspace schema, and inventory counts. This build accepts format 1 with its exact schema objects and SQLx migration records. SQLite checks data and referential integrity before the core accepts the file. Opening the backup as a live workspace fails before SQLite switches journal mode. Use an unused destination outside the reserved workspace files and avoid filenames that end in `-wal`, `-shm`, `-journal`, `-scan-lock`, or `-schema-lock`. A process interrupted before publication can leave a temporary directory beside the requested path.
 
+Use `raden preview-restore <file> <separate-existing-directory>` to verify the backup, see the inventory counts and destination, and check for conflicts. A ready preview prints a fingerprint for the exact backup and destination. Pass it to `raden restore-workspace <file> <same-directory> --fingerprint <fingerprint>`. The restore publishes a new workspace only if the fingerprint still matches and the destination has no database or sidecar files. The backup and any existing workspace remain available.
+
+Open the recovered inventory with `raden --data-dir <same-directory> library`. Restore keeps the saved root and entry IDs and the scan history. Its saved paths and availability come from the last completed scan. Rescan or rebind folders to verify current access. This local operation supports backups from the same operating system and the current schema. Stable and preview default directories require a separate deliberate transfer. Portable export, replacement and undo remain in [#10](https://github.com/boburning/rabbitden/issues/10).
+
 [Issue #10](https://github.com/boburning/rabbitden/issues/10) tracks restore preview, destination backup, undo, portable adoption, and diagnostic export. The local format uses [SQLite VACUUM INTO](https://www.sqlite.org/lang_vacuum.html#vacuuminto) and [SQLite's format marker](https://www.sqlite.org/fileformat.html#application_id).
 
 ### Generated contracts

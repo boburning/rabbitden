@@ -9,6 +9,7 @@ mod inventory;
 mod jobs;
 mod model;
 mod paths;
+mod restore;
 mod scanner;
 mod staging;
 mod store;
@@ -17,6 +18,7 @@ pub use backup::inspect_workspace_backup;
 pub use channel::{Channel, ChannelDirectories, LibraryLocation};
 pub use error::{Error, ErrorCode, Result};
 pub use model::*;
+pub use restore::{preview_workspace_restore, restore_workspace_backup};
 pub use store::Library;
 
 /// Capabilities reflect implemented adapters, not the prototype's feature list.
