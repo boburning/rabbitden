@@ -243,6 +243,14 @@ fn reconciliation_checks_other_roots_after_an_unavailable_folder() {
     let report = run(&["reconcile"], 0);
     assert_eq!(report["completedRoots"], 2);
     assert!(report["firstProblem"].is_null());
+
+    let before = run(&["scan-jobs"], 0);
+    let lock = data.join("library.sqlite3-scan-lock");
+    fs::remove_file(&lock).unwrap();
+    fs::create_dir(lock).unwrap();
+    let refusal = run(&["reconcile"], 1);
+    assert_eq!(refusal["error"]["code"], "filesystem_error");
+    assert_eq!(run(&["scan-jobs"], 0), before);
 }
 
 #[test]

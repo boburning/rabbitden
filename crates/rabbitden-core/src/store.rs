@@ -221,7 +221,7 @@ impl Library {
                         }
                     }
                     Err(
-                        error @ (Error::Io { .. }
+                        error @ (Error::ScanSource { .. }
                         | Error::InvalidRoot(_)
                         | Error::RootBindingChanged
                         | Error::RootNotFound(_)

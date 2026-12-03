@@ -55,7 +55,7 @@ Use `raden library-overview --json` for folder and file counts without file deta
 
 Use `raden refresh-root <root-id>` to rescan a saved folder. Find the ID in `raden library-overview --json`. If the folder moves, use `raden rebind <root-id> <new-path>` to scan the replacement under the same ID.
 
-Use `raden reconcile --json` to recheck saved desktop folders one at a time even when no filesystem event was received. An unavailable folder keeps its last inventory while other folders are checked. The command reports how many folders were fully checked, partially checked, or failed, and returns exit code 3 if any folder was partial or failed.
+Use `raden reconcile --json` to recheck saved desktop folders one at a time even when no filesystem event was received. A saved folder that the OS reports as absent or unreadable keeps its last inventory while other folders are checked. The command reports how many folders were fully checked, partially checked, or failed, and returns exit code 3 if any folder was partial or failed. If an unmounted device leaves a readable empty directory at the same path, an ordinary refresh can record its entries as missing.
 
 Use `raden backup-workspace /path/to/new-backup.sqlite3` to save a private copy of the workspace inventory and scan history. Choose an unused filename in an existing folder. Use `raden inspect-backup /path/to/new-backup.sqlite3 --json` to verify the file and read its format and inventory counts. This local backup contains the workspace's saved source paths.
 
