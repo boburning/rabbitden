@@ -126,6 +126,7 @@ fn workspace_backup_has_a_verified_receipt_and_keeps_existing_files() {
         "library.sqlite3-journal",
         "library.sqlite3-wal",
         "custom.sqlite3-wal",
+        "OTHER.SQLITE3-WAL",
         "custom.sqlite3-scan-lock",
     ] {
         let reserved = other_workspace.join(name);

@@ -32,14 +32,16 @@ pub(crate) fn workspace_files(database: &Path) -> [PathBuf; 6] {
 }
 
 pub(crate) fn has_workspace_sidecar_suffix(path: &Path) -> bool {
-    let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+    let Some(name) = path.file_name() else {
         return false;
     };
-    #[cfg(windows)]
-    let name = name.to_ascii_lowercase();
-    WORKSPACE_SIDECARS
-        .iter()
-        .any(|suffix| name.ends_with(suffix))
+    let name = name.as_encoded_bytes();
+    // Filesystem case rules can differ from the host, including a Windows
+    // volume accessed from Linux and the default macOS volume.
+    WORKSPACE_SIDECARS.iter().any(|suffix| {
+        name.len() >= suffix.len()
+            && name[name.len() - suffix.len()..].eq_ignore_ascii_case(suffix.as_bytes())
+    })
 }
 
 pub(crate) fn try_claim_scan(database: &Path) -> Result<Option<File>> {
