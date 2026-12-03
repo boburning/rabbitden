@@ -19,6 +19,9 @@ pub enum ErrorCode {
     InvalidStoredData,
     InvalidLibraryPage,
     LibraryChanged,
+    BackupDestinationInUse,
+    InvalidWorkspaceBackup,
+    WorkspaceIsBackup,
     ScanInProgress,
     ScanCancelled,
     ScanJobNotFound,
@@ -41,6 +44,9 @@ impl std::fmt::Display for ErrorCode {
             Self::InvalidStoredData => "invalid_stored_data",
             Self::InvalidLibraryPage => "invalid_library_page",
             Self::LibraryChanged => "library_changed",
+            Self::BackupDestinationInUse => "backup_destination_in_use",
+            Self::InvalidWorkspaceBackup => "invalid_workspace_backup",
+            Self::WorkspaceIsBackup => "workspace_is_backup",
             Self::ScanInProgress => "scan_in_progress",
             Self::ScanCancelled => "scan_cancelled",
             Self::ScanJobNotFound => "scan_job_not_found",
@@ -82,6 +88,12 @@ pub enum Error {
     InvalidLibraryPage(&'static str),
     #[error("The library changed. Request the first page again")]
     LibraryChanged,
+    #[error("Choose a new backup destination. This path is in use: {0}")]
+    BackupDestinationInUse(PathBuf),
+    #[error("Cannot inspect workspace backup: {0}")]
+    InvalidWorkspaceBackup(&'static str),
+    #[error("This file is a workspace backup. Use inspect-backup to verify it: {0}")]
+    WorkspaceIsBackup(PathBuf),
     #[error("Another scan is active in this workspace")]
     ScanInProgress,
     #[error("Scan {0} was cancelled before publication")]
@@ -110,6 +122,9 @@ impl Error {
             Self::Serialization(_) | Self::InvalidStoredValue(_) => ErrorCode::InvalidStoredData,
             Self::InvalidLibraryPage(_) => ErrorCode::InvalidLibraryPage,
             Self::LibraryChanged => ErrorCode::LibraryChanged,
+            Self::BackupDestinationInUse(_) => ErrorCode::BackupDestinationInUse,
+            Self::InvalidWorkspaceBackup(_) => ErrorCode::InvalidWorkspaceBackup,
+            Self::WorkspaceIsBackup(_) => ErrorCode::WorkspaceIsBackup,
             Self::ScanInProgress => ErrorCode::ScanInProgress,
             Self::ScanCancelled(_) => ErrorCode::ScanCancelled,
             Self::ScanJobNotFound(_) => ErrorCode::ScanJobNotFound,

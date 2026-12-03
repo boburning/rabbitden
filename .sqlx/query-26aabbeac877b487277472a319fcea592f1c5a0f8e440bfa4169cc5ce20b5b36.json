@@ -1,0 +1,35 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT (SELECT count(*) FROM library_roots) AS \"roots!: i64\",\n                  (SELECT count(*) FROM library_entries) AS \"files!: i64\",\n                  (SELECT count(*) FROM scan_jobs) AS \"scan_attempts!: i64\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "roots!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "files!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "scan_attempts!: i64",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "26aabbeac877b487277472a319fcea592f1c5a0f8e440bfa4169cc5ce20b5b36"
+}

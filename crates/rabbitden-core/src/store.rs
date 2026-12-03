@@ -1,6 +1,6 @@
 use crate::{
-    Error, LibraryPage, LibraryPageRequest, LibraryRoot, LibrarySnapshot, Result, ScanJob,
-    ScanJobState, ScanReport, ScanUpdate, inventory, jobs,
+    Channel, Error, LibraryPage, LibraryPageRequest, LibraryRoot, LibrarySnapshot, Result, ScanJob,
+    ScanJobState, ScanReport, ScanUpdate, WorkspaceBackup, backup, inventory, jobs,
     paths::{claim_schema, try_claim_scan},
     scanner::{self, ScanDiagnostics, ScanProgress, ScannedFile},
     staging,
@@ -23,6 +23,7 @@ use tokio::{
 };
 
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
+pub(crate) static MIGRATIONS: sqlx::migrate::Migrator = sqlx::migrate!();
 
 /// One local inventory. Clones share a database pool.
 #[derive(Clone)]
@@ -30,6 +31,7 @@ pub struct Library {
     pool: SqlitePool,
     database_path: PathBuf,
     scan_updates: broadcast::Sender<ScanUpdate>,
+    pub(crate) source_channel: Option<Channel>,
 }
 
 struct ScanRun {
@@ -48,6 +50,9 @@ impl Library {
             source,
         })?;
         let database_path = resolve_database_path(&absolute)?;
+        if backup::has_backup_marker(&database_path)? {
+            return Err(Error::WorkspaceIsBackup(database_path));
+        }
         let _schema_lock = claim_schema(&database_path).await?;
         let options = SqliteConnectOptions::new()
             .filename(&database_path)
@@ -58,16 +63,28 @@ impl Library {
             .max_connections(4)
             .connect_with(options)
             .await?;
-        sqlx::migrate!().run(&pool).await?;
+        MIGRATIONS.run(&pool).await?;
         Ok(Self {
             pool,
             database_path,
             scan_updates: broadcast::Sender::new(16),
+            source_channel: None,
         })
     }
 
     pub fn database_path(&self) -> &Path {
         &self.database_path
+    }
+
+    /// Write a private local recovery copy without replacing an existing file.
+    pub async fn backup_workspace(&self, output: impl AsRef<Path>) -> Result<WorkspaceBackup> {
+        backup::create(
+            &self.pool,
+            &self.database_path,
+            self.source_channel,
+            output.as_ref(),
+        )
+        .await
     }
 
     /// Subscribe to updates from this core instance. The scan job list is authoritative.
@@ -513,7 +530,7 @@ mod tests {
     use crate::ErrorCode;
 
     #[tokio::test]
-    async fn cancellation_and_restart_preserve_the_last_inventory_until_retry() {
+    async fn staged_work_stays_out_of_backups_and_cancelled_publications() {
         let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("library.sqlite3");
         let library = Library::open(&path).await.unwrap();
@@ -555,6 +572,60 @@ mod tests {
                 .fetch_one(&library.pool)
         };
         assert_eq!(staged_count().await.unwrap(), 1);
+        let output = temp.path().join("local-backup.sqlite3");
+        let backup = library.backup_workspace(&output).await.unwrap();
+        assert_eq!(backup.files, 1);
+        let copied = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(
+                SqliteConnectOptions::new()
+                    .filename(&output)
+                    .read_only(true),
+            )
+            .await
+            .unwrap();
+        let copied_jobs = jobs::recent(&copied).await.unwrap();
+        assert_eq!(copied_jobs[0].id, run.id);
+        assert_eq!(copied_jobs[0].state, ScanJobState::Interrupted);
+        assert_eq!(copied_jobs[1].state, ScanJobState::Completed);
+        let copied_staging: i64 = sqlx::query_scalar("SELECT count(*) FROM scan_staged_files")
+            .fetch_one(&copied)
+            .await
+            .unwrap();
+        assert_eq!(copied_staging, 0);
+        let mut backup_connection = copied.acquire().await.unwrap();
+        let entries = inventory::snapshot_entries(&mut backup_connection)
+            .await
+            .unwrap();
+        assert_eq!(serde_json::to_value(entries).unwrap(), before["entries"]);
+        drop(backup_connection);
+        copied.close().await;
+
+        let altered = temp.path().join("altered-backup.sqlite3");
+        fs::copy(&output, &altered).unwrap();
+        let invalid = SqlitePoolOptions::new()
+            .connect_with(SqliteConnectOptions::new().filename(&altered))
+            .await
+            .unwrap();
+        sqlx::query("UPDATE _sqlx_migrations SET checksum = x'00' WHERE version = 1")
+            .execute(&invalid)
+            .await
+            .unwrap();
+        invalid.close().await;
+        let altered_bytes = fs::read(&altered).unwrap();
+        assert_eq!(
+            crate::inspect_workspace_backup(&altered)
+                .await
+                .unwrap_err()
+                .code(),
+            ErrorCode::InvalidWorkspaceBackup
+        );
+        assert_eq!(fs::read(&altered).unwrap(), altered_bytes);
+        assert_eq!(staged_count().await.unwrap(), 1);
+        assert_eq!(
+            reader.scan_jobs().await.unwrap()[0].state,
+            ScanJobState::Running
+        );
         assert!(reader.cancel_scan(&run.id).await.unwrap().cancel_requested);
         assert_eq!(
             library

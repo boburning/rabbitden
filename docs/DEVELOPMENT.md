@@ -83,6 +83,14 @@ RADen's `library-page` and the native `get_library_page` command call the same c
 
 The current desktop interface and `raden library` still read the inventory snapshot. Desktop paging, text search, and summary queries follow through [#9](https://github.com/boburning/rabbitden/issues/9).
 
+### Local workspace backup
+
+`raden backup-workspace <new-file>` takes a consistent SQLite snapshot from the selected workspace. SQLite creates the snapshot beside the destination in a private temporary directory. The core discards unfinished staging rows from the copy and marks a copied running attempt interrupted or cancelled. The source workspace can keep scanning. The backup retains published records, logical IDs, and scan history, including device-local source paths.
+
+`raden inspect-backup <file>` opens the backup read-only and reports its format, workspace schema, and inventory counts. This build accepts format 1 with its exact set of SQLx migrations. SQLite checks data and referential integrity before the core accepts the file. Opening the backup as a live workspace fails before SQLite switches journal mode. Use an unused destination outside the reserved workspace files. A process interrupted before publication can leave a temporary directory beside the requested path.
+
+[Issue #10](https://github.com/boburning/rabbitden/issues/10) tracks restore preview, destination backup, undo, portable adoption, and diagnostic export. The local format uses [SQLite VACUUM INTO](https://www.sqlite.org/lang_vacuum.html#vacuuminto) and [SQLite's format marker](https://www.sqlite.org/fileformat.html#application_id).
+
 ### Generated contracts
 
 ```sh

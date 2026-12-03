@@ -7,10 +7,12 @@ use std::{
 
 const STABLE_ID: &str = "io.github.boburning.rabbitden";
 const PREVIEW_ID: &str = "io.github.boburning.rabbitden.preview";
-const DATABASE: &str = "library.sqlite3";
+pub(crate) const DATABASE: &str = "library.sqlite3";
 
 /// Selects an application identity and its platform-local storage namespace.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Channel {
     Stable,
     Preview,
@@ -132,7 +134,11 @@ pub enum LibraryLocation {
 impl LibraryLocation {
     pub async fn open(&self) -> Result<Library> {
         match self {
-            Self::Channel(channel) => Library::open(channel.checked_database_path()?).await,
+            Self::Channel(channel) => {
+                let mut library = Library::open(channel.checked_database_path()?).await?;
+                library.source_channel = Some(*channel);
+                Ok(library)
+            }
             Self::Explicit(path) => Library::open(path).await,
         }
     }
