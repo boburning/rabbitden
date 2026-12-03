@@ -74,6 +74,7 @@ export function createLibraryScenario(scenario: LibraryScenario): ApplicationCli
   }
   let reads = 0;
   let pageReads = 0;
+  let scans = 0;
   let scanFailed = false;
   if (scenario === 'partial') snapshot.lastScan = fixtureScanReport(snapshot, false);
   const source = createFixtureClient(`scenario-${scenario}`, snapshot, true, [
@@ -135,7 +136,11 @@ export function createLibraryScenario(scenario: LibraryScenario): ApplicationCli
           message: 'The scan could not save its results.',
         });
       }
-      snapshot.lastScan = fixtureScanReport(snapshot, scenario !== 'partial');
+      scans += 1;
+      snapshot.lastScan = {
+        ...fixtureScanReport(snapshot, scenario !== 'partial'),
+        jobId: `fixture-scan-${scans}`,
+      };
       return structuredClone(snapshot.lastScan);
     },
   };
