@@ -1,15 +1,16 @@
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum, error::ErrorKind};
 use rabbitden_core::{
     Availability, Channel, DiagnosticSelection, Error, InventoryDifferenceCounts, LibraryEntry,
-    LibraryLocation, LibraryPageRequest, PortableCopyPage, PortableLibrary, RaAccountProfile,
-    RaHashStatus, RaIdentity, RaIdentityState, RaOwnerState, RaPatchReference, RaRankTracking,
-    RaSupportedFileImport, RaSupportedFileSourceKind, ReconciliationProblem, ReconciliationReport,
-    ScanIssuePageRequest, ScanJob, ScanJobPageRequest, ScanReport, WorkspaceBackup,
-    WorkspaceInventoryComparison, WorkspaceReplacementReceipt, WorkspaceReplacementReview,
-    WorkspaceRestorePlan, WorkspaceRestoreStatus, WorkspaceRestoreTarget, capabilities,
-    inspect_portable_copies, inspect_portable_library, inspect_workspace_backup,
-    preview_workspace_replacement, preview_workspace_replacement_undo, preview_workspace_restore,
-    replace_workspace, restore_workspace_backup, undo_workspace_replacement,
+    LibraryLocation, LibraryPageRequest, PortableCopyPage, PortableLibrary, RaAccountGameProgress,
+    RaAccountProfile, RaHashStatus, RaIdentity, RaIdentityState, RaOfficialAwardKind, RaOwnerState,
+    RaPatchReference, RaRankTracking, RaSupportedFileImport, RaSupportedFileSourceKind,
+    ReconciliationProblem, ReconciliationReport, ScanIssuePageRequest, ScanJob, ScanJobPageRequest,
+    ScanReport, WorkspaceBackup, WorkspaceInventoryComparison, WorkspaceReplacementReceipt,
+    WorkspaceReplacementReview, WorkspaceRestorePlan, WorkspaceRestoreStatus,
+    WorkspaceRestoreTarget, capabilities, inspect_portable_copies, inspect_portable_library,
+    inspect_workspace_backup, preview_workspace_replacement, preview_workspace_replacement_undo,
+    preview_workspace_restore, replace_workspace, restore_workspace_backup,
+    undo_workspace_replacement,
 };
 use serde::Serialize;
 use std::{
@@ -133,6 +134,10 @@ enum Command {
     RefreshRaAccountProfile { identifier: String },
     /// Read a saved RetroAchievements profile by its stable account ULID.
     RaAccountProfile { account_ulid: String },
+    /// Refresh RetroAchievements progress and the highest game award for one account and game.
+    RefreshRaGameProgress { account_ulid: String, game_id: u32 },
+    /// Show saved RetroAchievements progress for one account and game.
+    RaGameProgress { account_ulid: String, game_id: u32 },
     /// Read a game's supported hashes, labels, and declared patch references.
     RaSupportedFiles { game_id: u32 },
     /// Show the game owner recorded for a saved RetroAchievements hash.
@@ -344,6 +349,8 @@ pub fn main_entry() -> ExitCode {
                     || argument == "refresh-ra-supported-files"
                     || argument == "refresh-ra-account-profile"
                     || argument == "ra-account-profile"
+                    || argument == "refresh-ra-game-progress"
+                    || argument == "ra-game-progress"
             }) {
                 // Clap's normal diagnostic includes unexpected arguments verbatim.
                 eprintln!("Invalid credential command. Use raden --help for syntax.");
@@ -586,6 +593,16 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Some(channel) => LibraryLocation::Channel(channel),
         None => LibraryLocation::Explicit(database),
     };
+    if let Command::RefreshRaGameProgress {
+        account_ulid,
+        game_id,
+    } = &args.command
+    {
+        let progress = location
+            .refresh_ra_account_game_progress(account_ulid, *game_id)
+            .await?;
+        return game_progress_output(Some(progress), args.json);
+    }
     if let Command::RefreshRaAccountProfile { identifier } = &args.command {
         return profile_output(
             Some(location.refresh_ra_account_profile(identifier).await?),
@@ -688,6 +705,15 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         }
         Command::ImportRaSupportedFiles { capture } => supported_file_import_output(
             library.import_ra_supported_files(capture).await?,
+            args.json,
+        ),
+        Command::RaGameProgress {
+            account_ulid,
+            game_id,
+        } => game_progress_output(
+            library
+                .ra_account_game_progress(&account_ulid, game_id)
+                .await?,
             args.json,
         ),
         Command::RaAccountProfile { account_ulid } => {
@@ -928,6 +954,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Command::RaCredentials { .. }
         | Command::RefreshRaSupportedFiles { .. }
         | Command::RefreshRaAccountProfile { .. }
+        | Command::RefreshRaGameProgress { .. }
         | Command::InspectBackup { .. }
         | Command::InspectLibraryExport { .. }
         | Command::PreviewRestore { .. }
@@ -937,6 +964,39 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         | Command::PreviewUndoReplacement { .. }
         | Command::UndoReplacement { .. } => unreachable!("recovery commands use explicit paths"),
     }
+}
+
+fn game_progress_output(
+    progress: Option<RaAccountGameProgress>,
+    json: bool,
+) -> rabbitden_core::Result<u8> {
+    if json {
+        emit_json(&progress)?;
+    } else if let Some(progress) = progress {
+        println!(
+            "{} (RetroAchievements game {})",
+            progress.title, progress.game_id
+        );
+        println!("Account ULID {}", progress.account_ulid);
+        println!("Published achievements {}", progress.published_achievements);
+        println!("Unlocked achievements {}", progress.unlocked_achievements);
+        println!("Hardcore unlocks {}", progress.hardcore_unlocks);
+        if let Some(award) = progress.highest_award {
+            let title = match award.kind {
+                RaOfficialAwardKind::Mastered => "Mastered",
+                RaOfficialAwardKind::Completed => "Completed",
+                RaOfficialAwardKind::BeatenHardcore => "Beaten (Hardcore)",
+                RaOfficialAwardKind::BeatenCasual => "Beaten (Casual)",
+            };
+            println!("RetroAchievements granted {title} on {}.", award.awarded_at);
+        } else {
+            println!("RetroAchievements reported no award for this game.");
+        }
+        println!("Fetched {}.", progress.fetched_at);
+    } else {
+        println!("No cached RetroAchievements progress for that account and game.");
+    }
+    Ok(0)
 }
 
 fn profile_output(profile: Option<RaAccountProfile>, json: bool) -> rabbitden_core::Result<u8> {

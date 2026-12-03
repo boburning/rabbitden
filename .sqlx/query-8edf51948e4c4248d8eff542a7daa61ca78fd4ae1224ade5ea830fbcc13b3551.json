@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT fetched_at FROM ra_account_game_progress WHERE account_ulid = ? AND game_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "fetched_at",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_account_game_progress",
+            "name": "fetched_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "8edf51948e4c4248d8eff542a7daa61ca78fd4ae1224ade5ea830fbcc13b3551"
+}
