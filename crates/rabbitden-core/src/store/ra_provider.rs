@@ -181,7 +181,11 @@ async fn interpret_provider(
     )
     .fetch_optional(&mut *read)
     .await?;
-    let state = match_ra_observation(read, system_id, &source.sha256, observation.as_ref()).await?;
+    let state = if system_id == NES_SYSTEM_ID {
+        match_ra_observation(read, system_id, &source.sha256, observation.as_ref()).await?
+    } else {
+        crate::RaIdentityState::UnsupportedSystem
+    };
     Ok(RaIdentity {
         copy_id: source.copy_id.clone(),
         system_id,

@@ -113,11 +113,11 @@ enum Command {
     /// Calculate an official RetroAchievements hash for a selected library copy.
     ProbeRaHash {
         copy_id: String,
-        /// RetroAchievements system ID. NES/Famicom is 7.
+        /// RetroAchievements system ID. Use 4 for Game Boy or 7 for NES/Famicom.
         #[arg(long)]
         system_id: u32,
     },
-    /// Import one complete offline capture of a RetroAchievements NES game's supported hashes.
+    /// Import a complete supported-hash listing for one Game Boy or NES/Famicom game.
     ImportRaCapture { capture: PathBuf },
     /// Import one captured game-index page for a RetroAchievements system, within the import limits.
     ImportRaGameIndex { capture: PathBuf },
@@ -143,21 +143,21 @@ enum Command {
     /// Show the game owner recorded for a saved RetroAchievements hash.
     RaGameOwnership {
         copy_id: String,
-        /// RetroAchievements system ID. NES/Famicom is 7.
+        /// RetroAchievements system ID. Use 4 for Game Boy or 7 for NES/Famicom.
         #[arg(long)]
         system_id: u32,
     },
     /// Verify and save one local RetroAchievements hash, then check the imported catalog.
     IdentifyRaCopy {
         copy_id: String,
-        /// RetroAchievements system ID. NES/Famicom is 7.
+        /// RetroAchievements system ID. Use 4 for Game Boy or 7 for NES/Famicom.
         #[arg(long)]
         system_id: u32,
     },
     /// Match a saved RetroAchievements hash against the current imported catalog.
     RaIdentity {
         copy_id: String,
-        /// RetroAchievements system ID. NES/Famicom is 7.
+        /// RetroAchievements system ID. Use 4 for Game Boy or 7 for NES/Famicom.
         #[arg(long)]
         system_id: u32,
     },
@@ -580,7 +580,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             println!("Database: {}", report.database_path);
             println!("Local file inventory: available");
             println!(
-                "RA identification: limited to selected NES/iNES copies matched against imported captures"
+                "RA identification: check selected Game Boy and NES/Famicom copies against imported captures"
             );
             println!(
                 "Account sync, emulator launch, patches, Studio, offline proxy: not implemented"
@@ -1054,7 +1054,7 @@ fn print_ra_probe(result: &RaHashStatus) {
         }
         RaHashStatus::UnsupportedSystem => println!("This system's hash is unavailable."),
         RaHashStatus::UnsupportedFormat => println!("This image format is unsupported."),
-        RaHashStatus::RejectedImage => println!("RAbbitDen could not read a complete iNES image."),
+        RaHashStatus::RejectedImage => println!("The cartridge image is incomplete."),
         RaHashStatus::EngineRejected => println!("rcheevos rejected this image."),
         RaHashStatus::CopyUnavailable => println!("The library copy is unavailable."),
         RaHashStatus::CopyChanged => println!("The copy changed. Rescan its folder and try again."),

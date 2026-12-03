@@ -6,7 +6,7 @@ use sqlx::SqliteConnection;
 use std::{collections::HashSet, path::Path};
 use tokio::io::AsyncReadExt;
 
-use super::ra_identity::NES_SYSTEM_ID;
+use super::ra_identity::supports_desktop_system;
 
 pub(super) const MAX_CAPTURE_BYTES: usize = 256 * 1024;
 
@@ -56,7 +56,7 @@ pub struct RaListingMatch {
 }
 
 impl Library {
-    /// Import an operator-supplied, complete snapshot for one NES listing.
+    /// Import an operator-supplied, complete snapshot for one supported game listing.
     pub async fn import_ra_capture(&self, path: impl AsRef<Path>) -> Result<RaCaptureImport> {
         let bytes = read_capture(path.as_ref()).await?;
         let capture_sha256 = hex::encode(Sha256::digest(&bytes));
@@ -103,9 +103,12 @@ impl Library {
 
 impl Capture {
     fn validate(&mut self) -> Result<()> {
-        if self.format_version != 1 || self.system_id != NES_SYSTEM_ID || self.page_game_id == 0 {
+        if self.format_version != 1
+            || !supports_desktop_system(self.system_id)
+            || self.page_game_id == 0
+        {
             return Err(invalid(
-                "Expected format 1 and one NES/Famicom listing with a positive page game ID",
+                "Expected format 1, a supported system, and a positive game ID",
             ));
         }
         if self.source_url != source_url(i64::from(self.page_game_id)) {
