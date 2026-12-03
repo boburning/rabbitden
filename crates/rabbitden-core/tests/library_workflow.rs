@@ -264,10 +264,8 @@ async fn invalid_root_and_corrupt_database_fail_without_resetting_data() {
     .unwrap();
     sqlx::query("INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time) VALUES (9999, 'future fixture', 1, x'00', 0)")
         .execute(&pool).await.unwrap();
-    assert!(matches!(
-        Library::open(&database_path).await,
-        Err(rabbitden_core::Error::Migration(_))
-    ));
+    let error = Library::open(&database_path).await.err().unwrap();
+    assert_eq!(error.code(), rabbitden_core::ErrorCode::MigrationError);
     let retained: i64 = sqlx::query_scalar("SELECT count(*) FROM library_entries")
         .fetch_one(&pool)
         .await

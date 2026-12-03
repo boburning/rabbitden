@@ -3,7 +3,7 @@ use crate::{
     channel::{DATABASE, is_default_workspace_directory},
     inventory, jobs,
     paths::{has_workspace_sidecar_suffix, open_no_follow, with_suffix},
-    store::MIGRATIONS,
+    schema::{BACKUP_APPLICATION_ID, MIGRATIONS, applied_version, open_read_only, schema_objects},
 };
 use sqlx::{
     SqlitePool,
@@ -16,11 +16,11 @@ use std::{
 };
 
 const FORMAT_VERSION: u16 = 1;
-const BACKUP_APPLICATION_ID: [u8; 4] = *b"RABK";
 const BACKUP_METADATA_SCHEMA: &str = "CREATE TABLE workspace_backup (id INTEGER PRIMARY KEY CHECK (id = 1), format_version INTEGER NOT NULL, schema_version INTEGER NOT NULL, created_at TEXT NOT NULL, source_channel TEXT, source_platform TEXT NOT NULL) STRICT";
 
 pub(crate) fn has_backup_marker(path: &Path) -> Result<bool> {
-    Ok(sqlite_header(path)?.is_some_and(|header| header[68..] == BACKUP_APPLICATION_ID))
+    Ok(sqlite_header(path)?
+        .is_some_and(|header| header[68..] == BACKUP_APPLICATION_ID.to_be_bytes()))
 }
 
 fn sqlite_header(path: &Path) -> Result<Option<[u8; 72]>> {
@@ -120,7 +120,8 @@ pub async fn inspect_workspace_backup(path: impl AsRef<Path>) -> Result<Workspac
 }
 
 pub(crate) fn verify_backup_container(path: &Path) -> Result<()> {
-    let Some(header) = sqlite_header(path)?.filter(|header| header[68..] == BACKUP_APPLICATION_ID)
+    let Some(header) =
+        sqlite_header(path)?.filter(|header| header[68..] == BACKUP_APPLICATION_ID.to_be_bytes())
     else {
         return Err(Error::InvalidWorkspaceBackup(
             "The file has no RAbbitDen backup marker",
@@ -164,24 +165,18 @@ async fn connect(options: SqliteConnectOptions) -> Result<SqlitePool> {
         .await?)
 }
 
-pub(crate) async fn open_read_only(path: &Path) -> Result<SqlitePool> {
-    connect(SqliteConnectOptions::new().filename(path).read_only(true)).await
-}
-
 async fn inspect_copy(copy: &SqlitePool, path: &Path) -> Result<WorkspaceBackup> {
     let expected = connect(SqliteConnectOptions::new().in_memory(true)).await?;
     MIGRATIONS.run(&expected).await?;
     sqlx::query(BACKUP_METADATA_SCHEMA)
         .execute(&expected)
         .await?;
-    let schema = "SELECT type, name, tbl_name, sql FROM sqlite_schema WHERE sql IS NOT NULL AND substr(name, 1, 7) <> 'sqlite_' ORDER BY type, name";
-    type SchemaObject = (String, String, String, String);
-    let actual = sqlx::query_as::<_, SchemaObject>(schema)
-        .fetch_all(copy)
-        .await?;
-    let expected_objects = sqlx::query_as::<_, SchemaObject>(schema)
-        .fetch_all(&expected)
-        .await?;
+    let expected_objects = schema_objects(&mut *expected.acquire().await?, i64::MAX).await?;
+    let actual = schema_objects(
+        &mut *copy.acquire().await?,
+        expected_objects.len() as i64 + 1,
+    )
+    .await?;
     if actual != expected_objects {
         return Err(Error::InvalidWorkspaceBackup(
             "The backup tables and indexes differ from the supported schema",
@@ -268,29 +263,20 @@ async fn inspect_copy(copy: &SqlitePool, path: &Path) -> Result<WorkspaceBackup>
 }
 
 async fn schema_version(pool: &SqlitePool) -> Result<u32> {
-    let applied =
-        sqlx::query!(r#"SELECT version AS "version!: i64", success, checksum FROM _sqlx_migrations ORDER BY _sqlx_migrations.version"#)
-            .fetch_all(pool)
-            .await?;
-    let mut expected = MIGRATIONS
-        .iter()
-        .filter(|migration| !migration.migration_type.is_down_migration());
-    let unsupported =
-        || Error::InvalidWorkspaceBackup("This build cannot read the backup schema version");
-    for row in &applied {
-        if !row.success
-            || !expected.next().is_some_and(|migration| {
-                row.version == migration.version
-                    && row.checksum.as_slice() == migration.checksum.as_ref()
-            })
-        {
-            return Err(unsupported());
-        }
+    let (version, current) =
+        applied_version(&mut *pool.acquire().await?)
+            .await
+            .map_err(|error| match error {
+                Error::InvalidWorkspaceSchema(_) => Error::InvalidWorkspaceBackup(
+                    "This build cannot read the backup schema version",
+                ),
+                other => other,
+            })?;
+    if !current {
+        return Err(Error::InvalidWorkspaceBackup(
+            "This build cannot read the backup schema version",
+        ));
     }
-    if expected.next().is_some() {
-        return Err(unsupported());
-    }
-    let version = applied.last().map_or(0, |row| row.version);
     u32::try_from(version)
         .map_err(|_| Error::InvalidWorkspaceBackup("The workspace schema version is invalid"))
 }
