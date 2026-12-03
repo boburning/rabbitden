@@ -58,11 +58,10 @@ pub(super) fn directory_id(directory: &Dir) -> io::Result<FileIdInfo> {
 impl ReadNames {
     fn next_name(&mut self) -> io::Result<Option<OsString>> {
         loop {
-            let position = match self.position {
-                Some(position) => position,
-                None if self.refill()? => 0,
-                None => return Ok(None),
-            };
+            if self.position.is_none() && !self.refill()? {
+                return Ok(None);
+            }
+            let position = self.position.unwrap_or_default();
             let (name, advance) = read_record(&self.buffer[position..])?;
             self.position = advance.map(|advance| position + advance);
             if name != "." && name != ".." {
