@@ -88,7 +88,7 @@ fixture_digest=$(sha256sum fixture.txt | cut -d' ' -f1)
 fixture_size=$(wc -c < fixture.txt)
 fixture_ra_hash=$(tail -c +17 fixture.txt | md5sum | cut -d' ' -f1)
 fixture_system=7
-previous_nes_digest=''
+previous_nes_observation="$scratch/previous-nes.json"
 fixture_fingerprint="$fixture_size $fixture_digest"
 fixture_status="Read through Rust: $fixture_fingerprint"
 adb push fixture.txt "$fixture_document"
@@ -130,7 +130,7 @@ observed_identities() {
     adb exec-out run-as "$fixture_package" cat databases/storage-smoke.sqlite3-wal > "$capture/registry.sqlite3-wal"
   fi
   adb exec-out run-as "$fixture_package" cat files/ra-check.json > "$capture/ra-check.json"
-  python3 - "$capture/registry.sqlite3" "$fixture_size" "$fixture_digest" "$capture/ra-check.json" "$fixture_ra_hash" "$fixture_system" "$previous_nes_digest" <<'PY'
+  python3 - "$capture/registry.sqlite3" "$fixture_size" "$fixture_digest" "$capture/ra-check.json" "$fixture_ra_hash" "$fixture_system" "$previous_nes_observation" <<'PY'
 import json
 import re
 import sqlite3
@@ -179,11 +179,12 @@ current = [row for row in hashes if row[1] == system]
 if len(current) != 1 or current[0][:5] != (copy, system, digest, sys.argv[5], "12.5.0"):
     sys.exit("The workspace did not retain the checked provider hash")
 previous = [row for row in hashes if row[1] != system]
-if sys.argv[7]:
-    if [(row[0], row[1], row[2]) for row in previous] != [(copy, 7, sys.argv[7])]:
-        sys.exit("The Game Boy Advance check changed the previous NES observation")
-elif previous:
-    sys.exit("Unexpected provider observations from other systems")
+previous_nes = Path(sys.argv[7])
+if system == 7:
+    if previous:
+        sys.exit("Unexpected provider observations from other systems")
+elif [list(row) for row in previous] != [json.loads(previous_nes.read_text())]:
+    sys.exit("The Game Boy Advance check changed the previous NES observation")
 expected_identity = {
     "state": "unknown",
     "copyId": copy,
@@ -197,6 +198,8 @@ expected_identity = {
 }
 if check.get("identity") != expected_identity:
     sys.exit("The Android check did not interpret the persisted hash against its local catalog")
+if system == 7:
+    previous_nes.write_text(json.dumps(current[0]))
 print(root, copy)
 PY
 }
@@ -425,7 +428,6 @@ verify_compressed_cartridge() {
 }
 
 verify_compressed_cartridge nes
-previous_nes_digest=$fixture_digest
 fixture_system=5
 fixture_ra_hash=$(md5sum fixture.gba | cut -d' ' -f1)
 verify_compressed_cartridge gba
