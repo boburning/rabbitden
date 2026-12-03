@@ -1,9 +1,9 @@
 use clap::{CommandFactory, Parser, Subcommand, ValueEnum, error::ErrorKind};
 use rabbitden_core::{
-    Availability, Channel, Error, LibraryEntry, LibraryLocation, LibraryPageRequest,
-    ScanIssuePageRequest, ScanJob, ScanReport, WorkspaceBackup, WorkspaceRestorePlan,
-    WorkspaceRestoreStatus, capabilities, inspect_workspace_backup, preview_workspace_restore,
-    restore_workspace_backup,
+    Availability, Channel, DiagnosticSelection, Error, LibraryEntry, LibraryLocation,
+    LibraryPageRequest, ScanIssuePageRequest, ScanJob, ScanReport, WorkspaceBackup,
+    WorkspaceRestorePlan, WorkspaceRestoreStatus, capabilities, inspect_workspace_backup,
+    preview_workspace_restore, restore_workspace_backup,
 };
 use serde::Serialize;
 use std::{
@@ -54,6 +54,13 @@ enum AvailabilityArgument {
     Missing,
 }
 
+#[derive(Clone, Copy, ValueEnum)]
+enum DiagnosticSection {
+    Runtime,
+    Inventory,
+    ScanJobs,
+}
+
 impl From<AvailabilityArgument> for Availability {
     fn from(value: AvailabilityArgument) -> Self {
         match value {
@@ -102,6 +109,18 @@ enum Command {
         /// Fingerprint printed by preview-restore for this backup and directory.
         #[arg(long)]
         fingerprint: String,
+    },
+    /// Preview redacted diagnostics or save the exact preview to a new local file.
+    Diagnostics {
+        /// Groups to include in the diagnostic report.
+        #[arg(long, value_enum, value_delimiter = ',', default_value = "runtime")]
+        include: Vec<DiagnosticSection>,
+        /// New JSON file to create after review.
+        #[arg(long, requires = "fingerprint")]
+        output: Option<PathBuf>,
+        /// Fingerprint returned by the diagnostic preview.
+        #[arg(long, requires = "output")]
+        fingerprint: Option<String>,
     },
     /// Read one indexed page of the inventory.
     LibraryPage {
@@ -211,6 +230,38 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         .data_dir
         .is_none()
         .then_some(args.channel.map_or(Channel::Stable, Channel::from));
+    if let Command::Diagnostics {
+        include,
+        output,
+        fingerprint,
+    } = &args.command
+    {
+        let location = match &args.data_dir {
+            Some(data_dir) => LibraryLocation::Explicit(data_dir.join("library.sqlite3")),
+            None => LibraryLocation::Channel(channel.unwrap_or(Channel::Stable)),
+        };
+        let selection = DiagnosticSelection {
+            runtime: include
+                .iter()
+                .any(|section| matches!(section, DiagnosticSection::Runtime)),
+            inventory: include
+                .iter()
+                .any(|section| matches!(section, DiagnosticSection::Inventory)),
+            scan_jobs: include
+                .iter()
+                .any(|section| matches!(section, DiagnosticSection::ScanJobs)),
+        };
+        let preview =
+            if let Some((output, fingerprint)) = output.as_ref().zip(fingerprint.as_deref()) {
+                location
+                    .export_diagnostics(selection, fingerprint, output)
+                    .await?
+            } else {
+                location.preview_diagnostics(selection).await?
+            };
+        emit_json(&preview)?;
+        return Ok(0);
+    }
     let directories = channel.and_then(Channel::directories);
     let data_dir = args
         .data_dir
@@ -385,6 +436,9 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             Ok(0)
         }
         Command::Doctor => unreachable!("doctor returns before database initialization"),
+        Command::Diagnostics { .. } => unreachable!(
+            "diagnostics can read an existing workspace without opening it for updates"
+        ),
         Command::InspectBackup { .. }
         | Command::PreviewRestore { .. }
         | Command::RestoreWorkspace { .. } => unreachable!("recovery commands use explicit paths"),

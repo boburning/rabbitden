@@ -4,6 +4,7 @@
 
 mod backup;
 mod channel;
+mod diagnostics;
 mod error;
 mod inventory;
 mod issues;
@@ -17,6 +18,7 @@ mod store;
 
 pub use backup::inspect_workspace_backup;
 pub use channel::{Channel, ChannelDirectories, LibraryLocation};
+pub use diagnostics::{DiagnosticPreview, DiagnosticSelection};
 pub use error::{Error, ErrorCode, Result};
 pub use model::*;
 pub use restore::{preview_workspace_restore, restore_workspace_backup};

@@ -1,0 +1,49 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT count(*) FILTER (WHERE state = 'running') AS \"running!: i64\",\n                  count(*) FILTER (WHERE state = 'completed') AS \"completed!: i64\",\n                  count(*) FILTER (WHERE state = 'cancelled') AS \"cancelled!: i64\",\n                  count(*) FILTER (WHERE state = 'interrupted') AS \"interrupted!: i64\",\n                  count(*) FILTER (WHERE state = 'failed') AS \"failed!: i64\"\n           FROM scan_jobs",
+  "describe": {
+    "columns": [
+      {
+        "name": "running!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "completed!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "cancelled!: i64",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "interrupted!: i64",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "failed!: i64",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "f4126e06b9c4fff8e2ff8ba7bd72c1a458788e38ac8fa49987862effdd1ad763"
+}

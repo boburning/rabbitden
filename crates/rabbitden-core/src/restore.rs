@@ -1,7 +1,7 @@
 use crate::{
     Error, Result, WorkspaceRestorePlan, WorkspaceRestoreStatus,
     backup::{
-        StagedDatabase, file_error, inspect_workspace_backup, open_staged_database,
+        StagedOutput, file_error, inspect_workspace_backup, open_staged_database,
         verify_backup_container,
     },
     channel::{DATABASE, is_default_workspace_directory},
@@ -94,7 +94,7 @@ async fn plan(
     source: &Path,
     target: &Path,
     directory: &Handle,
-    staged: &StagedDatabase,
+    staged: &StagedOutput,
     digest: &[u8; 32],
 ) -> Result<WorkspaceRestorePlan> {
     let mut backup = inspect_workspace_backup(staged.path()).await?;
@@ -141,11 +141,11 @@ async fn plan(
     })
 }
 
-async fn capture(source: &Path, temporary_parent: PathBuf) -> Result<(StagedDatabase, [u8; 32])> {
+async fn capture(source: &Path, temporary_parent: PathBuf) -> Result<(StagedOutput, [u8; 32])> {
     let path = source.to_path_buf();
     tokio::task::spawn_blocking(move || {
         verify_backup_container(&path)?;
-        let staged = StagedDatabase::new(&temporary_parent)?;
+        let staged = StagedOutput::new(&temporary_parent)?;
         let mut source = retained_identity(&path)?;
         let input = source.as_file_mut();
         let metadata = input.metadata().map_err(|error| file_error(&path, error))?;

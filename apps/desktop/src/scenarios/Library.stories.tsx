@@ -264,7 +264,8 @@ export const RecoveredProgressWithoutEvent: Story = {
     cancel.focus();
     await expect(cancel).toHaveFocus();
     fixture.finishWithoutEvent();
-    await expect(await canvas.findByText(/3 files read/)).toBeVisible();
+    // With no event, the one-second job poll must run before the report can load.
+    await expect(await canvas.findByText(/3 files read/, {}, { timeout: 3000 })).toBeVisible();
     await expect(cancel).not.toBeInTheDocument();
     await expect(canvas.getByRole('main')).toHaveFocus();
   },

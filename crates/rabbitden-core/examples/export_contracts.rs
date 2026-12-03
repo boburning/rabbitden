@@ -16,6 +16,7 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         .register::<ScanIssuePage>()
         .register::<WorkspaceBackup>()
         .register::<WorkspaceRestorePlan>()
+        .register::<DiagnosticPreview>()
         .register::<Capabilities>()
         .register::<ErrorCode>();
     let output = Typescript::default()
