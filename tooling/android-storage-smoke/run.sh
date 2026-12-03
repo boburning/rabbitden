@@ -11,6 +11,7 @@ android_clang="$ndk_bin/x86_64-linux-android35-clang"
 native_entry=lib/x86_64/librabbitden_storage_smoke.so
 fixture_package=io.github.boburning.rabbitden.storagesmoke
 fixture_directory=/sdcard/Documents/RabbitDenFeasibility
+output_directory=/sdcard/Documents/RabbitDenOutputFeasibility
 source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
@@ -68,14 +69,15 @@ if not loads or any(int(segment[-1], 0) < 16384 for segment in loads):
 print("Packaged Rust library has 16 KB ELF alignment")
 '
 adb install smoke.apk
-adb shell mkdir -p "$fixture_directory"
+adb shell mkdir -p "$fixture_directory" "$output_directory"
 python3 -c 'from pathlib import Path; Path("fixture.txt").write_bytes(bytes(range(256)) * 768)'
 fixture_digest=$(sha256sum fixture.txt | cut -d' ' -f1)
 fixture_fingerprint="$(wc -c < fixture.txt) $fixture_digest"
 fixture_status="Read through Rust: $fixture_fingerprint"
 adb push fixture.txt "$fixture_directory/fixture.txt"
-printf 'existing destination bytes\n' > existing.txt
-adb push existing.txt "$fixture_directory/rabbitden-verified-copy.txt"
+: > existing.txt
+adb push existing.txt "$output_directory/rabbitden-verified-copy.txt"
+adb exec-out ls -1 "$output_directory" | LC_ALL=C sort > before-copy.txt
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 
@@ -162,7 +164,7 @@ find_control "$fixture_status"
 echo 'Rust read the retained document before and after Android process restart'
 
 tap 'Save a copy'
-find_control 'Save'
+find_control 'Use this folder'
 for attempt in {1..5}; do
   adb shell input keyevent KEYCODE_BACK
   if find_control 'Copy picker canceled' 2 >/dev/null 2>&1; then
@@ -170,19 +172,38 @@ for attempt in {1..5}; do
   fi
 done
 find_control 'Copy picker canceled'
-test -z "$(adb exec-out ls -1 "$fixture_directory" | grep -E '^rabbitden-verified-copy\([0-9]+\)\.txt$' || true)"
+adb exec-out ls -1 "$output_directory" | LC_ALL=C sort > canceled-copy.txt
+cmp before-copy.txt canceled-copy.txt
 
 tap 'Save a copy'
-tap 'Save'
+find_control 'Use this folder'
+copy_picker_pid=$(adb shell pidof "$fixture_package")
+adb shell am kill "$fixture_package"
+for attempt in {1..15}; do
+  if ! adb shell pidof "$fixture_package"; then
+    break
+  fi
+  sleep 0.5
+done
+if adb shell pidof "$fixture_package"; then
+  echo 'The background Activity process did not stop while the output picker stayed open' >&2
+  exit 1
+fi
+tap 'Use this folder'
+tap 'Allow'
 find_control "Verified copy: $fixture_fingerprint"
-copy_name=$(adb exec-out ls -1 "$fixture_directory" | grep -E '^rabbitden-verified-copy\([0-9]+\)\.txt$')
-adb pull "$fixture_directory/$copy_name" copy.txt
+test "$(adb shell pidof "$fixture_package")" != "$copy_picker_pid"
+adb exec-out ls -1 "$output_directory" | LC_ALL=C sort > after-copy.txt
+LC_ALL=C comm -13 before-copy.txt after-copy.txt > created-copy.txt
+test "$(wc -l < created-copy.txt)" -eq 1
+copy_name=$(cat created-copy.txt)
+adb pull "$output_directory/$copy_name" copy.txt
 cmp fixture.txt copy.txt
-adb pull "$fixture_directory/rabbitden-verified-copy.txt" existing-after.txt
+adb pull "$output_directory/rabbitden-verified-copy.txt" existing-after.txt
 cmp existing.txt existing-after.txt
 restart
 find_control "Reopened verified copy: $fixture_fingerprint"
-echo 'Android saved and reopened a separate verified copy without replacing the destination'
+echo 'Android recovered the pending picker after process death and reopened its new verified copy without overwriting an existing empty file'
 
 tap 'Release access'
 find_control 'Retained read access unavailable'
