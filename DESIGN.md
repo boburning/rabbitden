@@ -126,6 +126,14 @@ Reviewed 2026-12-03. The adapted palette retains RetroAchievements' source charc
 - [Material accessible color roles](https://developer.android.com/codelabs/m3-design-theming), [Adobe color wheel](https://www.adobe.com/express/learn/blog/color-wheel-explained), and [Adobe color contrast](https://www.adobe.com/uk/creativecloud/design/discover/color-contrast.html).
 - [Chrome Modern Web Guidance](https://developer.chrome.com/docs/modern-web-guidance), retrieved with the repository's pinned `guidance:search` and `guidance:read` commands for `color` and `dark-mode`.
 
+## Interface copy
+
+Follow [Writing for RAbbitDen](docs/WRITING-GUIDANCE.md), adapted from the pinned STE80 Humanizer reference. Headings name tasks or states. Controls name actions. Help explains a requirement or consequence, and errors explain the available recovery. Keep the game's personality where it helps users understand the interface.
+
+Preserve the difference between a local file observation, a captured source, an official match, and a server-confirmed award. Empty states must describe the current filters and read result. Sample and native states need accurate labels. Keep Casual, Hardcore, unlock, achievement, Beat, Complete, and Master when they carry their domain meaning.
+
+Review text in its full interaction, including dynamic values, narrow layouts, and accessible names. The copy workflow complements Impeccable and the existing component system.
+
 ## First Library surface
 
 The desktop shell has a navigation column, utility bar, and flexible work region. The first-run view puts the folder choice beside a short, ordered explanation. Once files exist, the work region becomes a searchable table with optional file detail and folder scan activity. It is a file inventory until official identification is implemented; the language does not call all scanned files games.

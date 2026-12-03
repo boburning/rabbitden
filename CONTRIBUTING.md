@@ -39,6 +39,8 @@ Tests should exercise meaningful behavior and failure boundaries. File mutation,
 
 Frontend work follows [Modern Web Guidance and Impeccable](docs/FRONTEND-GUIDANCE.md), the accepted component owners, and the actual native-engine qualification rules. Consult version-matched primary documentation when behavior or dependencies change.
 
+Use [Writing for RAbbitDen](docs/WRITING-GUIDANCE.md) for interface text, CLI help, and maintained documentation. Apply the pinned STE80 Humanizer reference with the surrounding workflow in view. Preserve product terms, factual limits, commands, machine-readable contracts, and historical evidence. Update existing text assertions when needed; a wording change alone does not need a new test harness.
+
 ## Data and integration boundaries
 
 Preserve source games and saves. Use first-party synthetic or appropriately licensed fixtures; do not commit ROMs, BIOS files, downloaded game art, credentials, personal libraries, or private conversation exports. Redact diagnostic attachments before posting them. A generic fingerprint does not prove RetroAchievements compatibility, and local progress does not prove server-confirmed credit.

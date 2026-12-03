@@ -468,7 +468,7 @@ function ChangeDetails({ id, plan }: { id: string; plan: ChangeReview }) {
         comparison={plan.inventoryComparison}
         pending={plan.pendingCopyComparison}
       />
-      <p>Confirm the paths above. Applying this review replaces the workspace records.</p>
+      <p>This action replaces the workspace records. Check the paths above before continuing.</p>
     </div>
   );
 }

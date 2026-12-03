@@ -51,7 +51,7 @@ export function PortableFolderTransfer({
 
   return (
     <details className="recovery-section portable-transfer">
-      <summary>Transfer library folders</summary>
+      <summary>Transfer folder records</summary>
       <p className="portable-hint">Exports include folder IDs and relative filenames.</p>
       <div className="workspace-recovery-actions">
         <Button
@@ -63,7 +63,7 @@ export function PortableFolderTransfer({
             exportFile.mutate();
           }}
         >
-          {exportFile.isPending ? 'Exporting folders…' : 'Export folders'}
+          {exportFile.isPending ? 'Exporting folder records…' : 'Export folder records'}
         </Button>
         <Button
           variant="secondary"
@@ -82,7 +82,7 @@ export function PortableFolderTransfer({
           <p className="recovery-error">{errorMessage(picker.error ?? exportFile.error)}</p>
         ) : exportFile.data ? (
           <p>
-            Exported {plural(exportFile.data.rootCount, 'folder')} to{' '}
+            Exported records for {plural(exportFile.data.rootCount, 'folder')} to{' '}
             <code>{exportFile.data.path}</code>.
           </p>
         ) : null}

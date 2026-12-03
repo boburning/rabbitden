@@ -31,7 +31,7 @@ function CopyText({ value, label }: { value: string; label: string }) {
       </Button>
       {error && (
         <span className="copy-error" role="status">
-          Could not copy. Select the text to copy it.
+          Couldn’t copy the text. Select it and copy it manually.
         </span>
       )}
     </>
@@ -89,7 +89,7 @@ export function FileDetails({
         ) : (
           <>
             <p className="status-text">Compatibility not checked</p>
-            <p>File checks use local files in the desktop application.</p>
+            <p>Open the desktop app to check local files.</p>
           </>
         )}
       </section>

@@ -105,7 +105,7 @@ function PageReadFailure({
       <div>
         <strong>{retained ? 'Couldn’t refresh these files' : 'Couldn’t load these files'}</strong>
         <p>
-          {retained ? 'Showing the last successful read. ' : ''}
+          {retained ? 'Showing the last loaded files. ' : ''}
           {errorMessage(error)}
         </p>
       </div>
@@ -222,8 +222,8 @@ export function LibraryInventory({ rootIndex, search, onSearchChange, sample }: 
           <strong>Inventory and compatibility are separate.</strong>
           <span>
             {client.retroAchievements
-              ? 'Select a file to check it as NES or Famicom in File details.'
-              : 'RetroAchievements checks use local files in the desktop application.'}
+              ? 'Select a NES/Famicom file in iNES format, then use Check file in File details.'
+              : 'Open the desktop app to check local files against RetroAchievements data.'}
           </span>
         </p>
       </div>

@@ -55,9 +55,9 @@ type Story = StoryObj<typeof meta>;
 export const ExportAndBind: Story = {
   args: { client: client() },
   play: async ({ canvas, userEvent }) => {
-    await userEvent.click(await canvas.findByText('Transfer library folders'));
-    await userEvent.click(canvas.getByRole('button', { name: 'Export folders' }));
-    await expect(await canvas.findByText(/Exported 1 folder to/)).toBeVisible();
+    await userEvent.click(await canvas.findByText('Transfer folder records'));
+    await userEvent.click(canvas.getByRole('button', { name: 'Export folder records' }));
+    await expect(await canvas.findByText(/Exported records for 1 folder to/)).toBeVisible();
     await userEvent.click(canvas.getByRole('button', { name: 'Choose library export' }));
     const folder = await canvas.findByRole('combobox', { name: 'Folder from export' });
     await userEvent.selectOptions(folder, root);
@@ -99,7 +99,7 @@ const readFolderPages = fn<PortableClient['readFolders']>(async (_path, after) =
 export const PortableFolderPaging: Story = {
   args: { client: client({ readFolders: readFolderPages }) },
   play: async ({ canvas, userEvent }) => {
-    await userEvent.click(await canvas.findByText('Transfer library folders'));
+    await userEvent.click(await canvas.findByText('Transfer folder records'));
     await userEvent.click(canvas.getByRole('button', { name: 'Choose library export' }));
     const next = await canvas.findByRole('button', { name: 'Next folders' });
     next.focus();
@@ -121,7 +121,7 @@ export const RecoverFromPagingFailure: Story = {
     }),
   },
   play: async ({ canvas, userEvent }) => {
-    await userEvent.click(await canvas.findByText('Transfer library folders'));
+    await userEvent.click(await canvas.findByText('Transfer folder records'));
     await userEvent.click(canvas.getByRole('button', { name: 'Choose library export' }));
     const next = await canvas.findByRole('button', { name: 'Next folders' });
     next.focus();

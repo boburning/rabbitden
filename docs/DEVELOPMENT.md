@@ -542,6 +542,7 @@ Every substantive PR authored or materially modified by a coding agent must rece
 - `DEPENDENCIES.md` owns selected-tool adoption, deferred gates, and the dynamic/scaling adherence matrix.
 - `PLANNING-ADHERENCE.md` maps the authoritative user attachment to evidence and the original incomplete foundation acceptance.
 - `FRONTEND-GUIDANCE.md` reconciles web-platform guidance with the selected component owners and target engines.
+- `WRITING-GUIDANCE.md` applies the pinned STE80 Humanizer reference to interface text, CLI help, and maintained explanations while preserving product terms and evidence.
 - `docs/research/prototype/` is an immutable historical snapshot; its manifest records hashes.
 - `SOURCE-PROVENANCE.md` identifies the private planning evidence without publishing raw dialogue or internal account identifiers.
 
