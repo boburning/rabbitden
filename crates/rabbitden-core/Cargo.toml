@@ -28,10 +28,14 @@ tempfile.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["time"] }
 specta = { workspace = true, optional = true }
-walkdir.workspace = true
 
 [target.'cfg(unix)'.dependencies]
+cap-fs-ext.workspace = true
+cap-std.workspace = true
 libc.workspace = true
+
+[target.'cfg(not(unix))'.dependencies]
+walkdir.workspace = true
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros"] }
