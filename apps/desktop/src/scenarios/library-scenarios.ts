@@ -19,6 +19,7 @@ export type LibraryScenario =
   | 'persisted-scan-recovery'
   | 'partial'
   | 'paged'
+  | 'page-recovery'
   | 'scan-recovery';
 
 const fixtureCapabilities: Capabilities = {
@@ -77,6 +78,7 @@ export function createLibraryScenario(scenario: LibraryScenario): ApplicationCli
     });
   }
   let reads = 0;
+  let pageReads = 0;
   let scanFailed = false;
   if (scenario === 'partial') snapshot.lastScan = fixtureScanReport(snapshot, false);
   const preview = createFixtureClient(`scenario-${scenario}`, snapshot, true);
@@ -99,6 +101,23 @@ export function createLibraryScenario(scenario: LibraryScenario): ApplicationCli
               : 'The local library could not be opened. Your files are unchanged.',
         });
       return preview.readLibraryOverview();
+    },
+    readScanJobs: async () => {
+      if (scenario === 'read-recovery' && reads < 2)
+        throw new ApplicationError({
+          code: 'database_error',
+          message: 'The local library could not be opened. Your files are unchanged.',
+        });
+      return [];
+    },
+    readLibraryPage: async (request) => {
+      pageReads += 1;
+      if (scenario === 'page-recovery' && pageReads === 1)
+        throw new ApplicationError({
+          code: 'database_error',
+          message: 'The first page is temporarily unavailable.',
+        });
+      return preview.readLibraryPage(request);
     },
     readCapabilities: async () => ({ ...fixtureCapabilities }),
     selectFolder: async () => snapshot.roots[0]?.path ?? null,

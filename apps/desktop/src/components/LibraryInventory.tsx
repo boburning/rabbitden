@@ -66,6 +66,38 @@ function PageNavigation({
   );
 }
 
+function PageReadFailure({ error, retry }: { error: Error; retry: () => void }) {
+  const button = useRef<HTMLButtonElement>(null);
+  function focusResults(control: HTMLButtonElement | null) {
+    if (control && document.activeElement === control)
+      control.closest<HTMLElement>('.file-list-region')?.focus();
+  }
+  useLayoutEffect(() => {
+    const control = button.current;
+    return () => focusResults(control);
+  }, []);
+  return (
+    <div className="message warning-message" role="alert">
+      <AlertCircle size={20} />
+      <div>
+        <strong>Couldn’t read this page</strong>
+        <p>{errorMessage(error)}</p>
+      </div>
+      <Button
+        ref={button}
+        type="button"
+        variant="secondary"
+        onClick={() => {
+          focusResults(button.current);
+          retry();
+        }}
+      >
+        Retry page
+      </Button>
+    </div>
+  );
+}
+
 export function LibraryInventory({ revision, rootIndex, search, onSearchChange, sample }: Props) {
   const { client } = useApplication();
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -104,7 +136,7 @@ export function LibraryInventory({ revision, rootIndex, search, onSearchChange, 
       void queryClient.invalidateQueries({ queryKey: applicationKeys.library(client.id) });
     }
   }, [client.id, page.error, queryClient]);
-  const entries = page.data?.entries;
+  const entries = searchPending ? undefined : page.data?.entries;
   const selected = entries?.find((entry) => entry.id === selectedId);
   const next = page.data?.nextCursor;
   const showPagination = !!next || activePagination !== null;
@@ -189,25 +221,17 @@ export function LibraryInventory({ revision, rootIndex, search, onSearchChange, 
         </div>
       </div>
       <div className={`library-content ${selected ? 'has-selection' : ''}`}>
-        <div className="file-list-region" aria-busy={waiting}>
-          {page.isError && (
-            <div className="message warning-message" role="alert">
-              <AlertCircle size={20} />
-              <div>
-                <strong>Couldn’t read this page</strong>
-                <p>{errorMessage(page.error)}</p>
-              </div>
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() => void page.refetch()}
-                disabled={page.isFetching}
-              >
-                Retry page
-              </Button>
-            </div>
+        <div
+          className="file-list-region"
+          role="region"
+          aria-label="Library results"
+          tabIndex={-1}
+          aria-busy={waiting}
+        >
+          {page.isError && !waiting && (
+            <PageReadFailure error={page.error} retry={() => void page.refetch()} />
           )}
-          {page.isPending && (
+          {(page.isPending || searchPending) && (
             <div className="loading-library">
               <IndeterminateProgress label="Opening this page" /> Opening this page…
             </div>

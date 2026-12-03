@@ -105,7 +105,7 @@ Use `raden library-page --query <fragment>` to filter by a literal filename or r
 
 `raden library-overview --json` and native `get_library_overview` return folders and their present and missing file counts from one published revision. They omit entries and scan reports. Counts include all files in scope before search or availability filters. Pages and overviews carry a revision that callers can compare within the same workspace. The desktop reads 50 files per page and only renders results from the overview's revision. A new published scan resets the active sequence to the first page. The heading shows folder or workspace totals and the results count shows the current page. The desktop reads the matching scan report separately. Its diagnostics still use the full issue list.
 
-The current desktop interface and `raden library` still read the inventory snapshot. Desktop paging, text search, and summary queries follow through [#9](https://github.com/boburning/rabbitden/issues/9).
+`raden library` remains available when an explicit full snapshot is needed.
 
 ### Local workspace backup
 

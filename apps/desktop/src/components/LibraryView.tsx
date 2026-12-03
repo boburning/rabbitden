@@ -15,7 +15,7 @@ interface Props {
 
 export function LibraryView({ search, onSearchChange }: Props) {
   const { client, data, addFolder, exploreSamples } = useApplication();
-  const { library, overview, rootIndex, loading, busy, canScan } = data;
+  const { library, overview, rootIndex, loading, busy, canScan, reloadRead } = data;
   const browser = client.environment === 'preview';
   const root = search.folder ? rootIndex.get(search.folder) : undefined;
   const folderCount = search.folder
@@ -56,7 +56,7 @@ export function LibraryView({ search, onSearchChange }: Props) {
           <p>{errorMessage(library.error)}</p>
           <Button
             type="button"
-            onClick={() => void library.refetch()}
+            onClick={() => void reloadRead()}
             disabled={busy || library.isFetching}
           >
             {library.isFetching ? 'Reloading library…' : 'Reload library'}
@@ -79,7 +79,7 @@ export function LibraryView({ search, onSearchChange }: Props) {
               <Button
                 variant="secondary"
                 type="button"
-                onClick={() => void library.refetch()}
+                onClick={() => void reloadRead()}
                 disabled={busy || library.isFetching}
               >
                 Reload library

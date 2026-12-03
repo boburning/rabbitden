@@ -788,6 +788,10 @@ input[type='search']::-webkit-search-cancel-button {
   align-items: center;
   flex-wrap: wrap;
 }
+.library-pagination button[aria-disabled='true'] {
+  color: var(--muted);
+  cursor: not-allowed;
+}
 .library-content {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

@@ -223,6 +223,7 @@ export function useLibraryData(client: ApplicationClient) {
     latestScan,
     activeScan,
     reload,
+    reloadRead: () => refreshScanEvidence(queryClient, client),
     canScan: client.environment !== 'preview' && capabilities.data?.localInventory === true,
     loading: library.isPending,
     refreshing:
@@ -240,7 +241,7 @@ export function useLibraryData(client: ApplicationClient) {
       cancel.error ??
       picker.error ??
       capabilities.error ??
-      (hasInventory ? jobs.error : null) ??
+      (hasInventory && !jobs.isFetching ? jobs.error : null) ??
       report.error,
   };
 }

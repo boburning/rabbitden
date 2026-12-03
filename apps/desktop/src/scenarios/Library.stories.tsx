@@ -49,6 +49,18 @@ export const PagedInventory: Story = {
   },
 };
 
+export const PageRetryPreservesFocus: Story = {
+  args: { scenario: 'page-recovery' },
+  play: async ({ canvas, userEvent }) => {
+    const retry = await canvas.findByRole('button', { name: 'Retry page' });
+    retry.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByRole('table')).toBeVisible();
+    await expect(canvas.getByRole('region', { name: 'Library results' })).toHaveFocus();
+    await expect(canvas.queryByRole('alert')).not.toBeInTheDocument();
+  },
+};
+
 export const OfflineInventory: Story = {
   args: { scenario: 'offline' },
   beforeEach: () => {
