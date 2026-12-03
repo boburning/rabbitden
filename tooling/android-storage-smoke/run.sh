@@ -11,6 +11,7 @@ android_clang="$ndk_bin/x86_64-linux-android35-clang"
 native_entry=lib/x86_64/librabbitden_storage_smoke.so
 fixture_package=io.github.boburning.rabbitden.storagesmoke
 fixture_directory=/sdcard/Documents/RabbitDenFeasibility
+fixture_document="$fixture_directory/Reviewed/fixture.txt"
 output_directory=/sdcard/Documents/RabbitDenOutputFeasibility
 source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 scratch=$(mktemp -d)
@@ -69,12 +70,14 @@ if not loads or any(int(segment[-1], 0) < 16384 for segment in loads):
 print("Packaged Rust library has 16 KB ELF alignment")
 '
 adb install smoke.apk
-adb shell mkdir -p "$fixture_directory" "$output_directory"
+adb shell mkdir -p "$fixture_directory/Reviewed" "$output_directory"
 python3 -c 'from pathlib import Path; Path("fixture.txt").write_bytes(bytes(range(256)) * 768)'
 fixture_digest=$(sha256sum fixture.txt | cut -d' ' -f1)
 fixture_fingerprint="$(wc -c < fixture.txt) $fixture_digest"
 fixture_status="Read through Rust: $fixture_fingerprint"
-adb push fixture.txt "$fixture_directory/fixture.txt"
+adb push fixture.txt "$fixture_document"
+printf 'A different document with the same display name.' > shadow.txt
+adb push shadow.txt "$fixture_directory/fixture.txt"
 : > existing.txt
 adb push existing.txt "$output_directory/rabbitden-verified-copy.txt"
 list_output() {
@@ -164,7 +167,7 @@ tap 'Allow'
 find_control "$fixture_status"
 restart
 find_control "$fixture_status"
-echo 'Rust read the retained document before and after Android process restart'
+echo 'Rust resolved the nested provider document before and after Android process restart'
 
 tap 'Save a copy'
 find_control 'Use this folder'
@@ -183,13 +186,13 @@ tap 'Save a copy'
 find_control 'Use this folder'
 cp fixture.txt oversized.txt
 printf x >> oversized.txt
-adb push oversized.txt "$fixture_directory/fixture.txt"
+adb push oversized.txt "$fixture_document"
 tap 'Use this folder'
 tap 'Allow'
 find_control 'Copy could not be verified. Check the destination.'
 list_output > changed-source-copy
 cmp before-copy changed-source-copy
-adb push fixture.txt "$fixture_directory/fixture.txt"
+adb push fixture.txt "$fixture_document"
 restart
 find_control "$fixture_status"
 echo 'Android refused to create output when the fixture exceeded its reviewed size'
@@ -237,5 +240,6 @@ tap 'Release access'
 find_control 'Retained read access unavailable'
 restart
 find_control 'Retained read access unavailable'
-test "$(adb exec-out cat "$fixture_directory/fixture.txt" | sha256sum | cut -d' ' -f1)" = "$fixture_digest"
+test "$(adb exec-out cat "$fixture_document" | sha256sum | cut -d' ' -f1)" = "$fixture_digest"
+adb exec-out cat "$fixture_directory/fixture.txt" | cmp shadow.txt -
 echo 'Android reported loss of retained access after restart'

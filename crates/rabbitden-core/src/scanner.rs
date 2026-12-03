@@ -2,6 +2,7 @@ use crate::{
     ScanIssue, ScanIssueCode,
     fingerprint::{FingerprintError, fingerprint_reader},
     paths::{open_no_follow, workspace_files},
+    storage::EntryKind,
 };
 use cap_fs_ext::{FollowSymlinks, OpenOptionsFollowExt};
 use cap_std::fs::{Dir, OpenOptions};
@@ -218,7 +219,7 @@ fn scan_file(
     let opened = file
         .metadata()
         .map_err(|e| (ScanIssueCode::FileUnreadable, e))?;
-    if !opened.is_file() {
+    if EntryKind::from(opened.file_type()) != EntryKind::ByteFile {
         return Err((
             ScanIssueCode::FileChanged,
             io::Error::other("Opened object is not a regular file"),

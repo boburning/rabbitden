@@ -4,6 +4,7 @@ package io.github.boburning.rabbitden.storagesmoke
 import android.app.Activity
 import android.content.ContentResolver
 import android.content.Intent
+import android.database.Cursor
 import android.net.Uri
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
@@ -24,10 +25,12 @@ private const val REQUEST_COPY = 2
 private const val READ = Intent.FLAG_GRANT_READ_URI_PERMISSION
 private const val WRITE = Intent.FLAG_GRANT_WRITE_URI_PERMISSION
 private const val FIXTURE_NAME = "fixture.txt"
+private const val FIXTURE_FOLDER = "Reviewed"
 private const val COPY_NAME = "rabbitden-verified-copy.txt"
 private const val FIXTURE_AUTHORITY = "com.android.externalstorage.documents"
 private const val FIXTURE_TREE = "primary:Documents/RabbitDenFeasibility"
 private const val OUTPUT_TREE = "primary:Documents/RabbitDenOutputFeasibility"
+private val UNAVAILABLE_DOCUMENT_FLAGS = Document.FLAG_VIRTUAL_DOCUMENT or Document.FLAG_PARTIAL
 
 class StorageSmokeActivity : Activity() {
     private lateinit var status: TextView
@@ -45,9 +48,19 @@ class StorageSmokeActivity : Activity() {
 
     private external fun fingerprint(descriptor: Int, declaredSize: Long): String?
     private external fun copyBytes(source: Int, output: Int, reviewedSize: Long): String?
+    private external fun findDocument(
+        cursor: Cursor,
+        name: String,
+        directoryMime: String,
+        directory: Boolean,
+        unavailableFlags: Int,
+    ): String?
 
     private data class ReviewedSource(val uri: Uri, val fingerprint: String)
     private data class SavedCopy(val tree: Uri, val document: Uri, val fingerprint: String)
+    private data class DocumentReference(val tree: Uri, val id: String) {
+        fun uri(): Uri = DocumentsContract.buildDocumentUriUsingTree(tree, id)
+    }
 
     private companion object {
         val storage = Executors.newSingleThreadExecutor()
@@ -332,7 +345,7 @@ class StorageSmokeActivity : Activity() {
         )?.use { entry ->
             if (!entry.moveToFirst()) return@use null
             val mime = entry.getString(1) ?: return@use null
-            if (mime == Document.MIME_TYPE_DIR || (entry.getInt(2) and Document.FLAG_VIRTUAL_DOCUMENT) != 0) {
+            if (mime == Document.MIME_TYPE_DIR || (entry.getInt(2) and UNAVAILABLE_DOCUMENT_FLAGS) != 0) {
                 return@use null
             }
             // Android uses null when a provider does not know the size.
@@ -342,19 +355,23 @@ class StorageSmokeActivity : Activity() {
     private fun fixtureDocument(tree: Uri): Uri? {
         val treeId = DocumentsContract.getTreeDocumentId(tree)
         if (tree.authority != FIXTURE_AUTHORITY || treeId != FIXTURE_TREE) return null
-        val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, treeId)
-        val fixtureId = resolver.query(
+        val root = DocumentReference(tree, treeId)
+        val folder = findChild(root, FIXTURE_FOLDER, directory = true) ?: return null
+        return findChild(folder, FIXTURE_NAME, directory = false)?.uri()
+    }
+
+    private fun findChild(parent: DocumentReference, name: String, directory: Boolean): DocumentReference? {
+        val children = DocumentsContract.buildChildDocumentsUriUsingTree(parent.tree, parent.id)
+        val id = resolver.query(
             children,
-            arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME),
+            arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE, Document.COLUMN_FLAGS),
             null,
             null,
             null,
         )?.use { entries ->
-            while (entries.moveToNext()) {
-                if (entries.getString(1) == FIXTURE_NAME) return@use entries.getString(0)
-            }
-            null
+            if (entries.extras.getBoolean(DocumentsContract.EXTRA_LOADING)) return@use null
+            findDocument(entries, name, Document.MIME_TYPE_DIR, directory, UNAVAILABLE_DOCUMENT_FLAGS)
         } ?: return null
-        return DocumentsContract.buildDocumentUriUsingTree(tree, fixtureId)
+        return DocumentReference(parent.tree, id)
     }
 }
