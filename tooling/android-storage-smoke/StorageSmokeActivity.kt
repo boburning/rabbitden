@@ -47,6 +47,7 @@ class StorageSmokeActivity : Activity() {
     private val copyReceipt by lazy { AtomicFile(File(app.filesDir, "verified-copy.json")) }
     private val identityReceipt by lazy { AtomicFile(File(app.filesDir, "ra-check.json")) }
     private var readGeneration = 0
+    private var raSystemId = NES_FAMICOM_SYSTEM
     private var source: ReviewedSource? = null
     private var pendingCopy: ReviewedSource? = null
     private var copying = false
@@ -99,6 +100,7 @@ class StorageSmokeActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        raSystemId = intent.getIntExtra("ra-system-id", NES_FAMICOM_SYSTEM)
         val pendingUri = savedInstanceState?.getString("pendingCopyUri")
         val pendingFingerprint = savedInstanceState?.getString("pendingCopyFingerprint")
         if (pendingUri != null && pendingFingerprint != null) {
@@ -384,7 +386,7 @@ class StorageSmokeActivity : Activity() {
         } ?: return null
         val checked = runCatching {
             resolver.openFileDescriptor(uri, "r")?.use { descriptor ->
-                identifyDocument(databasePath, rootId, documentId, descriptor, NES_FAMICOM_SYSTEM)
+                identifyDocument(databasePath, rootId, documentId, descriptor, raSystemId)
             }
         }.getOrNull()
         writeReceipt(identityReceipt, checked ?: "null")

@@ -21,19 +21,19 @@ use std::path::Path;
 const GAME_BOY_SYSTEM_ID: u32 = 4;
 const GAME_BOY_ADVANCE_SYSTEM_ID: u32 = 5;
 const GAME_BOY_COLOR_SYSTEM_ID: u32 = 6;
-pub(super) const NES_SYSTEM_ID: u32 = 7;
+const NES_SYSTEM_ID: u32 = 7;
 pub(super) const MAX_CARTRIDGE_SOURCE_BYTES: usize = 16 * 1024 * 1024;
 
 #[derive(Clone, Copy)]
-enum DesktopCartridge {
+pub(super) enum CartridgeSystem {
     GameBoy,
     GameBoyAdvance,
     GameBoyColor,
     Nes,
 }
 
-impl DesktopCartridge {
-    fn for_system(id: u32) -> Option<Self> {
+impl CartridgeSystem {
+    pub(super) fn for_system(id: u32) -> Option<Self> {
         match id {
             GAME_BOY_SYSTEM_ID => Some(Self::GameBoy),
             GAME_BOY_ADVANCE_SYSTEM_ID => Some(Self::GameBoyAdvance),
@@ -70,8 +70,8 @@ impl DesktopCartridge {
     }
 }
 
-pub(super) fn supports_desktop_system(id: u32) -> bool {
-    DesktopCartridge::for_system(id).is_some()
+pub(super) fn supports_cartridge_system(id: u32) -> bool {
+    CartridgeSystem::for_system(id).is_some()
 }
 
 /// An on-demand identification observation for a selected library copy.
@@ -252,7 +252,7 @@ impl Library {
         let Some(source) = source else {
             return Ok((None, RaHashStatus::CopyUnavailable));
         };
-        let Some(cartridge) = DesktopCartridge::for_system(system_id) else {
+        let Some(cartridge) = CartridgeSystem::for_system(system_id) else {
             return Ok((None, RaHashStatus::UnsupportedSystem));
         };
         if source.availability != "present" {
@@ -325,7 +325,7 @@ pub(super) async fn interpret(
     let source = probe_source(read, copy_id).await?;
     let state = match source {
         None => RaIdentityState::CopyUnavailable,
-        Some(_) if !supports_desktop_system(system_id) => RaIdentityState::UnsupportedSystem,
+        Some(_) if !supports_cartridge_system(system_id) => RaIdentityState::UnsupportedSystem,
         Some(source) if source.availability != "present" => RaIdentityState::CopyUnavailable,
         Some(source) => {
             match_ra_observation(read, system_id, &source.sha256, observation.as_ref()).await?
@@ -364,7 +364,7 @@ pub(super) async fn match_ra_observation(
     })
 }
 
-fn analyze_cartridge(source: &ProbeSource, cartridge: DesktopCartridge) -> Result<RaHashStatus> {
+fn analyze_cartridge(source: &ProbeSource, cartridge: CartridgeSystem) -> Result<RaHashStatus> {
     let bytes = match read_cartridge_source(source)? {
         Ok(bytes) => bytes,
         Err(status) => return Ok(status),
@@ -393,12 +393,8 @@ fn read_cartridge_source(
     Ok(Ok(bytes))
 }
 
-pub(super) fn hash_verified_nes(bytes: &[u8], file_sha256: &str) -> RaHashStatus {
-    hash_verified_cartridge(DesktopCartridge::Nes, bytes, file_sha256)
-}
-
-fn hash_verified_cartridge(
-    cartridge: DesktopCartridge,
+pub(super) fn hash_verified_cartridge(
+    cartridge: CartridgeSystem,
     bytes: &[u8],
     file_sha256: &str,
 ) -> RaHashStatus {
@@ -449,7 +445,7 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        let old_result = analyze_cartridge(&old_source, DesktopCartridge::Nes).unwrap();
+        let old_result = analyze_cartridge(&old_source, CartridgeSystem::Nes).unwrap();
         assert!(matches!(old_result, RaHashStatus::Computed { .. }));
 
         library
