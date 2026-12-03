@@ -9,6 +9,9 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub enum ErrorCode {
     DataDirectoryUnavailable,
     InvalidRoot,
+    RootNotFound,
+    RootPathInUse,
+    RebindIncomplete,
     UnsupportedPath,
     FilesystemError,
     DatabaseError,
@@ -22,6 +25,9 @@ impl std::fmt::Display for ErrorCode {
         formatter.write_str(match self {
             Self::DataDirectoryUnavailable => "data_directory_unavailable",
             Self::InvalidRoot => "invalid_root",
+            Self::RootNotFound => "root_not_found",
+            Self::RootPathInUse => "root_path_in_use",
+            Self::RebindIncomplete => "rebind_incomplete",
             Self::UnsupportedPath => "unsupported_path",
             Self::FilesystemError => "filesystem_error",
             Self::DatabaseError => "database_error",
@@ -38,6 +44,12 @@ pub enum Error {
     DataDirectoryUnavailable,
     #[error("The scan root must be an existing directory: {0}")]
     InvalidRoot(PathBuf),
+    #[error("The library does not contain root {0}")]
+    RootNotFound(String),
+    #[error("Another library root already uses {0}")]
+    RootPathInUse(PathBuf),
+    #[error("Could not read the entire replacement folder {path}. First issue: {issue}")]
+    RebindIncomplete { path: PathBuf, issue: String },
     #[error("This path cannot be represented as UTF-8 and was not indexed: {0:?}")]
     UnsupportedPath(PathBuf),
     #[error("Cannot access {path}: {source}")]
@@ -64,6 +76,9 @@ impl Error {
         match self {
             Self::DataDirectoryUnavailable => ErrorCode::DataDirectoryUnavailable,
             Self::InvalidRoot(_) => ErrorCode::InvalidRoot,
+            Self::RootNotFound(_) => ErrorCode::RootNotFound,
+            Self::RootPathInUse(_) => ErrorCode::RootPathInUse,
+            Self::RebindIncomplete { .. } => ErrorCode::RebindIncomplete,
             Self::UnsupportedPath(_) => ErrorCode::UnsupportedPath,
             Self::Io { .. } => ErrorCode::FilesystemError,
             Self::Database(_) => ErrorCode::DatabaseError,

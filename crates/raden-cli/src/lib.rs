@@ -1,5 +1,5 @@
 use clap::{CommandFactory, Parser, Subcommand, ValueEnum, error::ErrorKind};
-use rabbitden_core::{Availability, Channel, Error, LibraryLocation, capabilities};
+use rabbitden_core::{Availability, Channel, Error, LibraryLocation, ScanReport, capabilities};
 use serde::Serialize;
 use std::{
     io::{self, Write},
@@ -47,6 +47,8 @@ impl From<ChannelArgument> for Channel {
 enum Command {
     /// Read and fingerprint every regular file below a directory. Sources stay untouched.
     Scan { path: PathBuf },
+    /// Rebind a library root to its new folder and scan it under the same root ID.
+    Rebind { root_id: String, path: PathBuf },
     /// Show persisted inventory, including history for missing files.
     Library,
     /// Report implemented capabilities and the local database location. Does not create a database.
@@ -157,33 +159,9 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
     };
     let library = location.open().await?;
     match args.command {
-        Command::Scan { path } => {
-            let report = library.scan(path).await?;
-            if args.json {
-                emit_json(&report)?;
-            } else {
-                println!("{}", report.root_path);
-                println!(
-                    "{} files fingerprinted · {} added · {} changed · {} unchanged",
-                    report.files_scanned,
-                    report.files_added,
-                    report.files_updated,
-                    report.files_unchanged
-                );
-                println!(
-                    "{} newly missing · {} symlinks skipped · {} scan issues",
-                    report.files_missing, report.symlinks_skipped, report.failed_files
-                );
-                println!("RetroAchievements compatibility: not checked.");
-                for issue in &report.issues {
-                    eprintln!("{}: {} ({})", issue.code, issue.path, issue.message);
-                }
-                if !report.complete {
-                    eprintln!("Partial scan: unseen entries were not marked missing.");
-                }
-            }
-            // Partial success is explicit, and useful for scripts/automation.
-            Ok(if report.complete { 0 } else { 3 })
+        Command::Scan { path } => scan_output(library.scan(path).await?, args.json),
+        Command::Rebind { root_id, path } => {
+            scan_output(library.rebind_root(&root_id, path).await?, args.json)
         }
         Command::Library => {
             let snapshot = library.snapshot().await?;
@@ -213,6 +191,30 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         }
         Command::Doctor => unreachable!("doctor returns before database initialization"),
     }
+}
+
+fn scan_output(report: ScanReport, json: bool) -> rabbitden_core::Result<u8> {
+    if json {
+        emit_json(&report)?;
+    } else {
+        println!("{}", report.root_path);
+        println!(
+            "{} files fingerprinted · {} added · {} changed · {} unchanged",
+            report.files_scanned, report.files_added, report.files_updated, report.files_unchanged
+        );
+        println!(
+            "{} newly missing · {} symlinks skipped · {} scan issues",
+            report.files_missing, report.symlinks_skipped, report.failed_files
+        );
+        println!("RetroAchievements compatibility: not checked.");
+        for issue in &report.issues {
+            eprintln!("{}: {} ({})", issue.code, issue.path, issue.message);
+        }
+        if !report.complete {
+            eprintln!("Partial scan: unseen entries were not marked missing.");
+        }
+    }
+    Ok(if report.complete { 0 } else { 3 })
 }
 
 fn write_json(value: &impl Serialize) -> io::Result<()> {

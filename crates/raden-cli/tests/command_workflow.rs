@@ -42,7 +42,20 @@ fn cli_json_scans_and_reads_the_same_database_without_network() {
     assert_eq!(missing.status.code(), Some(1));
     let error: Value = serde_json::from_slice(&missing.stdout).unwrap();
     assert!(error["error"]["code"].is_string());
-    assert_eq!(fs::read(games.join("fixture.bin")).unwrap(), b"abc");
+    let moved = temp.path().join("moved games");
+    fs::rename(&games, &moved).unwrap();
+    let rebound = run(&[
+        "rebind",
+        report["rootId"].as_str().unwrap(),
+        moved.to_str().unwrap(),
+    ]);
+    assert!(rebound.status.success(), "{rebound:?}");
+    let rebound: Value = serde_json::from_slice(&rebound.stdout).unwrap();
+    assert_eq!(rebound["rootId"], report["rootId"]);
+    assert_eq!(rebound["filesUnchanged"], 1);
+    let relocated: Value = serde_json::from_slice(&run(&["library"]).stdout).unwrap();
+    assert_eq!(relocated["entries"][0]["id"], snapshot["entries"][0]["id"]);
+    assert_eq!(fs::read(moved.join("fixture.bin")).unwrap(), b"abc");
 }
 
 #[test]
