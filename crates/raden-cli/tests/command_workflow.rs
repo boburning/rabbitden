@@ -6,6 +6,204 @@ use std::{
 use tempfile::TempDir;
 
 #[test]
+fn save_snapshot_commands_preserve_the_original_and_survive_workspace_restore() {
+    let temp = TempDir::new().unwrap();
+    for name in ["games", "recovered"] {
+        fs::create_dir(temp.path().join(name)).unwrap();
+    }
+    fs::write(temp.path().join("games/example.nes"), b"synthetic game").unwrap();
+    let original = temp.path().join("save.srm");
+    fs::write(&original, b"earlier save").unwrap();
+    let command = |workspace, args: &[&str], expected| {
+        let run = Command::new(env!("CARGO_BIN_EXE_raden"))
+            .current_dir(temp.path())
+            .args(["--data-dir", workspace, "--json"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(run.status.code(), Some(expected), "{args:?} {run:?}");
+        serde_json::from_slice::<Value>(&run.stdout).unwrap()
+    };
+    let run = |args: &[&str], expected| command("live", args, expected);
+    run(&["scan", "games"], 0);
+    let library = run(&["library"], 0);
+    let copy = &library["entries"][0];
+    let copy_id = copy["id"].as_str().unwrap();
+    let database_alias = temp.path().join("database-alias.srm");
+    fs::hard_link(temp.path().join("live/library.sqlite3"), &database_alias).unwrap();
+    assert_eq!(
+        run(&["save-snapshot", copy_id, "database-alias.srm"], 1)["error"]["code"],
+        "invalid_save_snapshot"
+    );
+    fs::remove_file(database_alias).unwrap();
+
+    let saved = run(&["save-snapshot", copy_id, "save.srm"], 0);
+    let snapshot_id = saved["id"].as_str().unwrap();
+    assert_eq!(saved["copySha256"], copy["sha256"]);
+    assert_eq!(saved["sizeBytes"], b"earlier save".len());
+    let compare = ["compare-save-snapshot", snapshot_id, "save.srm"];
+    assert_eq!(run(&compare, 0)["bytesMatch"], true);
+    fs::write(&original, b"progress since snapshot").unwrap();
+    assert_eq!(run(&compare, 0)["bytesMatch"], false);
+    assert_eq!(
+        run(&["restore-save-snapshot", snapshot_id, "save.srm"], 1)["error"]["code"],
+        "backup_destination_in_use"
+    );
+    assert_eq!(fs::read(&original).unwrap(), b"progress since snapshot");
+
+    run(&["backup-workspace", "workspace.sqlite3"], 0);
+    let preview = run(&["preview-restore", "workspace.sqlite3", "recovered"], 0);
+    run(
+        &[
+            "restore-workspace",
+            "workspace.sqlite3",
+            "recovered",
+            "--fingerprint",
+            preview["fingerprint"].as_str().unwrap(),
+        ],
+        0,
+    );
+    let history = command("recovered", &["save-snapshots", copy_id], 0);
+    assert_eq!(&history["snapshots"][0], &saved);
+    fs::rename(temp.path().join("games"), temp.path().join("offline")).unwrap();
+    let restored = command(
+        "recovered",
+        &["restore-save-snapshot", snapshot_id, "restored.srm"],
+        0,
+    );
+    assert_eq!(restored["sha256"], saved["sha256"]);
+    assert_eq!(
+        fs::read(temp.path().join("restored.srm")).unwrap(),
+        b"earlier save"
+    );
+
+    let latest = run(&["save-snapshot", copy_id, "save.srm"], 0);
+    let latest_id = latest["id"].as_str().unwrap();
+    run(&["backup-workspace", "preserved.sqlite3"], 0);
+    let replace = [
+        "workspace.sqlite3",
+        "live",
+        "--preserved-backup",
+        "preserved.sqlite3",
+    ];
+    let review = run(&[&["preview-replace"][..], &replace].concat(), 0);
+    let reviewed = [review["fingerprint"].as_str().unwrap()];
+    run(
+        &[
+            &["replace-workspace"][..],
+            &replace,
+            &["--fingerprint"],
+            &reviewed,
+        ]
+        .concat(),
+        0,
+    );
+    assert_eq!(
+        run(&["save-snapshots", copy_id], 0)["snapshots"],
+        serde_json::json!([saved])
+    );
+    run(
+        &["restore-save-snapshot", snapshot_id, "replacement.srm"],
+        0,
+    );
+    assert_eq!(
+        fs::read(temp.path().join("replacement.srm")).unwrap(),
+        b"earlier save"
+    );
+    let undo = [
+        "preserved.sqlite3",
+        "live",
+        "--installed-backup",
+        "workspace.sqlite3",
+    ];
+    let review = run(&[&["preview-undo-replacement"][..], &undo].concat(), 0);
+    let reviewed = [review["fingerprint"].as_str().unwrap()];
+    run(
+        &[
+            &["undo-replacement"][..],
+            &undo,
+            &["--fingerprint"],
+            &reviewed,
+        ]
+        .concat(),
+        0,
+    );
+    assert_eq!(
+        run(&["compare-save-snapshot", latest_id, "save.srm"], 0)["bytesMatch"],
+        true
+    );
+    run(&["restore-save-snapshot", latest_id, "undo-save.srm"], 0);
+    assert_eq!(
+        fs::read(temp.path().join("undo-save.srm")).unwrap(),
+        b"progress since snapshot"
+    );
+    assert_eq!(fs::read(&original).unwrap(), b"progress since snapshot");
+}
+
+#[cfg(unix)]
+#[test]
+fn shared_workspace_refuses_save_snapshot_creation_and_replacement() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let temp = tempfile::tempdir_in("/tmp").unwrap();
+    fs::set_permissions(temp.path(), fs::Permissions::from_mode(0o755)).unwrap();
+    fs::create_dir(temp.path().join("games")).unwrap();
+    fs::write(temp.path().join("games/example.nes"), b"synthetic game").unwrap();
+    fs::write(temp.path().join("save.srm"), b"synthetic save").unwrap();
+    let run = |workspace, args: &[&str], expected| {
+        let output = Command::new(env!("CARGO_BIN_EXE_raden"))
+            .current_dir(temp.path())
+            .args(["--data-dir", workspace, "--json"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(expected), "{args:?} {output:?}");
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    for workspace in ["private", "shared"] {
+        run(workspace, &["scan", "games"], 0);
+        fs::set_permissions(
+            temp.path().join(workspace),
+            fs::Permissions::from_mode(0o755),
+        )
+        .unwrap();
+    }
+    let private_database = temp.path().join("private/library.sqlite3");
+    assert_eq!(
+        fs::metadata(private_database).unwrap().permissions().mode() & 0o077,
+        0
+    );
+    let private = run("private", &["library"], 0);
+    let private_copy = private["entries"][0]["id"].as_str().unwrap();
+    run("private", &["save-snapshot", private_copy, "save.srm"], 0);
+    run("private", &["backup-workspace", "incoming.sqlite3"], 0);
+
+    let shared_database = temp.path().join("shared/library.sqlite3");
+    fs::set_permissions(shared_database, fs::Permissions::from_mode(0o644)).unwrap();
+    let shared = run("shared", &["library"], 0);
+    let shared_copy = shared["entries"][0]["id"].as_str().unwrap();
+    let refusal = run("shared", &["save-snapshot", shared_copy, "save.srm"], 1);
+    assert_eq!(refusal["error"]["code"], "invalid_save_snapshot");
+    run("shared", &["backup-workspace", "preserved.sqlite3"], 0);
+    let refusal = run(
+        "shared",
+        &[
+            "preview-replace",
+            "incoming.sqlite3",
+            "shared",
+            "--preserved-backup",
+            "preserved.sqlite3",
+        ],
+        1,
+    );
+    assert_eq!(refusal["error"]["code"], "invalid_save_snapshot");
+    assert_eq!(
+        run("shared", &["save-snapshots", shared_copy], 0)["snapshots"],
+        serde_json::json!([])
+    );
+}
+
+#[test]
 fn occupied_replacement_rejects_database_aliases_and_backup_sidecar_paths() {
     let temp = TempDir::new().unwrap();
     for directory in ["games", "owner", "alias"] {

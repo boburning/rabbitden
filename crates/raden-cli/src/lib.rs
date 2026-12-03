@@ -24,6 +24,7 @@ use std::{
 };
 
 mod credentials;
+mod saves;
 mod watch;
 
 #[derive(Parser)]
@@ -274,6 +275,27 @@ enum Command {
         /// Apply a local BPS file or a single patch in ZIP, 7z, or gzip.
         #[arg(long)]
         bps_patch: Option<PathBuf>,
+    },
+    /// Save a copy of a local save file in the workspace.
+    SaveSnapshot {
+        /// ID of the library copy associated with the save.
+        copy_id: String,
+        /// Local save file of 8 MiB or less.
+        path: PathBuf,
+    },
+    /// List the saved snapshots for one library copy.
+    SaveSnapshots {
+        copy_id: String,
+        /// Continue with the next-before ID from the previous page.
+        #[arg(long)]
+        before: Option<String>,
+    },
+    /// Compare a local file with a saved snapshot.
+    CompareSaveSnapshot { snapshot_id: String, path: PathBuf },
+    /// Restore a saved snapshot to an unused path.
+    RestoreSaveSnapshot {
+        snapshot_id: String,
+        output: PathBuf,
     },
     /// Match a saved RetroAchievements hash against the current imported catalog.
     RaIdentity {
@@ -781,8 +803,23 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             args.json,
         );
     }
+    if matches!(
+        args.command,
+        Command::SaveSnapshot { .. }
+            | Command::SaveSnapshots { .. }
+            | Command::CompareSaveSnapshot { .. }
+            | Command::RestoreSaveSnapshot { .. }
+    ) {
+        return Box::pin(saves::run(location, args.command, args.json)).await;
+    }
     let library = location.open().await?;
     match args.command {
+        Command::SaveSnapshot { .. }
+        | Command::SaveSnapshots { .. }
+        | Command::CompareSaveSnapshot { .. }
+        | Command::RestoreSaveSnapshot { .. } => {
+            unreachable!("save commands use their own workspace access")
+        }
         Command::BackupWorkspace { .. } => unreachable!("backup reads an existing workspace"),
         Command::ExportLibrary { .. } => unreachable!("export reads an existing workspace"),
         Command::BindLibraryRoot {

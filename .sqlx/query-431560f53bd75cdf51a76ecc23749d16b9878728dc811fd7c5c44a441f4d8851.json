@@ -1,0 +1,98 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO save_snapshots (id, copy_id, copy_sha256, file_name, captured_at, size_bytes, sha256, content)\n             SELECT lower(hex(randomblob(16))), id, sha256, ?, ?, ?, ?, ?\n             FROM library_entries WHERE id = ?\n             RETURNING id, copy_id, copy_sha256, file_name, captured_at, size_bytes, sha256",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "save_snapshots",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "copy_id",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "save_snapshots",
+            "name": "copy_id"
+          }
+        }
+      },
+      {
+        "name": "copy_sha256",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "save_snapshots",
+            "name": "copy_sha256"
+          }
+        }
+      },
+      {
+        "name": "file_name",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "save_snapshots",
+            "name": "file_name"
+          }
+        }
+      },
+      {
+        "name": "captured_at",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "save_snapshots",
+            "name": "captured_at"
+          }
+        }
+      },
+      {
+        "name": "size_bytes",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "save_snapshots",
+            "name": "size_bytes"
+          }
+        }
+      },
+      {
+        "name": "sha256",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "save_snapshots",
+            "name": "sha256"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "431560f53bd75cdf51a76ecc23749d16b9878728dc811fd7c5c44a441f4d8851"
+}

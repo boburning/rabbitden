@@ -333,7 +333,7 @@ pub(crate) fn available_destination(requested: &Path) -> Result<PathBuf> {
     let (Some(parent), Some(name)) = (absolute.parent(), absolute.file_name()) else {
         return Err(file_error(
             requested,
-            io::Error::other("Select a backup file path"),
+            io::Error::other("Choose a path for a new file"),
         ));
     };
     let directory = fs::canonicalize(parent).map_err(|error| file_error(parent, error))?;
