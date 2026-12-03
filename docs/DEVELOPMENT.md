@@ -101,6 +101,8 @@ The desktop listens to the generated `scan-progress-changed` event and refreshes
 
 RADen's `library-page` and the native `get_library_page` command call the same core query. Both accept a logical root ID and availability filter. They return at most 200 entries in path and entry-ID order. Entry IDs distinguish equal paths recorded under overlapping roots. Use `nextCursor` with the same filters. A new publication makes the previous cursor stale. The `library_changed` result tells the caller to reload the first page.
 
+Use `raden library-page --query <fragment>` to filter by a literal filename or relative-path fragment, ignoring case. Search checks candidates in bounded batches within the selected root and availability, using the same published revision throughout. Rare or absent matches can require reading every candidate in that scope. The page returns up to the requested number of matches. The cursor is valid for the same normalized query and filters.
+
 `raden library-overview --json` and native `get_library_overview` return folders and their present and missing file counts from one published revision. They omit entries and scan reports. Counts include all files in scope before search or availability filters. Pages and overviews carry a revision that callers can compare within the same workspace. Use the matching revision when presenting totals alongside a page. The desktop still reads its existing full snapshot until it adopts these commands.
 
 The current desktop interface and `raden library` still read the inventory snapshot. Desktop paging, text search, and summary queries follow through [#9](https://github.com/boburning/rabbitden/issues/9).

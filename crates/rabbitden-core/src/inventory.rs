@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::{SqliteConnection, SqlitePool};
 
 const MAX_PAGE_SIZE: u16 = 200;
+const SEARCH_BATCH_SIZE: usize = 128;
 
 pub(crate) async fn latest_scan_report(
     connection: &mut SqliteConnection,
@@ -22,20 +23,34 @@ struct Cursor {
     revision: i64,
     root_id: Option<String>,
     availability: Option<Availability>,
+    query: Option<String>,
     entry_id: String,
 }
 
-pub(crate) async fn page(pool: &SqlitePool, request: LibraryPageRequest) -> Result<LibraryPage> {
+pub(crate) async fn page(
+    pool: &SqlitePool,
+    mut request: LibraryPageRequest,
+) -> Result<LibraryPage> {
     if !(1..=MAX_PAGE_SIZE).contains(&request.page_size) {
         return Err(Error::InvalidLibraryPage(
             "Page size must be between 1 and 200",
         ));
     }
+    request.query = request
+        .query
+        .take()
+        .map(|query| query.trim().to_lowercase())
+        .filter(|query| !query.is_empty());
 
     let mut transaction = pool.begin().await?;
     let revision = published_revision(&mut transaction).await?;
     let (path, id) = position(&mut transaction, &request, revision).await?;
-    let rows = page_rows(&mut transaction, &request, &path, &id).await?;
+    let limit = usize::from(request.page_size) + 1;
+    let rows = if let Some(query) = &request.query {
+        search_rows(&mut transaction, &request, query, path, id, limit).await?
+    } else {
+        page_rows(&mut transaction, &request, &path, &id, limit).await?
+    };
     transaction.commit().await?;
 
     let page_size = usize::from(request.page_size);
@@ -44,6 +59,7 @@ pub(crate) async fn page(pool: &SqlitePool, request: LibraryPageRequest) -> Resu
             revision,
             root_id: request.root_id,
             availability: request.availability,
+            query: request.query,
             entry_id: rows[page_size - 1].id.clone(),
         })?)
     } else {
@@ -125,7 +141,10 @@ async fn position(
     };
     let cursor: Cursor = serde_json::from_str(encoded)
         .map_err(|_| Error::InvalidLibraryPage("The page cursor is invalid"))?;
-    if cursor.root_id != request.root_id || cursor.availability != request.availability {
+    if cursor.root_id != request.root_id
+        || cursor.availability != request.availability
+        || cursor.query != request.query
+    {
         return Err(Error::InvalidLibraryPage(
             "The page cursor belongs to different filters",
         ));
@@ -134,7 +153,7 @@ async fn position(
         return Err(Error::LibraryChanged);
     }
     let anchor = sqlx::query!(
-        "SELECT path, root_id, availability FROM library_entries WHERE id = ?",
+        "SELECT path, root_id, availability, file_name, relative_path FROM library_entries WHERE id = ?",
         cursor.entry_id
     )
     .fetch_optional(connection)
@@ -146,6 +165,10 @@ async fn position(
     let availability = request.availability.as_ref().map(availability_key);
     if root.is_some_and(|root| root != anchor.root_id)
         || availability.is_some_and(|availability| availability != anchor.availability)
+        || request
+            .query
+            .as_ref()
+            .is_some_and(|query| !matches_search(&anchor.file_name, &anchor.relative_path, query))
     {
         return Err(Error::InvalidLibraryPage(
             "The page cursor entry is outside the filters",
@@ -154,13 +177,48 @@ async fn position(
     Ok((anchor.path, cursor.entry_id))
 }
 
+async fn search_rows(
+    connection: &mut SqliteConnection,
+    request: &LibraryPageRequest,
+    query: &str,
+    mut path: String,
+    mut id: String,
+    limit: usize,
+) -> Result<Vec<StoredEntry>> {
+    let mut matches = Vec::with_capacity(limit);
+    loop {
+        let candidates = page_rows(connection, request, &path, &id, SEARCH_BATCH_SIZE).await?;
+        let exhausted = candidates.len() < SEARCH_BATCH_SIZE;
+        if let Some(last) = candidates.last() {
+            path.clone_from(&last.path);
+            id.clone_from(&last.id);
+        }
+        matches.extend(
+            candidates
+                .into_iter()
+                .filter(|row| matches_search(&row.file_name, &row.relative_path, query))
+                .take(limit - matches.len()),
+        );
+        if exhausted || matches.len() == limit {
+            return Ok(matches);
+        }
+    }
+}
+
+fn matches_search(file_name: &str, relative_path: &str, query: &str) -> bool {
+    format!("{file_name} {relative_path}")
+        .to_lowercase()
+        .contains(query)
+}
+
 async fn page_rows(
     connection: &mut SqliteConnection,
     request: &LibraryPageRequest,
     path: &str,
     id: &str,
+    limit: usize,
 ) -> Result<Vec<StoredEntry>> {
-    let limit = i64::from(request.page_size) + 1;
+    let limit = limit as i64;
     let root = request.root_id.as_deref();
     let availability = request.availability.as_ref().map(availability_key);
     Ok(match (root, availability) {

@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT path, root_id, availability FROM library_entries WHERE id = ?",
+  "query": "SELECT path, root_id, availability, file_name, relative_path FROM library_entries WHERE id = ?",
   "describe": {
     "columns": [
       {
@@ -35,6 +35,28 @@
             "name": "availability"
           }
         }
+      },
+      {
+        "name": "file_name",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "library_entries",
+            "name": "file_name"
+          }
+        }
+      },
+      {
+        "name": "relative_path",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "library_entries",
+            "name": "relative_path"
+          }
+        }
       }
     ],
     "parameters": {
@@ -43,8 +65,10 @@
     "nullable": [
       false,
       false,
+      false,
+      false,
       false
     ]
   },
-  "hash": "ba771f0f8f9e84514003c0568b270c0c07ca0b0ecf7d7e39d09290b46e7dad79"
+  "hash": "0db03bbda63c8038a2ecb589ecca6790f583ae389bad17faab787b43c0a1d57d"
 }

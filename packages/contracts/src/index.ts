@@ -60,6 +60,7 @@ export type LibraryPage = {
 export type LibraryPageRequest = {
 	rootId: string | null,
 	availability: Availability | null,
+	query: string | null,
 	pageSize: number,
 	cursor: string | null,
 };

@@ -51,7 +51,7 @@ cargo run -p raden-cli --bin raden -- doctor --json
 
 While a scan runs, open another terminal and run `raden scan-jobs` for the same workspace. Copy the job ID to `raden cancel-scan <job-id>` to request cancellation. Check the job list again to see the outcome. If a scan ends without saving its results, `raden retry-scan <job-id>` starts a new attempt from the beginning of the saved folder. The previous inventory stays available until a scan commits its results.
 
-Use `raden library-overview --json` for folder and file counts without file details. Use `raden library-page --json` to read one page. Pass the returned `nextCursor` as `--cursor` to read the next page with the same `--root` and `--availability` filters. If a scan publishes between page requests, start again at the first page.
+Use `raden library-overview --json` for folder and file counts without file details. Use `raden library-page --json` to read one page. Add `--query <fragment>` to find files by filename or relative path. Pass the returned `nextCursor` as `--cursor` to read the next page with the same filters. If a scan publishes between page requests, start again at the first page.
 
 Use `raden backup-workspace /path/to/new-backup.sqlite3` to save a private copy of the workspace inventory and scan history. Choose an unused filename in an existing folder. Use `raden inspect-backup /path/to/new-backup.sqlite3 --json` to verify the file and read its format and inventory counts. This local backup contains the workspace's saved source paths.
 
