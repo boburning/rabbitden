@@ -252,7 +252,8 @@ async fn inspect_copy(copy: &SqlitePool, path: &Path) -> Result<WorkspaceBackup>
     }
     let valid_revision: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM inventory_publication WHERE id = 1
-         AND revision >= coalesce((SELECT max(id) FROM scan_history), 0))",
+         AND revision >= coalesce((SELECT max(id) FROM scan_history), 0)
+         AND revision >= coalesce((SELECT revision FROM workspace_replacement WHERE id = 1), 0))",
     )
     .fetch_one(copy)
     .await?;

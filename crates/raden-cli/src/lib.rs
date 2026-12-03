@@ -3,11 +3,12 @@ use rabbitden_core::{
     Availability, Channel, DiagnosticSelection, Error, InventoryDifferenceCounts, LibraryEntry,
     LibraryLocation, LibraryPageRequest, PortableCopyPage, PortableLibrary, ReconciliationProblem,
     ReconciliationReport, ScanIssuePageRequest, ScanJob, ScanJobPageRequest, ScanReport,
-    WorkspaceBackup, WorkspaceInventoryComparison, WorkspaceReplacementReview,
-    WorkspaceRestorePlan, WorkspaceRestoreStatus, WorkspaceRestoreTarget, capabilities,
-    inspect_portable_copies, inspect_portable_library, inspect_workspace_backup,
-    preview_workspace_replacement, preview_workspace_restore, replace_workspace,
-    restore_workspace_backup,
+    WorkspaceBackup, WorkspaceInventoryComparison, WorkspaceReplacementReceipt,
+    WorkspaceReplacementReview, WorkspaceRestorePlan, WorkspaceRestoreStatus,
+    WorkspaceRestoreTarget, capabilities, inspect_portable_copies, inspect_portable_library,
+    inspect_workspace_backup, preview_workspace_replacement, preview_workspace_replacement_undo,
+    preview_workspace_restore, replace_workspace, restore_workspace_backup,
+    undo_workspace_replacement,
 };
 use serde::Serialize;
 use std::{
@@ -191,6 +192,27 @@ enum Command {
         #[arg(long)]
         fingerprint: String,
     },
+    /// Review undoing the latest occupied workspace replacement.
+    PreviewUndoReplacement {
+        previous_backup: PathBuf,
+        #[command(flatten)]
+        destination: RestoreDestination,
+        /// Backup installed by the replacement.
+        #[arg(long)]
+        installed_backup: PathBuf,
+    },
+    /// Undo the latest reviewed replacement while the workspace remains unchanged.
+    UndoReplacement {
+        previous_backup: PathBuf,
+        #[command(flatten)]
+        destination: RestoreDestination,
+        /// Backup installed by the replacement.
+        #[arg(long)]
+        installed_backup: PathBuf,
+        /// Fingerprint printed by preview-undo-replacement.
+        #[arg(long)]
+        fingerprint: String,
+    },
     /// Preview redacted diagnostics or save the exact preview to a new local file.
     Diagnostics {
         /// Groups to include in the diagnostic report.
@@ -325,6 +347,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             return replacement_review_output(
                 &preview_workspace_replacement(path, preserved_backup, destination.target()?)
                     .await?,
+                "Replacement fingerprint",
                 args.json,
             );
         }
@@ -334,16 +357,46 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             preserved_backup,
             fingerprint,
         } => {
-            let receipt =
-                replace_workspace(path, preserved_backup, destination.target()?, fingerprint)
-                    .await?;
-            if args.json {
-                emit_json(&receipt)?;
-            } else {
-                println!("Replaced workspace: {}", receipt.database_path);
-                println!("Preserved backup: {}", receipt.preserved_backup);
-            }
-            return Ok(0);
+            return replacement_receipt_output(
+                &replace_workspace(path, preserved_backup, destination.target()?, fingerprint)
+                    .await?,
+                "Replaced workspace",
+                args.json,
+            );
+        }
+        Command::PreviewUndoReplacement {
+            previous_backup,
+            destination,
+            installed_backup,
+        } => {
+            return replacement_review_output(
+                &preview_workspace_replacement_undo(
+                    previous_backup,
+                    installed_backup,
+                    destination.target()?,
+                )
+                .await?,
+                "Undo fingerprint",
+                args.json,
+            );
+        }
+        Command::UndoReplacement {
+            previous_backup,
+            destination,
+            installed_backup,
+            fingerprint,
+        } => {
+            return replacement_receipt_output(
+                &undo_workspace_replacement(
+                    previous_backup,
+                    installed_backup,
+                    destination.target()?,
+                    fingerprint,
+                )
+                .await?,
+                "Undid workspace replacement",
+                args.json,
+            );
         }
         _ => {}
     }
@@ -603,7 +656,9 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         | Command::PreviewRestore { .. }
         | Command::RestoreWorkspace { .. }
         | Command::PreviewReplace { .. }
-        | Command::ReplaceWorkspace { .. } => unreachable!("recovery commands use explicit paths"),
+        | Command::ReplaceWorkspace { .. }
+        | Command::PreviewUndoReplacement { .. }
+        | Command::UndoReplacement { .. } => unreachable!("recovery commands use explicit paths"),
     }
 }
 
@@ -685,6 +740,7 @@ fn restore_output(plan: &WorkspaceRestorePlan, json: bool) -> rabbitden_core::Re
 
 fn replacement_review_output(
     review: &WorkspaceReplacementReview,
+    fingerprint_label: &str,
     json: bool,
 ) -> rabbitden_core::Result<u8> {
     if json {
@@ -695,7 +751,21 @@ fn replacement_review_output(
         println!("Preserved backup: {}", review.preserved.path);
         print_inventory_comparison(&review.inventory_comparison);
         print_difference_counts("Pending copy identities", &review.pending_copy_comparison);
-        println!("Replacement fingerprint: {}", review.fingerprint);
+        println!("{fingerprint_label}: {}", review.fingerprint);
+    }
+    Ok(0)
+}
+
+fn replacement_receipt_output(
+    receipt: &WorkspaceReplacementReceipt,
+    action: &str,
+    json: bool,
+) -> rabbitden_core::Result<u8> {
+    if json {
+        emit_json(receipt)?;
+    } else {
+        println!("{action}: {}", receipt.database_path);
+        println!("Preserved backup: {}", receipt.preserved_backup);
     }
     Ok(0)
 }

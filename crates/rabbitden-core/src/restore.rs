@@ -22,7 +22,7 @@ mod replacement;
 
 pub use replacement::{
     WorkspaceReplacementReceipt, WorkspaceReplacementReview, preview_workspace_replacement,
-    replace_workspace,
+    preview_workspace_replacement_undo, replace_workspace, undo_workspace_replacement,
 };
 
 /// A separate local directory or the default storage of a deliberately chosen channel.
