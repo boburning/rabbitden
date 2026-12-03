@@ -49,7 +49,9 @@ for (const key of ['NO_PROXY', 'no_proxy']) {
 }
 const { remote } = await import('webdriverio');
 
-const desktop = fileURLToPath(new URL('../../target/debug/rabbitden-desktop', import.meta.url));
+const desktop =
+  process.env.RABBITDEN_NATIVE_BINARY ??
+  fileURLToPath(new URL('../../target/debug/rabbitden-desktop', import.meta.url));
 const cli = fileURLToPath(new URL('../../target/debug/raden', import.meta.url));
 const gtkControl = fileURLToPath(new URL('./gtk-control.py', import.meta.url));
 const port = Number(process.env.RABBITDEN_WEBDRIVER_PORT ?? 4444);

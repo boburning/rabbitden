@@ -30,7 +30,7 @@ tauri-build = { version = "2", features = [] }
 rabbitden-core = { path = "../../../crates/rabbitden-core", features = ["bindings"] }
 serde = { workspace = true }
 tokio = { workspace = true }
-tauri = { version = "=2.13.0", default-features = false }
+tauri = { version = "=2.13.0", default-features = false, features = [] }
 tauri-plugin-dialog = { version = "2", optional = true }
 specta = { workspace = true, features = ["function"] }
 specta-typescript = { workspace = true, optional = true }

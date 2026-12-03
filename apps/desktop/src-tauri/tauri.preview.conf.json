@@ -1,4 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
+  "productName": "RAbbitDen Preview",
+  "mainBinaryName": "rabbitden-preview",
   "identifier": "io.github.boburning.rabbitden.preview"
 }

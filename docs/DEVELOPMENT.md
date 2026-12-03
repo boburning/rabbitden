@@ -59,6 +59,15 @@ cargo run --locked -p raden-cli --bin raden -- --channel preview doctor --json
 
 The native preview build uses real local files. It has its own data, configuration, and cache directories. The browser preview continues to use temporary samples.
 
+To build local Debian candidates on a Linux host with the Tauri prerequisites, enable bundling for the command. The preview config supplies a separate product and executable name so the package manager and desktop launcher can keep both channels installed.
+
+```sh
+SQLX_OFFLINE=true npm run tauri --workspace @rabbitden/desktop -- build --bundles deb --ci --no-sign --config '{"bundle":{"active":true}}' -- --locked
+SQLX_OFFLINE=true npm run tauri --workspace @rabbitden/desktop -- build --bundles deb --ci --no-sign --config src-tauri/tauri.preview.conf.json --config '{"bundle":{"active":true}}' -- --locked
+```
+
+These commands build unsigned candidates. Review package bytes and platform behavior before promoting an artifact. Add `--debug` before the final `--` for local qualification of a debug package. To test the installed binary with the Linux smoke runner, set `RABBITDEN_NATIVE_BINARY` to its absolute path and select the matching channel with `RABBITDEN_NATIVE_CHANNEL`.
+
 TanStack's Vite plugin owns route generation during normal development and builds. After adding, renaming or removing a route, run `npm run dev` to regenerate `apps/desktop/src/routeTree.gen.ts`, then run strict checks and commit the generated tree with the route change. No separate Router CLI or generation command is required.
 
 ```sh
