@@ -519,16 +519,16 @@ try {
   await activeSession.$('a=Recovery').click();
   await activeSession.$('h1=Workspace recovery').waitForDisplayed();
   await activeSession.$('button=Undo a replacement').click();
-  await activeSession.$('button=Choose folder').click();
-  await activeSession.waitUntil(() => Boolean(pickerWindow(directoryTitle)));
-  await clickNative(activeSession, 'Home', directoryTitle);
-  await clickNative(activeSession, recoveredName, directoryTitle);
-  await clickNative(activeSession, 'Open', directoryTitle);
   await chooseFixtureArchive(
     'Choose previous backup',
     'Choose previous backup',
     'rabbitden-destination-backup.sqlite3',
   );
+  await activeSession.$('button=Choose folder').click();
+  await activeSession.waitUntil(() => Boolean(pickerWindow(directoryTitle)));
+  await clickNative(activeSession, 'Home', directoryTitle);
+  await clickNative(activeSession, recoveredName, directoryTitle);
+  await clickNative(activeSession, 'Open', directoryTitle);
   await chooseFixtureArchive('Choose installed backup', 'Choose installed backup', name);
   await activeSession.$('button=Review undo').click();
   await activeSession.$('p=Ready to undo.').waitForDisplayed();
