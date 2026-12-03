@@ -139,6 +139,48 @@ export const DestinationInUse: Story = {
   },
 };
 
+const pickAgain = fn<RecoveryClient['selectArchive']>(async () => {
+  throw new Error('The backup picker could not open.');
+});
+
+export const DestinationChangedAfterReview: Story = {
+  beforeEach: () => {
+    pickAgain.mockResolvedValueOnce(archive);
+  },
+  args: {
+    client: fixture({
+      selectArchive: pickAgain,
+      restore: async () => {
+        throw new ApplicationError({
+          code: 'workspace_restore_unavailable',
+          message: 'The destination now contains workspace files.',
+        });
+      },
+    }),
+  },
+  play: async ({ canvas, userEvent }) => {
+    const choose = await canvas.findByRole('button', { name: 'Choose backup' });
+    await userEvent.click(choose);
+    await userEvent.click(canvas.getByRole('button', { name: 'Choose folder' }));
+    await userEvent.click(canvas.getByRole('button', { name: 'Review restore' }));
+    await expect(await canvas.findByText('Ready to restore.')).toBeVisible();
+    const apply = canvas.getByRole('button', { name: 'Restore workspace' });
+    apply.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(
+      await canvas.findByText('The destination now contains workspace files.'),
+    ).toBeVisible();
+    await expect(apply).toHaveFocus();
+    await expect(apply).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(choose);
+    await expect(await canvas.findByText('The backup picker could not open.')).toBeVisible();
+    await expect(
+      canvas.queryByText('The destination now contains workspace files.'),
+    ).not.toBeInTheDocument();
+    await expect(apply).toHaveAttribute('aria-disabled', 'true');
+  },
+};
+
 export const BrowserPreview: Story = {
   args: { client: createFixtureClient('recovery-preview', emptyLibrary) },
   play: async ({ canvas }) => {

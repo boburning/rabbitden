@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import type { ApplicationClient } from '../lib/application-client';
 import { useApplication } from '../lib/application-context';
-import { ApplicationError, errorMessage } from '../lib/errors';
+import { errorMessage } from '../lib/errors';
 import { formatDate, plural } from '../lib/format';
 
 type RecoveryClient = NonNullable<ApplicationClient['recovery']>;
@@ -107,43 +107,23 @@ function RestoreWorkspace({ client }: { client: RecoveryClient }) {
     preview.reset();
     restore.reset();
   };
-  const archivePicker = useMutation({
+  const picker = useMutation({
     networkMode: 'always',
-    mutationFn: client.selectArchive,
+    mutationFn: (kind: 'archive' | 'directory') =>
+      kind === 'archive' ? client.selectArchive() : client.selectDirectory(),
   });
-  const directoryPicker = useMutation({
-    networkMode: 'always',
-    mutationFn: client.selectDirectory,
-  });
-  const busy =
-    archivePicker.isPending || directoryPicker.isPending || preview.isPending || restore.isPending;
-  const staleReview =
-    restore.error instanceof ApplicationError && restore.error.code === 'workspace_restore_changed';
-  const result = staleReview ? undefined : (restore.data ?? preview.data);
+  const busy = picker.isPending || preview.isPending || restore.isPending;
+  const result = restore.isError ? undefined : (restore.data ?? preview.data);
   const fingerprint = result?.status === 'ready' ? result.fingerprint : null;
-  const failure =
-    restore.error ??
-    preview.error ??
-    archivePicker.error ??
-    (channel === null ? directoryPicker.error : null);
+  const failure = picker.error ?? restore.error ?? preview.error;
 
-  function chooseArchive() {
+  function choose(kind: 'archive' | 'directory') {
     if (busy) return;
-    archivePicker.mutate(undefined, {
+    picker.mutate(kind, {
       onSuccess: (path) => {
         if (!path) return;
-        setArchive(path);
-        resetReview();
-      },
-    });
-  }
-
-  function chooseDirectory() {
-    if (busy) return;
-    directoryPicker.mutate(undefined, {
-      onSuccess: (path) => {
-        if (!path) return;
-        setDirectory(path);
+        if (kind === 'archive') setArchive(path);
+        else setDirectory(path);
         resetReview();
       },
     });
@@ -151,14 +131,14 @@ function RestoreWorkspace({ client }: { client: RecoveryClient }) {
 
   function review() {
     if (busy || !archive || !destination) return;
-    archivePicker.reset();
-    directoryPicker.reset();
+    picker.reset();
     restore.reset();
     preview.mutate({ archive, destination });
   }
 
   function apply() {
     if (busy || !archive || !destination || !fingerprint) return;
+    picker.reset();
     restore.mutate({ archive, destination, fingerprint });
   }
 
@@ -172,7 +152,7 @@ function RestoreWorkspace({ client }: { client: RecoveryClient }) {
       </div>
       <div className="recovery-fields">
         <div className="recovery-field">
-          <Button variant="secondary" aria-disabled={busy} onClick={chooseArchive}>
+          <Button variant="secondary" aria-disabled={busy} onClick={() => choose('archive')}>
             Choose backup
           </Button>
           {archive && <code>{archive}</code>}
@@ -186,6 +166,7 @@ function RestoreWorkspace({ client }: { client: RecoveryClient }) {
             onChange={(event) => {
               const target = event.currentTarget.value;
               setChannel(target === 'stable' || target === 'preview' ? target : null);
+              picker.reset();
               resetReview();
             }}
           >
@@ -194,7 +175,7 @@ function RestoreWorkspace({ client }: { client: RecoveryClient }) {
             <NativeSelectOption value="preview">Preview channel</NativeSelectOption>
           </NativeSelect>
           {channel === null && (
-            <Button variant="secondary" aria-disabled={busy} onClick={chooseDirectory}>
+            <Button variant="secondary" aria-disabled={busy} onClick={() => choose('directory')}>
               Choose folder
             </Button>
           )}
