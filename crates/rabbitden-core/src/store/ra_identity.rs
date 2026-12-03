@@ -1,4 +1,7 @@
 mod archive;
+mod preparation;
+
+pub use preparation::{RaPreparation, RaPreparedCopy};
 
 use super::ra_catalog::{self, RaListingMatch};
 use crate::{Error, Library, Result, jobs, scanner::read_verified_copy};
@@ -36,6 +39,14 @@ impl DesktopCartridge {
         match self {
             Self::GameBoy | Self::GameBoyColor => MAX_GAME_BOY_BYTES,
             Self::Nes => MAX_INES_BYTES,
+        }
+    }
+
+    fn extension(self) -> &'static str {
+        match self {
+            Self::GameBoy => "gb",
+            Self::GameBoyColor => "gbc",
+            Self::Nes => "nes",
         }
     }
 
@@ -343,10 +354,20 @@ pub(super) async fn match_ra_observation(
 }
 
 fn analyze_cartridge(source: &ProbeSource, cartridge: DesktopCartridge) -> Result<RaHashStatus> {
+    let bytes = match read_cartridge_source(source)? {
+        Ok(bytes) => bytes,
+        Err(status) => return Ok(status),
+    };
+    Ok(hash_verified_cartridge(cartridge, &bytes, &source.sha256))
+}
+
+fn read_cartridge_source(
+    source: &ProbeSource,
+) -> Result<std::result::Result<Vec<u8>, RaHashStatus>> {
     let size = u64::try_from(source.size_bytes)
         .map_err(|_| Error::InvalidStoredValue("Negative library copy size".into()))?;
     if size > MAX_CARTRIDGE_SOURCE_BYTES as u64 {
-        return Ok(RaHashStatus::UnsupportedFormat);
+        return Ok(Err(RaHashStatus::UnsupportedFormat));
     }
     let Some(bytes) = read_verified_copy(
         Path::new(&source.locator),
@@ -356,9 +377,9 @@ fn analyze_cartridge(source: &ProbeSource, cartridge: DesktopCartridge) -> Resul
         MAX_CARTRIDGE_SOURCE_BYTES,
     )?
     else {
-        return Ok(RaHashStatus::CopyChanged);
+        return Ok(Err(RaHashStatus::CopyChanged));
     };
-    Ok(hash_verified_cartridge(cartridge, &bytes, &source.sha256))
+    Ok(Ok(bytes))
 }
 
 pub(super) fn hash_verified_nes(bytes: &[u8], file_sha256: &str) -> RaHashStatus {
@@ -370,16 +391,21 @@ fn hash_verified_cartridge(
     bytes: &[u8],
     file_sha256: &str,
 ) -> RaHashStatus {
-    let hash = archive::hash_image(cartridge, bytes);
-    match hash {
+    match archive::hash_image(cartridge, bytes) {
         Ok(ra_hash) => RaHashStatus::Computed {
             ra_hash,
             file_sha256: file_sha256.into(),
             engine_version: VERSION,
         },
-        Err(CartridgeHashError::UnsupportedFormat) => RaHashStatus::UnsupportedFormat,
-        Err(CartridgeHashError::MalformedImage) => RaHashStatus::RejectedImage,
-        Err(CartridgeHashError::EngineRejected) => RaHashStatus::EngineRejected,
+        Err(error) => rejected_cartridge(error),
+    }
+}
+
+fn rejected_cartridge(error: CartridgeHashError) -> RaHashStatus {
+    match error {
+        CartridgeHashError::UnsupportedFormat => RaHashStatus::UnsupportedFormat,
+        CartridgeHashError::MalformedImage => RaHashStatus::RejectedImage,
+        CartridgeHashError::EngineRejected => RaHashStatus::EngineRejected,
     }
 }
 

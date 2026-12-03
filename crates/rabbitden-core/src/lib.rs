@@ -41,9 +41,9 @@ pub use store::{
     RaEffectiveSubsetChoice, RaGameIndexImport, RaGameOwner, RaGameOwnership, RaGameSet,
     RaGameSets, RaHashProbe, RaHashStatus, RaIdentification, RaIdentity, RaIdentityState,
     RaListingMatch, RaObservation, RaOfficialAward, RaOfficialAwardKind, RaOwnerState,
-    RaPatchReference, RaRankTracking, RaSelectedGameProgress, RaSetKind, RaSubsetChoice,
-    RaSubsetChoiceSource, RaSubsetDefault, RaSubsetPreference, RaSupportedFile,
-    RaSupportedFileImport, RaSupportedFileSource, RaSupportedFiles,
+    RaPatchReference, RaPreparation, RaPreparedCopy, RaRankTracking, RaSelectedGameProgress,
+    RaSetKind, RaSubsetChoice, RaSubsetChoiceSource, RaSubsetDefault, RaSubsetPreference,
+    RaSupportedFile, RaSupportedFileImport, RaSupportedFileSource, RaSupportedFiles,
 };
 pub use transfer::{
     PortableBinding, PortableCopy, PortableCopyPage, PortableLibrary, PortableRoot,
