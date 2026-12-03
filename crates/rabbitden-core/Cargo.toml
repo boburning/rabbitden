@@ -16,6 +16,8 @@ name = "export_contracts"
 required-features = ["bindings"]
 
 [dependencies]
+cap-fs-ext.workspace = true
+cap-std.workspace = true
 directories.workspace = true
 hex.workspace = true
 jiff.workspace = true
@@ -28,7 +30,6 @@ tempfile.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["time"] }
 specta = { workspace = true, optional = true }
-walkdir.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true

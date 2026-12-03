@@ -1,9 +1,8 @@
 use crate::{
     Error, Result, ScanJobState, ScanReport, ScanUpdate, jobs,
     paths::try_claim_scan,
-    scanner::{self, ScanDiagnostics, ScanObservation, ScanProgress},
+    scanner::{self, ScanDiagnostics, ScanObservation, ScanProgress, ScanRoot},
 };
-use same_file::Handle;
 use sqlx::{SqliteConnection, SqlitePool};
 use std::{
     fs, io,
@@ -61,7 +60,7 @@ struct ScanRun {
     root_to_rebind: Option<String>,
     root_to_refresh: Option<String>,
     started_at: String,
-    selected_root: Option<Handle>,
+    selected_root: Option<ScanRoot>,
 }
 
 impl Operation {
