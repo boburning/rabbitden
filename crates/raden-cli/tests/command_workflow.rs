@@ -99,6 +99,45 @@ fn concurrent_first_open_migrates_one_workspace() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn an_explicit_database_alias_uses_the_resolved_workspace_or_fails_before_creation() {
+    let temp = TempDir::new().unwrap();
+    let alias = temp.path().join("alias");
+    let real = temp.path().join("real");
+    let files = temp.path().join("files");
+    for directory in [&alias, &real, &files] {
+        fs::create_dir(directory).unwrap();
+    }
+    fs::write(files.join("source.bin"), b"sample").unwrap();
+    let database = real.join("library.sqlite3");
+    std::os::unix::fs::symlink(&database, alias.join("library.sqlite3")).unwrap();
+    let run = |workspace: &std::path::Path, args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_raden"))
+            .arg("--data-dir")
+            .arg(workspace)
+            .arg("--json")
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let scan = ["scan", files.to_str().unwrap()];
+    let rejected = run(&alias, &scan);
+    assert_eq!(rejected.status.code(), Some(1));
+    let error: Value = serde_json::from_slice(&rejected.stdout).unwrap();
+    assert_eq!(error["error"]["code"], "filesystem_error");
+    assert!(!database.exists());
+    assert_eq!(fs::read_dir(&alias).unwrap().count(), 1);
+    assert_eq!(fs::read_dir(&real).unwrap().count(), 0);
+
+    let accepted = run(&real, &scan);
+    assert!(accepted.status.success(), "{accepted:?}");
+    let linked_jobs = run(&alias, &["scan-jobs"]);
+    assert!(linked_jobs.status.success(), "{linked_jobs:?}");
+    assert_eq!(linked_jobs.stdout, run(&real, &["scan-jobs"]).stdout);
+    assert_eq!(fs::read_dir(&alias).unwrap().count(), 1);
+}
+
 #[test]
 fn doctor_reports_distinct_channel_namespaces() {
     let doctor = |channel: &str| {

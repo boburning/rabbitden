@@ -43,7 +43,6 @@ impl Library {
         let _schema_lock = claim_schema(&database_path).await?;
         let options = SqliteConnectOptions::new()
             .filename(&database_path)
-            .create_if_missing(true)
             .foreign_keys(true)
             .journal_mode(SqliteJournalMode::Wal)
             .busy_timeout(Duration::from_secs(30));
@@ -485,7 +484,15 @@ fn resolve_database_path(path: &Path) -> Result<PathBuf> {
         )));
     };
     fs::create_dir_all(parent).map_err(io_error)?;
-    Ok(fs::canonicalize(parent).map_err(io_error)?.join(file))
+    let candidate = fs::canonicalize(parent).map_err(io_error)?.join(file);
+    // Create only at this concrete path. Letting SQLite create a missing target
+    // through a dangling link could put its data and coordination locks apart.
+    match fs::File::create_new(&candidate) {
+        Ok(_) => (),
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => (),
+        Err(error) => return Err(io_error(error)),
+    }
+    fs::canonicalize(candidate).map_err(io_error)
 }
 
 #[cfg(test)]
