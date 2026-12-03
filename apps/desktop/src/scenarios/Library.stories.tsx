@@ -78,6 +78,7 @@ export const RedirectedFolderKeepsItsInventory: Story = {
   play: async ({ canvas, userEvent }) => {
     const [rescan] = await canvas.findAllByRole('button', { name: 'Rescan' });
     if (!rescan) throw new Error('The registered fixture folder is missing');
+    await expect(await canvas.findByText('Inventory updated')).toBeVisible();
     await waitFor(() => expect(rescan).toBeEnabled());
     rescan.focus();
     await userEvent.keyboard('{Enter}');
@@ -87,6 +88,9 @@ export const RedirectedFolderKeepsItsInventory: Story = {
     await expect(rejectRedirectedRoot).toHaveBeenCalledWith('handheld');
     await expect(rescan).toHaveFocus();
     await expect(canvas.getByText('Moonlit Meadow.gbc')).toBeVisible();
+    await expect(canvas.queryByText('Inventory updated')).not.toBeInTheDocument();
+    await userEvent.click(canvas.getByRole('button', { name: 'Last scan details' }));
+    await expect(await canvas.findByText('Inventory updated')).toBeVisible();
   },
 };
 

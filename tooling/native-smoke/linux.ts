@@ -649,6 +649,7 @@ try {
       .$('[role="alert"]')
       .$('p=The saved folder location changed. Review its current location before scanning again.')
       .waitForDisplayed();
+    assert.equal(await activeSession.$('strong=Inventory updated').isDisplayed(), false);
     assert.equal(
       await activeSession.execute(() => document.activeElement?.textContent?.trim()),
       'Rescan',

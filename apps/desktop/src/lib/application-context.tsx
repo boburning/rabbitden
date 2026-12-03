@@ -52,7 +52,7 @@ export function useApplicationController(): ApplicationContextValue {
     data.retry.reset();
     data.cancel.reset();
     setDismissedError(null);
-    setDismissedScan(null);
+    setDismissedScan(scanKey);
   }
 
   function scanLocation(request: ScanRequest) {
