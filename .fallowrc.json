@@ -1,5 +1,7 @@
 {
   "minimumVersion": "3.52.0",
+  "supportEntry": ["tooling/native-smoke/linux.mjs"],
+  "ignoreBinaries": ["ss", "tauri-driver", "xdotool"],
   "rules": {
     "boundary-violation": "error",
     "circular-dependencies": "error"
@@ -73,6 +75,12 @@
           "apps/desktop/src/routes/**",
           "apps/desktop/src/screens/**",
           "apps/desktop/index.html"
+        ]
+      },
+      {
+        "name": "native-smoke",
+        "patterns": [
+          "tooling/native-smoke/linux.mjs"
         ]
       },
       {
@@ -171,6 +179,10 @@
         "allowTypeOnly": [
           "contracts"
         ]
+      },
+      {
+        "from": "native-smoke",
+        "allow": []
       },
       {
         "from": "scenarios",

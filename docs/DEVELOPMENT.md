@@ -137,6 +137,21 @@ The [native workflow](../.github/workflows/native.yml) can also be dispatched wi
 
 The workflows use public-repository standard hosted runners, read-only repository permissions, nonpersistent checkout credentials and commit-pinned actions. GitHub's [Actions billing documentation](https://docs.github.com/en/billing/concepts/product-billing/github-actions), reviewed on 2026-12-02, distinguishes those included runners from larger-runner and storage charges. The reviewed SQLx tool cache stays within the repository's default **10 GB** cache allowance; do not raise that limit or enable paid capacity. Its key binds the tool's reviewed inputs and host, and a miss follows normal verified provisioning. Cache reuse never replaces schema, behavior or contract checks. [GitHub's cache limits](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#usage-limits-and-eviction-policy) document eviction and charges beyond the included allowance. No paid runner, artifact-upload storage, new service or publishing credential is needed for these checks.
 
+### Linux native inventory smoke test
+
+Run the standalone WebdriverIO smoke test with Node from `.node-version`, Tauri's Linux SDK prerequisites, official `tauri-driver` 2.0.6, and the host's matching `WebKitWebDriver`. It also needs Xvfb, xauth, a D-Bus session launcher, xdotool, `ss` from iproute2, and system Python 3 with PyGObject and the AT-SPI typelib. Ubuntu 26.04 calls the WebDriver package `webkitgtk-webdriver`. Some earlier Ubuntu releases call it `webkit2gtk-driver`.
+
+```sh
+npm ci
+npm run build
+cargo build --locked --target-dir target -p rabbitden-desktop --bin rabbitden-desktop --features tauri/custom-protocol
+cargo build --locked --target-dir target -p raden-cli --bin raden
+npm ci --prefix tooling/native-smoke --ignore-scripts
+npm --prefix tooling/native-smoke test
+```
+
+The test opens the real debug application with an isolated display, home, and XDG directories. It uses WebDriver for the WebView and AT-SPI/xdotool for the GTK picker. It exercises application data failure and reload, picker cancellation, scan, compiled RADen parity, original-byte preservation, and a fresh desktop process reading the retained SQLite inventory. Set `RABBITDEN_WEBDRIVER_PORT` to change the first of the two consecutive localhost driver ports (default `4444`). The smoke test is an explicit local check with its own dev-only npm lockfile. See [#19](https://github.com/boburning/rabbitden/issues/19) for platform, event, and Tauri service follow-up.
+
 The dependency-policy and Chromium-story additions passed the earlier two-job workflow in [run 46955855385](https://github.com/boburning/rabbitden/actions/runs/46955855385) at `d0f89be9a24a98cfc07442753fd968f4f41a7900`, including all five stories and eight application-contract tests. [PR #41](https://github.com/boburning/rabbitden/pull/41) merged the identical source tree. This is historical evidence for that workflow; it does not certify later selection, cache or native changes. [Implementation status](IMPLEMENTATION-STATUS.md) and the implementing PR record each later hosted result against its own commit.
 
 ### Feedback, cost, and retries
