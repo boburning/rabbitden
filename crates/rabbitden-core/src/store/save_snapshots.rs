@@ -1,0 +1,383 @@
+use crate::{
+    Error, Library, LibraryLocation, Result,
+    backup::{StagedOutput, available_destination, file_error},
+    fingerprint::{FingerprintError, LocalFingerprint, fingerprint_copy, fingerprint_reader},
+    jobs,
+    paths::{open_no_follow, require_private_save_workspace, workspace_files},
+};
+use serde::Serialize;
+use std::{fs, io::Seek, path::Path};
+
+const MAX_SAVE_BYTES: u64 = 8 * 1024 * 1024;
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveSnapshot {
+    pub id: String,
+    pub copy_id: String,
+    pub copy_sha256: String,
+    pub file_name: String,
+    pub captured_at: String,
+    pub size_bytes: i64,
+    pub sha256: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveSnapshotPage {
+    pub snapshots: Vec<SaveSnapshot>,
+    pub next_before: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveComparison {
+    pub snapshot_id: String,
+    pub size_bytes: u64,
+    pub sha256: String,
+    pub bytes_match: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveRestore {
+    pub snapshot_id: String,
+    pub output: String,
+    pub size_bytes: u64,
+    pub sha256: String,
+    pub directory_sync_error: Option<String>,
+}
+
+impl LibraryLocation {
+    /// Save one explicitly selected file with its tracked desktop copy.
+    /// Call this before opening any workspace connection in the process.
+    pub async fn snapshot_save(&self, copy_id: &str, path: &Path) -> Result<SaveSnapshot> {
+        let file_name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .filter(|name| !name.chars().any(char::is_control))
+            .ok_or_else(|| invalid("Choose a save file with a readable name"))?
+            .to_owned();
+        let (fingerprint, content) = self.read_save(path).await?;
+        let library = self.open().await?;
+        let mut write = library.pool.begin_with("BEGIN IMMEDIATE").await?;
+        require_private_save_workspace(&library.database_path)?;
+        let captured_at = jobs::now();
+        let size_bytes = fingerprint.size_bytes as i64;
+        let snapshot = sqlx::query_as!(
+            SaveSnapshot,
+            "INSERT INTO save_snapshots (id, copy_id, copy_sha256, file_name, captured_at, size_bytes, sha256, content)
+             SELECT lower(hex(randomblob(16))), id, sha256, ?, ?, ?, ?, ?
+             FROM library_entries WHERE id = ?
+             RETURNING id, copy_id, copy_sha256, file_name, captured_at, size_bytes, sha256",
+            file_name, captured_at, size_bytes, fingerprint.sha256, content, copy_id
+        )
+        .fetch_optional(&mut *write)
+        .await?
+        .ok_or_else(|| invalid("Choose a desktop copy from the library"))?;
+        write.commit().await?;
+        Ok(snapshot)
+    }
+
+    /// Compare a selected file with a saved snapshot by byte count and SHA-256.
+    /// Call this before opening any workspace connection in the process.
+    pub async fn compare_save_snapshot(&self, id: &str, path: &Path) -> Result<SaveComparison> {
+        let (observed, _) = self.read_save(path).await?;
+        let library = self.open().await?;
+        let saved = sqlx::query!(
+            "SELECT size_bytes, sha256 FROM save_snapshots WHERE id = ?",
+            id
+        )
+        .fetch_optional(&library.pool)
+        .await?
+        .ok_or_else(missing_snapshot)?;
+        Ok(SaveComparison {
+            snapshot_id: id.into(),
+            bytes_match: observed.size_bytes == saved.size_bytes as u64
+                && observed.sha256 == saved.sha256,
+            size_bytes: observed.size_bytes,
+            sha256: observed.sha256,
+        })
+    }
+
+    async fn read_save(&self, path: &Path) -> Result<(LocalFingerprint, Vec<u8>)> {
+        let path = path.to_owned();
+        let database = match self {
+            Self::Channel(channel) => channel.checked_database_path()?,
+            Self::Explicit(path) => match fs::canonicalize(path) {
+                Ok(database) => database,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => path.clone(),
+                Err(error) => return Err(file_error(path, error)),
+            },
+        };
+        // Finish the external file read before this operation opens SQLite.
+        tokio::task::spawn_blocking(move || capture_file(&path, &database)).await?
+    }
+}
+
+impl Library {
+    /// List up to 50 saved records without loading their file contents.
+    pub async fn save_snapshots(
+        &self,
+        copy_id: &str,
+        before: Option<&str>,
+    ) -> Result<SaveSnapshotPage> {
+        let mut read = self.pool.begin().await?;
+        let before = match before {
+            Some(id) => Some(
+                sqlx::query_scalar!(
+                    "SELECT sequence FROM save_snapshots WHERE copy_id = ? AND id = ?",
+                    copy_id,
+                    id
+                )
+                .fetch_optional(&mut *read)
+                .await?
+                .ok_or_else(|| invalid("Choose a snapshot ID from this copy's history"))?,
+            ),
+            None => None,
+        };
+        let mut snapshots = sqlx::query_as!(
+            SaveSnapshot,
+            "SELECT id, copy_id, copy_sha256, file_name, captured_at, size_bytes, sha256
+             FROM save_snapshots WHERE copy_id = ? AND (? IS NULL OR sequence < ?)
+             ORDER BY sequence DESC LIMIT 51",
+            copy_id,
+            before,
+            before
+        )
+        .fetch_all(&mut *read)
+        .await?;
+        read.commit().await?;
+        let has_more = snapshots.len() > 50;
+        snapshots.truncate(50);
+        let next_before = snapshots
+            .last()
+            .filter(|_| has_more)
+            .map(|item| item.id.clone());
+        Ok(SaveSnapshotPage {
+            snapshots,
+            next_before,
+        })
+    }
+
+    /// Restore verified snapshot bytes to a new file.
+    pub async fn restore_save_snapshot(&self, id: &str, requested: &Path) -> Result<SaveRestore> {
+        let saved = sqlx::query!(
+            "SELECT size_bytes, sha256, content FROM save_snapshots WHERE id = ?",
+            id
+        )
+        .fetch_optional(&self.pool)
+        .await?
+        .ok_or_else(missing_snapshot)?;
+        let snapshot_id = id.to_owned();
+        let requested = requested.to_owned();
+        tokio::task::spawn_blocking(move || {
+            let output = available_destination(&requested)?;
+            let output_name = output
+                .to_str()
+                .ok_or_else(|| Error::UnsupportedPath(output.clone()))?
+                .to_owned();
+            let directory = output
+                .parent()
+                .ok_or_else(|| invalid("Choose an existing output folder"))?;
+            let size_bytes = u64::try_from(saved.size_bytes)
+                .ok()
+                .filter(|size| *size <= MAX_SAVE_BYTES)
+                .ok_or_else(|| invalid("The snapshot has an invalid file size"))?;
+            let staged = StagedOutput::new(directory)?;
+            let fingerprint =
+                fingerprint_copy(saved.content.as_slice(), staged.file(), size_bytes, || {
+                    Ok(())
+                })
+                .map_err(|error| fingerprint_error(staged.path(), error))?;
+            if fingerprint.sha256 != saved.sha256 {
+                return Err(invalid(
+                    "The saved bytes do not match the snapshot fingerprint",
+                ));
+            }
+            let staged_read =
+                open_no_follow(staged.path()).map_err(|error| file_error(staged.path(), error))?;
+            let verified = fingerprint_reader(staged_read, Some(size_bytes), || Ok(()))
+                .map_err(|error| fingerprint_error(staged.path(), error))?;
+            if verified.sha256 != fingerprint.sha256 {
+                return Err(invalid(
+                    "The staged file does not match the snapshot fingerprint",
+                ));
+            }
+            let directory_sync_error = staged
+                .publish_with_directory_sync(&output)?
+                .map(|error| error.to_string());
+            Ok(SaveRestore {
+                snapshot_id,
+                output: output_name,
+                size_bytes,
+                sha256: verified.sha256,
+                directory_sync_error,
+            })
+        })
+        .await?
+    }
+}
+
+fn capture_file(path: &Path, database: &Path) -> Result<(LocalFingerprint, Vec<u8>)> {
+    let selected = fs::symlink_metadata(path).map_err(|error| file_error(path, error))?;
+    if !selected.is_file() {
+        return Err(invalid("Choose a regular save file"));
+    }
+    let reserved = workspace_files(database);
+    #[cfg(unix)]
+    if reserved
+        .iter()
+        .any(|workspace| unix_workspace_alias(&selected, workspace))
+    {
+        return Err(workspace_source());
+    }
+    let handle = open_no_follow(path)
+        .and_then(same_file::Handle::from_file)
+        .map_err(|error| file_error(path, error))?;
+    let mut file = handle.as_file();
+    let metadata = file.metadata().map_err(|error| file_error(path, error))?;
+    let size = metadata.len();
+    if !metadata.is_file() || size > MAX_SAVE_BYTES {
+        return Err(invalid("Choose a regular save file of 8 MiB or less"));
+    }
+    if reserved
+        .iter()
+        .any(|workspace| opened_workspace_alias(&handle, &metadata, workspace))
+    {
+        return Err(workspace_source());
+    }
+    #[cfg(unix)]
+    if !same_inode(&selected, &metadata) {
+        return Err(source_changed());
+    }
+    if !still_selected(path, &handle, &metadata)? {
+        return Err(source_changed());
+    }
+    let mut content = Vec::with_capacity(size as usize);
+    let observed = fingerprint_copy(&mut file, &mut content, size, || Ok(()))
+        .map_err(|error| fingerprint_error(path, error))?;
+    file.rewind().map_err(|error| file_error(path, error))?;
+    let checked = fingerprint_reader(file, Some(size), || Ok(()))
+        .map_err(|error| fingerprint_error(path, error))?;
+    if observed.sha256 != checked.sha256 || !still_selected(path, &handle, &metadata)? {
+        return Err(source_changed());
+    }
+    Ok((observed, content))
+}
+
+#[cfg(unix)]
+fn same_inode(first: &fs::Metadata, second: &fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    first.dev() == second.dev() && first.ino() == second.ino()
+}
+
+#[cfg(unix)]
+fn opened_workspace_alias(_: &same_file::Handle, source: &fs::Metadata, workspace: &Path) -> bool {
+    unix_workspace_alias(source, workspace)
+}
+
+#[cfg(unix)]
+fn unix_workspace_alias(source: &fs::Metadata, workspace: &Path) -> bool {
+    fs::metadata(workspace).is_ok_and(|other| same_inode(source, &other))
+}
+
+#[cfg(windows)]
+fn opened_workspace_alias(source: &same_file::Handle, _: &fs::Metadata, workspace: &Path) -> bool {
+    same_file::Handle::from_path(workspace).is_ok_and(|other| source == &other)
+}
+
+#[cfg(unix)]
+fn still_selected(path: &Path, _: &same_file::Handle, opened: &fs::Metadata) -> Result<bool> {
+    let current = fs::symlink_metadata(path).map_err(|error| file_error(path, error))?;
+    Ok(current.is_file() && same_inode(opened, &current))
+}
+
+#[cfg(windows)]
+fn still_selected(path: &Path, opened: &same_file::Handle, _: &fs::Metadata) -> Result<bool> {
+    let current = open_no_follow(path)
+        .and_then(same_file::Handle::from_file)
+        .map_err(|error| file_error(path, error))?;
+    Ok(opened == &current)
+}
+
+fn fingerprint_error(path: &Path, error: FingerprintError) -> Error {
+    match error {
+        FingerprintError::LengthChanged { .. } => {
+            invalid("The file size changed while RADen read it")
+        }
+        FingerprintError::Io(error) | FingerprintError::Cancelled(error) => file_error(path, error),
+    }
+}
+
+fn missing_snapshot() -> Error {
+    invalid("Choose a saved snapshot ID from this workspace")
+}
+
+fn source_changed() -> Error {
+    invalid("The save file changed while RADen read it. Try again after saving finishes")
+}
+
+fn workspace_source() -> Error {
+    invalid("The selected file belongs to the workspace database. Choose a save file")
+}
+
+fn invalid(message: &'static str) -> Error {
+    Error::InvalidSaveSnapshot(message)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, reason = "fixture errors must fail the test")]
+
+    use super::*;
+
+    #[tokio::test]
+    async fn restore_refuses_saved_bytes_that_do_not_match_their_fingerprint() {
+        let temp = tempfile::tempdir().unwrap();
+        let games = temp.path().join("games");
+        tokio::fs::create_dir(&games).await.unwrap();
+        tokio::fs::write(games.join("sample.nes"), b"synthetic game")
+            .await
+            .unwrap();
+        let save = temp.path().join("sample.srm");
+        let output = temp.path().join("restored.srm");
+        tokio::fs::write(&save, b"earlier save").await.unwrap();
+        let location = LibraryLocation::Explicit(temp.path().join("library.sqlite3"));
+        let library = location.open().await.unwrap();
+        library.scan(&games).await.unwrap();
+        let inventory = library.snapshot().await.unwrap();
+        let copy_id = &inventory.entries[0].id;
+        library.pool.close().await;
+        let snapshot = location.snapshot_save(copy_id, &save).await.unwrap();
+        let library = location.open().await.unwrap();
+        let valid_output = temp.path().join("verified.srm");
+        library
+            .restore_save_snapshot(&snapshot.id, &valid_output)
+            .await
+            .unwrap();
+        assert_eq!(
+            tokio::fs::read(&valid_output).await.unwrap(),
+            b"earlier save"
+        );
+        assert!(matches!(
+            library
+                .restore_save_snapshot(&snapshot.id, &valid_output)
+                .await,
+            Err(Error::BackupDestinationInUse(_))
+        ));
+        sqlx::query("UPDATE save_snapshots SET content = ? WHERE id = ?")
+            .bind(b"damaged save".as_slice())
+            .bind(&snapshot.id)
+            .execute(&library.pool)
+            .await
+            .unwrap();
+        let failure = library
+            .restore_save_snapshot(&snapshot.id, &output)
+            .await
+            .unwrap_err();
+        assert!(matches!(failure, Error::InvalidSaveSnapshot(_)));
+        assert!(!output.exists());
+        assert_eq!(tokio::fs::read(save).await.unwrap(), b"earlier save");
+    }
+}

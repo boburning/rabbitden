@@ -32,6 +32,7 @@ mod ra_identity;
 mod ra_provider;
 mod ra_subset_preferences;
 mod ra_supported_files;
+mod save_snapshots;
 mod watch_root;
 pub use launch_mode::{LaunchModePreference, PlayMode};
 pub use ra_account_game_progress::{
@@ -56,6 +57,7 @@ pub use ra_supported_files::{
     RaPatchReference, RaSupportedFile, RaSupportedFileImport, RaSupportedFileSource,
     RaSupportedFiles,
 };
+pub use save_snapshots::{SaveComparison, SaveRestore, SaveSnapshot, SaveSnapshotPage};
 pub use watch_root::DesktopWatchRoot;
 
 fn provider_document_key(document_id: &[u16]) -> Result<Vec<u8>> {
@@ -418,7 +420,14 @@ fn resolve_database_path(path: &Path) -> Result<PathBuf> {
     let candidate = fs::canonicalize(parent).map_err(io_error)?.join(file);
     // Create only at this concrete path. Letting SQLite create a missing target
     // through a dangling link could put its data and coordination locks apart.
-    match fs::File::create_new(&candidate) {
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    match options.open(&candidate) {
         Ok(_) => (),
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => (),
         Err(error) => return Err(io_error(error)),

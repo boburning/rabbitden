@@ -44,7 +44,7 @@ pub use store::{
     RaPatchReference, RaPreparation, RaPreparedCopy, RaPreparedPatch, RaRankTracking,
     RaSelectedGameProgress, RaSetKind, RaSubsetChoice, RaSubsetChoiceSource, RaSubsetDefault,
     RaSubsetPreference, RaSupportedFile, RaSupportedFileImport, RaSupportedFileSource,
-    RaSupportedFiles,
+    RaSupportedFiles, SaveComparison, SaveRestore, SaveSnapshot, SaveSnapshotPage,
 };
 #[cfg(feature = "ra-web-api")]
 pub use store::{RaPatchArchiveReceipt, RaPatchDownload, RaPatchTransferFailure};

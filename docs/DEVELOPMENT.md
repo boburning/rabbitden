@@ -344,6 +344,20 @@ Use `raden ra-subset-choice <account-ulid> <game-id> <set-id> include` or `exclu
 
 If a later capture removes the set or changes its type, RADen keeps the saved choice. RADen applies the saved choice to the local preference again when the game catalog lists the set as Bonus or Challenge. Specialty and Exclusive sets depend on the selected game copy and its hash. Full workspace backups include the defaults and game overrides. These preferences apply within RAbbitDen. The emulator reports which sets it loads.
 
+### Save a local snapshot
+
+A snapshot is a saved copy of a file. Run `raden save-snapshot <copy-id> <save-file>` to save one local file in the workspace. Use the copy ID from `raden library --json`. Select a regular file of 8 MiB or less.
+
+RADen records the snapshot ID, file name, time, byte count, and SHA-256 fingerprint. It also records the library copy and its last saved file fingerprint. The account, emulator, mode, and save format are unknown for this manual selection.
+
+Run `raden save-snapshots <copy-id>` to list the newest 50 snapshots. If the result includes `nextBefore`, pass its value to `--before` to read the next page. Use `raden compare-save-snapshot <snapshot-id> <file>` to compare the selected file's size and fingerprint with the saved record.
+
+Run `raden restore-save-snapshot <snapshot-id> <new-file>` to write a separate file. Choose an existing folder and an unused name. RADen checks the saved and staged bytes before it publishes the file. If another file already uses that path, RADen leaves it intact. A matching fingerprint establishes byte integrity. An emulator must load the file to establish that the save works.
+
+The live workspace and its backups contain the saved file bytes. Use a workspace and backup folder that other users cannot read. On Unix, RADen refuses to store snapshots in a shared workspace. If the workspace is shared, restore a backup into your private directory before saving snapshots.
+
+Restoring a workspace also restores its snapshots. Use `restore-save-snapshot` to write a file from a restored record.
+
 ### Local workspace backup
 
 In the desktop application, open **Recovery** and select **Save backup**. To restore, choose a backup and an unused folder or channel. Select **Review restore** to check the contents and destination. If the review is ready, select **Restore workspace**. The desktop and RADen use the same backup checks. The desktop uses the system file and folder pickers.

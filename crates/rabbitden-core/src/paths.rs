@@ -44,6 +44,41 @@ pub(crate) fn workspace_files(database: &Path) -> [PathBuf; 6] {
     })
 }
 
+#[cfg(unix)]
+pub(crate) fn require_private_save_workspace(database: &Path) -> Result<()> {
+    use std::os::unix::fs::MetadataExt;
+
+    let private_directory = database.ancestors().skip(1).any(|directory| {
+        std::fs::metadata(directory).is_ok_and(|metadata| metadata.mode() & 0o077 == 0)
+    });
+    // The database, WAL, shared memory, and rollback journal can hold workspace data.
+    for path in &workspace_files(database)[..4] {
+        let metadata = match std::fs::symlink_metadata(path) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == io::ErrorKind::NotFound && path != database => continue,
+            Err(source) => {
+                return Err(Error::Io {
+                    path: path.clone(),
+                    source,
+                });
+            }
+        };
+        if !metadata.is_file()
+            || !(metadata.mode() & 0o077 == 0 || private_directory && metadata.nlink() == 1)
+        {
+            return Err(Error::InvalidSaveSnapshot(
+                "Use an owner-only workspace to store save snapshots",
+            ));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(unix))]
+pub(crate) fn require_private_save_workspace(_: &Path) -> Result<()> {
+    Ok(())
+}
+
 pub(crate) fn has_workspace_sidecar_suffix(path: &Path) -> bool {
     let Some(name) = path.file_name() else {
         return false;

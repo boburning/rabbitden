@@ -7,7 +7,10 @@ use crate::{
     Channel, Error, InventoryDifferenceCounts, Result, WorkspaceBackup,
     WorkspaceInventoryComparison, WorkspaceRestoreStatus,
     backup::{StagedOutput, connect, file_error, inspect_workspace_backup},
-    paths::{has_workspace_sidecar_suffix, try_claim_scan, workspace_files},
+    paths::{
+        has_workspace_sidecar_suffix, require_private_save_workspace, try_claim_scan,
+        workspace_files,
+    },
     schema::{inspect_workspace, open_read_only},
 };
 use serde::Serialize;
@@ -26,6 +29,7 @@ use std::{
 const CONTENT_TABLES: &[&str] = &[
     "library_roots",
     "library_entries",
+    "save_snapshots",
     "scan_history",
     "scan_jobs",
     "scan_staged_files",
@@ -408,6 +412,13 @@ async fn attach_and_confirm(
         .bind(path_text(incoming.staged.path())?)
         .execute(&mut *connection)
         .await?;
+    let contains_saves: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM incoming.save_snapshots)")
+            .fetch_one(&mut *connection)
+            .await?;
+    if contains_saves {
+        require_private_save_workspace(&destination.database)?;
+    }
     let unfinished: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM incoming.scan_jobs WHERE state = 'running')
              OR EXISTS (SELECT 1 FROM incoming.scan_staged_files)
@@ -542,14 +553,14 @@ async fn replace_state(connection: &mut SqliteConnection) -> Result<i64> {
          SET seq = max(saved.seq, coalesce((
              SELECT src.seq FROM incoming.sqlite_sequence src WHERE src.name = saved.name
          ), saved.seq))
-         WHERE saved.name IN ('scan_history', 'scan_issues')",
+         WHERE saved.name IN ('scan_history', 'scan_issues', 'save_snapshots')",
     )
     .execute(&mut *connection)
     .await?;
     sqlx::query(
         "INSERT INTO main.sqlite_sequence (name, seq)
          SELECT name, seq FROM incoming.sqlite_sequence src
-         WHERE src.name IN ('scan_history', 'scan_issues')
+         WHERE src.name IN ('scan_history', 'scan_issues', 'save_snapshots')
            AND NOT EXISTS (SELECT 1 FROM main.sqlite_sequence saved WHERE saved.name = src.name)",
     )
     .execute(&mut *connection)
