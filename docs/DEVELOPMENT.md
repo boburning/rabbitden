@@ -139,13 +139,13 @@ The workflows use public-repository standard hosted runners, read-only repositor
 
 ### Linux native inventory smoke test
 
-Run the standalone WebdriverIO smoke test with Node from `.node-version`, Tauri's Linux SDK prerequisites, official `tauri-driver` 2.0.6, and the host's matching `WebKitWebDriver`. It also needs Xvfb, xauth, a D-Bus session launcher, xdotool, and system Python 3 with PyGObject and the AT-SPI typelib. On Ubuntu 26.04 the WebDriver package is `webkitgtk-webdriver`; other Ubuntu releases may use `webkit2gtk-driver`.
+Run the standalone WebdriverIO smoke test with Node from `.node-version`, Tauri's Linux SDK prerequisites, official `tauri-driver` 2.0.6, and the host's matching `WebKitWebDriver`. It also needs Xvfb, xauth, a D-Bus session launcher, xdotool, `ss` from iproute2, and system Python 3 with PyGObject and the AT-SPI typelib. Ubuntu 26.04 calls the WebDriver package `webkitgtk-webdriver`. Some earlier Ubuntu releases call it `webkit2gtk-driver`.
 
 ```sh
 npm ci
 npm run build
-cargo build --locked -p rabbitden-desktop --bin rabbitden-desktop --features tauri/custom-protocol
-cargo build --locked -p raden-cli --bin raden
+cargo build --locked --target-dir target -p rabbitden-desktop --bin rabbitden-desktop --features tauri/custom-protocol
+cargo build --locked --target-dir target -p raden-cli --bin raden
 npm ci --prefix tooling/native-smoke --ignore-scripts
 npm --prefix tooling/native-smoke test
 ```

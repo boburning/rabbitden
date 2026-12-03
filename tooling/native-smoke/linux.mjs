@@ -1,14 +1,18 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { remote } from 'webdriverio';
+
+for (const key of ['NO_PROXY', 'no_proxy']) {
+  process.env[key] = [process.env[key], '127.0.0.1'].filter(Boolean).join(',');
+}
+const { remote } = await import('webdriverio');
 
 const desktop = fileURLToPath(new URL('../../target/debug/rabbitden-desktop', import.meta.url));
 const cli = fileURLToPath(new URL('../../target/debug/raden', import.meta.url));
@@ -85,6 +89,25 @@ function readLibrary() {
   return JSON.parse(execFileSync(cli, ['library', '--json'], { env, encoding: 'utf8' }));
 }
 
+function listenerPids(portNumber) {
+  const listeners = execFileSync('ss', ['-Hltnp', 'sport', '=', `:${portNumber}`], {
+    encoding: 'utf8',
+    timeout: 2000,
+  });
+  return Array.from(listeners.matchAll(/pid=(\d+),/g), ([, pid]) => pid);
+}
+
+async function ownsDriverListeners(driver) {
+  if (!driver.pid || driver.exitCode !== null) return false;
+  if (!listenerPids(port).includes(String(driver.pid))) return false;
+  const children = await readFile(`/proc/${driver.pid}/task/${driver.pid}/children`, 'utf8')
+    .catch((error) => {
+      if (error.code === 'ENOENT') return '';
+      throw error;
+    });
+  return listenerPids(port + 1).some((pid) => children.trim().split(/\s+/).includes(pid));
+}
+
 function startSession() {
   return remote({
     hostname: '127.0.0.1',
@@ -96,16 +119,18 @@ function startSession() {
   });
 }
 
-async function waitForDriver(driver) {
+async function startOwnedSession(driver) {
   for (let attempt = 0; attempt < 100; attempt++) {
     if (driver.exitCode !== null) break;
-    const status = await fetch(`${driverUrl}/status`, {
-      signal: AbortSignal.timeout(1000),
-    }).catch(() => null);
-    if (status?.ok) return;
+    if (await ownsDriverListeners(driver)) {
+      const status = await fetch(`${driverUrl}/status`, {
+        signal: AbortSignal.timeout(1000),
+      }).then((response) => response.json()).catch(() => null);
+      if (status?.value?.ready && await ownsDriverListeners(driver)) return startSession();
+    }
     await delay(100);
   }
-  throw new Error('Tauri WebDriver did not become ready');
+  throw new Error('Tauri WebDriver and its native child did not become ready on the assigned ports');
 }
 
 let driver;
@@ -118,13 +143,13 @@ try {
   await writeFile(blockedDirectory, 'Block application data directory creation');
   driver = spawn('tauri-driver', ['--port', String(port), '--native-port', String(port + 1)], {
     cwd: scratch,
+    detached: true,
     env,
     stdio: 'inherit',
   });
   stopped = new Promise((done) => driver.once('close', done));
   driver.once('error', (error) => console.error(error.message));
-  await waitForDriver(driver);
-  session = await startSession();
+  session = await startOwnedSession(driver);
 
   const alert = session.$('[role="alert"]');
   await alert.waitForDisplayed();
@@ -132,15 +157,23 @@ try {
   await rm(blockedDirectory);
   await session.$('button=Reload library').click();
   const addFolder = session.$('button=Add folder');
-  await session.waitUntil(async () => await addFolder.isEnabled() && !(await alert.isExisting()));
+  const waitForIdle = () => session.waitUntil(async () =>
+    await addFolder.isEnabled() && !(await alert.isExisting())
+  );
+  await waitForIdle();
+  const database = await stat(join(blockedDirectory, 'library.sqlite3'));
+  assert(database.isFile() && database.size > 0, 'Reload did not initialize the application database');
   console.log('Storage failure and reload passed');
   console.log(await session.execute(() => navigator.userAgent));
 
+  const beforeCancel = readLibrary();
+  assert.equal(beforeCancel.roots.length, 0);
   await addFolder.click();
   await session.waitUntil(() => Boolean(pickerWindow()));
   input('windowfocus', '--sync', pickerWindow(), 'key', 'Escape');
   await session.waitUntil(() => !pickerWindow());
-  assert.equal(readLibrary().roots.length, 0);
+  await waitForIdle();
+  assert.deepEqual(readLibrary(), beforeCancel);
   console.log('GTK folder picker canceled without adding a root');
 
   await addFolder.click();
@@ -163,7 +196,7 @@ try {
 
   await session.deleteSession();
   session = undefined;
-  session = await startSession();
+  session = await startOwnedSession(driver);
   const restoredFile = session.$('button.file-choice');
   await restoredFile.waitForDisplayed();
   assert.match(await restoredFile.getText(), /fixture\.nes/);
@@ -172,7 +205,13 @@ try {
   try {
     await session?.deleteSession();
   } finally {
-    driver?.kill();
+    if (driver?.pid) {
+      try {
+        process.kill(-driver.pid, 'SIGTERM');
+      } catch (error) {
+        if (error.code !== 'ESRCH') throw error;
+      }
+    }
     await stopped;
     await rm(scratch, { recursive: true, force: true });
   }
