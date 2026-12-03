@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO library_roots (id, path, added_at)\n               VALUES (lower(hex(randomblob(16))), ?, ?)\n               ON CONFLICT(path) DO UPDATE SET path = excluded.path\n               RETURNING id AS \"id!: String\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "library_roots",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "2e6513bb3dea9626ef97a2c8ca8825d55479a32b25ecf3b231fc5cab628be003"
+}

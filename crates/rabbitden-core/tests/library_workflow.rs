@@ -51,9 +51,26 @@ async fn scan_persists_fingerprints_and_preserves_sources_without_claiming_ra_su
     );
     assert_eq!(sample.size_bytes, 3);
     let second = reopened.scan(&games).await.unwrap();
+    assert_eq!(report.root_id, second.root_id);
     assert_eq!(second.files_unchanged, 2);
     assert_eq!(second.files_added, 0);
     assert_eq!(reopened.snapshot().await.unwrap().entries.len(), 2);
+}
+
+#[tokio::test]
+async fn separate_workspaces_allocate_distinct_identities_for_the_same_source() {
+    let (temp, games, library) = setup().await;
+    fs::write(games.join("sample.bin"), b"synthetic bytes").unwrap();
+    let other = Library::open(temp.path().join("other/library.sqlite3"))
+        .await
+        .unwrap();
+    let first = library.scan(&games).await.unwrap();
+    let second = other.scan(&games).await.unwrap();
+    assert_ne!(first.root_id, second.root_id);
+    let first_entry = library.snapshot().await.unwrap().entries.remove(0);
+    let second_entry = other.snapshot().await.unwrap().entries.remove(0);
+    assert_ne!(first_entry.id, second_entry.id);
+    assert_eq!(first_entry.sha256, second_entry.sha256);
 }
 
 #[tokio::test]
