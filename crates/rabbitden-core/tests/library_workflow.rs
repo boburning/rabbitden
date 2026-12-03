@@ -2,8 +2,8 @@ use rabbitden_core::{
     Availability, Compatibility, ErrorCode, Library, LibraryLocation, LibraryPageRequest,
     WorkspaceRestoreTarget, backup_restore_destination, fingerprint::fingerprint_reader,
     inspect_portable_library, inspect_workspace_backup, preview_workspace_replacement,
-    preview_workspace_replacement_undo, replace_workspace, storage::DocumentTree,
-    undo_workspace_replacement,
+    preview_workspace_replacement_undo, preview_workspace_restore, replace_workspace,
+    restore_workspace_backup, storage::DocumentTree, undo_workspace_replacement,
 };
 use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
 use std::fs;
@@ -503,23 +503,39 @@ async fn provider_tree_identity_survives_reopen_and_stays_out_of_desktop_paths()
 
 #[tokio::test]
 async fn provider_observations_use_scoped_document_ids_without_publishing_inventory() {
-    let (_temp, games, library) = setup().await;
+    let (temp, games, library) = setup().await;
     let tree = DocumentTree::new("example.provider", &[1]).unwrap();
     let root = library.register_android_tree(&tree).await.unwrap();
     let first = [0x61, 0xd800];
     let other = [0x61, 0xfffd];
     let original = fingerprint_reader(b"same bytes".as_slice(), None, || Ok(())).unwrap();
-    for id in [&first, &other] {
-        library
-            .record_android_document(&root, id, &original)
-            .await
-            .unwrap();
-    }
-    let revised = fingerprint_reader(b"updated".as_slice(), None, || Ok(())).unwrap();
-    library
-        .record_android_document(&root, &first, &revised)
+    let first_copy = library
+        .record_android_document(&root, &first, &original)
         .await
         .unwrap();
+    let other_copy = library
+        .record_android_document(&root, &other, &original)
+        .await
+        .unwrap();
+    assert_ne!(first_copy, other_copy);
+    let alternate_tree = DocumentTree::new("example.provider", &[2]).unwrap();
+    let alternate_root = library
+        .register_android_tree(&alternate_tree)
+        .await
+        .unwrap();
+    let scoped_copy = library
+        .record_android_document(&alternate_root, &first, &original)
+        .await
+        .unwrap();
+    assert_ne!(first_copy, scoped_copy);
+    let revised = fingerprint_reader(b"updated".as_slice(), None, || Ok(())).unwrap();
+    assert_eq!(
+        library
+            .record_android_document(&root, &first, &revised)
+            .await
+            .unwrap(),
+        first_copy
+    );
 
     let desktop = library.scan(&games).await.unwrap();
     assert_eq!(
@@ -537,19 +553,21 @@ async fn provider_observations_use_scoped_document_ids_without_publishing_invent
     )
     .await
     .unwrap();
-    let records = sqlx::query_as::<_, (Vec<u8>, i64, String)>(
-        "SELECT document_id, size_bytes, sha256 FROM provider_document_observations WHERE root_id = ? ORDER BY document_id",
+    let records = sqlx::query_as::<_, (Vec<u8>, String, i64, String)>(
+        "SELECT document_id, copy_id, size_bytes, sha256 FROM provider_document_observations WHERE root_id = ? ORDER BY document_id",
     ).bind(&root).fetch_all(&mut stored).await.unwrap();
     assert_eq!(
         records,
         vec![
             (
                 vec![0x61, 0, 0, 0xd8],
+                first_copy.clone(),
                 revised.size_bytes as i64,
-                revised.sha256
+                revised.sha256.clone(),
             ),
             (
                 vec![0x61, 0, 0xfd, 0xff],
+                other_copy,
                 original.size_bytes as i64,
                 original.sha256
             ),
@@ -557,6 +575,30 @@ async fn provider_observations_use_scoped_document_ids_without_publishing_invent
     );
     assert!(library.snapshot().await.unwrap().entries.is_empty());
     assert_eq!(library.library_overview().await.unwrap().counts.files, 0);
+
+    let archive = temp.path().join("provider-backup.sqlite3");
+    LibraryLocation::Explicit(library.database_path().to_owned())
+        .backup_workspace(&archive)
+        .await
+        .unwrap();
+    let recovered = temp.path().join("restored");
+    fs::create_dir(&recovered).unwrap();
+    let target = WorkspaceRestoreTarget::Directory(&recovered);
+    let review = preview_workspace_restore(&archive, target).await.unwrap();
+    restore_workspace_backup(&archive, target, review.fingerprint.as_deref().unwrap())
+        .await
+        .unwrap();
+    let restored = Library::open(recovered.join("library.sqlite3"))
+        .await
+        .unwrap();
+    assert_eq!(restored.register_android_tree(&tree).await.unwrap(), root);
+    assert_eq!(
+        restored
+            .record_android_document(&root, &first, &revised)
+            .await
+            .unwrap(),
+        first_copy
+    );
 }
 
 #[tokio::test]

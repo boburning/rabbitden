@@ -462,6 +462,72 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn schema_eleven_provider_observations_get_stable_copy_ids_on_upgrade() {
+        use crate::fingerprint::fingerprint_reader;
+
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("provider.sqlite3");
+        let mut writer = SqliteConnection::connect_with(
+            &SqliteConnectOptions::new()
+                .filename(&path)
+                .create_if_missing(true)
+                .foreign_keys(true),
+        )
+        .await
+        .unwrap();
+        MIGRATIONS.run_to(11, &mut writer).await.unwrap();
+        let root = "00000000000000000000000000000001";
+        sqlx::query(
+            "INSERT INTO library_roots (id, locator, added_at, storage_kind)
+             VALUES (?, ?, '2026-12-03T00:00:00Z', 'android_document_tree')",
+        )
+        .bind(root)
+        .bind(r#"{"authority":"example.provider","document_id":[1]}"#)
+        .execute(&mut writer)
+        .await
+        .unwrap();
+        let previous = fingerprint_reader(b"observed".as_slice(), None, || Ok(())).unwrap();
+        let document_id = [0x61_u8, 0, 0, 0xd8];
+        sqlx::query(
+            "INSERT INTO provider_document_observations (root_id, document_id, size_bytes, sha256, observed_at)
+             VALUES (?, ?, ?, ?, '2026-12-03T00:00:00Z')",
+        )
+        .bind(root)
+        .bind(document_id.as_slice())
+        .bind(previous.size_bytes as i64)
+        .bind(&previous.sha256)
+        .execute(&mut writer)
+        .await
+        .unwrap();
+        writer.close().await.unwrap();
+
+        let workspace = Library::open(&path).await.unwrap();
+        let read = open_read_only(&path).await.unwrap();
+        let (copy_id, size, fingerprint, observed_at): (String, i64, String, String) =
+            sqlx::query_as(
+                "SELECT copy_id, size_bytes, sha256, observed_at
+                 FROM provider_document_observations WHERE root_id = ? AND document_id = ?",
+            )
+            .bind(root)
+            .bind(document_id.as_slice())
+            .fetch_one(&read)
+            .await
+            .unwrap();
+        read.close().await;
+        assert_eq!(copy_id.len(), 32);
+        assert_eq!(size, previous.size_bytes as i64);
+        assert_eq!(fingerprint, previous.sha256);
+        assert_eq!(observed_at, "2026-12-03T00:00:00Z");
+        assert_eq!(
+            workspace
+                .record_android_document(root, &[0x61, 0xd800], &previous)
+                .await
+                .unwrap(),
+            copy_id
+        );
+    }
+
+    #[tokio::test]
     async fn preflight_reads_future_receipts_committed_in_the_wal() {
         let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("library.sqlite3");

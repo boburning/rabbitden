@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO provider_document_observations (root_id, document_id, copy_id, size_bytes, sha256, observed_at)\n               SELECT id, ?, lower(hex(randomblob(16))), ?, ?, ? FROM library_roots\n               WHERE id = ? AND storage_kind = 'android_document_tree'\n               ON CONFLICT(root_id, document_id) DO UPDATE SET\n                   size_bytes = excluded.size_bytes, sha256 = excluded.sha256, observed_at = excluded.observed_at\n               RETURNING copy_id AS \"copy_id!: String\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "copy_id!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "provider_document_observations",
+            "name": "copy_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "4d719271ce67f6f0df340f97595be6590dd51936deec694e648a37f94c52c9e4"
+}
