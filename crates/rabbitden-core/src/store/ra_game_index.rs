@@ -30,7 +30,7 @@ struct IndexCapture {
 }
 
 // Use the Web API's response field names. Additional upstream fields are not retained.
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase")]
 struct IndexedGame {
     #[serde(rename = "ID", deserialize_with = "api_number")]
@@ -40,7 +40,9 @@ struct IndexedGame {
     title: String,
     #[serde(deserialize_with = "api_number")]
     num_achievements: u32,
+    #[serde(deserialize_with = "Option::deserialize")]
     date_modified: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
     image_icon: Option<String>,
     hashes: Vec<String>,
 }
@@ -189,21 +191,22 @@ impl IndexedGame {
         if !valid_game_title(&self.title) {
             return Err(invalid("Invalid game title"));
         }
-        if self.date_modified.as_deref() == Some("") {
-            self.date_modified = None;
-        }
-        if self
+        self.date_modified = self
             .date_modified
-            .as_ref()
-            .is_some_and(|date| date.parse::<DateTime>().is_err())
-            || self
-                .image_icon
-                .as_deref()
-                .is_some_and(|path| !valid_icon_path(path))
+            .take()
+            .filter(|date| !date.is_empty())
+            .map(|date| {
+                date.parse::<DateTime>()
+                    .map(|date| date.to_string())
+                    .map_err(|_| invalid("Invalid achievement modification date"))
+            })
+            .transpose()?;
+        if self
+            .image_icon
+            .as_deref()
+            .is_some_and(|path| !valid_icon_path(path))
         {
-            return Err(invalid(
-                "Invalid achievement modification date or icon path",
-            ));
+            return Err(invalid("Invalid icon path"));
         }
         let mut seen = HashSet::new();
         for hash in &mut self.hashes {
@@ -211,6 +214,7 @@ impl IndexedGame {
                 return Err(invalid("Invalid or duplicate game hash"));
             }
         }
+        self.hashes.sort_unstable();
         Ok(())
     }
 }
@@ -254,13 +258,22 @@ async fn apply_game(
     let system_id = i64::from(game.console_id);
     let game_id = i64::from(game.id);
     let published = i64::from(game.num_achievements);
+    let row_sha256 = hex::encode(Sha256::digest(serde_json::to_vec(game)?));
     let existing = sqlx::query!(
-        "SELECT captured_at, capture_sha256 FROM ra_game_index WHERE system_id = ? AND game_id = ?",
+        "SELECT captured_at, capture_sha256, row_sha256
+         FROM ra_game_index WHERE system_id = ? AND game_id = ?",
         system_id,
         game_id,
     )
     .fetch_optional(&mut *write)
     .await?;
+    // Overlapping pages can share a timestamp and game without sharing the page digest.
+    if existing
+        .as_ref()
+        .is_some_and(|row| row.captured_at == captured_at && row.row_sha256 == row_sha256)
+    {
+        return Ok(false);
+    }
     if !capture_updates(
         existing
             .as_ref()
@@ -280,8 +293,8 @@ async fn apply_game(
     sqlx::query!(
         "INSERT INTO ra_game_index
          (system_id, game_id, title, published_achievements, achievements_modified_at,
-          icon_path, source_url, captured_at, capture_sha256)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          icon_path, source_url, captured_at, capture_sha256, row_sha256)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         system_id,
         game_id,
         game.title,
@@ -291,6 +304,7 @@ async fn apply_game(
         source_url,
         captured_at,
         digest,
+        row_sha256,
     )
     .execute(&mut *write)
     .await?;

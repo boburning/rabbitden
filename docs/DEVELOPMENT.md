@@ -222,7 +222,7 @@ Save the response array inside the following capture format. This example uses s
 }
 ```
 
-Each capture takes up to 50 game rows and 256 KiB. The cache accepts system pages independently of the supported hashing algorithms. The first ownership lookup cohort remains NES/Famicom. All rows must validate before the page commits. A newer row replaces its own hash links. An empty `Hashes` list withdraws those links. Games absent from the page retain their records. An older or malformed page leaves the prior contents usable. A hash mapped to several games remains unresolved. A zero published achievement count is retained as a count. The capture has no field for an individual achievement set ID. The icon path is metadata and the importer performs no asset download.
+Each capture takes up to 50 game rows and 256 KiB. The cache accepts system pages independently of the supported hashing algorithms. The first ownership lookup cohort remains NES/Famicom. All rows must validate before the page commits. A newer row replaces its own hash links. An empty `Hashes` list withdraws those links. Games absent from the page retain their records. An older or malformed page leaves the prior contents usable. Overlapping pages captured at the same instant can share an unchanged game row. If they disagree about that row, the page is refused. Use explicit nulls for unavailable achievement modification dates and icon paths. A hash mapped to several games remains unresolved. A zero published achievement count is retained as a count. The capture has no field for an individual achievement set ID. The icon path is metadata and the importer performs no asset download.
 
 ### Local workspace backup
 

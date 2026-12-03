@@ -2473,9 +2473,6 @@ fn rematches_game_index_ownership_without_reopening_the_copy() {
         .unwrap(),
     )
     .unwrap();
-    run(&["import-ra-capture", "listing.json"]);
-    assert_eq!(run(&lookup)["ownership"]["state"], "unknown");
-
     let offline = temp.path().join("offline");
     fs::rename(&games, &offline).unwrap();
     let import = ["import-ra-game-index", "index.json"];
@@ -2510,6 +2507,17 @@ fn rematches_game_index_ownership_without_reopening_the_copy() {
     let receipt = run(&import);
     assert_eq!(receipt["updatedGames"], 1);
     assert_eq!(run(&import)["updatedGames"], 0);
+    let text = Command::new(env!("CARGO_BIN_EXE_raden"))
+        .current_dir(temp.path())
+        .args(["--data-dir", "workspace"])
+        .args(lookup)
+        .output()
+        .unwrap();
+    assert!(text.status.success());
+    let text = std::str::from_utf8(&text.stdout).unwrap();
+    assert!(text.contains("No imported public listing includes this hash."));
+    assert!(text.contains("The captured index links this hash to Synthetic game 10"));
+    run(&["import-ra-capture", "listing.json"]);
     let owned = run(&lookup);
     assert_eq!(owned["ownership"]["state"], "matched");
     let owner = &owned["ownership"]["game"];
@@ -2523,17 +2531,32 @@ fn rematches_game_index_ownership_without_reopening_the_copy() {
     invalid["statusCode"] = 403.into();
     save(&invalid);
     assert_eq!(invoke("workspace", &import).status.code(), Some(1));
-    let older = page(
-        "2026-01-01T00:00:00Z",
-        vec![game(12, &[hash]), game(10, &[])],
+    for field in ["DateModified", "ImageIcon"] {
+        let mut incomplete = game(10, &[hash]);
+        incomplete.as_object_mut().unwrap().remove(field);
+        save(&page("2026-01-03T00:00:00Z", vec![incomplete]));
+        assert_eq!(invoke("workspace", &import).status.code(), Some(1));
+        assert_eq!(run(&lookup), owned);
+    }
+    let mut metadata_unavailable = game(13, &[]);
+    metadata_unavailable["DateModified"] = Value::Null;
+    metadata_unavailable["ImageIcon"] = Value::Null;
+    let overlap = page(
+        "2026-01-02T00:00:00Z",
+        vec![game(10, &[hash]), metadata_unavailable],
     );
-    save(&older);
-    assert_eq!(invoke("workspace", &import).status.code(), Some(1));
-    assert_eq!(
-        run(&lookup),
-        owned,
-        "an older overlapping page must roll back as a unit"
-    );
+    save(&overlap);
+    assert_eq!(run(&import)["updatedGames"], 1);
+    assert_eq!(run(&lookup), owned);
+    for captured_at in ["2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z"] {
+        save(&page(captured_at, vec![game(12, &[hash]), game(10, &[])]));
+        assert_eq!(invoke("workspace", &import).status.code(), Some(1));
+        assert_eq!(
+            run(&lookup),
+            owned,
+            "an overlapping page with stale or conflicting data must roll back as a unit"
+        );
+    }
 
     let mut alternate_owner = game(11, &[hash]);
     alternate_owner["ID"] = "11".into();

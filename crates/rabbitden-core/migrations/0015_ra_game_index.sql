@@ -8,6 +8,7 @@ CREATE TABLE ra_game_index (
     source_url TEXT NOT NULL,
     captured_at TEXT NOT NULL,
     capture_sha256 TEXT NOT NULL,
+    row_sha256 TEXT NOT NULL,
     PRIMARY KEY (system_id, game_id)
 ) STRICT, WITHOUT ROWID;
 

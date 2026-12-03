@@ -866,7 +866,7 @@ fn print_ra_identity(identity: &RaIdentity) {
             println!("The hashing engine changed. Identify this copy again.")
         }
         RaIdentityState::UnsupportedSystem => println!("This system's hash is unavailable."),
-        RaIdentityState::Unknown => println!("No imported capture matches this hash."),
+        RaIdentityState::Unknown => println!("No imported public listing includes this hash."),
         RaIdentityState::MultipleListings => {
             println!("More than one imported RetroAchievements listing includes this hash.")
         }
