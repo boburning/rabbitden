@@ -136,7 +136,7 @@ await test('CLI fails closed for bad aggregate inputs', () => {
   }
 });
 
-await test('real Git merge selection includes deletion/rename and fails open to full work without a merge parent', () => {
+await test('real Git merge selection covers renames and runs all checks when selection is incomplete', () => {
   const cwd = mkdtempSync(join(tmpdir(), 'rabbitden-ci-'));
   const git = (...args: string[]) => execFileSync('git', args, { cwd, stdio: 'pipe' });
   const script = fileURLToPath(new URL('ci.ts', import.meta.url));
@@ -174,6 +174,25 @@ await test('real Git merge selection includes deletion/rename and fails open to 
     git('commit', '-m', 'rename code');
     git('switch', 'main');
     git('merge', '--no-ff', 'rename', '-m', 'test rename merge');
+    assert.equal(run(), 'core=true\nfrontend=true\nnative=true\ntooling=true\n');
+
+    // Build a large docs-only diff without checking thousands of files out.
+    const blob = git('hash-object', '-w', 'README.md').toString().trim();
+    const entries = Array.from(
+      { length: 6_600 },
+      (_, index) => `100644 blob ${blob}\t${index}-${'a'.repeat(158)}.md\0`,
+    ).join('');
+    const docs = execFileSync('git', ['mktree', '-z'], { cwd, input: entries }).toString().trim();
+    git('read-tree', '--prefix=docs/', docs);
+    const tree = git('write-tree').toString().trim();
+    const base = git('rev-parse', 'HEAD').toString().trim();
+    const feature = git('commit-tree', tree, '-p', base, '-m', 'large docs change')
+      .toString()
+      .trim();
+    const merge = git('commit-tree', tree, '-p', base, '-p', feature, '-m', 'large docs merge')
+      .toString()
+      .trim();
+    git('update-ref', 'HEAD', merge);
     assert.equal(run(), 'core=true\nfrontend=true\nnative=true\ntooling=true\n');
   } finally {
     rmSync(cwd, { recursive: true, force: true });

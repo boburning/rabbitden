@@ -111,15 +111,20 @@ function select(): void {
       .trim()
       .split(/\s+/);
     if (parents.length === 3) {
-      const paths = execFileSync(
-        'git',
-        ['diff', '--no-renames', '--name-only', '-z', 'HEAD^1', 'HEAD', '--'],
-        { encoding: 'utf8' },
-      )
-        .split('\0')
-        .filter(Boolean);
-      selected = selectChecks(paths);
-      reason = `Selected checks from all ${paths.length} changed paths against the tested merge parent. Renames include both paths.`;
+      try {
+        const paths = execFileSync(
+          'git',
+          ['diff', '--no-renames', '--name-only', '-z', 'HEAD^1', 'HEAD', '--'],
+          { encoding: 'utf8' },
+        )
+          .split('\0')
+          .filter(Boolean);
+        selected = selectChecks(paths);
+        reason = `Selected checks from all ${paths.length} changed paths against the tested merge parent. Renames include both paths.`;
+      } catch (error) {
+        if (record(error)?.code !== 'ENOBUFS') throw error;
+        reason = 'Changed paths exceeded the selector output buffer. Running all checks.';
+      }
     } else {
       reason = 'PR checkout is not a two-parent test merge; running all checks conservatively.';
     }
