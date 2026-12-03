@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT (SELECT mode FROM workspace_launch_mode WHERE singleton = 1) AS 'workspace_default?',\n                    (SELECT mode FROM game_launch_modes WHERE game_id = ?) AS 'game_override?'",
+  "describe": {
+    "columns": [
+      {
+        "name": "workspace_default?",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "workspace_launch_mode",
+            "name": "mode"
+          }
+        }
+      },
+      {
+        "name": "game_override?",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "game_launch_modes",
+            "name": "mode"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "e3ef4a0f34b027ce1dfbeb17dc6d1f803845673e53462aa351e26594cb645be1"
+}

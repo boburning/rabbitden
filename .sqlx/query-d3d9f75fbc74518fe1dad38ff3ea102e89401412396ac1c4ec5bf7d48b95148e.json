@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO workspace_launch_mode (singleton, mode) VALUES (1, ?)\n                     ON CONFLICT(singleton) DO UPDATE SET mode = excluded.mode",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "d3d9f75fbc74518fe1dad38ff3ea102e89401412396ac1c4ec5bf7d48b95148e"
+}

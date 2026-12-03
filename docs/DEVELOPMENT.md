@@ -273,6 +273,12 @@ The stable and preview channels have separate credential slots. An explicit work
 
 `raden ra-game-progress <account-ulid> <game-id>` shows the saved progress offline. If a refresh fails, the previous record remains available. Emulator sign-in, loaded achievement sets, and earning eligibility require separate evidence. Full workspace backups include the saved progress. Credentials stay in the OS store. [User Game Progress API](https://api-docs.retroachievements.org/v1/get-game-info-and-user-progress.html)
 
+### Remember a launch mode
+
+`raden set-launch-mode hardcore` saves a workspace default. For supported online play, the recommended mode is Hardcore. Use `casual` to save a Casual choice. Pass `--game-id <game-id>` to save an override for that RetroAchievements game. `raden launch-mode --game-id <game-id>` reports the override when present, or the workspace default. If both are unset, RADen reports an unset preference.
+
+`raden set-launch-mode clear --game-id <game-id>` removes the override so the game uses the workspace default. Without a game ID, `clear` removes the workspace default, and game overrides still apply. Full workspace backups preserve both choices. A future launch can use the preferred mode as its requested mode. The emulator supplies any observed mode.
+
 ### Local workspace backup
 
 In the desktop application, open **Recovery** and select **Save backup**. To restore, choose a backup and an unused folder or channel. Select **Review restore** to check the contents and destination. If the review is ready, select **Restore workspace**. The desktop and RADen use the same backup checks. The desktop uses the system file and folder pickers.
