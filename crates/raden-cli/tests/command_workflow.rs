@@ -219,6 +219,19 @@ fn workspace_keep_both_restore_confirms_source_and_destination_before_publishing
     assert_eq!(mismatch["error"]["code"], "workspace_restore_changed");
     assert!(other_target.read_dir().unwrap().next().is_none());
 
+    // A replacement directory at the same path is a different destination.
+    let moved_target = temp.path().join("moved workspace");
+    fs::rename(&target, &moved_target).unwrap();
+    fs::create_dir(&target).unwrap();
+    assert_eq!(
+        apply(destination, 1)["error"]["code"],
+        "workspace_restore_changed"
+    );
+    assert!(target.read_dir().unwrap().next().is_none());
+    assert!(moved_target.read_dir().unwrap().next().is_none());
+    fs::remove_dir(&target).unwrap();
+    fs::rename(&moved_target, &target).unwrap();
+
     // A different, valid backup at the same path must invalidate the preview.
     let alternate_path = temp.path().join("alternate.sqlite3");
     let alternate = alternate_path.to_str().unwrap();
@@ -559,6 +572,18 @@ fn a_default_preview_workspace_keeps_stable_and_bootstrap_inventories_untouched(
     ]);
     assert_eq!(receipt["sourceChannel"], "preview");
     assert_eq!(receipt["files"], 1);
+    let mixed_case = data.join("IO.GITHUB.BOBURNING.RABBITDEN/DATA");
+    for destination in [stable_db.parent().unwrap(), preview_data, &mixed_case] {
+        if destination.is_dir() {
+            let result = run(&[
+                "preview-restore",
+                backup.to_str().unwrap(),
+                destination.to_str().unwrap(),
+            ]);
+            assert_eq!(result["status"], "reserved_destination");
+            assert!(result["fingerprint"].is_null());
+        }
+    }
     assert_eq!(run(&["library"]), stable);
     assert_eq!(
         fs::read(bootstrap.join("library.sqlite3")).unwrap(),

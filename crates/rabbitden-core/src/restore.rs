@@ -1,10 +1,10 @@
 use crate::{
     Error, Result, WorkspaceRestorePlan, WorkspaceRestoreStatus,
     backup::{
-        StagedDatabase, default_workspace_databases, equal_path, file_error,
-        inspect_workspace_backup, open_staged_database, verify_backup_container,
+        StagedDatabase, file_error, inspect_workspace_backup, open_staged_database,
+        verify_backup_container,
     },
-    channel::DATABASE,
+    channel::{DATABASE, is_default_workspace_directory},
     jobs,
     paths::{open_no_follow, workspace_files},
 };
@@ -12,6 +12,7 @@ use same_file::Handle;
 use sha2::{Digest, Sha256};
 use std::{
     fs,
+    hash::{DefaultHasher, Hash, Hasher},
     io::{self, Read, Write},
     path::{Path, PathBuf},
 };
@@ -23,8 +24,16 @@ pub async fn preview_workspace_restore(
 ) -> Result<WorkspaceRestorePlan> {
     let source = canonicalize(backup.as_ref())?;
     let target = destination(directory.as_ref())?;
+    let parent = target
+        .parent()
+        .expect("the destination has an existing directory");
+    let directory = retained_identity(parent)?;
     let (staged, digest) = capture(&source, std::env::temp_dir()).await?;
-    plan(&source, &target, &staged, &digest).await
+    let preview = plan(&source, &target, &directory, &staged, &digest).await?;
+    if directory != retained_identity(parent)? {
+        return Err(Error::WorkspaceRestoreChanged);
+    }
+    Ok(preview)
 }
 
 /// Publish a separate local workspace only when the reviewed preview still matches.
@@ -35,13 +44,13 @@ pub async fn restore_workspace_backup(
 ) -> Result<WorkspaceRestorePlan> {
     let source = canonicalize(backup.as_ref())?;
     let target = destination(directory.as_ref())?;
-    require_empty_destination(&target)?;
     let parent = target
         .parent()
         .expect("the destination has an existing directory");
     let directory = retained_identity(parent)?;
+    require_ready(destination_status(&target, &directory)?)?;
     let (staged, digest) = capture(&source, parent.into()).await?;
-    let mut preview = plan(&source, &target, &staged, &digest).await?;
+    let mut preview = plan(&source, &target, &directory, &staged, &digest).await?;
     require_ready(preview.status)?;
     if preview.fingerprint.as_deref() != Some(reviewed_fingerprint) {
         return Err(Error::WorkspaceRestoreChanged);
@@ -61,7 +70,7 @@ pub async fn restore_workspace_backup(
     if directory != retained_identity(parent)? {
         return Err(Error::WorkspaceRestoreChanged);
     }
-    require_empty_destination(&target)?;
+    require_ready(destination_status(&target, &directory)?)?;
     staged.publish(&target).map_err(|error| match error {
         Error::BackupDestinationInUse(_) => {
             Error::WorkspaceRestoreUnavailable("Another process claimed the destination")
@@ -76,6 +85,7 @@ pub async fn restore_workspace_backup(
 async fn plan(
     source: &Path,
     target: &Path,
+    directory: &Handle,
     staged: &StagedDatabase,
     digest: &[u8; 32],
 ) -> Result<WorkspaceRestorePlan> {
@@ -85,17 +95,32 @@ async fn plan(
     let status = if backup.source_platform != std::env::consts::OS {
         WorkspaceRestoreStatus::DifferentPlatform
     } else {
-        destination_status(target)?
+        destination_status(target, directory)?
     };
-    let fingerprint = (status == WorkspaceRestoreStatus::Ready).then(|| {
+    let fingerprint = if status == WorkspaceRestoreStatus::Ready {
+        // A preview is local to this build and filesystem. Reuse same-file's
+        // identity rules, and add creation time when the filesystem supplies it.
+        let parent = target
+            .parent()
+            .expect("the destination has an existing directory");
+        let metadata = directory
+            .as_file()
+            .metadata()
+            .map_err(|error| file_error(parent, error))?;
+        let mut identity = DefaultHasher::new();
+        directory.hash(&mut identity);
+        metadata.created().ok().hash(&mut identity);
         let mut hash = Sha256::new();
         hash.update(b"rabbitden-keep-both-restore-v1\0");
         hash.update(digest);
+        hash.update(identity.finish().to_be_bytes());
         hash.update((backup.path.len() as u64).to_be_bytes());
         hash.update(backup.path.as_bytes());
         hash.update(database_path.as_bytes());
-        hex::encode(hash.finalize())
-    });
+        Some(hex::encode(hash.finalize()))
+    } else {
+        None
+    };
     Ok(WorkspaceRestorePlan {
         backup,
         database_path,
@@ -162,8 +187,8 @@ fn destination(directory: &Path) -> Result<PathBuf> {
     Ok(canonical.join(DATABASE))
 }
 
-fn destination_status(target: &Path) -> Result<WorkspaceRestoreStatus> {
-    if default_workspace_databases().any(|database| equal_path(&database, target)) {
+fn destination_status(target: &Path, directory: &Handle) -> Result<WorkspaceRestoreStatus> {
+    if is_default_workspace_directory(directory)? {
         return Ok(WorkspaceRestoreStatus::ReservedDestination);
     }
     for file in workspace_files(target) {
@@ -174,10 +199,6 @@ fn destination_status(target: &Path) -> Result<WorkspaceRestoreStatus> {
         }
     }
     Ok(WorkspaceRestoreStatus::Ready)
-}
-
-fn require_empty_destination(target: &Path) -> Result<()> {
-    require_ready(destination_status(target)?)
 }
 
 fn require_ready(status: WorkspaceRestoreStatus) -> Result<()> {

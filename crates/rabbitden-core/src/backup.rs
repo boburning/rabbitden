@@ -1,8 +1,8 @@
 use crate::{
     Channel, Error, Result, WorkspaceBackup,
-    channel::DATABASE,
-    jobs,
-    paths::{has_workspace_sidecar_suffix, open_no_follow, with_suffix, workspace_files},
+    channel::{DATABASE, is_default_workspace_directory},
+    inventory, jobs,
+    paths::{has_workspace_sidecar_suffix, open_no_follow, with_suffix},
     store::MIGRATIONS,
 };
 use sqlx::{
@@ -56,7 +56,7 @@ pub(crate) async fn create(
             "Select a live workspace database for backup",
         ));
     }
-    let output = available_destination(&database, requested)?;
+    let output = available_destination(requested)?;
     let staged = StagedDatabase::new(
         output
             .parent()
@@ -214,6 +214,23 @@ async fn inspect_copy(copy: &SqlitePool, path: &Path) -> Result<WorkspaceBackup>
             "The SQLite integrity check failed",
         ));
     }
+    {
+        let mut connection = copy.acquire().await?;
+        inventory::latest_scan_report(&mut connection)
+            .await
+            .map_err(|error| match error {
+                Error::Serialization(_) => {
+                    Error::InvalidWorkspaceBackup("The latest scan report is invalid")
+                }
+                error => error,
+            })?;
+    }
+    jobs::recent(copy).await.map_err(|error| match error {
+        Error::Serialization(_) | Error::InvalidStoredValue(_) => {
+            Error::InvalidWorkspaceBackup("The recent scan history is invalid")
+        }
+        error => error,
+    })?;
     let source_channel = match channel.as_deref() {
         Some("stable") => Some(Channel::Stable),
         Some("preview") => Some(Channel::Preview),
@@ -275,7 +292,7 @@ async fn schema_version(pool: &SqlitePool) -> Result<u32> {
         .map_err(|_| Error::InvalidWorkspaceBackup("The workspace schema version is invalid"))
 }
 
-fn available_destination(database: &Path, requested: &Path) -> Result<PathBuf> {
+fn available_destination(requested: &Path) -> Result<PathBuf> {
     let absolute = std::path::absolute(requested).map_err(|error| file_error(requested, error))?;
     let (Some(parent), Some(name)) = (absolute.parent(), absolute.file_name()) else {
         return Err(file_error(
@@ -285,38 +302,24 @@ fn available_destination(database: &Path, requested: &Path) -> Result<PathBuf> {
     };
     let directory = fs::canonicalize(parent).map_err(|error| file_error(parent, error))?;
     let output = directory.join(name);
-    if has_workspace_sidecar_suffix(&output)
-        || std::iter::once(database.to_path_buf())
-            .chain(default_workspace_databases())
-            .flat_map(|path| workspace_files(&path))
-            .any(|reserved| equal_path(&reserved, &output))
-    {
+    if has_workspace_sidecar_suffix(&output) {
         return Err(Error::BackupDestinationInUse(output));
+    }
+    if name
+        .as_encoded_bytes()
+        .eq_ignore_ascii_case(DATABASE.as_bytes())
+    {
+        let handle = open_no_follow(&directory)
+            .and_then(same_file::Handle::from_file)
+            .map_err(|error| file_error(&directory, error))?;
+        if is_default_workspace_directory(&handle)? {
+            return Err(Error::BackupDestinationInUse(output));
+        }
     }
     match fs::symlink_metadata(&output) {
         Ok(_) => Err(Error::BackupDestinationInUse(output)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(output),
         Err(error) => Err(file_error(&output, error)),
-    }
-}
-
-pub(crate) fn default_workspace_databases() -> impl Iterator<Item = PathBuf> {
-    [Channel::Stable, Channel::Preview]
-        .into_iter()
-        .filter_map(Channel::directories)
-        .filter_map(|location| fs::canonicalize(location.data).ok())
-        .map(|path| path.join(DATABASE))
-}
-
-pub(crate) fn equal_path(a: &Path, b: &Path) -> bool {
-    #[cfg(windows)]
-    {
-        a.to_string_lossy()
-            .eq_ignore_ascii_case(&b.to_string_lossy())
-    }
-    #[cfg(not(windows))]
-    {
-        a == b
     }
 }
 
