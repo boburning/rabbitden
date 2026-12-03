@@ -2205,3 +2205,87 @@ fn full_name_binary_uses_the_same_cli() {
     assert!(output.status.success());
     assert!(String::from_utf8_lossy(&output.stdout).contains("raden 0.1.0"));
 }
+
+#[test]
+fn probes_one_scanned_ines_copy_with_official_hashing_and_tracks_changed_bytes() {
+    use std::fs::{FileTimes, OpenOptions};
+
+    let temp = TempDir::new().unwrap();
+    let games = temp.path().join("games");
+    fs::create_dir(&games).unwrap();
+
+    let mut image = vec![0; 16 + 16_384];
+    image[..4].copy_from_slice(b"NES\x1a");
+    image[4] = 1;
+    let first = games.join("fixture.bin");
+    fs::write(&first, &image).unwrap();
+
+    image[6] = 1;
+    fs::write(games.join("other-header.nes"), &image).unwrap();
+    fs::write(games.join("short.nes"), &image[..64]).unwrap();
+    fs::write(games.join("unsupported.nes"), b"unrecognized image").unwrap();
+
+    let run = |arguments: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_raden"))
+            .current_dir(temp.path())
+            .args(["--data-dir", "workspace", "--json"])
+            .args(arguments)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    run(&["scan", "games"]);
+    let inventory = run(&["library"]);
+    let copy_id = |file: &str| {
+        inventory["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["fileName"] == file)
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+    };
+    let probe = |file, system| run(&["probe-ra-hash", copy_id(file), "--system-id", system]);
+
+    let first_probe = probe("fixture.bin", "7");
+    let variant = probe("other-header.nes", "7");
+    for observed in [&first_probe, &variant] {
+        assert_eq!(observed["result"]["state"], "unknown");
+        assert_eq!(observed["result"]["engineVersion"], "12.5.0");
+        assert_eq!(
+            observed["result"]["raHash"],
+            "ce338fe6899778aacfc28414f2d9498b"
+        );
+    }
+    assert_ne!(
+        first_probe["result"]["fileSha256"],
+        variant["result"]["fileSha256"]
+    );
+    assert_ne!(first_probe["copyId"], variant["copyId"]);
+    assert_eq!(
+        probe("fixture.bin", "4")["result"]["state"],
+        "unsupported_system"
+    );
+    assert_eq!(
+        probe("unsupported.nes", "7")["result"]["state"],
+        "unsupported_format"
+    );
+    assert_eq!(probe("short.nes", "7")["result"]["state"], "rejected_image");
+
+    let modified = fs::metadata(&first).unwrap().modified().unwrap();
+    image[6] = 0;
+    assert_eq!(fs::read(&first).unwrap(), image);
+    image[16] = 4;
+    fs::write(&first, &image).unwrap();
+    OpenOptions::new()
+        .write(true)
+        .open(&first)
+        .unwrap()
+        .set_times(FileTimes::new().set_modified(modified))
+        .unwrap();
+    assert_eq!(probe("fixture.bin", "7")["result"]["state"], "copy_changed");
+    assert_eq!(run(&["library"]), inventory);
+    assert_eq!(fs::read(&first).unwrap(), image);
+}

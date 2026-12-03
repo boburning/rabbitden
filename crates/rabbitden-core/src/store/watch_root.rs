@@ -1,11 +1,10 @@
 use crate::{
     Error, Library, Result, ScanReport,
-    paths::{SCAN_SCRATCH_PREFIX, workspace_files},
+    paths::{SCAN_SCRATCH_PREFIX, verify_saved_root_path, workspace_files},
     scan::{self, ScanTarget, registered_desktop_path},
     scanner::{WatchAnchor, open_watch_anchor},
 };
 use std::{
-    fs,
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -48,10 +47,9 @@ impl Library {
             path: path.clone(),
             source,
         };
-        if fs::canonicalize(&path).map_err(read_error)? != path {
-            return Err(Error::RootBindingChanged);
-        }
+        verify_saved_root_path(&path)?;
         let anchor = open_watch_anchor(&path).map_err(read_error)?;
+        verify_saved_root_path(&path)?;
         let database = self.database_path().to_owned();
         Ok(DesktopWatchRoot {
             root_id: root_id.into(),

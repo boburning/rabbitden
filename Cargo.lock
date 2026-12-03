@@ -2907,6 +2907,7 @@ dependencies = [
  "hex",
  "jiff 1.1.0",
  "libc",
+ "rabbitden-rcheevos",
  "same-file",
  "serde",
  "serde_json",
@@ -2937,6 +2938,13 @@ dependencies = [
  "tauri-specta",
  "tempfile",
  "tokio",
+]
+
+[[package]]
+name = "rabbitden-rcheevos"
+version = "0.1.0"
+dependencies = [
+ "cc",
 ]
 
 [[package]]
