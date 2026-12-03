@@ -74,6 +74,26 @@ pub(crate) async fn registered_desktop_path(pool: &SqlitePool, root_id: &str) ->
     .ok_or_else(|| Error::RootNotFound(root_id.into()))
 }
 
+/// Read the path and its last completed rebind from the same database snapshot.
+pub(crate) async fn watched_desktop_binding(
+    pool: &SqlitePool,
+    root_id: &str,
+) -> Result<(String, Option<i64>)> {
+    let binding = sqlx::query!(
+        r#"SELECT locator, (
+             SELECT sequence FROM scan_jobs
+             WHERE rebind_root_id = library_roots.id AND state = 'completed'
+             ORDER BY sequence DESC LIMIT 1
+         ) AS "rebind_sequence?: i64"
+         FROM library_roots WHERE id = ? AND storage_kind = 'desktop_directory'"#,
+        root_id
+    )
+    .fetch_optional(pool)
+    .await?
+    .ok_or_else(|| Error::RootNotFound(root_id.into()))?;
+    Ok((binding.locator, binding.rebind_sequence))
+}
+
 impl Operation {
     async fn scan_location(
         &self,
@@ -98,8 +118,9 @@ impl Operation {
                 (PathBuf::from(stored), None, Some(root_id), None)
             }
             ScanTarget::Watch(watch) => {
-                let stored = registered_desktop_path(&self.pool, &watch.root_id).await?;
-                if Path::new(&stored) != watch.path {
+                let (stored, rebind_sequence) =
+                    watched_desktop_binding(&self.pool, &watch.root_id).await?;
+                if Path::new(&stored) != watch.path || rebind_sequence != watch.rebind_sequence {
                     return Err(Error::RootBindingChanged);
                 }
                 (watch.path, None, Some(watch.root_id), Some(watch.anchor))
