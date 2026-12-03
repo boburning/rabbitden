@@ -106,6 +106,15 @@ async fn portable_inventory_preserves_only_desktop_anchors_and_rejects_unsafe_pa
             .code(),
         ErrorCode::InvalidStoredData,
     );
+    let analyzed = temp.path().join("analyzed.sqlite3");
+    location.export_portable_library(&analyzed).await.unwrap();
+    let mut read = SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&analyzed))
+        .await
+        .unwrap();
+    sqlx::query("ANALYZE").execute(&mut read).await.unwrap();
+    read.close().await.unwrap();
+    let error = inspect_portable_library(&analyzed, None).await.unwrap_err();
+    assert!(error.to_string().contains("tables differ"), "{error}");
 }
 
 #[tokio::test]

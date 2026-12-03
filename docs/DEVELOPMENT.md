@@ -171,7 +171,7 @@ Open the recovered inventory with `raden --data-dir <same-directory> library`. R
 
 Run `raden --data-dir <workspace> export-library <new-file>` or select an existing channel with `--channel`. Format 1 stores desktop folder IDs and copy IDs with their paths relative to those folders. It keeps IDs for previously seen copies that are currently missing. It excludes absolute paths, provider roots and grants, credentials, file bytes, fingerprints, presence, and scan history. Relative filenames can contain private information.
 
-Run `raden inspect-library-export <file>` to verify the standalone SQLite file and list up to 64 folder IDs with their copy counts. Pass `--after <last-folder-id>` for the next page when the command prints a continuation. Export reads one committed workspace snapshot in batches and publishes to an unused path. Inspection verifies the format and its records without opening a workspace. Import and local folder selection are pending. A portable export does not establish file access, compatibility, or readiness on another device.
+Run `raden inspect-library-export <file>` to verify the standalone SQLite file and list up to 64 folder IDs with their copy counts. Pass `--after <last-folder-id>` for the next page when the command prints a continuation. Export reads one committed workspace snapshot in batches and publishes to an unused path with no SQLite sidecars. Inspection verifies the format and its records without opening a workspace. Import and local folder selection are pending. A portable export does not establish file access, compatibility, or readiness on another device.
 
 #### Adopt a workspace into stable or preview
 

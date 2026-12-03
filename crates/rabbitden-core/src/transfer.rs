@@ -4,9 +4,7 @@ use crate::{
     Error, Result,
     backup::{StagedOutput, available_destination, connect, file_error, open_staged_database},
     paths::with_suffix,
-    schema::{
-        application_id, inspect_workspace, open_read_only, require_database_file, schema_objects,
-    },
+    schema::{application_id, inspect_workspace, open_read_only, require_database_file},
 };
 use serde::Serialize;
 use sqlx::{
@@ -15,7 +13,7 @@ use sqlx::{
 };
 use std::{
     fs, io,
-    path::{Component, Path},
+    path::{Component, Path, PathBuf},
 };
 
 const MARKER: i32 = i32::from_be_bytes(*b"RAPT");
@@ -52,6 +50,7 @@ pub struct PortableRoot {
 
 pub(crate) async fn export(database: &Path, requested: &Path) -> Result<PortableLibrary> {
     let output = available_destination(requested)?;
+    require_free_companions(&output)?;
     let parent = output.parent().ok_or_else(|| {
         file_error(
             &output,
@@ -95,6 +94,7 @@ pub(crate) async fn export(database: &Path, requested: &Path) -> Result<Portable
     let summary = summarize(&mut write, "").await?;
     write.commit().await?;
     transfer.close().await;
+    require_free_companions(&output)?;
     staged.publish(&output)?;
     Ok(summary)
 }
@@ -200,13 +200,8 @@ pub async fn inspect_portable_library(
     let requested = requested.as_ref();
     let path = fs::canonicalize(requested).map_err(|error| file_error(requested, error))?;
     require_database_file(&path)?;
-    for suffix in ["-journal", "-wal", "-shm"] {
-        let sidecar = with_suffix(&path, suffix);
-        match fs::symlink_metadata(&sidecar) {
-            Ok(_) => return Err(invalid("The file has a SQLite sidecar")),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => (),
-            Err(error) => return Err(file_error(&sidecar, error)),
-        }
+    if sqlite_companion(&path)?.is_some() {
+        return Err(invalid("The file has a SQLite sidecar"));
     }
     if let Some(after) = after {
         verify_id(after)?;
@@ -229,6 +224,25 @@ pub async fn inspect_portable_library(
     result
 }
 
+fn require_free_companions(path: &Path) -> Result<()> {
+    if let Some(sidecar) = sqlite_companion(path)? {
+        return Err(Error::BackupDestinationInUse(sidecar));
+    }
+    Ok(())
+}
+
+fn sqlite_companion(path: &Path) -> Result<Option<PathBuf>> {
+    for suffix in ["-journal", "-wal", "-shm"] {
+        let sidecar = with_suffix(path, suffix);
+        match fs::symlink_metadata(&sidecar) {
+            Ok(_) => return Ok(Some(sidecar)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => (),
+            Err(error) => return Err(file_error(&sidecar, error)),
+        }
+    }
+    Ok(None)
+}
+
 async fn verify(read: &mut SqliteConnection) -> Result<()> {
     if application_id(read).await? != MARKER {
         return Err(invalid("The file is not a portable library"));
@@ -246,8 +260,13 @@ async fn verify(read: &mut SqliteConnection) -> Result<()> {
     }
     let expected = connect(SqliteConnectOptions::new().in_memory(true)).await?;
     sqlx::raw_sql(SCHEMA).execute(&expected).await?;
-    let expected_objects = schema_objects(&mut *expected.acquire().await?, 3).await?;
-    if schema_objects(read, 3).await? != expected_objects {
+    let schema = "SELECT type, name, tbl_name, sql FROM sqlite_schema
+                  WHERE sql IS NOT NULL ORDER BY type, name LIMIT 3";
+    let expected_objects: Vec<(String, String, String, String)> =
+        sqlx::query_as(schema).fetch_all(&expected).await?;
+    let actual: Vec<(String, String, String, String)> =
+        sqlx::query_as(schema).fetch_all(&mut *read).await?;
+    if actual != expected_objects {
         return Err(invalid("The folder and copy tables differ from format 1"));
     }
     let integrity: String = sqlx::query_scalar("PRAGMA integrity_check(1)")

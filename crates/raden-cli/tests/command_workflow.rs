@@ -26,6 +26,15 @@ fn cli_exports_and_inspects_portable_folders_without_opening_a_destination_works
     let scan = run("source", &["scan", "games"]);
     assert!(scan.status.success(), "{scan:?}");
     let scan: Value = serde_json::from_slice(&scan.stdout).unwrap();
+    let orphan = temp.path().join("unused.sqlite3-wal");
+    fs::write(&orphan, b"keep this sidecar").unwrap();
+    let blocked = run("source", &["export-library", "unused.sqlite3"]);
+    assert_eq!(blocked.status.code(), Some(1));
+    let error: Value = serde_json::from_slice(&blocked.stdout).unwrap();
+    assert_eq!(error["error"]["code"], "backup_destination_in_use");
+    assert!(!temp.path().join("unused.sqlite3").exists());
+    assert_eq!(fs::read(orphan).unwrap(), b"keep this sidecar");
+
     let exported = run("source", &["export-library", "transfer.sqlite3"]);
     assert!(exported.status.success(), "{exported:?}");
     let portable = temp.path().join("transfer.sqlite3");
