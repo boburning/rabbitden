@@ -1,5 +1,5 @@
-use clap::{Parser, Subcommand, ValueEnum};
-use rabbitden_core::{Availability, Channel, Error, Library, capabilities};
+use clap::{CommandFactory, Parser, Subcommand, ValueEnum, error::ErrorKind};
+use rabbitden_core::{Availability, Channel, Error, LibraryLocation, capabilities};
 use serde::Serialize;
 use std::{
     io::{self, Write},
@@ -15,16 +15,11 @@ use std::{
     long_about = "RAbbitDen inventories local files without modifying them. SHA-256 fingerprints do not verify RetroAchievements compatibility. No network access or account is required."
 )]
 struct Arguments {
-    /// Use the same default storage as the stable or preview desktop application.
-    #[arg(long, global = true, value_enum, default_value = "stable")]
-    channel: ChannelArgument,
+    /// Use the same storage as the stable or preview desktop application. Defaults to stable.
+    #[arg(long, global = true, value_enum)]
+    channel: Option<ChannelArgument>,
     /// Open an explicit workspace directory outside the default channel selection.
-    #[arg(
-        long,
-        global = true,
-        value_name = "DIRECTORY",
-        conflicts_with = "channel"
-    )]
+    #[arg(long, global = true, value_name = "DIRECTORY")]
     data_dir: Option<PathBuf>,
     /// Write one machine-readable JSON value to stdout.
     #[arg(long, global = true)]
@@ -78,6 +73,14 @@ struct DoctorReport {
 
 pub fn main_entry() -> ExitCode {
     let args = Arguments::parse();
+    if args.channel.is_some() && args.data_dir.is_some() {
+        Arguments::command()
+            .error(
+                ErrorKind::ArgumentConflict,
+                "Choose either --channel or --data-dir",
+            )
+            .exit();
+    }
     let json_output = args.json;
     let runtime = match tokio::runtime::Runtime::new() {
         Ok(runtime) => runtime,
@@ -105,7 +108,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
     let channel = args
         .data_dir
         .is_none()
-        .then_some(Channel::from(args.channel));
+        .then_some(args.channel.map_or(Channel::Stable, Channel::from));
     let directories = channel.and_then(Channel::directories);
     let data_dir = args
         .data_dir
@@ -148,7 +151,11 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         }
         return Ok(0);
     }
-    let library = Library::open(&database).await?;
+    let location = match channel {
+        Some(channel) => LibraryLocation::Channel(channel),
+        None => LibraryLocation::Explicit(database),
+    };
+    let library = location.open().await?;
     match args.command {
         Command::Scan { path } => {
             let report = library.scan(path).await?;

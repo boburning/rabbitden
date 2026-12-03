@@ -1,6 +1,6 @@
 use super::*;
 use serde_json::{Value, json};
-use std::fs;
+use std::{fs, path::PathBuf};
 use tauri::{
     WebviewWindow, WebviewWindowBuilder,
     ipc::{CallbackFn, InvokeBody},
@@ -11,7 +11,7 @@ use tauri::{
 fn application(database_path: PathBuf) -> tauri::App<MockRuntime> {
     mock_builder()
         .manage(AppState {
-            database_path: Ok(database_path),
+            location: LibraryLocation::Explicit(database_path),
             library: OnceCell::new(),
         })
         .invoke_handler(command_builder::<MockRuntime>().invoke_handler())

@@ -69,11 +69,18 @@ fn doctor_reports_distinct_channel_namespaces() {
         assert!(preview[key].is_string());
         assert_ne!(stable[key], preview[key]);
     }
-    let ambiguous = Command::new(env!("CARGO_BIN_EXE_raden"))
-        .args(["--channel", "preview", "--data-dir", "workspace", "doctor"])
-        .output()
-        .unwrap();
-    assert_eq!(ambiguous.status.code(), Some(2));
+    for args in [
+        ["--channel", "preview", "--data-dir", "workspace", "doctor"],
+        ["doctor", "--channel", "preview", "--data-dir", "workspace"],
+        ["--channel", "preview", "doctor", "--data-dir", "workspace"],
+        ["--data-dir", "workspace", "doctor", "--channel", "preview"],
+    ] {
+        let ambiguous = Command::new(env!("CARGO_BIN_EXE_raden"))
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(ambiguous.status.code(), Some(2), "{args:?}");
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -87,8 +94,8 @@ fn a_default_preview_workspace_keeps_stable_and_bootstrap_inventories_untouched(
     fs::create_dir(&preview_games).unwrap();
     fs::write(stable_games.join("stable.bin"), b"stable source").unwrap();
     fs::write(preview_games.join("preview.bin"), b"preview source").unwrap();
-    let run = |command: &[&str]| {
-        let output = Command::new(env!("CARGO_BIN_EXE_raden"))
+    let invoke = |command: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_raden"))
             .env("HOME", temp.path())
             .env("XDG_DATA_HOME", &data)
             .env("XDG_CONFIG_HOME", temp.path().join("config"))
@@ -96,7 +103,10 @@ fn a_default_preview_workspace_keeps_stable_and_bootstrap_inventories_untouched(
             .args(command)
             .arg("--json")
             .output()
-            .unwrap();
+            .unwrap()
+    };
+    let run = |command: &[&str]| {
+        let output = invoke(command);
         assert!(output.status.success(), "{:?}", output);
         serde_json::from_slice::<Value>(&output.stdout).unwrap()
     };
@@ -112,16 +122,38 @@ fn a_default_preview_workspace_keeps_stable_and_bootstrap_inventories_untouched(
     run(&["scan", stable_games.to_str().unwrap()]);
     let stable = run(&["library"]);
     assert_eq!(stable["entries"][0]["relativePath"], "stable.bin");
-    assert_eq!(
-        run(&["--channel", "preview", "library"])["entries"],
-        serde_json::json!([])
-    );
-    run(&[
+    let stable_doctor = run(&["doctor"]);
+    let stable_db = std::path::Path::new(stable_doctor["databasePath"].as_str().unwrap());
+    let preview_doctor = run(&["--channel", "preview", "doctor"]);
+    let preview_data = std::path::Path::new(preview_doctor["dataDirectory"].as_str().unwrap());
+    let preview_db = preview_data.join("library.sqlite3");
+    let scan_preview = [
         "--channel",
         "preview",
         "scan",
         preview_games.to_str().unwrap(),
-    ]);
+    ];
+    let reject_preview = || {
+        let output = invoke(&scan_preview);
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        let failure: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(failure["error"]["code"], "filesystem_error");
+    };
+    let stable_bytes = fs::read(stable_db).unwrap();
+    fs::create_dir_all(preview_data.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(stable_db.parent().unwrap(), preview_data).unwrap();
+    reject_preview();
+    fs::remove_file(preview_data).unwrap();
+    fs::create_dir(preview_data).unwrap();
+    fs::hard_link(&bootstrap.join("library.sqlite3"), &preview_db).unwrap();
+    reject_preview();
+    fs::remove_file(&preview_db).unwrap();
+    assert_eq!(fs::read(stable_db).unwrap(), stable_bytes);
+    assert_eq!(
+        run(&["--channel", "preview", "library"])["entries"],
+        serde_json::json!([])
+    );
+    run(&scan_preview);
     let preview = run(&["--channel", "preview", "library"]);
     assert_eq!(preview["entries"][0]["relativePath"], "preview.bin");
     assert_eq!(run(&["library"]), stable);

@@ -1,9 +1,10 @@
-use rabbitden_core::{Capabilities, ErrorCode, Library, LibrarySnapshot, ScanReport, capabilities};
 #[cfg(feature = "desktop-runtime")]
-use rabbitden_core::{Channel, Error};
+use rabbitden_core::Channel;
+use rabbitden_core::{
+    Capabilities, ErrorCode, Library, LibraryLocation, LibrarySnapshot, ScanReport, capabilities,
+};
 use serde::Serialize;
 use specta::Type;
-use std::path::PathBuf;
 #[cfg(feature = "desktop-runtime")]
 use tauri::Manager;
 use tauri::State;
@@ -25,17 +26,16 @@ impl CommandError {
 }
 
 struct AppState {
-    database_path: Result<PathBuf, CommandError>,
+    location: LibraryLocation,
     library: OnceCell<Library>,
 }
 
 impl AppState {
     async fn library(&self) -> Result<&Library, CommandError> {
-        let path = self.database_path.as_ref().map_err(Clone::clone)?;
         // Opening is lazy so storage/migration failures reach the interface.
         // Failed initialization is not cached: Reload library can retry safely.
         self.library
-            .get_or_try_init(|| Library::open(path))
+            .get_or_try_init(|| self.location.open())
             .await
             .map_err(CommandError::inventory)
     }
@@ -85,23 +85,24 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
 
 #[cfg(feature = "desktop-runtime")]
 pub fn run() {
+    let context = tauri::generate_context!();
+    let channel = Channel::from_application_id(&context.config().identifier)
+        .expect("The package identifier does not select a RAbbitDen channel");
+    channel
+        .validate_namespace()
+        .expect("RAbbitDen could not validate the default channel namespace");
     let commands = command_builder::<tauri::Wry>();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .setup(|app| {
-            let channel = Channel::from_application_id(&app.config().identifier)
-                .ok_or("The package identifier does not select a RAbbitDen channel")?;
+        .setup(move |app| {
             app.manage(AppState {
-                database_path: channel
-                    .directories()
-                    .map(|directories| directories.data.join("library.sqlite3"))
-                    .ok_or_else(|| CommandError::inventory(Error::DataDirectoryUnavailable)),
+                location: LibraryLocation::Channel(channel),
                 library: OnceCell::new(),
             });
             Ok(())
         })
         .invoke_handler(commands.invoke_handler())
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("RAbbitDen could not initialize its native window");
 }
 

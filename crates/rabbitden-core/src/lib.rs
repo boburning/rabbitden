@@ -8,7 +8,7 @@ mod model;
 mod scanner;
 mod store;
 
-pub use channel::{Channel, ChannelDirectories};
+pub use channel::{Channel, ChannelDirectories, LibraryLocation};
 pub use error::{Error, ErrorCode, Result};
 pub use model::*;
 pub use store::Library;

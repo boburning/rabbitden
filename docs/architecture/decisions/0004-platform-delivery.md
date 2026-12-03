@@ -35,6 +35,8 @@ Stable and preview use distinct data, configuration, and cache locations. Previe
 
 The default Tauri configuration uses the stable identifier. The preview configuration overrides it with the preview identifier. The Rust core selects paths from the operating system and adds the channel identifier and a `data`, `config`, or `cache` directory. RADen defaults to stable and also accepts `--channel preview`. The former `rabbitden` data directory stays in place for explicit adoption.
 
+The native shell rejects an unknown identifier and a linked channel namespace before starting its WebView. The core rejects storage links on default channel paths before it opens SQLite.
+
 Android and release packages still need the matching identities and package qualification. [Issue #10](https://github.com/boburning/rabbitden/issues/10) owns backup, recovery, and explicit transfer. [Issue #36](https://github.com/boburning/rabbitden/issues/36) owns install and update qualification.
 
 The verified publishing account is `boburning`. Signing-key custody/backup, release credentials, update ownership, and each platform's available no-added-cost distribution route still require concrete qualification. Keys stay outside the repository and ordinary agent context. No purchase or new service is authorized. These requirements apply before users accumulate durable data in external builds intended to update in place.

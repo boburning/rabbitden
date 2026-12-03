@@ -14,6 +14,8 @@ cargo run -p raden-cli --bin raden -- doctor --json
 
 `--channel stable` and `--channel preview` select the same local libraries as their desktop builds. RADen defaults to stable. Run `raden --channel preview doctor --json` to see the preview data, configuration, and cache paths.
 
+The default paths reject directory or file links that redirect channel storage. If you need to inspect a specific workspace, use its explicit path.
+
 If a workspace uses a custom path, pass `--data-dir /path/to/state` to select the directory with `library.sqlite3`. Choose either `--data-dir` or `--channel`. These options and `--json` can appear before or after the subcommand.
 
 The former bootstrap directory is `rabbitden` under the operating system's local application-data directory. The new channel defaults leave it in place. Use `--data-dir` with that directory to inspect its inventory. Workspace adoption and transfer are tracked in [#10](https://github.com/boburning/rabbitden/issues/10).

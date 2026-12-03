@@ -1,8 +1,13 @@
+use crate::{Error, Library, Result};
 use directories::BaseDirs;
-use std::path::PathBuf;
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+};
 
 const STABLE_ID: &str = "io.github.boburning.rabbitden";
 const PREVIEW_ID: &str = "io.github.boburning.rabbitden.preview";
+const DATABASE: &str = "library.sqlite3";
 
 /// Selects an application identity and its platform-local storage namespace.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,6 +50,48 @@ impl Channel {
             cache: base.cache_dir().join(id).join("cache"),
         })
     }
+
+    /// Reject a linked namespace before starting a desktop runtime.
+    pub fn validate_namespace(self) -> Result<()> {
+        self.directories()
+            .ok_or(Error::DataDirectoryUnavailable)?
+            .validate_namespaces()
+    }
+
+    /// Reject links on application-owned default paths before opening storage.
+    fn checked_database_path(self) -> Result<PathBuf> {
+        let paths = self.directories().ok_or(Error::DataDirectoryUnavailable)?;
+        let database = paths.data.join(DATABASE);
+        paths.validate_namespaces()?;
+        for directory in [&paths.data, &paths.config, &paths.cache] {
+            reject_link(directory)?;
+        }
+        for suffix in ["", "-wal", "-shm", "-journal"] {
+            reject_link(&paths.data.join(format!("{DATABASE}{suffix}")))?;
+        }
+        if database.is_file() {
+            let other = match self {
+                Self::Stable => Self::Preview,
+                Self::Preview => Self::Stable,
+            };
+            let base = BaseDirs::new().ok_or(Error::DataDirectoryUnavailable)?;
+            let other_db = base
+                .data_local_dir()
+                .join(other.application_id())
+                .join("data")
+                .join(DATABASE);
+            let bootstrap_db = base.data_local_dir().join("rabbitden").join(DATABASE);
+            for protected in [other_db, bootstrap_db] {
+                if protected.is_file()
+                    && same_file::is_same_file(&database, &protected)
+                        .map_err(|source| path_error(&database, source))?
+                {
+                    return Err(link_error(&database));
+                }
+            }
+        }
+        Ok(database)
+    }
 }
 
 #[derive(Debug)]
@@ -52,4 +99,74 @@ pub struct ChannelDirectories {
     pub data: PathBuf,
     pub config: PathBuf,
     pub cache: PathBuf,
+}
+
+impl ChannelDirectories {
+    fn validate_namespaces(&self) -> Result<()> {
+        for directory in [&self.data, &self.config, &self.cache] {
+            if let Some(namespace) = directory.parent() {
+                reject_link(namespace)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The workspace selected by a package or an explicit local path.
+pub enum LibraryLocation {
+    Channel(Channel),
+    Explicit(PathBuf),
+}
+
+impl LibraryLocation {
+    pub async fn open(&self) -> Result<Library> {
+        match self {
+            Self::Channel(channel) => Library::open(channel.checked_database_path()?).await,
+            Self::Explicit(path) => Library::open(path).await,
+        }
+    }
+}
+
+fn reject_link(path: &Path) -> Result<()> {
+    let metadata = match fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        Err(source)
+            if matches!(
+                source.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+            ) =>
+        {
+            return Ok(());
+        }
+        Err(source) => return Err(path_error(path, source)),
+    };
+    #[cfg(windows)]
+    let linked = {
+        use std::os::windows::fs::MetadataExt;
+        // FILE_ATTRIBUTE_REPARSE_POINT also covers directory junctions.
+        metadata.file_attributes() & 0x0400 != 0
+    };
+    #[cfg(not(windows))]
+    let linked = metadata.file_type().is_symlink();
+    if linked {
+        return Err(link_error(path));
+    }
+    Ok(())
+}
+
+fn link_error(path: &Path) -> Error {
+    path_error(
+        path,
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "The default channel path points to linked storage",
+        ),
+    )
+}
+
+fn path_error(path: &Path, source: io::Error) -> Error {
+    Error::Io {
+        path: path.into(),
+        source,
+    }
 }
