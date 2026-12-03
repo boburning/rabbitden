@@ -2599,3 +2599,183 @@ fn rematches_game_index_ownership_without_reopening_the_copy() {
     fs::rename(&offline, &games).unwrap();
     assert_eq!(fs::read(game_file).unwrap(), image);
 }
+
+#[test]
+fn imports_supported_files_with_qualified_patch_references_and_retains_them_on_restore() {
+    let temp = TempDir::new().unwrap();
+    let invoke = |workspace, arguments: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_raden"))
+            .current_dir(temp.path())
+            .args(["--data-dir", workspace, "--json"])
+            .args(arguments)
+            .output()
+            .unwrap()
+    };
+    let run = |workspace, arguments: &[&str]| {
+        let output = invoke(workspace, arguments);
+        assert!(output.status.success(), "{output:?}");
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    let capture = |captured_at, results: Vec<Value>| {
+        serde_json::json!({
+            "formatVersion": 1,
+            "gameId": 101,
+            "sourceUrl": "https://retroachievements.org/API/API_GetGameHashes.php?i=101",
+            "statusCode": 200,
+            "receivedCount": results.len(),
+            "capturedAt": captured_at,
+            "response": { "Results": results }
+        })
+    };
+    let file = |md5, patch_url: Option<&str>| {
+        serde_json::json!({
+            "MD5": md5,
+            "Name": "Synthetic file",
+            "Labels": ["nointro"],
+            "PatchUrl": patch_url
+        })
+    };
+    let save = |value: &Value| {
+        fs::write(
+            temp.path().join("supported.json"),
+            serde_json::to_vec(value).unwrap(),
+        )
+        .unwrap();
+    };
+    let import = ["import-ra-supported-files", "supported.json"];
+    let lookup = ["ra-supported-files", "101"];
+    assert_eq!(run("workspace", &lookup), Value::Null);
+
+    let archive =
+        "https://github.com/RetroAchievements/RAPatches/raw/main/NES/Synthetic%20Patch.zip";
+    let first = capture(
+        "2026-01-01T00:00:00Z",
+        vec![
+            file("A".repeat(32), Some(archive)),
+            file("b".repeat(32), None),
+            file(
+                "c".repeat(32),
+                Some(
+                    "https://github.com/RetroAchievements/RAPatches/raw/main/NES/Other.zip?x=fixture",
+                ),
+            ),
+        ],
+    );
+    save(&first);
+    let receipt = run("workspace", &import);
+    assert_eq!(receipt["updated"], true);
+    assert_eq!(receipt["receivedFiles"], 3);
+    assert_eq!(run("workspace", &import)["updated"], false);
+    let supported = run("workspace", &lookup);
+    assert_eq!(supported["source"], receipt["source"]);
+    assert_eq!(supported["files"][0]["raHash"], "a".repeat(32));
+    assert_eq!(
+        supported["files"][0]["labels"],
+        serde_json::json!(["nointro"])
+    );
+    assert_eq!(supported["files"][0]["patch"]["archiveUrl"], archive);
+    assert_eq!(
+        supported["files"][1]["patch"],
+        serde_json::json!({"state": "absent"})
+    );
+    assert_eq!(
+        supported["files"][2]["patch"],
+        serde_json::json!({"state": "unqualified"})
+    );
+
+    let mut invalid = capture("2026-01-02T00:00:00Z", vec![]);
+    invalid["statusCode"] = 404.into();
+    save(&invalid);
+    assert!(!invoke("workspace", &import).status.success());
+    invalid["statusCode"] = 200.into();
+    invalid["receivedCount"] = 1.into();
+    save(&invalid);
+    assert!(!invoke("workspace", &import).status.success());
+    invalid["receivedCount"] = 0.into();
+    invalid["sourceUrl"] =
+        "https://retroachievements.org/API/API_GetGameHashes.php?i=101&y=fixture".into();
+    save(&invalid);
+    let rejected = invoke("workspace", &import);
+    assert!(!rejected.status.success());
+    assert!(!String::from_utf8_lossy(&rejected.stderr).contains("y=fixture"));
+    for captured_at in ["2025-12-31T00:00:00Z", "2026-01-01T00:00:00Z"] {
+        save(&capture(captured_at, vec![]));
+        assert!(!invoke("workspace", &import).status.success());
+    }
+    assert_eq!(run("workspace", &lookup), supported);
+
+    run(
+        "workspace",
+        &["backup-workspace", "supported-backup.sqlite3"],
+    );
+    fs::create_dir(temp.path().join("restore")).unwrap();
+    let preview = run(
+        "workspace",
+        &["preview-restore", "supported-backup.sqlite3", "restore"],
+    );
+    run(
+        "workspace",
+        &[
+            "restore-workspace",
+            "supported-backup.sqlite3",
+            "restore",
+            "--fingerprint",
+            preview["fingerprint"].as_str().unwrap(),
+        ],
+    );
+    assert_eq!(run("restore", &lookup), supported);
+
+    save(&capture("2026-01-02T00:00:00Z", vec![]));
+    assert_eq!(run("workspace", &import)["updated"], true);
+    let empty = run("workspace", &lookup);
+    assert_eq!(empty["files"], serde_json::json!([]));
+    assert_eq!(run("restore", &lookup), supported);
+    run("workspace", &["backup-workspace", "preserved.sqlite3"]);
+
+    let preview = run(
+        "workspace",
+        &[
+            "preview-replace",
+            "supported-backup.sqlite3",
+            "workspace",
+            "--preserved-backup",
+            "preserved.sqlite3",
+        ],
+    );
+    run(
+        "workspace",
+        &[
+            "replace-workspace",
+            "supported-backup.sqlite3",
+            "workspace",
+            "--preserved-backup",
+            "preserved.sqlite3",
+            "--fingerprint",
+            preview["fingerprint"].as_str().unwrap(),
+        ],
+    );
+    assert_eq!(run("workspace", &lookup), supported);
+    let preview = run(
+        "workspace",
+        &[
+            "preview-undo-replacement",
+            "preserved.sqlite3",
+            "workspace",
+            "--installed-backup",
+            "supported-backup.sqlite3",
+        ],
+    );
+    run(
+        "workspace",
+        &[
+            "undo-replacement",
+            "preserved.sqlite3",
+            "workspace",
+            "--installed-backup",
+            "supported-backup.sqlite3",
+            "--fingerprint",
+            preview["fingerprint"].as_str().unwrap(),
+        ],
+    );
+    assert_eq!(run("workspace", &lookup), empty);
+}

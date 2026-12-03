@@ -2,13 +2,14 @@ use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum, error::ErrorKind
 use rabbitden_core::{
     Availability, Channel, DiagnosticSelection, Error, InventoryDifferenceCounts, LibraryEntry,
     LibraryLocation, LibraryPageRequest, PortableCopyPage, PortableLibrary, RaHashStatus,
-    RaIdentity, RaIdentityState, RaOwnerState, ReconciliationProblem, ReconciliationReport,
-    ScanIssuePageRequest, ScanJob, ScanJobPageRequest, ScanReport, WorkspaceBackup,
-    WorkspaceInventoryComparison, WorkspaceReplacementReceipt, WorkspaceReplacementReview,
-    WorkspaceRestorePlan, WorkspaceRestoreStatus, WorkspaceRestoreTarget, capabilities,
-    inspect_portable_copies, inspect_portable_library, inspect_workspace_backup,
-    preview_workspace_replacement, preview_workspace_replacement_undo, preview_workspace_restore,
-    replace_workspace, restore_workspace_backup, undo_workspace_replacement,
+    RaIdentity, RaIdentityState, RaOwnerState, RaPatchReference, ReconciliationProblem,
+    ReconciliationReport, ScanIssuePageRequest, ScanJob, ScanJobPageRequest, ScanReport,
+    WorkspaceBackup, WorkspaceInventoryComparison, WorkspaceReplacementReceipt,
+    WorkspaceReplacementReview, WorkspaceRestorePlan, WorkspaceRestoreStatus,
+    WorkspaceRestoreTarget, capabilities, inspect_portable_copies, inspect_portable_library,
+    inspect_workspace_backup, preview_workspace_replacement, preview_workspace_replacement_undo,
+    preview_workspace_restore, replace_workspace, restore_workspace_backup,
+    undo_workspace_replacement,
 };
 use serde::Serialize;
 use std::{
@@ -118,6 +119,10 @@ enum Command {
     ImportRaCapture { capture: PathBuf },
     /// Import one bounded captured RetroAchievements system game-index page.
     ImportRaGameIndex { capture: PathBuf },
+    /// Import one captured RetroAchievements Supported Game Files response.
+    ImportRaSupportedFiles { capture: PathBuf },
+    /// Read a game's supported hashes, labels, and declared patch references.
+    RaSupportedFiles { game_id: u32 },
     /// Read the captured owning game for a saved RetroAchievements hash.
     RaGameOwnership {
         copy_id: String,
@@ -624,6 +629,64 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                     "Captured {} (SHA-256 {})",
                     imported.captured_at, imported.capture_sha256
                 );
+            }
+            Ok(0)
+        }
+        Command::ImportRaSupportedFiles { capture } => {
+            let imported = library.import_ra_supported_files(capture).await?;
+            if args.json {
+                emit_json(&imported)?;
+            } else {
+                let source = imported.source;
+                let action = if imported.updated {
+                    "Imported"
+                } else {
+                    "Already cached"
+                };
+                println!(
+                    "{action} {} supported files for RetroAchievements game {}.",
+                    imported.received_files, source.game_id
+                );
+                println!(
+                    "Captured {} (SHA-256 {})",
+                    source.captured_at, source.capture_sha256
+                );
+            }
+            Ok(0)
+        }
+        Command::RaSupportedFiles { game_id } => {
+            let result = library.ra_supported_files(game_id).await?;
+            if args.json {
+                emit_json(&result)?;
+            } else if let Some(result) = result {
+                println!(
+                    "{} supported files for RetroAchievements game {}.",
+                    result.files.len(),
+                    result.source.game_id
+                );
+                println!(
+                    "Captured {} from {}.",
+                    result.source.captured_at, result.source.source_url
+                );
+                for file in result.files {
+                    println!("{}  {}", file.ra_hash, file.name);
+                    if !file.labels.is_empty() {
+                        println!("  Labels {}", file.labels.join(", "));
+                    }
+                    match file.patch {
+                        RaPatchReference::Rapatches { archive_url } => {
+                            println!("  Declared RAPatches archive {archive_url}");
+                        }
+                        RaPatchReference::Unqualified => {
+                            println!(
+                                "  A patch reference was reported outside the supported archive forms."
+                            );
+                        }
+                        RaPatchReference::Absent => {}
+                    }
+                }
+            } else {
+                println!("No supported-file capture for RetroAchievements game {game_id}.");
             }
             Ok(0)
         }

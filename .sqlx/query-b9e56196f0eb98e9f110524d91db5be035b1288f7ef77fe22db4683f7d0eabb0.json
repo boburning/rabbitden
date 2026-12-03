@@ -1,0 +1,74 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT ra_hash, name, labels, patch_url, has_patch_reference\n             FROM ra_supported_files WHERE game_id = ? ORDER BY ra_hash LIMIT ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "ra_hash",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_supported_files",
+            "name": "ra_hash"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_supported_files",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "labels",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_supported_files",
+            "name": "labels"
+          }
+        }
+      },
+      {
+        "name": "patch_url",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_supported_files",
+            "name": "patch_url"
+          }
+        }
+      },
+      {
+        "name": "has_patch_reference",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ra_supported_files",
+            "name": "has_patch_reference"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "b9e56196f0eb98e9f110524d91db5be035b1288f7ef77fe22db4683f7d0eabb0"
+}

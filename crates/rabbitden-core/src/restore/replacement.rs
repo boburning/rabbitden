@@ -38,6 +38,8 @@ const CONTENT_TABLES: &[&str] = &[
     "ra_catalog_hashes",
     "ra_game_index",
     "ra_game_index_hashes",
+    "ra_supported_file_captures",
+    "ra_supported_files",
 ];
 
 #[derive(Clone, Copy)]

@@ -224,6 +224,33 @@ Save the response array inside the following capture format. This example uses s
 
 Each capture takes up to 50 game rows and 256 KiB. The cache accepts system pages independently of the supported hashing algorithms. The first ownership lookup cohort remains NES/Famicom. All rows must validate before the page commits. A newer row replaces its own hash links. An empty `Hashes` list withdraws those links. Games absent from the page retain their records. An older or malformed page leaves the prior contents usable. Overlapping pages captured at the same instant can share an unchanged game row. If they disagree about that row, the page is refused. Use explicit nulls for unavailable achievement modification dates and icon paths. A hash mapped to several games remains unresolved. A zero published achievement count is retained as a count. The capture has no field for an individual achievement set ID. The icon path is metadata and the importer performs no asset download.
 
+#### Import one Supported Game Files response
+
+`raden import-ra-supported-files <file>` imports one captured response from the RetroAchievements game-specific API. Use format version 1 with a game ID, the matching credential-free endpoint, status 200, a capture timestamp, and the complete counted response. The Web API requires a key for live requests. Keep the key outside the capture. [Supported Game Files API](https://api-docs.retroachievements.org/v1/get-game-hashes.html)
+
+```json
+{
+  "formatVersion": 1,
+  "gameId": 101,
+  "sourceUrl": "https://retroachievements.org/API/API_GetGameHashes.php?i=101",
+  "statusCode": 200,
+  "receivedCount": 1,
+  "capturedAt": "2026-01-02T00:00:00Z",
+  "response": {
+    "Results": [{
+      "MD5": "00112233445566778899aabbccddeeff",
+      "Name": "Synthetic cartridge",
+      "Labels": ["nointro"],
+      "PatchUrl": null
+    }]
+  }
+}
+```
+
+`raden ra-supported-files <game-id>` shows the captured file hashes, names, and labels with the source and capture time. It keeps RAPatches main-branch ZIP and 7z archive references in the supported GitHub URL forms. Other reported references show as unqualified and their URLs are discarded. These are source declarations for preparation review. A captured reference does not verify a patch archive, the input it expects, or an output.
+
+One game capture is limited to 1,024 records and 256 KiB. A newer complete response replaces the earlier file list. An empty successful response records an empty list. Invalid, older, or conflicting captures leave the last usable list intact. The import never reads a game file or downloads a patch. Full workspace backups retain the captures.
+
 ### Local workspace backup
 
 In the desktop application, open **Recovery** and select **Save backup**. To restore, choose a backup and an unused folder or channel. Select **Review restore** to check the contents and destination. If the review is ready, select **Restore workspace**. The desktop and RADen use the same backup checks. The desktop uses the system file and folder pickers.

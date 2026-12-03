@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO ra_supported_files\n                     (game_id, ra_hash, name, labels, patch_url, has_patch_reference)\n                     VALUES (?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "33d854a49c9ce2305c33e64642d2b2c027bb33f513a4559b7d3a91988f588fb0"
+}

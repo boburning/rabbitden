@@ -123,17 +123,7 @@ impl Capture {
         for hash in &mut self.hashes {
             if !normalize_ra_hash(&mut hash.md5)
                 || !seen.insert(hash.md5.as_str())
-                || hash.labels.len() > 32
-                || hash.labels.iter().any(|label| {
-                    label.is_empty()
-                        || label.len() > 64
-                        || !label.bytes().all(|byte| {
-                            byte.is_ascii_lowercase()
-                                || byte.is_ascii_digit()
-                                || byte == b'-'
-                                || byte == b'_'
-                        })
-                })
+                || !valid_labels(&hash.labels)
             {
                 return Err(invalid("Invalid or duplicate hash, or invalid label"));
             }
@@ -211,6 +201,20 @@ fn source_url(page_game_id: i64) -> String {
 
 pub(super) fn valid_game_title(title: &str) -> bool {
     !title.trim().is_empty() && title.len() <= 512 && !title.chars().any(char::is_control)
+}
+
+pub(super) fn valid_labels(labels: &[String]) -> bool {
+    labels.len() <= 32
+        && labels.iter().all(|label| {
+            !label.is_empty()
+                && label.len() <= 64
+                && label.bytes().all(|byte| {
+                    byte.is_ascii_lowercase()
+                        || byte.is_ascii_digit()
+                        || byte == b'-'
+                        || byte == b'_'
+                })
+        })
 }
 
 pub(super) fn normalize_ra_hash(hash: &mut str) -> bool {
