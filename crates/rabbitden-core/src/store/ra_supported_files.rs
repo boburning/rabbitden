@@ -174,12 +174,12 @@ impl Library {
         }
         let mut response: ApiResponse =
             serde_json::from_slice(&bytes).map_err(|_| RaWebApiFailure::InvalidResponse)?;
-        if response.results.iter().any(|file| file.contains_key(key)) {
-            return Err(RaWebApiFailure::InvalidResponse.into());
-        }
         response
             .validate()
             .map_err(|_| RaWebApiFailure::InvalidResponse)?;
+        if response.results.iter().any(|file| file.contains_key(key)) {
+            return Err(RaWebApiFailure::InvalidResponse.into());
+        }
         self.publish_supported_files(
             game_id,
             started,
@@ -380,13 +380,16 @@ impl ApiResponse {
 #[cfg(feature = "ra-web-api")]
 impl ApiFile {
     fn contains_key(&self, key: &str) -> bool {
-        self.ra_hash.contains(key)
+        self.ra_hash
+            .as_bytes()
+            .windows(key.len())
+            .any(|encoded| encoded.eq_ignore_ascii_case(key.as_bytes()))
             || self.name.contains(key)
             || self.labels.iter().any(|label| label.contains(key))
             || self
                 .patch_url
                 .as_deref()
-                .is_some_and(|url| url.contains(key))
+                .is_some_and(|url| archive_contains_key(url, key))
     }
 }
 
@@ -413,6 +416,34 @@ fn source_url(game_id: u32) -> String {
 }
 
 fn is_rapatches_archive(url: &str) -> bool {
+    rapatches_archive_path(url).is_some_and(|path| {
+        path.split('/')
+            .all(|segment| decode_archive_segment(segment).is_some())
+    })
+}
+
+#[cfg(feature = "ra-web-api")]
+fn archive_contains_key(url: &str, key: &str) -> bool {
+    if url.contains(key) {
+        return true;
+    }
+    let Some(path) = rapatches_archive_path(url) else {
+        return false;
+    };
+    let mut decoded = zeroize::Zeroizing::new(String::with_capacity(url.len()));
+    decoded.push_str(&url[..url.len() - path.len()]);
+    for segment in path.split('/') {
+        let Some(segment) = decode_archive_segment(segment) else {
+            return false;
+        };
+        decoded.push_str(&segment);
+        decoded.push('/');
+    }
+    decoded.pop();
+    decoded.contains(key)
+}
+
+fn rapatches_archive_path(url: &str) -> Option<&str> {
     // A retained link is a source declaration. Downloading and validating an
     // archive requires a separate operation.
     const PREFIXES: &[&str] = &[
@@ -424,13 +455,10 @@ fn is_rapatches_archive(url: &str) -> bool {
     PREFIXES
         .iter()
         .find_map(|prefix| url.strip_prefix(prefix))
-        .is_some_and(|path| {
-            (path.ends_with(".zip") || path.ends_with(".7z"))
-                && path.split('/').all(is_archive_path_segment)
-        })
+        .filter(|path| path.ends_with(".zip") || path.ends_with(".7z"))
 }
 
-fn is_archive_path_segment(segment: &str) -> bool {
+fn decode_archive_segment(segment: &str) -> Option<String> {
     let mut decoded = Vec::with_capacity(segment.len());
     let mut bytes = segment.bytes();
     while let Some(byte) = bytes.next() {
@@ -440,19 +468,16 @@ fn is_archive_path_segment(segment: &str) -> bool {
                     .next()
                     .and_then(|digit| char::from(digit).to_digit(16))
             };
-            let (Some(high), Some(low)) = (hex(), hex()) else {
-                return false;
-            };
-            (high * 16 + low) as u8
+            (hex()? * 16 + hex()?) as u8
         } else if byte.is_ascii_alphanumeric() || b"-._~!$&'()*+,;=:@".contains(&byte) {
             byte
         } else {
-            return false;
+            return None;
         };
         decoded.push(decoded_byte);
     }
-    std::str::from_utf8(&decoded).is_ok_and(|name| {
-        !matches!(name, "" | "." | "..")
+    String::from_utf8(decoded).ok().filter(|name| {
+        !matches!(name.as_str(), "" | "." | "..")
             && !name.chars().any(|character| {
                 character.is_control() || matches!(character, '/' | '\\' | '?' | '#' | '%')
             })

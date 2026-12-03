@@ -139,11 +139,26 @@ async fn keeps_the_last_good_files_after_unsuccessful_or_unsafe_web_responses() 
     );
 
     let reflected = body.replace("Synthetic file", &key);
-    for invalid in ["[]", &reflected] {
+    let hash_key = "aabbccddeeff00112233445566778899";
+    let reflected_hash = body.replace(
+        "00112233445566778899aabbccddeeff",
+        &hash_key.to_ascii_uppercase(),
+    );
+    let encoded_patch = format!(
+        "https://github.com/RetroAchievements/RAPatches/raw/main/NES/%73{}.zip",
+        &key[1..]
+    );
+    let reflected_patch = body.replace("null", &serde_json::to_string(&encoded_patch).unwrap());
+    for (invalid, credential) in [
+        ("[]", key.as_str()),
+        (&reflected, key.as_str()),
+        (&reflected_hash, hash_key),
+        (&reflected_patch, key.as_str()),
+    ] {
         let failure = respond(
             &library,
             &client,
-            &key,
+            credential,
             "200 OK",
             &length_header(invalid),
             invalid,
@@ -151,7 +166,7 @@ async fn keeps_the_last_good_files_after_unsuccessful_or_unsafe_web_responses() 
         .await
         .unwrap_err();
         assert_eq!(failure.code(), crate::ErrorCode::RaWebApiInvalidResponse);
-        assert!(!failure.to_string().contains(&key));
+        assert!(!failure.to_string().contains(credential));
     }
     let oversized = "x".repeat(MAX_CAPTURE_BYTES + 1);
     let chunked = format!("{:x}\r\n{oversized}\r\n0\r\n\r\n", oversized.len());
