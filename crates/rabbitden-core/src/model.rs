@@ -270,6 +270,7 @@ pub enum WorkspaceRestoreStatus {
 pub struct WorkspaceRestorePlan {
     pub backup: WorkspaceBackup,
     pub database_path: String,
+    pub destination_channel: Option<crate::Channel>,
     pub status: WorkspaceRestoreStatus,
     pub fingerprint: Option<String>,
 }

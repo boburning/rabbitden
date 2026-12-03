@@ -140,7 +140,15 @@ The desktop reads one inventory page and fetches diagnostic pages when requested
 
 Use `raden preview-restore <file> <separate-existing-directory>` to verify the backup, see the inventory counts and destination, and check for conflicts. A ready preview prints a fingerprint for the exact backup and directory. Pass it to `raden restore-workspace <file> <same-directory> --fingerprint <fingerprint>`. Restore checks write access when it stages the copy. It publishes a new workspace only if the fingerprint still matches and the destination has no database or sidecar files. The backup and any existing workspace remain available.
 
-Open the recovered inventory with `raden --data-dir <same-directory> library`. Restore keeps the saved root and entry IDs and the scan history. Its saved paths and availability come from the last completed scan. Rescan or rebind folders to verify current access. This local operation supports backups from the same operating system and the current schema. Stable and preview default directories require a separate deliberate transfer. Portable export, replacement and undo remain in [#10](https://github.com/boburning/rabbitden/issues/10).
+Open the recovered inventory with `raden --data-dir <same-directory> library`. Restore keeps the saved root and entry IDs and the scan history. Its saved paths and availability come from the last completed scan. Rescan or rebind folders to verify current access. This local operation supports backups from the same operating system and the current schema. Portable export, replacement and undo remain in [#10](https://github.com/boburning/rabbitden/issues/10).
+
+#### Adopt a workspace into stable or preview
+
+Back up a bootstrap workspace with `raden --data-dir <bootstrap-directory> backup-workspace <new-file>`. For an existing channel, use `raden --channel <source-channel> backup-workspace <new-file>`. Each command leaves the source available.
+
+Run `raden preview-restore <file> --to-channel <stable-or-preview>`. The preview shows the selected channel, database path, backup origin, and inventory counts. It leaves the destination untouched. If the preview is ready, run `raden restore-workspace <file> --to-channel <same-channel> --fingerprint <fingerprint>`. Restore can create the target directory. It refuses a destination that already contains workspace files. It also refuses a fingerprint for another channel or a changed directory.
+
+Open the new inventory with `raden --channel <same-channel> library` or the matching desktop application. The transfer keeps root IDs, entry IDs, and scan history. It copies local inventory paths, so rescan or rebind them before relying on access. It leaves the source backup, the other channel, configuration, and cache in place. [Channel isolation and transfer](https://github.com/boburning/rabbitden/issues/39)
 
 [Issue #10](https://github.com/boburning/rabbitden/issues/10) tracks restore preview, destination backup, undo, portable adoption, and diagnostic export. The local format uses [SQLite VACUUM INTO](https://www.sqlite.org/lang_vacuum.html#vacuuminto) and [SQLite's format marker](https://www.sqlite.org/fileformat.html#application_id).
 

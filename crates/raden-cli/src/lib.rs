@@ -1,9 +1,9 @@
-use clap::{CommandFactory, Parser, Subcommand, ValueEnum, error::ErrorKind};
+use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum, error::ErrorKind};
 use rabbitden_core::{
     Availability, Channel, DiagnosticSelection, Error, LibraryEntry, LibraryLocation,
     LibraryPageRequest, ScanIssuePageRequest, ScanJob, ScanReport, WorkspaceBackup,
-    WorkspaceRestorePlan, WorkspaceRestoreStatus, capabilities, inspect_workspace_backup,
-    preview_workspace_restore, restore_workspace_backup,
+    WorkspaceRestorePlan, WorkspaceRestoreStatus, WorkspaceRestoreTarget, capabilities,
+    inspect_workspace_backup, preview_workspace_restore, restore_workspace_backup,
 };
 use serde::Serialize;
 use std::{
@@ -44,6 +44,28 @@ impl From<ChannelArgument> for Channel {
         match value {
             ChannelArgument::Stable => Self::Stable,
             ChannelArgument::Preview => Self::Preview,
+        }
+    }
+}
+
+#[derive(Args)]
+struct RestoreDestination {
+    /// Existing directory for a separate workspace.
+    #[arg(required_unless_present = "to_channel")]
+    directory: Option<PathBuf>,
+    /// Restore into the default storage of this channel if it is unused.
+    #[arg(long, value_enum, conflicts_with_all = ["directory", "channel", "data_dir"])]
+    to_channel: Option<ChannelArgument>,
+}
+
+impl RestoreDestination {
+    fn target(&self) -> rabbitden_core::Result<WorkspaceRestoreTarget<'_>> {
+        match (self.directory.as_deref(), self.to_channel) {
+            (Some(directory), None) => Ok(WorkspaceRestoreTarget::Directory(directory)),
+            (None, Some(channel)) => Ok(WorkspaceRestoreTarget::Channel(channel.into())),
+            _ => Err(Error::WorkspaceRestoreUnavailable(
+                "Choose a workspace directory or a destination channel",
+            )),
         }
     }
 }
@@ -100,13 +122,18 @@ enum Command {
     BackupWorkspace { destination: PathBuf },
     /// Verify a local workspace backup and show its origin and inventory counts.
     InspectBackup { path: PathBuf },
-    /// Preview keeping a backup as a separate workspace in an existing directory.
-    PreviewRestore { path: PathBuf, directory: PathBuf },
-    /// Restore a backup as a separate workspace using its reviewed fingerprint.
+    /// Preview restoring a backup into an unused workspace.
+    PreviewRestore {
+        path: PathBuf,
+        #[command(flatten)]
+        destination: RestoreDestination,
+    },
+    /// Restore a backup into an unused workspace using its reviewed fingerprint.
     RestoreWorkspace {
         path: PathBuf,
-        directory: PathBuf,
-        /// Fingerprint printed by preview-restore for this backup and directory.
+        #[command(flatten)]
+        destination: RestoreDestination,
+        /// Fingerprint printed by preview-restore for this backup and destination.
         #[arg(long)]
         fingerprint: String,
     },
@@ -208,19 +235,19 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Command::InspectBackup { path } => {
             return backup_output(&inspect_workspace_backup(path).await?, args.json);
         }
-        Command::PreviewRestore { path, directory } => {
+        Command::PreviewRestore { path, destination } => {
             return restore_output(
-                &preview_workspace_restore(path, directory).await?,
+                &preview_workspace_restore(path, destination.target()?).await?,
                 args.json,
             );
         }
         Command::RestoreWorkspace {
             path,
-            directory,
+            destination,
             fingerprint,
         } => {
             return restore_output(
-                &restore_workspace_backup(path, directory, fingerprint).await?,
+                &restore_workspace_backup(path, destination.target()?, fingerprint).await?,
                 args.json,
             );
         }
@@ -450,19 +477,24 @@ fn restore_output(plan: &WorkspaceRestorePlan, json: bool) -> rabbitden_core::Re
         emit_json(plan)?;
     } else {
         backup_output(&plan.backup, false)?;
+        if let Some(channel) = plan.destination_channel {
+            println!("Destination channel: {}", channel.name());
+        }
         println!("Destination: {}", plan.database_path);
         match plan.status {
-            WorkspaceRestoreStatus::Ready => println!("Ready to restore as a separate workspace."),
+            WorkspaceRestoreStatus::Ready => println!("Ready to restore this workspace."),
             WorkspaceRestoreStatus::DestinationInUse => {
                 println!("The selected directory already contains workspace files.");
             }
             WorkspaceRestoreStatus::ReservedDestination => {
-                println!("Select a directory outside the default stable and preview workspaces.");
+                println!(
+                    "Choose a separate directory or explicitly select the destination channel."
+                );
             }
             WorkspaceRestoreStatus::DifferentPlatform => {
                 println!("This local backup was made on a different operating system.");
             }
-            WorkspaceRestoreStatus::Restored => println!("Restored as a separate workspace."),
+            WorkspaceRestoreStatus::Restored => println!("Restored this workspace."),
         }
         if let Some(fingerprint) = &plan.fingerprint {
             println!("Restore fingerprint: {fingerprint}");
