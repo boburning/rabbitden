@@ -20,7 +20,7 @@ This is **F0 preparatory local inventory**. Publication and backlog creation do 
 | Milestone boundaries and original F1 exit criteria | [Roadmap](ROADMAP.md) |
 | Current priorities, dependencies, implementation status, and closure evidence | [Issues](https://github.com/boburning/rabbitden/issues) and [Project](https://github.com/users/boburning/projects/2) |
 
-The latest explicit choices take precedence over earlier recommendations. RAbbitDen is the application; RADen is the CLI brand and `raden` the command; `rabbitden` is the full-name command and package/repository base; RAbbitDen Studio is the creator workspace. Local-first behavior, no telemetry, no in-app AI, no mandatory hosted backend, and no additional spending remain required. GPL-3.0-or-later is the approved project license. Final mascot assets and release signing/package identity remain distinct unresolved work.
+The latest explicit choices take precedence over earlier recommendations. RAbbitDen is the application; RADen is the CLI brand and `raden` the command; `rabbitden` is the full-name command and package/repository base; RAbbitDen Studio is the achievement-authoring area. Local-first behavior, no telemetry, no in-app AI, no mandatory hosted backend, and no additional spending remain required. GPL-3.0-or-later is the approved project license. Final mascot assets and release signing/package identity remain distinct unresolved work.
 
 ## Private planning sources
 

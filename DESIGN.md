@@ -1,6 +1,6 @@
 ---
 name: RAbbitDen
-description: A gold and blue workspace with charcoal and warm neutral themes inherited from the approved RetroAchievements Hub prototype.
+description: A gold and blue interface with charcoal and warm neutral themes inherited from the approved RetroAchievements Hub prototype.
 colors:
   bg: "light-dark(#f7f5ef, #1a1a1a)"
   sidebar: "var(--bg)"
@@ -81,7 +81,7 @@ layout:
 
 This system carries the user-approved prototype's charcoal, gold, and blue language into the first native implementation. It does not replace the prototype with a new visual direction. The previous source `DESIGN.md` and recorded prototype captures establish the incumbent world. The name changes to **RAbbitDen**, and the command is **`raden`** (RADen).
 
-The source of implemented tokens is `apps/desktop/src/tokens.css`. This file records intent and the major values; it does not imply that every prototype workspace has been ported.
+The source of implemented tokens is `apps/desktop/src/tokens.css`. This file records intent and the major values; it does not imply that every prototype feature has been ported.
 
 ## Visual principles
 

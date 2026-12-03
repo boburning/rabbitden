@@ -40,7 +40,7 @@ function RecoveryRuntime({ failure }: { failure: FailureKind }) {
     function FailedWorkspace() {
       const { failRendering } = failedRoute.useLoaderData();
       if (failRendering) throw new Error('Synthetic workspace render failure.');
-      return <h1>Workspace recovered</h1>;
+      return <h1>Page opened</h1>;
     }
 
     return createRouter({

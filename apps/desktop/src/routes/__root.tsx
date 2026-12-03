@@ -16,8 +16,8 @@ export const Route = createRootRoute({
   errorComponent: RootError,
   notFoundComponent: () => (
     <section className="no-results">
-      <h1>That workspace isn’t here</h1>
-      <p>Your local library is still available.</p>
+      <h1>Page not found</h1>
+      <p>Use the navigation or return to your library.</p>
       <Link to="/library" search={{}} className="button secondary">
         Open library
       </Link>

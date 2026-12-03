@@ -76,7 +76,7 @@ Travel packs compose the existing file, cache, account, mode, save, note, plan, 
 
 An imported pack creates a separate identity from its selection/settings. It cannot import cache validity, save-review completion, guide adoption, personal-plan authority or departure readiness. The destination must re-prepare and review local evidence. A pending-award acknowledgement is not an upload, acceptance, deletion or permission to discard the queue.
 
-Preserve a self-contained offline reading export usable without the application or network; the prototype used HTML. Default it to spoiler-free, make personal-note inclusion explicit, and label an unreviewed export as a draft. A reference package contains descriptive context, not game/save bytes or live runtime authority. Actual transfer uses its separate verified operation.
+Preserve a self-contained travel reference export for offline reading without the application or network; the prototype used HTML. Default it to spoiler-free, make personal-note inclusion explicit, and label an unreviewed export as a draft. The export contains descriptive context, not game/save bytes or live runtime authority. Actual transfer uses its separate verified operation.
 
 Sources: [play hub](research/prototype/docs/PLAY-HUB-ITERATION-10.md), [prototype product](research/prototype/PRODUCT.md), [continuity research](research/prototype/docs/COMMUNITY-RESEARCH-CONTINUITY-8.md).
 
@@ -86,7 +86,7 @@ Related scope: **COM-01–04, LIB-04, PLAY-06**.
 
 Guides preserve attribution, source links, spoiler levels and immutable public revisions. New publication cannot silently move a pin. Explicit adoption preserves personal notes, checklists, journal history, plan status, finish goal, focus and existing local reveal choices, and retains the earlier plan. Import does not authenticate a source or inherit another user's review. This is already retained scope; it remains an acceptance rule when porting the prototype.
 
-Play-along participation pins a public revision and links to a personal shelf containing locally available members; missing members stay visible without becoming installed. Private Planned/Started/Satisfied/Skipping states belong to the participant. A public update must preserve the shelf's name, notes, personal order/additions and deliberate removals. It cannot resurrect a manually removed game; removing games absent from a newer shared list is a separate reconciliation choice.
+Collection participation pins a public revision and links to a personal shelf containing locally available members; missing members stay visible without becoming installed. Private Planned/Started/Satisfied/Skipping states belong to the participant. A public update must preserve the shelf's name, notes, personal order/additions and deliberate removals. It cannot resurrect a manually removed game; removing games absent from a newer shared list is a separate reconciliation choice.
 
 Deleting a linked shelf preserves participation and offers shelf recreation. Divergent imported public history can become a separate copy. Public collection exchange excludes private participation, plans and shelf edits. No hosted community service is required for these file-based journeys.
 
@@ -94,7 +94,7 @@ Sources: [play hub](research/prototype/docs/PLAY-HUB-ITERATION-10.md), [prototyp
 
 ## WF-08 — Creator entry, learning and evidence
 
-Related scope: **STU-01–19**. **RAbbitDen Studio** names the creator workspace; “Creator Studio” remains a clear functional label.
+Related scope: **STU-01–19**. **RAbbitDen Studio** names the achievement-authoring area; “Creator Studio” remains a clear functional label.
 
 ### Entry and learning
 

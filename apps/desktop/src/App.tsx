@@ -23,8 +23,8 @@ export function App() {
     select: ({ matches, location }) => {
       const match = matches.at(-1);
       return match?.pathname === location.pathname
-        ? (match.staticData.pageTitle ?? 'Workspace')
-        : 'Workspace';
+        ? (match.staticData.pageTitle ?? 'Page')
+        : 'Page';
     },
   });
   const showScanReport = useRouterState({
@@ -73,7 +73,7 @@ export function App() {
                 >
                   <Menu size={21} />
                 </SheetTrigger>
-                <span>Workspace</span>
+                <span>RAbbitDen</span>
                 <ChevronRight size={14} />
                 <strong>{pageTitle}</strong>
               </div>

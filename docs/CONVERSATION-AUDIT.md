@@ -67,7 +67,7 @@ For Creator work, a parser result, a warning, a captured runtime trace, a review
 
 | Area | Retained decision |
 | --- | --- |
-| Identity | **RAbbitDen** application, **RADen** CLI brand, **`raden`** short command, **`rabbitden`** full command/package base, **RAbbitDen Studio** creator workspace. Earlier candidates and `rden` are superseded. Rabbit theme is accepted; “Fluffle” as mascot name was only a suggestion. |
+| Identity | **RAbbitDen** application, **RADen** CLI brand, **`raden`** short command, **`rabbitden`** full command/package base, **RAbbitDen Studio** achievement-authoring area. Earlier candidates and `rden` are superseded. Rabbit theme is accepted; “Fluffle” as mascot name was only a suggestion. |
 | Agentic work | Coding agents help build and review the application. There is **no in-app agent, chat feature or model-service dependency**. |
 | Cost and data | No additional spending now. Local-first, no required RAbbitDen account/backend, no telemetry. Optional providers and diagnostics remain explicit. |
 | Core architecture | Framework-independent Rust domain/storage/operation ownership; thin Tauri 2 shell; shared GUI/CLI behavior; React/strict TypeScript frontend. |

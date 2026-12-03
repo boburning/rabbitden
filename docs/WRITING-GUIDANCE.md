@@ -40,8 +40,8 @@ Use [GLOSSARY.md](../GLOSSARY.md) for domain definitions and official RetroAchie
 | Term | Meaning to preserve |
 | --- | --- |
 | RAbbitDen / RADen / `raden` | Application, CLI name, and command respectively. Keep executable spelling exact. |
-| File / copy / game | An inventoried file is not automatically an identified game. A local copy has its own tracked identity, which can remain when its files are missing or not yet observed locally. A file fingerprint compares content; it is not the copy's identity. |
-| Folder / workspace | A source folder contains inventoried files. A workspace holds application data such as inventory and scan history. It is not a synonym for a game folder. |
+| File / copy / game | An inventoried file is not automatically an identified game. Use game copy for the tracked identity and local availability for recorded presence. A file fingerprint compares content and does not identify the copy. |
+| Folder / workspace | A source folder contains inventoried files. A workspace holds application records and preferences. Name interface areas as pages or Studio. |
 | SHA-256 fingerprint / RetroAchievements hash | A general file fingerprint does not establish official game identity or compatibility. Describe the actual algorithm and matching evidence when relevant. |
 | Present / Missing | Local file observations. Neither label establishes RetroAchievements compatibility or launch readiness. |
 | Casual / Hardcore | Player-facing play modes. Preserve technical `softcore` values in external formats. Keep requested mode, observed mode, and the mode used to view progress distinct. |

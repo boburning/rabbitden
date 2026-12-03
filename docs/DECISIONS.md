@@ -14,7 +14,7 @@ The owner authorized implementation, documentation, the public `boburning/rabbit
 
 | ID | Decision | Consequence |
 | --- | --- | --- |
-| D01 | Product **RAbbitDen**; CLI **RADen**, command **`raden`**; full executable and repository/package base **`rabbitden`**; creator workspace **RAbbitDen Studio**. | Use the finalized spelling in current code/docs. “Creator Studio” remains a functional label. Historical names remain in archived research only; [recovered naming handoff](SOURCE-PROVENANCE.md#private-planning-sources). |
+| D01 | Product **RAbbitDen**; CLI **RADen**, command **`raden`**; full executable and repository/package base **`rabbitden`**; achievement-authoring area **RAbbitDen Studio**. | Use the finalized spelling in current code/docs. “Creator Studio” remains a functional label. Historical names remain in archived research only; [recovered naming handoff](SOURCE-PROVENANCE.md#private-planning-sources). |
 | D02 | Rabbit mascot, the RetroAchievements visual reference, and the requested Impeccable design/review workflow. | Retain the charcoal, gold, and blue design language and clear task-focused density. Impeccable complements the later Modern Web Guidance requirement. A final mascot illustration/name is not required to build the app. |
 | D03 | Target macOS, Linux, Windows, and Android, with real builds/native paths early. | Validate Android storage/emulator handoff while the codebase is small. Qualify actual OS/adapter combinations separately; a responsive web view is not Android certification. |
 | D04 | **No additional spending now.** | No paid hosting, domain, signing account, store enrollment, paid CI, or service introduced by default. |

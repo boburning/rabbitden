@@ -1,6 +1,6 @@
 # RAbbitDen documentation
 
-RAbbitDen is the application; `raden` is its CLI. This repository is the durable implementation record. The prototype is a product/design reference, not proof that a native integration works.
+RAbbitDen is the application. RADen is its CLI, invoked with `raden`. This repository is the durable implementation record. The prototype is a product/design reference, not proof that a native integration works.
 
 ## Live work
 

@@ -25,11 +25,11 @@ export function RouteError({ reset }: ErrorComponentProps) {
   return (
     <section className="no-results route-error" role="alert">
       <AlertCircle size={32} />
-      <h1>Couldn’t open this workspace</h1>
+      <h1>Couldn’t open this page</h1>
       <p>
         {retryState === 'failed'
-          ? 'The workspace still could not be opened. Try again or return to your library.'
-          : 'Try opening this workspace again, or return to your library.'}
+          ? 'The page still could not be opened. Try again or return to your library.'
+          : 'Try opening this page again, or return to your library.'}
       </p>
       <div className="recovery-actions">
         <Button onClick={() => void retry()} disabled={retryState === 'retrying'}>
