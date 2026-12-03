@@ -15,6 +15,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod bps;
+
 #[derive(Debug, Serialize)]
 #[serde(
     tag = "state",
@@ -23,6 +25,7 @@ use std::{
 )]
 pub enum RaPreparation {
     CopyRejected { reason: RaHashStatus },
+    PatchRejected { reason: String },
     ListingUnverified { ra_hash: String },
     InvalidOutputExtension { expected: &'static str },
     OutputExists { output: PathBuf },
@@ -42,11 +45,22 @@ pub struct RaPreparedCopy {
     pub ra_hash: String,
     pub engine_version: &'static str,
     pub listing: RaListingMatch,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub patch: Option<RaPreparedPatch>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RaPreparedPatch {
+    pub format: &'static str,
+    pub patch_sha256: String,
+    pub input_ra_hash: String,
 }
 
 struct VerifiedImage {
     bytes: Vec<u8>,
     ra_hash: String,
+    patch: Option<RaPreparedPatch>,
 }
 
 impl Library {
@@ -58,13 +72,44 @@ impl Library {
         page_game_id: u32,
         output: &Path,
     ) -> Result<RaPreparation> {
+        self.start_cartridge_preparation(copy_id, system_id, page_game_id, output, None)
+            .await
+    }
+
+    /// Apply a local BPS patch and prepare a separate copy matching the selected listing.
+    pub async fn prepare_ra_copy_with_bps(
+        &self,
+        copy_id: &str,
+        system_id: u32,
+        page_game_id: u32,
+        output: &Path,
+        patch: &Path,
+    ) -> Result<RaPreparation> {
+        self.start_cartridge_preparation(
+            copy_id,
+            system_id,
+            page_game_id,
+            output,
+            Some(patch.to_owned()),
+        )
+        .await
+    }
+
+    async fn start_cartridge_preparation(
+        &self,
+        copy_id: &str,
+        system_id: u32,
+        page_game_id: u32,
+        output: &Path,
+        patch: Option<PathBuf>,
+    ) -> Result<RaPreparation> {
         let library = self.clone();
         let copy_id = copy_id.to_owned();
         let output = output.to_owned();
         // Keep the publication guard with the operation if the caller stops waiting.
         tokio::spawn(async move {
             library
-                .prepare_listed_cartridge(copy_id, system_id, page_game_id, output)
+                .prepare_listed_cartridge(copy_id, system_id, page_game_id, output, patch)
                 .await
         })
         .await?
@@ -76,6 +121,7 @@ impl Library {
         system_id: u32,
         page_game_id: u32,
         output: PathBuf,
+        patch: Option<PathBuf>,
     ) -> Result<RaPreparation> {
         let mut read = self.pool.acquire().await?;
         let Some(source) = probe_source(&mut read, &copy_id).await? else {
@@ -98,13 +144,17 @@ impl Library {
         drop(read);
 
         let (source, verified) = tokio::task::spawn_blocking(move || {
-            let verified = verified_image(&source, cartridge)?;
+            let verified = verified_image(&source, cartridge, patch.as_deref())?;
             Ok::<_, Error>((source, verified))
         })
         .await??;
-        let VerifiedImage { bytes, ra_hash } = match verified {
+        let VerifiedImage {
+            bytes,
+            ra_hash,
+            patch,
+        } = match verified {
             Ok(verified) => verified,
-            Err(reason) => return Ok(rejected(reason)),
+            Err(refusal) => return Ok(refusal),
         };
 
         let mut read = self.pool.acquire().await?;
@@ -154,6 +204,7 @@ impl Library {
                     ra_hash,
                     engine_version: VERSION,
                     listing,
+                    patch,
                 }),
             }),
             Err(Error::BackupDestinationInUse(output)) => {
@@ -171,20 +222,51 @@ fn rejected(reason: RaHashStatus) -> RaPreparation {
 fn verified_image(
     source: &ProbeSource,
     cartridge: DesktopCartridge,
-) -> Result<std::result::Result<VerifiedImage, RaHashStatus>> {
+    patch: Option<&Path>,
+) -> Result<std::result::Result<VerifiedImage, RaPreparation>> {
     let bytes = match read_cartridge_source(source)? {
         Ok(bytes) => bytes,
-        Err(reason) => return Ok(Err(reason)),
+        Err(reason) => return Ok(Err(rejected(reason))),
     };
-    let verified = (|| {
+    let input = (|| {
         let image = archive::image(cartridge, &bytes)?;
         let ra_hash = cartridge.hash(&image)?;
-        Ok(VerifiedImage {
-            bytes: image.into_owned(),
-            ra_hash,
-        })
+        Ok((image, ra_hash))
     })();
-    Ok(verified.map_err(rejected_cartridge))
+    let (image, input_ra_hash) = match input {
+        Ok(input) => input,
+        Err(error) => return Ok(Err(rejected(rejected_cartridge(error)))),
+    };
+    let Some(patch) = patch else {
+        return Ok(Ok(VerifiedImage {
+            bytes: image.into_owned(),
+            ra_hash: input_ra_hash,
+            patch: None,
+        }));
+    };
+    let bps::AppliedPatch { bytes, sha256 } =
+        match bps::apply(patch, &image, cartridge.max_bytes())? {
+            Ok(applied) => applied,
+            Err(reason) => return Ok(Err(RaPreparation::PatchRejected { reason })),
+        };
+    let ra_hash = match cartridge.hash(&bytes) {
+        Ok(hash) => hash,
+        Err(_) => {
+            return Ok(Err(RaPreparation::PatchRejected {
+                reason: "The patch output is not a supported raw cartridge for the selected system"
+                    .into(),
+            }));
+        }
+    };
+    Ok(Ok(VerifiedImage {
+        bytes,
+        ra_hash,
+        patch: Some(RaPreparedPatch {
+            format: "bps",
+            patch_sha256: sha256,
+            input_ra_hash,
+        }),
+    }))
 }
 
 async fn selected_listing(
@@ -244,6 +326,113 @@ mod tests {
     use super::*;
     use flate2::{Compression, write::GzEncoder};
     use std::fs;
+
+    #[tokio::test]
+    async fn bps_checks_the_unpacked_input_and_requires_a_listing_for_the_patched_output() {
+        let temp = tempfile::tempdir().unwrap();
+        let games = temp.path().join("games");
+        fs::create_dir(&games).unwrap();
+        let mut input = vec![0_u8; 16 + 16_384];
+        input[..4].copy_from_slice(b"NES\x1a");
+        input[4] = 1;
+        let mut target = input.clone();
+        target[16] = 42;
+        let mut gzip = GzEncoder::new(Vec::new(), Compression::fast());
+        gzip.write_all(&input).unwrap();
+        let archive = gzip.finish().unwrap();
+        let source = games.join("game.gz");
+        fs::write(&source, &archive).unwrap();
+        let library = Library::open(temp.path().join("workspace/library.sqlite3"))
+            .await
+            .unwrap();
+        library.scan(&games).await.unwrap();
+        let copy_id = library.snapshot().await.unwrap().entries[0].id.clone();
+        let output = temp.path().join("patched.nes");
+        let patch_path = temp.path().join("local.bps");
+        let patch = literal_bps(&input, &target);
+        fs::write(&patch_path, &patch).unwrap();
+
+        let input_hash = rabbitden_rcheevos::hash_ines(&input).unwrap();
+        let target_hash = rabbitden_rcheevos::hash_ines(&target).unwrap();
+        let capture = temp.path().join("listing.json");
+        let mut listing = serde_json::json!({
+            "formatVersion": 1,
+            "systemId": 7,
+            "pageGameId": 99,
+            "sourceUrl": "https://retroachievements.org/game/99/hashes",
+            "title": "Synthetic cartridge",
+            "capturedAt": "2026-01-01T00:00:00Z",
+            "listedHashCount": 1,
+            "hashes": [{ "md5": input_hash, "labels": ["synthetic"] }]
+        });
+        fs::write(&capture, serde_json::to_vec(&listing).unwrap()).unwrap();
+        library.import_ra_capture(&capture).await.unwrap();
+        assert!(matches!(
+            library.prepare_ra_copy_with_bps(&copy_id, 7, 99, &output, &patch_path).await.unwrap(),
+            RaPreparation::ListingUnverified { ra_hash } if ra_hash == target_hash
+        ));
+        assert!(!output.exists());
+
+        listing["capturedAt"] = "2026-01-02T00:00:00Z".into();
+        listing["hashes"][0]["md5"] = target_hash.clone().into();
+        fs::write(&capture, serde_json::to_vec(&listing).unwrap()).unwrap();
+        library.import_ra_capture(&capture).await.unwrap();
+        let mut wrong_input = input.clone();
+        wrong_input[16] = 43;
+        fs::write(&patch_path, literal_bps(&wrong_input, &target)).unwrap();
+        assert!(matches!(
+            library
+                .prepare_ra_copy_with_bps(&copy_id, 7, 99, &output, &patch_path)
+                .await
+                .unwrap(),
+            RaPreparation::PatchRejected { .. }
+        ));
+        assert!(!output.exists());
+
+        fs::write(&patch_path, &patch).unwrap();
+        let RaPreparation::Prepared { copy } = library
+            .prepare_ra_copy_with_bps(&copy_id, 7, 99, &output, &patch_path)
+            .await
+            .unwrap()
+        else {
+            panic!("Expected a prepared file");
+        };
+        let receipt = copy.patch.unwrap();
+        assert_eq!(receipt.input_ra_hash, input_hash);
+        assert_eq!(receipt.patch_sha256, hex::encode(Sha256::digest(&patch)));
+        assert_eq!(copy.ra_hash, target_hash);
+        assert_eq!(fs::read(output).unwrap(), target);
+        assert_eq!(fs::read(source).unwrap(), archive);
+        assert_eq!(fs::read(patch_path).unwrap(), patch);
+    }
+
+    fn literal_bps(source: &[u8], target: &[u8]) -> Vec<u8> {
+        fn number(out: &mut Vec<u8>, mut value: usize) {
+            loop {
+                if value < 128 {
+                    out.push(value as u8 | 0x80);
+                    break;
+                }
+                out.push((value & 0x7f) as u8);
+                value = (value >> 7) - 1;
+            }
+        }
+        fn crc(bytes: &[u8]) -> [u8; 4] {
+            let mut crc = flate2::Crc::new();
+            crc.update(bytes);
+            crc.sum().to_le_bytes()
+        }
+        let mut patch = b"BPS1".to_vec();
+        number(&mut patch, source.len());
+        number(&mut patch, target.len());
+        number(&mut patch, 0);
+        number(&mut patch, ((target.len() - 1) << 2) | 1);
+        patch.extend_from_slice(target);
+        patch.extend_from_slice(&crc(source));
+        patch.extend_from_slice(&crc(target));
+        patch.extend_from_slice(&crc(&patch));
+        patch
+    }
 
     #[tokio::test]
     async fn prepares_only_a_verified_listed_image_without_replacing_output() {

@@ -42,6 +42,7 @@ exceptions = [
     { crate = "inotify", allow = ["ISC"] },
     { crate = "inotify-sys", allow = ["ISC"] },
     { crate = "notify", allow = ["CC0-1.0"] },
+    { crate = "xps-rs", allow = ["GPL-3.0-or-later"] },
     { crate = "xxhash-rust", allow = ["BSL-1.0"] },
 ]
 # Unpublished workspace members declare the selected GPL-3.0-or-later license.

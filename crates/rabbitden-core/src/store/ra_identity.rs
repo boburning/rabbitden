@@ -1,7 +1,7 @@
 mod archive;
 mod preparation;
 
-pub use preparation::{RaPreparation, RaPreparedCopy};
+pub use preparation::{RaPreparation, RaPreparedCopy, RaPreparedPatch};
 
 use super::ra_catalog::{self, RaListingMatch};
 use crate::{Error, Library, Result, jobs, scanner::read_verified_copy};
