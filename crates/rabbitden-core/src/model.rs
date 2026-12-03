@@ -160,6 +160,7 @@ pub struct LibraryRootOverview {
 #[serde(rename_all = "camelCase")]
 pub struct LibraryOverview {
     pub revision: String,
+    pub last_scan_at: Option<String>,
     pub counts: LibraryCounts,
     pub roots: Vec<LibraryRootOverview>,
 }

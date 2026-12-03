@@ -10,7 +10,7 @@ export function LibraryScreen() {
   const { client, data, scanFolder, refresh, showLastScan } = useApplication();
   const search = useSearch({ from: '/library' });
   const navigate = useNavigate({ from: '/library' });
-  const { snapshot, loading, refreshing, busy, canScan } = data;
+  const { overview, lastReport, loading, refreshing, busy, canScan } = data;
   const native = client.environment !== 'preview';
 
   function updateSearch(next: LibrarySearch, replace = false) {
@@ -20,21 +20,21 @@ export function LibraryScreen() {
   return (
     <>
       <LibraryView key={client.id} search={search} onSearchChange={updateSearch} />
-      {snapshot.roots.length > 0 && (
+      {overview.roots.length > 0 && (
         <section className="folder-management" aria-label="Folder scans">
           <div className="section-heading">
             <h2>Folder activity</h2>
             {native && (
               <div className="activity-actions">
-                {snapshot.lastScan && (
+                {lastReport && (
                   <Button
                     variant="link"
-                    className={snapshot.lastScan.complete ? '' : 'incomplete-scan-link'}
+                    className={lastReport.complete ? '' : 'incomplete-scan-link'}
                     type="button"
                     onClick={showLastScan}
                   >
-                    {!snapshot.lastScan.complete && <AlertCircle size={15} />}
-                    {snapshot.lastScan.complete
+                    {!lastReport.complete && <AlertCircle size={15} />}
+                    {lastReport.complete
                       ? 'Last scan details'
                       : 'Latest scan incomplete · View details'}
                   </Button>
@@ -52,7 +52,7 @@ export function LibraryScreen() {
             )}
           </div>
           <div className="folder-activity-list">
-            {snapshot.roots.map((root) => (
+            {overview.roots.map(({ root }) => (
               <div className="folder-activity" key={root.id}>
                 <Folder size={18} />
                 <div>

@@ -2,7 +2,7 @@
 use rabbitden_core::Channel;
 use rabbitden_core::{
     Capabilities, ErrorCode, Library, LibraryLocation, LibraryOverview, LibraryPage,
-    LibraryPageRequest, LibrarySnapshot, ScanJob, ScanReport, ScanUpdate, capabilities,
+    LibraryPageRequest, ScanJob, ScanReport, ScanUpdate, capabilities,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -83,11 +83,14 @@ fn manage_library<R: Runtime>(app: &tauri::App<R>, location: LibraryLocation) {
 
 #[tauri::command]
 #[specta::specta]
-async fn get_library(state: State<'_, AppState>) -> Result<LibrarySnapshot, CommandError> {
+async fn get_library_report(
+    revision: String,
+    state: State<'_, AppState>,
+) -> Result<Option<ScanReport>, CommandError> {
     state
         .library()
         .await?
-        .snapshot()
+        .library_report(&revision)
         .await
         .map_err(CommandError::inventory)
 }
@@ -177,7 +180,7 @@ fn get_capabilities() -> Capabilities {
 pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
     tauri_specta::Builder::new()
         .commands(tauri_specta::collect_commands![
-            get_library,
+            get_library_report,
             get_library_overview,
             get_library_page,
             scan_library,

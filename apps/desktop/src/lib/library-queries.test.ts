@@ -10,12 +10,14 @@ import {
   applicationKeys,
   capabilitiesQueryOptions,
   libraryQueryOptions,
+  libraryPageQueryOptions,
   scanMutationOptions,
   selectFolderMutationOptions,
 } from './library-queries';
 import { createLibraryScenario, fixtureScanReport } from '../scenarios/library-scenarios';
 import { sampleLibrary } from './samples';
-import type { LibrarySnapshot } from '@rabbitden/contracts';
+import type { LibraryOverview } from '@rabbitden/contracts';
+import { createFixtureClient } from './application-client';
 
 const originalServerEnvironment = environmentManager.isServer();
 afterEach(() => {
@@ -31,7 +33,7 @@ describe('query recovery policy', () => {
     onlineManager.setOnline(false);
     const client = {
       ...createLibraryScenario('offline'),
-      readLibrary: vi.fn(async () => {
+      readLibraryOverview: vi.fn(async () => {
         throw new Error('Local database unavailable.');
       }),
       readCapabilities: vi.fn(async () => {
@@ -46,7 +48,7 @@ describe('query recovery policy', () => {
     const unsubscribe = observers.map((observer) => observer.subscribe(() => undefined));
     try {
       await vi.advanceTimersByTimeAsync(10_000);
-      expect(client.readLibrary).toHaveBeenCalledTimes(1);
+      expect(client.readLibraryOverview).toHaveBeenCalledTimes(1);
       expect(client.readCapabilities).toHaveBeenCalledTimes(1);
       for (const observer of observers) {
         expect(observer.getCurrentResult().status).toBe('error');
@@ -98,11 +100,11 @@ describe('local application operations', () => {
     const scanner = new MutationObserver(cache, scanMutationOptions(client, cache));
     const unsubscribeScanner = scanner.subscribe(() => undefined);
     const onScanSuccess = vi.fn(() =>
-      cache.getQueryData<LibrarySnapshot>(applicationKeys.library(client.id)),
+      cache.getQueryData<LibraryOverview>(applicationKeys.library(client.id)),
     );
     try {
       const snapshot = await cache.fetchQuery(libraryQueryOptions(client));
-      expect(snapshot.entries).toHaveLength(6);
+      expect(snapshot.counts.files).toBe(6);
       expect(await cache.fetchQuery(capabilitiesQueryOptions(client))).toHaveProperty(
         'localInventory',
         true,
@@ -112,7 +114,9 @@ describe('local application operations', () => {
       if (!root) throw new Error('The fixture must supply its synthetic folder.');
       const report = await scanner.mutate(root, { onSuccess: onScanSuccess });
       expect(report.complete).toBe(true);
-      expect(onScanSuccess).toHaveReturnedWith(expect.objectContaining({ lastScan: report }));
+      expect(onScanSuccess).toHaveReturnedWith(
+        expect.objectContaining({ lastScanAt: report.completedAt }),
+      );
     } finally {
       unsubscribe();
       unsubscribeScanner();
@@ -124,8 +128,7 @@ describe('local application operations', () => {
     const snapshot = sampleLibrary();
     const partial = fixtureScanReport(snapshot, false);
     const client = {
-      ...createLibraryScenario('partial'),
-      readLibrary: async () => structuredClone(snapshot),
+      ...createFixtureClient('retained-report', snapshot),
       scanFolder: async () => {
         snapshot.lastScan = partial;
         throw new Error('Scan interrupted after evidence was saved.');
@@ -140,11 +143,32 @@ describe('local application operations', () => {
       await expect(scanner.mutate(partial.rootPath)).rejects.toThrow(
         'Scan interrupted after evidence was saved.',
       );
-      expect(cache.getQueryData(applicationKeys.library(client.id))).toEqual(snapshot);
-      expect(snapshot.entries).toHaveLength(6);
-      expect(snapshot.lastScan?.complete).toBe(false);
+      const overview = cache.getQueryData<LibraryOverview>(applicationKeys.library(client.id));
+      expect(overview).toMatchObject({ lastScanAt: partial.completedAt, counts: { files: 6 } });
+      if (!overview) throw new Error('The committed overview did not refresh.');
+      expect(await client.readLibraryReport(overview.revision)).toEqual(partial);
     } finally {
       unsubscribe();
+      cache.clear();
+    }
+  });
+
+  it('rejects a page from a different published revision', async () => {
+    const client = createLibraryScenario('offline');
+    const cache = createApplicationQueryClient();
+    try {
+      await expect(
+        cache.fetchQuery(
+          libraryPageQueryOptions(client, 'not-current', {
+            rootId: null,
+            availability: null,
+            query: null,
+            pageSize: 1,
+            cursor: null,
+          }),
+        ),
+      ).rejects.toMatchObject({ code: 'library_changed' });
+    } finally {
       cache.clear();
     }
   });

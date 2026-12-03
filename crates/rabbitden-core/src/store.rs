@@ -104,6 +104,13 @@ impl Library {
         inventory::overview(&self.pool).await
     }
 
+    /// Read the scan report for the published revision shown to the user.
+    pub async fn library_report(&self, revision: &str) -> Result<Option<ScanReport>> {
+        let revision = revision.parse().map_err(|_| Error::LibraryChanged)?;
+        let mut connection = self.pool.acquire().await?;
+        inventory::scan_report(&mut connection, revision).await
+    }
+
     /// Read a bounded, consistently ordered page from the current inventory.
     pub async fn library_page(&self, request: LibraryPageRequest) -> Result<LibraryPage> {
         inventory::page(&self.pool, request).await

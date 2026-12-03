@@ -49,8 +49,8 @@ fn registered_commands_scan_and_read_through_the_tauri_boundary() {
 
     let capabilities = invoke(&window, "get_capabilities", json!({})).expect("capabilities");
     assert_eq!(capabilities["raIdentification"], false);
-    let empty = invoke(&window, "get_library", json!({})).expect("empty inventory");
-    assert_eq!(empty["entries"].as_array().expect("entries").len(), 0);
+    let empty = invoke(&window, "get_library_overview", json!({})).expect("empty inventory");
+    assert_eq!(empty["counts"]["files"], 0);
     let (send, receive) = mpsc::channel();
     ScanProgressChanged::listen_any(&app, move |event| {
         send.send(event.payload.0).expect("event receiver");
@@ -73,9 +73,6 @@ fn registered_commands_scan_and_read_through_the_tauri_boundary() {
     let jobs = invoke(&window, "get_scan_jobs", json!({})).expect("persisted scan jobs");
     assert_eq!(jobs[0]["id"], completed.job_id);
     assert_eq!(jobs[0]["state"], "completed");
-    let saved = invoke(&window, "get_library", json!({})).expect("persisted inventory");
-    assert_eq!(saved["entries"][0]["compatibility"], "not_checked");
-    assert_eq!(saved["lastScan"]["complete"], true);
     let page = invoke(
         &window,
         "get_library_page",
@@ -91,7 +88,24 @@ fn registered_commands_scan_and_read_through_the_tauri_boundary() {
     );
     assert_eq!(overview["roots"][0]["root"]["id"], report["rootId"]);
     assert_eq!(page["revision"], overview["revision"]);
-    assert_eq!(page["entries"], saved["entries"]);
+    let saved = invoke(
+        &window,
+        "get_library_report",
+        json!({"revision": overview["revision"]}),
+    )
+    .expect("persisted report");
+    assert_eq!(report, saved);
+    let later =
+        invoke(&window, "scan_library", json!({"rootPath": root})).expect("another publication");
+    assert_eq!(later["filesAdded"], 0);
+    let prior = invoke(
+        &window,
+        "get_library_report",
+        json!({"revision": overview["revision"]}),
+    )
+    .expect("previous revision report");
+    assert_eq!(prior, report);
+    assert_eq!(page["entries"][0]["compatibility"], "not_checked");
     assert_eq!(page["nextCursor"], Value::Null);
     assert_eq!(
         fs::read(root.join("synthetic.bin")).expect("original"),
@@ -109,7 +123,7 @@ fn storage_failure_is_structured_and_lazy_initialization_can_retry() {
         .build()
         .expect("mock webview despite storage issue");
 
-    let error = invoke(&window, "get_library", json!({})).expect_err("storage error");
+    let error = invoke(&window, "get_library_overview", json!({})).expect_err("storage error");
     assert_eq!(error["kind"], "application");
     assert_eq!(error["code"], "filesystem_error");
     assert!(
@@ -124,6 +138,6 @@ fn storage_failure_is_structured_and_lazy_initialization_can_retry() {
     // The user can repair a path and retry; failed initialization is not cached.
     fs::remove_file(&blocker).expect("remove our temporary fixture");
     fs::create_dir(&blocker).expect("repair our temporary path");
-    let recovered = invoke(&window, "get_library", json!({})).expect("retry succeeds");
-    assert_eq!(recovered["entries"].as_array().expect("entries").len(), 0);
+    let recovered = invoke(&window, "get_library_overview", json!({})).expect("retry succeeds");
+    assert_eq!(recovered["counts"]["files"], 0);
 }

@@ -2,7 +2,9 @@ import { isTauri } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
 import type {
   Capabilities,
-  LibrarySnapshot,
+  LibraryOverview,
+  LibraryPage,
+  LibraryPageRequest,
   ScanJob,
   ScanReport,
   ScanUpdate,
@@ -34,8 +36,16 @@ function unwrapCommand<T>(result: CommandOutcome<T>): T {
   throw new Error('The native command could not be completed.', { cause: result.error });
 }
 
-export async function getLibrary(): Promise<LibrarySnapshot> {
-  return unwrapCommand(await commands.getLibrary());
+export async function getLibraryOverview(): Promise<LibraryOverview> {
+  return unwrapCommand(await commands.getLibraryOverview());
+}
+
+export async function getLibraryPage(request: LibraryPageRequest): Promise<LibraryPage> {
+  return unwrapCommand(await commands.getLibraryPage(request));
+}
+
+export async function getLibraryReport(revision: string): Promise<ScanReport | null> {
+  return unwrapCommand(await commands.getLibraryReport(revision));
 }
 
 export function getCapabilities(): Promise<Capabilities> {

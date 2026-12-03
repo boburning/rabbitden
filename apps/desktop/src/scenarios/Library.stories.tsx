@@ -26,6 +26,41 @@ function scanActivityFixture(value: unknown) {
   return value as ReturnType<typeof createScanActivityScenario>;
 }
 
+export const PagedInventory: Story = {
+  args: { scenario: 'paged' },
+  play: async ({ canvas, userEvent }) => {
+    const table = await canvas.findByRole('table');
+    await expect(within(table).getAllByRole('row')).toHaveLength(51);
+    await expect(canvas.queryByText('Synthetic 52.gbc')).not.toBeInTheDocument();
+    const next = canvas.getByRole('button', { name: 'Next page' });
+    next.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText('Synthetic 52.gbc')).toBeVisible();
+    await expect(canvas.getByText('2 files on page 2')).toBeVisible();
+    await expect(next).toHaveFocus();
+    await expect(next).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(canvas.getByRole('button', { name: 'Previous page' }));
+    await expect(await canvas.findByText('Synthetic 01.gbc')).toBeVisible();
+    const search = canvas.getByRole('searchbox', { name: 'Search files' });
+    await userEvent.type(search, 'Synthetic 52');
+    await expect(await canvas.findByText('Synthetic 52.gbc')).toBeVisible();
+    await expect(canvas.queryByText('Synthetic 01.gbc')).not.toBeInTheDocument();
+    await expect(search).toHaveFocus();
+  },
+};
+
+export const PageRetryPreservesFocus: Story = {
+  args: { scenario: 'page-recovery' },
+  play: async ({ canvas, userEvent }) => {
+    const retry = await canvas.findByRole('button', { name: 'Retry page' });
+    retry.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByRole('table')).toBeVisible();
+    await expect(canvas.getByRole('region', { name: 'Library results' })).toHaveFocus();
+    await expect(canvas.queryByRole('alert')).not.toBeInTheDocument();
+  },
+};
+
 export const OfflineInventory: Story = {
   args: { scenario: 'offline' },
   beforeEach: () => {
