@@ -23,6 +23,7 @@ import org.json.JSONObject
 
 private const val REQUEST_TREE = 1
 private const val REQUEST_COPY = 2
+private const val NES_FAMICOM_SYSTEM = 7
 private const val READ = Intent.FLAG_GRANT_READ_URI_PERMISSION
 private const val WRITE = Intent.FLAG_GRANT_WRITE_URI_PERMISSION
 private const val FIXTURE_NAME = "fixture.txt"
@@ -44,6 +45,7 @@ class StorageSmokeActivity : Activity() {
     private val databasePath: String get() = app.getDatabasePath("storage-smoke.sqlite3").path
     private val state by lazy { app.getSharedPreferences("storage_smoke", MODE_PRIVATE) }
     private val copyReceipt by lazy { AtomicFile(File(app.filesDir, "verified-copy.json")) }
+    private val probeReceipt by lazy { AtomicFile(File(app.filesDir, "ra-probe.json")) }
     private var readGeneration = 0
     private var source: ReviewedSource? = null
     private var pendingCopy: ReviewedSource? = null
@@ -58,6 +60,13 @@ class StorageSmokeActivity : Activity() {
         documentId: CharArray,
         descriptor: ParcelFileDescriptor,
         declaredSize: Long,
+    ): String?
+    private external fun probeDocument(
+        databasePath: String,
+        rootId: String,
+        documentId: CharArray,
+        descriptor: ParcelFileDescriptor,
+        systemId: Int,
     ): String?
     private external fun findDocument(
         cursor: Cursor,
@@ -334,16 +343,20 @@ class StorageSmokeActivity : Activity() {
     private fun writeCopy(copy: SavedCopy): Boolean {
         val data = JSONObject().put("tree", copy.tree.toString())
             .put("document", copy.document.toString()).put("fingerprint", copy.fingerprint)
-        val output = copyReceipt.startWrite()
+        writeReceipt(copyReceipt, data.toString())
+        return readCopy() == copy
+    }
+
+    private fun writeReceipt(file: AtomicFile, data: String) {
+        val output = file.startWrite()
         try {
-            output.write(data.toString().encodeToByteArray())
+            output.write(data.encodeToByteArray())
             output.fd.sync()
         } catch (error: Exception) {
-            copyReceipt.failWrite(output)
+            file.failWrite(output)
             throw error
         }
-        copyReceipt.finishWrite(output)
-        return readCopy() == copy
+        file.finishWrite(output)
     }
 
     private fun hasReadGrant(uri: Uri): Boolean =
@@ -365,10 +378,17 @@ class StorageSmokeActivity : Activity() {
         val document = fixtureDocument(tree) ?: return null
         val uri = document.uri()
         val size = byteDocumentSize(uri) ?: return null
-        return resolver.openFileDescriptor(uri, "r")?.use { descriptor ->
-            observeDocument(databasePath, rootId, document.id.toCharArray(), descriptor, size)
-                ?.let { ReviewedSource(uri, it) }
-        }
+        val documentId = document.id.toCharArray()
+        val observed = resolver.openFileDescriptor(uri, "r")?.use { descriptor ->
+            observeDocument(databasePath, rootId, documentId, descriptor, size)
+        } ?: return null
+        val probe = runCatching {
+            resolver.openFileDescriptor(uri, "r")?.use { descriptor ->
+                probeDocument(databasePath, rootId, documentId, descriptor, NES_FAMICOM_SYSTEM)
+            }
+        }.getOrNull()
+        writeReceipt(probeReceipt, probe ?: "null")
+        return ReviewedSource(uri, observed)
     }
 
     private fun fingerprintDocument(document: Uri): String? {

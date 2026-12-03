@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT p.copy_id, r.locator, p.size_bytes, p.sha256\n             FROM provider_document_observations p JOIN library_roots r ON r.id = p.root_id\n             WHERE p.root_id = ? AND p.document_id = ? AND r.storage_kind = 'android_document_tree'",
+  "describe": {
+    "columns": [
+      {
+        "name": "copy_id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "provider_document_observations",
+            "name": "copy_id"
+          }
+        }
+      },
+      {
+        "name": "locator",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "library_roots",
+            "name": "locator"
+          }
+        }
+      },
+      {
+        "name": "size_bytes",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "provider_document_observations",
+            "name": "size_bytes"
+          }
+        }
+      },
+      {
+        "name": "sha256",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "provider_document_observations",
+            "name": "sha256"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "e2734fd97f270e1ea7b133f2d19df29dd0049e3cac754c637f9a82e8c6c8a586"
+}

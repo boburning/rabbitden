@@ -67,11 +67,7 @@ pub unsafe extern "system" fn Java_io_github_boburning_rabbitden_storagesmoke_St
         let path: String = env.get_string(&database_path).ok()?.into();
         let root_id: String = env.get_string(&root_id).ok()?.into();
         let id = document_id_units(&env, &document_id)?;
-        let descriptor = env
-            .call_method(&parcel, "getFd", "()I", &[])
-            .ok()?
-            .i()
-            .ok()?;
+        let descriptor = parcel_descriptor(&mut env, &parcel)?;
         // SAFETY: the Kotlin caller owns this parcel throughout the call.
         let file = unsafe { duplicate(descriptor) }?;
         let fingerprint = fingerprint_file(file, declared_size)?;
@@ -86,6 +82,48 @@ pub unsafe extern "system" fn Java_io_github_boburning_rabbitden_storagesmoke_St
         Some(fingerprint)
     })();
     java_fingerprint(&env, result)
+}
+
+/// Probe the same selected document through a freshly opened provider descriptor.
+///
+/// # Safety
+/// The JVM must supply valid arguments and keep the parcel descriptor open.
+#[allow(unsafe_code, reason = "JNI export and a borrowed Android descriptor")]
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_io_github_boburning_rabbitden_storagesmoke_StorageSmokeActivity_probeDocument(
+    mut env: JNIEnv<'_>,
+    _activity: JObject<'_>,
+    database_path: JString<'_>,
+    root_id: JString<'_>,
+    document_id: JCharArray<'_>,
+    parcel: JObject<'_>,
+    system_id: jint,
+) -> jstring {
+    let result = (|| {
+        let path: String = env.get_string(&database_path).ok()?.into();
+        let root_id: String = env.get_string(&root_id).ok()?.into();
+        let id = document_id_units(&env, &document_id)?;
+        let system_id = u32::try_from(system_id).ok()?;
+        let descriptor = parcel_descriptor(&mut env, &parcel)?;
+        // SAFETY: the Kotlin caller owns this parcel throughout the call.
+        let file = unsafe { duplicate(descriptor) }?;
+        let probe = storage_runtime()?.block_on(async {
+            let library = Library::open(path).await.ok()?;
+            library
+                .probe_android_ra_hash(&root_id, &id, system_id, file)
+                .await
+                .ok()
+                .flatten()
+        })?;
+        env.call_method(&parcel, "checkError", "()V", &[]).ok()?;
+        let json = serde_json::to_string(&probe).ok()?;
+        env.new_string(json).ok()
+    })();
+    result.map_or(ptr::null_mut(), JString::into_raw)
+}
+
+fn parcel_descriptor(env: &mut JNIEnv<'_>, parcel: &JObject<'_>) -> Option<jint> {
+    env.call_method(parcel, "getFd", "()I", &[]).ok()?.i().ok()
 }
 
 fn document_id_units(env: &JNIEnv<'_>, document_id: &JCharArray<'_>) -> Option<Vec<u16>> {

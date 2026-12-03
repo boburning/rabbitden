@@ -100,6 +100,8 @@ pub enum Error {
         #[source]
         source: std::io::Error,
     },
+    #[error("Cannot read the selected provider document: {0}")]
+    ProviderRead(#[source] std::io::Error),
     #[error("The local library database could not complete the operation: {0}")]
     Database(#[from] sqlx::Error),
     #[error("The local library database could not apply its migrations: {0}")]
@@ -163,7 +165,9 @@ impl Error {
             Self::RootPathInUse(_) => ErrorCode::RootPathInUse,
             Self::RebindIncomplete { .. } => ErrorCode::RebindIncomplete,
             Self::UnsupportedPath(_) => ErrorCode::UnsupportedPath,
-            Self::Io { .. } | Self::ScanSource { .. } => ErrorCode::FilesystemError,
+            Self::Io { .. } | Self::ScanSource { .. } | Self::ProviderRead(_) => {
+                ErrorCode::FilesystemError
+            }
             Self::Database(_) => ErrorCode::DatabaseError,
             Self::Migration(_) | Self::InvalidWorkspaceSchema(_) => ErrorCode::MigrationError,
             Self::Serialization(_) | Self::InvalidStoredValue(_) | Self::InvalidRaCapture(_) => {
