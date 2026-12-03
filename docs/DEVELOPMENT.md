@@ -95,6 +95,8 @@ npm run check:backend-boundaries
 
 Use disposable directories and synthetic files for examples/tests. Do not add game ROMs, BIOS files, account tokens, or personal saves to the repository. The first scan fingerprints bytes and inventories files; it does not establish RA compatibility. Exact argument placement and availability are defined by `--help` and the source. No account sign-in is needed for this first local slice.
 
+RADen uses Clap to build a subcommand's argument rules when you select that command. This keeps parsing within the Windows debug stack. Run `raden --help` to list commands. Run `raden <command> --help` to view its arguments. [Clap derive options](https://docs.rs/clap/4.6.10/clap/_derive/index.html)
+
 ### Backend correctness conventions
 
 Keep the three existing crates and the public `Library` facade. Extract a private module when it has a cohesive responsibility and a clear input/output contract. Do not split files solely to meet a line-count target or add a generic service, repository, or job framework before an actual second use establishes the shared behavior.
