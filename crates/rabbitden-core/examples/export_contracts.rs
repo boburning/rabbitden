@@ -7,6 +7,7 @@ use std::{fs, path::PathBuf};
 fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let types = Types::default()
         .register::<LibrarySnapshot>()
+        .register::<LibraryOverview>()
         .register::<LibraryPageRequest>()
         .register::<LibraryPage>()
         .register::<ScanJob>()

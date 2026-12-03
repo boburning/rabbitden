@@ -1,6 +1,6 @@
 use crate::{
-    Availability, Compatibility, Error, LibraryEntry, LibraryPage, LibraryPageRequest, Result,
-    ScanReport,
+    Availability, Compatibility, Error, LibraryCounts, LibraryEntry, LibraryOverview, LibraryPage,
+    LibraryPageRequest, LibraryRoot, LibraryRootOverview, Result, ScanReport,
 };
 use serde::{Deserialize, Serialize};
 use sqlx::{SqliteConnection, SqlitePool};
@@ -33,10 +33,7 @@ pub(crate) async fn page(pool: &SqlitePool, request: LibraryPageRequest) -> Resu
     }
 
     let mut transaction = pool.begin().await?;
-    let revision = sqlx::query_scalar!("SELECT id FROM scan_history ORDER BY id DESC LIMIT 1")
-        .fetch_optional(&mut *transaction)
-        .await?
-        .unwrap_or(0);
+    let revision = published_revision(&mut transaction).await?;
     let (path, id) = position(&mut transaction, &request, revision).await?;
     let rows = page_rows(&mut transaction, &request, &path, &id).await?;
     transaction.commit().await?;
@@ -53,6 +50,7 @@ pub(crate) async fn page(pool: &SqlitePool, request: LibraryPageRequest) -> Resu
         None
     };
     Ok(LibraryPage {
+        revision: revision.to_string(),
         entries: rows
             .into_iter()
             .take(page_size)
@@ -60,6 +58,60 @@ pub(crate) async fn page(pool: &SqlitePool, request: LibraryPageRequest) -> Resu
             .collect::<Result<_>>()?,
         next_cursor,
     })
+}
+
+pub(crate) async fn overview(pool: &SqlitePool) -> Result<LibraryOverview> {
+    let mut transaction = pool.begin().await?;
+    let revision = published_revision(&mut transaction).await?;
+    let rows = sqlx::query!(
+        r#"SELECT r.id, r.path, r.added_at, r.last_scanned_at,
+                  count(e.root_id) AS "files!: i64",
+                  count(*) FILTER (WHERE e.availability = 'present') AS "present!: i64",
+                  count(*) FILTER (WHERE e.availability = 'missing') AS "missing!: i64"
+           FROM library_roots r LEFT JOIN library_entries e ON e.root_id = r.id
+           GROUP BY r.id
+           ORDER BY r.path, r.id"#
+    )
+    .fetch_all(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    let mut counts = LibraryCounts::default();
+    let roots = rows
+        .into_iter()
+        .map(|row| {
+            let root_counts = LibraryCounts {
+                files: row.files as u64,
+                present: row.present as u64,
+                missing: row.missing as u64,
+            };
+            counts.files += root_counts.files;
+            counts.present += root_counts.present;
+            counts.missing += root_counts.missing;
+            LibraryRootOverview {
+                root: LibraryRoot {
+                    id: row.id,
+                    path: row.path,
+                    added_at: row.added_at,
+                    last_scanned_at: row.last_scanned_at,
+                },
+                counts: root_counts,
+            }
+        })
+        .collect();
+    Ok(LibraryOverview {
+        revision: revision.to_string(),
+        counts,
+        roots,
+    })
+}
+
+async fn published_revision(connection: &mut SqliteConnection) -> Result<i64> {
+    Ok(
+        sqlx::query_scalar!("SELECT id FROM scan_history ORDER BY id DESC LIMIT 1")
+            .fetch_optional(connection)
+            .await?
+            .unwrap_or(0),
+    )
 }
 
 async fn position(

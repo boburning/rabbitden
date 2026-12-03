@@ -22,6 +22,13 @@ export type Compatibility = "not_checked";
 /**  Stable machine-readable application failures shared by CLI and native IPC. */
 export type ErrorCode = "data_directory_unavailable" | "invalid_root" | "root_not_found" | "root_path_in_use" | "rebind_incomplete" | "unsupported_path" | "filesystem_error" | "database_error" | "migration_error" | "invalid_stored_data" | "invalid_library_page" | "library_changed" | "backup_destination_in_use" | "invalid_workspace_backup" | "workspace_is_backup" | "workspace_restore_unavailable" | "workspace_restore_changed" | "scan_in_progress" | "scan_cancelled" | "scan_job_not_found" | "scan_job_not_retryable" | "scan_task_error";
 
+/**  Counts describe the last published inventory, before search filters. */
+export type LibraryCounts = {
+	files: number,
+	present: number,
+	missing: number,
+};
+
 export type LibraryEntry = {
 	id: string,
 	rootId: string,
@@ -37,7 +44,15 @@ export type LibraryEntry = {
 	scannedAt: string,
 };
 
+/**  Read navigation and inventory totals without serializing file rows or reports. */
+export type LibraryOverview = {
+	revision: string,
+	counts: LibraryCounts,
+	roots: LibraryRootOverview[],
+};
+
 export type LibraryPage = {
+	revision: string,
 	entries: LibraryEntry[],
 	nextCursor: string | null,
 };
@@ -54,6 +69,11 @@ export type LibraryRoot = {
 	path: string,
 	addedAt: string,
 	lastScannedAt: string | null,
+};
+
+export type LibraryRootOverview = {
+	root: LibraryRoot,
+	counts: LibraryCounts,
 };
 
 export type LibrarySnapshot = {

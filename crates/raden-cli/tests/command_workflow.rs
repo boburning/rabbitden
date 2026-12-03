@@ -314,6 +314,13 @@ fn indexed_pages_keep_duplicate_paths_distinct_and_reject_stale_cursors() {
     };
     let parent_scan = ["scan", root.to_str().unwrap()];
     let child_scan = ["scan", nested.to_str().unwrap()];
+    let empty_folder = root.join("empty");
+    fs::create_dir(&empty_folder).unwrap();
+    assert_eq!(
+        run(&["library-overview"], 0)["counts"],
+        serde_json::json!({"files": 0, "present": 0, "missing": 0})
+    );
+    let empty_root = run(&["scan", empty_folder.to_str().unwrap()], 0);
     run(&parent_scan, 0);
     let child = run(&child_scan, 0);
     let child_id = child["rootId"].as_str().unwrap();
@@ -322,6 +329,25 @@ fn indexed_pages_keep_duplicate_paths_distinct_and_reject_stale_cursors() {
     run(&child_scan, 0);
 
     let first = run(&["library-page", "--page-size", "1"], 0);
+    let overview = run(&["library-overview"], 0);
+    assert_eq!(overview["revision"], first["revision"]);
+    assert_eq!(
+        overview["counts"],
+        serde_json::json!({"files": 5, "present": 3, "missing": 2})
+    );
+    let roots = overview["roots"].as_array().unwrap();
+    let root_counts =
+        |id: &Value| &roots.iter().find(|item| item["root"]["id"] == *id).unwrap()["counts"];
+    assert_eq!(
+        root_counts(&child["rootId"]),
+        &serde_json::json!({"files": 2, "present": 1, "missing": 1})
+    );
+    assert_eq!(
+        root_counts(&empty_root["rootId"]),
+        &serde_json::json!({"files": 0, "present": 0, "missing": 0})
+    );
+    assert!(overview.get("entries").is_none());
+    assert!(overview.get("lastScan").is_none());
     let first_cursor = first["nextCursor"].as_str().unwrap();
     let different_filter = run(
         &["library-page", "--cursor", first_cursor, "--root", child_id],
@@ -332,6 +358,7 @@ fn indexed_pages_keep_duplicate_paths_distinct_and_reject_stale_cursors() {
     let mut actual = Vec::new();
     loop {
         let entries = page["entries"].as_array().unwrap();
+        assert_eq!(page["revision"], overview["revision"]);
         assert_eq!(entries.len(), 1);
         actual.push(entries[0].clone());
         assert!(actual.len() <= 5, "cursor did not advance");
@@ -366,6 +393,9 @@ fn indexed_pages_keep_duplicate_paths_distinct_and_reject_stale_cursors() {
     assert_eq!(entries[0]["fileName"], "missing.bin");
 
     run(&child_scan, 0);
+    let changed_overview = run(&["library-overview"], 0);
+    assert_ne!(changed_overview["revision"], overview["revision"]);
+    assert_eq!(changed_overview["counts"], overview["counts"]);
     let stale = run(&["library-page", "--cursor", first_cursor], 1);
     assert_eq!(stale["error"]["code"], "library_changed");
     let invalid_size = run(&["library-page", "--page-size", "201"], 1);
