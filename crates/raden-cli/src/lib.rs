@@ -2,14 +2,14 @@ use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum, error::ErrorKind
 use rabbitden_core::{
     Availability, Channel, DiagnosticSelection, Error, InventoryDifferenceCounts, LibraryEntry,
     LibraryLocation, LibraryPageRequest, PortableCopyPage, PortableLibrary, RaHashStatus,
-    RaIdentity, RaIdentityState, RaOwnerState, RaPatchReference, ReconciliationProblem,
-    ReconciliationReport, ScanIssuePageRequest, ScanJob, ScanJobPageRequest, ScanReport,
-    WorkspaceBackup, WorkspaceInventoryComparison, WorkspaceReplacementReceipt,
-    WorkspaceReplacementReview, WorkspaceRestorePlan, WorkspaceRestoreStatus,
-    WorkspaceRestoreTarget, capabilities, inspect_portable_copies, inspect_portable_library,
-    inspect_workspace_backup, preview_workspace_replacement, preview_workspace_replacement_undo,
-    preview_workspace_restore, replace_workspace, restore_workspace_backup,
-    undo_workspace_replacement,
+    RaIdentity, RaIdentityState, RaOwnerState, RaPatchReference, RaSupportedFileImport,
+    RaSupportedFileSourceKind, ReconciliationProblem, ReconciliationReport, ScanIssuePageRequest,
+    ScanJob, ScanJobPageRequest, ScanReport, WorkspaceBackup, WorkspaceInventoryComparison,
+    WorkspaceReplacementReceipt, WorkspaceReplacementReview, WorkspaceRestorePlan,
+    WorkspaceRestoreStatus, WorkspaceRestoreTarget, capabilities, inspect_portable_copies,
+    inspect_portable_library, inspect_workspace_backup, preview_workspace_replacement,
+    preview_workspace_replacement_undo, preview_workspace_restore, replace_workspace,
+    restore_workspace_backup, undo_workspace_replacement,
 };
 use serde::Serialize;
 use std::{
@@ -127,6 +127,8 @@ enum Command {
     },
     /// Import one captured RetroAchievements Supported Game Files response.
     ImportRaSupportedFiles { capture: PathBuf },
+    /// Fetch one game's supported-file metadata using the stored Web API key.
+    RefreshRaSupportedFiles { game_id: u32 },
     /// Read a game's supported hashes, labels, and declared patch references.
     RaSupportedFiles { game_id: u32 },
     /// Read the captured owning game for a saved RetroAchievements hash.
@@ -333,12 +335,11 @@ pub fn main_entry() -> ExitCode {
             if !matches!(
                 error.kind(),
                 ErrorKind::DisplayHelp | ErrorKind::DisplayVersion
-            ) && std::env::args_os()
-                .skip(1)
-                .any(|argument| argument == "ra-credentials")
-            {
+            ) && std::env::args_os().skip(1).any(|argument| {
+                argument == "ra-credentials" || argument == "refresh-ra-supported-files"
+            }) {
                 // Clap's normal diagnostic includes unexpected arguments verbatim.
-                eprintln!("Invalid credential command. Use raden ra-credentials --help.");
+                eprintln!("Invalid credential command. Use raden --help for syntax.");
                 return ExitCode::from(2);
             }
             error.exit();
@@ -575,6 +576,12 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Some(channel) => LibraryLocation::Channel(channel),
         None => LibraryLocation::Explicit(database),
     };
+    if let Command::RefreshRaSupportedFiles { game_id } = args.command {
+        return supported_file_import_output(
+            location.refresh_ra_supported_files(game_id).await?,
+            args.json,
+        );
+    }
     if let Command::BackupWorkspace { destination } = &args.command {
         let backup = location.backup_workspace(destination).await?;
         return backup_output(&backup, args.json);
@@ -663,28 +670,10 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             }
             Ok(0)
         }
-        Command::ImportRaSupportedFiles { capture } => {
-            let imported = library.import_ra_supported_files(capture).await?;
-            if args.json {
-                emit_json(&imported)?;
-            } else {
-                let source = imported.source;
-                let action = if imported.updated {
-                    "Imported"
-                } else {
-                    "Already cached"
-                };
-                println!(
-                    "{action} {} supported files for RetroAchievements game {}.",
-                    imported.received_files, source.game_id
-                );
-                println!(
-                    "Captured {} (SHA-256 {})",
-                    source.captured_at, source.capture_sha256
-                );
-            }
-            Ok(0)
-        }
+        Command::ImportRaSupportedFiles { capture } => supported_file_import_output(
+            library.import_ra_supported_files(capture).await?,
+            args.json,
+        ),
         Command::RaSupportedFiles { game_id } => {
             let result = library.ra_supported_files(game_id).await?;
             if args.json {
@@ -695,9 +684,13 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                     result.files.len(),
                     result.source.game_id
                 );
+                let origin = match result.source.source_kind {
+                    RaSupportedFileSourceKind::OfflineCapture => "Offline capture",
+                    RaSupportedFileSourceKind::WebApi => "Web API response",
+                };
                 println!(
-                    "Captured {} from {}.",
-                    result.source.captured_at, result.source.source_url
+                    "{origin} from {} on {}.",
+                    result.source.source_url, result.source.captured_at
                 );
                 for file in result.files {
                     println!("{}  {}", file.ra_hash, file.name);
@@ -914,6 +907,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             "diagnostics can read an existing workspace without opening it for updates"
         ),
         Command::RaCredentials { .. }
+        | Command::RefreshRaSupportedFiles { .. }
         | Command::InspectBackup { .. }
         | Command::InspectLibraryExport { .. }
         | Command::PreviewRestore { .. }
@@ -923,6 +917,30 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         | Command::PreviewUndoReplacement { .. }
         | Command::UndoReplacement { .. } => unreachable!("recovery commands use explicit paths"),
     }
+}
+
+fn supported_file_import_output(
+    result: RaSupportedFileImport,
+    json: bool,
+) -> rabbitden_core::Result<u8> {
+    if json {
+        emit_json(&result)?;
+    } else {
+        let action = match (result.source.source_kind, result.updated) {
+            (RaSupportedFileSourceKind::OfflineCapture, true) => "Imported",
+            (RaSupportedFileSourceKind::OfflineCapture, false) => "Already cached",
+            (RaSupportedFileSourceKind::WebApi, _) => "Refreshed",
+        };
+        println!(
+            "{action} {} supported files for RetroAchievements game {}.",
+            result.received_files, result.source.game_id
+        );
+        println!(
+            "Captured {} (SHA-256 {})",
+            result.source.captured_at, result.source.capture_sha256
+        );
+    }
+    Ok(0)
 }
 
 fn print_ra_probe(result: &RaHashStatus) {

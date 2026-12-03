@@ -36,7 +36,7 @@ pub use ra_identity::{
 pub use ra_provider::PreparedAndroidRaCheck;
 pub use ra_supported_files::{
     RaPatchReference, RaSupportedFile, RaSupportedFileImport, RaSupportedFileSource,
-    RaSupportedFiles,
+    RaSupportedFileSourceKind, RaSupportedFiles,
 };
 pub use watch_root::DesktopWatchRoot;
 

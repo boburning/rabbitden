@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO ra_supported_file_captures (game_id, captured_at, capture_sha256, source_kind)\n                 VALUES (?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "deaa30f60d8d59d67e78f34bb11760aa8ee9d51ea5f1e16bfc5efc28ca062a0c"
+}

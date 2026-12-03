@@ -14,6 +14,8 @@ mod model;
 mod paths;
 #[cfg(feature = "native-credentials")]
 pub mod ra_credentials;
+#[cfg(feature = "ra-web-api")]
+mod ra_web_api;
 mod restore;
 mod scan;
 mod scanner;
@@ -25,7 +27,7 @@ mod transfer;
 pub use backup::inspect_workspace_backup;
 pub use channel::{Channel, ChannelDirectories, LibraryLocation};
 pub use diagnostics::{DiagnosticPreview, DiagnosticSelection};
-pub use error::{Error, ErrorCode, Result};
+pub use error::{Error, ErrorCode, RaWebApiFailure, Result};
 pub use model::*;
 pub use restore::{
     WorkspaceReplacementReceipt, WorkspaceReplacementReview, WorkspaceRestoreTarget,
@@ -37,7 +39,8 @@ pub use store::{
     DesktopWatchRoot, Library, PreparedAndroidRaCheck, RaCaptureImport, RaGameIndexImport,
     RaGameOwner, RaGameOwnership, RaHashProbe, RaHashStatus, RaIdentification, RaIdentity,
     RaIdentityState, RaListingMatch, RaObservation, RaOwnerState, RaPatchReference,
-    RaSupportedFile, RaSupportedFileImport, RaSupportedFileSource, RaSupportedFiles,
+    RaSupportedFile, RaSupportedFileImport, RaSupportedFileSource, RaSupportedFileSourceKind,
+    RaSupportedFiles,
 };
 pub use transfer::{
     PortableBinding, PortableCopy, PortableCopyPage, PortableLibrary, PortableRoot,

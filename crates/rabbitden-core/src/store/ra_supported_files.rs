@@ -1,10 +1,19 @@
 use super::ra_catalog::{
-    capture_updates, invalid, normalize_ra_hash, parse_capture_time, read_capture, valid_labels,
+    invalid, normalize_ra_hash, parse_capture_time, read_capture, require_capture_advances,
+    valid_labels,
 };
-use crate::{Library, Result};
+use crate::{Error, Library, Result};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{collections::HashSet, path::Path};
+#[cfg(feature = "ra-web-api")]
+use {
+    super::ra_catalog::MAX_CAPTURE_BYTES,
+    crate::{
+        LibraryLocation, RaWebApiFailure, ra_credentials::RaCredentialStore, ra_web_api::RaWebApi,
+    },
+};
 
 const MAX_FILES: usize = 1024;
 
@@ -44,6 +53,33 @@ pub struct RaSupportedFileSource {
     pub source_url: String,
     pub captured_at: String,
     pub capture_sha256: String,
+    pub source_kind: RaSupportedFileSourceKind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RaSupportedFileSourceKind {
+    OfflineCapture,
+    WebApi,
+}
+
+impl RaSupportedFileSourceKind {
+    fn name(self) -> &'static str {
+        match self {
+            Self::OfflineCapture => "offline_capture",
+            Self::WebApi => "web_api",
+        }
+    }
+
+    fn from_stored(kind: &str) -> Result<Self> {
+        match kind {
+            "offline_capture" => Ok(Self::OfflineCapture),
+            "web_api" => Ok(Self::WebApi),
+            _ => Err(Error::InvalidStoredValue(
+                "Unknown supported-file source kind".into(),
+            )),
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -82,6 +118,25 @@ pub enum RaPatchReference {
     Rapatches { archive_url: String },
 }
 
+#[cfg(feature = "ra-web-api")]
+impl LibraryLocation {
+    /// Refresh one game's data with this workspace's device-local key.
+    pub async fn refresh_ra_supported_files(&self, game_id: u32) -> Result<RaSupportedFileImport> {
+        if game_id == 0 {
+            return Err(invalid("Expected a positive RetroAchievements game ID"));
+        }
+        let key = RaCredentialStore::for_workspace(self)?
+            .load_web_api_key()
+            .await?;
+        let key_text = std::str::from_utf8(&key)
+            .map_err(|_| Error::InvalidCredentialInput("Replace the locally stored Web API key"))?;
+        self.open()
+            .await?
+            .request_supported_files(game_id, &RaWebApi::new()?, &source_url(game_id), key_text)
+            .await
+    }
+}
+
 impl Library {
     /// Import the bounded, complete API response for one requested game, without network I/O.
     pub async fn import_ra_supported_files(
@@ -90,42 +145,102 @@ impl Library {
     ) -> Result<RaSupportedFileImport> {
         let bytes = read_capture(path.as_ref()).await?;
         let mut capture = parse_capture(&bytes)?;
-        capture.validate()?;
-        let observed_at = parse_capture_time(&capture.captured_at)?;
+        capture.validate_envelope()?;
+        capture.response.validate()?;
+        self.publish_supported_files(
+            capture.game_id,
+            parse_capture_time(&capture.captured_at)?,
+            hex::encode(Sha256::digest(&bytes)),
+            RaSupportedFileSourceKind::OfflineCapture,
+            capture.response,
+        )
+        .await
+    }
+
+    #[cfg(feature = "ra-web-api")]
+    async fn request_supported_files(
+        &self,
+        game_id: u32,
+        api: &RaWebApi,
+        url: &str,
+        key: &str,
+    ) -> Result<RaSupportedFileImport> {
+        let started = Timestamp::now();
+        let bytes = api.get(url, key, MAX_CAPTURE_BYTES).await?;
+        let document: serde_json::Value =
+            serde_json::from_slice(&bytes).map_err(|_| RaWebApiFailure::InvalidResponse)?;
+        if !response_shape(&document) {
+            return Err(RaWebApiFailure::InvalidResponse.into());
+        }
+        let mut response: ApiResponse =
+            serde_json::from_slice(&bytes).map_err(|_| RaWebApiFailure::InvalidResponse)?;
+        response
+            .validate()
+            .map_err(|_| RaWebApiFailure::InvalidResponse)?;
+        if response.results.iter().any(|file| file.contains_key(key)) {
+            return Err(RaWebApiFailure::InvalidResponse.into());
+        }
+        self.publish_supported_files(
+            game_id,
+            started,
+            hex::encode(Sha256::digest(&bytes)),
+            RaSupportedFileSourceKind::WebApi,
+            response,
+        )
+        .await
+    }
+
+    async fn publish_supported_files(
+        &self,
+        game_id: u32,
+        observed_at: Timestamp,
+        capture_sha256: String,
+        source_kind: RaSupportedFileSourceKind,
+        response: ApiResponse,
+    ) -> Result<RaSupportedFileImport> {
         let captured_at = format!("{observed_at:.9}");
-        let capture_sha256 = hex::encode(Sha256::digest(&bytes));
-        let game_id = i64::from(capture.game_id);
+        let queried_id = i64::from(game_id);
+        let stored_kind = source_kind.name();
         let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         let previous = sqlx::query!(
-            "SELECT captured_at, capture_sha256 FROM ra_supported_file_captures WHERE game_id = ?",
-            game_id
+            "SELECT captured_at, capture_sha256, source_kind
+             FROM ra_supported_file_captures WHERE game_id = ?",
+            queried_id
         )
         .fetch_optional(&mut *write)
         .await?;
-        let updated = capture_updates(
-            previous
-                .as_ref()
-                .map(|row| (row.captured_at.as_str(), row.capture_sha256.as_str())),
-            observed_at,
-            &capture_sha256,
-        )?;
+        let updated = match previous {
+            Some(previous)
+                if source_kind == RaSupportedFileSourceKind::OfflineCapture
+                    && previous.source_kind == stored_kind
+                    && previous.capture_sha256 == capture_sha256 =>
+            {
+                false
+            }
+            Some(previous) => {
+                require_capture_advances(&previous.captured_at, observed_at)?;
+                true
+            }
+            None => true,
+        };
         if updated {
             sqlx::query!(
                 "DELETE FROM ra_supported_file_captures WHERE game_id = ?",
-                game_id
+                queried_id
             )
             .execute(&mut *write)
             .await?;
             sqlx::query!(
-                "INSERT INTO ra_supported_file_captures (game_id, captured_at, capture_sha256)
-                 VALUES (?, ?, ?)",
-                game_id,
+                "INSERT INTO ra_supported_file_captures (game_id, captured_at, capture_sha256, source_kind)
+                 VALUES (?, ?, ?, ?)",
+                queried_id,
                 captured_at,
-                capture_sha256
+                capture_sha256,
+                stored_kind
             )
             .execute(&mut *write)
             .await?;
-            for file in &capture.response.results {
+            for file in &response.results {
                 let labels = serde_json::to_string(&file.labels)?;
                 let patch_url = file
                     .patch_url
@@ -136,7 +251,7 @@ impl Library {
                     "INSERT INTO ra_supported_files
                      (game_id, ra_hash, name, labels, patch_url, has_patch_reference)
                      VALUES (?, ?, ?, ?, ?, ?)",
-                    game_id,
+                    queried_id,
                     file.ra_hash,
                     file.name,
                     labels,
@@ -150,12 +265,13 @@ impl Library {
         write.commit().await?;
         Ok(RaSupportedFileImport {
             source: RaSupportedFileSource {
-                game_id: capture.game_id,
-                source_url: capture.source_url,
+                game_id,
+                source_url: source_url(game_id),
                 captured_at,
                 capture_sha256,
+                source_kind,
             },
-            received_files: capture.response.results.len(),
+            received_files: response.results.len(),
             updated,
         })
     }
@@ -168,7 +284,8 @@ impl Library {
         let queried_id = i64::from(game_id);
         let mut read = self.pool.begin().await?;
         let source = sqlx::query!(
-            "SELECT captured_at, capture_sha256 FROM ra_supported_file_captures WHERE game_id = ?",
+            "SELECT captured_at, capture_sha256, source_kind
+             FROM ra_supported_file_captures WHERE game_id = ?",
             queried_id
         )
         .fetch_optional(&mut *read)
@@ -214,6 +331,7 @@ impl Library {
                 source_url: source_url(game_id),
                 captured_at: source.captured_at,
                 capture_sha256: source.capture_sha256,
+                source_kind: RaSupportedFileSourceKind::from_stored(&source.source_kind)?,
             },
             files,
         }))
@@ -221,7 +339,7 @@ impl Library {
 }
 
 impl Capture {
-    fn validate(&mut self) -> Result<()> {
+    fn validate_envelope(&self) -> Result<()> {
         if self.format_version != 1
             || self.game_id == 0
             || self.status_code != 200
@@ -231,11 +349,20 @@ impl Capture {
                 "Expected format 1, HTTP 200, and the credential-free Supported Game Files API URL",
             ));
         }
-        if self.response.results.len() != self.received_count || self.received_count > MAX_FILES {
+        if self.response.results.len() != self.received_count {
+            return Err(invalid("Invalid supported-file response count"));
+        }
+        Ok(())
+    }
+}
+
+impl ApiResponse {
+    fn validate(&mut self) -> Result<()> {
+        if self.results.len() > MAX_FILES {
             return Err(invalid("Invalid supported-file response count"));
         }
         let mut seen = HashSet::new();
-        for file in &mut self.response.results {
+        for file in &mut self.results {
             if !normalize_ra_hash(&mut file.ra_hash)
                 || !seen.insert(file.ra_hash.as_str())
                 || file.name.trim().is_empty()
@@ -250,14 +377,34 @@ impl Capture {
     }
 }
 
+#[cfg(feature = "ra-web-api")]
+impl ApiFile {
+    fn contains_key(&self, key: &str) -> bool {
+        self.ra_hash
+            .as_bytes()
+            .windows(key.len())
+            .any(|encoded| encoded.eq_ignore_ascii_case(key.as_bytes()))
+            || self.name.contains(key)
+            || self.labels.iter().any(|label| label.contains(key))
+            || self
+                .patch_url
+                .as_deref()
+                .is_some_and(|url| archive_contains_key(url, key))
+    }
+}
+
+fn response_shape(document: &serde_json::Value) -> bool {
+    document
+        .get("Results")
+        .and_then(serde_json::Value::as_array)
+        .is_some_and(|rows| rows.iter().all(serde_json::Value::is_object))
+}
+
 fn parse_capture(bytes: &[u8]) -> Result<Capture> {
     let bad_shape =
         || invalid("Expected a Supported Game Files JSON object and a Results array of objects");
     let document: serde_json::Value = serde_json::from_slice(bytes).map_err(|_| bad_shape())?;
-    let rows = document
-        .pointer("/response/Results")
-        .and_then(serde_json::Value::as_array);
-    if rows.is_none_or(|rows| rows.iter().any(|row| !row.is_object())) {
+    if !document.get("response").is_some_and(response_shape) {
         return Err(bad_shape());
     }
     // Typed deserialization also rejects duplicate keys rather than normalizing them.
@@ -269,6 +416,34 @@ fn source_url(game_id: u32) -> String {
 }
 
 fn is_rapatches_archive(url: &str) -> bool {
+    rapatches_archive_path(url).is_some_and(|path| {
+        path.split('/')
+            .all(|segment| decode_archive_segment(segment).is_some())
+    })
+}
+
+#[cfg(feature = "ra-web-api")]
+fn archive_contains_key(url: &str, key: &str) -> bool {
+    if url.contains(key) {
+        return true;
+    }
+    let Some(path) = rapatches_archive_path(url) else {
+        return false;
+    };
+    let mut decoded = zeroize::Zeroizing::new(String::with_capacity(url.len()));
+    decoded.push_str(&url[..url.len() - path.len()]);
+    for segment in path.split('/') {
+        let Some(segment) = decode_archive_segment(segment) else {
+            return false;
+        };
+        decoded.push_str(&segment);
+        decoded.push('/');
+    }
+    decoded.pop();
+    decoded.contains(key)
+}
+
+fn rapatches_archive_path(url: &str) -> Option<&str> {
     // A retained link is a source declaration. Downloading and validating an
     // archive requires a separate operation.
     const PREFIXES: &[&str] = &[
@@ -280,13 +455,10 @@ fn is_rapatches_archive(url: &str) -> bool {
     PREFIXES
         .iter()
         .find_map(|prefix| url.strip_prefix(prefix))
-        .is_some_and(|path| {
-            (path.ends_with(".zip") || path.ends_with(".7z"))
-                && path.split('/').all(is_archive_path_segment)
-        })
+        .filter(|path| path.ends_with(".zip") || path.ends_with(".7z"))
 }
 
-fn is_archive_path_segment(segment: &str) -> bool {
+fn decode_archive_segment(segment: &str) -> Option<String> {
     let mut decoded = Vec::with_capacity(segment.len());
     let mut bytes = segment.bytes();
     while let Some(byte) = bytes.next() {
@@ -296,21 +468,21 @@ fn is_archive_path_segment(segment: &str) -> bool {
                     .next()
                     .and_then(|digit| char::from(digit).to_digit(16))
             };
-            let (Some(high), Some(low)) = (hex(), hex()) else {
-                return false;
-            };
-            (high * 16 + low) as u8
+            (hex()? * 16 + hex()?) as u8
         } else if byte.is_ascii_alphanumeric() || b"-._~!$&'()*+,;=:@".contains(&byte) {
             byte
         } else {
-            return false;
+            return None;
         };
         decoded.push(decoded_byte);
     }
-    std::str::from_utf8(&decoded).is_ok_and(|name| {
-        !matches!(name, "" | "." | "..")
+    String::from_utf8(decoded).ok().filter(|name| {
+        !matches!(name.as_str(), "" | "." | "..")
             && !name.chars().any(|character| {
                 character.is_control() || matches!(character, '/' | '\\' | '?' | '#' | '%')
             })
     })
 }
+
+#[cfg(all(test, feature = "ra-web-api"))]
+mod tests;

@@ -36,6 +36,12 @@ pub enum ErrorCode {
     ScanTaskError,
     CredentialStoreUnavailable,
     InvalidCredentialInput,
+    RaWebApiKeyMissing,
+    RaWebApiAccessDenied,
+    RaWebApiRateLimited,
+    RaWebApiGameUnavailable,
+    RaWebApiUnavailable,
+    RaWebApiInvalidResponse,
 }
 
 impl std::fmt::Display for ErrorCode {
@@ -70,8 +76,30 @@ impl std::fmt::Display for ErrorCode {
             Self::ScanTaskError => "scan_task_error",
             Self::CredentialStoreUnavailable => "credential_store_unavailable",
             Self::InvalidCredentialInput => "invalid_credential_input",
+            Self::RaWebApiKeyMissing => "ra_web_api_key_missing",
+            Self::RaWebApiAccessDenied => "ra_web_api_access_denied",
+            Self::RaWebApiRateLimited => "ra_web_api_rate_limited",
+            Self::RaWebApiGameUnavailable => "ra_web_api_game_unavailable",
+            Self::RaWebApiUnavailable => "ra_web_api_unavailable",
+            Self::RaWebApiInvalidResponse => "ra_web_api_invalid_response",
         })
     }
+}
+
+#[derive(Clone, Copy, Debug, thiserror::Error)]
+pub enum RaWebApiFailure {
+    #[error("Store a RetroAchievements Web API key before refreshing")]
+    KeyMissing,
+    #[error("RetroAchievements denied access to this request")]
+    AccessDenied,
+    #[error("RetroAchievements rate-limited this request. Try again later")]
+    RateLimited,
+    #[error("RetroAchievements did not return the requested game")]
+    GameUnavailable,
+    #[error("RetroAchievements did not complete the request")]
+    Unavailable,
+    #[error("RetroAchievements returned an invalid or oversized response")]
+    InvalidResponse,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -82,6 +110,8 @@ pub enum Error {
     CredentialStoreUnavailable,
     #[error("{0}")]
     InvalidCredentialInput(&'static str),
+    #[error(transparent)]
+    RaWebApi(#[from] RaWebApiFailure),
     #[error("The scan root must be an existing directory: {0}")]
     InvalidRoot(PathBuf),
     #[error("The library does not contain root {0}")]
@@ -169,6 +199,14 @@ impl Error {
             Self::DataDirectoryUnavailable => ErrorCode::DataDirectoryUnavailable,
             Self::CredentialStoreUnavailable => ErrorCode::CredentialStoreUnavailable,
             Self::InvalidCredentialInput(_) => ErrorCode::InvalidCredentialInput,
+            Self::RaWebApi(failure) => match failure {
+                RaWebApiFailure::KeyMissing => ErrorCode::RaWebApiKeyMissing,
+                RaWebApiFailure::AccessDenied => ErrorCode::RaWebApiAccessDenied,
+                RaWebApiFailure::RateLimited => ErrorCode::RaWebApiRateLimited,
+                RaWebApiFailure::GameUnavailable => ErrorCode::RaWebApiGameUnavailable,
+                RaWebApiFailure::Unavailable => ErrorCode::RaWebApiUnavailable,
+                RaWebApiFailure::InvalidResponse => ErrorCode::RaWebApiInvalidResponse,
+            },
             Self::InvalidRoot(_) => ErrorCode::InvalidRoot,
             Self::RootNotFound(_) => ErrorCode::RootNotFound,
             Self::RootBindingChanged => ErrorCode::RootBindingChanged,

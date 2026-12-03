@@ -52,10 +52,7 @@ impl RaCredentialStore {
     }
 
     pub async fn store_web_api_key(&self, key: Zeroizing<Vec<u8>>) -> Result<RaCredentialStatus> {
-        if key.is_empty()
-            || key.len() > WEB_API_KEY_MAX_BYTES
-            || !key.iter().all(u8::is_ascii_graphic)
-        {
+        if !valid_key(&key) {
             return Err(Error::InvalidCredentialInput(
                 "Enter one Web API key without spaces or line breaks",
             ));
@@ -77,16 +74,40 @@ impl RaCredentialStore {
         .await
     }
 
-    async fn with_store(
+    #[cfg(feature = "ra-web-api")]
+    pub(crate) async fn load_web_api_key(&self) -> Result<Zeroizing<Vec<u8>>> {
+        self.with_store(|service| {
+            let key = match native_entry(service)?.get_secret() {
+                Ok(secret) => Zeroizing::new(secret),
+                Err(keyring_core::Error::NoEntry) => {
+                    return Err(crate::RaWebApiFailure::KeyMissing.into());
+                }
+                Err(_) => return Err(Error::CredentialStoreUnavailable),
+            };
+            if !valid_key(&key) {
+                return Err(Error::InvalidCredentialInput(
+                    "Replace the locally stored Web API key",
+                ));
+            }
+            Ok(key)
+        })
+        .await
+    }
+
+    async fn with_store<T: Send + 'static>(
         &self,
-        operation: impl FnOnce(&str) -> Result<RaCredentialStatus> + Send + 'static,
-    ) -> Result<RaCredentialStatus> {
+        operation: impl FnOnce(&str) -> Result<T> + Send + 'static,
+    ) -> Result<T> {
         let service = self.service.clone();
         // Native keychain calls can block on the desktop service or its unlock UI.
         tokio::task::spawn_blocking(move || operation(&service))
             .await
             .map_err(|_| Error::CredentialStoreUnavailable)?
     }
+}
+
+fn valid_key(key: &[u8]) -> bool {
+    !key.is_empty() && key.len() <= WEB_API_KEY_MAX_BYTES && key.iter().all(u8::is_ascii_graphic)
 }
 
 fn workspace_scope_digest(path: &Path) -> String {
