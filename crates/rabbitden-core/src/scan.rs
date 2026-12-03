@@ -27,12 +27,23 @@ struct Operation {
     scan_updates: broadcast::Sender<ScanUpdate>,
 }
 
+pub(super) enum ScanTarget {
+    Path(PathBuf),
+    Refresh {
+        root_id: String,
+        reviewed_path: Option<String>,
+    },
+    Rebind {
+        root_id: String,
+        replacement: PathBuf,
+    },
+}
+
 pub(super) async fn schedule(
     pool: &SqlitePool,
     database_path: &Path,
     scan_updates: &broadcast::Sender<ScanUpdate>,
-    requested: PathBuf,
-    root_to_rebind: Option<String>,
+    target: ScanTarget,
     retry_of: Option<String>,
 ) -> Result<ScanReport> {
     let operation = Operation {
@@ -41,38 +52,64 @@ pub(super) async fn schedule(
         scan_updates: scan_updates.clone(),
     };
     // Keep ownership if a native caller stops waiting for its response.
-    tokio::spawn(async move {
-        operation
-            .scan_location(requested, root_to_rebind, retry_of)
-            .await
-    })
-    .await?
+    tokio::spawn(async move { operation.scan_location(target, retry_of).await }).await?
 }
 
 struct ScanRun {
     id: String,
     root_path: String,
     root_to_rebind: Option<String>,
+    root_to_refresh: Option<String>,
     started_at: String,
     selected_root: Option<Handle>,
 }
 
 impl Operation {
+    async fn registered_path(&self, root_id: &str) -> Result<String> {
+        sqlx::query_scalar!("SELECT path FROM library_roots WHERE id = ?", root_id)
+            .fetch_optional(&self.pool)
+            .await?
+            .ok_or_else(|| Error::RootNotFound(root_id.into()))
+    }
+
     async fn scan_location(
         &self,
-        requested: PathBuf,
-        root_to_rebind: Option<String>,
+        target: ScanTarget,
         retry_of: Option<String>,
     ) -> Result<ScanReport> {
+        let (requested, root_to_rebind, root_to_refresh) = match target {
+            ScanTarget::Path(path) => (path, None, None),
+            ScanTarget::Rebind {
+                root_id,
+                replacement,
+            } => (replacement, Some(root_id), None),
+            ScanTarget::Refresh {
+                root_id,
+                reviewed_path,
+            } => {
+                let stored = self.registered_path(&root_id).await?;
+                if reviewed_path.is_some_and(|path| path != stored) {
+                    return Err(Error::RootBindingChanged);
+                }
+                (PathBuf::from(stored), None, Some(root_id))
+            }
+        };
         let root = fs::canonicalize(&requested).map_err(|source| Error::Io {
             path: requested.clone(),
             source,
         })?;
-        if retry_of.is_some() && root != requested {
-            return Err(Error::Io {
-                path: requested,
-                source: std::io::Error::other("The saved scan path now points to another location"),
-            });
+        if root != requested {
+            if root_to_refresh.is_some() {
+                return Err(Error::RootBindingChanged);
+            }
+            if retry_of.is_some() {
+                return Err(Error::Io {
+                    path: requested,
+                    source: std::io::Error::other(
+                        "The saved scan path now points to another location",
+                    ),
+                });
+            }
         }
         if !root.is_dir() {
             return Err(Error::InvalidRoot(root));
@@ -81,21 +118,33 @@ impl Operation {
             .to_str()
             .ok_or_else(|| Error::UnsupportedPath(root.clone()))?
             .to_owned();
-        let selected_root = root_to_rebind
-            .as_ref()
-            .map(|_| scanner::open_root_directory(&root))
+        let selected_root = (root_to_rebind.is_some() || root_to_refresh.is_some())
+            .then(|| scanner::open_root_directory(&root))
             .transpose()
-            .map_err(|error| Error::RebindIncomplete {
-                path: root.clone(),
-                issue: error.to_string(),
+            .map_err(|error| {
+                if root_to_refresh.is_some() {
+                    Error::RootBindingChanged
+                } else {
+                    Error::RebindIncomplete {
+                        path: root.clone(),
+                        issue: error.to_string(),
+                    }
+                }
             })?;
         let _lock = try_claim_scan(&self.database_path)?.ok_or(Error::ScanInProgress)?;
+        if let Some(root_id) = &root_to_refresh {
+            if self.registered_path(root_id).await? != root_path {
+                return Err(Error::RootBindingChanged);
+            }
+            verify_refresh_path(&root)?;
+        }
         jobs::recover(&self.pool).await?;
         let started_at = jobs::now();
         let id = jobs::start(
             &self.pool,
             &root_path,
             root_to_rebind.as_deref(),
+            root_to_refresh.as_deref(),
             retry_of.as_deref(),
             &started_at,
         )
@@ -104,6 +153,7 @@ impl Operation {
             id,
             root_path,
             root_to_rebind,
+            root_to_refresh,
             started_at,
             selected_root,
         });
@@ -184,10 +234,7 @@ impl Operation {
         drop(receiver);
         let collected = worker.await;
         staging_outcome?;
-        collected?.map_err(|error| Error::RebindIncomplete {
-            path: PathBuf::from(&run.root_path),
-            issue: error.to_string(),
-        })
+        collected?.map_err(|error| scan_source_error(run, error))
     }
 
     async fn stage_observations(
@@ -264,9 +311,12 @@ impl Operation {
                 issue: format!("{} ({})", issue.path, issue.message),
             });
         }
-        let root_id = match &run.root_to_rebind {
-            Some(root_id) => bind_existing_root(&mut transaction, root_id, &run.root_path).await?,
-            None => {
+        let root_id = match (&run.root_to_rebind, &run.root_to_refresh) {
+            (Some(root_id), _) => {
+                bind_existing_root(&mut transaction, root_id, &run.root_path).await?
+            }
+            (None, Some(root_id)) => root_id.clone(),
+            (None, None) => {
                 sqlx::query_scalar!(
                     r#"INSERT INTO library_roots (id, path, added_at)
                    VALUES (lower(hex(randomblob(16))), ?, ?)
@@ -351,14 +401,33 @@ impl Operation {
         .await?;
         jobs::complete(&mut transaction, &run.id, history_id, &completed_at).await?;
         staging::clear(&mut transaction, &run.id).await?;
-        scanner::verify_root(Path::new(&report.root_path), run.selected_root.as_ref()).map_err(
-            |error| Error::RebindIncomplete {
-                path: PathBuf::from(&report.root_path),
-                issue: error.to_string(),
-            },
-        )?;
+        scanner::verify_root(Path::new(&report.root_path), run.selected_root.as_ref())
+            .map_err(|error| scan_source_error(run, error))?;
+        if run.root_to_refresh.is_some() {
+            verify_refresh_path(Path::new(&report.root_path))?;
+        }
         transaction.commit().await?;
         Ok(report)
+    }
+}
+
+fn verify_refresh_path(path: &Path) -> Result<()> {
+    if fs::canonicalize(path).as_deref().ok() == Some(path) {
+        Ok(())
+    } else {
+        Err(Error::RootBindingChanged)
+    }
+}
+
+fn scan_source_error(run: &ScanRun, source: io::Error) -> Error {
+    let path = PathBuf::from(&run.root_path);
+    if run.root_to_refresh.is_some() {
+        Error::Io { path, source }
+    } else {
+        Error::RebindIncomplete {
+            path,
+            issue: source.to_string(),
+        }
     }
 }
 
@@ -426,13 +495,21 @@ mod tests {
         };
         let _ownership = try_claim_scan(library.database_path()).unwrap().unwrap();
         let started_at = jobs::now();
-        let id = jobs::start(&operation.pool, &first.root_path, None, None, &started_at)
-            .await
-            .unwrap();
+        let id = jobs::start(
+            &operation.pool,
+            &first.root_path,
+            None,
+            None,
+            None,
+            &started_at,
+        )
+        .await
+        .unwrap();
         let run = ScanRun {
             id: id.clone(),
             root_path: first.root_path,
             root_to_rebind: None,
+            root_to_refresh: None,
             started_at,
             selected_root: None,
         };
@@ -507,7 +584,7 @@ mod tests {
         let root = fs::canonicalize(root).unwrap();
         let root_path = root.to_str().unwrap().to_owned();
         let started_at = jobs::now();
-        let id = jobs::start(&operation.pool, &root_path, None, None, &started_at)
+        let id = jobs::start(&operation.pool, &root_path, None, None, None, &started_at)
             .await
             .unwrap();
         assert_eq!(
@@ -523,6 +600,7 @@ mod tests {
             id,
             root_path,
             root_to_rebind: None,
+            root_to_refresh: None,
             started_at,
             selected_root: None,
         });

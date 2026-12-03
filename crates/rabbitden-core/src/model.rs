@@ -123,6 +123,7 @@ pub struct ScanJob {
     pub id: String,
     pub root_path: String,
     pub rebind_root_id: Option<String>,
+    pub refresh_root_id: Option<String>,
     pub retry_of: Option<String>,
     pub state: ScanJobState,
     pub cancel_requested: bool,

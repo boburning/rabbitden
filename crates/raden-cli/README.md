@@ -23,6 +23,8 @@ The former bootstrap directory is `rabbitden` under the operating system's local
 
 ## Move a library folder
 
+Use `raden refresh-root <root-id>` to rescan a registered folder at its saved location. The command stops if that path points elsewhere.
+
 If a registered folder moves, run `raden library-overview --json` and find its ID in the corresponding `roots` item's `root.id`. Pass that ID and the replacement folder to `rebind`.
 
 ```sh
@@ -34,6 +36,8 @@ RADen scans the replacement and keeps the root ID and the IDs of its existing fi
 ## Scan attempts and saved diagnostics
 
 `raden scan-jobs --json` reads one page of attempts, with 50 per page by default. Pass `nextCursor` to `--cursor` to read older attempts. The first page recovers an abandoned worker after it acquires the workspace lock. `cancel-scan <job-id>` requests cancellation before publication. `retry-scan <job-id>` creates a linked new attempt from the saved folder's beginning. Cancelled or interrupted work leaves the last published inventory intact.
+
+If a rebind changed the location since a refresh attempt, start a new refresh with the registered root ID.
 
 Scan reports contain `jobId`, `issueCount` and file counts, without an embedded issue array. Read retained details explicitly:
 

@@ -11,7 +11,7 @@ const directory = '/fixtures/recovered';
 const backup: WorkspaceBackup = {
   path: archive,
   formatVersion: 1,
-  schemaVersion: 5,
+  schemaVersion: 6,
   createdAt: '2026-12-02T12:00:00Z',
   sourceChannel: 'stable',
   sourcePlatform: 'linux',
@@ -195,6 +195,7 @@ const latestAttempt: ScanJob = {
   id: 'latest-job',
   rootPath: '/fixtures/newer',
   rebindRootId: null,
+  refreshRootId: null,
   retryOf: null,
   state: 'completed',
   cancelRequested: false,

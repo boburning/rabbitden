@@ -1,8 +1,9 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, waitFor, within } from 'storybook/test';
+import { expect, fn, waitFor, within } from 'storybook/test';
 import { onlineManager } from '@tanstack/react-query';
 import { ApplicationScenario } from './ApplicationScenario';
-import { createScanActivityScenario } from './library-scenarios';
+import { createLibraryScenario, createScanActivityScenario } from './library-scenarios';
+import { ApplicationError } from '../lib/errors';
 
 const meta = { title: 'Screens/Library', component: ApplicationScenario } satisfies Meta<
   typeof ApplicationScenario
@@ -58,6 +59,34 @@ export const PageRetryPreservesFocus: Story = {
     await expect(await canvas.findByRole('table')).toBeVisible();
     await expect(canvas.getByRole('region', { name: 'Library results' })).toHaveFocus();
     await expect(canvas.queryByRole('alert')).not.toBeInTheDocument();
+  },
+};
+
+const rejectRedirectedRoot = fn(async (_rootId: string) => {
+  throw new ApplicationError({
+    code: 'root_binding_changed',
+    message:
+      'The saved folder location changed. Review its current location before scanning again.',
+  });
+});
+
+export const RedirectedFolderKeepsItsInventory: Story = {
+  args: {
+    scenario: 'offline',
+    client: { ...createLibraryScenario('offline'), refreshRoot: rejectRedirectedRoot },
+  },
+  play: async ({ canvas, userEvent }) => {
+    const [rescan] = await canvas.findAllByRole('button', { name: 'Rescan' });
+    if (!rescan) throw new Error('The registered fixture folder is missing');
+    await waitFor(() => expect(rescan).toBeEnabled());
+    rescan.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByRole('alert')).toHaveTextContent(
+      'The saved folder location changed.',
+    );
+    await expect(rejectRedirectedRoot).toHaveBeenCalledWith('handheld');
+    await expect(rescan).toHaveFocus();
+    await expect(canvas.getByText('Moonlit Meadow.gbc')).toBeVisible();
   },
 };
 

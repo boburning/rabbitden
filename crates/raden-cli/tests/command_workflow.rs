@@ -81,6 +81,87 @@ fn cli_json_scans_and_reads_the_same_database_without_network() {
 }
 
 #[test]
+fn refresh_uses_the_registered_root_and_refuses_an_obsolete_retry_binding() {
+    use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
+
+    let temp = TempDir::new().unwrap();
+    let data = temp.path().join("work");
+    let games = temp.path().join("registered");
+    let moved = temp.path().join("moved");
+    let run = |args: &[&str], expected| {
+        let output = Command::new(env!("CARGO_BIN_EXE_raden"))
+            .arg("--data-dir")
+            .arg(&data)
+            .arg("--json")
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(expected), "{output:?}");
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    fs::create_dir(&games).unwrap();
+    fs::write(games.join("fixture.bin"), b"base").unwrap();
+    let first = run(&["scan", games.to_str().unwrap()], 0);
+    let root = first["rootId"].as_str().unwrap();
+    let original = run(&["library"], 0);
+
+    fs::write(games.join("fixture.bin"), b"next").unwrap();
+    let refreshed = run(&["refresh-root", root], 0);
+    assert_eq!(refreshed["rootId"], root);
+    assert_eq!(refreshed["filesUpdated"], 1);
+    let history = run(&["scan-jobs"], 0);
+    assert_eq!(history["jobs"][0]["refreshRootId"], root);
+    let published = run(&["library"], 0);
+    assert_eq!(published["entries"][0]["id"], original["entries"][0]["id"]);
+
+    let database = data.join("library.sqlite3");
+    tokio::runtime::Runtime::new().unwrap().block_on(async {
+        let mut connection = SqliteConnection::connect_with(
+            &SqliteConnectOptions::new().filename(database),
+        )
+        .await
+        .unwrap();
+        let staged = sqlx::query(
+            "INSERT INTO scan_jobs (id, root_path, refresh_root_id, state, started_at, updated_at)
+             SELECT 'fixture-interrupted-refresh', root_path, refresh_root_id, 'interrupted', started_at, updated_at
+             FROM scan_jobs WHERE id = ?",
+        )
+        .bind(refreshed["jobId"].as_str().unwrap())
+        .execute(&mut connection)
+        .await
+        .unwrap();
+        assert_eq!(staged.rows_affected(), 1);
+        connection.close().await.unwrap();
+    });
+
+    fs::rename(&games, &moved).unwrap();
+    #[cfg(unix)]
+    {
+        let other = temp.path().join("other");
+        fs::create_dir(&other).unwrap();
+        fs::write(other.join("other.bin"), b"unrelated").unwrap();
+        std::os::unix::fs::symlink(&other, &games).unwrap();
+        let refused = run(&["refresh-root", root], 1);
+        assert_eq!(refused["error"]["code"], "root_binding_changed");
+        assert_eq!(run(&["library"], 0), published);
+        fs::remove_file(&games).unwrap();
+    }
+    assert_eq!(
+        run(&["rebind", root, moved.to_str().unwrap()], 0)["rootId"],
+        root
+    );
+    fs::create_dir(&games).unwrap();
+    fs::write(games.join("new.bin"), b"unrelated").unwrap();
+    let rebound = run(&["library"], 0);
+    let refused = run(&["retry-scan", "fixture-interrupted-refresh"], 1);
+    assert_eq!(refused["error"]["code"], "root_binding_changed");
+    assert_eq!(run(&["library"], 0), rebound);
+    assert_eq!(run(&["refresh-root", root], 0)["rootId"], root);
+    assert_eq!(fs::read(moved.join("fixture.bin")).unwrap(), b"next");
+    assert_eq!(fs::read(games.join("new.bin")).unwrap(), b"unrelated");
+}
+
+#[test]
 fn workspace_backup_has_a_verified_receipt_and_keeps_existing_files() {
     let temp = TempDir::new().unwrap();
     let data = temp.path().join("work");

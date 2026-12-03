@@ -122,6 +122,11 @@ export function createLibraryScenario(scenario: LibraryScenario): ApplicationCli
     },
     readCapabilities: async () => ({ ...fixtureCapabilities }),
     selectFolder: async () => snapshot.roots[0]?.path ?? null,
+    refreshRoot: async (rootId) => {
+      const root = snapshot.roots.find(({ id }) => id === rootId);
+      if (!root) throw new Error('Unexpected fixture root');
+      return fixture.scanFolder(root.path);
+    },
     scanFolder: async () => {
       if (scenario === 'scan-read-error') {
         scanFailed = true;
@@ -165,11 +170,12 @@ function scanRecoveryFixture(
   const jobs: ScanJob[] = [];
   const listeners = new Set<(update: ScanUpdate | null) => void>();
   let rejectActiveScan: ((reason: Error) => void) | undefined;
-  function runningJob(rootPath: string): ScanJob {
+  function runningJob(rootPath: string, refreshRootId: string | null = null): ScanJob {
     return {
       id: 'fixture-scan',
       rootPath,
       rebindRootId: null,
+      refreshRootId,
       retryOf: null,
       state: 'running',
       cancelRequested: false,
@@ -189,6 +195,18 @@ function scanRecoveryFixture(
         filesExamined: job.filesExamined,
       });
     }
+  }
+  function scanFolder(path: string, refreshRootId: string | null = null): Promise<ScanReport> {
+    return new Promise((_, reject) => {
+      if (jobs.length > 0 || path !== report.rootPath) {
+        reject(new Error('Unexpected fixture scan'));
+        return;
+      }
+      rejectActiveScan = reject;
+      const job = runningJob(path, refreshRootId);
+      jobs.unshift(job);
+      announce(job);
+    });
   }
   return {
     ...fixture,
@@ -221,17 +239,12 @@ function scanRecoveryFixture(
       listeners.add(handler);
       return () => listeners.delete(handler);
     },
-    scanFolder: (path) =>
-      new Promise((_, reject) => {
-        if (jobs.length > 0 || path !== report.rootPath) {
-          reject(new Error('Unexpected fixture scan'));
-          return;
-        }
-        rejectActiveScan = reject;
-        const job = runningJob(path);
-        jobs.unshift(job);
-        announce(job);
-      }),
+    scanFolder,
+    refreshRoot: async (rootId: string) => {
+      const root = snapshot.roots.find(({ id }) => id === rootId);
+      if (!root) throw new Error('Unexpected fixture root');
+      return scanFolder(root.path, rootId);
+    },
     cancelScan: async (jobId) => {
       const job = jobs[0];
       if (!job || job.id !== jobId || job.state !== 'running' || !rejectActiveScan) {

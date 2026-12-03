@@ -238,7 +238,10 @@ describe('local application operations', () => {
       const picker = new MutationObserver(cache, selectFolderMutationOptions(client));
       const root = await picker.mutate();
       if (!root) throw new Error('The fixture must supply its synthetic folder.');
-      const report = await scanner.mutate(root, { onSuccess: onScanSuccess });
+      const report = await scanner.mutate(
+        { kind: 'path', rootPath: root },
+        { onSuccess: onScanSuccess },
+      );
       expect(report.complete).toBe(true);
       expect(onScanSuccess).toHaveReturnedWith(expect.objectContaining({ lastScan: report }));
     } finally {
@@ -265,7 +268,7 @@ describe('local application operations', () => {
     try {
       await cache.fetchQuery(libraryOverviewQueryOptions(client));
       const scanner = new MutationObserver(cache, scanMutationOptions(client, cache));
-      await expect(scanner.mutate(partial.rootPath)).rejects.toThrow(
+      await expect(scanner.mutate({ kind: 'path', rootPath: partial.rootPath })).rejects.toThrow(
         'Scan interrupted after evidence was saved.',
       );
       expect(cache.getQueryData(applicationKeys.overview(client.id))).toEqual(

@@ -11,6 +11,7 @@ export const commands = {
 	getLibraryOverview: (options?: InvokeOptions) => typedError<LibraryOverview_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_library_overview", undefined, options)),
 	getLibraryPage: (request: LibraryPageRequest_Deserialize, options?: InvokeOptions) => typedError<LibraryPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_library_page", { request }, options)),
 	scanLibrary: (rootPath: string, options?: InvokeOptions) => typedError<ScanReport, CommandError_Serialize>(__TAURI_INVOKE("scan_library", { rootPath }, options)),
+	refreshRoot: (rootId: string, options?: InvokeOptions) => typedError<ScanReport, CommandError_Serialize>(__TAURI_INVOKE("refresh_root", { rootId }, options)),
 	getScanActivity: (options?: InvokeOptions) => typedError<ScanActivity_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_scan_activity", undefined, options)),
 	getScanJobPage: (request: ScanJobPageRequest_Deserialize, options?: InvokeOptions) => typedError<ScanJobPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_scan_job_page", { request }, options)),
 	getScanIssues: (request: ScanIssuePageRequest_Deserialize, options?: InvokeOptions) => typedError<ScanIssuePage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_scan_issues", { request }, options)),
@@ -49,7 +50,7 @@ export type CommandError_Serialize = { kind: "application"; code: ErrorCode; mes
 export type Compatibility = "not_checked";
 
 /**  Stable machine-readable application failures shared by CLI and native IPC. */
-export type ErrorCode = "data_directory_unavailable" | "invalid_root" | "root_not_found" | "root_path_in_use" | "rebind_incomplete" | "unsupported_path" | "filesystem_error" | "database_error" | "migration_error" | "invalid_stored_data" | "invalid_library_page" | "invalid_scan_job_page" | "invalid_scan_issue_page" | "library_changed" | "backup_destination_in_use" | "invalid_workspace_backup" | "workspace_is_backup" | "workspace_restore_unavailable" | "workspace_restore_changed" | "diagnostic_preview_changed" | "diagnostic_destination_in_use" | "scan_in_progress" | "scan_cancelled" | "scan_job_not_found" | "scan_job_not_retryable" | "scan_task_error";
+export type ErrorCode = "data_directory_unavailable" | "invalid_root" | "root_not_found" | "root_binding_changed" | "root_path_in_use" | "rebind_incomplete" | "unsupported_path" | "filesystem_error" | "database_error" | "migration_error" | "invalid_stored_data" | "invalid_library_page" | "invalid_scan_job_page" | "invalid_scan_issue_page" | "library_changed" | "backup_destination_in_use" | "invalid_workspace_backup" | "workspace_is_backup" | "workspace_restore_unavailable" | "workspace_restore_changed" | "diagnostic_preview_changed" | "diagnostic_destination_in_use" | "scan_in_progress" | "scan_cancelled" | "scan_job_not_found" | "scan_job_not_retryable" | "scan_task_error";
 
 /**  Counts describe the last published inventory, before search filters. */
 export type LibraryCounts = {
@@ -254,6 +255,7 @@ export type ScanJob_Deserialize = {
 	id: string,
 	rootPath: string,
 	rebindRootId?: string | null,
+	refreshRootId?: string | null,
 	retryOf?: string | null,
 	state: ScanJobState,
 	cancelRequested: boolean,
@@ -267,6 +269,7 @@ export type ScanJob_Serialize = {
 	id: string,
 	rootPath: string,
 	rebindRootId: string | null,
+	refreshRootId: string | null,
 	retryOf: string | null,
 	state: ScanJobState,
 	cancelRequested: boolean,

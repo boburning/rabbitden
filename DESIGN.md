@@ -99,6 +99,7 @@ The navigation exposes Library, Recovery, and one roadmap page. Root folders com
 
 - Choosing a folder uses the native picker. The progress indicator has an unknown total and shows the number of files examined when the core reports it. Cancel and Retry stay beside the scan status. A retry starts from the saved folder after cancellation or interruption.
 - A failed operation retains the current snapshot and offers reloading. Partial scan results expose issues and preserve the distinction between successful and incomplete work.
+- Rescan uses the selected saved folder. If its recorded location redirects elsewhere, the alert describes the change and keyboard focus stays on Rescan.
 - File buttons open an inline detail pane. At compact widths the pane follows the list and receives focus/scroll so the result is findable.
 - Search and availability filters update the displayed scope. Folder counts describe the selected folder; search-result counts describe the filtered rows.
 - Copy actions report success or provide a manual selection fallback. Source files are never modified by these controls.

@@ -128,9 +128,12 @@ fn registered_commands_scan_and_read_through_the_tauri_boundary() {
     )
     .expect_err("bounded diagnostic request");
     assert_eq!(invalid_page["code"], "invalid_scan_issue_page");
-    let later =
-        invoke(&window, "scan_library", json!({"rootPath": root})).expect("another publication");
+    let later = invoke(&window, "refresh_root", json!({"rootId": report["rootId"]}))
+        .expect("refresh the registered root");
     assert_eq!(later["filesAdded"], 0);
+    assert_eq!(later["rootId"], report["rootId"]);
+    let activity = invoke(&window, "get_scan_activity", json!({})).expect("refresh activity");
+    assert_eq!(activity["latest"]["refreshRootId"], report["rootId"]);
     let current = invoke(&window, "get_library_overview", json!({})).expect("current overview");
     assert_ne!(current["revision"], overview["revision"]);
     assert_eq!(current["lastScan"], later);

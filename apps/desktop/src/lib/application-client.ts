@@ -24,6 +24,7 @@ import {
   getScanIssues,
   getScanJobPage,
   isDesktop,
+  refreshRoot,
   retryScan,
   scanLibrary,
   watchScanUpdates,
@@ -45,6 +46,7 @@ export interface ApplicationClient {
   readCapabilities(): Promise<Capabilities>;
   selectFolder(): Promise<string | null>;
   scanFolder(rootPath: string): Promise<ScanReport>;
+  refreshRoot(rootId: string): Promise<ScanReport>;
   readScanActivity(): Promise<ScanActivity>;
   readScanJobPage(request: ScanJobPageRequest): Promise<ScanJobPage>;
   cancelScan(jobId: string): Promise<ScanJob>;
@@ -63,6 +65,7 @@ const nativeClient: ApplicationClient = {
   readCapabilities: getCapabilities,
   selectFolder: chooseFolder,
   scanFolder: scanLibrary,
+  refreshRoot,
   readScanActivity: getScanActivity,
   readScanJobPage: getScanJobPage,
   cancelScan,
@@ -101,6 +104,9 @@ export function createFixtureClient(
     },
     scanFolder: async () => {
       throw new Error('Scanning requires the desktop application. Preview files are synthetic.');
+    },
+    refreshRoot: async () => {
+      throw new Error('Rescanning requires the desktop application. Preview files are synthetic.');
     },
     readScanActivity: async () => ({ latest: null, lastCompletedAt: null }),
     readScanJobPage: async () => ({ jobs: [], nextCursor: null }),

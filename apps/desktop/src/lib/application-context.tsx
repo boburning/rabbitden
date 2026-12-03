@@ -1,10 +1,10 @@
 import { createContext, useContext, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
-import type { ScanJob, ScanReport } from '@rabbitden/contracts';
+import type { LibraryRoot, ScanJob, ScanReport } from '@rabbitden/contracts';
 import type { ApplicationClient } from './application-client';
 import { samplePreviewClient } from './application-client';
 import { useApplicationClient } from './client-context';
-import { useLibraryData } from './library-queries';
+import { type ScanRequest, useLibraryData } from './library-queries';
 import { errorMessage } from './errors';
 
 interface ApplicationContextValue {
@@ -13,7 +13,7 @@ interface ApplicationContextValue {
   visibleError: string | null;
   scanReport: ScanReport | null;
   addFolder: () => void;
-  scanFolder: (path: string) => void;
+  refreshRoot: (root: LibraryRoot) => void;
   cancelScan: (jobId: string) => void;
   retryScan: (job: Pick<ScanJob, 'id' | 'rootPath'>) => void;
   refresh: () => Promise<void>;
@@ -55,10 +55,10 @@ export function useApplicationController(): ApplicationContextValue {
     setDismissedScan(null);
   }
 
-  function scanFolder(path: string) {
+  function scanLocation(request: ScanRequest) {
     if (!canScan || busy) return;
     resetScanFeedback();
-    data.scan.mutate(path, {
+    data.scan.mutate(request, {
       onSuccess: (report) => {
         // The mutation's onSettled refresh finishes before this navigation callback.
         void navigate({ to: '/library', search: { folder: report.rootId } });
@@ -66,12 +66,16 @@ export function useApplicationController(): ApplicationContextValue {
     });
   }
 
+  function refreshRoot(root: LibraryRoot) {
+    scanLocation({ kind: 'root', rootId: root.id, rootPath: root.path });
+  }
+
   function addFolder() {
     if (!canScan || busy) return;
     setDismissedError(null);
     data.picker.mutate(undefined, {
       onSuccess: (path) => {
-        if (path) scanFolder(path);
+        if (path) scanLocation({ kind: 'path', rootPath: path });
       },
     });
   }
@@ -110,7 +114,7 @@ export function useApplicationController(): ApplicationContextValue {
     visibleError: currentError === dismissedError ? null : currentError,
     scanReport: !busyRoot && scanKey !== dismissedScan ? overview.lastScan : null,
     addFolder,
-    scanFolder,
+    refreshRoot,
     cancelScan,
     retryScan,
     refresh,

@@ -10,6 +10,7 @@ pub enum ErrorCode {
     DataDirectoryUnavailable,
     InvalidRoot,
     RootNotFound,
+    RootBindingChanged,
     RootPathInUse,
     RebindIncomplete,
     UnsupportedPath,
@@ -41,6 +42,7 @@ impl std::fmt::Display for ErrorCode {
             Self::DataDirectoryUnavailable => "data_directory_unavailable",
             Self::InvalidRoot => "invalid_root",
             Self::RootNotFound => "root_not_found",
+            Self::RootBindingChanged => "root_binding_changed",
             Self::RootPathInUse => "root_path_in_use",
             Self::RebindIncomplete => "rebind_incomplete",
             Self::UnsupportedPath => "unsupported_path",
@@ -76,6 +78,10 @@ pub enum Error {
     InvalidRoot(PathBuf),
     #[error("The library does not contain root {0}")]
     RootNotFound(String),
+    #[error(
+        "The saved folder location changed. Review its current location before scanning again."
+    )]
+    RootBindingChanged,
     #[error("Another library root already uses {0}")]
     RootPathInUse(PathBuf),
     #[error("Could not read the entire replacement folder {path}. First issue: {issue}")]
@@ -145,6 +151,7 @@ impl Error {
             Self::DataDirectoryUnavailable => ErrorCode::DataDirectoryUnavailable,
             Self::InvalidRoot(_) => ErrorCode::InvalidRoot,
             Self::RootNotFound(_) => ErrorCode::RootNotFound,
+            Self::RootBindingChanged => ErrorCode::RootBindingChanged,
             Self::RootPathInUse(_) => ErrorCode::RootPathInUse,
             Self::RebindIncomplete { .. } => ErrorCode::RebindIncomplete,
             Self::UnsupportedPath(_) => ErrorCode::UnsupportedPath,

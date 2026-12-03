@@ -96,6 +96,8 @@ impl From<AvailabilityArgument> for Availability {
 enum Command {
     /// Read and fingerprint every regular file below a directory. Sources stay untouched.
     Scan { path: PathBuf },
+    /// Rescan a registered library folder under its existing root ID.
+    RefreshRoot { root_id: String },
     /// Rebind a library root to its new folder and scan it under the same root ID.
     Rebind { root_id: String, path: PathBuf },
     /// Read one page of scan attempts, newest first.
@@ -350,6 +352,9 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
     match args.command {
         Command::BackupWorkspace { .. } => unreachable!("backup reads an existing workspace"),
         Command::Scan { path } => scan_output(library.scan(path).await?, args.json),
+        Command::RefreshRoot { root_id } => {
+            scan_output(library.refresh_root(&root_id).await?, args.json)
+        }
         Command::Rebind { root_id, path } => {
             scan_output(library.rebind_root(&root_id, path).await?, args.json)
         }
