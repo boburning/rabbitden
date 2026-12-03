@@ -23,11 +23,12 @@ pub enum CartridgeHashError {
 
 #[allow(
     unsafe_code,
-    reason = "Two cartridge entry points into the pinned C hash library"
+    reason = "Cartridge entry points into the pinned C hash library"
 )]
 unsafe extern "C" {
     fn rabbitden_hash_nes(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_game_boy(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
+    fn rabbitden_hash_game_boy_color(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
 }
 
 /// Calculate the official hash for a conventional iNES image.
@@ -58,13 +59,30 @@ pub fn hash_ines(image: &[u8]) -> Result<String, CartridgeHashError> {
 
 /// Hash a Game Boy image after checking its header checksum, CGB flag, and declared ROM length.
 pub fn hash_game_boy(image: &[u8]) -> Result<String, CartridgeHashError> {
+    validate_game_boy_image(image, false)?;
+    hash_cartridge(image, rabbitden_hash_game_boy)
+}
+
+/// Hash a dual-mode or Game Boy Color-only image with the Game Boy Color system.
+pub fn hash_game_boy_color(image: &[u8]) -> Result<String, CartridgeHashError> {
+    validate_game_boy_image(image, true)?;
+    hash_cartridge(image, rabbitden_hash_game_boy_color)
+}
+
+fn validate_game_boy_image(image: &[u8], color: bool) -> Result<(), CartridgeHashError> {
     let Some(header) = image.get(0x134..=0x14d) else {
         return Err(CartridgeHashError::UnsupportedFormat);
     };
     let checksum = header[..25]
         .iter()
         .fold(0_u8, |sum, &byte| sum.wrapping_sub(byte).wrapping_sub(1));
-    if header[25] != checksum || image[0x143] & 0x80 != 0 || image[0x148] > 8 {
+    let color_flag = image[0x143];
+    let supports_system = if color {
+        matches!(color_flag, 0x80 | 0xc0)
+    } else {
+        color_flag & 0x80 == 0
+    };
+    if header[25] != checksum || !supports_system || image[0x148] > 8 {
         return Err(CartridgeHashError::UnsupportedFormat);
     }
     let expected = GAME_BOY_BASE_BYTES << image[0x148];
@@ -74,7 +92,7 @@ pub fn hash_game_boy(image: &[u8]) -> Result<String, CartridgeHashError> {
     if image.len() > expected {
         return Err(CartridgeHashError::UnsupportedFormat);
     }
-    hash_cartridge(image, rabbitden_hash_game_boy)
+    Ok(())
 }
 
 #[allow(

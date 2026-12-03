@@ -81,6 +81,7 @@ fn gzip_image(bytes: &[u8], max_bytes: usize) -> Option<Vec<u8>> {
 fn candidate(name: &str, cartridge: DesktopCartridge) -> bool {
     let extension = match cartridge {
         DesktopCartridge::GameBoy => "gb",
+        DesktopCartridge::GameBoyColor => "gbc",
         DesktopCartridge::Nes => "nes",
     };
     Path::new(name)
@@ -387,6 +388,9 @@ mod tests {
         let mut gb = vec![0; 32_768];
         gb[0x14d] = 0xe7;
         gb[32_767] = 0x37;
+        let mut gbc = gb.clone();
+        gbc[0x143] = 0xc0;
+        gbc[0x14d] = 0x27;
         let mut nes = vec![0; 16 + 16_384];
         nes[..4].copy_from_slice(b"NES\x1a");
         nes[4] = 1;
@@ -396,6 +400,12 @@ mod tests {
                 "nested/fixture.GB",
                 gb,
                 "8145426a211b5f84e9ee23fe2daade70",
+            ),
+            (
+                6,
+                "nested/fixture.GBC",
+                gbc,
+                "ed9d4652370e70128c513e52754c7df1",
             ),
             (
                 7,
