@@ -24,7 +24,10 @@ pub use channel::{Channel, ChannelDirectories, LibraryLocation};
 pub use diagnostics::{DiagnosticPreview, DiagnosticSelection};
 pub use error::{Error, ErrorCode, Result};
 pub use model::*;
-pub use restore::{WorkspaceRestoreTarget, preview_workspace_restore, restore_workspace_backup};
+pub use restore::{
+    WorkspaceRestoreTarget, backup_restore_destination, preview_workspace_restore,
+    restore_workspace_backup,
+};
 pub use store::Library;
 
 /// Capabilities reflect implemented adapters, not the prototype's feature list.

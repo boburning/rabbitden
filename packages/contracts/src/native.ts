@@ -18,6 +18,7 @@ export const commands = {
 	cancelScan: (jobId: string, options?: InvokeOptions) => typedError<ScanJob_Serialize, CommandError_Serialize>(__TAURI_INVOKE("cancel_scan", { jobId }, options)),
 	retryScan: (jobId: string, options?: InvokeOptions) => typedError<ScanReport, CommandError_Serialize>(__TAURI_INVOKE("retry_scan", { jobId }, options)),
 	createWorkspaceBackup: (destination: string, options?: InvokeOptions) => typedError<WorkspaceBackup_Serialize, CommandError_Serialize>(__TAURI_INVOKE("create_workspace_backup", { destination }, options)),
+	createRestoreDestinationBackup: (destination: RestoreDestination, reviewedDatabasePath: string, output: string, options?: InvokeOptions) => typedError<WorkspaceBackup_Serialize, CommandError_Serialize>(__TAURI_INVOKE("create_restore_destination_backup", { destination, reviewedDatabasePath, output }, options)),
 	previewRestore: (backupPath: string, destination: RestoreDestination, options?: InvokeOptions) => typedError<WorkspaceRestorePlan_Serialize, CommandError_Serialize>(__TAURI_INVOKE("preview_restore", { backupPath, destination }, options)),
 	restoreWorkspace: (backupPath: string, destination: RestoreDestination, fingerprint: string, options?: InvokeOptions) => typedError<WorkspaceRestorePlan_Serialize, CommandError_Serialize>(__TAURI_INVOKE("restore_workspace", { backupPath, destination, fingerprint }, options)),
 	getCapabilities: (options?: InvokeOptions) => __TAURI_INVOKE<Capabilities>("get_capabilities", undefined, options),

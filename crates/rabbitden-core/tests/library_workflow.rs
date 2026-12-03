@@ -1,5 +1,6 @@
 use rabbitden_core::{
-    Availability, Compatibility, ErrorCode, Library, fingerprint::fingerprint_reader,
+    Availability, Compatibility, ErrorCode, Library, WorkspaceRestoreTarget,
+    backup_restore_destination, fingerprint::fingerprint_reader, inspect_workspace_backup,
     storage::DocumentTree,
 };
 use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
@@ -18,6 +19,40 @@ async fn setup() -> (TempDir, std::path::PathBuf, Library) {
         .await
         .unwrap();
     (temp, games, library)
+}
+
+#[tokio::test]
+async fn destination_backup_requires_the_reviewed_occupied_path() {
+    let (temp, folder, library) = setup().await;
+    let source = folder.join("source.bin");
+    fs::write(&source, b"fixture").unwrap();
+    library.scan(&folder).await.unwrap();
+    let database = library.database_path();
+    let destination = WorkspaceRestoreTarget::Directory(database.parent().unwrap());
+    let output = temp.path().join("destination-backup.sqlite3");
+
+    let moved_path = temp.path().join("other.sqlite3");
+    let error = backup_restore_destination(destination, moved_path.to_str().unwrap(), &output)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code(), ErrorCode::WorkspaceRestoreChanged);
+    assert!(!output.exists());
+
+    let reviewed = database.to_str().unwrap();
+    let receipt = backup_restore_destination(destination, reviewed, &output)
+        .await
+        .unwrap();
+    assert_eq!((receipt.roots, receipt.files), (1, 1));
+    assert_eq!(receipt.source_channel, None);
+    assert_eq!(inspect_workspace_backup(&output).await.unwrap().files, 1);
+    let bytes = fs::read(&output).unwrap();
+    let error = backup_restore_destination(destination, reviewed, &output)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code(), ErrorCode::BackupDestinationInUse);
+    assert_eq!(fs::read(&output).unwrap(), bytes);
+    assert_eq!(fs::read(&source).unwrap(), b"fixture");
+    assert_eq!(library.snapshot().await.unwrap().entries.len(), 1);
 }
 
 #[tokio::test]

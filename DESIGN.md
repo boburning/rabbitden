@@ -103,7 +103,7 @@ The navigation exposes Library, Recovery, and one roadmap page. Root folders com
 - File buttons open an inline detail pane. At compact widths the pane follows the list and receives focus/scroll so the result is findable.
 - Search and availability filters update the displayed scope. Folder counts describe the selected folder; search-result counts describe the filtered rows.
 - Copy actions report success or provide a manual selection fallback. Source files are never modified by these controls.
-- Workspace Recovery uses native file and folder pickers. Its inline review shows the backup contents, destination, and any conflict before enabling restore. An occupied workspace with a readable current schema shows a compact comparison of its folder and file inventory. Changes to the selected destination clear the comparison. Scan history uses a disclosure with newest-first pages and inline actions to retry eligible attempts.
+- Workspace Recovery uses native file and folder pickers. Its inline review shows the backup contents, destination, and any conflict before enabling restore. An occupied workspace with a readable current schema shows a compact inventory comparison and offers to save a backup of that destination. Changes to the selected destination clear the comparison and its backup feedback. Scan history uses a disclosure with newest-first pages and inline actions to retry eligible attempts.
 - The compact navigation drawer closes on Escape, traps focus while open, and restores focus afterward. Its close and scrim controls are labeled.
 
 ## Responsive behavior

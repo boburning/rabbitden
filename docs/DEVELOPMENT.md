@@ -181,6 +181,8 @@ If the selected destination is occupied and its workspace uses the current schem
 
 Set `RABBITDEN_NATIVE_RESTORE_CAPTURES` to a local directory to capture the occupied restore review at desktop and compact widths during the Linux native smoke test.
 
+When an occupied restore review shows an inventory comparison, **Back up destination** saves the current contents of that workspace through the standard backup operation. Choose a new backup filename in the save dialog. The preview still offers restoration to an unused destination. In RADen, use `backup-workspace` with the occupied workspace's explicit directory or channel.
+
 ### Opening a workspace during an upgrade
 
 RADen and the desktop read the existing SQLite schema before they open the database for migrations. Both use the shared core. The core can upgrade a database with a complete sequence of known migrations. It rejects unknown versions, missing or altered migration records, and unexpected tables or indexes. On refusal, it keeps the committed database and its journal mode. SQLite can create bookkeeping files beside a workspace that already uses a write-ahead log (WAL).

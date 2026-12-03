@@ -109,19 +109,32 @@ function RestoreWorkspace({ client }: { client: RecoveryClient }) {
       fingerprint: string;
     }) => client.restore(request.archive, request.destination, request.fingerprint),
   });
+  const destinationBackup = useMutation({
+    networkMode: 'always',
+    mutationFn: async (request: { destination: RestoreDestination; databasePath: string }) => {
+      const path = await client.selectDestinationOutput();
+      return path
+        ? client.backupDestination(request.destination, request.databasePath, path)
+        : null;
+    },
+  });
   const resetReview = () => {
     preview.reset();
     restore.reset();
+    destinationBackup.reset();
   };
   const picker = useMutation({
     networkMode: 'always',
     mutationFn: (kind: 'archive' | 'directory') =>
       kind === 'archive' ? client.selectArchive() : client.selectDirectory(),
   });
-  const busy = picker.isPending || preview.isPending || restore.isPending;
+  const busy =
+    picker.isPending || preview.isPending || restore.isPending || destinationBackup.isPending;
   const result = restore.isError ? undefined : (restore.data ?? preview.data);
+  const canBackUpDestination =
+    result?.status === 'destination_in_use' && !!result.inventoryComparison;
   const fingerprint = result?.status === 'ready' ? result.fingerprint : null;
-  const failure = picker.error ?? restore.error ?? preview.error;
+  const failure = picker.error ?? restore.error ?? preview.error ?? destinationBackup.error;
 
   function choose(kind: 'archive' | 'directory') {
     if (busy) return;
@@ -139,7 +152,14 @@ function RestoreWorkspace({ client }: { client: RecoveryClient }) {
     if (busy || !archive || !destination) return;
     picker.reset();
     restore.reset();
+    destinationBackup.reset();
     preview.mutate({ archive, destination });
+  }
+
+  function backUpDestination() {
+    if (busy || !destination || !result || !canBackUpDestination) return;
+    picker.reset();
+    destinationBackup.mutate({ destination, databasePath: result.databasePath });
   }
 
   function apply() {
@@ -201,12 +221,21 @@ function RestoreWorkspace({ client }: { client: RecoveryClient }) {
       <div className="recovery-feedback" role="status">
         {failure ? (
           <p className="recovery-error">{errorMessage(failure)}</p>
+        ) : destinationBackup.data ? (
+          <p>
+            Destination backup saved to <code>{destinationBackup.data.path}</code>
+          </p>
         ) : result ? (
           <p>{restoreStatus[result.status]}</p>
         ) : null}
       </div>
       {result && <RestoreDetails id={details} plan={result} />}
       <div className="workspace-recovery-actions">
+        {canBackUpDestination && (
+          <Button variant="secondary" aria-disabled={busy} onClick={backUpDestination}>
+            {destinationBackup.isPending ? 'Saving destination backup…' : 'Back up destination'}
+          </Button>
+        )}
         <Button
           disabled={!preview.data}
           aria-disabled={busy || fingerprint === null}

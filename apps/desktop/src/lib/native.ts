@@ -107,10 +107,20 @@ export async function chooseFolder(title = 'Add a folder to RAbbitDen'): Promise
 export const workspaceRecovery = {
   selectOutput: () =>
     save({ title: 'Save workspace backup', defaultPath: 'rabbitden-backup.sqlite3' }),
+  selectDestinationOutput: () =>
+    save({ title: 'Save destination backup', defaultPath: 'rabbitden-destination-backup.sqlite3' }),
   selectArchive: () =>
     open({ title: 'Choose workspace backup', multiple: false, directory: false }),
   selectDirectory: () => chooseFolder('Choose a restore folder'),
   backup: async (path: string) => unwrapCommand(await commands.createWorkspaceBackup(path)),
+  backupDestination: async (
+    destination: RestoreDestination,
+    reviewedDatabasePath: string,
+    output: string,
+  ) =>
+    unwrapCommand(
+      await commands.createRestoreDestinationBackup(destination, reviewedDatabasePath, output),
+    ),
   preview: async (archive: string, destination: RestoreDestination) =>
     unwrapCommand(await commands.previewRestore(archive, destination)),
   restore: async (archive: string, destination: RestoreDestination, fingerprint: string) =>
