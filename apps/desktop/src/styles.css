@@ -613,11 +613,34 @@ button {
 .recovery-comparison td {
   font-variant-numeric: tabular-nums;
 }
-.scan-history > summary {
+.scan-history > summary,
+.portable-transfer > summary {
   width: fit-content;
   cursor: pointer;
   font-size: 18px;
   font-weight: 600;
+}
+.portable-hint {
+  margin-block-start: 5px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.portable-binding {
+  min-inline-size: 0;
+  border: 0;
+  padding: 0;
+}
+.portable-binding legend {
+  margin-block-end: 8px;
+  font-weight: 600;
+}
+.portable-paths > summary {
+  width: fit-content;
+  cursor: pointer;
+}
+.portable-paths ul {
+  margin-block: 8px;
+  padding-inline-start: 1.35em;
 }
 .scan-history-feedback,
 .scan-history-list p {

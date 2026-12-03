@@ -149,12 +149,18 @@ enum Command {
         /// Continue from the ID printed by the preceding page.
         #[arg(long)]
         after: Option<String>,
+        /// Require the export to match a previously reviewed fingerprint.
+        #[arg(long)]
+        fingerprint: Option<String>,
     },
     /// Bind a folder from a portable export to a local directory before scanning.
     BindLibraryRoot {
         export: PathBuf,
         root_id: String,
         directory: PathBuf,
+        /// Require the export to match a previously reviewed fingerprint.
+        #[arg(long)]
+        fingerprint: Option<String>,
     },
     /// Preview restoring a backup into an unused workspace.
     PreviewRestore {
@@ -311,15 +317,21 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Command::InspectBackup { path } => {
             return backup_output(&inspect_workspace_backup(path).await?, args.json);
         }
-        Command::InspectLibraryExport { path, root, after } => {
+        Command::InspectLibraryExport {
+            path,
+            root,
+            after,
+            fingerprint,
+        } => {
             if let Some(root) = root {
                 return portable_copies_output(
-                    &inspect_portable_copies(path, root, after.as_deref()).await?,
+                    &inspect_portable_copies(path, root, after.as_deref(), fingerprint.as_deref())
+                        .await?,
                     args.json,
                 );
             }
             return portable_output(
-                &inspect_portable_library(path, after.as_deref()).await?,
+                &inspect_portable_library(path, after.as_deref(), fingerprint.as_deref()).await?,
                 args.json,
             );
         }
@@ -500,9 +512,10 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             export,
             root_id,
             directory,
+            fingerprint,
         } => {
             let binding = library
-                .bind_portable_root(export, &root_id, directory)
+                .bind_portable_root(export, &root_id, directory, fingerprint.as_deref())
                 .await?;
             if args.json {
                 emit_json(&binding)?;
@@ -670,6 +683,7 @@ fn portable_output(transfer: &PortableLibrary, json: bool) -> rabbitden_core::Re
             "Portable library format {} · {} desktop folders · {} copy anchors",
             transfer.format_version, transfer.root_count, transfer.copy_count
         );
+        println!("Review fingerprint: {}", transfer.fingerprint);
         for root in &transfer.roots {
             println!("{} · {} copy anchors", root.id, root.copy_count);
         }

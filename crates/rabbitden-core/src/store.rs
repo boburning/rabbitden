@@ -195,6 +195,7 @@ impl Library {
         artifact: impl AsRef<Path>,
         root: &str,
         folder: impl AsRef<Path>,
+        fingerprint: Option<&str>,
     ) -> Result<PortableBinding> {
         transfer::bind_root(
             &self.pool,
@@ -202,6 +203,7 @@ impl Library {
             artifact.as_ref(),
             root,
             folder.as_ref(),
+            fingerprint,
         )
         .await
     }

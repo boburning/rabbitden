@@ -9,6 +9,7 @@ import type {
 import { Button } from '@/components/ui/button';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { ScanHistory } from '../components/ScanHistory';
+import { PortableFolderTransfer } from './PortableFolderTransfer';
 import type { ApplicationClient } from '../lib/application-client';
 import { useApplication } from '../lib/application-context';
 import { errorMessage } from '../lib/errors';
@@ -37,15 +38,18 @@ export function WorkspaceRecovery() {
       <header className="page-heading">
         <h1>Workspace recovery</h1>
       </header>
-      {client.recovery ? (
+      {client.recovery && (
         <>
           <BackUpWorkspace client={client.recovery} />
           <RestoreWorkspace
             client={client.recovery}
             onWorkspaceChanged={() => refreshWorkspaceEvidence(queryClient, client)}
           />
-          <ScanHistory />
         </>
+      )}
+      {client.portable && <PortableFolderTransfer client={client.portable} clientId={client.id} />}
+      {client.recovery || client.portable ? (
+        <ScanHistory />
       ) : (
         <p>Open the desktop application to back up or restore a workspace.</p>
       )}
