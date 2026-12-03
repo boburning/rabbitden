@@ -3,6 +3,7 @@ use flate2::bufread::GzDecoder;
 use rabbitden_rcheevos::CartridgeHashError;
 use sevenz_rust2::{Archive, BlockDecoder, EncoderMethod, Password};
 use std::{
+    borrow::Cow,
     io::{Cursor, Read},
     path::Path,
 };
@@ -30,6 +31,13 @@ pub(super) fn hash_image(
     cartridge: DesktopCartridge,
     bytes: &[u8],
 ) -> Result<String, CartridgeHashError> {
+    cartridge.hash(&image(cartridge, bytes)?)
+}
+
+pub(super) fn image(
+    cartridge: DesktopCartridge,
+    bytes: &[u8],
+) -> Result<Cow<'_, [u8]>, CartridgeHashError> {
     let unpacked = if zip_signature(bytes) {
         Some(zip_member(bytes, cartridge))
     } else if seven_zip_signature(bytes) {
@@ -45,11 +53,11 @@ pub(super) fn hash_image(
                 && !seven_zip_signature(&image)
                 && !gzip_signature(&image) =>
         {
-            cartridge.hash(&image)
+            Ok(Cow::Owned(image))
         }
         Some(_) => Err(CartridgeHashError::UnsupportedFormat),
         None if bytes.len() > cartridge.max_bytes() => Err(CartridgeHashError::UnsupportedFormat),
-        None => cartridge.hash(bytes),
+        None => Ok(Cow::Borrowed(bytes)),
     }
 }
 
@@ -79,15 +87,10 @@ fn gzip_image(bytes: &[u8], max_bytes: usize) -> Option<Vec<u8>> {
 }
 
 fn candidate(name: &str, cartridge: DesktopCartridge) -> bool {
-    let extension = match cartridge {
-        DesktopCartridge::GameBoy => "gb",
-        DesktopCartridge::GameBoyColor => "gbc",
-        DesktopCartridge::Nes => "nes",
-    };
     Path::new(name)
         .extension()
         .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| ext.eq_ignore_ascii_case(extension))
+        .is_some_and(|ext| ext.eq_ignore_ascii_case(cartridge.extension()))
 }
 
 fn zip_member(bytes: &[u8], cartridge: DesktopCartridge) -> Option<Vec<u8>> {

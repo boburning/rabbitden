@@ -1,4 +1,5 @@
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum, error::ErrorKind};
+use rabbitden_core::RaPreparation;
 use rabbitden_core::{
     Availability, Channel, DiagnosticSelection, Error, InventoryDifferenceCounts,
     LaunchModePreference, LibraryEntry, LibraryLocation, LibraryPageRequest, PlayMode,
@@ -249,6 +250,19 @@ enum Command {
         /// RetroAchievements system ID. Use 4 for Game Boy, 6 for Game Boy Color, or 7 for NES/Famicom.
         #[arg(long)]
         system_id: u32,
+    },
+    /// Write a separate raw cartridge that matches a selected imported RA listing.
+    PrepareRaCopy {
+        copy_id: String,
+        /// RetroAchievements system ID. Use 4 for Game Boy, 6 for Game Boy Color, or 7 for NES/Famicom.
+        #[arg(long)]
+        system_id: u32,
+        /// Game ID from the imported public Supported Game Hashes listing.
+        #[arg(long)]
+        page_game_id: NonZeroU32,
+        /// Path for the new raw cartridge file.
+        #[arg(long)]
+        output: PathBuf,
     },
     /// Match a saved RetroAchievements hash against the current imported catalog.
     RaIdentity {
@@ -972,6 +986,41 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                 print_ra_probe(&checked.probe.result);
             }
             Ok(0)
+        }
+        Command::PrepareRaCopy {
+            copy_id,
+            system_id,
+            page_game_id,
+            output,
+        } => {
+            let preparation = library
+                .prepare_ra_copy(&copy_id, system_id, page_game_id.get(), &output)
+                .await?;
+            if args.json {
+                emit_json(&preparation)?;
+            } else {
+                match &preparation {
+                    RaPreparation::CopyRejected { reason } => print_ra_probe(reason),
+                    RaPreparation::ListingUnverified { ra_hash } => {
+                        eprintln!("Hash {ra_hash} needs a unique match to the selected listing.");
+                    }
+                    RaPreparation::InvalidOutputExtension { expected } => {
+                        eprintln!("Choose an output file ending in .{expected}.");
+                    }
+                    RaPreparation::OutputExists { output } => {
+                        eprintln!("The output already exists at {}.", output.display());
+                    }
+                    RaPreparation::Prepared { copy } => {
+                        println!("Prepared {}", copy.output.display());
+                        println!("RetroAchievements hash {}", copy.ra_hash);
+                        println!("Output SHA-256 {}", copy.output_sha256);
+                    }
+                }
+            }
+            Ok(u8::from(!matches!(
+                preparation,
+                RaPreparation::Prepared { .. }
+            )))
         }
         Command::RaIdentity { copy_id, system_id } => {
             let identity = library.ra_identity(&copy_id, system_id).await?;
