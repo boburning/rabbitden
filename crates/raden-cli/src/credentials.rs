@@ -57,10 +57,13 @@ fn read_key(from_stdin: bool) -> Result<Zeroizing<Vec<u8>>> {
         ));
     }
     let mut key = Zeroizing::new(Vec::with_capacity(WEB_API_KEY_MAX_BYTES + 3));
-    stdin
-        .lock()
-        .take((WEB_API_KEY_MAX_BYTES + 3) as u64)
-        .read_to_end(&mut key)
+    // Read the underlying pipe without using the process-wide buffered stdin reader.
+    unbuffered_stdin(&stdin)
+        .and_then(|input| {
+            input
+                .take((WEB_API_KEY_MAX_BYTES + 3) as u64)
+                .read_to_end(&mut key)
+        })
         .map_err(|_| Error::InvalidCredentialInput("Could not read the key from the pipe"))?;
     if key.last() == Some(&b'\n') {
         key.pop();
@@ -69,4 +72,27 @@ fn read_key(from_stdin: bool) -> Result<Zeroizing<Vec<u8>>> {
         }
     }
     Ok(key)
+}
+
+#[cfg(unix)]
+fn unbuffered_stdin(stdin: &io::Stdin) -> io::Result<std::fs::File> {
+    use std::os::fd::AsFd;
+    stdin.as_fd().try_clone_to_owned().map(std::fs::File::from)
+}
+
+#[cfg(windows)]
+fn unbuffered_stdin(stdin: &io::Stdin) -> io::Result<std::fs::File> {
+    use std::os::windows::io::AsHandle;
+    stdin
+        .as_handle()
+        .try_clone_to_owned()
+        .map(std::fs::File::from)
+}
+
+#[cfg(not(any(unix, windows)))]
+fn unbuffered_stdin(_stdin: &io::Stdin) -> io::Result<std::fs::File> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "Secure pipe input is unavailable",
+    ))
 }

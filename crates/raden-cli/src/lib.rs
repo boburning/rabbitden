@@ -327,7 +327,23 @@ struct DoctorReport {
 }
 
 pub fn main_entry() -> ExitCode {
-    let args = Arguments::parse();
+    let args = match Arguments::try_parse() {
+        Ok(args) => args,
+        Err(error) => {
+            if !matches!(
+                error.kind(),
+                ErrorKind::DisplayHelp | ErrorKind::DisplayVersion
+            ) && std::env::args_os()
+                .skip(1)
+                .any(|argument| argument == "ra-credentials")
+            {
+                // Clap's normal diagnostic includes unexpected arguments verbatim.
+                eprintln!("Invalid credential command. Use raden ra-credentials --help.");
+                return ExitCode::from(2);
+            }
+            error.exit();
+        }
+    };
     if args.channel.is_some() && args.data_dir.is_some() {
         Arguments::command()
             .error(
@@ -372,12 +388,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
     match &args.command {
         Command::RaCredentials { command } => {
             let location = match (&args.data_dir, args.channel) {
-                (Some(_), Some(_)) => {
-                    return Err(Error::InvalidCredentialInput(
-                        "Choose a channel or an explicit workspace directory for the credential",
-                    ));
-                }
-                (Some(path), None) => LibraryLocation::Explicit(path.join("library.sqlite3")),
+                (Some(path), _) => LibraryLocation::Explicit(path.join("library.sqlite3")),
                 (None, channel) => {
                     LibraryLocation::Channel(channel.map_or(Channel::Stable, Channel::from))
                 }

@@ -39,6 +39,25 @@ fn rejects_multiple_lines_and_oversized_private_stdin_before_opening_storage() {
 }
 
 #[test]
+fn malformed_credential_commands_do_not_echo_pasted_arguments() {
+    let directory = TempDir::new().unwrap();
+    let marker = format!("synthetic-argument-{}", std::process::id());
+    let output = credentials(directory.path(), &["store-key", &marker], &[]).unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stdout.is_empty());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!stderr.contains(&marker));
+    assert!(stderr.contains("Invalid credential command"));
+    assert!(
+        credentials(directory.path(), &["store-key", "--help"], &[])
+            .unwrap()
+            .status
+            .success()
+    );
+    assert!(!directory.path().join("library.sqlite3").exists());
+}
+
+#[test]
 #[ignore = "requires an unlocked desktop OS credential store"]
 fn stores_and_removes_a_native_credential_without_opening_the_workspace() {
     let primary = TempDir::new().unwrap();

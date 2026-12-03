@@ -48,12 +48,7 @@ impl RaCredentialStore {
     }
 
     pub async fn status(&self) -> Result<RaCredentialStatus> {
-        self.with_entry(|entry| match entry.get_credential() {
-            Ok(_) => Ok(RaCredentialStatus::Stored),
-            Err(keyring_core::Error::NoEntry) => Ok(RaCredentialStatus::Absent),
-            Err(_) => Err(Error::CredentialStoreUnavailable),
-        })
-        .await
+        self.with_store(native_status).await
     }
 
     pub async fn store_web_api_key(&self, key: Zeroizing<Vec<u8>>) -> Result<RaCredentialStatus> {
@@ -65,8 +60,8 @@ impl RaCredentialStore {
                 "Enter one Web API key without spaces or line breaks",
             ));
         }
-        self.with_entry(move |entry| {
-            entry
+        self.with_store(move |service| {
+            native_entry(service)?
                 .set_secret(&key)
                 .map_err(|_| Error::CredentialStoreUnavailable)?;
             Ok(RaCredentialStatus::Stored)
@@ -75,20 +70,20 @@ impl RaCredentialStore {
     }
 
     pub async fn remove_web_api_key(&self) -> Result<RaCredentialStatus> {
-        self.with_entry(|entry| match entry.delete_credential() {
+        self.with_store(|service| match native_entry(service)?.delete_credential() {
             Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(RaCredentialStatus::Absent),
             Err(_) => Err(Error::CredentialStoreUnavailable),
         })
         .await
     }
 
-    async fn with_entry(
+    async fn with_store(
         &self,
-        operation: impl FnOnce(keyring_core::Entry) -> Result<RaCredentialStatus> + Send + 'static,
+        operation: impl FnOnce(&str) -> Result<RaCredentialStatus> + Send + 'static,
     ) -> Result<RaCredentialStatus> {
         let service = self.service.clone();
         // Native keychain calls can block on the desktop service or its unlock UI.
-        tokio::task::spawn_blocking(move || operation(native_entry(&service)?))
+        tokio::task::spawn_blocking(move || operation(&service))
             .await
             .map_err(|_| Error::CredentialStoreUnavailable)?
     }
@@ -112,6 +107,35 @@ fn workspace_scope_digest(path: &Path) -> String {
     #[cfg(not(any(unix, windows)))]
     {
         hex::encode(Sha256::digest(path.as_os_str().as_encoded_bytes()))
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn native_status(service: &str) -> Result<RaCredentialStatus> {
+    match native_entry(service)?.get_credential() {
+        Ok(_) => Ok(RaCredentialStatus::Stored),
+        Err(keyring_core::Error::NoEntry) => Ok(RaCredentialStatus::Absent),
+        Err(_) => Err(Error::CredentialStoreUnavailable),
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn native_status(service: &str) -> Result<RaCredentialStatus> {
+    use keyring_core::api::CredentialStoreApi;
+    use std::collections::HashMap;
+
+    let store = apple_native_keyring_store::keychain::Store::new()
+        .map_err(|_| Error::CredentialStoreUnavailable)?;
+    let entries = store
+        .search(&HashMap::from([
+            ("service", service),
+            ("user", WEB_API_KEY_ACCOUNT),
+        ]))
+        .map_err(|_| Error::CredentialStoreUnavailable)?;
+    match entries.len() {
+        0 => Ok(RaCredentialStatus::Absent),
+        1 => Ok(RaCredentialStatus::Stored),
+        _ => Err(Error::CredentialStoreUnavailable),
     }
 }
 
