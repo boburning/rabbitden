@@ -170,6 +170,27 @@ pub struct WorkspaceBackup {
 }
 
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkspaceRestoreStatus {
+    Ready,
+    DestinationInUse,
+    ReservedDestination,
+    DifferentPlatform,
+    Restored,
+}
+
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceRestorePlan {
+    pub backup: WorkspaceBackup,
+    pub database_path: String,
+    pub status: WorkspaceRestoreStatus,
+    pub fingerprint: Option<String>,
+}
+
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Capabilities {

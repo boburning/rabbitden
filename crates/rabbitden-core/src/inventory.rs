@@ -1,10 +1,21 @@
 use crate::{
     Availability, Compatibility, Error, LibraryEntry, LibraryPage, LibraryPageRequest, Result,
+    ScanReport,
 };
 use serde::{Deserialize, Serialize};
 use sqlx::{SqliteConnection, SqlitePool};
 
 const MAX_PAGE_SIZE: u16 = 200;
+
+pub(crate) async fn latest_scan_report(
+    connection: &mut SqliteConnection,
+) -> Result<Option<ScanReport>> {
+    let report =
+        sqlx::query_scalar!("SELECT report_json FROM scan_history ORDER BY id DESC LIMIT 1")
+            .fetch_optional(connection)
+            .await?;
+    Ok(report.map(|json| serde_json::from_str(&json)).transpose()?)
+}
 
 #[derive(Deserialize, Serialize)]
 struct Cursor {

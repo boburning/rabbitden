@@ -1,7 +1,8 @@
 use clap::{CommandFactory, Parser, Subcommand, ValueEnum, error::ErrorKind};
 use rabbitden_core::{
     Availability, Channel, Error, LibraryEntry, LibraryLocation, LibraryPageRequest, ScanJob,
-    ScanReport, WorkspaceBackup, capabilities, inspect_workspace_backup,
+    ScanReport, WorkspaceBackup, WorkspaceRestorePlan, WorkspaceRestoreStatus, capabilities,
+    inspect_workspace_backup, preview_workspace_restore, restore_workspace_backup,
 };
 use serde::Serialize;
 use std::{
@@ -79,6 +80,16 @@ enum Command {
     BackupWorkspace { destination: PathBuf },
     /// Verify a local workspace backup and show its origin and inventory counts.
     InspectBackup { path: PathBuf },
+    /// Preview keeping a backup as a separate workspace in an existing directory.
+    PreviewRestore { path: PathBuf, directory: PathBuf },
+    /// Restore a backup as a separate workspace using its reviewed fingerprint.
+    RestoreWorkspace {
+        path: PathBuf,
+        directory: PathBuf,
+        /// Fingerprint printed by preview-restore for this backup and directory.
+        #[arg(long)]
+        fingerprint: String,
+    },
     /// Read one indexed page of the inventory.
     LibraryPage {
         /// Number of files per page.
@@ -150,9 +161,27 @@ pub fn main_entry() -> ExitCode {
 }
 
 async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
-    if let Command::InspectBackup { path } = &args.command {
-        let backup = inspect_workspace_backup(path).await?;
-        return backup_output(&backup, args.json);
+    match &args.command {
+        Command::InspectBackup { path } => {
+            return backup_output(&inspect_workspace_backup(path).await?, args.json);
+        }
+        Command::PreviewRestore { path, directory } => {
+            return restore_output(
+                &preview_workspace_restore(path, directory).await?,
+                args.json,
+            );
+        }
+        Command::RestoreWorkspace {
+            path,
+            directory,
+            fingerprint,
+        } => {
+            return restore_output(
+                &restore_workspace_backup(path, directory, fingerprint).await?,
+                args.json,
+            );
+        }
+        _ => {}
     }
     let channel = args
         .data_dir
@@ -284,8 +313,44 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             Ok(0)
         }
         Command::Doctor => unreachable!("doctor returns before database initialization"),
-        Command::InspectBackup { .. } => unreachable!("inspection does not open a live workspace"),
+        Command::InspectBackup { .. }
+        | Command::PreviewRestore { .. }
+        | Command::RestoreWorkspace { .. } => unreachable!("recovery commands use explicit paths"),
     }
+}
+
+fn restore_output(plan: &WorkspaceRestorePlan, json: bool) -> rabbitden_core::Result<u8> {
+    if json {
+        emit_json(plan)?;
+    } else {
+        backup_output(&plan.backup, false)?;
+        println!("Destination: {}", plan.database_path);
+        match plan.status {
+            WorkspaceRestoreStatus::Ready => println!("Ready to restore as a separate workspace."),
+            WorkspaceRestoreStatus::DestinationInUse => {
+                println!("The selected directory already contains workspace files.");
+            }
+            WorkspaceRestoreStatus::ReservedDestination => {
+                println!("Select a directory outside the default stable and preview workspaces.");
+            }
+            WorkspaceRestoreStatus::DifferentPlatform => {
+                println!("This local backup was made on a different operating system.");
+            }
+            WorkspaceRestoreStatus::Restored => println!("Restored as a separate workspace."),
+        }
+        if let Some(fingerprint) = &plan.fingerprint {
+            println!("Restore fingerprint: {fingerprint}");
+        }
+        if matches!(
+            plan.status,
+            WorkspaceRestoreStatus::Ready | WorkspaceRestoreStatus::Restored
+        ) {
+            println!(
+                "Saved paths are from the last scan. Rescan or rebind folders to confirm current access."
+            );
+        }
+    }
+    Ok(0)
 }
 
 fn backup_output(backup: &WorkspaceBackup, json: bool) -> rabbitden_core::Result<u8> {

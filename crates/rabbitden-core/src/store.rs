@@ -89,11 +89,7 @@ impl Library {
         .fetch_all(&mut *transaction)
         .await?;
         let entries = inventory::snapshot_entries(&mut transaction).await?;
-        let report =
-            sqlx::query_scalar!("SELECT report_json FROM scan_history ORDER BY id DESC LIMIT 1")
-                .fetch_optional(&mut *transaction)
-                .await?;
-        let last_scan = report.map(|json| serde_json::from_str(&json)).transpose()?;
+        let last_scan = inventory::latest_scan_report(&mut transaction).await?;
         transaction.commit().await?;
         Ok(LibrarySnapshot {
             schema_version: 1,
@@ -611,6 +607,24 @@ mod tests {
             ErrorCode::InvalidWorkspaceBackup
         );
         assert_eq!(fs::read(&altered).unwrap(), altered_bytes);
+        fs::copy(&output, &altered).unwrap();
+        let invalid = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(SqliteConnectOptions::new().filename(&altered))
+            .await
+            .unwrap();
+        sqlx::query("UPDATE scan_history SET report_json = 'invalid stored report'")
+            .execute(&invalid)
+            .await
+            .unwrap();
+        invalid.close().await;
+        assert_eq!(
+            crate::inspect_workspace_backup(&altered)
+                .await
+                .unwrap_err()
+                .code(),
+            ErrorCode::InvalidWorkspaceBackup
+        );
         fs::copy(&output, &altered).unwrap();
         let invalid = SqlitePoolOptions::new()
             .max_connections(1)

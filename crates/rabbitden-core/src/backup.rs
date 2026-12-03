@@ -1,8 +1,8 @@
 use crate::{
     Channel, Error, Result, WorkspaceBackup,
-    channel::DATABASE,
-    jobs,
-    paths::{has_workspace_sidecar_suffix, open_no_follow, with_suffix, workspace_files},
+    channel::{DATABASE, is_default_workspace_directory},
+    inventory, jobs,
+    paths::{has_workspace_sidecar_suffix, open_no_follow, with_suffix},
     store::MIGRATIONS,
 };
 use sqlx::{
@@ -56,28 +56,13 @@ pub(crate) async fn create(
             "Select a live workspace database for backup",
         ));
     }
-    let output = available_destination(&database, requested)?;
-    let parent = output
-        .parent()
-        .expect("the destination has a canonical parent");
-    let mut builder = tempfile::Builder::new();
-    builder.prefix(".rabbitden-backup-");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        builder.permissions(fs::Permissions::from_mode(0o700));
-    }
-    let directory = builder
-        .tempdir_in(parent)
-        .map_err(|error| file_error(parent, error))?;
-    let temporary = tempfile::NamedTempFile::new_in(directory.path())
-        .map_err(|error| file_error(directory.path(), error))?;
-    let identity = temporary
-        .as_file()
-        .try_clone()
-        .and_then(same_file::Handle::from_file)
-        .map_err(|error| file_error(temporary.path(), error))?;
-    let temporary = temporary.into_temp_path();
+    let output = available_destination(requested)?;
+    let staged = StagedDatabase::new(
+        output
+            .parent()
+            .expect("the destination has a canonical parent"),
+    )?;
+    let temporary = staged.path();
     let temporary_name = temporary
         .to_str()
         .ok_or_else(|| Error::UnsupportedPath(temporary.to_path_buf()))?;
@@ -93,13 +78,7 @@ pub(crate) async fn create(
         .await?;
     source.close().await;
 
-    let copy = connect(
-        SqliteConnectOptions::new()
-            .filename(&temporary)
-            .journal_mode(SqliteJournalMode::Delete)
-            .pragma("secure_delete", "ON"),
-    )
-    .await?;
+    let copy = open_staged_database(temporary).await?;
     // The isolated copy has no worker. Keep receipts, but discard uncommitted
     // observations using the same policy as normal abandoned scan recovery.
     jobs::recover(&copy).await?;
@@ -120,33 +99,7 @@ pub(crate) async fn create(
     let summary = inspect_copy(&copy, &output).await?;
     copy.close().await;
 
-    // Publish a finished file. If another process claimed the destination in
-    // the meantime, its content stays intact and the temporary path is removed.
-    let current = open_no_follow(&temporary)
-        .and_then(same_file::Handle::from_file)
-        .map_err(|error| file_error(&temporary, error))?;
-    if identity != current {
-        return Err(file_error(
-            &temporary,
-            io::Error::other("The backup staging file changed"),
-        ));
-    }
-    drop((identity, current));
-    fs::OpenOptions::new()
-        .write(true)
-        .open(&temporary)
-        .and_then(|file| file.sync_all())
-        .map_err(|error| file_error(&temporary, error))?;
-    temporary
-        .persist_noclobber(&output)
-        .map_err(|error| match error.error.kind() {
-            io::ErrorKind::AlreadyExists => Error::BackupDestinationInUse(output.clone()),
-            _ => file_error(&output, error.error),
-        })?;
-    #[cfg(unix)]
-    fs::File::open(parent)
-        .and_then(|directory| directory.sync_all())
-        .map_err(|error| file_error(parent, error))?;
+    staged.publish(&output)?;
     Ok(summary)
 }
 
@@ -154,7 +107,21 @@ pub(crate) async fn create(
 pub async fn inspect_workspace_backup(path: impl AsRef<Path>) -> Result<WorkspaceBackup> {
     let requested = path.as_ref();
     let path = fs::canonicalize(requested).map_err(|error| file_error(requested, error))?;
-    let Some(header) = sqlite_header(&path)?.filter(|header| header[68..] == BACKUP_APPLICATION_ID)
+    verify_backup_container(&path)?;
+    let copy = connect(
+        SqliteConnectOptions::new()
+            .filename(&path)
+            .read_only(true)
+            .immutable(true),
+    )
+    .await?;
+    let result = inspect_copy(&copy, &path).await;
+    copy.close().await;
+    result
+}
+
+pub(crate) fn verify_backup_container(path: &Path) -> Result<()> {
+    let Some(header) = sqlite_header(path)?.filter(|header| header[68..] == BACKUP_APPLICATION_ID)
     else {
         return Err(Error::InvalidWorkspaceBackup(
             "The file has no RAbbitDen backup marker",
@@ -166,7 +133,7 @@ pub async fn inspect_workspace_backup(path: impl AsRef<Path>) -> Result<Workspac
         ));
     }
     for suffix in ["-journal", "-wal", "-shm"] {
-        let sidecar = with_suffix(&path, suffix);
+        let sidecar = with_suffix(path, suffix);
         match fs::symlink_metadata(&sidecar) {
             Ok(_) => {
                 return Err(Error::InvalidWorkspaceBackup(
@@ -177,16 +144,17 @@ pub async fn inspect_workspace_backup(path: impl AsRef<Path>) -> Result<Workspac
             Err(error) => return Err(file_error(&sidecar, error)),
         }
     }
-    let copy = connect(
+    Ok(())
+}
+
+pub(crate) async fn open_staged_database(path: &Path) -> Result<SqlitePool> {
+    connect(
         SqliteConnectOptions::new()
-            .filename(&path)
-            .read_only(true)
-            .immutable(true),
+            .filename(path)
+            .journal_mode(SqliteJournalMode::Delete)
+            .pragma("secure_delete", "ON"),
     )
-    .await?;
-    let result = inspect_copy(&copy, &path).await;
-    copy.close().await;
-    result
+    .await
 }
 
 async fn connect(options: SqliteConnectOptions) -> Result<SqlitePool> {
@@ -246,6 +214,23 @@ async fn inspect_copy(copy: &SqlitePool, path: &Path) -> Result<WorkspaceBackup>
             "The SQLite integrity check failed",
         ));
     }
+    {
+        let mut connection = copy.acquire().await?;
+        inventory::latest_scan_report(&mut connection)
+            .await
+            .map_err(|error| match error {
+                Error::Serialization(_) => {
+                    Error::InvalidWorkspaceBackup("The latest scan report is invalid")
+                }
+                error => error,
+            })?;
+    }
+    jobs::recent(copy).await.map_err(|error| match error {
+        Error::Serialization(_) | Error::InvalidStoredValue(_) => {
+            Error::InvalidWorkspaceBackup("The recent scan history is invalid")
+        }
+        error => error,
+    })?;
     let source_channel = match channel.as_deref() {
         Some("stable") => Some(Channel::Stable),
         Some("preview") => Some(Channel::Preview),
@@ -307,7 +292,7 @@ async fn schema_version(pool: &SqlitePool) -> Result<u32> {
         .map_err(|_| Error::InvalidWorkspaceBackup("The workspace schema version is invalid"))
 }
 
-fn available_destination(database: &Path, requested: &Path) -> Result<PathBuf> {
+fn available_destination(requested: &Path) -> Result<PathBuf> {
     let absolute = std::path::absolute(requested).map_err(|error| file_error(requested, error))?;
     let (Some(parent), Some(name)) = (absolute.parent(), absolute.file_name()) else {
         return Err(file_error(
@@ -317,18 +302,19 @@ fn available_destination(database: &Path, requested: &Path) -> Result<PathBuf> {
     };
     let directory = fs::canonicalize(parent).map_err(|error| file_error(parent, error))?;
     let output = directory.join(name);
-    let channel_databases = [Channel::Stable, Channel::Preview]
-        .into_iter()
-        .filter_map(Channel::directories)
-        .filter_map(|location| fs::canonicalize(location.data).ok())
-        .map(|path| path.join(DATABASE));
-    if has_workspace_sidecar_suffix(&output)
-        || std::iter::once(database.to_path_buf())
-            .chain(channel_databases)
-            .flat_map(|path| workspace_files(&path))
-            .any(|reserved| equal_path(&reserved, &output))
-    {
+    if has_workspace_sidecar_suffix(&output) {
         return Err(Error::BackupDestinationInUse(output));
+    }
+    if name
+        .as_encoded_bytes()
+        .eq_ignore_ascii_case(DATABASE.as_bytes())
+    {
+        let handle = open_no_follow(&directory)
+            .and_then(same_file::Handle::from_file)
+            .map_err(|error| file_error(&directory, error))?;
+        if is_default_workspace_directory(&handle)? {
+            return Err(Error::BackupDestinationInUse(output));
+        }
     }
     match fs::symlink_metadata(&output) {
         Ok(_) => Err(Error::BackupDestinationInUse(output)),
@@ -337,21 +323,78 @@ fn available_destination(database: &Path, requested: &Path) -> Result<PathBuf> {
     }
 }
 
-fn equal_path(a: &Path, b: &Path) -> bool {
-    #[cfg(windows)]
-    {
-        a.to_string_lossy()
-            .eq_ignore_ascii_case(&b.to_string_lossy())
-    }
-    #[cfg(not(windows))]
-    {
-        a == b
-    }
-}
-
-fn file_error(path: &Path, source: io::Error) -> Error {
+pub(crate) fn file_error(path: &Path, source: io::Error) -> Error {
     Error::Io {
         path: path.into(),
         source,
+    }
+}
+
+pub(crate) struct StagedDatabase {
+    file: tempfile::TempPath,
+    identity: same_file::Handle,
+    _directory: tempfile::TempDir,
+}
+
+impl StagedDatabase {
+    pub(crate) fn new(parent: &Path) -> Result<Self> {
+        let mut builder = tempfile::Builder::new();
+        builder.prefix(".rabbitden-recovery-");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            builder.permissions(fs::Permissions::from_mode(0o700));
+        }
+        let directory = builder
+            .tempdir_in(parent)
+            .map_err(|error| file_error(parent, error))?;
+        let temporary = tempfile::NamedTempFile::new_in(directory.path())
+            .map_err(|error| file_error(directory.path(), error))?;
+        let (file, path) = temporary.into_parts();
+        let identity =
+            same_file::Handle::from_file(file).map_err(|error| file_error(&path, error))?;
+        Ok(Self {
+            file: path,
+            identity,
+            _directory: directory,
+        })
+    }
+
+    pub(crate) fn path(&self) -> &Path {
+        &self.file
+    }
+
+    pub(crate) fn file(&self) -> &fs::File {
+        self.identity.as_file()
+    }
+
+    pub(crate) fn publish(self, output: &Path) -> Result<()> {
+        let current = open_no_follow(&self.file)
+            .and_then(same_file::Handle::from_file)
+            .map_err(|error| file_error(&self.file, error))?;
+        if self.identity != current {
+            return Err(file_error(
+                &self.file,
+                io::Error::other("The staged database file changed"),
+            ));
+        }
+        self.file()
+            .sync_all()
+            .map_err(|error| file_error(&self.file, error))?;
+        drop((self.identity, current));
+        // If another process claimed the destination, its content stays intact.
+        self.file
+            .persist_noclobber(output)
+            .map_err(|error| match error.error.kind() {
+                io::ErrorKind::AlreadyExists => Error::BackupDestinationInUse(output.into()),
+                _ => file_error(output, error.error),
+            })?;
+        #[cfg(unix)]
+        if let Some(parent) = output.parent() {
+            fs::File::open(parent)
+                .and_then(|directory| directory.sync_all())
+                .map_err(|error| file_error(parent, error))?;
+        }
+        Ok(())
     }
 }

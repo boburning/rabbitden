@@ -166,6 +166,128 @@ fn workspace_backup_has_a_verified_receipt_and_keeps_existing_files() {
 }
 
 #[test]
+fn workspace_keep_both_restore_confirms_source_and_destination_before_publishing() {
+    let temp = TempDir::new().unwrap();
+    let source = temp.path().join("original workspace");
+    let target = temp.path().join("recovered workspace");
+    let other_target = temp.path().join("another workspace");
+    let games = temp.path().join("games");
+    for directory in [&target, &other_target, &games] {
+        fs::create_dir(directory).unwrap();
+    }
+    let fixture = games.join("original.bin");
+    fs::write(&fixture, b"original synthetic source").unwrap();
+    let command = |workspace: &std::path::Path, args: &[&str], expected: i32| {
+        let output = Command::new(env!("CARGO_BIN_EXE_raden"))
+            .arg("--data-dir")
+            .arg(workspace)
+            .arg("--json")
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(expected), "{output:?}");
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    command(&source, &["scan", games.to_str().unwrap()], 0);
+    let inventory = command(&source, &["library"], 0);
+    let jobs = command(&source, &["scan-jobs"], 0);
+    let backup_path = temp.path().join("backup.sqlite3");
+    let backup = backup_path.to_str().unwrap();
+    command(&source, &["backup-workspace", backup], 0);
+    let saved = fs::read(&backup_path).unwrap();
+
+    let destination = target.to_str().unwrap();
+    let preview = command(&source, &["preview-restore", backup, destination], 0);
+    assert_eq!(preview["status"], "ready");
+    assert_eq!(preview["backup"]["files"], 1);
+    assert!(target.read_dir().unwrap().next().is_none());
+    let fingerprint = preview["fingerprint"].as_str().unwrap();
+    let apply = |directory, expected| {
+        command(
+            &source,
+            &[
+                "restore-workspace",
+                backup,
+                directory,
+                "--fingerprint",
+                fingerprint,
+            ],
+            expected,
+        )
+    };
+    let mismatch = apply(other_target.to_str().unwrap(), 1);
+    assert_eq!(mismatch["error"]["code"], "workspace_restore_changed");
+    assert!(other_target.read_dir().unwrap().next().is_none());
+
+    // A replacement directory at the same path is a different destination.
+    let moved_target = temp.path().join("moved workspace");
+    fs::rename(&target, &moved_target).unwrap();
+    fs::create_dir(&target).unwrap();
+    assert_eq!(
+        apply(destination, 1)["error"]["code"],
+        "workspace_restore_changed"
+    );
+    assert!(target.read_dir().unwrap().next().is_none());
+    assert!(moved_target.read_dir().unwrap().next().is_none());
+    fs::remove_dir(&target).unwrap();
+    fs::rename(&moved_target, &target).unwrap();
+
+    // A different, valid backup at the same path must invalidate the preview.
+    let alternate_path = temp.path().join("alternate.sqlite3");
+    let alternate = alternate_path.to_str().unwrap();
+    let extra = games.join("extra.bin");
+    fs::write(&extra, b"seen after the original backup").unwrap();
+    command(&source, &["scan", games.to_str().unwrap()], 0);
+    command(&source, &["backup-workspace", alternate], 0);
+    fs::copy(alternate_path, &backup_path).unwrap();
+    let mismatch = apply(destination, 1);
+    assert_eq!(mismatch["error"]["code"], "workspace_restore_changed");
+    assert!(target.read_dir().unwrap().next().is_none());
+    fs::write(&backup_path, &saved).unwrap();
+
+    let leftover = target.join("library.sqlite3-wal");
+    fs::write(&leftover, b"existing WAL fixture").unwrap();
+    let blocked = command(&source, &["preview-restore", backup, destination], 0);
+    assert_eq!(blocked["status"], "destination_in_use");
+    assert!(blocked["fingerprint"].is_null());
+    assert_eq!(
+        apply(destination, 1)["error"]["code"],
+        "workspace_restore_unavailable"
+    );
+    assert_eq!(fs::read(&leftover).unwrap(), b"existing WAL fixture");
+    fs::remove_file(leftover).unwrap();
+
+    let restored = apply(destination, 0);
+    assert_eq!(restored["status"], "restored");
+    assert_eq!(command(&target, &["library"], 0), inventory);
+    assert_eq!(command(&target, &["scan-jobs"], 0), jobs);
+    assert_eq!(
+        apply(destination, 1)["error"]["code"],
+        "workspace_restore_unavailable"
+    );
+    assert_eq!(command(&target, &["library"], 0), inventory);
+    assert_eq!(
+        command(&source, &["library"], 0)["entries"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    assert_eq!(fs::read(&backup_path).unwrap(), saved);
+    assert_eq!(fs::read(&fixture).unwrap(), b"original synthetic source");
+    assert_eq!(fs::read(&extra).unwrap(), b"seen after the original backup");
+    let reopened_backup = temp.path().join("reopened.sqlite3");
+    assert_eq!(
+        command(
+            &target,
+            &["backup-workspace", reopened_backup.to_str().unwrap()],
+            0
+        )["files"],
+        1
+    );
+}
+
+#[test]
 fn indexed_pages_keep_duplicate_paths_distinct_and_reject_stale_cursors() {
     let temp = TempDir::new().unwrap();
     let workspace = temp.path().join("workspace");
@@ -450,6 +572,18 @@ fn a_default_preview_workspace_keeps_stable_and_bootstrap_inventories_untouched(
     ]);
     assert_eq!(receipt["sourceChannel"], "preview");
     assert_eq!(receipt["files"], 1);
+    let mixed_case = data.join("IO.GITHUB.BOBURNING.RABBITDEN/DATA");
+    for destination in [stable_db.parent().unwrap(), preview_data, &mixed_case] {
+        if destination.is_dir() {
+            let result = run(&[
+                "preview-restore",
+                backup.to_str().unwrap(),
+                destination.to_str().unwrap(),
+            ]);
+            assert_eq!(result["status"], "reserved_destination");
+            assert!(result["fingerprint"].is_null());
+        }
+    }
     assert_eq!(run(&["library"]), stable);
     assert_eq!(
         fs::read(bootstrap.join("library.sqlite3")).unwrap(),

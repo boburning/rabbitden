@@ -1,4 +1,7 @@
-use crate::{Error, Library, Result, WorkspaceBackup, backup, paths::workspace_files};
+use crate::{
+    Error, Library, Result, WorkspaceBackup, backup,
+    paths::{open_no_follow, workspace_files},
+};
 use directories::BaseDirs;
 use std::{
     fs, io,
@@ -8,6 +11,26 @@ use std::{
 const STABLE_ID: &str = "io.github.boburning.rabbitden";
 const PREVIEW_ID: &str = "io.github.boburning.rabbitden.preview";
 pub(crate) const DATABASE: &str = "library.sqlite3";
+
+pub(crate) fn is_default_workspace_directory(selected: &same_file::Handle) -> Result<bool> {
+    for paths in [Channel::Stable, Channel::Preview]
+        .into_iter()
+        .filter_map(Channel::directories)
+    {
+        let canonical = match fs::canonicalize(&paths.data) {
+            Ok(path) => path,
+            Err(error) if path_missing(&error) => continue,
+            Err(error) => return Err(path_error(&paths.data, error)),
+        };
+        match open_no_follow(&canonical).and_then(same_file::Handle::from_file) {
+            Ok(handle) if selected == &handle => return Ok(true),
+            Ok(_) => {}
+            Err(error) if path_missing(&error) => {}
+            Err(error) => return Err(path_error(&canonical, error)),
+        }
+    }
+    Ok(false)
+}
 
 /// Selects an application identity and its platform-local storage namespace.
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
