@@ -13,7 +13,7 @@ use rabbitden_core::{
     preview_workspace_replacement_undo, preview_workspace_restore, replace_workspace,
     restore_workspace_backup, undo_workspace_replacement,
 };
-use rabbitden_core::{RaPatchDownload, RaPreparation};
+use rabbitden_core::{DiscReference, RaPatchDownload, RaPreparation};
 use rabbitden_core::{RaSubsetChoice, RaSubsetChoiceSource, RaSubsetDefault, RaSubsetPreference};
 use serde::Serialize;
 use std::{
@@ -311,6 +311,8 @@ enum Command {
         snapshot_id: String,
         output: PathBuf,
     },
+    /// Review the ordered disc references in a scanned M3U playlist.
+    InspectDiscPlaylist { copy_id: String },
     /// Match a saved RetroAchievements hash against the current imported catalog.
     RaIdentity {
         copy_id: String,
@@ -1181,6 +1183,42 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             }
             let completed = matches!(preparation, RaPreparation::Prepared { copy } if copy.directory_sync_error.is_none());
             Ok(u8::from(!completed))
+        }
+        Command::InspectDiscPlaylist { copy_id } => {
+            let review = library.inspect_disc_playlist(&copy_id).await?;
+            if args.json {
+                emit_json(&review)?;
+            } else {
+                println!(
+                    "M3U playlist {} (SHA-256 {})",
+                    review.copy_id, review.sha256
+                );
+                for member in review.members {
+                    let path = member
+                        .relative_path
+                        .map_or_else(|| "Unusable path".to_owned(), |path| format!("{path:?}"));
+                    println!(
+                        "Disc {} (line {}) · {path}",
+                        member.disc_number, member.line_number
+                    );
+                    match member.reference {
+                        DiscReference::UnusablePath => {
+                            println!("  Use a path inside the playlist folder.")
+                        }
+                        DiscReference::UnsupportedFormat => {
+                            println!("  This review accepts CUE and CHD files.")
+                        }
+                        DiscReference::Unindexed => println!("  No copy in the saved inventory."),
+                        DiscReference::RecordedMissing { copy_id, sha256 } => {
+                            println!("  Recorded missing (copy {copy_id}, SHA-256 {sha256}).")
+                        }
+                        DiscReference::RecordedPresent { copy_id, sha256 } => {
+                            println!("  Recorded present (copy {copy_id}, SHA-256 {sha256}).")
+                        }
+                    }
+                }
+            }
+            Ok(0)
         }
         Command::RaIdentity { copy_id, system_id } => {
             let identity = library.ra_identity(&copy_id, system_id).await?;

@@ -24,6 +24,7 @@ pub enum ErrorCode {
     LibraryChanged,
     BackupDestinationInUse,
     InvalidSaveSnapshot,
+    InvalidDiscPlaylist,
     InvalidWorkspaceBackup,
     WorkspaceIsBackup,
     WorkspaceRestoreUnavailable,
@@ -68,6 +69,7 @@ impl std::fmt::Display for ErrorCode {
             Self::LibraryChanged => "library_changed",
             Self::BackupDestinationInUse => "backup_destination_in_use",
             Self::InvalidSaveSnapshot => "invalid_save_snapshot",
+            Self::InvalidDiscPlaylist => "invalid_disc_playlist",
             Self::InvalidWorkspaceBackup => "invalid_workspace_backup",
             Self::WorkspaceIsBackup => "workspace_is_backup",
             Self::WorkspaceRestoreUnavailable => "workspace_restore_unavailable",
@@ -178,6 +180,8 @@ pub enum Error {
     BackupDestinationInUse(PathBuf),
     #[error("{0}")]
     InvalidSaveSnapshot(&'static str),
+    #[error("{0}")]
+    InvalidDiscPlaylist(&'static str),
     #[error("Cannot inspect workspace backup: {0}")]
     InvalidWorkspaceBackup(&'static str),
     #[error("This file is a workspace backup. Use inspect-backup to verify it: {0}")]
@@ -246,6 +250,7 @@ impl Error {
             Self::LibraryChanged => ErrorCode::LibraryChanged,
             Self::BackupDestinationInUse(_) => ErrorCode::BackupDestinationInUse,
             Self::InvalidSaveSnapshot(_) => ErrorCode::InvalidSaveSnapshot,
+            Self::InvalidDiscPlaylist(_) => ErrorCode::InvalidDiscPlaylist,
             Self::InvalidWorkspaceBackup(_) => ErrorCode::InvalidWorkspaceBackup,
             Self::WorkspaceIsBackup(_) => ErrorCode::WorkspaceIsBackup,
             Self::WorkspaceRestoreUnavailable(_) => ErrorCode::WorkspaceRestoreUnavailable,

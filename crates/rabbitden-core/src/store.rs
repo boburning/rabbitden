@@ -22,6 +22,7 @@ use std::{
 };
 use tokio::sync::broadcast;
 
+mod disc_playlists;
 mod launch_mode;
 mod ra_account_game_progress;
 mod ra_account_profile;
@@ -34,6 +35,7 @@ mod ra_subset_preferences;
 mod ra_supported_files;
 mod save_snapshots;
 mod watch_root;
+pub use disc_playlists::{DiscPlaylistMember, DiscPlaylistReview, DiscReference};
 pub use launch_mode::{LaunchModePreference, PlayMode};
 pub use ra_account_game_progress::{
     RaAccountGameProgress, RaOfficialAward, RaOfficialAwardKind, RaSelectedGameProgress,
