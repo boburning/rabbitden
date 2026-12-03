@@ -15,7 +15,9 @@ use std::{
     sync::atomic::{AtomicBool, AtomicI64, Ordering::Relaxed},
 };
 mod identity;
+mod read_copy;
 mod walk;
+pub(crate) use read_copy::read_verified_copy;
 
 // A transport representation limit, not a maximum ROM size or scan budget.
 const JSON_MAX_EXACT_INTEGER: u64 = (1_u64 << 53) - 1;

@@ -161,6 +161,12 @@ Use `raden library-page --query <fragment>` to filter by a literal filename or r
 
 The desktop reads one inventory page and fetches diagnostic pages when requested. Router owns filter/search/cursor navigation, and inactive row pages are discarded instead of accumulating the entire library in Query's cache. Initial read failure, retained same-scope data after refresh failure, and a verified empty result have distinct states. Keyboard paging keeps focus on the page control even when the last page makes it unavailable; a successful keyboard retry moves focus to the results region. Search retains its input focus and can find matches beyond the initial page. Scan publication invalidates affected reads; stale cursors recover through the first page. The old full-snapshot native command is removed. `raden library` and `Library::snapshot` remain explicit full inventory exports. Resumable traversal, filesystem/provider reconciliation, and representative scale qualification remain in [#9](https://github.com/boburning/rabbitden/issues/9).
 
+### Probe a RetroAchievements hash
+
+Run `raden probe-ra-hash <copy-id> --system-id 7` to calculate a RetroAchievements hash for a scanned NES/Famicom copy. The core opens the copy from its saved folder and compares the bytes with its SHA-256 scan observation. If the copy changed, rescan the folder. The probe preserves the source file and saved inventory.
+
+The first cohort covers conventional iNES images with the declared program, graphics, and optional trainer bytes. Other systems and file layouts return an unsupported result. A truncated iNES image returns a rejected result. A successful calculation reports an unknown catalog match with the RetroAchievements hash, input SHA-256, and engine version. Catalog matching and retained identity results remain in [#11](https://github.com/boburning/rabbitden/issues/11). [Pinned rcheevos source](../crates/rabbitden-rcheevos/UPSTREAM.md)
+
 ### Local workspace backup
 
 In the desktop application, open **Recovery** and select **Save backup**. To restore, choose a backup and an unused folder or channel. Select **Review restore** to check the contents and destination. If the review is ready, select **Restore workspace**. The desktop and RADen use the same backup checks. The desktop uses the system file and folder pickers.

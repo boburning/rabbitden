@@ -1,9 +1,9 @@
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum, error::ErrorKind};
 use rabbitden_core::{
     Availability, Channel, DiagnosticSelection, Error, InventoryDifferenceCounts, LibraryEntry,
-    LibraryLocation, LibraryPageRequest, PortableCopyPage, PortableLibrary, ReconciliationProblem,
-    ReconciliationReport, ScanIssuePageRequest, ScanJob, ScanJobPageRequest, ScanReport,
-    WorkspaceBackup, WorkspaceInventoryComparison, WorkspaceReplacementReceipt,
+    LibraryLocation, LibraryPageRequest, PortableCopyPage, PortableLibrary, RaHashStatus,
+    ReconciliationProblem, ReconciliationReport, ScanIssuePageRequest, ScanJob, ScanJobPageRequest,
+    ScanReport, WorkspaceBackup, WorkspaceInventoryComparison, WorkspaceReplacementReceipt,
     WorkspaceReplacementReview, WorkspaceRestorePlan, WorkspaceRestoreStatus,
     WorkspaceRestoreTarget, capabilities, inspect_portable_copies, inspect_portable_library,
     inspect_workspace_backup, preview_workspace_replacement, preview_workspace_replacement_undo,
@@ -107,6 +107,13 @@ enum Command {
     RefreshRoot { root_id: String },
     /// Recheck every registered desktop folder regardless of filesystem notifications.
     Reconcile,
+    /// Calculate an official RetroAchievements hash for a selected library copy.
+    ProbeRaHash {
+        copy_id: String,
+        /// RetroAchievements system ID. NES/Famicom is 7.
+        #[arg(long)]
+        system_id: u32,
+    },
     /// Keep one registered desktop folder current while this command runs.
     WatchRoot {
         root_id: String,
@@ -548,6 +555,38 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         }
         Command::Reconcile => {
             reconciliation_output(library.reconcile_desktop_roots().await?, args.json)
+        }
+        Command::ProbeRaHash { copy_id, system_id } => {
+            let probe = library.probe_ra_hash(&copy_id, system_id).await?;
+            if args.json {
+                emit_json(&probe)?;
+            } else {
+                match probe.result {
+                    RaHashStatus::Unknown {
+                        ra_hash,
+                        engine_version,
+                        ..
+                    } => {
+                        println!("RetroAchievements hash {ra_hash} from rcheevos {engine_version}");
+                        println!("Catalog match is unknown.");
+                    }
+                    RaHashStatus::UnsupportedSystem => {
+                        println!("This system's hash is unavailable.")
+                    }
+                    RaHashStatus::UnsupportedFormat => {
+                        println!("This image format is unsupported.")
+                    }
+                    RaHashStatus::RejectedImage => {
+                        println!("RAbbitDen could not read a complete iNES image.")
+                    }
+                    RaHashStatus::EngineRejected => println!("rcheevos rejected this image."),
+                    RaHashStatus::CopyUnavailable => println!("The library copy is unavailable."),
+                    RaHashStatus::CopyChanged => {
+                        println!("The copy changed. Rescan its folder and try again.")
+                    }
+                }
+            }
+            Ok(0)
         }
         Command::WatchRoot {
             root_id,

@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "crates/rabbitden-core",
+    "crates/rabbitden-rcheevos",
     "crates/raden-cli",
     "apps/desktop/src-tauri",
     "tooling/android-storage-smoke/native",
