@@ -6,6 +6,7 @@ mod backup;
 mod channel;
 mod diagnostics;
 mod error;
+pub mod fingerprint;
 mod inventory;
 mod issues;
 mod jobs;

@@ -1,13 +1,12 @@
 use crate::{
     ScanIssue, ScanIssueCode,
+    fingerprint::{FingerprintReadError, fingerprint_reader},
     paths::{open_no_follow, workspace_files},
 };
 use same_file::Handle;
 use serde::Serialize;
-use sha2::{Digest, Sha256};
 use std::{
-    fs,
-    io::{self, Read},
+    fs, io,
     path::Path,
     sync::atomic::{AtomicBool, AtomicI64, Ordering::Relaxed},
 };
@@ -208,24 +207,13 @@ fn scan_file(
             ),
         ));
     }
-    let mut digest = Sha256::new();
-    let mut buffer = [0_u8; 64 * 1024];
-    let mut read_bytes = 0_u64;
-    loop {
-        progress
-            .check()
-            .map_err(|error| (ScanIssueCode::ScanCancelled, error))?;
-        let count = file
-            .as_file_mut()
-            .read(&mut buffer)
-            .map_err(|e| (ScanIssueCode::FileUnreadable, e))?;
-        if count == 0 {
-            break;
-        }
-        digest.update(&buffer[..count]);
-        read_bytes += count as u64;
-    }
-    verify_unchanged(path, &file, &opened, read_bytes)?;
+    let fingerprint = fingerprint_reader(file.as_file_mut(), || progress.check()).map_err(
+        |error| match error {
+            FingerprintReadError::Cancelled(error) => (ScanIssueCode::ScanCancelled, error),
+            FingerprintReadError::Read(error) => (ScanIssueCode::FileUnreadable, error),
+        },
+    )?;
+    verify_unchanged(path, &file, &opened, fingerprint.size_bytes)?;
     Ok(ScannedFile {
         path: path_string,
         relative_path,
@@ -234,8 +222,8 @@ fn scan_file(
             .extension()
             .and_then(|s| s.to_str())
             .map(str::to_ascii_lowercase),
-        size_bytes: read_bytes,
-        sha256: hex::encode(digest.finalize()),
+        size_bytes: fingerprint.size_bytes,
+        sha256: fingerprint.sha256,
     })
 }
 
@@ -277,6 +265,7 @@ fn verify_unchanged(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Read;
 
     #[test]
     fn a_replacement_root_must_keep_the_selected_directory_identity() {
