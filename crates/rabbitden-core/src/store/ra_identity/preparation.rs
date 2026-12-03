@@ -17,6 +17,18 @@ use std::{
 
 mod bps;
 
+#[cfg(feature = "ra-web-api")]
+use {
+    crate::{
+        RaPatchTransferFailure, RaSupportedFileSource,
+        store::ra_supported_files::{
+            CatalogPatchReference, catalog_patch_reference_is_current, fetch_patch_archive,
+        },
+    },
+    std::future::Future,
+    zeroize::Zeroizing,
+};
+
 #[derive(Debug, Serialize)]
 #[serde(
     tag = "state",
@@ -24,12 +36,37 @@ mod bps;
     rename_all_fields = "camelCase"
 )]
 pub enum RaPreparation {
-    CopyRejected { reason: RaHashStatus },
-    PatchRejected { reason: String },
-    ListingUnverified { ra_hash: String },
-    InvalidOutputExtension { expected: &'static str },
-    OutputExists { output: PathBuf },
-    Prepared { copy: Box<RaPreparedCopy> },
+    CopyRejected {
+        reason: RaHashStatus,
+    },
+    PatchRejected {
+        reason: String,
+    },
+    #[cfg(feature = "ra-web-api")]
+    PatchNotListed,
+    #[cfg(feature = "ra-web-api")]
+    PatchReferenceChanged,
+    #[cfg(feature = "ra-web-api")]
+    PatchDownloadFailed {
+        reason: RaPatchTransferFailure,
+    },
+    #[cfg(feature = "ra-web-api")]
+    PatchTargetMismatch {
+        expected: String,
+        actual: String,
+    },
+    ListingUnverified {
+        ra_hash: String,
+    },
+    InvalidOutputExtension {
+        expected: &'static str,
+    },
+    OutputExists {
+        output: PathBuf,
+    },
+    Prepared {
+        copy: Box<RaPreparedCopy>,
+    },
 }
 
 #[derive(Debug, Serialize)]
@@ -57,6 +94,27 @@ pub struct RaPreparedPatch {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub archive_sha256: Option<String>,
     pub input_ra_hash: String,
+    #[cfg(feature = "ra-web-api")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub catalog: Option<RaPreparedPatchCatalog>,
+}
+
+#[cfg(feature = "ra-web-api")]
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RaPreparedPatchCatalog {
+    pub source: RaSupportedFileSource,
+    pub target_ra_hash: String,
+    pub download_url: String,
+}
+
+enum PatchInput {
+    Local(PathBuf),
+    #[cfg(feature = "ra-web-api")]
+    Catalog {
+        reference: CatalogPatchReference,
+        bytes: Zeroizing<Vec<u8>>,
+    },
 }
 
 struct VerifiedImage {
@@ -92,9 +150,133 @@ impl Library {
             system_id,
             page_game_id,
             output,
-            Some(patch.to_owned()),
+            Some(PatchInput::Local(patch.to_owned())),
         )
         .await
+    }
+
+    /// Download and apply one catalog-selected BPS archive, checking its exact target hash.
+    #[cfg(feature = "ra-web-api")]
+    pub async fn prepare_ra_copy_with_catalog_patch(
+        &self,
+        copy_id: &str,
+        system_id: u32,
+        page_game_id: u32,
+        output: &Path,
+        target_ra_hash: &str,
+    ) -> Result<RaPreparation> {
+        self.prepare_catalog_patch_with(
+            copy_id,
+            system_id,
+            page_game_id,
+            output,
+            target_ra_hash,
+            fetch_patch_archive,
+        )
+        .await
+    }
+
+    #[cfg(feature = "ra-web-api")]
+    async fn prepare_catalog_patch_with<F>(
+        &self,
+        copy_id: &str,
+        system_id: u32,
+        page_game_id: u32,
+        output: &Path,
+        target_ra_hash: &str,
+        fetch: impl FnOnce(String) -> F,
+    ) -> Result<RaPreparation>
+    where
+        F: Future<Output = std::result::Result<Zeroizing<Vec<u8>>, RaPatchTransferFailure>>,
+    {
+        let Some(cartridge) = DesktopCartridge::for_system(system_id) else {
+            return Ok(rejected(RaHashStatus::UnsupportedSystem));
+        };
+        let expected = cartridge.extension();
+        if !matches_output_extension(output, expected) {
+            return Ok(RaPreparation::InvalidOutputExtension { expected });
+        }
+        require_serializable_path(output)?;
+        let Some(reference) = self
+            .catalog_patch_reference(page_game_id, target_ra_hash)
+            .await?
+        else {
+            return Ok(RaPreparation::PatchNotListed);
+        };
+        let mut read = self.pool.acquire().await?;
+        let Some(source) = probe_source(&mut read, copy_id)
+            .await?
+            .filter(|source| source.availability == "present")
+        else {
+            return Ok(rejected(RaHashStatus::CopyUnavailable));
+        };
+        if selected_listing(
+            &mut read,
+            system_id,
+            page_game_id,
+            &reference.target_ra_hash,
+        )
+        .await?
+        .is_none()
+        {
+            return Ok(RaPreparation::ListingUnverified {
+                ra_hash: reference.target_ra_hash,
+            });
+        }
+        drop(read);
+        let requested = output.to_owned();
+        let output =
+            match tokio::task::spawn_blocking(move || available_destination(&requested)).await? {
+                Ok(output) => {
+                    require_serializable_path(&output)?;
+                    output
+                }
+                Err(Error::BackupDestinationInUse(output)) => {
+                    require_serializable_path(&output)?;
+                    return Ok(RaPreparation::OutputExists { output });
+                }
+                Err(error) => return Err(error),
+            };
+        let (source, verified) = tokio::task::spawn_blocking(move || {
+            let verified = verified_image(&source, cartridge)?;
+            Ok::<_, Error>((source, verified))
+        })
+        .await??;
+        let verified = match verified {
+            Ok(verified) => verified,
+            Err(refusal) => return Ok(refusal),
+        };
+        let bytes = match fetch(reference.download_url.clone()).await {
+            Ok(bytes) => bytes,
+            Err(reason) => return Ok(RaPreparation::PatchDownloadFailed { reason }),
+        };
+        if bytes.len() > super::MAX_BPS_PATCH_BYTES
+            || !archive::matches_archive_format(&bytes, reference.extension)
+        {
+            return Ok(RaPreparation::PatchRejected {
+                reason: "The downloaded archive does not match the listed format or exceeds the size limit".into(),
+            });
+        }
+        let library = self.clone();
+        let copy_id = copy_id.to_owned();
+        tokio::spawn(async move {
+            let patched = tokio::task::spawn_blocking(move || {
+                apply_patch(
+                    verified,
+                    cartridge,
+                    PatchInput::Catalog { reference, bytes },
+                )
+            })
+            .await??;
+            let patched = match patched {
+                Ok(patched) => patched,
+                Err(refusal) => return Ok(refusal),
+            };
+            library
+                .publish_prepared_image(copy_id, system_id, page_game_id, output, source, patched)
+                .await
+        })
+        .await?
     }
 
     async fn start_cartridge_preparation(
@@ -103,7 +285,7 @@ impl Library {
         system_id: u32,
         page_game_id: u32,
         output: &Path,
-        patch: Option<PathBuf>,
+        patch: Option<PatchInput>,
     ) -> Result<RaPreparation> {
         let library = self.clone();
         let copy_id = copy_id.to_owned();
@@ -123,7 +305,7 @@ impl Library {
         system_id: u32,
         page_game_id: u32,
         output: PathBuf,
-        patch: Option<PathBuf>,
+        patch: Option<PatchInput>,
     ) -> Result<RaPreparation> {
         let mut read = self.pool.acquire().await?;
         let Some(source) = probe_source(&mut read, &copy_id).await? else {
@@ -136,28 +318,42 @@ impl Library {
             return Ok(rejected(RaHashStatus::UnsupportedSystem));
         };
         let expected = cartridge.extension();
-        if !output
-            .extension()
-            .is_some_and(|extension| extension.eq_ignore_ascii_case(expected))
-        {
+        if !matches_output_extension(&output, expected) {
             return Ok(RaPreparation::InvalidOutputExtension { expected });
         }
         require_serializable_path(&output)?;
         drop(read);
 
         let (source, verified) = tokio::task::spawn_blocking(move || {
-            let verified = verified_image(&source, cartridge, patch.as_deref())?;
+            let verified = match (verified_image(&source, cartridge)?, patch) {
+                (Ok(verified), Some(patch)) => apply_patch(verified, cartridge, patch)?,
+                (verified, _) => verified,
+            };
             Ok::<_, Error>((source, verified))
         })
         .await??;
+        let verified = match verified {
+            Ok(verified) => verified,
+            Err(refusal) => return Ok(refusal),
+        };
+        self.publish_prepared_image(copy_id, system_id, page_game_id, output, source, verified)
+            .await
+    }
+
+    async fn publish_prepared_image(
+        &self,
+        copy_id: String,
+        system_id: u32,
+        page_game_id: u32,
+        output: PathBuf,
+        source: ProbeSource,
+        verified: VerifiedImage,
+    ) -> Result<RaPreparation> {
         let VerifiedImage {
             bytes,
             ra_hash,
             patch,
-        } = match verified {
-            Ok(verified) => verified,
-            Err(refusal) => return Ok(refusal),
-        };
+        } = verified;
 
         let mut read = self.pool.acquire().await?;
         if selected_listing(&mut read, system_id, page_game_id, &ra_hash)
@@ -186,6 +382,19 @@ impl Library {
         else {
             return Ok(RaPreparation::ListingUnverified { ra_hash });
         };
+        #[cfg(feature = "ra-web-api")]
+        if let Some(catalog) = patch.as_ref().and_then(|patch| patch.catalog.as_ref())
+            && !catalog_patch_reference_is_current(
+                &mut guard,
+                page_game_id,
+                &catalog.target_ra_hash,
+                &catalog.source.capture_sha256,
+                &catalog.download_url,
+            )
+            .await?
+        {
+            return Ok(RaPreparation::PatchReferenceChanged);
+        }
         let publication = tokio::task::spawn_blocking(move || {
             let publication = staged.publish_with_directory_sync(&output);
             (output, publication)
@@ -217,6 +426,12 @@ impl Library {
     }
 }
 
+fn matches_output_extension(output: &Path, expected: &str) -> bool {
+    output
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case(expected))
+}
+
 fn rejected(reason: RaHashStatus) -> RaPreparation {
     RaPreparation::CopyRejected { reason }
 }
@@ -224,7 +439,6 @@ fn rejected(reason: RaHashStatus) -> RaPreparation {
 fn verified_image(
     source: &ProbeSource,
     cartridge: DesktopCartridge,
-    patch: Option<&Path>,
 ) -> Result<std::result::Result<VerifiedImage, RaPreparation>> {
     let bytes = match read_cartridge_source(source)? {
         Ok(bytes) => bytes,
@@ -239,18 +453,37 @@ fn verified_image(
         Ok(input) => input,
         Err(error) => return Ok(Err(rejected(rejected_cartridge(error)))),
     };
-    let Some(patch) = patch else {
-        return Ok(Ok(VerifiedImage {
-            bytes: image.into_owned(),
-            ra_hash: input_ra_hash,
-            patch: None,
-        }));
+    let bytes = match image {
+        std::borrow::Cow::Borrowed(_) => bytes,
+        std::borrow::Cow::Owned(image) => image,
     };
+    Ok(Ok(VerifiedImage {
+        bytes,
+        ra_hash: input_ra_hash,
+        patch: None,
+    }))
+}
+
+fn apply_patch(
+    input: VerifiedImage,
+    cartridge: DesktopCartridge,
+    patch: PatchInput,
+) -> Result<std::result::Result<VerifiedImage, RaPreparation>> {
+    let VerifiedImage {
+        bytes: image,
+        ra_hash: input_ra_hash,
+        ..
+    } = input;
+    let applied = match &patch {
+        PatchInput::Local(path) => bps::apply(path, &image, cartridge.max_bytes()),
+        #[cfg(feature = "ra-web-api")]
+        PatchInput::Catalog { bytes, .. } => bps::apply_bytes(bytes, &image, cartridge.max_bytes()),
+    }?;
     let bps::AppliedPatch {
         bytes,
         sha256,
         archive_sha256,
-    } = match bps::apply(patch, &image, cartridge.max_bytes())? {
+    } = match applied {
         Ok(applied) => applied,
         Err(reason) => return Ok(Err(RaPreparation::PatchRejected { reason })),
     };
@@ -263,6 +496,22 @@ fn verified_image(
             }));
         }
     };
+    #[cfg(feature = "ra-web-api")]
+    let catalog = if let PatchInput::Catalog { reference, .. } = patch {
+        if ra_hash != reference.target_ra_hash {
+            return Ok(Err(RaPreparation::PatchTargetMismatch {
+                expected: reference.target_ra_hash,
+                actual: ra_hash,
+            }));
+        }
+        Some(RaPreparedPatchCatalog {
+            source: reference.source,
+            target_ra_hash: reference.target_ra_hash,
+            download_url: reference.download_url,
+        })
+    } else {
+        None
+    };
     Ok(Ok(VerifiedImage {
         bytes,
         ra_hash,
@@ -271,6 +520,8 @@ fn verified_image(
             patch_sha256: sha256,
             archive_sha256,
             input_ra_hash,
+            #[cfg(feature = "ra-web-api")]
+            catalog,
         }),
     }))
 }
@@ -332,6 +583,212 @@ mod tests {
     use super::*;
     use flate2::{Compression, write::GzEncoder};
     use std::fs;
+
+    #[cfg(feature = "ra-web-api")]
+    #[tokio::test]
+    async fn catalog_patch_requires_the_selected_hash_even_when_another_hash_matches_the_game() {
+        use crate::ra_web_api::{RapatchesClient, loopback_archive_exchange};
+
+        let work = tempfile::tempdir().unwrap();
+        let games = work.path().join("games");
+        fs::create_dir(&games).unwrap();
+        let mut input = vec![0_u8; 16 + 16_384];
+        input[..4].copy_from_slice(b"NES\x1a");
+        input[4] = 1;
+        let mut target = input.clone();
+        target[16] = 42;
+        let mut another = input.clone();
+        another[16] = 12;
+        let target_hash = rabbitden_rcheevos::hash_ines(&target).unwrap();
+        let another_hash = rabbitden_rcheevos::hash_ines(&another).unwrap();
+        let mut gzip = GzEncoder::new(Vec::new(), Compression::fast());
+        gzip.write_all(&input).unwrap();
+        let source_bytes = gzip.finish().unwrap();
+        let source = games.join("game.gz");
+        fs::write(&source, &source_bytes).unwrap();
+        let library = Library::open(work.path().join("workspace/library.sqlite3"))
+            .await
+            .unwrap();
+        library.scan(&games).await.unwrap();
+        let copy_id = library.snapshot().await.unwrap().entries[0].id.clone();
+        let listing_path = work.path().join("listing.json");
+        let listing = serde_json::json!({
+            "formatVersion": 1, "systemId": 7, "pageGameId": 99,
+            "sourceUrl": "https://retroachievements.org/game/99/hashes",
+            "title": "Synthetic cartridge", "capturedAt": "2026-01-01T00:00:00Z",
+            "listedHashCount": 2,
+            "hashes": [
+                {"md5": target_hash, "labels": ["selected"]},
+                {"md5": another_hash, "labels": ["another"]}
+            ]
+        });
+        fs::write(&listing_path, serde_json::to_vec(&listing).unwrap()).unwrap();
+        library.import_ra_capture(&listing_path).await.unwrap();
+
+        let capture_path = work.path().join("files.json");
+        let download_path = "/RetroAchievements/RAPatches/main/NES/fixture.zip";
+        let url = format!("https://raw.githubusercontent.com{download_path}");
+        let capture = serde_json::json!({
+            "formatVersion": 1, "gameId": 99,
+            "sourceUrl": "https://retroachievements.org/API/API_GetGameHashes.php?i=99",
+            "statusCode": 200, "receivedCount": 1, "capturedAt": "2026-01-01T00:00:00Z",
+            "response": { "Results": [{
+                "MD5": target_hash, "Name": "Selected", "Labels": [], "PatchUrl": url
+            }] }
+        });
+        fs::write(&capture_path, serde_json::to_vec(&capture).unwrap()).unwrap();
+        let imported = library
+            .import_ra_supported_files(&capture_path)
+            .await
+            .unwrap();
+        let archive_for = |target: &[u8]| {
+            let mut writer = zip::ZipWriter::new_stream(Vec::new());
+            writer
+                .start_file(
+                    "nested/fixture.bps",
+                    zip::write::SimpleFileOptions::default(),
+                )
+                .unwrap();
+            writer.write_all(&literal_bps(&input, target)).unwrap();
+            writer.finish().unwrap().into_inner()
+        };
+        let output = work.path().join("patched.nes");
+        assert!(matches!(
+            library
+                .prepare_catalog_patch_with(&copy_id, 7, 99, &output, &another_hash, |_| async {
+                    panic!("A hash without a qualified link started a request")
+                })
+                .await
+                .unwrap(),
+            RaPreparation::PatchNotListed
+        ));
+        assert!(matches!(
+            library
+                .prepare_catalog_patch_with(&copy_id, 7, 99, &output, &target_hash, |_| async {
+                    Err(RaPatchTransferFailure::NotFound)
+                })
+                .await
+                .unwrap(),
+            RaPreparation::PatchDownloadFailed {
+                reason: RaPatchTransferFailure::NotFound
+            }
+        ));
+        assert!(matches!(
+            library.prepare_catalog_patch_with(&copy_id, 7, 99, &output, &target_hash, |_| async {
+                Ok(Zeroizing::new(archive_for(&another)))
+            }).await.unwrap(),
+            RaPreparation::PatchTargetMismatch { expected, actual }
+                if expected == target_hash && actual == another_hash
+        ));
+        assert!(!output.exists());
+
+        let archive = archive_for(&target);
+        let headers = format!("Content-Length: {}\r\n", archive.len());
+        let client = RapatchesClient::loopback_fixture_client().unwrap();
+        let prepared = library
+            .prepare_catalog_patch_with(&copy_id, 7, 99, &output, &target_hash, |selected_url| {
+                assert_eq!(selected_url, url);
+                loopback_archive_exchange(download_path, "200 OK", &headers, &archive, |base| {
+                    let client = &client;
+                    async move {
+                        client
+                            .get(
+                                &format!("{base}{download_path}"),
+                                super::super::MAX_BPS_PATCH_BYTES,
+                            )
+                            .await
+                    }
+                })
+            })
+            .await
+            .unwrap();
+        let RaPreparation::Prepared { copy } = prepared else {
+            panic!("Expected a prepared cartridge");
+        };
+        let patch = copy.patch.unwrap();
+        let catalog = patch.catalog.unwrap();
+        assert_eq!(catalog.target_ra_hash, target_hash);
+        assert_eq!(catalog.download_url, url);
+        assert_eq!(
+            catalog.source.capture_sha256,
+            imported.source.capture_sha256
+        );
+        assert_eq!(
+            patch.archive_sha256,
+            Some(hex::encode(Sha256::digest(&archive)))
+        );
+        assert_eq!(fs::read(&output).unwrap(), target);
+        assert_eq!(fs::read(&source).unwrap(), source_bytes);
+        assert!(matches!(
+            library
+                .prepare_catalog_patch_with(&copy_id, 7, 99, &output, &target_hash, |_| async {
+                    panic!("An occupied destination started a request")
+                })
+                .await
+                .unwrap(),
+            RaPreparation::OutputExists { .. }
+        ));
+        let changed_output = work.path().join("changed.nes");
+        fs::remove_file(&source).unwrap();
+        assert!(matches!(
+            library.prepare_catalog_patch_with(
+                &copy_id, 7, 99, &changed_output, &target_hash, |_| async {
+                    panic!("A source deleted after scanning started a request")
+                }
+            ).await,
+            Err(Error::ScanSource { source, .. }) if source.kind() == io::ErrorKind::NotFound
+        ));
+        assert!(!changed_output.exists());
+        fs::write(&source, &source_bytes).unwrap();
+        assert!(matches!(
+            library
+                .prepare_catalog_patch_with(
+                    &copy_id,
+                    7,
+                    99,
+                    &changed_output,
+                    &target_hash,
+                    |_| async {
+                        fs::write(&source, [source_bytes.as_slice(), b"changed"].concat()).unwrap();
+                        library.scan(&games).await.unwrap();
+                        Ok(Zeroizing::new(archive.clone()))
+                    }
+                )
+                .await
+                .unwrap(),
+            RaPreparation::CopyRejected {
+                reason: RaHashStatus::CopyChanged
+            }
+        ));
+        assert!(!changed_output.exists());
+        fs::write(&source, &source_bytes).unwrap();
+        library.scan(&games).await.unwrap();
+        let mut changed_capture = capture;
+        changed_capture["capturedAt"] = "2026-01-02T00:00:00Z".into();
+        changed_capture["response"]["Results"][0]["PatchUrl"] = serde_json::Value::Null;
+        fs::write(&capture_path, serde_json::to_vec(&changed_capture).unwrap()).unwrap();
+        assert!(matches!(
+            library
+                .prepare_catalog_patch_with(
+                    &copy_id,
+                    7,
+                    99,
+                    &changed_output,
+                    &target_hash,
+                    |_| async {
+                        library
+                            .import_ra_supported_files(&capture_path)
+                            .await
+                            .unwrap();
+                        Ok(Zeroizing::new(archive))
+                    }
+                )
+                .await
+                .unwrap(),
+            RaPreparation::PatchReferenceChanged
+        ));
+        assert!(!changed_output.exists());
+    }
 
     #[tokio::test]
     async fn bps_checks_the_unpacked_input_and_requires_a_listing_for_the_patched_output() {

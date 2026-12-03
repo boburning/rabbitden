@@ -37,11 +37,19 @@ pub(super) fn apply(
     if supplied.len() > MAX_PATCH_BYTES {
         return Ok(Err("Use a BPS patch or archive of at most 16 MiB".into()));
     }
-    let Some(patch) = super::archive::member(&supplied, "bps", MAX_PATCH_BYTES) else {
+    apply_bytes(&supplied, input, max_target_bytes)
+}
+
+pub(super) fn apply_bytes(
+    supplied: &[u8],
+    input: &[u8],
+    max_target_bytes: usize,
+) -> Result<std::result::Result<AppliedPatch, String>> {
+    let Some(patch) = super::archive::member(supplied, "bps", MAX_PATCH_BYTES) else {
         return Ok(Err("Expected one supported BPS patch in the archive".into()));
     };
     let archive_sha256 =
-        matches!(&patch, Cow::Owned(_)).then(|| hex::encode(Sha256::digest(&supplied)));
+        matches!(&patch, Cow::Owned(_)).then(|| hex::encode(Sha256::digest(supplied)));
     let Some(target_bytes) = declared_target_bytes(&patch, max_target_bytes) else {
         return Ok(Err(
             "The BPS header is invalid or its target exceeds the cartridge limit".into(),

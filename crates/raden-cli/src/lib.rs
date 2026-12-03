@@ -286,6 +286,9 @@ enum Command {
         /// Apply a local BPS file or a single patch in ZIP, 7z, or gzip.
         #[arg(long)]
         bps_patch: Option<PathBuf>,
+        /// Download and apply the catalog BPS archive listed for this exact target RA hash.
+        #[arg(long, conflicts_with = "bps_patch")]
+        catalog_patch: Option<String>,
     },
     /// Save a copy of a local save file in the workspace.
     SaveSnapshot {
@@ -1097,8 +1100,19 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             page_game_id,
             output,
             bps_patch,
+            catalog_patch,
         } => {
-            let preparation = if let Some(patch) = bps_patch {
+            let preparation = if let Some(hash) = catalog_patch {
+                library
+                    .prepare_ra_copy_with_catalog_patch(
+                        &copy_id,
+                        system_id,
+                        page_game_id.get(),
+                        &output,
+                        &hash,
+                    )
+                    .await?
+            } else if let Some(patch) = bps_patch {
                 library
                     .prepare_ra_copy_with_bps(
                         &copy_id,
@@ -1121,6 +1135,20 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                     RaPreparation::PatchRejected { reason } => {
                         eprintln!("BPS patch rejected. {reason}")
                     }
+                    RaPreparation::PatchNotListed => {
+                        eprintln!(
+                            "No qualified RAPatches archive is listed for the selected game and target hash."
+                        );
+                    }
+                    RaPreparation::PatchReferenceChanged => {
+                        eprintln!("The catalog patch reference changed during preparation.");
+                    }
+                    RaPreparation::PatchDownloadFailed { reason } => eprintln!("{reason}"),
+                    RaPreparation::PatchTargetMismatch { expected, actual } => {
+                        eprintln!(
+                            "The patched cartridge has RetroAchievements hash {actual}. Expected {expected}."
+                        );
+                    }
                     RaPreparation::ListingUnverified { ra_hash } => {
                         eprintln!("Hash {ra_hash} needs a unique match to the selected listing.");
                     }
@@ -1138,6 +1166,9 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                             println!("BPS patch SHA-256 {}", patch.patch_sha256);
                             if let Some(archive_sha256) = &patch.archive_sha256 {
                                 println!("BPS archive SHA-256 {archive_sha256}");
+                            }
+                            if let Some(catalog) = &patch.catalog {
+                                println!("BPS archive source {}", catalog.download_url);
                             }
                         }
                         if let Some(error) = &copy.directory_sync_error {

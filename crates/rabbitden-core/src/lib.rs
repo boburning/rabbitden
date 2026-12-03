@@ -47,7 +47,9 @@ pub use store::{
     RaSupportedFiles, SaveComparison, SaveRestore, SaveSnapshot, SaveSnapshotPage,
 };
 #[cfg(feature = "ra-web-api")]
-pub use store::{RaPatchArchiveReceipt, RaPatchDownload, RaPatchTransferFailure};
+pub use store::{
+    RaPatchArchiveReceipt, RaPatchDownload, RaPatchTransferFailure, RaPreparedPatchCatalog,
+};
 pub use transfer::{
     PortableBinding, PortableCopy, PortableCopyPage, PortableLibrary, PortableRoot,
     inspect_portable_copies, inspect_portable_library,
