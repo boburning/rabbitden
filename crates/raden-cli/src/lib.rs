@@ -152,6 +152,7 @@ impl From<AvailabilityArgument> for Availability {
 }
 
 #[derive(Subcommand)]
+#[command(defer = true)]
 enum Command {
     /// Read and fingerprint every regular file below a directory. Sources stay untouched.
     Scan { path: PathBuf },
