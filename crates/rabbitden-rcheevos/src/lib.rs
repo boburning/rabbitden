@@ -13,6 +13,7 @@ pub const MAX_INES_BYTES: usize =
 
 const GAME_BOY_BASE_BYTES: usize = 32 * 1024;
 pub const MAX_GAME_BOY_BYTES: usize = GAME_BOY_BASE_BYTES << 8;
+pub const MAX_GAME_BOY_ADVANCE_BYTES: usize = 16 * 1024 * 1024;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum CartridgeHashError {
@@ -29,6 +30,7 @@ unsafe extern "C" {
     fn rabbitden_hash_nes(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_game_boy(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_game_boy_color(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
+    fn rabbitden_hash_game_boy_advance(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
 }
 
 /// Calculate the official hash for a conventional iNES image.
@@ -67,6 +69,23 @@ pub fn hash_game_boy(image: &[u8]) -> Result<String, CartridgeHashError> {
 pub fn hash_game_boy_color(image: &[u8]) -> Result<String, CartridgeHashError> {
     validate_game_boy_image(image, true)?;
     hash_cartridge(image, rabbitden_hash_game_boy_color)
+}
+
+/// Hash a Game Boy Advance image with the fixed header byte and valid complement checksum.
+pub fn hash_game_boy_advance(image: &[u8]) -> Result<String, CartridgeHashError> {
+    if image.get(0xb2) != Some(&0x96) || image.len() > MAX_GAME_BOY_ADVANCE_BYTES {
+        return Err(CartridgeHashError::UnsupportedFormat);
+    }
+    let header = image
+        .get(..0xc0)
+        .ok_or(CartridgeHashError::MalformedImage)?;
+    let checksum = header[0xa0..0xbd]
+        .iter()
+        .fold(0_u8.wrapping_sub(0x19), |sum, &byte| sum.wrapping_sub(byte));
+    if header[0xbd] != checksum {
+        return Err(CartridgeHashError::UnsupportedFormat);
+    }
+    hash_cartridge(image, rabbitden_hash_game_boy_advance)
 }
 
 fn validate_game_boy_image(image: &[u8], color: bool) -> Result<(), CartridgeHashError> {

@@ -163,11 +163,11 @@ enum Command {
     /// Calculate an official RetroAchievements hash for a selected library copy.
     ProbeRaHash {
         copy_id: String,
-        /// RetroAchievements system ID. Use 4 for Game Boy, 6 for Game Boy Color, or 7 for NES/Famicom.
+        /// RetroAchievements system ID. Use 4 for Game Boy, 5 for Game Boy Advance, 6 for Game Boy Color, or 7 for NES/Famicom.
         #[arg(long)]
         system_id: u32,
     },
-    /// Import a complete supported-hash listing for one Game Boy, Game Boy Color, or NES/Famicom game.
+    /// Import a complete supported-hash listing for one supported cartridge game.
     ImportRaCapture { capture: PathBuf },
     /// Import one captured game-index page for a RetroAchievements system, within the import limits.
     ImportRaGameIndex { capture: PathBuf },
@@ -260,21 +260,21 @@ enum Command {
     /// Show the game owner recorded for a saved RetroAchievements hash.
     RaGameOwnership {
         copy_id: String,
-        /// RetroAchievements system ID. Use 4 for Game Boy, 6 for Game Boy Color, or 7 for NES/Famicom.
+        /// RetroAchievements system ID. Use 4 for Game Boy, 5 for Game Boy Advance, 6 for Game Boy Color, or 7 for NES/Famicom.
         #[arg(long)]
         system_id: u32,
     },
     /// Verify and save one local RetroAchievements hash, then check the imported catalog.
     IdentifyRaCopy {
         copy_id: String,
-        /// RetroAchievements system ID. Use 4 for Game Boy, 6 for Game Boy Color, or 7 for NES/Famicom.
+        /// RetroAchievements system ID. Use 4 for Game Boy, 5 for Game Boy Advance, 6 for Game Boy Color, or 7 for NES/Famicom.
         #[arg(long)]
         system_id: u32,
     },
     /// Write a separate raw cartridge that matches a selected imported RA listing.
     PrepareRaCopy {
         copy_id: String,
-        /// RetroAchievements system ID. Use 4 for Game Boy, 6 for Game Boy Color, or 7 for NES/Famicom.
+        /// RetroAchievements system ID. Use 4 for Game Boy, 5 for Game Boy Advance, 6 for Game Boy Color, or 7 for NES/Famicom.
         #[arg(long)]
         system_id: u32,
         /// Game ID from the imported public Supported Game Hashes listing.
@@ -314,7 +314,7 @@ enum Command {
     /// Match a saved RetroAchievements hash against the current imported catalog.
     RaIdentity {
         copy_id: String,
-        /// RetroAchievements system ID. Use 4 for Game Boy, 6 for Game Boy Color, or 7 for NES/Famicom.
+        /// RetroAchievements system ID. Use 4 for Game Boy, 5 for Game Boy Advance, 6 for Game Boy Color, or 7 for NES/Famicom.
         #[arg(long)]
         system_id: u32,
     },
@@ -753,7 +753,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             println!("Database: {}", report.database_path);
             println!("Local file inventory: available");
             println!(
-                "RA identification: check selected Game Boy, Game Boy Color, and NES/Famicom copies against imported captures"
+                "RA identification: check selected Game Boy, Game Boy Advance, Game Boy Color, and NES/Famicom copies against imported captures"
             );
             println!(
                 "Account sync, emulator launch, patches, Studio, offline proxy: not implemented"

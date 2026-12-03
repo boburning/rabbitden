@@ -11,14 +11,15 @@ pub(super) const MAX_BPS_PATCH_BYTES: usize = 16 * 1024 * 1024;
 use super::ra_catalog::{self, RaListingMatch};
 use crate::{Error, Library, Result, jobs, scanner::read_verified_copy};
 use rabbitden_rcheevos::{
-    CartridgeHashError, MAX_GAME_BOY_BYTES, MAX_INES_BYTES, VERSION, hash_game_boy,
-    hash_game_boy_color, hash_ines,
+    CartridgeHashError, MAX_GAME_BOY_ADVANCE_BYTES, MAX_GAME_BOY_BYTES, MAX_INES_BYTES, VERSION,
+    hash_game_boy, hash_game_boy_advance, hash_game_boy_color, hash_ines,
 };
 use serde::Serialize;
 use sqlx::SqliteConnection;
 use std::path::Path;
 
 const GAME_BOY_SYSTEM_ID: u32 = 4;
+const GAME_BOY_ADVANCE_SYSTEM_ID: u32 = 5;
 const GAME_BOY_COLOR_SYSTEM_ID: u32 = 6;
 pub(super) const NES_SYSTEM_ID: u32 = 7;
 pub(super) const MAX_CARTRIDGE_SOURCE_BYTES: usize = 16 * 1024 * 1024;
@@ -26,6 +27,7 @@ pub(super) const MAX_CARTRIDGE_SOURCE_BYTES: usize = 16 * 1024 * 1024;
 #[derive(Clone, Copy)]
 enum DesktopCartridge {
     GameBoy,
+    GameBoyAdvance,
     GameBoyColor,
     Nes,
 }
@@ -34,6 +36,7 @@ impl DesktopCartridge {
     fn for_system(id: u32) -> Option<Self> {
         match id {
             GAME_BOY_SYSTEM_ID => Some(Self::GameBoy),
+            GAME_BOY_ADVANCE_SYSTEM_ID => Some(Self::GameBoyAdvance),
             GAME_BOY_COLOR_SYSTEM_ID => Some(Self::GameBoyColor),
             NES_SYSTEM_ID => Some(Self::Nes),
             _ => None,
@@ -43,6 +46,7 @@ impl DesktopCartridge {
     fn max_bytes(self) -> usize {
         match self {
             Self::GameBoy | Self::GameBoyColor => MAX_GAME_BOY_BYTES,
+            Self::GameBoyAdvance => MAX_GAME_BOY_ADVANCE_BYTES,
             Self::Nes => MAX_INES_BYTES,
         }
     }
@@ -50,6 +54,7 @@ impl DesktopCartridge {
     fn extension(self) -> &'static str {
         match self {
             Self::GameBoy => "gb",
+            Self::GameBoyAdvance => "gba",
             Self::GameBoyColor => "gbc",
             Self::Nes => "nes",
         }
@@ -58,6 +63,7 @@ impl DesktopCartridge {
     fn hash(self, bytes: &[u8]) -> std::result::Result<String, CartridgeHashError> {
         match self {
             Self::GameBoy => hash_game_boy(bytes),
+            Self::GameBoyAdvance => hash_game_boy_advance(bytes),
             Self::GameBoyColor => hash_game_boy_color(bytes),
             Self::Nes => hash_ines(bytes),
         }

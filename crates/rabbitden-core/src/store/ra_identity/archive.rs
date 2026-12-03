@@ -421,6 +421,10 @@ mod tests {
         let mut gbc = gb.clone();
         gbc[0x143] = 0xc0;
         gbc[0x14d] = 0x27;
+        let mut gba = vec![0; 32_768];
+        gba[0xb2] = 0x96;
+        gba[0xbd] = 0x51;
+        gba[32_767] = 0x37;
         let mut nes = vec![0; 16 + 16_384];
         nes[..4].copy_from_slice(b"NES\x1a");
         nes[4] = 1;
@@ -430,6 +434,12 @@ mod tests {
                 "nested/fixture.GB",
                 gb,
                 "8145426a211b5f84e9ee23fe2daade70",
+            ),
+            (
+                5,
+                "nested/fixture.GBA",
+                gba,
+                "9885e5e72c2c56fb7eee11515adab17f",
             ),
             (
                 6,
@@ -488,6 +498,35 @@ mod tests {
             let changed = library.probe_ra_hash(&entry.id, *system).await.unwrap();
             assert!(matches!(changed.result, RaHashStatus::CopyChanged));
         }
+    }
+
+    #[test]
+    fn game_boy_advance_checks_header_bytes_instead_of_the_member_name() {
+        let mut image = vec![0; 32_768];
+        image[0xb2] = 0x96;
+        image[0xbd] = 0x51;
+        assert_eq!(
+            hash_image(DesktopCartridge::GameBoyAdvance, &image[..0xbd]),
+            Err(CartridgeHashError::MalformedImage)
+        );
+        for offset in [0xb2, 0xbd] {
+            image[offset] ^= 1;
+            assert_eq!(
+                hash_image(
+                    DesktopCartridge::GameBoyAdvance,
+                    &zip(&[("invalid.gba", &image)])
+                ),
+                Err(CartridgeHashError::UnsupportedFormat)
+            );
+            image[offset] ^= 1;
+        }
+        assert_eq!(
+            hash_image(
+                DesktopCartridge::GameBoyAdvance,
+                &zip(&[("wrong-system.gbc", &image)])
+            ),
+            Err(CartridgeHashError::UnsupportedFormat)
+        );
     }
 
     #[test]
