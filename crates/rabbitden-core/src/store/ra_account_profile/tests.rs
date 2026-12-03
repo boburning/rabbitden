@@ -51,6 +51,7 @@ async fn caches_profile_by_stable_identity_and_preserves_it_after_failed_refresh
     let location = LibraryLocation::Explicit(scratch.path().join("library.sqlite3"));
     let library = location.open().await.unwrap();
     assert!(library.ra_account_profile(ACCOUNT).await.unwrap().is_none());
+    assert!(library.selected_ra_account().await.unwrap().is_none());
     let key = format!("synthetic-fixture-key-{}", std::process::id());
     let client = RaWebApi::loopback_fixture_client().unwrap();
     let response = profile_json(
@@ -66,6 +67,11 @@ async fn caches_profile_by_stable_identity_and_preserves_it_after_failed_refresh
     assert_eq!(first.rank_tracking, RaRankTracking::Untracked);
     assert_eq!((first.hardcore_points, first.casual_points), (190, 80));
     assert_eq!(first.source_url, profile_source_url("LoginAlias"));
+    assert!(library.selected_ra_account().await.unwrap().is_none());
+    library
+        .select_ra_account(Some(&ACCOUNT.to_ascii_lowercase()))
+        .await
+        .unwrap();
     assert_eq!(
         first.response_sha256,
         hex::encode(Sha256::digest(response.as_bytes()))
@@ -90,6 +96,9 @@ async fn caches_profile_by_stable_identity_and_preserves_it_after_failed_refresh
     assert_eq!(updated.display_name, "UpdatedDisplayName");
     assert_eq!(updated.rank_tracking, RaRankTracking::Tracked);
     assert!(updated.fetched_at > first.fetched_at);
+    let selected = library.selected_ra_account().await.unwrap().unwrap();
+    assert_eq!(selected.account_ulid, ACCOUNT);
+    assert_eq!(selected.display_name, "UpdatedDisplayName");
 
     let other = profile_json(ANOTHER_ACCOUNT, "WrongAccount", "DifferentLogin", 0);
     let reflected = profile_json(ACCOUNT, &key, "LoginAlias", 0);
@@ -149,6 +158,38 @@ async fn caches_profile_by_stable_identity_and_preserves_it_after_failed_refresh
         serde_json::to_value(&updated).unwrap()
     );
     assert!(!serde_json::to_string(&saved).unwrap().contains(&key));
+    assert!(
+        library
+            .select_ra_account(Some(ANOTHER_ACCOUNT))
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        library
+            .selected_ra_account()
+            .await
+            .unwrap()
+            .unwrap()
+            .account_ulid,
+        ACCOUNT
+    );
+
+    respond(&library, &client, ANOTHER_ACCOUNT, &key, "200 OK", &other)
+        .await
+        .unwrap();
+    assert_eq!(
+        library
+            .selected_ra_account()
+            .await
+            .unwrap()
+            .unwrap()
+            .account_ulid,
+        ACCOUNT
+    );
+    library
+        .select_ra_account(Some(ANOTHER_ACCOUNT))
+        .await
+        .unwrap();
 
     let backup = scratch.path().join("profile.backup.sqlite3");
     location.backup_workspace(&backup).await.unwrap();
@@ -171,5 +212,32 @@ async fn caches_profile_by_stable_identity_and_preserves_it_after_failed_refresh
     assert_eq!(
         serde_json::to_value(&saved).unwrap(),
         serde_json::to_value(restored_profile).unwrap()
+    );
+    assert_eq!(
+        restored
+            .selected_ra_account()
+            .await
+            .unwrap()
+            .unwrap()
+            .account_ulid,
+        ANOTHER_ACCOUNT
+    );
+    restored.select_ra_account(None).await.unwrap();
+    assert!(restored.selected_ra_account().await.unwrap().is_none());
+    assert!(
+        restored
+            .ra_account_profile(ANOTHER_ACCOUNT)
+            .await
+            .unwrap()
+            .is_some()
+    );
+    assert_eq!(
+        library
+            .selected_ra_account()
+            .await
+            .unwrap()
+            .unwrap()
+            .account_ulid,
+        ANOTHER_ACCOUNT
     );
 }

@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT account_ulid FROM ra_account_selection WHERE singleton = 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "account_ulid",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_account_selection",
+            "name": "account_ulid"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "26641a17021b2cab127ca98e8cfc0c141a71438734ec0928e2d5d1e537f5aac6"
+}

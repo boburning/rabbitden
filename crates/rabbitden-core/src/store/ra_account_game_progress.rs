@@ -2,6 +2,7 @@ use super::ra_account_profile::normalize_ulid;
 use crate::{Error, Library, Result};
 use jiff::Timestamp;
 use serde::Serialize;
+use sqlx::SqliteConnection;
 #[cfg(feature = "ra-web-api")]
 use {
     super::ra_catalog::{MAX_CAPTURE_BYTES, require_capture_advances},
@@ -124,50 +125,28 @@ impl Library {
         game_id: u32,
     ) -> Result<Option<RaAccountGameProgress>> {
         let account_ulid = validate_scope(account_ulid, game_id)?;
-        let stored_game_id = i64::from(game_id);
-        let row = sqlx::query!(
-            "SELECT system_id, title, published_achievements, unlocked_achievements,
-                    hardcore_unlocks, award_kind, awarded_at, source_url, fetched_at, response_sha256
-             FROM ra_account_game_progress WHERE account_ulid = ? AND game_id = ?",
-            account_ulid,
-            stored_game_id
+        let mut connection = self.pool.acquire().await?;
+        read_game_progress(&mut connection, account_ulid, game_id).await
+    }
+
+    /// Read the workspace selection and its saved progress from one snapshot.
+    pub async fn selected_ra_account_game_progress(
+        &self,
+        game_id: u32,
+    ) -> Result<Option<RaAccountGameProgress>> {
+        let mut read = self.pool.begin().await?;
+        let account_ulid = sqlx::query_scalar!(
+            "SELECT account_ulid FROM ra_account_selection WHERE singleton = 1"
         )
-        .fetch_optional(&self.pool)
-        .await?;
-        row.map(|row| {
-            let invalid = || {
-                Error::InvalidStoredValue("Invalid RetroAchievements game progress record".into())
-            };
-            let highest_award = parse_award(row.award_kind.as_deref(), row.awarded_at)?;
-            let count = |value| u32::try_from(value).map_err(|_| invalid());
-            let system_id = count(row.system_id)?;
-            if system_id == 0
-                || !valid_title(&row.title)
-                || row.source_url != source_url(&account_ulid, game_id)
-                || row.fetched_at.parse::<Timestamp>().is_err()
-                || row.response_sha256.len() != 64
-                || !row
-                    .response_sha256
-                    .bytes()
-                    .all(|byte| byte.is_ascii_hexdigit())
-            {
-                return Err(invalid());
-            }
-            Ok(RaAccountGameProgress {
-                account_ulid,
-                game_id,
-                system_id,
-                title: row.title,
-                published_achievements: count(row.published_achievements)?,
-                unlocked_achievements: count(row.unlocked_achievements)?,
-                hardcore_unlocks: count(row.hardcore_unlocks)?,
-                highest_award,
-                source_url: row.source_url,
-                fetched_at: row.fetched_at,
-                response_sha256: row.response_sha256,
-            })
-        })
-        .transpose()
+        .fetch_optional(&mut *read)
+        .await?
+        .ok_or(Error::InvalidRaAccountIdentifier(
+            "Select a saved RetroAchievements profile or specify an account ULID",
+        ))?;
+        let account_ulid = validate_scope(&account_ulid, game_id)?;
+        let progress = read_game_progress(&mut read, account_ulid, game_id).await?;
+        read.commit().await?;
+        Ok(progress)
     }
 
     #[cfg(feature = "ra-web-api")]
@@ -260,6 +239,56 @@ impl Library {
         write.commit().await?;
         Ok(())
     }
+}
+
+async fn read_game_progress(
+    connection: &mut SqliteConnection,
+    account_ulid: String,
+    game_id: u32,
+) -> Result<Option<RaAccountGameProgress>> {
+    let stored_game_id = i64::from(game_id);
+    let row = sqlx::query!(
+            "SELECT system_id, title, published_achievements, unlocked_achievements,
+                    hardcore_unlocks, award_kind, awarded_at, source_url, fetched_at, response_sha256
+             FROM ra_account_game_progress WHERE account_ulid = ? AND game_id = ?",
+            account_ulid,
+            stored_game_id
+        )
+        .fetch_optional(connection)
+        .await?;
+    row.map(|row| {
+        let invalid =
+            || Error::InvalidStoredValue("Invalid RetroAchievements game progress record".into());
+        let highest_award = parse_award(row.award_kind.as_deref(), row.awarded_at)?;
+        let count = |value| u32::try_from(value).map_err(|_| invalid());
+        let system_id = count(row.system_id)?;
+        if system_id == 0
+            || !valid_title(&row.title)
+            || row.source_url != source_url(&account_ulid, game_id)
+            || row.fetched_at.parse::<Timestamp>().is_err()
+            || row.response_sha256.len() != 64
+            || !row
+                .response_sha256
+                .bytes()
+                .all(|byte| byte.is_ascii_hexdigit())
+        {
+            return Err(invalid());
+        }
+        Ok(RaAccountGameProgress {
+            account_ulid,
+            game_id,
+            system_id,
+            title: row.title,
+            published_achievements: count(row.published_achievements)?,
+            unlocked_achievements: count(row.unlocked_achievements)?,
+            hardcore_unlocks: count(row.hardcore_unlocks)?,
+            highest_award,
+            source_url: row.source_url,
+            fetched_at: row.fetched_at,
+            response_sha256: row.response_sha256,
+        })
+    })
+    .transpose()
 }
 
 fn validate_scope(account_ulid: &str, game_id: u32) -> Result<String> {

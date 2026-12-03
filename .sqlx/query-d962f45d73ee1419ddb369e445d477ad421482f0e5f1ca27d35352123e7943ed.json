@@ -1,11 +1,22 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT display_name, hardcore_points, casual_points, untracked,\n                    source_url, fetched_at, response_sha256\n             FROM ra_account_profiles WHERE account_ulid = ?",
+  "query": "SELECT account_ulid, display_name, hardcore_points, casual_points, untracked,\n                    source_url, fetched_at, response_sha256\n             FROM ra_account_profiles\n             WHERE account_ulid = COALESCE(?, (SELECT account_ulid FROM ra_account_selection WHERE singleton = 1))",
   "describe": {
     "columns": [
       {
-        "name": "display_name",
+        "name": "account_ulid",
         "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_account_profiles",
+            "name": "account_ulid"
+          }
+        }
+      },
+      {
+        "name": "display_name",
+        "ordinal": 1,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -16,7 +27,7 @@
       },
       {
         "name": "hardcore_points",
-        "ordinal": 1,
+        "ordinal": 2,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -27,7 +38,7 @@
       },
       {
         "name": "casual_points",
-        "ordinal": 2,
+        "ordinal": 3,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -38,7 +49,7 @@
       },
       {
         "name": "untracked",
-        "ordinal": 3,
+        "ordinal": 4,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -49,7 +60,7 @@
       },
       {
         "name": "source_url",
-        "ordinal": 4,
+        "ordinal": 5,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -60,7 +71,7 @@
       },
       {
         "name": "fetched_at",
-        "ordinal": 5,
+        "ordinal": 6,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -71,7 +82,7 @@
       },
       {
         "name": "response_sha256",
-        "ordinal": 6,
+        "ordinal": 7,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -91,8 +102,9 @@
       false,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "91a7baeba947fce9f739eb00f1284e2d9638a5d7ab3542e78291e90465b8844e"
+  "hash": "d962f45d73ee1419ddb369e445d477ad421482f0e5f1ca27d35352123e7943ed"
 }

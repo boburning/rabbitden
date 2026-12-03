@@ -70,15 +70,54 @@ impl LibraryLocation {
 }
 
 impl Library {
+    /// Read the profile the workspace uses by default for progress.
+    pub async fn selected_ra_account(&self) -> Result<Option<RaAccountProfile>> {
+        self.read_ra_account_profile(None).await
+    }
+
+    /// Choose a previously saved profile, or clear the workspace choice.
+    pub async fn select_ra_account(
+        &self,
+        account_ulid: Option<&str>,
+    ) -> Result<Option<RaAccountProfile>> {
+        let Some(account_ulid) = account_ulid else {
+            sqlx::query!("DELETE FROM ra_account_selection WHERE singleton = 1")
+                .execute(&self.pool)
+                .await?;
+            return Ok(None);
+        };
+        let profile = self.ra_account_profile(account_ulid).await?.ok_or(
+            Error::InvalidRaAccountIdentifier(
+                "Refresh the RetroAchievements profile before selecting it",
+            ),
+        )?;
+        sqlx::query!(
+            "INSERT INTO ra_account_selection (singleton, account_ulid) VALUES (1, ?)
+             ON CONFLICT(singleton) DO UPDATE SET account_ulid = excluded.account_ulid",
+            profile.account_ulid
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(Some(profile))
+    }
+
     /// Read a cached profile by stable ULID without a network or credential store.
     pub async fn ra_account_profile(&self, account_ulid: &str) -> Result<Option<RaAccountProfile>> {
         let account_ulid = normalize_ulid(account_ulid).ok_or(
             Error::InvalidRaAccountIdentifier("Choose a stable RetroAchievements account ULID"),
         )?;
+        self.read_ra_account_profile(Some(&account_ulid)).await
+    }
+
+    async fn read_ra_account_profile(
+        &self,
+        account_ulid: Option<&str>,
+    ) -> Result<Option<RaAccountProfile>> {
         let row = sqlx::query!(
-            "SELECT display_name, hardcore_points, casual_points, untracked,
+            "SELECT account_ulid, display_name, hardcore_points, casual_points, untracked,
                     source_url, fetched_at, response_sha256
-             FROM ra_account_profiles WHERE account_ulid = ?",
+             FROM ra_account_profiles
+             WHERE account_ulid = COALESCE(?, (SELECT account_ulid FROM ra_account_selection WHERE singleton = 1))",
             account_ulid
         )
         .fetch_optional(&self.pool)
@@ -100,7 +139,8 @@ impl Library {
                 .ok_or_else(|| {
                     Error::InvalidStoredValue("Invalid RetroAchievements profile source".into())
                 })?;
-            if (lookup.len() == 26 && lookup != account_ulid)
+            if normalize_ulid(&row.account_ulid).as_deref() != Some(row.account_ulid.as_str())
+                || (lookup.len() == 26 && lookup != row.account_ulid)
                 || row.fetched_at.parse::<Timestamp>().is_err()
                 || row.response_sha256.len() != 64
                 || !row
@@ -113,7 +153,7 @@ impl Library {
                 ));
             }
             Ok(RaAccountProfile {
-                account_ulid,
+                account_ulid: row.account_ulid,
                 display_name: row.display_name,
                 hardcore_points: u32::try_from(row.hardcore_points).map_err(invalid_points)?,
                 casual_points: u32::try_from(row.casual_points).map_err(invalid_points)?,
