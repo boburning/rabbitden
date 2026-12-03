@@ -125,6 +125,8 @@ Run `raden diagnostics` to preview build and platform facts. Choose the groups w
 
 Review the JSON and its fingerprint. Run the same command with `--output <new-file> --fingerprint <fingerprint>` to save exactly the reviewed report. If selected counts change, generate a new preview. A diagnostic export writes locally, refuses workspace filenames and existing destinations, and never submits the report. Share the file only by a separate action of your choosing.
 
+If a custom database is absent, save the diagnostic file in a different folder. When the selected database uses the standard `library.sqlite3` name, an ASCII report filename can share its folder. This protects database names that the filesystem might treat as aliases.
+
 ### Generated contracts
 
 ```sh

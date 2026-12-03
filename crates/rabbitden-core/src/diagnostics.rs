@@ -183,19 +183,19 @@ fn is_workspace_destination(location: &LibraryLocation, output: &Path) -> Result
     else {
         return Ok(false);
     };
-    // Case rules belong to the volume, and can differ from the current OS.
-    let matches_name = name
-        .as_encoded_bytes()
-        .eq_ignore_ascii_case(database_name.as_encoded_bytes())
-        || name
-            .to_str()
-            .zip(database_name.to_str())
-            .is_some_and(|(output, database)| output.to_lowercase() == database.to_lowercase());
-    if !matches_name {
+    if database_name.as_encoded_bytes() == DATABASE.as_bytes() && name.as_encoded_bytes().is_ascii()
+    {
         return Ok(false);
     }
     match same_file::is_same_file(database_parent, output_parent) {
-        Ok(same) => Ok(same),
+        // An existing database's aliases are found by the output lookup.
+        // For an absent custom name, use a different directory so aliases
+        // cannot be introduced by creating the export.
+        Ok(true) => database
+            .try_exists()
+            .map(|exists| !exists)
+            .map_err(|error| file_error(&database, error)),
+        Ok(false) => Ok(false),
         Err(error)
             if matches!(
                 error.kind(),
@@ -301,22 +301,46 @@ mod tests {
     #[tokio::test]
     async fn export_reserves_an_explicit_database_before_it_exists() {
         let temp = tempfile::tempdir().unwrap();
-        let location = LibraryLocation::Explicit(temp.path().join("custom.sqlite3"));
         let selection = DiagnosticSelection {
             runtime: true,
             inventory: false,
             scan_jobs: false,
         };
+        for (database, destination) in [
+            ("custom.sqlite3", "CUSTOM.SQLITE3"),
+            ("café.sqlite3", "cafe\u{301}.sqlite3"),
+        ] {
+            let location = LibraryLocation::Explicit(temp.path().join(database));
+            let preview = location.preview_diagnostics(selection).await.unwrap();
+            let destination = temp.path().join(destination);
+            assert_eq!(
+                location
+                    .export_diagnostics(selection, &preview.fingerprint, &destination)
+                    .await
+                    .unwrap_err()
+                    .code(),
+                ErrorCode::DiagnosticDestinationInUse
+            );
+            assert!(!destination.exists());
+        }
+        let location = LibraryLocation::Explicit(temp.path().join(DATABASE));
         let preview = location.preview_diagnostics(selection).await.unwrap();
-        let destination = temp.path().join("CUSTOM.SQLITE3");
-        assert_eq!(
-            location
-                .export_diagnostics(selection, &preview.fingerprint, &destination)
-                .await
-                .unwrap_err()
-                .code(),
-            ErrorCode::DiagnosticDestinationInUse
-        );
-        assert!(!destination.exists());
+        let safe = temp.path().join("support.json");
+        location
+            .export_diagnostics(selection, &preview.fingerprint, &safe)
+            .await
+            .unwrap();
+        assert!(safe.is_file());
+
+        let reports = temp.path().join("reports");
+        fs::create_dir(&reports).unwrap();
+        let custom = LibraryLocation::Explicit(temp.path().join("café.sqlite3"));
+        let preview = custom.preview_diagnostics(selection).await.unwrap();
+        let safe = reports.join("rapport café.json");
+        custom
+            .export_diagnostics(selection, &preview.fingerprint, &safe)
+            .await
+            .unwrap();
+        assert!(safe.is_file());
     }
 }
