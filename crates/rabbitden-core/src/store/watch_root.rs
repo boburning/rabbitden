@@ -1,0 +1,79 @@
+use crate::{
+    Error, Library, Result, ScanReport,
+    paths::{SCAN_SCRATCH_PREFIX, workspace_files},
+    scan::{self, ScanTarget, registered_desktop_path},
+    scanner::{WatchAnchor, open_watch_anchor},
+};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+
+/// The saved binding and current directory identity for one foreground watch.
+/// A watch must be selected again after relocation or replacement.
+#[derive(Clone)]
+pub struct DesktopWatchRoot {
+    pub(crate) root_id: String,
+    pub(crate) path: PathBuf,
+    pub(crate) anchor: Arc<WatchAnchor>,
+    database: PathBuf,
+    workspace_files: [PathBuf; 6],
+}
+
+impl DesktopWatchRoot {
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Filter events from the watch's own database, sidecars, and scan scratch.
+    pub fn ignores_notification(&self, path: &Path, directory_notice: bool) -> bool {
+        let workspace = self.database.parent();
+        self.workspace_files.iter().any(|file| file == path)
+            || (directory_notice && workspace == Some(path))
+            || (path.parent() == workspace
+                && path.file_name().is_some_and(|name| {
+                    name.as_encoded_bytes()
+                        .starts_with(SCAN_SCRATCH_PREFIX.as_bytes())
+                }))
+    }
+}
+
+impl Library {
+    /// Inspect a registered desktop root before scheduling background refreshes.
+    /// The adapter owns notification collection and the watch's lifetime.
+    pub async fn review_watch_root(&self, root_id: &str) -> Result<DesktopWatchRoot> {
+        let path = PathBuf::from(registered_desktop_path(&self.pool, root_id).await?);
+        let read_error = |source| Error::ScanSource {
+            path: path.clone(),
+            source,
+        };
+        if fs::canonicalize(&path).map_err(read_error)? != path {
+            return Err(Error::RootBindingChanged);
+        }
+        let anchor = open_watch_anchor(&path).map_err(read_error)?;
+        let database = self.database_path().to_owned();
+        Ok(DesktopWatchRoot {
+            root_id: root_id.into(),
+            path,
+            anchor: Arc::new(anchor),
+            workspace_files: workspace_files(&database),
+            database,
+        })
+    }
+
+    /// Refresh only while the originally chosen binding and directory still match.
+    pub async fn refresh_watched_root(&self, root: &DesktopWatchRoot) -> Result<ScanReport> {
+        if self.database_path() != root.database {
+            return Err(Error::RootBindingChanged);
+        }
+        scan::schedule(
+            &self.pool,
+            self.database_path(),
+            &self.scan_updates,
+            ScanTarget::Watch(root.clone()),
+            None,
+        )
+        .await
+    }
+}

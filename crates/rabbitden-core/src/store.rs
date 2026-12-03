@@ -22,6 +22,9 @@ use std::{
 };
 use tokio::sync::broadcast;
 
+mod watch_root;
+pub use watch_root::DesktopWatchRoot;
+
 /// One local inventory. Clones share a database pool.
 #[derive(Clone)]
 pub struct Library {

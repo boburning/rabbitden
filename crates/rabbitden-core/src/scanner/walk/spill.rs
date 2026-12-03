@@ -1,4 +1,5 @@
 use super::ScanProgress;
+use crate::paths::SCAN_SCRATCH_PREFIX;
 use std::{
     ffi::OsString,
     fs::File,
@@ -110,7 +111,7 @@ impl SpillFile {
     #[cfg(unix)]
     fn create(workspace: &Path) -> io::Result<Self> {
         let (handle, path) = tempfile::Builder::new()
-            .prefix(".rabbitden-scan-")
+            .prefix(SCAN_SCRATCH_PREFIX)
             .tempfile_in(workspace)?
             .into_parts();
         Ok(Self {
@@ -127,7 +128,7 @@ impl SpillFile {
         };
 
         let mut file = tempfile::Builder::new()
-            .prefix(".rabbitden-scan-")
+            .prefix(SCAN_SCRATCH_PREFIX)
             .make_in(workspace, |path| {
                 OpenOptions::new()
                     .create_new(true)

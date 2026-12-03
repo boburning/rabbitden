@@ -1,5 +1,5 @@
 use crate::{
-    Error, Result, ScanJobState, ScanReport, ScanUpdate, jobs,
+    DesktopWatchRoot, Error, Result, ScanJobState, ScanReport, ScanUpdate, jobs,
     paths::try_claim_scan,
     scanner::{self, CollectedScan, CollectionFailure, ScanProgress, ScanRoot},
 };
@@ -36,6 +36,7 @@ pub(super) enum ScanTarget {
         root_id: String,
         replacement: PathBuf,
     },
+    Watch(DesktopWatchRoot),
 }
 
 pub(super) async fn schedule(
@@ -63,38 +64,45 @@ struct ScanRun {
     selected_root: Option<ScanRoot>,
 }
 
-impl Operation {
-    async fn registered_path(&self, root_id: &str) -> Result<String> {
-        sqlx::query_scalar!(
-            "SELECT locator FROM library_roots WHERE id = ? AND storage_kind = 'desktop_directory'",
-            root_id
-        )
-        .fetch_optional(&self.pool)
-        .await?
-        .ok_or_else(|| Error::RootNotFound(root_id.into()))
-    }
+pub(crate) async fn registered_desktop_path(pool: &SqlitePool, root_id: &str) -> Result<String> {
+    sqlx::query_scalar!(
+        "SELECT locator FROM library_roots WHERE id = ? AND storage_kind = 'desktop_directory'",
+        root_id
+    )
+    .fetch_optional(pool)
+    .await?
+    .ok_or_else(|| Error::RootNotFound(root_id.into()))
+}
 
+impl Operation {
     async fn scan_location(
         &self,
         target: ScanTarget,
         retry_of: Option<String>,
     ) -> Result<ScanReport> {
         let _lock = try_claim_scan(&self.database_path)?.ok_or(Error::ScanInProgress)?;
-        let (requested, root_to_rebind, root_to_refresh) = match target {
-            ScanTarget::Path(path) => (path, None, None),
+        let (requested, root_to_rebind, root_to_refresh, watch_anchor) = match target {
+            ScanTarget::Path(path) => (path, None, None, None),
             ScanTarget::Rebind {
                 root_id,
                 replacement,
-            } => (replacement, Some(root_id), None),
+            } => (replacement, Some(root_id), None, None),
             ScanTarget::Refresh {
                 root_id,
                 reviewed_path,
             } => {
-                let stored = self.registered_path(&root_id).await?;
+                let stored = registered_desktop_path(&self.pool, &root_id).await?;
                 if reviewed_path.is_some_and(|path| path != stored) {
                     return Err(Error::RootBindingChanged);
                 }
-                (PathBuf::from(stored), None, Some(root_id))
+                (PathBuf::from(stored), None, Some(root_id), None)
+            }
+            ScanTarget::Watch(watch) => {
+                let stored = registered_desktop_path(&self.pool, &watch.root_id).await?;
+                if Path::new(&stored) != watch.path {
+                    return Err(Error::RootBindingChanged);
+                }
+                (watch.path, None, Some(watch.root_id), Some(watch.anchor))
             }
         };
         if let (Some(root_id), Some(prior)) = (
@@ -146,6 +154,13 @@ impl Operation {
             })?;
         if root_to_refresh.is_some() {
             verify_refresh_path(&root)?;
+        }
+        if let Some(anchor) = watch_anchor
+            && !selected_root
+                .as_ref()
+                .is_some_and(|selected| selected.matches_watch(&anchor))
+        {
+            return Err(Error::RootBindingChanged);
         }
         jobs::recover(&self.pool).await?;
         let started_at = jobs::now();

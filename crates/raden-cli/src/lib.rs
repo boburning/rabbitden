@@ -17,6 +17,8 @@ use std::{
     process::ExitCode,
 };
 
+mod watch;
+
 #[derive(Parser)]
 #[command(
     name = "raden",
@@ -31,7 +33,7 @@ struct Arguments {
     /// Open an explicit workspace directory outside the default channel selection.
     #[arg(long, global = true, value_name = "DIRECTORY")]
     data_dir: Option<PathBuf>,
-    /// Write one machine-readable JSON value to stdout.
+    /// Write JSON to stdout. Watch reports one value per line.
     #[arg(long, global = true)]
     json: bool,
     #[command(subcommand)]
@@ -105,6 +107,16 @@ enum Command {
     RefreshRoot { root_id: String },
     /// Recheck every registered desktop folder regardless of filesystem notifications.
     Reconcile,
+    /// Keep one registered desktop folder current while this command runs.
+    WatchRoot {
+        root_id: String,
+        /// Seconds between full checks even when the filesystem sends no events.
+        #[arg(long, default_value = "900")]
+        reconcile_seconds: std::num::NonZeroU32,
+        /// Use periodic checks without subscribing to filesystem notifications.
+        #[arg(long)]
+        periodic_only: bool,
+    },
     /// Rebind a library root to its new folder and scan it under the same root ID.
     Rebind { root_id: String, path: PathBuf },
     /// Read one page of scan attempts, newest first.
@@ -289,6 +301,7 @@ pub fn main_entry() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let streaming = matches!(args.command, Command::WatchRoot { .. });
     match runtime.block_on(run(args)) {
         Ok(code) => ExitCode::from(code),
         Err(error) => {
@@ -303,7 +316,7 @@ pub fn main_entry() -> ExitCode {
                     "recordingCode": recording_code,
                 }});
                 // stdout stays a parseable JSON result even for application errors.
-                let _ = write_json(&result);
+                let _ = write_json(&result, streaming);
             } else {
                 eprintln!("{}: {error}", error.code());
             }
@@ -535,6 +548,20 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         }
         Command::Reconcile => {
             reconciliation_output(library.reconcile_desktop_roots().await?, args.json)
+        }
+        Command::WatchRoot {
+            root_id,
+            reconcile_seconds,
+            periodic_only,
+        } => {
+            watch::run(
+                &library,
+                &root_id,
+                std::time::Duration::from_secs(u64::from(reconcile_seconds.get())),
+                periodic_only,
+                args.json,
+            )
+            .await
         }
         Command::Rebind { root_id, path } => {
             scan_output(library.rebind_root(&root_id, path).await?, args.json)
@@ -907,15 +934,19 @@ fn reconciliation_output(report: ReconciliationReport, json: bool) -> rabbitden_
     Ok(if report.first_problem.is_none() { 0 } else { 3 })
 }
 
-fn write_json(value: &impl Serialize) -> io::Result<()> {
+fn write_json(value: &impl Serialize, line: bool) -> io::Result<()> {
     let stdout = io::stdout();
     let mut out = stdout.lock();
-    serde_json::to_writer_pretty(&mut out, value)?;
+    if line {
+        serde_json::to_writer(&mut out, value)?;
+    } else {
+        serde_json::to_writer_pretty(&mut out, value)?;
+    }
     writeln!(out)
 }
 
 fn emit_json(value: &impl Serialize) -> rabbitden_core::Result<()> {
-    write_json(value).map_err(|source| rabbitden_core::Error::Io {
+    write_json(value, false).map_err(|source| rabbitden_core::Error::Io {
         path: PathBuf::from("stdout"),
         source,
     })
