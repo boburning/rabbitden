@@ -442,7 +442,9 @@ try {
   await raDetail.$('p=Listed as compatible').waitForDisplayed();
   assert.equal(await raDetail.$('strong').getText(), 'Synthetic cartridge listing');
   await raDetail.$('p=Public listing page 910000001').waitForDisplayed();
-  await raDetail.$('p=Game index match for Synthetic index owner.').waitForDisplayed();
+  await raDetail
+    .$('p=Matched Synthetic index owner in the imported game index.')
+    .waitForDisplayed();
   await raDetail.$('p=Indexed RetroAchievements game 910000002').waitForDisplayed();
   const ownership = runCli('ra-game-ownership', firstEntry.id, '--system-id', '7');
   assert(isRecord(ownership) && isRecord(ownership.ownership));
@@ -1004,8 +1006,8 @@ try {
   assert(isRecord(portableCopy) && typeof portableCopy.id === 'string');
   const incomingBytes = await readFile(incomingPortable);
 
-  await activeSession.$('summary=Transfer library folders').click();
-  await activeSession.$('button=Export folders').click();
+  await activeSession.$('summary=Transfer folder records').click();
+  await activeSession.$('button=Export folder records').click();
   const exportTitle = 'Save library export';
   await activeSession.waitUntil(() => Boolean(pickerWindow(exportTitle)));
   await clickNative(activeSession, 'Home', exportTitle);
