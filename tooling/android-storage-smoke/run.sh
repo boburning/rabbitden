@@ -107,7 +107,7 @@ restart() {
 }
 
 # Read a stopped fixture's private SQLite workspace without logging its locator.
-root_identity() {
+observed_identities() {
   local capture
   capture=$(mktemp -d "$scratch/root-snapshot.XXXXXX")
   adb exec-out run-as "$fixture_package" cat databases/storage-smoke.sqlite3 > "$capture/registry.sqlite3"
@@ -125,7 +125,7 @@ with sqlite3.connect(sys.argv[1]) as store:
         "SELECT id, locator FROM library_roots WHERE storage_kind = 'android_document_tree'"
     ).fetchall()
     observations = store.execute(
-        "SELECT root_id, document_id, size_bytes, sha256 FROM provider_document_observations"
+        "SELECT root_id, document_id, copy_id, size_bytes, sha256 FROM provider_document_observations"
     ).fetchall()
 if len(rows) != 1 or not re.fullmatch(r"[a-f0-9]{32}", rows[0][0]):
     sys.exit("Expected one core-owned provider root ID")
@@ -136,9 +136,14 @@ expected = {
 if json.loads(rows[0][1]) != expected:
     sys.exit("Expected the provider's tree identity without a platform grant")
 expected_document = "primary:Documents/RabbitDenFeasibility/Reviewed/fixture.txt"
-if observations != [(rows[0][0], expected_document.encode("utf-16le"), int(sys.argv[2]), sys.argv[3])]:
+if len(observations) != 1:
     sys.exit("Expected one byte observation for the selected nested provider document")
-print(rows[0][0])
+root, document, copy, size, digest = observations[0]
+if (root, document, size, digest) != (rows[0][0], expected_document.encode("utf-16le"), int(sys.argv[2]), sys.argv[3]):
+    sys.exit("The observation differs from the selected provider document")
+if not re.fullmatch(r"[a-f0-9]{32}", copy) or copy == root:
+    sys.exit("Expected an independent logical copy ID")
+print(root, copy)
 PY
 }
 
@@ -207,7 +212,7 @@ tap 'Use this folder'
 tap 'Allow'
 find_control "$fixture_status"
 stop
-registered_root=$(root_identity)
+registered_observation=$(observed_identities)
 start
 find_control "$fixture_status"
 echo 'Rust resolved the nested provider document before and after Android process restart'
@@ -282,7 +287,7 @@ echo 'Android recovered the pending picker after process death and reopened its 
 tap 'Release access'
 find_control 'Retained read access unavailable'
 stop
-test "$(root_identity)" = "$registered_root"
+test "$(observed_identities)" = "$registered_observation"
 start
 find_control 'Retained read access unavailable'
 tap 'Choose folder'
@@ -290,7 +295,7 @@ tap 'Use this folder'
 tap 'Allow'
 find_control "Reopened verified copy: $fixture_fingerprint"
 stop
-test "$(root_identity)" = "$registered_root"
+test "$(observed_identities)" = "$registered_observation"
 test "$(adb exec-out cat "$fixture_document" | sha256sum | cut -d' ' -f1)" = "$fixture_digest"
 adb exec-out cat "$fixture_directory/fixture.txt" | cmp shadow.txt -
-echo 'Android retained the core root and selected byte observation through restart, revocation and regrant'
+echo 'Android retained the logical root and copy IDs and the selected byte observation through restart, revocation and regrant'

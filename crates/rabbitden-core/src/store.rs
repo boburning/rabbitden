@@ -108,14 +108,14 @@ impl Library {
         .await?)
     }
 
-    /// Record the bytes actually read from one provider document.
+    /// Record the bytes actually read from one provider document and return its logical copy ID.
     /// The caller verifies the provider's read result before recording it.
     pub async fn record_android_document(
         &self,
         root_id: &str,
         document_id: &[u16],
         fingerprint: &LocalFingerprint,
-    ) -> Result<()> {
+    ) -> Result<String> {
         if document_id.is_empty() {
             return Err(Error::InvalidStoredValue(
                 "Provider document ID is empty".into(),
@@ -129,24 +129,22 @@ impl Library {
             Error::InvalidStoredValue("Provider document size exceeds SQLite range".into())
         })?;
         let observed_at = jobs::now();
-        let update = sqlx::query!(
-            r#"INSERT INTO provider_document_observations (root_id, document_id, size_bytes, sha256, observed_at)
-               SELECT id, ?, ?, ?, ? FROM library_roots
+        sqlx::query_scalar!(
+            r#"INSERT INTO provider_document_observations (root_id, document_id, copy_id, size_bytes, sha256, observed_at)
+               SELECT id, ?, lower(hex(randomblob(16))), ?, ?, ? FROM library_roots
                WHERE id = ? AND storage_kind = 'android_document_tree'
                ON CONFLICT(root_id, document_id) DO UPDATE SET
-                   size_bytes = excluded.size_bytes, sha256 = excluded.sha256, observed_at = excluded.observed_at"#,
+                   size_bytes = excluded.size_bytes, sha256 = excluded.sha256, observed_at = excluded.observed_at
+               RETURNING copy_id AS "copy_id!: String""#,
             document_id,
             size,
             fingerprint.sha256,
             observed_at,
             root_id,
         )
-        .execute(&self.pool)
-        .await?;
-        if update.rows_affected() == 0 {
-            return Err(Error::RootNotFound(root_id.into()));
-        }
-        Ok(())
+        .fetch_optional(&self.pool)
+        .await?
+        .ok_or_else(|| Error::RootNotFound(root_id.into()))
     }
 
     /// Read counts and roots from a single published inventory revision.
