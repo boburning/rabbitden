@@ -382,11 +382,14 @@ try {
   assert((await stat(archive)).isFile());
 
   const archiveTitle = 'Choose workspace backup';
-  await activeSession.$('button=Choose backup').click();
-  await activeSession.waitUntil(() => Boolean(pickerWindow(archiveTitle)));
-  await clickNative(activeSession, 'Home', archiveTitle);
-  await clickNative(activeSession, name, archiveTitle);
-  await clickNative(activeSession, 'Open', archiveTitle);
+  const chooseFixtureArchive = async (control: string, title: string, filename: string) => {
+    await activeSession.$(`button=${control}`).click();
+    await activeSession.waitUntil(() => Boolean(pickerWindow(title)));
+    await clickNative(activeSession, 'Home', title);
+    await clickNative(activeSession, filename, title);
+    await clickNative(activeSession, 'Open', title);
+  };
+  await chooseFixtureArchive('Choose backup', archiveTitle, name);
   const recoveredName = 'Recovered workspace';
   const recoveredPath = join(scratch, recoveredName);
   await mkdir(recoveredPath);
@@ -512,10 +515,29 @@ try {
     true,
   );
   assert.deepEqual(JSON.parse(recoveredInventory()), snapshot);
+  await activeSession.refresh();
+  await activeSession.$('a=Recovery').click();
+  await activeSession.$('h1=Workspace recovery').waitForDisplayed();
   await activeSession.$('button=Undo a replacement').click();
+  await activeSession.$('button=Choose folder').click();
+  await activeSession.waitUntil(() => Boolean(pickerWindow(directoryTitle)));
+  await clickNative(activeSession, 'Home', directoryTitle);
+  await clickNative(activeSession, recoveredName, directoryTitle);
+  await clickNative(activeSession, 'Open', directoryTitle);
+  await chooseFixtureArchive(
+    'Choose previous backup',
+    'Choose previous backup',
+    'rabbitden-destination-backup.sqlite3',
+  );
+  await chooseFixtureArchive('Choose installed backup', 'Choose installed backup', name);
   await activeSession.$('button=Review undo').click();
   await activeSession.$('p=Ready to undo.').waitForDisplayed();
   assert.deepEqual(JSON.parse(recoveredInventory()), snapshot);
+  if (captureDirectory) {
+    await captureComparison('undo-review-desktop.png');
+    await activeSession.setWindowSize(620, 540);
+    await captureComparison('undo-review-compact.png');
+  }
   await activeSession.$('button=Undo replacement').click();
   await activeSession.$('p=Replacement undone.').waitForDisplayed();
   assert.equal(recoveredInventory(), occupiedInventory);
@@ -526,11 +548,7 @@ try {
   console.log('Native replacement and undo preserved both archives and the original files');
 
   await activeSession.$('button=Back to restore').click();
-  await activeSession.$('button=Choose backup').click();
-  await activeSession.waitUntil(() => Boolean(pickerWindow(archiveTitle)));
-  await clickNative(activeSession, 'Home', archiveTitle);
-  await clickNative(activeSession, name, archiveTitle);
-  await clickNative(activeSession, 'Open', archiveTitle);
+  await chooseFixtureArchive('Choose backup', archiveTitle, name);
   await activeSession.$('.recovery-field select').selectByAttribute('value', channel);
   await activeSession.$('button=Review restore').click();
   await comparison.waitForDisplayed();

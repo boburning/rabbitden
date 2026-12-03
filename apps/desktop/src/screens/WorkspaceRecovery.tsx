@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type {
   InventoryDifferenceCounts,
@@ -102,6 +102,9 @@ function RestoreWorkspace({
   const destinationLabel = useId();
   const details = useId();
   const changeDetails = useId();
+  const queryClient = useQueryClient();
+  const mutationKey = ['workspace-recovery-form', heading] as const;
+  const submittedReview = useRef<object | null>(null);
   const [mode, setMode] = useState<'restore' | 'undo'>('restore');
   const [archive, setArchive] = useState<string | null>(null);
   const [currentBackup, setCurrentBackup] = useState<string | null>(null);
@@ -114,11 +117,13 @@ function RestoreWorkspace({
       : null;
 
   const preview = useMutation({
+    mutationKey,
     networkMode: 'always',
     mutationFn: (request: { archive: string; destination: RestoreDestination }) =>
       client.preview(request.archive, request.destination),
   });
   const restore = useMutation({
+    mutationKey,
     networkMode: 'always',
     mutationFn: (request: {
       archive: string;
@@ -128,16 +133,22 @@ function RestoreWorkspace({
     onSuccess: onWorkspaceChanged,
   });
   const changeReview = useMutation({
+    mutationKey,
     networkMode: 'always',
     mutationFn: client.reviewChange,
   });
   const changeApply = useMutation({
+    mutationKey,
     networkMode: 'always',
     mutationFn: ({ request, fingerprint }: { request: ChangeRequest; fingerprint: string }) =>
       client.applyChange(request, fingerprint),
-    onSuccess: onWorkspaceChanged,
+    onSuccess: () => {
+      preview.reset();
+      return onWorkspaceChanged();
+    },
   });
   const destinationBackup = useMutation({
+    mutationKey,
     networkMode: 'always',
     mutationFn: async (request: { destination: RestoreDestination; databasePath: string }) => {
       const path = await client.selectDestinationOutput();
@@ -157,6 +168,7 @@ function RestoreWorkspace({
   const archiveLabel = isUndo ? 'Choose previous backup' : 'Choose backup';
   const currentBackupLabel = isUndo ? 'Choose installed backup' : 'Choose destination backup';
   const picker = useMutation({
+    mutationKey,
     networkMode: 'always',
     mutationFn: (kind: 'archive' | 'directory' | 'currentBackup') => {
       if (kind === 'directory') return client.selectDirectory();
@@ -175,6 +187,7 @@ function RestoreWorkspace({
   const canBackUpDestination =
     result?.status === 'destination_in_use' && !!result.inventoryComparison;
   const fingerprint = result?.status === 'ready' ? result.fingerprint : null;
+  const showChangeDetails = !changeApply.isSuccess && !changeApply.isError;
   const failure =
     picker.error ??
     changeApply.error ??
@@ -182,9 +195,10 @@ function RestoreWorkspace({
     restore.error ??
     preview.error ??
     destinationBackup.error;
+  const isBusy = () => busy || queryClient.isMutating({ mutationKey }) > 0;
 
   function choose(kind: 'archive' | 'directory' | 'currentBackup') {
-    if (busy) return;
+    if (isBusy()) return;
     picker.mutate(kind, {
       onSuccess: (path) => {
         if (!path) return;
@@ -204,7 +218,7 @@ function RestoreWorkspace({
   }
 
   function switchMode() {
-    if (busy) return;
+    if (isBusy()) return;
     const applied = changeApply.isSuccess ? changeApply.variables?.request : null;
     setMode(isUndo ? 'restore' : 'undo');
     setArchive(applied?.kind === 'replace' ? applied.currentBackup : null);
@@ -214,7 +228,7 @@ function RestoreWorkspace({
   }
 
   function review() {
-    if (busy || !archive || !destination) return;
+    if (isBusy() || !archive || !destination) return;
     picker.reset();
     restore.reset();
     destinationBackup.reset();
@@ -224,7 +238,7 @@ function RestoreWorkspace({
   }
 
   function backUpDestination() {
-    if (busy || !destination || !result || !canBackUpDestination) return;
+    if (isBusy() || !destination || !result || !canBackUpDestination) return;
     picker.reset();
     changeReview.reset();
     changeApply.reset();
@@ -239,13 +253,23 @@ function RestoreWorkspace({
   }
 
   function apply() {
-    if (busy || !archive || !destination || !fingerprint) return;
+    const reviewed = preview.variables;
+    if (
+      isBusy() ||
+      !archive ||
+      !destination ||
+      !fingerprint ||
+      !reviewed ||
+      submittedReview.current === reviewed
+    )
+      return;
+    submittedReview.current = reviewed;
     picker.reset();
     restore.mutate({ archive, destination, fingerprint });
   }
 
   function reviewChange() {
-    if (busy || !archive || !destination || !currentBackup) return;
+    if (isBusy() || !archive || !destination || !currentBackup) return;
     picker.reset();
     changeApply.reset();
     changeReview.mutate({
@@ -258,13 +282,15 @@ function RestoreWorkspace({
 
   function applyChange() {
     if (
-      busy ||
+      isBusy() ||
       !changeReview.data ||
       !changeReview.variables ||
+      submittedReview.current === changeReview.variables ||
       changeApply.isSuccess ||
       changeApply.isError
     )
       return;
+    submittedReview.current = changeReview.variables;
     picker.reset();
     changeApply.mutate({
       request: changeReview.variables,
@@ -301,6 +327,7 @@ function RestoreWorkspace({
             value={channel ?? 'directory'}
             disabled={busy}
             onChange={(event) => {
+              if (isBusy()) return;
               const target = event.currentTarget.value;
               setChannel(target === 'stable' || target === 'preview' ? target : null);
               setCurrentBackup(null);
@@ -396,11 +423,11 @@ function RestoreWorkspace({
       )}
       {changeReview.data && (
         <>
-          <ChangeDetails id={changeDetails} plan={changeReview.data} />
+          {showChangeDetails && <ChangeDetails id={changeDetails} plan={changeReview.data} />}
           <div className="workspace-recovery-actions">
             <Button
               aria-disabled={busy || changeApply.isSuccess || changeApply.isError}
-              aria-describedby={changeDetails}
+              aria-describedby={showChangeDetails ? changeDetails : undefined}
               onClick={applyChange}
             >
               {changeApply.isPending

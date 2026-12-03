@@ -52,6 +52,8 @@ Keep root `StrictMode` enabled. Subscription setup must have matching cleanup, i
 
 Local reads that do not need connectivity use `networkMode: 'always'` and the adapter's explicit retry policy. Remote reads retain the appropriate remote policy. Include every changing result input in the query key, including client/account identity and query scope. Required cache invalidation belongs in mutation options; callbacks passed to an individual `mutate` call are for view-specific actions because they may not run after unmount. Keep rejected promises within a known error owner. `void` marks a deliberately unawaited promise but does not catch rejection.
 
+After workspace replacement or undo, reset the affected inventory, activity, history, and issue queries. An earlier read may still be in flight, and its records may have been removed by the new publication.
+
 References: React's [effect guidance](https://react.dev/learn/you-might-not-need-an-effect) and [StrictMode](https://react.dev/reference/react/StrictMode), plus TanStack's [query keys](https://tanstack.com/query/latest/docs/framework/react/guides/query-keys), [mutation callbacks](https://tanstack.com/query/latest/docs/framework/react/guides/mutations) and [network modes](https://tanstack.com/query/latest/docs/framework/react/guides/network-mode).
 
 ### Types and runtime boundaries

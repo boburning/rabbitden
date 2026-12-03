@@ -117,22 +117,25 @@ export const scanMutationOptions = (client: ApplicationClient, queryClient: Quer
 
 const scanMutationKey = (client: ApplicationClient) => [...applicationKeys.all(client.id), 'scan'];
 
+const scanEvidenceKeys = (clientId: string) => [
+  applicationKeys.library(clientId),
+  applicationKeys.scanActivity(clientId),
+  applicationKeys.scanHistory(clientId),
+];
+
 async function refreshScanEvidence(queryClient: QueryClient, client: ApplicationClient) {
-  await Promise.all([
-    queryClient.invalidateQueries({ queryKey: applicationKeys.library(client.id) }),
-    queryClient.invalidateQueries({ queryKey: applicationKeys.scanActivity(client.id) }),
-    queryClient.invalidateQueries({ queryKey: applicationKeys.scanHistory(client.id) }),
-  ]);
+  await Promise.all(
+    scanEvidenceKeys(client.id).map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+  );
 }
 
 export async function refreshWorkspaceEvidence(
   queryClient: QueryClient,
   client: ApplicationClient,
 ) {
-  await Promise.all([
-    refreshScanEvidence(queryClient, client),
-    queryClient.invalidateQueries({ queryKey: applicationKeys.allIssues(client.id) }),
-  ]);
+  const keys = [...scanEvidenceKeys(client.id), applicationKeys.allIssues(client.id)];
+  // Replacement can remove prior records. Retire both cached and in-flight reads.
+  await Promise.all(keys.map((queryKey) => queryClient.resetQueries({ queryKey })));
 }
 
 function useScanUpdates(client: ApplicationClient, queryClient: QueryClient) {

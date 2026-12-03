@@ -239,10 +239,12 @@ export const ReplaceAndUndo: Story = {
 
     const replace = canvas.getByRole('button', { name: 'Replace workspace' });
     replace.focus();
-    await userEvent.keyboard('{Enter}');
+    replace.click();
+    replace.click();
     await expect(await canvas.findByText('Workspace replaced.')).toBeVisible();
     await expect(replace).toHaveFocus();
     await expect(replace).toHaveAttribute('aria-disabled', 'true');
+    await expect(appliedChange).toHaveBeenCalledTimes(1);
     await expect(appliedChange).toHaveBeenCalledWith(
       {
         kind: 'replace',
@@ -385,6 +387,51 @@ const olderAttempt: ScanJob = {
   startedAt: '2026-12-01T12:00:00Z',
   updatedAt: '2026-12-01T12:00:02Z',
 };
+
+let releaseOldWorkspaceHistory: () => void;
+const readReplacingHistory = fn<ApplicationClient['readScanJobPage']>(async () => ({
+  jobs: [latestAttempt],
+  nextCursor: null,
+}));
+
+export const WorkspaceChangeRetiresPendingHistory: Story = {
+  beforeEach: () => {
+    readReplacingHistory.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          releaseOldWorkspaceHistory = () => resolve({ jobs: [olderAttempt], nextCursor: null });
+        }),
+    );
+    return () => releaseOldWorkspaceHistory?.();
+  },
+  args: {
+    client: {
+      ...fixture({
+        selectArchive: async (title) =>
+          title === 'Choose previous backup' ? destinationArchive : archive,
+      }),
+      readScanActivity: async () => ({ latest: latestAttempt, lastCompletedAt: null }),
+      readScanJobPage: readReplacingHistory,
+    },
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByText('Scan history'));
+    await waitFor(() => expect(readReplacingHistory).toHaveBeenCalledTimes(1));
+    await userEvent.click(canvas.getByRole('button', { name: 'Undo a replacement' }));
+    await userEvent.selectOptions(canvas.getByRole('combobox', { name: 'Workspace' }), 'stable');
+    await userEvent.click(canvas.getByRole('button', { name: 'Choose previous backup' }));
+    await userEvent.click(canvas.getByRole('button', { name: 'Choose installed backup' }));
+    await userEvent.click(canvas.getByRole('button', { name: 'Review undo' }));
+    await expect(await canvas.findByText('Ready to undo.')).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'Undo replacement' }));
+    await expect(await canvas.findByText('Replacement undone.')).toBeVisible();
+    await expect(await canvas.findByText('/fixtures/newer')).toBeVisible();
+    await expect(readReplacingHistory).toHaveBeenCalledTimes(2);
+    releaseOldWorkspaceHistory();
+    await expect(canvas.queryByText('/fixtures/older')).not.toBeInTheDocument();
+  },
+};
+
 const retryOlder = fn<ApplicationClient['retryScan']>(async () => {
   throw new ApplicationError({
     code: 'filesystem_error',
