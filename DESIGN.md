@@ -115,7 +115,7 @@ The desktop opens at 1360 × 900. The window can shrink past the compact breakpo
 
 ## Accessibility and motion
 
-All actions use semantic buttons or links. Every input has a programmatic label, focus is gold with an offset, error/scan feedback has live semantics, and source paths/fingerprints wrap. User selection, scrollbar colors, caret, and tabular numerals inherit the palette. Reduced-motion settings remove transitions and repeated spinner motion. No entrance motion hides content.
+All actions use semantic buttons or links. Every input has a programmatic label, focus is gold with an offset, error/scan feedback has live semantics, and source paths/fingerprints wrap. User selection, scrollbar colors, caret, and tabular numerals inherit the palette. Reduced-motion settings disable drawer movement, scrim fades, and spinner rotation. Control color transitions still communicate state, and the busy indicator retains its label. No entrance motion hides content.
 
 ## Verification boundary
 
