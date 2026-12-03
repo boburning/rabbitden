@@ -123,7 +123,10 @@ impl Operation {
             .transpose()
             .map_err(|error| {
                 if root_to_refresh.is_some() {
-                    Error::RootBindingChanged
+                    Error::Io {
+                        path: root.clone(),
+                        source: error,
+                    }
                 } else {
                     Error::RebindIncomplete {
                         path: root.clone(),
@@ -412,7 +415,11 @@ impl Operation {
 }
 
 fn verify_refresh_path(path: &Path) -> Result<()> {
-    if fs::canonicalize(path).as_deref().ok() == Some(path) {
+    let current = fs::canonicalize(path).map_err(|source| Error::Io {
+        path: path.into(),
+        source,
+    })?;
+    if current == path {
         Ok(())
     } else {
         Err(Error::RootBindingChanged)
