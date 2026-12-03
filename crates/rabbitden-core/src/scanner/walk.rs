@@ -1,11 +1,29 @@
 use super::ScanProgress;
 use cap_fs_ext::DirExt;
-use cap_std::fs::{Dir, MetadataExt, ReadDir};
+use cap_std::fs::Dir;
 use std::{
     ffi::{OsStr, OsString},
     io,
     path::{Path, PathBuf},
 };
+
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+use windows::{ReadNames, read_names};
+
+#[cfg(unix)]
+type ReadNames = std::iter::Map<
+    cap_std::fs::ReadDir,
+    fn(io::Result<cap_std::fs::DirEntry>) -> io::Result<OsString>,
+>;
+
+#[cfg(unix)]
+fn read_names(directory: &Dir) -> io::Result<ReadNames> {
+    Ok(directory
+        .entries()?
+        .map(|entry| entry.map(|entry| entry.file_name())))
+}
 
 // Keep the former WalkDir budget for live directory iterators. Deep traversal
 // buffers only the remaining names in one ancestor before opening another.
@@ -27,7 +45,7 @@ pub(super) enum Entry<'a> {
 enum Entries {
     Open {
         directory: Dir,
-        entries: ReadDir,
+        entries: ReadNames,
     },
     Buffered {
         identity: DirectoryIdentity,
@@ -37,17 +55,31 @@ enum Entries {
 
 #[derive(PartialEq, Eq)]
 struct DirectoryIdentity {
+    #[cfg(unix)]
     device: u64,
+    #[cfg(unix)]
     inode: u64,
+    #[cfg(windows)]
+    file_id: windows_namespace_request_sys::file_id::FileIdInfo,
 }
 
 impl DirectoryIdentity {
     fn read(directory: &Dir) -> io::Result<Self> {
-        let metadata = directory.dir_metadata()?;
-        Ok(Self {
-            device: metadata.dev(),
-            inode: metadata.ino(),
-        })
+        #[cfg(unix)]
+        {
+            use cap_std::fs::MetadataExt;
+            let metadata = directory.dir_metadata()?;
+            Ok(Self {
+                device: metadata.dev(),
+                inode: metadata.ino(),
+            })
+        }
+        #[cfg(windows)]
+        {
+            Ok(Self {
+                file_id: windows::directory_id(directory)?,
+            })
+        }
     }
 
     fn reopen(&self, root: &Dir, relative: &Path) -> io::Result<Dir> {
@@ -66,7 +98,7 @@ struct Frame {
 
 impl Frame {
     fn open(relative: PathBuf, directory: Dir) -> io::Result<Self> {
-        let entries = directory.entries()?;
+        let entries = read_names(&directory)?;
         Ok(Self {
             relative,
             entries: Entries::Open { directory, entries },
@@ -75,9 +107,7 @@ impl Frame {
 
     fn next_name(&mut self) -> Option<io::Result<OsString>> {
         match &mut self.entries {
-            Entries::Open { entries, .. } => entries
-                .next()
-                .map(|entry| entry.map(|entry| entry.file_name())),
+            Entries::Open { entries, .. } => entries.next(),
             Entries::Buffered { names, .. } => names.next(),
         }
     }
@@ -88,7 +118,7 @@ impl Frame {
             let mut names = Vec::new();
             for entry in entries {
                 progress.check()?;
-                names.push(entry.map(|entry| entry.file_name()));
+                names.push(entry);
             }
             self.entries = Entries::Buffered {
                 identity,
@@ -102,9 +132,22 @@ impl Frame {
 pub(super) fn reopen(root: &Dir, relative: &Path) -> io::Result<Dir> {
     let mut directory = root.try_clone()?;
     for part in relative.components() {
-        directory = directory.open_dir_nofollow(part.as_os_str())?;
+        directory = open_child(&directory, part.as_os_str())?;
     }
     Ok(directory)
+}
+
+fn open_child(directory: &Dir, name: &OsStr) -> io::Result<Dir> {
+    let child = directory.open_dir_nofollow(name)?;
+    #[cfg(windows)]
+    {
+        use cap_std::fs::MetadataExt;
+        use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+        if child.dir_metadata()?.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return Err(io::Error::other("Reparse points are not followed"));
+        }
+    }
+    Ok(child)
 }
 
 pub(super) fn walk(
@@ -178,8 +221,7 @@ pub(super) fn walk(
                 relative: &relative,
             })?;
         } else if entry_type.is_dir() {
-            let child = match directory
-                .open_dir_nofollow(&name)
+            let child = match open_child(directory, &name)
                 .and_then(|dir| Frame::open(relative.clone(), dir))
             {
                 Ok(child) => child,
