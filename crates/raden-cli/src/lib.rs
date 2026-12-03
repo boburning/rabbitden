@@ -271,7 +271,7 @@ enum Command {
         /// Path for the new raw cartridge file.
         #[arg(long)]
         output: PathBuf,
-        /// Apply a local BPS patch before checking the prepared cartridge.
+        /// Apply a local BPS file or a single patch in ZIP, 7z, or gzip.
         #[arg(long)]
         bps_patch: Option<PathBuf>,
     },
@@ -1045,6 +1045,9 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                         println!("Output SHA-256 {}", copy.output_sha256);
                         if let Some(patch) = &copy.patch {
                             println!("BPS patch SHA-256 {}", patch.patch_sha256);
+                            if let Some(archive_sha256) = &patch.archive_sha256 {
+                                println!("BPS archive SHA-256 {archive_sha256}");
+                            }
                         }
                         if let Some(error) = &copy.directory_sync_error {
                             eprintln!(

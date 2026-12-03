@@ -54,6 +54,8 @@ pub struct RaPreparedCopy {
 pub struct RaPreparedPatch {
     pub format: &'static str,
     pub patch_sha256: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub archive_sha256: Option<String>,
     pub input_ra_hash: String,
 }
 
@@ -244,11 +246,14 @@ fn verified_image(
             patch: None,
         }));
     };
-    let bps::AppliedPatch { bytes, sha256 } =
-        match bps::apply(patch, &image, cartridge.max_bytes())? {
-            Ok(applied) => applied,
-            Err(reason) => return Ok(Err(RaPreparation::PatchRejected { reason })),
-        };
+    let bps::AppliedPatch {
+        bytes,
+        sha256,
+        archive_sha256,
+    } = match bps::apply(patch, &image, cartridge.max_bytes())? {
+        Ok(applied) => applied,
+        Err(reason) => return Ok(Err(RaPreparation::PatchRejected { reason })),
+    };
     let ra_hash = match cartridge.hash(&bytes) {
         Ok(hash) => hash,
         Err(_) => {
@@ -264,6 +269,7 @@ fn verified_image(
         patch: Some(RaPreparedPatch {
             format: "bps",
             patch_sha256: sha256,
+            archive_sha256,
             input_ra_hash,
         }),
     }))
@@ -400,8 +406,54 @@ mod tests {
         let receipt = copy.patch.unwrap();
         assert_eq!(receipt.input_ra_hash, input_hash);
         assert_eq!(receipt.patch_sha256, hex::encode(Sha256::digest(&patch)));
+        assert!(receipt.archive_sha256.is_none());
         assert_eq!(copy.ra_hash, target_hash);
         assert_eq!(fs::read(output).unwrap(), target);
+
+        let descriptor_zip = |names: &[&str]| {
+            let mut zip = zip::ZipWriter::new_stream(Vec::new());
+            let options = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated);
+            for name in names {
+                zip.start_file(*name, options).unwrap();
+                zip.write_all(&patch).unwrap();
+            }
+            zip.finish().unwrap().into_inner()
+        };
+        let patch_archive = descriptor_zip(&["nested/game.BPS"]);
+        let patch_archive_path = temp.path().join("patch.zip");
+        fs::write(&patch_archive_path, &patch_archive).unwrap();
+        let output = temp.path().join("archived-patch.nes");
+        let RaPreparation::Prepared { copy } = library
+            .prepare_ra_copy_with_bps(&copy_id, 7, 99, &output, &patch_archive_path)
+            .await
+            .unwrap()
+        else {
+            panic!("Expected a prepared file from an archived patch");
+        };
+        let archived_receipt = copy.patch.unwrap();
+        assert_eq!(archived_receipt.patch_sha256, receipt.patch_sha256);
+        assert_eq!(
+            archived_receipt.archive_sha256,
+            Some(hex::encode(Sha256::digest(&patch_archive)))
+        );
+        assert_eq!(fs::read(output).unwrap(), target);
+        assert_eq!(fs::read(&patch_archive_path).unwrap(), patch_archive);
+
+        fs::write(
+            &patch_archive_path,
+            descriptor_zip(&["first.bps", "second.bps"]),
+        )
+        .unwrap();
+        let refused_output = temp.path().join("ambiguous.nes");
+        assert!(matches!(
+            library
+                .prepare_ra_copy_with_bps(&copy_id, 7, 99, &refused_output, &patch_archive_path)
+                .await
+                .unwrap(),
+            RaPreparation::PatchRejected { .. }
+        ));
+        assert!(!refused_output.exists());
         assert_eq!(fs::read(source).unwrap(), archive);
         assert_eq!(fs::read(patch_path).unwrap(), patch);
     }

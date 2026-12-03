@@ -38,27 +38,30 @@ pub(super) fn image(
     cartridge: DesktopCartridge,
     bytes: &[u8],
 ) -> Result<Cow<'_, [u8]>, CartridgeHashError> {
-    let unpacked = if zip_signature(bytes) {
-        Some(zip_member(bytes, cartridge))
-    } else if seven_zip_signature(bytes) {
-        Some(seven_zip_member(bytes, cartridge))
-    } else if gzip_signature(bytes) {
-        Some(gzip_image(bytes, cartridge.max_bytes()))
-    } else {
-        None
+    member(bytes, cartridge.extension(), cartridge.max_bytes())
+        .ok_or(CartridgeHashError::UnsupportedFormat)
+}
+
+pub(super) fn member<'a>(
+    bytes: &'a [u8],
+    extension: &str,
+    max_bytes: usize,
+) -> Option<Cow<'a, [u8]>> {
+    let selection = MemberSelection {
+        extension,
+        max_bytes,
     };
-    match unpacked {
-        Some(Some(image))
-            if !zip_signature(&image)
-                && !seven_zip_signature(&image)
-                && !gzip_signature(&image) =>
-        {
-            Ok(Cow::Owned(image))
-        }
-        Some(_) => Err(CartridgeHashError::UnsupportedFormat),
-        None if bytes.len() > cartridge.max_bytes() => Err(CartridgeHashError::UnsupportedFormat),
-        None => Ok(Cow::Borrowed(bytes)),
-    }
+    let unpacked = if zip_signature(bytes) {
+        zip_member(bytes, selection)?
+    } else if seven_zip_signature(bytes) {
+        seven_zip_member(bytes, selection)?
+    } else if gzip_signature(bytes) {
+        gzip_image(bytes, max_bytes)?
+    } else {
+        return (bytes.len() <= max_bytes).then_some(Cow::Borrowed(bytes));
+    };
+    (!zip_signature(&unpacked) && !seven_zip_signature(&unpacked) && !gzip_signature(&unpacked))
+        .then_some(Cow::Owned(unpacked))
 }
 
 fn zip_signature(bytes: &[u8]) -> bool {
@@ -86,20 +89,28 @@ fn gzip_image(bytes: &[u8], max_bytes: usize) -> Option<Vec<u8>> {
     (image.len() <= max_bytes && decoder.into_inner().is_empty()).then_some(image)
 }
 
-fn candidate(name: &str, cartridge: DesktopCartridge) -> bool {
-    Path::new(name)
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| ext.eq_ignore_ascii_case(cartridge.extension()))
+#[derive(Clone, Copy)]
+struct MemberSelection<'a> {
+    extension: &'a str,
+    max_bytes: usize,
 }
 
-fn zip_member(bytes: &[u8], cartridge: DesktopCartridge) -> Option<Vec<u8>> {
-    streaming_zip_member(bytes, cartridge).or_else(|| descriptor_zip_member(bytes, cartridge))
+impl MemberSelection<'_> {
+    fn accepts(self, name: &str) -> bool {
+        Path::new(name)
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case(self.extension))
+    }
 }
 
-fn streaming_zip_member(bytes: &[u8], cartridge: DesktopCartridge) -> Option<Vec<u8>> {
-    let mut selected = ZipCartridge {
-        cartridge,
+fn zip_member(bytes: &[u8], selection: MemberSelection<'_>) -> Option<Vec<u8>> {
+    streaming_zip_member(bytes, selection).or_else(|| descriptor_zip_member(bytes, selection))
+}
+
+fn streaming_zip_member(bytes: &[u8], selection: MemberSelection<'_>) -> Option<Vec<u8>> {
+    let mut selected = ZipSelection {
+        selection,
         local_count: 0,
         central_count: 0,
         image: None,
@@ -113,23 +124,23 @@ fn streaming_zip_member(bytes: &[u8], cartridge: DesktopCartridge) -> Option<Vec
     selected.image
 }
 
-struct ZipCartridge {
-    cartridge: DesktopCartridge,
+struct ZipSelection<'a> {
+    selection: MemberSelection<'a>,
     local_count: usize,
     central_count: usize,
     image: Option<Vec<u8>>,
 }
 
-impl ZipStreamVisitor for ZipCartridge {
+impl ZipStreamVisitor for ZipSelection<'_> {
     fn visit_file<R: Read>(&mut self, file: &mut ZipFile<'_, R>) -> ZipResult<()> {
         count_zip_entry(&mut self.local_count)?;
-        if file.is_dir() || !candidate(&file.name()?, self.cartridge) {
+        if file.is_dir() || !self.selection.accepts(&file.name()?) {
             return Ok(());
         }
         let size = file.size();
-        if self.image.is_some() || file.encrypted() || size > self.cartridge.max_bytes() as u64 {
+        if self.image.is_some() || file.encrypted() || size > self.selection.max_bytes as u64 {
             return Err(ZipError::UnsupportedArchive(
-                "Unsupported cartridge selection",
+                "Unsupported archive member selection",
             ));
         }
         self.image = Some(read_zip_image(file)?);
@@ -140,11 +151,11 @@ impl ZipStreamVisitor for ZipCartridge {
         count_zip_entry(&mut self.central_count)?;
         let unix_type = entry.unix_mode().unwrap_or(0) & 0o170000;
         if !entry.is_dir()
-            && candidate(&entry.name()?, self.cartridge)
+            && self.selection.accepts(&entry.name()?)
             && (!entry.is_file() || !matches!(unix_type, 0 | 0o100000))
         {
             return Err(ZipError::UnsupportedArchive(
-                "Cartridge member is not a regular file",
+                "Archive member is not a regular file",
             ));
         }
         Ok(())
@@ -159,7 +170,7 @@ fn count_zip_entry(count: &mut usize) -> ZipResult<()> {
     Ok(())
 }
 
-fn descriptor_zip_member(bytes: &[u8], cartridge: DesktopCartridge) -> Option<Vec<u8>> {
+fn descriptor_zip_member(bytes: &[u8], selection: MemberSelection<'_>) -> Option<Vec<u8>> {
     let directory_start = bounded_zip32_directory(bytes)?;
     let config = Config {
         archive_offset: ArchiveOffset::Known(0),
@@ -175,12 +186,12 @@ fn descriptor_zip_member(bytes: &[u8], cartridge: DesktopCartridge) -> Option<Ve
         let start = entry.header_start();
         let mut end = entry.data_start()?.checked_add(entry.compressed_size())?;
         let uses_descriptor = entry.flags().is_using_data_descriptor();
-        if !entry.is_dir() && candidate(&entry.name().ok()?, cartridge) {
+        if !entry.is_dir() && selection.accepts(&entry.name().ok()?) {
             let unix_type = entry.unix_mode().unwrap_or(0) & 0o170000;
             if selected.is_some()
                 || !entry.is_file()
                 || !matches!(unix_type, 0 | 0o100000)
-                || entry.size() > cartridge.max_bytes() as u64
+                || entry.size() > selection.max_bytes as u64
             {
                 return None;
             }
@@ -224,7 +235,7 @@ fn read_zip_image<R: Read>(entry: &mut ZipFile<'_, R>) -> ZipResult<Vec<u8>> {
     let mut image = Vec::with_capacity(size as usize);
     entry.take(size + 1).read_to_end(&mut image)?;
     if image.len() as u64 != size {
-        return Err(ZipError::UnsupportedArchive("Incomplete cartridge member"));
+        return Err(ZipError::UnsupportedArchive("Incomplete archive member"));
     }
     Ok(image)
 }
@@ -274,7 +285,7 @@ fn bounded_zip32_directory(bytes: &[u8]) -> Option<u64> {
         .then_some(u64::from(end.central_directory_offset))
 }
 
-fn seven_zip_member(bytes: &[u8], cartridge: DesktopCartridge) -> Option<Vec<u8>> {
+fn seven_zip_member(bytes: &[u8], selection: MemberSelection<'_>) -> Option<Vec<u8>> {
     let mut source = Cursor::new(bytes);
     let password = Password::empty();
     // The crate also uses this limit for decoded header buffers. Use a separate,
@@ -293,7 +304,7 @@ fn seven_zip_member(bytes: &[u8], cartridge: DesktopCartridge) -> Option<Vec<u8>
     }
     let mut selected = None;
     for (index, entry) in archive.files.iter().enumerate() {
-        if entry.is_directory || !candidate(&entry.name, cartridge) {
+        if entry.is_directory || !selection.accepts(&entry.name) {
             continue;
         }
         // A 7z member can carry a Windows reparse bit or Unix file type in its attributes.
@@ -305,7 +316,7 @@ fn seven_zip_member(bytes: &[u8], cartridge: DesktopCartridge) -> Option<Vec<u8>
             || (attributes & 0x410 != 0)
             || !matches!(unix_type, 0 | 0o100000)
             || archive.is_file_encrypted(index)
-            || entry.size > cartridge.max_bytes() as u64
+            || entry.size > selection.max_bytes as u64
         {
             return None;
         }
@@ -506,7 +517,16 @@ mod tests {
         writer.start_file("readme.txt", options).unwrap();
         writer.write_all(b"synthetic fixture").unwrap();
         let bytes = writer.finish().unwrap().into_inner();
-        assert!(streaming_zip_member(&bytes, DesktopCartridge::GameBoy).is_none());
+        assert!(
+            streaming_zip_member(
+                &bytes,
+                MemberSelection {
+                    extension: "gb",
+                    max_bytes: DesktopCartridge::GameBoy.max_bytes()
+                }
+            )
+            .is_none()
+        );
         assert_eq!(
             hash_image(DesktopCartridge::GameBoy, &bytes),
             DesktopCartridge::GameBoy.hash(&image)
