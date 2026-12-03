@@ -6,6 +6,63 @@ use std::{
 use tempfile::TempDir;
 
 #[test]
+fn cli_exports_and_inspects_portable_folders_without_opening_a_destination_workspace() {
+    let temp = TempDir::new().unwrap();
+    let games = temp.path().join("games");
+    fs::create_dir(&games).unwrap();
+    fs::write(games.join("fixture.bin"), b"abc").unwrap();
+    let run = |directory: &str, arguments: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_raden"))
+            .current_dir(temp.path())
+            .args(["--data-dir", directory, "--json"])
+            .args(arguments)
+            .output()
+            .unwrap()
+    };
+    let missing = run("separate", &["export-library", "missing.sqlite3"]);
+    assert_eq!(missing.status.code(), Some(1));
+    assert!(!temp.path().join("missing.sqlite3").exists());
+    assert!(!temp.path().join("separate").exists());
+    let scan = run("source", &["scan", "games"]);
+    assert!(scan.status.success(), "{scan:?}");
+    let scan: Value = serde_json::from_slice(&scan.stdout).unwrap();
+    let orphan = temp.path().join("unused.sqlite3-wal");
+    fs::write(&orphan, b"keep this sidecar").unwrap();
+    let blocked = run("source", &["export-library", "unused.sqlite3"]);
+    assert_eq!(blocked.status.code(), Some(1));
+    let error: Value = serde_json::from_slice(&blocked.stdout).unwrap();
+    assert_eq!(error["error"]["code"], "backup_destination_in_use");
+    assert!(!temp.path().join("unused.sqlite3").exists());
+    assert_eq!(fs::read(orphan).unwrap(), b"keep this sidecar");
+
+    let exported = run("source", &["export-library", "transfer.sqlite3"]);
+    assert!(exported.status.success(), "{exported:?}");
+    let portable = temp.path().join("transfer.sqlite3");
+    let bytes = fs::read(&portable).unwrap();
+
+    let inspected = run("separate", &["inspect-library-export", "transfer.sqlite3"]);
+    assert!(inspected.status.success(), "{inspected:?}");
+    assert!(!temp.path().join("separate").exists());
+    let inspected: Value = serde_json::from_slice(&inspected.stdout).unwrap();
+    assert_eq!(
+        inspected,
+        serde_json::from_slice::<Value>(&exported.stdout).unwrap()
+    );
+    assert_eq!(inspected["formatVersion"], 1);
+    assert_eq!(inspected["rootCount"], 1);
+    assert_eq!(inspected["copyCount"], 1);
+    assert_eq!(inspected["roots"][0]["id"], scan["rootId"]);
+
+    let collision = run("source", &["export-library", "transfer.sqlite3"]);
+    assert_eq!(collision.status.code(), Some(1));
+    let error: Value = serde_json::from_slice(&collision.stdout).unwrap();
+    assert_eq!(error["error"]["code"], "backup_destination_in_use");
+    let not_backup = run("separate", &["inspect-backup", "transfer.sqlite3"]);
+    assert_eq!(not_backup.status.code(), Some(1));
+    assert_eq!(fs::read(portable).unwrap(), bytes);
+}
+
+#[test]
 fn cli_json_scans_and_reads_the_same_database_without_network() {
     let temp = TempDir::new().unwrap();
     let data = temp.path().join("state");

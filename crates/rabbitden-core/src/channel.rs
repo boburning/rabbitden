@@ -200,6 +200,20 @@ pub enum LibraryLocation {
 }
 
 impl LibraryLocation {
+    /// Export desktop identity anchors from an existing workspace.
+    pub async fn export_portable_library(
+        &self,
+        output: impl AsRef<Path>,
+    ) -> Result<crate::PortableLibrary> {
+        let path = match self {
+            Self::Channel(channel) => channel.checked_database_path()?,
+            Self::Explicit(path) => {
+                std::fs::canonicalize(path).map_err(|error| backup::file_error(path, error))?
+            }
+        };
+        crate::transfer::export(&path, output.as_ref()).await
+    }
+
     pub async fn open(&self) -> Result<Library> {
         match self {
             Self::Channel(channel) => Library::open(channel.checked_database_path()?).await,

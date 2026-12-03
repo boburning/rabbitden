@@ -1,7 +1,7 @@
 use rabbitden_core::{
-    Availability, Compatibility, ErrorCode, Library, WorkspaceRestoreTarget,
-    backup_restore_destination, fingerprint::fingerprint_reader, inspect_workspace_backup,
-    storage::DocumentTree,
+    Availability, Compatibility, ErrorCode, Library, LibraryLocation, WorkspaceRestoreTarget,
+    backup_restore_destination, fingerprint::fingerprint_reader, inspect_portable_library,
+    inspect_workspace_backup, storage::DocumentTree,
 };
 use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
 use std::fs;
@@ -19,6 +19,122 @@ async fn setup() -> (TempDir, std::path::PathBuf, Library) {
         .await
         .unwrap();
     (temp, games, library)
+}
+
+#[tokio::test]
+async fn portable_inventory_preserves_only_desktop_anchors_and_rejects_unsafe_paths() {
+    let (temp, folder, library) = setup().await;
+    let nested = folder.join("nested");
+    fs::create_dir(&nested).unwrap();
+    for index in 0..129 {
+        fs::write(nested.join(format!("{index:03}.bin")), b"private bytes").unwrap();
+    }
+    let scan = library.scan(&folder).await.unwrap();
+    let file = nested.join("000.bin");
+    fs::remove_file(file).unwrap();
+    library.refresh_root(&scan.root_id).await.unwrap();
+    let inventory = library.snapshot().await.unwrap();
+    let missing = inventory
+        .entries
+        .iter()
+        .find(|file| file.availability == Availability::Missing)
+        .unwrap();
+    let tree = DocumentTree::new("example.private-provider", &[12345]).unwrap();
+    let provider_id = library.register_android_tree(&tree).await.unwrap();
+
+    let mut local = SqliteConnection::connect_with(
+        &SqliteConnectOptions::new().filename(library.database_path()),
+    )
+    .await
+    .unwrap();
+    for index in 0..64 {
+        sqlx::query("INSERT INTO library_roots (id, locator, added_at) VALUES (?, ?, ?)")
+            .bind(format!("{index:032x}"))
+            .bind(format!("/private-device/folder-{index}"))
+            .bind("2026-01-01T00:00:00Z")
+            .execute(&mut local)
+            .await
+            .unwrap();
+    }
+    local.close().await.unwrap();
+
+    let location = LibraryLocation::Explicit(library.database_path().into());
+    let path = temp.path().join("portable.sqlite3");
+    let export = location.export_portable_library(&path).await.unwrap();
+    assert_eq!((export.root_count, export.copy_count), (65, 129));
+    assert_eq!(export.roots.len(), 64);
+    let remainder = inspect_portable_library(&path, export.next_after.as_deref())
+        .await
+        .unwrap();
+    assert_eq!(remainder.roots.len(), 1);
+    assert!(remainder.next_after.is_none());
+    let mut read = SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&path))
+        .await
+        .unwrap();
+    let persisted: (String, String) =
+        sqlx::query_as("SELECT root_id, relative_path FROM portable_copies WHERE id = ?")
+            .bind(&missing.id)
+            .fetch_one(&mut read)
+            .await
+            .unwrap();
+    assert_eq!(persisted, (scan.root_id, "nested/000.bin".into()));
+    let data = fs::read(&path).unwrap();
+    let bytes = String::from_utf8_lossy(&data);
+    for excluded in [
+        "/private-device",
+        folder.to_str().unwrap(),
+        "example.private-provider",
+        provider_id.as_str(),
+        "private bytes",
+        missing.sha256.as_str(),
+        "scan_history",
+        "availability",
+    ] {
+        assert!(!bytes.contains(excluded), "{excluded}");
+    }
+
+    sqlx::query("UPDATE portable_copies SET relative_path = '../outside.bin' WHERE id = ?")
+        .bind(&missing.id)
+        .execute(&mut read)
+        .await
+        .unwrap();
+    read.close().await.unwrap();
+    assert_eq!(
+        inspect_portable_library(&path, None)
+            .await
+            .unwrap_err()
+            .code(),
+        ErrorCode::InvalidStoredData,
+    );
+    let analyzed = temp.path().join("analyzed.sqlite3");
+    location.export_portable_library(&analyzed).await.unwrap();
+    let mut read = SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&analyzed))
+        .await
+        .unwrap();
+    sqlx::query("ANALYZE").execute(&mut read).await.unwrap();
+    read.close().await.unwrap();
+    let error = inspect_portable_library(&analyzed, None).await.unwrap_err();
+    assert!(error.to_string().contains("tables differ"), "{error}");
+
+    let mut source = SqliteConnection::connect_with(
+        &SqliteConnectOptions::new().filename(library.database_path()),
+    )
+    .await
+    .unwrap();
+    sqlx::query("UPDATE library_entries SET relative_path = '../outside.bin' WHERE id = ?")
+        .bind(&missing.id)
+        .execute(&mut source)
+        .await
+        .unwrap();
+    source.close().await.unwrap();
+    let rejected = temp.path().join("rejected");
+    fs::create_dir(&rejected).unwrap();
+    let error = location
+        .export_portable_library(rejected.join("portable.sqlite3"))
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("copy path"), "{error}");
+    assert_eq!(fs::read_dir(rejected).unwrap().count(), 0);
 }
 
 #[tokio::test]

@@ -1,9 +1,10 @@
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum, error::ErrorKind};
 use rabbitden_core::{
     Availability, Channel, DiagnosticSelection, Error, LibraryEntry, LibraryLocation,
-    LibraryPageRequest, ReconciliationProblem, ReconciliationReport, ScanIssuePageRequest, ScanJob,
-    ScanJobPageRequest, ScanReport, WorkspaceBackup, WorkspaceRestorePlan, WorkspaceRestoreStatus,
-    WorkspaceRestoreTarget, capabilities, inspect_workspace_backup, preview_workspace_restore,
+    LibraryPageRequest, PortableLibrary, ReconciliationProblem, ReconciliationReport,
+    ScanIssuePageRequest, ScanJob, ScanJobPageRequest, ScanReport, WorkspaceBackup,
+    WorkspaceRestorePlan, WorkspaceRestoreStatus, WorkspaceRestoreTarget, capabilities,
+    inspect_portable_library, inspect_workspace_backup, preview_workspace_restore,
     restore_workspace_backup,
 };
 use serde::Serialize;
@@ -134,6 +135,15 @@ enum Command {
     BackupWorkspace { destination: PathBuf },
     /// Verify a local workspace backup and show its origin and inventory counts.
     InspectBackup { path: PathBuf },
+    /// Export desktop folder and copy identities without device paths or scan results.
+    ExportLibrary { destination: PathBuf },
+    /// Verify a portable library file and list its desktop folder IDs.
+    InspectLibraryExport {
+        path: PathBuf,
+        /// Continue after the last folder ID from the preceding page.
+        #[arg(long)]
+        after: Option<String>,
+    },
     /// Preview restoring a backup into an unused workspace.
     PreviewRestore {
         path: PathBuf,
@@ -247,6 +257,12 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Command::InspectBackup { path } => {
             return backup_output(&inspect_workspace_backup(path).await?, args.json);
         }
+        Command::InspectLibraryExport { path, after } => {
+            return portable_output(
+                &inspect_portable_library(path, after.as_deref()).await?,
+                args.json,
+            );
+        }
         Command::PreviewRestore { path, destination } => {
             return restore_output(
                 &preview_workspace_restore(path, destination.target()?).await?,
@@ -351,9 +367,16 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         let backup = location.backup_workspace(destination).await?;
         return backup_output(&backup, args.json);
     }
+    if let Command::ExportLibrary { destination } = &args.command {
+        return portable_output(
+            &location.export_portable_library(destination).await?,
+            args.json,
+        );
+    }
     let library = location.open().await?;
     match args.command {
         Command::BackupWorkspace { .. } => unreachable!("backup reads an existing workspace"),
+        Command::ExportLibrary { .. } => unreachable!("export reads an existing workspace"),
         Command::Scan { path } => scan_output(library.scan(path).await?, args.json),
         Command::RefreshRoot { root_id } => {
             scan_output(library.refresh_root(&root_id).await?, args.json)
@@ -490,9 +513,28 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             "diagnostics can read an existing workspace without opening it for updates"
         ),
         Command::InspectBackup { .. }
+        | Command::InspectLibraryExport { .. }
         | Command::PreviewRestore { .. }
         | Command::RestoreWorkspace { .. } => unreachable!("recovery commands use explicit paths"),
     }
+}
+
+fn portable_output(transfer: &PortableLibrary, json: bool) -> rabbitden_core::Result<u8> {
+    if json {
+        emit_json(transfer)?;
+    } else {
+        println!(
+            "Portable library format {} · {} desktop folders · {} copy anchors",
+            transfer.format_version, transfer.root_count, transfer.copy_count
+        );
+        for root in &transfer.roots {
+            println!("{} · {} copy anchors", root.id, root.copy_count);
+        }
+        if let Some(after) = &transfer.next_after {
+            println!("Continue with --after {after}");
+        }
+    }
+    Ok(0)
 }
 
 fn restore_output(plan: &WorkspaceRestorePlan, json: bool) -> rabbitden_core::Result<u8> {

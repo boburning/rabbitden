@@ -18,6 +18,7 @@ mod scanner;
 mod schema;
 pub mod storage;
 mod store;
+mod transfer;
 
 pub use backup::inspect_workspace_backup;
 pub use channel::{Channel, ChannelDirectories, LibraryLocation};
@@ -29,6 +30,7 @@ pub use restore::{
     restore_workspace_backup,
 };
 pub use store::Library;
+pub use transfer::{PortableLibrary, PortableRoot, inspect_portable_library};
 
 /// Capabilities reflect implemented adapters, not the prototype's feature list.
 pub fn capabilities() -> Capabilities {
