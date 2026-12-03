@@ -8,6 +8,8 @@ use std::{fs, io, path::Path, time::Duration};
 pub(crate) static MIGRATIONS: sqlx::migrate::Migrator = sqlx::migrate!();
 pub(crate) const BACKUP_APPLICATION_ID: i32 = i32::from_be_bytes(*b"RABK");
 const SQLITE_READONLY_ROLLBACK: &str = "776";
+pub(crate) const SQLITE_CORRUPT: &str = "11";
+pub(crate) const SQLITE_NOT_A_DATABASE: &str = "26";
 
 type SchemaObject = (String, String, String, String);
 
@@ -38,8 +40,14 @@ pub(crate) async fn application_id(connection: &mut SqliteConnection) -> Result<
 
 /// Refuse a standalone backup before creating any workspace coordination file.
 pub(crate) async fn reject_backup_marker(path: &Path) -> Result<()> {
+    require_database_file(path)?;
     let result = async {
-        let pool = open_read_only(path).await?;
+        // Like the original header check, only inspect the standalone marker
+        // here. Live workspace reads and recovery use the ordinary SQLite VFS.
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(inspection_options(path).read_only(true).immutable(true))
+            .await?;
         let id = match pool.acquire().await {
             Ok(mut connection) => application_id(&mut connection).await,
             Err(error) => Err(error.into()),
@@ -51,9 +59,13 @@ pub(crate) async fn reject_backup_marker(path: &Path) -> Result<()> {
     match result {
         Ok(BACKUP_APPLICATION_ID) => Err(Error::WorkspaceIsBackup(path.to_path_buf())),
         Ok(_) => Ok(()),
-        // The normal preflight owns hot journal recovery under the schema lock.
+        // The header probe can see a stale main file when a live workspace has
+        // committed WAL pages. The normal SQLite open validates the full state.
         Err(Error::Database(sqlx::Error::Database(error)))
-            if error.code().as_deref() == Some(SQLITE_READONLY_ROLLBACK) =>
+            if matches!(
+                error.code().as_deref(),
+                Some(SQLITE_READONLY_ROLLBACK | SQLITE_CORRUPT | SQLITE_NOT_A_DATABASE)
+            ) =>
         {
             Ok(())
         }

@@ -350,17 +350,70 @@ fn workspace_backup_has_a_verified_receipt_and_keeps_existing_files() {
         vec!["library"],
         vec!["inspect-backup", non_file],
         vec!["backup-workspace", absent_output.to_str().unwrap()],
-        vec!["diagnostics", "--include", "inventory"],
     ] {
         let error = run(&invalid_workspace, &args, 1);
         assert_eq!(error["error"]["code"], "filesystem_error", "{args:?}");
     }
+    let diagnostics = run(
+        &invalid_workspace,
+        &["diagnostics", "--include", "inventory"],
+        0,
+    );
+    assert_eq!(
+        diagnostics["report"]["inventory"]["workspaceError"],
+        "filesystem_error"
+    );
     assert!(!absent_output.exists());
     assert!(
         !invalid_workspace
             .join("library.sqlite3-schema-lock")
             .exists()
     );
+    let malformed = temp.path().join("malformed sqlite archive");
+    let mut unmarked = saved_bytes.clone();
+    let pages = u32::from_be_bytes(unmarked[28..32].try_into().unwrap());
+    unmarked[28..32].copy_from_slice(&(pages + 1).to_be_bytes());
+    unmarked[68..72].fill(0);
+    fs::write(&malformed, unmarked).unwrap();
+    let refusal = run(
+        &absent_workspace,
+        &["inspect-backup", malformed.to_str().unwrap()],
+        1,
+    );
+    assert_eq!(refusal["error"]["code"], "invalid_workspace_backup");
+
+    let detached = temp.path().join("detached backup");
+    fs::create_dir(&detached).unwrap();
+    let detached_archive = detached.join("library.sqlite3");
+    let mut wal_header = saved_bytes.clone();
+    wal_header[18..20].copy_from_slice(&[2, 2]);
+    fs::write(&detached_archive, wal_header).unwrap();
+    let refusal = run(
+        &absent_workspace,
+        &["inspect-backup", detached_archive.to_str().unwrap()],
+        1,
+    );
+    assert_eq!(refusal["error"]["code"], "invalid_workspace_backup");
+    let refusal = run(&detached, &["library"], 1);
+    assert_eq!(refusal["error"]["code"], "workspace_is_backup");
+    let refusal = run(
+        &detached,
+        &["backup-workspace", absent_output.to_str().unwrap()],
+        1,
+    );
+    assert_eq!(refusal["error"]["code"], "invalid_workspace_backup");
+    let diagnostics = run(&detached, &["diagnostics", "--include", "inventory"], 0);
+    assert_eq!(
+        diagnostics["report"]["inventory"]["workspaceError"],
+        "workspace_is_backup"
+    );
+    for name in [
+        "library.sqlite3-wal",
+        "library.sqlite3-shm",
+        "library.sqlite3-schema-lock",
+    ] {
+        assert!(!detached.join(name).exists(), "{name}");
+    }
     assert_eq!(run(&data, &["library"], 0), previous);
     assert_eq!(fs::read(&fixture).unwrap(), b"test bytes");
 }

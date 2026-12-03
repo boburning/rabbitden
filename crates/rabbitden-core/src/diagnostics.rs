@@ -3,7 +3,7 @@ use crate::{
     backup::{StagedOutput, available_destination, file_error},
     capabilities,
     channel::DATABASE,
-    schema::{BACKUP_APPLICATION_ID, application_id, open_read_only},
+    schema::{BACKUP_APPLICATION_ID, application_id, open_read_only, reject_backup_marker},
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -230,6 +230,7 @@ async fn populate_workspace(database: &Path, report: &mut DiagnosticReport) -> R
         }
         Err(error) => return Err(file_error(database, error)),
     };
+    reject_backup_marker(&path).await?;
     let pool = open_read_only(&path).await?;
     let mut settled = pool.begin().await?;
     if application_id(&mut settled).await? == BACKUP_APPLICATION_ID {
