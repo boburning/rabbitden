@@ -71,8 +71,11 @@ adb install smoke.apk
 adb shell mkdir -p "$fixture_directory"
 python3 -c 'from pathlib import Path; Path("fixture.txt").write_bytes(bytes(range(256)) * 768)'
 fixture_digest=$(sha256sum fixture.txt | cut -d' ' -f1)
-fixture_status="Read through Rust: $(wc -c < fixture.txt) $fixture_digest"
+fixture_fingerprint="$(wc -c < fixture.txt) $fixture_digest"
+fixture_status="Read through Rust: $fixture_fingerprint"
 adb push fixture.txt "$fixture_directory/fixture.txt"
+printf 'existing destination bytes\n' > existing.txt
+adb push existing.txt "$fixture_directory/rabbitden-verified-copy.txt"
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 
@@ -157,6 +160,29 @@ find_control "$fixture_status"
 restart
 find_control "$fixture_status"
 echo 'Rust read the retained document before and after Android process restart'
+
+tap 'Save a copy'
+find_control 'Save'
+for attempt in {1..5}; do
+  adb shell input keyevent KEYCODE_BACK
+  if find_control 'Copy picker canceled' 2 >/dev/null 2>&1; then
+    break
+  fi
+done
+find_control 'Copy picker canceled'
+test -z "$(adb exec-out ls -1 "$fixture_directory" | grep -E '^rabbitden-verified-copy\([0-9]+\)\.txt$' || true)"
+
+tap 'Save a copy'
+tap 'Save'
+find_control "Verified copy: $fixture_fingerprint"
+copy_name=$(adb exec-out ls -1 "$fixture_directory" | grep -E '^rabbitden-verified-copy\([0-9]+\)\.txt$')
+adb pull "$fixture_directory/$copy_name" copy.txt
+cmp fixture.txt copy.txt
+adb pull "$fixture_directory/rabbitden-verified-copy.txt" existing-after.txt
+cmp existing.txt existing-after.txt
+restart
+find_control "Reopened verified copy: $fixture_fingerprint"
+echo 'Android saved and reopened a separate verified copy without replacing the destination'
 
 tap 'Release access'
 find_control 'Retained read access unavailable'
