@@ -1,5 +1,6 @@
 use super::ra_catalog::{
-    invalid, parse_capture_time, read_capture, require_capture_advances, valid_game_title,
+    RaCatalogSourceKind, invalid, parse_capture_time, read_capture, require_capture_advances,
+    valid_game_title,
 };
 use crate::{Error, Library, Result};
 use jiff::Timestamp;
@@ -7,6 +8,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeSet, path::Path};
+#[cfg(feature = "ra-web-api")]
+use {
+    super::ra_catalog::MAX_CAPTURE_BYTES,
+    crate::{
+        LibraryLocation, RaWebApiFailure, ra_credentials::RaCredentialStore, ra_web_api::RaWebApi,
+    },
+};
 
 const MAX_SETS: usize = 64;
 const SET_RESOURCE: &str = "achievement-sets";
@@ -70,6 +78,7 @@ pub struct RaGameSets {
     pub source_url: String,
     pub captured_at: String,
     pub capture_sha256: String,
+    pub source_kind: RaCatalogSourceKind,
     pub sets: Vec<RaGameSet>,
 }
 
@@ -89,6 +98,8 @@ struct GameDocument {
     data: GameResource,
     #[serde(default)]
     included: Vec<SetResource>,
+    #[serde(flatten)]
+    _pagination: Unpaged,
 }
 
 #[derive(Deserialize)]
@@ -108,6 +119,41 @@ struct GameRelationships {
 #[derive(Deserialize)]
 struct SetRelationship {
     data: Vec<SetLink>,
+    #[serde(flatten)]
+    _pagination: Unpaged,
+}
+
+// Typed fields reject duplicate members before a partial catalog can be published.
+#[derive(Deserialize)]
+struct Unpaged {
+    #[serde(default, rename = "links")]
+    _links: UnpagedLinks,
+    #[serde(default, rename = "meta")]
+    _meta: UnpagedMeta,
+}
+
+#[derive(Default, Deserialize)]
+struct UnpagedLinks {
+    #[serde(default, rename = "first")]
+    _first: (),
+    #[serde(default, rename = "last")]
+    _last: (),
+    #[serde(default, rename = "prev")]
+    _prev: (),
+    #[serde(default, rename = "next")]
+    _next: (),
+}
+
+#[derive(Default, Deserialize)]
+struct UnpagedMeta {
+    #[serde(default, rename = "page", deserialize_with = "reject_page")]
+    _page: (),
+}
+
+fn reject_page<'de, D: serde::Deserializer<'de>>(_: D) -> std::result::Result<(), D::Error> {
+    Err(serde::de::Error::custom(
+        "Expected an unpaged achievement-set response",
+    ))
 }
 
 #[derive(Deserialize)]
@@ -158,21 +204,90 @@ struct GameSetType {
     source_type: String,
 }
 
+#[cfg(feature = "ra-web-api")]
+impl LibraryLocation {
+    /// Refresh one game's set catalog with the workspace's device-local Web API key.
+    pub async fn refresh_ra_game_sets(&self, game_id: u32) -> Result<RaGameSets> {
+        validate_game_id(game_id)?;
+        let key = RaCredentialStore::for_workspace(self)?
+            .load_web_api_key()
+            .await?;
+        let key = std::str::from_utf8(&key)
+            .map_err(|_| Error::InvalidCredentialInput("Replace the locally stored Web API key"))?;
+        self.open()
+            .await?
+            .request_game_sets(game_id, &RaWebApi::new()?, &source_url(game_id), key)
+            .await
+    }
+}
+
 impl Library {
     /// Import a single complete capture of game-scoped achievement sets.
     pub async fn import_ra_game_sets(&self, path: impl AsRef<Path>) -> Result<RaGameSets> {
         let bytes = read_capture(path.as_ref()).await?;
         let (snapshot, captured) = parse_capture(&bytes)?;
+        self.publish_game_sets(snapshot, captured).await
+    }
+
+    #[cfg(feature = "ra-web-api")]
+    async fn request_game_sets(
+        &self,
+        game_id: u32,
+        api: &RaWebApi,
+        url: &str,
+        key: &str,
+    ) -> Result<RaGameSets> {
+        let started = Timestamp::now();
+        let bytes = api.get_v2(url, key, MAX_CAPTURE_BYTES).await?;
+        let document =
+            serde_json::from_slice(&bytes).map_err(|_| RaWebApiFailure::InvalidResponse)?;
+        if !response_shape(&document) {
+            return Err(RaWebApiFailure::InvalidResponse.into());
+        }
+        let response =
+            serde_json::from_slice(&bytes).map_err(|_| RaWebApiFailure::InvalidResponse)?;
+        let snapshot = game_sets_snapshot(
+            game_id,
+            started,
+            RaCatalogSourceKind::WebApi,
+            &bytes,
+            response,
+        )
+        .map_err(|_| RaWebApiFailure::InvalidResponse)?;
+        if snapshot.sets.iter().any(|set| {
+            [set.title.as_deref(), set.updated_at.as_deref()]
+                .into_iter()
+                .flatten()
+                .any(|text| {
+                    text.as_bytes()
+                        .windows(key.len())
+                        .any(|part| part.eq_ignore_ascii_case(key.as_bytes()))
+                })
+        }) {
+            return Err(RaWebApiFailure::InvalidResponse.into());
+        }
+        self.publish_game_sets(snapshot, started).await
+    }
+
+    async fn publish_game_sets(
+        &self,
+        snapshot: RaGameSets,
+        captured: Timestamp,
+    ) -> Result<RaGameSets> {
         let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         let game_id = i64::from(snapshot.game_id);
+        let source_kind = snapshot.source_kind.name();
         let previous = sqlx::query!(
-            "SELECT captured_at, capture_sha256 FROM ra_game_set_captures WHERE game_id = ?",
+            "SELECT captured_at, capture_sha256, source_kind FROM ra_game_set_captures WHERE game_id = ?",
             game_id
         )
         .fetch_optional(&mut *write)
         .await?;
         if let Some(previous) = previous {
-            if previous.capture_sha256 == snapshot.capture_sha256 {
+            if snapshot.source_kind == RaCatalogSourceKind::OfflineCapture
+                && previous.source_kind == source_kind
+                && previous.capture_sha256 == snapshot.capture_sha256
+            {
                 write.commit().await?;
                 return Ok(snapshot);
             }
@@ -186,8 +301,8 @@ impl Library {
         .await?;
         let set_count = snapshot.sets.len() as i64;
         sqlx::query!(
-            "INSERT INTO ra_game_set_captures (game_id, captured_at, capture_sha256, set_count) VALUES (?, ?, ?, ?)",
-            game_id, snapshot.captured_at, snapshot.capture_sha256, set_count
+            "INSERT INTO ra_game_set_captures (game_id, captured_at, capture_sha256, set_count, source_kind) VALUES (?, ?, ?, ?, ?)",
+            game_id, snapshot.captured_at, snapshot.capture_sha256, set_count, source_kind
         ).execute(&mut *write).await?;
         for set in &snapshot.sets {
             let source_type = set.kind.source_name();
@@ -203,13 +318,11 @@ impl Library {
 
     /// Read the last complete catalog capture for one game.
     pub async fn ra_game_sets(&self, game_id: u32) -> Result<Option<RaGameSets>> {
-        if game_id == 0 {
-            return Err(invalid("Choose a positive RetroAchievements game ID"));
-        }
+        validate_game_id(game_id)?;
         let mut read = self.pool.begin().await?;
         let stored_game_id = i64::from(game_id);
         let capture = sqlx::query!(
-            "SELECT captured_at, capture_sha256, set_count FROM ra_game_set_captures WHERE game_id = ?",
+            "SELECT captured_at, capture_sha256, set_count, source_kind FROM ra_game_set_captures WHERE game_id = ?",
             stored_game_id
         ).fetch_optional(&mut *read).await?;
         let Some(capture) = capture else {
@@ -256,9 +369,17 @@ impl Library {
             source_url: source_url(game_id),
             captured_at: capture.captured_at,
             capture_sha256: capture.capture_sha256,
+            source_kind: RaCatalogSourceKind::from_stored(&capture.source_kind)?,
             sets,
         }))
     }
+}
+
+fn validate_game_id(game_id: u32) -> Result<()> {
+    if game_id == 0 {
+        return Err(invalid("Choose a positive RetroAchievements game ID"));
+    }
+    Ok(())
 }
 
 fn source_url(game_id: u32) -> String {
@@ -270,23 +391,7 @@ fn valid_set_details(title: Option<&str>, updated_at: Option<&str>) -> bool {
         && updated_at.is_none_or(|date| date.parse::<Timestamp>().is_ok())
 }
 
-fn unpaged(scope: &Value) -> bool {
-    scope.get("links").is_none_or(|links| {
-        links.as_object().is_some_and(|links| {
-            ["first", "last", "prev", "next"]
-                .iter()
-                .all(|key| links.get(*key).is_none_or(Value::is_null))
-        })
-    }) && scope.get("meta").is_none_or(|meta| {
-        meta.as_object()
-            .is_some_and(|meta| !meta.contains_key("page"))
-    })
-}
-
-fn response_shape(document: &Value) -> bool {
-    let Some(response) = document.get("response") else {
-        return false;
-    };
+fn response_shape(response: &Value) -> bool {
     let Some(relationship) = response.pointer("/data/relationships/achievementSets") else {
         return false;
     };
@@ -295,9 +400,14 @@ fn response_shape(document: &Value) -> bool {
             .as_array()
             .is_some_and(|rows| rows.iter().all(Value::is_object))
     };
+    let pagination_objects = |scope: &Value| {
+        ["links", "meta"]
+            .iter()
+            .all(|name| scope.get(name).is_none_or(Value::is_object))
+    };
     response.get("errors").is_none()
-        && unpaged(response)
-        && unpaged(relationship)
+        && pagination_objects(response)
+        && pagination_objects(relationship)
         && relationship.get("data").is_some_and(object_array)
         && response.get("included").is_none_or(|included| {
             included.as_array().is_some_and(|sets| {
@@ -308,9 +418,9 @@ fn response_shape(document: &Value) -> bool {
 }
 
 fn parse_capture(bytes: &[u8]) -> Result<(RaGameSets, Timestamp)> {
-    let document = serde_json::from_slice(bytes)
+    let document: Value = serde_json::from_slice(bytes)
         .map_err(|_| invalid("Invalid achievement-set capture JSON"))?;
-    if !response_shape(&document) {
+    if !document.get("response").is_some_and(response_shape) {
         return Err(invalid(
             "Expected an unpaged achievement-set response with linkage and included resources",
         ));
@@ -318,21 +428,40 @@ fn parse_capture(bytes: &[u8]) -> Result<(RaGameSets, Timestamp)> {
     let capture: Capture = serde_json::from_slice(bytes)
         .map_err(|_| invalid("Invalid achievement-set capture JSON"))?;
     let game_id = capture.game_id;
-    let source = source_url(game_id);
     if capture.format_version != 1
         || game_id == 0
         || capture.status_code != 200
-        || capture.source_url != source
-        || capture.response.data.resource_type != "games"
-        || capture.response.data.id != game_id.to_string()
+        || capture.source_url != source_url(game_id)
     {
         return Err(invalid(
             "Choose a complete RetroAchievements V2 achievement-set response for the stated game",
         ));
     }
     let captured = parse_capture_time(&capture.captured_at)?;
-    let linked = capture.response.data.relationships.achievement_sets.data;
-    let included = capture.response.included;
+    let snapshot = game_sets_snapshot(
+        game_id,
+        captured,
+        RaCatalogSourceKind::OfflineCapture,
+        bytes,
+        capture.response,
+    )?;
+    Ok((snapshot, captured))
+}
+
+fn game_sets_snapshot(
+    game_id: u32,
+    captured: Timestamp,
+    source_kind: RaCatalogSourceKind,
+    bytes: &[u8],
+    response: GameDocument,
+) -> Result<RaGameSets> {
+    if response.data.resource_type != "games" || response.data.id != game_id.to_string() {
+        return Err(invalid(
+            "The achievement-set response names a different RetroAchievements game",
+        ));
+    }
+    let linked = response.data.relationships.achievement_sets.data;
+    let included = response.included;
     if linked.len() > MAX_SETS || linked.len() != included.len() {
         return Err(invalid(
             "The capture must include all linked sets for one game, up to 64",
@@ -379,16 +508,14 @@ fn parse_capture(bytes: &[u8]) -> Result<(RaGameSets, Timestamp)> {
         });
     }
     sets.sort_unstable_by_key(|set| set.set_id);
-    Ok((
-        RaGameSets {
-            game_id,
-            source_url: source,
-            captured_at: format!("{captured:.9}"),
-            capture_sha256: hex::encode(Sha256::digest(bytes)),
-            sets,
-        },
-        captured,
-    ))
+    Ok(RaGameSets {
+        game_id,
+        source_url: source_url(game_id),
+        captured_at: format!("{captured:.9}"),
+        capture_sha256: hex::encode(Sha256::digest(bytes)),
+        source_kind,
+        sets,
+    })
 }
 
 #[cfg(test)]

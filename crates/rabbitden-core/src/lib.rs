@@ -37,13 +37,13 @@ pub use restore::{
 };
 pub use store::{
     DesktopWatchRoot, LaunchModePreference, Library, PlayMode, PreparedAndroidRaCheck,
-    RaAccountGameProgress, RaAccountProfile, RaCaptureImport, RaEffectiveSubsetChoice,
-    RaGameIndexImport, RaGameOwner, RaGameOwnership, RaGameSet, RaGameSets, RaHashProbe,
-    RaHashStatus, RaIdentification, RaIdentity, RaIdentityState, RaListingMatch, RaObservation,
-    RaOfficialAward, RaOfficialAwardKind, RaOwnerState, RaPatchReference, RaRankTracking,
-    RaSelectedGameProgress, RaSetKind, RaSubsetChoice, RaSubsetChoiceSource, RaSubsetDefault,
-    RaSubsetPreference, RaSupportedFile, RaSupportedFileImport, RaSupportedFileSource,
-    RaSupportedFileSourceKind, RaSupportedFiles,
+    RaAccountGameProgress, RaAccountProfile, RaCaptureImport, RaCatalogSourceKind,
+    RaEffectiveSubsetChoice, RaGameIndexImport, RaGameOwner, RaGameOwnership, RaGameSet,
+    RaGameSets, RaHashProbe, RaHashStatus, RaIdentification, RaIdentity, RaIdentityState,
+    RaListingMatch, RaObservation, RaOfficialAward, RaOfficialAwardKind, RaOwnerState,
+    RaPatchReference, RaRankTracking, RaSelectedGameProgress, RaSetKind, RaSubsetChoice,
+    RaSubsetChoiceSource, RaSubsetDefault, RaSubsetPreference, RaSupportedFile,
+    RaSupportedFileImport, RaSupportedFileSource, RaSupportedFiles,
 };
 pub use transfer::{
     PortableBinding, PortableCopy, PortableCopyPage, PortableLibrary, PortableRoot,

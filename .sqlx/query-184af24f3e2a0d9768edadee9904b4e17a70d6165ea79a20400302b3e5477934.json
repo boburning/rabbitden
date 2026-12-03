@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO ra_game_set_captures (game_id, captured_at, capture_sha256, set_count, source_kind) VALUES (?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "184af24f3e2a0d9768edadee9904b4e17a70d6165ea79a20400302b3e5477934"
+}

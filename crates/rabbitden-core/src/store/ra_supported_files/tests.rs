@@ -48,7 +48,7 @@ async fn keeps_the_last_good_files_after_unsuccessful_or_unsafe_web_responses() 
     .await
     .unwrap();
     assert_eq!(output.received_files, 1);
-    assert_eq!(output.source.source_kind, RaSupportedFileSourceKind::WebApi);
+    assert_eq!(output.source.source_kind, RaCatalogSourceKind::WebApi);
     assert_eq!(output.source.source_url, source_url(GAME_ID));
     assert_eq!(
         output.source.capture_sha256,

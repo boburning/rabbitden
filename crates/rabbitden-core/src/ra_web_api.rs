@@ -1,5 +1,5 @@
-use crate::{RaWebApiFailure, Result};
-use reqwest::{Client, StatusCode};
+use crate::{Error, RaWebApiFailure, Result};
+use reqwest::{Client, RequestBuilder, StatusCode, header::HeaderValue};
 use std::time::Duration;
 use zeroize::Zeroizing;
 
@@ -41,11 +41,36 @@ impl RaWebApi {
     ) -> Result<Zeroizing<Vec<u8>>> {
         // The API requires the key in the request query. Transport errors and
         // response URLs can contain it, so no underlying error is exposed.
-        let mut response = self
+        let request = self
             .client
             .get(source_url)
             .query(&[("y", key)])
-            .header(reqwest::header::ACCEPT, "application/json")
+            .header(reqwest::header::ACCEPT, "application/json");
+        Self::read_response(request, max_bytes).await
+    }
+
+    pub(crate) async fn get_v2(
+        &self,
+        source_url: &str,
+        key: &str,
+        max_bytes: usize,
+    ) -> Result<Zeroizing<Vec<u8>>> {
+        let mut key = HeaderValue::from_str(key)
+            .map_err(|_| Error::InvalidCredentialInput("Replace the locally stored Web API key"))?;
+        key.set_sensitive(true);
+        let request = self
+            .client
+            .get(source_url)
+            .header("X-API-Key", key)
+            .header(reqwest::header::ACCEPT, "application/vnd.api+json");
+        Self::read_response(request, max_bytes).await
+    }
+
+    async fn read_response(
+        request: RequestBuilder,
+        max_bytes: usize,
+    ) -> Result<Zeroizing<Vec<u8>>> {
+        let mut response = request
             .send()
             .await
             .map_err(|_| RaWebApiFailure::Unavailable)?;
@@ -80,13 +105,51 @@ impl RaWebApi {
 }
 
 #[cfg(test)]
+pub(crate) async fn loopback_exchange<T, F>(
+    path: &str,
+    key: &str,
+    status: &str,
+    headers: &str,
+    body: &str,
+    request: impl FnOnce(String) -> F,
+) -> T
+where
+    F: std::future::Future<Output = T>,
+{
+    fixture_exchange(
+        &format!("{path}&y={key}"),
+        None,
+        status,
+        headers,
+        body,
+        request,
+    )
+    .await
+}
+
+#[cfg(test)]
+pub(crate) async fn loopback_v2_exchange<T, F>(
+    path: &str,
+    key: &str,
+    status: &str,
+    headers: &str,
+    body: &str,
+    request: impl FnOnce(String) -> F,
+) -> T
+where
+    F: std::future::Future<Output = T>,
+{
+    fixture_exchange(path, Some(key), status, headers, body, request).await
+}
+
+#[cfg(test)]
 #[allow(
     clippy::unwrap_used,
     reason = "fixture setup and transport failures must fail the test"
 )]
-pub(crate) async fn loopback_exchange<T, F>(
+async fn fixture_exchange<T, F>(
     path: &str,
-    key: &str,
+    header_key: Option<&str>,
     status: &str,
     headers: &str,
     body: &str,
@@ -104,7 +167,7 @@ where
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let message = format!("HTTP/1.1 {status}\r\nConnection: close\r\n{headers}\r\n{body}");
-    let expected = format!("GET {path}&y={key} HTTP/1.1\r\n");
+    let expected = format!("GET {path} HTTP/1.1\r\n");
     let fixture = async move {
         let (mut connection, _) = listener.accept().await.unwrap();
         let mut reader = BufReader::new(&mut connection);
@@ -114,13 +177,34 @@ where
             line == expected,
             "Request did not send the expected lookup and authorization"
         );
+        let mut authorization_count = 0;
+        let mut accept_count = 0;
         loop {
             line.clear();
             let bytes = reader.read_line(&mut line).await.unwrap();
             if bytes == 0 || line == "\r\n" {
                 break;
             }
+            if let Some((name, value)) = line.split_once(':') {
+                if name.eq_ignore_ascii_case("X-API-Key") {
+                    assert!(
+                        header_key == Some(value.trim()),
+                        "Request sent unexpected header authorization"
+                    );
+                    authorization_count += 1;
+                } else if name.eq_ignore_ascii_case("Accept") {
+                    let expected = if header_key.is_some() {
+                        "application/vnd.api+json"
+                    } else {
+                        "application/json"
+                    };
+                    assert_eq!(value.trim(), expected);
+                    accept_count += 1;
+                }
+            }
         }
+        assert_eq!(authorization_count, usize::from(header_key.is_some()));
+        assert_eq!(accept_count, 1);
         let result = connection.write_all(message.as_bytes()).await;
         if let Err(error) = result {
             assert!(matches!(

@@ -10,6 +10,32 @@ use super::ra_identity::supports_desktop_system;
 
 pub(super) const MAX_CAPTURE_BYTES: usize = 256 * 1024;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RaCatalogSourceKind {
+    OfflineCapture,
+    WebApi,
+}
+
+impl RaCatalogSourceKind {
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            Self::OfflineCapture => "offline_capture",
+            Self::WebApi => "web_api",
+        }
+    }
+
+    pub(super) fn from_stored(kind: &str) -> Result<Self> {
+        match kind {
+            "offline_capture" => Ok(Self::OfflineCapture),
+            "web_api" => Ok(Self::WebApi),
+            _ => Err(Error::InvalidStoredValue(
+                "Unknown RetroAchievements catalog source kind".into(),
+            )),
+        }
+    }
+}
+
 /// Offline transcription of the supported section of one RetroAchievements game hash listing.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

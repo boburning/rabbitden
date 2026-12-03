@@ -1,6 +1,6 @@
 use super::ra_catalog::{
-    invalid, normalize_ra_hash, parse_capture_time, read_capture, require_capture_advances,
-    valid_labels,
+    RaCatalogSourceKind, invalid, normalize_ra_hash, parse_capture_time, read_capture,
+    require_capture_advances, valid_labels,
 };
 use crate::{Error, Library, Result};
 use jiff::Timestamp;
@@ -53,33 +53,7 @@ pub struct RaSupportedFileSource {
     pub source_url: String,
     pub captured_at: String,
     pub capture_sha256: String,
-    pub source_kind: RaSupportedFileSourceKind,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RaSupportedFileSourceKind {
-    OfflineCapture,
-    WebApi,
-}
-
-impl RaSupportedFileSourceKind {
-    fn name(self) -> &'static str {
-        match self {
-            Self::OfflineCapture => "offline_capture",
-            Self::WebApi => "web_api",
-        }
-    }
-
-    fn from_stored(kind: &str) -> Result<Self> {
-        match kind {
-            "offline_capture" => Ok(Self::OfflineCapture),
-            "web_api" => Ok(Self::WebApi),
-            _ => Err(Error::InvalidStoredValue(
-                "Unknown supported-file source kind".into(),
-            )),
-        }
-    }
+    pub source_kind: RaCatalogSourceKind,
 }
 
 #[derive(Debug, Serialize)]
@@ -151,7 +125,7 @@ impl Library {
             capture.game_id,
             parse_capture_time(&capture.captured_at)?,
             hex::encode(Sha256::digest(&bytes)),
-            RaSupportedFileSourceKind::OfflineCapture,
+            RaCatalogSourceKind::OfflineCapture,
             capture.response,
         )
         .await
@@ -184,7 +158,7 @@ impl Library {
             game_id,
             started,
             hex::encode(Sha256::digest(&bytes)),
-            RaSupportedFileSourceKind::WebApi,
+            RaCatalogSourceKind::WebApi,
             response,
         )
         .await
@@ -195,7 +169,7 @@ impl Library {
         game_id: u32,
         observed_at: Timestamp,
         capture_sha256: String,
-        source_kind: RaSupportedFileSourceKind,
+        source_kind: RaCatalogSourceKind,
         response: ApiResponse,
     ) -> Result<RaSupportedFileImport> {
         let captured_at = format!("{observed_at:.9}");
@@ -211,7 +185,7 @@ impl Library {
         .await?;
         let updated = match previous {
             Some(previous)
-                if source_kind == RaSupportedFileSourceKind::OfflineCapture
+                if source_kind == RaCatalogSourceKind::OfflineCapture
                     && previous.source_kind == stored_kind
                     && previous.capture_sha256 == capture_sha256 =>
             {
@@ -303,7 +277,7 @@ impl Library {
         .fetch_all(&mut *read)
         .await?;
         if rows.len() > MAX_FILES {
-            return Err(crate::Error::InvalidStoredValue(
+            return Err(Error::InvalidStoredValue(
                 "Supported-file capture exceeded its file bound".into(),
             ));
         }
@@ -331,7 +305,7 @@ impl Library {
                 source_url: source_url(game_id),
                 captured_at: source.captured_at,
                 capture_sha256: source.capture_sha256,
-                source_kind: RaSupportedFileSourceKind::from_stored(&source.source_kind)?,
+                source_kind: RaCatalogSourceKind::from_stored(&source.source_kind)?,
             },
             files,
         }))

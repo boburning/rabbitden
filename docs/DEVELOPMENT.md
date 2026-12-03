@@ -287,7 +287,9 @@ In desktop File details, a unique match in the imported game index shows **Saved
 
 `raden set-launch-mode clear --game-id <game-id>` removes the override so the game uses the workspace default. Without a game ID, `clear` removes the workspace default, and game overrides still apply. Full workspace backups preserve both choices. A future launch can use the preferred mode as its requested mode. The emulator supplies any observed mode.
 
-### Import a game's achievement sets
+### Save a game's achievement sets
+
+`raden refresh-ra-game-sets <game-id>` requests one game's set catalog from RetroAchievements V2. It sends the saved device-local Web API key in the `X-API-Key` header. RADen records the source and the time the request began. If the refresh fails, RADen keeps the last complete catalog. Local subset choices stay saved when either a refresh or an import changes the list. [Upstream API tests](https://github.com/RetroAchievements/RAWeb/blob/1c22ea314ee40118a357593f36bc2b5b765d65eb/tests/Feature/Api/V2/AchievementSetsTest.php#L154-L191)
 
 `raden import-ra-game-sets <capture-file>` accepts a captured `200` response from `/api/v2/games/<game-id>?include=achievementSets`. Save the response body in the following wrapper. The example uses synthetic IDs. [RetroAchievements game resource](https://github.com/RetroAchievements/RAWeb/blob/1c22ea314ee40118a357593f36bc2b5b765d65eb/app/Api/V2/Games/GameResource.php) [Upstream API tests](https://github.com/RetroAchievements/RAWeb/blob/1c22ea314ee40118a357593f36bc2b5b765d65eb/tests/Feature/Api/V2/AchievementSetsTest.php)
 
@@ -320,9 +322,9 @@ In desktop File details, a unique match in the imported game index shows **Saved
 }
 ```
 
-Each linked set needs one included resource and a type for the same game. Use one unpaged response, with up to 64 sets and 256 KiB per capture file. If the response is incomplete, invalid, or older than the saved capture, RADen keeps the prior records. Reimporting the same file is safe. A newer complete capture replaces the saved set list for that game. Full workspace backups retain the catalog. [JSON:API pagination](https://jsonapi.org/format/#fetching-pagination)
+Each linked set needs one included resource and a type for the same game. RADen accepts one unpaged response with up to 64 sets and a limit of 256 KiB per response or capture file. If the response is incomplete, invalid, or older than the saved capture, RADen keeps the prior records. Reimporting the same file is safe. A newer complete response replaces the saved set list for that game. Full workspace backups retain the catalog. [JSON:API pagination](https://jsonapi.org/format/#fetching-pagination)
 
-`raden ra-game-sets <game-id>` reads the saved catalog offline. RADen displays the upstream `core` value as Base and labels the `will_be_*` values as planned. The set catalog provides metadata. A runtime observation is required to establish which sets loaded. [RetroAchievements set types](https://github.com/RetroAchievements/RAWeb/blob/1c22ea314ee40118a357593f36bc2b5b765d65eb/app/Platform/Enums/AchievementSetType.php)
+`raden ra-game-sets <game-id>` reads the saved catalog offline and shows whether it came from an offline capture or the Web API. RADen displays the upstream `core` value as Base and labels the `will_be_*` values as planned. A runtime observation is required to establish which sets loaded. [RetroAchievements set types](https://github.com/RetroAchievements/RAWeb/blob/1c22ea314ee40118a357593f36bc2b5b765d65eb/app/Platform/Enums/AchievementSetType.php)
 
 ### Remember achievement subset choices
 
