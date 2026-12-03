@@ -25,8 +25,9 @@ export const applicationKeys = {
   pages: (clientId: string) => [...applicationKeys.library(clientId), 'page'] as const,
   page: (clientId: string, request: LibraryPageRequest, revision: string) =>
     [...applicationKeys.pages(clientId), request, revision] as const,
+  allIssues: (clientId: string) => [...applicationKeys.all(clientId), 'scan-issues'] as const,
   issues: (clientId: string, request: ScanIssuePageRequest) =>
-    [...applicationKeys.all(clientId), 'scan-issues', request] as const,
+    [...applicationKeys.allIssues(clientId), request] as const,
   scanActivity: (clientId: string) => [...applicationKeys.all(clientId), 'scan-activity'] as const,
   scanHistory: (clientId: string) => [...applicationKeys.all(clientId), 'scan-history'] as const,
   capabilities: (clientId: string) => [...applicationKeys.all(clientId), 'capabilities'] as const,
@@ -116,12 +117,25 @@ export const scanMutationOptions = (client: ApplicationClient, queryClient: Quer
 
 const scanMutationKey = (client: ApplicationClient) => [...applicationKeys.all(client.id), 'scan'];
 
+const scanEvidenceKeys = (clientId: string) => [
+  applicationKeys.library(clientId),
+  applicationKeys.scanActivity(clientId),
+  applicationKeys.scanHistory(clientId),
+];
+
 async function refreshScanEvidence(queryClient: QueryClient, client: ApplicationClient) {
-  await Promise.all([
-    queryClient.invalidateQueries({ queryKey: applicationKeys.library(client.id) }),
-    queryClient.invalidateQueries({ queryKey: applicationKeys.scanActivity(client.id) }),
-    queryClient.invalidateQueries({ queryKey: applicationKeys.scanHistory(client.id) }),
-  ]);
+  await Promise.all(
+    scanEvidenceKeys(client.id).map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+  );
+}
+
+export async function refreshWorkspaceEvidence(
+  queryClient: QueryClient,
+  client: ApplicationClient,
+) {
+  const keys = [...scanEvidenceKeys(client.id), applicationKeys.allIssues(client.id)];
+  // Replacement can remove prior records. Retire both cached and in-flight reads.
+  await Promise.all(keys.map((queryKey) => queryClient.resetQueries({ queryKey })));
 }
 
 function useScanUpdates(client: ApplicationClient, queryClient: QueryClient) {

@@ -21,6 +21,8 @@ export const commands = {
 	createRestoreDestinationBackup: (destination: RestoreDestination, reviewedDatabasePath: string, output: string, options?: InvokeOptions) => typedError<WorkspaceBackup_Serialize, CommandError_Serialize>(__TAURI_INVOKE("create_restore_destination_backup", { destination, reviewedDatabasePath, output }, options)),
 	previewRestore: (backupPath: string, destination: RestoreDestination, options?: InvokeOptions) => typedError<WorkspaceRestorePlan_Serialize, CommandError_Serialize>(__TAURI_INVOKE("preview_restore", { backupPath, destination }, options)),
 	restoreWorkspace: (backupPath: string, destination: RestoreDestination, fingerprint: string, options?: InvokeOptions) => typedError<WorkspaceRestorePlan_Serialize, CommandError_Serialize>(__TAURI_INVOKE("restore_workspace", { backupPath, destination, fingerprint }, options)),
+	reviewWorkspaceChange: (request: WorkspaceChangeRequest, options?: InvokeOptions) => typedError<WorkspaceReplacementReview_Serialize, CommandError_Serialize>(__TAURI_INVOKE("review_workspace_change", { request }, options)),
+	applyWorkspaceChange: (request: WorkspaceChangeRequest, fingerprint: string, options?: InvokeOptions) => typedError<WorkspaceReplacementReceipt, CommandError_Serialize>(__TAURI_INVOKE("apply_workspace_change", { request, fingerprint }, options)),
 	getCapabilities: (options?: InvokeOptions) => __TAURI_INVOKE<Capabilities>("get_capabilities", undefined, options),
 };
 
@@ -343,12 +345,49 @@ export type WorkspaceBackup_Serialize = {
 	scanAttempts: number,
 };
 
+export type WorkspaceChangeKind = "replace" | "undo";
+
+export type WorkspaceChangeRequest = {
+	kind: WorkspaceChangeKind,
+	archive: string,
+	currentBackup: string,
+	destination: RestoreDestination,
+};
+
 /**  Selects an application identity and its platform-local storage namespace. */
 export type WorkspaceChannel = "stable" | "preview";
 
 export type WorkspaceInventoryComparison = {
 	roots: InventoryDifferenceCounts,
 	files: InventoryDifferenceCounts,
+};
+
+export type WorkspaceReplacementReceipt = {
+	databasePath: string,
+	preservedBackup: string,
+	revision: string,
+};
+
+export type WorkspaceReplacementReview = WorkspaceReplacementReview_Serialize | WorkspaceReplacementReview_Deserialize;
+
+export type WorkspaceReplacementReview_Deserialize = {
+	incoming: WorkspaceBackup_Deserialize,
+	preserved: WorkspaceBackup_Deserialize,
+	databasePath: string,
+	destinationChannel?: WorkspaceChannel | null,
+	inventoryComparison: WorkspaceInventoryComparison,
+	pendingCopyComparison: InventoryDifferenceCounts,
+	fingerprint: string,
+};
+
+export type WorkspaceReplacementReview_Serialize = {
+	incoming: WorkspaceBackup_Serialize,
+	preserved: WorkspaceBackup_Serialize,
+	databasePath: string,
+	destinationChannel: WorkspaceChannel | null,
+	inventoryComparison: WorkspaceInventoryComparison,
+	pendingCopyComparison: InventoryDifferenceCounts,
+	fingerprint: string,
 };
 
 export type WorkspaceRestorePlan = WorkspaceRestorePlan_Serialize | WorkspaceRestorePlan_Deserialize;

@@ -382,11 +382,14 @@ try {
   assert((await stat(archive)).isFile());
 
   const archiveTitle = 'Choose workspace backup';
-  await activeSession.$('button=Choose backup').click();
-  await activeSession.waitUntil(() => Boolean(pickerWindow(archiveTitle)));
-  await clickNative(activeSession, 'Home', archiveTitle);
-  await clickNative(activeSession, name, archiveTitle);
-  await clickNative(activeSession, 'Open', archiveTitle);
+  const chooseFixtureArchive = async (control: string, title: string, filename: string) => {
+    await activeSession.$(`button=${control}`).click();
+    await activeSession.waitUntil(() => Boolean(pickerWindow(title)));
+    await clickNative(activeSession, 'Home', title);
+    await clickNative(activeSession, filename, title);
+    await clickNative(activeSession, 'Open', title);
+  };
+  await chooseFixtureArchive('Choose backup', archiveTitle, name);
   const recoveredName = 'Recovered workspace';
   const recoveredPath = join(scratch, recoveredName);
   await mkdir(recoveredPath);
@@ -459,29 +462,93 @@ try {
   assert.equal(destinationBackup.roots, 2);
   assert.equal(destinationBackup.files, 2);
   assert.equal(recoveredInventory(), occupiedInventory);
+  const incomingArchiveBytes = await readFile(archive);
+  const preservedArchiveBytes = await readFile(destinationBackupPath);
   const captureDirectory = process.env.RABBITDEN_NATIVE_RESTORE_CAPTURES;
-  if (captureDirectory) {
+  const captureComparison = async (name: string) => {
+    if (!captureDirectory) return;
     await mkdir(captureDirectory, { recursive: true });
-    const captureComparison = async (name: string) => {
-      await activeSession.execute(() => {
-        document.querySelector('table.recovery-comparison')?.scrollIntoView({ block: 'center' });
-      });
-      await activeSession.waitUntil(() =>
-        activeSession.execute(() => {
-          const bounds = document
-            .querySelector('table.recovery-comparison')
-            ?.getBoundingClientRect();
-          return Boolean(bounds && bounds.top >= 0 && bounds.bottom <= window.innerHeight);
-        }),
-      );
-      await activeSession.saveScreenshot(join(captureDirectory, name));
-    };
+    await activeSession.execute(() => {
+      document.querySelector('table.recovery-comparison')?.scrollIntoView({ block: 'center' });
+    });
+    await activeSession.waitUntil(() =>
+      activeSession.execute(() => {
+        const bounds = document.querySelector('table.recovery-comparison')?.getBoundingClientRect();
+        return Boolean(bounds && bounds.top >= 0 && bounds.bottom <= window.innerHeight);
+      }),
+    );
+    await activeSession.saveScreenshot(join(captureDirectory, name));
+  };
+  if (captureDirectory) {
     await captureComparison('occupied-restore-desktop.png');
     await activeSession.setWindowSize(620, 540);
     await captureComparison('occupied-restore-compact.png');
   }
   console.log('Occupied restore showed inventory differences and left the destination unchanged');
   console.log('Recovery saved the occupied destination and RADen reopened its two-folder backup');
+
+  await activeSession.$('button=Review replacement').click();
+  await activeSession.$('p=Ready to replace.').waitForDisplayed();
+  assert.equal(recoveredInventory(), occupiedInventory);
+  assert.equal(await comparison.$('th=Pending copies').getText(), 'Pending copies');
+  if (captureDirectory) {
+    await captureComparison('replace-review-compact.png');
+    await activeSession.setWindowSize(1360, 900);
+    await captureComparison('replace-review-desktop.png');
+  }
+  const replaceWorkspace = activeSession.$('button=Replace workspace');
+  await activeSession.execute(
+    (button: unknown) => {
+      if (!(button instanceof HTMLElement)) throw new Error('The replacement control was missing');
+      button.focus();
+    },
+    await replaceWorkspace.getElement(),
+  );
+  await activeSession.keys(['Enter']);
+  await activeSession.$('p=Workspace replaced.').waitForDisplayed();
+  assert.equal(await replaceWorkspace.getAttribute('aria-disabled'), 'true');
+  assert.equal(
+    await activeSession.execute(
+      (button: unknown) => document.activeElement === button,
+      await replaceWorkspace.getElement(),
+    ),
+    true,
+  );
+  assert.deepEqual(JSON.parse(recoveredInventory()), snapshot);
+  await activeSession.refresh();
+  await activeSession.$('a=Recovery').click();
+  await activeSession.$('h1=Workspace recovery').waitForDisplayed();
+  await activeSession.$('button=Undo a replacement').click();
+  await chooseFixtureArchive(
+    'Choose previous backup',
+    'Choose previous backup',
+    'rabbitden-destination-backup.sqlite3',
+  );
+  await activeSession.$('button=Choose folder').click();
+  await activeSession.waitUntil(() => Boolean(pickerWindow(directoryTitle)));
+  await clickNative(activeSession, 'Home', directoryTitle);
+  await clickNative(activeSession, recoveredName, directoryTitle);
+  await clickNative(activeSession, 'Open', directoryTitle);
+  await chooseFixtureArchive('Choose installed backup', 'Choose installed backup', name);
+  await activeSession.$('button=Review undo').click();
+  await activeSession.$('p=Ready to undo.').waitForDisplayed();
+  assert.deepEqual(JSON.parse(recoveredInventory()), snapshot);
+  if (captureDirectory) {
+    await captureComparison('undo-review-desktop.png');
+    await activeSession.setWindowSize(620, 540);
+    await captureComparison('undo-review-compact.png');
+  }
+  await activeSession.$('button=Undo replacement').click();
+  await activeSession.$('p=Replacement undone.').waitForDisplayed();
+  assert.equal(recoveredInventory(), occupiedInventory);
+  assert.deepEqual(await readFile(source), bytes);
+  assert.deepEqual(await readFile(archive), incomingArchiveBytes);
+  assert.deepEqual(await readFile(destinationBackupPath), preservedArchiveBytes);
+  assert.equal(await readFile(join(destinationOnly, 'extra.bin'), 'utf8'), 'destination fixture');
+  console.log('Native replacement and undo preserved both archives and the original files');
+
+  await activeSession.$('button=Back to restore').click();
+  await chooseFixtureArchive('Choose backup', archiveTitle, name);
   await activeSession.$('.recovery-field select').selectByAttribute('value', channel);
   await activeSession.$('button=Review restore').click();
   await comparison.waitForDisplayed();

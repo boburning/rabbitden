@@ -1,6 +1,7 @@
-import { useId, useState } from 'react';
-import { useMutation } from '@tanstack/react-query';
+import { useId, useRef, useState } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type {
+  InventoryDifferenceCounts,
   WorkspaceInventoryComparison,
   WorkspaceRestorePlan,
   WorkspaceRestoreStatus,
@@ -12,9 +13,12 @@ import type { ApplicationClient } from '../lib/application-client';
 import { useApplication } from '../lib/application-context';
 import { errorMessage } from '../lib/errors';
 import { formatDate, plural } from '../lib/format';
+import { refreshWorkspaceEvidence } from '../lib/library-queries';
 
 type RecoveryClient = NonNullable<ApplicationClient['recovery']>;
 type RestoreDestination = Parameters<RecoveryClient['preview']>[1];
+type ChangeRequest = Parameters<RecoveryClient['reviewChange']>[0];
+type ChangeReview = Awaited<ReturnType<RecoveryClient['reviewChange']>>;
 
 const restoreStatus = {
   ready: 'Ready to restore.',
@@ -26,6 +30,7 @@ const restoreStatus = {
 
 export function WorkspaceRecovery() {
   const { client } = useApplication();
+  const queryClient = useQueryClient();
 
   return (
     <div className="recovery-workspace">
@@ -35,7 +40,10 @@ export function WorkspaceRecovery() {
       {client.recovery ? (
         <>
           <BackUpWorkspace client={client.recovery} />
-          <RestoreWorkspace client={client.recovery} />
+          <RestoreWorkspace
+            client={client.recovery}
+            onWorkspaceChanged={() => refreshWorkspaceEvidence(queryClient, client)}
+          />
           <ScanHistory />
         </>
       ) : (
@@ -83,11 +91,23 @@ function BackUpWorkspace({ client }: { client: RecoveryClient }) {
   );
 }
 
-function RestoreWorkspace({ client }: { client: RecoveryClient }) {
+function RestoreWorkspace({
+  client,
+  onWorkspaceChanged,
+}: {
+  client: RecoveryClient;
+  onWorkspaceChanged: () => Promise<void>;
+}) {
   const heading = useId();
   const destinationLabel = useId();
   const details = useId();
+  const changeDetails = useId();
+  const queryClient = useQueryClient();
+  const mutationKey = ['workspace-recovery-form', heading] as const;
+  const submittedReview = useRef<object | null>(null);
+  const [mode, setMode] = useState<'restore' | 'undo'>('restore');
   const [archive, setArchive] = useState<string | null>(null);
+  const [currentBackup, setCurrentBackup] = useState<string | null>(null);
   const [channel, setChannel] = useState<'stable' | 'preview' | null>(null);
   const [directory, setDirectory] = useState<string | null>(null);
   const destination: RestoreDestination | null = channel
@@ -97,19 +117,38 @@ function RestoreWorkspace({ client }: { client: RecoveryClient }) {
       : null;
 
   const preview = useMutation({
+    mutationKey,
     networkMode: 'always',
     mutationFn: (request: { archive: string; destination: RestoreDestination }) =>
       client.preview(request.archive, request.destination),
   });
   const restore = useMutation({
+    mutationKey,
     networkMode: 'always',
     mutationFn: (request: {
       archive: string;
       destination: RestoreDestination;
       fingerprint: string;
     }) => client.restore(request.archive, request.destination, request.fingerprint),
+    onSuccess: onWorkspaceChanged,
+  });
+  const changeReview = useMutation({
+    mutationKey,
+    networkMode: 'always',
+    mutationFn: client.reviewChange,
+  });
+  const changeApply = useMutation({
+    mutationKey,
+    networkMode: 'always',
+    mutationFn: ({ request, fingerprint }: { request: ChangeRequest; fingerprint: string }) =>
+      client.applyChange(request, fingerprint),
+    onSuccess: () => {
+      preview.reset();
+      return onWorkspaceChanged();
+    },
   });
   const destinationBackup = useMutation({
+    mutationKey,
     networkMode: 'always',
     mutationFn: async (request: { destination: RestoreDestination; databasePath: string }) => {
       const path = await client.selectDestinationOutput();
@@ -122,76 +161,176 @@ function RestoreWorkspace({ client }: { client: RecoveryClient }) {
     preview.reset();
     restore.reset();
     destinationBackup.reset();
+    changeReview.reset();
+    changeApply.reset();
   };
+  const isUndo = mode === 'undo';
+  const archiveLabel = isUndo ? 'Choose previous backup' : 'Choose backup';
+  const currentBackupLabel = isUndo ? 'Choose installed backup' : 'Choose destination backup';
   const picker = useMutation({
+    mutationKey,
     networkMode: 'always',
-    mutationFn: (kind: 'archive' | 'directory') =>
-      kind === 'archive' ? client.selectArchive() : client.selectDirectory(),
+    mutationFn: (kind: 'archive' | 'directory' | 'currentBackup') => {
+      if (kind === 'directory') return client.selectDirectory();
+      if (kind === 'archive' && !isUndo) return client.selectArchive();
+      return client.selectArchive(kind === 'archive' ? archiveLabel : currentBackupLabel);
+    },
   });
   const busy =
-    picker.isPending || preview.isPending || restore.isPending || destinationBackup.isPending;
+    picker.isPending ||
+    preview.isPending ||
+    restore.isPending ||
+    destinationBackup.isPending ||
+    changeReview.isPending ||
+    changeApply.isPending;
   const result = restore.isError ? undefined : (restore.data ?? preview.data);
   const canBackUpDestination =
     result?.status === 'destination_in_use' && !!result.inventoryComparison;
   const fingerprint = result?.status === 'ready' ? result.fingerprint : null;
-  const failure = picker.error ?? restore.error ?? preview.error ?? destinationBackup.error;
+  const showChangeDetails = !changeApply.isSuccess && !changeApply.isError;
+  const failure =
+    picker.error ??
+    changeApply.error ??
+    changeReview.error ??
+    restore.error ??
+    preview.error ??
+    destinationBackup.error;
+  const isBusy = () => busy || queryClient.isMutating({ mutationKey }) > 0;
 
-  function choose(kind: 'archive' | 'directory') {
-    if (busy) return;
+  function choose(kind: 'archive' | 'directory' | 'currentBackup') {
+    if (isBusy()) return;
     picker.mutate(kind, {
       onSuccess: (path) => {
         if (!path) return;
+        if (kind === 'currentBackup') {
+          setCurrentBackup(path);
+          destinationBackup.reset();
+          changeReview.reset();
+          changeApply.reset();
+          return;
+        }
         if (kind === 'archive') setArchive(path);
         else setDirectory(path);
+        setCurrentBackup(null);
         resetReview();
       },
     });
   }
 
+  function switchMode() {
+    if (isBusy()) return;
+    const applied = changeApply.isSuccess ? changeApply.variables?.request : null;
+    setMode(isUndo ? 'restore' : 'undo');
+    setArchive(applied?.kind === 'replace' ? applied.currentBackup : null);
+    setCurrentBackup(applied?.kind === 'replace' ? applied.archive : null);
+    picker.reset();
+    resetReview();
+  }
+
   function review() {
-    if (busy || !archive || !destination) return;
+    if (isBusy() || !archive || !destination) return;
     picker.reset();
     restore.reset();
     destinationBackup.reset();
+    changeReview.reset();
+    changeApply.reset();
     preview.mutate({ archive, destination });
   }
 
   function backUpDestination() {
-    if (busy || !destination || !result || !canBackUpDestination) return;
+    if (isBusy() || !destination || !result || !canBackUpDestination) return;
     picker.reset();
-    destinationBackup.mutate({ destination, databasePath: result.databasePath });
+    changeReview.reset();
+    changeApply.reset();
+    destinationBackup.mutate(
+      { destination, databasePath: result.databasePath },
+      {
+        onSuccess: (backup) => {
+          if (backup) setCurrentBackup(backup.path);
+        },
+      },
+    );
   }
 
   function apply() {
-    if (busy || !archive || !destination || !fingerprint) return;
+    const reviewed = preview.variables;
+    if (
+      isBusy() ||
+      !archive ||
+      !destination ||
+      !fingerprint ||
+      !reviewed ||
+      submittedReview.current === reviewed
+    )
+      return;
+    submittedReview.current = reviewed;
     picker.reset();
     restore.mutate({ archive, destination, fingerprint });
+  }
+
+  function reviewChange() {
+    if (isBusy() || !archive || !destination || !currentBackup) return;
+    picker.reset();
+    changeApply.reset();
+    changeReview.mutate({
+      kind: isUndo ? 'undo' : 'replace',
+      archive,
+      currentBackup,
+      destination,
+    });
+  }
+
+  function applyChange() {
+    if (
+      isBusy() ||
+      !changeReview.data ||
+      !changeReview.variables ||
+      submittedReview.current === changeReview.variables ||
+      changeApply.isSuccess ||
+      changeApply.isError
+    )
+      return;
+    submittedReview.current = changeReview.variables;
+    picker.reset();
+    changeApply.mutate({
+      request: changeReview.variables,
+      fingerprint: changeReview.data.fingerprint,
+    });
   }
 
   return (
     <section className="recovery-section" aria-labelledby={heading}>
       <div className="recovery-section-heading">
         <div>
-          <h2 id={heading}>Restore a backup</h2>
-          <p>Review the backup and choose an unused workspace.</p>
+          <h2 id={heading}>{isUndo ? 'Undo a replacement' : 'Restore a backup'}</h2>
+          <p>
+            {isUndo
+              ? 'Select the two backups used in the replacement.'
+              : 'Review the backup before changing a workspace.'}
+          </p>
         </div>
+        <Button variant="secondary" aria-disabled={busy} onClick={switchMode}>
+          {isUndo ? 'Back to restore' : 'Undo a replacement'}
+        </Button>
       </div>
       <div className="recovery-fields">
         <div className="recovery-field">
           <Button variant="secondary" aria-disabled={busy} onClick={() => choose('archive')}>
-            Choose backup
+            {archiveLabel}
           </Button>
           {archive && <code>{archive}</code>}
         </div>
         <div className="recovery-field">
-          <label htmlFor={destinationLabel}>Restore to</label>
+          <label htmlFor={destinationLabel}>{isUndo ? 'Workspace' : 'Restore to'}</label>
           <NativeSelect
             id={destinationLabel}
             value={channel ?? 'directory'}
             disabled={busy}
             onChange={(event) => {
+              if (isBusy()) return;
               const target = event.currentTarget.value;
               setChannel(target === 'stable' || target === 'preview' ? target : null);
+              setCurrentBackup(null);
               picker.reset();
               resetReview();
             }}
@@ -207,20 +346,40 @@ function RestoreWorkspace({ client }: { client: RecoveryClient }) {
           )}
           {channel === null && directory && <code>{directory}</code>}
         </div>
+        {isUndo && (
+          <div className="recovery-field">
+            <Button
+              variant="secondary"
+              aria-disabled={busy}
+              onClick={() => choose('currentBackup')}
+            >
+              {currentBackupLabel}
+            </Button>
+            {currentBackup && <code>{currentBackup}</code>}
+          </div>
+        )}
       </div>
       <div className="workspace-recovery-actions">
         <Button
           variant="secondary"
-          disabled={!archive || !destination}
+          disabled={!archive || !destination || (isUndo && !currentBackup)}
           aria-disabled={busy}
-          onClick={review}
+          onClick={isUndo ? reviewChange : review}
         >
-          {preview.isPending ? 'Checking backup…' : 'Review restore'}
+          {preview.isPending || (isUndo && changeReview.isPending)
+            ? 'Checking backups…'
+            : isUndo
+              ? 'Review undo'
+              : 'Review restore'}
         </Button>
       </div>
       <div className="recovery-feedback" role="status">
         {failure ? (
           <p className="recovery-error">{errorMessage(failure)}</p>
+        ) : changeApply.data ? (
+          <p>{isUndo ? 'Replacement undone.' : 'Workspace replaced.'}</p>
+        ) : changeReview.data ? (
+          <p>{isUndo ? 'Ready to undo.' : 'Ready to replace.'}</p>
         ) : destinationBackup.data ? (
           <p>
             Destination backup saved to <code>{destinationBackup.data.path}</code>
@@ -229,23 +388,84 @@ function RestoreWorkspace({ client }: { client: RecoveryClient }) {
           <p>{restoreStatus[result.status]}</p>
         ) : null}
       </div>
-      {result && <RestoreDetails id={details} plan={result} />}
-      <div className="workspace-recovery-actions">
-        {canBackUpDestination && (
-          <Button variant="secondary" aria-disabled={busy} onClick={backUpDestination}>
-            {destinationBackup.isPending ? 'Saving destination backup…' : 'Back up destination'}
+      {result && !changeReview.data && <RestoreDetails id={details} plan={result} />}
+      {!isUndo && (
+        <div className="workspace-recovery-actions">
+          {canBackUpDestination && (
+            <Button variant="secondary" aria-disabled={busy} onClick={backUpDestination}>
+              {destinationBackup.isPending ? 'Saving destination backup…' : 'Back up destination'}
+            </Button>
+          )}
+          {!changeReview.data && (
+            <Button
+              disabled={!preview.data}
+              aria-disabled={busy || fingerprint === null}
+              aria-describedby={result ? details : undefined}
+              onClick={apply}
+            >
+              {restore.isPending ? 'Restoring workspace…' : 'Restore workspace'}
+            </Button>
+          )}
+        </div>
+      )}
+      {canBackUpDestination && (
+        <div className="workspace-recovery-actions">
+          <Button variant="secondary" aria-disabled={busy} onClick={() => choose('currentBackup')}>
+            {currentBackupLabel}
           </Button>
-        )}
-        <Button
-          disabled={!preview.data}
-          aria-disabled={busy || fingerprint === null}
-          aria-describedby={result ? details : undefined}
-          onClick={apply}
-        >
-          {restore.isPending ? 'Restoring workspace…' : 'Restore workspace'}
-        </Button>
-      </div>
+          {currentBackup && <code>{currentBackup}</code>}
+          {currentBackup && (
+            <Button variant="secondary" aria-disabled={busy} onClick={reviewChange}>
+              {changeReview.isPending ? 'Checking backups…' : 'Review replacement'}
+            </Button>
+          )}
+        </div>
+      )}
+      {changeReview.data && (
+        <>
+          {showChangeDetails && <ChangeDetails id={changeDetails} plan={changeReview.data} />}
+          <div className="workspace-recovery-actions">
+            <Button
+              aria-disabled={busy || changeApply.isSuccess || changeApply.isError}
+              aria-describedby={showChangeDetails ? changeDetails : undefined}
+              onClick={applyChange}
+            >
+              {changeApply.isPending
+                ? 'Updating workspace…'
+                : isUndo
+                  ? 'Undo replacement'
+                  : 'Replace workspace'}
+            </Button>
+          </div>
+        </>
+      )}
     </section>
+  );
+}
+
+function ChangeDetails({ id, plan }: { id: string; plan: ChangeReview }) {
+  return (
+    <div className="recovery-details">
+      <dl id={id}>
+        <dt>Workspace</dt>
+        <dd>
+          <code>{plan.databasePath}</code>
+        </dd>
+        <dt>Restore from</dt>
+        <dd>
+          <code>{plan.incoming.path}</code>
+        </dd>
+        <dt>Current backup</dt>
+        <dd>
+          <code>{plan.preserved.path}</code>
+        </dd>
+      </dl>
+      <InventoryComparison
+        comparison={plan.inventoryComparison}
+        pending={plan.pendingCopyComparison}
+      />
+      <p>Confirm the paths above. Applying this review replaces the workspace records.</p>
+    </div>
   );
 }
 
@@ -268,7 +488,7 @@ function RestoreDetails({ id, plan }: { id: string; plan: WorkspaceRestorePlan }
       {plan.status === 'destination_in_use' && (
         <p>
           {plan.inventoryComparison ? '' : 'Inventory comparison is unavailable. '}
-          Choose an unused destination to restore this backup.
+          Choose an unused destination to keep both workspaces.
         </p>
       )}
       {plan.status === 'restored' && (
@@ -278,7 +498,13 @@ function RestoreDetails({ id, plan }: { id: string; plan: WorkspaceRestorePlan }
   );
 }
 
-function InventoryComparison({ comparison }: { comparison: WorkspaceInventoryComparison }) {
+function InventoryComparison({
+  comparison,
+  pending,
+}: {
+  comparison: WorkspaceInventoryComparison;
+  pending?: InventoryDifferenceCounts;
+}) {
   const differences = [
     ['Only in backup', 'onlyInBackup'],
     ['Only in destination', 'onlyInDestination'],
@@ -293,6 +519,7 @@ function InventoryComparison({ comparison }: { comparison: WorkspaceInventoryCom
           <th scope="col">Difference</th>
           <th scope="col">Folders</th>
           <th scope="col">Files</th>
+          {pending && <th scope="col">Pending copies</th>}
         </tr>
       </thead>
       <tbody>
@@ -301,6 +528,7 @@ function InventoryComparison({ comparison }: { comparison: WorkspaceInventoryCom
             <th scope="row">{label}</th>
             <td>{comparison.roots[field].toLocaleString()}</td>
             <td>{comparison.files[field].toLocaleString()}</td>
+            {pending && <td>{pending[field].toLocaleString()}</td>}
           </tr>
         ))}
       </tbody>

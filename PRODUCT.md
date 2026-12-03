@@ -22,7 +22,7 @@ Make achievement readiness understandable and repairable while keeping a player'
 
 ## Current Implemented Scope
 
-This first slice inventories local files, computes SHA-256 file fingerprints, persists results in SQLite, and presents them through a shared CLI and desktop interface. The Library interface has an empty state, folder selection, scanning and recovery states, search, folder/availability filters, file details, and last-scan results. The Recovery screen creates a local backup and reviews a restore into an unused folder or channel. Scan history shows saved attempts and lets users retry an earlier cancelled, interrupted, or failed attempt.
+This first slice inventories local files, computes SHA-256 file fingerprints, persists results in SQLite, and presents them through a shared CLI and desktop interface. The Library interface has an empty state, folder selection, scanning and recovery states, search, folder/availability filters, file details, and last-scan results. Recovery creates a local backup, restores to an unused workspace, and reviews replacement and undo for an occupied workspace. Scan history shows saved attempts and lets users retry an earlier cancelled, interrupted, or failed attempt.
 
 Real data enters the interface only through native commands. A browser visitor may explicitly explore synthetic samples; those samples stay in memory, carry a visible label, and do not imply native filesystem access, compatibility, or progress.
 

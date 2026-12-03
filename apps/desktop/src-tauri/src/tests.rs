@@ -203,6 +203,63 @@ fn workspace_recovery_round_trips_through_registered_commands() {
     let original = invoke(&window, "get_library_overview", json!({})).unwrap();
     let recovered = invoke(&reopened, "get_library_overview", json!({})).unwrap();
     assert_eq!(original, recovered);
+    let extra = directory.path().join("extra-source");
+    fs::create_dir(&extra).unwrap();
+    fs::write(extra.join("extra.bin"), b"extra source").unwrap();
+    invoke(&reopened, "scan_library", json!({ "rootPath": extra })).unwrap();
+    let preserved = directory.path().join("preserved.sqlite3");
+    invoke(
+        &reopened,
+        "create_workspace_backup",
+        json!({ "destination": preserved }),
+    )
+    .unwrap();
+    let replace_request = json!({
+        "kind": "replace",
+        "archive": backup,
+        "currentBackup": preserved,
+        "destination": destination,
+    });
+    let replacement = invoke(
+        &window,
+        "review_workspace_change",
+        json!({ "request": replace_request }),
+    )
+    .unwrap();
+    assert_eq!(
+        replacement["inventoryComparison"]["files"]["onlyInDestination"],
+        1,
+    );
+    let applied = invoke(
+        &window,
+        "apply_workspace_change",
+        json!({ "request": replace_request, "fingerprint": replacement["fingerprint"] }),
+    )
+    .unwrap();
+    assert_eq!(applied["preservedBackup"], preserved.to_str().unwrap());
+    let replaced = invoke(&reopened, "get_library_overview", json!({})).unwrap();
+    assert_eq!(replaced["counts"]["files"], 1);
+
+    let undo_request = json!({
+        "kind": "undo",
+        "archive": preserved,
+        "currentBackup": backup,
+        "destination": destination,
+    });
+    let undo = invoke(
+        &window,
+        "review_workspace_change",
+        json!({ "request": undo_request }),
+    )
+    .unwrap();
+    invoke(
+        &window,
+        "apply_workspace_change",
+        json!({ "request": undo_request, "fingerprint": undo["fingerprint"] }),
+    )
+    .unwrap();
+    let undone = invoke(&reopened, "get_library_overview", json!({})).unwrap();
+    assert_eq!(undone["counts"]["files"], 2);
     assert_eq!(
         fs::read(sources.join("synthetic.bin")).unwrap(),
         b"unchanged source"
