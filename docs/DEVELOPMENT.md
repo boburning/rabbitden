@@ -29,6 +29,8 @@ npm run desktop:build
 
 `dev` serves a browser preview. It cannot access native folders through Tauri and must identify its samples explicitly. `desktop:dev` starts the native shell after the host prerequisites are available. `check:frontend` uses the selected Vite+ formatting, type-aware lint, and type checks; `test:frontend` covers application contracts. `check` also checks SQLx schema/offline metadata: run `db:provision` once after cloning and again when the reviewed tool record changes. The aggregate's implementation is in [scripts/check.mjs](../scripts/check.mjs); actual successful executions are recorded in current status. Use focused local commands for development feedback. A complete local aggregate is available when useful; it is not a required duplicate of the hosted merge checks.
 
+Frontend checks run from the repository root, including when invoked through the desktop workspace scripts. The root [TypeScript solution](../tsconfig.json) selects separate projects for production WebView source, browser stories/preview annotations, and Node tooling/unit tests. `typecheck` and `check:frontend` cover all three projects and both Vite configuration files. Browser lint rules also reject Node globals and built-in imports, including in stories whose dependencies expose ambient Node declarations. Keep new files in their actual runtime scope and follow the [React and TypeScript conventions](FRONTEND-GUIDANCE.md#react-and-typescript-correctness).
+
 Desktop commands default to stable. To run or build the native preview channel, pass the preview configuration file. Its package identity selects a separate workspace in the Rust core.
 
 ```sh

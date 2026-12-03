@@ -10,7 +10,13 @@ import { createFixtureClient } from '../lib/application-client';
 import { ApplicationError } from '../lib/errors';
 import { sampleLibrary } from '../lib/samples';
 
-export type LibraryScenario = 'offline' | 'read-error' | 'partial' | 'scan-recovery';
+export type LibraryScenario =
+  | 'offline'
+  | 'read-error'
+  | 'read-recovery'
+  | 'refresh-error'
+  | 'partial'
+  | 'scan-recovery';
 
 const fixtureCapabilities: Capabilities = {
   localInventory: true,
@@ -53,12 +59,18 @@ export function fixtureScanReport(snapshot: LibrarySnapshot, complete = true): S
 /** Used only by stories and tests. Scans change an in-memory fixture, never native storage. */
 export function createLibraryScenario(scenario: LibraryScenario): ApplicationClient {
   const snapshot = sampleLibrary();
+  let reads = 0;
   if (scenario === 'partial') snapshot.lastScan = fixtureScanReport(snapshot, false);
   const fixture: ApplicationClient = {
     ...createFixtureClient(`scenario-${scenario}`, snapshot, true),
     environment: 'fixture',
     readLibrary: async () => {
-      if (scenario === 'read-error')
+      reads += 1;
+      if (
+        scenario === 'read-error' ||
+        (scenario === 'read-recovery' && reads === 1) ||
+        (scenario === 'refresh-error' && reads === 2)
+      )
         throw new ApplicationError({
           code: 'database_error',
           message: 'The local library could not be opened. Your files are unchanged.',

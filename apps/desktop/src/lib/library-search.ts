@@ -1,4 +1,4 @@
-export type AvailabilityFilter = 'all' | 'present' | 'missing';
+type AvailabilityFilter = 'all' | 'present' | 'missing';
 
 export interface LibrarySearch {
   folder?: string;

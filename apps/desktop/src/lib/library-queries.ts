@@ -170,6 +170,7 @@ export function useLibraryData(client: ApplicationClient) {
   }
 
   return {
+    library,
     snapshot,
     indexes,
     picker,
@@ -179,20 +180,24 @@ export function useLibraryData(client: ApplicationClient) {
     latestScan,
     activeScan,
     reload,
-    canScan: client.environment !== 'preview' && capabilities.data?.localInventory === true,
-    loading: library.isPending || capabilities.isPending,
+    canScan:
+      client.environment !== 'preview' &&
+      library.data !== undefined &&
+      capabilities.data?.localInventory === true,
+    loading: library.isPending,
+    refreshing: library.isFetching || capabilities.isFetching || jobs.isFetching,
     busy,
     busyRoot:
       activeScan?.rootPath ??
       (scan.isPending ? scan.variables : undefined) ??
       (retry.isPending ? latestScan?.rootPath : undefined) ??
       null,
+    // The library view owns read failures and retained-data warnings separately from actions.
     error:
       operationError(scan.error) ??
       operationError(retry.error) ??
       cancel.error ??
       picker.error ??
-      library.error ??
       capabilities.error ??
       jobs.error,
   };

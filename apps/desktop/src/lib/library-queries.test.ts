@@ -15,6 +15,7 @@ import {
 } from './library-queries';
 import { createLibraryScenario, fixtureScanReport } from '../scenarios/library-scenarios';
 import { sampleLibrary } from './samples';
+import type { LibrarySnapshot } from '@rabbitden/contracts';
 
 const originalServerEnvironment = environmentManager.isServer();
 afterEach(() => {
@@ -96,7 +97,9 @@ describe('local application operations', () => {
     const unsubscribe = observer.subscribe(() => undefined);
     const scanner = new MutationObserver(cache, scanMutationOptions(client, cache));
     const unsubscribeScanner = scanner.subscribe(() => undefined);
-    const onScanSuccess = vi.fn(() => cache.getQueryData(applicationKeys.library(client.id)));
+    const onScanSuccess = vi.fn(() =>
+      cache.getQueryData<LibrarySnapshot>(applicationKeys.library(client.id)),
+    );
     try {
       const snapshot = await cache.fetchQuery(libraryQueryOptions(client));
       expect(snapshot.entries).toHaveLength(6);

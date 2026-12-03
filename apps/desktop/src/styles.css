@@ -1070,6 +1070,38 @@ input[type='search']::-webkit-search-cancel-button {
   font-size: 14px;
   margin: 7px 0 22px;
 }
+.library-read-failure p,
+.route-error p {
+  max-inline-size: 65ch;
+  margin-inline: auto;
+  overflow-wrap: anywhere;
+  font-size: 16px;
+}
+.library-read-failure > svg,
+.route-error > svg {
+  color: var(--red);
+}
+.route-error h1 {
+  color: var(--text);
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.recovery-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+}
+.library-read-warning {
+  flex-wrap: wrap;
+}
+.message.library-read-warning > div {
+  flex: 1 1 min(18rem, calc(100% - 32px));
+}
+.library-read-warning > svg {
+  flex-shrink: 0;
+}
 .folder-management {
   margin-top: 34px;
 }

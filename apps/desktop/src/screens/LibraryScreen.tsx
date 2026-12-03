@@ -10,7 +10,7 @@ export function LibraryScreen() {
   const { client, data, scanFolder, refresh, showLastScan } = useApplication();
   const search = useSearch({ from: '/library' });
   const navigate = useNavigate({ from: '/library' });
-  const { snapshot, loading, busy, canScan } = data;
+  const { snapshot, loading, refreshing, busy, canScan } = data;
   const native = client.environment !== 'preview';
 
   function updateSearch(next: LibrarySearch, replace = false) {
@@ -43,7 +43,7 @@ export function LibraryScreen() {
                   variant="link"
                   type="button"
                   onClick={() => void refresh()}
-                  disabled={busy || loading}
+                  disabled={busy || refreshing}
                 >
                   <RefreshCw size={15} />
                   Refresh library

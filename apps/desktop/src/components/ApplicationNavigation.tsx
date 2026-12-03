@@ -14,7 +14,7 @@ interface Props {
 
 export function ApplicationNavigation({ onNavigate, closeButton }: Props) {
   const { client, data, addFolder } = useApplication();
-  const { snapshot, indexes, canScan, busy, loading } = data;
+  const { library, snapshot, indexes, canScan, busy, loading } = data;
   return (
     <>
       <div className="brand-row">
@@ -64,7 +64,13 @@ export function ApplicationNavigation({ onNavigate, closeButton }: Props) {
           </Button>
         </div>
         {snapshot.roots.length === 0 ? (
-          <p className="no-folders">Folders you add will appear here.</p>
+          <p className="no-folders">
+            {library.data === undefined
+              ? loading
+                ? 'Loading your folders…'
+                : 'Your folders could not be loaded.'
+              : 'Folders you add will appear here.'}
+          </p>
         ) : (
           <nav aria-label="Library folders">
             {snapshot.roots.map((root) => (
