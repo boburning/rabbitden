@@ -1123,7 +1123,7 @@ fn abrupt_scan_process_death_preserves_publication_and_recovers_for_retry() {
             .spawn()
             .unwrap(),
     );
-    let abandoned = runtime.block_on(async {
+    let (abandoned, checkpointed) = runtime.block_on(async {
         let deadline = Instant::now() + Duration::from_secs(20);
         loop {
             assert!(
@@ -1141,7 +1141,18 @@ fn abrupt_scan_process_death_preserves_publication_and_recovers_for_retry() {
             if let Some(job_id) = staged {
                 process.0.kill().unwrap();
                 assert!(!process.0.wait().unwrap().success());
-                break job_id;
+                let (examined, durable): (i64, i64) = sqlx::query_as(
+                    r#"SELECT files_examined,
+                              (SELECT count(*) FROM scan_staged_files WHERE job_id = scan_jobs.id)
+                       FROM scan_jobs WHERE id = ?"#,
+                )
+                .bind(&job_id)
+                .fetch_one(&mut inspection)
+                .await
+                .unwrap();
+                assert!(durable > 0);
+                assert_eq!(examined, durable, "job progress must match the committed observations");
+                break (job_id, durable);
             }
             assert!(Instant::now() < deadline, "no committed staging batch");
             std::thread::sleep(Duration::from_millis(2));
@@ -1164,6 +1175,7 @@ fn abrupt_scan_process_death_preserves_publication_and_recovers_for_retry() {
     let recovered = run(&["scan-jobs"]);
     assert_eq!(recovered["jobs"][0]["id"], abandoned);
     assert_eq!(recovered["jobs"][0]["state"], "interrupted");
+    assert_eq!(recovered["jobs"][0]["filesExamined"], checkpointed);
     let staged: i64 = runtime.block_on(async {
         let options = SqliteConnectOptions::new()
             .filename(&database)

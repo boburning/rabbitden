@@ -1,19 +1,38 @@
-use crate::{Error, Result, scanner::ScanObservation};
+use crate::{Error, Result, jobs, scanner::ScanObservation};
+use serde::Serialize;
 use sqlx::{SqliteConnection, SqlitePool};
 
 pub(super) const BATCH_SIZE: usize = 128;
 
+#[derive(Serialize)]
+pub(super) struct Observation {
+    #[serde(flatten)]
+    pub result: ScanObservation,
+    #[serde(skip)]
+    pub examined: i64,
+}
+
+pub(super) struct Checkpoint {
+    pub files_examined: i64,
+    pub cancel_requested: i64,
+}
+
 pub(super) async fn write(
     pool: &SqlitePool,
     job: &str,
-    observations: &[ScanObservation],
-) -> Result<bool> {
+    observations: &[Observation],
+) -> Result<Checkpoint> {
     let payload = serde_json::to_string(observations)?;
+    let examined = observations.last().map_or(0, |item| item.examined);
+    let at = jobs::now();
     let mut transaction = pool.begin().await?;
     // Acquire the writer before reading cancellation. Persist already-observed
     // issues even after a cancel request; the owner drains its bounded queue.
-    let cancelled = sqlx::query_scalar!(
-        "UPDATE scan_jobs SET updated_at = updated_at WHERE id = ? AND state = 'running' RETURNING cancel_requested",
+    let checkpoint = sqlx::query_as!(
+        Checkpoint,
+        "UPDATE scan_jobs SET files_examined = max(files_examined, ?), updated_at = ? WHERE id = ? AND state = 'running' RETURNING files_examined, cancel_requested",
+        examined,
+        at,
         job,
     )
     .fetch_optional(&mut *transaction)
@@ -45,7 +64,7 @@ pub(super) async fn write(
     .execute(&mut *transaction)
     .await?;
     transaction.commit().await?;
-    Ok(cancelled != 0)
+    Ok(checkpoint)
 }
 
 pub(super) struct Counts {

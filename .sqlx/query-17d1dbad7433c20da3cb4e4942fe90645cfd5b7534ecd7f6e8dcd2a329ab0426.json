@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE scan_jobs SET files_examined = max(files_examined, ?), updated_at = ? WHERE id = ? AND state = 'running' RETURNING files_examined, cancel_requested",
+  "describe": {
+    "columns": [
+      {
+        "name": "files_examined",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "scan_jobs",
+            "name": "files_examined"
+          }
+        }
+      },
+      {
+        "name": "cancel_requested",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "scan_jobs",
+            "name": "cancel_requested"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "17d1dbad7433c20da3cb4e4942fe90645cfd5b7534ecd7f6e8dcd2a329ab0426"
+}

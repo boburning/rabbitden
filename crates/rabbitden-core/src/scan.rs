@@ -1,7 +1,7 @@
 use crate::{
     Error, Result, ScanJobState, ScanReport, ScanUpdate, jobs,
     paths::try_claim_scan,
-    scanner::{self, CollectedScan, ScanObservation, ScanProgress, ScanRoot},
+    scanner::{self, CollectedScan, ScanProgress, ScanRoot},
 };
 use sqlx::{SqliteConnection, SqlitePool};
 use std::{
@@ -166,15 +166,15 @@ impl Operation {
         self.announce_scan(&run, ScanJobState::Running, 0);
         let result = self.collect(&run, &progress).await;
         let result = match result {
-            Ok(collected) => self.publish(&run, collected, progress.examined()).await,
+            Ok(collected) => self.publish(&run, collected).await,
             Err(error) => Err(error),
         };
         let examined = progress.examined();
         match result {
             Err(original) => {
-                match jobs::fail(&self.pool, &run.id, examined, &original).await {
-                    Ok(Some(state)) => {
-                        self.announce_scan(&run, state, examined);
+                match jobs::fail(&self.pool, &run.id, &original).await {
+                    Ok(Some((state, checkpoint))) => {
+                        self.announce_scan(&run, state, checkpoint);
                         if state == ScanJobState::Cancelled {
                             return Err(Error::ScanCancelled(run.id.clone()));
                         }
@@ -223,8 +223,12 @@ impl Operation {
                 &database,
                 input.selected_root.as_ref(),
                 &scanner_progress,
-                |observation| {
-                    sender.blocking_send(observation).map_err(|_| {
+                |result| {
+                    let item = staging::Observation {
+                        result,
+                        examined: scanner_progress.examined(),
+                    };
+                    sender.blocking_send(item).map_err(|_| {
                         io::Error::new(io::ErrorKind::BrokenPipe, "The scan staging queue closed")
                     })
                 },
@@ -246,10 +250,11 @@ impl Operation {
         &self,
         run: &ScanRun,
         progress: &ScanProgress,
-        receiver: &mut mpsc::Receiver<ScanObservation>,
+        receiver: &mut mpsc::Receiver<staging::Observation>,
     ) -> Result<()> {
         let mut observations = Vec::with_capacity(staging::BATCH_SIZE);
         let mut checkpoint_at = Instant::now() + PROGRESS_INTERVAL;
+        let mut committed = 0;
         let mut last_reported = 0;
         let mut cancelled = false;
         loop {
@@ -264,7 +269,9 @@ impl Operation {
             if (closed || checkpoint_due || observations.len() == staging::BATCH_SIZE)
                 && !observations.is_empty()
             {
-                if staging::write(&self.pool, &run.id, &observations).await? {
+                let checkpoint = staging::write(&self.pool, &run.id, &observations).await?;
+                committed = checkpoint.files_examined;
+                if checkpoint.cancel_requested != 0 {
                     cancelled = true;
                     progress.cancel();
                 }
@@ -278,28 +285,22 @@ impl Operation {
                 };
             }
             if checkpoint_due {
-                let examined = progress.examined();
-                if jobs::checkpoint(&self.pool, &run.id, examined).await? {
+                if jobs::poll_cancel_requested(&self.pool, &run.id).await? {
                     cancelled = true;
                     progress.cancel();
                 }
-                if examined != last_reported {
-                    self.announce_scan(run, ScanJobState::Running, examined);
-                    last_reported = examined;
+                if committed != last_reported {
+                    self.announce_scan(run, ScanJobState::Running, committed);
+                    last_reported = committed;
                 }
                 checkpoint_at = Instant::now() + PROGRESS_INTERVAL;
             }
         }
     }
 
-    async fn publish(
-        &self,
-        run: &ScanRun,
-        collected: CollectedScan,
-        examined: i64,
-    ) -> Result<ScanReport> {
+    async fn publish(&self, run: &ScanRun, collected: CollectedScan) -> Result<ScanReport> {
         let mut transaction = self.pool.begin().await?;
-        jobs::begin_publication(&mut transaction, &run.id, examined).await?;
+        jobs::begin_publication(&mut transaction, &run.id).await?;
         let issue_count =
             sqlx::query_scalar!("SELECT count(*) FROM scan_issues WHERE job_id = ?", run.id,)
                 .fetch_one(&mut *transaction)
@@ -483,7 +484,7 @@ mod tests {
     use super::*;
     use crate::{
         ErrorCode, Library, ScanIssue, ScanIssueCode, ScanIssuePageRequest, inventory,
-        schema::MIGRATIONS,
+        scanner::ScanObservation, schema::MIGRATIONS,
     };
     use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
 
@@ -539,9 +540,7 @@ mod tests {
         fs::rename(&root, temp.path().join("original")).unwrap();
         fs::create_dir(&root).unwrap();
         assert!(matches!(
-            operation
-                .publish(&run, collected, progress.examined())
-                .await,
+            operation.publish(&run, collected).await,
             Err(Error::Io { .. })
         ));
         assert_eq!(
@@ -597,11 +596,14 @@ mod tests {
         let (sender, mut receiver) = mpsc::channel(staging::BATCH_SIZE);
         for index in 0..staging::BATCH_SIZE {
             sender
-                .send(ScanObservation::Issue(ScanIssue {
-                    path: format!("observed-{index}"),
-                    code: ScanIssueCode::EntryUnreadable,
-                    message: "fixture observation before cancellation".into(),
-                }))
+                .send(staging::Observation {
+                    result: ScanObservation::Issue(ScanIssue {
+                        path: format!("observed-{index}"),
+                        code: ScanIssueCode::EntryUnreadable,
+                        message: "fixture observation before cancellation".into(),
+                    }),
+                    examined: 0,
+                })
                 .await
                 .unwrap();
         }
@@ -613,8 +615,8 @@ mod tests {
             .unwrap_err();
         assert_eq!(error.code(), ErrorCode::ScanCancelled);
         assert_eq!(
-            jobs::fail(&operation.pool, &id, 0, &error).await.unwrap(),
-            Some(ScanJobState::Cancelled)
+            jobs::fail(&operation.pool, &id, &error).await.unwrap(),
+            Some((ScanJobState::Cancelled, 0))
         );
         let detail = library
             .scan_issues(ScanIssuePageRequest {
@@ -837,11 +839,7 @@ mod tests {
         );
         assert!(reader.cancel_scan(&run.id).await.unwrap().cancel_requested);
         assert_eq!(
-            operation
-                .publish(&run, collected, progress.examined())
-                .await
-                .unwrap_err()
-                .code(),
+            operation.publish(&run, collected).await.unwrap_err().code(),
             ErrorCode::ScanCancelled
         );
         drop(ownership);

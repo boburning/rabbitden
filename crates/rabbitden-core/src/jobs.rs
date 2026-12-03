@@ -43,11 +43,10 @@ pub(crate) async fn start(
     .await?)
 }
 
-pub(crate) async fn checkpoint(pool: &SqlitePool, id: &str, examined: i64) -> Result<bool> {
+pub(crate) async fn poll_cancel_requested(pool: &SqlitePool, id: &str) -> Result<bool> {
     let at = now();
     let requested = sqlx::query_scalar!(
-        "UPDATE scan_jobs SET files_examined = ?, updated_at = ? WHERE id = ? AND state = 'running' RETURNING cancel_requested",
-        examined,
+        "UPDATE scan_jobs SET updated_at = ? WHERE id = ? AND state = 'running' RETURNING cancel_requested",
         at,
         id,
     )
@@ -56,15 +55,10 @@ pub(crate) async fn checkpoint(pool: &SqlitePool, id: &str, examined: i64) -> Re
     Ok(requested.unwrap_or(1) != 0)
 }
 
-pub(crate) async fn begin_publication(
-    connection: &mut SqliteConnection,
-    id: &str,
-    examined: i64,
-) -> Result<()> {
+pub(crate) async fn begin_publication(connection: &mut SqliteConnection, id: &str) -> Result<()> {
     // Acquire the writer and atomically choose between a prior cancel and publication.
     let result = sqlx::query!(
-        "UPDATE scan_jobs SET files_examined = ? WHERE id = ? AND state = 'running' AND cancel_requested = 0",
-        examined,
+        "UPDATE scan_jobs SET files_examined = files_examined WHERE id = ? AND state = 'running' AND cancel_requested = 0",
         id,
     )
     .execute(connection)
@@ -95,18 +89,16 @@ pub(crate) async fn complete(
 pub(crate) async fn fail(
     pool: &SqlitePool,
     id: &str,
-    examined: i64,
     error: &Error,
-) -> Result<Option<ScanJobState>> {
+) -> Result<Option<(ScanJobState, i64)>> {
     let at = now();
     let failed = !matches!(error, Error::ScanCancelled(_));
     let code = error.code().to_string();
     let mut transaction = pool.begin().await?;
-    let state = sqlx::query_scalar!(
-        "UPDATE scan_jobs SET state = CASE WHEN cancel_requested OR NOT ? THEN 'cancelled' ELSE 'failed' END, error_code = CASE WHEN cancel_requested THEN 'scan_cancelled' ELSE ? END, files_examined = ?, updated_at = ? WHERE id = ? AND state = 'running' RETURNING state",
+    let checkpoint = sqlx::query!(
+        "UPDATE scan_jobs SET state = CASE WHEN cancel_requested OR NOT ? THEN 'cancelled' ELSE 'failed' END, error_code = CASE WHEN cancel_requested THEN 'scan_cancelled' ELSE ? END, updated_at = ? WHERE id = ? AND state = 'running' RETURNING state, files_examined",
         failed,
         code,
-        examined,
         at,
         id,
     )
@@ -116,12 +108,15 @@ pub(crate) async fn fail(
         .execute(&mut *transaction)
         .await?;
     transaction.commit().await?;
-    match state.as_deref() {
-        Some("cancelled") => Ok(Some(ScanJobState::Cancelled)),
-        Some("failed") => Ok(Some(ScanJobState::Failed)),
-        None => Ok(None),
-        Some(other) => Err(Error::InvalidStoredValue(format!("job state {other}"))),
-    }
+    let Some(checkpoint) = checkpoint else {
+        return Ok(None);
+    };
+    let state = match checkpoint.state.as_str() {
+        "cancelled" => ScanJobState::Cancelled,
+        "failed" => ScanJobState::Failed,
+        other => return Err(Error::InvalidStoredValue(format!("job state {other}"))),
+    };
+    Ok(Some((state, checkpoint.files_examined)))
 }
 
 pub(crate) async fn request_cancel(pool: &SqlitePool, id: &str) -> Result<()> {
