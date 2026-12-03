@@ -71,7 +71,9 @@ const data = join(scratch, 'data');
 const folderName = 'Synthetic games';
 const folder = join(scratch, folderName);
 const source = join(folder, 'fixture.nes');
-const bytes = Buffer.from('Synthetic inventory bytes\n');
+const bytes = Buffer.alloc(16 + 16_384);
+bytes.write('NES\x1a');
+bytes[4] = 1;
 const channel = process.env.RABBITDEN_NATIVE_CHANNEL ?? 'stable';
 const env = {
   ...process.env,
@@ -168,14 +170,19 @@ function isSmokeLibrary(value: unknown): value is SmokeLibrary {
   );
 }
 
+function runCli(...args: string[]): unknown {
+  return JSON.parse(
+    execFileSync(cli, ['--channel', channel, ...args, '--json'], { env, encoding: 'utf8' }),
+  );
+}
+
 function readCli(command: 'doctor'): { dataDirectory: string };
 function readCli(command: 'library'): SmokeLibrary;
 function readCli(command: 'scan-jobs'): SmokeJob[];
 function readCli(
   command: 'doctor' | 'library' | 'scan-jobs',
 ): { dataDirectory: string } | SmokeLibrary | SmokeJob[] {
-  const args = ['--channel', channel, command, '--json'];
-  const result: unknown = JSON.parse(execFileSync(cli, args, { env, encoding: 'utf8' }));
+  const result = runCli(command);
   if (command === 'doctor') {
     assert(
       isRecord(result) && typeof result.dataDirectory === 'string',
@@ -366,6 +373,72 @@ try {
   assert.equal(firstEntry.sha256, createHash('sha256').update(bytes).digest('hex'));
   assert.deepEqual(await readFile(source), bytes);
   console.log('GTK picker scan matched RADen inventory and preserved source bytes');
+
+  await fileChoice.click();
+  const raDetail = activeSession.$('.compatibility-detail');
+  await raDetail.$('p=No saved file check').waitForDisplayed();
+  const checkFile = raDetail.$('button=Check file');
+  await activeSession.execute(
+    (button: unknown) => {
+      if (!(button instanceof HTMLElement)) throw new Error('The check control was missing');
+      button.focus();
+    },
+    await checkFile.getElement(),
+  );
+  await activeSession.keys(['Enter']);
+  await raDetail.$('p=No match in the imported catalog').waitForDisplayed();
+  assert.equal(
+    await activeSession.execute(() => document.activeElement?.textContent?.trim()),
+    'Check file',
+  );
+  const identity = () => runCli('ra-identity', firstEntry.id, '--system-id', '7');
+  const unknown = identity();
+  assert(isRecord(unknown) && unknown.state === 'unknown' && isRecord(unknown.observation));
+  const raHash = unknown.observation.raHash;
+  assert.equal(raHash, 'ce338fe6899778aacfc28414f2d9498b');
+  const capture = join(scratch, 'synthetic-ra-capture.json');
+  await writeFile(
+    capture,
+    JSON.stringify({
+      formatVersion: 1,
+      systemId: 7,
+      pageGameId: 910000001,
+      sourceUrl: 'https://retroachievements.org/game/910000001/hashes',
+      title: 'Synthetic cartridge listing',
+      capturedAt: '2026-01-01T00:00:00Z',
+      listedHashCount: 1,
+      hashes: [{ md5: raHash, labels: [] }],
+    }),
+  );
+  runCli('import-ra-capture', capture);
+  await activeSession.$('button[aria-label="Close file details"]').click();
+  await fileChoice.click();
+  await raDetail.$('p=Listed as compatible').waitForDisplayed();
+  assert.equal(await raDetail.$('strong').getText(), 'Synthetic cartridge listing');
+  const listed = identity();
+  assert(isRecord(listed) && listed.state === 'listed_compatible');
+  assert.deepEqual(listed.observation, unknown.observation);
+  assert.deepEqual(await readFile(source), bytes);
+  const raCaptures = process.env.RABBITDEN_NATIVE_RA_CAPTURES;
+  if (raCaptures) {
+    await mkdir(raCaptures, { recursive: true });
+    for (const [label, width, height] of [
+      ['desktop', 1360, 900],
+      ['compact', 620, 540],
+    ] as const) {
+      await activeSession.setWindowSize(width, height);
+      await raDetail.scrollIntoView({ block: 'center' });
+      assert(
+        await activeSession.execute(
+          () => document.documentElement.scrollWidth <= window.innerWidth,
+        ),
+        'The RA check overflowed the native window',
+      );
+      await activeSession.saveScreenshot(join(raCaptures, `ra-check-${label}.png`));
+    }
+    await activeSession.setWindowSize(1360, 900);
+  }
+  console.log('Native File details saved an official hash and rematched the imported listing.');
 
   await activeSession.$('a=Recovery').click();
   await activeSession.$('h1=Workspace recovery').waitForDisplayed();

@@ -26,6 +26,7 @@ import {
   isDesktop,
   portableFolders,
   refreshRoot,
+  retroAchievements,
   retryScan,
   scanLibrary,
   watchScanUpdates,
@@ -41,6 +42,7 @@ export interface ApplicationClient {
   readonly environment: 'native' | 'preview' | 'fixture';
   readonly samples: boolean;
   readonly recovery: typeof workspaceRecovery | null;
+  readonly retroAchievements: typeof retroAchievements | null;
   readonly portable: typeof portableFolders | null;
   readLibraryOverview(): Promise<LibraryOverview>;
   readLibraryPage(request: LibraryPageRequest): Promise<LibraryPage>;
@@ -62,6 +64,7 @@ const nativeClient: ApplicationClient = {
   samples: false,
   recovery: workspaceRecovery,
   portable: portableFolders,
+  retroAchievements,
   readLibraryOverview: getLibraryOverview,
   readLibraryPage: getLibraryPage,
   readScanIssues: getScanIssues,
@@ -99,6 +102,7 @@ export function createFixtureClient(
     samples,
     recovery: null,
     portable: null,
+    retroAchievements: null,
     ...fixtureLibraryReads(snapshot, issues),
     readCapabilities: async () => ({ ...previewCapabilities }),
     selectFolder: async () => {

@@ -2,6 +2,7 @@ import {
   mutationOptions,
   queryOptions,
   useIsFetching,
+  useIsMutating,
   useMutation,
   useQuery,
   useQueryClient,
@@ -25,6 +26,7 @@ export const applicationKeys = {
   pages: (clientId: string) => [...applicationKeys.library(clientId), 'page'] as const,
   page: (clientId: string, request: LibraryPageRequest, revision: string) =>
     [...applicationKeys.pages(clientId), request, revision] as const,
+  raChecks: (clientId: string) => [...applicationKeys.all(clientId), 'retro-achievements'] as const,
   allIssues: (clientId: string) => [...applicationKeys.all(clientId), 'scan-issues'] as const,
   issues: (clientId: string, request: ScanIssuePageRequest) =>
     [...applicationKeys.allIssues(clientId), request] as const,
@@ -63,6 +65,40 @@ export const libraryPageQueryOptions = (
     networkMode: 'always',
     retry: false,
   });
+
+const NES_FAMICOM = 7;
+
+export interface RetroAchievementsRequest {
+  clientId: string;
+  service: NonNullable<ApplicationClient['retroAchievements']>;
+  copyId: string;
+}
+
+export function useRetroAchievementsCheck({ clientId, service, copyId }: RetroAchievementsRequest) {
+  const cache = useQueryClient();
+  const queryKey = [...applicationKeys.raChecks(clientId), copyId, NES_FAMICOM] as const;
+  const mutationKey = [...queryKey, 'check'] as const;
+  const saved = useQuery({
+    queryKey,
+    queryFn: () => service.read(copyId, NES_FAMICOM),
+    gcTime: 0,
+    networkMode: 'always',
+    retry: false,
+  });
+  const check = useMutation({
+    mutationKey,
+    mutationFn: () => service.check(copyId, NES_FAMICOM),
+    networkMode: 'always',
+    retry: false,
+    onSuccess: async (checked) => {
+      if (!checked.identity) return;
+      await cache.cancelQueries({ queryKey, exact: true });
+      await cache.invalidateQueries({ queryKey, exact: true });
+    },
+  });
+  const checking = useIsMutating({ mutationKey, exact: true }) > 0;
+  return { saved, check, checking };
+}
 
 export const scanIssueQueryOptions = (client: ApplicationClient, request: ScanIssuePageRequest) =>
   queryOptions({
@@ -119,6 +155,7 @@ const scanMutationKey = (client: ApplicationClient) => [...applicationKeys.all(c
 
 const scanEvidenceKeys = (clientId: string) => [
   applicationKeys.library(clientId),
+  applicationKeys.raChecks(clientId),
   applicationKeys.scanActivity(clientId),
   applicationKeys.scanHistory(clientId),
 ];

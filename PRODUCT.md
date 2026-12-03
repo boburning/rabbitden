@@ -22,7 +22,7 @@ Make achievement readiness understandable and repairable while keeping a player'
 
 ## Current Implemented Scope
 
-This first slice inventories local files, computes SHA-256 file fingerprints, persists results in SQLite, and presents them through a shared CLI and desktop interface. The Library interface has an empty state, folder selection, scanning and recovery states, search, folder/availability filters, file details, and last-scan results. Recovery creates a local backup, restores to an unused workspace, and reviews replacement and undo for an occupied workspace. It can transfer desktop folder and copy identities to a chosen local directory and leaves local file observations to the scanner. Scan history shows saved attempts and lets users retry an earlier cancelled, interrupted, or failed attempt.
+This first slice inventories local files, computes SHA-256 file fingerprints, persists results in SQLite, and presents them through a shared CLI and desktop interface. The Library interface has an empty state, folder selection, scanning and recovery states, search, folder/availability filters, file details, and last-scan results. File details checks a selected NES/Famicom file against public listings imported through RADen. Recovery creates a local backup, restores to an unused workspace, and reviews replacement and undo for an occupied workspace. It can transfer desktop folder and copy identities to a chosen local directory and leaves local file observations to the scanner. Scan history shows saved attempts and lets users retry an earlier cancelled, interrupted, or failed attempt.
 
 Real data enters the interface only through native commands. A browser visitor may explicitly explore synthetic samples; those samples stay in memory, carry a visible label, and do not imply native filesystem access, compatibility, or progress.
 
@@ -31,7 +31,7 @@ Real data enters the interface only through native commands. A browser visitor m
 - The user selected **RAbbitDen** for the application and **RADen** for the CLI, invoked as **`raden`**. The full-name command and repository/package base are `rabbitden`.
 - No additional spending now. No mandatory backend, telemetry, analytics, or in-application AI. Coding agents assist development; they are not a product feature.
 - Original game files and saves must be preserved. File inventory reads source data and writes metadata to the application database.
-- A SHA-256 fingerprint is not an official RetroAchievements game hash. All scanned files remain **compatibility not checked** until the rcheevos and authoritative matching integration exists.
+- SHA-256 records the file bytes. A selected NES/Famicom check computes the official hash separately and reports what the captured listing supports. Exact owning game and set identity require additional source data.
 - Player-facing mode names are **Casual** and **Hardcore**. Technical `softcore` values refer to Casual. Requested mode, observed mode, and viewed progress must remain separate.
 - Account synchronization, emulator launch/setup, verified patch preparation, native session observations, RAOfflineProxy integration, and Creator Studio are planned. The bootstrap does not claim these capabilities.
 - Android support is a target, not a claim that arbitrary file paths, emulators, or background processes work there.

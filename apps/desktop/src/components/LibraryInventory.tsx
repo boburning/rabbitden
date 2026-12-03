@@ -219,10 +219,11 @@ export function LibraryInventory({ rootIndex, search, onSearchChange, sample }: 
       <div className="inventory-notice">
         <Info size={18} />
         <p>
-          <strong>Files inventoried. Compatibility not checked yet.</strong>
+          <strong>Inventory and compatibility are separate.</strong>
           <span>
-            RetroAchievements identification is a separate step and is not implemented in this
-            build.
+            {client.retroAchievements
+              ? 'Select a file to check it as NES or Famicom in File details.'
+              : 'RetroAchievements checks use local files in the desktop application.'}
           </span>
         </p>
       </div>

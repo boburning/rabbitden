@@ -44,9 +44,10 @@ pub struct RaCaptureImport {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RaListingMatch {
-    pub page_game_id: i64,
+    pub page_game_id: u32,
     pub title: String,
     pub source_url: String,
     pub captured_at: String,
@@ -210,7 +211,8 @@ pub(super) async fn matches(
     .into_iter()
     .map(|row| {
         Ok(RaListingMatch {
-            page_game_id: row.page_game_id,
+            page_game_id: u32::try_from(row.page_game_id)
+                .map_err(|_| Error::InvalidStoredValue("Invalid RA listing page ID".into()))?,
             title: row.title,
             source_url: source_url(row.page_game_id),
             captured_at: row.captured_at,

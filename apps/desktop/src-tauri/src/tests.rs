@@ -381,3 +381,40 @@ fn storage_failure_is_structured_and_lazy_initialization_can_retry() {
     let recovered = invoke(&window, "get_library_overview", json!({})).expect("retry succeeds");
     assert_eq!(recovered["counts"]["files"], 0);
 }
+
+#[test]
+fn selected_copy_ra_commands_use_the_same_persisted_observation() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path().join("games");
+    fs::create_dir(&root).unwrap();
+    let file = root.join("first-party.nes");
+    let mut image = vec![0_u8; 16 + 16_384];
+    image[..4].copy_from_slice(b"NES\x1a");
+    image[4] = 1;
+    fs::write(&file, &image).unwrap();
+
+    let app = application(directory.path().join("work/library.sqlite3"));
+    let window = WebviewWindowBuilder::new(&app, "main", Default::default())
+        .build()
+        .unwrap();
+    invoke(&window, "scan_library", json!({"rootPath": root})).unwrap();
+    let page = invoke(
+        &window,
+        "get_library_page",
+        json!({"request": {"pageSize": 1}}),
+    )
+    .unwrap();
+    let input = json!({"copyId": page["entries"][0]["id"], "systemId": 7});
+    let before = invoke(&window, "get_ra_identity", input.clone()).unwrap();
+    assert_eq!(before["state"], "unobserved");
+    let checked = invoke(&window, "identify_ra_copy", input.clone()).unwrap();
+    assert_eq!(checked["probe"]["result"]["state"], "computed");
+    assert_eq!(checked["identity"]["state"], "unknown");
+    assert_eq!(
+        checked["identity"]["observation"]["raHash"],
+        "ce338fe6899778aacfc28414f2d9498b"
+    );
+    let saved = invoke(&window, "get_ra_identity", input).unwrap();
+    assert_eq!(saved, checked["identity"]);
+    assert_eq!(fs::read(file).unwrap(), image);
+}
