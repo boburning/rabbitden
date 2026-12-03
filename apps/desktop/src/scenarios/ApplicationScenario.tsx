@@ -2,18 +2,24 @@ import { useEffect, useState } from 'react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router';
 import { ApplicationClientProvider } from '../lib/client-context';
+import type { ApplicationClient } from '../lib/application-client';
 import { createApplicationQueryClient } from '../lib/query-client';
 import { createApplicationRouter } from '../router';
 import { createLibraryScenario } from './library-scenarios';
 import type { LibraryScenario } from './library-scenarios';
 
-export function ApplicationScenario({ scenario }: { scenario: LibraryScenario }) {
-  return <ScenarioRuntime key={scenario} scenario={scenario} />;
+interface Props {
+  scenario: LibraryScenario;
+  client?: ApplicationClient;
 }
 
-function ScenarioRuntime({ scenario }: { scenario: LibraryScenario }) {
+export function ApplicationScenario(props: Props) {
+  return <ScenarioRuntime key={props.scenario} {...props} />;
+}
+
+function ScenarioRuntime({ scenario, client }: Props) {
   const [runtime] = useState(() => ({
-    client: createLibraryScenario(scenario),
+    client: client ?? createLibraryScenario(scenario),
     queryClient: createApplicationQueryClient(),
     router: createApplicationRouter(createMemoryHistory({ initialEntries: ['/library'] })),
   }));

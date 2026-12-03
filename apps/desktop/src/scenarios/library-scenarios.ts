@@ -1,10 +1,16 @@
-import type { Capabilities, LibrarySnapshot, ScanReport } from '@rabbitden/contracts';
+import type {
+  Capabilities,
+  LibrarySnapshot,
+  ScanJob,
+  ScanReport,
+  ScanUpdate,
+} from '@rabbitden/contracts';
 import type { ApplicationClient } from '../lib/application-client';
 import { createFixtureClient } from '../lib/application-client';
 import { ApplicationError } from '../lib/errors';
 import { sampleLibrary } from '../lib/samples';
 
-export type LibraryScenario = 'offline' | 'read-error' | 'partial';
+export type LibraryScenario = 'offline' | 'read-error' | 'partial' | 'scan-recovery';
 
 const fixtureCapabilities: Capabilities = {
   localInventory: true,
@@ -48,7 +54,7 @@ export function fixtureScanReport(snapshot: LibrarySnapshot, complete = true): S
 export function createLibraryScenario(scenario: LibraryScenario): ApplicationClient {
   const snapshot = sampleLibrary();
   if (scenario === 'partial') snapshot.lastScan = fixtureScanReport(snapshot, false);
-  return {
+  const fixture: ApplicationClient = {
     ...createFixtureClient(`scenario-${scenario}`, snapshot, true),
     environment: 'fixture',
     readLibrary: async () => {
@@ -66,4 +72,129 @@ export function createLibraryScenario(scenario: LibraryScenario): ApplicationCli
       return structuredClone(snapshot.lastScan);
     },
   };
+  return scenario === 'scan-recovery' ? scanRecoveryFixture(fixture, snapshot) : fixture;
+}
+
+export function createScanActivityScenario(resumed = false) {
+  const snapshot = sampleLibrary();
+  const fixture = createLibraryScenario('offline');
+  return scanRecoveryFixture(
+    {
+      ...fixture,
+      id: 'scenario-managed-scan',
+      readLibrary: async () => structuredClone(snapshot),
+    },
+    snapshot,
+    resumed,
+  );
+}
+
+function scanRecoveryFixture(
+  fixture: ApplicationClient,
+  snapshot: LibrarySnapshot,
+  resumed = false,
+) {
+  const report = fixtureScanReport(snapshot);
+  const jobs: ScanJob[] = [];
+  const listeners = new Set<(update: ScanUpdate | null) => void>();
+  let rejectActiveScan: ((reason: Error) => void) | undefined;
+  function runningJob(rootPath: string): ScanJob {
+    return {
+      id: 'fixture-scan',
+      rootPath,
+      rebindRootId: null,
+      retryOf: null,
+      state: 'running',
+      cancelRequested: false,
+      filesExamined: 3,
+      startedAt: report.startedAt,
+      updatedAt: report.startedAt,
+      errorCode: null,
+    };
+  }
+  if (resumed) jobs.unshift(runningJob(report.rootPath));
+  function announce(job: ScanJob) {
+    for (const handler of listeners) {
+      handler({
+        jobId: job.id,
+        rootPath: job.rootPath,
+        state: job.state,
+        filesExamined: job.filesExamined,
+      });
+    }
+  }
+  return {
+    ...fixture,
+    finishWithoutEvent() {
+      const job = jobs[0];
+      if (!job || job.state !== 'running') throw new Error('Fixture has no running scan');
+      job.state = 'completed';
+      job.updatedAt = report.completedAt;
+      snapshot.lastScan = report;
+    },
+    failActiveScan() {
+      const job = jobs[0];
+      if (!job || job.state !== 'running' || !rejectActiveScan) {
+        throw new Error('Fixture has no running scan to fail');
+      }
+      job.state = 'failed';
+      job.updatedAt = report.completedAt;
+      job.errorCode = 'database_error';
+      announce(job);
+      rejectActiveScan(
+        new ApplicationError({ code: 'database_error', message: 'Fixture publication failed.' }),
+      );
+      rejectActiveScan = undefined;
+    },
+    readScanJobs: async () => structuredClone(jobs),
+    watchScanUpdates: async (handler) => {
+      listeners.add(handler);
+      return () => listeners.delete(handler);
+    },
+    scanFolder: (path) =>
+      new Promise((_, reject) => {
+        if (jobs.length > 0 || path !== report.rootPath) {
+          reject(new Error('Unexpected fixture scan'));
+          return;
+        }
+        rejectActiveScan = reject;
+        const job = runningJob(path);
+        jobs.unshift(job);
+        announce(job);
+      }),
+    cancelScan: async (jobId) => {
+      const job = jobs[0];
+      if (!job || job.id !== jobId || job.state !== 'running' || !rejectActiveScan) {
+        throw new Error('Unexpected fixture cancellation');
+      }
+      job.state = 'cancelled';
+      job.cancelRequested = true;
+      job.errorCode = 'scan_cancelled';
+      announce(job);
+      rejectActiveScan(
+        new ApplicationError({ code: 'scan_cancelled', message: 'Fixture scan cancelled' }),
+      );
+      rejectActiveScan = undefined;
+      return structuredClone(job);
+    },
+    retryScan: async (jobId) => {
+      const previous = jobs[0];
+      if (!previous || previous.id !== jobId || !['cancelled', 'failed'].includes(previous.state)) {
+        throw new Error('Unexpected fixture retry');
+      }
+      snapshot.lastScan = report;
+      const completed: ScanJob = {
+        ...previous,
+        id: 'fixture-retry',
+        retryOf: previous.id,
+        state: 'completed',
+        cancelRequested: false,
+        updatedAt: report.completedAt,
+        errorCode: null,
+      };
+      jobs.unshift(completed);
+      announce(completed);
+      return structuredClone(report);
+    },
+  } satisfies ApplicationClient & { finishWithoutEvent(): void; failActiveScan(): void };
 }

@@ -85,6 +85,18 @@ pub struct ScanJob {
     pub error_code: Option<crate::ErrorCode>,
 }
 
+/// A notification about a persisted scan attempt. Read the job list to reconcile missed updates.
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanUpdate {
+    pub job_id: String,
+    pub root_path: String,
+    pub state: ScanJobState,
+    #[cfg_attr(feature = "bindings", specta(type = u32))]
+    pub files_examined: u64,
+}
+
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]

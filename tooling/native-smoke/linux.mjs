@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { access, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, open, opendir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -234,6 +234,79 @@ try {
   await restoredFile.waitForDisplayed();
   assert.match(await restoredFile.getText(), /fixture\.nes/);
   console.log('Fresh desktop process reopened persisted inventory');
+
+  const sparseSize = 256 * 1024 * 1024;
+  const fixtureNames = ['synthetic-a.bin', 'synthetic-b.bin', 'synthetic-c.bin'];
+  for (const name of fixtureNames) await writeFile(join(folder, name), '0', { flag: 'wx' });
+  const order = [];
+  for await (const entry of await opendir(folder)) order.push(entry.name);
+  // Both the scanner and opendir use directory order. Keep the first file small
+  // so there is an observed count before two slower reads give WebDriver time to cancel.
+  const largeNames = order.slice(1).filter((name) => fixtureNames.includes(name)).slice(0, 2);
+  assert.equal(largeNames.length, 2);
+  for (const name of largeNames) {
+    const file = await open(join(folder, name), 'r+');
+    try {
+      await file.truncate(sparseSize);
+    } finally {
+      await file.close();
+    }
+  }
+  const eventListener = await session.execute(async () => {
+    const updates = [];
+    window.rabbitdenSmokeScanEvents = updates;
+    const api = window.__TAURI_INTERNALS__;
+    return api.invoke('plugin:event|listen', {
+      event: 'scan-progress-changed',
+      target: { kind: 'Any' },
+      handler: api.transformCallback(({ payload }) => updates.push(payload)),
+    });
+  });
+  assert.equal(typeof eventListener, 'number');
+  const rescan = session.$('button=Rescan');
+  await rescan.waitForEnabled();
+  await rescan.click();
+  try {
+    await session.waitUntil(() => session.execute(() =>
+      window.rabbitdenSmokeScanEvents.some((event) => event?.state === 'running' && event.filesExamined > 0)
+    ), { interval: 40, timeout: 15_000, timeoutMsg: 'No observed running progress reached the native WebView' });
+  } catch (error) {
+    const updates = await session.execute(() => window.rabbitdenSmokeScanEvents);
+    const jobs = readCli('scan-jobs');
+    console.error('Observed events and persisted jobs:', updates.map((update) =>
+      update && [update.state, update.filesExamined]), jobs.map((job) => [job.state, job.filesExamined]));
+    throw error;
+  }
+  await session.waitUntil(async () => /[1-9]\d* files? examined/.test(
+    await session.$('.scan-message').getText()
+  ), { interval: 40, timeoutMsg: 'The native view did not show observed progress' });
+  const cancelScan = session.$('button=Cancel scan');
+  await session.execute((button) => button.focus(), await cancelScan.getElement());
+  await session.keys(['Enter']);
+  await session.$('button=Retry scan').waitForDisplayed();
+  assert.equal(await session.execute(() => document.activeElement?.id), 'main-content');
+  const [cancelled] = readCli('scan-jobs');
+  assert.equal(cancelled.state, 'cancelled');
+  assert.deepEqual(readCli('library'), snapshot);
+  for (const name of fixtureNames) {
+    const file = join(folder, name);
+    assert.equal((await stat(file)).size, largeNames.includes(name) ? sparseSize : 1);
+    await rm(file);
+  }
+  await session.deleteSession();
+  session = await startOwnedSession(driver);
+  const retryScan = session.$('button=Retry scan');
+  await retryScan.waitForDisplayed();
+  await retryScan.click();
+  await session.waitUntil(() => {
+    const [newest] = readCli('scan-jobs');
+    return newest.state === 'completed' && newest.retryOf === cancelled.id;
+  }, { timeoutMsg: 'Retry did not publish through the native UI' });
+  const afterRetry = readCli('library');
+  assert.equal(afterRetry.entries.length, 1);
+  assert.equal(afterRetry.entries[0].id, snapshot.entries[0].id);
+  assert.deepEqual(await readFile(source), bytes);
+  console.log('Generated progress reached the native WebView. Keyboard cancellation preserved the inventory and retry worked after restart.');
 } finally {
   try {
     await session?.deleteSession();

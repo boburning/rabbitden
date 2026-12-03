@@ -1,5 +1,21 @@
-import type { Capabilities, LibrarySnapshot, ScanReport } from '@rabbitden/contracts';
-import { chooseFolder, getCapabilities, getLibrary, isDesktop, scanLibrary } from './native';
+import type {
+  Capabilities,
+  LibrarySnapshot,
+  ScanJob,
+  ScanReport,
+  ScanUpdate,
+} from '@rabbitden/contracts';
+import {
+  cancelScan,
+  chooseFolder,
+  getCapabilities,
+  getLibrary,
+  getScanJobs,
+  isDesktop,
+  retryScan,
+  scanLibrary,
+  watchScanUpdates,
+} from './native';
 import { emptyLibrary } from './library-state';
 import { sampleLibrary } from './samples';
 
@@ -12,6 +28,10 @@ export interface ApplicationClient {
   readCapabilities(): Promise<Capabilities>;
   selectFolder(): Promise<string | null>;
   scanFolder(rootPath: string): Promise<ScanReport>;
+  readScanJobs(): Promise<ScanJob[]>;
+  cancelScan(jobId: string): Promise<ScanJob>;
+  retryScan(jobId: string): Promise<ScanReport>;
+  watchScanUpdates(handler: (update: ScanUpdate | null) => void): Promise<() => void>;
 }
 
 const nativeClient: ApplicationClient = {
@@ -22,6 +42,10 @@ const nativeClient: ApplicationClient = {
   readCapabilities: getCapabilities,
   selectFolder: chooseFolder,
   scanFolder: scanLibrary,
+  readScanJobs: getScanJobs,
+  cancelScan,
+  retryScan,
+  watchScanUpdates,
 };
 
 const previewCapabilities: Capabilities = {
@@ -54,6 +78,14 @@ export function createFixtureClient(
     scanFolder: async () => {
       throw new Error('Scanning requires the desktop application. Preview files are synthetic.');
     },
+    readScanJobs: async () => [],
+    cancelScan: async () => {
+      throw new Error('There is no active scan in this preview.');
+    },
+    retryScan: async () => {
+      throw new Error('There is no scan to retry in this preview.');
+    },
+    watchScanUpdates: async () => () => undefined,
   };
 }
 

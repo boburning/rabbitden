@@ -91,7 +91,7 @@ pub(crate) async fn fail(
     id: &str,
     examined: i64,
     error: &Error,
-) -> Result<bool> {
+) -> Result<Option<ScanJobState>> {
     let at = now();
     let failed = !matches!(error, Error::ScanCancelled(_));
     let code = error.code().to_string();
@@ -108,7 +108,12 @@ pub(crate) async fn fail(
     .await?;
     staging::clear(&mut transaction, id).await?;
     transaction.commit().await?;
-    Ok(state.as_deref() == Some("cancelled"))
+    match state.as_deref() {
+        Some("cancelled") => Ok(Some(ScanJobState::Cancelled)),
+        Some("failed") => Ok(Some(ScanJobState::Failed)),
+        None => Ok(None),
+        Some(other) => Err(Error::InvalidStoredValue(format!("job state {other}"))),
+    }
 }
 
 pub(crate) async fn request_cancel(pool: &SqlitePool, id: &str) -> Result<()> {

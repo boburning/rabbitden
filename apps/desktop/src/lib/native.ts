@@ -1,7 +1,13 @@
 import { isTauri } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
-import type { Capabilities, LibrarySnapshot, ScanReport } from '@rabbitden/contracts';
-import { commands, type CommandError } from '@rabbitden/contracts/native';
+import type {
+  Capabilities,
+  LibrarySnapshot,
+  ScanJob,
+  ScanReport,
+  ScanUpdate,
+} from '@rabbitden/contracts';
+import { commands, events, type CommandError } from '@rabbitden/contracts/native';
 import { ApplicationError } from './errors';
 
 export const isDesktop = isTauri();
@@ -38,6 +44,25 @@ export function getCapabilities(): Promise<Capabilities> {
 
 export async function scanLibrary(rootPath: string): Promise<ScanReport> {
   return unwrapCommand(await commands.scanLibrary(rootPath));
+}
+
+export async function getScanJobs(): Promise<ScanJob[]> {
+  return unwrapCommand(await commands.getScanJobs());
+}
+
+export async function cancelScan(jobId: string): Promise<ScanJob> {
+  return unwrapCommand(await commands.cancelScan(jobId));
+}
+
+export async function retryScan(jobId: string): Promise<ScanReport> {
+  return unwrapCommand(await commands.retryScan(jobId));
+}
+
+export async function watchScanUpdates(handler: (update: ScanUpdate | null) => void) {
+  const unlisten = await events.scanProgressChanged.listen(({ payload }) => handler(payload));
+  return () => {
+    void Promise.resolve(unlisten()).catch(() => undefined);
+  };
 }
 
 export async function chooseFolder(): Promise<string | null> {
