@@ -96,10 +96,13 @@ async fn inspect_workspace(pool: &SqlitePool, path: &Path) -> Result<()> {
     }
 
     let (version, current) = applied_version(&mut read).await?;
-    let mut template =
-        SqliteConnection::connect_with(&SqliteConnectOptions::new().in_memory(true)).await?;
-    MIGRATIONS.run_to(version, &mut template).await?;
-    let expected = schema_objects(&mut template, i64::MAX).await?;
+    let template = SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(SqliteConnectOptions::new().in_memory(true))
+        .await?;
+    MIGRATIONS.run_to(version, &template).await?;
+    let expected = schema_objects(&mut *template.acquire().await?, i64::MAX).await?;
+    template.close().await;
     if schema_objects(&mut read, expected.len() as i64 + 1).await? != expected {
         return Err(Error::InvalidWorkspaceSchema(
             "The tables and indexes differ from the recorded schema",
