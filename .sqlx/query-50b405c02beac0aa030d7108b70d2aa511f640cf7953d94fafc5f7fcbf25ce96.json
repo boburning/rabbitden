@@ -1,0 +1,74 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT c.page_game_id, c.title, c.captured_at, c.capture_sha256, h.labels\n         FROM ra_catalog_hashes h JOIN ra_catalog_captures c USING (system_id, page_game_id)\n         WHERE h.system_id = ? AND h.ra_hash = ? ORDER BY h.page_game_id LIMIT 2",
+  "describe": {
+    "columns": [
+      {
+        "name": "page_game_id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ra_catalog_captures",
+            "name": "page_game_id"
+          }
+        }
+      },
+      {
+        "name": "title",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_catalog_captures",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "captured_at",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_catalog_captures",
+            "name": "captured_at"
+          }
+        }
+      },
+      {
+        "name": "capture_sha256",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_catalog_captures",
+            "name": "capture_sha256"
+          }
+        }
+      },
+      {
+        "name": "labels",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_catalog_hashes",
+            "name": "labels"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "50b405c02beac0aa030d7108b70d2aa511f640cf7953d94fafc5f7fcbf25ce96"
+}

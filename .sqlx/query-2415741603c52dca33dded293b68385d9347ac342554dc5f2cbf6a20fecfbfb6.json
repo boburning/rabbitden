@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT captured_at, capture_sha256 FROM ra_catalog_captures WHERE system_id = ? AND page_game_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "captured_at",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_catalog_captures",
+            "name": "captured_at"
+          }
+        }
+      },
+      {
+        "name": "capture_sha256",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_catalog_captures",
+            "name": "capture_sha256"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "2415741603c52dca33dded293b68385d9347ac342554dc5f2cbf6a20fecfbfb6"
+}

@@ -2252,7 +2252,7 @@ fn probes_one_scanned_ines_copy_with_official_hashing_and_tracks_changed_bytes()
     let first_probe = probe("fixture.bin", "7");
     let variant = probe("other-header.nes", "7");
     for observed in [&first_probe, &variant] {
-        assert_eq!(observed["result"]["state"], "unknown");
+        assert_eq!(observed["result"]["state"], "computed");
         assert_eq!(observed["result"]["engineVersion"], "12.5.0");
         assert_eq!(
             observed["result"]["raHash"],
@@ -2288,4 +2288,138 @@ fn probes_one_scanned_ines_copy_with_official_hashing_and_tracks_changed_bytes()
     assert_eq!(probe("fixture.bin", "7")["result"]["state"], "copy_changed");
     assert_eq!(run(&["library"]), inventory);
     assert_eq!(fs::read(&first).unwrap(), image);
+}
+
+#[test]
+fn rematches_saved_ra_observations_after_a_scoped_capture_refresh() {
+    let temp = TempDir::new().unwrap();
+    let games = temp.path().join("games");
+    let game = games.join("fixture.nes");
+    fs::create_dir(&games).unwrap();
+    let mut image = vec![0; 16 + 16_384];
+    image[..4].copy_from_slice(b"NES\x1a");
+    image[4] = 1;
+    fs::write(&game, &image).unwrap();
+    let invoke = |workspace, arguments: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_raden"))
+            .current_dir(temp.path())
+            .args(["--data-dir", workspace, "--json"])
+            .args(arguments)
+            .output()
+            .unwrap()
+    };
+    let run = |arguments: &[&str]| {
+        let output = invoke("workspace", arguments);
+        assert!(output.status.success(), "{output:?}");
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    run(&["scan", "games"]);
+    let inventory = run(&["library"]);
+    let copy_id = inventory["entries"][0]["id"].as_str().unwrap();
+    let lookup = ["ra-identity", copy_id, "--system-id", "7"];
+    assert_eq!(run(&lookup)["state"], "unobserved");
+    let checked = run(&["identify-ra-copy", copy_id, "--system-id", "7"]);
+    let saved = &checked["identity"]["observation"];
+    let ra_hash = saved["raHash"].as_str().unwrap();
+    let other_hash = "00112233445566778899aabbccddeeff";
+    assert_eq!(checked["identity"]["state"], "unknown");
+
+    let capture = temp.path().join("capture.json");
+    let import = ["import-ra-capture", "capture.json"];
+    let captures = |id, captured_at, hashes: &[(&str, &[&str])]| {
+        serde_json::json!({
+            "formatVersion": 1,
+            "systemId": 7,
+            "pageGameId": id,
+            "sourceUrl": format!("https://retroachievements.org/game/{id}/hashes"),
+            "title": format!("Fixture {id}"),
+            "capturedAt": captured_at,
+            "listedHashCount": hashes.len(),
+            "hashes": hashes.iter().map(|(md5, labels)| {
+                serde_json::json!({ "md5": md5, "labels": labels })
+            }).collect::<Vec<_>>(),
+        })
+    };
+    let save = |value: &Value| fs::write(&capture, serde_json::to_vec(value).unwrap()).unwrap();
+
+    // Cached matching works after the source directory goes offline, without a new scan.
+    let offline = temp.path().join("offline");
+    fs::rename(&games, &offline).unwrap();
+    let older = captures(10, "2026-01-01T00:00:00Z", &[(other_hash, &["main"])]);
+    save(&older);
+    run(&import);
+    assert_eq!(run(&lookup)["state"], "unknown");
+
+    let corrected = captures(
+        10,
+        "2026-01-02T00:00:00Z",
+        &[(other_hash, &["main"]), (ra_hash, &[])],
+    );
+    save(&corrected);
+    let receipt = run(&import);
+    assert_eq!(receipt["updated"], true);
+    assert_eq!(run(&import)["updated"], false);
+    let matched = run(&lookup);
+    assert_eq!(matched["state"], "listed_compatible");
+    assert_eq!(matched["listing"]["pageGameId"], 10);
+    assert_eq!(
+        matched["listing"]["captureSha256"],
+        receipt["captureSha256"]
+    );
+    assert_eq!(matched["observation"], *saved);
+
+    let mut partial = captures(10, "2026-01-03T00:00:00Z", &[(other_hash, &["main"])]);
+    partial["listedHashCount"] = 2.into();
+    let mut subset = captures(10, "2026-01-03T00:00:00Z", &[]);
+    subset["sourceUrl"] = "https://retroachievements.org/game/10/hashes?set=123".into();
+    for invalid in [&older, &partial, &subset] {
+        save(invalid);
+        assert_eq!(invoke("workspace", &import).status.code(), Some(1));
+        assert_eq!(run(&lookup), matched);
+    }
+
+    save(&captures(11, "2026-01-02T00:00:00Z", &[(ra_hash, &[])]));
+    run(&import);
+    assert_eq!(run(&lookup)["state"], "multiple_listings");
+    save(&captures(10, "2026-01-03T00:00:00Z", &[]));
+    run(&import);
+    let remaining = run(&lookup);
+    assert_eq!(remaining["state"], "listed_compatible");
+    assert_eq!(remaining["listing"]["pageGameId"], 11);
+    assert_eq!(remaining["observation"], *saved);
+    assert_eq!(run(&["library"]), inventory);
+
+    // Both inputs to the derived match survive the normal backup and restore commands.
+    run(&["backup-workspace", "backup.sqlite3"]);
+    fs::create_dir(temp.path().join("restore")).unwrap();
+    let plan = run(&["preview-restore", "backup.sqlite3", "restore"]);
+    let fingerprint = plan["fingerprint"].as_str().unwrap();
+    run(&[
+        "restore-workspace",
+        "backup.sqlite3",
+        "restore",
+        "--fingerprint",
+        fingerprint,
+    ]);
+    let restored = invoke("restore", &lookup);
+    assert!(restored.status.success(), "{restored:?}");
+    assert_eq!(
+        serde_json::from_slice::<Value>(&restored.stdout).unwrap(),
+        remaining
+    );
+
+    save(&captures(11, "2026-01-03T00:00:00Z", &[]));
+    assert_eq!(run(&import)["hashCount"], 0);
+    let withdrawn = run(&lookup);
+    assert_eq!(withdrawn["state"], "unknown");
+    assert_eq!(withdrawn["observation"], *saved);
+
+    fs::rename(&offline, &games).unwrap();
+    assert_eq!(fs::read(&game).unwrap(), image);
+    image[16] = 1;
+    fs::write(&game, &image).unwrap();
+    run(&["scan", "games"]);
+    let stale = run(&lookup);
+    assert_eq!(stale["state"], "copy_changed");
+    assert_eq!(stale["observation"], *saved);
 }

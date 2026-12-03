@@ -110,6 +110,8 @@ pub enum Error {
     Serialization(#[from] serde_json::Error),
     #[error("The local library contains an unsupported value: {0}")]
     InvalidStoredValue(String),
+    #[error("Cannot import RetroAchievements capture: {0}")]
+    InvalidRaCapture(&'static str),
     #[error("Cannot read this library page: {0}")]
     InvalidLibraryPage(&'static str),
     #[error("Cannot read this scan history page: {0}")]
@@ -164,7 +166,9 @@ impl Error {
             Self::Io { .. } | Self::ScanSource { .. } => ErrorCode::FilesystemError,
             Self::Database(_) => ErrorCode::DatabaseError,
             Self::Migration(_) | Self::InvalidWorkspaceSchema(_) => ErrorCode::MigrationError,
-            Self::Serialization(_) | Self::InvalidStoredValue(_) => ErrorCode::InvalidStoredData,
+            Self::Serialization(_) | Self::InvalidStoredValue(_) | Self::InvalidRaCapture(_) => {
+                ErrorCode::InvalidStoredData
+            }
             Self::InvalidLibraryPage(_) => ErrorCode::InvalidLibraryPage,
             Self::InvalidScanJobPage(_) => ErrorCode::InvalidScanJobPage,
             Self::InvalidScanIssuePage(_) => ErrorCode::InvalidScanIssuePage,

@@ -22,9 +22,13 @@ use std::{
 };
 use tokio::sync::broadcast;
 
+mod ra_catalog;
 mod ra_identity;
 mod watch_root;
-pub use ra_identity::{RaHashProbe, RaHashStatus};
+pub use ra_catalog::{RaCaptureImport, RaListingMatch};
+pub use ra_identity::{
+    RaHashProbe, RaHashStatus, RaIdentification, RaIdentity, RaIdentityState, RaObservation,
+};
 pub use watch_root::DesktopWatchRoot;
 
 /// One local inventory. Clones share a database pool.
