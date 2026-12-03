@@ -165,7 +165,7 @@ function ScanIssueReadFailure({
     <div className="scan-issue-error" role="alert">
       <p>
         Couldn’t {retained ? 'refresh' : 'load'} scan issues.{' '}
-        {retained ? 'Showing the last successful read. ' : ''}
+        {retained ? 'Showing the last loaded issues. ' : ''}
         {errorMessage(error)}
       </p>
       <Button

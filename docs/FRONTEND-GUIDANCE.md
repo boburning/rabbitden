@@ -20,6 +20,10 @@ Search for the actual interaction, read the relevant guide and browser support i
 
 The package pin makes the local tooling version reproducible. It is not a promise that every remotely retrieved guide is immutable. Record the source URL and review date when a recommendation changes an architectural or platform decision. Version-aware library documentation still comes from Context7 when available and the relevant primary documentation.
 
+## Interface language
+
+Apply [Writing for RAbbitDen](WRITING-GUIDANCE.md) when editing labels, help, empty states, progress, errors, and recovery messages. It uses the owner's STE80 Humanizer reference alongside Impeccable's copy review. Read the surrounding interaction and preserve its actual conditions and consequences. Keep accessible names aligned with visible labels, domain terms consistent, and sample results distinct from native evidence. Update existing text assertions when wording changes.
+
 ## Compatibility policy
 
 Prefer **Baseline Widely available** web features for core functionality. For newer features, establish the supported-engine behavior and provide an appropriate fallback or harmless progressive enhancement. Do not copy an entire example merely because it appears in the guide. The [cross-browser guidance](https://developer.chrome.com/blog/cross-browser-by-default) explains the distinction between widely available, newly available, and limited features and the use of feature detection where required.

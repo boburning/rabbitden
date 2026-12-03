@@ -110,7 +110,7 @@ export function ApplicationNavigation({ onNavigate, closeButton }: Props) {
         </div>
         <div className="cli-note">
           <Terminal size={15} />
-          <span>Also at home in your terminal</span>
+          <span>Use RADen in your terminal</span>
           <code>raden</code>
         </div>
         <div className="version-line">

@@ -30,7 +30,7 @@ function savedStatus(identity: RaIdentity) {
 function ownerStatus(ownership: RaOwnerState | undefined) {
   switch (ownership?.state) {
     case 'matched':
-      return `Game index match for ${ownership.game.title}.`;
+      return `Matched ${ownership.game.title} in the imported game index.`;
     case 'multiple_games':
       return 'Multiple owning games in the imported index.';
     case 'unknown':
@@ -46,9 +46,9 @@ function probeStatus(result: RaHashStatus) {
     case 'unsupported_system':
       return 'System unsupported';
     case 'unsupported_format':
-      return 'File format unsupported. Choose a conventional NES or Famicom cartridge image.';
+      return 'File format not supported. Choose a conventional NES/Famicom cartridge image in iNES format.';
     case 'rejected_image':
-      return 'Couldn’t read a complete NES or Famicom image.';
+      return 'Couldn’t read a complete NES/Famicom image in iNES format.';
     case 'engine_rejected':
       return 'The hashing engine rejected this image.';
     case 'copy_unavailable':
@@ -56,7 +56,7 @@ function probeStatus(result: RaHashStatus) {
     case 'copy_changed':
       return 'File changed. Rescan its folder before checking again.';
     case 'computed':
-      return 'Hash calculated. Reload the saved check for its catalog result.';
+      return 'Hash calculated. Reload the saved check to see its catalog result.';
   }
 }
 
@@ -76,7 +76,9 @@ export function RetroAchievementsCheck(request: RetroAchievementsRequest) {
 
   return (
     <div className="ra-file-check">
-      <p>Checks NES or Famicom cartridge images against imported RetroAchievements data.</p>
+      <p>
+        Check a NES/Famicom cartridge image in iNES format against imported RetroAchievements data.
+      </p>
       <div className="ra-check-actions">
         <Button
           ref={checkButton}

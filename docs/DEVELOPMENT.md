@@ -289,7 +289,7 @@ Pass a folder ID from the export and the directory chosen on this computer to `r
 
 The current binding command operates on one desktop folder at a time. The ordinary scan owns file enumeration, progress, cancellation, and restart. This portable binding does not verify provider access, compatibility, or launch readiness. Pass the fingerprint from `inspect-library-export` with `--fingerprint` to tie subsequent reviews and binding to those saved identities. Recovery does this automatically and asks users to select the export again if its contents changed.
 
-In Desktop Recovery, open **Transfer library folders**. **Export folders** saves the current folder identities through the system picker. Select **Choose library export** to review another file, choose a folder ID, and expand **Review saved paths** to inspect its relative filenames. Select **Choose local folder**, then **Bind folder**. **Open bound folder** opens that folder in Library, where **Rescan** establishes its current files. The desktop reads bounded pages and uses the same transfer and binding rules as RADen.
+In Desktop Recovery, open **Transfer folder records**. **Export folder records** saves the current folder identities through the system picker. Select **Choose library export** to review another file, choose a folder ID, and expand **Review saved paths** to inspect its relative filenames. Select **Choose local folder**, then **Bind folder**. **Open bound folder** opens that folder in Library, where **Rescan** establishes its current files. The desktop reads bounded pages and uses the same transfer and binding rules as RADen.
 
 #### Adopt a workspace into stable or preview
 
@@ -548,6 +548,7 @@ Every substantive PR authored or materially modified by a coding agent must rece
 - `DEPENDENCIES.md` owns selected-tool adoption, deferred gates, and the dynamic/scaling adherence matrix.
 - `PLANNING-ADHERENCE.md` maps the authoritative user attachment to evidence and the original incomplete foundation acceptance.
 - `FRONTEND-GUIDANCE.md` reconciles web-platform guidance with the selected component owners and target engines.
+- `WRITING-GUIDANCE.md` applies the pinned STE80 Humanizer reference to interface text, CLI help, and maintained explanations while preserving product terms and evidence.
 - `docs/research/prototype/` is an immutable historical snapshot; its manifest records hashes.
 - `SOURCE-PROVENANCE.md` identifies the private planning evidence without publishing raw dialogue or internal account identifiers.
 

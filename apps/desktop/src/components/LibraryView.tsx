@@ -32,10 +32,10 @@ export function LibraryView({ search, onSearchChange }: Props) {
             {library.data === undefined
               ? loading
                 ? 'Opening your local library.'
-                : 'Your library is unavailable until it can be read.'
+                : 'Your local library is unavailable.'
               : overview.counts.files > 0
                 ? `${plural(folderCount, 'file')} ${collectionLabel} · ${sourceLabel}`
-                : 'Bring your collection home.'}
+                : 'Add folders to keep a local record of your files.'}
           </p>
         </div>
         <Button
@@ -74,7 +74,7 @@ export function LibraryView({ search, onSearchChange }: Props) {
               <AlertCircle size={20} />
               <div>
                 <strong>Couldn’t refresh your library</strong>
-                <p>Showing the last successful read. {errorMessage(library.error)}</p>
+                <p>Showing the last loaded inventory. {errorMessage(library.error)}</p>
               </div>
               <Button
                 variant="secondary"

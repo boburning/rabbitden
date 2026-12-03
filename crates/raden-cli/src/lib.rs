@@ -25,17 +25,17 @@ mod watch;
 #[command(
     name = "raden",
     version,
-    about = "RAbbitDen — your local game library",
+    about = "RAbbitDen: your local game library",
     long_about = "RAbbitDen inventories local files without modifying them. SHA-256 fingerprints do not verify RetroAchievements compatibility. No network access or account is required."
 )]
 struct Arguments {
     /// Use the same storage as the stable or preview desktop application. Defaults to stable.
     #[arg(long, global = true, value_enum)]
     channel: Option<ChannelArgument>,
-    /// Open an explicit workspace directory outside the default channel selection.
+    /// Use this workspace directory instead of the default channel directory.
     #[arg(long, global = true, value_name = "DIRECTORY")]
     data_dir: Option<PathBuf>,
-    /// Write JSON to stdout. Watch reports one value per line.
+    /// Write JSON to stdout. watch-root writes one value per line.
     #[arg(long, global = true)]
     json: bool,
     #[command(subcommand)]
@@ -118,9 +118,9 @@ enum Command {
     },
     /// Import one complete offline capture of a RetroAchievements NES game's supported hashes.
     ImportRaCapture { capture: PathBuf },
-    /// Import one bounded captured RetroAchievements system game-index page.
+    /// Import one captured game-index page for a RetroAchievements system, within the import limits.
     ImportRaGameIndex { capture: PathBuf },
-    /// Manage a RetroAchievements Web API key in device-local credential storage.
+    /// Manage a RetroAchievements Web API key in this device's credential store.
     RaCredentials {
         #[command(subcommand)]
         command: credentials::Command,
@@ -135,7 +135,7 @@ enum Command {
     RaAccountProfile { account_ulid: String },
     /// Read a game's supported hashes, labels, and declared patch references.
     RaSupportedFiles { game_id: u32 },
-    /// Read the captured owning game for a saved RetroAchievements hash.
+    /// Show the game owner recorded for a saved RetroAchievements hash.
     RaGameOwnership {
         copy_id: String,
         /// RetroAchievements system ID. NES/Famicom is 7.
@@ -191,9 +191,9 @@ enum Command {
     CancelScan { job_id: String },
     /// Start a new attempt for a cancelled, interrupted or failed scan.
     RetryScan { job_id: String },
-    /// Show persisted inventory, including history for missing files.
+    /// Show saved inventory, including history for missing files.
     Library,
-    /// Summarize persisted file counts by library root.
+    /// Summarize saved file counts by library root.
     LibraryOverview,
     /// Write a private local recovery backup to a new file.
     BackupWorkspace { destination: PathBuf },
@@ -238,7 +238,7 @@ enum Command {
         #[arg(long)]
         fingerprint: String,
     },
-    /// Review an occupied workspace replacement against a saved backup of that destination.
+    /// Review a replacement for an occupied workspace against that workspace's saved backup.
     PreviewReplace {
         path: PathBuf,
         #[command(flatten)]
@@ -300,7 +300,7 @@ enum Command {
         /// Continue from the previous page's cursor with the same filters.
         #[arg(long)]
         cursor: Option<String>,
-        /// Restrict the page to one logical library root.
+        /// Show files from one logical library root.
         #[arg(long)]
         root: Option<String>,
         /// Restrict the page to present or missing files.
@@ -310,7 +310,7 @@ enum Command {
         #[arg(long)]
         query: Option<String>,
     },
-    /// Report implemented capabilities and the local database location. Does not create a database.
+    /// Show implemented capabilities and the local database location without creating a database.
     Doctor,
 }
 
@@ -573,7 +573,10 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             println!("Database: {}", report.database_path);
             println!("Local file inventory: available");
             println!(
-                "RA identification, account sync, emulator launch, patches, Studio, offline proxy: not implemented"
+                "RA identification: limited to selected NES/iNES copies matched against imported captures"
+            );
+            println!(
+                "Account sync, emulator launch, patches, Studio, offline proxy: not implemented"
             );
             println!("Network required: no. Telemetry: none.");
         }

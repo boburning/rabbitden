@@ -25,5 +25,5 @@ export function errorMessage(error: unknown): string {
   ) {
     return error.message;
   }
-  return 'Something interrupted the operation. Try again; your source files have not been changed.';
+  return 'The operation was interrupted. Your source files have not been changed. Try again.';
 }
