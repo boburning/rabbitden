@@ -5,11 +5,9 @@ The framework-independent core currently implements a read-only filesystem inven
 ## Public API
 
 ```rust,ignore
-let paths = rabbitden_core::Channel::Stable
-    .directories()
-    .ok_or(rabbitden_core::Error::DataDirectoryUnavailable)?;
-let database = paths.data.join("library.sqlite3");
-let library = rabbitden_core::Library::open(database).await?;
+let library = rabbitden_core::LibraryLocation::Channel(rabbitden_core::Channel::Stable)
+    .open()
+    .await?;
 let before = library.snapshot().await?;
 let report = library.scan("/path/to/games").await?;
 let after = library.snapshot().await?;

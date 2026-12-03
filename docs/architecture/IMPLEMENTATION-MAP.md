@@ -29,7 +29,7 @@ This map points to the current code owners rather than duplicating their impleme
 
 ## Public path
 
-`Library::open(path).await` owns the SQLite connection and migrations. `snapshot().await` reads roots, inventory entries, and the last committed report. `scan(path).await` inventories a selected root and persists a report. Both CLI and native shell use this API. They use the core's `Channel::directories()` to find the same stable or preview workspace.
+`Library::open(path).await` owns the SQLite connection and migrations. `snapshot().await` reads roots, inventory entries, and the last committed report. `scan(path).await` inventories a selected root and persists a report. Both CLI and native shell use `LibraryLocation::Channel(channel).open().await` to resolve and check default paths before opening the workspace.
 
 The native command names are `get_library`, `scan_library` (frontend argument `rootPath`), and `get_capabilities`. Their values serialize with camelCase fields and snake_case enums. The capability flags describe implemented features, not every planned roadmap feature. Future adapters will need richer evidence/capability records as described in the architecture; the initial booleans do not pretend to supply session observations.
 
