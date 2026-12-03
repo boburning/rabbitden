@@ -2,11 +2,11 @@ use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum, error::ErrorKind
 use rabbitden_core::{
     Availability, Channel, DiagnosticSelection, Error, InventoryDifferenceCounts,
     LaunchModePreference, LibraryEntry, LibraryLocation, LibraryPageRequest, PlayMode,
-    PortableCopyPage, PortableLibrary, RaAccountGameProgress, RaAccountProfile, RaHashStatus,
-    RaIdentity, RaIdentityState, RaOfficialAwardKind, RaOwnerState, RaPatchReference,
-    RaRankTracking, RaSupportedFileImport, RaSupportedFileSourceKind, ReconciliationProblem,
-    ReconciliationReport, ScanIssuePageRequest, ScanJob, ScanJobPageRequest, ScanReport,
-    WorkspaceBackup, WorkspaceInventoryComparison, WorkspaceReplacementReceipt,
+    PortableCopyPage, PortableLibrary, RaAccountGameProgress, RaAccountProfile, RaGameSets,
+    RaHashStatus, RaIdentity, RaIdentityState, RaOfficialAwardKind, RaOwnerState, RaPatchReference,
+    RaRankTracking, RaSetKind, RaSupportedFileImport, RaSupportedFileSourceKind,
+    ReconciliationProblem, ReconciliationReport, ScanIssuePageRequest, ScanJob, ScanJobPageRequest,
+    ScanReport, WorkspaceBackup, WorkspaceInventoryComparison, WorkspaceReplacementReceipt,
     WorkspaceReplacementReview, WorkspaceRestorePlan, WorkspaceRestoreStatus,
     WorkspaceRestoreTarget, capabilities, inspect_portable_copies, inspect_portable_library,
     inspect_workspace_backup, preview_workspace_replacement, preview_workspace_replacement_undo,
@@ -150,6 +150,10 @@ enum Command {
     ImportRaCapture { capture: PathBuf },
     /// Import one captured game-index page for a RetroAchievements system, within the import limits.
     ImportRaGameIndex { capture: PathBuf },
+    /// Import a complete captured achievement-set list for one RetroAchievements game.
+    ImportRaGameSets { capture: PathBuf },
+    /// Show the saved achievement sets for one RetroAchievements game.
+    RaGameSets { game_id: u32 },
     /// Manage a RetroAchievements Web API key in this device's credential store.
     RaCredentials {
         #[command(subcommand)]
@@ -762,6 +766,12 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             }
             Ok(0)
         }
+        Command::ImportRaGameSets { capture } => {
+            game_sets_output(Some(library.import_ra_game_sets(capture).await?), args.json)
+        }
+        Command::RaGameSets { game_id } => {
+            game_sets_output(library.ra_game_sets(game_id).await?, args.json)
+        }
         Command::ImportRaSupportedFiles { capture } => supported_file_import_output(
             library.import_ra_supported_files(capture).await?,
             args.json,
@@ -1046,6 +1056,41 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         | Command::PreviewUndoReplacement { .. }
         | Command::UndoReplacement { .. } => unreachable!("recovery commands use explicit paths"),
     }
+}
+
+fn game_sets_output(catalog: Option<RaGameSets>, json: bool) -> rabbitden_core::Result<u8> {
+    if json {
+        emit_json(&catalog)?;
+    } else if let Some(catalog) = catalog {
+        println!("RetroAchievements game {}", catalog.game_id);
+        if catalog.sets.is_empty() {
+            println!("The capture lists no achievement sets for this game.");
+        }
+        for set in catalog.sets {
+            let kind = match set.kind {
+                RaSetKind::Base => "Base",
+                RaSetKind::Bonus => "Bonus",
+                RaSetKind::Challenge => "Challenge",
+                RaSetKind::Specialty => "Specialty",
+                RaSetKind::Exclusive => "Exclusive",
+                RaSetKind::PlannedBonus => "Planned Bonus",
+                RaSetKind::PlannedChallenge => "Planned Challenge",
+                RaSetKind::PlannedSpecialty => "Planned Specialty",
+            };
+            if let Some(title) = set.title {
+                println!("{kind} set {} ({title})", set.set_id);
+            } else {
+                println!("{kind} set {}", set.set_id);
+            }
+        }
+        println!(
+            "Captured {} (SHA-256 {})",
+            catalog.captured_at, catalog.capture_sha256
+        );
+    } else {
+        println!("No saved achievement-set capture for that game.");
+    }
+    Ok(0)
 }
 
 async fn require_selected_account(

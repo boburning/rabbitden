@@ -287,6 +287,43 @@ In desktop File details, a unique match in the imported game index shows **Saved
 
 `raden set-launch-mode clear --game-id <game-id>` removes the override so the game uses the workspace default. Without a game ID, `clear` removes the workspace default, and game overrides still apply. Full workspace backups preserve both choices. A future launch can use the preferred mode as its requested mode. The emulator supplies any observed mode.
 
+### Import a game's achievement sets
+
+`raden import-ra-game-sets <capture-file>` accepts a captured `200` response from `/api/v2/games/<game-id>?include=achievementSets`. Save the response body in the following wrapper. The example uses synthetic IDs. [RetroAchievements game resource](https://github.com/RetroAchievements/RAWeb/blob/1c22ea314ee40118a357593f36bc2b5b765d65eb/app/Api/V2/Games/GameResource.php) [Upstream API tests](https://github.com/RetroAchievements/RAWeb/blob/1c22ea314ee40118a357593f36bc2b5b765d65eb/tests/Feature/Api/V2/AchievementSetsTest.php)
+
+```json
+{
+  "formatVersion": 1,
+  "gameId": 101,
+  "statusCode": 200,
+  "sourceUrl": "https://retroachievements.org/api/v2/games/101?include=achievementSets",
+  "capturedAt": "2026-01-02T12:00:00Z",
+  "response": {
+    "data": {
+      "type": "games",
+      "id": "101",
+      "relationships": {
+        "achievementSets": { "data": [{ "type": "achievement-sets", "id": "91" }] }
+      }
+    },
+    "included": [{
+      "type": "achievement-sets",
+      "id": "91",
+      "attributes": {
+        "title": null,
+        "achievementsPublished": 3,
+        "updatedAt": "2026-01-01T12:00:00Z",
+        "types": [{ "gameId": 101, "type": "core" }]
+      }
+    }]
+  }
+}
+```
+
+Each linked set needs one included resource and a type for the same game. Use one unpaged response, with up to 64 sets and 256 KiB per capture file. If the response is incomplete, invalid, or older than the saved capture, RADen keeps the prior records. Reimporting the same file is safe. A newer complete capture replaces the saved set list for that game. Full workspace backups retain the catalog. [JSON:API pagination](https://jsonapi.org/format/#fetching-pagination)
+
+`raden ra-game-sets <game-id>` reads the saved catalog offline. RADen displays the upstream `core` value as Base and labels the `will_be_*` values as planned. The set catalog provides metadata. A runtime observation is required to establish which sets loaded. [RetroAchievements set types](https://github.com/RetroAchievements/RAWeb/blob/1c22ea314ee40118a357593f36bc2b5b765d65eb/app/Platform/Enums/AchievementSetType.php)
+
 ### Local workspace backup
 
 In the desktop application, open **Recovery** and select **Save backup**. To restore, choose a backup and an unused folder or channel. Select **Review restore** to check the contents and destination. If the review is ready, select **Restore workspace**. The desktop and RADen use the same backup checks. The desktop uses the system file and folder pickers.

@@ -27,6 +27,7 @@ mod ra_account_game_progress;
 mod ra_account_profile;
 mod ra_catalog;
 mod ra_game_index;
+mod ra_game_sets;
 mod ra_identity;
 mod ra_provider;
 mod ra_supported_files;
@@ -38,6 +39,7 @@ pub use ra_account_game_progress::{
 pub use ra_account_profile::{RaAccountProfile, RaRankTracking};
 pub use ra_catalog::{RaCaptureImport, RaListingMatch};
 pub use ra_game_index::{RaGameIndexImport, RaGameOwner, RaGameOwnership, RaOwnerState};
+pub use ra_game_sets::{RaGameSet, RaGameSets, RaSetKind};
 pub use ra_identity::{
     RaHashProbe, RaHashStatus, RaIdentification, RaIdentity, RaIdentityState, RaObservation,
 };

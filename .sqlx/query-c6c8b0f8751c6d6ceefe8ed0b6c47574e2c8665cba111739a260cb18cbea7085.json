@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT captured_at, capture_sha256 FROM ra_game_set_captures WHERE game_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "captured_at",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_game_set_captures",
+            "name": "captured_at"
+          }
+        }
+      },
+      {
+        "name": "capture_sha256",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_game_set_captures",
+            "name": "capture_sha256"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "c6c8b0f8751c6d6ceefe8ed0b6c47574e2c8665cba111739a260cb18cbea7085"
+}

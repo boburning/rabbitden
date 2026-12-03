@@ -38,10 +38,11 @@ pub use restore::{
 pub use store::{
     DesktopWatchRoot, LaunchModePreference, Library, PlayMode, PreparedAndroidRaCheck,
     RaAccountGameProgress, RaAccountProfile, RaCaptureImport, RaGameIndexImport, RaGameOwner,
-    RaGameOwnership, RaHashProbe, RaHashStatus, RaIdentification, RaIdentity, RaIdentityState,
-    RaListingMatch, RaObservation, RaOfficialAward, RaOfficialAwardKind, RaOwnerState,
-    RaPatchReference, RaRankTracking, RaSelectedGameProgress, RaSupportedFile,
-    RaSupportedFileImport, RaSupportedFileSource, RaSupportedFileSourceKind, RaSupportedFiles,
+    RaGameOwnership, RaGameSet, RaGameSets, RaHashProbe, RaHashStatus, RaIdentification,
+    RaIdentity, RaIdentityState, RaListingMatch, RaObservation, RaOfficialAward,
+    RaOfficialAwardKind, RaOwnerState, RaPatchReference, RaRankTracking, RaSelectedGameProgress,
+    RaSetKind, RaSupportedFile, RaSupportedFileImport, RaSupportedFileSource,
+    RaSupportedFileSourceKind, RaSupportedFiles,
 };
 pub use transfer::{
     PortableBinding, PortableCopy, PortableCopyPage, PortableLibrary, PortableRoot,
