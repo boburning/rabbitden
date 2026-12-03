@@ -13,7 +13,7 @@
   "lockfile": "Cargo.lock",
   "lockfile_sha256": "236578186d161ef5768d6821836e187bdf47197a712e15563899b403f7acb75e",
   "provisioning_steps": [
-    "Use npm run db:provision; the following verified steps are implemented in scripts/provision-sqlx-cli.mjs.",
+    "Use npm run db:provision; the following verified steps are implemented in scripts/provision-sqlx-cli.ts.",
     "Download source and verify sha256 against this record.",
     "Extract the published crate without editing its source.",
     "Replace its Cargo.lock with the sibling committed Cargo.lock.",
