@@ -346,6 +346,103 @@ fn workspace_backup_has_a_verified_receipt_and_keeps_existing_files() {
 }
 
 #[test]
+fn occupied_restore_review_compares_logical_inventory_without_replacing_it() {
+    let temp = TempDir::new().unwrap();
+    let source = temp.path().join("source");
+    let destination = temp.path().join("destination");
+    fs::create_dir(&destination).unwrap();
+    let run = |workspace: &std::path::Path, args: &[&str], expected| {
+        let output = Command::new(env!("CARGO_BIN_EXE_raden"))
+            .arg("--data-dir")
+            .arg(workspace)
+            .arg("--json")
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(expected), "{output:?}");
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    let folder = |name: &str, content: &[u8]| {
+        let path = temp.path().join(name);
+        fs::create_dir(&path).unwrap();
+        fs::write(path.join("source.bin"), content).unwrap();
+        path.to_str().unwrap().to_owned()
+    };
+    let original = folder("original", b"original bytes");
+    let shared = run(&source, &["scan", &original], 0);
+    let shared_id = shared["rootId"].as_str().unwrap();
+    let destination_path = destination.to_str().unwrap();
+    let seed = temp.path().join("seed.sqlite3");
+    let seed = seed.to_str().unwrap();
+    run(&source, &["backup-workspace", seed], 0);
+    let preview = run(&source, &["preview-restore", seed, destination_path], 0);
+    let fingerprint = preview["fingerprint"].as_str().unwrap();
+    run(
+        &source,
+        &[
+            "restore-workspace",
+            seed,
+            destination_path,
+            "--fingerprint",
+            fingerprint,
+        ],
+        0,
+    );
+    run(
+        &source,
+        &["scan", &folder("backup-only", b"unique backup")],
+        0,
+    );
+    let backup = temp.path().join("current.sqlite3");
+    let backup = backup.to_str().unwrap();
+    run(&source, &["backup-workspace", backup], 0);
+    run(
+        &destination,
+        &["rebind", shared_id, &folder("relocated", b"changed bytes")],
+        0,
+    );
+    run(
+        &destination,
+        &["scan", &folder("destination-only", b"unique destination")],
+        0,
+    );
+
+    let original_destination = run(&destination, &["library"], 0);
+    let destination_bytes = fs::read(destination.join("library.sqlite3")).unwrap();
+    let archive_bytes = fs::read(backup).unwrap();
+    let comparison = run(&source, &["preview-restore", backup, destination_path], 0);
+    assert_eq!(comparison["status"], "destination_in_use");
+    assert!(comparison["fingerprint"].is_null());
+    let counts = serde_json::json!({"onlyInBackup": 1, "onlyInDestination": 1, "changed": 1});
+    assert_eq!(comparison["inventoryComparison"]["roots"], counts);
+    assert_eq!(comparison["inventoryComparison"]["files"], counts);
+    assert_eq!(
+        fs::read(destination.join("library.sqlite3")).unwrap(),
+        destination_bytes
+    );
+    assert_eq!(fs::read(backup).unwrap(), archive_bytes);
+    assert_eq!(run(&destination, &["library"], 0), original_destination);
+
+    let unreadable_destination = temp.path().join("unreadable destination");
+    fs::create_dir(&unreadable_destination).unwrap();
+    let unreadable_database = unreadable_destination.join("library.sqlite3");
+    fs::write(&unreadable_database, b"not a workspace").unwrap();
+    let blocked = run(
+        &source,
+        &[
+            "preview-restore",
+            backup,
+            unreadable_destination.to_str().unwrap(),
+        ],
+        0,
+    );
+    assert_eq!(blocked["status"], "destination_in_use");
+    assert!(blocked["fingerprint"].is_null());
+    assert!(blocked["inventoryComparison"].is_null());
+    assert_eq!(fs::read(unreadable_database).unwrap(), b"not a workspace");
+}
+
+#[test]
 fn workspace_keep_both_restore_confirms_source_and_destination_before_publishing() {
     let temp = TempDir::new().unwrap();
     let source = temp.path().join("original workspace");

@@ -581,6 +581,38 @@ button {
   margin: 0;
   min-width: 0;
 }
+.recovery-comparison {
+  width: 100%;
+  max-width: 28rem;
+  margin-block: 16px 12px;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.recovery-comparison caption {
+  margin-bottom: 6px;
+  color: var(--text);
+  font-weight: 600;
+  text-align: start;
+}
+.recovery-comparison th,
+.recovery-comparison td {
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--line);
+  text-align: end;
+}
+.recovery-comparison th:first-child {
+  padding-inline-start: 0;
+  text-align: start;
+}
+.recovery-comparison thead th {
+  color: var(--muted);
+}
+.recovery-comparison tbody th {
+  font-weight: 400;
+}
+.recovery-comparison td {
+  font-variant-numeric: tabular-nums;
+}
 .scan-history > summary {
   width: fit-content;
   cursor: pointer;

@@ -25,6 +25,7 @@ const ready: WorkspaceRestorePlan = {
   destinationChannel: null,
   status: 'ready',
   fingerprint: 'synthetic-review',
+  inventoryComparison: null,
 };
 const complete: WorkspaceRestorePlan = { ...ready, status: 'restored', fingerprint: null };
 type RecoveryClient = NonNullable<ApplicationClient['recovery']>;
@@ -122,7 +123,18 @@ export const ReviewChanged: Story = {
 export const DestinationInUse: Story = {
   args: {
     client: fixture({
-      preview: async () => ({ ...ready, status: 'destination_in_use', fingerprint: null }),
+      preview: async (_archive, target) => ({
+        ...ready,
+        status: 'destination_in_use',
+        fingerprint: null,
+        inventoryComparison:
+          target.kind === 'channel' && target.channel === 'stable'
+            ? {
+                roots: { onlyInBackup: 0, onlyInDestination: 1, changed: 1 },
+                files: { onlyInBackup: 2, onlyInDestination: 3, changed: 4 },
+              }
+            : null,
+      }),
     }),
   },
   play: async ({ canvas, userEvent }) => {
@@ -132,10 +144,17 @@ export const DestinationInUse: Story = {
     await expect(
       await canvas.findByText('The destination already contains workspace files.'),
     ).toBeVisible();
+    await expect(canvas.getByRole('table', { name: 'Inventory differences' })).toBeVisible();
+    await expect(canvas.getByRole('rowheader', { name: 'Only in destination' })).toBeVisible();
+    await expect(canvas.getByRole('row', { name: 'Changed 1 4' })).toBeVisible();
     await expect(canvas.getByRole('button', { name: 'Restore workspace' })).toHaveAttribute(
       'aria-disabled',
       'true',
     );
+    await userEvent.selectOptions(canvas.getByRole('combobox', { name: 'Restore to' }), 'preview');
+    await expect(canvas.queryByRole('table', { name: 'Inventory differences' })).toBeNull();
+    await userEvent.click(canvas.getByRole('button', { name: 'Review restore' }));
+    await expect(await canvas.findByText(/Inventory comparison is unavailable/)).toBeVisible();
   },
 };
 

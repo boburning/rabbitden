@@ -1,6 +1,10 @@
 import { useId, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import type { WorkspaceRestorePlan, WorkspaceRestoreStatus } from '@rabbitden/contracts';
+import type {
+  WorkspaceInventoryComparison,
+  WorkspaceRestorePlan,
+  WorkspaceRestoreStatus,
+} from '@rabbitden/contracts';
 import { Button } from '@/components/ui/button';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { ScanHistory } from '../components/ScanHistory';
@@ -218,8 +222,8 @@ function RestoreWorkspace({ client }: { client: RecoveryClient }) {
 
 function RestoreDetails({ id, plan }: { id: string; plan: WorkspaceRestorePlan }) {
   return (
-    <div className="recovery-details" id={id}>
-      <dl>
+    <div className="recovery-details">
+      <dl id={id}>
         <dt>Backup created</dt>
         <dd>{formatDate(plan.backup.createdAt)}</dd>
         <dt>Destination</dt>
@@ -231,9 +235,46 @@ function RestoreDetails({ id, plan }: { id: string; plan: WorkspaceRestorePlan }
           {plural(plan.backup.files, 'file')} · {plural(plan.backup.roots, 'folder')}
         </dd>
       </dl>
+      {plan.inventoryComparison && <InventoryComparison comparison={plan.inventoryComparison} />}
+      {plan.status === 'destination_in_use' && (
+        <p>
+          {plan.inventoryComparison ? '' : 'Inventory comparison is unavailable. '}
+          Choose an unused destination to restore this backup.
+        </p>
+      )}
       {plan.status === 'restored' && (
         <p>Rescan or rebind the saved folders to confirm current access.</p>
       )}
     </div>
+  );
+}
+
+function InventoryComparison({ comparison }: { comparison: WorkspaceInventoryComparison }) {
+  const differences = [
+    ['Only in backup', 'onlyInBackup'],
+    ['Only in destination', 'onlyInDestination'],
+    ['Changed', 'changed'],
+  ] as const;
+
+  return (
+    <table className="recovery-comparison">
+      <caption>Inventory differences</caption>
+      <thead>
+        <tr>
+          <th scope="col">Difference</th>
+          <th scope="col">Folders</th>
+          <th scope="col">Files</th>
+        </tr>
+      </thead>
+      <tbody>
+        {differences.map(([label, field]) => (
+          <tr key={field}>
+            <th scope="row">{label}</th>
+            <td>{comparison.roots[field].toLocaleString()}</td>
+            <td>{comparison.files[field].toLocaleString()}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }

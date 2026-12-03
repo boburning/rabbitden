@@ -61,13 +61,16 @@ pub(crate) async fn preflight(path: &Path) -> Result<()> {
 async fn inspect_read_only(path: &Path) -> Result<()> {
     // Read the committed WAL as well as the main database and use one snapshot.
     let readonly = open_read_only(path).await?;
-    let result = inspect_workspace(&readonly, path).await;
+    let result = {
+        let mut read = readonly.begin().await?;
+        inspect_workspace(&mut read, path).await.map(|_| ())
+    };
     readonly.close().await;
     result
 }
 
-async fn inspect_workspace(pool: &SqlitePool, path: &Path) -> Result<()> {
-    let mut read = pool.begin().await?;
+/// Validate the workspace on the caller's read snapshot. Return whether its schema is current.
+pub(crate) async fn inspect_workspace(read: &mut SqliteConnection, path: &Path) -> Result<bool> {
     let application_id: i32 = sqlx::query_scalar("PRAGMA application_id")
         .fetch_one(&mut *read)
         .await?;
@@ -87,15 +90,15 @@ async fn inspect_workspace(pool: &SqlitePool, path: &Path) -> Result<()> {
     .fetch_one(&mut *read)
     .await?;
     if !has_receipts {
-        if schema_objects(&mut read, 1).await?.is_empty() {
-            return Ok(());
+        if schema_objects(read, 1).await?.is_empty() {
+            return Ok(false);
         }
         return Err(Error::InvalidWorkspaceSchema(
             "Migration records are missing",
         ));
     }
 
-    let (version, current) = applied_version(&mut read).await?;
+    let (version, current) = applied_version(read).await?;
     let template = SqlitePoolOptions::new()
         .max_connections(1)
         .connect_with(SqliteConnectOptions::new().in_memory(true))
@@ -103,7 +106,7 @@ async fn inspect_workspace(pool: &SqlitePool, path: &Path) -> Result<()> {
     MIGRATIONS.run_to(version, &template).await?;
     let expected = schema_objects(&mut *template.acquire().await?, i64::MAX).await?;
     template.close().await;
-    if schema_objects(&mut read, expected.len() as i64 + 1).await? != expected {
+    if schema_objects(read, expected.len() as i64 + 1).await? != expected {
         return Err(Error::InvalidWorkspaceSchema(
             "The tables and indexes differ from the recorded schema",
         ));
@@ -119,7 +122,7 @@ async fn inspect_workspace(pool: &SqlitePool, path: &Path) -> Result<()> {
             ));
         }
     }
-    Ok(())
+    Ok(current)
 }
 
 pub(crate) async fn applied_version(connection: &mut SqliteConnection) -> Result<(i64, bool)> {

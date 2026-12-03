@@ -17,6 +17,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod comparison;
+
 /// A separate local directory or the default storage of a deliberately chosen channel.
 #[derive(Clone, Copy)]
 pub enum WorkspaceRestoreTarget<'a> {
@@ -123,12 +125,18 @@ async fn plan(
     } else {
         None
     };
+    let inventory_comparison = if status == WorkspaceRestoreStatus::DestinationInUse {
+        comparison::occupied_inventory(staged.path(), &destination.database).await?
+    } else {
+        None
+    };
     Ok(WorkspaceRestorePlan {
         backup,
         database_path,
         destination_channel: destination.channel,
         status,
         fingerprint,
+        inventory_comparison,
     })
 }
 

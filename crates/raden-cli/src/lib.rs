@@ -519,6 +519,17 @@ fn restore_output(plan: &WorkspaceRestorePlan, json: bool) -> rabbitden_core::Re
             }
             WorkspaceRestoreStatus::Restored => println!("Restored this workspace."),
         }
+        if let Some(comparison) = &plan.inventory_comparison {
+            println!("Inventory differences");
+            for (label, counts) in [("Folders", &comparison.roots), ("Files", &comparison.files)] {
+                println!(
+                    "{label} · {} only in backup · {} only in destination · {} changed",
+                    counts.only_in_backup, counts.only_in_destination, counts.changed
+                );
+            }
+        } else if plan.status == WorkspaceRestoreStatus::DestinationInUse {
+            println!("Inventory comparison is unavailable for this destination.");
+        }
         if let Some(fingerprint) = &plan.fingerprint {
             println!("Restore fingerprint: {fingerprint}");
         }

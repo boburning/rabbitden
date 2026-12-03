@@ -327,6 +327,27 @@ pub struct WorkspaceRestorePlan {
     pub destination_channel: Option<crate::Channel>,
     pub status: WorkspaceRestoreStatus,
     pub fingerprint: Option<String>,
+    pub inventory_comparison: Option<WorkspaceInventoryComparison>,
+}
+
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceInventoryComparison {
+    pub roots: InventoryDifferenceCounts,
+    pub files: InventoryDifferenceCounts,
+}
+
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InventoryDifferenceCounts {
+    #[cfg_attr(feature = "bindings", specta(type = u32))]
+    pub only_in_backup: u64,
+    #[cfg_attr(feature = "bindings", specta(type = u32))]
+    pub only_in_destination: u64,
+    #[cfg_attr(feature = "bindings", specta(type = u32))]
+    pub changed: u64,
 }
 
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
