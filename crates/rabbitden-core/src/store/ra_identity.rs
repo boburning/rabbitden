@@ -1,11 +1,48 @@
 use super::ra_catalog::{self, RaListingMatch};
 use crate::{Error, Library, Result, jobs, scanner::read_verified_copy};
-use rabbitden_rcheevos::{MAX_INES_BYTES, NesHashError, VERSION, hash_ines};
+use rabbitden_rcheevos::{
+    CartridgeHashError, MAX_GAME_BOY_BYTES, MAX_INES_BYTES, VERSION, hash_game_boy, hash_ines,
+};
 use serde::Serialize;
 use sqlx::SqliteConnection;
 use std::path::Path;
 
+const GAME_BOY_SYSTEM_ID: u32 = 4;
 pub(super) const NES_SYSTEM_ID: u32 = 7;
+
+#[derive(Clone, Copy)]
+enum DesktopCartridge {
+    GameBoy,
+    Nes,
+}
+
+impl DesktopCartridge {
+    fn for_system(id: u32) -> Option<Self> {
+        match id {
+            GAME_BOY_SYSTEM_ID => Some(Self::GameBoy),
+            NES_SYSTEM_ID => Some(Self::Nes),
+            _ => None,
+        }
+    }
+
+    fn max_bytes(self) -> usize {
+        match self {
+            Self::GameBoy => MAX_GAME_BOY_BYTES,
+            Self::Nes => MAX_INES_BYTES,
+        }
+    }
+
+    fn hash(self, bytes: &[u8]) -> std::result::Result<String, CartridgeHashError> {
+        match self {
+            Self::GameBoy => hash_game_boy(bytes),
+            Self::Nes => hash_ines(bytes),
+        }
+    }
+}
+
+pub(super) fn supports_desktop_system(id: u32) -> bool {
+    DesktopCartridge::for_system(id).is_some()
+}
 
 /// An on-demand identification observation for a selected library copy.
 #[derive(Debug, Serialize)]
@@ -185,14 +222,14 @@ impl Library {
         let Some(source) = source else {
             return Ok((None, RaHashStatus::CopyUnavailable));
         };
-        if system_id != NES_SYSTEM_ID {
+        let Some(cartridge) = DesktopCartridge::for_system(system_id) else {
             return Ok((None, RaHashStatus::UnsupportedSystem));
-        }
+        };
         if source.availability != "present" {
             return Ok((None, RaHashStatus::CopyUnavailable));
         }
         tokio::task::spawn_blocking(move || {
-            let result = analyze_nes(&source)?;
+            let result = analyze_cartridge(&source, cartridge)?;
             Ok((Some(source), result))
         })
         .await?
@@ -258,7 +295,7 @@ pub(super) async fn interpret(
     let source = probe_source(read, copy_id).await?;
     let state = match source {
         None => RaIdentityState::CopyUnavailable,
-        Some(_) if system_id != NES_SYSTEM_ID => RaIdentityState::UnsupportedSystem,
+        Some(_) if !supports_desktop_system(system_id) => RaIdentityState::UnsupportedSystem,
         Some(source) if source.availability != "present" => RaIdentityState::CopyUnavailable,
         Some(source) => {
             match_ra_observation(read, system_id, &source.sha256, observation.as_ref()).await?
@@ -278,9 +315,6 @@ pub(super) async fn match_ra_observation(
     current_sha256: &str,
     observation: Option<&RaObservation>,
 ) -> Result<RaIdentityState> {
-    if system_id != NES_SYSTEM_ID {
-        return Ok(RaIdentityState::UnsupportedSystem);
-    }
     let Some(saved) = observation else {
         return Ok(RaIdentityState::Unobserved);
     };
@@ -300,10 +334,11 @@ pub(super) async fn match_ra_observation(
     })
 }
 
-fn analyze_nes(source: &ProbeSource) -> Result<RaHashStatus> {
+fn analyze_cartridge(source: &ProbeSource, cartridge: DesktopCartridge) -> Result<RaHashStatus> {
     let size = u64::try_from(source.size_bytes)
         .map_err(|_| Error::InvalidStoredValue("Negative library copy size".into()))?;
-    if size > MAX_INES_BYTES as u64 {
+    let max_bytes = cartridge.max_bytes();
+    if size > max_bytes as u64 {
         return Ok(RaHashStatus::UnsupportedFormat);
     }
     let Some(bytes) = read_verified_copy(
@@ -311,24 +346,31 @@ fn analyze_nes(source: &ProbeSource) -> Result<RaHashStatus> {
         Path::new(&source.relative_path),
         size,
         &source.sha256,
-        MAX_INES_BYTES,
+        max_bytes,
     )?
     else {
         return Ok(RaHashStatus::CopyChanged);
     };
-    Ok(hash_verified_nes(&bytes, &source.sha256))
+    Ok(verified_hash_status(cartridge.hash(&bytes), &source.sha256))
 }
 
 pub(super) fn hash_verified_nes(bytes: &[u8], file_sha256: &str) -> RaHashStatus {
-    match hash_ines(bytes) {
+    verified_hash_status(hash_ines(bytes), file_sha256)
+}
+
+fn verified_hash_status(
+    hash: std::result::Result<String, CartridgeHashError>,
+    file_sha256: &str,
+) -> RaHashStatus {
+    match hash {
         Ok(ra_hash) => RaHashStatus::Computed {
             ra_hash,
             file_sha256: file_sha256.into(),
             engine_version: VERSION,
         },
-        Err(NesHashError::UnsupportedFormat) => RaHashStatus::UnsupportedFormat,
-        Err(NesHashError::MalformedImage) => RaHashStatus::RejectedImage,
-        Err(NesHashError::EngineRejected) => RaHashStatus::EngineRejected,
+        Err(CartridgeHashError::UnsupportedFormat) => RaHashStatus::UnsupportedFormat,
+        Err(CartridgeHashError::MalformedImage) => RaHashStatus::RejectedImage,
+        Err(CartridgeHashError::EngineRejected) => RaHashStatus::EngineRejected,
     }
 }
 
@@ -361,7 +403,7 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        let old_result = analyze_nes(&old_source).unwrap();
+        let old_result = analyze_cartridge(&old_source, DesktopCartridge::Nes).unwrap();
         assert!(matches!(old_result, RaHashStatus::Computed { .. }));
 
         library

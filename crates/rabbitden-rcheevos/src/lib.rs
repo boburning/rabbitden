@@ -1,4 +1,4 @@
-//! Safe entry point for the pinned rcheevos NES ROM algorithm.
+//! Safe entry point for the pinned rcheevos cartridge algorithms.
 
 use std::ffi::c_int;
 
@@ -11,8 +11,11 @@ const CHR_BANK_BYTES: usize = 8 * 1024;
 pub const MAX_INES_BYTES: usize =
     HEADER_BYTES + TRAINER_BYTES + u8::MAX as usize * (PRG_BANK_BYTES + CHR_BANK_BYTES);
 
+const GAME_BOY_BASE_BYTES: usize = 32 * 1024;
+pub const MAX_GAME_BOY_BYTES: usize = GAME_BOY_BASE_BYTES << 8;
+
 #[derive(Debug, PartialEq, Eq)]
-pub enum NesHashError {
+pub enum CartridgeHashError {
     UnsupportedFormat,
     MalformedImage,
     EngineRejected,
@@ -21,46 +24,75 @@ pub enum NesHashError {
 #[allow(unsafe_code, reason = "One entry point into the pinned C hash library")]
 unsafe extern "C" {
     fn rabbitden_hash_nes(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
+    fn rabbitden_hash_game_boy(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
 }
 
 /// Calculate the official hash for a conventional iNES image.
 /// A hash alone does not establish a match in the RetroAchievements catalog.
-#[allow(
-    unsafe_code,
-    reason = "The validated slices stay live for the synchronous C call"
-)]
-pub fn hash_ines(image: &[u8]) -> Result<String, NesHashError> {
+pub fn hash_ines(image: &[u8]) -> Result<String, CartridgeHashError> {
     if !image.starts_with(b"NES\x1a") {
-        return Err(NesHashError::UnsupportedFormat);
+        return Err(CartridgeHashError::UnsupportedFormat);
     }
     let header = image
         .get(..HEADER_BYTES)
-        .ok_or(NesHashError::MalformedImage)?;
+        .ok_or(CartridgeHashError::MalformedImage)?;
     if header[7] & 0x0f != 0 {
         // NES 2.0 and nonstandard console types have different length rules.
-        return Err(NesHashError::UnsupportedFormat);
+        return Err(CartridgeHashError::UnsupportedFormat);
     }
     let trainer = usize::from(header[6] & 4 != 0) * TRAINER_BYTES;
     let prg = usize::from(header[4]) * PRG_BANK_BYTES;
     let chr = usize::from(header[5]) * CHR_BANK_BYTES;
     let expected = HEADER_BYTES + trainer + prg + chr;
     if prg == 0 || image.len() < expected {
-        return Err(NesHashError::MalformedImage);
+        return Err(CartridgeHashError::MalformedImage);
     }
     if image.len() > expected {
-        return Err(NesHashError::UnsupportedFormat);
+        return Err(CartridgeHashError::UnsupportedFormat);
     }
+    hash_cartridge(image, rabbitden_hash_nes)
+}
+
+/// Calculate the official hash for a Game Boy image with a conventional header and ROM size.
+pub fn hash_game_boy(image: &[u8]) -> Result<String, CartridgeHashError> {
+    let Some(header) = image.get(0x134..=0x14d) else {
+        return Err(CartridgeHashError::UnsupportedFormat);
+    };
+    let checksum = header[..25]
+        .iter()
+        .fold(0_u8, |sum, &byte| sum.wrapping_sub(byte).wrapping_sub(1));
+    if header[25] != checksum || matches!(image[0x143], 0x80 | 0xc0) || image[0x148] > 8 {
+        return Err(CartridgeHashError::UnsupportedFormat);
+    }
+    let expected = GAME_BOY_BASE_BYTES << image[0x148];
+    if image.len() < expected {
+        return Err(CartridgeHashError::MalformedImage);
+    }
+    if image.len() > expected {
+        return Err(CartridgeHashError::UnsupportedFormat);
+    }
+    hash_cartridge(image, rabbitden_hash_game_boy)
+}
+
+#[allow(
+    unsafe_code,
+    reason = "The validated slices stay live for the synchronous C call"
+)]
+fn hash_cartridge(
+    image: &[u8],
+    generate: unsafe extern "C" fn(*const u8, usize, *mut u8) -> c_int,
+) -> Result<String, CartridgeHashError> {
     let mut hash = [0_u8; 33];
-    // SAFETY: input is a complete nonempty iNES buffer. C writes at most 33
+    // SAFETY: input is a complete nonempty cartridge buffer. C writes at most 33
     // bytes and neither retains these pointers nor opens a pathname.
-    let result = unsafe { rabbitden_hash_nes(image.as_ptr(), image.len(), hash.as_mut_ptr()) };
+    let result = unsafe { generate(image.as_ptr(), image.len(), hash.as_mut_ptr()) };
     if result == 0
         || hash[32] != 0
         || !hash[..32]
             .iter()
             .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
     {
-        return Err(NesHashError::EngineRejected);
+        return Err(CartridgeHashError::EngineRejected);
     }
-    String::from_utf8(hash[..32].to_vec()).map_err(|_| NesHashError::EngineRejected)
+    String::from_utf8(hash[..32].to_vec()).map_err(|_| CartridgeHashError::EngineRejected)
 }

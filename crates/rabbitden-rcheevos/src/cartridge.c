@@ -1,0 +1,24 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#include "rc_hash.h"
+
+static int hash_rom(const uint8_t* bytes, size_t length, uint8_t hash[33], uint32_t console)
+{
+    rc_hash_iterator_t iterator;
+    int result;
+
+    rc_hash_initialize_iterator(&iterator, NULL, bytes, length);
+    result = rc_hash_generate((char*)hash, console, &iterator);
+    rc_hash_destroy_iterator(&iterator);
+    return result;
+}
+
+
+int rabbitden_hash_nes(const uint8_t* bytes, size_t length, uint8_t hash[33])
+{
+    return hash_rom(bytes, length, hash, RC_CONSOLE_NINTENDO);
+}
+
+int rabbitden_hash_game_boy(const uint8_t* bytes, size_t length, uint8_t hash[33])
+{
+    return hash_rom(bytes, length, hash, RC_CONSOLE_GAMEBOY);
+}

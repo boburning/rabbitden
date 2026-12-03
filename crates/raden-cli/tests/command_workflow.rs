@@ -2265,7 +2265,7 @@ fn probes_one_scanned_ines_copy_with_official_hashing_and_tracks_changed_bytes()
     );
     assert_ne!(first_probe["copyId"], variant["copyId"]);
     assert_eq!(
-        probe("fixture.bin", "4")["result"]["state"],
+        probe("fixture.bin", "6")["result"]["state"],
         "unsupported_system"
     );
     assert_eq!(
@@ -2288,6 +2288,86 @@ fn probes_one_scanned_ines_copy_with_official_hashing_and_tracks_changed_bytes()
     assert_eq!(probe("fixture.bin", "7")["result"]["state"], "copy_changed");
     assert_eq!(run(&["library"]), inventory);
     assert_eq!(fs::read(&first).unwrap(), image);
+}
+
+#[test]
+fn identifies_a_game_boy_copy_with_the_official_whole_image_hash() {
+    const RA_HASH: &str = "8145426a211b5f84e9ee23fe2daade70";
+    let temp = TempDir::new().unwrap();
+    let games = temp.path().join("games");
+    fs::create_dir(&games).unwrap();
+    let game = games.join("synthetic.bin");
+    let mut image = vec![0_u8; 32_768];
+    image[0x14d] = 0xe7;
+    image[32_767] = 0x37;
+    fs::write(&game, &image).unwrap();
+    fs::write(games.join("truncated.gb"), &image[..0x150]).unwrap();
+    // The header checksum remains valid after marking the image as CGB-only.
+    let mut color = image.clone();
+    color[0x143] = 0xc0;
+    color[0x14d] = 0x27;
+    fs::write(games.join("color.gb"), color).unwrap();
+
+    let run = |arguments: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_raden"))
+            .current_dir(temp.path())
+            .args(["--data-dir", "workspace", "--json"])
+            .args(arguments)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    run(&["scan", "games"]);
+    let inventory = run(&["library"]);
+    let entries = inventory["entries"].as_array().unwrap();
+    let copy_id = |name| {
+        entries
+            .iter()
+            .find(|entry| entry["fileName"] == name)
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+    };
+    for (name, expected) in [
+        ("truncated.gb", "rejected_image"),
+        ("color.gb", "unsupported_format"),
+    ] {
+        let rejected = run(&["identify-ra-copy", copy_id(name), "--system-id", "4"]);
+        assert_eq!(rejected["probe"]["result"]["state"], expected);
+        assert!(rejected["identity"].is_null());
+    }
+
+    let selected = copy_id("synthetic.bin");
+    let result = run(&["identify-ra-copy", selected, "--system-id", "4"]);
+    assert_eq!(result["probe"]["result"]["raHash"], RA_HASH);
+    assert_eq!(result["identity"]["state"], "unknown");
+
+    let capture_path = temp.path().join("hashes.json");
+    let mut capture = serde_json::json!({
+        "formatVersion": 1,
+        "systemId": 7,
+        "pageGameId": 100,
+        "sourceUrl": "https://retroachievements.org/game/100/hashes",
+        "title": "Synthetic listing",
+        "capturedAt": "2026-01-01T00:00:00Z",
+        "listedHashCount": 1,
+        "hashes": [{"md5": RA_HASH, "labels": ["synthetic"]}],
+    });
+    let lookup = ["ra-identity", selected, "--system-id", "4"];
+    fs::write(&capture_path, serde_json::to_vec(&capture).unwrap()).unwrap();
+    run(&["import-ra-capture", "hashes.json"]);
+    assert_eq!(run(&lookup)["state"], "unknown");
+
+    capture["systemId"] = 4.into();
+    fs::write(&capture_path, serde_json::to_vec(&capture).unwrap()).unwrap();
+    run(&["import-ra-capture", "hashes.json"]);
+    let matched = run(&lookup);
+    assert_eq!(matched["state"], "listed_compatible");
+    assert_eq!(matched["listing"]["pageGameId"], 100);
+    assert_eq!(matched["observation"], result["identity"]["observation"]);
+    assert_eq!(run(&["library"]), inventory);
+    assert_eq!(fs::read(game).unwrap(), image);
 }
 
 #[test]
