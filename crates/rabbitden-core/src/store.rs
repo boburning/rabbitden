@@ -131,20 +131,21 @@ impl Library {
             .to_str()
             .ok_or_else(|| Error::UnsupportedPath(root.clone()))?
             .to_owned();
-        let root_id = scanner::identity(&root_path);
         let started_at = now();
 
         // Acquire SQLite's writer lock before reading the filesystem. This also
         // serializes scans started by a second CLI/native process using this DB.
         // WAL keeps other readers on the last committed snapshot during scanning.
         let mut transaction = self.pool.begin().await?;
-        sqlx::query!(
-            "INSERT INTO library_roots (id, path, added_at) VALUES (?, ?, ?) ON CONFLICT(id) DO NOTHING",
-            root_id,
+        let root_id = sqlx::query_scalar!(
+            r#"INSERT INTO library_roots (id, path, added_at)
+               VALUES (lower(hex(randomblob(16))), ?, ?)
+               ON CONFLICT(path) DO UPDATE SET path = excluded.path
+               RETURNING id AS "id!: String""#,
             root_path,
             started_at,
         )
-        .execute(&mut *transaction)
+        .fetch_one(&mut *transaction)
         .await?;
         let scan_id = sqlx::query!(
             "INSERT INTO scan_history (root_id, completed_at, report_json) VALUES (?, ?, '{}')",
@@ -194,11 +195,9 @@ impl Library {
                 }
                 Some(_) => report.files_updated += 1,
             }
-            let id = scanner::identity(&format!("{root_id}\0{}", file.relative_path));
             let size_bytes = file.size_bytes as i64;
             sqlx::query!(
-                "INSERT INTO library_entries (id, root_id, path, relative_path, file_name, extension, size_bytes, sha256, compatibility, availability, first_seen_at, scanned_at, seen_in_scan) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'not_checked', 'present', ?, ?, ?) ON CONFLICT(root_id, relative_path) DO UPDATE SET path = excluded.path, file_name = excluded.file_name, extension = excluded.extension, size_bytes = excluded.size_bytes, sha256 = excluded.sha256, compatibility = 'not_checked', availability = 'present', scanned_at = excluded.scanned_at, seen_in_scan = excluded.seen_in_scan",
-                id,
+                "INSERT INTO library_entries (id, root_id, path, relative_path, file_name, extension, size_bytes, sha256, compatibility, availability, first_seen_at, scanned_at, seen_in_scan) VALUES (lower(hex(randomblob(16))), ?, ?, ?, ?, ?, ?, ?, 'not_checked', 'present', ?, ?, ?) ON CONFLICT(root_id, relative_path) DO UPDATE SET path = excluded.path, file_name = excluded.file_name, extension = excluded.extension, size_bytes = excluded.size_bytes, sha256 = excluded.sha256, compatibility = 'not_checked', availability = 'present', scanned_at = excluded.scanned_at, seen_in_scan = excluded.seen_in_scan",
                 root_id,
                 file.path,
                 file.relative_path,

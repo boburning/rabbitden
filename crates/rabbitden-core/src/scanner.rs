@@ -220,10 +220,6 @@ fn open_no_follow(path: &Path) -> io::Result<File> {
     Ok(file)
 }
 
-pub(crate) fn identity(value: &str) -> String {
-    hex::encode(Sha256::digest(value.as_bytes()))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

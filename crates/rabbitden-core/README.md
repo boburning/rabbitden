@@ -36,7 +36,7 @@ The second command verifies the checked-in contract without modifying it. Core e
 - Reject paths that cannot be represented faithfully as UTF-8. Issue display uses lossy text only for the error message; no lossy path becomes an inventory identity.
 - A file size above the JSON contract's exact integer range is an explicit issue. This is a numeric-transport representation boundary, not an arbitrary ROM-size cap.
 
-Root identity is SHA-256 of its canonical path string. Entry identity is SHA-256 of root identity plus a separator and relative path. The same path retains its entry identity when content changes. Identical files at two paths remain separate entries; overlapping selected roots also retain separate root membership.
+SQLite allocates a permanent identifier when a workspace first records a root or file entry. A root's canonical path and an entry's relative path locate the record during a scan. The identifiers stay the same across rescans and content changes. Identical files at two paths remain separate entries. Overlapping roots keep separate membership.
 
 ## Persistence and failure handling
 
