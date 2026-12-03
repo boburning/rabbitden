@@ -84,13 +84,13 @@ pub unsafe extern "system" fn Java_io_github_boburning_rabbitden_storagesmoke_St
     java_fingerprint(&env, result)
 }
 
-/// Probe the same selected document through a freshly opened provider descriptor.
+/// Save an approved check from a fresh provider descriptor.
 ///
 /// # Safety
 /// The JVM must supply valid arguments and keep the parcel descriptor open.
 #[allow(unsafe_code, reason = "JNI export and a borrowed Android descriptor")]
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_io_github_boburning_rabbitden_storagesmoke_StorageSmokeActivity_probeDocument(
+pub unsafe extern "system" fn Java_io_github_boburning_rabbitden_storagesmoke_StorageSmokeActivity_identifyDocument(
     mut env: JNIEnv<'_>,
     _activity: JObject<'_>,
     database_path: JString<'_>,
@@ -107,16 +107,15 @@ pub unsafe extern "system" fn Java_io_github_boburning_rabbitden_storagesmoke_St
         let descriptor = parcel_descriptor(&mut env, &parcel)?;
         // SAFETY: the Kotlin caller owns this parcel throughout the call.
         let file = unsafe { duplicate(descriptor) }?;
-        let probe = storage_runtime()?.block_on(async {
-            let library = Library::open(path).await.ok()?;
-            library
-                .probe_android_ra_hash(&root_id, &id, system_id, file)
-                .await
-                .ok()
-                .flatten()
-        })?;
+        let runtime = storage_runtime()?;
+        let library = runtime.block_on(Library::open(path)).ok()?;
+        let prepared = runtime
+            .block_on(library.prepare_android_ra_check(&root_id, &id, system_id, file))
+            .ok()
+            .flatten()?;
         env.call_method(&parcel, "checkError", "()V", &[]).ok()?;
-        let json = serde_json::to_string(&probe).ok()?;
+        let checked = runtime.block_on(prepared.complete()).ok()?;
+        let json = serde_json::to_string(&checked).ok()?;
         env.new_string(json).ok()
     })();
     result.map_or(ptr::null_mut(), JString::into_raw)

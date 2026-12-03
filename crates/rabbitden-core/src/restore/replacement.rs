@@ -33,6 +33,7 @@ const CONTENT_TABLES: &[&str] = &[
     "provider_document_observations",
     "portable_copy_anchors",
     "ra_copy_hash_observations",
+    "ra_provider_hash_observations",
     "ra_catalog_captures",
     "ra_catalog_hashes",
 ];

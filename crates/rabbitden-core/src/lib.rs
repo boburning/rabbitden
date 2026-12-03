@@ -32,8 +32,8 @@ pub use restore::{
     undo_workspace_replacement,
 };
 pub use store::{
-    DesktopWatchRoot, Library, RaCaptureImport, RaHashProbe, RaHashStatus, RaIdentification,
-    RaIdentity, RaIdentityState, RaListingMatch, RaObservation,
+    DesktopWatchRoot, Library, PreparedAndroidRaCheck, RaCaptureImport, RaHashProbe, RaHashStatus,
+    RaIdentification, RaIdentity, RaIdentityState, RaListingMatch, RaObservation,
 };
 pub use transfer::{
     PortableBinding, PortableCopy, PortableCopyPage, PortableLibrary, PortableRoot,

@@ -1,10 +1,13 @@
 use super::{
     provider_document_key,
-    ra_identity::{NES_SYSTEM_ID, hash_verified_nes, probe},
+    ra_identity::{NES_SYSTEM_ID, hash_verified_nes, match_ra_observation, probe, unmatched},
 };
-use crate::{Error, Library, RaHashProbe, RaHashStatus, Result};
+use crate::{
+    Error, Library, RaHashStatus, RaIdentification, RaIdentity, RaObservation, Result, jobs,
+};
 use rabbitden_rcheevos::MAX_INES_BYTES;
 use sha2::{Digest, Sha256};
+use sqlx::SqliteConnection;
 use std::io::Read;
 
 struct ProviderProbeSource {
@@ -23,58 +26,168 @@ impl ProviderProbeSource {
     }
 }
 
+/// A bounded document read awaiting the platform's final provider check.
+/// The prepared result belongs to the library that observed the document.
+pub struct PreparedAndroidRaCheck<'library> {
+    library: &'library Library,
+    root_id: String,
+    key: Vec<u8>,
+    system_id: u32,
+    source: ProviderProbeSource,
+    result: RaHashStatus,
+}
+
 impl Library {
-    /// Probe a previous Android document observation using a freshly opened reader.
-    /// The platform owns the retained grant, opens the selected document, and checks
-    /// any provider error before using the result. The core never reopens a URI.
-    /// A document without a saved byte observation has no probe result.
-    pub async fn probe_android_ra_hash(
+    /// Verify a freshly opened Android document against a saved provider observation.
+    /// The platform owns the retained grant and must check the provider for an error
+    /// after reading and before calling `complete`. The core never reopens a URI.
+    pub async fn prepare_android_ra_check(
         &self,
         root_id: &str,
         document_id: &[u16],
         system_id: u32,
         reader: impl Read + Send + 'static,
-    ) -> Result<Option<RaHashProbe>> {
+    ) -> Result<Option<PreparedAndroidRaCheck<'_>>> {
         let key = provider_document_key(document_id)?;
-        let Some(source) = self.provider_probe_source(root_id, &key).await? else {
+        let mut read = self.pool.acquire().await?;
+        let source = provider_probe_source(&mut read, root_id, &key).await?;
+        drop(read);
+        let Some(source) = source else {
             return Ok(None);
         };
-        if system_id != NES_SYSTEM_ID {
-            return Ok(Some(probe(
-                &source.copy_id,
-                system_id,
-                RaHashStatus::UnsupportedSystem,
-            )));
-        }
-        let (source, result) = tokio::task::spawn_blocking(move || {
-            let result = analyze_provider_nes(reader, &source);
-            (source, result)
-        })
-        .await?;
-        let current = self.provider_probe_source(root_id, &key).await?;
-        let result = if current.is_some_and(|current| source.matches(&current)) {
-            result?
+        let (source, result) = if system_id == NES_SYSTEM_ID {
+            tokio::task::spawn_blocking(move || {
+                let result = analyze_provider_nes(reader, &source)?;
+                Ok::<_, Error>((source, result))
+            })
+            .await??
         } else {
-            RaHashStatus::CopyChanged
+            (source, RaHashStatus::UnsupportedSystem)
         };
-        Ok(Some(probe(&source.copy_id, system_id, result)))
+        Ok(Some(PreparedAndroidRaCheck {
+            library: self,
+            root_id: root_id.into(),
+            key,
+            system_id,
+            source,
+            result,
+        }))
     }
 
-    async fn provider_probe_source(
+    /// Interpret the saved provider hash against the current workspace catalog.
+    /// This reads stored observations and does not require a live document grant.
+    pub async fn android_ra_identity(
         &self,
         root_id: &str,
-        key: &[u8],
-    ) -> Result<Option<ProviderProbeSource>> {
-        Ok(sqlx::query_as!(
-            ProviderProbeSource,
-            "SELECT p.copy_id, r.locator, p.size_bytes, p.sha256
-             FROM provider_document_observations p JOIN library_roots r ON r.id = p.root_id
-             WHERE p.root_id = ? AND p.document_id = ? AND r.storage_kind = 'android_document_tree'",
-            root_id, key,
-        )
-        .fetch_optional(&self.pool)
-        .await?)
+        document_id: &[u16],
+        system_id: u32,
+    ) -> Result<Option<RaIdentity>> {
+        let key = provider_document_key(document_id)?;
+        let mut read = self.pool.begin().await?;
+        let Some(source) = provider_probe_source(&mut read, root_id, &key).await? else {
+            return Ok(None);
+        };
+        let identity = interpret_provider(&mut read, &source, system_id).await?;
+        read.commit().await?;
+        Ok(Some(identity))
     }
+}
+
+impl PreparedAndroidRaCheck<'_> {
+    /// Publish a provider check only after the platform confirms its descriptor had no error.
+    pub async fn complete(self) -> Result<RaIdentification> {
+        let Self {
+            library,
+            root_id,
+            key,
+            system_id,
+            source,
+            result,
+        } = self;
+        let copy_id = &source.copy_id;
+        let mut transaction = if matches!(result, RaHashStatus::Computed { .. }) {
+            library.pool.begin_with("BEGIN IMMEDIATE").await?
+        } else {
+            library.pool.begin().await?
+        };
+        let current = provider_probe_source(&mut transaction, &root_id, &key).await?;
+        if !current.is_some_and(|current| source.matches(&current)) {
+            return Ok(unmatched(copy_id, system_id, RaHashStatus::CopyChanged));
+        }
+        let RaHashStatus::Computed {
+            ra_hash,
+            file_sha256,
+            engine_version,
+        } = &result
+        else {
+            return Ok(unmatched(copy_id, system_id, result));
+        };
+        let system = i64::from(system_id);
+        let observed_at = jobs::now();
+        sqlx::query!(
+            "INSERT INTO ra_provider_hash_observations
+             (copy_id, system_id, file_sha256, ra_hash, engine_version, observed_at)
+             VALUES (?, ?, ?, ?, ?, ?)
+             ON CONFLICT (copy_id, system_id) DO UPDATE SET
+               file_sha256 = excluded.file_sha256, ra_hash = excluded.ra_hash,
+               engine_version = excluded.engine_version, observed_at = excluded.observed_at",
+            copy_id,
+            system,
+            file_sha256,
+            ra_hash,
+            engine_version,
+            observed_at,
+        )
+        .execute(&mut *transaction)
+        .await?;
+        let identity = interpret_provider(&mut transaction, &source, system_id).await?;
+        transaction.commit().await?;
+        Ok(RaIdentification {
+            probe: probe(copy_id, system_id, result),
+            identity: Some(identity),
+        })
+    }
+}
+
+async fn provider_probe_source(
+    read: &mut SqliteConnection,
+    root_id: &str,
+    key: &[u8],
+) -> Result<Option<ProviderProbeSource>> {
+    Ok(sqlx::query_as!(
+        ProviderProbeSource,
+        "SELECT p.copy_id, r.locator, p.size_bytes, p.sha256
+         FROM provider_document_observations p JOIN library_roots r ON r.id = p.root_id
+         WHERE p.root_id = ? AND p.document_id = ? AND r.storage_kind = 'android_document_tree'",
+        root_id,
+        key,
+    )
+    .fetch_optional(read)
+    .await?)
+}
+
+async fn interpret_provider(
+    read: &mut SqliteConnection,
+    source: &ProviderProbeSource,
+    system_id: u32,
+) -> Result<RaIdentity> {
+    let system = i64::from(system_id);
+    let observation = sqlx::query_as!(
+        RaObservation,
+        "SELECT ra_hash, file_sha256, engine_version, observed_at
+         FROM ra_provider_hash_observations WHERE copy_id = ? AND system_id = ?",
+        source.copy_id,
+        system,
+    )
+    .fetch_optional(&mut *read)
+    .await?;
+    let state = match_ra_observation(read, system_id, &source.sha256, observation.as_ref()).await?;
+    Ok(RaIdentity {
+        copy_id: source.copy_id.clone(),
+        system_id,
+        observation,
+        state,
+    })
 }
 
 fn analyze_provider_nes(reader: impl Read, source: &ProviderProbeSource) -> Result<RaHashStatus> {
@@ -136,12 +249,12 @@ mod tests {
         let copy = record(&library, &root, &original).await;
 
         let before = library
-            .probe_android_ra_hash(&other_root, DOCUMENT_ID, NES_SYSTEM_ID, io::empty())
+            .prepare_android_ra_check(&other_root, DOCUMENT_ID, NES_SYSTEM_ID, io::empty())
             .await
             .unwrap();
         assert!(before.is_none());
-        let verified = library
-            .probe_android_ra_hash(
+        let prepared = library
+            .prepare_android_ra_check(
                 &root,
                 DOCUMENT_ID,
                 NES_SYSTEM_ID,
@@ -150,11 +263,25 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(verified.copy_id, copy);
+        let before_host_check = library
+            .android_ra_identity(&root, DOCUMENT_ID, NES_SYSTEM_ID)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            before_host_check.state,
+            crate::RaIdentityState::Unobserved
+        ));
+        let verified = prepared.complete().await.unwrap();
+        assert_eq!(verified.probe.copy_id, copy);
         assert!(
-            matches!(verified.result, RaHashStatus::Computed { ra_hash, .. }
+            matches!(verified.probe.result, RaHashStatus::Computed { ra_hash, .. }
             if ra_hash == "ce338fe6899778aacfc28414f2d9498b")
         );
+        assert!(matches!(
+            verified.identity.unwrap().state,
+            crate::RaIdentityState::Unknown
+        ));
 
         let mut changed = original.clone();
         changed[16] = 1;
@@ -162,12 +289,127 @@ mod tests {
         longer.push(1);
         for bytes in [changed, longer] {
             let changed = library
-                .probe_android_ra_hash(&root, DOCUMENT_ID, NES_SYSTEM_ID, Cursor::new(bytes))
+                .prepare_android_ra_check(&root, DOCUMENT_ID, NES_SYSTEM_ID, Cursor::new(bytes))
                 .await
                 .unwrap()
                 .unwrap();
-            assert!(matches!(changed.result, RaHashStatus::CopyChanged));
+            let changed = changed.complete().await.unwrap();
+            assert!(matches!(changed.probe.result, RaHashStatus::CopyChanged));
+            assert!(changed.identity.is_none());
         }
+    }
+
+    #[tokio::test]
+    async fn saved_provider_check_uses_revised_catalog_without_reading_document() {
+        let temp = tempfile::tempdir().unwrap();
+        let database = temp.path().join("workspace/library.sqlite3");
+        let library = Library::open(&database).await.unwrap();
+        let tree = DocumentTree::new("example.documents", &[0x31]).unwrap();
+        let root = library.register_android_tree(&tree).await.unwrap();
+        let original = image();
+        let copy = record(&library, &root, &original).await;
+        let prepared = library
+            .prepare_android_ra_check(
+                &root,
+                DOCUMENT_ID,
+                NES_SYSTEM_ID,
+                Cursor::new(original.clone()),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        let checked = prepared.complete().await.unwrap().identity.unwrap();
+        assert!(matches!(checked.state, crate::RaIdentityState::Unknown));
+        let observation = checked.observation.unwrap();
+        drop(library);
+
+        let library = Library::open(&database).await.unwrap();
+        let capture_path = temp.path().join("capture.json");
+        let mut capture = serde_json::json!({
+            "formatVersion": 1,
+            "systemId": 7,
+            "pageGameId": 101,
+            "sourceUrl": "https://retroachievements.org/game/101/hashes",
+            "title": "Synthetic provider catalog",
+            "capturedAt": "2026-01-01T00:00:00Z",
+            "listedHashCount": 1,
+            "hashes": [{ "md5": observation.ra_hash, "labels": [] }]
+        });
+        let save_capture = |capture: &serde_json::Value| {
+            std::fs::write(&capture_path, serde_json::to_vec(capture).unwrap()).unwrap();
+        };
+        save_capture(&capture);
+        library.import_ra_capture(&capture_path).await.unwrap();
+        let matched = library
+            .android_ra_identity(&root, DOCUMENT_ID, NES_SYSTEM_ID)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            matches!(matched.state, crate::RaIdentityState::ListedCompatible { listing } if listing.page_game_id == 101)
+        );
+        assert_eq!(matched.copy_id, copy);
+        assert_eq!(
+            matched.observation.unwrap().observed_at,
+            observation.observed_at
+        );
+
+        let archive = temp.path().join("android-workspace.sqlite3");
+        crate::LibraryLocation::Explicit(database)
+            .backup_workspace(&archive)
+            .await
+            .unwrap();
+        let restored_path = temp.path().join("restored");
+        std::fs::create_dir(&restored_path).unwrap();
+        let target = crate::WorkspaceRestoreTarget::Directory(&restored_path);
+        let plan = crate::preview_workspace_restore(&archive, target)
+            .await
+            .unwrap();
+        crate::restore_workspace_backup(&archive, target, plan.fingerprint.as_deref().unwrap())
+            .await
+            .unwrap();
+        let restored = Library::open(restored_path.join("library.sqlite3"))
+            .await
+            .unwrap();
+        let restored_identity = restored
+            .android_ra_identity(&root, DOCUMENT_ID, NES_SYSTEM_ID)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            matches!(restored_identity.state, crate::RaIdentityState::ListedCompatible { listing } if listing.page_game_id == 101)
+        );
+        assert_eq!(restored_identity.copy_id, copy);
+        assert_eq!(
+            restored_identity.observation.unwrap().observed_at,
+            observation.observed_at
+        );
+
+        capture["capturedAt"] = "2026-01-02T00:00:00Z".into();
+        capture["listedHashCount"] = 0.into();
+        capture["hashes"] = serde_json::json!([]);
+        save_capture(&capture);
+        library.import_ra_capture(&capture_path).await.unwrap();
+        let withdrawn = library
+            .android_ra_identity(&root, DOCUMENT_ID, NES_SYSTEM_ID)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(matches!(withdrawn.state, crate::RaIdentityState::Unknown));
+
+        let mut replacement = original;
+        replacement[16] = 1;
+        assert_eq!(record(&library, &root, &replacement).await, copy);
+        let stale = library
+            .android_ra_identity(&root, DOCUMENT_ID, NES_SYSTEM_ID)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(matches!(stale.state, crate::RaIdentityState::CopyChanged));
+        assert_eq!(
+            stale.observation.unwrap().observed_at,
+            observation.observed_at
+        );
     }
 
     struct DelayedReader {
@@ -207,11 +449,12 @@ mod tests {
             let library = library.clone();
             let root = root.clone();
             tokio::spawn(async move {
-                library
-                    .probe_android_ra_hash(&root, DOCUMENT_ID, NES_SYSTEM_ID, read)
+                let prepared = library
+                    .prepare_android_ra_check(&root, DOCUMENT_ID, NES_SYSTEM_ID, read)
                     .await
                     .unwrap()
-                    .unwrap()
+                    .unwrap();
+                prepared.complete().await.unwrap()
             })
         };
         started.await.unwrap();
@@ -219,9 +462,14 @@ mod tests {
         replacement[16] = 1;
         assert_eq!(record(&library, &root, &replacement).await, copy);
         proceed.send(()).unwrap();
-        assert!(matches!(
-            old_probe.await.unwrap().result,
-            RaHashStatus::CopyChanged
-        ));
+        let old_probe = old_probe.await.unwrap();
+        assert!(matches!(old_probe.probe.result, RaHashStatus::CopyChanged));
+        assert!(old_probe.identity.is_none());
+        let saved = library
+            .android_ra_identity(&root, DOCUMENT_ID, NES_SYSTEM_ID)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(saved.observation.is_none());
     }
 }

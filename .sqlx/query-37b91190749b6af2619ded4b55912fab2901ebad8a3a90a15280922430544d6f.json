@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT p.copy_id, r.locator, p.size_bytes, p.sha256\n             FROM provider_document_observations p JOIN library_roots r ON r.id = p.root_id\n             WHERE p.root_id = ? AND p.document_id = ? AND r.storage_kind = 'android_document_tree'",
+  "query": "SELECT p.copy_id, r.locator, p.size_bytes, p.sha256\n         FROM provider_document_observations p JOIN library_roots r ON r.id = p.root_id\n         WHERE p.root_id = ? AND p.document_id = ? AND r.storage_kind = 'android_document_tree'",
   "describe": {
     "columns": [
       {
@@ -58,5 +58,5 @@
       false
     ]
   },
-  "hash": "e2734fd97f270e1ea7b133f2d19df29dd0049e3cac754c637f9a82e8c6c8a586"
+  "hash": "37b91190749b6af2619ded4b55912fab2901ebad8a3a90a15280922430544d6f"
 }

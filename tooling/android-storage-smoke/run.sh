@@ -123,8 +123,8 @@ observed_identities() {
   if adb shell run-as "$fixture_package" test -f databases/storage-smoke.sqlite3-wal; then
     adb exec-out run-as "$fixture_package" cat databases/storage-smoke.sqlite3-wal > "$capture/registry.sqlite3-wal"
   fi
-  adb exec-out run-as "$fixture_package" cat files/ra-probe.json > "$capture/ra-probe.json"
-  python3 - "$capture/registry.sqlite3" "$fixture_size" "$fixture_digest" "$capture/ra-probe.json" "$fixture_ra_hash" <<'PY'
+  adb exec-out run-as "$fixture_package" cat files/ra-check.json > "$capture/ra-check.json"
+  python3 - "$capture/registry.sqlite3" "$fixture_size" "$fixture_digest" "$capture/ra-check.json" "$fixture_ra_hash" <<'PY'
 import json
 import re
 import sqlite3
@@ -137,6 +137,10 @@ with sqlite3.connect(sys.argv[1]) as store:
     ).fetchall()
     observations = store.execute(
         "SELECT root_id, document_id, copy_id, size_bytes, sha256 FROM provider_document_observations"
+    ).fetchall()
+    hashes = store.execute(
+        "SELECT copy_id, system_id, file_sha256, ra_hash, engine_version, observed_at "
+        "FROM ra_provider_hash_observations"
     ).fetchall()
 if len(rows) != 1 or not re.fullmatch(r"[a-f0-9]{32}", rows[0][0]):
     sys.exit("Expected one core-owned provider root ID")
@@ -154,15 +158,31 @@ if (root, document, size, digest) != (rows[0][0], expected_document.encode("utf-
     sys.exit("The observation differs from the selected provider document")
 if not re.fullmatch(r"[a-f0-9]{32}", copy) or copy == root:
     sys.exit("Expected an independent logical copy ID")
-probe = json.loads(Path(sys.argv[4]).read_bytes())
+check = json.loads(Path(sys.argv[4]).read_bytes())
 expected_result = {
     "state": "computed",
     "raHash": sys.argv[5],
     "fileSha256": digest,
     "engineVersion": "12.5.0",
 }
-if probe != {"copyId": copy, "systemId": 7, "result": expected_result}:
-    sys.exit("Saved smoke probe did not match the selected copy and independent iNES hash")
+expected_probe = {"copyId": copy, "systemId": 7, "result": expected_result}
+if not isinstance(check, dict) or check.get("probe") != expected_probe:
+    sys.exit("Smoke check did not match the selected copy and independent iNES hash")
+if len(hashes) != 1 or hashes[0][:5] != (copy, 7, digest, sys.argv[5], "12.5.0"):
+    sys.exit("The workspace did not retain the checked provider hash")
+expected_identity = {
+    "state": "unknown",
+    "copyId": copy,
+    "systemId": 7,
+    "observation": {
+        "raHash": sys.argv[5],
+        "fileSha256": digest,
+        "engineVersion": "12.5.0",
+        "observedAt": hashes[0][5],
+    },
+}
+if check.get("identity") != expected_identity:
+    sys.exit("The Android check did not interpret the persisted hash against its local catalog")
 print(root, copy)
 PY
 }
@@ -233,7 +253,7 @@ tap 'Allow'
 find_control "$fixture_status"
 stop
 registered_observation=$(observed_identities)
-adb shell run-as "$fixture_package" rm files/ra-probe.json
+adb shell run-as "$fixture_package" rm files/ra-check.json
 start
 find_control "$fixture_status"
 stop
@@ -313,11 +333,11 @@ tap 'Release access'
 find_control 'Retained read access unavailable'
 stop
 test "$(observed_identities)" = "$registered_observation"
-adb shell run-as "$fixture_package" rm files/ra-probe.json
+adb shell run-as "$fixture_package" rm files/ra-check.json
 start
 find_control 'Retained read access unavailable'
-if adb shell run-as "$fixture_package" test -e files/ra-probe.json; then
-  echo 'A revoked grant must not produce a new probe' >&2
+if adb shell run-as "$fixture_package" test -e files/ra-check.json; then
+  echo 'A revoked grant must not produce a new check' >&2
   exit 1
 fi
 tap 'Choose folder'
