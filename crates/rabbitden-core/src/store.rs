@@ -24,12 +24,25 @@ use tokio::sync::broadcast;
 
 mod ra_catalog;
 mod ra_identity;
+mod ra_provider;
 mod watch_root;
 pub use ra_catalog::{RaCaptureImport, RaListingMatch};
 pub use ra_identity::{
     RaHashProbe, RaHashStatus, RaIdentification, RaIdentity, RaIdentityState, RaObservation,
 };
 pub use watch_root::DesktopWatchRoot;
+
+fn provider_document_key(document_id: &[u16]) -> Result<Vec<u8>> {
+    if document_id.is_empty() {
+        return Err(Error::InvalidStoredValue(
+            "Provider document ID is empty".into(),
+        ));
+    }
+    Ok(document_id
+        .iter()
+        .flat_map(|unit| unit.to_le_bytes())
+        .collect())
+}
 
 /// One local inventory. Clones share a database pool.
 #[derive(Clone)]
@@ -122,15 +135,7 @@ impl Library {
         document_id: &[u16],
         fingerprint: &LocalFingerprint,
     ) -> Result<String> {
-        if document_id.is_empty() {
-            return Err(Error::InvalidStoredValue(
-                "Provider document ID is empty".into(),
-            ));
-        }
-        let document_id: Vec<_> = document_id
-            .iter()
-            .flat_map(|unit| unit.to_le_bytes())
-            .collect();
+        let document_id = provider_document_key(document_id)?;
         let size = i64::try_from(fingerprint.size_bytes).map_err(|_| {
             Error::InvalidStoredValue("Provider document size exceeds SQLite range".into())
         })?;

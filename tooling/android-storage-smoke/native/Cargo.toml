@@ -12,6 +12,7 @@ crate-type = ["cdylib"]
 [target.'cfg(unix)'.dependencies]
 jni = "=0.21.1"
 rabbitden-core = { path = "../../../crates/rabbitden-core" }
+serde_json.workspace = true
 tokio = { workspace = true, features = ["time"] }
 
 [lints.rust]

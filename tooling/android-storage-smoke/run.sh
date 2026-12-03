@@ -71,9 +71,18 @@ print("Packaged Rust library has 16 KB ELF alignment")
 '
 adb install smoke.apk
 adb shell mkdir -p "$fixture_directory/Reviewed" "$output_directory"
-python3 -c 'from pathlib import Path; Path("fixture.txt").write_bytes(bytes(range(256)) * 768)'
+python3 - <<'PY'
+from pathlib import Path
+
+program = bytes(range(256)) * 768
+header = bytearray(16)
+header[:4] = b"NES\x1a"
+header[4] = len(program) // 16384
+Path("fixture.txt").write_bytes(header + program)
+PY
 fixture_digest=$(sha256sum fixture.txt | cut -d' ' -f1)
 fixture_size=$(wc -c < fixture.txt)
+fixture_ra_hash=$(tail -c +17 fixture.txt | md5sum | cut -d' ' -f1)
 fixture_fingerprint="$fixture_size $fixture_digest"
 fixture_status="Read through Rust: $fixture_fingerprint"
 adb push fixture.txt "$fixture_document"
@@ -114,11 +123,13 @@ observed_identities() {
   if adb shell run-as "$fixture_package" test -f databases/storage-smoke.sqlite3-wal; then
     adb exec-out run-as "$fixture_package" cat databases/storage-smoke.sqlite3-wal > "$capture/registry.sqlite3-wal"
   fi
-  python3 - "$capture/registry.sqlite3" "$fixture_size" "$fixture_digest" <<'PY'
+  adb exec-out run-as "$fixture_package" cat files/ra-probe.json > "$capture/ra-probe.json"
+  python3 - "$capture/registry.sqlite3" "$fixture_size" "$fixture_digest" "$capture/ra-probe.json" "$fixture_ra_hash" <<'PY'
 import json
 import re
 import sqlite3
 import sys
+from pathlib import Path
 
 with sqlite3.connect(sys.argv[1]) as store:
     rows = store.execute(
@@ -143,6 +154,15 @@ if (root, document, size, digest) != (rows[0][0], expected_document.encode("utf-
     sys.exit("The observation differs from the selected provider document")
 if not re.fullmatch(r"[a-f0-9]{32}", copy) or copy == root:
     sys.exit("Expected an independent logical copy ID")
+probe = json.loads(Path(sys.argv[4]).read_bytes())
+expected_result = {
+    "state": "computed",
+    "raHash": sys.argv[5],
+    "fileSha256": digest,
+    "engineVersion": "12.5.0",
+}
+if probe != {"copyId": copy, "systemId": 7, "result": expected_result}:
+    sys.exit("Saved smoke probe did not match the selected copy and independent iNES hash")
 print(root, copy)
 PY
 }
@@ -213,9 +233,14 @@ tap 'Allow'
 find_control "$fixture_status"
 stop
 registered_observation=$(observed_identities)
+adb shell run-as "$fixture_package" rm files/ra-probe.json
 start
 find_control "$fixture_status"
-echo 'Rust resolved the nested provider document before and after Android process restart'
+stop
+test "$(observed_identities)" = "$registered_observation"
+start
+find_control "$fixture_status"
+echo 'Rust verified the official NES hash of the nested provider document before and after process restart'
 
 tap 'Save a copy'
 find_control 'Use this folder'
@@ -288,8 +313,13 @@ tap 'Release access'
 find_control 'Retained read access unavailable'
 stop
 test "$(observed_identities)" = "$registered_observation"
+adb shell run-as "$fixture_package" rm files/ra-probe.json
 start
 find_control 'Retained read access unavailable'
+if adb shell run-as "$fixture_package" test -e files/ra-probe.json; then
+  echo 'A revoked grant must not produce a new probe' >&2
+  exit 1
+fi
 tap 'Choose folder'
 tap 'Use this folder'
 tap 'Allow'

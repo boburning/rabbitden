@@ -225,7 +225,7 @@ async fn probe_source(read: &mut SqliteConnection, copy_id: &str) -> Result<Opti
     .await?)
 }
 
-fn probe(copy_id: &str, system_id: u32, result: RaHashStatus) -> RaHashProbe {
+pub(super) fn probe(copy_id: &str, system_id: u32, result: RaHashStatus) -> RaHashProbe {
     RaHashProbe {
         copy_id: copy_id.into(),
         system_id,
@@ -301,16 +301,20 @@ fn analyze_nes(source: &ProbeSource) -> Result<RaHashStatus> {
     else {
         return Ok(RaHashStatus::CopyChanged);
     };
-    Ok(match hash_ines(&bytes) {
+    Ok(hash_verified_nes(&bytes, &source.sha256))
+}
+
+pub(super) fn hash_verified_nes(bytes: &[u8], file_sha256: &str) -> RaHashStatus {
+    match hash_ines(bytes) {
         Ok(ra_hash) => RaHashStatus::Computed {
             ra_hash,
-            file_sha256: source.sha256.clone(),
+            file_sha256: file_sha256.into(),
             engine_version: VERSION,
         },
         Err(NesHashError::UnsupportedFormat) => RaHashStatus::UnsupportedFormat,
         Err(NesHashError::MalformedImage) => RaHashStatus::RejectedImage,
         Err(NesHashError::EngineRejected) => RaHashStatus::EngineRejected,
-    })
+    }
 }
 
 #[cfg(test)]
