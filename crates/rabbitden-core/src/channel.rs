@@ -130,16 +130,34 @@ fn reject_shared_path(
     path: &Path,
     protected: impl IntoIterator<Item = impl AsRef<Path>>,
 ) -> Result<()> {
+    let Some(selected) = existing_storage_identity(path)? else {
+        return Ok(());
+    };
     for other in protected {
-        match same_file::is_same_file(path, other) {
-            Ok(true) => return Err(link_error(path)),
-            Ok(false) => (),
-            // A destination may not exist yet. SQLite can also remove sidecars.
-            Err(source) if path_missing(&source) => (),
-            Err(source) => return Err(path_error(path, source)),
+        if existing_storage_identity(other.as_ref())?.as_ref() == Some(&selected) {
+            return Err(link_error(path));
         }
     }
     Ok(())
+}
+
+fn existing_storage_identity(path: &Path) -> Result<Option<same_file::Handle>> {
+    let read = || -> io::Result<_> {
+        let resolved = fs::canonicalize(path)?;
+        let metadata = resolved.metadata()?;
+        if !(metadata.is_file() || metadata.is_dir()) {
+            return Ok(None);
+        }
+        // Do not block on a special file substituted after the metadata read.
+        let file = open_no_follow(&resolved)?;
+        same_file::Handle::from_file(file).map(Some)
+    };
+    match read() {
+        Ok(handle) => Ok(handle),
+        // A destination may not exist yet. SQLite can also remove sidecars.
+        Err(source) if path_missing(&source) => Ok(None),
+        Err(source) => Err(path_error(path, source)),
+    }
 }
 
 #[derive(Debug)]

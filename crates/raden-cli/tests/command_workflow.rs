@@ -296,6 +296,56 @@ fn workspace_keep_both_restore_confirms_source_and_destination_before_publishing
 
 #[cfg(target_os = "linux")]
 #[test]
+fn special_files_in_the_other_channel_do_not_block_startup() {
+    use std::time::{Duration, Instant};
+
+    let temp = TempDir::new().unwrap();
+    let preview = temp
+        .path()
+        .join("io.github.boburning.rabbitden.preview/data");
+    let command = || {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_raden"));
+        command
+            .env("XDG_DATA_HOME", temp.path())
+            .env("XDG_CONFIG_HOME", temp.path().join("config"))
+            .env("XDG_CACHE_HOME", temp.path().join("cache"))
+            .args(["--channel", "stable", "--json", "library"])
+            .stdout(Stdio::null());
+        command
+    };
+    assert!(command().status().unwrap().success());
+    fs::create_dir_all(&preview).unwrap();
+    for path in [preview.join("library.sqlite3-wal"), preview.clone()] {
+        assert!(
+            Command::new("mkfifo")
+                .arg(&path)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let mut reader = command().spawn().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            if let Some(status) = reader.try_wait().unwrap() {
+                assert!(status.success(), "{path:?}: {status}");
+                break;
+            }
+            if Instant::now() >= deadline {
+                reader.kill().unwrap();
+                reader.wait().unwrap();
+                panic!("Stable startup blocked on {path:?}");
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        fs::remove_file(&path).unwrap();
+        if path != preview {
+            fs::remove_dir(&preview).unwrap();
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn reviewed_workspace_adoption_keeps_channel_and_bootstrap_sources_separate() {
     let temp = TempDir::new().unwrap();
     let data = temp.path().join("data");
