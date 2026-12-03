@@ -232,16 +232,19 @@ fn scan_file(
             ),
         ));
     }
-    let fingerprint =
-        fingerprint_reader(&mut file, || progress.check()).map_err(|error| match error {
+    let fingerprint = fingerprint_reader(&mut file, Some(opened.len()), || progress.check())
+        .map_err(|error| match error {
             FingerprintError::Cancelled(error) => (ScanIssueCode::ScanCancelled, error),
             FingerprintError::Io(error) => (ScanIssueCode::FileUnreadable, error),
+            error @ FingerprintError::LengthChanged { .. } => (
+                ScanIssueCode::FileChanged,
+                io::Error::new(io::ErrorKind::InvalidData, error),
+            ),
         })?;
     verify_unchanged(
         || open_at_current_path(root_directory, relative),
         &file,
         &opened,
-        fingerprint.size_bytes,
     )?;
     Ok(ScannedFile {
         path: path_string,
@@ -286,7 +289,6 @@ fn verify_unchanged(
     reopen: impl FnOnce() -> io::Result<fs::File>,
     file: &fs::File,
     opened: &fs::Metadata,
-    read_bytes: u64,
 ) -> Result<(), (ScanIssueCode, io::Error)> {
     let after = file
         .metadata()
@@ -296,7 +298,6 @@ fn verify_unchanged(
         .metadata()
         .map_err(|e| (ScanIssueCode::FileChanged, e))?;
     if !current_metadata.is_file()
-        || read_bytes != opened.len()
         || opened.len() != after.len()
         || after.len() != current_metadata.len()
         || opened.modified().ok() != after.modified().ok()
@@ -411,7 +412,7 @@ mod tests {
         .unwrap();
         assert_eq!(files.len(), 1);
         assert_eq!(files[0].relative_path, "original.bin");
-        let expected = fingerprint_reader(b"original".as_slice(), || Ok(())).unwrap();
+        let expected = fingerprint_reader(b"original".as_slice(), None, || Ok(())).unwrap();
         assert_eq!(files[0].sha256, expected.sha256);
         assert_eq!(
             fs::read(moved.join("library/original.bin")).unwrap(),
@@ -443,8 +444,8 @@ mod tests {
         let mut file = reopen().unwrap();
         let opened = file.metadata().unwrap();
         let mut bytes = Vec::new();
-        let read_bytes = file.read_to_end(&mut bytes).unwrap() as u64;
-        verify_unchanged(reopen, &file, &opened, read_bytes).unwrap();
+        file.read_to_end(&mut bytes).unwrap();
+        verify_unchanged(reopen, &file, &opened).unwrap();
 
         let retained = temp.path().join("original.bin");
         fs::rename(&path, &retained).unwrap();
@@ -459,9 +460,7 @@ mod tests {
         assert_eq!(opened.len(), replacement.len());
         assert_eq!(opened.modified().unwrap(), replacement.modified().unwrap());
         assert_eq!(
-            verify_unchanged(reopen, &file, &opened, read_bytes)
-                .unwrap_err()
-                .0,
+            verify_unchanged(reopen, &file, &opened).unwrap_err().0,
             ScanIssueCode::FileChanged
         );
         assert_eq!(bytes, b"abc");
@@ -487,7 +486,6 @@ mod tests {
                 || open_at_current_path(&directory, Path::new(name)),
                 &file,
                 &opened,
-                opened.len()
             )
             .unwrap_err()
             .0,
@@ -523,7 +521,6 @@ mod tests {
                 || open_at_current_path(&root.directory, relative),
                 &file,
                 &opened,
-                opened.len()
             )
             .unwrap_err()
             .0,

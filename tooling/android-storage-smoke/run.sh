@@ -178,6 +178,22 @@ find_control 'Copy picker canceled'
 list_output > canceled-copy
 cmp before-copy canceled-copy
 
+# A changed synthetic input must fail before the provider creates a document.
+tap 'Save a copy'
+find_control 'Use this folder'
+cp fixture.txt oversized.txt
+printf x >> oversized.txt
+adb push oversized.txt "$fixture_directory/fixture.txt"
+tap 'Use this folder'
+tap 'Allow'
+find_control 'Copy could not be verified. Check the destination.'
+list_output > changed-source-copy
+cmp before-copy changed-source-copy
+adb push fixture.txt "$fixture_directory/fixture.txt"
+restart
+find_control "$fixture_status"
+echo 'Android refused to create output when the fixture exceeded its reviewed size'
+
 tap 'Save a copy'
 find_control 'Use this folder'
 copy_picker_pid=$(adb shell pidof "$fixture_package")
