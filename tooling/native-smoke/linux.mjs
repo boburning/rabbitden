@@ -136,11 +136,41 @@ async function startOwnedSession(driver) {
 let driver;
 let stopped;
 let session;
+let cleanup;
+let interrupted = false;
+
+function cleanUp() {
+  cleanup ??= (async () => {
+    if (driver?.pid) {
+      try {
+        process.kill(-driver.pid, 'SIGTERM');
+      } catch (error) {
+        if (error.code !== 'ESRCH') throw error;
+      }
+    }
+    await stopped;
+    await rm(scratch, { recursive: true, force: true });
+  })();
+  return cleanup;
+}
+
+for (const [signal, exitCode] of [['SIGINT', 130], ['SIGTERM', 143]]) {
+  process.once(signal, async () => {
+    interrupted = true;
+    try {
+      await cleanUp();
+    } finally {
+      process.exit(exitCode);
+    }
+  });
+}
+
 try {
   await mkdir(folder);
   await writeFile(source, bytes);
   await mkdir(data);
   await writeFile(blockedDirectory, 'Block application data directory creation');
+  if (interrupted) throw new Error('Native smoke test interrupted');
   driver = spawn('tauri-driver', ['--port', String(port), '--native-port', String(port + 1)], {
     cwd: scratch,
     detached: true,
@@ -205,14 +235,6 @@ try {
   try {
     await session?.deleteSession();
   } finally {
-    if (driver?.pid) {
-      try {
-        process.kill(-driver.pid, 'SIGTERM');
-      } catch (error) {
-        if (error.code !== 'ESRCH') throw error;
-      }
-    }
-    await stopped;
-    await rm(scratch, { recursive: true, force: true });
+    await cleanUp();
   }
 }
