@@ -204,6 +204,24 @@ The input limit is 256 KiB and 1,024 hash rows per listing. An exact re-import k
 
 A hash on one imported page returns `listed_compatible` with the page ID and the hash's labels. Several matching pages return `multiple_listings`. No matching imported row returns `unknown`. A page can include bonus and other subset hashes. Exact game and set ownership require additional source data. A capture correction changes the derived result on the next lookup while retaining the local observation and inventory. Full workspace backups retain both kinds of data. Portable library exports omit them. Live and bulk import, owning game and set IDs, and the production Android interface remain in [#11](https://github.com/boburning/rabbitden/issues/11). [RetroAchievements Hash Labels](https://docs.retroachievements.org/guidelines/content/hash-labels.html)
 
+#### Prepare a selected batch
+
+Use `raden prepare-ra-batch <request.json> --json` to prepare up to 32 selected cartridges in order. The request is a JSON array up to 64 KiB. Give each item a scanned `copyId`, a `systemId`, the selected listing's `pageGameId` and an unused `output` path. Add `bpsPatch` for a local BPS file or a ZIP, 7z or gzip patch archive. Relative paths resolve from the shell's working directory.
+
+```json
+[
+  {
+    "copyId": "0123456789abcdef0123456789abcdef",
+    "systemId": 7,
+    "pageGameId": 100,
+    "output": "prepared/game.nes",
+    "bpsPatch": "patches/translation.zip"
+  }
+]
+```
+
+The batch uses the same raw and archive verification and no-overwrite publication as `prepare-ra-copy`. It returns one outcome per item, including the individual receipt for each published copy. A failed item leaves earlier outputs in place and later items continue. The command exits nonzero if any item was refused, failed or could not confirm the directory sync. Batch requests select local work. Downloaded catalog patches still use the single-copy command. Batch history and restart recovery remain [#14](https://github.com/boburning/rabbitden/issues/14) work.
+
 #### Check a cartridge in RetroArch on Linux
 
 Run `raden probe-retroarch <copy-id> --page-game-id <id> --executable <path-to-retroarch> --core <path-to-fceumm_libretro.so>` with an installed RetroArch and FCEUmm you trust. The command checks the scanned NES/Famicom file against the selected Supported Game Hashes listing. It accepts raw iNES, ZIP, 7z and gzip through the same preparation path as `prepare-ra-copy`. It stages a separate cartridge and gives RetroArch up to 15 seconds to run a four-frame headless check.

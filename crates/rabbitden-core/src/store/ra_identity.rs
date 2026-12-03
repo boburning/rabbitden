@@ -1,8 +1,13 @@
 mod archive;
+mod batch;
 mod preparation;
 
 #[cfg(feature = "ra-web-api")]
 pub(super) use archive::contains_bps_archive;
+pub use batch::{
+    RaPreparationBatch, RaPreparationBatchItem, RaPreparationBatchOutcome,
+    RaPreparationBatchRequest,
+};
 #[cfg(feature = "ra-web-api")]
 pub use preparation::RaPreparedPatchCatalog;
 pub use preparation::{RaPreparation, RaPreparedCopy, RaPreparedPatch};
