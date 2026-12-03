@@ -1,4 +1,4 @@
-use super::{path_text, retained_identity};
+use super::path_text;
 use crate::{
     Error, InventoryDifferenceCounts, Result, WorkspaceInventoryComparison,
     schema::{inspect_workspace, open_read_only},
@@ -28,16 +28,35 @@ async fn compare(
     {
         return Ok(None);
     }
-    let identity = retained_identity(destination)?;
+    let identity = workspace_file_identity(destination)?;
     let pool = open_read_only(destination).await?;
     let result = query_inventory(backup, destination, &pool).await;
     // Close the attached backup before its temporary file is removed.
     pool.close().await;
-    if retained_identity(destination).is_ok_and(|current| current == identity) {
+    if workspace_file_identity(destination).is_ok_and(|current| current == identity) {
         result
     } else {
         Err(Error::WorkspaceRestoreChanged)
     }
+}
+
+#[cfg(unix)]
+fn workspace_file_identity(path: &Path) -> Result<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+
+    // Closing a separately opened descriptor would release this process's
+    // POSIX locks on an occupied SQLite database, including a live app pool.
+    let metadata =
+        fs::symlink_metadata(path).map_err(|error| crate::backup::file_error(path, error))?;
+    if !metadata.is_file() {
+        return Err(Error::WorkspaceRestoreChanged);
+    }
+    Ok((metadata.dev(), metadata.ino()))
+}
+
+#[cfg(windows)]
+fn workspace_file_identity(path: &Path) -> Result<same_file::Handle> {
+    super::retained_identity(path)
 }
 
 async fn query_inventory(

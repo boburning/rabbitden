@@ -434,13 +434,39 @@ try {
   const captureDirectory = process.env.RABBITDEN_NATIVE_RESTORE_CAPTURES;
   if (captureDirectory) {
     await mkdir(captureDirectory, { recursive: true });
-    await comparison.scrollIntoView({ block: 'center' });
-    await activeSession.saveScreenshot(join(captureDirectory, 'occupied-restore-desktop.png'));
+    const captureComparison = async (name: string) => {
+      await activeSession.execute(() => {
+        document.querySelector('table.recovery-comparison')?.scrollIntoView({ block: 'center' });
+      });
+      await activeSession.waitUntil(() =>
+        activeSession.execute(() => {
+          const bounds = document
+            .querySelector('table.recovery-comparison')
+            ?.getBoundingClientRect();
+          return Boolean(bounds && bounds.top >= 0 && bounds.bottom <= window.innerHeight);
+        }),
+      );
+      await activeSession.saveScreenshot(join(captureDirectory, name));
+    };
+    await captureComparison('occupied-restore-desktop.png');
     await activeSession.setWindowSize(620, 540);
-    await comparison.scrollIntoView({ block: 'center' });
-    await activeSession.saveScreenshot(join(captureDirectory, 'occupied-restore-compact.png'));
+    await captureComparison('occupied-restore-compact.png');
   }
   console.log('Occupied restore showed inventory differences and left the destination unchanged');
+  await activeSession.$('.recovery-field select').selectByAttribute('value', channel);
+  await activeSession.$('button=Review restore').click();
+  await comparison.waitForDisplayed();
+  const liveChannelCounts = await comparison.$$('tbody td');
+  assert.deepEqual(await liveChannelCounts.map((cell) => cell.getText()), [
+    '0',
+    '0',
+    '0',
+    '0',
+    '0',
+    '0',
+  ]);
+  assert.deepEqual(readCli('library'), snapshot);
+  console.log('Restore review compared the currently open channel without changing its inventory');
 
   await activeSession.deleteSession();
   session = undefined;
