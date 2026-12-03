@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO game_launch_modes (game_id, mode) VALUES (?, ?)\n                     ON CONFLICT(game_id) DO UPDATE SET mode = excluded.mode",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "aa718cf926d811fcba1e931db1cfe5f1f381cfb46dfd0bb434898aca6e1d3404"
+}

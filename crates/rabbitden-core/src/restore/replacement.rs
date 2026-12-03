@@ -42,6 +42,8 @@ const CONTENT_TABLES: &[&str] = &[
     "ra_supported_files",
     "ra_account_profiles",
     "ra_account_game_progress",
+    "workspace_launch_mode",
+    "game_launch_modes",
 ];
 
 #[derive(Clone, Copy)]

@@ -1,12 +1,12 @@
 use rabbitden_core::{
-    Availability, Compatibility, ErrorCode, Library, LibraryLocation, LibraryPageRequest,
+    Availability, Compatibility, ErrorCode, Library, LibraryLocation, LibraryPageRequest, PlayMode,
     WorkspaceRestoreTarget, backup_restore_destination, fingerprint::fingerprint_reader,
     inspect_portable_library, inspect_workspace_backup, preview_workspace_replacement,
     preview_workspace_replacement_undo, preview_workspace_restore, replace_workspace,
     restore_workspace_backup, storage::DocumentTree, undo_workspace_replacement,
 };
 use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
-use std::fs;
+use std::{fs, num::NonZeroU32};
 use tempfile::TempDir;
 
 #[expect(
@@ -21,6 +21,88 @@ async fn setup() -> (TempDir, std::path::PathBuf, Library) {
         .await
         .unwrap();
     (temp, games, library)
+}
+
+#[tokio::test]
+async fn launch_mode_overrides_keep_their_scope_and_survive_workspace_restore() {
+    let (temp, _, library) = setup().await;
+    let game = NonZeroU32::new(101);
+    let other_game = NonZeroU32::new(102);
+    assert_eq!(
+        library
+            .launch_mode_preference(game)
+            .await
+            .unwrap()
+            .preferred_mode,
+        None
+    );
+
+    library
+        .save_launch_mode(None, Some(PlayMode::Hardcore))
+        .await
+        .unwrap();
+    library
+        .save_launch_mode(game, Some(PlayMode::Casual))
+        .await
+        .unwrap();
+    let preference = library.launch_mode_preference(game).await.unwrap();
+    assert_eq!(preference.workspace_default, Some(PlayMode::Hardcore));
+    assert_eq!(preference.game_override, Some(PlayMode::Casual));
+    assert_eq!(preference.preferred_mode, Some(PlayMode::Casual));
+    let other = library.launch_mode_preference(other_game).await.unwrap();
+    assert_eq!(other.game_override, None);
+    assert_eq!(other.preferred_mode, Some(PlayMode::Hardcore));
+
+    let location = LibraryLocation::Explicit(library.database_path().into());
+    let backup = temp.path().join("mode-preferences.sqlite3");
+    location.backup_workspace(&backup).await.unwrap();
+    let dest = temp.path().join("restored");
+    fs::create_dir(&dest).unwrap();
+    let target = WorkspaceRestoreTarget::Directory(&dest);
+    let review = preview_workspace_restore(&backup, target).await.unwrap();
+    restore_workspace_backup(&backup, target, review.fingerprint.as_deref().unwrap())
+        .await
+        .unwrap();
+    let restored = Library::open(dest.join("library.sqlite3")).await.unwrap();
+    assert_eq!(
+        restored.launch_mode_preference(game).await.unwrap(),
+        preference
+    );
+
+    restored.save_launch_mode(None, None).await.unwrap();
+    assert_eq!(
+        restored
+            .launch_mode_preference(game)
+            .await
+            .unwrap()
+            .preferred_mode,
+        Some(PlayMode::Casual)
+    );
+    assert_eq!(
+        restored
+            .launch_mode_preference(other_game)
+            .await
+            .unwrap()
+            .preferred_mode,
+        None
+    );
+    restored
+        .save_launch_mode(None, Some(PlayMode::Hardcore))
+        .await
+        .unwrap();
+    restored.save_launch_mode(game, None).await.unwrap();
+    assert_eq!(
+        restored
+            .launch_mode_preference(game)
+            .await
+            .unwrap()
+            .preferred_mode,
+        Some(PlayMode::Hardcore)
+    );
+    assert_eq!(
+        library.launch_mode_preference(game).await.unwrap(),
+        preference
+    );
 }
 
 #[tokio::test]

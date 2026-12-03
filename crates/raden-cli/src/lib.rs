@@ -1,11 +1,12 @@
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum, error::ErrorKind};
 use rabbitden_core::{
-    Availability, Channel, DiagnosticSelection, Error, InventoryDifferenceCounts, LibraryEntry,
-    LibraryLocation, LibraryPageRequest, PortableCopyPage, PortableLibrary, RaAccountGameProgress,
-    RaAccountProfile, RaHashStatus, RaIdentity, RaIdentityState, RaOfficialAwardKind, RaOwnerState,
-    RaPatchReference, RaRankTracking, RaSupportedFileImport, RaSupportedFileSourceKind,
-    ReconciliationProblem, ReconciliationReport, ScanIssuePageRequest, ScanJob, ScanJobPageRequest,
-    ScanReport, WorkspaceBackup, WorkspaceInventoryComparison, WorkspaceReplacementReceipt,
+    Availability, Channel, DiagnosticSelection, Error, InventoryDifferenceCounts,
+    LaunchModePreference, LibraryEntry, LibraryLocation, LibraryPageRequest, PlayMode,
+    PortableCopyPage, PortableLibrary, RaAccountGameProgress, RaAccountProfile, RaHashStatus,
+    RaIdentity, RaIdentityState, RaOfficialAwardKind, RaOwnerState, RaPatchReference,
+    RaRankTracking, RaSupportedFileImport, RaSupportedFileSourceKind, ReconciliationProblem,
+    ReconciliationReport, ScanIssuePageRequest, ScanJob, ScanJobPageRequest, ScanReport,
+    WorkspaceBackup, WorkspaceInventoryComparison, WorkspaceReplacementReceipt,
     WorkspaceReplacementReview, WorkspaceRestorePlan, WorkspaceRestoreStatus,
     WorkspaceRestoreTarget, capabilities, inspect_portable_copies, inspect_portable_library,
     inspect_workspace_backup, preview_workspace_replacement, preview_workspace_replacement_undo,
@@ -15,6 +16,7 @@ use rabbitden_core::{
 use serde::Serialize;
 use std::{
     io::{self, Write},
+    num::NonZeroU32,
     path::PathBuf,
     process::ExitCode,
 };
@@ -93,6 +95,23 @@ enum DiagnosticSection {
     ScanJobs,
 }
 
+#[derive(Clone, Copy, ValueEnum)]
+enum LaunchModeChoice {
+    Casual,
+    Hardcore,
+    Clear,
+}
+
+impl From<LaunchModeChoice> for Option<PlayMode> {
+    fn from(choice: LaunchModeChoice) -> Self {
+        match choice {
+            LaunchModeChoice::Casual => Some(PlayMode::Casual),
+            LaunchModeChoice::Hardcore => Some(PlayMode::Hardcore),
+            LaunchModeChoice::Clear => None,
+        }
+    }
+}
+
 impl From<AvailabilityArgument> for Availability {
     fn from(value: AvailabilityArgument) -> Self {
         match value {
@@ -138,6 +157,20 @@ enum Command {
     RefreshRaGameProgress { account_ulid: String, game_id: u32 },
     /// Show saved RetroAchievements progress for one account and game.
     RaGameProgress { account_ulid: String, game_id: u32 },
+    /// Show the saved launch mode preference.
+    LaunchMode {
+        /// Use this RetroAchievements game ID to check for an override.
+        #[arg(long)]
+        game_id: Option<NonZeroU32>,
+    },
+    /// Save a launch mode preference in this workspace.
+    SetLaunchMode {
+        /// Choose a mode or clear the saved choice in the selected scope.
+        mode: LaunchModeChoice,
+        /// Save an override for this RetroAchievements game ID.
+        #[arg(long)]
+        game_id: Option<NonZeroU32>,
+    },
     /// Read a game's supported hashes, labels, and declared patch references.
     RaSupportedFiles { game_id: u32 },
     /// Show the game owner recorded for a saved RetroAchievements hash.
@@ -719,6 +752,13 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Command::RaAccountProfile { account_ulid } => {
             profile_output(library.ra_account_profile(&account_ulid).await?, args.json)
         }
+        Command::LaunchMode { game_id } => {
+            launch_mode_output(library.launch_mode_preference(game_id).await?, args.json)
+        }
+        Command::SetLaunchMode { game_id, mode } => {
+            library.save_launch_mode(game_id, mode.into()).await?;
+            launch_mode_output(library.launch_mode_preference(game_id).await?, args.json)
+        }
         Command::RaSupportedFiles { game_id } => {
             let result = library.ra_supported_files(game_id).await?;
             if args.json {
@@ -964,6 +1004,31 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         | Command::PreviewUndoReplacement { .. }
         | Command::UndoReplacement { .. } => unreachable!("recovery commands use explicit paths"),
     }
+}
+
+fn launch_mode_output(preference: LaunchModePreference, json: bool) -> rabbitden_core::Result<u8> {
+    if json {
+        emit_json(&preference)?;
+        return Ok(0);
+    }
+    if let Some(game_id) = preference.game_id {
+        println!("RetroAchievements game {game_id}");
+    }
+    if let Some(mode) = preference.preferred_mode {
+        let label = match mode {
+            PlayMode::Casual => "Casual",
+            PlayMode::Hardcore => "Hardcore",
+        };
+        let source = if preference.game_override.is_some() {
+            "game override"
+        } else {
+            "workspace default"
+        };
+        println!("Preferred launch mode is {label} ({source}).");
+    } else {
+        println!("No launch mode preference saved.");
+    }
+    Ok(0)
 }
 
 fn game_progress_output(
