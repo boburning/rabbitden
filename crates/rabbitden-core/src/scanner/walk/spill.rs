@@ -109,8 +109,12 @@ struct SpillFile {
 impl SpillFile {
     #[cfg(unix)]
     fn create(workspace: &Path) -> io::Result<Self> {
+        let (handle, path) = tempfile::Builder::new()
+            .prefix(".rabbitden-scan-")
+            .tempfile_in(workspace)?
+            .into_parts();
         Ok(Self {
-            handle: tempfile::tempfile_in(workspace)?,
+            handle: unlink_scratch(handle, path)?,
             visible_path: None,
         })
     }
@@ -141,6 +145,17 @@ impl SpillFile {
             visible_path,
         })
     }
+}
+
+#[cfg(unix)]
+fn unlink_scratch(file: File, path: tempfile::TempPath) -> io::Result<File> {
+    use std::os::unix::fs::MetadataExt;
+
+    path.close()?;
+    if file.metadata()?.nlink() != 0 {
+        return Err(io::Error::other("The scan scratch file is still linked"));
+    }
+    Ok(file)
 }
 
 #[cfg(unix)]
@@ -181,6 +196,18 @@ fn decode(bytes: Vec<u8>) -> io::Result<OsString> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn refuses_to_write_names_to_a_still_linked_file() {
+        let workspace = tempfile::tempdir().unwrap();
+        let scratch = tempfile::NamedTempFile::new_in(workspace.path()).unwrap();
+        let alias = workspace.path().join("alias");
+        std::fs::hard_link(scratch.path(), &alias).unwrap();
+        let (file, path) = scratch.into_parts();
+        assert!(unlink_scratch(file, path).is_err());
+        assert_eq!(std::fs::metadata(alias).unwrap().len(), 0);
+    }
 
     #[test]
     fn spilled_ranges_keep_names_and_diagnostics_in_order() {
