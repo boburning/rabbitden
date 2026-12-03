@@ -149,9 +149,9 @@ class StorageSmokeActivity : Activity() {
         } ?: return null
         val fixture = DocumentsContract.buildDocumentUriUsingTree(tree, fixtureId)
         return contentResolver.openFileDescriptor(fixture, "r")?.use { descriptor ->
-            // Rust closes a duplicate. Keep the provider's original descriptor
-            // open so Android can still report errors and deliver close signals.
-            val result = descriptor.dup().use { copy -> fingerprint(copy.detachFd()) }
+            // Rust duplicates this borrowed fd. Android still owns the original
+            // and handles provider errors and close signals.
+            val result = fingerprint(descriptor.fd)
             descriptor.checkError()
             result
         }

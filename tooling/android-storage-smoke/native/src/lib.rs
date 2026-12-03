@@ -7,13 +7,13 @@ use jni::{
     sys::{jint, jstring},
 };
 use rabbitden_core::fingerprint::fingerprint_reader;
-use std::{fs::File, os::fd::FromRawFd, ptr};
+use std::{fs::File, os::fd::BorrowedFd, ptr};
 
-/// Takes ownership of a duplicated, detached descriptor from the smoke Activity.
+/// Reads a document while the smoke Activity keeps its descriptor open.
 ///
 /// # Safety
-/// The JVM must supply valid JNI arguments. A nonnegative descriptor must be
-/// open and transferred to this call exactly once.
+/// The JVM must supply valid JNI arguments. A nonnegative descriptor must stay
+/// open for this call.
 #[allow(
     unsafe_code,
     reason = "JNI symbol export and ownership of an Android file descriptor"
@@ -27,10 +27,13 @@ pub unsafe extern "system" fn Java_io_github_boburning_rabbitden_storagesmoke_St
     if descriptor < 0 {
         return ptr::null_mut();
     }
-    // SAFETY: Kotlin detaches a fresh duplicate exactly once and transfers it
-    // in this private call. File closes it on every normal or error return.
-    let file = unsafe { File::from_raw_fd(descriptor) };
-    let Ok(result) = fingerprint_reader(file, || Ok(())) else {
+    // SAFETY: The private Kotlin caller keeps the ParcelFileDescriptor open
+    // until this synchronous JNI call returns.
+    let borrowed = unsafe { BorrowedFd::borrow_raw(descriptor) };
+    let Ok(owned) = borrowed.try_clone_to_owned() else {
+        return ptr::null_mut();
+    };
+    let Ok(result) = fingerprint_reader(File::from(owned), || Ok(())) else {
         return ptr::null_mut();
     };
     env.new_string(format!("{} {}", result.size_bytes, result.sha256))
