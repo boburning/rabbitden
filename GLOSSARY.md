@@ -1,0 +1,253 @@
+# RAbbitDen glossary
+
+Shared language for RAbbitDen and RetroAchievements. Official RetroAchievements names take precedence for the concepts RA defines.
+
+## Language
+
+### Games and achievement sets
+
+**Game**:
+A playable title represented in RetroAchievements. Its **Achievement sets** and **Local copies** are separate concepts.
+_Avoid_: ROM or copy when referring to the catalog game.
+
+**System**:
+The console or other game platform under which RetroAchievements lists a **Game**.
+_Distinguish from_: The operating system on which RAbbitDen runs.
+
+**Achievement set**:
+A collection of **Achievements** for a **Game**, with any associated **Leaderboards** and **Rich Presence**.
+_Also called_: Set, when the context is clear.
+
+**Base set**:
+The primary **Achievement set** for a **Game**.
+_Also called_: Core set in some official documentation. An **Emulator core** is a different concept.
+
+**Subset**:
+An additional **Achievement set** for a **Game**, with challenges beyond its **Base set**. A subset does not necessarily require a patched game.
+
+**Multiset**:
+The ability to earn **Achievements** from several **Achievement sets** for one **Game** during the same session.
+
+**Bonus set**:
+A **Subset** that adds achievements alongside the **Base set** without requiring its own patched game.
+
+**Challenge set**:
+A **Subset** for a particular way of playing that requires the player's opt-in, without requiring its own patched game.
+
+**Specialty set**:
+A **Subset** that requires its own patched game and loads with the **Base set** and associated **Bonus sets**.
+
+**Exclusive set**:
+An **Achievement set** that loads by itself, without the other sets for the **Game**.
+
+Sources: [How RA Works](https://docs.retroachievements.org/general/how-ra-works.html), [Multiset and Subset Types](https://docs.retroachievements.org/guidelines/content/subsets.html), and [the official system names](https://retroachievements.org/).
+
+### Achievements and progress
+
+**Achievement**:
+A defined game challenge with earning conditions, a title, a description, a point value, and an **Achievement badge**.
+_Also called_: Cheevo informally. Use Achievement in formal product text.
+_Avoid_: Trophy as a replacement for RA's term.
+
+**Achievement unlock**:
+The event of a player earning an **Achievement**.
+_Also called_: Unlock. Earn and unlock are both valid verbs.
+
+**Achievement badge**:
+The image that represents an **Achievement**.
+_Distinguish from_: A profile **Game award**.
+
+**Points**:
+The point value assigned to an **Achievement**, separate from its rarity-adjusted **RetroPoints**.
+
+**RetroPoints**:
+Rarity-adjusted points whose value can change as player activity changes.
+
+**Casual**:
+The play mode that permits emulator features restricted in **Hardcore**.
+_Former name_: Softcore. Some upstream interfaces retain that name.
+
+**Hardcore**:
+The play mode that restricts game-altering emulator features under RetroAchievements rules.
+
+**Progression**:
+An **Achievement** type that marks progress required for a **Game**'s **Beaten** milestone.
+
+**Win Condition**:
+An **Achievement** type that marks an ending that can satisfy a **Game**'s **Beaten** milestone.
+
+**Beaten**:
+The RetroAchievements milestone for satisfying a **Game**'s **Progression** and **Win Condition** requirements.
+_Distinguish from_: **Completion**, **Mastery**, or a completed personal checklist.
+
+**Completion**:
+Earning every **Achievement** in a set, without requiring every unlock to be in **Hardcore**.
+_State label_: Completed.
+
+**Mastery**:
+Earning every **Achievement** in a set in **Hardcore**.
+_State label_: Mastered.
+
+**Game award**:
+A profile award that RetroAchievements grants for game progress, such as **Completion** or **Mastery**.
+_Also called_: Badge in the profile-award context.
+
+**Leaderboard**:
+A ranking of submitted results for a game challenge, such as a score or completion time.
+
+**Leaderboard entry**:
+A player's submitted result on a **Leaderboard**.
+_Distinguish from_: An **Achievement unlock**.
+
+**Rich Presence**:
+A description of the player's current activity in a **Game**, derived from game state.
+
+Sources: [Official glossary](https://docs.retroachievements.org/general/glossary.html), [FAQ](https://docs.retroachievements.org/general/faq.html), [How RA Works](https://docs.retroachievements.org/general/how-ra-works.html), and [Progression and Win Condition Guidelines](https://docs.retroachievements.org/guidelines/content/progression-and-win-condition-guidelines.html).
+
+### Game files and compatibility
+
+**Game file**:
+A file containing game content, such as a ROM image or disc image. Its filename alone does not establish file integrity or **Readiness**.
+
+**Local copy**:
+A locally held instance of game content, distinct from its catalog **Game**.
+_Also called_: Copy, when its local scope is clear.
+
+**Prepared copy**:
+A separate **Local copy** produced by a reviewed preparation or patch operation. Its source copy remains intact.
+
+**RA hash**:
+The identifier calculated using RetroAchievements' rules for a **System**, which can depend on game data or a filename.
+_Also called_: RetroAchievements hash or game hash in RA documentation.
+_Distinguish from_: A **File fingerprint**.
+
+**Supported Game Hashes**:
+The official game-page listing of supported **RA hashes**. An entry describes hash compatibility, not a downloadable game.
+
+**Supported Game Files**:
+The official API documentation name for a game's supported-file records, including **RA hashes** and related metadata.
+_Distinguish from_: The website's **Supported Game Hashes** label and the player's **Local copies**.
+
+**File fingerprint**:
+A digest of a file's bytes used for local identity and integrity checks. It does not establish **Achievement compatibility**.
+
+**Local availability**:
+Whether RAbbitDen last observed a **Local copy** at its registered location.
+_Distinguish from_: **Achievement compatibility** and **Readiness**.
+
+**Achievement compatibility**:
+Evidence that a **Local copy** matches supported game content for an **Achievement set**. Compatibility alone does not establish **Readiness**.
+
+**Readiness**:
+RAbbitDen's assessment of a selected **Local copy**, **Achievement set**, emulator, account, play mode, and **Save** against known play requirements. Unknown requirements remain unresolved.
+
+Sources: [Game Identification](https://docs.retroachievements.org/developer-docs/game-identification.html), [the Supported Game Hashes page](https://retroachievements.org/game/1/hashes), [Supported Game Files API](https://api-docs.retroachievements.org/v1/get-game-hashes.html), and [RAbbitDen's readiness contract](docs/WORKFLOW-CONTRACTS.md#wf-03--player-counts-preferences-and-attributed-context).
+
+### Emulators and play sessions
+
+**Emulator core**:
+The component in an emulator that runs games for a particular **System**.
+_Also called_: Core or libretro core where that interface applies.
+_Distinguish from_: A **Base set** and RAbbitDen's shared application core.
+
+**Standalone game**:
+A **Game** that runs without an emulator and uses a separate integration to connect to RetroAchievements.
+_Distinguish from_: A standalone emulator application.
+
+**Play session**:
+A particular run of a **Game** in an emulator or standalone integration.
+
+**Requested mode**:
+The **Casual** or **Hardcore** mode chosen for a **Play session**.
+
+**Observed mode**:
+The mode reported by the running emulator or integration for a **Play session**.
+_Distinguish from_: **Requested mode**, which does not establish the running mode.
+
+**Progress view**:
+The **Casual** or **Hardcore** progress a player is browsing, independent of the **Requested mode** and **Observed mode**.
+
+**Pending achievement unlock**:
+A local record of an achievement event whose acceptance by RetroAchievements remains unresolved.
+_Existing wording_: Pending award in RAbbitDen's workflow contracts.
+
+**Confirmed achievement unlock**:
+An **Achievement unlock** reported by RetroAchievements for the relevant account and mode.
+_Distinguish from_: A local observation, pending record, or personal checklist.
+
+Sources: [Official glossary](https://docs.retroachievements.org/general/glossary.html), [RAbbitDen's account and session model](docs/INTEGRATIONS.md#account-and-session-model), and [the companion observation contract](docs/WORKFLOW-CONTRACTS.md#wf-05--companion-and-native-capability-boundaries).
+
+### Saves, travel, and personal plans
+
+**Save**:
+Progress data written through a **Game**'s own save system.
+_Distinguish from_: A **Save state** or **Workspace backup**.
+
+**Save state**:
+An emulator's snapshot of a running **Game**.
+
+**Workspace backup**:
+A recovery copy of RAbbitDen's local records. It is separate from backups of game files, saves, or save states.
+
+**Travel pack**:
+A group of selected **Games** and their preparation context for travel. Importing that context does not establish local **Readiness**.
+
+**Reference export**:
+An offline reading copy of a **Travel pack**'s descriptive context. It does not contain game or save bytes.
+
+**Shelf**:
+A player's personal organization of **Games**, including their chosen order and notes.
+_Distinguish from_: A shared **Play-along collection**.
+
+**Play guide**:
+Credited guidance for playing a **Game** or pursuing its **Achievements**, with stated spoiler levels and published revisions.
+_Distinguish from_: A player's **Personal plan** and an official **Achievement set**.
+
+**Guide revision**:
+A fixed published version of a **Play guide**. A player's selected revision stays fixed until they adopt another one.
+
+**Personal plan**:
+A player's local goals, notes, checklists, and play history for a **Game**.
+_Distinguish from_: Official achievement progress and a published **Play guide**.
+
+**Play-along collection**:
+A shared, versioned selection of **Games** that people can pursue together.
+
+**Participation**:
+A player's private progress through a selected revision of a **Play-along collection**, with a link to their personal **Shelf**.
+
+Sources: RAbbitDen's [save continuity](docs/WORKFLOW-CONTRACTS.md#wf-02--optional-remote-library-and-save-continuity), [travel](docs/WORKFLOW-CONTRACTS.md#wf-06--travel-import-departure-and-return), and [guide and collection](docs/WORKFLOW-CONTRACTS.md#wf-07--guide-and-collection-adoption) contracts, plus [workspace recovery](docs/DEVELOPMENT.md#local-workspace-backup).
+
+### Achievement development
+
+**Achievement developer**:
+A person who creates **Achievement sets** for RetroAchievements.
+_Also called_: Developer in RA's community context.
+_Distinguish from_: The original game's developer or a RAbbitDen application developer.
+
+**Achievement logic**:
+The memory conditions that define when an **Achievement** is earned.
+_Also called_: Achievement code in official documentation.
+
+**Code Notes**:
+Descriptions of game-memory locations and values used in achievement development.
+_Distinguish from_: Personal play notes or comments in application source code.
+
+**Claim**:
+A record in RetroAchievements' Claims System that declares work on an **Achievement set** or set revision.
+_Distinguish from_: A local Studio project or a RAbbitDen GitHub issue assignment.
+
+**Ticket**:
+A RetroAchievements bug report about an **Achievement**.
+_Distinguish from_: A RAbbitDen GitHub issue.
+
+**RAbbitDen Studio**:
+RAbbitDen's workspace for achievement authoring, validation, evidence, and review handoff.
+_Also called_: Creator Studio as a functional label.
+
+**Studio project**:
+A local authoring project containing achievement work and its supporting material. It does not itself establish a **Claim** or an official release.
+
+Sources: [Official glossary](https://docs.retroachievements.org/general/glossary.html), [How RA Works](https://docs.retroachievements.org/general/how-ra-works.html), [Code Notes](https://docs.retroachievements.org/guidelines/content/code-notes.html), [Claims System](https://docs.retroachievements.org/guidelines/developers/claims-system.html), and [RAbbitDen's creator contract](docs/WORKFLOW-CONTRACTS.md#wf-08--creator-entry-learning-and-evidence).
+
+Official terminology checked on 2026-12-03.

@@ -15,6 +15,7 @@ Repository documents hold the durable decisions and contracts. The roadmap descr
 ## Start here
 
 - [Documentation index](docs/README.md): the maintained project map.
+- [Domain glossary](GLOSSARY.md): official RetroAchievements terms and RAbbitDen's shared vocabulary.
 - [Decision register](docs/DECISIONS.md): confirmed choices, implementation baseline, and unresolved decisions.
 - [Dependency and scaling register](docs/DEPENDENCIES.md): selected tools, actual adoption, and required gates before larger workloads.
 - [Planning adherence](docs/PLANNING-ADHERENCE.md): the authoritative earlier decisions, corrected omissions, and remaining original acceptance criteria.

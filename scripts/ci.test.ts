@@ -12,6 +12,8 @@ const none = { core: false, frontend: false, native: false, tooling: false };
 
 await test('inert docs skip app jobs, while code, contracts and unknown inputs select their consumers', () => {
   assert.deepEqual(selectChecks(['README.md', 'docs/verification/evidence.json']), none);
+  assert.deepEqual(selectChecks(['GLOSSARY.md']), none);
+  assert.deepEqual(selectChecks(['GLOSSARY.md', 'crates/rabbitden-core/src/model.rs']), all);
   assert.deepEqual(selectChecks(['apps/desktop/src/App.tsx']), { ...none, frontend: true });
   assert.deepEqual(selectChecks(['apps/desktop/src/help.md']), { ...none, frontend: true });
   assert.deepEqual(selectChecks(['crates/raden-cli/src/main.rs']), { ...none, core: true });

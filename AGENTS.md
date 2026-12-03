@@ -9,6 +9,11 @@ The public repository is [boburning/rabbitden](https://github.com/boburning/rabb
 Keep durable product scope, architecture, contracts, and development commands in the repository. Preserve the 93 scope IDs and relevant WF clauses when grouping work into cohesive delivery issues. Do not create a second active backlog in Markdown or silently drop conditional requirements. Historical verification records remain dated evidence, not current workflow status.
 
 ## Start here
+
+Read [GLOSSARY.md](GLOSSARY.md) for shared domain terms. Prefer current official RetroAchievements names for RA concepts. Preserve exact upstream identifiers at integration boundaries. Use RAbbitDen-specific terms only for concepts RA does not define. When a term changes, check its official source and update the glossary with the affected work.
+
+Keep definitions short and consistent. Preserve qualifications when simplifying prose. Decisions, behavior contracts, and delivery status belong in their existing documents.
+
 Read `docs/README.md`, `docs/DECISIONS.md`, `docs/DEPENDENCIES.md`, `docs/PLANNING-ADHERENCE.md`, and `docs/IMPLEMENTATION-STATUS.md`. The broader continuity check is in `docs/CONVERSATION-AUDIT.md`; read the relevant clauses of `docs/WORKFLOW-CONTRACTS.md` when implementing a mapped feature. For frontend work, also read `docs/FRONTEND-GUIDANCE.md`. Read the relevant feature document rather than the entire research archive. Keep behavior and its documentation in the same change. Record unverified work honestly.
 
 ## Boundaries

@@ -35,6 +35,8 @@ Read the whole interaction before editing a message. Check the branch that displ
 
 ## Keep product terms consistent
 
+Use [GLOSSARY.md](../GLOSSARY.md) for domain definitions and official RetroAchievements names. The distinctions below guide copy edits.
+
 | Term | Meaning to preserve |
 | --- | --- |
 | RAbbitDen / RADen / `raden` | Application, CLI name, and command respectively. Keep executable spelling exact. |

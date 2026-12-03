@@ -16,6 +16,7 @@ const rootDocumentation = new Set([
   'AGENTS.md',
   'CONTRIBUTING.md',
   'DESIGN.md',
+  'GLOSSARY.md',
   'PRODUCT.md',
   'SECURITY.md',
   'LICENSE',
