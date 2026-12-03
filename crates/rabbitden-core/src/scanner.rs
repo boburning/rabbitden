@@ -3,6 +3,7 @@ use crate::{
     paths::{open_no_follow, workspace_files},
 };
 use same_file::Handle;
+use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{
     fs,
@@ -15,6 +16,7 @@ use walkdir::WalkDir;
 // A transport representation limit, not a maximum ROM size or scan budget.
 const JSON_MAX_EXACT_INTEGER: u64 = (1_u64 << 53) - 1;
 
+#[derive(Serialize)]
 pub(crate) struct ScannedFile {
     pub path: String,
     pub relative_path: String,
@@ -25,8 +27,7 @@ pub(crate) struct ScannedFile {
 }
 
 #[derive(Default)]
-pub(crate) struct ScanCollection {
-    pub files: Vec<ScannedFile>,
+pub(crate) struct ScanDiagnostics {
     pub issues: Vec<ScanIssue>,
     pub symlinks_skipped: u64,
 }
@@ -67,9 +68,10 @@ pub(crate) fn collect(
     database: &Path,
     selected_root: Option<&Handle>,
     progress: &ScanProgress,
-) -> io::Result<ScanCollection> {
+    stage: impl FnMut(ScannedFile) -> io::Result<()>,
+) -> io::Result<ScanDiagnostics> {
     verify_root(root, selected_root)?;
-    let collected = collect_entries(root, database, progress)?;
+    let collected = collect_entries(root, database, progress, stage)?;
     verify_root(root, selected_root)?;
     Ok(collected)
 }
@@ -88,13 +90,13 @@ fn collect_entries(
     root: &Path,
     database: &Path,
     progress: &ScanProgress,
-) -> io::Result<ScanCollection> {
-    let mut result = ScanCollection::default();
+    mut stage: impl FnMut(ScannedFile) -> io::Result<()>,
+) -> io::Result<ScanDiagnostics> {
+    let mut result = ScanDiagnostics::default();
     let excluded = workspace_files(database);
     for entry in WalkDir::new(root)
         .follow_links(false)
         .follow_root_links(false)
-        .sort_by_file_name()
     {
         progress.check()?;
         let entry = match entry {
@@ -127,7 +129,7 @@ fn collect_entries(
         progress.check()?;
         progress.files_examined.fetch_add(1, Relaxed);
         match file {
-            Ok(file) => result.files.push(file),
+            Ok(file) => stage(file)?,
             Err((code, error)) => result.issues.push(ScanIssue {
                 path: entry.path().to_string_lossy().into_owned(),
                 code: code.into(),
@@ -135,6 +137,7 @@ fn collect_entries(
             }),
         }
     }
+    result.issues.sort_unstable_by(|a, b| a.path.cmp(&b.path));
     Ok(result)
 }
 
@@ -276,15 +279,15 @@ mod tests {
         let selected = open_root_directory(&root).unwrap();
         let database = temp.path().join("library.sqlite3");
         let progress = ScanProgress::default();
-        assert!(collect(&root, &database, Some(&selected), &progress).is_ok());
+        let no_files = |_| panic!("the test directory has no files");
+        assert!(collect(&root, &database, Some(&selected), &progress, no_files).is_ok());
         fs::rename(&root, temp.path().join("original")).unwrap();
         fs::create_dir(&root).unwrap();
-        assert!(collect(&root, &database, Some(&selected), &progress).is_err());
+        assert!(collect(&root, &database, Some(&selected), &progress, no_files).is_err());
         fs::remove_dir(&root).unwrap();
         fs::write(&root, b"not a directory").unwrap();
-        assert!(collect(&root, &database, Some(&selected), &progress).is_err());
-        let normal_scan = collect(&root, &database, None, &progress).unwrap();
-        assert!(normal_scan.files.is_empty());
+        assert!(collect(&root, &database, Some(&selected), &progress, no_files).is_err());
+        let normal_scan = collect(&root, &database, None, &progress, no_files).unwrap();
         assert_eq!(normal_scan.issues[0].code, "root_not_directory");
     }
 

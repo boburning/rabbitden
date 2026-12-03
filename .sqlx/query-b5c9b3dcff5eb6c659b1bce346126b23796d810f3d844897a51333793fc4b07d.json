@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM scan_staged_files",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": []
+  },
+  "hash": "b5c9b3dcff5eb6c659b1bce346126b23796d810f3d844897a51333793fc4b07d"
+}

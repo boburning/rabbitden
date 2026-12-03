@@ -2,7 +2,8 @@ use crate::{
     Availability, Compatibility, Error, LibraryEntry, LibraryRoot, LibrarySnapshot, Result,
     ScanJob, ScanJobState, ScanReport, jobs,
     paths::{claim_schema, try_claim_scan},
-    scanner::{self, ScanCollection, ScanProgress},
+    scanner::{self, ScanDiagnostics, ScanProgress, ScannedFile},
+    staging,
 };
 use same_file::Handle;
 use sqlx::{
@@ -10,12 +11,15 @@ use sqlx::{
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions},
 };
 use std::{
-    collections::HashMap,
     fs, io,
     path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
 };
+
+use tokio::{sync::mpsc, time::Instant};
+
+const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
 
 /// One local inventory. Clones share a database pool.
 #[derive(Clone)]
@@ -258,37 +262,69 @@ impl Library {
         &self,
         run: &Arc<ScanRun>,
         progress: &Arc<ScanProgress>,
-    ) -> Result<ScanCollection> {
+    ) -> Result<ScanDiagnostics> {
         let database = self.database_path.clone();
         let input = Arc::clone(run);
         let scanner_progress = Arc::clone(progress);
-        let mut worker = tokio::task::spawn_blocking(move || {
+        let (sender, mut receiver) = mpsc::channel(staging::BATCH_SIZE);
+        let worker = tokio::task::spawn_blocking(move || {
             scanner::collect(
                 Path::new(&input.root_path),
                 &database,
                 input.selected_root.as_ref(),
                 &scanner_progress,
+                |file| {
+                    sender.blocking_send(file).map_err(|_| {
+                        io::Error::new(io::ErrorKind::BrokenPipe, "The scan staging queue closed")
+                    })
+                },
             )
         });
+        let staging_outcome = self
+            .stage_observations(&run.id, progress, &mut receiver)
+            .await;
+        if staging_outcome.is_err() {
+            progress.cancel();
+        }
+        // Release a worker that may be waiting for room in the queue. Keep the
+        // workspace lock until the worker actually stops and drops its handles.
+        drop(receiver);
+        let collected = worker.await;
+        staging_outcome?;
+        collected?.map_err(|error| Error::RebindIncomplete {
+            path: PathBuf::from(&run.root_path),
+            issue: error.to_string(),
+        })
+    }
+
+    async fn stage_observations(
+        &self,
+        id: &str,
+        progress: &ScanProgress,
+        receiver: &mut mpsc::Receiver<ScannedFile>,
+    ) -> Result<()> {
+        let mut files = Vec::with_capacity(staging::BATCH_SIZE);
+        let mut checkpoint_at = Instant::now() + PROGRESS_INTERVAL;
         loop {
-            match tokio::time::timeout(Duration::from_millis(250), &mut worker).await {
-                Ok(collected) => {
-                    return collected?.map_err(|error| Error::RebindIncomplete {
-                        path: PathBuf::from(&run.root_path),
-                        issue: error.to_string(),
-                    });
+            let until_full = staging::BATCH_SIZE - files.len();
+            let received =
+                tokio::time::timeout_at(checkpoint_at, receiver.recv_many(&mut files, until_full))
+                    .await;
+            let closed = matches!(received, Ok(0));
+            let checkpoint_due = Instant::now() >= checkpoint_at;
+            if (closed || checkpoint_due || files.len() == staging::BATCH_SIZE) && !files.is_empty()
+            {
+                staging::write(&self.pool, id, &files).await?;
+                files.clear();
+            }
+            if closed {
+                return Ok(());
+            }
+            if checkpoint_due {
+                if jobs::checkpoint(&self.pool, id, progress.examined()).await? {
+                    return Err(Error::ScanCancelled(id.into()));
                 }
-                Err(_) => {
-                    let requested =
-                        jobs::checkpoint(&self.pool, &run.id, progress.examined()).await;
-                    if matches!(requested, Ok(false)) {
-                        continue;
-                    }
-                    progress.cancel();
-                    let _ = worker.await;
-                    requested?;
-                    return Err(Error::ScanCancelled(run.id.clone()));
-                }
+                checkpoint_at = Instant::now() + PROGRESS_INTERVAL;
             }
         }
     }
@@ -296,7 +332,7 @@ impl Library {
     async fn publish(
         &self,
         run: &ScanRun,
-        collected: ScanCollection,
+        collected: ScanDiagnostics,
         examined: i64,
     ) -> Result<ScanReport> {
         if let (Some(_), Some(issue)) = (&run.root_to_rebind, collected.issues.first()) {
@@ -331,59 +367,24 @@ impl Library {
         .await?
         .last_insert_rowid();
         let scan_id = history_id.to_string();
-        let rows = sqlx::query!(
-            "SELECT relative_path, sha256, availability FROM library_entries WHERE root_id = ?",
-            root_id,
-        )
-        .fetch_all(&mut *transaction)
-        .await?;
-        let mut previous = HashMap::<String, (String, String)>::with_capacity(rows.len());
-        for row in rows {
-            previous.insert(row.relative_path, (row.sha256, row.availability));
-        }
+        let counts = staging::counts(&mut transaction, &run.id, &root_id).await?;
         let completed_at = jobs::now();
         let mut report = ScanReport {
             root_id: root_id.clone(),
             root_path: run.root_path.clone(),
             started_at: run.started_at.clone(),
             completed_at: completed_at.clone(),
-            files_scanned: collected.files.len() as u64,
-            files_added: 0,
-            files_updated: 0,
-            files_unchanged: 0,
+            files_scanned: counts.scanned as u64,
+            files_added: counts.added as u64,
+            files_updated: counts.updated as u64,
+            files_unchanged: counts.unchanged as u64,
             files_missing: 0,
             symlinks_skipped: collected.symlinks_skipped,
             failed_files: collected.issues.len() as u64,
             complete: collected.issues.is_empty(),
             issues: collected.issues,
         };
-        for file in collected.files {
-            match previous.get(&file.relative_path) {
-                None => report.files_added += 1,
-                Some((digest, availability))
-                    if digest == &file.sha256 && availability == "present" =>
-                {
-                    report.files_unchanged += 1
-                }
-                Some(_) => report.files_updated += 1,
-            }
-            let size_bytes = file.size_bytes as i64;
-            sqlx::query!(
-                "INSERT INTO library_entries (id, root_id, path, relative_path, file_name, extension, size_bytes, sha256, compatibility, availability, first_seen_at, scanned_at, seen_in_scan) VALUES (lower(hex(randomblob(16))), ?, ?, ?, ?, ?, ?, ?, 'not_checked', 'present', ?, ?, ?) ON CONFLICT(root_id, relative_path) DO UPDATE SET path = excluded.path, file_name = excluded.file_name, extension = excluded.extension, size_bytes = excluded.size_bytes, sha256 = excluded.sha256, compatibility = 'not_checked', availability = 'present', scanned_at = excluded.scanned_at, seen_in_scan = excluded.seen_in_scan",
-                root_id,
-                file.path,
-                file.relative_path,
-                file.file_name,
-                file.extension,
-                size_bytes,
-                file.sha256,
-                completed_at,
-                completed_at,
-                scan_id,
-            )
-            .execute(&mut *transaction)
-            .await?;
-        }
+        staging::publish(&mut transaction, &run.id, &root_id, &completed_at, &scan_id).await?;
         // Missing is a fact only after a complete traversal. Partial scans keep
         // earlier presence/history intact rather than silently losing entries.
         if report.complete {
@@ -427,6 +428,7 @@ impl Library {
         .execute(&mut *transaction)
         .await?;
         jobs::complete(&mut transaction, &run.id, history_id, &completed_at).await?;
+        staging::clear(&mut transaction, &run.id).await?;
         scanner::verify_root(Path::new(&report.root_path), run.selected_root.as_ref()).map_err(
             |error| Error::RebindIncomplete {
                 path: PathBuf::from(&report.root_path),
@@ -529,17 +531,21 @@ mod tests {
             reader.scan(&root).await.unwrap_err().code(),
             ErrorCode::ScanInProgress
         );
-        assert!(reader.cancel_scan(&id).await.unwrap().cancel_requested);
-
-        let progress = ScanProgress::default();
-        let collected = scanner::collect(&root, library.database_path(), None, &progress).unwrap();
-        let run = ScanRun {
+        let progress = Arc::new(ScanProgress::default());
+        let run = Arc::new(ScanRun {
             id,
             root_path,
             root_to_rebind: None,
             started_at,
             selected_root: None,
+        });
+        let collected = library.collect(&run, &progress).await.unwrap();
+        let staged_count = || {
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM scan_staged_files")
+                .fetch_one(&library.pool)
         };
+        assert_eq!(staged_count().await.unwrap(), 1);
+        assert!(reader.cancel_scan(&run.id).await.unwrap().cancel_requested);
         assert_eq!(
             library
                 .publish(&run, collected, progress.examined())
@@ -553,6 +559,7 @@ mod tests {
         let cancelled = reader.scan_jobs().await.unwrap().remove(0);
         assert_eq!(cancelled.state, ScanJobState::Cancelled);
         assert_eq!(cancelled.error_code, Some(ErrorCode::ScanCancelled));
+        assert_eq!(staged_count().await.unwrap(), 0);
         assert_eq!(
             serde_json::to_value(reader.snapshot().await.unwrap()).unwrap(),
             before
@@ -564,6 +571,7 @@ mod tests {
         assert_eq!(completed.state, ScanJobState::Completed);
         assert_eq!(completed.retry_of.as_deref(), Some(cancelled.id.as_str()));
         assert_eq!(completed.files_examined, 1);
+        assert_eq!(staged_count().await.unwrap(), 0);
         assert_eq!(
             reader.cancel_scan(&completed.id).await.unwrap().state,
             ScanJobState::Completed
