@@ -76,6 +76,18 @@ fn gzip_signature(bytes: &[u8]) -> bool {
     bytes.starts_with(&[0x1f, 0x8b, 0x08])
 }
 
+#[cfg(feature = "ra-web-api")]
+pub(in crate::store) fn contains_bps_archive(bytes: &[u8], extension: &str) -> bool {
+    let matching_format = match extension {
+        "zip" => zip_signature(bytes),
+        "7z" => seven_zip_signature(bytes),
+        _ => false,
+    };
+    matching_format
+        && member(bytes, "bps", super::MAX_BPS_PATCH_BYTES)
+            .is_some_and(|patch| patch.starts_with(b"BPS1"))
+}
+
 fn gzip_image(bytes: &[u8], max_bytes: usize) -> Option<Vec<u8>> {
     // The buffered decoder returns unused input. Read through the trailer to
     // validate CRC and size, then reject any second member or trailing bytes.

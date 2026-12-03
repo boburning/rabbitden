@@ -46,6 +46,8 @@ pub use store::{
     RaSubsetPreference, RaSupportedFile, RaSupportedFileImport, RaSupportedFileSource,
     RaSupportedFiles,
 };
+#[cfg(feature = "ra-web-api")]
+pub use store::{RaPatchArchiveReceipt, RaPatchDownload};
 pub use transfer::{
     PortableBinding, PortableCopy, PortableCopyPage, PortableLibrary, PortableRoot,
     inspect_portable_copies, inspect_portable_library,

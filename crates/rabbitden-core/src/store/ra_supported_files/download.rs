@@ -1,0 +1,322 @@
+use super::{
+    RaPatchReference, RaSupportedFileSource, invalid, is_rapatches_archive, normalize_ra_hash,
+    rapatches_archive_path,
+};
+use crate::{
+    Error, Library, Result,
+    backup::{StagedOutput, available_destination, file_error},
+    ra_web_api::RapatchesClient,
+    store::ra_identity::{MAX_BPS_PATCH_BYTES, contains_bps_archive},
+};
+use serde::Serialize;
+use sha2::{Digest, Sha256};
+use std::{
+    future::Future,
+    io::{self, Write},
+    path::{Path, PathBuf},
+};
+use zeroize::Zeroizing;
+
+#[derive(Debug, Serialize)]
+#[serde(
+    tag = "state",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+pub enum RaPatchDownload {
+    NoQualifiedReference,
+    InvalidOutputExtension { expected: &'static str },
+    OutputExists { output: PathBuf },
+    UnsupportedArchive,
+    Downloaded { archive: Box<RaPatchArchiveReceipt> },
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RaPatchArchiveReceipt {
+    pub source: RaSupportedFileSource,
+    pub target_ra_hash: String,
+    pub download_url: String,
+    pub output: PathBuf,
+    pub archive_sha256: String,
+    pub archive_bytes: usize,
+    pub directory_sync_error: Option<String>,
+}
+
+impl Library {
+    /// Save a BPS archive named by one imported Supported Game Files record.
+    pub async fn download_ra_patch(
+        &self,
+        game_id: u32,
+        target_ra_hash: &str,
+        output: &Path,
+    ) -> Result<RaPatchDownload> {
+        self.download_ra_patch_with(game_id, target_ra_hash, output, |url| async move {
+            RapatchesClient::new()?.get(&url, MAX_BPS_PATCH_BYTES).await
+        })
+        .await
+    }
+
+    async fn download_ra_patch_with<F>(
+        &self,
+        game_id: u32,
+        target_ra_hash: &str,
+        output: &Path,
+        fetch: impl FnOnce(String) -> F,
+    ) -> Result<RaPatchDownload>
+    where
+        F: Future<Output = Result<Zeroizing<Vec<u8>>>>,
+    {
+        let mut target_ra_hash = target_ra_hash.to_owned();
+        if !normalize_ra_hash(&mut target_ra_hash) {
+            return Err(invalid("Expected a 32-digit RetroAchievements hash"));
+        }
+        let Some(catalog) = self.ra_supported_files(game_id).await? else {
+            return Ok(RaPatchDownload::NoQualifiedReference);
+        };
+        let Some(RaPatchReference::Rapatches { archive_url }) = catalog
+            .files
+            .into_iter()
+            .find(|file| file.ra_hash == target_ra_hash)
+            .map(|file| file.patch)
+        else {
+            return Ok(RaPatchDownload::NoQualifiedReference);
+        };
+        let Some((download_url, extension)) = download_reference(&archive_url) else {
+            return Ok(RaPatchDownload::NoQualifiedReference);
+        };
+        if !output
+            .extension()
+            .is_some_and(|suffix| suffix.eq_ignore_ascii_case(extension))
+        {
+            return Ok(RaPatchDownload::InvalidOutputExtension {
+                expected: extension,
+            });
+        }
+        let requested = output.to_owned();
+        let output = match tokio::task::spawn_blocking(move || {
+            receipt_path(&requested)?;
+            let path = available_destination(&requested)?;
+            receipt_path(&path)?;
+            Ok::<_, Error>(path)
+        })
+        .await?
+        {
+            Ok(output) => output,
+            Err(Error::BackupDestinationInUse(output)) => return occupied(output),
+            Err(error) => return Err(error),
+        };
+
+        let bytes = fetch(download_url.clone()).await?;
+        tokio::task::spawn_blocking(move || {
+            if !contains_bps_archive(&bytes, extension) {
+                return Ok(RaPatchDownload::UnsupportedArchive);
+            }
+            let parent = output.parent().ok_or_else(|| {
+                file_error(
+                    &output,
+                    io::Error::other("Choose a file in an existing folder"),
+                )
+            })?;
+            let staged = StagedOutput::new(parent)?;
+            staged
+                .file()
+                .write_all(&bytes)
+                .map_err(|error| file_error(&output, error))?;
+            let directory_error = match staged.publish_with_directory_sync(&output) {
+                Ok(error) => error,
+                Err(Error::BackupDestinationInUse(output)) => return occupied(output),
+                Err(error) => return Err(error),
+            };
+            Ok(RaPatchDownload::Downloaded {
+                archive: Box::new(RaPatchArchiveReceipt {
+                    source: catalog.source,
+                    target_ra_hash,
+                    download_url,
+                    output,
+                    archive_sha256: hex::encode(Sha256::digest(bytes.as_slice())),
+                    archive_bytes: bytes.len(),
+                    directory_sync_error: directory_error.map(|error| error.to_string()),
+                }),
+            })
+        })
+        .await?
+    }
+}
+
+fn download_reference(url: &str) -> Option<(String, &'static str)> {
+    if !is_rapatches_archive(url) {
+        return None;
+    }
+    let path = rapatches_archive_path(url)?;
+    let extension = if path.ends_with(".zip") { "zip" } else { "7z" };
+    Some((
+        format!("https://raw.githubusercontent.com/RetroAchievements/RAPatches/main/{path}"),
+        extension,
+    ))
+}
+
+fn receipt_path(path: &Path) -> Result<()> {
+    if path.to_str().is_none() {
+        return Err(file_error(
+            path,
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "The download path must be representable in its JSON receipt",
+            ),
+        ));
+    }
+    Ok(())
+}
+
+fn occupied(output: PathBuf) -> Result<RaPatchDownload> {
+    receipt_path(&output)?;
+    Ok(RaPatchDownload::OutputExists { output })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{ErrorCode, ra_web_api::loopback_archive_exchange};
+    use std::{fs, io::Cursor};
+
+    const HASH: &str = "00112233445566778899aabbccddeeff";
+    const PATH: &str = "/RetroAchievements/RAPatches/main/NES/Sample%20Patch.zip";
+    const DOWNLOAD_URL: &str =
+        "https://raw.githubusercontent.com/RetroAchievements/RAPatches/main/NES/Sample%20Patch.zip";
+    // One-byte BPS target-read patch from A to B, with all three CRCs.
+    const BPS: &[u8] = b"BPS1\x81\x81\x80\x81B\x8b\x9e\xd9\xd3\x31\xcf\xd0\x4a\xf4\xbb\xba\xa6";
+
+    #[tokio::test]
+    async fn downloads_only_a_listed_bps_archive_and_preserves_existing_output() {
+        let work = tempfile::tempdir().unwrap();
+        let library = Library::open(work.path().join("library.sqlite3"))
+            .await
+            .unwrap();
+        let listing = work.path().join("listing.json");
+        let capture = serde_json::json!({
+            "formatVersion": 1, "gameId": 99,
+            "sourceUrl": "https://retroachievements.org/API/API_GetGameHashes.php?i=99",
+            "statusCode": 200, "receivedCount": 1, "capturedAt": "2026-01-01T00:00:00Z",
+            "response": { "Results": [{
+                "MD5": HASH, "Name": "Synthetic fixture", "Labels": [],
+                "PatchUrl": "https://github.com/RetroAchievements/RAPatches/raw/refs/heads/main/NES/Sample%20Patch.zip"
+            }] },
+        });
+        fs::write(&listing, serde_json::to_vec(&capture).unwrap()).unwrap();
+        let imported = library.import_ra_supported_files(&listing).await.unwrap();
+
+        let output = work.path().join("archive.zip");
+        for (game_id, hash) in [(100, HASH), (99, "ffffffffffffffffffffffffffffffff")] {
+            assert!(matches!(
+                library
+                    .download_ra_patch_with(game_id, hash, &output, |_| async {
+                        panic!("An unlisted reference started a request")
+                    })
+                    .await
+                    .unwrap(),
+                RaPatchDownload::NoQualifiedReference
+            ));
+        }
+        assert!(matches!(
+            library
+                .download_ra_patch_with(99, HASH, &output, |_| async {
+                    Ok(Zeroizing::new(b"not a ZIP".to_vec()))
+                })
+                .await
+                .unwrap(),
+            RaPatchDownload::UnsupportedArchive
+        ));
+        assert!(!output.exists());
+
+        let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        writer
+            .start_file(
+                "nested/fixture.bps",
+                zip::write::SimpleFileOptions::default(),
+            )
+            .unwrap();
+        writer.write_all(BPS).unwrap();
+        let bytes = writer.finish().unwrap().into_inner();
+        let headers = format!("Content-Length: {}\r\n", bytes.len());
+        let client = RapatchesClient::loopback_fixture_client().unwrap();
+        let downloaded = library
+            .download_ra_patch_with(99, &HASH.to_uppercase(), &output, |url| {
+                assert_eq!(url, DOWNLOAD_URL);
+                loopback_archive_exchange(PATH, "200 OK", &headers, &bytes, |base| {
+                    let url = format!("{base}{PATH}");
+                    let client = &client;
+                    async move { client.get(&url, MAX_BPS_PATCH_BYTES).await }
+                })
+            })
+            .await
+            .unwrap();
+        let RaPatchDownload::Downloaded { archive } = downloaded else {
+            panic!("Expected a downloaded archive");
+        };
+        assert_eq!(
+            archive.source.capture_sha256,
+            imported.source.capture_sha256
+        );
+        assert_eq!(archive.target_ra_hash, HASH);
+        assert_eq!(archive.archive_sha256, hex::encode(Sha256::digest(&bytes)));
+        assert_eq!(fs::read(&output).unwrap(), bytes);
+        assert!(matches!(
+            library
+                .download_ra_patch_with(99, HASH, &output, |_| async {
+                    panic!("An occupied destination started a request")
+                })
+                .await
+                .unwrap(),
+            RaPatchDownload::OutputExists { .. }
+        ));
+        assert_eq!(fs::read(&output).unwrap(), bytes);
+    }
+
+    #[test]
+    fn checks_that_a_7z_reference_has_a_7z_body() {
+        use sevenz_rust2::{ArchiveEntry, ArchiveWriter};
+
+        let mut archive = ArchiveWriter::new(Cursor::new(Vec::new())).unwrap();
+        archive
+            .push_archive_entry(ArchiveEntry::new_file("fixture.bps"), Some(BPS))
+            .unwrap();
+        let bytes = archive.finish().unwrap().into_inner();
+        assert!(contains_bps_archive(&bytes, "7z"));
+        assert!(!contains_bps_archive(&bytes, "zip"));
+    }
+
+    #[tokio::test]
+    async fn public_archive_transport_refuses_redirects_and_oversized_bodies() {
+        let client = RapatchesClient::loopback_fixture_client().unwrap();
+        for (status, headers, body, expected) in [
+            (
+                "302 Found",
+                "Location: https://example.org/not-a-patch\r\n",
+                "",
+                ErrorCode::RaWebApiUnavailable,
+            ),
+            (
+                "200 OK",
+                "Content-Length: 5\r\n",
+                "12345",
+                ErrorCode::RaWebApiInvalidResponse,
+            ),
+            (
+                "200 OK",
+                "Transfer-Encoding: chunked\r\n",
+                "3\r\n123\r\n2\r\n45\r\n0\r\n\r\n",
+                ErrorCode::RaWebApiInvalidResponse,
+            ),
+        ] {
+            let error = loopback_archive_exchange(PATH, status, headers, body.as_bytes(), |base| {
+                let url = format!("{base}{PATH}");
+                let client = &client;
+                async move { client.get(&url, 4).await }
+            })
+            .await
+            .unwrap_err();
+            assert_eq!(error.code(), expected);
+        }
+    }
+}

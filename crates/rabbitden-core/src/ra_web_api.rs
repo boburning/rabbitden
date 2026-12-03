@@ -1,10 +1,26 @@
 use crate::{Error, RaWebApiFailure, Result};
-use reqwest::{Client, RequestBuilder, StatusCode, header::HeaderValue};
+use reqwest::{Client, ClientBuilder, RequestBuilder, StatusCode, header::HeaderValue};
 use std::time::Duration;
 use zeroize::Zeroizing;
 
 pub(crate) struct RaWebApi {
     client: Client,
+}
+
+pub(crate) struct RapatchesClient {
+    client: Client,
+}
+
+fn client_builder(https_only: bool) -> ClientBuilder {
+    Client::builder()
+        .tls_backend_native()
+        .tls_version_min(reqwest::tls::Version::TLS_1_2)
+        .https_only(https_only)
+        .redirect(reqwest::redirect::Policy::none())
+        .retry(reqwest::retry::never())
+        .connect_timeout(Duration::from_secs(5))
+        .timeout(Duration::from_secs(15))
+        .user_agent(concat!("RAbbitDen/", env!("CARGO_PKG_VERSION")))
 }
 
 impl RaWebApi {
@@ -18,16 +34,8 @@ impl RaWebApi {
     }
 
     fn build(https_only: bool) -> Result<Self> {
-        let client = Client::builder()
-            .tls_backend_native()
-            .tls_version_min(reqwest::tls::Version::TLS_1_2)
-            .https_only(https_only)
+        let client = client_builder(https_only)
             .no_proxy()
-            .redirect(reqwest::redirect::Policy::none())
-            .retry(reqwest::retry::never())
-            .connect_timeout(Duration::from_secs(5))
-            .timeout(Duration::from_secs(15))
-            .user_agent(concat!("RAbbitDen/", env!("CARGO_PKG_VERSION")))
             .build()
             .map_err(|_| RaWebApiFailure::Unavailable)?;
         Ok(Self { client })
@@ -104,6 +112,38 @@ impl RaWebApi {
     }
 }
 
+impl RapatchesClient {
+    pub(crate) fn new() -> Result<Self> {
+        // Public archive traffic can use the environment's proxy. This client
+        // never adds a RetroAchievements query key or authorization header.
+        let client = client_builder(true)
+            .build()
+            .map_err(|_| RaWebApiFailure::Unavailable)?;
+        Ok(Self { client })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn loopback_fixture_client() -> Result<Self> {
+        let client = client_builder(false)
+            .no_proxy()
+            .build()
+            .map_err(|_| RaWebApiFailure::Unavailable)?;
+        Ok(Self { client })
+    }
+
+    pub(crate) async fn get(
+        &self,
+        source_url: &str,
+        max_bytes: usize,
+    ) -> Result<Zeroizing<Vec<u8>>> {
+        let request = self
+            .client
+            .get(source_url)
+            .header(reqwest::header::ACCEPT, "application/octet-stream");
+        RaWebApi::read_response(request, max_bytes).await
+    }
+}
+
 #[cfg(test)]
 pub(crate) async fn loopback_exchange<T, F>(
     path: &str,
@@ -119,9 +159,10 @@ where
     fixture_exchange(
         &format!("{path}&y={key}"),
         None,
+        "application/json",
         status,
         headers,
-        body,
+        body.as_bytes(),
         request,
     )
     .await
@@ -139,7 +180,39 @@ pub(crate) async fn loopback_v2_exchange<T, F>(
 where
     F: std::future::Future<Output = T>,
 {
-    fixture_exchange(path, Some(key), status, headers, body, request).await
+    fixture_exchange(
+        path,
+        Some(key),
+        "application/vnd.api+json",
+        status,
+        headers,
+        body.as_bytes(),
+        request,
+    )
+    .await
+}
+
+#[cfg(test)]
+pub(crate) async fn loopback_archive_exchange<T, F>(
+    path: &str,
+    status: &str,
+    headers: &str,
+    body: &[u8],
+    request: impl FnOnce(String) -> F,
+) -> T
+where
+    F: std::future::Future<Output = T>,
+{
+    fixture_exchange(
+        path,
+        None,
+        "application/octet-stream",
+        status,
+        headers,
+        body,
+        request,
+    )
+    .await
 }
 
 #[cfg(test)]
@@ -150,9 +223,10 @@ where
 async fn fixture_exchange<T, F>(
     path: &str,
     header_key: Option<&str>,
+    accept: &str,
     status: &str,
     headers: &str,
-    body: &str,
+    body: &[u8],
     request: impl FnOnce(String) -> F,
 ) -> T
 where
@@ -166,7 +240,9 @@ where
 
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
     let port = listener.local_addr().unwrap().port();
-    let message = format!("HTTP/1.1 {status}\r\nConnection: close\r\n{headers}\r\n{body}");
+    let mut message =
+        format!("HTTP/1.1 {status}\r\nConnection: close\r\n{headers}\r\n").into_bytes();
+    message.extend_from_slice(body);
     let expected = format!("GET {path} HTTP/1.1\r\n");
     let fixture = async move {
         let (mut connection, _) = listener.accept().await.unwrap();
@@ -193,19 +269,20 @@ where
                     );
                     authorization_count += 1;
                 } else if name.eq_ignore_ascii_case("Accept") {
-                    let expected = if header_key.is_some() {
-                        "application/vnd.api+json"
-                    } else {
-                        "application/json"
-                    };
-                    assert_eq!(value.trim(), expected);
+                    assert_eq!(value.trim(), accept);
                     accept_count += 1;
+                } else {
+                    assert!(
+                        !name.eq_ignore_ascii_case("Authorization")
+                            && !name.eq_ignore_ascii_case("Cookie"),
+                        "Request sent unexpected credentials"
+                    );
                 }
             }
         }
         assert_eq!(authorization_count, usize::from(header_key.is_some()));
         assert_eq!(accept_count, 1);
-        let result = connection.write_all(message.as_bytes()).await;
+        let result = connection.write_all(&message).await;
         if let Err(error) = result {
             assert!(matches!(
                 error.kind(),

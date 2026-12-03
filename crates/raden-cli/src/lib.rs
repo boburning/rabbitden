@@ -1,5 +1,4 @@
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum, error::ErrorKind};
-use rabbitden_core::RaPreparation;
 use rabbitden_core::{
     Availability, Channel, DiagnosticSelection, Error, InventoryDifferenceCounts,
     LaunchModePreference, LibraryEntry, LibraryLocation, LibraryPageRequest, PlayMode,
@@ -14,6 +13,7 @@ use rabbitden_core::{
     preview_workspace_replacement_undo, preview_workspace_restore, replace_workspace,
     restore_workspace_backup, undo_workspace_replacement,
 };
+use rabbitden_core::{RaPatchDownload, RaPreparation};
 use rabbitden_core::{RaSubsetChoice, RaSubsetChoiceSource, RaSubsetDefault, RaSubsetPreference};
 use serde::Serialize;
 use std::{
@@ -206,6 +206,16 @@ enum Command {
     ImportRaSupportedFiles { capture: PathBuf },
     /// Fetch one game's supported-file metadata using the stored Web API key.
     RefreshRaSupportedFiles { game_id: u32 },
+    /// Download the listed RAPatches archive containing a BPS patch for one target hash.
+    DownloadRaPatch {
+        game_id: NonZeroU32,
+        /// Target RetroAchievements hash from the imported Supported Game Files record.
+        #[arg(long)]
+        target_ra_hash: String,
+        /// Path for the new ZIP or 7z file.
+        #[arg(long)]
+        output: PathBuf,
+    },
     /// Look up and cache a RetroAchievements profile by name or account ULID.
     RefreshRaAccountProfile { identifier: String },
     /// Read a saved RetroAchievements profile by its stable account ULID.
@@ -919,6 +929,48 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Command::SetLaunchMode { game_id, mode } => {
             library.save_launch_mode(game_id, mode.into()).await?;
             launch_mode_output(library.launch_mode_preference(game_id).await?, args.json)
+        }
+        Command::DownloadRaPatch {
+            game_id,
+            target_ra_hash,
+            output,
+        } => {
+            let download = library
+                .download_ra_patch(game_id.get(), &target_ra_hash, &output)
+                .await?;
+            if args.json {
+                emit_json(&download)?;
+            } else {
+                match &download {
+                    RaPatchDownload::NoQualifiedReference => {
+                        eprintln!(
+                            "No qualified RAPatches reference is saved for this game and target hash."
+                        );
+                    }
+                    RaPatchDownload::InvalidOutputExtension { expected } => {
+                        eprintln!("Choose an output path ending in .{expected}.");
+                    }
+                    RaPatchDownload::OutputExists { output } => {
+                        eprintln!("The output already exists at {}.", output.display());
+                    }
+                    RaPatchDownload::UnsupportedArchive => {
+                        eprintln!(
+                            "The downloaded archive did not contain exactly one supported BPS member."
+                        );
+                    }
+                    RaPatchDownload::Downloaded { archive } => {
+                        println!("Downloaded {}", archive.output.display());
+                        println!("Archive SHA-256 {}", archive.archive_sha256);
+                        if let Some(error) = &archive.directory_sync_error {
+                            eprintln!(
+                                "The archive was created. The operating system could not sync its directory. {error}"
+                            );
+                        }
+                    }
+                }
+            }
+            let completed = matches!(download, RaPatchDownload::Downloaded { archive } if archive.directory_sync_error.is_none());
+            Ok(u8::from(!completed))
         }
         Command::RaSupportedFiles { game_id } => {
             let result = library.ra_supported_files(game_id).await?;

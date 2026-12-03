@@ -1,7 +1,10 @@
 mod archive;
 mod preparation;
 
+#[cfg(feature = "ra-web-api")]
+pub(super) use archive::contains_bps_archive;
 pub use preparation::{RaPreparation, RaPreparedCopy, RaPreparedPatch};
+pub(super) const MAX_BPS_PATCH_BYTES: usize = 16 * 1024 * 1024;
 
 use super::ra_catalog::{self, RaListingMatch};
 use crate::{Error, Library, Result, jobs, scanner::read_verified_copy};
