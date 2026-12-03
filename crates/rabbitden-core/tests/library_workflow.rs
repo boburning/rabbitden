@@ -1,7 +1,8 @@
 use rabbitden_core::{
     Availability, Compatibility, ErrorCode, Library, LibraryLocation, LibraryPageRequest,
     WorkspaceRestoreTarget, backup_restore_destination, fingerprint::fingerprint_reader,
-    inspect_portable_library, inspect_workspace_backup, storage::DocumentTree,
+    inspect_portable_library, inspect_workspace_backup, preview_workspace_replacement,
+    replace_workspace, storage::DocumentTree,
 };
 use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
 use std::fs;
@@ -19,6 +20,95 @@ async fn setup() -> (TempDir, std::path::PathBuf, Library) {
         .await
         .unwrap();
     (temp, games, library)
+}
+
+#[tokio::test]
+async fn occupied_replacement_rejects_noninventory_changes_and_preserves_live_readers() {
+    let (temp, games, local) = setup().await;
+    fs::write(games.join("old.bin"), b"old source").unwrap();
+    let old = local.scan(&games).await.unwrap();
+    let root = local.database_path().parent().unwrap();
+    let target = WorkspaceRestoreTarget::Directory(root);
+    let replacement_games = temp.path().join("replacement");
+    fs::create_dir(&replacement_games).unwrap();
+    fs::write(replacement_games.join("new.bin"), b"new source").unwrap();
+    let incoming = Library::open(temp.path().join("incoming/library.sqlite3"))
+        .await
+        .unwrap();
+    let new = incoming.scan(&replacement_games).await.unwrap();
+    let accepted_folder = temp.path().join("pending-folder");
+    fs::create_dir(&accepted_folder).unwrap();
+    let location = LibraryLocation::Explicit(local.database_path().into());
+    let portable = temp.path().join("pending.sqlite3");
+    location.export_portable_library(&portable).await.unwrap();
+    incoming
+        .bind_portable_root(&portable, &old.root_id, &accepted_folder)
+        .await
+        .unwrap();
+    let source = temp.path().join("incoming-backup.sqlite3");
+    LibraryLocation::Explicit(incoming.database_path().into())
+        .backup_workspace(&source)
+        .await
+        .unwrap();
+    let stale = temp.path().join("stale-destination.sqlite3");
+    location.backup_workspace(&stale).await.unwrap();
+    let review = preview_workspace_replacement(&source, &stale, target)
+        .await
+        .unwrap();
+    let before = local.library_overview().await.unwrap();
+    let tree = DocumentTree::new("example.provider", &[42]).unwrap();
+    local.register_android_tree(&tree).await.unwrap();
+    assert_eq!(
+        local.library_overview().await.unwrap().revision,
+        before.revision
+    );
+    let error = replace_workspace(&source, &stale, target, &review.fingerprint)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code(), ErrorCode::WorkspaceRestoreUnavailable);
+
+    let preserved = temp.path().join("current-destination.sqlite3");
+    location.backup_workspace(&preserved).await.unwrap();
+    let review = preview_workspace_replacement(&source, &preserved, target)
+        .await
+        .unwrap();
+    assert_eq!(review.pending_copy_comparison.only_in_backup, 1);
+    let mut reader = SqliteConnection::connect_with(
+        &SqliteConnectOptions::new()
+            .filename(local.database_path())
+            .read_only(true),
+    )
+    .await
+    .unwrap();
+    let mut live_read = reader.begin().await.unwrap();
+    let observed: String =
+        sqlx::query_scalar("SELECT id FROM library_roots WHERE storage_kind = 'desktop_directory'")
+            .fetch_one(&mut *live_read)
+            .await
+            .unwrap();
+    assert_eq!(observed, old.root_id);
+    let receipt = replace_workspace(&source, &preserved, target, &review.fingerprint)
+        .await
+        .unwrap();
+    assert_ne!(receipt.revision, before.revision);
+    let pinned: String =
+        sqlx::query_scalar("SELECT id FROM library_roots WHERE storage_kind = 'desktop_directory'")
+            .fetch_one(&mut *live_read)
+            .await
+            .unwrap();
+    assert_eq!(pinned, old.root_id);
+    live_read.commit().await.unwrap();
+    reader.close().await.unwrap();
+    let snapshot = local.snapshot().await.unwrap();
+    assert!(snapshot.roots.iter().any(|root| root.id == new.root_id));
+    assert_eq!(snapshot.entries.len(), 1);
+    assert_eq!(snapshot.entries[0].file_name, "new.bin");
+    let restored_portable = temp.path().join("restored-portable.sqlite3");
+    let exported = location
+        .export_portable_library(restored_portable)
+        .await
+        .unwrap();
+    assert_eq!(exported.copy_count, 2);
 }
 
 #[tokio::test]

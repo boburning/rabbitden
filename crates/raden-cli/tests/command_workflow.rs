@@ -6,6 +6,153 @@ use std::{
 use tempfile::TempDir;
 
 #[test]
+fn occupied_replacement_requires_a_current_review_and_preserves_both_backups() {
+    let temp = TempDir::new().unwrap();
+    let incoming_games = temp.path().join("incoming-games");
+    let local_games = temp.path().join("local-games");
+    fs::create_dir(&incoming_games).unwrap();
+    fs::create_dir(&local_games).unwrap();
+    fs::create_dir(temp.path().join("kept")).unwrap();
+    fs::write(incoming_games.join("incoming.bin"), b"incoming source").unwrap();
+    fs::write(local_games.join("existing.bin"), b"destination source").unwrap();
+    fs::write(
+        local_games.join("second.bin"),
+        b"another destination source",
+    )
+    .unwrap();
+
+    let run = |directory: &str, arguments: &[&str], expected| {
+        let output = Command::new(env!("CARGO_BIN_EXE_raden"))
+            .current_dir(temp.path())
+            .args(["--data-dir", directory, "--json"])
+            .args(arguments)
+            .output()
+            .unwrap();
+        assert_eq!(
+            output.status.code(),
+            Some(expected),
+            "{arguments:?} {output:?}"
+        );
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    run("source", &["scan", "incoming-games"], 0);
+    let source = run("source", &["library"], 0);
+    run("source", &["backup-workspace", "incoming.sqlite3"], 0);
+    run("destination", &["scan", "local-games"], 0);
+    run(
+        "destination",
+        &["backup-workspace", "old-preserved.sqlite3"],
+        0,
+    );
+    let preview = |backup, expected| {
+        run(
+            "destination",
+            &[
+                "preview-replace",
+                "incoming.sqlite3",
+                "destination",
+                "--preserved-backup",
+                backup,
+            ],
+            expected,
+        )
+    };
+    let replace = |backup, fingerprint, expected| {
+        run(
+            "destination",
+            &[
+                "replace-workspace",
+                "incoming.sqlite3",
+                "destination",
+                "--preserved-backup",
+                backup,
+                "--fingerprint",
+                fingerprint,
+            ],
+            expected,
+        )
+    };
+    let reviewed = preview("old-preserved.sqlite3", 0);
+    assert_eq!(reviewed["inventoryComparison"]["files"]["onlyInBackup"], 1);
+    assert_eq!(
+        reviewed["inventoryComparison"]["files"]["onlyInDestination"],
+        2
+    );
+    fs::write(local_games.join("later.bin"), b"saved after review").unwrap();
+    run("destination", &["scan", "local-games"], 0);
+    let prior = run("destination", &["library"], 0);
+    let stale = replace(
+        "old-preserved.sqlite3",
+        reviewed["fingerprint"].as_str().unwrap(),
+        1,
+    );
+    assert_eq!(stale["error"]["code"], "workspace_restore_unavailable");
+    assert_eq!(run("destination", &["library"], 0), prior);
+
+    run("destination", &["backup-workspace", "preserved.sqlite3"], 0);
+    let backup_path = temp.path().join("preserved.sqlite3");
+    let preserved_bytes = fs::read(&backup_path).unwrap();
+    let incoming_path = temp.path().join("incoming.sqlite3");
+    let incoming_bytes = fs::read(&incoming_path).unwrap();
+    let old_page = run("destination", &["library-page", "--page-size", "1"], 0);
+    let cursor = old_page["nextCursor"].as_str().unwrap();
+    let old_history = run("destination", &["scan-jobs", "--page-size", "1"], 0);
+    let history_cursor = old_history["nextCursor"].as_str().unwrap();
+    let review = preview("preserved.sqlite3", 0);
+    let fingerprint = review["fingerprint"].as_str().unwrap();
+    let wrong = replace(
+        "preserved.sqlite3",
+        reviewed["fingerprint"].as_str().unwrap(),
+        1,
+    );
+    assert_eq!(wrong["error"]["code"], "workspace_restore_changed");
+    let applied = replace("preserved.sqlite3", fingerprint, 0);
+    assert_ne!(applied["revision"], old_page["revision"]);
+    assert_eq!(run("destination", &["library"], 0), source);
+    let stale_page = run(
+        "destination",
+        &["library-page", "--page-size", "1", "--cursor", cursor],
+        1,
+    );
+    assert_eq!(stale_page["error"]["code"], "library_changed");
+    let stale_history = run(
+        "destination",
+        &["scan-jobs", "--page-size", "1", "--cursor", history_cursor],
+        1,
+    );
+    assert_eq!(stale_history["error"]["code"], "invalid_scan_job_page");
+    assert_eq!(fs::read(backup_path).unwrap(), preserved_bytes);
+    assert_eq!(fs::read(incoming_path).unwrap(), incoming_bytes);
+    assert_eq!(
+        fs::read(incoming_games.join("incoming.bin")).unwrap(),
+        b"incoming source"
+    );
+    assert_eq!(
+        fs::read(local_games.join("later.bin")).unwrap(),
+        b"saved after review"
+    );
+
+    let keep = run(
+        "destination",
+        &["preview-restore", "preserved.sqlite3", "kept"],
+        0,
+    );
+    run(
+        "destination",
+        &[
+            "restore-workspace",
+            "preserved.sqlite3",
+            "kept",
+            "--fingerprint",
+            keep["fingerprint"].as_str().unwrap(),
+        ],
+        0,
+    );
+    assert_eq!(run("kept", &["library"], 0), prior);
+    assert_eq!(run("destination", &["library"], 0), source);
+}
+
+#[test]
 fn cli_exports_and_inspects_portable_folders_without_opening_a_destination_workspace() {
     let temp = TempDir::new().unwrap();
     let games = temp.path().join("games");

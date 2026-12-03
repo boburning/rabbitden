@@ -187,11 +187,19 @@ Open the new inventory with `raden --channel <same-channel> library` or the matc
 
 [Issue #10](https://github.com/boburning/rabbitden/issues/10) tracks restore preview, destination backup, undo, portable adoption, and diagnostic export. The local format uses [SQLite VACUUM INTO](https://www.sqlite.org/lang_vacuum.html#vacuuminto) and [SQLite's format marker](https://www.sqlite.org/fileformat.html#application_id).
 
-If the selected destination is occupied and its workspace uses the current schema, restore review can compare saved folder and file records with the last committed destination inventory. The desktop and `raden preview-restore` report what exists only in the backup, what exists only in the destination, and which matching records changed. Counts match logical IDs. Updated locations, file fingerprints and saved presence count as changes. Scan timestamps and history are outside this comparison. Review reads the destination through SQLite and leaves its stored records intact. SQLite can update its WAL coordination files while taking a read snapshot. Apply remains available for an unused destination. [SQLite read-only WAL behavior](https://sqlite.org/wal.html#read_only_databases)
+If the selected destination is occupied and its workspace uses the current schema, restore review can compare saved folder and file records with the last committed destination inventory. The desktop and `raden preview-restore` report what exists only in the backup, what exists only in the destination, and which matching records changed. Counts match logical IDs. Updated locations, file fingerprints and saved presence count as changes. Scan timestamps and history are outside this comparison. Review reads the destination through SQLite and leaves its stored records intact. SQLite can update its WAL coordination files while taking a read snapshot. The desktop restore action and `raden restore-workspace` apply to an unused destination. [SQLite read-only WAL behavior](https://sqlite.org/wal.html#read_only_databases)
 
 Set `RABBITDEN_NATIVE_RESTORE_CAPTURES` to a local directory to capture the occupied restore review at desktop and compact widths during the Linux native smoke test.
 
 When an occupied restore review shows an inventory comparison, **Back up destination** saves the current contents of that workspace through the standard backup operation. Choose a new backup filename in the save dialog. The core checks the reviewed database path again and refuses a redirected database. On Unix, named channel alias checks read file metadata to preserve live SQLite locks. The preview still offers restoration to an unused destination. In RADen, use `backup-workspace` with the occupied workspace's explicit directory or channel.
+
+#### Review and replace an occupied workspace with RADen
+
+Keep-both restore is available when you need both workspaces openable. To replace the data in an occupied workspace, first save its current backup with `raden --data-dir <destination> backup-workspace <new-destination-backup>`. For a named channel, use `--channel <channel>` instead of `--data-dir`.
+
+Run `raden preview-replace <incoming-backup> <destination> --preserved-backup <destination-backup>`. Review the folder, file, and pending copy differences. To apply the review, run `raden replace-workspace` with the same arguments and add `--fingerprint <fingerprint>`. To replace a named channel, use `--to-channel <channel>` instead of passing a destination directory to the two replacement commands.
+
+Replacement checks that the occupied database still matches its saved backup, including scan history and pending copy identities. SQLite publishes the incoming data in one transaction, keeps existing readers consistent, and advances the inventory revision. The command leaves both backups and original game files in place. Open the replacement and rescan or rebind its saved folders before relying on current access. The preserved backup can be restored into a separate workspace. Conflict-aware undo and the desktop replacement action remain open.
 
 ### Opening a workspace during an upgrade
 

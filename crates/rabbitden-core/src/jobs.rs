@@ -156,12 +156,27 @@ pub(crate) async fn page(pool: &SqlitePool, request: &ScanJobPageRequest) -> Res
             "Page size must be between 1 and 200",
         ));
     }
+    let mut read = pool.begin().await?;
     let ceiling = match &request.cursor {
         None => i64::MAX,
-        Some(cursor) => cursor
-            .strip_prefix(CURSOR_PREFIX)
-            .and_then(|position| position.parse::<i64>().ok())
-            .ok_or(Error::InvalidScanJobPage("The page cursor is invalid"))?,
+        Some(cursor) => {
+            let (sequence, id) = cursor
+                .strip_prefix(CURSOR_PREFIX)
+                .and_then(|position| position.split_once(':'))
+                .and_then(|(sequence, id)| Some((sequence.parse::<i64>().ok()?, id)))
+                .ok_or(Error::InvalidScanJobPage("The page cursor is invalid"))?;
+            let matches =
+                sqlx::query_scalar!("SELECT id FROM scan_jobs WHERE sequence = ?", sequence,)
+                    .fetch_optional(&mut *read)
+                    .await?
+                    .is_some_and(|saved| saved == id);
+            if !matches {
+                return Err(Error::InvalidScanJobPage(
+                    "The page cursor attempt is unavailable",
+                ));
+            }
+            sequence
+        }
     };
     let limit = i64::from(request.page_size) + 1;
     let mut rows = sqlx::query_as!(
@@ -170,11 +185,12 @@ pub(crate) async fn page(pool: &SqlitePool, request: &ScanJobPageRequest) -> Res
         ceiling,
         limit,
     )
-    .fetch_all(pool)
+    .fetch_all(&mut *read)
     .await?;
+    read.commit().await?;
     let next_cursor = if rows.len() > usize::from(request.page_size) {
         rows.pop()
-            .map(|next| format!("{CURSOR_PREFIX}{}", next.sequence))
+            .map(|next| format!("{CURSOR_PREFIX}{}:{}", next.sequence, next.id))
     } else {
         None
     };

@@ -26,8 +26,9 @@ pub use diagnostics::{DiagnosticPreview, DiagnosticSelection};
 pub use error::{Error, ErrorCode, Result};
 pub use model::*;
 pub use restore::{
-    WorkspaceRestoreTarget, backup_restore_destination, preview_workspace_restore,
-    restore_workspace_backup,
+    WorkspaceReplacementReceipt, WorkspaceReplacementReview, WorkspaceRestoreTarget,
+    backup_restore_destination, preview_workspace_replacement, preview_workspace_restore,
+    replace_workspace, restore_workspace_backup,
 };
 pub use store::Library;
 pub use transfer::{
