@@ -37,6 +37,7 @@ pub enum ErrorCode {
     CredentialStoreUnavailable,
     InvalidCredentialInput,
     InvalidRaAccountIdentifier,
+    InvalidRaIndexPage,
     InvalidRaSubsetChoice,
     RaWebApiKeyMissing,
     RaWebApiAccessDenied,
@@ -79,6 +80,7 @@ impl std::fmt::Display for ErrorCode {
             Self::CredentialStoreUnavailable => "credential_store_unavailable",
             Self::InvalidCredentialInput => "invalid_credential_input",
             Self::InvalidRaAccountIdentifier => "invalid_ra_account_identifier",
+            Self::InvalidRaIndexPage => "invalid_ra_index_page",
             Self::InvalidRaSubsetChoice => "invalid_ra_subset_choice",
             Self::RaWebApiKeyMissing => "ra_web_api_key_missing",
             Self::RaWebApiAccessDenied => "ra_web_api_access_denied",
@@ -116,6 +118,8 @@ pub enum Error {
     InvalidCredentialInput(&'static str),
     #[error("{0}")]
     InvalidRaAccountIdentifier(&'static str),
+    #[error("Choose a positive RetroAchievements system ID and a page size from 1 to 50")]
+    InvalidRaIndexPage,
     #[error("Choose a Bonus or Challenge set from the saved catalog for this game")]
     InvalidRaSubsetChoice,
     #[error(transparent)]
@@ -208,6 +212,7 @@ impl Error {
             Self::CredentialStoreUnavailable => ErrorCode::CredentialStoreUnavailable,
             Self::InvalidCredentialInput(_) => ErrorCode::InvalidCredentialInput,
             Self::InvalidRaAccountIdentifier(_) => ErrorCode::InvalidRaAccountIdentifier,
+            Self::InvalidRaIndexPage => ErrorCode::InvalidRaIndexPage,
             Self::InvalidRaSubsetChoice => ErrorCode::InvalidRaSubsetChoice,
             Self::RaWebApi(failure) => match failure {
                 RaWebApiFailure::KeyMissing => ErrorCode::RaWebApiKeyMissing,

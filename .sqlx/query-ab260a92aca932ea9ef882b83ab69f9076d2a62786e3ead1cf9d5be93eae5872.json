@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT captured_at, capture_sha256, row_sha256\n         FROM ra_game_index WHERE system_id = ? AND game_id = ?",
+  "query": "SELECT captured_at, capture_sha256, row_sha256, source_kind\n         FROM ra_game_index WHERE system_id = ? AND game_id = ?",
   "describe": {
     "columns": [
       {
@@ -35,6 +35,17 @@
             "name": "row_sha256"
           }
         }
+      },
+      {
+        "name": "source_kind",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_game_index",
+            "name": "source_kind"
+          }
+        }
       }
     ],
     "parameters": {
@@ -43,8 +54,9 @@
     "nullable": [
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "62fca3f2390328111a0a83c708c5b508813e83a3ec3c5d9958fb11dbda2213ef"
+  "hash": "ab260a92aca932ea9ef882b83ab69f9076d2a62786e3ead1cf9d5be93eae5872"
 }

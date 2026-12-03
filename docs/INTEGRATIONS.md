@@ -71,6 +71,8 @@ Official RA game identification varies by system, sometimes hashing a normalized
 
 The supported-files API returns a game's linked hashes and can supply labels/patch links. Preserve those fields and their source/revision, but validate applicable earning eligibility and exact runtime capability separately. Do not assume every supported file has a patch or that a proposed alternative can be produced from the user's input. [Supported game files API](https://api-docs.retroachievements.org/v1/get-game-hashes.html).
 
+RADen can refresh one page of games and compatible hashes for a RetroAchievements system. The local index records where each game row came from, when it was captured or requested, and the source digest. The same saved hash can match a newly indexed game without reopening the local copy. Neither an empty page nor a missing row removes previously saved games. A newer row can remove that game's old hash links. [Game index and pagination](https://api-docs.retroachievements.org/v1/get-game-list.html)
+
 Use stable source IDs for games, sets, systems, achievements, and hashes. Maintain explicit relationships for translations, hacks, editions, parallel releases, and subsets. Ambiguous matches require a visible choice or source correction. Do not merge identities merely because titles normalize to the same text.
 
 Identification dependencies include the hashing implementation/version and any filename-sensitive input, not only file bytes. Arcade identification's case-sensitive filename stem must participate in the relevant cache key/invalidation. A renamed copy may require re-identification even when its content fingerprint is unchanged. [Game identification](https://docs.retroachievements.org/developer-docs/game-identification.html).

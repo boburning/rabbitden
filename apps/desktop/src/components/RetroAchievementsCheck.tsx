@@ -31,11 +31,11 @@ function savedStatus(identity: RaIdentity) {
 function ownerStatus(ownership: RaOwnerState | undefined) {
   switch (ownership?.state) {
     case 'matched':
-      return `Matched ${ownership.game.title} in the imported game index.`;
+      return `Matched ${ownership.game.title} in the saved game index.`;
     case 'multiple_games':
-      return 'Multiple owning games in the imported index.';
+      return 'Multiple owning games in the saved index.';
     case 'unknown':
-      return 'No match in the imported game index.';
+      return 'No match in the saved game index.';
     case 'hash_unavailable':
     case undefined:
       return null;
@@ -78,7 +78,7 @@ export function RetroAchievementsCheck(request: RetroAchievementsRequest) {
   return (
     <div className="ra-file-check">
       <p>
-        Check a NES/Famicom cartridge image in iNES format against imported RetroAchievements data.
+        Check a NES/Famicom cartridge image in iNES format against saved RetroAchievements data.
       </p>
       <div className="ra-check-actions">
         <Button
@@ -133,7 +133,16 @@ export function RetroAchievementsCheck(request: RetroAchievementsRequest) {
             {game && (
               <>
                 <p>Indexed RetroAchievements game {game.gameId}</p>
-                <p>Captured {formatDate(game.capturedAt)}</p>
+                <dl className="detail-facts">
+                  <div>
+                    <dt>Index source</dt>
+                    <dd>
+                      {game.sourceKind === 'web_api' ? 'Web API response' : 'Offline capture'}
+                      {' · '}
+                      <time dateTime={game.capturedAt}>{formatDate(game.capturedAt)}</time>
+                    </dd>
+                  </div>
+                </dl>
               </>
             )}
           </div>

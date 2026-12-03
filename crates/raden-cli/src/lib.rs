@@ -4,7 +4,7 @@ use rabbitden_core::{
     Availability, Channel, DiagnosticSelection, Error, InventoryDifferenceCounts,
     LaunchModePreference, LibraryEntry, LibraryLocation, LibraryPageRequest, PlayMode,
     PortableCopyPage, PortableLibrary, RaAccountGameProgress, RaAccountProfile,
-    RaCatalogSourceKind, RaGameSets, RaHashStatus, RaIdentity, RaIdentityState,
+    RaCatalogSourceKind, RaGameIndexImport, RaGameSets, RaHashStatus, RaIdentity, RaIdentityState,
     RaOfficialAwardKind, RaOwnerState, RaPatchReference, RaRankTracking, RaSetKind,
     RaSupportedFileImport, ReconciliationProblem, ReconciliationReport, ScanIssuePageRequest,
     ScanJob, ScanJobPageRequest, ScanReport, WorkspaceBackup, WorkspaceInventoryComparison,
@@ -169,6 +169,14 @@ enum Command {
     ImportRaCapture { capture: PathBuf },
     /// Import one captured game-index page for a RetroAchievements system, within the import limits.
     ImportRaGameIndex { capture: PathBuf },
+    /// Refresh one page of a system's games and compatible hashes with the saved Web API key.
+    RefreshRaGameIndex {
+        system_id: u32,
+        #[arg(long, default_value_t = 0)]
+        offset: u32,
+        #[arg(long, default_value_t = 50)]
+        count: u16,
+    },
     /// Import a complete captured achievement-set list for one RetroAchievements game.
     ImportRaGameSets { capture: PathBuf },
     /// Refresh the achievement sets for one game using the saved Web API key.
@@ -461,6 +469,7 @@ pub fn main_entry() -> ExitCode {
                     || argument == "ra-account-profile"
                     || argument == "refresh-ra-game-progress"
                     || argument == "refresh-ra-game-sets"
+                    || argument == "refresh-ra-game-index"
                     || argument == "ra-game-progress"
                     || argument == "ra-account"
                     || argument == "ra-subset-default"
@@ -473,6 +482,8 @@ pub fn main_entry() -> ExitCode {
                     "Invalid subset preference command. Use raden ra-subset-choice --help for syntax."
                 } else if command == "refresh-ra-game-sets" {
                     "Invalid game set refresh. Use raden refresh-ra-game-sets --help for syntax."
+                } else if command == "refresh-ra-game-index" {
+                    "Invalid game index refresh. Use raden refresh-ra-game-index --help for syntax."
                 } else {
                     "Invalid credential command. Use raden --help for syntax."
                 };
@@ -716,6 +727,19 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Some(channel) => LibraryLocation::Channel(channel),
         None => LibraryLocation::Explicit(database),
     };
+    if let Command::RefreshRaGameIndex {
+        system_id,
+        offset,
+        count,
+    } = args.command
+    {
+        return game_index_output(
+            location
+                .refresh_ra_game_index(system_id, offset, count)
+                .await?,
+            args.json,
+        );
+    }
     if let Command::RefreshRaGameSets { game_id } = args.command {
         return game_sets_output(
             Some(location.refresh_ra_game_sets(game_id).await?),
@@ -817,20 +841,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             Ok(0)
         }
         Command::ImportRaGameIndex { capture } => {
-            let imported = library.import_ra_game_index(capture).await?;
-            if args.json {
-                emit_json(&imported)?;
-            } else {
-                println!(
-                    "Updated {} games from {} captured records.",
-                    imported.updated_games, imported.received_games
-                );
-                println!(
-                    "Captured {} (SHA-256 {})",
-                    imported.captured_at, imported.capture_sha256
-                );
-            }
-            Ok(0)
+            game_index_output(library.import_ra_game_index(capture).await?, args.json)
         }
         Command::ImportRaGameSets { capture } => {
             game_sets_output(Some(library.import_ra_game_sets(capture).await?), args.json)
@@ -916,10 +927,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                     result.files.len(),
                     result.source.game_id
                 );
-                let origin = match result.source.source_kind {
-                    RaCatalogSourceKind::OfflineCapture => "Offline capture",
-                    RaCatalogSourceKind::WebApi => "Web API response",
-                };
+                let origin = catalog_source_label(result.source.source_kind);
                 println!(
                     "{origin} from {} on {}.",
                     result.source.source_url, result.source.captured_at
@@ -957,19 +965,21 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                         println!("A current saved hash is required to check the owner index.")
                     }
                     RaOwnerState::Unknown => {
-                        println!("The imported game index has no owner for this hash.")
+                        println!("The saved game index has no owner for this hash.")
                     }
                     RaOwnerState::MultipleGames => {
-                        println!("The imported game index links this hash to multiple games.")
+                        println!("The saved game index links this hash to multiple games.")
                     }
                     RaOwnerState::Matched { game } => {
                         println!(
-                            "The captured index links this hash to {} (RetroAchievements game {}).",
+                            "The saved game index links this hash to {} (RetroAchievements game {}).",
                             game.title, game.game_id
                         );
                         println!(
-                            "Source capture from {} on {}.",
-                            game.source_url, game.captured_at
+                            "{} from {} on {}.",
+                            catalog_source_label(game.source_kind),
+                            game.source_url,
+                            game.captured_at
                         );
                     }
                 }
@@ -1181,6 +1191,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         | Command::RefreshRaAccountProfile { .. }
         | Command::RefreshRaGameProgress { .. }
         | Command::RefreshRaGameSets { .. }
+        | Command::RefreshRaGameIndex { .. }
         | Command::InspectBackup { .. }
         | Command::InspectLibraryExport { .. }
         | Command::PreviewRestore { .. }
@@ -1189,6 +1200,31 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         | Command::ReplaceWorkspace { .. }
         | Command::PreviewUndoReplacement { .. }
         | Command::UndoReplacement { .. } => unreachable!("recovery commands use explicit paths"),
+    }
+}
+
+fn game_index_output(result: RaGameIndexImport, json: bool) -> rabbitden_core::Result<u8> {
+    if json {
+        emit_json(&result)?;
+    } else {
+        println!(
+            "Updated {} games from {} records.",
+            result.updated_games, result.received_games
+        );
+        println!(
+            "{} on {} (SHA-256 {})",
+            catalog_source_label(result.source_kind),
+            result.captured_at,
+            result.capture_sha256
+        );
+    }
+    Ok(0)
+}
+
+fn catalog_source_label(source: RaCatalogSourceKind) -> &'static str {
+    match source {
+        RaCatalogSourceKind::OfflineCapture => "Offline capture",
+        RaCatalogSourceKind::WebApi => "Web API response",
     }
 }
 
@@ -1208,13 +1244,15 @@ fn game_sets_output(catalog: Option<RaGameSets>, json: bool) -> rabbitden_core::
                 println!("{kind} set {}", set.set_id);
             }
         }
-        let (source, timestamp) = match catalog.source_kind {
-            RaCatalogSourceKind::OfflineCapture => ("Offline capture", "Captured"),
-            RaCatalogSourceKind::WebApi => ("Web API response", "Fetched"),
+        let timestamp = match catalog.source_kind {
+            RaCatalogSourceKind::OfflineCapture => "Captured",
+            RaCatalogSourceKind::WebApi => "Fetched",
         };
         println!(
-            "{source} · {timestamp} {} (SHA-256 {})",
-            catalog.captured_at, catalog.capture_sha256
+            "{} · {timestamp} {} (SHA-256 {})",
+            catalog_source_label(catalog.source_kind),
+            catalog.captured_at,
+            catalog.capture_sha256
         );
     } else {
         println!("No saved achievement-set catalog for that game.");
