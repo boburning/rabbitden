@@ -21,7 +21,10 @@ pub enum CartridgeHashError {
     EngineRejected,
 }
 
-#[allow(unsafe_code, reason = "One entry point into the pinned C hash library")]
+#[allow(
+    unsafe_code,
+    reason = "Two cartridge entry points into the pinned C hash library"
+)]
 unsafe extern "C" {
     fn rabbitden_hash_nes(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_game_boy(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
@@ -53,7 +56,7 @@ pub fn hash_ines(image: &[u8]) -> Result<String, CartridgeHashError> {
     hash_cartridge(image, rabbitden_hash_nes)
 }
 
-/// Calculate the official hash for a Game Boy image with a conventional header and ROM size.
+/// Hash a Game Boy image after checking its header checksum, CGB flag, and declared ROM length.
 pub fn hash_game_boy(image: &[u8]) -> Result<String, CartridgeHashError> {
     let Some(header) = image.get(0x134..=0x14d) else {
         return Err(CartridgeHashError::UnsupportedFormat);
@@ -61,7 +64,7 @@ pub fn hash_game_boy(image: &[u8]) -> Result<String, CartridgeHashError> {
     let checksum = header[..25]
         .iter()
         .fold(0_u8, |sum, &byte| sum.wrapping_sub(byte).wrapping_sub(1));
-    if header[25] != checksum || matches!(image[0x143], 0x80 | 0xc0) || image[0x148] > 8 {
+    if header[25] != checksum || image[0x143] & 0x80 != 0 || image[0x148] > 8 {
         return Err(CartridgeHashError::UnsupportedFormat);
     }
     let expected = GAME_BOY_BASE_BYTES << image[0x148];

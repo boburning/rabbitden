@@ -56,7 +56,7 @@ pub struct RaListingMatch {
 }
 
 impl Library {
-    /// Import an operator-supplied, complete snapshot for one NES listing.
+    /// Import an operator-supplied, complete snapshot for one supported game listing.
     pub async fn import_ra_capture(&self, path: impl AsRef<Path>) -> Result<RaCaptureImport> {
         let bytes = read_capture(path.as_ref()).await?;
         let capture_sha256 = hex::encode(Sha256::digest(&bytes));

@@ -2306,7 +2306,10 @@ fn identifies_a_game_boy_copy_with_the_official_whole_image_hash() {
     let mut color = image.clone();
     color[0x143] = 0xc0;
     color[0x14d] = 0x27;
-    fs::write(games.join("color.gb"), color).unwrap();
+    fs::write(games.join("color.gb"), &color).unwrap();
+    color[0x143] = 0x81;
+    color[0x14d] = 0x66;
+    fs::write(games.join("noncanonical-color.gb"), color).unwrap();
 
     let run = |arguments: &[&str]| {
         let output = Command::new(env!("CARGO_BIN_EXE_raden"))
@@ -2332,6 +2335,7 @@ fn identifies_a_game_boy_copy_with_the_official_whole_image_hash() {
     for (name, expected) in [
         ("truncated.gb", "rejected_image"),
         ("color.gb", "unsupported_format"),
+        ("noncanonical-color.gb", "unsupported_format"),
     ] {
         let rejected = run(&["identify-ra-copy", copy_id(name), "--system-id", "4"]);
         assert_eq!(rejected["probe"]["result"]["state"], expected);
