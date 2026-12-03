@@ -285,12 +285,22 @@ mod tests {
         let mut frame =
             Frame::open(relative.into(), reopen(&root.directory, relative).unwrap()).unwrap();
         frame.spill(&ScanProgress::default()).unwrap();
-        fs::rename(&directory, temp.path().join("original")).unwrap();
-        fs::create_dir(&directory).unwrap();
-        fs::write(directory.join("fixture.bin"), b"replacement").unwrap();
         let Entries::Buffered { anchor, .. } = frame.entries else {
             panic!("the test frame must be buffered");
         };
-        assert!(anchor.reopen(&root.directory, relative).is_err());
+        let renamed = fs::rename(&directory, temp.path().join("original"));
+        match &anchor {
+            BufferedDirectory::ByIdentity(_) => {
+                renamed.unwrap();
+                fs::create_dir(&directory).unwrap();
+                fs::write(directory.join("fixture.bin"), b"replacement").unwrap();
+                assert!(anchor.reopen(&root.directory, relative).is_err());
+            }
+            #[cfg(windows)]
+            BufferedDirectory::Retained(_) => {
+                assert!(renamed.is_err());
+                assert!(anchor.reopen(&root.directory, relative).is_ok());
+            }
+        }
     }
 }
