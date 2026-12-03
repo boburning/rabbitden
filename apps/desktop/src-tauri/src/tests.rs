@@ -80,7 +80,7 @@ fn registered_commands_scan_and_read_through_the_tauri_boundary() {
         &window,
         "get_library_page",
         json!({
-            "request": { "pageSize": 1, "availability": "present", "rootId": report["rootId"] }
+            "request": { "pageSize": 1, "availability": "present", "rootId": report["rootId"], "query": "SYNTHETIC" }
         }),
     )
     .expect("persisted inventory page");

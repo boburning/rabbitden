@@ -170,6 +170,7 @@ pub struct LibraryOverview {
 pub struct LibraryPageRequest {
     pub root_id: Option<String>,
     pub availability: Option<Availability>,
+    pub query: Option<String>,
     pub page_size: u16,
     pub cursor: Option<String>,
 }

@@ -403,6 +403,122 @@ fn indexed_pages_keep_duplicate_paths_distinct_and_reject_stale_cursors() {
 }
 
 #[test]
+fn paged_search_matches_literal_unicode_across_candidate_batches() {
+    let temp = TempDir::new().unwrap();
+    let workspace = temp.path().join("workspace");
+    let root = temp.path().join("files");
+    let late_folder = root.join("z-Café%");
+    fs::create_dir_all(&late_folder).unwrap();
+    let first_path = root.join("a-Café%.bin");
+    fs::write(&first_path, b"first").unwrap();
+    for index in 0..170 {
+        fs::write(root.join(format!("m{index:03}.bin")), b"unrelated").unwrap();
+    }
+    fs::write(late_folder.join("late.bin"), b"late path match").unwrap();
+    let run = |args: &[&str], code| {
+        let output = Command::new(env!("CARGO_BIN_EXE_raden"))
+            .arg("--data-dir")
+            .arg(&workspace)
+            .arg("--json")
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(code), "{output:?}");
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    run(&["scan", root.to_str().unwrap()], 0);
+    let page = run(
+        &["library-page", "--query", "  CAFÉ% ", "--page-size", "1"],
+        0,
+    );
+    assert_eq!(page["entries"][0]["fileName"], "a-Café%.bin");
+    let cursor = page["nextCursor"].as_str().unwrap();
+    let next = run(
+        &[
+            "library-page",
+            "--query",
+            "café%",
+            "--page-size",
+            "1",
+            "--cursor",
+            cursor,
+        ],
+        0,
+    );
+    assert_eq!(next["entries"][0]["fileName"], "late.bin");
+    assert!(next["nextCursor"].is_null());
+    assert_eq!(page["revision"], next["revision"]);
+    let wrong = run(&["library-page", "--query", "café", "--cursor", cursor], 1);
+    assert_eq!(wrong["error"]["code"], "invalid_library_page");
+    let unrelated = run(&["library-page", "--query", "m000.bin"], 0);
+    let mut forged: Value = serde_json::from_str(cursor).unwrap();
+    forged["entry_id"] = unrelated["entries"][0]["id"].clone();
+    let wrong = run(
+        &[
+            "library-page",
+            "--query",
+            "café%",
+            "--cursor",
+            &forged.to_string(),
+        ],
+        1,
+    );
+    assert_eq!(wrong["error"]["code"], "invalid_library_page");
+    assert!(
+        run(&["library-page", "--query", "m%000"], 0)["entries"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        run(&["library-page", "--query", "late.bin z-Café%"], 0)["entries"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    let dense = run(
+        &["library-page", "--query", ".bin", "--page-size", "150"],
+        0,
+    );
+    let next_dense = run(
+        &[
+            "library-page",
+            "--query",
+            ".bin",
+            "--page-size",
+            "150",
+            "--cursor",
+            dense["nextCursor"].as_str().unwrap(),
+        ],
+        0,
+    );
+    let earlier = dense["entries"].as_array().unwrap();
+    let later = next_dense["entries"].as_array().unwrap();
+    assert_eq!(earlier.len(), 150);
+    assert_eq!(later.len(), 22);
+    assert!(earlier.last().unwrap()["path"].as_str() < later.first().unwrap()["path"].as_str());
+    assert!(next_dense["nextCursor"].is_null());
+
+    fs::remove_file(first_path).unwrap();
+    run(&["scan", root.to_str().unwrap()], 0);
+    let stale = run(&["library-page", "--query", "café%", "--cursor", cursor], 1);
+    assert_eq!(stale["error"]["code"], "library_changed");
+    let missing = run(
+        &[
+            "library-page",
+            "--query",
+            "café%",
+            "--availability",
+            "missing",
+        ],
+        0,
+    );
+    let matches = missing["entries"].as_array().unwrap();
+    assert_eq!(matches.len(), 1);
+    assert_eq!(matches[0]["fileName"], "a-Café%.bin");
+}
+
+#[test]
 fn concurrent_first_open_migrates_one_workspace() {
     let temp = TempDir::new().unwrap();
     let workspace = temp.path().join("new");

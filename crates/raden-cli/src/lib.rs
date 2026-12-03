@@ -106,6 +106,9 @@ enum Command {
         /// Restrict the page to present or missing files.
         #[arg(long, value_enum)]
         availability: Option<AvailabilityArgument>,
+        /// Find a literal filename or relative-path fragment, ignoring case.
+        #[arg(long)]
+        query: Option<String>,
     },
     /// Report implemented capabilities and the local database location. Does not create a database.
     Doctor,
@@ -274,11 +277,13 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             cursor,
             root,
             availability,
+            query,
         } => {
             let page = library
                 .library_page(LibraryPageRequest {
                     root_id: root,
                     availability: availability.map(Availability::from),
+                    query,
                     page_size,
                     cursor,
                 })

@@ -106,6 +106,7 @@ export type LibraryPageRequest = LibraryPageRequest_Serialize | LibraryPageReque
 export type LibraryPageRequest_Deserialize = {
 	rootId?: string | null,
 	availability?: Availability | null,
+	query?: string | null,
 	pageSize: number,
 	cursor?: string | null,
 };
@@ -113,6 +114,7 @@ export type LibraryPageRequest_Deserialize = {
 export type LibraryPageRequest_Serialize = {
 	rootId: string | null,
 	availability: Availability | null,
+	query: string | null,
 	pageSize: number,
 	cursor: string | null,
 };
