@@ -400,17 +400,47 @@ try {
   await activeSession.$('p=Ready to restore.').waitForDisplayed();
   await activeSession.$('button=Restore workspace').click();
   await activeSession.$('p=Workspace restored.').waitForDisplayed();
-  const recovered: unknown = JSON.parse(
+  const recoveredInventory = () =>
     execFileSync(cli, ['--data-dir', recoveredPath, 'library', '--json'], {
       env,
       encoding: 'utf8',
-    }),
-  );
+    });
+  const recovered: unknown = JSON.parse(recoveredInventory());
   assert(isSmokeLibrary(recovered), 'RADen could not reopen the workspace restored by the desktop');
   assert.deepEqual(recovered, snapshot);
   assert.deepEqual(readCli('library'), snapshot);
   assert.deepEqual(await readFile(source), bytes);
   console.log('GTK backup and restore preserved the inventory opened by RADen and source bytes');
+
+  const destinationOnly = join(scratch, 'Destination only');
+  await mkdir(destinationOnly);
+  await writeFile(join(destinationOnly, 'extra.bin'), 'destination fixture');
+  execFileSync(cli, ['--data-dir', recoveredPath, 'scan', destinationOnly, '--json'], { env });
+  const occupiedInventory = recoveredInventory();
+  await activeSession.$('button=Review restore').click();
+  const comparison = activeSession.$('table.recovery-comparison');
+  await comparison.waitForDisplayed();
+  const comparedCells = await comparison.$$('tbody tr:nth-child(2) > *');
+  assert.deepEqual(await comparedCells.map((cell) => cell.getText()), [
+    'Only in destination',
+    '1',
+    '1',
+  ]);
+  assert.equal(
+    await activeSession.$('button=Restore workspace').getAttribute('aria-disabled'),
+    'true',
+  );
+  assert.equal(recoveredInventory(), occupiedInventory);
+  const captureDirectory = process.env.RABBITDEN_NATIVE_RESTORE_CAPTURES;
+  if (captureDirectory) {
+    await mkdir(captureDirectory, { recursive: true });
+    await comparison.scrollIntoView({ block: 'center' });
+    await activeSession.saveScreenshot(join(captureDirectory, 'occupied-restore-desktop.png'));
+    await activeSession.setWindowSize(620, 540);
+    await comparison.scrollIntoView({ block: 'center' });
+    await activeSession.saveScreenshot(join(captureDirectory, 'occupied-restore-compact.png'));
+  }
+  console.log('Occupied restore showed inventory differences and left the destination unchanged');
 
   await activeSession.deleteSession();
   session = undefined;

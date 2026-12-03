@@ -52,6 +52,12 @@ export type Compatibility = "not_checked";
 /**  Stable machine-readable application failures shared by CLI and native IPC. */
 export type ErrorCode = "data_directory_unavailable" | "invalid_root" | "root_not_found" | "root_binding_changed" | "root_path_in_use" | "rebind_incomplete" | "unsupported_path" | "filesystem_error" | "database_error" | "migration_error" | "invalid_stored_data" | "invalid_library_page" | "invalid_scan_job_page" | "invalid_scan_issue_page" | "library_changed" | "backup_destination_in_use" | "invalid_workspace_backup" | "workspace_is_backup" | "workspace_restore_unavailable" | "workspace_restore_changed" | "diagnostic_preview_changed" | "diagnostic_destination_in_use" | "scan_in_progress" | "scan_cancelled" | "scan_job_not_found" | "scan_job_not_retryable" | "scan_task_error";
 
+export type InventoryDifferenceCounts = {
+	onlyInBackup: number,
+	onlyInDestination: number,
+	changed: number,
+};
+
 /**  Counts describe the last published inventory, before search filters. */
 export type LibraryCounts = {
 	files: number,
@@ -339,6 +345,11 @@ export type WorkspaceBackup_Serialize = {
 /**  Selects an application identity and its platform-local storage namespace. */
 export type WorkspaceChannel = "stable" | "preview";
 
+export type WorkspaceInventoryComparison = {
+	roots: InventoryDifferenceCounts,
+	files: InventoryDifferenceCounts,
+};
+
 export type WorkspaceRestorePlan = WorkspaceRestorePlan_Serialize | WorkspaceRestorePlan_Deserialize;
 
 export type WorkspaceRestorePlan_Deserialize = {
@@ -347,6 +358,7 @@ export type WorkspaceRestorePlan_Deserialize = {
 	destinationChannel?: WorkspaceChannel | null,
 	status: WorkspaceRestoreStatus,
 	fingerprint?: string | null,
+	inventoryComparison?: WorkspaceInventoryComparison | null,
 };
 
 export type WorkspaceRestorePlan_Serialize = {
@@ -355,6 +367,7 @@ export type WorkspaceRestorePlan_Serialize = {
 	destinationChannel: WorkspaceChannel | null,
 	status: WorkspaceRestoreStatus,
 	fingerprint: string | null,
+	inventoryComparison: WorkspaceInventoryComparison | null,
 };
 
 export type WorkspaceRestoreStatus = "ready" | "destination_in_use" | "reserved_destination" | "different_platform" | "restored";

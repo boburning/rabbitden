@@ -177,6 +177,10 @@ Open the new inventory with `raden --channel <same-channel> library` or the matc
 
 [Issue #10](https://github.com/boburning/rabbitden/issues/10) tracks restore preview, destination backup, undo, portable adoption, and diagnostic export. The local format uses [SQLite VACUUM INTO](https://www.sqlite.org/lang_vacuum.html#vacuuminto) and [SQLite's format marker](https://www.sqlite.org/fileformat.html#application_id).
 
+If the selected destination is occupied and its workspace uses the current schema, restore review can compare saved folder and file records with the last committed destination inventory. The desktop and `raden preview-restore` report what exists only in the backup, what exists only in the destination, and which matching records changed. Counts match logical IDs. Updated locations, file fingerprints and saved presence count as changes. Scan timestamps and history are outside this comparison. The review keeps both databases intact and apply remains available for an unused destination.
+
+Set `RABBITDEN_NATIVE_RESTORE_CAPTURES` to a local directory to capture the occupied restore review at desktop and compact widths during the Linux native smoke test.
+
 ### Opening a workspace during an upgrade
 
 RADen and the desktop read the existing SQLite schema before they open the database for migrations. Both use the shared core. The core can upgrade a database with a complete sequence of known migrations. It rejects unknown versions, missing or altered migration records, and unexpected tables or indexes. On refusal, it keeps the committed database and its journal mode. SQLite can create bookkeeping files beside a workspace that already uses a write-ahead log (WAL).
