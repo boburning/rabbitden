@@ -1,9 +1,10 @@
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum, error::ErrorKind};
 use rabbitden_core::{
     Availability, Channel, DiagnosticSelection, Error, LibraryEntry, LibraryLocation,
-    LibraryPageRequest, ScanIssuePageRequest, ScanJob, ScanJobPageRequest, ScanReport,
-    WorkspaceBackup, WorkspaceRestorePlan, WorkspaceRestoreStatus, WorkspaceRestoreTarget,
-    capabilities, inspect_workspace_backup, preview_workspace_restore, restore_workspace_backup,
+    LibraryPageRequest, ReconciliationProblem, ReconciliationReport, ScanIssuePageRequest, ScanJob,
+    ScanJobPageRequest, ScanReport, WorkspaceBackup, WorkspaceRestorePlan, WorkspaceRestoreStatus,
+    WorkspaceRestoreTarget, capabilities, inspect_workspace_backup, preview_workspace_restore,
+    restore_workspace_backup,
 };
 use serde::Serialize;
 use std::{
@@ -98,6 +99,8 @@ enum Command {
     Scan { path: PathBuf },
     /// Rescan a registered library folder under its existing root ID.
     RefreshRoot { root_id: String },
+    /// Recheck every registered desktop folder regardless of filesystem notifications.
+    Reconcile,
     /// Rebind a library root to its new folder and scan it under the same root ID.
     Rebind { root_id: String, path: PathBuf },
     /// Read one page of scan attempts, newest first.
@@ -355,6 +358,9 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Command::RefreshRoot { root_id } => {
             scan_output(library.refresh_root(&root_id).await?, args.json)
         }
+        Command::Reconcile => {
+            reconciliation_output(library.reconcile_desktop_roots().await?, args.json)
+        }
         Command::Rebind { root_id, path } => {
             scan_output(library.rebind_root(&root_id, path).await?, args.json)
         }
@@ -604,6 +610,37 @@ fn scan_output(report: ScanReport, json: bool) -> rabbitden_core::Result<u8> {
         }
     }
     Ok(if report.complete { 0 } else { 3 })
+}
+
+fn reconciliation_output(report: ReconciliationReport, json: bool) -> rabbitden_core::Result<u8> {
+    if json {
+        emit_json(&report)?;
+    } else {
+        println!(
+            "{} folders checked · {} partially checked · {} failed",
+            report.completed_roots, report.partial_roots, report.failed_roots
+        );
+        match &report.first_problem {
+            Some(ReconciliationProblem::Partial {
+                root_id,
+                job_id,
+                issue_count,
+            }) => {
+                eprintln!(
+                    "Folder {root_id} has {issue_count} scan issues. Read them with raden scan-issues {job_id}"
+                );
+            }
+            Some(ReconciliationProblem::Failed {
+                root_id,
+                code,
+                message,
+            }) => {
+                eprintln!("Folder {root_id} · {code} · {message}");
+            }
+            None => {}
+        }
+    }
+    Ok(if report.first_problem.is_none() { 0 } else { 3 })
 }
 
 fn write_json(value: &impl Serialize) -> io::Result<()> {

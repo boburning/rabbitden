@@ -1,7 +1,8 @@
 use crate::{
-    Error, LibraryOverview, LibraryPage, LibraryPageRequest, LibraryRoot, LibrarySnapshot, Result,
-    ScanActivity, ScanIssuePage, ScanIssuePageRequest, ScanJob, ScanJobPage, ScanJobPageRequest,
-    ScanJobState, ScanReport, ScanUpdate, backup,
+    Error, LibraryOverview, LibraryPage, LibraryPageRequest, LibraryRoot, LibrarySnapshot,
+    ReconciliationProblem, ReconciliationReport, Result, ScanActivity, ScanIssuePage,
+    ScanIssuePageRequest, ScanJob, ScanJobPage, ScanJobPageRequest, ScanJobState, ScanReport,
+    ScanUpdate, backup,
     fingerprint::LocalFingerprint,
     inventory, issues, jobs,
     paths::{claim_schema, try_claim_scan},
@@ -187,6 +188,58 @@ impl Library {
             None,
         )
         .await
+    }
+
+    /// Recheck registered desktop roots independently of filesystem notifications.
+    /// Each refresh keeps its own attempt, cancellation and publication boundary.
+    pub async fn reconcile_desktop_roots(&self) -> Result<ReconciliationReport> {
+        let mut report = ReconciliationReport::default();
+        let mut after = String::new();
+        loop {
+            let roots = sqlx::query_scalar!(
+                r#"SELECT id AS "id!: String" FROM library_roots
+                   WHERE id > ? AND storage_kind = 'desktop_directory' ORDER BY id LIMIT 32"#,
+                after,
+            )
+            .fetch_all(&self.pool)
+            .await?;
+            let Some(last) = roots.last().cloned() else {
+                return Ok(report);
+            };
+            for root_id in roots {
+                let problem = match self.refresh_root(&root_id).await {
+                    Ok(scan) if scan.complete => {
+                        report.completed_roots += 1;
+                        continue;
+                    }
+                    Ok(scan) => {
+                        report.partial_roots += 1;
+                        ReconciliationProblem::Partial {
+                            root_id,
+                            job_id: scan.job_id,
+                            issue_count: scan.issue_count,
+                        }
+                    }
+                    Err(
+                        error @ (Error::Io { .. }
+                        | Error::InvalidRoot(_)
+                        | Error::RootBindingChanged
+                        | Error::RootNotFound(_)
+                        | Error::UnsupportedPath(_)),
+                    ) => {
+                        report.failed_roots += 1;
+                        ReconciliationProblem::Failed {
+                            root_id,
+                            code: error.code(),
+                            message: error.to_string(),
+                        }
+                    }
+                    Err(error) => return Err(error),
+                };
+                report.first_problem.get_or_insert(problem);
+            }
+            after = last;
+        }
     }
 
     /// Rebind a selected logical root to a folder and publish its complete scan.
