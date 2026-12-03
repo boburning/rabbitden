@@ -34,6 +34,12 @@ const CONTENT_TABLES: &[&str] = &[
     "portable_copy_anchors",
 ];
 
+#[derive(Clone, Copy)]
+enum Operation {
+    Replace,
+    Undo,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceReplacementReview {
@@ -125,15 +131,45 @@ pub async fn preview_workspace_replacement(
     preserved: impl AsRef<Path>,
     target: WorkspaceRestoreTarget<'_>,
 ) -> Result<WorkspaceReplacementReview> {
+    review(
+        incoming.as_ref(),
+        preserved.as_ref(),
+        target,
+        Operation::Replace,
+    )
+    .await
+}
+
+/// Review restoring the saved state from immediately before the last replacement.
+pub async fn preview_workspace_replacement_undo(
+    previous: impl AsRef<Path>,
+    installed: impl AsRef<Path>,
+    target: WorkspaceRestoreTarget<'_>,
+) -> Result<WorkspaceReplacementReview> {
+    review(
+        previous.as_ref(),
+        installed.as_ref(),
+        target,
+        Operation::Undo,
+    )
+    .await
+}
+
+async fn review(
+    incoming: &Path,
+    preserved: &Path,
+    target: WorkspaceRestoreTarget<'_>,
+    operation: Operation,
+) -> Result<WorkspaceReplacementReview> {
     let destination = occupied_destination(target)?;
     let identity = workspace_file_identity(&destination.database)?;
-    let incoming = Archive::read(incoming.as_ref(), &destination.database).await?;
-    let preserved = Archive::read(preserved.as_ref(), &destination.database).await?;
+    let incoming = Archive::read(incoming, &destination.database).await?;
+    let preserved = Archive::read(preserved, &destination.database).await?;
     require_unlinked_files(&destination.database)?;
     let reader = open_read_only(&destination.database).await?;
     let result = async {
         let mut read = reader.begin().await?;
-        attach_and_confirm(&mut read, &destination, &incoming, &preserved).await?;
+        attach_and_confirm(&mut read, &destination, &incoming, &preserved, operation).await?;
         Ok::<_, Error>((
             attached_inventory(&mut read).await?,
             attached_pending_copies(&mut read).await?,
@@ -148,7 +184,8 @@ pub async fn preview_workspace_replacement(
         return Err(Error::WorkspaceRestoreChanged);
     }
     preserved.verify_original()?;
-    let fingerprint = fingerprint(&destination, &identity, &incoming, &preserved)?;
+    incoming.verify_original()?;
+    let fingerprint = fingerprint(&destination, &identity, &incoming, &preserved, operation)?;
     Ok(WorkspaceReplacementReview {
         incoming: incoming.summary,
         preserved: preserved.summary,
@@ -167,11 +204,47 @@ pub async fn replace_workspace(
     target: WorkspaceRestoreTarget<'_>,
     reviewed_fingerprint: &str,
 ) -> Result<WorkspaceReplacementReceipt> {
+    apply(
+        incoming.as_ref(),
+        preserved.as_ref(),
+        target,
+        reviewed_fingerprint,
+        Operation::Replace,
+    )
+    .await
+}
+
+/// Undo the latest replacement when its archives and installed state still match review.
+pub async fn undo_workspace_replacement(
+    previous: impl AsRef<Path>,
+    installed: impl AsRef<Path>,
+    target: WorkspaceRestoreTarget<'_>,
+    reviewed_fingerprint: &str,
+) -> Result<WorkspaceReplacementReceipt> {
+    apply(
+        previous.as_ref(),
+        installed.as_ref(),
+        target,
+        reviewed_fingerprint,
+        Operation::Undo,
+    )
+    .await
+}
+
+async fn apply(
+    incoming: &Path,
+    preserved: &Path,
+    target: WorkspaceRestoreTarget<'_>,
+    reviewed_fingerprint: &str,
+    operation: Operation,
+) -> Result<WorkspaceReplacementReceipt> {
     let destination = occupied_destination(target)?;
     let identity = workspace_file_identity(&destination.database)?;
-    let incoming = Archive::read(incoming.as_ref(), &destination.database).await?;
-    let preserved = Archive::read(preserved.as_ref(), &destination.database).await?;
-    if fingerprint(&destination, &identity, &incoming, &preserved)? != reviewed_fingerprint {
+    let incoming = Archive::read(incoming, &destination.database).await?;
+    let preserved = Archive::read(preserved, &destination.database).await?;
+    if fingerprint(&destination, &identity, &incoming, &preserved, operation)?
+        != reviewed_fingerprint
+    {
         return Err(Error::WorkspaceRestoreChanged);
     }
     let _scan_lock = try_claim_scan(&destination.database)?.ok_or(Error::ScanInProgress)?;
@@ -184,14 +257,16 @@ pub async fn replace_workspace(
     .await?;
     let result = async {
         let mut write = workspace.begin_with("BEGIN IMMEDIATE").await?;
-        attach_and_confirm(&mut write, &destination, &incoming, &preserved).await?;
+        attach_and_confirm(&mut write, &destination, &incoming, &preserved, operation).await?;
         let revision = replace_state(&mut write).await?;
+        record_operation(&mut write, &incoming, &preserved, revision, operation).await?;
         destination.verify(target, false)?;
         require_unlinked_files(&destination.database)?;
         if workspace_file_identity(&destination.database)? != identity {
             return Err(Error::WorkspaceRestoreChanged);
         }
         preserved.verify_original()?;
+        incoming.verify_original()?;
         write.commit().await?;
         Ok(WorkspaceReplacementReceipt {
             database_path: path_text(&destination.database)?.into(),
@@ -254,11 +329,16 @@ fn fingerprint(
     identity: &impl Hash,
     incoming: &Archive,
     preserved: &Archive,
+    operation: Operation,
 ) -> Result<String> {
     let mut file = DefaultHasher::new();
     identity.hash(&mut file);
     let mut digest = Sha256::new();
-    digest.update(b"rabbitden-workspace-replacement-v1\0");
+    let domain = match operation {
+        Operation::Replace => b"rabbitden-workspace-replacement-v1\0".as_slice(),
+        Operation::Undo => b"rabbitden-workspace-replacement-undo-v1\0".as_slice(),
+    };
+    digest.update(domain);
     digest.update(file.finish().to_be_bytes());
     digest.update(incoming.digest);
     digest.update(preserved.digest);
@@ -279,6 +359,7 @@ async fn attach_and_confirm(
     destination: &Destination,
     incoming: &Archive,
     preserved: &Archive,
+    operation: Operation,
 ) -> Result<()> {
     if !inspect_workspace(connection, &destination.database).await? {
         return Err(unavailable(
@@ -287,7 +368,7 @@ async fn attach_and_confirm(
     }
     let tables: Vec<String> = sqlx::query_scalar(
         "SELECT name FROM main.sqlite_schema WHERE type = 'table'
-         AND name NOT IN ('_sqlx_migrations', 'inventory_publication', 'sqlite_sequence')",
+         AND name NOT IN ('_sqlx_migrations', 'inventory_publication', 'workspace_replacement', 'sqlite_sequence')",
     )
     .fetch_all(&mut *connection)
     .await?;
@@ -321,15 +402,72 @@ async fn attach_and_confirm(
             "A backup contains unfinished scans. Save a new workspace backup for replacement",
         ));
     }
-    for table in CONTENT_TABLES
-        .iter()
-        .copied()
-        .chain(["inventory_publication", "sqlite_sequence"])
-    {
-        if !table_matches(connection, table).await? {
+    if matches!(operation, Operation::Undo) {
+        let unchanged: bool = sqlx::query_scalar(
+            "SELECT EXISTS (
+                SELECT 1 FROM main.workspace_replacement r
+                JOIN main.inventory_publication p ON p.id = r.id
+                WHERE r.revision = p.revision
+                  AND r.installed_digest = ? AND r.previous_digest = ?)",
+        )
+        .bind(&preserved.digest[..])
+        .bind(&incoming.digest[..])
+        .fetch_one(&mut *connection)
+        .await?;
+        if !unchanged {
             return Err(unavailable(
-                "The destination differs from its saved backup. Save a fresh backup before replacing it",
+                "The backups or workspace revision do not match the latest replacement",
             ));
+        }
+    }
+    let local_state: &[&str] = match operation {
+        Operation::Replace => &[
+            "inventory_publication",
+            "workspace_replacement",
+            "sqlite_sequence",
+        ],
+        Operation::Undo => &[],
+    };
+    for table in CONTENT_TABLES.iter().chain(local_state) {
+        if !table_matches(connection, table).await? {
+            return Err(unavailable(match operation {
+                Operation::Replace => {
+                    "The destination differs from its saved backup. Save a fresh backup before replacing it"
+                }
+                Operation::Undo => {
+                    "The workspace changed after replacement. Restore the previous backup to a separate workspace"
+                }
+            }));
+        }
+    }
+    Ok(())
+}
+
+async fn record_operation(
+    connection: &mut SqliteConnection,
+    incoming: &Archive,
+    preserved: &Archive,
+    revision: i64,
+    operation: Operation,
+) -> Result<()> {
+    match operation {
+        Operation::Replace => {
+            sqlx::query(
+                "INSERT INTO main.workspace_replacement (id, revision, installed_digest, previous_digest)
+                 VALUES (1, ?, ?, ?)
+                 ON CONFLICT (id) DO UPDATE SET revision = excluded.revision,
+                   installed_digest = excluded.installed_digest, previous_digest = excluded.previous_digest",
+            )
+            .bind(revision)
+            .bind(&incoming.digest[..])
+            .bind(&preserved.digest[..])
+            .execute(connection)
+            .await?;
+        }
+        Operation::Undo => {
+            sqlx::query("DELETE FROM main.workspace_replacement WHERE id = 1")
+                .execute(connection)
+                .await?;
         }
     }
     Ok(())

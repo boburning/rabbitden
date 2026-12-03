@@ -247,6 +247,89 @@ fn occupied_replacement_requires_a_current_review_and_preserves_both_backups() {
     );
     assert_eq!(run("kept", &["library"], 0), prior);
     assert_eq!(run("destination", &["library"], 0), source);
+
+    let preview_undo = |backup, expected| {
+        run(
+            "destination",
+            &[
+                "preview-undo-replacement",
+                backup,
+                "destination",
+                "--installed-backup",
+                "incoming.sqlite3",
+            ],
+            expected,
+        )
+    };
+    let undo = |backup, fingerprint, expected| {
+        run(
+            "destination",
+            &[
+                "undo-replacement",
+                backup,
+                "destination",
+                "--installed-backup",
+                "incoming.sqlite3",
+                "--fingerprint",
+                fingerprint,
+            ],
+            expected,
+        )
+    };
+    let other = preview_undo("old-preserved.sqlite3", 1);
+    assert_eq!(other["error"]["code"], "workspace_restore_unavailable");
+    let undo_review = preview_undo("preserved.sqlite3", 0);
+    assert_eq!(
+        undo_review["inventoryComparison"]["files"]["onlyInBackup"],
+        3
+    );
+    let wrong_operation = undo("preserved.sqlite3", fingerprint, 1);
+    assert_eq!(
+        wrong_operation["error"]["code"],
+        "workspace_restore_changed"
+    );
+    let undone = undo(
+        "preserved.sqlite3",
+        undo_review["fingerprint"].as_str().unwrap(),
+        0,
+    );
+    assert_ne!(undone["revision"], applied["revision"]);
+    assert_eq!(run("destination", &["library"], 0), prior);
+    assert_eq!(
+        preview_undo("preserved.sqlite3", 1)["error"]["code"],
+        "workspace_restore_unavailable",
+    );
+
+    run(
+        "destination",
+        &["backup-workspace", "next-preserved.sqlite3"],
+        0,
+    );
+    let replacement = preview("next-preserved.sqlite3", 0);
+    replace(
+        "next-preserved.sqlite3",
+        replacement["fingerprint"].as_str().unwrap(),
+        0,
+    );
+    let final_review = preview_undo("next-preserved.sqlite3", 0);
+    fs::write(
+        incoming_games.join("added-after-replacement.bin"),
+        b"later work",
+    )
+    .unwrap();
+    run("destination", &["scan", "incoming-games"], 0);
+    let later_inventory = run("destination", &["library"], 0);
+    let refused = undo(
+        "next-preserved.sqlite3",
+        final_review["fingerprint"].as_str().unwrap(),
+        1,
+    );
+    assert_eq!(refused["error"]["code"], "workspace_restore_unavailable");
+    assert_eq!(run("destination", &["library"], 0), later_inventory);
+    assert_eq!(
+        fs::read(incoming_games.join("added-after-replacement.bin")).unwrap(),
+        b"later work"
+    );
 }
 
 #[test]

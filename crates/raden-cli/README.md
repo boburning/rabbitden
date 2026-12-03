@@ -35,7 +35,7 @@ RADen scans the replacement and keeps the root ID and the IDs of its existing fi
 
 ## Replace an occupied workspace
 
-An occupied workspace can be replaced after saving its current backup and reviewing the changes with `preview-replace`. See [the replacement commands and verification rules](../../docs/DEVELOPMENT.md#review-and-replace-an-occupied-workspace-with-raden).
+An occupied workspace can be replaced after saving its current backup and reviewing the changes with `preview-replace`. Keep both backups to [review and undo the latest replacement](../../docs/DEVELOPMENT.md#undo-the-latest-occupied-replacement). See [the replacement commands and verification rules](../../docs/DEVELOPMENT.md#review-and-replace-an-occupied-workspace-with-raden).
 
 ## Scan attempts and saved diagnostics
 

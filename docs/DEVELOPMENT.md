@@ -165,7 +165,7 @@ In the desktop application, open **Recovery** and select **Save backup**. To res
 
 Use `raden preview-restore <file> <separate-existing-directory>` to verify the backup, see the inventory counts and destination, and check for conflicts. A ready preview prints a fingerprint for the exact backup and directory. Pass it to `raden restore-workspace <file> <same-directory> --fingerprint <fingerprint>`. Restore checks write access when it stages the copy. It publishes a new workspace only if the fingerprint still matches and the destination has no database or sidecar files. The backup and any existing workspace remain available.
 
-Open the recovered inventory with `raden --data-dir <same-directory> library`. Restore keeps saved root and entry IDs, pending portable copy identities, and scan history. Its saved paths and availability come from the last completed scan. Rescan or rebind folders to verify current access. This local operation supports backups from the same operating system and the current schema. Replacement and undo remain in [#10](https://github.com/boburning/rabbitden/issues/10).
+Open the recovered inventory with `raden --data-dir <same-directory> library`. Restore keeps saved root and entry IDs, pending portable copy identities, and scan history. Its saved paths and availability come from the last completed scan. Rescan or rebind folders to verify current access. This local operation supports backups from the same operating system and the current schema.
 
 #### Portable desktop library export and binding
 
@@ -199,7 +199,13 @@ Keep-both restore is available when you need both workspaces openable. To replac
 
 Run `raden preview-replace <incoming-backup> <destination> --preserved-backup <destination-backup>`. Review the folder, file, and pending copy differences. To apply the review, run `raden replace-workspace` with the same arguments and add `--fingerprint <fingerprint>`. To replace a named channel, use `--to-channel <channel>` instead of passing a destination directory to the two replacement commands.
 
-Replacement checks that the occupied database still matches its saved backup, including scan history and pending copy identities. Use ordinary backup files outside the destination's SQLite coordination paths. The command refuses linked workspace files and backups with unfinished scan state. SQLite publishes the incoming data in one transaction, keeps existing readers consistent, and advances the inventory revision. The command leaves both backups and original game files in place. Open the replacement and rescan or rebind its saved folders before relying on current access. The preserved backup can be restored into a separate workspace. Conflict-aware undo and the desktop replacement action remain open.
+Replacement checks that the occupied database still matches its saved backup, including scan history and pending copy identities. Use ordinary backup files outside the destination's SQLite coordination paths. The command refuses linked workspace files and backups with unfinished scan state. SQLite publishes the incoming data in one transaction, keeps existing readers consistent, and advances the inventory revision. The command leaves both backups and original game files in place. Open the replacement and rescan or rebind its saved folders before relying on current access.
+
+#### Undo the latest occupied replacement
+
+Keep the backup saved from the previous destination and the incoming backup installed by the replacement. Run `raden preview-undo-replacement <previous-destination-backup> <destination> --installed-backup <installed-backup>`. To apply, run `raden undo-replacement` with the same arguments and add `--fingerprint <fingerprint>`. For a named channel, use `--to-channel <channel>` in place of the destination directory.
+
+The current schema records the two backup digests and the revision committed by replacement. Undo requires that record, the two original backup files, and matching current workspace contents. A later scan, binding, provider observation, or other change can block undo. RADen leaves that work in place. Restore the previous backup into an unused workspace to keep both states. A successful undo records a new inventory revision and clears the undo record. Undo applies to replacements recorded by the current schema. The desktop replacement and undo actions remain in [#10](https://github.com/boburning/rabbitden/issues/10).
 
 ### Opening a workspace during an upgrade
 

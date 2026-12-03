@@ -2,7 +2,8 @@ use rabbitden_core::{
     Availability, Compatibility, ErrorCode, Library, LibraryLocation, LibraryPageRequest,
     WorkspaceRestoreTarget, backup_restore_destination, fingerprint::fingerprint_reader,
     inspect_portable_library, inspect_workspace_backup, preview_workspace_replacement,
-    replace_workspace, storage::DocumentTree,
+    preview_workspace_replacement_undo, replace_workspace, storage::DocumentTree,
+    undo_workspace_replacement,
 };
 use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
 use std::fs;
@@ -125,6 +126,29 @@ async fn occupied_replacement_rejects_noninventory_changes_and_preserves_live_re
         .await
         .unwrap();
     assert_eq!(exported.copy_count, 2);
+
+    let undo = preview_workspace_replacement_undo(&preserved, &source, target)
+        .await
+        .unwrap();
+    let added_provider = DocumentTree::new("example.later-provider", &[57]).unwrap();
+    local.register_android_tree(&added_provider).await.unwrap();
+    assert_eq!(
+        local.library_overview().await.unwrap().revision,
+        receipt.revision
+    );
+    let error = undo_workspace_replacement(&preserved, &source, target, &undo.fingerprint)
+        .await
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("workspace changed after replacement"),
+        "{error}"
+    );
+    assert_eq!(
+        local.snapshot().await.unwrap().entries[0].file_name,
+        "new.bin"
+    );
 }
 
 #[tokio::test]

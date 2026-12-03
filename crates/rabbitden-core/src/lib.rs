@@ -27,8 +27,9 @@ pub use error::{Error, ErrorCode, Result};
 pub use model::*;
 pub use restore::{
     WorkspaceReplacementReceipt, WorkspaceReplacementReview, WorkspaceRestoreTarget,
-    backup_restore_destination, preview_workspace_replacement, preview_workspace_restore,
-    replace_workspace, restore_workspace_backup,
+    backup_restore_destination, preview_workspace_replacement, preview_workspace_replacement_undo,
+    preview_workspace_restore, replace_workspace, restore_workspace_backup,
+    undo_workspace_replacement,
 };
 pub use store::Library;
 pub use transfer::{
