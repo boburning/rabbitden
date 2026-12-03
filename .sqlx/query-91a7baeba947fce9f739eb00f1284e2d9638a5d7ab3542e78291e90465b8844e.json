@@ -1,0 +1,98 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT display_name, hardcore_points, casual_points, untracked,\n                    source_url, fetched_at, response_sha256\n             FROM ra_account_profiles WHERE account_ulid = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "display_name",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_account_profiles",
+            "name": "display_name"
+          }
+        }
+      },
+      {
+        "name": "hardcore_points",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ra_account_profiles",
+            "name": "hardcore_points"
+          }
+        }
+      },
+      {
+        "name": "casual_points",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ra_account_profiles",
+            "name": "casual_points"
+          }
+        }
+      },
+      {
+        "name": "untracked",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ra_account_profiles",
+            "name": "untracked"
+          }
+        }
+      },
+      {
+        "name": "source_url",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_account_profiles",
+            "name": "source_url"
+          }
+        }
+      },
+      {
+        "name": "fetched_at",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_account_profiles",
+            "name": "fetched_at"
+          }
+        }
+      },
+      {
+        "name": "response_sha256",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_account_profiles",
+            "name": "response_sha256"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "91a7baeba947fce9f739eb00f1284e2d9638a5d7ab3542e78291e90465b8844e"
+}

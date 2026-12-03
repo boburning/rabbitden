@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT fetched_at FROM ra_account_profiles WHERE account_ulid = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "fetched_at",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_account_profiles",
+            "name": "fetched_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d24d30214476b3272dce74ff35b20067ad9ef6f34d7d5c71a8b51701930c557a"
+}

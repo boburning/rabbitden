@@ -22,12 +22,14 @@ use std::{
 };
 use tokio::sync::broadcast;
 
+mod ra_account_profile;
 mod ra_catalog;
 mod ra_game_index;
 mod ra_identity;
 mod ra_provider;
 mod ra_supported_files;
 mod watch_root;
+pub use ra_account_profile::{RaAccountProfile, RaRankTracking};
 pub use ra_catalog::{RaCaptureImport, RaListingMatch};
 pub use ra_game_index::{RaGameIndexImport, RaGameOwner, RaGameOwnership, RaOwnerState};
 pub use ra_identity::{
