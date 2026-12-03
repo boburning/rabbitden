@@ -10,6 +10,8 @@ The [scope-to-issue map](SCOPE-ISSUES.json) connects all 93 retained requirement
 
 ## Read in this order
 
+Use the root [domain glossary](../GLOSSARY.md) for shared vocabulary. It follows current official RetroAchievements naming, with RAbbitDen terms for local workflows. Definitions do not establish whether a feature has shipped.
+
 1. [Current implementation and verification](IMPLEMENTATION-STATUS.md): what exists, what ran, and the next concrete slice.
 2. [Decision register](DECISIONS.md): confirmed choices, implementation defaults, and genuinely open decisions.
 3. [Product scope and traceability](PRODUCT-SCOPE.md): the complete feature inventory carried forward from the prototype.
@@ -47,5 +49,9 @@ The [prototype archive guide](research/prototype/ARCHIVE.md) explains the preser
 The source prototype is [RetroAchievements Hub — Launcher Prototype](https://retroachievements-hub-concept.boburning.chatgpt.site), source commit `32cffdea331302570df415fc1fb95d39a089d797`. Naming is now settled by the decision register; the archive's older open-name/framework statements are historical.
 
 ## Keeping this useful
+
+Keep domain definitions in [GLOSSARY.md](../GLOSSARY.md). Follow [Matt Pocock's domain-modeling format](https://github.com/mattpocock/skills/blob/58af1d77d729302e277e034758973e42561a63f8/skills/engineering/domain-modeling/GLOSSARY-FORMAT.md): concise definitions, explicit aliases, and clear relationships. Apply [STE80 Humanizer](https://github.com/Dodaios/ste80-humanizer/blob/dc94757522792c4af70371a81a01465a6079ec28/SKILL.md) to the prose while preserving official names, meaning, certainty, and external identifiers.
+
+Use current RA site labels for player-facing names and official documentation for definitions. API field names retain their documented spelling. Check the relevant source when changing a term and record unresolved source conflicts instead of inventing a new meaning. Keep architecture decisions and implementation details in their existing documents.
 
 Update the GitHub issue and Project when work changes state, and attach verification evidence and material limits before completion. Update the relevant durable decision or integration contract when behavior changes; add dated evidence when a capability becomes real. Preserve history through Git without restoring private archives. New features receive scope traceability and an issue, rather than another competing plan document. A future coding session can start with the relevant issue and this index.
