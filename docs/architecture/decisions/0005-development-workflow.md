@@ -2,13 +2,13 @@
 
 - Date: 2026-12-02
 - Status: Implementation baseline
-- Related decisions: D05, D11, A07
+- Related decisions: D05, D11, D24, A07
 
 ## Decision
 
 Treat coding agents as contributors using a documented build and review workflow. Keep domain boundaries small, contracts typed, errors structured, and fixtures representative. GUI and CLI call one implementation. Record decisions and limits in the repository so a new session can begin from current code and status rather than hidden conversation state.
 
-Use task-based delegation with explicit file ownership. Parallelize independent research, code, and review; keep integration and mutations ordered. A reviewer should evaluate consequential state/error boundaries independently of the implementer. Avoid idle polling, repeated whole-repository orientation, and a heavyweight process for every small reversible edit.
+Use task-based delegation with explicit file ownership. Parallelize independent research, code, and review; keep integration and mutations ordered. Under the owner's D24 decision, substantive PRs authored or materially modified by an agent require a fresh, independent, non-writing reviewer subagent at **high reasoning effort** before merge. The reviewer must not have helped design or implement the candidate. The [development guide](../../DEVELOPMENT.md#independent-agent-review) owns scope, capability limitations, the review packet, repair/reassessment and PR evidence. One continuous implementation owner retains integration and delivery. Avoid idle polling, repeated whole-repository orientation, and a heavyweight process for every small reversible edit.
 
 Pin the toolchain and dependency lockfiles. Run formatting/type checks and the tests that cover changed behavior. Expand verification for a concrete remaining risk or required release target; do not chase arbitrary coverage percentages, mirror implementation in tests, or repeat the whole matrix after a prose change. Native file operations, migrations, identity, recovery, and IPC contracts deserve meaningful failure tests.
 
@@ -16,7 +16,7 @@ The [authoritative planning audit](../../PLANNING-ADHERENCE.md) preserves the or
 
 Use version-matched primary library documentation and Context7 when available. Apply the repository's [Modern Web Guidance policy](../../FRONTEND-GUIDANCE.md) through its pinned development commands; review support for the actual native web engines. A tool's installation advice does not authorize a global auto-updater, experimental feature opt-in, paid service, or runtime AI feature.
 
-No specific model, provider, or subscription is required by the product or hardcoded into this repository's rules. Choose coding/review tools by the task and available budget. No in-app model calls, telemetry, or mandatory hosted agent service is introduced. Public-repository CI uses standard GitHub-hosted runners under the no-additional-spending constraint; local commands remain usable independently.
+No specific model, provider, or subscription is required by the product or hardcoded into this repository's rules. Choose coding/review tools by the task and available budget while satisfying the required high-effort independent agent review; model independence does not waive that setting. If the client cannot supply it, preserve the candidate and report the review blocker rather than merging with a weaker substitute. No in-app model calls, telemetry, or mandatory hosted agent service is introduced. Public-repository CI uses standard GitHub-hosted runners under the no-additional-spending constraint; local commands remain usable independently.
 
 ## Merge, feature, and release evidence
 
@@ -24,7 +24,7 @@ Use one stable `Required` merge result backed by the checks relevant to the comp
 
 Ordinary merge checks establish confidence in the changed source. Feature completion also requires the owning issue's actual native, device, recovery or integration acceptance. Public release requires qualification of the exact channel and distributable artifact under [ADR 0004](0004-platform-delivery.md#release-candidate-and-publication-boundary). Neither a portable green check nor an unqualified native compilation closes those wider boundaries. Missing original early acceptance remains open on its existing issue and does not become a prerequisite for every unrelated change.
 
-Local checks provide focused feedback; duplicating the entire hosted suite locally is optional. Independent review covers consequential behavior and authority changes. Reviewers identify concrete defects and reassess affected repairs; there is no fixed quota of reviewers, review rounds or evidence forms. Formatting and inert prose do not acquire a new review ceremony. Freeze the final source head during checks and merge against that reviewed SHA. Refresh the base for conflicts or meaningful interactions, rather than requiring every branch to track unrelated `main` advances.
+Local checks provide focused feedback; duplicating the entire hosted suite locally is optional. Independent review covers consequential behavior and authority changes. Reviewers identify concrete defects and reassess affected repairs; beyond the required independent review, there is no fixed quota of reviewers or review rounds. Record the reviewer/model, requested effort, reviewed commit and outcome in the existing PR description. Only clearly inert prose corrections and mechanical formatting qualify for delivering-agent review plus applicable CI; normative policy changes do not. Freeze the final source head during checks and merge against the exact SHA covered by review and any documented amendment assessment. Refresh the base for conflicts or meaningful interactions, rather than requiring every branch to track unrelated `main` advances. The hosted `Required` result does not itself verify reviewer independence or reasoning effort.
 
 Full portable integration on `main` checks the combined source. Let an active integration run finish while newer pushes coalesce into the latest pending run. A canceled or superseded intermediate run is not evidence for its commit. Investigate and repair or revert a broken integration before dependent delivery; retain the failure and the repaired result. Release candidates require their own successful verification, even if a newer `main` run passed.
 
