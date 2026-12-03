@@ -102,12 +102,19 @@ pub(super) async fn publish(
     timestamp: &str,
     scan: &str,
 ) -> Result<()> {
+    let normalize_windows_separator = cfg!(windows);
     sqlx::query!(
         r#"INSERT INTO library_entries (id, root_id, path, relative_path, file_name, extension, size_bytes, sha256,
                                         compatibility, availability, first_seen_at, scanned_at, seen_in_scan)
-           SELECT lower(hex(randomblob(16))), ?, path, relative_path, file_name, extension, size_bytes, sha256,
+           SELECT coalesce(anchor.id, lower(hex(randomblob(16)))), ?, staged.path,
+                  staged.relative_path, staged.file_name, staged.extension, staged.size_bytes, staged.sha256,
                   'not_checked', 'present', ?, ?, ?
-           FROM scan_staged_files WHERE job_id = ?
+           FROM scan_staged_files AS staged
+           LEFT JOIN portable_copy_anchors AS anchor
+             ON anchor.root_id = ?
+            AND anchor.relative_path = CASE WHEN ? THEN replace(staged.relative_path, char(92), '/')
+                                       ELSE staged.relative_path END
+           WHERE staged.job_id = ?
            ON CONFLICT(root_id, relative_path) DO UPDATE SET
              path = excluded.path, file_name = excluded.file_name, extension = excluded.extension,
              size_bytes = excluded.size_bytes, sha256 = excluded.sha256, compatibility = 'not_checked',
@@ -116,7 +123,19 @@ pub(super) async fn publish(
         timestamp,
         timestamp,
         scan,
+        root,
+        normalize_windows_separator,
         job,
+    )
+    .execute(&mut *connection)
+    .await?;
+    sqlx::query!(
+        "DELETE FROM portable_copy_anchors WHERE root_id = ? AND id IN (
+            SELECT id FROM library_entries WHERE root_id = ? AND seen_in_scan = ?
+        )",
+        root,
+        root,
+        scan,
     )
     .execute(connection)
     .await?;

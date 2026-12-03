@@ -63,6 +63,141 @@ fn cli_exports_and_inspects_portable_folders_without_opening_a_destination_works
 }
 
 #[test]
+fn portable_folder_binding_retains_copy_ids_until_real_local_observation() {
+    let temp = TempDir::new().unwrap();
+    let source = temp.path().join("source-games/nested");
+    let local = temp.path().join("local-games/nested");
+    fs::create_dir_all(&source).unwrap();
+    fs::create_dir_all(&local).unwrap();
+    fs::create_dir(temp.path().join("restored")).unwrap();
+    fs::write(source.join("first.bin"), b"source bytes").unwrap();
+    fs::write(
+        source.join("later.bin"),
+        b"unavailable until the second scan",
+    )
+    .unwrap();
+    fs::write(local.join("first.bin"), b"different local bytes").unwrap();
+    fs::write(local.join("different.bin"), b"source bytes").unwrap();
+
+    let run = |directory: &str, arguments: &[&str], expected| {
+        let output = Command::new(env!("CARGO_BIN_EXE_raden"))
+            .current_dir(temp.path())
+            .args(["--data-dir", directory, "--json"])
+            .args(arguments)
+            .output()
+            .unwrap();
+        assert_eq!(
+            output.status.code(),
+            Some(expected),
+            "{arguments:?} {output:?}"
+        );
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    let source_scan = run("source", &["scan", "source-games"], 0);
+    let root = source_scan["rootId"].as_str().unwrap();
+    run("source", &["export-library", "portable.sqlite3"], 0);
+    let inspect = ["inspect-library-export", "portable.sqlite3", "--root", root];
+    let page = run("target", &inspect, 0);
+    assert_eq!(page["rootId"], root);
+    assert_eq!(page["copies"][0]["relativePath"], "nested/first.bin");
+    assert_eq!(page["copies"][1]["relativePath"], "nested/later.bin");
+    assert!(!temp.path().join("target").exists());
+    let first_id = page["copies"][0]["id"].as_str().unwrap();
+    let later_id = page["copies"][1]["id"].as_str().unwrap();
+
+    let bind = ["bind-library-root", "portable.sqlite3", root, "local-games"];
+    let receipt = run("target", &bind, 0);
+    assert_eq!(receipt["rootId"], root);
+    assert_eq!(receipt["copyCount"], 2);
+    assert_eq!(run("target", &bind, 1)["error"]["code"], "root_path_in_use");
+    let initial = run("target", &["library"], 0);
+    assert_eq!(initial["roots"][0]["id"], root);
+    assert!(initial["roots"][0]["lastScannedAt"].is_null());
+    assert_eq!(initial["entries"], serde_json::json!([]));
+    assert!(initial["lastScan"].is_null());
+
+    let reexport = run("target", &["export-library", "reexport.sqlite3"], 0);
+    assert_eq!(reexport["copyCount"], 2);
+    assert_eq!(
+        run(
+            "target",
+            &["inspect-library-export", "reexport.sqlite3", "--root", root],
+            0
+        ),
+        page,
+    );
+    run("target", &["backup-workspace", "backup.sqlite3"], 0);
+    let plan = run(
+        "target",
+        &["preview-restore", "backup.sqlite3", "restored"],
+        0,
+    );
+    let fingerprint = plan["fingerprint"].as_str().unwrap();
+    run(
+        "target",
+        &[
+            "restore-workspace",
+            "backup.sqlite3",
+            "restored",
+            "--fingerprint",
+            fingerprint,
+        ],
+        0,
+    );
+
+    run("restored", &["refresh-root", root], 0);
+    let observed = run("restored", &["library"], 0);
+    let entries = observed["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 2);
+    let first = entries
+        .iter()
+        .find(|entry| entry["fileName"] == "first.bin")
+        .unwrap();
+    let different = entries
+        .iter()
+        .find(|entry| entry["fileName"] == "different.bin")
+        .unwrap();
+    assert_eq!(first["id"], first_id);
+    assert_eq!(first["sizeBytes"], b"different local bytes".len());
+    assert_ne!(different["id"], first_id);
+    assert_ne!(different["id"], later_id);
+    assert!(
+        entries
+            .iter()
+            .all(|entry| entry["availability"] == "present")
+    );
+
+    run(
+        "restored",
+        &["export-library", "partly-observed.sqlite3"],
+        0,
+    );
+    let partial = run(
+        "restored",
+        &[
+            "inspect-library-export",
+            "partly-observed.sqlite3",
+            "--root",
+            root,
+        ],
+        0,
+    );
+    assert_eq!(partial["copies"][2]["id"], later_id);
+    fs::write(local.join("later.bin"), b"now present").unwrap();
+    run("restored", &["refresh-root", root], 0);
+    let observed = run("restored", &["library"], 0);
+    let later = observed["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["fileName"] == "later.bin")
+        .unwrap();
+    assert_eq!(later["id"], later_id);
+    assert_eq!(later["sizeBytes"], b"now present".len());
+    assert_eq!(fs::read(source.join("first.bin")).unwrap(), b"source bytes");
+}
+
+#[test]
 fn cli_json_scans_and_reads_the_same_database_without_network() {
     let temp = TempDir::new().unwrap();
     let data = temp.path().join("state");

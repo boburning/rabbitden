@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM portable_copy_anchors WHERE root_id = ? AND id IN (\n            SELECT id FROM library_entries WHERE root_id = ? AND seen_in_scan = ?\n        )",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "0f0cd10f85df3481dbeb8ebf03de663f5b6d136e5a2d68dd2cb943d041321c08"
+}
