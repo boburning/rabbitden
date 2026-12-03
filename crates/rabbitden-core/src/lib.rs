@@ -36,15 +36,16 @@ pub use restore::{
     undo_workspace_replacement,
 };
 pub use store::{
-    DesktopWatchRoot, LaunchModePreference, Library, PlayMode, PreparedAndroidRaCheck,
-    RaAccountGameProgress, RaAccountProfile, RaCaptureImport, RaCatalogSourceKind,
-    RaEffectiveSubsetChoice, RaGameIndexImport, RaGameOwner, RaGameOwnership, RaGameSet,
-    RaGameSets, RaHashProbe, RaHashStatus, RaIdentification, RaIdentity, RaIdentityState,
-    RaListingMatch, RaObservation, RaOfficialAward, RaOfficialAwardKind, RaOwnerState,
-    RaPatchReference, RaPreparation, RaPreparedCopy, RaPreparedPatch, RaRankTracking,
-    RaSelectedGameProgress, RaSetKind, RaSubsetChoice, RaSubsetChoiceSource, RaSubsetDefault,
-    RaSubsetPreference, RaSupportedFile, RaSupportedFileImport, RaSupportedFileSource,
-    RaSupportedFiles, SaveComparison, SaveRestore, SaveSnapshot, SaveSnapshotPage,
+    DesktopWatchRoot, DiscPlaylistMember, DiscPlaylistReview, DiscReference, LaunchModePreference,
+    Library, PlayMode, PreparedAndroidRaCheck, RaAccountGameProgress, RaAccountProfile,
+    RaCaptureImport, RaCatalogSourceKind, RaEffectiveSubsetChoice, RaGameIndexImport, RaGameOwner,
+    RaGameOwnership, RaGameSet, RaGameSets, RaHashProbe, RaHashStatus, RaIdentification,
+    RaIdentity, RaIdentityState, RaListingMatch, RaObservation, RaOfficialAward,
+    RaOfficialAwardKind, RaOwnerState, RaPatchReference, RaPreparation, RaPreparedCopy,
+    RaPreparedPatch, RaRankTracking, RaSelectedGameProgress, RaSetKind, RaSubsetChoice,
+    RaSubsetChoiceSource, RaSubsetDefault, RaSubsetPreference, RaSupportedFile,
+    RaSupportedFileImport, RaSupportedFileSource, RaSupportedFiles, SaveComparison, SaveRestore,
+    SaveSnapshot, SaveSnapshotPage,
 };
 #[cfg(feature = "ra-web-api")]
 pub use store::{

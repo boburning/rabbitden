@@ -1,11 +1,22 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT root.locator, entry.relative_path, entry.size_bytes, entry.sha256, entry.availability\n         FROM library_entries entry JOIN library_roots root ON root.id = entry.root_id\n         WHERE entry.id = ? AND root.storage_kind = 'desktop_directory'",
+  "query": "SELECT root.id AS root_id, root.locator, entry.relative_path, entry.size_bytes, entry.sha256, entry.availability\n         FROM library_entries entry JOIN library_roots root ON root.id = entry.root_id\n         WHERE entry.id = ? AND root.storage_kind = 'desktop_directory'",
   "describe": {
     "columns": [
       {
-        "name": "locator",
+        "name": "root_id",
         "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "library_roots",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "locator",
+        "ordinal": 1,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -16,7 +27,7 @@
       },
       {
         "name": "relative_path",
-        "ordinal": 1,
+        "ordinal": 2,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -27,7 +38,7 @@
       },
       {
         "name": "size_bytes",
-        "ordinal": 2,
+        "ordinal": 3,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -38,7 +49,7 @@
       },
       {
         "name": "sha256",
-        "ordinal": 3,
+        "ordinal": 4,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -49,7 +60,7 @@
       },
       {
         "name": "availability",
-        "ordinal": 4,
+        "ordinal": 5,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -67,8 +78,9 @@
       false,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "399e6b8f7d40a896c49907a84202e1fb93b7224bd725fd703132f07d91135f0f"
+  "hash": "53e79332b84506eb34674f513f3f1d65d78df195b4df8469e010fb0ce527ca77"
 }

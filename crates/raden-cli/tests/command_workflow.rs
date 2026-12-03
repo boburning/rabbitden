@@ -6,6 +6,114 @@ use std::{
 use tempfile::TempDir;
 
 #[test]
+fn disc_playlist_reviews_ordered_members_in_the_saved_folder_scope() {
+    let temp = TempDir::new().unwrap();
+    let folder = temp.path().join("library/game");
+    fs::create_dir_all(folder.join("discs")).unwrap();
+    fs::create_dir_all(temp.path().join("other/game")).unwrap();
+    fs::write(folder.join("discs/Disc A.chd"), b"synthetic first disc").unwrap();
+    fs::write(folder.join("Disc B.cue"), b"synthetic second disc").unwrap();
+    let spaced_name = "\u{a0}Disc B.cue";
+    fs::write(folder.join(spaced_name), b"different disc").unwrap();
+    fs::write(
+        temp.path().join("other/game/Disc C.chd"),
+        b"outside the selected root",
+    )
+    .unwrap();
+    let manifest = folder.join("Example.M3U");
+    let original = "\u{feff}#EXTM3U\r\n\r\nDisc B.cue\r\ndiscs/Disc A.chd\r\nDisc C.chd\r\n../external.cue\r\nChild.m3u\r\nhttps://example.invalid/disc.chd\r\nDisc B.cue/\r\n\u{a0}Disc B.cue\r\ndisc b.cue\r\n";
+    fs::write(&manifest, original).unwrap();
+    let run = |args: &[&str], expected| {
+        let output = Command::new(env!("CARGO_BIN_EXE_raden"))
+            .current_dir(temp.path())
+            .args(["--data-dir", "workspace", "--json"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(expected), "{args:?} {output:?}");
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    run(&["scan", "library"], 0);
+    run(&["scan", "other"], 0);
+    let saved = run(&["library"], 0);
+    let entries = saved["entries"].as_array().unwrap();
+    let get = |name: &str| {
+        entries
+            .iter()
+            .find(|entry| entry["fileName"] == name)
+            .unwrap()
+    };
+    let playlist = get("Example.M3U");
+    let playlist_id = playlist["id"].as_str().unwrap();
+    let inspect = ["inspect-disc-playlist", playlist_id];
+    let result = run(&inspect, 0);
+    assert_eq!(result["sha256"], playlist["sha256"]);
+    let members = result["members"].as_array().unwrap();
+    assert_eq!(members[0]["discNumber"], 1);
+    assert_eq!(members[0]["lineNumber"], 3);
+    assert_eq!(members[0]["reference"]["copyId"], get("Disc B.cue")["id"]);
+    assert_eq!(members[1]["reference"]["copyId"], get("Disc A.chd")["id"]);
+    assert_eq!(members[7]["reference"]["copyId"], get(spaced_name)["id"]);
+    assert_eq!(
+        members
+            .iter()
+            .map(|member| member["reference"]["state"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        [
+            "recorded_present",
+            "recorded_present",
+            "unindexed",
+            "unusable_path",
+            "unsupported_format",
+            "unusable_path",
+            "unusable_path",
+            "recorded_present",
+            "unindexed"
+        ]
+    );
+    assert!(members[3]["relativePath"].is_null());
+    let text = Command::new(env!("CARGO_BIN_EXE_raden"))
+        .current_dir(temp.path())
+        .args(["--data-dir", "workspace"])
+        .args(inspect)
+        .output()
+        .unwrap();
+    assert!(text.status.success());
+    assert!(
+        String::from_utf8(text.stdout)
+            .unwrap()
+            .contains(get(spaced_name)["sha256"].as_str().unwrap())
+    );
+    fs::write(temp.path().join("card.srm"), b"synthetic memory card").unwrap();
+    let snapshot = run(&["save-snapshot", playlist_id, "card.srm"], 0);
+    assert_eq!(snapshot["copySha256"], result["sha256"]);
+
+    fs::remove_file(folder.join("Disc B.cue")).unwrap();
+    run(&["scan", "library"], 0);
+    let missing = run(&inspect, 0);
+    assert_eq!(
+        missing["members"][0]["reference"]["state"],
+        "recorded_missing"
+    );
+    assert_eq!(
+        missing["members"][0]["reference"]["copyId"],
+        get("Disc B.cue")["id"]
+    );
+
+    let changed = original.replacen("Disc B.cue\r\n", "Disc D.cue\r\n", 1);
+    assert_eq!(changed.len(), original.len());
+    fs::write(&manifest, &changed).unwrap();
+    assert_eq!(run(&inspect, 1)["error"]["code"], "invalid_disc_playlist");
+    run(&["scan", "library"], 0);
+    let reviewed = run(&inspect, 0);
+    assert_ne!(reviewed["sha256"], playlist["sha256"]);
+    assert_eq!(reviewed["members"][0]["reference"]["state"], "unindexed");
+    let history = run(&["save-snapshots", playlist_id], 0);
+    assert_eq!(history["snapshots"][0]["copySha256"], result["sha256"]);
+    assert_eq!(fs::read_to_string(&manifest).unwrap(), changed);
+}
+
+#[test]
 fn save_snapshot_commands_preserve_the_original_and_survive_workspace_restore() {
     let temp = TempDir::new().unwrap();
     for name in ["games", "recovered"] {

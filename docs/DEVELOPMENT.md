@@ -348,6 +348,18 @@ Use `raden ra-subset-choice <account-ulid> <game-id> <set-id> include` or `exclu
 
 If a later capture removes the set or changes its type, RADen keeps the saved choice. RADen applies the saved choice to the local preference again when the game catalog lists the set as Bonus or Challenge. Specialty and Exclusive sets depend on the selected game copy and its hash. Full workspace backups include the defaults and game overrides. These preferences apply within RAbbitDen. The emulator reports which sets it loads.
 
+### Review a multi-disc playlist
+
+An M3U playlist lists a game's disc files in order. Scan the folder with `raden scan`. Find the playlist's copy ID with `raden library-page --query <playlist-name> --json`. Run `raden inspect-disc-playlist <copy-id>` to review the references. [Libretro disc images guide](https://docs.libretro.com/guides/disc-images/#multi-disc-games-and-m3u)
+
+Use a UTF-8 M3U file of 64 KiB or less, with one CUE or CHD path per line and up to 64 discs. RADen skips blank lines and comments that start with `#`. Use relative paths to files beside the playlist or in its subfolders. Match the spelling, case, and spaces of each file in the saved inventory for the same registered folder.
+
+The review shows the copy ID and stored fingerprint for each indexed member. It reports whether the inventory records the copy as present or missing. It also identifies unindexed references, unsupported formats, and unusable paths. If the playlist changes, rescan its folder before reviewing it again.
+
+RADen reads the playlist and the inventory. It verifies the playlist's bytes against the saved fingerprint. A CUE sheet can refer to other track files, which this review leaves unchecked. Emulator loading, disc swaps, and RetroAchievements compatibility need separate evidence.
+
+You can use the playlist's copy ID when saving a manual snapshot for the game. The snapshot records the playlist fingerprint and the file that you select. Memory card format and emulator save directory remain unknown.
+
 ### Save a local snapshot
 
 A snapshot is a saved copy of a file. Run `raden save-snapshot <copy-id> <save-file>` to save one local file in the workspace. Use the copy ID from `raden library --json`. Select a regular file of 8 MiB or less.
