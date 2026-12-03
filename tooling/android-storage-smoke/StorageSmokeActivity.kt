@@ -65,7 +65,7 @@ class StorageSmokeActivity : Activity() {
             status.text = "Picker canceled"
             return
         }
-        if ((data?.flags ?: 0) and READ == 0) {
+        if (data.flags and READ == 0) {
             status.text = "Read access missing"
             return
         }

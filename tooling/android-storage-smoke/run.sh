@@ -15,6 +15,8 @@ cd "$scratch"
 test "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" = 1
 test "$(adb shell getconf PAGE_SIZE | tr -d '\r')" = 16384
 adb shell getprop ro.build.fingerprint
+adb shell svc power stayon true
+adb shell settings put system screen_off_timeout 1800000
 
 # Build a debug-only fixture from the runner's Kotlin compiler and SDK tools.
 kotlinc -version
@@ -39,6 +41,8 @@ adb install smoke.apk
 adb shell mkdir -p "$fixture_directory"
 printf '%s\n' "$fixture_text" > fixture.txt
 adb push fixture.txt "$fixture_directory/fixture.txt"
+adb shell input keyevent KEYCODE_WAKEUP
+adb shell wm dismiss-keyguard
 
 start() {
   adb shell am start -W -n "$fixture_package/.StorageSmokeActivity"
@@ -88,6 +92,7 @@ PY
     sleep 0.5
   done
   echo "Expected Android control or state: $label" >&2
+  adb shell dumpsys window | sed -n '/mCurrentFocus=/p' >&2
   return 1
 }
 
@@ -104,7 +109,7 @@ adb shell input keyevent KEYCODE_ENTER
 find_control 'Use this folder'
 for attempt in {1..5}; do
   adb shell input keyevent KEYCODE_BACK
-  if find_control 'Picker canceled' 2 >/dev/null; then
+  if find_control 'Picker canceled' 2 >/dev/null 2>&1; then
     break
   fi
 done
