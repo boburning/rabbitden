@@ -15,13 +15,13 @@ interface Props {
 
 export function LibraryView({ search, onSearchChange }: Props) {
   const { client, data, addFolder, exploreSamples } = useApplication();
-  const { library, snapshot, indexes, loading, busy, canScan } = data;
+  const { library, overview, rootIndex, loading, busy, canScan } = data;
   const browser = client.environment === 'preview';
-  const root = search.folder ? indexes.roots.get(search.folder) : undefined;
+  const root = search.folder ? rootIndex.get(search.folder) : undefined;
   const folderCount = search.folder
-    ? (indexes.rootCounts.get(search.folder) ?? 0)
-    : snapshot.entries.length;
-  const collectionLabel = root ? 'in this folder' : `in ${plural(snapshot.roots.length, 'folder')}`;
+    ? (overview.roots.find(({ root }) => root.id === search.folder)?.counts.files ?? 0)
+    : overview.counts.files;
+  const collectionLabel = root ? 'in this folder' : `in ${plural(overview.roots.length, 'folder')}`;
   const sourceLabel = client.samples ? 'synthetic examples' : 'stored on this device';
   return (
     <>
@@ -33,7 +33,7 @@ export function LibraryView({ search, onSearchChange }: Props) {
               ? loading
                 ? 'Opening your local library.'
                 : 'Your library is unavailable until it can be read.'
-              : snapshot.entries.length > 0
+              : overview.counts.files > 0
                 ? `${plural(folderCount, 'file')} ${collectionLabel} · ${sourceLabel}`
                 : 'Bring your collection home.'}
           </p>
@@ -86,9 +86,9 @@ export function LibraryView({ search, onSearchChange }: Props) {
               </Button>
             </div>
           )}
-          {snapshot.entries.length === 0 ? (
+          {overview.counts.files === 0 ? (
             <EmptyLibrary
-              hasFolders={snapshot.roots.length > 0}
+              hasFolders={overview.roots.length > 0}
               browser={browser}
               canScan={canScan}
               busy={busy}
@@ -97,8 +97,8 @@ export function LibraryView({ search, onSearchChange }: Props) {
             />
           ) : (
             <LibraryInventory
-              entries={snapshot.entries}
-              rootIndex={indexes.roots}
+              revision={overview.revision}
+              rootIndex={rootIndex}
               search={search}
               onSearchChange={onSearchChange}
               sample={client.samples}

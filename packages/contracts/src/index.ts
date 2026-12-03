@@ -47,6 +47,7 @@ export type LibraryEntry = {
 /**  Read navigation and inventory totals without serializing file rows or reports. */
 export type LibraryOverview = {
 	revision: string,
+	lastScanAt: string | null,
 	counts: LibraryCounts,
 	roots: LibraryRootOverview[],
 };

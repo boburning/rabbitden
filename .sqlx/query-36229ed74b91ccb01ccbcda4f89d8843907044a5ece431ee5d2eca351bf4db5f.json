@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT report_json FROM scan_history ORDER BY id DESC LIMIT 1",
+  "query": "SELECT report_json FROM scan_history WHERE id = ?",
   "describe": {
     "columns": [
       {
@@ -16,11 +16,11 @@
       }
     ],
     "parameters": {
-      "Right": 0
+      "Right": 1
     },
     "nullable": [
       false
     ]
   },
-  "hash": "ade4eb219b04ab0ec526329321b023ad6467bf4d553f65a7caa282e86280474f"
+  "hash": "36229ed74b91ccb01ccbcda4f89d8843907044a5ece431ee5d2eca351bf4db5f"
 }

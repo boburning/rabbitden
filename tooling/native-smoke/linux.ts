@@ -480,6 +480,45 @@ try {
   console.log(
     'Generated progress reached the native WebView. Keyboard cancellation preserved the inventory and retry worked after restart.',
   );
+
+  for (let index = 0; index < 52; index += 1) {
+    const name = `paging-${String(index).padStart(2, '0')}.bin`;
+    await writeFile(join(folder, name), 'synthetic page fixture', { flag: 'wx' });
+  }
+  const readyToScan = activeSession.$('button=Rescan');
+  await readyToScan.waitForEnabled();
+  await readyToScan.click();
+  const nextPage = activeSession.$('button=Next page');
+  await nextPage.waitForDisplayed();
+  assert.equal(await activeSession.execute(() => document.querySelectorAll('tbody tr').length), 50);
+  await activeSession.execute(
+    (button: unknown) => {
+      if (!(button instanceof HTMLElement)) throw new Error('The next-page control was missing');
+      button.focus();
+    },
+    await nextPage.getElement(),
+  );
+  await activeSession.keys(['Enter']);
+  await activeSession.$('button*=paging-51.bin').waitForDisplayed();
+  assert.equal(await activeSession.execute(() => document.querySelectorAll('tbody tr').length), 3);
+  assert.equal(await nextPage.getAttribute('aria-disabled'), 'true');
+  assert.match(
+    await activeSession.execute(() => document.activeElement?.textContent ?? ''),
+    /Next page/,
+  );
+  await activeSession.$('button=Previous page').click();
+  await activeSession.$('button*=fixture.nes').waitForDisplayed();
+  await activeSession.$('input[type="search"]').setValue('PAGING-51.BIN');
+  await activeSession.waitUntil(
+    async () => (await activeSession.$('.results-count').getText()) === '1 file',
+    { timeoutMsg: 'The native search did not return the match from the second page' },
+  );
+  assert.equal(await activeSession.execute(() => document.querySelectorAll('tbody tr').length), 1);
+  assert.equal(readCli('library').entries.length, 53);
+  assert.deepEqual(await readFile(source), bytes);
+  console.log(
+    'Native WebView paged 53 records with keyboard focus and searched beyond the first page.',
+  );
 } finally {
   try {
     await session?.deleteSession();

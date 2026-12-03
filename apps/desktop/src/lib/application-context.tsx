@@ -36,11 +36,9 @@ export function useApplicationController(): ApplicationContextValue {
   const preview = initialClient.environment === 'preview';
   const client = preview && previewSamples ? samplePreviewClient : initialClient;
   const data = useLibraryData(client);
-  const { snapshot, busy, busyRoot, canScan } = data;
+  const { lastReport, busy, busyRoot, canScan } = data;
   const currentError = data.error ? errorMessage(data.error) : null;
-  const scanKey = snapshot.lastScan
-    ? `${snapshot.lastScan.rootId}:${snapshot.lastScan.completedAt}`
-    : null;
+  const scanKey = lastReport ? `${lastReport.rootId}:${lastReport.completedAt}` : null;
 
   async function refresh() {
     if (busy) return;
@@ -110,7 +108,7 @@ export function useApplicationController(): ApplicationContextValue {
     client,
     data,
     visibleError: currentError === dismissedError ? null : currentError,
-    scanReport: !busyRoot && scanKey !== dismissedScan ? snapshot.lastScan : null,
+    scanReport: !busyRoot && scanKey !== dismissedScan ? lastReport : null,
     addFolder,
     scanFolder,
     cancelScan,

@@ -14,7 +14,7 @@ interface Props {
 
 export function ApplicationNavigation({ onNavigate, closeButton }: Props) {
   const { client, data, addFolder } = useApplication();
-  const { library, snapshot, indexes, canScan, busy, loading } = data;
+  const { library, overview, canScan, busy, loading } = data;
   return (
     <>
       <div className="brand-row">
@@ -32,9 +32,7 @@ export function ApplicationNavigation({ onNavigate, closeButton }: Props) {
         >
           <Library size={20} />
           <span>Library</span>
-          {snapshot.entries.length > 0 && (
-            <span className="nav-count">{snapshot.entries.length}</span>
-          )}
+          {overview.counts.files > 0 && <span className="nav-count">{overview.counts.files}</span>}
         </Link>
         <Link
           to="/roadmap"
@@ -63,7 +61,7 @@ export function ApplicationNavigation({ onNavigate, closeButton }: Props) {
             <FolderPlus size={17} />
           </Button>
         </div>
-        {snapshot.roots.length === 0 ? (
+        {overview.roots.length === 0 ? (
           <p className="no-folders">
             {library.data === undefined
               ? loading
@@ -73,7 +71,7 @@ export function ApplicationNavigation({ onNavigate, closeButton }: Props) {
           </p>
         ) : (
           <nav aria-label="Library folders">
-            {snapshot.roots.map((root) => (
+            {overview.roots.map(({ root, counts }) => (
               <Link
                 to="/library"
                 search={{ folder: root.id }}
@@ -86,7 +84,7 @@ export function ApplicationNavigation({ onNavigate, closeButton }: Props) {
               >
                 <Folder size={16} />
                 <span>{folderName(root.path)}</span>
-                <span>{indexes.rootCounts.get(root.id) ?? 0}</span>
+                <span>{counts.files}</span>
               </Link>
             ))}
           </nav>

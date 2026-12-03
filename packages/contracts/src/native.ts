@@ -8,7 +8,7 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 
 /** Commands */
 export const commands = {
-	getLibrary: (options?: InvokeOptions) => typedError<LibrarySnapshot_Serialize, CommandError>(__TAURI_INVOKE("get_library", undefined, options)),
+	getLibraryReport: (revision: string, options?: InvokeOptions) => typedError<ScanReport | null, CommandError>(__TAURI_INVOKE("get_library_report", { revision }, options)),
 	getLibraryOverview: (options?: InvokeOptions) => typedError<LibraryOverview_Serialize, CommandError>(__TAURI_INVOKE("get_library_overview", undefined, options)),
 	getLibraryPage: (request: LibraryPageRequest_Deserialize, options?: InvokeOptions) => typedError<LibraryPage_Serialize, CommandError>(__TAURI_INVOKE("get_library_page", { request }, options)),
 	scanLibrary: (rootPath: string, options?: InvokeOptions) => typedError<ScanReport, CommandError>(__TAURI_INVOKE("scan_library", { rootPath }, options)),
@@ -88,6 +88,7 @@ export type LibraryOverview = LibraryOverview_Serialize | LibraryOverview_Deseri
 /**  Read navigation and inventory totals without serializing file rows or reports. */
 export type LibraryOverview_Deserialize = {
 	revision: string,
+	lastScanAt?: string | null,
 	counts: LibraryCounts,
 	roots: LibraryRootOverview_Deserialize[],
 };
@@ -95,6 +96,7 @@ export type LibraryOverview_Deserialize = {
 /**  Read navigation and inventory totals without serializing file rows or reports. */
 export type LibraryOverview_Serialize = {
 	revision: string,
+	lastScanAt: string | null,
 	counts: LibraryCounts,
 	roots: LibraryRootOverview_Serialize[],
 };
@@ -157,22 +159,6 @@ export type LibraryRoot_Serialize = {
 	path: string,
 	addedAt: string,
 	lastScannedAt: string | null,
-};
-
-export type LibrarySnapshot = LibrarySnapshot_Serialize | LibrarySnapshot_Deserialize;
-
-export type LibrarySnapshot_Deserialize = {
-	schemaVersion: number,
-	roots: LibraryRoot_Deserialize[],
-	entries: LibraryEntry_Deserialize[],
-	lastScan?: ScanReport | null,
-};
-
-export type LibrarySnapshot_Serialize = {
-	schemaVersion: number,
-	roots: LibraryRoot_Serialize[],
-	entries: LibraryEntry_Serialize[],
-	lastScan: ScanReport | null,
 };
 
 export type ScanIssue = {
