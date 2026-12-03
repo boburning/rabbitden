@@ -1,6 +1,6 @@
-#[cfg(feature = "desktop-runtime")]
-use rabbitden_core::default_data_dir;
 use rabbitden_core::{Capabilities, ErrorCode, Library, LibrarySnapshot, ScanReport, capabilities};
+#[cfg(feature = "desktop-runtime")]
+use rabbitden_core::{Channel, Error};
 use serde::Serialize;
 use specta::Type;
 use std::path::PathBuf;
@@ -89,11 +89,13 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            // Both native clients deliberately use the same core-owned data location.
+            let channel = Channel::from_application_id(&app.config().identifier)
+                .ok_or("The package identifier does not select a RAbbitDen channel")?;
             app.manage(AppState {
-                database_path: default_data_dir()
-                    .map(|directory| directory.join("library.sqlite3"))
-                    .map_err(CommandError::inventory),
+                database_path: channel
+                    .directories()
+                    .map(|directories| directories.data.join("library.sqlite3"))
+                    .ok_or_else(|| CommandError::inventory(Error::DataDirectoryUnavailable)),
                 library: OnceCell::new(),
             });
             Ok(())

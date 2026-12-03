@@ -2,23 +2,16 @@
 //!
 //! SHA-256 is a local file fingerprint, never an RA identification hash.
 
+mod channel;
 mod error;
 mod model;
 mod scanner;
 mod store;
 
+pub use channel::{Channel, ChannelDirectories};
 pub use error::{Error, ErrorCode, Result};
 pub use model::*;
 pub use store::Library;
-
-use std::path::PathBuf;
-
-/// The application data folder shared by the native GUI and both CLI names.
-pub fn default_data_dir() -> Result<PathBuf> {
-    directories::BaseDirs::new()
-        .map(|dirs| dirs.data_local_dir().join("rabbitden"))
-        .ok_or(Error::DataDirectoryUnavailable)
-}
 
 /// Capabilities reflect implemented adapters, not the prototype's feature list.
 pub fn capabilities() -> Capabilities {

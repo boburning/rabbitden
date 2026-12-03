@@ -1,5 +1,5 @@
-use clap::{Parser, Subcommand};
-use rabbitden_core::{Availability, Library, capabilities, default_data_dir};
+use clap::{Parser, Subcommand, ValueEnum};
+use rabbitden_core::{Availability, Channel, Error, Library, capabilities};
 use serde::Serialize;
 use std::{
     io::{self, Write},
@@ -15,14 +15,37 @@ use std::{
     long_about = "RAbbitDen inventories local files without modifying them. SHA-256 fingerprints do not verify RetroAchievements compatibility. No network access or account is required."
 )]
 struct Arguments {
-    /// Store the local database in this directory instead of the OS app-data folder.
-    #[arg(long, global = true, value_name = "DIRECTORY")]
+    /// Use the same default storage as the stable or preview desktop application.
+    #[arg(long, global = true, value_enum, default_value = "stable")]
+    channel: ChannelArgument,
+    /// Open an explicit workspace directory outside the default channel selection.
+    #[arg(
+        long,
+        global = true,
+        value_name = "DIRECTORY",
+        conflicts_with = "channel"
+    )]
     data_dir: Option<PathBuf>,
     /// Write one machine-readable JSON value to stdout.
     #[arg(long, global = true)]
     json: bool,
     #[command(subcommand)]
     command: Command,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum ChannelArgument {
+    Stable,
+    Preview,
+}
+
+impl From<ChannelArgument> for Channel {
+    fn from(value: ChannelArgument) -> Self {
+        match value {
+            ChannelArgument::Stable => Self::Stable,
+            ChannelArgument::Preview => Self::Preview,
+        }
+    }
 }
 
 #[derive(Subcommand)]
@@ -41,7 +64,11 @@ struct DoctorReport {
     application: &'static str,
     version: &'static str,
     platform: &'static str,
+    channel: Option<&'static str>,
+    application_id: Option<&'static str>,
     data_directory: String,
+    config_directory: Option<String>,
+    cache_directory: Option<String>,
     database_path: String,
     database_exists: bool,
     capabilities: rabbitden_core::Capabilities,
@@ -75,17 +102,30 @@ pub fn main_entry() -> ExitCode {
 }
 
 async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
-    let data_dir = match args.data_dir {
-        Some(dir) => dir,
-        None => default_data_dir()?,
-    };
+    let channel = args
+        .data_dir
+        .is_none()
+        .then_some(Channel::from(args.channel));
+    let directories = channel.and_then(Channel::directories);
+    let data_dir = args
+        .data_dir
+        .or_else(|| directories.as_ref().map(|paths| paths.data.clone()))
+        .ok_or(Error::DataDirectoryUnavailable)?;
     let database = data_dir.join("library.sqlite3");
     if matches!(args.command, Command::Doctor) {
         let report = DoctorReport {
             application: "RAbbitDen",
             version: env!("CARGO_PKG_VERSION"),
             platform: std::env::consts::OS,
+            channel: channel.map(Channel::name),
+            application_id: channel.map(Channel::application_id),
             data_directory: data_dir.to_string_lossy().into_owned(),
+            config_directory: directories
+                .as_ref()
+                .map(|paths| paths.config.to_string_lossy().into_owned()),
+            cache_directory: directories
+                .as_ref()
+                .map(|paths| paths.cache.to_string_lossy().into_owned()),
             database_path: database.to_string_lossy().into_owned(),
             database_exists: database.is_file(),
             capabilities: capabilities(),
@@ -96,6 +136,9 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             emit_json(&report)?;
         } else {
             println!("RAbbitDen {} ({})", report.version, report.platform);
+            if let Some(channel_name) = report.channel {
+                println!("Channel: {channel_name}");
+            }
             println!("Database: {}", report.database_path);
             println!("Local file inventory: available");
             println!(

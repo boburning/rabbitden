@@ -29,6 +29,16 @@ npm run desktop:build
 
 `dev` serves a browser preview. It cannot access native folders through Tauri and must identify its samples explicitly. `desktop:dev` starts the native shell after the host prerequisites are available. `check:frontend` uses the selected Vite+ formatting, type-aware lint, and type checks; `test:frontend` covers application contracts. `check` also checks SQLx schema/offline metadata: run `db:provision` once after cloning and again when the reviewed tool record changes. The aggregate's implementation is in [scripts/check.mjs](../scripts/check.mjs); actual successful executions are recorded in current status. Use focused local commands for development feedback. A complete local aggregate is available when useful; it is not a required duplicate of the hosted merge checks.
 
+Desktop commands default to stable. To run or build the native preview channel, pass the preview configuration file. Its package identity selects a separate workspace in the Rust core.
+
+```sh
+npm run desktop:dev -- --config src-tauri/tauri.preview.conf.json
+npm run desktop:build -- --config src-tauri/tauri.preview.conf.json
+cargo run --locked -p raden-cli --bin raden -- --channel preview doctor --json
+```
+
+The native preview build uses real local files. It has its own data, configuration, and cache directories. The browser preview continues to use temporary samples.
+
 TanStack's Vite plugin owns route generation during normal development and builds. After adding, renaming or removing a route, run `npm run dev` to regenerate `apps/desktop/src/routeTree.gen.ts`, then run strict checks and commit the generated tree with the route change. No separate Router CLI or generation command is required.
 
 ```sh
@@ -150,7 +160,7 @@ npm ci --prefix tooling/native-smoke --ignore-scripts
 npm --prefix tooling/native-smoke test
 ```
 
-The test opens the real debug application with an isolated display, home, and XDG directories. It uses WebDriver for the WebView and AT-SPI/xdotool for the GTK picker. It exercises application data failure and reload, picker cancellation, scan, compiled RADen parity, original-byte preservation, and a fresh desktop process reading the retained SQLite inventory. Set `RABBITDEN_WEBDRIVER_PORT` to change the first of the two consecutive localhost driver ports (default `4444`). The smoke test is an explicit local check with its own dev-only npm lockfile. See [#19](https://github.com/boburning/rabbitden/issues/19) for platform, event, and Tauri service follow-up.
+The test opens the real debug application with an isolated display, home, and XDG directories. It uses WebDriver for the WebView and AT-SPI/xdotool for the GTK picker. It exercises application data failure and reload, picker cancellation, scan, compiled RADen parity, original-byte preservation, and a fresh desktop process reading the retained SQLite inventory. Set `RABBITDEN_WEBDRIVER_PORT` to change the first of the two consecutive localhost driver ports (default `4444`). If you built the preview debug binary, set `RABBITDEN_NATIVE_CHANNEL=preview` to make RADen use preview storage. The smoke test is an explicit local check with its own dev-only npm lockfile. See [#19](https://github.com/boburning/rabbitden/issues/19) for platform and event evidence.
 
 The dependency-policy and Chromium-story additions passed the earlier two-job workflow in [run 46955855385](https://github.com/boburning/rabbitden/actions/runs/46955855385) at `d0f89be9a24a98cfc07442753fd968f4f41a7900`, including all five stories and eight application-contract tests. [PR #41](https://github.com/boburning/rabbitden/pull/41) merged the identical source tree. This is historical evidence for that workflow; it does not certify later selection, cache or native changes. [Implementation status](IMPLEMENTATION-STATUS.md) and the implementing PR record each later hosted result against its own commit.
 

@@ -5,7 +5,7 @@ import { access, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/p
 import { constants } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
@@ -35,7 +35,7 @@ const folderName = 'Synthetic games';
 const folder = join(scratch, folderName);
 const source = join(folder, 'fixture.nes');
 const bytes = Buffer.from('Synthetic inventory bytes\n');
-const blockedDirectory = join(data, 'rabbitden');
+const channel = process.env.RABBITDEN_NATIVE_CHANNEL ?? 'stable';
 const env = {
   ...process.env,
   HOME: scratch,
@@ -85,8 +85,9 @@ async function clickNative(session, label) {
   input('mousemove', ...point, 'click', '1');
 }
 
-function readLibrary() {
-  return JSON.parse(execFileSync(cli, ['library', '--json'], { env, encoding: 'utf8' }));
+function readCli(command) {
+  const args = ['--channel', channel, command, '--json'];
+  return JSON.parse(execFileSync(cli, args, { env, encoding: 'utf8' }));
 }
 
 function listenerPids(portNumber) {
@@ -168,7 +169,9 @@ for (const [signal, exitCode] of [['SIGINT', 130], ['SIGTERM', 143]]) {
 try {
   await mkdir(folder);
   await writeFile(source, bytes);
-  await mkdir(data);
+  const { dataDirectory: blockedDirectory } = readCli('doctor');
+  assert.equal(dirname(dirname(blockedDirectory)), data, 'RADen resolved storage outside the fixture');
+  await mkdir(dirname(blockedDirectory), { recursive: true });
   await writeFile(blockedDirectory, 'Block application data directory creation');
   if (interrupted) throw new Error('Native smoke test interrupted');
   driver = spawn('tauri-driver', ['--port', String(port), '--native-port', String(port + 1)], {
@@ -183,7 +186,7 @@ try {
 
   const alert = session.$('[role="alert"]');
   await alert.waitForDisplayed();
-  assert.match(await alert.getText(), /Cannot access.*rabbitden/s);
+  assert((await alert.getText()).includes(blockedDirectory));
   await rm(blockedDirectory);
   await session.$('button=Reload library').click();
   const addFolder = session.$('button=Add folder');
@@ -196,14 +199,14 @@ try {
   console.log('Storage failure and reload passed');
   console.log(await session.execute(() => navigator.userAgent));
 
-  const beforeCancel = readLibrary();
+  const beforeCancel = readCli('library');
   assert.equal(beforeCancel.roots.length, 0);
   await addFolder.click();
   await session.waitUntil(() => Boolean(pickerWindow()));
   input('windowfocus', '--sync', pickerWindow(), 'key', 'Escape');
   await session.waitUntil(() => !pickerWindow());
   await waitForIdle();
-  assert.deepEqual(readLibrary(), beforeCancel);
+  assert.deepEqual(readCli('library'), beforeCancel);
   console.log('GTK folder picker canceled without adding a root');
 
   await addFolder.click();
@@ -215,7 +218,7 @@ try {
   await fileChoice.waitForDisplayed();
   assert.match(await fileChoice.getText(), /fixture\.nes/);
   assert.equal(await session.$('h1').getText(), folderName);
-  const snapshot = readLibrary();
+  const snapshot = readCli('library');
   assert.equal(snapshot.roots.length, 1);
   assert.equal(snapshot.roots[0].path, folder);
   assert.equal(snapshot.entries.length, 1);
