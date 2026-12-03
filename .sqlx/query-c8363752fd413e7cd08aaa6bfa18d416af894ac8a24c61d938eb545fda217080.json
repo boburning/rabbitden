@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE scan_jobs SET files_examined = files_examined WHERE id = ? AND state = 'running' AND cancel_requested = 0",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "c8363752fd413e7cd08aaa6bfa18d416af894ac8a24c61d938eb545fda217080"
+}
