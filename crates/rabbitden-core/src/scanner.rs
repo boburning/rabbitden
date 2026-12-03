@@ -154,7 +154,10 @@ fn collect_entries(
 ) -> io::Result<ScanDiagnostics> {
     let mut result = ScanDiagnostics::default();
     let excluded = workspace_files(database);
-    walk::walk(root_directory, progress, |entry| {
+    let workspace = database
+        .parent()
+        .ok_or_else(|| io::Error::other("The database has no parent directory"))?;
+    walk::walk(root_directory, root, workspace, progress, |entry| {
         let (directory, name, relative) = match entry {
             walk::Entry::Symlink => {
                 result.symlinks_skipped += 1;

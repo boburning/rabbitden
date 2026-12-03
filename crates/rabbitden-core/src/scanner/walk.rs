@@ -1,11 +1,15 @@
 use super::{FileIdentity, ScanProgress};
 use cap_fs_ext::DirExt;
 use cap_std::fs::Dir;
+use spill::Spill;
 use std::{
     ffi::{OsStr, OsString},
     io,
+    ops::Range,
     path::{Path, PathBuf},
 };
+
+mod spill;
 
 #[cfg(windows)]
 mod windows;
@@ -25,8 +29,8 @@ fn read_names(directory: &Dir) -> io::Result<ReadNames> {
         .map(|entry| entry.map(|entry| entry.file_name())))
 }
 
-// Keep the former WalkDir budget for live directory iterators. Deep traversal
-// buffers only the remaining names in one ancestor before opening another.
+// Keep at most ten live directory iterators. Deep traversal spools the unread
+// names from an ancestor to scratch storage before opening another.
 const OPEN_DIRECTORY_BUDGET: usize = 10;
 
 pub(super) enum Entry<'a> {
@@ -49,7 +53,7 @@ enum Entries {
     },
     Buffered {
         anchor: BufferedDirectory,
-        names: std::vec::IntoIter<io::Result<OsString>>,
+        names: Range<u64>,
     },
 }
 
@@ -100,25 +104,18 @@ impl Frame {
         })
     }
 
-    fn next_name(&mut self) -> Option<io::Result<OsString>> {
+    fn next_name(&mut self, spill: &mut Spill<'_>) -> io::Result<Option<io::Result<OsString>>> {
         match &mut self.entries {
-            Entries::Open { entries, .. } => entries.next(),
-            Entries::Buffered { names, .. } => names.next(),
+            Entries::Open { entries, .. } => Ok(entries.next()),
+            Entries::Buffered { names, .. } => spill.next_name(names),
         }
     }
 
-    fn spill(&mut self, progress: &ScanProgress) -> io::Result<()> {
+    fn spill(&mut self, spill: &mut Spill<'_>, progress: &ScanProgress) -> io::Result<()> {
         if let Entries::Open { directory, entries } = &mut self.entries {
             let anchor = BufferedDirectory::remember(directory)?;
-            let mut names = Vec::new();
-            for entry in entries {
-                progress.check()?;
-                names.push(entry);
-            }
-            self.entries = Entries::Buffered {
-                anchor,
-                names: names.into_iter(),
-            };
+            let names = spill.append(entries, progress)?;
+            self.entries = Entries::Buffered { anchor, names };
         }
         Ok(())
     }
@@ -147,6 +144,8 @@ fn open_child(directory: &Dir, name: &OsStr) -> io::Result<Dir> {
 
 pub(super) fn walk(
     root: &Dir,
+    root_path: &Path,
+    workspace: &Path,
     progress: &ScanProgress,
     mut visit: impl FnMut(Entry<'_>) -> io::Result<()>,
 ) -> io::Result<()> {
@@ -161,9 +160,10 @@ pub(super) fn walk(
     };
     let mut stack = vec![first];
     let mut open_directories = 1;
+    let mut spill = Spill::new(workspace);
     while let Some(frame) = stack.last_mut() {
         progress.check()?;
-        let Some(name) = frame.next_name() else {
+        let Some(name) = frame.next_name(&mut spill)? else {
             open_directories -= usize::from(matches!(frame.entries, Entries::Open { .. }));
             stack.pop();
             continue;
@@ -179,6 +179,9 @@ pub(super) fn walk(
             }
         };
         let relative = frame.relative.join(&name);
+        if spill.is_scratch_path(root_path, &relative) {
+            continue;
+        }
         let reopened;
         let directory = match &frame.entries {
             Entries::Open { directory, .. } => directory,
@@ -216,9 +219,16 @@ pub(super) fn walk(
                 relative: &relative,
             })?;
         } else if entry_type.is_dir() {
-            let child = match open_child(directory, &name)
-                .and_then(|dir| Frame::open(relative.clone(), dir))
-            {
+            let child_directory = open_child(directory, &name);
+            if child_directory.is_ok() && open_directories == OPEN_DIRECTORY_BUDGET {
+                let oldest = stack
+                    .iter_mut()
+                    .find(|frame| matches!(frame.entries, Entries::Open { .. }))
+                    .ok_or_else(|| io::Error::other("The scan directory budget is inconsistent"))?;
+                oldest.spill(&mut spill, progress)?;
+                open_directories -= 1;
+            }
+            let child = match child_directory.and_then(|dir| Frame::open(relative.clone(), dir)) {
                 Ok(child) => child,
                 Err(error) => {
                     visit(Entry::Unreadable {
@@ -228,14 +238,6 @@ pub(super) fn walk(
                     continue;
                 }
             };
-            if open_directories == OPEN_DIRECTORY_BUDGET {
-                let oldest = stack
-                    .iter_mut()
-                    .find(|frame| matches!(frame.entries, Entries::Open { .. }))
-                    .ok_or_else(|| io::Error::other("The scan directory budget is inconsistent"))?;
-                oldest.spill(progress)?;
-                open_directories -= 1;
-            }
             stack.push(child);
             open_directories += 1;
         }
@@ -263,13 +265,19 @@ mod tests {
         }
         let root = super::super::open_root_directory(temp.path()).unwrap();
         let mut visited = BTreeSet::new();
-        walk(&root.directory, &ScanProgress::default(), |entry| {
-            let Entry::File { relative, .. } = entry else {
-                panic!("each generated entry is an ordinary directory or file");
-            };
-            assert!(visited.insert(relative.to_owned()));
-            Ok(())
-        })
+        walk(
+            &root.directory,
+            temp.path(),
+            temp.path(),
+            &ScanProgress::default(),
+            |entry| {
+                let Entry::File { relative, .. } = entry else {
+                    panic!("each generated entry is an ordinary directory or file");
+                };
+                assert!(visited.insert(relative.to_owned()));
+                Ok(())
+            },
+        )
         .unwrap();
         assert_eq!(visited, expected);
     }
@@ -284,7 +292,8 @@ mod tests {
         let root = super::super::open_root_directory(temp.path()).unwrap();
         let mut frame =
             Frame::open(relative.into(), reopen(&root.directory, relative).unwrap()).unwrap();
-        frame.spill(&ScanProgress::default()).unwrap();
+        let mut spill = Spill::new(temp.path());
+        frame.spill(&mut spill, &ScanProgress::default()).unwrap();
         let Entries::Buffered { anchor, .. } = frame.entries else {
             panic!("the test frame must be buffered");
         };
