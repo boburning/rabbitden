@@ -1,6 +1,7 @@
 use crate::{Result, backup::file_error, paths::open_no_follow};
 use sha2::{Digest, Sha256};
 use std::{
+    borrow::Cow,
     fs::{self, File},
     io::{self, Read},
     path::Path,
@@ -11,6 +12,7 @@ const MAX_PATCH_BYTES: usize = 16 * 1024 * 1024;
 pub(super) struct AppliedPatch {
     pub(super) bytes: Vec<u8>,
     pub(super) sha256: String,
+    pub(super) archive_sha256: Option<String>,
 }
 
 pub(super) fn apply(
@@ -23,16 +25,23 @@ pub(super) fn apply(
         .metadata()
         .map_err(|error| file_error(patch_path, error))?;
     if !metadata.is_file() || metadata.len() > MAX_PATCH_BYTES as u64 {
-        return Ok(Err("Use a regular BPS patch file of at most 16 MiB".into()));
+        return Ok(Err(
+            "Use a regular BPS patch or archive of at most 16 MiB".into()
+        ));
     }
-    let mut patch = Vec::with_capacity(metadata.len() as usize);
+    let mut supplied = Vec::with_capacity(metadata.len() as usize);
     patch_file
         .take(MAX_PATCH_BYTES as u64 + 1)
-        .read_to_end(&mut patch)
+        .read_to_end(&mut supplied)
         .map_err(|error| file_error(patch_path, error))?;
-    if patch.len() > MAX_PATCH_BYTES {
-        return Ok(Err("Use a BPS patch file of at most 16 MiB".into()));
+    if supplied.len() > MAX_PATCH_BYTES {
+        return Ok(Err("Use a BPS patch or archive of at most 16 MiB".into()));
     }
+    let Some(patch) = super::archive::member(&supplied, "bps", MAX_PATCH_BYTES) else {
+        return Ok(Err("Expected one supported BPS patch in the archive".into()));
+    };
+    let archive_sha256 =
+        matches!(&patch, Cow::Owned(_)).then(|| hex::encode(Sha256::digest(&supplied)));
     let Some(target_bytes) = declared_target_bytes(&patch, max_target_bytes) else {
         return Ok(Err(
             "The BPS header is invalid or its target exceeds the cartridge limit".into(),
@@ -74,6 +83,7 @@ pub(super) fn apply(
     Ok(Ok(AppliedPatch {
         bytes,
         sha256: hex::encode(Sha256::digest(patch)),
+        archive_sha256,
     }))
 }
 
