@@ -57,6 +57,8 @@ Use `raden backup-workspace /path/to/new-backup.sqlite3` to save a private copy 
 
 To recover to a separate directory, first run `raden preview-restore <backup> <existing-directory>`. If the preview is ready, pass its fingerprint to `raden restore-workspace <backup> <existing-directory> --fingerprint <fingerprint>`. Open the result with `raden --data-dir <existing-directory> library`.
 
+Use `raden diagnostics --include runtime,inventory,scan-jobs` to preview a redacted support report. Repeat the command with `--output <new-file> --fingerprint <fingerprint>` to save the reviewed report locally.
+
 ```sh
 cargo build --locked -p raden-cli --release
 ```

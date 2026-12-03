@@ -119,6 +119,14 @@ Open the recovered inventory with `raden --data-dir <same-directory> library`. R
 
 [Issue #10](https://github.com/boburning/rabbitden/issues/10) tracks restore preview, destination backup, undo, portable adoption, and diagnostic export. The local format uses [SQLite VACUUM INTO](https://www.sqlite.org/lang_vacuum.html#vacuuminto) and [SQLite's format marker](https://www.sqlite.org/fileformat.html#application_id).
 
+### Redacted diagnostic export
+
+Run `raden diagnostics` to preview build and platform facts. Choose the groups with `--include runtime,inventory,scan-jobs`. Inventory and scan-job groups show counts. They report an absent workspace as unavailable and use a stable error code if the workspace could not be read. The command reads committed data without creating or migrating the database. SQLite can create or update its usual bookkeeping files beside an existing WAL database. The report excludes environment values, credentials, paths, file names, raw error messages, report text, and account details. [SQLite read-only databases](https://www.sqlite.org/wal.html#read_only_databases)
+
+Review the JSON and its fingerprint. Run the same command with `--output <new-file> --fingerprint <fingerprint>` to save exactly the reviewed report. If selected counts change, generate a new preview. A diagnostic export writes locally, refuses workspace filenames and existing destinations, and never submits the report. Share the file only by a separate action of your choosing.
+
+If a custom database is absent, save the diagnostic file in a different folder. When the selected database uses the standard `library.sqlite3` name, an ASCII report filename can share its folder. This protects database names that the filesystem might treat as aliases.
+
 ### Generated contracts
 
 ```sh

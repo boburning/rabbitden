@@ -288,6 +288,127 @@ fn workspace_keep_both_restore_confirms_source_and_destination_before_publishing
 }
 
 #[test]
+fn diagnostic_export_only_writes_the_reviewed_redacted_sections() {
+    let temp = TempDir::new().unwrap();
+    let workspace = temp.path().join("private workspace name");
+    let games = temp.path().join("private folder name");
+    fs::create_dir(&games).unwrap();
+    let personal = games.join("private entry name.bin");
+    fs::write(&personal, b"private fixture contents").unwrap();
+    let run = |args: &[&str], expected| {
+        let output = Command::new(env!("CARGO_BIN_EXE_raden"))
+            .arg("--data-dir")
+            .arg(&workspace)
+            .env("RA_API_KEY", "synthetic diagnostic secret")
+            .arg("--json")
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(expected), "{output:?}");
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    let runtime = run(&["diagnostics"], 0);
+    assert_eq!(
+        runtime["report"]["runtime"]["operatingSystem"],
+        std::env::consts::OS
+    );
+    assert!(runtime["report"].get("inventory").is_none());
+    assert!(runtime["report"].get("scanJobs").is_none());
+    let counts = ["diagnostics", "--include", "inventory,scan-jobs"];
+    let no_workspace = run(&counts, 0);
+    assert_eq!(
+        no_workspace["report"]["inventory"]["workspaceAvailable"],
+        false
+    );
+    assert_eq!(
+        no_workspace["report"]["scanJobs"]["workspaceAvailable"],
+        false
+    );
+    assert!(!workspace.exists());
+
+    fs::create_dir(&workspace).unwrap();
+    let database = workspace.join("library.sqlite3");
+    fs::write(
+        &database,
+        b"synthetic corrupt workspace contains private text",
+    )
+    .unwrap();
+    let unavailable = run(&counts, 0);
+    assert_eq!(
+        unavailable["report"]["inventory"]["workspaceAvailable"],
+        false
+    );
+    assert_eq!(
+        unavailable["report"]["inventory"]["workspaceError"],
+        "database_error"
+    );
+    assert_eq!(
+        fs::read(&database).unwrap(),
+        b"synthetic corrupt workspace contains private text"
+    );
+    assert!(!unavailable.to_string().contains("private text"));
+    fs::remove_file(&database).unwrap();
+
+    run(&["scan", games.to_str().unwrap()], 0);
+    let previous_database = fs::read(&database).unwrap();
+    let preview = run(&counts, 0);
+    assert_eq!(fs::read(&database).unwrap(), previous_database);
+    assert!(preview["report"].get("runtime").is_none());
+    assert_eq!(preview["report"]["inventory"]["counts"]["present"], 1);
+    assert_eq!(preview["report"]["scanJobs"]["completed"], 1);
+    let new_file = temp.path().join("support.json");
+    let save = |destination: &std::path::Path, fingerprint: &str, expected| {
+        run(
+            &[
+                "diagnostics",
+                "--include",
+                "inventory,scan-jobs",
+                "--output",
+                destination.to_str().unwrap(),
+                "--fingerprint",
+                fingerprint,
+            ],
+            expected,
+        )
+    };
+    fs::write(games.join("another.bin"), b"second source").unwrap();
+    run(&["scan", games.to_str().unwrap()], 0);
+    let changed = save(&new_file, preview["fingerprint"].as_str().unwrap(), 1);
+    assert_eq!(changed["error"]["code"], "diagnostic_preview_changed");
+    assert!(!new_file.exists());
+
+    let previous_database = fs::read(&database).unwrap();
+    let preview = run(&counts, 0);
+    let fingerprint = preview["fingerprint"].as_str().unwrap();
+    let reserved = temp.path().join("LIBRARY.SQLITE3");
+    let rejection = save(&reserved, fingerprint, 1);
+    assert_eq!(rejection["error"]["code"], "diagnostic_destination_in_use");
+    assert!(!reserved.exists());
+    assert_eq!(save(&new_file, fingerprint, 0), preview);
+    assert_eq!(fs::read(&database).unwrap(), previous_database);
+    let bytes = fs::read(&new_file).unwrap();
+    assert_eq!(
+        serde_json::from_slice::<Value>(&bytes).unwrap(),
+        preview["report"]
+    );
+    let report = String::from_utf8(bytes.clone()).unwrap();
+    for private in [
+        "private workspace name",
+        "private folder name",
+        "private entry name",
+        "private fixture contents",
+        "synthetic diagnostic secret",
+        "another.bin",
+    ] {
+        assert!(!report.contains(private), "leaked {private:?}");
+    }
+    let refusal = save(&new_file, fingerprint, 1);
+    assert_eq!(refusal["error"]["code"], "diagnostic_destination_in_use");
+    assert_eq!(fs::read(&new_file).unwrap(), bytes);
+    assert_eq!(fs::read(personal).unwrap(), b"private fixture contents");
+}
+
+#[test]
 fn indexed_pages_keep_duplicate_paths_distinct_and_reject_stale_cursors() {
     let temp = TempDir::new().unwrap();
     let workspace = temp.path().join("workspace");

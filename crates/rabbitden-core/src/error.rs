@@ -24,6 +24,8 @@ pub enum ErrorCode {
     WorkspaceIsBackup,
     WorkspaceRestoreUnavailable,
     WorkspaceRestoreChanged,
+    DiagnosticPreviewChanged,
+    DiagnosticDestinationInUse,
     ScanInProgress,
     ScanCancelled,
     ScanJobNotFound,
@@ -51,6 +53,8 @@ impl std::fmt::Display for ErrorCode {
             Self::WorkspaceIsBackup => "workspace_is_backup",
             Self::WorkspaceRestoreUnavailable => "workspace_restore_unavailable",
             Self::WorkspaceRestoreChanged => "workspace_restore_changed",
+            Self::DiagnosticPreviewChanged => "diagnostic_preview_changed",
+            Self::DiagnosticDestinationInUse => "diagnostic_destination_in_use",
             Self::ScanInProgress => "scan_in_progress",
             Self::ScanCancelled => "scan_cancelled",
             Self::ScanJobNotFound => "scan_job_not_found",
@@ -102,6 +106,10 @@ pub enum Error {
     WorkspaceRestoreUnavailable(&'static str),
     #[error("The restore preview no longer matches. Review a new preview before restoring")]
     WorkspaceRestoreChanged,
+    #[error("The diagnostic preview changed. Review it again before exporting")]
+    DiagnosticPreviewChanged,
+    #[error("Choose an unused destination outside workspace database files: {0}")]
+    DiagnosticDestinationInUse(PathBuf),
     #[error("Another scan is active in this workspace")]
     ScanInProgress,
     #[error("Scan {0} was cancelled before publication")]
@@ -135,6 +143,8 @@ impl Error {
             Self::WorkspaceIsBackup(_) => ErrorCode::WorkspaceIsBackup,
             Self::WorkspaceRestoreUnavailable(_) => ErrorCode::WorkspaceRestoreUnavailable,
             Self::WorkspaceRestoreChanged => ErrorCode::WorkspaceRestoreChanged,
+            Self::DiagnosticPreviewChanged => ErrorCode::DiagnosticPreviewChanged,
+            Self::DiagnosticDestinationInUse(_) => ErrorCode::DiagnosticDestinationInUse,
             Self::ScanInProgress => ErrorCode::ScanInProgress,
             Self::ScanCancelled(_) => ErrorCode::ScanCancelled,
             Self::ScanJobNotFound(_) => ErrorCode::ScanJobNotFound,

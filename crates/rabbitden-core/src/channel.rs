@@ -84,7 +84,7 @@ impl Channel {
     }
 
     /// Reject links on application-owned default paths before opening storage.
-    fn checked_database_path(self) -> Result<PathBuf> {
+    pub(crate) fn checked_database_path(self) -> Result<PathBuf> {
         let paths = self.directories().ok_or(Error::DataDirectoryUnavailable)?;
         let database = paths.data.join(DATABASE);
         paths.validate_namespaces()?;
