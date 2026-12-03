@@ -119,6 +119,12 @@ Open the recovered inventory with `raden --data-dir <same-directory> library`. R
 
 [Issue #10](https://github.com/boburning/rabbitden/issues/10) tracks restore preview, destination backup, undo, portable adoption, and diagnostic export. The local format uses [SQLite VACUUM INTO](https://www.sqlite.org/lang_vacuum.html#vacuuminto) and [SQLite's format marker](https://www.sqlite.org/fileformat.html#application_id).
 
+### Redacted diagnostic export
+
+Run `raden diagnostics` to preview build and platform facts. Choose the groups with `--include runtime,inventory,scan-jobs`. Inventory and scan-job groups show counts. They report an absent workspace as unavailable and use a stable error code if the workspace could not be read. The read does not create or migrate a database. The report excludes environment values, credentials, paths, file names, raw error messages, report text, and account details.
+
+Review the JSON and its fingerprint. Run the same command with `--output <new-file> --fingerprint <fingerprint>` to save exactly the reviewed report. If selected counts change, generate a new preview. A diagnostic export writes locally, refuses workspace filenames and existing destinations, and never submits the report. Share the file only by a separate action of your choosing.
+
 ### Generated contracts
 
 ```sh

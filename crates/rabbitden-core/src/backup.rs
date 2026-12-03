@@ -57,7 +57,7 @@ pub(crate) async fn create(
         ));
     }
     let output = available_destination(requested)?;
-    let staged = StagedDatabase::new(
+    let staged = StagedOutput::new(
         output
             .parent()
             .expect("the destination has a canonical parent"),
@@ -66,12 +66,7 @@ pub(crate) async fn create(
     let temporary_name = temporary
         .to_str()
         .ok_or_else(|| Error::UnsupportedPath(temporary.to_path_buf()))?;
-    let source = connect(
-        SqliteConnectOptions::new()
-            .filename(&database)
-            .read_only(true),
-    )
-    .await?;
+    let source = open_read_only(&database).await?;
     schema_version(&source).await?;
     sqlx::query!("VACUUM INTO ?", temporary_name)
         .execute(&source)
@@ -163,6 +158,10 @@ async fn connect(options: SqliteConnectOptions) -> Result<SqlitePool> {
         .max_connections(1)
         .connect_with(options)
         .await?)
+}
+
+pub(crate) async fn open_read_only(path: &Path) -> Result<SqlitePool> {
+    connect(SqliteConnectOptions::new().filename(path).read_only(true)).await
 }
 
 async fn inspect_copy(copy: &SqlitePool, path: &Path) -> Result<WorkspaceBackup> {
@@ -292,7 +291,7 @@ async fn schema_version(pool: &SqlitePool) -> Result<u32> {
         .map_err(|_| Error::InvalidWorkspaceBackup("The workspace schema version is invalid"))
 }
 
-fn available_destination(requested: &Path) -> Result<PathBuf> {
+pub(crate) fn available_destination(requested: &Path) -> Result<PathBuf> {
     let absolute = std::path::absolute(requested).map_err(|error| file_error(requested, error))?;
     let (Some(parent), Some(name)) = (absolute.parent(), absolute.file_name()) else {
         return Err(file_error(
@@ -330,13 +329,13 @@ pub(crate) fn file_error(path: &Path, source: io::Error) -> Error {
     }
 }
 
-pub(crate) struct StagedDatabase {
+pub(crate) struct StagedOutput {
     file: tempfile::TempPath,
     identity: same_file::Handle,
     _directory: tempfile::TempDir,
 }
 
-impl StagedDatabase {
+impl StagedOutput {
     pub(crate) fn new(parent: &Path) -> Result<Self> {
         let mut builder = tempfile::Builder::new();
         builder.prefix(".rabbitden-recovery-");
@@ -375,7 +374,7 @@ impl StagedDatabase {
         if self.identity != current {
             return Err(file_error(
                 &self.file,
-                io::Error::other("The staged database file changed"),
+                io::Error::other("The staged file changed"),
             ));
         }
         self.file()

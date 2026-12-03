@@ -19,8 +19,45 @@ export type Channel = "stable" | "preview";
 
 export type Compatibility = "not_checked";
 
+export type DiagnosticInventory = {
+	workspaceAvailable: boolean,
+	workspaceError?: ErrorCode | null,
+	roots: number,
+	counts: LibraryCounts,
+};
+
+export type DiagnosticPreview = {
+	report: DiagnosticReport,
+	fingerprint: string,
+};
+
+export type DiagnosticReport = {
+	formatVersion: number,
+	runtime?: DiagnosticRuntime | null,
+	inventory?: DiagnosticInventory | null,
+	scanJobs?: DiagnosticScanJobs | null,
+};
+
+export type DiagnosticRuntime = {
+	version: string,
+	operatingSystem: string,
+	architecture: string,
+	channel: Channel | null,
+	capabilities: Capabilities,
+};
+
+export type DiagnosticScanJobs = {
+	workspaceAvailable: boolean,
+	workspaceError?: ErrorCode | null,
+	running: number,
+	completed: number,
+	cancelled: number,
+	interrupted: number,
+	failed: number,
+};
+
 /**  Stable machine-readable application failures shared by CLI and native IPC. */
-export type ErrorCode = "data_directory_unavailable" | "invalid_root" | "root_not_found" | "root_path_in_use" | "rebind_incomplete" | "unsupported_path" | "filesystem_error" | "database_error" | "migration_error" | "invalid_stored_data" | "invalid_library_page" | "library_changed" | "backup_destination_in_use" | "invalid_workspace_backup" | "workspace_is_backup" | "workspace_restore_unavailable" | "workspace_restore_changed" | "scan_in_progress" | "scan_cancelled" | "scan_job_not_found" | "scan_job_not_retryable" | "scan_task_error";
+export type ErrorCode = "data_directory_unavailable" | "invalid_root" | "root_not_found" | "root_path_in_use" | "rebind_incomplete" | "unsupported_path" | "filesystem_error" | "database_error" | "migration_error" | "invalid_stored_data" | "invalid_library_page" | "library_changed" | "backup_destination_in_use" | "invalid_workspace_backup" | "workspace_is_backup" | "workspace_restore_unavailable" | "workspace_restore_changed" | "diagnostic_preview_changed" | "diagnostic_destination_in_use" | "scan_in_progress" | "scan_cancelled" | "scan_job_not_found" | "scan_job_not_retryable" | "scan_task_error";
 
 /**  Counts describe the last published inventory, before search filters. */
 export type LibraryCounts = {
