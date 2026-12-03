@@ -2,6 +2,7 @@
 //!
 //! SHA-256 is a local file fingerprint, never an RA identification hash.
 
+mod backup;
 mod channel;
 mod error;
 mod inventory;
@@ -12,6 +13,7 @@ mod scanner;
 mod staging;
 mod store;
 
+pub use backup::inspect_workspace_backup;
 pub use channel::{Channel, ChannelDirectories, LibraryLocation};
 pub use error::{Error, ErrorCode, Result};
 pub use model::*;

@@ -1,4 +1,4 @@
-use crate::{Error, Library, Result, paths::workspace_files};
+use crate::{Error, Library, Result, WorkspaceBackup, backup, paths::workspace_files};
 use directories::BaseDirs;
 use std::{
     fs, io,
@@ -7,10 +7,12 @@ use std::{
 
 const STABLE_ID: &str = "io.github.boburning.rabbitden";
 const PREVIEW_ID: &str = "io.github.boburning.rabbitden.preview";
-const DATABASE: &str = "library.sqlite3";
+pub(crate) const DATABASE: &str = "library.sqlite3";
 
 /// Selects an application identity and its platform-local storage namespace.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Channel {
     Stable,
     Preview,
@@ -134,6 +136,17 @@ impl LibraryLocation {
         match self {
             Self::Channel(channel) => Library::open(channel.checked_database_path()?).await,
             Self::Explicit(path) => Library::open(path).await,
+        }
+    }
+
+    /// Copy a workspace that already exists without opening it for updates.
+    pub async fn backup_workspace(&self, output: impl AsRef<Path>) -> Result<WorkspaceBackup> {
+        let output = output.as_ref();
+        match self {
+            Self::Channel(channel) => {
+                backup::create(&channel.checked_database_path()?, Some(*channel), output).await
+            }
+            Self::Explicit(path) => backup::create(path, None, output).await,
         }
     }
 }

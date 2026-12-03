@@ -154,6 +154,24 @@ pub struct LibraryPage {
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct WorkspaceBackup {
+    pub path: String,
+    pub format_version: u16,
+    pub schema_version: u32,
+    pub created_at: String,
+    pub source_channel: Option<crate::Channel>,
+    pub source_platform: String,
+    #[cfg_attr(feature = "bindings", specta(type = u32))]
+    pub roots: u64,
+    #[cfg_attr(feature = "bindings", specta(type = u32))]
+    pub files: u64,
+    #[cfg_attr(feature = "bindings", specta(type = u32))]
+    pub scan_attempts: u64,
+}
+
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Capabilities {
     pub local_inventory: bool,
     pub ra_identification: bool,

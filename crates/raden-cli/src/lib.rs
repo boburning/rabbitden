@@ -1,7 +1,7 @@
 use clap::{CommandFactory, Parser, Subcommand, ValueEnum, error::ErrorKind};
 use rabbitden_core::{
     Availability, Channel, Error, LibraryEntry, LibraryLocation, LibraryPageRequest, ScanJob,
-    ScanReport, capabilities,
+    ScanReport, WorkspaceBackup, capabilities, inspect_workspace_backup,
 };
 use serde::Serialize;
 use std::{
@@ -75,6 +75,10 @@ enum Command {
     RetryScan { job_id: String },
     /// Show persisted inventory, including history for missing files.
     Library,
+    /// Write a private local recovery backup to a new file.
+    BackupWorkspace { destination: PathBuf },
+    /// Verify a local workspace backup and show its origin and inventory counts.
+    InspectBackup { path: PathBuf },
     /// Read one indexed page of the inventory.
     LibraryPage {
         /// Number of files per page.
@@ -146,6 +150,10 @@ pub fn main_entry() -> ExitCode {
 }
 
 async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
+    if let Command::InspectBackup { path } = &args.command {
+        let backup = inspect_workspace_backup(path).await?;
+        return backup_output(&backup, args.json);
+    }
     let channel = args
         .data_dir
         .is_none()
@@ -196,8 +204,13 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Some(channel) => LibraryLocation::Channel(channel),
         None => LibraryLocation::Explicit(database),
     };
+    if let Command::BackupWorkspace { destination } = &args.command {
+        let backup = location.backup_workspace(destination).await?;
+        return backup_output(&backup, args.json);
+    }
     let library = location.open().await?;
     match args.command {
+        Command::BackupWorkspace { .. } => unreachable!("backup reads an existing workspace"),
         Command::Scan { path } => scan_output(library.scan(path).await?, args.json),
         Command::Rebind { root_id, path } => {
             scan_output(library.rebind_root(&root_id, path).await?, args.json)
@@ -271,7 +284,32 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             Ok(0)
         }
         Command::Doctor => unreachable!("doctor returns before database initialization"),
+        Command::InspectBackup { .. } => unreachable!("inspection does not open a live workspace"),
     }
+}
+
+fn backup_output(backup: &WorkspaceBackup, json: bool) -> rabbitden_core::Result<u8> {
+    if json {
+        emit_json(backup)?;
+    } else {
+        let origin = backup
+            .source_channel
+            .map_or("explicit workspace", Channel::name);
+        println!("Workspace backup: {}", backup.path);
+        println!(
+            "Created {} · origin {origin} on {}",
+            backup.created_at, backup.source_platform
+        );
+        println!(
+            "Backup format {} · workspace schema {}",
+            backup.format_version, backup.schema_version
+        );
+        println!(
+            "{} files across {} roots · {} scan attempts",
+            backup.files, backup.roots, backup.scan_attempts
+        );
+    }
+    Ok(0)
 }
 
 fn print_entry(entry: &LibraryEntry) {

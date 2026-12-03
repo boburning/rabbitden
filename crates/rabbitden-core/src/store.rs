@@ -1,6 +1,6 @@
 use crate::{
     Error, LibraryPage, LibraryPageRequest, LibraryRoot, LibrarySnapshot, Result, ScanJob,
-    ScanJobState, ScanReport, ScanUpdate, inventory, jobs,
+    ScanJobState, ScanReport, ScanUpdate, backup, inventory, jobs,
     paths::{claim_schema, try_claim_scan},
     scanner::{self, ScanDiagnostics, ScanProgress, ScannedFile},
     staging,
@@ -23,6 +23,7 @@ use tokio::{
 };
 
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
+pub(crate) static MIGRATIONS: sqlx::migrate::Migrator = sqlx::migrate!();
 
 /// One local inventory. Clones share a database pool.
 #[derive(Clone)]
@@ -48,6 +49,9 @@ impl Library {
             source,
         })?;
         let database_path = resolve_database_path(&absolute)?;
+        if backup::has_backup_marker(&database_path)? {
+            return Err(Error::WorkspaceIsBackup(database_path));
+        }
         let _schema_lock = claim_schema(&database_path).await?;
         let options = SqliteConnectOptions::new()
             .filename(&database_path)
@@ -58,7 +62,7 @@ impl Library {
             .max_connections(4)
             .connect_with(options)
             .await?;
-        sqlx::migrate!().run(&pool).await?;
+        MIGRATIONS.run(&pool).await?;
         Ok(Self {
             pool,
             database_path,
@@ -513,7 +517,7 @@ mod tests {
     use crate::ErrorCode;
 
     #[tokio::test]
-    async fn cancellation_and_restart_preserve_the_last_inventory_until_retry() {
+    async fn staged_work_stays_out_of_backups_and_cancelled_publications() {
         let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("library.sqlite3");
         let library = Library::open(&path).await.unwrap();
@@ -555,6 +559,124 @@ mod tests {
                 .fetch_one(&library.pool)
         };
         assert_eq!(staged_count().await.unwrap(), 1);
+        let output = temp.path().join("local-backup.sqlite3");
+        let backup = crate::LibraryLocation::Explicit(path.clone())
+            .backup_workspace(&output)
+            .await
+            .unwrap();
+        assert_eq!(backup.files, 1);
+        let copied = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(
+                SqliteConnectOptions::new()
+                    .filename(&output)
+                    .read_only(true),
+            )
+            .await
+            .unwrap();
+        let copied_jobs = jobs::recent(&copied).await.unwrap();
+        assert_eq!(copied_jobs[0].id, run.id);
+        assert_eq!(copied_jobs[0].state, ScanJobState::Interrupted);
+        assert_eq!(copied_jobs[1].state, ScanJobState::Completed);
+        let copied_staging: i64 = sqlx::query_scalar("SELECT count(*) FROM scan_staged_files")
+            .fetch_one(&copied)
+            .await
+            .unwrap();
+        assert_eq!(copied_staging, 0);
+        let mut backup_connection = copied.acquire().await.unwrap();
+        let entries = inventory::snapshot_entries(&mut backup_connection)
+            .await
+            .unwrap();
+        assert_eq!(serde_json::to_value(entries).unwrap(), before["entries"]);
+        drop(backup_connection);
+        copied.close().await;
+
+        let altered = temp.path().join("altered-backup.sqlite3");
+        fs::copy(&output, &altered).unwrap();
+        let invalid = SqlitePoolOptions::new()
+            .connect_with(SqliteConnectOptions::new().filename(&altered))
+            .await
+            .unwrap();
+        sqlx::query("UPDATE _sqlx_migrations SET checksum = x'00' WHERE version = 1")
+            .execute(&invalid)
+            .await
+            .unwrap();
+        invalid.close().await;
+        let altered_bytes = fs::read(&altered).unwrap();
+        assert_eq!(
+            crate::inspect_workspace_backup(&altered)
+                .await
+                .unwrap_err()
+                .code(),
+            ErrorCode::InvalidWorkspaceBackup
+        );
+        assert_eq!(fs::read(&altered).unwrap(), altered_bytes);
+        fs::copy(&output, &altered).unwrap();
+        let invalid = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(SqliteConnectOptions::new().filename(&altered))
+            .await
+            .unwrap();
+        sqlx::query("DROP TABLE scan_staged_files")
+            .execute(&invalid)
+            .await
+            .unwrap();
+        invalid.close().await;
+        assert_eq!(
+            crate::inspect_workspace_backup(&altered)
+                .await
+                .unwrap_err()
+                .code(),
+            ErrorCode::InvalidWorkspaceBackup
+        );
+
+        fs::copy(&output, &altered).unwrap();
+        let invalid = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(
+                SqliteConnectOptions::new()
+                    .filename(&altered)
+                    .journal_mode(SqliteJournalMode::Wal),
+            )
+            .await
+            .unwrap();
+        invalid.close().await;
+        assert_eq!(&fs::read(&altered).unwrap()[18..20], &[2, 2]);
+        assert_eq!(
+            crate::inspect_workspace_backup(&altered)
+                .await
+                .unwrap_err()
+                .code(),
+            ErrorCode::InvalidWorkspaceBackup
+        );
+        for suffix in ["-wal", "-shm"] {
+            assert!(!crate::paths::with_suffix(&altered, suffix).exists());
+        }
+        let rollback_source = temp.path().join("rollback-source.sqlite3");
+        let original = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(
+                SqliteConnectOptions::new()
+                    .filename(&rollback_source)
+                    .create_if_missing(true)
+                    .journal_mode(SqliteJournalMode::Delete),
+            )
+            .await
+            .unwrap();
+        MIGRATIONS.run(&original).await.unwrap();
+        original.close().await;
+        let initial = fs::read(&rollback_source).unwrap();
+        assert_eq!(&initial[18..20], &[1, 1]);
+        crate::LibraryLocation::Explicit(rollback_source.clone())
+            .backup_workspace(temp.path().join("rollback-backup.sqlite3"))
+            .await
+            .unwrap();
+        assert_eq!(fs::read(&rollback_source).unwrap(), initial);
+        assert_eq!(staged_count().await.unwrap(), 1);
+        assert_eq!(
+            reader.scan_jobs().await.unwrap()[0].state,
+            ScanJobState::Running
+        );
         assert!(reader.cancel_scan(&run.id).await.unwrap().cancel_requested);
         assert_eq!(
             library

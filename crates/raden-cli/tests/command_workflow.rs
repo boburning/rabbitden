@@ -74,6 +74,98 @@ fn cli_json_scans_and_reads_the_same_database_without_network() {
 }
 
 #[test]
+fn workspace_backup_has_a_verified_receipt_and_keeps_existing_files() {
+    let temp = TempDir::new().unwrap();
+    let data = temp.path().join("work");
+    let games = temp.path().join("games");
+    fs::create_dir(&games).unwrap();
+    let fixture = games.join("original.bin");
+    fs::write(&fixture, b"test bytes").unwrap();
+    let output = temp.path().join("local backup.sqlite3");
+    let run = |workspace: &std::path::Path, args: &[&str], expected: i32| {
+        let result = Command::new(env!("CARGO_BIN_EXE_raden"))
+            .arg("--data-dir")
+            .arg(workspace)
+            .arg("--json")
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(expected), "{result:?}");
+        serde_json::from_slice::<Value>(&result.stdout).unwrap()
+    };
+    run(&data, &["scan", games.to_str().unwrap()], 0);
+    let previous = run(&data, &["library"], 0);
+    let destination = output.to_str().unwrap();
+    let receipt = run(&data, &["backup-workspace", destination], 0);
+    assert_eq!(receipt["formatVersion"], 1);
+    assert_eq!(receipt["roots"], 1);
+    assert_eq!(receipt["files"], 1);
+    assert_eq!(receipt["scanAttempts"], 1);
+    assert!(receipt["sourceChannel"].is_null());
+    assert_eq!(receipt["sourcePlatform"], std::env::consts::OS);
+
+    let absent_workspace = temp.path().join("absent");
+    let absent_output = temp.path().join("empty backup.sqlite3");
+    run(
+        &absent_workspace,
+        &["backup-workspace", absent_output.to_str().unwrap()],
+        1,
+    );
+    assert!(!absent_workspace.exists());
+    assert!(!absent_output.exists());
+    let inspection = run(&absent_workspace, &["inspect-backup", destination], 0);
+    assert_eq!(inspection, receipt);
+    assert!(!absent_workspace.exists());
+    let saved_bytes = fs::read(&output).unwrap();
+    let error = run(&data, &["backup-workspace", destination], 1);
+    assert_eq!(error["error"]["code"], "backup_destination_in_use");
+    assert_eq!(fs::read(&output).unwrap(), saved_bytes);
+    let other_workspace = temp.path().join("other");
+    run(&other_workspace, &["library"], 0);
+    for name in [
+        "library.sqlite3-journal",
+        "library.sqlite3-wal",
+        "custom.sqlite3-wal",
+        "OTHER.SQLITE3-WAL",
+        "custom.sqlite3-scan-lock",
+    ] {
+        let reserved = other_workspace.join(name);
+        let before = match fs::read(&reserved) {
+            Ok(bytes) => Some(bytes),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => panic!("Could not read {reserved:?}: {error}"),
+        };
+        let error = run(&data, &["backup-workspace", reserved.to_str().unwrap()], 1);
+        assert_eq!(error["error"]["code"], "backup_destination_in_use");
+        if let Some(bytes) = before {
+            assert_eq!(fs::read(&reserved).unwrap(), bytes);
+        } else {
+            assert!(!reserved.exists(), "{reserved:?}");
+        }
+    }
+
+    let direct = temp.path().join("false-workspace");
+    fs::create_dir(&direct).unwrap();
+    fs::copy(&output, direct.join("library.sqlite3")).unwrap();
+    let rejection = run(&direct, &["library"], 1);
+    assert_eq!(rejection["error"]["code"], "workspace_is_backup");
+    assert_eq!(
+        fs::read(direct.join("library.sqlite3")).unwrap(),
+        saved_bytes
+    );
+    assert!(!direct.join("library.sqlite3-wal").exists());
+    assert!(!direct.join("library.sqlite3-schema-lock").exists());
+    let not_backup = run(
+        &absent_workspace,
+        &["inspect-backup", fixture.to_str().unwrap()],
+        1,
+    );
+    assert_eq!(not_backup["error"]["code"], "invalid_workspace_backup");
+    assert_eq!(run(&data, &["library"], 0), previous);
+    assert_eq!(fs::read(&fixture).unwrap(), b"test bytes");
+}
+
+#[test]
 fn indexed_pages_keep_duplicate_paths_distinct_and_reject_stale_cursors() {
     let temp = TempDir::new().unwrap();
     let workspace = temp.path().join("workspace");
@@ -333,6 +425,15 @@ fn a_default_preview_workspace_keeps_stable_and_bootstrap_inventories_untouched(
         fs::remove_file(preview_file).unwrap();
     }
     assert_eq!(fs::read(stable_db).unwrap(), stable_bytes);
+    let reserved_preview_database = preview_data.join("library.sqlite3");
+    let refused = invoke(&[
+        "backup-workspace",
+        reserved_preview_database.to_str().unwrap(),
+    ]);
+    assert_eq!(refused.status.code(), Some(1));
+    let error: Value = serde_json::from_slice(&refused.stdout).unwrap();
+    assert_eq!(error["error"]["code"], "backup_destination_in_use");
+    assert!(!reserved_preview_database.exists());
     assert_eq!(
         run(&["--channel", "preview", "library"])["entries"],
         serde_json::json!([])
@@ -340,6 +441,15 @@ fn a_default_preview_workspace_keeps_stable_and_bootstrap_inventories_untouched(
     run(&scan_preview);
     let preview = run(&["--channel", "preview", "library"]);
     assert_eq!(preview["entries"][0]["relativePath"], "preview.bin");
+    let backup = temp.path().join("preview recovery.sqlite3");
+    let receipt = run(&[
+        "--channel",
+        "preview",
+        "backup-workspace",
+        backup.to_str().unwrap(),
+    ]);
+    assert_eq!(receipt["sourceChannel"], "preview");
+    assert_eq!(receipt["files"], 1);
     assert_eq!(run(&["library"]), stable);
     assert_eq!(
         fs::read(bootstrap.join("library.sqlite3")).unwrap(),

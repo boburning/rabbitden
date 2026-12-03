@@ -53,6 +53,8 @@ While a scan runs, open another terminal and run `raden scan-jobs` for the same 
 
 Use `raden library-page --json` to read one page. Pass the returned `nextCursor` as `--cursor` to read the next page with the same `--root` and `--availability` filters. If a scan publishes between page requests, start again at the first page.
 
+Use `raden backup-workspace /path/to/new-backup.sqlite3` to save a private copy of the workspace inventory and scan history. Choose an unused filename in an existing folder. Use `raden inspect-backup /path/to/new-backup.sqlite3 --json` to verify the file and read its format and inventory counts. This local backup contains the workspace's saved source paths.
+
 ```sh
 cargo build --locked -p raden-cli --release
 ```
