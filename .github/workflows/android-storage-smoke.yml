@@ -11,6 +11,7 @@ on:
       - crates/rabbitden-core/src/storage.rs
       - crates/rabbitden-core/src/store.rs
       - crates/rabbitden-core/src/store/ra_identity.rs
+      - crates/rabbitden-core/src/store/ra_identity/archive.rs
       - crates/rabbitden-core/src/store/ra_provider.rs
       - crates/rabbitden-core/migrations/**
       - .sqlx/**
