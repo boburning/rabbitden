@@ -102,6 +102,12 @@ Review state ownership, effect necessity/cleanup, truthful errors, runtime bound
 
 The [dialog guide](https://developer.chrome.com/docs/modern-web-guidance/guides/ui-components/dialog) recommends native `dialog` semantics instead of rebuilding modal behavior by hand. RAbbitDen already selected a maintained Base UI primitive through its shadcn foundation. Keeping that single owner satisfies the intent to avoid duplicated focus/dismissal machinery while preserving the agreed component architecture. Do not layer a second manual trap, Escape listener, or native modal lifecycle around it. Evaluate native `dialog` for future controls deliberately, with engine support and interaction tests, rather than silently replacing the chosen foundation.
 
+## Palette integration — 2026-12-03
+
+The current [design system](../DESIGN.md#final-palette--2026-12-03) applies the reviewed palette through the existing `tokens.css` owner. The pinned CLI's `color` and `dark-mode` guides informed paired text/fill tokens, system appearance, early HTML color-scheme metadata, actual control borders, blue focus with a surface gap, and system-color fallbacks in forced colors. Impeccable's colorize/craft guidance informed restrained semantic color and the treatment of selected, warning, empty and error states.
+
+The color form of [`light-dark()`](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Values/color_value/light-dark) is Baseline Widely Available as reviewed on this date. The retrieved dark-mode guide still calls that color form Newly Available; current MDN support data takes precedence for that label. This implementation does not use the newer image form. No duplicate JavaScript theme state or compatibility shim is introduced. Actual platform/WebView support remains a release qualification boundary.
+
 ## Evidence and limits
 
 Use focused Vitest checks for state/error contracts and Storybook scenarios for representative UI states. Run browser interaction checks where a real browser is available; a static Storybook build alone does not execute its play functions. Native window, permission, storage, and emulator behavior require their own native tests.

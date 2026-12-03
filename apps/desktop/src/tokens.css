@@ -1,32 +1,92 @@
+/* RAbbitDen's reviewed RetroAchievements-inspired palette.
+ * Light values come first. The system appearance preference owns the scheme.
+ * Gold foregrounds and primary fills are separate roles: bright gold is not
+ * readable text on light surfaces. Status colors are foregrounds, not fills.
+ * Sources, intended pairings and verification limits: DESIGN.md.
+ */
 :root {
-  --bg: #17191b;
-  --sidebar: #131517;
-  --surface: #202224;
-  --surface-raised: #272a2c;
-  --surface-hover: #2d3032;
-  --line: #35383a;
-  --text: #f1f0e8;
-  --muted: #a4a6a8;
-  --nav-text: #afb2b5;
-  --gold: #e9bd54;
-  --gold-dim: #362e1d;
-  --gold-line: #65542c;
-  --green: #8dc99b;
-  --green-dim: #25352a;
-  --blue: #78b5f2;
-  --blue-dim: #223142;
-  --blue-line: #364b61;
-  --blue-text: #c0d4e9;
-  --blue-muted: #aac1d8;
-  --red: #e79a92;
-  --red-dim: #3c2b29;
-  --action-ink: #211c10;
-  --action-hover: #f4ce70;
-  --input-bg: #181b1d;
-  --input-line: #4a5055;
-  --selected: #25303a;
-  --scroll-thumb: #756b53;
+  color-scheme: light dark;
+
+  --bg: light-dark(#f7f5ef, #1a1a1a);
+  --sidebar: var(--bg);
+  --surface: light-dark(#fffcf5, #232323);
+  --surface-raised: light-dark(#edeae2, #2a2a2a);
+  --surface-hover: var(--surface-raised);
+  --line: light-dark(#d2cfc6, #414141);
+  --text: light-dark(#242424, #eeeae2);
+  --muted: light-dark(#62646b, #a7a9b0);
+  --nav-text: var(--muted);
+
+  --gold: light-dark(#806000, #f5c542);
+  --gold-dim: light-dark(#fff0c2, #332b18);
+  --gold-line: var(--gold);
+  --primary: #f5c542;
+  --primary-line: light-dark(#806000, #f5c542);
+  --action-ink: #1a1a1a;
+  --action-hover: #ffd66b;
+  --action-hover-ink: var(--action-ink);
+  --action-pressed: #cc9900;
+  --action-pressed-ink: var(--action-ink);
+
+  --blue: light-dark(#1767b0, #2c97fa);
+  --focus: var(--blue);
+  --selected: light-dark(#dfedfc, #1b344b);
+  --selected-text: var(--text);
+  --selected-link: var(--selected-text);
+  --selected-line: var(--focus);
+  --focus-on-selected: var(--focus);
+  --blue-dim: var(--selected);
+  --blue-line: var(--selected-line);
+  --blue-text: var(--selected-text);
+  --blue-muted: var(--selected-text);
+
+  --green: light-dark(#236b45, #76c99a);
+  --green-dim: var(--surface);
+  --warning: light-dark(#8a490d, #f0a35e);
+  --red: light-dark(#ab3438, #f17878);
+  --red-dim: var(--surface);
+  --input-bg: var(--surface);
+  /* Necessary control boundaries are stronger than decorative dividers. */
+  --input-line: light-dark(#807d76, #7b7e86);
+  --scroll-thumb: var(--input-line);
   --scrim: rgba(0, 0, 0, 0.65);
   --font-ui: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+/* Keep native High Contrast in control. Components use real outlines/borders,
+ * and selected foregrounds follow HighlightText instead of ordinary text. */
+@media (forced-colors: active) {
+  :root {
+    --bg: Canvas;
+    --surface: Canvas;
+    --surface-raised: Canvas;
+    --line: CanvasText;
+    --text: CanvasText;
+    --muted: CanvasText;
+    --gold: CanvasText;
+    --gold-dim: Canvas;
+    --primary: ButtonFace;
+    --primary-line: ButtonText;
+    --action-ink: ButtonText;
+    --action-hover: Highlight;
+    --action-hover-ink: HighlightText;
+    --action-pressed: Highlight;
+    --action-pressed-ink: HighlightText;
+    --blue: LinkText;
+    --focus: Highlight;
+    --selected: Highlight;
+    --selected-text: HighlightText;
+    --selected-link: HighlightText;
+    --selected-line: Highlight;
+    --focus-on-selected: HighlightText;
+    --blue-dim: Canvas;
+    --blue-line: CanvasText;
+    --blue-text: CanvasText;
+    --blue-muted: CanvasText;
+    --green: CanvasText;
+    --warning: CanvasText;
+    --red: CanvasText;
+    --input-line: ButtonText;
+  }
 }
