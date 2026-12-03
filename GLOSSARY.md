@@ -94,6 +94,9 @@ _State label_: Mastered.
 A profile award that RetroAchievements grants for game progress, such as **Completion** or **Mastery**.
 _Also called_: Badge in the profile-award context.
 
+**User game progress**:
+RetroAchievements' reported progress for a **RetroAchievements account** and **Game**, including unlock counts and any reported **Game award**. Total unlocks include **Hardcore** unlocks; saved results reflect their retrieval time and do not establish **Loaded sets** or current earning eligibility.
+
 **Leaderboard**:
 A ranking of submitted results for a game challenge, such as a score or completion time.
 
@@ -104,7 +107,7 @@ _Distinguish from_: An **Achievement unlock**.
 **Rich Presence**:
 A description of the player's current activity in a **Game**, derived from game state.
 
-Sources: [Official glossary](https://docs.retroachievements.org/general/glossary.html), [FAQ](https://docs.retroachievements.org/general/faq.html), [How RA Works](https://docs.retroachievements.org/general/how-ra-works.html), and [Progression and Win Condition Guidelines](https://docs.retroachievements.org/guidelines/content/progression-and-win-condition-guidelines.html).
+Sources: [Official glossary](https://docs.retroachievements.org/general/glossary.html), [FAQ](https://docs.retroachievements.org/general/faq.html), [How RA Works](https://docs.retroachievements.org/general/how-ra-works.html), [Progression and Win Condition Guidelines](https://docs.retroachievements.org/guidelines/content/progression-and-win-condition-guidelines.html), [User Game Progress API](https://api-docs.retroachievements.org/v1/get-game-info-and-user-progress.html), and [RAbbitDen's progress workflow](docs/DEVELOPMENT.md#read-progress-for-one-retroachievements-game).
 
 ### Library and workspace
 
