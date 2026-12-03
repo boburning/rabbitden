@@ -41,6 +41,7 @@ enum Operation {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceReplacementReview {
     pub incoming: WorkspaceBackup,
@@ -53,6 +54,7 @@ pub struct WorkspaceReplacementReview {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceReplacementReceipt {
     pub database_path: String,

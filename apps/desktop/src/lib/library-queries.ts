@@ -25,8 +25,9 @@ export const applicationKeys = {
   pages: (clientId: string) => [...applicationKeys.library(clientId), 'page'] as const,
   page: (clientId: string, request: LibraryPageRequest, revision: string) =>
     [...applicationKeys.pages(clientId), request, revision] as const,
+  allIssues: (clientId: string) => [...applicationKeys.all(clientId), 'scan-issues'] as const,
   issues: (clientId: string, request: ScanIssuePageRequest) =>
-    [...applicationKeys.all(clientId), 'scan-issues', request] as const,
+    [...applicationKeys.allIssues(clientId), request] as const,
   scanActivity: (clientId: string) => [...applicationKeys.all(clientId), 'scan-activity'] as const,
   scanHistory: (clientId: string) => [...applicationKeys.all(clientId), 'scan-history'] as const,
   capabilities: (clientId: string) => [...applicationKeys.all(clientId), 'capabilities'] as const,
@@ -121,6 +122,16 @@ async function refreshScanEvidence(queryClient: QueryClient, client: Application
     queryClient.invalidateQueries({ queryKey: applicationKeys.library(client.id) }),
     queryClient.invalidateQueries({ queryKey: applicationKeys.scanActivity(client.id) }),
     queryClient.invalidateQueries({ queryKey: applicationKeys.scanHistory(client.id) }),
+  ]);
+}
+
+export async function refreshWorkspaceEvidence(
+  queryClient: QueryClient,
+  client: ApplicationClient,
+) {
+  await Promise.all([
+    refreshScanEvidence(queryClient, client),
+    queryClient.invalidateQueries({ queryKey: applicationKeys.allIssues(client.id) }),
   ]);
 }
 

@@ -109,8 +109,8 @@ export const workspaceRecovery = {
     save({ title: 'Save workspace backup', defaultPath: 'rabbitden-backup.sqlite3' }),
   selectDestinationOutput: () =>
     save({ title: 'Save destination backup', defaultPath: 'rabbitden-destination-backup.sqlite3' }),
-  selectArchive: () =>
-    open({ title: 'Choose workspace backup', multiple: false, directory: false }),
+  selectArchive: (title = 'Choose workspace backup') =>
+    open({ title, multiple: false, directory: false }),
   selectDirectory: () => chooseFolder('Choose a restore folder'),
   backup: async (path: string) => unwrapCommand(await commands.createWorkspaceBackup(path)),
   backupDestination: async (
@@ -125,4 +125,10 @@ export const workspaceRecovery = {
     unwrapCommand(await commands.previewRestore(archive, destination)),
   restore: async (archive: string, destination: RestoreDestination, fingerprint: string) =>
     unwrapCommand(await commands.restoreWorkspace(archive, destination, fingerprint)),
+  reviewChange: async (request: Parameters<typeof commands.reviewWorkspaceChange>[0]) =>
+    unwrapCommand(await commands.reviewWorkspaceChange(request)),
+  applyChange: async (
+    request: Parameters<typeof commands.applyWorkspaceChange>[0],
+    fingerprint: string,
+  ) => unwrapCommand(await commands.applyWorkspaceChange(request, fingerprint)),
 };

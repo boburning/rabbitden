@@ -1,9 +1,11 @@
 use rabbitden_core::{
     Capabilities, Channel, ErrorCode, Library, LibraryLocation, LibraryOverview, LibraryPage,
     LibraryPageRequest, ScanActivity, ScanIssuePage, ScanIssuePageRequest, ScanJob, ScanJobPage,
-    ScanJobPageRequest, ScanReport, ScanUpdate, WorkspaceBackup, WorkspaceRestorePlan,
-    WorkspaceRestoreTarget, backup_restore_destination, capabilities, preview_workspace_restore,
-    restore_workspace_backup,
+    ScanJobPageRequest, ScanReport, ScanUpdate, WorkspaceBackup, WorkspaceReplacementReceipt,
+    WorkspaceReplacementReview, WorkspaceRestorePlan, WorkspaceRestoreTarget,
+    backup_restore_destination, capabilities, preview_workspace_replacement,
+    preview_workspace_replacement_undo, preview_workspace_restore, replace_workspace,
+    restore_workspace_backup, undo_workspace_replacement,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -284,6 +286,70 @@ async fn restore_workspace(
         .map_err(CommandError::inventory)
 }
 
+#[derive(Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+enum WorkspaceChangeKind {
+    Replace,
+    Undo,
+}
+
+#[derive(Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+struct WorkspaceChangeRequest {
+    kind: WorkspaceChangeKind,
+    archive: String,
+    current_backup: String,
+    destination: RestoreDestination,
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn review_workspace_change(
+    request: WorkspaceChangeRequest,
+) -> Result<WorkspaceReplacementReview, CommandError> {
+    let target = request.destination.target();
+    match request.kind {
+        WorkspaceChangeKind::Replace => {
+            preview_workspace_replacement(request.archive, request.current_backup, target).await
+        }
+        WorkspaceChangeKind::Undo => {
+            preview_workspace_replacement_undo(request.archive, request.current_backup, target)
+                .await
+        }
+    }
+    .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn apply_workspace_change(
+    request: WorkspaceChangeRequest,
+    fingerprint: String,
+) -> Result<WorkspaceReplacementReceipt, CommandError> {
+    let target = request.destination.target();
+    match request.kind {
+        WorkspaceChangeKind::Replace => {
+            replace_workspace(
+                request.archive,
+                request.current_backup,
+                target,
+                &fingerprint,
+            )
+            .await
+        }
+        WorkspaceChangeKind::Undo => {
+            undo_workspace_replacement(
+                request.archive,
+                request.current_backup,
+                target,
+                &fingerprint,
+            )
+            .await
+        }
+    }
+    .map_err(CommandError::inventory)
+}
+
 /// One command registry owns both native dispatch and generated IPC bindings.
 pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
     tauri_specta::Builder::new()
@@ -301,6 +367,8 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             create_restore_destination_backup,
             preview_restore,
             restore_workspace,
+            review_workspace_change,
+            apply_workspace_change,
             get_capabilities
         ])
         .events(tauri_specta::collect_events![ScanProgressChanged])

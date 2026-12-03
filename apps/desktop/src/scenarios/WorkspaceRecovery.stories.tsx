@@ -11,7 +11,7 @@ const directory = '/fixtures/recovered';
 const backup: WorkspaceBackup = {
   path: archive,
   formatVersion: 1,
-  schemaVersion: 6,
+  schemaVersion: 11,
   createdAt: '2026-12-02T12:00:00Z',
   sourceChannel: 'stable',
   sourcePlatform: 'linux',
@@ -29,6 +29,31 @@ const ready: WorkspaceRestorePlan = {
 };
 const complete: WorkspaceRestorePlan = { ...ready, status: 'restored', fingerprint: null };
 type RecoveryClient = NonNullable<ApplicationClient['recovery']>;
+const occupied = {
+  ...ready,
+  status: 'destination_in_use',
+  fingerprint: null,
+  inventoryComparison: {
+    roots: { onlyInBackup: 0, onlyInDestination: 1, changed: 1 },
+    files: { onlyInBackup: 2, onlyInDestination: 3, changed: 4 },
+  },
+} satisfies WorkspaceRestorePlan;
+
+const reviewChange: RecoveryClient['reviewChange'] = async (request) => ({
+  incoming: { ...backup, path: request.archive },
+  preserved: { ...backup, path: request.currentBackup },
+  databasePath: ready.databasePath,
+  destinationChannel: request.destination.kind === 'channel' ? request.destination.channel : null,
+  inventoryComparison: occupied.inventoryComparison,
+  pendingCopyComparison: { onlyInBackup: 1, onlyInDestination: 0, changed: 0 },
+  fingerprint: `review-${request.kind}`,
+});
+
+const applyChange: RecoveryClient['applyChange'] = async (request) => ({
+  databasePath: ready.databasePath,
+  preservedBackup: request.currentBackup,
+  revision: '3',
+});
 
 function fixture(overrides: Partial<RecoveryClient> = {}): ApplicationClient {
   return {
@@ -43,6 +68,8 @@ function fixture(overrides: Partial<RecoveryClient> = {}): ApplicationClient {
       backupDestination: async () => backup,
       preview: async () => ready,
       restore: async () => complete,
+      reviewChange,
+      applyChange,
       ...overrides,
     },
   };
@@ -186,6 +213,102 @@ export const DestinationInUse: Story = {
     await expect(canvas.queryByText(/Destination backup saved to/)).toBeNull();
     await userEvent.click(canvas.getByRole('button', { name: 'Review restore' }));
     await expect(await canvas.findByText(/Inventory comparison is unavailable/)).toBeVisible();
+  },
+};
+
+const appliedChange = fn<RecoveryClient['applyChange']>(applyChange);
+
+export const ReplaceAndUndo: Story = {
+  args: {
+    client: fixture({
+      preview: async () => occupied,
+      selectDestinationOutput: async () => destinationArchive,
+      backupDestination: async () => ({ ...backup, path: destinationArchive }),
+      applyChange: appliedChange,
+    }),
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: 'Choose backup' }));
+    await userEvent.click(canvas.getByRole('button', { name: 'Choose folder' }));
+    await userEvent.click(canvas.getByRole('button', { name: 'Review restore' }));
+    await userEvent.click(await canvas.findByRole('button', { name: 'Back up destination' }));
+    await userEvent.click(await canvas.findByRole('button', { name: 'Review replacement' }));
+    await expect(await canvas.findByText('Ready to replace.')).toBeVisible();
+    await expect(canvas.getByRole('columnheader', { name: 'Pending copies' })).toBeVisible();
+    await expect(appliedChange).not.toHaveBeenCalled();
+
+    const replace = canvas.getByRole('button', { name: 'Replace workspace' });
+    replace.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText('Workspace replaced.')).toBeVisible();
+    await expect(replace).toHaveFocus();
+    await expect(replace).toHaveAttribute('aria-disabled', 'true');
+    await expect(appliedChange).toHaveBeenCalledWith(
+      {
+        kind: 'replace',
+        archive,
+        currentBackup: destinationArchive,
+        destination: { kind: 'directory', path: directory },
+      },
+      'review-replace',
+    );
+
+    await userEvent.click(canvas.getByRole('button', { name: 'Undo a replacement' }));
+    await userEvent.click(canvas.getByRole('button', { name: 'Review undo' }));
+    await expect(await canvas.findByText('Ready to undo.')).toBeVisible();
+    const undo = canvas.getByRole('button', { name: 'Undo replacement' });
+    undo.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText('Replacement undone.')).toBeVisible();
+    await expect(undo).toHaveFocus();
+    await expect(appliedChange).toHaveBeenCalledWith(
+      {
+        kind: 'undo',
+        archive: destinationArchive,
+        currentBackup: archive,
+        destination: { kind: 'directory', path: directory },
+      },
+      'review-undo',
+    );
+  },
+};
+
+const refuseUndo = fn<RecoveryClient['applyChange']>(async () => {
+  throw new ApplicationError({
+    code: 'workspace_restore_unavailable',
+    message:
+      'The workspace changed after replacement. Restore the previous backup to a separate workspace.',
+  });
+});
+
+export const UndoConflictsWithLaterWork: Story = {
+  args: {
+    client: fixture({
+      selectArchive: async (title) =>
+        title === 'Choose previous backup' ? destinationArchive : archive,
+      applyChange: refuseUndo,
+    }),
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: 'Undo a replacement' }));
+    await userEvent.selectOptions(canvas.getByRole('combobox', { name: 'Workspace' }), 'preview');
+    await userEvent.click(canvas.getByRole('button', { name: 'Choose previous backup' }));
+    await userEvent.click(canvas.getByRole('button', { name: 'Choose installed backup' }));
+    await userEvent.click(canvas.getByRole('button', { name: 'Review undo' }));
+    await expect(await canvas.findByText('Ready to undo.')).toBeVisible();
+    const undo = canvas.getByRole('button', { name: 'Undo replacement' });
+    undo.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText(/The workspace changed after replacement/)).toBeVisible();
+    await expect(undo).toHaveFocus();
+    await expect(undo).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.keyboard('{Enter}');
+    await expect(refuseUndo).toHaveBeenCalledTimes(1);
+    await userEvent.selectOptions(canvas.getByRole('combobox', { name: 'Workspace' }), 'stable');
+    await expect(canvas.getByRole('button', { name: 'Review undo' })).toBeDisabled();
+    await expect(
+      canvas.queryByRole('button', { name: 'Undo replacement' }),
+    ).not.toBeInTheDocument();
   },
 };
 
