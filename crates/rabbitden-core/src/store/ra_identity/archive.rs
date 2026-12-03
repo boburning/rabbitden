@@ -1,4 +1,5 @@
 use super::DesktopCartridge;
+use flate2::bufread::GzDecoder;
 use rabbitden_rcheevos::CartridgeHashError;
 use sevenz_rust2::{Archive, BlockDecoder, EncoderMethod, Password};
 use std::{
@@ -26,11 +27,17 @@ pub(super) fn hash_image(
         Some(zip_member(bytes, cartridge))
     } else if seven_zip_signature(bytes) {
         Some(seven_zip_member(bytes, cartridge))
+    } else if gzip_signature(bytes) {
+        Some(gzip_image(bytes, cartridge.max_bytes()))
     } else {
         None
     };
     match unpacked {
-        Some(Some(image)) if !zip_signature(&image) && !seven_zip_signature(&image) => {
+        Some(Some(image))
+            if !zip_signature(&image)
+                && !seven_zip_signature(&image)
+                && !gzip_signature(&image) =>
+        {
             cartridge.hash(&image)
         }
         Some(_) => Err(CartridgeHashError::UnsupportedFormat),
@@ -45,6 +52,23 @@ fn zip_signature(bytes: &[u8]) -> bool {
 
 fn seven_zip_signature(bytes: &[u8]) -> bool {
     bytes.starts_with(b"7z\xbc\xaf\x27\x1c")
+}
+
+fn gzip_signature(bytes: &[u8]) -> bool {
+    bytes.starts_with(&[0x1f, 0x8b, 0x08])
+}
+
+fn gzip_image(bytes: &[u8], max_bytes: usize) -> Option<Vec<u8>> {
+    // The buffered decoder returns unused input. Read through the trailer to
+    // validate CRC and size, then reject any second member or trailing bytes.
+    let mut decoder = GzDecoder::new(bytes);
+    let mut image = Vec::new();
+    decoder
+        .by_ref()
+        .take(max_bytes as u64 + 1)
+        .read_to_end(&mut image)
+        .ok()?;
+    (image.len() <= max_bytes && decoder.into_inner().is_empty()).then_some(image)
 }
 
 fn candidate(name: &str, cartridge: DesktopCartridge) -> bool {
@@ -202,9 +226,16 @@ fn seven_zip_member(bytes: &[u8], cartridge: DesktopCartridge) -> Option<Vec<u8>
 mod tests {
     use super::*;
     use crate::{Library, RaHashStatus};
+    use flate2::{Compression, write::GzEncoder};
     use sevenz_rust2::{ArchiveEntry, ArchiveWriter};
     use std::{fs, io::Write};
     use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
+
+    fn gzip(image: &[u8]) -> Vec<u8> {
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
+        encoder.write_all(image).unwrap();
+        encoder.finish().unwrap()
+    }
 
     fn zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
         let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
@@ -259,6 +290,7 @@ mod tests {
             ];
             fs::write(games.join(format!("{system}.zip")), zip(&entries)).unwrap();
             fs::write(games.join(format!("{system}.7z")), seven_zip(&entries[..1])).unwrap();
+            fs::write(games.join(format!("{system}.gz")), gzip(image)).unwrap();
         }
 
         let library = Library::open(temp.path().join("workspace/library.sqlite3"))
@@ -295,6 +327,38 @@ mod tests {
             let changed = library.probe_ra_hash(&entry.id, *system).await.unwrap();
             assert!(matches!(changed.result, RaHashStatus::CopyChanged));
         }
+    }
+
+    #[test]
+    fn gzip_checks_its_trailer_and_allows_only_one_bounded_member() {
+        let mut image = vec![0_u8; 32_768];
+        image[0x14d] = 0xe7;
+        let good = gzip(&image);
+        assert_eq!(
+            gzip_image(&good, image.len()).as_deref(),
+            Some(image.as_slice())
+        );
+        assert_eq!(gzip_image(&good, image.len() - 1), None);
+
+        let mut bad_crc = good.clone();
+        let trailer_start = bad_crc.len() - 8;
+        bad_crc[trailer_start] ^= 1;
+        let mut bad_size = good.clone();
+        bad_size[trailer_start + 4] ^= 1;
+        let truncated = &good[..good.len() - 1];
+        let concatenated = [good.as_slice(), gzip(&[]).as_slice()].concat();
+        let trailing = [good.as_slice(), &[0]].concat();
+        for invalid in [&bad_crc, &bad_size, truncated, &concatenated, &trailing] {
+            assert_eq!(
+                hash_image(DesktopCartridge::GameBoy, invalid),
+                Err(CartridgeHashError::UnsupportedFormat)
+            );
+        }
+        image[..3].copy_from_slice(&[0x1f, 0x8b, 0x08]);
+        assert_eq!(
+            hash_image(DesktopCartridge::GameBoy, &gzip(&image)),
+            Err(CartridgeHashError::UnsupportedFormat)
+        );
     }
 
     #[test]
