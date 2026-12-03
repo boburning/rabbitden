@@ -204,12 +204,12 @@ impl Library {
             return Ok(RaPreparation::PatchNotListed);
         };
         let mut read = self.pool.acquire().await?;
-        if !probe_source(&mut read, copy_id)
+        let Some(source) = probe_source(&mut read, copy_id)
             .await?
-            .is_some_and(|source| source.availability == "present")
-        {
+            .filter(|source| source.availability == "present")
+        else {
             return Ok(rejected(RaHashStatus::CopyUnavailable));
-        }
+        };
         if selected_listing(
             &mut read,
             system_id,
@@ -237,6 +237,15 @@ impl Library {
                 }
                 Err(error) => return Err(error),
             };
+        let (source, verified) = tokio::task::spawn_blocking(move || {
+            let verified = verified_image(&source, cartridge)?;
+            Ok::<_, Error>((source, verified))
+        })
+        .await??;
+        let verified = match verified {
+            Ok(verified) => verified,
+            Err(refusal) => return Ok(refusal),
+        };
         let bytes = match fetch(reference.download_url.clone()).await {
             Ok(bytes) => bytes,
             Err(reason) => return Ok(RaPreparation::PatchDownloadFailed { reason }),
@@ -248,14 +257,26 @@ impl Library {
                 reason: "The downloaded archive does not match the listed format or exceeds the size limit".into(),
             });
         }
-        self.start_cartridge_preparation(
-            copy_id,
-            system_id,
-            page_game_id,
-            &output,
-            Some(PatchInput::Catalog { reference, bytes }),
-        )
-        .await
+        let library = self.clone();
+        let copy_id = copy_id.to_owned();
+        tokio::spawn(async move {
+            let patched = tokio::task::spawn_blocking(move || {
+                apply_patch(
+                    verified,
+                    cartridge,
+                    PatchInput::Catalog { reference, bytes },
+                )
+            })
+            .await??;
+            let patched = match patched {
+                Ok(patched) => patched,
+                Err(refusal) => return Ok(refusal),
+            };
+            library
+                .publish_prepared_image(copy_id, system_id, page_game_id, output, source, patched)
+                .await
+        })
+        .await?
     }
 
     async fn start_cartridge_preparation(
@@ -304,18 +325,35 @@ impl Library {
         drop(read);
 
         let (source, verified) = tokio::task::spawn_blocking(move || {
-            let verified = verified_image(&source, cartridge, patch)?;
+            let verified = match (verified_image(&source, cartridge)?, patch) {
+                (Ok(verified), Some(patch)) => apply_patch(verified, cartridge, patch)?,
+                (verified, _) => verified,
+            };
             Ok::<_, Error>((source, verified))
         })
         .await??;
+        let verified = match verified {
+            Ok(verified) => verified,
+            Err(refusal) => return Ok(refusal),
+        };
+        self.publish_prepared_image(copy_id, system_id, page_game_id, output, source, verified)
+            .await
+    }
+
+    async fn publish_prepared_image(
+        &self,
+        copy_id: String,
+        system_id: u32,
+        page_game_id: u32,
+        output: PathBuf,
+        source: ProbeSource,
+        verified: VerifiedImage,
+    ) -> Result<RaPreparation> {
         let VerifiedImage {
             bytes,
             ra_hash,
             patch,
-        } = match verified {
-            Ok(verified) => verified,
-            Err(refusal) => return Ok(refusal),
-        };
+        } = verified;
 
         let mut read = self.pool.acquire().await?;
         if selected_listing(&mut read, system_id, page_game_id, &ra_hash)
@@ -401,7 +439,6 @@ fn rejected(reason: RaHashStatus) -> RaPreparation {
 fn verified_image(
     source: &ProbeSource,
     cartridge: DesktopCartridge,
-    patch: Option<PatchInput>,
 ) -> Result<std::result::Result<VerifiedImage, RaPreparation>> {
     let bytes = match read_cartridge_source(source)? {
         Ok(bytes) => bytes,
@@ -416,13 +453,27 @@ fn verified_image(
         Ok(input) => input,
         Err(error) => return Ok(Err(rejected(rejected_cartridge(error)))),
     };
-    let Some(patch) = patch else {
-        return Ok(Ok(VerifiedImage {
-            bytes: image.into_owned(),
-            ra_hash: input_ra_hash,
-            patch: None,
-        }));
+    let bytes = match image {
+        std::borrow::Cow::Borrowed(_) => bytes,
+        std::borrow::Cow::Owned(image) => image,
     };
+    Ok(Ok(VerifiedImage {
+        bytes,
+        ra_hash: input_ra_hash,
+        patch: None,
+    }))
+}
+
+fn apply_patch(
+    input: VerifiedImage,
+    cartridge: DesktopCartridge,
+    patch: PatchInput,
+) -> Result<std::result::Result<VerifiedImage, RaPreparation>> {
+    let VerifiedImage {
+        bytes: image,
+        ra_hash: input_ra_hash,
+        ..
+    } = input;
     let applied = match &patch {
         PatchInput::Local(path) => bps::apply(path, &image, cartridge.max_bytes()),
         #[cfg(feature = "ra-web-api")]
@@ -678,6 +729,40 @@ mod tests {
             RaPreparation::OutputExists { .. }
         ));
         let changed_output = work.path().join("changed.nes");
+        fs::remove_file(&source).unwrap();
+        assert!(matches!(
+            library.prepare_catalog_patch_with(
+                &copy_id, 7, 99, &changed_output, &target_hash, |_| async {
+                    panic!("A source deleted after scanning started a request")
+                }
+            ).await,
+            Err(Error::ScanSource { source, .. }) if source.kind() == io::ErrorKind::NotFound
+        ));
+        assert!(!changed_output.exists());
+        fs::write(&source, &source_bytes).unwrap();
+        assert!(matches!(
+            library
+                .prepare_catalog_patch_with(
+                    &copy_id,
+                    7,
+                    99,
+                    &changed_output,
+                    &target_hash,
+                    |_| async {
+                        fs::write(&source, [source_bytes.as_slice(), b"changed"].concat()).unwrap();
+                        library.scan(&games).await.unwrap();
+                        Ok(Zeroizing::new(archive.clone()))
+                    }
+                )
+                .await
+                .unwrap(),
+            RaPreparation::CopyRejected {
+                reason: RaHashStatus::CopyChanged
+            }
+        ));
+        assert!(!changed_output.exists());
+        fs::write(&source, &source_bytes).unwrap();
+        library.scan(&games).await.unwrap();
         let mut changed_capture = capture;
         changed_capture["capturedAt"] = "2026-01-02T00:00:00Z".into();
         changed_capture["response"]["Results"][0]["PatchUrl"] = serde_json::Value::Null;
