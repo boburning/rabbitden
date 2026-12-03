@@ -1,5 +1,5 @@
 use crate::{
-    ScanIssue,
+    ScanIssue, ScanIssueCode,
     paths::{open_no_follow, workspace_files},
 };
 use same_file::Handle;
@@ -26,9 +26,15 @@ pub(crate) struct ScannedFile {
     pub sha256: String,
 }
 
+#[derive(Serialize)]
+#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
+pub(crate) enum ScanObservation {
+    File(ScannedFile),
+    Issue(ScanIssue),
+}
+
 #[derive(Default)]
 pub(crate) struct ScanDiagnostics {
-    pub issues: Vec<ScanIssue>,
     pub symlinks_skipped: u64,
 }
 
@@ -68,7 +74,7 @@ pub(crate) fn collect(
     database: &Path,
     selected_root: Option<&Handle>,
     progress: &ScanProgress,
-    stage: impl FnMut(ScannedFile) -> io::Result<()>,
+    stage: impl FnMut(ScanObservation) -> io::Result<()>,
 ) -> io::Result<ScanDiagnostics> {
     verify_root(root, selected_root)?;
     let collected = collect_entries(root, database, progress, stage)?;
@@ -90,7 +96,7 @@ fn collect_entries(
     root: &Path,
     database: &Path,
     progress: &ScanProgress,
-    mut stage: impl FnMut(ScannedFile) -> io::Result<()>,
+    mut stage: impl FnMut(ScanObservation) -> io::Result<()>,
 ) -> io::Result<ScanDiagnostics> {
     let mut result = ScanDiagnostics::default();
     let excluded = workspace_files(database);
@@ -102,20 +108,20 @@ fn collect_entries(
         let entry = match entry {
             Ok(entry) => entry,
             Err(error) => {
-                result.issues.push(ScanIssue {
+                stage(ScanObservation::Issue(ScanIssue {
                     path: error.path().unwrap_or(root).to_string_lossy().into_owned(),
-                    code: "entry_unreadable".into(),
+                    code: ScanIssueCode::EntryUnreadable,
                     message: error.to_string(),
-                });
+                }))?;
                 continue;
             }
         };
         if entry.depth() == 0 && !entry.file_type().is_dir() {
-            result.issues.push(ScanIssue {
+            stage(ScanObservation::Issue(ScanIssue {
                 path: root.to_string_lossy().into_owned(),
-                code: "root_not_directory".into(),
+                code: ScanIssueCode::RootNotDirectory,
                 message: "The scan root is no longer a directory".into(),
-            });
+            }))?;
             break;
         }
         if entry.file_type().is_symlink() {
@@ -125,19 +131,20 @@ fn collect_entries(
         if !entry.file_type().is_file() || excluded.iter().any(|p| p == entry.path()) {
             continue;
         }
-        let file = scan_file(root, entry.path(), progress);
-        progress.check()?;
-        progress.files_examined.fetch_add(1, Relaxed);
-        match file {
-            Ok(file) => stage(file)?,
-            Err((code, error)) => result.issues.push(ScanIssue {
+        let observation = match scan_file(root, entry.path(), progress) {
+            Ok(file) => ScanObservation::File(file),
+            Err((ScanIssueCode::ScanCancelled, error)) => return Err(error),
+            Err((code, error)) => ScanObservation::Issue(ScanIssue {
                 path: entry.path().to_string_lossy().into_owned(),
-                code: code.into(),
+                code,
                 message: error.to_string(),
             }),
-        }
+        };
+        // Keep a completed observation if cancellation arrived during the read.
+        // The owner drains the queue; a partially read, cancelled file emits none.
+        progress.files_examined.fetch_add(1, Relaxed);
+        stage(observation)?;
     }
-    result.issues.sort_unstable_by(|a, b| a.path.cmp(&b.path));
     Ok(result)
 }
 
@@ -145,10 +152,10 @@ fn scan_file(
     root: &Path,
     path: &Path,
     progress: &ScanProgress,
-) -> Result<ScannedFile, (&'static str, io::Error)> {
+) -> Result<ScannedFile, (ScanIssueCode, io::Error)> {
     let invalid_path = || {
         (
-            "unsupported_path",
+            ScanIssueCode::UnsupportedPath,
             io::Error::new(
                 io::ErrorKind::InvalidData,
                 "Path is not valid UTF-8; no lossy identity was stored",
@@ -160,7 +167,7 @@ fn scan_file(
         .strip_prefix(root)
         .map_err(|error| {
             (
-                "outside_root",
+                ScanIssueCode::OutsideRoot,
                 io::Error::new(io::ErrorKind::InvalidData, error),
             )
         })?
@@ -173,29 +180,29 @@ fn scan_file(
         .ok_or_else(invalid_path)?
         .to_owned();
     // Re-check after directory enumeration and reject final-component symlinks at open.
-    let before = fs::symlink_metadata(path).map_err(|e| ("file_unreadable", e))?;
+    let before = fs::symlink_metadata(path).map_err(|e| (ScanIssueCode::FileUnreadable, e))?;
     if !before.is_file() {
         return Err((
-            "file_changed",
+            ScanIssueCode::FileChanged,
             io::Error::other("File type changed while scanning"),
         ));
     }
     let mut file = open_no_follow(path)
         .and_then(Handle::from_file)
-        .map_err(|e| ("file_unreadable", e))?;
+        .map_err(|e| (ScanIssueCode::FileUnreadable, e))?;
     let opened = file
         .as_file()
         .metadata()
-        .map_err(|e| ("file_unreadable", e))?;
+        .map_err(|e| (ScanIssueCode::FileUnreadable, e))?;
     if !opened.is_file() {
         return Err((
-            "file_changed",
+            ScanIssueCode::FileChanged,
             io::Error::other("Opened object is not a regular file"),
         ));
     }
     if opened.len() > JSON_MAX_EXACT_INTEGER {
         return Err((
-            "size_not_representable",
+            ScanIssueCode::SizeNotRepresentable,
             io::Error::other(
                 "File size cannot be represented exactly by the current JSON number contract",
             ),
@@ -207,11 +214,11 @@ fn scan_file(
     loop {
         progress
             .check()
-            .map_err(|error| ("scan_cancelled", error))?;
+            .map_err(|error| (ScanIssueCode::ScanCancelled, error))?;
         let count = file
             .as_file_mut()
             .read(&mut buffer)
-            .map_err(|e| ("file_unreadable", e))?;
+            .map_err(|e| (ScanIssueCode::FileUnreadable, e))?;
         if count == 0 {
             break;
         }
@@ -237,20 +244,20 @@ fn verify_unchanged(
     file: &Handle,
     opened: &fs::Metadata,
     read_bytes: u64,
-) -> Result<(), (&'static str, io::Error)> {
+) -> Result<(), (ScanIssueCode, io::Error)> {
     let after = file
         .as_file()
         .metadata()
-        .map_err(|e| ("file_unreadable", e))?;
+        .map_err(|e| (ScanIssueCode::FileUnreadable, e))?;
     // Keep both handles open for identity checks, including Windows file IDs.
     // Reuse the no-follow opener so a replacement symlink is never traversed.
     let current = open_no_follow(path)
         .and_then(Handle::from_file)
-        .map_err(|e| ("file_changed", e))?;
+        .map_err(|e| (ScanIssueCode::FileChanged, e))?;
     let current_metadata = current
         .as_file()
         .metadata()
-        .map_err(|e| ("file_changed", e))?;
+        .map_err(|e| (ScanIssueCode::FileChanged, e))?;
     if !current_metadata.is_file()
         || read_bytes != opened.len()
         || opened.len() != after.len()
@@ -260,7 +267,7 @@ fn verify_unchanged(
         || file != &current
     {
         return Err((
-            "file_changed",
+            ScanIssueCode::FileChanged,
             io::Error::other("File changed while being read; scan it again"),
         ));
     }
@@ -287,8 +294,15 @@ mod tests {
         fs::remove_dir(&root).unwrap();
         fs::write(&root, b"not a directory").unwrap();
         assert!(collect(&root, &database, Some(&selected), &progress, no_files).is_err());
-        let normal_scan = collect(&root, &database, None, &progress, no_files).unwrap();
-        assert_eq!(normal_scan.issues[0].code, "root_not_directory");
+        let mut root_issue = None;
+        collect(&root, &database, None, &progress, |observation| {
+            if let ScanObservation::Issue(issue) = observation {
+                root_issue = Some(issue);
+            }
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(root_issue.unwrap().code, ScanIssueCode::RootNotDirectory);
     }
 
     #[cfg(unix)]
@@ -331,7 +345,7 @@ mod tests {
             verify_unchanged(&path, &file, &opened, read_bytes)
                 .unwrap_err()
                 .0,
-            "file_changed"
+            ScanIssueCode::FileChanged
         );
         assert_eq!(bytes, b"abc");
         assert_eq!(fs::read(retained).unwrap(), b"abc");
@@ -353,7 +367,7 @@ mod tests {
             verify_unchanged(&path, &file, &opened, opened.len())
                 .unwrap_err()
                 .0,
-            "file_changed"
+            ScanIssueCode::FileChanged
         );
         assert_eq!(fs::read(retained).unwrap(), b"abc");
     }

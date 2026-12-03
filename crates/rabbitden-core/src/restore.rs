@@ -24,6 +24,10 @@ pub async fn preview_workspace_restore(
 ) -> Result<WorkspaceRestorePlan> {
     let source = canonicalize(backup.as_ref())?;
     let target = destination(directory.as_ref())?;
+    #[expect(
+        clippy::expect_used,
+        reason = "destination joins the workspace filename onto an existing canonical directory"
+    )]
     let parent = target
         .parent()
         .expect("the destination has an existing directory");
@@ -44,6 +48,10 @@ pub async fn restore_workspace_backup(
 ) -> Result<WorkspaceRestorePlan> {
     let source = canonicalize(backup.as_ref())?;
     let target = destination(directory.as_ref())?;
+    #[expect(
+        clippy::expect_used,
+        reason = "destination joins the workspace filename onto an existing canonical directory"
+    )]
     let parent = target
         .parent()
         .expect("the destination has an existing directory");
@@ -100,6 +108,10 @@ async fn plan(
     let fingerprint = if status == WorkspaceRestoreStatus::Ready {
         // A preview is local to this build and filesystem. Reuse same-file's
         // identity rules, and add creation time when the filesystem supplies it.
+        #[expect(
+            clippy::expect_used,
+            reason = "both plan callers pass a target constructed by destination"
+        )]
         let parent = target
             .parent()
             .expect("the destination has an existing directory");

@@ -57,7 +57,7 @@ export type DiagnosticScanJobs = {
 };
 
 /**  Stable machine-readable application failures shared by CLI and native IPC. */
-export type ErrorCode = "data_directory_unavailable" | "invalid_root" | "root_not_found" | "root_path_in_use" | "rebind_incomplete" | "unsupported_path" | "filesystem_error" | "database_error" | "migration_error" | "invalid_stored_data" | "invalid_library_page" | "library_changed" | "backup_destination_in_use" | "invalid_workspace_backup" | "workspace_is_backup" | "workspace_restore_unavailable" | "workspace_restore_changed" | "diagnostic_preview_changed" | "diagnostic_destination_in_use" | "scan_in_progress" | "scan_cancelled" | "scan_job_not_found" | "scan_job_not_retryable" | "scan_task_error";
+export type ErrorCode = "data_directory_unavailable" | "invalid_root" | "root_not_found" | "root_path_in_use" | "rebind_incomplete" | "unsupported_path" | "filesystem_error" | "database_error" | "migration_error" | "invalid_stored_data" | "invalid_library_page" | "invalid_scan_issue_page" | "library_changed" | "backup_destination_in_use" | "invalid_workspace_backup" | "workspace_is_backup" | "workspace_restore_unavailable" | "workspace_restore_changed" | "diagnostic_preview_changed" | "diagnostic_destination_in_use" | "scan_in_progress" | "scan_cancelled" | "scan_job_not_found" | "scan_job_not_retryable" | "scan_task_error";
 
 /**  Counts describe the last published inventory, before search filters. */
 export type LibraryCounts = {
@@ -81,12 +81,12 @@ export type LibraryEntry = {
 	scannedAt: string,
 };
 
-/**  Read navigation and inventory totals without serializing file rows or reports. */
+/**  Read navigation, inventory totals, and a small report from one publication. */
 export type LibraryOverview = {
 	revision: string,
-	lastScanAt: string | null,
 	counts: LibraryCounts,
 	roots: LibraryRootOverview[],
+	lastScan: ScanReport | null,
 };
 
 export type LibraryPage = {
@@ -124,8 +124,23 @@ export type LibrarySnapshot = {
 
 export type ScanIssue = {
 	path: string,
-	code: string,
+	code: ScanIssueCode,
 	message: string,
+};
+
+export type ScanIssueCode = "entry_unreadable" | "root_not_directory" | "unsupported_path" | "outside_root" | "file_unreadable" | "file_changed" | "size_not_representable" | "scan_cancelled";
+
+export type ScanIssuePage = {
+	jobId: string,
+	issues: ScanIssue[],
+	nextCursor: string | null,
+};
+
+/**  A bounded detail query. The cursor is opaque and belongs to one scan job. */
+export type ScanIssuePageRequest = {
+	jobId: string,
+	pageSize: number,
+	cursor: string | null,
 };
 
 export type ScanJob = {
@@ -144,6 +159,7 @@ export type ScanJob = {
 export type ScanJobState = "running" | "completed" | "cancelled" | "interrupted" | "failed";
 
 export type ScanReport = {
+	jobId: string,
 	rootId: string,
 	rootPath: string,
 	startedAt: string,
@@ -155,8 +171,8 @@ export type ScanReport = {
 	filesMissing: number,
 	symlinksSkipped: number,
 	failedFiles: number,
+	issueCount: number,
 	complete: boolean,
-	issues: ScanIssue[],
 };
 
 /**  A notification about a persisted scan attempt. Read the job list to reconcile missed updates. */

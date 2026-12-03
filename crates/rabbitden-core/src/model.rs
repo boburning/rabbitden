@@ -49,12 +49,60 @@ pub struct LibraryEntry {
 }
 
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ScanIssueCode {
+    EntryUnreadable,
+    RootNotDirectory,
+    UnsupportedPath,
+    OutsideRoot,
+    FileUnreadable,
+    FileChanged,
+    SizeNotRepresentable,
+    ScanCancelled,
+}
+
+impl std::fmt::Display for ScanIssueCode {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::EntryUnreadable => "entry_unreadable",
+            Self::RootNotDirectory => "root_not_directory",
+            Self::UnsupportedPath => "unsupported_path",
+            Self::OutsideRoot => "outside_root",
+            Self::FileUnreadable => "file_unreadable",
+            Self::FileChanged => "file_changed",
+            Self::SizeNotRepresentable => "size_not_representable",
+            Self::ScanCancelled => "scan_cancelled",
+        })
+    }
+}
+
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ScanIssue {
     pub path: String,
-    pub code: String,
+    pub code: ScanIssueCode,
     pub message: String,
+}
+
+/// A bounded detail query. The cursor is opaque and belongs to one scan job.
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanIssuePageRequest {
+    pub job_id: String,
+    pub page_size: u16,
+    pub cursor: Option<String>,
+}
+
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanIssuePage {
+    pub job_id: String,
+    pub issues: Vec<ScanIssue>,
+    pub next_cursor: Option<String>,
 }
 
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
@@ -101,6 +149,7 @@ pub struct ScanUpdate {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ScanReport {
+    pub job_id: String,
     pub root_id: String,
     pub root_path: String,
     pub started_at: String,
@@ -119,8 +168,9 @@ pub struct ScanReport {
     pub symlinks_skipped: u64,
     #[cfg_attr(feature = "bindings", specta(type = u32))]
     pub failed_files: u64,
+    #[cfg_attr(feature = "bindings", specta(type = u32))]
+    pub issue_count: u64,
     pub complete: bool,
-    pub issues: Vec<ScanIssue>,
 }
 
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
@@ -154,15 +204,15 @@ pub struct LibraryRootOverview {
     pub counts: LibraryCounts,
 }
 
-/// Read navigation and inventory totals without serializing file rows or reports.
+/// Read navigation, inventory totals, and a small report from one publication.
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LibraryOverview {
     pub revision: String,
-    pub last_scan_at: Option<String>,
     pub counts: LibraryCounts,
     pub roots: Vec<LibraryRootOverview>,
+    pub last_scan: Option<ScanReport>,
 }
 
 #[cfg_attr(feature = "bindings", derive(specta::Type))]

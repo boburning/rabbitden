@@ -97,7 +97,6 @@ export function LibraryView({ search, onSearchChange }: Props) {
             />
           ) : (
             <LibraryInventory
-              revision={overview.revision}
               rootIndex={rootIndex}
               search={search}
               onSearchChange={onSearchChange}

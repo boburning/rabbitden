@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO scan_staged_files (job_id, relative_path, path, file_name, extension, size_bytes, sha256)\n           SELECT ?, value ->> '$.value.relative_path', value ->> '$.value.path', value ->> '$.value.file_name',\n                  value ->> '$.value.extension', value ->> '$.value.size_bytes', value ->> '$.value.sha256'\n           FROM json_each(?) WHERE value ->> '$.kind' = 'file'\n           ON CONFLICT(job_id, relative_path) DO UPDATE SET\n             path = excluded.path, file_name = excluded.file_name, extension = excluded.extension,\n             size_bytes = excluded.size_bytes, sha256 = excluded.sha256",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "3fef365b39f74f78ce0b7518d7b266f528a55439dd637c7d7f567f11ee03e26d"
+}

@@ -12,6 +12,8 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         .register::<LibraryPage>()
         .register::<ScanJob>()
         .register::<ScanUpdate>()
+        .register::<ScanIssuePageRequest>()
+        .register::<ScanIssuePage>()
         .register::<WorkspaceBackup>()
         .register::<WorkspaceRestorePlan>()
         .register::<DiagnosticPreview>()

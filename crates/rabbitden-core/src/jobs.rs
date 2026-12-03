@@ -1,4 +1,4 @@
-use crate::{Error, Result, ScanJob, ScanJobState, staging};
+use crate::{Error, Result, ScanJob, ScanJobState};
 use jiff::Timestamp;
 use sqlx::{SqliteConnection, SqlitePool};
 pub(crate) async fn recover(pool: &SqlitePool) -> Result<()> {
@@ -106,7 +106,9 @@ pub(crate) async fn fail(
     )
     .fetch_optional(&mut *transaction)
     .await?;
-    staging::clear(&mut transaction, id).await?;
+    sqlx::query!("DELETE FROM scan_staged_files WHERE job_id = ?", id)
+        .execute(&mut *transaction)
+        .await?;
     transaction.commit().await?;
     match state.as_deref() {
         Some("cancelled") => Ok(Some(ScanJobState::Cancelled)),

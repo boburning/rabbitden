@@ -7,12 +7,13 @@ mod channel;
 mod diagnostics;
 mod error;
 mod inventory;
+mod issues;
 mod jobs;
 mod model;
 mod paths;
 mod restore;
+mod scan;
 mod scanner;
-mod staging;
 mod store;
 
 pub use backup::inspect_workspace_backup;

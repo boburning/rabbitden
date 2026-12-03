@@ -121,6 +121,10 @@ jobs:
           command-arguments: --warn unmaintained
       - name: Check Rust formatting
         run: cargo fmt --all -- --check
+      - name: Check portable dependency boundaries and their regression fixture
+        run: |
+          node --test scripts/check-backend-boundaries.test.ts
+          node scripts/check-backend-boundaries.ts
       - name: Restore the reviewed SQLx installation
         id: sqlx-cache
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
@@ -136,7 +140,9 @@ jobs:
       - name: Test the core and CLI
         run: cargo test --locked
       - name: Check the core and CLI with Clippy
-        run: cargo clippy --locked --all-targets -- -D warnings
+        env:
+          CARGO_BUILD_WARNINGS: deny
+        run: cargo clippy --locked --all-targets
       - name: Check generated domain contracts
         run: cargo run --locked -p rabbitden-core --features bindings --example export_contracts -- --check
       - name: Record verification boundary
@@ -146,7 +152,8 @@ jobs:
           printf 'SQLx exact-key cache hit: %s\n\n' "$SQLX_CACHE_HIT" >> "$GITHUB_STEP_SUMMARY"
           cat >> "$GITHUB_STEP_SUMMARY" <<'SUMMARY'
           The core/CLI behavior, generated domain contracts, configured Rust
-          dependency policy, and SQLx schema/offline metadata drift were checked.
+          dependency policy, default-feature normal/build dependency boundaries
+          across targets, Clippy, and SQLx schema/offline metadata drift were checked.
           The SQLx CLI was either reused after receipt/version verification or
           built from verified official source with the reviewed tool lock.
           Schema checks used a disposable migrated SQLite database.

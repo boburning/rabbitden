@@ -81,6 +81,7 @@ export const OfflineInventory: Story = {
       canvas.getByRole('combobox', { name: 'File availability' }),
       'missing',
     );
+    await expect(await canvas.findByText('1 file')).toBeVisible();
     await expect(await canvas.findByText('Signal Lost.bin')).toBeVisible();
     await expect(canvas.queryByText('Moonlit Meadow.gbc')).not.toBeInTheDocument();
     await expect(
@@ -195,7 +196,9 @@ export const RetainedPartialScan: Story = {
     await expect(await canvas.findByText('Scan finished with issues')).toBeVisible();
     await userEvent.click(canvas.getByText('Review 1 issue'));
     await expect(
-      canvas.getByText('The file could not be read. Its previous observation has been retained.'),
+      await canvas.findByText(
+        'The file could not be read. Its previous observation has been retained.',
+      ),
     ).toBeVisible();
     await userEvent.click(canvas.getByRole('button', { name: 'Dismiss scan result' }));
     await userEvent.click(canvas.getByRole('button', { name: 'Add folder' }));
@@ -224,6 +227,27 @@ export const CancelAndRetryScan: Story = {
     await expect(await canvas.findByRole('heading', { level: 1, name: 'Handheld' })).toBeVisible();
     await expect(await canvas.findByText('Inventory updated')).toBeVisible();
     await expect(canvas.queryByRole('alert')).not.toBeInTheDocument();
+  },
+};
+
+export const CancellationRecordingFailure: Story = {
+  args: { scenario: 'cancel-recording-error' },
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByRole('table')).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'Add folder' }));
+    await expect(await canvas.findByText('3 files examined')).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'Cancel scan' }));
+    await expect(await canvas.findByRole('alert')).toHaveTextContent(
+      'The scan was cancelled, but its final status could not be saved.',
+    );
+    await expect(canvas.getByRole('table')).toBeVisible();
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'View details for Moonlit Meadow.gbc' }),
+    );
+    await expect(
+      canvas.getByRole('complementary', { name: 'Selected file details' }),
+    ).toHaveTextContent('Moonlit Meadow.gbc');
+    await expect(canvas.getByRole('alert')).toHaveTextContent('final status could not be saved');
   },
 };
 

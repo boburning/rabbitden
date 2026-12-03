@@ -10,11 +10,11 @@ export function LibraryScreen() {
   const { client, data, scanFolder, refresh, showLastScan } = useApplication();
   const search = useSearch({ from: '/library' });
   const navigate = useNavigate({ from: '/library' });
-  const { overview, lastReport, loading, refreshing, busy, canScan } = data;
+  const { overview, loading, refreshing, busy, canScan } = data;
   const native = client.environment !== 'preview';
 
   function updateSearch(next: LibrarySearch, replace = false) {
-    void navigate({ search: next, replace });
+    void navigate({ search: next, replace, state: {} });
   }
 
   return (
@@ -26,15 +26,15 @@ export function LibraryScreen() {
             <h2>Folder activity</h2>
             {native && (
               <div className="activity-actions">
-                {lastReport && (
+                {overview.lastScan && (
                   <Button
                     variant="link"
-                    className={lastReport.complete ? '' : 'incomplete-scan-link'}
+                    className={overview.lastScan.complete ? '' : 'incomplete-scan-link'}
                     type="button"
                     onClick={showLastScan}
                   >
-                    {!lastReport.complete && <AlertCircle size={15} />}
-                    {lastReport.complete
+                    {!overview.lastScan.complete && <AlertCircle size={15} />}
+                    {overview.lastScan.complete
                       ? 'Last scan details'
                       : 'Latest scan incomplete · View details'}
                   </Button>

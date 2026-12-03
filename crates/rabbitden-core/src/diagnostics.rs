@@ -155,6 +155,10 @@ impl LibraryLocation {
         if is_workspace_destination(self, &output)? {
             return Err(Error::DiagnosticDestinationInUse(output));
         }
+        #[expect(
+            clippy::expect_used,
+            reason = "available_destination joins a filename onto an existing canonical directory"
+        )]
         let parent = output.parent().expect("the output has an existing parent");
         let staging = StagedOutput::new(parent)?;
         staging
@@ -167,6 +171,10 @@ impl LibraryLocation {
 }
 
 fn is_workspace_destination(location: &LibraryLocation, output: &Path) -> Result<bool> {
+    #[expect(
+        clippy::expect_used,
+        reason = "The sole caller passes a filename validated by available_destination"
+    )]
     let name = output.file_name().expect("the destination has a filename");
     if name
         .as_encoded_bytes()

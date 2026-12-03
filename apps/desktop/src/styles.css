@@ -792,6 +792,21 @@ input[type='search']::-webkit-search-cancel-button {
   color: var(--muted);
   cursor: not-allowed;
 }
+.page-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-block-start: 16px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.page-notice {
+  color: var(--blue-text);
+  font-size: 14px;
+  margin-block: 0 16px;
+}
 .library-content {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -808,18 +823,28 @@ input[type='search']::-webkit-search-cancel-button {
 }
 .file-table-wrap {
   max-inline-size: 100%;
+  max-block-size: min(65vh, 42rem);
   overflow: auto;
 }
-.file-table-wrap:focus-visible {
+.file-table-wrap:focus-visible,
+.scan-issue-list:focus-visible,
+.scan-issue-details:focus-visible {
   outline: 2px solid var(--gold);
   outline-offset: 4px;
   border-radius: 4px;
 }
 .file-table {
   width: 100%;
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
   table-layout: fixed;
   text-align: left;
+}
+.file-table thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  background: var(--bg);
 }
 .file-table th {
   font-size: 12px;
@@ -1290,8 +1315,22 @@ input[type='search']::-webkit-search-cancel-button {
 }
 .scan-issues ul {
   padding-left: 18px;
-  max-height: 200px;
+}
+.scan-issue-list {
+  max-block-size: 200px;
   overflow-y: auto;
+}
+.scan-issue-loading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-block: 12px;
+}
+.scan-issue-controls {
+  justify-content: flex-start;
+}
+.scan-issue-error {
+  margin-block-start: 12px;
 }
 .scan-issues li {
   margin-top: 8px;

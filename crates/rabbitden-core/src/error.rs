@@ -18,6 +18,7 @@ pub enum ErrorCode {
     MigrationError,
     InvalidStoredData,
     InvalidLibraryPage,
+    InvalidScanIssuePage,
     LibraryChanged,
     BackupDestinationInUse,
     InvalidWorkspaceBackup,
@@ -47,6 +48,7 @@ impl std::fmt::Display for ErrorCode {
             Self::MigrationError => "migration_error",
             Self::InvalidStoredData => "invalid_stored_data",
             Self::InvalidLibraryPage => "invalid_library_page",
+            Self::InvalidScanIssuePage => "invalid_scan_issue_page",
             Self::LibraryChanged => "library_changed",
             Self::BackupDestinationInUse => "backup_destination_in_use",
             Self::InvalidWorkspaceBackup => "invalid_workspace_backup",
@@ -94,6 +96,8 @@ pub enum Error {
     InvalidStoredValue(String),
     #[error("Cannot read this library page: {0}")]
     InvalidLibraryPage(&'static str),
+    #[error("Cannot read this scan issue page: {0}")]
+    InvalidScanIssuePage(&'static str),
     #[error("The library changed. Request the first page again")]
     LibraryChanged,
     #[error("Choose an unused destination. This path is in use: {0}")]
@@ -120,6 +124,12 @@ pub enum Error {
     ScanJobNotRetryable(String),
     #[error("The filesystem scan could not finish: {0}")]
     ScanTask(#[from] tokio::task::JoinError),
+    #[error("{original}; recording the failed scan also failed: {recording}")]
+    ScanFailureRecording {
+        #[source]
+        original: Box<Error>,
+        recording: Box<Error>,
+    },
 }
 
 impl Error {
@@ -137,6 +147,7 @@ impl Error {
             Self::Migration(_) => ErrorCode::MigrationError,
             Self::Serialization(_) | Self::InvalidStoredValue(_) => ErrorCode::InvalidStoredData,
             Self::InvalidLibraryPage(_) => ErrorCode::InvalidLibraryPage,
+            Self::InvalidScanIssuePage(_) => ErrorCode::InvalidScanIssuePage,
             Self::LibraryChanged => ErrorCode::LibraryChanged,
             Self::BackupDestinationInUse(_) => ErrorCode::BackupDestinationInUse,
             Self::InvalidWorkspaceBackup(_) => ErrorCode::InvalidWorkspaceBackup,
@@ -150,6 +161,7 @@ impl Error {
             Self::ScanJobNotFound(_) => ErrorCode::ScanJobNotFound,
             Self::ScanJobNotRetryable(_) => ErrorCode::ScanJobNotRetryable,
             Self::ScanTask(_) => ErrorCode::ScanTaskError,
+            Self::ScanFailureRecording { original, .. } => original.code(),
         }
     }
 }

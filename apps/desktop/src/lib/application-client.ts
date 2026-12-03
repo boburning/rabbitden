@@ -1,10 +1,12 @@
 import type {
   Capabilities,
-  LibraryCounts,
   LibraryOverview,
   LibraryPage,
   LibraryPageRequest,
   LibrarySnapshot,
+  ScanIssue,
+  ScanIssuePage,
+  ScanIssuePageRequest,
   ScanJob,
   ScanReport,
   ScanUpdate,
@@ -15,7 +17,7 @@ import {
   getCapabilities,
   getLibraryOverview,
   getLibraryPage,
-  getLibraryReport,
+  getScanIssues,
   getScanJobs,
   isDesktop,
   retryScan,
@@ -24,6 +26,7 @@ import {
 } from './native';
 import { emptyLibrary } from './library-state';
 import { sampleLibrary } from './samples';
+import { fixtureLibraryReads } from './fixture-library';
 
 /** The frontend depends on this application contract, not a transport or database. */
 export interface ApplicationClient {
@@ -32,7 +35,7 @@ export interface ApplicationClient {
   readonly samples: boolean;
   readLibraryOverview(): Promise<LibraryOverview>;
   readLibraryPage(request: LibraryPageRequest): Promise<LibraryPage>;
-  readLibraryReport(revision: string): Promise<ScanReport | null>;
+  readScanIssues(request: ScanIssuePageRequest): Promise<ScanIssuePage>;
   readCapabilities(): Promise<Capabilities>;
   selectFolder(): Promise<string | null>;
   scanFolder(rootPath: string): Promise<ScanReport>;
@@ -48,7 +51,7 @@ const nativeClient: ApplicationClient = {
   samples: false,
   readLibraryOverview: getLibraryOverview,
   readLibraryPage: getLibraryPage,
-  readLibraryReport: getLibraryReport,
+  readScanIssues: getScanIssues,
   readCapabilities: getCapabilities,
   selectFolder: chooseFolder,
   scanFolder: scanLibrary,
@@ -68,57 +71,18 @@ const previewCapabilities: Capabilities = {
   offlineProxy: false,
 };
 
-function fixtureRevision(snapshot: LibrarySnapshot): string {
-  const report = snapshot.lastScan;
-  return report ? `${report.completedAt}:${report.rootId}:${report.complete}` : '0';
-}
-
-function inventoryCounts(entries: LibrarySnapshot['entries']): LibraryCounts {
-  const missing = entries.filter((entry) => entry.availability === 'missing').length;
-  return { files: entries.length, present: entries.length - missing, missing };
-}
-
 /** Read-only fixtures are replaceable without adding a second native implementation. */
 export function createFixtureClient(
   id: string,
   snapshot: LibrarySnapshot,
   samples = false,
+  issues: readonly ScanIssue[] = [],
 ): ApplicationClient {
   return {
     id,
     environment: 'preview',
     samples,
-    readLibraryOverview: async () => ({
-      revision: fixtureRevision(snapshot),
-      lastScanAt: snapshot.lastScan?.completedAt ?? null,
-      counts: inventoryCounts(snapshot.entries),
-      roots: snapshot.roots.map((root) => ({
-        root: structuredClone(root),
-        counts: inventoryCounts(snapshot.entries.filter((entry) => entry.rootId === root.id)),
-      })),
-    }),
-    readLibraryPage: async ({ rootId, availability, query, pageSize, cursor }) => {
-      const fragment = query?.trim().toLowerCase() ?? '';
-      const entries = snapshot.entries
-        .filter(
-          (entry) =>
-            (!rootId || entry.rootId === rootId) &&
-            (!availability || entry.availability === availability) &&
-            (entry.fileName.toLowerCase().includes(fragment) ||
-              entry.relativePath.toLowerCase().includes(fragment)),
-        )
-        .sort((a, b) =>
-          a.path === b.path ? a.id.localeCompare(b.id) : a.path.localeCompare(b.path),
-        );
-      const start = Number(cursor ?? 0);
-      const end = start + pageSize;
-      return {
-        revision: fixtureRevision(snapshot),
-        entries: structuredClone(entries.slice(start, end)),
-        nextCursor: entries.length > end ? String(end) : null,
-      };
-    },
-    readLibraryReport: async () => structuredClone(snapshot.lastScan),
+    ...fixtureLibraryReads(snapshot, issues),
     readCapabilities: async () => ({ ...previewCapabilities }),
     selectFolder: async () => {
       throw new Error(

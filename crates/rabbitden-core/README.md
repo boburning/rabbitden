@@ -8,15 +8,20 @@ The framework-independent core currently implements a read-only filesystem inven
 let library = rabbitden_core::LibraryLocation::Channel(rabbitden_core::Channel::Stable)
     .open()
     .await?;
-let before = library.snapshot().await?;
+let before = library.library_overview().await?;
 let report = library.scan("/path/to/games").await?;
-let after = library.snapshot().await?;
+let after = library.library_overview().await?;
+let issues = library.scan_issues(rabbitden_core::ScanIssuePageRequest {
+    job_id: report.job_id.clone(),
+    page_size: 50,
+    cursor: None,
+}).await?;
 let capabilities = rabbitden_core::capabilities();
 ```
 
 `Library` is cloneable. Clones share the SQLx pool. One operating-system lock coordinates scan workers across processes in a workspace. Each channel has separate data, configuration, and cache paths under its application identifier. A caller can choose another database path explicitly. `database_path()` returns the canonical path of the opened database.
 
-`snapshot()` returns one consistent SQLite read transaction: roots, indexed entries, and the latest committed scan report. JSON models use camelCase; enums use snake_case. The TypeScript contract is generated from the Rust models, rather than maintained independently:
+`library_overview()` reads roots, counts, revision, and the latest committed scan summary in one SQLite read transaction. `snapshot()` remains an explicit full inventory export for the CLI and tests; normal browsing uses overview and indexed pages. JSON models use camelCase; enums use snake_case. The TypeScript contract is generated from the Rust models, rather than maintained independently:
 
 ```sh
 cargo run --locked -p rabbitden-core --features bindings --example export_contracts
@@ -25,7 +30,9 @@ cargo run --locked -p rabbitden-core --features bindings --example export_contra
 
 The second command verifies the checked-in contract without modifying it. Core export enables Specta's type derivation only; command/function introspection is scoped to the desktop registry.
 
-`library_page(request)` reads an indexed page of at most 200 entries. Use its cursor to continue with the same root and availability filters. Return to the first page after a new scan publishes.
+`library_page(request)` reads an indexed page of at most 200 entries. Use its cursor to continue with the same root, availability, and search filters. Return to the first page after a new scan publishes.
+
+`ScanReport` contains a `jobId`, exact `issueCount`, and scan counts, without an embedded diagnostic array. `scan_issues(request)` reads 1–200 persisted details per page for that job, including failed, cancelled, and interrupted attempts. The window bounds database work and response size; it never truncates stored evidence. Details have a typed `ScanIssueCode` and stable observation order. The opaque cursor is validated against its job and persisted sequence, so identical display paths remain separate observations. A running job can append details; refresh its first page to reconcile later evidence.
 
 ## Scanning semantics
 
@@ -44,17 +51,19 @@ SQLite allocates a permanent identifier when a workspace first records a root or
 
 ## Persistence and failure handling
 
-SQLx migrations define roots, entries, scan history, attempts, and staging. SQLite foreign keys and WAL are enabled. The core serializes migration discovery and application across processes. Unknown newer versions and invalid databases fail to open and retain their existing files.
+SQLx migrations define roots, entries, scan history, attempts, diagnostics, and staging. SQLite foreign keys and WAL are enabled. The core serializes migration discovery and application across processes. Existing JSON diagnostic arrays migrate into rows without resetting the workspace or removing scan history. Reports from before durable jobs receive completed attempts derived from their recorded totals. Unknown newer versions and invalid databases fail to open and retain their existing files.
 
-The worker sends file observations through a bounded queue. SQLite stores up to 128 observations per staging transaction without changing the visible inventory. Publication updates the root, entries, missing statuses, scan report, and job state together. It clears the staged rows in the same transaction. WAL readers can keep reading the previous committed snapshot. The 30-second busy timeout applies to database contention.
+The private scan operation owns the worker, staging, and publication; `Library` remains the public facade. The worker sends successful files and diagnostic observations through a queue of at most 128 observations. SQLite stores up to 128 observations per staging transaction without changing the visible inventory. The worker retains counts instead of an array of errors. Publication updates the root, entries, missing statuses, small scan report, and job state together. It clears the successful staged rows in the same transaction. WAL readers can keep reading the previous committed inventory. The 30-second busy timeout applies to database contention.
 
-`scan_jobs()` reports recent attempts and recovers an abandoned worker. `cancel_scan(id)` requests cancellation before publication. `retry_scan(id)` starts a new attempt from the beginning of the saved folder. Cancellation and restart recovery discard staged observations and preserve the last published inventory.
+`scan_jobs()` reports recent attempts and recovers an abandoned worker. `cancel_scan(id)` requests cancellation before publication. `retry_scan(id)` starts a new attempt from the beginning of the saved folder. Cancellation and restart recovery discard successful staged files and preserve the last published inventory and committed diagnostic rows. An orderly cancellation also drains already observed diagnostics from the bounded queue before recording its terminal state. An abrupt process stop can preserve only the batches that committed before it stopped.
 
-An entry absent from a **complete** traversal is marked missing and retained. Missing entries that reappear reuse their original identity and first-seen timestamp. A partial traversal commits successfully read files and its issues, but does not mark unseen earlier entries missing. The latest scan report's `complete` field and issues must remain visible alongside earlier file observations; an old presence record is not proof that the file still exists now.
+If recording a failed scan also fails, `Error::ScanFailureRecording` retains both typed errors. Its `code()` identifies the original operation failure and its display includes the recording failure, so storage trouble cannot replace the cause of the failed operation.
+
+An entry absent from a **complete** traversal is marked missing and retained. Missing entries that reappear reuse their original identity and first-seen timestamp. A partial traversal publishes successfully read files and a report referencing its persisted issues, but does not mark unseen earlier entries missing. The latest scan report's `complete` field, issue count, and detail access must remain visible alongside earlier file observations; an old presence record is not proof that the file still exists now. `failedFiles` retains its existing diagnostic-count semantics, including directory and traversal issues; `issueCount` is the explicit total of those observations.
 
 ## Current boundaries
 
-Snapshots and scan issue reports still return complete arrays. [Issue #9](https://github.com/boburning/rabbitden/issues/9) tracks resumable traversal, desktop adoption of indexed pages, native progress events, and watcher-driven updates. Directory traversal memory and publication time still need broader scale qualification.
+Explicit snapshots still return complete inventory arrays. [Issue #9](https://github.com/boburning/rabbitden/issues/9) tracks the remaining scalable-job work, including resumable traversal and watcher-driven updates. Directory traversal memory, publication time, and representative large-library performance still need broader qualification; bounded diagnostic transport alone does not establish a large-library performance claim.
 
 Symlink skipping and opened-handle comparisons protect ordinary traversal. `same-file` uses platform file identity, including Windows volume and file IDs. Ancestor replacement races and some filesystems remain outside those guarantees. Any later patch or emulator launch must revalidate the selected source.
 

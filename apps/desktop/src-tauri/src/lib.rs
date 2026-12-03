@@ -2,7 +2,8 @@
 use rabbitden_core::Channel;
 use rabbitden_core::{
     Capabilities, ErrorCode, Library, LibraryLocation, LibraryOverview, LibraryPage,
-    LibraryPageRequest, ScanJob, ScanReport, ScanUpdate, capabilities,
+    LibraryPageRequest, ScanIssuePage, ScanIssuePageRequest, ScanJob, ScanReport, ScanUpdate,
+    capabilities,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -23,9 +24,17 @@ impl Event for ScanProgressChanged {
 }
 
 #[derive(Clone, Debug, Serialize, Type)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[serde(
+    tag = "kind",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
 enum CommandError {
-    Application { code: ErrorCode, message: String },
+    Application {
+        code: ErrorCode,
+        message: String,
+        recording_code: Option<ErrorCode>,
+    },
 }
 
 impl CommandError {
@@ -33,6 +42,12 @@ impl CommandError {
         Self::Application {
             code: error.code(),
             message: error.to_string(),
+            recording_code: match &error {
+                rabbitden_core::Error::ScanFailureRecording { recording, .. } => {
+                    Some(recording.code())
+                }
+                _ => None,
+            },
         }
     }
 }
@@ -79,20 +94,6 @@ fn manage_library<R: Runtime>(app: &tauri::App<R>, location: LibraryLocation) {
             let _ = ScanProgressChanged(update).emit(&handle);
         }),
     });
-}
-
-#[tauri::command]
-#[specta::specta]
-async fn get_library_report(
-    revision: String,
-    state: State<'_, AppState>,
-) -> Result<Option<ScanReport>, CommandError> {
-    state
-        .library()
-        .await?
-        .library_report(&revision)
-        .await
-        .map_err(CommandError::inventory)
 }
 
 #[tauri::command]
@@ -147,6 +148,20 @@ async fn get_scan_jobs(state: State<'_, AppState>) -> Result<Vec<ScanJob>, Comma
 
 #[tauri::command]
 #[specta::specta]
+async fn get_scan_issues(
+    request: ScanIssuePageRequest,
+    state: State<'_, AppState>,
+) -> Result<ScanIssuePage, CommandError> {
+    state
+        .library()
+        .await?
+        .scan_issues(request)
+        .await
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
 async fn cancel_scan(job_id: String, state: State<'_, AppState>) -> Result<ScanJob, CommandError> {
     state
         .library()
@@ -180,11 +195,11 @@ fn get_capabilities() -> Capabilities {
 pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
     tauri_specta::Builder::new()
         .commands(tauri_specta::collect_commands![
-            get_library_report,
             get_library_overview,
             get_library_page,
             scan_library,
             get_scan_jobs,
+            get_scan_issues,
             cancel_scan,
             retry_scan,
             get_capabilities
@@ -194,6 +209,10 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
 }
 
 #[cfg(feature = "desktop-runtime")]
+#[expect(
+    clippy::expect_used,
+    reason = "An invalid application identity or failed native initialization prevents startup"
+)]
 pub fn run() {
     let context = tauri::generate_context!();
     let channel = Channel::from_application_id(&context.config().identifier)
