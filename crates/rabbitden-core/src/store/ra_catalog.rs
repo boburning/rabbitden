@@ -11,6 +11,7 @@ use super::ra_identity::supports_desktop_system;
 pub(super) const MAX_CAPTURE_BYTES: usize = 256 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum RaCatalogSourceKind {
     OfflineCapture,

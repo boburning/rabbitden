@@ -442,10 +442,10 @@ try {
   await raDetail.$('p=Listed as compatible').waitForDisplayed();
   assert.equal(await raDetail.$('strong').getText(), 'Synthetic cartridge listing');
   await raDetail.$('p=Public listing page 910000001').waitForDisplayed();
-  await raDetail
-    .$('p=Matched Synthetic index owner in the imported game index.')
-    .waitForDisplayed();
+  await raDetail.$('p=Matched Synthetic index owner in the saved game index.').waitForDisplayed();
   await raDetail.$('p=Indexed RetroAchievements game 910000002').waitForDisplayed();
+  await raDetail.$('dt=Index source').waitForDisplayed();
+  await raDetail.$('dd*=Offline capture').waitForDisplayed();
   const savedProgress = raDetail.$('.ra-saved-progress');
   await savedProgress.$('p=Choose a saved profile in RADen to view progress.').waitForDisplayed();
   const accountUlid = '00000000000000000000000ABC';

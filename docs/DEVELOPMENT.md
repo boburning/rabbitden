@@ -200,9 +200,13 @@ The input limit is 256 KiB and 1,024 hash rows per listing. An exact re-import k
 
 A hash on one imported page returns `listed_compatible` with the page ID and the hash's labels. Several matching pages return `multiple_listings`. No matching imported row returns `unknown`. A page can include bonus and other subset hashes. Exact game and set ownership require additional source data. A capture correction changes the derived result on the next lookup while retaining the local observation and inventory. Full workspace backups retain both kinds of data. Portable library exports omit them. Live and bulk import, owning game and set IDs, and the production Android interface remain in [#11](https://github.com/boburning/rabbitden/issues/11). [RetroAchievements Hash Labels](https://docs.retroachievements.org/guidelines/content/hash-labels.html)
 
-#### Import one game-index page
+#### Save one game-index page
 
-RetroAchievements returns owning game IDs and compatible hashes on the same `API_GetGameList` row when the request includes hashes. Use a captured successful system page to record this separately from the public listing, which can include related achievement set hashes. `raden import-ra-game-index <file>` reads one offline page. `raden ra-game-ownership <copy-id> --system-id 7` reads the current game index and public listing against a saved hash. Desktop File details uses the same read and labels the indexed game and public listing page separately. [RetroAchievements game-index API](https://api-docs.retroachievements.org/v1/get-game-list.html)
+RetroAchievements returns owning game IDs and compatible hashes on the same `API_GetGameList` row when the request includes hashes. A public listing can also include hashes for related achievement sets. `raden ra-game-ownership <copy-id> --system-id 7` checks both sources against a saved hash. Desktop File details shows the two results separately. It labels the game index source as **Offline capture** or **Web API response** and shows the time of the capture or request. [RetroAchievements game-index API](https://api-docs.retroachievements.org/v1/get-game-list.html)
+
+`raden refresh-ra-game-index 7 --offset 0 --count 50` uses the saved device-local Web API key to request one page. Omit the options to start at offset 0 with a limit of 50 games. RADen accepts a count from 1 to 50. Reuse the saved index for ordinary lookups. The upstream endpoint sorts by title, so an offset request sees the titles available at the time of that request. A refresh can resolve a saved hash without reading the game file again. [Upstream pagination implementation](https://github.com/RetroAchievements/RAWeb/blob/1c22ea314ee40118a357593f36bc2b5b765d65eb/public/API/API_GetGameList.php#L82-L91)
+
+Use `raden import-ra-game-index <file>` for a captured successful system page in this format.
 
 Save the response array inside the following capture format. This example uses synthetic data. Record the response count and use the documented credential-free form of the source URL. Keep the API key outside the capture. The program does no network I/O when reading a capture.
 
@@ -230,7 +234,7 @@ Save the response array inside the following capture format. This example uses s
 }
 ```
 
-Each capture takes up to 50 game rows and 256 KiB. The cache accepts system pages independently of the supported hashing algorithms. RADen resolves saved Game Boy, Game Boy Color, and NES/Famicom hashes against the imported game index. All rows must validate before the page commits. A newer row replaces its own hash links. An empty `Hashes` list withdraws those links. Games absent from the page retain their records. An older or malformed page leaves the prior contents usable. Overlapping pages captured at the same instant can share an unchanged game row. If they disagree about that row, the page is refused. Use explicit nulls for unavailable achievement modification dates and icon paths. A hash mapped to several games remains unresolved. A zero published achievement count is retained as a count. The capture has no field for an individual achievement set ID. The icon path is metadata and the importer performs no asset download.
+A page can contain up to 50 game rows. A response or capture file can contain up to 256 KiB. The cache accepts system pages independently of the supported hashing algorithms. RADen resolves saved Game Boy, Game Boy Color, and NES/Famicom hashes against the saved game index. All rows must validate before RADen saves the page. A newer row replaces its own hash links. An empty `Hashes` list withdraws those links. Games absent from the page retain their records. Failed requests and older or malformed pages leave the prior contents usable. Overlapping captures from the same time can share an unchanged game row. If they disagree about that row, RADen refuses the page. Use explicit nulls for unavailable achievement modification dates and icon paths. A hash mapped to several games remains unresolved. A zero published achievement count is retained as a count. The page has no field for an individual achievement set ID. RADen stores the icon path without downloading the asset.
 
 #### Import one Supported Game Files response
 
@@ -283,7 +287,7 @@ After you save a profile, use `raden ra-account select <account-ulid>` to choose
 
 `raden ra-game-progress <game-id>` shows the saved progress offline. Pass `--account <account-ulid>` to either command to use another account for that request. If a refresh fails, the previous record remains available. Emulator sign-in, loaded achievement sets, and earning eligibility require separate evidence. Full workspace backups include the saved progress. Credentials stay in the OS store. [User Game Progress API](https://api-docs.retroachievements.org/v1/get-game-info-and-user-progress.html)
 
-In desktop File details, a unique match in the imported game index shows **Saved progress** for the selected profile. The account, total and Hardcore unlocks, highest game award, and fetch time come from the local workspace. Use **Reload** in this group after changing the profile or fetching progress with RADen.
+In desktop File details, a unique match in the saved game index shows **Saved progress** for the selected profile. The account, total and Hardcore unlocks, highest game award, and fetch time come from the local workspace. Use **Reload** in this group after changing the profile or fetching progress with RADen.
 
 ### Remember a launch mode
 

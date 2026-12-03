@@ -60,7 +60,7 @@ export type CommandError_Serialize = { kind: "application"; code: ErrorCode; mes
 export type Compatibility = "not_checked";
 
 /**  Stable machine-readable application failures shared by CLI and native IPC. */
-export type ErrorCode = "data_directory_unavailable" | "invalid_root" | "root_not_found" | "root_binding_changed" | "root_path_in_use" | "rebind_incomplete" | "unsupported_path" | "filesystem_error" | "database_error" | "migration_error" | "invalid_stored_data" | "invalid_library_page" | "invalid_scan_job_page" | "invalid_scan_issue_page" | "library_changed" | "backup_destination_in_use" | "invalid_workspace_backup" | "workspace_is_backup" | "workspace_restore_unavailable" | "workspace_restore_changed" | "diagnostic_preview_changed" | "diagnostic_destination_in_use" | "scan_in_progress" | "scan_cancelled" | "scan_job_not_found" | "scan_job_not_retryable" | "scan_task_error" | "credential_store_unavailable" | "invalid_credential_input" | "invalid_ra_account_identifier" | "invalid_ra_subset_choice" | "ra_web_api_key_missing" | "ra_web_api_access_denied" | "ra_web_api_rate_limited" | "ra_web_api_record_unavailable" | "ra_web_api_unavailable" | "ra_web_api_invalid_response";
+export type ErrorCode = "data_directory_unavailable" | "invalid_root" | "root_not_found" | "root_binding_changed" | "root_path_in_use" | "rebind_incomplete" | "unsupported_path" | "filesystem_error" | "database_error" | "migration_error" | "invalid_stored_data" | "invalid_library_page" | "invalid_scan_job_page" | "invalid_scan_issue_page" | "library_changed" | "backup_destination_in_use" | "invalid_workspace_backup" | "workspace_is_backup" | "workspace_restore_unavailable" | "workspace_restore_changed" | "diagnostic_preview_changed" | "diagnostic_destination_in_use" | "scan_in_progress" | "scan_cancelled" | "scan_job_not_found" | "scan_job_not_retryable" | "scan_task_error" | "credential_store_unavailable" | "invalid_credential_input" | "invalid_ra_account_identifier" | "invalid_ra_index_page" | "invalid_ra_subset_choice" | "ra_web_api_key_missing" | "ra_web_api_access_denied" | "ra_web_api_rate_limited" | "ra_web_api_record_unavailable" | "ra_web_api_unavailable" | "ra_web_api_invalid_response";
 
 export type InventoryDifferenceCounts = {
 	onlyInBackup: number,
@@ -274,6 +274,8 @@ export type RaAccountGameProgress_Serialize = {
 	responseSha256: string,
 };
 
+export type RaCatalogSourceKind = "offline_capture" | "web_api";
+
 export type RaGameOwner = RaGameOwner_Serialize | RaGameOwner_Deserialize;
 
 export type RaGameOwner_Deserialize = {
@@ -285,6 +287,7 @@ export type RaGameOwner_Deserialize = {
 	sourceUrl: string,
 	capturedAt: string,
 	captureSha256: string,
+	sourceKind: RaCatalogSourceKind,
 };
 
 export type RaGameOwner_Serialize = {
@@ -296,6 +299,7 @@ export type RaGameOwner_Serialize = {
 	sourceUrl: string,
 	capturedAt: string,
 	captureSha256: string,
+	sourceKind: RaCatalogSourceKind,
 };
 
 export type RaGameOwnership = RaGameOwnership_Serialize | RaGameOwnership_Deserialize;

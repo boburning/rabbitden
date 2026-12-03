@@ -1,7 +1,7 @@
 use super::{
     ra_catalog::{
-        capture_updates, invalid, normalize_ra_hash, parse_capture_time, read_capture,
-        valid_game_title,
+        RaCatalogSourceKind, invalid, normalize_ra_hash, parse_capture_time, read_capture,
+        require_capture_advances, valid_game_title,
     },
     ra_identity::interpret,
 };
@@ -11,6 +11,13 @@ use serde::{Deserialize, Deserializer, Serialize, de};
 use sha2::{Digest, Sha256};
 use sqlx::SqliteConnection;
 use std::{collections::HashSet, path::Path};
+#[cfg(feature = "ra-web-api")]
+use {
+    super::ra_catalog::MAX_CAPTURE_BYTES,
+    crate::{
+        LibraryLocation, RaWebApiFailure, ra_credentials::RaCredentialStore, ra_web_api::RaWebApi,
+    },
+};
 
 const MAX_GAMES: usize = 50;
 const GAME_LIST_URL: &str = "https://retroachievements.org/API/API_GetGameList.php";
@@ -27,6 +34,13 @@ struct IndexCapture {
     source_url: String,
     captured_at: String,
     response: Vec<IndexedGame>,
+}
+
+#[derive(Clone, Copy)]
+struct GameIndexPage {
+    system_id: u32,
+    offset: u32,
+    count: u16,
 }
 
 // Use the Web API's response field names. Additional upstream fields are not retained.
@@ -56,6 +70,7 @@ pub struct RaGameIndexImport {
     pub captured_at: String,
     pub source_url: String,
     pub capture_sha256: String,
+    pub source_kind: RaCatalogSourceKind,
 }
 
 #[derive(Debug, Serialize)]
@@ -88,41 +103,118 @@ pub struct RaGameOwner {
     pub source_url: String,
     pub captured_at: String,
     pub capture_sha256: String,
+    pub source_kind: RaCatalogSourceKind,
+}
+
+#[cfg(feature = "ra-web-api")]
+impl LibraryLocation {
+    /// Fetch one bounded RetroAchievements system-index page with the local API key.
+    pub async fn refresh_ra_game_index(
+        &self,
+        system_id: u32,
+        offset: u32,
+        count: u16,
+    ) -> Result<RaGameIndexImport> {
+        let page = GameIndexPage {
+            system_id,
+            offset,
+            count,
+        };
+        page.validate()?;
+        let key = RaCredentialStore::for_workspace(self)?
+            .load_web_api_key()
+            .await?;
+        let key = std::str::from_utf8(&key)
+            .map_err(|_| Error::InvalidCredentialInput("Replace the locally stored Web API key"))?;
+        self.open()
+            .await?
+            .request_game_index(page, &RaWebApi::new()?, &page.source_url(), key)
+            .await
+    }
 }
 
 impl Library {
     /// Import a single captured Web API system-index page. Rows absent from the page stay cached.
     pub async fn import_ra_game_index(&self, path: impl AsRef<Path>) -> Result<RaGameIndexImport> {
         let bytes = read_capture(path.as_ref()).await?;
-        let digest = hex::encode(Sha256::digest(&bytes));
         let mut capture: IndexCapture = serde_json::from_slice(&bytes)
             .map_err(|_| invalid("Invalid game index capture JSON"))?;
-        capture.validate()?;
+        let page = capture.validate()?;
         let captured = parse_capture_time(&capture.captured_at)?;
+        self.publish_game_index(
+            page,
+            &capture.response,
+            captured,
+            hex::encode(Sha256::digest(&bytes)),
+            RaCatalogSourceKind::OfflineCapture,
+        )
+        .await
+    }
+
+    #[cfg(feature = "ra-web-api")]
+    async fn request_game_index(
+        &self,
+        page: GameIndexPage,
+        api: &RaWebApi,
+        url: &str,
+        key: &str,
+    ) -> Result<RaGameIndexImport> {
+        let started = Timestamp::now();
+        let bytes = api.get(url, key, MAX_CAPTURE_BYTES).await?;
+        let document: Vec<serde_json::Value> =
+            serde_json::from_slice(&bytes).map_err(|_| RaWebApiFailure::InvalidResponse)?;
+        if !document.iter().all(serde_json::Value::is_object) {
+            return Err(RaWebApiFailure::InvalidResponse.into());
+        }
+        let mut games: Vec<IndexedGame> =
+            serde_json::from_slice(&bytes).map_err(|_| RaWebApiFailure::InvalidResponse)?;
+        page.validate_games(&mut games)
+            .map_err(|_| RaWebApiFailure::InvalidResponse)?;
+        if games.iter().any(|game| game.contains_key(key)) {
+            return Err(RaWebApiFailure::InvalidResponse.into());
+        }
+        self.publish_game_index(
+            page,
+            &games,
+            started,
+            hex::encode(Sha256::digest(&bytes)),
+            RaCatalogSourceKind::WebApi,
+        )
+        .await
+    }
+
+    async fn publish_game_index(
+        &self,
+        page: GameIndexPage,
+        games: &[IndexedGame],
+        captured: Timestamp,
+        digest: String,
+        source_kind: RaCatalogSourceKind,
+    ) -> Result<RaGameIndexImport> {
         let captured_at = format!("{captured:.9}");
+        let source_url = page.source_url();
+        let provenance = IndexProvenance {
+            url: &source_url,
+            captured,
+            captured_at: &captured_at,
+            digest: &digest,
+            kind: source_kind,
+        };
         let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         let mut updated_games = 0;
-        for game in &capture.response {
-            if apply_game(
-                &mut write,
-                game,
-                &capture.source_url,
-                captured,
-                &captured_at,
-                &digest,
-            )
-            .await?
-            {
+        for game in games {
+            if apply_game(&mut write, game, &provenance).await? {
                 updated_games += 1;
             }
         }
         write.commit().await?;
         Ok(RaGameIndexImport {
-            system_id: capture.system_id,
-            source_url: capture.source_url,
+            system_id: page.system_id,
+            source_url,
             captured_at,
             capture_sha256: digest,
-            received_games: capture.response.len(),
+            source_kind,
+            received_games: games.len(),
             updated_games,
         })
     }
@@ -153,30 +245,54 @@ impl Library {
 }
 
 impl IndexCapture {
-    fn validate(&mut self) -> Result<()> {
-        let count = usize::from(self.requested_count);
+    fn validate(&mut self) -> Result<GameIndexPage> {
+        let page = GameIndexPage {
+            system_id: self.system_id,
+            offset: self.offset,
+            count: self.requested_count,
+        };
+        page.validate()?;
         if self.format_version != 1
-            || self.system_id == 0
             || self.status_code != 200
-            || !(1..=MAX_GAMES).contains(&count)
-            || self.response.len() > count
             || self.response.len() != self.received_count
         {
             return Err(invalid(
                 "Expected one successful, bounded system index page",
             ));
         }
-        let expected_url = format!(
-            "{GAME_LIST_URL}?i={}&h=1&o={}&c={}",
-            self.system_id, self.offset, self.requested_count
-        );
-        if self.source_url != expected_url {
+        if self.source_url != page.source_url() {
             return Err(invalid(
                 "Use the credential-free game index URL for this page",
             ));
         }
+        page.validate_games(&mut self.response)?;
+        Ok(page)
+    }
+}
+
+impl GameIndexPage {
+    fn source_url(self) -> String {
+        format!(
+            "{GAME_LIST_URL}?i={}&h=1&o={}&c={}",
+            self.system_id, self.offset, self.count
+        )
+    }
+
+    fn validate(self) -> Result<()> {
+        if self.system_id == 0 || !(1..=MAX_GAMES).contains(&usize::from(self.count)) {
+            return Err(Error::InvalidRaIndexPage);
+        }
+        Ok(())
+    }
+
+    fn validate_games(self, games: &mut [IndexedGame]) -> Result<()> {
+        if games.len() > usize::from(self.count) {
+            return Err(invalid(
+                "The system index returned more games than requested",
+            ));
+        }
         let mut ids = HashSet::new();
-        for game in &mut self.response {
+        for game in games {
             if game.console_id != self.system_id || game.id == 0 || !ids.insert(game.id) {
                 return Err(invalid("Unexpected system or invalid or duplicate game ID"));
             }
@@ -187,6 +303,20 @@ impl IndexCapture {
 }
 
 impl IndexedGame {
+    #[cfg(feature = "ra-web-api")]
+    fn contains_key(&self, key: &str) -> bool {
+        std::iter::once(self.title.as_str())
+            .chain(self.image_icon.as_deref())
+            .chain(self.date_modified.as_deref())
+            .chain(self.hashes.iter().map(String::as_str))
+            .any(|value| {
+                value
+                    .as_bytes()
+                    .windows(key.len())
+                    .any(|part| part.eq_ignore_ascii_case(key.as_bytes()))
+            })
+    }
+
     fn validate(&mut self) -> Result<()> {
         if self.image_icon.as_deref() == Some("") {
             self.image_icon = None;
@@ -250,41 +380,42 @@ fn valid_icon_path(path: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_'))
 }
 
+struct IndexProvenance<'a> {
+    url: &'a str,
+    captured: Timestamp,
+    captured_at: &'a str,
+    digest: &'a str,
+    kind: RaCatalogSourceKind,
+}
+
 async fn apply_game(
     write: &mut SqliteConnection,
     game: &IndexedGame,
-    source_url: &str,
-    captured: Timestamp,
-    captured_at: &str,
-    digest: &str,
+    source: &IndexProvenance<'_>,
 ) -> Result<bool> {
     let system_id = i64::from(game.console_id);
     let game_id = i64::from(game.id);
     let published = i64::from(game.num_achievements);
     let row_sha256 = hex::encode(Sha256::digest(serde_json::to_vec(game)?));
+    let source_kind = source.kind.name();
     let existing = sqlx::query!(
-        "SELECT captured_at, capture_sha256, row_sha256
+        "SELECT captured_at, capture_sha256, row_sha256, source_kind
          FROM ra_game_index WHERE system_id = ? AND game_id = ?",
         system_id,
         game_id,
     )
     .fetch_optional(&mut *write)
     .await?;
-    // Overlapping pages can share a timestamp and game without sharing the page digest.
-    if existing
-        .as_ref()
-        .is_some_and(|row| row.captured_at == captured_at && row.row_sha256 == row_sha256)
-    {
-        return Ok(false);
-    }
-    if !capture_updates(
-        existing
-            .as_ref()
-            .map(|row| (row.captured_at.as_str(), row.capture_sha256.as_str())),
-        captured,
-        digest,
-    )? {
-        return Ok(false);
+    if let Some(row) = existing {
+        // Overlapping captures can share a timestamp and game without sharing the page digest.
+        if row.source_kind == source_kind
+            && (row.captured_at == source.captured_at && row.row_sha256 == row_sha256
+                || source.kind == RaCatalogSourceKind::OfflineCapture
+                    && row.capture_sha256 == source.digest)
+        {
+            return Ok(false);
+        }
+        require_capture_advances(&row.captured_at, source.captured)?;
     }
     sqlx::query!(
         "DELETE FROM ra_game_index WHERE system_id = ? AND game_id = ?",
@@ -296,18 +427,19 @@ async fn apply_game(
     sqlx::query!(
         "INSERT INTO ra_game_index
          (system_id, game_id, title, published_achievements, achievements_modified_at,
-          icon_path, source_url, captured_at, capture_sha256, row_sha256)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          icon_path, source_url, captured_at, capture_sha256, row_sha256, source_kind)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         system_id,
         game_id,
         game.title,
         published,
         game.date_modified,
         game.image_icon,
-        source_url,
-        captured_at,
-        digest,
+        source.url,
+        source.captured_at,
+        source.digest,
         row_sha256,
+        source_kind,
     )
     .execute(&mut *write)
     .await?;
@@ -332,7 +464,7 @@ async fn find_owner(
     let system = i64::from(system_id);
     let mut owners = sqlx::query!(
         "SELECT g.game_id, g.title, g.published_achievements, g.achievements_modified_at,
-                g.icon_path, g.source_url, g.captured_at, g.capture_sha256
+                g.icon_path, g.source_url, g.captured_at, g.capture_sha256, g.source_kind
          FROM ra_game_index_hashes h JOIN ra_game_index g USING (system_id, game_id)
          WHERE h.system_id = ? AND h.ra_hash = ? ORDER BY h.game_id LIMIT 2",
         system,
@@ -360,6 +492,11 @@ async fn find_owner(
             source_url: owner.source_url,
             captured_at: owner.captured_at,
             capture_sha256: owner.capture_sha256,
+            source_kind: RaCatalogSourceKind::from_stored(&owner.source_kind)?,
         },
     })
 }
+
+#[cfg(all(test, feature = "ra-web-api"))]
+#[path = "ra_game_index_tests.rs"]
+mod tests;

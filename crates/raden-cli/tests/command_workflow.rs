@@ -2556,6 +2556,23 @@ fn rematches_saved_ra_observations_after_a_scoped_capture_refresh() {
 }
 
 #[test]
+fn game_index_refresh_rejects_invalid_page_bounds_before_opening_a_workspace() {
+    let temp = TempDir::new().unwrap();
+    for (system, count) in [("7", "0"), ("7", "51"), ("0", "1")] {
+        let output = Command::new(env!("CARGO_BIN_EXE_raden"))
+            .arg("--data-dir")
+            .arg(temp.path())
+            .args(["--json", "refresh-ra-game-index", system, "--count", count])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1));
+        let failure: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(failure["error"]["code"], "invalid_ra_index_page");
+        assert!(!temp.path().join("library.sqlite3").exists());
+    }
+}
+
+#[test]
 fn rematches_game_index_ownership_without_reopening_the_copy() {
     let temp = TempDir::new().unwrap();
     let games = temp.path().join("games");
@@ -2637,6 +2654,7 @@ fn rematches_game_index_ownership_without_reopening_the_copy() {
     save(&first);
     let receipt = run(&import);
     assert_eq!(receipt["updatedGames"], 1);
+    assert_eq!(receipt["sourceKind"], "offline_capture");
     assert_eq!(run(&import)["updatedGames"], 0);
     let text = Command::new(env!("CARGO_BIN_EXE_raden"))
         .current_dir(temp.path())
@@ -2647,12 +2665,13 @@ fn rematches_game_index_ownership_without_reopening_the_copy() {
     assert!(text.status.success());
     let text = std::str::from_utf8(&text.stdout).unwrap();
     assert!(text.contains("No imported public listing includes this hash."));
-    assert!(text.contains("The captured index links this hash to Synthetic game 10"));
+    assert!(text.contains("The saved game index links this hash to Synthetic game 10"));
     run(&["import-ra-capture", "listing.json"]);
     let owned = run(&lookup);
     assert_eq!(owned["ownership"]["state"], "matched");
     let owner = &owned["ownership"]["game"];
     assert_eq!(owner["gameId"], 10);
+    assert_eq!(owner["sourceKind"], "offline_capture");
     assert_eq!(owner["publishedAchievements"], 0);
     assert_eq!(owner["captureSha256"], receipt["captureSha256"]);
     assert_eq!(owned["identity"]["listing"]["pageGameId"], 90);

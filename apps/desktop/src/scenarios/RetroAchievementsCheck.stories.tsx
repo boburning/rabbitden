@@ -110,6 +110,7 @@ export const SavedResultAndChangedFile: Story = {
                 sourceUrl: 'https://retroachievements.org/API/API_GetGameList.php?i=7&h=1&o=0&c=1',
                 capturedAt: observedAt,
                 captureSha256: 'b'.repeat(64),
+                sourceKind: 'web_api',
               },
             },
           };
@@ -130,6 +131,8 @@ export const SavedResultAndChangedFile: Story = {
     file.focus();
     await userEvent.keyboard('{Enter}');
     await expect(await canvas.findByText('Indexed RetroAchievements game 910000002')).toBeVisible();
+    await expect(canvas.getByText('Index source')).toBeVisible();
+    await expect(canvas.getByText(/Web API response/)).toBeVisible();
     await expect(canvas.getByText('Public listing page 910000001')).toBeVisible();
     await expect(await canvas.findByText('Beaten (Casual)')).toBeVisible();
     await expect(canvas.getByText('Synthetic player')).toBeVisible();
