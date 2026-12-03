@@ -55,11 +55,13 @@ pub async fn backup_restore_destination(
     let destination = Destination::resolve(target)?;
     if path_text(&destination.database)? != reviewed_database_path
         || destination.status()? != WorkspaceRestoreStatus::DestinationInUse
+        || !fs::symlink_metadata(&destination.database).is_ok_and(|metadata| metadata.is_file())
     {
         return Err(Error::WorkspaceRestoreChanged);
     }
     destination.verify(target, false)?;
-    crate::backup::create(&destination.database, destination.channel, output.as_ref()).await
+    crate::backup::create_resolved(&destination.database, destination.channel, output.as_ref())
+        .await
 }
 
 /// Publish an unused local workspace only when the reviewed preview still matches.

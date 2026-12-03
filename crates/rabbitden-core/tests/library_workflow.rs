@@ -55,6 +55,39 @@ async fn destination_backup_requires_the_reviewed_occupied_path() {
     assert_eq!(library.snapshot().await.unwrap().entries.len(), 1);
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn destination_backup_refuses_a_database_redirected_after_review() {
+    use rabbitden_core::{LibraryLocation, preview_workspace_restore};
+
+    let (temp, _, other) = setup().await;
+    let original_archive = temp.path().join("original.sqlite3");
+    LibraryLocation::Explicit(other.database_path().into())
+        .backup_workspace(&original_archive)
+        .await
+        .unwrap();
+    let directory = temp.path().join("reviewed");
+    let workspace = Library::open(directory.join("library.sqlite3"))
+        .await
+        .unwrap();
+    let selected = WorkspaceRestoreTarget::Directory(&directory);
+    let plan = preview_workspace_restore(&original_archive, selected)
+        .await
+        .unwrap();
+    assert!(plan.inventory_comparison.is_some());
+    drop(workspace);
+    let path = directory.join("library.sqlite3");
+    fs::rename(&path, directory.join("original.sqlite3")).unwrap();
+    std::os::unix::fs::symlink(other.database_path(), &path).unwrap();
+
+    let output = temp.path().join("redirected backup.sqlite3");
+    let error = backup_restore_destination(selected, &plan.database_path, &output)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code(), ErrorCode::WorkspaceRestoreChanged);
+    assert!(!output.exists());
+}
+
 #[tokio::test]
 async fn provider_tree_identity_survives_reopen_and_stays_out_of_desktop_paths() {
     let (temp, games, library) = setup().await;

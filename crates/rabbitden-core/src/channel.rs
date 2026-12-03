@@ -141,16 +141,31 @@ fn reject_shared_path(
     Ok(())
 }
 
-fn existing_storage_identity(path: &Path) -> Result<Option<same_file::Handle>> {
+#[cfg(unix)]
+type StorageIdentity = (u64, u64);
+#[cfg(windows)]
+type StorageIdentity = same_file::Handle;
+
+fn existing_storage_identity(path: &Path) -> Result<Option<StorageIdentity>> {
     let read = || -> io::Result<_> {
         let resolved = fs::canonicalize(path)?;
-        let metadata = resolved.metadata()?;
+        let metadata = resolved.symlink_metadata()?;
         if !(metadata.is_file() || metadata.is_dir()) {
             return Ok(None);
         }
-        // Do not block on a special file substituted after the metadata read.
-        let file = open_no_follow(&resolved)?;
-        same_file::Handle::from_file(file).map(Some)
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+
+            // A raw close would release this process's existing SQLite locks.
+            Ok(Some((metadata.dev(), metadata.ino())))
+        }
+        #[cfg(windows)]
+        {
+            // Do not block on a special file substituted after the metadata read.
+            let file = open_no_follow(&resolved)?;
+            same_file::Handle::from_file(file).map(Some)
+        }
     };
     match read() {
         Ok(handle) => Ok(handle),

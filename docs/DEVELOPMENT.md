@@ -181,7 +181,7 @@ If the selected destination is occupied and its workspace uses the current schem
 
 Set `RABBITDEN_NATIVE_RESTORE_CAPTURES` to a local directory to capture the occupied restore review at desktop and compact widths during the Linux native smoke test.
 
-When an occupied restore review shows an inventory comparison, **Back up destination** saves the current contents of that workspace through the standard backup operation. Choose a new backup filename in the save dialog. The preview still offers restoration to an unused destination. In RADen, use `backup-workspace` with the occupied workspace's explicit directory or channel.
+When an occupied restore review shows an inventory comparison, **Back up destination** saves the current contents of that workspace through the standard backup operation. Choose a new backup filename in the save dialog. The core checks the reviewed database path again and refuses a redirected database. On Unix, named channel alias checks read file metadata to preserve live SQLite locks. The preview still offers restoration to an unused destination. In RADen, use `backup-workspace` with the occupied workspace's explicit directory or channel.
 
 ### Opening a workspace during an upgrade
 

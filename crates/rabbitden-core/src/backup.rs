@@ -28,7 +28,15 @@ pub(crate) async fn create(
     requested: &Path,
 ) -> Result<WorkspaceBackup> {
     let database = fs::canonicalize(database).map_err(|error| file_error(database, error))?;
-    match reject_backup_marker(&database).await {
+    create_resolved(&database, channel, requested).await
+}
+
+pub(crate) async fn create_resolved(
+    database: &Path,
+    channel: Option<Channel>,
+    requested: &Path,
+) -> Result<WorkspaceBackup> {
+    match reject_backup_marker(database).await {
         Err(Error::WorkspaceIsBackup(_)) => {
             return Err(Error::InvalidWorkspaceBackup(
                 "Select a live workspace database for backup",
@@ -36,7 +44,7 @@ pub(crate) async fn create(
         }
         result => result?,
     }
-    let source = open_read_only(&database).await?;
+    let source = open_read_only(database).await?;
     if application_id(&mut *source.acquire().await?).await? == BACKUP_APPLICATION_ID {
         return Err(Error::InvalidWorkspaceBackup(
             "Select a live workspace database for backup",
