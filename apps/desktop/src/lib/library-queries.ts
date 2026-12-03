@@ -137,6 +137,15 @@ export function useLibraryData(client: ApplicationClient) {
   useScanUpdates(client, queryClient);
   const latestScan = jobs.data?.[0];
   const activeScan = latestScan?.state === 'running' ? latestScan : undefined;
+  const completedAt = jobs.data?.find((job) => job.state === 'completed')?.updatedAt;
+  const shownScanAt = library.data?.lastScan?.completedAt;
+  const hasInventory = library.data !== undefined;
+  const writingScan = scan.isPending || retry.isPending;
+  useEffect(() => {
+    if (hasInventory && completedAt && completedAt !== shownScanAt && !writingScan) {
+      void queryClient.invalidateQueries({ queryKey: applicationKeys.library(client.id) });
+    }
+  }, [client.id, completedAt, hasInventory, queryClient, shownScanAt, writingScan]);
   const busy =
     scan.isPending || picker.isPending || retry.isPending || cancel.isPending || !!activeScan;
   const snapshot = library.data ?? emptyLibrary;

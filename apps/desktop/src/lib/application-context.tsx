@@ -49,10 +49,17 @@ export function useApplicationController(): ApplicationContextValue {
     await data.reload();
   }
 
-  function scanFolder(path: string) {
-    if (!canScan || busy) return;
+  function resetScanFeedback() {
+    data.scan.reset();
+    data.retry.reset();
+    data.cancel.reset();
     setDismissedError(null);
     setDismissedScan(null);
+  }
+
+  function scanFolder(path: string) {
+    if (!canScan || busy) return;
+    resetScanFeedback();
     data.scan.mutate(path, {
       onSuccess: (report) => {
         // The mutation's onSettled refresh finishes before this navigation callback.
@@ -80,8 +87,7 @@ export function useApplicationController(): ApplicationContextValue {
 
   function retryScan(jobId: string) {
     if (!canScan || busy || data.latestScan?.id !== jobId) return;
-    setDismissedError(null);
-    setDismissedScan(null);
+    resetScanFeedback();
     data.retry.mutate(jobId, {
       onSuccess: (report) => {
         void navigate({ to: '/library', search: { folder: report.rootId } });

@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, within } from 'storybook/test';
 import { onlineManager } from '@tanstack/react-query';
 import { ApplicationScenario } from './ApplicationScenario';
+import { createScanActivityScenario } from './library-scenarios';
 
 const meta = { title: 'Screens/Library', component: ApplicationScenario } satisfies Meta<
   typeof ApplicationScenario
@@ -109,6 +110,39 @@ export const CancelAndRetryScan: Story = {
     await userEvent.keyboard('{Enter}');
     await expect(await canvas.findByRole('heading', { level: 1, name: 'Handheld' })).toBeVisible();
     await expect(await canvas.findByText('Inventory updated')).toBeVisible();
+    await expect(canvas.queryByRole('alert')).not.toBeInTheDocument();
+  },
+};
+
+export const RecoveredProgressWithoutEvent: Story = {
+  args: { scenario: 'scan-recovery' },
+  loaders: [async () => ({ fixture: createScanActivityScenario(true) })],
+  render: (args, { loaded }) => <ApplicationScenario {...args} client={loaded.fixture} />,
+  play: async ({ canvas, loaded }) => {
+    const fixture: ReturnType<typeof createScanActivityScenario> = loaded.fixture;
+    await expect(await canvas.findByText('3 files examined')).toBeVisible();
+    const cancel = canvas.getByRole('button', { name: 'Cancel scan' });
+    cancel.focus();
+    await expect(cancel).toHaveFocus();
+    fixture.finishWithoutEvent();
+    await expect(await canvas.findByText(/3 files read/)).toBeVisible();
+    await expect(cancel).not.toBeInTheDocument();
+    await expect(canvas.getByRole('main')).toHaveFocus();
+  },
+};
+
+export const RetryAfterFailedScan: Story = {
+  args: { scenario: 'scan-recovery' },
+  loaders: [async () => ({ fixture: createScanActivityScenario() })],
+  render: (args, { loaded }) => <ApplicationScenario {...args} client={loaded.fixture} />,
+  play: async ({ canvas, userEvent, loaded }) => {
+    const fixture: ReturnType<typeof createScanActivityScenario> = loaded.fixture;
+    await userEvent.click(await canvas.findByRole('button', { name: 'Add folder' }));
+    await expect(await canvas.findByText('3 files examined')).toBeVisible();
+    fixture.failActiveScan();
+    await expect(await canvas.findByRole('alert')).toHaveTextContent('Fixture publication failed.');
+    await userEvent.click(await canvas.findByRole('button', { name: 'Retry scan' }));
+    await expect(await canvas.findByText(/3 files read/)).toBeVisible();
     await expect(canvas.queryByRole('alert')).not.toBeInTheDocument();
   },
 };

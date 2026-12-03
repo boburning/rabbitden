@@ -75,14 +75,44 @@ export function createLibraryScenario(scenario: LibraryScenario): ApplicationCli
   return scenario === 'scan-recovery' ? scanRecoveryFixture(fixture, snapshot) : fixture;
 }
 
+export function createScanActivityScenario(resumed = false) {
+  const snapshot = sampleLibrary();
+  const fixture = createLibraryScenario('offline');
+  return scanRecoveryFixture(
+    {
+      ...fixture,
+      id: 'scenario-managed-scan',
+      readLibrary: async () => structuredClone(snapshot),
+    },
+    snapshot,
+    resumed,
+  );
+}
+
 function scanRecoveryFixture(
   fixture: ApplicationClient,
   snapshot: LibrarySnapshot,
-): ApplicationClient {
+  resumed = false,
+) {
   const report = fixtureScanReport(snapshot);
   const jobs: ScanJob[] = [];
   const listeners = new Set<(update: ScanUpdate | null) => void>();
   let rejectActiveScan: ((reason: Error) => void) | undefined;
+  function runningJob(rootPath: string): ScanJob {
+    return {
+      id: 'fixture-scan',
+      rootPath,
+      rebindRootId: null,
+      retryOf: null,
+      state: 'running',
+      cancelRequested: false,
+      filesExamined: 3,
+      startedAt: report.startedAt,
+      updatedAt: report.startedAt,
+      errorCode: null,
+    };
+  }
+  if (resumed) jobs.unshift(runningJob(report.rootPath));
   function announce(job: ScanJob) {
     for (const handler of listeners) {
       handler({
@@ -95,6 +125,27 @@ function scanRecoveryFixture(
   }
   return {
     ...fixture,
+    finishWithoutEvent() {
+      const job = jobs[0];
+      if (!job || job.state !== 'running') throw new Error('Fixture has no running scan');
+      job.state = 'completed';
+      job.updatedAt = report.completedAt;
+      snapshot.lastScan = report;
+    },
+    failActiveScan() {
+      const job = jobs[0];
+      if (!job || job.state !== 'running' || !rejectActiveScan) {
+        throw new Error('Fixture has no running scan to fail');
+      }
+      job.state = 'failed';
+      job.updatedAt = report.completedAt;
+      job.errorCode = 'database_error';
+      announce(job);
+      rejectActiveScan(
+        new ApplicationError({ code: 'database_error', message: 'Fixture publication failed.' }),
+      );
+      rejectActiveScan = undefined;
+    },
     readScanJobs: async () => structuredClone(jobs),
     watchScanUpdates: async (handler) => {
       listeners.add(handler);
@@ -107,18 +158,7 @@ function scanRecoveryFixture(
           return;
         }
         rejectActiveScan = reject;
-        const job: ScanJob = {
-          id: 'fixture-scan',
-          rootPath: path,
-          rebindRootId: null,
-          retryOf: null,
-          state: 'running',
-          cancelRequested: false,
-          filesExamined: 3,
-          startedAt: report.startedAt,
-          updatedAt: report.startedAt,
-          errorCode: null,
-        };
+        const job = runningJob(path);
         jobs.unshift(job);
         announce(job);
       }),
@@ -139,7 +179,7 @@ function scanRecoveryFixture(
     },
     retryScan: async (jobId) => {
       const previous = jobs[0];
-      if (!previous || previous.id !== jobId || previous.state !== 'cancelled') {
+      if (!previous || previous.id !== jobId || !['cancelled', 'failed'].includes(previous.state)) {
         throw new Error('Unexpected fixture retry');
       }
       snapshot.lastScan = report;
@@ -156,5 +196,5 @@ function scanRecoveryFixture(
       announce(completed);
       return structuredClone(report);
     },
-  };
+  } satisfies ApplicationClient & { finishWithoutEvent(): void; failActiveScan(): void };
 }

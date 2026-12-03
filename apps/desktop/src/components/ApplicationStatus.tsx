@@ -1,5 +1,5 @@
 import { AlertCircle, X } from 'lucide-react';
-import type { MouseEvent } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { Button } from './ui/button';
 import { IndeterminateProgress } from './ui/indeterminate-progress';
 import { ScanSummary } from './ScanSummary';
@@ -14,10 +14,40 @@ const recoveryLabels = {
   failed: 'Scan failed',
 } as const;
 
-function activate(event: MouseEvent<HTMLButtonElement>, action: () => void) {
-  const button = event.currentTarget;
-  if (document.activeElement === button) button.closest('main')?.focus();
-  action();
+function restoreActionFocus(button: HTMLButtonElement | null) {
+  if (button && document.activeElement === button) button.closest('main')?.focus();
+}
+
+function ScanAction({
+  label,
+  pending,
+  onActivate,
+}: {
+  label: string;
+  pending: boolean;
+  onActivate: () => void;
+}) {
+  const button = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const control = button.current;
+    return () => restoreActionFocus(control);
+  }, []);
+  return (
+    <Button
+      ref={button}
+      variant="secondary"
+      type="button"
+      className="scan-job-action"
+      disabled={pending}
+      focusableWhenDisabled
+      onClick={() => {
+        restoreActionFocus(button.current);
+        onActivate();
+      }}
+    >
+      {label}
+    </Button>
+  );
 }
 
 /** Operation feedback stays available across routes, including retained scan warnings. */
@@ -78,15 +108,12 @@ export function ApplicationStatus() {
             </p>
           </div>
           {activeScan && (
-            <Button
-              key="cancel-scan"
-              variant="secondary"
-              type="button"
-              disabled={data.cancel.isPending || activeScan.cancelRequested}
-              onClick={(event) => activate(event, () => cancelScan(activeScan.id))}
-            >
-              Cancel scan
-            </Button>
+            <ScanAction
+              key={`cancel-${activeScan.id}`}
+              label="Cancel scan"
+              pending={data.cancel.isPending || activeScan.cancelRequested}
+              onActivate={() => cancelScan(activeScan.id)}
+            />
           )}
         </div>
       )}
@@ -97,15 +124,12 @@ export function ApplicationStatus() {
             <strong>{scanLabel}</strong>
             <p>{folderName(recovery.rootPath)} · Previous inventory kept</p>
           </div>
-          <Button
-            key="retry-scan"
-            variant="secondary"
-            type="button"
-            disabled={!data.canScan || busy}
-            onClick={(event) => activate(event, () => retryScan(recovery.id))}
-          >
-            Retry scan
-          </Button>
+          <ScanAction
+            key={`retry-${recovery.id}`}
+            label="Retry scan"
+            pending={!data.canScan || busy}
+            onActivate={() => retryScan(recovery.id)}
+          />
         </div>
       )}
       {scanReport && <ScanSummary report={scanReport} onDismiss={dismissScan} />}

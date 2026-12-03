@@ -52,7 +52,8 @@ select {
 button {
   cursor: pointer;
 }
-button:disabled {
+button:disabled,
+.scan-job-action[aria-disabled='true'] {
   cursor: not-allowed;
   opacity: 0.46;
 }
