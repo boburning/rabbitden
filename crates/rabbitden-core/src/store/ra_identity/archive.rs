@@ -324,14 +324,23 @@ mod tests {
     #[test]
     fn archives_with_multiple_or_oversized_candidates_are_unsupported() {
         let two = [("one.gb", &b"first"[..]), ("two.gb", &b"second"[..])];
-        let many_names: Vec<_> = (0..=MAX_ARCHIVE_ENTRIES)
+        let many_names: Vec<_> = (0..MAX_ARCHIVE_ENTRIES)
             .map(|i| format!("{i}.txt"))
             .collect();
         let mut many: Vec<_> = many_names
             .iter()
             .map(|name| (name.as_str(), &b"x"[..]))
             .collect();
-        many.insert(0, two[0]);
+        let mut image = vec![0; 32_768];
+        image[0x14d] = 0xe7;
+        many.insert(0, ("game.gb", image.as_slice()));
+        assert_eq!(
+            hash_image(
+                DesktopCartridge::GameBoy,
+                &zip(&many[..MAX_ARCHIVE_ENTRIES])
+            ),
+            DesktopCartridge::GameBoy.hash(&image)
+        );
         let oversized = vec![0; DesktopCartridge::GameBoy.max_bytes() + 1];
         let oversized = [("large.gb", oversized.as_slice())];
         for archive in [
@@ -339,6 +348,8 @@ mod tests {
             seven_zip(&two),
             zip(&oversized),
             seven_zip(&oversized),
+            zip(&many),
+            seven_zip(&many),
         ] {
             assert_eq!(
                 hash_image(DesktopCartridge::GameBoy, &archive),
