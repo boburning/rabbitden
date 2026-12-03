@@ -10,6 +10,7 @@ import {
 import type { QueryClient } from '@tanstack/react-query';
 import type {
   LibraryPageRequest,
+  RaGameOwnership,
   ScanIssuePageRequest,
   ScanJob,
   ScanJobPageRequest,
@@ -74,13 +75,15 @@ export interface RetroAchievementsRequest {
   copyId: string;
 }
 
+type SavedRaCheck = Pick<RaGameOwnership, 'identity'> & Partial<Pick<RaGameOwnership, 'ownership'>>;
+
 export function useRetroAchievementsCheck({ clientId, service, copyId }: RetroAchievementsRequest) {
   const cache = useQueryClient();
   const queryKey = [...applicationKeys.raChecks(clientId), copyId, NES_FAMICOM] as const;
   const mutationKey = [...queryKey, 'check'] as const;
   const saved = useQuery({
     queryKey,
-    queryFn: () => service.read(copyId, NES_FAMICOM),
+    queryFn: (): Promise<SavedRaCheck> => service.read(copyId, NES_FAMICOM),
     gcTime: 0,
     networkMode: 'always',
     retry: false,
@@ -94,7 +97,9 @@ export function useRetroAchievementsCheck({ clientId, service, copyId }: RetroAc
       if (!checked.identity) return;
       await cache.cancelQueries({ queryKey, exact: true });
       // Retain the confirmed result when the follow-up read fails.
-      if (cache.getQueryState(queryKey)) cache.setQueryData(queryKey, checked.identity);
+      if (cache.getQueryState(queryKey)) {
+        cache.setQueryData<SavedRaCheck>(queryKey, { identity: checked.identity });
+      }
       await cache.invalidateQueries({ queryKey, exact: true });
     },
   });

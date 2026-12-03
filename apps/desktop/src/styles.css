@@ -1222,7 +1222,11 @@ input[type='search']::-webkit-search-cancel-button {
   color: var(--muted);
   font-size: 12px;
 }
-.ra-file-check .status-text:empty {
+.ra-check-results {
+  display: grid;
+  gap: 8px;
+}
+.ra-check-results:empty {
   position: absolute;
 }
 .ra-check-progress,

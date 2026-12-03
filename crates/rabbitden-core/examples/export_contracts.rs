@@ -21,6 +21,7 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         .register::<WorkspaceRestorePlan>()
         .register::<DiagnosticPreview>()
         .register::<RaIdentification>()
+        .register::<RaGameOwnership>()
         .register::<Capabilities>()
         .register::<ErrorCode>();
     let output = Typescript::default()

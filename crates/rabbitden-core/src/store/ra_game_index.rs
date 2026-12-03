@@ -59,6 +59,7 @@ pub struct RaGameIndexImport {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RaGameOwnership {
     pub identity: RaIdentity,
@@ -66,6 +67,7 @@ pub struct RaGameOwnership {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum RaOwnerState {
     HashUnavailable,
@@ -75,6 +77,7 @@ pub enum RaOwnerState {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RaGameOwner {
     pub game_id: u32,

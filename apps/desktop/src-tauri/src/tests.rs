@@ -405,8 +405,9 @@ fn selected_copy_ra_commands_use_the_same_persisted_observation() {
     )
     .unwrap();
     let input = json!({"copyId": page["entries"][0]["id"], "systemId": 7});
-    let before = invoke(&window, "get_ra_identity", input.clone()).unwrap();
-    assert_eq!(before["state"], "unobserved");
+    let before = invoke(&window, "get_ra_game_ownership", input.clone()).unwrap();
+    assert_eq!(before["identity"]["state"], "unobserved");
+    assert_eq!(before["ownership"]["state"], "hash_unavailable");
     let checked = invoke(&window, "identify_ra_copy", input.clone()).unwrap();
     assert_eq!(checked["probe"]["result"]["state"], "computed");
     assert_eq!(checked["identity"]["state"], "unknown");
@@ -414,7 +415,8 @@ fn selected_copy_ra_commands_use_the_same_persisted_observation() {
         checked["identity"]["observation"]["raHash"],
         "ce338fe6899778aacfc28414f2d9498b"
     );
-    let saved = invoke(&window, "get_ra_identity", input).unwrap();
-    assert_eq!(saved, checked["identity"]);
+    let saved = invoke(&window, "get_ra_game_ownership", input).unwrap();
+    assert_eq!(saved["identity"], checked["identity"]);
+    assert_eq!(saved["ownership"]["state"], "unknown");
     assert_eq!(fs::read(file).unwrap(), image);
 }
