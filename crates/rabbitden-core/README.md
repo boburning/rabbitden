@@ -38,6 +38,8 @@ The second command verifies the checked-in contract without modifying it. Core e
 
 SQLite allocates a permanent identifier when a workspace first records a root or file entry. A root's canonical path and an entry's relative path locate the record during a scan. The identifiers stay the same across rescans and content changes. Identical files at two paths remain separate entries. Overlapping roots keep separate membership.
 
+`rebind_root(id, replacement)` scans a replacement folder for an existing root. The operation keeps the root and entry identifiers and updates their locations in one transaction. If another root uses the replacement or its scan has issues, the previous root and its inventory stay in place.
+
 ## Persistence and failure handling
 
 The first SQLx migration defines roots, entries, and scan history. SQLite foreign keys and WAL are enabled. Unknown/newer migration versions and invalid databases fail to open; there is no automatic reset or destructive repair.

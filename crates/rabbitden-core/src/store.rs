@@ -4,7 +4,7 @@ use crate::{
 };
 use jiff::Timestamp;
 use sqlx::{
-    SqlitePool,
+    SqliteConnection, SqlitePool,
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions},
 };
 use std::{
@@ -118,8 +118,25 @@ impl Library {
     /// Inventory a directory without modifying its files. Every present file is
     /// rehashed. Unchanged counts compare content digests, not size/mtime hints.
     pub async fn scan(&self, root: impl AsRef<Path>) -> Result<ScanReport> {
+        self.scan_location(root.as_ref(), None).await
+    }
+
+    /// Rebind a selected logical root to a folder and publish its complete scan.
+    pub async fn rebind_root(
+        &self,
+        root_id: &str,
+        replacement: impl AsRef<Path>,
+    ) -> Result<ScanReport> {
+        self.scan_location(replacement.as_ref(), Some(root_id))
+            .await
+    }
+
+    async fn scan_location(
+        &self,
+        requested: &Path,
+        root_to_rebind: Option<&str>,
+    ) -> Result<ScanReport> {
         let _guard = self.scan_lock.lock().await;
-        let requested = root.as_ref();
         let root = fs::canonicalize(requested).map_err(|source| Error::Io {
             path: requested.into(),
             source,
@@ -131,22 +148,34 @@ impl Library {
             .to_str()
             .ok_or_else(|| Error::UnsupportedPath(root.clone()))?
             .to_owned();
+        let selected_root = root_to_rebind
+            .map(|_| scanner::open_root_directory(&root))
+            .transpose()
+            .map_err(|error| Error::RebindIncomplete {
+                path: root.clone(),
+                issue: error.to_string(),
+            })?;
         let started_at = now();
 
         // Acquire SQLite's writer lock before reading the filesystem. This also
         // serializes scans started by a second CLI/native process using this DB.
         // WAL keeps other readers on the last committed snapshot during scanning.
         let mut transaction = self.pool.begin().await?;
-        let root_id = sqlx::query_scalar!(
-            r#"INSERT INTO library_roots (id, path, added_at)
-               VALUES (lower(hex(randomblob(16))), ?, ?)
-               ON CONFLICT(path) DO UPDATE SET path = excluded.path
-               RETURNING id AS "id!: String""#,
-            root_path,
-            started_at,
-        )
-        .fetch_one(&mut *transaction)
-        .await?;
+        let root_id = match root_to_rebind {
+            Some(root_id) => bind_existing_root(&mut transaction, root_id, &root_path).await?,
+            None => {
+                sqlx::query_scalar!(
+                    r#"INSERT INTO library_roots (id, path, added_at)
+                   VALUES (lower(hex(randomblob(16))), ?, ?)
+                   ON CONFLICT(path) DO UPDATE SET path = excluded.path
+                   RETURNING id AS "id!: String""#,
+                    root_path,
+                    started_at,
+                )
+                .fetch_one(&mut *transaction)
+                .await?
+            }
+        };
         let scan_id = sqlx::query!(
             "INSERT INTO scan_history (root_id, completed_at, report_json) VALUES (?, ?, '{}')",
             root_id,
@@ -167,8 +196,21 @@ impl Library {
             previous.insert(row.relative_path, (row.sha256, row.availability));
         }
         let database = self.database_path.clone();
-        let collected =
-            tokio::task::spawn_blocking(move || scanner::collect(&root, &database)).await?;
+        let (collected, selected_root) = tokio::task::spawn_blocking(move || {
+            let collected = scanner::collect(&root, &database, selected_root.as_ref())?;
+            Ok::<_, std::io::Error>((collected, selected_root))
+        })
+        .await?
+        .map_err(|error| Error::RebindIncomplete {
+            path: PathBuf::from(&root_path),
+            issue: error.to_string(),
+        })?;
+        if let (Some(_), Some(issue)) = (root_to_rebind, collected.issues.first()) {
+            return Err(Error::RebindIncomplete {
+                path: PathBuf::from(&root_path),
+                issue: format!("{} ({})", issue.path, issue.message),
+            });
+        }
         let completed_at = now();
         let mut report = ScanReport {
             root_id: root_id.clone(),
@@ -224,6 +266,20 @@ impl Library {
             .await?
             .rows_affected();
         }
+        if root_to_rebind.is_some() {
+            let separator = std::path::MAIN_SEPARATOR;
+            let mut prefix = report.root_path.clone();
+            if !prefix.ends_with(separator) {
+                prefix.push(separator);
+            }
+            sqlx::query!(
+                "UPDATE library_entries SET path = ? || relative_path WHERE root_id = ? AND availability = 'missing'",
+                prefix,
+                root_id,
+            )
+            .execute(&mut *transaction)
+            .await?;
+        }
         sqlx::query!(
             "UPDATE library_roots SET last_scanned_at = ? WHERE id = ?",
             completed_at,
@@ -240,8 +296,44 @@ impl Library {
         )
         .execute(&mut *transaction)
         .await?;
+        scanner::verify_root(Path::new(&report.root_path), selected_root.as_ref()).map_err(
+            |error| Error::RebindIncomplete {
+                path: PathBuf::from(&report.root_path),
+                issue: error.to_string(),
+            },
+        )?;
         transaction.commit().await?;
         Ok(report)
+    }
+}
+
+async fn bind_existing_root(
+    connection: &mut SqliteConnection,
+    root_id: &str,
+    path: &str,
+) -> Result<String> {
+    let bound_id = sqlx::query_scalar!(
+        r#"UPDATE library_roots SET path = ?
+           WHERE id = ? AND NOT EXISTS (
+               SELECT 1 FROM library_roots WHERE path = ? AND id <> ?
+           )
+           RETURNING id AS "id!: String""#,
+        path,
+        root_id,
+        path,
+        root_id,
+    )
+    .fetch_optional(&mut *connection)
+    .await?;
+    if let Some(id) = bound_id {
+        return Ok(id);
+    }
+    let existing = sqlx::query_scalar!("SELECT id FROM library_roots WHERE id = ?", root_id)
+        .fetch_optional(connection)
+        .await?;
+    match existing {
+        Some(_) => Err(Error::RootPathInUse(path.into())),
+        None => Err(Error::RootNotFound(root_id.into())),
     }
 }
 

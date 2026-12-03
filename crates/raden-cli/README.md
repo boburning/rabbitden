@@ -20,6 +20,16 @@ If a workspace uses a custom path, pass `--data-dir /path/to/state` to select th
 
 The former bootstrap directory is `rabbitden` under the operating system's local application-data directory. The new channel defaults leave it in place. Use `--data-dir` with that directory to inspect its inventory. Workspace adoption and transfer are tracked in [#10](https://github.com/boburning/rabbitden/issues/10).
 
+## Move a library folder
+
+If a registered folder moves, run `raden library --json` and find its root ID in `roots`. Pass that ID and the replacement folder to `rebind`.
+
+```sh
+raden rebind <root-id> /path/to/moved/games --json
+```
+
+RADen scans the replacement and keeps the root ID and the IDs of its existing file entries. A missing file keeps its history. If another root uses the replacement, the directory changes during the operation, or the scan cannot finish, RADen keeps the previous binding.
+
 ## Output and exit codes
 
 | Code | Meaning |

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE library_entries SET path = ? || relative_path WHERE root_id = ? AND availability = 'missing'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "a6faefac4208342d76d42bd57d7dd32954df910cc985900b85825654caf4ace3"
+}

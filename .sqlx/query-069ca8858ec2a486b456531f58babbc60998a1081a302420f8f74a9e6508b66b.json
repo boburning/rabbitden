@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE library_roots SET path = ?\n           WHERE id = ? AND NOT EXISTS (\n               SELECT 1 FROM library_roots WHERE path = ? AND id <> ?\n           )\n           RETURNING id AS \"id!: String\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "library_roots",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "069ca8858ec2a486b456531f58babbc60998a1081a302420f8f74a9e6508b66b"
+}

@@ -74,6 +74,79 @@ async fn separate_workspaces_allocate_distinct_identities_for_the_same_source() 
 }
 
 #[tokio::test]
+async fn rebind_preserves_entries_and_refuses_another_registered_root() {
+    let (temp, original, library) = setup().await;
+    fs::write(original.join("keep.bin"), b"retained").unwrap();
+    fs::write(original.join("missing.bin"), b"unavailable at replacement").unwrap();
+    let root_id = library.scan(&original).await.unwrap().root_id;
+
+    let occupied = temp.path().join("other-root");
+    fs::create_dir(&occupied).unwrap();
+    let other_id = library.scan(&occupied).await.unwrap().root_id;
+    let before = library.snapshot().await.unwrap();
+    let error = library.rebind_root(&root_id, &occupied).await.unwrap_err();
+    assert_eq!(error.code(), rabbitden_core::ErrorCode::RootPathInUse);
+    let missing_root = library.rebind_root("unknown", &occupied).await.unwrap_err();
+    assert_eq!(missing_root.code(), rabbitden_core::ErrorCode::RootNotFound);
+    assert_eq!(
+        serde_json::to_value(library.snapshot().await.unwrap()).unwrap(),
+        serde_json::to_value(&before).unwrap(),
+    );
+
+    let replacement = temp.path().join("replacement");
+    fs::create_dir(&replacement).unwrap();
+    fs::rename(original.join("keep.bin"), replacement.join("keep.bin")).unwrap();
+    let report = library.rebind_root(&root_id, &replacement).await.unwrap();
+    assert_eq!(report.root_id, root_id);
+    assert_eq!(report.files_unchanged, 1);
+    assert_eq!(report.files_missing, 1);
+    let after = library.snapshot().await.unwrap();
+    assert!(after.roots.iter().any(|root| root.id == other_id));
+    let replacement = fs::canonicalize(&replacement).unwrap();
+    for previous_entry in before.entries {
+        let entry = after
+            .entries
+            .iter()
+            .find(|entry| entry.id == previous_entry.id)
+            .unwrap();
+        assert_eq!(entry.root_id, root_id);
+        assert_eq!(entry.first_seen_at, previous_entry.first_seen_at);
+        assert_eq!(entry.sha256, previous_entry.sha256);
+        assert_eq!(
+            std::path::Path::new(&entry.path),
+            replacement.join(&entry.relative_path),
+        );
+    }
+    assert_eq!(fs::read(replacement.join("keep.bin")).unwrap(), b"retained");
+    assert_eq!(
+        fs::read(original.join("missing.bin")).unwrap(),
+        b"unavailable at replacement"
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn incomplete_rebind_does_not_publish_the_replacement() {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+    let (temp, original, library) = setup().await;
+    fs::write(original.join("fixture.bin"), b"known").unwrap();
+    let root_id = library.scan(&original).await.unwrap().root_id;
+    let before = library.snapshot().await.unwrap();
+    let replacement = temp.path().join("replacement");
+    fs::create_dir(&replacement).unwrap();
+    fs::write(replacement.join(OsStr::from_bytes(b"bad-\xff")), b"unknown").unwrap();
+    let error = library
+        .rebind_root(&root_id, &replacement)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code(), rabbitden_core::ErrorCode::RebindIncomplete);
+    assert_eq!(
+        serde_json::to_value(library.snapshot().await.unwrap()).unwrap(),
+        serde_json::to_value(before).unwrap(),
+    );
+}
+
+#[tokio::test]
 async fn empty_and_streamed_files_keep_standard_sha256_fingerprints() {
     let (_temp, games, library) = setup().await;
     fs::write(games.join("empty.bin"), b"").unwrap();
