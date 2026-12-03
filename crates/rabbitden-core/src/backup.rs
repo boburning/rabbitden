@@ -195,7 +195,7 @@ pub(crate) async fn open_staged_database(path: &Path) -> Result<SqlitePool> {
     .await
 }
 
-async fn connect(options: SqliteConnectOptions) -> Result<SqlitePool> {
+pub(crate) async fn connect(options: SqliteConnectOptions) -> Result<SqlitePool> {
     let options = options.foreign_keys(true).pragma("trusted_schema", "OFF");
     Ok(SqlitePoolOptions::new()
         .max_connections(1)

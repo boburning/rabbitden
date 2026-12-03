@@ -165,7 +165,13 @@ In the desktop application, open **Recovery** and select **Save backup**. To res
 
 Use `raden preview-restore <file> <separate-existing-directory>` to verify the backup, see the inventory counts and destination, and check for conflicts. A ready preview prints a fingerprint for the exact backup and directory. Pass it to `raden restore-workspace <file> <same-directory> --fingerprint <fingerprint>`. Restore checks write access when it stages the copy. It publishes a new workspace only if the fingerprint still matches and the destination has no database or sidecar files. The backup and any existing workspace remain available.
 
-Open the recovered inventory with `raden --data-dir <same-directory> library`. Restore keeps the saved root and entry IDs and the scan history. Its saved paths and availability come from the last completed scan. Rescan or rebind folders to verify current access. This local operation supports backups from the same operating system and the current schema. Portable export, replacement and undo remain in [#10](https://github.com/boburning/rabbitden/issues/10).
+Open the recovered inventory with `raden --data-dir <same-directory> library`. Restore keeps the saved root and entry IDs and the scan history. Its saved paths and availability come from the last completed scan. Rescan or rebind folders to verify current access. This local operation supports backups from the same operating system and the current schema. Portable import, replacement and undo remain in [#10](https://github.com/boburning/rabbitden/issues/10).
+
+#### Portable desktop library export
+
+Run `raden --data-dir <workspace> export-library <new-file>` or select an existing channel with `--channel`. Format 1 stores desktop folder IDs and copy IDs with their paths relative to those folders. It keeps IDs for previously seen copies that are currently missing. It excludes absolute paths, provider roots and grants, credentials, file bytes, fingerprints, presence, and scan history. Relative filenames can contain private information.
+
+Run `raden inspect-library-export <file>` to verify the standalone SQLite file and list up to 64 folder IDs with their copy counts. Pass `--after <last-folder-id>` for the next page when the command prints a continuation. Export reads one committed workspace snapshot in batches and publishes to an unused path. Inspection verifies the format and its records without opening a workspace. Import and local folder selection are pending. A portable export does not establish file access, compatibility, or readiness on another device.
 
 #### Adopt a workspace into stable or preview
 
