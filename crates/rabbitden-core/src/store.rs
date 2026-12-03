@@ -51,7 +51,7 @@ pub use ra_subset_preferences::{
     RaSubsetPreference,
 };
 #[cfg(feature = "ra-web-api")]
-pub use ra_supported_files::{RaPatchArchiveReceipt, RaPatchDownload};
+pub use ra_supported_files::{RaPatchArchiveReceipt, RaPatchDownload, RaPatchTransferFailure};
 pub use ra_supported_files::{
     RaPatchReference, RaSupportedFile, RaSupportedFileImport, RaSupportedFileSource,
     RaSupportedFiles,

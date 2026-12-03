@@ -958,6 +958,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                             "The downloaded archive did not contain exactly one supported BPS member."
                         );
                     }
+                    RaPatchDownload::DownloadFailed { reason } => eprintln!("{reason}"),
                     RaPatchDownload::Downloaded { archive } => {
                         println!("Downloaded {}", archive.output.display());
                         println!("Archive SHA-256 {}", archive.archive_sha256);

@@ -11,6 +11,28 @@ pub(crate) struct RapatchesClient {
     client: Client,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RaPatchTransferFailure {
+    Unavailable,
+    AccessDenied,
+    NotFound,
+    RateLimited,
+    TooLarge,
+}
+
+impl std::fmt::Display for RaPatchTransferFailure {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::Unavailable => "RAPatches could not complete the archive download.",
+            Self::AccessDenied => "RAPatches denied access to the archive.",
+            Self::NotFound => "RAPatches did not return the listed archive.",
+            Self::RateLimited => "RAPatches is rate limiting archive downloads.",
+            Self::TooLarge => "The RAPatches archive exceeds the download size limit.",
+        })
+    }
+}
+
 fn client_builder(https_only: bool) -> ClientBuilder {
     Client::builder()
         .tls_backend_native()
@@ -113,12 +135,12 @@ impl RaWebApi {
 }
 
 impl RapatchesClient {
-    pub(crate) fn new() -> Result<Self> {
+    pub(crate) fn new() -> std::result::Result<Self, RaPatchTransferFailure> {
         // Public archive traffic can use the environment's proxy. This client
         // never adds a RetroAchievements query key or authorization header.
         let client = client_builder(true)
             .build()
-            .map_err(|_| RaWebApiFailure::Unavailable)?;
+            .map_err(|_| RaPatchTransferFailure::Unavailable)?;
         Ok(Self { client })
     }
 
@@ -135,12 +157,28 @@ impl RapatchesClient {
         &self,
         source_url: &str,
         max_bytes: usize,
-    ) -> Result<Zeroizing<Vec<u8>>> {
+    ) -> std::result::Result<Zeroizing<Vec<u8>>, RaPatchTransferFailure> {
         let request = self
             .client
             .get(source_url)
             .header(reqwest::header::ACCEPT, "application/octet-stream");
-        RaWebApi::read_response(request, max_bytes).await
+        RaWebApi::read_response(request, max_bytes)
+            .await
+            .map_err(|error| match error {
+                Error::RaWebApi(RaWebApiFailure::AccessDenied) => {
+                    RaPatchTransferFailure::AccessDenied
+                }
+                Error::RaWebApi(RaWebApiFailure::RecordUnavailable) => {
+                    RaPatchTransferFailure::NotFound
+                }
+                Error::RaWebApi(RaWebApiFailure::RateLimited) => {
+                    RaPatchTransferFailure::RateLimited
+                }
+                Error::RaWebApi(RaWebApiFailure::InvalidResponse) => {
+                    RaPatchTransferFailure::TooLarge
+                }
+                _ => RaPatchTransferFailure::Unavailable,
+            })
     }
 }
 

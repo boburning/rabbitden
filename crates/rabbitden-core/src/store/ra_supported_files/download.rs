@@ -17,6 +17,8 @@ use std::{
 };
 use zeroize::Zeroizing;
 
+pub use crate::ra_web_api::RaPatchTransferFailure;
+
 #[derive(Debug, Serialize)]
 #[serde(
     tag = "state",
@@ -28,6 +30,7 @@ pub enum RaPatchDownload {
     InvalidOutputExtension { expected: &'static str },
     OutputExists { output: PathBuf },
     UnsupportedArchive,
+    DownloadFailed { reason: RaPatchTransferFailure },
     Downloaded { archive: Box<RaPatchArchiveReceipt> },
 }
 
@@ -65,7 +68,7 @@ impl Library {
         fetch: impl FnOnce(String) -> F,
     ) -> Result<RaPatchDownload>
     where
-        F: Future<Output = Result<Zeroizing<Vec<u8>>>>,
+        F: Future<Output = std::result::Result<Zeroizing<Vec<u8>>, RaPatchTransferFailure>>,
     {
         let mut target_ra_hash = target_ra_hash.to_owned();
         if !normalize_ra_hash(&mut target_ra_hash) {
@@ -107,7 +110,10 @@ impl Library {
             Err(error) => return Err(error),
         };
 
-        let bytes = fetch(download_url.clone()).await?;
+        let bytes = match fetch(download_url.clone()).await {
+            Ok(bytes) => bytes,
+            Err(reason) => return Ok(RaPatchDownload::DownloadFailed { reason }),
+        };
         tokio::task::spawn_blocking(move || {
             if !contains_bps_archive(&bytes, extension) {
                 return Ok(RaPatchDownload::UnsupportedArchive);
@@ -177,7 +183,7 @@ fn occupied(output: PathBuf) -> Result<RaPatchDownload> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ErrorCode, ra_web_api::loopback_archive_exchange};
+    use crate::ra_web_api::loopback_archive_exchange;
     use std::{fs, io::Cursor};
 
     const HASH: &str = "00112233445566778899aabbccddeeff";
@@ -226,6 +232,18 @@ mod tests {
                 .await
                 .unwrap(),
             RaPatchDownload::UnsupportedArchive
+        ));
+        assert!(!output.exists());
+        assert!(matches!(
+            library
+                .download_ra_patch_with(99, HASH, &output, |_| async {
+                    Err(RaPatchTransferFailure::NotFound)
+                })
+                .await
+                .unwrap(),
+            RaPatchDownload::DownloadFailed {
+                reason: RaPatchTransferFailure::NotFound
+            }
         ));
         assert!(!output.exists());
 
@@ -294,19 +312,25 @@ mod tests {
                 "302 Found",
                 "Location: https://example.org/not-a-patch\r\n",
                 "",
-                ErrorCode::RaWebApiUnavailable,
+                RaPatchTransferFailure::Unavailable,
+            ),
+            (
+                "404 Not Found",
+                "Content-Length: 0\r\n",
+                "",
+                RaPatchTransferFailure::NotFound,
             ),
             (
                 "200 OK",
                 "Content-Length: 5\r\n",
                 "12345",
-                ErrorCode::RaWebApiInvalidResponse,
+                RaPatchTransferFailure::TooLarge,
             ),
             (
                 "200 OK",
                 "Transfer-Encoding: chunked\r\n",
                 "3\r\n123\r\n2\r\n45\r\n0\r\n\r\n",
-                ErrorCode::RaWebApiInvalidResponse,
+                RaPatchTransferFailure::TooLarge,
             ),
         ] {
             let error = loopback_archive_exchange(PATH, status, headers, body.as_bytes(), |base| {
@@ -316,7 +340,7 @@ mod tests {
             })
             .await
             .unwrap_err();
-            assert_eq!(error.code(), expected);
+            assert_eq!(error, expected);
         }
     }
 }
