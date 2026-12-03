@@ -78,14 +78,18 @@ fn gzip_signature(bytes: &[u8]) -> bool {
 
 #[cfg(feature = "ra-web-api")]
 pub(in crate::store) fn contains_bps_archive(bytes: &[u8], extension: &str) -> bool {
-    let matching_format = match extension {
+    matches_archive_format(bytes, extension)
+        && member(bytes, "bps", super::MAX_BPS_PATCH_BYTES)
+            .is_some_and(|patch| patch.starts_with(b"BPS1"))
+}
+
+#[cfg(feature = "ra-web-api")]
+pub(super) fn matches_archive_format(bytes: &[u8], extension: &str) -> bool {
+    match extension {
         "zip" => zip_signature(bytes),
         "7z" => seven_zip_signature(bytes),
         _ => false,
-    };
-    matching_format
-        && member(bytes, "bps", super::MAX_BPS_PATCH_BYTES)
-            .is_some_and(|patch| patch.starts_with(b"BPS1"))
+    }
 }
 
 fn gzip_image(bytes: &[u8], max_bytes: usize) -> Option<Vec<u8>> {

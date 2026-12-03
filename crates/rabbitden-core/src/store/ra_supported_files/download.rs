@@ -1,6 +1,6 @@
 use super::{
-    RaPatchReference, RaSupportedFileSource, invalid, is_rapatches_archive, normalize_ra_hash,
-    rapatches_archive_path,
+    RaPatchReference, RaSupportedFileSource, RaSupportedFiles, invalid, is_rapatches_archive,
+    normalize_ra_hash, rapatches_archive_path, supported_files_in,
 };
 use crate::{
     Error, Library, Result,
@@ -46,6 +46,19 @@ pub struct RaPatchArchiveReceipt {
     pub directory_sync_error: Option<String>,
 }
 
+pub(in crate::store) struct CatalogPatchReference {
+    pub source: RaSupportedFileSource,
+    pub target_ra_hash: String,
+    pub download_url: String,
+    pub extension: &'static str,
+}
+
+pub(in crate::store) async fn fetch_patch_archive(
+    url: String,
+) -> std::result::Result<Zeroizing<Vec<u8>>, RaPatchTransferFailure> {
+    RapatchesClient::new()?.get(&url, MAX_BPS_PATCH_BYTES).await
+}
+
 impl Library {
     /// Save a BPS archive named by one imported Supported Game Files record.
     pub async fn download_ra_patch(
@@ -54,10 +67,23 @@ impl Library {
         target_ra_hash: &str,
         output: &Path,
     ) -> Result<RaPatchDownload> {
-        self.download_ra_patch_with(game_id, target_ra_hash, output, |url| async move {
-            RapatchesClient::new()?.get(&url, MAX_BPS_PATCH_BYTES).await
-        })
-        .await
+        self.download_ra_patch_with(game_id, target_ra_hash, output, fetch_patch_archive)
+            .await
+    }
+
+    pub(in crate::store) async fn catalog_patch_reference(
+        &self,
+        game_id: u32,
+        target_ra_hash: &str,
+    ) -> Result<Option<CatalogPatchReference>> {
+        let mut target_ra_hash = target_ra_hash.to_owned();
+        if !normalize_ra_hash(&mut target_ra_hash) {
+            return Err(invalid("Expected a 32-digit RetroAchievements hash"));
+        }
+        Ok(self
+            .ra_supported_files(game_id)
+            .await?
+            .and_then(|catalog| select_reference(catalog, target_ra_hash)))
     }
 
     async fn download_ra_patch_with<F>(
@@ -70,22 +96,15 @@ impl Library {
     where
         F: Future<Output = std::result::Result<Zeroizing<Vec<u8>>, RaPatchTransferFailure>>,
     {
-        let mut target_ra_hash = target_ra_hash.to_owned();
-        if !normalize_ra_hash(&mut target_ra_hash) {
-            return Err(invalid("Expected a 32-digit RetroAchievements hash"));
-        }
-        let Some(catalog) = self.ra_supported_files(game_id).await? else {
-            return Ok(RaPatchDownload::NoQualifiedReference);
-        };
-        let Some(RaPatchReference::Rapatches { archive_url }) = catalog
-            .files
-            .into_iter()
-            .find(|file| file.ra_hash == target_ra_hash)
-            .map(|file| file.patch)
+        let Some(CatalogPatchReference {
+            source,
+            target_ra_hash,
+            download_url,
+            extension,
+        }) = self
+            .catalog_patch_reference(game_id, target_ra_hash)
+            .await?
         else {
-            return Ok(RaPatchDownload::NoQualifiedReference);
-        };
-        let Some((download_url, extension)) = download_reference(&archive_url) else {
             return Ok(RaPatchDownload::NoQualifiedReference);
         };
         if !output
@@ -136,7 +155,7 @@ impl Library {
             };
             Ok(RaPatchDownload::Downloaded {
                 archive: Box::new(RaPatchArchiveReceipt {
-                    source: catalog.source,
+                    source,
                     target_ra_hash,
                     download_url,
                     output,
@@ -148,6 +167,43 @@ impl Library {
         })
         .await?
     }
+}
+
+pub(in crate::store) async fn catalog_patch_reference_is_current(
+    read: &mut sqlx::SqliteConnection,
+    game_id: u32,
+    target_ra_hash: &str,
+    capture_sha256: &str,
+    download_url: &str,
+) -> Result<bool> {
+    Ok(supported_files_in(read, game_id)
+        .await?
+        .and_then(|catalog| select_reference(catalog, target_ra_hash.to_owned()))
+        .is_some_and(|reference| {
+            reference.source.capture_sha256 == capture_sha256
+                && reference.download_url == download_url
+        }))
+}
+
+fn select_reference(
+    catalog: RaSupportedFiles,
+    target_ra_hash: String,
+) -> Option<CatalogPatchReference> {
+    let RaPatchReference::Rapatches { archive_url } = catalog
+        .files
+        .into_iter()
+        .find(|file| file.ra_hash == target_ra_hash)?
+        .patch
+    else {
+        return None;
+    };
+    let (download_url, extension) = download_reference(&archive_url)?;
+    Some(CatalogPatchReference {
+        source: catalog.source,
+        target_ra_hash,
+        download_url,
+        extension,
+    })
 }
 
 fn download_reference(url: &str) -> Option<(String, &'static str)> {

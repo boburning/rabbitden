@@ -41,6 +41,8 @@ pub use ra_account_profile::{RaAccountProfile, RaRankTracking};
 pub use ra_catalog::{RaCaptureImport, RaCatalogSourceKind, RaListingMatch};
 pub use ra_game_index::{RaGameIndexImport, RaGameOwner, RaGameOwnership, RaOwnerState};
 pub use ra_game_sets::{RaGameSet, RaGameSets, RaSetKind};
+#[cfg(feature = "ra-web-api")]
+pub use ra_identity::RaPreparedPatchCatalog;
 pub use ra_identity::{
     RaHashProbe, RaHashStatus, RaIdentification, RaIdentity, RaIdentityState, RaObservation,
     RaPreparation, RaPreparedCopy, RaPreparedPatch,

@@ -20,6 +20,10 @@ const MAX_FILES: usize = 1024;
 #[cfg(feature = "ra-web-api")]
 mod download;
 #[cfg(feature = "ra-web-api")]
+pub(super) use download::{
+    CatalogPatchReference, catalog_patch_reference_is_current, fetch_patch_archive,
+};
+#[cfg(feature = "ra-web-api")]
 pub use download::{RaPatchArchiveReceipt, RaPatchDownload, RaPatchTransferFailure};
 
 #[derive(Deserialize)]
@@ -257,64 +261,72 @@ impl Library {
 
     /// Read one captured game's files and provenance in the same snapshot.
     pub async fn ra_supported_files(&self, game_id: u32) -> Result<Option<RaSupportedFiles>> {
-        if game_id == 0 {
-            return Err(invalid("Expected a positive RetroAchievements game ID"));
-        }
-        let queried_id = i64::from(game_id);
         let mut read = self.pool.begin().await?;
-        let source = sqlx::query!(
-            "SELECT captured_at, capture_sha256, source_kind
-             FROM ra_supported_file_captures WHERE game_id = ?",
-            queried_id
-        )
-        .fetch_optional(&mut *read)
-        .await?;
-        let Some(source) = source else {
-            return Ok(None);
-        };
-        let limit = (MAX_FILES + 1) as i64;
-        let rows = sqlx::query!(
-            "SELECT ra_hash, name, labels, patch_url, has_patch_reference
-             FROM ra_supported_files WHERE game_id = ? ORDER BY ra_hash LIMIT ?",
-            queried_id,
-            limit
-        )
-        .fetch_all(&mut *read)
-        .await?;
-        if rows.len() > MAX_FILES {
-            return Err(Error::InvalidStoredValue(
-                "Supported-file capture exceeded its file bound".into(),
-            ));
-        }
-        let files = rows
-            .into_iter()
-            .map(|row| {
-                // A structurally valid backup can contain rows that bypassed the importer.
-                let patch = match row.patch_url.filter(|url| is_rapatches_archive(url)) {
-                    Some(archive_url) => RaPatchReference::Rapatches { archive_url },
-                    None if row.has_patch_reference != 0 => RaPatchReference::Unqualified,
-                    None => RaPatchReference::Absent,
-                };
-                Ok(RaSupportedFile {
-                    ra_hash: row.ra_hash,
-                    name: row.name,
-                    labels: serde_json::from_str(&row.labels)?,
-                    patch,
-                })
-            })
-            .collect::<Result<_>>()?;
+        let result = supported_files_in(&mut read, game_id).await?;
         read.commit().await?;
-        Ok(Some(RaSupportedFiles {
-            source: RaSupportedFileSource {
-                game_id,
-                source_url: source_url(game_id),
-                captured_at: source.captured_at,
-                capture_sha256: source.capture_sha256,
-                source_kind: RaCatalogSourceKind::from_stored(&source.source_kind)?,
-            },
-            files,
-        }))
+        Ok(result)
     }
+}
+
+pub(super) async fn supported_files_in(
+    read: &mut sqlx::SqliteConnection,
+    game_id: u32,
+) -> Result<Option<RaSupportedFiles>> {
+    if game_id == 0 {
+        return Err(invalid("Expected a positive RetroAchievements game ID"));
+    }
+    let queried_id = i64::from(game_id);
+    let source = sqlx::query!(
+        "SELECT captured_at, capture_sha256, source_kind
+             FROM ra_supported_file_captures WHERE game_id = ?",
+        queried_id
+    )
+    .fetch_optional(&mut *read)
+    .await?;
+    let Some(source) = source else {
+        return Ok(None);
+    };
+    let limit = (MAX_FILES + 1) as i64;
+    let rows = sqlx::query!(
+        "SELECT ra_hash, name, labels, patch_url, has_patch_reference
+             FROM ra_supported_files WHERE game_id = ? ORDER BY ra_hash LIMIT ?",
+        queried_id,
+        limit
+    )
+    .fetch_all(&mut *read)
+    .await?;
+    if rows.len() > MAX_FILES {
+        return Err(Error::InvalidStoredValue(
+            "Supported-file capture exceeded its file bound".into(),
+        ));
+    }
+    let files = rows
+        .into_iter()
+        .map(|row| {
+            // A structurally valid backup can contain rows that bypassed the importer.
+            let patch = match row.patch_url.filter(|url| is_rapatches_archive(url)) {
+                Some(archive_url) => RaPatchReference::Rapatches { archive_url },
+                None if row.has_patch_reference != 0 => RaPatchReference::Unqualified,
+                None => RaPatchReference::Absent,
+            };
+            Ok(RaSupportedFile {
+                ra_hash: row.ra_hash,
+                name: row.name,
+                labels: serde_json::from_str(&row.labels)?,
+                patch,
+            })
+        })
+        .collect::<Result<_>>()?;
+    Ok(Some(RaSupportedFiles {
+        source: RaSupportedFileSource {
+            game_id,
+            source_url: source_url(game_id),
+            captured_at: source.captured_at,
+            capture_sha256: source.capture_sha256,
+            source_kind: RaCatalogSourceKind::from_stored(&source.source_kind)?,
+        },
+        files,
+    }))
 }
 
 impl Capture {
