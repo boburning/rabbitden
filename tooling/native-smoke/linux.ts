@@ -386,7 +386,7 @@ try {
     await checkFile.getElement(),
   );
   await activeSession.keys(['Enter']);
-  await raDetail.$('p=No match in the imported catalog').waitForDisplayed();
+  await raDetail.$('p=No match in imported public listings').waitForDisplayed();
   assert.equal(
     await activeSession.execute(() => document.activeElement?.textContent?.trim()),
     'Check file',

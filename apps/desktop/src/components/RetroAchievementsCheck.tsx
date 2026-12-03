@@ -13,7 +13,7 @@ function savedStatus(identity: RaIdentity) {
     case 'multiple_listings':
       return 'Listed on multiple pages';
     case 'unknown':
-      return 'No match in the imported catalog';
+      return 'No match in imported public listings';
     case 'unobserved':
       return 'No saved file check';
     case 'copy_unavailable':

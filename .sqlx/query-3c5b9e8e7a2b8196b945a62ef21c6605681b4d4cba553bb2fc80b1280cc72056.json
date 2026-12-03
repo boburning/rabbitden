@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM ra_game_index WHERE system_id = ? AND game_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "3c5b9e8e7a2b8196b945a62ef21c6605681b4d4cba553bb2fc80b1280cc72056"
+}

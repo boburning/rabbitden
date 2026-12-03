@@ -192,6 +192,38 @@ The input limit is 256 KiB and 1,024 hash rows per listing. An exact re-import k
 
 A hash on one imported page returns `listed_compatible` with the page ID and the hash's labels. Several matching pages return `multiple_listings`. No matching imported row returns `unknown`. A page can include bonus and other subset hashes. Exact game and set ownership require additional source data. A capture correction changes the derived result on the next lookup while retaining the local observation and inventory. Full workspace backups retain both kinds of data. Portable library exports omit them. Live and bulk import, owning game and set IDs, and the production Android interface remain in [#11](https://github.com/boburning/rabbitden/issues/11). [RetroAchievements Hash Labels](https://docs.retroachievements.org/guidelines/content/hash-labels.html)
 
+#### Import one game-index page
+
+RetroAchievements returns owning game IDs and compatible hashes on the same `API_GetGameList` row when the request includes hashes. Use a captured successful system page to record this separately from the public listing, which can include related achievement set hashes. `raden import-ra-game-index <file>` reads one offline page. `raden ra-game-ownership <copy-id> --system-id 7` reads the current game index and public listing against a saved hash. [RetroAchievements game-index API](https://api-docs.retroachievements.org/v1/get-game-list.html)
+
+Save the response array inside the following capture format. This example uses synthetic data. Record the response count and use the documented credential-free form of the source URL. Keep the API key outside the capture. The program does no network I/O when reading a capture.
+
+```json
+{
+  "formatVersion": 1,
+  "systemId": 7,
+  "offset": 0,
+  "requestedCount": 1,
+  "receivedCount": 1,
+  "statusCode": 200,
+  "sourceUrl": "https://retroachievements.org/API/API_GetGameList.php?i=7&h=1&o=0&c=1",
+  "capturedAt": "2026-01-01T00:00:00Z",
+  "response": [
+    {
+      "ID": 101,
+      "Title": "Example game",
+      "ConsoleID": 7,
+      "NumAchievements": 0,
+      "DateModified": null,
+      "ImageIcon": "/Images/000001.png",
+      "Hashes": ["00112233445566778899aabbccddeeff"]
+    }
+  ]
+}
+```
+
+Each capture takes up to 50 game rows and 256 KiB. The cache accepts system pages independently of the supported hashing algorithms. The first ownership lookup cohort remains NES/Famicom. All rows must validate before the page commits. A newer row replaces its own hash links. An empty `Hashes` list withdraws those links. Games absent from the page retain their records. An older or malformed page leaves the prior contents usable. Overlapping pages captured at the same instant can share an unchanged game row. If they disagree about that row, the page is refused. Use explicit nulls for unavailable achievement modification dates and icon paths. A hash mapped to several games remains unresolved. A zero published achievement count is retained as a count. The capture has no field for an individual achievement set ID. The icon path is metadata and the importer performs no asset download.
+
 ### Local workspace backup
 
 In the desktop application, open **Recovery** and select **Save backup**. To restore, choose a backup and an unused folder or channel. Select **Review restore** to check the contents and destination. If the review is ready, select **Restore workspace**. The desktop and RADen use the same backup checks. The desktop uses the system file and folder pickers.

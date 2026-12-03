@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO ra_game_index_hashes (system_id, game_id, ra_hash) VALUES (?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "5e4c110dc2b7a5400b776ab9462918f7ec5990fd24c67e83105345d7a73b30e2"
+}

@@ -2,13 +2,13 @@ use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum, error::ErrorKind
 use rabbitden_core::{
     Availability, Channel, DiagnosticSelection, Error, InventoryDifferenceCounts, LibraryEntry,
     LibraryLocation, LibraryPageRequest, PortableCopyPage, PortableLibrary, RaHashStatus,
-    RaIdentity, RaIdentityState, ReconciliationProblem, ReconciliationReport, ScanIssuePageRequest,
-    ScanJob, ScanJobPageRequest, ScanReport, WorkspaceBackup, WorkspaceInventoryComparison,
-    WorkspaceReplacementReceipt, WorkspaceReplacementReview, WorkspaceRestorePlan,
-    WorkspaceRestoreStatus, WorkspaceRestoreTarget, capabilities, inspect_portable_copies,
-    inspect_portable_library, inspect_workspace_backup, preview_workspace_replacement,
-    preview_workspace_replacement_undo, preview_workspace_restore, replace_workspace,
-    restore_workspace_backup, undo_workspace_replacement,
+    RaIdentity, RaIdentityState, RaOwnerState, ReconciliationProblem, ReconciliationReport,
+    ScanIssuePageRequest, ScanJob, ScanJobPageRequest, ScanReport, WorkspaceBackup,
+    WorkspaceInventoryComparison, WorkspaceReplacementReceipt, WorkspaceReplacementReview,
+    WorkspaceRestorePlan, WorkspaceRestoreStatus, WorkspaceRestoreTarget, capabilities,
+    inspect_portable_copies, inspect_portable_library, inspect_workspace_backup,
+    preview_workspace_replacement, preview_workspace_replacement_undo, preview_workspace_restore,
+    replace_workspace, restore_workspace_backup, undo_workspace_replacement,
 };
 use serde::Serialize;
 use std::{
@@ -116,6 +116,15 @@ enum Command {
     },
     /// Import one complete offline capture of a RetroAchievements NES game's supported hashes.
     ImportRaCapture { capture: PathBuf },
+    /// Import one bounded captured RetroAchievements system game-index page.
+    ImportRaGameIndex { capture: PathBuf },
+    /// Read the captured owning game for a saved RetroAchievements hash.
+    RaGameOwnership {
+        copy_id: String,
+        /// RetroAchievements system ID. NES/Famicom is 7.
+        #[arg(long)]
+        system_id: u32,
+    },
     /// Verify and save one local RetroAchievements hash, then check the imported catalog.
     IdentifyRaCopy {
         copy_id: String,
@@ -602,6 +611,52 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             }
             Ok(0)
         }
+        Command::ImportRaGameIndex { capture } => {
+            let imported = library.import_ra_game_index(capture).await?;
+            if args.json {
+                emit_json(&imported)?;
+            } else {
+                println!(
+                    "Updated {} games from {} captured records.",
+                    imported.updated_games, imported.received_games
+                );
+                println!(
+                    "Captured {} (SHA-256 {})",
+                    imported.captured_at, imported.capture_sha256
+                );
+            }
+            Ok(0)
+        }
+        Command::RaGameOwnership { copy_id, system_id } => {
+            let match_result = library.ra_game_ownership(&copy_id, system_id).await?;
+            if args.json {
+                emit_json(&match_result)?;
+            } else {
+                print_ra_identity(&match_result.identity);
+                match &match_result.ownership {
+                    RaOwnerState::HashUnavailable => {
+                        println!("A current saved hash is required to check the owner index.")
+                    }
+                    RaOwnerState::Unknown => {
+                        println!("The imported game index has no owner for this hash.")
+                    }
+                    RaOwnerState::MultipleGames => {
+                        println!("The imported game index links this hash to multiple games.")
+                    }
+                    RaOwnerState::Matched { game } => {
+                        println!(
+                            "The captured index links this hash to {} (RetroAchievements game {}).",
+                            game.title, game.game_id
+                        );
+                        println!(
+                            "Source capture from {} on {}.",
+                            game.source_url, game.captured_at
+                        );
+                    }
+                }
+            }
+            Ok(0)
+        }
         Command::IdentifyRaCopy { copy_id, system_id } => {
             let checked = library.identify_ra_copy(&copy_id, system_id).await?;
             if args.json {
@@ -811,7 +866,7 @@ fn print_ra_identity(identity: &RaIdentity) {
             println!("The hashing engine changed. Identify this copy again.")
         }
         RaIdentityState::UnsupportedSystem => println!("This system's hash is unavailable."),
-        RaIdentityState::Unknown => println!("No imported capture matches this hash."),
+        RaIdentityState::Unknown => println!("No imported public listing includes this hash."),
         RaIdentityState::MultipleListings => {
             println!("More than one imported RetroAchievements listing includes this hash.")
         }

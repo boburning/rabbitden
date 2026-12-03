@@ -66,13 +66,7 @@ impl Library {
 
         let system_id = i64::from(capture.system_id);
         let page_game_id = i64::from(capture.page_game_id);
-        let observed_at: Timestamp = capture
-            .captured_at
-            .parse()
-            .map_err(|_| invalid("Invalid capture time"))?;
-        if observed_at > Timestamp::now() {
-            return Err(invalid("Capture time is in the future"));
-        }
+        let observed_at = parse_capture_time(&capture.captured_at)?;
         let captured_at = format!("{observed_at:.9}");
         let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         let existing = sqlx::query!(
@@ -82,26 +76,18 @@ impl Library {
         )
         .fetch_optional(&mut *write)
         .await?;
-        let updated = match existing {
-            Some(row) if row.capture_sha256 == capture_sha256 => false,
-            existing => {
-                if let Some(row) = existing {
-                    let previous: Timestamp = row
-                        .captured_at
-                        .parse()
-                        .map_err(|_| Error::InvalidStoredValue("Invalid RA capture time".into()))?;
-                    if previous >= observed_at {
-                        return Err(invalid(
-                            "A different capture already exists at this time or later",
-                        ));
-                    }
-                }
-                capture
-                    .replace(&mut write, &captured_at, &capture_sha256)
-                    .await?;
-                true
-            }
-        };
+        let updated = capture_updates(
+            existing
+                .as_ref()
+                .map(|row| (row.captured_at.as_str(), row.capture_sha256.as_str())),
+            observed_at,
+            &capture_sha256,
+        )?;
+        if updated {
+            capture
+                .replace(&mut write, &captured_at, &capture_sha256)
+                .await?;
+        }
         write.commit().await?;
         Ok(RaCaptureImport {
             system_id: capture.system_id,
@@ -127,9 +113,7 @@ impl Capture {
                 "Use the default, unfiltered Supported Game Hashes URL",
             ));
         }
-        if self.title.trim().is_empty()
-            || self.title.len() > 512
-            || self.title.chars().any(char::is_control)
+        if !valid_game_title(&self.title)
             || self.hashes.len() != self.listed_hash_count
             || self.hashes.len() > 1024
         {
@@ -137,9 +121,7 @@ impl Capture {
         }
         let mut seen = HashSet::new();
         for hash in &mut self.hashes {
-            hash.md5.make_ascii_lowercase();
-            if hash.md5.len() != 32
-                || !hash.md5.bytes().all(|byte| byte.is_ascii_hexdigit())
+            if !normalize_ra_hash(&mut hash.md5)
                 || !seen.insert(hash.md5.as_str())
                 || hash.labels.len() > 32
                 || hash.labels.iter().any(|label| {
@@ -227,11 +209,50 @@ fn source_url(page_game_id: i64) -> String {
     format!("https://retroachievements.org/game/{page_game_id}/hashes")
 }
 
-fn invalid(reason: &'static str) -> Error {
+pub(super) fn valid_game_title(title: &str) -> bool {
+    !title.trim().is_empty() && title.len() <= 512 && !title.chars().any(char::is_control)
+}
+
+pub(super) fn normalize_ra_hash(hash: &mut str) -> bool {
+    hash.make_ascii_lowercase();
+    hash.len() == 32 && hash.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+pub(super) fn parse_capture_time(value: &str) -> Result<Timestamp> {
+    let captured: Timestamp = value.parse().map_err(|_| invalid("Invalid capture time"))?;
+    if captured > Timestamp::now() {
+        return Err(invalid("Capture time is in the future"));
+    }
+    Ok(captured)
+}
+
+pub(super) fn capture_updates(
+    existing: Option<(&str, &str)>,
+    captured: Timestamp,
+    digest: &str,
+) -> Result<bool> {
+    let Some((previous, previous_digest)) = existing else {
+        return Ok(true);
+    };
+    if previous_digest == digest {
+        return Ok(false);
+    }
+    let previous: Timestamp = previous
+        .parse()
+        .map_err(|_| Error::InvalidStoredValue("Invalid RA capture time".into()))?;
+    if previous >= captured {
+        return Err(invalid(
+            "A different capture already exists at this time or later",
+        ));
+    }
+    Ok(true)
+}
+
+pub(super) fn invalid(reason: &'static str) -> Error {
     Error::InvalidRaCapture(reason)
 }
 
-async fn read_capture(path: &Path) -> Result<Vec<u8>> {
+pub(super) async fn read_capture(path: &Path) -> Result<Vec<u8>> {
     let io = |source| Error::Io {
         path: path.into(),
         source,

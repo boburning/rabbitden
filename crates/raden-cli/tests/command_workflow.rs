@@ -2423,3 +2423,179 @@ fn rematches_saved_ra_observations_after_a_scoped_capture_refresh() {
     assert_eq!(stale["state"], "copy_changed");
     assert_eq!(stale["observation"], *saved);
 }
+
+#[test]
+fn rematches_game_index_ownership_without_reopening_the_copy() {
+    let temp = TempDir::new().unwrap();
+    let games = temp.path().join("games");
+    fs::create_dir(&games).unwrap();
+    let game_file = games.join("synthetic.nes");
+    let mut image = vec![0; 16 + 16_384];
+    image[..4].copy_from_slice(b"NES\x1a");
+    image[4] = 1;
+    fs::write(&game_file, &image).unwrap();
+    let invoke = |workspace, arguments: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_raden"))
+            .current_dir(temp.path())
+            .args(["--data-dir", workspace, "--json"])
+            .args(arguments)
+            .output()
+            .unwrap()
+    };
+    let run = |arguments: &[&str]| {
+        let output = invoke("workspace", arguments);
+        assert!(output.status.success(), "{output:?}");
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    run(&["scan", "games"]);
+    let inventory = run(&["library"]);
+    let copy_id = inventory["entries"][0]["id"].as_str().unwrap();
+    let lookup = ["ra-game-ownership", copy_id, "--system-id", "7"];
+    assert_eq!(run(&lookup)["ownership"]["state"], "hash_unavailable");
+    let checked = run(&["identify-ra-copy", copy_id, "--system-id", "7"]);
+    let observation = &checked["identity"]["observation"];
+    let hash = observation["raHash"].as_str().unwrap();
+    assert_eq!(run(&lookup)["ownership"]["state"], "unknown");
+
+    // Related-set hashes can appear on public listing pages with another game ID.
+    fs::write(
+        temp.path().join("listing.json"),
+        serde_json::to_vec(&serde_json::json!({
+            "formatVersion": 1,
+            "systemId": 7,
+            "pageGameId": 90,
+            "sourceUrl": "https://retroachievements.org/game/90/hashes",
+            "title": "Synthetic related listing",
+            "capturedAt": "2026-01-02T00:00:00Z",
+            "listedHashCount": 1,
+            "hashes": [{ "md5": hash, "labels": [] }]
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let offline = temp.path().join("offline");
+    fs::rename(&games, &offline).unwrap();
+    let import = ["import-ra-game-index", "index.json"];
+    let save = |value: &Value| {
+        fs::write(
+            temp.path().join("index.json"),
+            serde_json::to_vec(value).unwrap(),
+        )
+        .unwrap();
+    };
+    let game = |id, hashes: &[&str]| {
+        serde_json::json!({
+            "ID": id,
+            "Title": format!("Synthetic game {id}"),
+            "ConsoleID": 7,
+            "NumAchievements": 0,
+            "DateModified": "2026-01-01 12:00:00",
+            "ImageIcon": "/Images/020895.png",
+            "Hashes": hashes
+        })
+    };
+    let page = |captured_at, rows: Vec<Value>| {
+        serde_json::json!({
+            "formatVersion": 1, "systemId": 7, "offset": 0, "requestedCount": 2,
+            "receivedCount": rows.len(), "statusCode": 200,
+            "sourceUrl": "https://retroachievements.org/API/API_GetGameList.php?i=7&h=1&o=0&c=2",
+            "capturedAt": captured_at, "response": rows
+        })
+    };
+    let first = page("2026-01-02T00:00:00Z", vec![game(10, &[hash])]);
+    save(&first);
+    let receipt = run(&import);
+    assert_eq!(receipt["updatedGames"], 1);
+    assert_eq!(run(&import)["updatedGames"], 0);
+    let text = Command::new(env!("CARGO_BIN_EXE_raden"))
+        .current_dir(temp.path())
+        .args(["--data-dir", "workspace"])
+        .args(lookup)
+        .output()
+        .unwrap();
+    assert!(text.status.success());
+    let text = std::str::from_utf8(&text.stdout).unwrap();
+    assert!(text.contains("No imported public listing includes this hash."));
+    assert!(text.contains("The captured index links this hash to Synthetic game 10"));
+    run(&["import-ra-capture", "listing.json"]);
+    let owned = run(&lookup);
+    assert_eq!(owned["ownership"]["state"], "matched");
+    let owner = &owned["ownership"]["game"];
+    assert_eq!(owner["gameId"], 10);
+    assert_eq!(owner["publishedAchievements"], 0);
+    assert_eq!(owner["captureSha256"], receipt["captureSha256"]);
+    assert_eq!(owned["identity"]["listing"]["pageGameId"], 90);
+    assert_eq!(owned["identity"]["observation"], *observation);
+
+    let mut invalid = first.clone();
+    invalid["statusCode"] = 403.into();
+    save(&invalid);
+    assert_eq!(invoke("workspace", &import).status.code(), Some(1));
+    for field in ["DateModified", "ImageIcon"] {
+        let mut incomplete = game(10, &[hash]);
+        incomplete.as_object_mut().unwrap().remove(field);
+        save(&page("2026-01-03T00:00:00Z", vec![incomplete]));
+        assert_eq!(invoke("workspace", &import).status.code(), Some(1));
+        assert_eq!(run(&lookup), owned);
+    }
+    let mut metadata_unavailable = game(13, &[]);
+    metadata_unavailable["DateModified"] = Value::Null;
+    metadata_unavailable["ImageIcon"] = Value::Null;
+    let overlap = page(
+        "2026-01-02T00:00:00Z",
+        vec![game(10, &[hash]), metadata_unavailable],
+    );
+    save(&overlap);
+    assert_eq!(run(&import)["updatedGames"], 1);
+    assert_eq!(run(&lookup), owned);
+    for captured_at in ["2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z"] {
+        save(&page(captured_at, vec![game(12, &[hash]), game(10, &[])]));
+        assert_eq!(invoke("workspace", &import).status.code(), Some(1));
+        assert_eq!(
+            run(&lookup),
+            owned,
+            "an overlapping page with stale or conflicting data must roll back as a unit"
+        );
+    }
+
+    let mut alternate_owner = game(11, &[hash]);
+    alternate_owner["ID"] = "11".into();
+    alternate_owner["ConsoleID"] = "7".into();
+    save(&page("2026-01-03T00:00:00Z", vec![alternate_owner]));
+    run(&import);
+    assert_eq!(run(&lookup)["ownership"]["state"], "multiple_games");
+    save(&page("2026-01-04T00:00:00Z", vec![game(11, &[])]));
+    run(&import);
+    assert_eq!(
+        run(&lookup),
+        owned,
+        "a capture for another game must preserve the owner"
+    );
+    assert_eq!(run(&["library"]), inventory);
+
+    run(&["backup-workspace", "owner-backup.sqlite3"]);
+    fs::create_dir(temp.path().join("restore")).unwrap();
+    let preview = run(&["preview-restore", "owner-backup.sqlite3", "restore"]);
+    let fingerprint = preview["fingerprint"].as_str().unwrap();
+    run(&[
+        "restore-workspace",
+        "owner-backup.sqlite3",
+        "restore",
+        "--fingerprint",
+        fingerprint,
+    ]);
+    let restored = invoke("restore", &lookup);
+    assert!(restored.status.success(), "{restored:?}");
+    assert_eq!(
+        serde_json::from_slice::<Value>(&restored.stdout).unwrap(),
+        owned
+    );
+
+    save(&page("2026-01-04T00:00:00Z", vec![game(10, &[])]));
+    run(&import);
+    let withdrawn = run(&lookup);
+    assert_eq!(withdrawn["ownership"]["state"], "unknown");
+    assert_eq!(withdrawn["identity"], owned["identity"]);
+    fs::rename(&offline, &games).unwrap();
+    assert_eq!(fs::read(game_file).unwrap(), image);
+}
