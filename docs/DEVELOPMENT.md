@@ -154,6 +154,12 @@ The test opens the real debug application with an isolated display, home, and XD
 
 The dependency-policy and Chromium-story additions passed the earlier two-job workflow in [run 46955855385](https://github.com/boburning/rabbitden/actions/runs/46955855385) at `d0f89be9a24a98cfc07442753fd968f4f41a7900`, including all five stories and eight application-contract tests. [PR #41](https://github.com/boburning/rabbitden/pull/41) merged the identical source tree. This is historical evidence for that workflow; it does not certify later selection, cache or native changes. [Implementation status](IMPLEMENTATION-STATUS.md) and the implementing PR record each later hosted result against its own commit.
 
+### Android retained-storage feasibility
+
+The [Android storage smoke workflow](../.github/workflows/android-storage-smoke.yml) boots the official API 35 x86-64 image with 16 KB pages on a standard Ubuntu runner. It builds a disposable Kotlin APK from [the smoke source](../tooling/android-storage-smoke/StorageSmokeActivity.kt) with the SDK tools and a throwaway signing key. [Issue #20](https://github.com/boburning/rabbitden/issues/20) records the observed device results.
+
+The smoke exercises the system tree picker, keyboard cancellation, touch selection, retained read access through process restart, and loss of access after release. It uses one synthetic text file, read-only provider access, and a private test app identity. RAbbitDen's Rust identification, native-library page alignment, background work, external emulator handoff, and physical input still require their own qualification.
+
 ### Feedback, cost, and retries
 
 Initial feedback goals are **under two minutes for inert documentation** and **under five minutes for ordinary portable checks with reusable tools available**. These are engineering targets, not new failing checks or claims about observed performance. Track cold provisioning and native platform work separately. Use GitHub's existing job/step timings to distinguish queue delay, setup, compilation and tests; also inspect canceled attempts and summed runner time. A slow stage needs a concrete diagnosis before adding sharding, a new cache layer or more infrastructure. Keep useful checks intact while correcting their inputs or implementation.

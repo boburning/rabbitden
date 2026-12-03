@@ -1,0 +1,48 @@
+name: Android storage smoke
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/android-storage-smoke.yml
+      - tooling/android-storage-smoke/**
+
+permissions:
+  contents: read
+
+jobs:
+  retained-tree:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Boot an API 35 emulator with 16 KB pages
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo chmod a+rw /dev/kvm # Disposable hosted runner
+          image='system-images;android-35;google_apis_ps16k;x86_64'
+          sdkmanager --install emulator "$image"
+          printf 'no\n' | avdmanager create avd --name rabbitden-storage --package "$image"
+          "$ANDROID_HOME/emulator/emulator" -avd rabbitden-storage -no-window -no-audio \
+            -no-snapshot -gpu swiftshader_indirect -accel on > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          trap 'tail -80 "$RUNNER_TEMP/emulator.log"' ERR
+          timeout 120 adb wait-for-device
+          for attempt in {1..90}; do
+            if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then
+              test "$(adb shell getconf PAGE_SIZE | tr -d '\r')" = 16384
+              adb shell wm dismiss-keyguard
+              exit 0
+            fi
+            sleep 2
+          done
+          tail -80 "$RUNNER_TEMP/emulator.log"
+          exit 1
+      - name: Verify real Android picker, retained access, and process restart
+        run: bash tooling/android-storage-smoke/run.sh
+      - name: Stop the emulator
+        if: always()
+        run: adb emu kill || true
