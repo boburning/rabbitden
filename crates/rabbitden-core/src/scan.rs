@@ -397,7 +397,7 @@ mod tests {
     use super::*;
     use crate::{
         ErrorCode, Library, ScanIssue, ScanIssueCode, ScanIssuePageRequest, inventory,
-        store::MIGRATIONS,
+        schema::MIGRATIONS,
     };
     use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
 
