@@ -146,7 +146,9 @@ Open the recovered inventory with `raden --data-dir <same-directory> library`. R
 
 ### Opening a workspace during an upgrade
 
-RADen and the desktop read the existing SQLite schema before they open the database for writes. Both use the shared core. The core can upgrade a database with a complete sequence of known migrations. It rejects unknown versions, missing or altered migration records, and unexpected tables or indexes. On refusal, it leaves the database and its journal mode intact. SQLite can still create bookkeeping files beside a workspace that already uses a write-ahead log (WAL).
+RADen and the desktop read the existing SQLite schema before they open the database for migrations. Both use the shared core. The core can upgrade a database with a complete sequence of known migrations. It rejects unknown versions, missing or altered migration records, and unexpected tables or indexes. On refusal, it keeps the committed database and its journal mode. SQLite can create bookkeeping files beside a workspace that already uses a write-ahead log (WAL).
+
+If SQLite reports that an interrupted transaction blocks read-only access, the core lets SQLite restore the last committed state first. SQLite can rewrite pages and remove the rollback journal during recovery. The core reads the recovered schema again before it starts migrations or changes journal mode. [SQLite rollback journals](https://www.sqlite.org/lockingv3.html#the_rollback_journal)
 
 Before an upgrade, the core runs SQLite's quick check for data damage. SQLx commits each migration with its record of completion. If a process stops during a migration, SQLite rolls back that migration. A later open can resume from the last committed migration. Ordinary opens read the schema and migration records. They do not run the quick check across all inventory rows. General repair, channel transfer, and release upgrade checks remain in [#10](https://github.com/boburning/rabbitden/issues/10) and [#39](https://github.com/boburning/rabbitden/issues/39).
 

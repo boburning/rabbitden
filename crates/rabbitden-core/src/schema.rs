@@ -7,19 +7,22 @@ use std::{fs, path::Path, time::Duration};
 
 pub(crate) static MIGRATIONS: sqlx::migrate::Migrator = sqlx::migrate!();
 pub(crate) const BACKUP_APPLICATION_ID: i32 = i32::from_be_bytes(*b"RABK");
+const SQLITE_READONLY_ROLLBACK: &str = "776";
 
 type SchemaObject = (String, String, String, String);
 
 pub(crate) async fn open_read_only(path: &Path) -> Result<SqlitePool> {
-    let options = SqliteConnectOptions::new()
-        .filename(path)
-        .read_only(true)
-        .pragma("trusted_schema", "OFF")
-        .busy_timeout(Duration::from_secs(30));
     Ok(SqlitePoolOptions::new()
         .max_connections(1)
-        .connect_with(options)
+        .connect_with(inspection_options(path).read_only(true))
         .await?)
+}
+
+fn inspection_options(path: &Path) -> SqliteConnectOptions {
+    SqliteConnectOptions::new()
+        .filename(path)
+        .pragma("trusted_schema", "OFF")
+        .busy_timeout(Duration::from_secs(30))
 }
 
 /// The caller holds the schema lock through preflight and migration.
@@ -37,6 +40,25 @@ pub(crate) async fn preflight(path: &Path) -> Result<()> {
         return Ok(());
     }
 
+    match inspect_read_only(path).await {
+        Err(Error::Database(sqlx::Error::Database(error)))
+            if error.code().as_deref() == Some(SQLITE_READONLY_ROLLBACK) =>
+        {
+            // SQLite cannot show the last committed state until it rolls back
+            // the interrupted transaction. Read the schema with the existing
+            // journal mode to let SQLite recover it before validating again.
+            let mut recovery = SqliteConnection::connect_with(&inspection_options(path)).await?;
+            sqlx::query("SELECT count(*) FROM sqlite_schema")
+                .execute(&mut recovery)
+                .await?;
+            recovery.close().await?;
+            inspect_read_only(path).await
+        }
+        result => result,
+    }
+}
+
+async fn inspect_read_only(path: &Path) -> Result<()> {
     // Read the committed WAL as well as the main database and use one snapshot.
     let readonly = open_read_only(path).await?;
     let result = inspect_workspace(&readonly, path).await;
@@ -279,5 +301,62 @@ mod tests {
         assert!(error.to_string().contains("unknown to this build"));
         assert_eq!(fs::read(&path).unwrap(), original);
         writer.close().await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn startup_recovers_a_hot_rollback_journal_before_changing_mode() {
+        use crate::paths::with_suffix;
+
+        let temp = tempfile::tempdir().unwrap();
+        let original = temp.path().join("original.sqlite3");
+        let interrupted = temp.path().join("interrupted.sqlite3");
+        let mut writer = SqliteConnection::connect_with(
+            &SqliteConnectOptions::new()
+                .filename(&original)
+                .create_if_missing(true)
+                .journal_mode(SqliteJournalMode::Delete)
+                .pragma("cache_size", "4"),
+        )
+        .await
+        .unwrap();
+        MIGRATIONS.run(&mut writer).await.unwrap();
+        sqlx::query(
+            "INSERT INTO library_roots (id, path, added_at) VALUES ('kept', 'original', '2026-12-02T12:00:00Z')",
+        )
+        .execute(&mut writer)
+        .await
+        .unwrap();
+
+        let mut uncommitted = writer.begin().await.unwrap();
+        sqlx::query(
+            "WITH RECURSIVE fixtures(n) AS (VALUES(1) UNION ALL SELECT n + 1 FROM fixtures WHERE n < 32)
+             INSERT INTO library_roots (id, path, added_at)
+             SELECT 'uncommitted-' || n, printf('%04096d', n), '2026-12-02T12:00:00Z' FROM fixtures",
+        )
+        .execute(&mut *uncommitted)
+        .await
+        .unwrap();
+        // The tiny page cache forces writes to spill. Capture the database
+        // and journal together while the writer is stopped between statements.
+        fs::copy(&original, &interrupted).unwrap();
+        fs::copy(
+            with_suffix(&original, "-journal"),
+            with_suffix(&interrupted, "-journal"),
+        )
+        .unwrap();
+        uncommitted.rollback().await.unwrap();
+        writer.close().await.unwrap();
+
+        let Err(Error::Database(sqlx::Error::Database(error))) =
+            inspect_read_only(&interrupted).await
+        else {
+            panic!("The copied database must require SQLite rollback");
+        };
+        assert_eq!(error.code().as_deref(), Some(SQLITE_READONLY_ROLLBACK));
+        let workspace = Library::open(&interrupted).await.unwrap();
+        let snapshot = workspace.snapshot().await.unwrap();
+        assert_eq!(snapshot.roots.len(), 1);
+        assert_eq!(snapshot.roots[0].id, "kept");
+        assert!(!with_suffix(&interrupted, "-journal").exists());
     }
 }
