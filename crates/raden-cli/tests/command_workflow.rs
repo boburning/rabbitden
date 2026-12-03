@@ -126,7 +126,6 @@ fn a_default_preview_workspace_keeps_stable_and_bootstrap_inventories_untouched(
     let stable_db = std::path::Path::new(stable_doctor["databasePath"].as_str().unwrap());
     let preview_doctor = run(&["--channel", "preview", "doctor"]);
     let preview_data = std::path::Path::new(preview_doctor["dataDirectory"].as_str().unwrap());
-    let preview_db = preview_data.join("library.sqlite3");
     let scan_preview = [
         "--channel",
         "preview",
@@ -145,9 +144,16 @@ fn a_default_preview_workspace_keeps_stable_and_bootstrap_inventories_untouched(
     reject_preview();
     fs::remove_file(preview_data).unwrap();
     fs::create_dir(preview_data).unwrap();
-    fs::hard_link(&bootstrap.join("library.sqlite3"), &preview_db).unwrap();
-    reject_preview();
-    fs::remove_file(&preview_db).unwrap();
+    for name in [
+        "library.sqlite3",
+        "library.sqlite3-wal",
+        "library.sqlite3-shm",
+    ] {
+        let preview_file = preview_data.join(name);
+        fs::hard_link(bootstrap.join("library.sqlite3"), &preview_file).unwrap();
+        reject_preview();
+        fs::remove_file(preview_file).unwrap();
+    }
     assert_eq!(fs::read(stable_db).unwrap(), stable_bytes);
     assert_eq!(
         run(&["--channel", "preview", "library"])["entries"],

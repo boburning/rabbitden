@@ -66,32 +66,45 @@ impl Channel {
         for directory in [&paths.data, &paths.config, &paths.cache] {
             reject_link(directory)?;
         }
-        for suffix in ["", "-wal", "-shm", "-journal"] {
-            reject_link(&paths.data.join(format!("{DATABASE}{suffix}")))?;
-        }
-        if database.is_file() {
-            let other = match self {
-                Self::Stable => Self::Preview,
-                Self::Preview => Self::Stable,
-            };
-            let base = BaseDirs::new().ok_or(Error::DataDirectoryUnavailable)?;
-            let other_db = base
-                .data_local_dir()
+        let other = match self {
+            Self::Stable => Self::Preview,
+            Self::Preview => Self::Stable,
+        };
+        let base = BaseDirs::new().ok_or(Error::DataDirectoryUnavailable)?;
+        let protected = [
+            base.data_local_dir()
                 .join(other.application_id())
-                .join("data")
-                .join(DATABASE);
-            let bootstrap_db = base.data_local_dir().join("rabbitden").join(DATABASE);
-            for protected in [other_db, bootstrap_db] {
-                if protected.is_file()
-                    && same_file::is_same_file(&database, &protected)
-                        .map_err(|source| path_error(&database, source))?
-                {
-                    return Err(link_error(&database));
-                }
-            }
+                .join("data"),
+            base.data_local_dir().join("rabbitden"),
+        ];
+        for file in sqlite_files(&paths.data) {
+            reject_link(&file)?;
+            reject_shared_file(&file, &protected)?;
         }
         Ok(database)
     }
+}
+
+fn sqlite_files(data: &Path) -> impl Iterator<Item = PathBuf> {
+    ["", "-wal", "-shm", "-journal"]
+        .into_iter()
+        .map(|suffix| data.join(format!("{DATABASE}{suffix}")))
+}
+
+fn reject_shared_file(file: &Path, protected: &[PathBuf]) -> Result<()> {
+    if !file.is_file() {
+        return Ok(());
+    }
+    for other in protected
+        .iter()
+        .flat_map(|directory| sqlite_files(directory))
+        .filter(|path| path.is_file())
+    {
+        if same_file::is_same_file(file, other).map_err(|source| path_error(file, source))? {
+            return Err(link_error(file));
+        }
+    }
+    Ok(())
 }
 
 #[derive(Debug)]
