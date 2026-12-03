@@ -1,10 +1,14 @@
-use crate::ScanIssue;
+use crate::{
+    ScanIssue,
+    paths::{open_no_follow, workspace_files},
+};
 use same_file::Handle;
 use sha2::{Digest, Sha256};
 use std::{
-    fs::{self, File, OpenOptions},
+    fs,
     io::{self, Read},
-    path::{Path, PathBuf},
+    path::Path,
+    sync::atomic::{AtomicBool, AtomicI64, Ordering::Relaxed},
 };
 use walkdir::WalkDir;
 
@@ -27,6 +31,29 @@ pub(crate) struct ScanCollection {
     pub symlinks_skipped: u64,
 }
 
+#[derive(Default)]
+pub(crate) struct ScanProgress {
+    cancelled: AtomicBool,
+    files_examined: AtomicI64,
+}
+
+impl ScanProgress {
+    pub(crate) fn cancel(&self) {
+        self.cancelled.store(true, Relaxed);
+    }
+
+    pub(crate) fn examined(&self) -> i64 {
+        self.files_examined.load(Relaxed)
+    }
+
+    fn check(&self) -> io::Result<()> {
+        if self.cancelled.load(Relaxed) {
+            return Err(io::Error::new(io::ErrorKind::Interrupted, "Scan cancelled"));
+        }
+        Ok(())
+    }
+}
+
 pub(crate) fn open_root_directory(path: &Path) -> io::Result<Handle> {
     let file = open_no_follow(path)?;
     if !file.metadata()?.is_dir() {
@@ -39,9 +66,10 @@ pub(crate) fn collect(
     root: &Path,
     database: &Path,
     selected_root: Option<&Handle>,
+    progress: &ScanProgress,
 ) -> io::Result<ScanCollection> {
     verify_root(root, selected_root)?;
-    let collected = collect_entries(root, database);
+    let collected = collect_entries(root, database, progress)?;
     verify_root(root, selected_root)?;
     Ok(collected)
 }
@@ -56,14 +84,19 @@ pub(crate) fn verify_root(path: &Path, selected_root: Option<&Handle>) -> io::Re
     Ok(())
 }
 
-fn collect_entries(root: &Path, database: &Path) -> ScanCollection {
+fn collect_entries(
+    root: &Path,
+    database: &Path,
+    progress: &ScanProgress,
+) -> io::Result<ScanCollection> {
     let mut result = ScanCollection::default();
-    let excluded = database_files(database);
+    let excluded = workspace_files(database);
     for entry in WalkDir::new(root)
         .follow_links(false)
         .follow_root_links(false)
         .sort_by_file_name()
     {
+        progress.check()?;
         let entry = match entry {
             Ok(entry) => entry,
             Err(error) => {
@@ -90,7 +123,10 @@ fn collect_entries(root: &Path, database: &Path) -> ScanCollection {
         if !entry.file_type().is_file() || excluded.iter().any(|p| p == entry.path()) {
             continue;
         }
-        match scan_file(root, entry.path()) {
+        let file = scan_file(root, entry.path(), progress);
+        progress.check()?;
+        progress.files_examined.fetch_add(1, Relaxed);
+        match file {
             Ok(file) => result.files.push(file),
             Err((code, error)) => result.issues.push(ScanIssue {
                 path: entry.path().to_string_lossy().into_owned(),
@@ -99,21 +135,14 @@ fn collect_entries(root: &Path, database: &Path) -> ScanCollection {
             }),
         }
     }
-    result
+    Ok(result)
 }
 
-fn database_files(path: &Path) -> Vec<PathBuf> {
-    ["", "-wal", "-shm", "-journal"]
-        .into_iter()
-        .map(|suffix| {
-            let mut name = path.as_os_str().to_os_string();
-            name.push(suffix);
-            PathBuf::from(name)
-        })
-        .collect()
-}
-
-fn scan_file(root: &Path, path: &Path) -> Result<ScannedFile, (&'static str, io::Error)> {
+fn scan_file(
+    root: &Path,
+    path: &Path,
+    progress: &ScanProgress,
+) -> Result<ScannedFile, (&'static str, io::Error)> {
     let invalid_path = || {
         (
             "unsupported_path",
@@ -173,6 +202,9 @@ fn scan_file(root: &Path, path: &Path) -> Result<ScannedFile, (&'static str, io:
     let mut buffer = [0_u8; 64 * 1024];
     let mut read_bytes = 0_u64;
     loop {
+        progress
+            .check()
+            .map_err(|error| ("scan_cancelled", error))?;
         let count = file
             .as_file_mut()
             .read(&mut buffer)
@@ -232,33 +264,6 @@ fn verify_unchanged(
     Ok(())
 }
 
-fn open_no_follow(path: &Path) -> io::Result<File> {
-    let mut options = OpenOptions::new();
-    options.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::OpenOptionsExt;
-        // Open directories too, and obtain the link itself for reparse points.
-        const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
-        const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
-        options.custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT);
-    }
-    let file = options.open(path)?;
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        if file.metadata()?.file_attributes() & 0x0000_0400 != 0 {
-            return Err(io::Error::other("Reparse points are not followed"));
-        }
-    }
-    Ok(file)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -270,14 +275,15 @@ mod tests {
         fs::create_dir(&root).unwrap();
         let selected = open_root_directory(&root).unwrap();
         let database = temp.path().join("library.sqlite3");
-        assert!(collect(&root, &database, Some(&selected)).is_ok());
+        let progress = ScanProgress::default();
+        assert!(collect(&root, &database, Some(&selected), &progress).is_ok());
         fs::rename(&root, temp.path().join("original")).unwrap();
         fs::create_dir(&root).unwrap();
-        assert!(collect(&root, &database, Some(&selected)).is_err());
+        assert!(collect(&root, &database, Some(&selected), &progress).is_err());
         fs::remove_dir(&root).unwrap();
         fs::write(&root, b"not a directory").unwrap();
-        assert!(collect(&root, &database, Some(&selected)).is_err());
-        let normal_scan = collect(&root, &database, None).unwrap();
+        assert!(collect(&root, &database, Some(&selected), &progress).is_err());
+        let normal_scan = collect(&root, &database, None, &progress).unwrap();
         assert!(normal_scan.files.is_empty());
         assert_eq!(normal_scan.issues[0].code, "root_not_directory");
     }
@@ -309,7 +315,7 @@ mod tests {
         let retained = temp.path().join("original.bin");
         fs::rename(&path, &retained).unwrap();
         fs::write(&path, b"xyz").unwrap();
-        File::options()
+        fs::File::options()
             .write(true)
             .open(&path)
             .unwrap()

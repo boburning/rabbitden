@@ -1,27 +1,35 @@
 use crate::{
     Availability, Compatibility, Error, LibraryEntry, LibraryRoot, LibrarySnapshot, Result,
-    ScanReport, scanner,
+    ScanJob, ScanJobState, ScanReport, jobs,
+    paths::{claim_schema, try_claim_scan},
+    scanner::{self, ScanCollection, ScanProgress},
 };
-use jiff::Timestamp;
+use same_file::Handle;
 use sqlx::{
     SqliteConnection, SqlitePool,
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions},
 };
 use std::{
     collections::HashMap,
-    fs,
+    fs, io,
     path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
 };
-use tokio::sync::Mutex;
 
-/// One local inventory. Clone it to share a pool and a scan lock across adapters.
+/// One local inventory. Clones share a database pool.
 #[derive(Clone)]
 pub struct Library {
     pool: SqlitePool,
     database_path: PathBuf,
-    scan_lock: Arc<Mutex<()>>,
+}
+
+struct ScanRun {
+    id: String,
+    root_path: String,
+    root_to_rebind: Option<String>,
+    started_at: String,
+    selected_root: Option<Handle>,
 }
 
 impl Library {
@@ -31,15 +39,10 @@ impl Library {
             path: requested.into(),
             source,
         })?;
-        if let Some(parent) = absolute.parent() {
-            fs::create_dir_all(parent).map_err(|source| Error::Io {
-                path: parent.into(),
-                source,
-            })?;
-        }
+        let database_path = resolve_database_path(&absolute)?;
+        let _schema_lock = claim_schema(&database_path).await?;
         let options = SqliteConnectOptions::new()
-            .filename(&absolute)
-            .create_if_missing(true)
+            .filename(&database_path)
             .foreign_keys(true)
             .journal_mode(SqliteJournalMode::Wal)
             .busy_timeout(Duration::from_secs(30));
@@ -48,14 +51,9 @@ impl Library {
             .connect_with(options)
             .await?;
         sqlx::migrate!().run(&pool).await?;
-        let database_path = fs::canonicalize(&absolute).map_err(|source| Error::Io {
-            path: absolute,
-            source,
-        })?;
         Ok(Self {
             pool,
             database_path,
-            scan_lock: Arc::new(Mutex::new(())),
         })
     }
 
@@ -118,7 +116,7 @@ impl Library {
     /// Inventory a directory without modifying its files. Every present file is
     /// rehashed. Unchanged counts compare content digests, not size/mtime hints.
     pub async fn scan(&self, root: impl AsRef<Path>) -> Result<ScanReport> {
-        self.scan_location(root.as_ref(), None).await
+        self.schedule_scan(root.as_ref().into(), None, None).await
     }
 
     /// Rebind a selected logical root to a folder and publish its complete scan.
@@ -127,20 +125,88 @@ impl Library {
         root_id: &str,
         replacement: impl AsRef<Path>,
     ) -> Result<ScanReport> {
-        self.scan_location(replacement.as_ref(), Some(root_id))
+        self.schedule_scan(replacement.as_ref().into(), Some(root_id.into()), None)
             .await
+    }
+
+    /// Read the 50 most recent scan attempts, recovering an abandoned attempt first.
+    pub async fn scan_jobs(&self) -> Result<Vec<ScanJob>> {
+        let recent = jobs::recent(&self.pool).await?;
+        if recent
+            .first()
+            .is_some_and(|job| job.state == ScanJobState::Running)
+            && self.recover_abandoned_scan().await?
+        {
+            return jobs::recent(&self.pool).await;
+        }
+        Ok(recent)
+    }
+
+    /// Request cancellation, or return the outcome if the scan has already ended.
+    pub async fn cancel_scan(&self, id: &str) -> Result<ScanJob> {
+        jobs::request_cancel(&self.pool, id).await?;
+        let job = jobs::find(&self.pool, id).await?;
+        if job.state == ScanJobState::Running && self.recover_abandoned_scan().await? {
+            return jobs::find(&self.pool, id).await;
+        }
+        Ok(job)
+    }
+
+    /// Create a new attempt for an ended scan that did not publish inventory.
+    pub async fn retry_scan(&self, id: &str) -> Result<ScanReport> {
+        let job = jobs::find(&self.pool, id).await?;
+        let job = if job.state == ScanJobState::Running && self.recover_abandoned_scan().await? {
+            jobs::find(&self.pool, id).await?
+        } else {
+            job
+        };
+        if !jobs::can_retry(job.state) {
+            return Err(Error::ScanJobNotRetryable(id.into()));
+        }
+        self.schedule_scan(job.root_path.into(), job.rebind_root_id, Some(job.id))
+            .await
+    }
+
+    async fn recover_abandoned_scan(&self) -> Result<bool> {
+        let Some(_lock) = try_claim_scan(&self.database_path)? else {
+            return Ok(false);
+        };
+        jobs::recover(&self.pool).await?;
+        Ok(true)
+    }
+
+    async fn schedule_scan(
+        &self,
+        requested: PathBuf,
+        root_to_rebind: Option<String>,
+        retry_of: Option<String>,
+    ) -> Result<ScanReport> {
+        let library = self.clone();
+        // The scheduler keeps ownership if a native caller stops waiting for its response.
+        tokio::spawn(async move {
+            library
+                .scan_location(requested, root_to_rebind, retry_of)
+                .await
+        })
+        .await?
     }
 
     async fn scan_location(
         &self,
-        requested: &Path,
-        root_to_rebind: Option<&str>,
+        requested: PathBuf,
+        root_to_rebind: Option<String>,
+        retry_of: Option<String>,
     ) -> Result<ScanReport> {
-        let _guard = self.scan_lock.lock().await;
-        let root = fs::canonicalize(requested).map_err(|source| Error::Io {
-            path: requested.into(),
+        let root = fs::canonicalize(&requested).map_err(|source| Error::Io {
+            path: requested.clone(),
             source,
         })?;
+        if retry_of.is_some() && root != requested {
+            return Err(Error::Io {
+                path: requested,
+                source: std::io::Error::other("The saved scan path now points to another location"),
+            });
+        }
         if !root.is_dir() {
             return Err(Error::InvalidRoot(root));
         }
@@ -149,42 +215,122 @@ impl Library {
             .ok_or_else(|| Error::UnsupportedPath(root.clone()))?
             .to_owned();
         let selected_root = root_to_rebind
+            .as_ref()
             .map(|_| scanner::open_root_directory(&root))
             .transpose()
             .map_err(|error| Error::RebindIncomplete {
                 path: root.clone(),
                 issue: error.to_string(),
             })?;
-        let started_at = now();
+        let _lock = try_claim_scan(&self.database_path)?.ok_or(Error::ScanInProgress)?;
+        jobs::recover(&self.pool).await?;
+        let started_at = jobs::now();
+        let id = jobs::start(
+            &self.pool,
+            &root_path,
+            root_to_rebind.as_deref(),
+            retry_of.as_deref(),
+            &started_at,
+        )
+        .await?;
+        let run = Arc::new(ScanRun {
+            id,
+            root_path,
+            root_to_rebind,
+            started_at,
+            selected_root,
+        });
+        let progress = Arc::new(ScanProgress::default());
+        let result = self.collect(&run, &progress).await;
+        let result = match result {
+            Ok(collected) => self.publish(&run, collected, progress.examined()).await,
+            Err(error) => Err(error),
+        };
+        if let Err(error) = &result
+            && jobs::fail(&self.pool, &run.id, progress.examined(), error).await?
+        {
+            return Err(Error::ScanCancelled(run.id.clone()));
+        }
+        result
+    }
 
-        // Acquire SQLite's writer lock before reading the filesystem. This also
-        // serializes scans started by a second CLI/native process using this DB.
-        // WAL keeps other readers on the last committed snapshot during scanning.
+    async fn collect(
+        &self,
+        run: &Arc<ScanRun>,
+        progress: &Arc<ScanProgress>,
+    ) -> Result<ScanCollection> {
+        let database = self.database_path.clone();
+        let input = Arc::clone(run);
+        let scanner_progress = Arc::clone(progress);
+        let mut worker = tokio::task::spawn_blocking(move || {
+            scanner::collect(
+                Path::new(&input.root_path),
+                &database,
+                input.selected_root.as_ref(),
+                &scanner_progress,
+            )
+        });
+        loop {
+            match tokio::time::timeout(Duration::from_millis(250), &mut worker).await {
+                Ok(collected) => {
+                    return collected?.map_err(|error| Error::RebindIncomplete {
+                        path: PathBuf::from(&run.root_path),
+                        issue: error.to_string(),
+                    });
+                }
+                Err(_) => {
+                    let requested =
+                        jobs::checkpoint(&self.pool, &run.id, progress.examined()).await;
+                    if matches!(requested, Ok(false)) {
+                        continue;
+                    }
+                    progress.cancel();
+                    let _ = worker.await;
+                    requested?;
+                    return Err(Error::ScanCancelled(run.id.clone()));
+                }
+            }
+        }
+    }
+
+    async fn publish(
+        &self,
+        run: &ScanRun,
+        collected: ScanCollection,
+        examined: i64,
+    ) -> Result<ScanReport> {
+        if let (Some(_), Some(issue)) = (&run.root_to_rebind, collected.issues.first()) {
+            return Err(Error::RebindIncomplete {
+                path: PathBuf::from(&run.root_path),
+                issue: format!("{} ({})", issue.path, issue.message),
+            });
+        }
         let mut transaction = self.pool.begin().await?;
-        let root_id = match root_to_rebind {
-            Some(root_id) => bind_existing_root(&mut transaction, root_id, &root_path).await?,
+        jobs::begin_publication(&mut transaction, &run.id, examined).await?;
+        let root_id = match &run.root_to_rebind {
+            Some(root_id) => bind_existing_root(&mut transaction, root_id, &run.root_path).await?,
             None => {
                 sqlx::query_scalar!(
                     r#"INSERT INTO library_roots (id, path, added_at)
                    VALUES (lower(hex(randomblob(16))), ?, ?)
                    ON CONFLICT(path) DO UPDATE SET path = excluded.path
                    RETURNING id AS "id!: String""#,
-                    root_path,
-                    started_at,
+                    run.root_path,
+                    run.started_at,
                 )
                 .fetch_one(&mut *transaction)
                 .await?
             }
         };
-        let scan_id = sqlx::query!(
+        let history_id = sqlx::query!(
             "INSERT INTO scan_history (root_id, completed_at, report_json) VALUES (?, ?, '{}')",
             root_id,
-            started_at,
+            run.started_at,
         )
         .execute(&mut *transaction)
         .await?
-        .last_insert_rowid()
-        .to_string();
+        .last_insert_rowid();
+        let scan_id = history_id.to_string();
         let rows = sqlx::query!(
             "SELECT relative_path, sha256, availability FROM library_entries WHERE root_id = ?",
             root_id,
@@ -195,27 +341,11 @@ impl Library {
         for row in rows {
             previous.insert(row.relative_path, (row.sha256, row.availability));
         }
-        let database = self.database_path.clone();
-        let (collected, selected_root) = tokio::task::spawn_blocking(move || {
-            let collected = scanner::collect(&root, &database, selected_root.as_ref())?;
-            Ok::<_, std::io::Error>((collected, selected_root))
-        })
-        .await?
-        .map_err(|error| Error::RebindIncomplete {
-            path: PathBuf::from(&root_path),
-            issue: error.to_string(),
-        })?;
-        if let (Some(_), Some(issue)) = (root_to_rebind, collected.issues.first()) {
-            return Err(Error::RebindIncomplete {
-                path: PathBuf::from(&root_path),
-                issue: format!("{} ({})", issue.path, issue.message),
-            });
-        }
-        let completed_at = now();
+        let completed_at = jobs::now();
         let mut report = ScanReport {
             root_id: root_id.clone(),
-            root_path,
-            started_at,
+            root_path: run.root_path.clone(),
+            started_at: run.started_at.clone(),
             completed_at: completed_at.clone(),
             files_scanned: collected.files.len() as u64,
             files_added: 0,
@@ -266,7 +396,7 @@ impl Library {
             .await?
             .rows_affected();
         }
-        if root_to_rebind.is_some() {
+        if run.root_to_rebind.is_some() {
             let separator = std::path::MAIN_SEPARATOR;
             let mut prefix = report.root_path.clone();
             if !prefix.ends_with(separator) {
@@ -292,11 +422,12 @@ impl Library {
             "UPDATE scan_history SET completed_at = ?, report_json = ? WHERE id = ?",
             completed_at,
             report_json,
-            scan_id,
+            history_id,
         )
         .execute(&mut *transaction)
         .await?;
-        scanner::verify_root(Path::new(&report.root_path), selected_root.as_ref()).map_err(
+        jobs::complete(&mut transaction, &run.id, history_id, &completed_at).await?;
+        scanner::verify_root(Path::new(&report.root_path), run.selected_root.as_ref()).map_err(
             |error| Error::RebindIncomplete {
                 path: PathBuf::from(&report.root_path),
                 issue: error.to_string(),
@@ -337,6 +468,106 @@ async fn bind_existing_root(
     }
 }
 
-fn now() -> String {
-    format!("{:.9}", Timestamp::now())
+fn resolve_database_path(path: &Path) -> Result<PathBuf> {
+    let io_error = |source| Error::Io {
+        path: path.into(),
+        source,
+    };
+    match fs::canonicalize(path) {
+        Ok(database) => return Ok(database),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => (),
+        Err(error) => return Err(io_error(error)),
+    }
+    let (Some(parent), Some(file)) = (path.parent(), path.file_name()) else {
+        return Err(io_error(io::Error::other(
+            "A database file path is required",
+        )));
+    };
+    fs::create_dir_all(parent).map_err(io_error)?;
+    let candidate = fs::canonicalize(parent).map_err(io_error)?.join(file);
+    // Create only at this concrete path. Letting SQLite create a missing target
+    // through a dangling link could put its data and coordination locks apart.
+    match fs::File::create_new(&candidate) {
+        Ok(_) => (),
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => (),
+        Err(error) => return Err(io_error(error)),
+    }
+    fs::canonicalize(candidate).map_err(io_error)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ErrorCode;
+
+    #[tokio::test]
+    async fn cancellation_and_restart_preserve_the_last_inventory_until_retry() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("library.sqlite3");
+        let library = Library::open(&path).await.unwrap();
+        let reader = Library::open(&path).await.unwrap();
+        let root = temp.path().join("files");
+        fs::create_dir(&root).unwrap();
+        let file = root.join("fixture.bin");
+        fs::write(&file, b"previous bytes").unwrap();
+        library.scan(&root).await.unwrap();
+        let before = serde_json::to_value(library.snapshot().await.unwrap()).unwrap();
+        fs::write(&file, b"new bytes").unwrap();
+
+        let ownership = try_claim_scan(library.database_path()).unwrap().unwrap();
+        let root = fs::canonicalize(root).unwrap();
+        let root_path = root.to_str().unwrap().to_owned();
+        let started_at = jobs::now();
+        let id = jobs::start(&library.pool, &root_path, None, None, &started_at)
+            .await
+            .unwrap();
+        assert_eq!(
+            reader.scan_jobs().await.unwrap()[0].state,
+            ScanJobState::Running
+        );
+        assert_eq!(
+            reader.scan(&root).await.unwrap_err().code(),
+            ErrorCode::ScanInProgress
+        );
+        assert!(reader.cancel_scan(&id).await.unwrap().cancel_requested);
+
+        let progress = ScanProgress::default();
+        let collected = scanner::collect(&root, library.database_path(), None, &progress).unwrap();
+        let run = ScanRun {
+            id,
+            root_path,
+            root_to_rebind: None,
+            started_at,
+            selected_root: None,
+        };
+        assert_eq!(
+            library
+                .publish(&run, collected, progress.examined())
+                .await
+                .unwrap_err()
+                .code(),
+            ErrorCode::ScanCancelled
+        );
+        drop(ownership);
+
+        let cancelled = reader.scan_jobs().await.unwrap().remove(0);
+        assert_eq!(cancelled.state, ScanJobState::Cancelled);
+        assert_eq!(cancelled.error_code, Some(ErrorCode::ScanCancelled));
+        assert_eq!(
+            serde_json::to_value(reader.snapshot().await.unwrap()).unwrap(),
+            before
+        );
+
+        let report = reader.retry_scan(&cancelled.id).await.unwrap();
+        assert_eq!(report.files_updated, 1);
+        let completed = reader.scan_jobs().await.unwrap().remove(0);
+        assert_eq!(completed.state, ScanJobState::Completed);
+        assert_eq!(completed.retry_of.as_deref(), Some(cancelled.id.as_str()));
+        assert_eq!(completed.files_examined, 1);
+        assert_eq!(
+            reader.cancel_scan(&completed.id).await.unwrap().state,
+            ScanJobState::Completed
+        );
+        assert_eq!(fs::read(file).unwrap(), b"new bytes");
+    }
 }

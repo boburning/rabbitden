@@ -1,4 +1,4 @@
-use crate::{Error, Library, Result};
+use crate::{Error, Library, Result, paths::workspace_files};
 use directories::BaseDirs;
 use std::{
     fs, io,
@@ -77,18 +77,12 @@ impl Channel {
                 .join("data"),
             base.data_local_dir().join("rabbitden"),
         ];
-        for file in sqlite_files(&paths.data) {
+        for file in workspace_files(&database) {
             reject_link(&file)?;
             reject_shared_file(&file, &protected)?;
         }
         Ok(database)
     }
-}
-
-fn sqlite_files(data: &Path) -> impl Iterator<Item = PathBuf> {
-    ["", "-wal", "-shm", "-journal"]
-        .into_iter()
-        .map(|suffix| data.join(format!("{DATABASE}{suffix}")))
 }
 
 fn reject_shared_file(file: &Path, protected: &[PathBuf]) -> Result<()> {
@@ -97,7 +91,7 @@ fn reject_shared_file(file: &Path, protected: &[PathBuf]) -> Result<()> {
     }
     for other in protected
         .iter()
-        .flat_map(|directory| sqlite_files(directory))
+        .flat_map(|directory| workspace_files(&directory.join(DATABASE)))
         .filter(|path| path.is_file())
     {
         match same_file::is_same_file(file, other) {

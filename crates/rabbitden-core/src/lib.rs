@@ -4,7 +4,9 @@
 
 mod channel;
 mod error;
+mod jobs;
 mod model;
+mod paths;
 mod scanner;
 mod store;
 

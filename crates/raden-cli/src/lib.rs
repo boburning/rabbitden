@@ -1,5 +1,7 @@
 use clap::{CommandFactory, Parser, Subcommand, ValueEnum, error::ErrorKind};
-use rabbitden_core::{Availability, Channel, Error, LibraryLocation, ScanReport, capabilities};
+use rabbitden_core::{
+    Availability, Channel, Error, LibraryLocation, ScanJob, ScanReport, capabilities,
+};
 use serde::Serialize;
 use std::{
     io::{self, Write},
@@ -49,6 +51,12 @@ enum Command {
     Scan { path: PathBuf },
     /// Rebind a library root to its new folder and scan it under the same root ID.
     Rebind { root_id: String, path: PathBuf },
+    /// Show recent scan attempts and recover interrupted jobs.
+    ScanJobs,
+    /// Request cancellation before a scan publishes its inventory.
+    CancelScan { job_id: String },
+    /// Start a new attempt for a cancelled, interrupted or failed scan.
+    RetryScan { job_id: String },
     /// Show persisted inventory, including history for missing files.
     Library,
     /// Report implemented capabilities and the local database location. Does not create a database.
@@ -163,6 +171,29 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Command::Rebind { root_id, path } => {
             scan_output(library.rebind_root(&root_id, path).await?, args.json)
         }
+        Command::ScanJobs => {
+            let jobs = library.scan_jobs().await?;
+            if args.json {
+                emit_json(&jobs)?;
+            } else if jobs.is_empty() {
+                println!("No scan attempts yet.");
+            } else {
+                for job in &jobs {
+                    print_job(job);
+                }
+            }
+            Ok(0)
+        }
+        Command::CancelScan { job_id } => {
+            let job = library.cancel_scan(&job_id).await?;
+            if args.json {
+                emit_json(&job)?;
+            } else {
+                print_job(&job);
+            }
+            Ok(0)
+        }
+        Command::RetryScan { job_id } => scan_output(library.retry_scan(&job_id).await?, args.json),
         Command::Library => {
             let snapshot = library.snapshot().await?;
             if args.json {
@@ -190,6 +221,22 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             Ok(0)
         }
         Command::Doctor => unreachable!("doctor returns before database initialization"),
+    }
+}
+
+fn print_job(job: &ScanJob) {
+    let cancellation = if job.cancel_requested && job.state == rabbitden_core::ScanJobState::Running
+    {
+        " (cancellation requested)"
+    } else {
+        ""
+    };
+    println!(
+        "{}\t{:?}{cancellation}\t{} files examined\t{}",
+        job.id, job.state, job.files_examined, job.root_path
+    );
+    if let Some(code) = job.error_code {
+        println!("  {code}");
     }
 }
 

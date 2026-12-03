@@ -61,7 +61,7 @@ These contracts are specified in [INTEGRATIONS.md](INTEGRATIONS.md) and [ADR 000
 | L736/L747: maintenance monitors upstream release/docs/schema/patch availability, fixtures, generated outputs, and grouped repair work. | Local compiler/contract checks exist. Dependency updates alone do not fulfill this broader pipeline; no recurring service is active. |
 | L757/L767: visible whole-population denominators and maintenance/recovery measures. | No full identity/preparation population metrics exist. Measures stay local/development-side and do not require user telemetry. |
 
-Streaming file bytes is implemented; bounded metadata, paged SQL, durable jobs, cancellation/checkpoints, deduplicated downloads, coalesced events, and dependency invalidation are not. The existing scanner's full rehash and writer transaction are explicit temporary limits. Replacing them must preserve content integrity, concurrent scan ordering, and incomplete-scan semantics.
+The scanner streams file bytes and keeps the inventory writer free during traversal. The shared store persists job state, progress, cancellation, and retry. The scanner still hashes every present file and gathers metadata in memory. The remaining scale work includes bounded staging, resumable checkpoints, paged SQL, deduplicated downloads, coalesced events, and dependency invalidation. Preserve content integrity, concurrent scan ordering, and incomplete-scan semantics as that work lands.
 
 ## Product, platform, and operating defaults
 

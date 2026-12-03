@@ -1,5 +1,8 @@
 use serde_json::Value;
-use std::{fs, process::Command};
+use std::{
+    fs,
+    process::{Command, Stdio},
+};
 use tempfile::TempDir;
 
 #[test]
@@ -56,6 +59,83 @@ fn cli_json_scans_and_reads_the_same_database_without_network() {
     let relocated: Value = serde_json::from_slice(&run(&["library"]).stdout).unwrap();
     assert_eq!(relocated["entries"][0]["id"], snapshot["entries"][0]["id"]);
     assert_eq!(fs::read(moved.join("fixture.bin")).unwrap(), b"abc");
+
+    let jobs = run(&["scan-jobs"]);
+    assert!(jobs.status.success(), "{jobs:?}");
+    let jobs: Value = serde_json::from_slice(&jobs.stdout).unwrap();
+    assert_eq!(jobs[0]["state"], "completed");
+    assert_eq!(jobs[0]["filesExamined"], 1);
+    assert_eq!(jobs[0]["rebindRootId"], report["rootId"]);
+    let id = jobs[0]["id"].as_str().unwrap();
+    let retry = run(&["retry-scan", id]);
+    assert_eq!(retry.status.code(), Some(1));
+    let error: Value = serde_json::from_slice(&retry.stdout).unwrap();
+    assert_eq!(error["error"]["code"], "scan_job_not_retryable");
+}
+
+#[test]
+fn concurrent_first_open_migrates_one_workspace() {
+    let temp = TempDir::new().unwrap();
+    let workspace = temp.path().join("new");
+    let processes: Vec<_> = (0..6)
+        .map(|_| {
+            Command::new(env!("CARGO_BIN_EXE_raden"))
+                .arg("--data-dir")
+                .arg(&workspace)
+                .args(["--json", "scan-jobs"])
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap()
+        })
+        .collect();
+    let outputs: Vec<_> = processes
+        .into_iter()
+        .map(|process| process.wait_with_output().unwrap())
+        .collect();
+    for output in outputs {
+        assert!(output.status.success(), "{output:?}");
+        let jobs: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(jobs, serde_json::json!([]));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn an_explicit_database_alias_uses_the_resolved_workspace_or_fails_before_creation() {
+    let temp = TempDir::new().unwrap();
+    let alias = temp.path().join("alias");
+    let real = temp.path().join("real");
+    let files = temp.path().join("files");
+    for directory in [&alias, &real, &files] {
+        fs::create_dir(directory).unwrap();
+    }
+    fs::write(files.join("source.bin"), b"sample").unwrap();
+    let database = real.join("library.sqlite3");
+    std::os::unix::fs::symlink(&database, alias.join("library.sqlite3")).unwrap();
+    let run = |workspace: &std::path::Path, args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_raden"))
+            .arg("--data-dir")
+            .arg(workspace)
+            .arg("--json")
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let scan = ["scan", files.to_str().unwrap()];
+    let rejected = run(&alias, &scan);
+    assert_eq!(rejected.status.code(), Some(1));
+    let error: Value = serde_json::from_slice(&rejected.stdout).unwrap();
+    assert_eq!(error["error"]["code"], "filesystem_error");
+    assert!(!database.exists());
+    assert_eq!(fs::read_dir(&alias).unwrap().count(), 1);
+    assert_eq!(fs::read_dir(&real).unwrap().count(), 0);
+
+    let accepted = run(&real, &scan);
+    assert!(accepted.status.success(), "{accepted:?}");
+    let linked_jobs = run(&alias, &["scan-jobs"]);
+    assert!(linked_jobs.status.success(), "{linked_jobs:?}");
+    assert_eq!(linked_jobs.stdout, run(&real, &["scan-jobs"]).stdout);
+    assert_eq!(fs::read_dir(&alias).unwrap().count(), 1);
 }
 
 #[test]

@@ -41,11 +41,14 @@ Install the pinned Rust toolchain through [rustup](https://rustup.rs), then run 
 ```sh
 cargo run -p raden-cli --bin raden -- --help
 cargo run -p raden-cli --bin raden -- scan /path/to/games
+cargo run -p raden-cli --bin raden -- scan-jobs --json
 cargo run -p raden-cli --bin raden -- library --json
 cargo run -p raden-cli --bin raden -- doctor --json
 ```
 
 `--data-dir /path/to/local-data` selects an isolated database location. Without it, the app and CLI use the core's platform-specific local data directory. The full-name `rabbitden` binary calls the same command implementation.
+
+While a scan runs, open another terminal and run `raden scan-jobs` for the same workspace. Copy the job ID to `raden cancel-scan <job-id>` to request cancellation. Check the job list again to see the outcome. If a scan ends without saving its results, `raden retry-scan <job-id>` starts a new attempt from the beginning of the saved folder. The previous inventory stays available until a scan commits its results.
 
 ```sh
 cargo build --locked -p raden-cli --release

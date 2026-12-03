@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE scan_jobs SET state = 'completed', scan_id = ?, updated_at = ? WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "eddb29c03c450e155d2de209a3cbf5a4ae2238209776d4443e9fb8febf1bfa07"
+}
