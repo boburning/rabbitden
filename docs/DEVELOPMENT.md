@@ -251,6 +251,10 @@ Each capture takes up to 50 game rows and 256 KiB. The cache accepts system page
 
 One game capture is limited to 1,024 records and 256 KiB. A newer complete response replaces the earlier file list. An empty successful response records an empty list. Invalid, older, or conflicting captures leave the last usable list intact. The import never reads a game file or downloads a patch. Full workspace backups retain the captures.
 
+With a locally stored Web API key, run `raden refresh-ra-supported-files <game-id>` to fetch the same metadata directly. The command sends one HTTPS request to the official endpoint. It follows no redirects or proxy settings, and it makes no automatic retries. The same response limits and atomic replacement apply. Missing keys, denied access, rate limits, unavailable responses, and invalid data leave the last usable file list intact.
+
+The read command identifies the source as an offline capture or a Web API response. The offline digest covers the input capture file. The Web API digest covers the response body, and its capture time is when the local request began. Provenance keeps the credential-free endpoint. This establishes where the metadata came from. Individual set applicability and verified patch preparation require separate evidence.
+
 ### Store a RetroAchievements Web API key locally
 
 Use `raden ra-credentials store-key` and paste the key at the hidden prompt. `raden ra-credentials status` reports whether a key is stored, and `raden ra-credentials remove-key` removes it. For automation, pass one key through a private pipe to `store-key --stdin`. The command takes no key argument and prints only storage state. It makes no request to RetroAchievements.

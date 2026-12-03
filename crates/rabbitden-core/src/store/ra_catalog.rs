@@ -8,7 +8,7 @@ use tokio::io::AsyncReadExt;
 
 use super::ra_identity::NES_SYSTEM_ID;
 
-const MAX_CAPTURE_BYTES: u64 = 256 * 1024;
+pub(super) const MAX_CAPTURE_BYTES: usize = 256 * 1024;
 
 /// Offline transcription of the supported section of one RetroAchievements game hash listing.
 #[derive(Deserialize)]
@@ -241,6 +241,11 @@ pub(super) fn capture_updates(
     if previous_digest == digest {
         return Ok(false);
     }
+    require_capture_advances(previous, captured)?;
+    Ok(true)
+}
+
+pub(super) fn require_capture_advances(previous: &str, captured: Timestamp) -> Result<()> {
     let previous: Timestamp = previous
         .parse()
         .map_err(|_| Error::InvalidStoredValue("Invalid RA capture time".into()))?;
@@ -249,7 +254,7 @@ pub(super) fn capture_updates(
             "A different capture already exists at this time or later",
         ));
     }
-    Ok(true)
+    Ok(())
 }
 
 pub(super) fn invalid(reason: &'static str) -> Error {
@@ -268,11 +273,11 @@ pub(super) async fn read_capture(path: &Path) -> Result<Vec<u8>> {
     tokio::fs::File::open(path)
         .await
         .map_err(io)?
-        .take(MAX_CAPTURE_BYTES + 1)
+        .take((MAX_CAPTURE_BYTES + 1) as u64)
         .read_to_end(&mut bytes)
         .await
         .map_err(io)?;
-    if bytes.len() as u64 > MAX_CAPTURE_BYTES {
+    if bytes.len() > MAX_CAPTURE_BYTES {
         return Err(invalid("The capture exceeds 256 KiB"));
     }
     Ok(bytes)
