@@ -1,15 +1,15 @@
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum, error::ErrorKind};
 use rabbitden_core::{
     Availability, Channel, DiagnosticSelection, Error, InventoryDifferenceCounts, LibraryEntry,
-    LibraryLocation, LibraryPageRequest, PortableCopyPage, PortableLibrary, RaHashStatus,
-    RaIdentity, RaIdentityState, RaOwnerState, RaPatchReference, RaSupportedFileImport,
-    RaSupportedFileSourceKind, ReconciliationProblem, ReconciliationReport, ScanIssuePageRequest,
-    ScanJob, ScanJobPageRequest, ScanReport, WorkspaceBackup, WorkspaceInventoryComparison,
-    WorkspaceReplacementReceipt, WorkspaceReplacementReview, WorkspaceRestorePlan,
-    WorkspaceRestoreStatus, WorkspaceRestoreTarget, capabilities, inspect_portable_copies,
-    inspect_portable_library, inspect_workspace_backup, preview_workspace_replacement,
-    preview_workspace_replacement_undo, preview_workspace_restore, replace_workspace,
-    restore_workspace_backup, undo_workspace_replacement,
+    LibraryLocation, LibraryPageRequest, PortableCopyPage, PortableLibrary, RaAccountProfile,
+    RaHashStatus, RaIdentity, RaIdentityState, RaOwnerState, RaPatchReference, RaRankTracking,
+    RaSupportedFileImport, RaSupportedFileSourceKind, ReconciliationProblem, ReconciliationReport,
+    ScanIssuePageRequest, ScanJob, ScanJobPageRequest, ScanReport, WorkspaceBackup,
+    WorkspaceInventoryComparison, WorkspaceReplacementReceipt, WorkspaceReplacementReview,
+    WorkspaceRestorePlan, WorkspaceRestoreStatus, WorkspaceRestoreTarget, capabilities,
+    inspect_portable_copies, inspect_portable_library, inspect_workspace_backup,
+    preview_workspace_replacement, preview_workspace_replacement_undo, preview_workspace_restore,
+    replace_workspace, restore_workspace_backup, undo_workspace_replacement,
 };
 use serde::Serialize;
 use std::{
@@ -25,17 +25,17 @@ mod watch;
 #[command(
     name = "raden",
     version,
-    about = "RAbbitDen — your local game library",
+    about = "RAbbitDen: your local game library",
     long_about = "RAbbitDen inventories local files without modifying them. SHA-256 fingerprints do not verify RetroAchievements compatibility. No network access or account is required."
 )]
 struct Arguments {
     /// Use the same storage as the stable or preview desktop application. Defaults to stable.
     #[arg(long, global = true, value_enum)]
     channel: Option<ChannelArgument>,
-    /// Open an explicit workspace directory outside the default channel selection.
+    /// Use this workspace directory instead of the default channel directory.
     #[arg(long, global = true, value_name = "DIRECTORY")]
     data_dir: Option<PathBuf>,
-    /// Write JSON to stdout. Watch reports one value per line.
+    /// Write JSON to stdout. watch-root writes one value per line.
     #[arg(long, global = true)]
     json: bool,
     #[command(subcommand)]
@@ -118,9 +118,9 @@ enum Command {
     },
     /// Import one complete offline capture of a RetroAchievements NES game's supported hashes.
     ImportRaCapture { capture: PathBuf },
-    /// Import one bounded captured RetroAchievements system game-index page.
+    /// Import one captured game-index page for a RetroAchievements system, within the import limits.
     ImportRaGameIndex { capture: PathBuf },
-    /// Manage a RetroAchievements Web API key in device-local credential storage.
+    /// Manage a RetroAchievements Web API key in this device's credential store.
     RaCredentials {
         #[command(subcommand)]
         command: credentials::Command,
@@ -129,9 +129,13 @@ enum Command {
     ImportRaSupportedFiles { capture: PathBuf },
     /// Fetch one game's supported-file metadata using the stored Web API key.
     RefreshRaSupportedFiles { game_id: u32 },
+    /// Look up and cache a RetroAchievements profile by name or account ULID.
+    RefreshRaAccountProfile { identifier: String },
+    /// Read a saved RetroAchievements profile by its stable account ULID.
+    RaAccountProfile { account_ulid: String },
     /// Read a game's supported hashes, labels, and declared patch references.
     RaSupportedFiles { game_id: u32 },
-    /// Read the captured owning game for a saved RetroAchievements hash.
+    /// Show the game owner recorded for a saved RetroAchievements hash.
     RaGameOwnership {
         copy_id: String,
         /// RetroAchievements system ID. NES/Famicom is 7.
@@ -187,9 +191,9 @@ enum Command {
     CancelScan { job_id: String },
     /// Start a new attempt for a cancelled, interrupted or failed scan.
     RetryScan { job_id: String },
-    /// Show persisted inventory, including history for missing files.
+    /// Show saved inventory, including history for missing files.
     Library,
-    /// Summarize persisted file counts by library root.
+    /// Summarize saved file counts by library root.
     LibraryOverview,
     /// Write a private local recovery backup to a new file.
     BackupWorkspace { destination: PathBuf },
@@ -234,7 +238,7 @@ enum Command {
         #[arg(long)]
         fingerprint: String,
     },
-    /// Review an occupied workspace replacement against a saved backup of that destination.
+    /// Review a replacement for an occupied workspace against that workspace's saved backup.
     PreviewReplace {
         path: PathBuf,
         #[command(flatten)]
@@ -296,7 +300,7 @@ enum Command {
         /// Continue from the previous page's cursor with the same filters.
         #[arg(long)]
         cursor: Option<String>,
-        /// Restrict the page to one logical library root.
+        /// Show files from one logical library root.
         #[arg(long)]
         root: Option<String>,
         /// Restrict the page to present or missing files.
@@ -306,7 +310,7 @@ enum Command {
         #[arg(long)]
         query: Option<String>,
     },
-    /// Report implemented capabilities and the local database location. Does not create a database.
+    /// Show implemented capabilities and the local database location without creating a database.
     Doctor,
 }
 
@@ -336,7 +340,10 @@ pub fn main_entry() -> ExitCode {
                 error.kind(),
                 ErrorKind::DisplayHelp | ErrorKind::DisplayVersion
             ) && std::env::args_os().skip(1).any(|argument| {
-                argument == "ra-credentials" || argument == "refresh-ra-supported-files"
+                argument == "ra-credentials"
+                    || argument == "refresh-ra-supported-files"
+                    || argument == "refresh-ra-account-profile"
+                    || argument == "ra-account-profile"
             }) {
                 // Clap's normal diagnostic includes unexpected arguments verbatim.
                 eprintln!("Invalid credential command. Use raden --help for syntax.");
@@ -566,7 +573,10 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             println!("Database: {}", report.database_path);
             println!("Local file inventory: available");
             println!(
-                "RA identification, account sync, emulator launch, patches, Studio, offline proxy: not implemented"
+                "RA identification: limited to selected NES/iNES copies matched against imported captures"
+            );
+            println!(
+                "Account sync, emulator launch, patches, Studio, offline proxy: not implemented"
             );
             println!("Network required: no. Telemetry: none.");
         }
@@ -576,6 +586,12 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Some(channel) => LibraryLocation::Channel(channel),
         None => LibraryLocation::Explicit(database),
     };
+    if let Command::RefreshRaAccountProfile { identifier } = &args.command {
+        return profile_output(
+            Some(location.refresh_ra_account_profile(identifier).await?),
+            args.json,
+        );
+    }
     if let Command::RefreshRaSupportedFiles { game_id } = args.command {
         return supported_file_import_output(
             location.refresh_ra_supported_files(game_id).await?,
@@ -674,6 +690,9 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             library.import_ra_supported_files(capture).await?,
             args.json,
         ),
+        Command::RaAccountProfile { account_ulid } => {
+            profile_output(library.ra_account_profile(&account_ulid).await?, args.json)
+        }
         Command::RaSupportedFiles { game_id } => {
             let result = library.ra_supported_files(game_id).await?;
             if args.json {
@@ -908,6 +927,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         ),
         Command::RaCredentials { .. }
         | Command::RefreshRaSupportedFiles { .. }
+        | Command::RefreshRaAccountProfile { .. }
         | Command::InspectBackup { .. }
         | Command::InspectLibraryExport { .. }
         | Command::PreviewRestore { .. }
@@ -917,6 +937,25 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         | Command::PreviewUndoReplacement { .. }
         | Command::UndoReplacement { .. } => unreachable!("recovery commands use explicit paths"),
     }
+}
+
+fn profile_output(profile: Option<RaAccountProfile>, json: bool) -> rabbitden_core::Result<u8> {
+    if json {
+        emit_json(&profile)?;
+    } else if let Some(profile) = profile {
+        println!("{} ({})", profile.display_name, profile.account_ulid);
+        println!("Hardcore points {}", profile.hardcore_points);
+        println!("Casual points {}", profile.casual_points);
+        let tracked = match profile.rank_tracking {
+            RaRankTracking::Tracked => "Tracked",
+            RaRankTracking::Untracked => "Untracked",
+        };
+        println!("{tracked} in the saved RetroAchievements profile.");
+        println!("Fetched {}.", profile.fetched_at);
+    } else {
+        println!("No cached profile for that RetroAchievements account ULID.");
+    }
+    Ok(0)
 }
 
 fn supported_file_import_output(

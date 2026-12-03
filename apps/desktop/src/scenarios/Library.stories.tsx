@@ -135,7 +135,7 @@ export const OfflineInventory: Story = {
 
     const roadmapLink = canvas.getByRole('link', { name: 'What’s next' });
     await userEvent.click(roadmapLink);
-    await expect(await canvas.findByRole('heading', { name: 'Growing the den' })).toBeVisible();
+    await expect(await canvas.findByRole('heading', { name: 'What’s next' })).toBeVisible();
     await expect(roadmapLink).toHaveClass('active');
     await expect(libraryLink).not.toHaveClass('active');
     await expect(consoleLink).not.toHaveClass('active');
@@ -151,8 +151,10 @@ export const ReadFailure: Story = {
     );
     await expect(canvas.getByRole('button', { name: 'Reload library' })).toBeEnabled();
     await expect(canvas.queryByRole('table')).not.toBeInTheDocument();
-    await expect(canvas.queryByText('Make room for your collection')).not.toBeInTheDocument();
-    await expect(canvas.queryByText('Bring your collection home.')).not.toBeInTheDocument();
+    await expect(canvas.queryByText('Add your first folder')).not.toBeInTheDocument();
+    await expect(
+      canvas.queryByText('Add folders to keep a local record of your files.'),
+    ).not.toBeInTheDocument();
     await expect(canvas.getAllByRole('alert')).toHaveLength(1);
   },
 };
@@ -175,7 +177,7 @@ export const RefreshFailureRetainsInventory: Story = {
     await userEvent.click(canvas.getByRole('button', { name: 'Refresh library' }));
     const warning = await canvas.findByRole('alert');
     await expect(warning).toHaveTextContent('Couldn’t refresh your library');
-    await expect(warning).toHaveTextContent('Showing the last successful read.');
+    await expect(warning).toHaveTextContent('Showing the last loaded inventory.');
     await expect(canvas.getByRole('table')).toBeVisible();
     await expect(canvas.getByText('Moonlit Meadow.gbc')).toBeVisible();
     await expect(canvas.getAllByRole('alert')).toHaveLength(1);

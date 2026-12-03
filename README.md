@@ -1,8 +1,8 @@
 # RAbbitDen
 
-A local-first RetroAchievements launcher and creator toolkit. The command-line interface is **RADen**, invoked as **`raden`**. A rabbit-themed home for your games, progress, and tools, with a shared Rust core behind the native app and CLI.
+A local-first RetroAchievements launcher and creator toolkit. The native app and **RADen** CLI share a Rust core. Run the CLI with **`raden`**.
 
-This repository starts the actual application implementation. The [published prototype](https://retroachievements-hub-concept.boburning.chatgpt.site) remains the visual and product reference. It is not evidence that native emulator integration, compatibility checks, or achievement synchronization have shipped.
+RAbbitDen is in early development. The [published prototype](https://retroachievements-hub-concept.boburning.chatgpt.site) shows the intended design and workflows. The sections below describe the actual implementation; prototype behavior does not establish native functionality.
 
 ## Development and backlog
 
@@ -23,6 +23,7 @@ Repository documents hold the durable decisions and contracts. The roadmap descr
 - [Product scope](docs/PRODUCT-SCOPE.md) and [roadmap](docs/ROADMAP.md): the complete feature direction, including Creator Studio, compatibility, patches, emulator setup, offline travel, guides, and collections.
 - [Architecture](docs/architecture/README.md) and [development guide](docs/DEVELOPMENT.md): boundaries, commands, contracts, and contributor workflow.
 - [Frontend guidance](docs/FRONTEND-GUIDANCE.md): Modern Web Guidance, compatibility policy, semantic controls, and the shared component owners.
+- [Writing guidance](docs/WRITING-GUIDANCE.md): clear interface text, CLI help, and documentation using STE80 Humanizer.
 - [Source provenance](docs/SOURCE-PROVENANCE.md): how the reviewed foundation and accepted planning requirements became this public source snapshot.
 
 ## F0: the preparatory implementation slice
@@ -31,7 +32,7 @@ The local inventory is a preparatory slice, **not completion of the original pro
 
 The shared core scans a selected directory without modifying its source files, computes streaming SHA-256 fingerprints, and stores inventory/history in SQLite. The desktop frontend and CLI read the same data model. Scans preserve missing-file history, report unreadable entries, and avoid following descendant symbolic links.
 
-**A file fingerprint is not a RetroAchievements compatibility result.** Every inventoried file remains `not_checked` until the official system-specific identification and authoritative matching adapters are implemented. File extensions and names do not establish game identity, supported sets, launch readiness, or award eligibility.
+**A file fingerprint is not a RetroAchievements compatibility result.** Scanning records a SHA-256 fingerprint. A separate check can identify a selected NES/iNES copy using rcheevos and imported RetroAchievements captures. File details distinguishes a match in the captured supported-hash listing from an owning game found in the imported index. Those results do not establish supported achievement sets, emulator readiness, or award eligibility. File extensions and names do not establish identity. See the [selected-copy implementation](crates/rabbitden-core/src/store/ra_identity.rs) for its current scope.
 
 The app includes a useful empty state, folder selection in the native shell, saved library search/filter/detail, and explicit unavailable-capability states. The browser frontend offers an explicitly selected sample mode for interface review; it has no native filesystem access and does not persist sample files into the real inventory.
 

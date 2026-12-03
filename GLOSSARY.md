@@ -107,7 +107,7 @@ Sources: [Official glossary](https://docs.retroachievements.org/general/glossary
 ### Game files and compatibility
 
 **Game file**:
-A file containing game content, such as a ROM image or disc image. Its filename alone does not establish its **Game** or **RA hash**.
+A file containing game content, such as a ROM image or disc image. Its filename alone does not establish file integrity or **Readiness**.
 
 **Local copy**:
 A locally held instance of game content, distinct from its catalog **Game**.
@@ -117,7 +117,7 @@ _Also called_: Copy, when its local scope is clear.
 A separate **Local copy** produced by a reviewed preparation or patch operation. Its source copy remains intact.
 
 **RA hash**:
-The identifier RetroAchievements calculates from game content using the identification rules for its **System**.
+The identifier calculated using RetroAchievements' rules for a **System**, which can depend on game data or a filename.
 _Also called_: RetroAchievements hash or game hash in RA documentation.
 _Distinguish from_: A **File fingerprint**.
 

@@ -1,16 +1,9 @@
 use super::*;
-use std::{net::Ipv4Addr, time::Duration};
-use tokio::{
-    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
-    net::TcpListener,
-};
+use crate::ra_web_api::loopback_exchange;
+use std::net::Ipv4Addr;
 
 const GAME_ID: u32 = 101;
 
-#[allow(
-    clippy::unwrap_used,
-    reason = "fixture setup and transport failures must fail the test"
-)]
 async fn respond(
     library: &Library,
     client: &RaWebApi,
@@ -19,42 +12,16 @@ async fn respond(
     headers: &str,
     body: &str,
 ) -> Result<RaSupportedFileImport> {
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
-    let port = listener.local_addr().unwrap().port();
-    let url = format!("http://127.0.0.1:{port}/API/API_GetGameHashes.php?i={GAME_ID}");
-    let message = format!("HTTP/1.1 {status}\r\nConnection: close\r\n{headers}\r\n{body}");
-    let expected = format!("GET /API/API_GetGameHashes.php?i={GAME_ID}&y={key} HTTP/1.1\r\n");
-    let fixture = async move {
-        let (mut connection, _) = listener.accept().await.unwrap();
-        let mut reader = BufReader::new(&mut connection);
-        let mut line = String::new();
-        reader.read_line(&mut line).await.unwrap();
-        assert!(
-            line == expected,
-            "Request did not send the expected game and authorization"
-        );
-        loop {
-            line.clear();
-            let bytes = reader.read_line(&mut line).await.unwrap();
-            if bytes == 0 || line == "\r\n" {
-                break;
-            }
+    let path = format!("/API/API_GetGameHashes.php?i={GAME_ID}");
+    loopback_exchange(&path, key, status, headers, body, |base| {
+        let url = format!("{base}{path}");
+        async move {
+            library
+                .request_supported_files(GAME_ID, client, &url, key)
+                .await
         }
-        let result = connection.write_all(message.as_bytes()).await;
-        if let Err(error) = result {
-            assert!(matches!(
-                error.kind(),
-                std::io::ErrorKind::BrokenPipe | std::io::ErrorKind::ConnectionReset
-            ));
-        }
-    };
-    let request = library.request_supported_files(GAME_ID, client, &url, key);
-    let (result, ()) = tokio::time::timeout(Duration::from_secs(3), async {
-        tokio::join!(request, fixture)
     })
     .await
-    .unwrap();
-    result
 }
 
 fn length_header(body: &str) -> String {
@@ -106,7 +73,7 @@ async fn keeps_the_last_good_files_after_unsuccessful_or_unsafe_web_responses() 
     for (status, expected) in [
         ("401 Unauthorized", crate::ErrorCode::RaWebApiAccessDenied),
         ("403 Forbidden", crate::ErrorCode::RaWebApiAccessDenied),
-        ("404 Not Found", crate::ErrorCode::RaWebApiGameUnavailable),
+        ("404 Not Found", crate::ErrorCode::RaWebApiRecordUnavailable),
         (
             "429 Too Many Requests",
             crate::ErrorCode::RaWebApiRateLimited,

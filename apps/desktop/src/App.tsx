@@ -98,10 +98,7 @@ export function App() {
                       <strong>Sample library.</strong> These files and fingerprints are synthetic.
                     </>
                   ) : (
-                    <>
-                      You’re viewing the interface in a browser. Folder scanning needs the desktop
-                      app.
-                    </>
+                    <>This is a browser preview. To scan folders, open the desktop app.</>
                   )}
                 </p>
                 <Button

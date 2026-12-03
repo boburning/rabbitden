@@ -24,11 +24,11 @@ export function EmptyLibrary({
         <div className="empty-folder">
           <FolderOpen size={58} strokeWidth={1.15} />
         </div>
-        <h2>{hasFolders ? 'No files found yet' : 'Make room for your collection'}</h2>
+        <h2>{hasFolders ? 'No files found yet' : 'Add your first folder'}</h2>
         <p>
           {hasFolders
             ? 'Your folders are saved. Add another folder or rescan after you add files.'
-            : 'Choose a folder and RAbbitDen will remember your files, where they live, and when they change.'}
+            : 'Choose a folder to record its files, their locations, and changes found during scans.'}
         </p>
         {browser ? (
           <Button type="button" variant="default" onClick={onExplore}>
@@ -42,18 +42,18 @@ export function EmptyLibrary({
         )}
         <span className="quiet-note">
           {browser
-            ? 'A preview with synthetic files. Nothing is read from your device.'
-            : 'Your originals stay exactly where they are.'}
+            ? 'This preview uses synthetic files. It does not read files from your device.'
+            : 'Your original files stay in place.'}
         </span>
       </section>
       <aside className="first-run-guide">
-        <h2>A clear starting point</h2>
+        <h2>How the library works</h2>
         <ol className="getting-started">
           <li>
             <span className="step-number">1</span>
             <div>
               <h3>Add a folder</h3>
-              <p>Start with a collection you already own. Add more folders whenever you need.</p>
+              <p>Choose a folder of files you own. You can add more folders later.</p>
             </div>
           </li>
           <li>
@@ -69,10 +69,10 @@ export function EmptyLibrary({
           <li>
             <span className="step-number">3</span>
             <div>
-              <h3>Know what’s here</h3>
+              <h3>Review your files</h3>
               <p>
-                Browse your files and see what is present or missing. RetroAchievements matching
-                comes next.
+                Browse your files and see what is present or missing. In the desktop app, select a
+                NES/Famicom file in iNES format to check it against imported RetroAchievements data.
               </p>
             </div>
           </li>
@@ -80,7 +80,7 @@ export function EmptyLibrary({
         <div className="local-promise">
           <ShieldCheck size={20} />
           <p>
-            <strong>Yours, on your device.</strong>
+            <strong>Stored on your device.</strong>
             <span>No account is needed to organize your collection.</span>
           </p>
         </div>

@@ -22,6 +22,7 @@ Use the root [domain glossary](../GLOSSARY.md) for shared vocabulary. It follows
 8. [Dependency decisions and adherence audit](DEPENDENCIES.md): the recovered tool choices, actual adoption, deferred gates, and dynamic/scaling evidence matrix.
 9. [Authoritative planning adherence](PLANNING-ADHERENCE.md): original statements mapped to evidence, corrected interpretations, missed early acceptance, and the incomplete F1 milestone.
 10. [Frontend guidance](FRONTEND-GUIDANCE.md): Modern Web Guidance, supported-engine policy, semantic UI patterns, and the shadcn/Base UI interaction boundary.
+11. [Writing guidance](WRITING-GUIDANCE.md): STE80 Humanizer conventions for interface text, CLI help, and maintained documentation.
 
 For the planning review, use the [conversation continuity audit](CONVERSATION-AUDIT.md) and its [44-request traceability ledger](verification/conversation-traceability-2026-12-02.json). Raw private conversations are excluded from the public source; [source provenance](SOURCE-PROVENANCE.md) records the reviewed material and its limits. Before implementing a mapped workflow, read the relevant [retained workflow contract](WORKFLOW-CONTRACTS.md); it preserves detailed state, ownership and recovery behavior that a feature name alone cannot express.
 
@@ -46,11 +47,11 @@ The private planning attachment corrected omissions and mistaken interpretations
 
 The [prototype archive guide](research/prototype/ARCHIVE.md) explains the preserved research and source fingerprints. It contains the original Studio/proxy research, community findings, iteration reports, product history, and the 132-document official-RA coverage ledger. The archive retains its old name and original wording deliberately; statements such as “implemented,” “passed,” or “ship” refer to the named prototype revision only.
 
-The source prototype is [RetroAchievements Hub — Launcher Prototype](https://retroachievements-hub-concept.boburning.chatgpt.site), source commit `32cffdea331302570df415fc1fb95d39a089d797`. Naming is now settled by the decision register; the archive's older open-name/framework statements are historical.
+The archive comes from [RetroAchievements Hub — Launcher Prototype](https://retroachievements-hub-concept.boburning.chatgpt.site), source commit `32cffdea331302570df415fc1fb95d39a089d797`. The live prototype continues separately. Its later copy pass informs the maintained [writing guidance](WRITING-GUIDANCE.md); the archived wording and hashes remain intact. Naming is settled by the decision register; the archive's older open-name/framework statements are historical.
 
 ## Keeping this useful
 
-Keep domain definitions in [GLOSSARY.md](../GLOSSARY.md). Follow [Matt Pocock's domain-modeling format](https://github.com/mattpocock/skills/blob/58af1d77d729302e277e034758973e42561a63f8/skills/engineering/domain-modeling/GLOSSARY-FORMAT.md): concise definitions, explicit aliases, and clear relationships. Apply [STE80 Humanizer](https://github.com/Dodaios/ste80-humanizer/blob/dc94757522792c4af70371a81a01465a6079ec28/SKILL.md) to the prose while preserving official names, meaning, certainty, and external identifiers.
+Keep domain definitions in [GLOSSARY.md](../GLOSSARY.md). Follow Matt Pocock's [domain-modeling skill](https://github.com/mattpocock/skills/blob/58af1d77d729302e277e034758973e42561a63f8/skills/engineering/domain-modeling/SKILL.md) and [glossary format](https://github.com/mattpocock/skills/blob/58af1d77d729302e277e034758973e42561a63f8/skills/engineering/domain-modeling/GLOSSARY-FORMAT.md). Keep definitions concise, identify aliases, and show the relationships between terms. Apply the [STE80 Humanizer writing guidance](WRITING-GUIDANCE.md) while preserving official names, meaning, certainty, and external identifiers.
 
 Use current RA site labels for player-facing names and official documentation for definitions. API field names retain their documented spelling. Check the relevant source when changing a term and record unresolved source conflicts instead of inventing a new meaning. Keep architecture decisions and implementation details in their existing documents.
 

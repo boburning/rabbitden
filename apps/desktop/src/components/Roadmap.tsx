@@ -2,23 +2,23 @@ import { Check, Circle, FolderOpen, Heart, ShieldCheck, Terminal } from 'lucide-
 
 const planned = [
   [
-    'Know which copy works',
-    'Official game identification, supported-hash matching, and clear guidance when a different copy is needed.',
+    'Identify more games',
+    'Broader official game identification and supported-hash matching, with guidance when a different copy is needed.',
   ],
   [
-    'Prepare with confidence',
-    'Verified patches to separate copies, protected saves, and supported emulator setup.',
+    'Prepare games and emulators',
+    'Apply verified patches to separate copies, protect saves, and set up supported emulators.',
   ],
   [
-    'Make every session count',
-    'Account progress, explicit Casual and Hardcore modes, and honest observations from supported emulators.',
+    'Track progress and play modes',
+    'Account progress, explicit Casual and Hardcore modes, and observations from supported emulators.',
   ],
   [
-    'Take your collection further',
+    'Use travel packs and play guides',
     'Travel packs, versioned play guides, play-along collections, and optional offline tooling.',
   ],
   [
-    'Build something worth earning',
+    'Create achievement sets',
     'Creator Studio for set planning, authoring, validation, evidence, and maintenance.',
   ],
 ];
@@ -28,19 +28,20 @@ export function Roadmap() {
     <div className="roadmap-page">
       <header className="page-heading">
         <div>
-          <h1>Growing the den</h1>
-          <p>The first foundation, and what it makes possible.</p>
+          <h1>What’s next</h1>
+          <p>Current features and planned work.</p>
         </div>
       </header>
       <section className="current-release">
         <div className="release-title">
           <FolderOpen size={24} />
-          <h2>A real local library</h2>
+          <h2>Local file inventory</h2>
           <span className="current-label">This build</span>
         </div>
         <p>
-          Inventory files in your own folders, keep a local record, and review what is present or
-          missing. The desktop app and RADen CLI share the same library.
+          Scan your folders, save a local inventory, and review which files are present or missing.
+          The desktop app and RADen CLI share the same library. In the desktop app, check selected
+          NES/Famicom files in iNES format against imported RetroAchievements data.
         </p>
         <ul className="delivered-list">
           <li>
@@ -49,7 +50,7 @@ export function Roadmap() {
           </li>
           <li>
             <Check size={17} />
-            Local library persistence
+            Saved local inventory
           </li>
           <li>
             <Check size={17} />
@@ -66,9 +67,9 @@ export function Roadmap() {
         </div>
       </section>
       <section className="planned-features">
-        <h2>Where we’re headed</h2>
+        <h2>Planned features</h2>
         <p className="section-intro">
-          These are planned capabilities. They are not enabled in this build.
+          These features are planned and are not enabled in this build.
         </p>
         <ol>
           {planned.map(([name, detail]) => (
@@ -86,11 +87,11 @@ export function Roadmap() {
       <div className="principles-row">
         <div>
           <ShieldCheck size={19} />
-          <span>Your originals stay safe.</span>
+          <span>Your original files stay unchanged.</span>
         </div>
         <div>
           <Heart size={19} />
-          <span>Your collection stays yours.</span>
+          <span>You keep control of your collection.</span>
         </div>
       </div>
     </div>

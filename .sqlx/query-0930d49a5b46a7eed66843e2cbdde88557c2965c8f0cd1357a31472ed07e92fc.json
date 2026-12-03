@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO ra_account_profiles (\n                account_ulid, display_name, hardcore_points, casual_points, untracked,\n                source_url, fetched_at, response_sha256\n             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)\n             ON CONFLICT(account_ulid) DO UPDATE SET\n                display_name = excluded.display_name,\n                hardcore_points = excluded.hardcore_points,\n                casual_points = excluded.casual_points,\n                untracked = excluded.untracked,\n                source_url = excluded.source_url,\n                fetched_at = excluded.fetched_at,\n                response_sha256 = excluded.response_sha256",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 8
+    },
+    "nullable": []
+  },
+  "hash": "0930d49a5b46a7eed66843e2cbdde88557c2965c8f0cd1357a31472ed07e92fc"
+}
