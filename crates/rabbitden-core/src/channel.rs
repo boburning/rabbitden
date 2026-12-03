@@ -100,8 +100,12 @@ fn reject_shared_file(file: &Path, protected: &[PathBuf]) -> Result<()> {
         .flat_map(|directory| sqlite_files(directory))
         .filter(|path| path.is_file())
     {
-        if same_file::is_same_file(file, other).map_err(|source| path_error(file, source))? {
-            return Err(link_error(file));
+        match same_file::is_same_file(file, other) {
+            Ok(true) => return Err(link_error(file)),
+            Ok(false) => (),
+            // SQLite removes sidecars when the last connection closes.
+            Err(source) if path_missing(&source) => (),
+            Err(source) => return Err(path_error(file, source)),
         }
     }
     Ok(())
@@ -143,14 +147,7 @@ impl LibraryLocation {
 fn reject_link(path: &Path) -> Result<()> {
     let metadata = match fs::symlink_metadata(path) {
         Ok(metadata) => metadata,
-        Err(source)
-            if matches!(
-                source.kind(),
-                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
-            ) =>
-        {
-            return Ok(());
-        }
+        Err(source) if path_missing(&source) => return Ok(()),
         Err(source) => return Err(path_error(path, source)),
     };
     #[cfg(windows)]
@@ -165,6 +162,13 @@ fn reject_link(path: &Path) -> Result<()> {
         return Err(link_error(path));
     }
     Ok(())
+}
+
+fn path_missing(source: &io::Error) -> bool {
+    matches!(
+        source.kind(),
+        io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+    )
 }
 
 fn link_error(path: &Path) -> Error {
