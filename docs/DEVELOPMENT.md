@@ -71,7 +71,9 @@ The desktop scan command and `raden scan` use the same Rust job owner. The core 
 
 `raden scan-jobs --json` shows up to 50 attempts with their state, examined-file count, and timestamps. `raden cancel-scan <job-id>` records a request for the active worker. If publication has already started, the command waits for its transaction and reports the saved outcome. `raden retry-scan <job-id>` creates a linked attempt for a cancelled, interrupted, or failed job. It starts the saved folder from the beginning. Both commands accept `--channel` or `--data-dir` to select the same workspace as the first scan.
 
-The scanner records progress while reading files and opens the inventory writer transaction for publication. Publication saves the job state and inventory together. Progress counts files whose reads finished or returned an error. Cancellation checks run between read buffers. A blocked operating-system read can delay the worker. An incomplete published scan keeps earlier presence for unseen files and retains its issue report.
+The scanner sends file observations through a bounded queue. The store writes at most 128 file records into private staging rows in each transaction. The scanner can read more files while a batch is saved, up to the queue capacity. During publication, SQL compares the staged rows with the previous entries and saves the inventory, scan report, and job outcome together. It also clears the staged rows. Cancelled work and restart recovery discard staged rows. The last published inventory remains available while a scan runs.
+
+Progress counts files whose reads finished or returned an error. Cancellation checks run between read buffers. A blocked operating-system read can delay the worker. An incomplete published scan keeps earlier presence for unseen files. The scan report still carries the complete issue list until paged diagnostics land.
 
 ### Generated contracts
 

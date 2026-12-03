@@ -1,15 +1,20 @@
-use crate::{Error, Result, ScanJob, ScanJobState};
+use crate::{Error, Result, ScanJob, ScanJobState, staging};
 use jiff::Timestamp;
 use sqlx::{SqliteConnection, SqlitePool};
 pub(crate) async fn recover(pool: &SqlitePool) -> Result<()> {
     // The caller owns the workspace lock, so any running job lost its worker.
+    let mut transaction = pool.begin().await?;
     let at = now();
     sqlx::query!(
         "UPDATE scan_jobs SET state = CASE WHEN cancel_requested THEN 'cancelled' ELSE 'interrupted' END, error_code = CASE WHEN cancel_requested THEN 'scan_cancelled' END, updated_at = ? WHERE state = 'running'",
         at,
     )
-    .execute(pool)
+    .execute(&mut *transaction)
     .await?;
+    sqlx::query!("DELETE FROM scan_staged_files")
+        .execute(&mut *transaction)
+        .await?;
+    transaction.commit().await?;
     Ok(())
 }
 
@@ -90,6 +95,7 @@ pub(crate) async fn fail(
     let at = now();
     let failed = !matches!(error, Error::ScanCancelled(_));
     let code = error.code().to_string();
+    let mut transaction = pool.begin().await?;
     let state = sqlx::query_scalar!(
         "UPDATE scan_jobs SET state = CASE WHEN cancel_requested OR NOT ? THEN 'cancelled' ELSE 'failed' END, error_code = CASE WHEN cancel_requested THEN 'scan_cancelled' ELSE ? END, files_examined = ?, updated_at = ? WHERE id = ? AND state = 'running' RETURNING state",
         failed,
@@ -98,8 +104,10 @@ pub(crate) async fn fail(
         at,
         id,
     )
-    .fetch_optional(pool)
+    .fetch_optional(&mut *transaction)
     .await?;
+    staging::clear(&mut transaction, id).await?;
+    transaction.commit().await?;
     Ok(state.as_deref() == Some("cancelled"))
 }
 

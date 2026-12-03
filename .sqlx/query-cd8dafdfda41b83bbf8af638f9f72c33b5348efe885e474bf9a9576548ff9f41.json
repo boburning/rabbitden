@@ -1,0 +1,42 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT count(*) AS \"scanned!: i64\",\n                  count(*) FILTER (WHERE old.id IS NULL) AS \"added!: i64\",\n                  count(*) FILTER (WHERE old.id IS NOT NULL AND (old.sha256 <> staged.sha256 OR old.availability <> 'present')) AS \"updated!: i64\",\n                  count(*) FILTER (WHERE old.id IS NOT NULL AND old.sha256 = staged.sha256 AND old.availability = 'present') AS \"unchanged!: i64\"\n           FROM scan_staged_files AS staged\n           LEFT JOIN library_entries AS old ON old.root_id = ? AND old.relative_path = staged.relative_path\n           WHERE staged.job_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "scanned!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "added!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "updated!: i64",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "unchanged!: i64",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "cd8dafdfda41b83bbf8af638f9f72c33b5348efe885e474bf9a9576548ff9f41"
+}

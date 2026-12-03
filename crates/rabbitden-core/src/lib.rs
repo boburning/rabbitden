@@ -8,6 +8,7 @@ mod jobs;
 mod model;
 mod paths;
 mod scanner;
+mod staging;
 mod store;
 
 pub use channel::{Channel, ChannelDirectories, LibraryLocation};

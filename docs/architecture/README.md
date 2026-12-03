@@ -25,7 +25,7 @@ The desktop source lives under `apps/desktop`, the native shell under `apps/desk
 
 Persist domain state in SQLite with versioned migrations. Keep content files (originals, prepared outputs, optional captures, exported packages) outside the database and store explicit provenance/locations. Source paths are private local data. A generic file digest is a useful inventory fingerprint and integrity input, but [RA identification](https://docs.retroachievements.org/developer-docs/game-identification.html) is system-specific; the later adapter must use rcheevos and authoritative matching data.
 
-Long work becomes a core-owned operation with a stable identifier, phase, progress when measurable, cancellation policy, and result. The first synchronous scan response may precede that job model; do not claim resumability until it exists. Keep UI state separate from durable operation state. Future patch/save/update operations need reviewed inputs, separate output paths, verification, an operation journal, and conflict-aware undo. An interruption cannot silently convert a proposed operation into a completed one.
+Long work uses a core-owned operation with a stable identifier, phase, progress when measurable, cancellation policy, and result. Scan attempts persist independently of the caller and can retry from the beginning after interruption. Keep UI state separate from durable operation state. Future patch, save, and update operations need reviewed inputs, separate output paths, verification, an operation journal, and conflict-aware undo. An interrupted operation must remain distinguishable from completed work.
 
 ## Authority model
 
