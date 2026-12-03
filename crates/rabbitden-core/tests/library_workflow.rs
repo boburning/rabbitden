@@ -115,6 +115,26 @@ async fn portable_inventory_preserves_only_desktop_anchors_and_rejects_unsafe_pa
     read.close().await.unwrap();
     let error = inspect_portable_library(&analyzed, None).await.unwrap_err();
     assert!(error.to_string().contains("tables differ"), "{error}");
+
+    let mut source = SqliteConnection::connect_with(
+        &SqliteConnectOptions::new().filename(library.database_path()),
+    )
+    .await
+    .unwrap();
+    sqlx::query("UPDATE library_entries SET relative_path = '../outside.bin' WHERE id = ?")
+        .bind(&missing.id)
+        .execute(&mut source)
+        .await
+        .unwrap();
+    source.close().await.unwrap();
+    let rejected = temp.path().join("rejected");
+    fs::create_dir(&rejected).unwrap();
+    let error = location
+        .export_portable_library(rejected.join("portable.sqlite3"))
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("copy path"), "{error}");
+    assert_eq!(fs::read_dir(rejected).unwrap().count(), 0);
 }
 
 #[tokio::test]

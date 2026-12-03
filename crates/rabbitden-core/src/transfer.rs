@@ -59,9 +59,23 @@ pub(crate) async fn export(database: &Path, requested: &Path) -> Result<Portable
     })?;
     let staged = StagedOutput::new(parent)?;
     let source = open_read_only(database).await?;
-    let transfer = open_staged_database(staged.path()).await?;
-    let mut read = source.begin().await?;
-    if !inspect_workspace(&mut read, database).await? {
+    let result = async {
+        let mut read = source.begin().await?;
+        verify_source(&mut read, database).await?;
+        let summary = write_transfer(&mut read, staged.path()).await?;
+        read.commit().await?;
+        Ok::<_, Error>(summary)
+    }
+    .await;
+    source.close().await;
+    let summary = result?;
+    require_free_companions(&output)?;
+    staged.publish(&output)?;
+    Ok(summary)
+}
+
+async fn verify_source(read: &mut SqliteConnection, database: &Path) -> Result<()> {
+    if !inspect_workspace(read, database).await? {
         return Err(invalid(
             "Open and update the source workspace before exporting",
         ));
@@ -71,32 +85,37 @@ pub(crate) async fn export(database: &Path, requested: &Path) -> Result<Portable
              OR EXISTS (SELECT 1 FROM library_entries WHERE id = '')
              OR EXISTS (SELECT 1 FROM pragma_foreign_key_check('library_entries'))",
     )
-    .fetch_one(&mut *read)
+    .fetch_one(read)
     .await?;
     if invalid_source {
         return Err(invalid(
             "The source inventory contains invalid IDs or relationships",
         ));
     }
+    Ok(())
+}
 
-    let mut write = transfer.begin().await?;
-    sqlx::raw_sql(SCHEMA).execute(&mut *write).await?;
-    sqlx::query("PRAGMA application_id = 0x52415054")
-        .execute(&mut *write)
-        .await?;
-    sqlx::query("PRAGMA user_version = 1")
-        .execute(&mut *write)
-        .await?;
-    copy_roots(&mut read, &mut write).await?;
-    copy_entries(&mut read, &mut write).await?;
-    read.commit().await?;
-    source.close().await;
-    let summary = summarize(&mut write, "").await?;
-    write.commit().await?;
+async fn write_transfer(read: &mut SqliteConnection, path: &Path) -> Result<PortableLibrary> {
+    let transfer = open_staged_database(path).await?;
+    let result = async {
+        let mut write = transfer.begin().await?;
+        sqlx::raw_sql(SCHEMA).execute(&mut *write).await?;
+        sqlx::query("PRAGMA application_id = 0x52415054")
+            .execute(&mut *write)
+            .await?;
+        sqlx::query("PRAGMA user_version = 1")
+            .execute(&mut *write)
+            .await?;
+        copy_roots(read, &mut write).await?;
+        copy_entries(read, &mut write).await?;
+        let summary = summarize(&mut write, "").await?;
+        write.commit().await?;
+        Ok(summary)
+    }
+    .await;
+    // Release SQLite's file handles before the staged file can be removed.
     transfer.close().await;
-    require_free_companions(&output)?;
-    staged.publish(&output)?;
-    Ok(summary)
+    result
 }
 
 async fn copy_roots(read: &mut SqliteConnection, write: &mut SqliteConnection) -> Result<()> {
