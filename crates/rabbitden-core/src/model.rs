@@ -240,6 +240,35 @@ pub struct LibraryOverview {
     pub last_scan: Option<ScanReport>,
 }
 
+/// Summary of one foreground reconciliation of registered desktop roots.
+#[derive(Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReconciliationReport {
+    pub completed_roots: u64,
+    pub partial_roots: u64,
+    pub failed_roots: u64,
+    pub first_problem: Option<ReconciliationProblem>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum ReconciliationProblem {
+    Partial {
+        root_id: String,
+        job_id: String,
+        issue_count: u64,
+    },
+    Failed {
+        root_id: String,
+        code: crate::ErrorCode,
+        message: String,
+    },
+}
+
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]

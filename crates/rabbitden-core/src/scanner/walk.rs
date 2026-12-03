@@ -251,6 +251,19 @@ mod tests {
     use std::{collections::BTreeSet, fs};
 
     #[test]
+    fn unavailable_workspace_scratch_is_a_fatal_traversal_error() {
+        use super::super::{CollectionFailure, collect};
+
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("source");
+        let child = (0..OPEN_DIRECTORY_BUDGET).fold(root.clone(), |parent, _| parent.join("next"));
+        fs::create_dir_all(child).unwrap();
+        let database = temp.path().join("unavailable").join("library.sqlite3");
+        let result = collect(&root, &database, None, &ScanProgress::default(), |_| Ok(()));
+        assert!(matches!(result, Err(CollectionFailure::Traverse(_))));
+    }
+
+    #[test]
     fn deep_walk_keeps_all_siblings_when_the_directory_budget_is_reused() {
         let temp = tempfile::tempdir().unwrap();
         let mut directory = temp.path().to_owned();

@@ -186,6 +186,74 @@ fn saved_root_retries_refuse_a_superseded_binding() {
 }
 
 #[test]
+fn reconciliation_checks_other_roots_after_an_unavailable_folder() {
+    let temp = TempDir::new().unwrap();
+    let data = temp.path().join("work");
+    let run = |args: &[&str], expected| {
+        let output = Command::new(env!("CARGO_BIN_EXE_raden"))
+            .arg("--data-dir")
+            .arg(&data)
+            .arg("--json")
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(expected), "{output:?}");
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    let mut roots: Vec<_> = ["a", "b"]
+        .into_iter()
+        .map(|name| {
+            let folder = temp.path().join(name);
+            fs::create_dir(&folder).unwrap();
+            fs::write(folder.join("local.bin"), b"old").unwrap();
+            let scan = run(&["scan", folder.to_str().unwrap()], 0);
+            (scan["rootId"].as_str().unwrap().to_owned(), folder)
+        })
+        .collect();
+    roots.sort_by(|left, right| left.0.cmp(&right.0));
+    let [(unavailable_id, unavailable), (available_id, available)] = roots.as_slice() else {
+        unreachable!();
+    };
+    let disconnected = temp.path().join("disconnected");
+    fs::rename(unavailable, &disconnected).unwrap();
+    fs::write(available.join("local.bin"), b"new").unwrap();
+
+    let report = run(&["reconcile"], 3);
+    assert_eq!(report["completedRoots"], 1);
+    assert_eq!(report["partialRoots"], 0);
+    assert_eq!(report["failedRoots"], 1);
+    assert_eq!(report["firstProblem"]["rootId"], unavailable_id.as_str());
+    assert_eq!(report["firstProblem"]["code"], "filesystem_error");
+
+    let inventory = run(&["library"], 0);
+    let entries = inventory["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 2);
+    assert!(
+        entries
+            .iter()
+            .all(|entry| entry["availability"] == "present")
+    );
+    assert_ne!(entries[0]["sha256"], entries[1]["sha256"]);
+    assert_eq!(inventory["lastScan"]["rootId"], available_id.as_str());
+    assert_eq!(inventory["lastScan"]["filesUpdated"], 1);
+    assert_eq!(fs::read(disconnected.join("local.bin")).unwrap(), b"old");
+    assert_eq!(fs::read(available.join("local.bin")).unwrap(), b"new");
+
+    fs::rename(disconnected, unavailable).unwrap();
+    let report = run(&["reconcile"], 0);
+    assert_eq!(report["completedRoots"], 2);
+    assert!(report["firstProblem"].is_null());
+
+    let before = run(&["scan-jobs"], 0);
+    let lock = data.join("library.sqlite3-scan-lock");
+    fs::remove_file(&lock).unwrap();
+    fs::create_dir(lock).unwrap();
+    let refusal = run(&["reconcile"], 1);
+    assert_eq!(refusal["error"]["code"], "filesystem_error");
+    assert_eq!(run(&["scan-jobs"], 0), before);
+}
+
+#[test]
 fn workspace_backup_has_a_verified_receipt_and_keeps_existing_files() {
     let temp = TempDir::new().unwrap();
     let data = temp.path().join("work");

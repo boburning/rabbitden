@@ -1,7 +1,7 @@
 use crate::{
     Error, Result, ScanJobState, ScanReport, ScanUpdate, jobs,
     paths::try_claim_scan,
-    scanner::{self, CollectedScan, ScanProgress, ScanRoot},
+    scanner::{self, CollectedScan, CollectionFailure, ScanProgress, ScanRoot},
 };
 use sqlx::{SqliteConnection, SqlitePool};
 use std::{
@@ -104,7 +104,7 @@ impl Operation {
         {
             return Err(Error::RootBindingChanged);
         }
-        let root = fs::canonicalize(&requested).map_err(|source| Error::Io {
+        let root = fs::canonicalize(&requested).map_err(|source| Error::ScanSource {
             path: requested.clone(),
             source,
         })?;
@@ -133,7 +133,7 @@ impl Operation {
             .transpose()
             .map_err(|error| {
                 if root_to_refresh.is_some() {
-                    Error::Io {
+                    Error::ScanSource {
                         path: root.clone(),
                         source: error,
                     }
@@ -247,7 +247,16 @@ impl Operation {
         drop(receiver);
         let collected = worker.await;
         staging_outcome?;
-        collected?.map_err(|error| scan_source_error(run, error))
+        collected?.map_err(|failure| match failure {
+            CollectionFailure::Source(source) => scan_source_error(run, source),
+            CollectionFailure::Traverse(source) if run.root_to_rebind.is_some() => {
+                scan_source_error(run, source)
+            }
+            CollectionFailure::Traverse(source) => Error::Io {
+                path: PathBuf::from(&run.root_path),
+                source,
+            },
+        })
     }
 
     async fn stage_observations(
@@ -427,7 +436,7 @@ impl Operation {
 }
 
 fn verify_refresh_path(path: &Path) -> Result<()> {
-    let current = fs::canonicalize(path).map_err(|source| Error::Io {
+    let current = fs::canonicalize(path).map_err(|source| Error::ScanSource {
         path: path.into(),
         source,
     })?;
@@ -446,7 +455,7 @@ fn scan_source_error(run: &ScanRun, source: io::Error) -> Error {
             issue: source.to_string(),
         }
     } else {
-        Error::Io { path, source }
+        Error::ScanSource { path, source }
     }
 }
 
@@ -545,7 +554,7 @@ mod tests {
         fs::create_dir(&root).unwrap();
         assert!(matches!(
             operation.publish(&run, collected).await,
-            Err(Error::Io { .. })
+            Err(Error::ScanSource { .. })
         ));
         assert_eq!(
             serde_json::to_value(library.snapshot().await.unwrap()).unwrap(),

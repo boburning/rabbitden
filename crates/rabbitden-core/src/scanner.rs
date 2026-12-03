@@ -93,13 +93,19 @@ pub(crate) struct CollectedScan {
     pub opened_root: Option<ScanRoot>,
 }
 
+#[derive(Debug)]
+pub(crate) enum CollectionFailure {
+    Source(io::Error),
+    Traverse(io::Error),
+}
+
 pub(crate) fn collect(
     root: &Path,
     database: &Path,
     selected_root: Option<&ScanRoot>,
     progress: &ScanProgress,
     mut stage: impl FnMut(ScanObservation) -> io::Result<()>,
-) -> io::Result<CollectedScan> {
+) -> Result<CollectedScan, CollectionFailure> {
     let mut opened = None;
     let selected = match selected_root {
         Some(root) => root,
@@ -116,7 +122,8 @@ pub(crate) fn collect(
                         path: root.to_string_lossy().into_owned(),
                         code,
                         message: error.to_string(),
-                    }))?;
+                    }))
+                    .map_err(CollectionFailure::Traverse)?;
                     return Ok(CollectedScan {
                         diagnostics: ScanDiagnostics::default(),
                         opened_root: None,
@@ -126,9 +133,10 @@ pub(crate) fn collect(
             opened.insert(directory)
         }
     };
-    verify_root(root, Some(selected))?;
-    let diagnostics = collect_entries(root, database, &selected.directory, progress, stage)?;
-    verify_root(root, Some(selected))?;
+    verify_root(root, Some(selected)).map_err(CollectionFailure::Source)?;
+    let diagnostics = collect_entries(root, database, &selected.directory, progress, stage)
+        .map_err(CollectionFailure::Traverse)?;
+    verify_root(root, Some(selected)).map_err(CollectionFailure::Source)?;
     Ok(CollectedScan {
         diagnostics,
         opened_root: opened,
