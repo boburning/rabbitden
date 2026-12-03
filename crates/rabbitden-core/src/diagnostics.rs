@@ -152,10 +152,7 @@ impl LibraryLocation {
             return Err(Error::DiagnosticPreviewChanged);
         }
         let output = available_destination(output.as_ref()).map_err(diagnostic_destination)?;
-        if output.file_name().is_some_and(|name| {
-            name.as_encoded_bytes()
-                .eq_ignore_ascii_case(DATABASE.as_bytes())
-        }) {
+        if is_workspace_destination(self, &output)? {
             return Err(Error::DiagnosticDestinationInUse(output));
         }
         let parent = output.parent().expect("the output has an existing parent");
@@ -166,6 +163,48 @@ impl LibraryLocation {
             .map_err(|error| file_error(staging.path(), error))?;
         staging.publish(&output).map_err(diagnostic_destination)?;
         Ok(preview)
+    }
+}
+
+fn is_workspace_destination(location: &LibraryLocation, output: &Path) -> Result<bool> {
+    let name = output.file_name().expect("the destination has a filename");
+    if name
+        .as_encoded_bytes()
+        .eq_ignore_ascii_case(DATABASE.as_bytes())
+    {
+        return Ok(true);
+    }
+    let LibraryLocation::Explicit(database) = location else {
+        return Ok(false);
+    };
+    let database = std::path::absolute(database).map_err(|error| file_error(database, error))?;
+    let (Some(database_name), Some(database_parent), Some(output_parent)) =
+        (database.file_name(), database.parent(), output.parent())
+    else {
+        return Ok(false);
+    };
+    // Case rules belong to the volume, and can differ from the current OS.
+    let matches_name = name
+        .as_encoded_bytes()
+        .eq_ignore_ascii_case(database_name.as_encoded_bytes())
+        || name
+            .to_str()
+            .zip(database_name.to_str())
+            .is_some_and(|(output, database)| output.to_lowercase() == database.to_lowercase());
+    if !matches_name {
+        return Ok(false);
+    }
+    match same_file::is_same_file(database_parent, output_parent) {
+        Ok(same) => Ok(same),
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+            ) =>
+        {
+            Ok(false)
+        }
+        Err(error) => Err(file_error(database_parent, error)),
     }
 }
 
@@ -252,5 +291,32 @@ fn diagnostic_destination(error: Error) -> Error {
     match error {
         Error::BackupDestinationInUse(path) => Error::DiagnosticDestinationInUse(path),
         error => error,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn export_reserves_an_explicit_database_before_it_exists() {
+        let temp = tempfile::tempdir().unwrap();
+        let location = LibraryLocation::Explicit(temp.path().join("custom.sqlite3"));
+        let selection = DiagnosticSelection {
+            runtime: true,
+            inventory: false,
+            scan_jobs: false,
+        };
+        let preview = location.preview_diagnostics(selection).await.unwrap();
+        let destination = temp.path().join("CUSTOM.SQLITE3");
+        assert_eq!(
+            location
+                .export_diagnostics(selection, &preview.fingerprint, &destination)
+                .await
+                .unwrap_err()
+                .code(),
+            ErrorCode::DiagnosticDestinationInUse
+        );
+        assert!(!destination.exists());
     }
 }

@@ -121,7 +121,7 @@ Open the recovered inventory with `raden --data-dir <same-directory> library`. R
 
 ### Redacted diagnostic export
 
-Run `raden diagnostics` to preview build and platform facts. Choose the groups with `--include runtime,inventory,scan-jobs`. Inventory and scan-job groups show counts. They report an absent workspace as unavailable and use a stable error code if the workspace could not be read. The read does not create or migrate a database. The report excludes environment values, credentials, paths, file names, raw error messages, report text, and account details.
+Run `raden diagnostics` to preview build and platform facts. Choose the groups with `--include runtime,inventory,scan-jobs`. Inventory and scan-job groups show counts. They report an absent workspace as unavailable and use a stable error code if the workspace could not be read. The command reads committed data without creating or migrating the database. SQLite can create or update its usual bookkeeping files beside an existing WAL database. The report excludes environment values, credentials, paths, file names, raw error messages, report text, and account details. [SQLite read-only databases](https://www.sqlite.org/wal.html#read_only_databases)
 
 Review the JSON and its fingerprint. Run the same command with `--output <new-file> --fingerprint <fingerprint>` to save exactly the reviewed report. If selected counts change, generate a new preview. A diagnostic export writes locally, refuses workspace filenames and existing destinations, and never submits the report. Share the file only by a separate action of your choosing.
 

@@ -347,10 +347,12 @@ fn diagnostic_export_only_writes_the_reviewed_redacted_sections() {
         b"synthetic corrupt workspace contains private text"
     );
     assert!(!unavailable.to_string().contains("private text"));
-    fs::remove_file(database).unwrap();
+    fs::remove_file(&database).unwrap();
 
     run(&["scan", games.to_str().unwrap()], 0);
+    let previous_database = fs::read(&database).unwrap();
     let preview = run(&counts, 0);
+    assert_eq!(fs::read(&database).unwrap(), previous_database);
     assert!(preview["report"].get("runtime").is_none());
     assert_eq!(preview["report"]["inventory"]["counts"]["present"], 1);
     assert_eq!(preview["report"]["scanJobs"]["completed"], 1);
@@ -375,6 +377,7 @@ fn diagnostic_export_only_writes_the_reviewed_redacted_sections() {
     assert_eq!(changed["error"]["code"], "diagnostic_preview_changed");
     assert!(!new_file.exists());
 
+    let previous_database = fs::read(&database).unwrap();
     let preview = run(&counts, 0);
     let fingerprint = preview["fingerprint"].as_str().unwrap();
     let reserved = temp.path().join("LIBRARY.SQLITE3");
@@ -382,6 +385,7 @@ fn diagnostic_export_only_writes_the_reviewed_redacted_sections() {
     assert_eq!(rejection["error"]["code"], "diagnostic_destination_in_use");
     assert!(!reserved.exists());
     assert_eq!(save(&new_file, fingerprint, 0), preview);
+    assert_eq!(fs::read(&database).unwrap(), previous_database);
     let bytes = fs::read(&new_file).unwrap();
     assert_eq!(
         serde_json::from_slice::<Value>(&bytes).unwrap(),
