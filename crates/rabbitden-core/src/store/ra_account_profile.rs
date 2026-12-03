@@ -42,6 +42,8 @@ struct WebProfile {
     account_ulid: String,
     #[serde(rename = "User")]
     display_name: String,
+    #[serde(rename = "UserPic")]
+    user_pic: Option<String>,
     #[serde(rename = "TotalPoints")]
     hardcore_points: u32,
     #[serde(rename = "TotalSoftcorePoints")]
@@ -218,11 +220,7 @@ fn invalid_points(_: std::num::TryFromIntError) -> Error {
 
 fn account_lookup(value: &str) -> Result<String> {
     normalize_ulid(value)
-        .or_else(|| {
-            ((2..=20).contains(&value.len())
-                && value.bytes().all(|byte| byte.is_ascii_alphanumeric()))
-            .then(|| value.to_owned())
-        })
+        .or_else(|| is_account_name(value).then(|| value.to_owned()))
         .ok_or(Error::InvalidRaAccountIdentifier(
             "Choose a RetroAchievements username or stable account ULID",
         ))
@@ -230,6 +228,26 @@ fn account_lookup(value: &str) -> Result<String> {
 
 fn profile_source_url(lookup: &str) -> String {
     format!("{PROFILE_URL}?u={lookup}")
+}
+
+fn is_account_name(value: &str) -> bool {
+    (2..=20).contains(&value.len()) && value.bytes().all(|byte| byte.is_ascii_alphanumeric())
+}
+
+#[cfg(feature = "ra-web-api")]
+fn matches_named_lookup(profile: &WebProfile, lookup: &str) -> bool {
+    if profile.display_name.eq_ignore_ascii_case(lookup) {
+        return true;
+    }
+
+    // RAWeb composes this relative path from the login username, which can
+    // differ from the public display name in the User field.
+    profile
+        .user_pic
+        .as_deref()
+        .and_then(|path| path.strip_prefix("/UserPic/"))
+        .and_then(|filename| filename.strip_suffix(".png"))
+        .is_some_and(|name| is_account_name(name) && name.eq_ignore_ascii_case(lookup))
 }
 
 fn valid_display_name(name: &str) -> bool {
@@ -258,7 +276,12 @@ fn parse_profile(
         serde_json::from_slice(bytes).map_err(|_| RaWebApiFailure::InvalidResponse)?;
     let account_ulid =
         normalize_ulid(&wire.account_ulid).ok_or(RaWebApiFailure::InvalidResponse)?;
-    if (lookup.len() == 26 && lookup != account_ulid)
+    let matches_lookup = if lookup.len() == 26 {
+        lookup == account_ulid
+    } else {
+        matches_named_lookup(&wire, lookup)
+    };
+    if !matches_lookup
         || contains_identifier_key(&account_ulid, key)
         || wire.display_name.contains(key)
         || !valid_display_name(&wire.display_name)

@@ -31,7 +31,7 @@ async fn respond(
     .await
 }
 
-fn profile_json(account: &str, name: &str, untracked: u8) -> String {
+fn profile_json(account: &str, name: &str, login: &str, untracked: u8) -> String {
     serde_json::json!({
         "ULID": account,
         "User": name,
@@ -39,7 +39,7 @@ fn profile_json(account: &str, name: &str, untracked: u8) -> String {
         "TotalSoftcorePoints": 80,
         "Untracked": untracked,
         "Permissions": 2,
-        "UserPic": "/UserPic/SyntheticAmount.png",
+        "UserPic": format!("/UserPic/{login}.png"),
         "Motto": "This field is outside the cached profile projection"
     })
     .to_string()
@@ -53,7 +53,12 @@ async fn caches_profile_by_stable_identity_and_preserves_it_after_failed_refresh
     assert!(library.ra_account_profile(ACCOUNT).await.unwrap().is_none());
     let key = format!("synthetic-fixture-key-{}", std::process::id());
     let client = RaWebApi::loopback_fixture_client().unwrap();
-    let response = profile_json(&ACCOUNT.to_ascii_lowercase(), "OldDisplayName", 1);
+    let response = profile_json(
+        &ACCOUNT.to_ascii_lowercase(),
+        "OldDisplayName",
+        "loginalias",
+        1,
+    );
     let first = respond(&library, &client, "LoginAlias", &key, "200 OK", &response)
         .await
         .unwrap();
@@ -66,7 +71,19 @@ async fn caches_profile_by_stable_identity_and_preserves_it_after_failed_refresh
         hex::encode(Sha256::digest(response.as_bytes()))
     );
 
-    let later = profile_json(ACCOUNT, "UpdatedDisplayName", 0);
+    let by_display = respond(
+        &library,
+        &client,
+        "olddisplayname",
+        &key,
+        "200 OK",
+        &response,
+    )
+    .await
+    .unwrap();
+    assert_eq!(by_display.account_ulid, ACCOUNT);
+
+    let later = profile_json(ACCOUNT, "UpdatedDisplayName", "LoginAlias", 0);
     let updated = respond(&library, &client, ACCOUNT, &key, "200 OK", &later)
         .await
         .unwrap();
@@ -74,9 +91,16 @@ async fn caches_profile_by_stable_identity_and_preserves_it_after_failed_refresh
     assert_eq!(updated.rank_tracking, RaRankTracking::Tracked);
     assert!(updated.fetched_at > first.fetched_at);
 
-    let other = profile_json(ANOTHER_ACCOUNT, "WrongAccount", 0);
-    let reflected = profile_json(ACCOUNT, &key, 0);
-    let invalid_tracking = profile_json(ACCOUNT, "UnexpectedStatus", 2);
+    let other = profile_json(ANOTHER_ACCOUNT, "WrongAccount", "DifferentLogin", 0);
+    let reflected = profile_json(ACCOUNT, &key, "LoginAlias", 0);
+    let invalid_tracking = profile_json(ACCOUNT, "UnexpectedStatus", "LoginAlias", 2);
+    let unrelated_name = respond(&library, &client, "LoginAlias", &key, "200 OK", &other)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        unrelated_name.code(),
+        crate::ErrorCode::RaWebApiInvalidResponse
+    );
     let mut missing_id: serde_json::Value = serde_json::from_str(&later).unwrap();
     missing_id.as_object_mut().unwrap().remove("ULID");
     let missing_id = missing_id.to_string();
