@@ -1,9 +1,9 @@
 use crate::{
     Capabilities, Channel, Error, ErrorCode, LibraryCounts, LibraryLocation, Result,
-    backup::{StagedOutput, available_destination, file_error, has_backup_marker},
+    backup::{StagedOutput, available_destination, file_error},
     capabilities,
     channel::DATABASE,
-    schema::open_read_only,
+    schema::{BACKUP_APPLICATION_ID, application_id, open_read_only, reject_backup_marker},
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -230,11 +230,12 @@ async fn populate_workspace(database: &Path, report: &mut DiagnosticReport) -> R
         }
         Err(error) => return Err(file_error(database, error)),
     };
-    if has_backup_marker(&path)? {
-        return Err(Error::WorkspaceIsBackup(path));
-    }
+    reject_backup_marker(&path).await?;
     let pool = open_read_only(&path).await?;
     let mut settled = pool.begin().await?;
+    if application_id(&mut settled).await? == BACKUP_APPLICATION_ID {
+        return Err(Error::WorkspaceIsBackup(path));
+    }
     if let Some(inventory) = &mut report.inventory {
         *inventory = count_inventory(&mut settled).await?;
     }

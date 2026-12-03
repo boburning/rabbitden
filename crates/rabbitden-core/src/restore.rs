@@ -13,7 +13,7 @@ use sha2::{Digest, Sha256};
 use std::{
     fs,
     hash::{DefaultHasher, Hash, Hasher},
-    io::{self, Read, Write},
+    io::{self, Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
 };
 
@@ -94,6 +94,7 @@ async fn plan(
     staged: &StagedOutput,
     digest: &[u8; 32],
 ) -> Result<WorkspaceRestorePlan> {
+    verify_staged_rollback_header(staged.path())?;
     let mut backup = inspect_workspace_backup(staged.path()).await?;
     backup.path = path_text(source)?.into();
     let database_path = path_text(&destination.database)?.to_owned();
@@ -140,10 +141,26 @@ async fn plan(
     })
 }
 
+fn verify_staged_rollback_header(staged: &Path) -> Result<()> {
+    let mut copy = open_no_follow(staged).map_err(|source| file_error(staged, source))?;
+    let mut versions = [0; 2];
+    // SQLite's write and read format versions are bytes 18 and 19. Inspect
+    // these only on the private staged copy, where no live workspace can use them.
+    copy.seek(SeekFrom::Start(18))
+        .and_then(|_| copy.read_exact(&mut versions))
+        .map_err(|source| file_error(staged, source))?;
+    if versions != [1, 1] {
+        return Err(Error::InvalidWorkspaceBackup(
+            "The backup write and read format must use a standalone rollback journal",
+        ));
+    }
+    Ok(())
+}
+
 async fn capture(source: &Path, temporary_parent: PathBuf) -> Result<(StagedOutput, [u8; 32])> {
+    verify_backup_container(source).await?;
     let path = source.to_path_buf();
-    tokio::task::spawn_blocking(move || {
-        verify_backup_container(&path)?;
+    let captured = tokio::task::spawn_blocking(move || {
         let staged = StagedOutput::new(&temporary_parent)?;
         let mut source = retained_identity(&path)?;
         let input = source.as_file_mut();
@@ -180,11 +197,12 @@ async fn capture(source: &Path, temporary_parent: PathBuf) -> Result<(StagedOutp
         {
             return Err(Error::WorkspaceRestoreChanged);
         }
-        verify_backup_container(&path)?;
         Ok((staged, hash.finalize().into()))
     })
     .await
-    .map_err(|error| file_error(source, io::Error::other(error)))?
+    .map_err(|error| file_error(source, io::Error::other(error)))??;
+    verify_backup_container(source).await?;
+    Ok(captured)
 }
 
 impl Destination {

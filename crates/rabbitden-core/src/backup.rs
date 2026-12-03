@@ -3,47 +3,24 @@ use crate::{
     channel::{DATABASE, is_default_workspace_directory},
     inventory, jobs,
     paths::{has_workspace_sidecar_suffix, open_no_follow, with_suffix},
-    schema::{BACKUP_APPLICATION_ID, MIGRATIONS, applied_version, open_read_only, schema_objects},
+    schema::{
+        BACKUP_APPLICATION_ID, MIGRATIONS, SQLITE_CORRUPT, SQLITE_NOT_A_DATABASE, application_id,
+        applied_version, open_read_only, reject_backup_marker, require_database_file,
+        schema_objects,
+    },
 };
 use sqlx::{
     SqlitePool,
-    sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions},
+    sqlite::{SqliteConnectOptions, SqliteJournalMode, SqliteLockingMode, SqlitePoolOptions},
 };
 use std::{
-    fs,
-    io::{self, Read},
+    fs, io,
     path::{Path, PathBuf},
 };
 
 const FORMAT_VERSION: u16 = 1;
+const SQLITE_IOERR_LOCK: &str = "3850";
 const BACKUP_METADATA_SCHEMA: &str = "CREATE TABLE workspace_backup (id INTEGER PRIMARY KEY CHECK (id = 1), format_version INTEGER NOT NULL, schema_version INTEGER NOT NULL, created_at TEXT NOT NULL, source_channel TEXT, source_platform TEXT NOT NULL) STRICT";
-
-pub(crate) fn has_backup_marker(path: &Path) -> Result<bool> {
-    Ok(sqlite_header(path)?
-        .is_some_and(|header| header[68..] == BACKUP_APPLICATION_ID.to_be_bytes()))
-}
-
-fn sqlite_header(path: &Path) -> Result<Option<[u8; 72]>> {
-    let mut file = open_no_follow(path).map_err(|error| file_error(path, error))?;
-    if !file
-        .metadata()
-        .map_err(|error| file_error(path, error))?
-        .is_file()
-    {
-        return Err(file_error(
-            path,
-            io::Error::other("Select a regular database file"),
-        ));
-    }
-    // SQLite stores the four-byte application ID at offset 68. Read the header
-    // before opening a backup as a live workspace could change its journal mode.
-    let mut header = [0; 72];
-    match file.read_exact(&mut header) {
-        Ok(()) => Ok((&header[..16] == b"SQLite format 3\0").then_some(header)),
-        Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => Ok(None),
-        Err(error) => Err(file_error(path, error)),
-    }
-}
 
 pub(crate) async fn create(
     database: &Path,
@@ -51,7 +28,16 @@ pub(crate) async fn create(
     requested: &Path,
 ) -> Result<WorkspaceBackup> {
     let database = fs::canonicalize(database).map_err(|error| file_error(database, error))?;
-    if has_backup_marker(&database)? {
+    match reject_backup_marker(&database).await {
+        Err(Error::WorkspaceIsBackup(_)) => {
+            return Err(Error::InvalidWorkspaceBackup(
+                "Select a live workspace database for backup",
+            ));
+        }
+        result => result?,
+    }
+    let source = open_read_only(&database).await?;
+    if application_id(&mut *source.acquire().await?).await? == BACKUP_APPLICATION_ID {
         return Err(Error::InvalidWorkspaceBackup(
             "Select a live workspace database for backup",
         ));
@@ -70,7 +56,6 @@ pub(crate) async fn create(
     let temporary_name = temporary
         .to_str()
         .ok_or_else(|| Error::UnsupportedPath(temporary.to_path_buf()))?;
-    let source = open_read_only(&database).await?;
     schema_version(&source).await?;
     sqlx::query!("VACUUM INTO ?", temporary_name)
         .execute(&source)
@@ -106,32 +91,22 @@ pub(crate) async fn create(
 pub async fn inspect_workspace_backup(path: impl AsRef<Path>) -> Result<WorkspaceBackup> {
     let requested = path.as_ref();
     let path = fs::canonicalize(requested).map_err(|error| file_error(requested, error))?;
-    verify_backup_container(&path)?;
+    verify_backup_container(&path).await?;
     let copy = connect(
         SqliteConnectOptions::new()
             .filename(&path)
             .read_only(true)
             .immutable(true),
     )
-    .await?;
+    .await
+    .map_err(|error| crate::schema::database_open_error(&path, error))?;
     let result = inspect_copy(&copy, &path).await;
     copy.close().await;
     result
 }
 
-pub(crate) fn verify_backup_container(path: &Path) -> Result<()> {
-    let Some(header) =
-        sqlite_header(path)?.filter(|header| header[68..] == BACKUP_APPLICATION_ID.to_be_bytes())
-    else {
-        return Err(Error::InvalidWorkspaceBackup(
-            "The file has no RAbbitDen backup marker",
-        ));
-    };
-    if header[18..20] != [1, 1] {
-        return Err(Error::InvalidWorkspaceBackup(
-            "The backup is not a standalone SQLite file",
-        ));
-    }
+pub(crate) async fn verify_backup_container(path: &Path) -> Result<()> {
+    require_database_file(path)?;
     for suffix in ["-journal", "-wal", "-shm"] {
         let sidecar = with_suffix(path, suffix);
         match fs::symlink_metadata(&sidecar) {
@@ -143,6 +118,61 @@ pub(crate) fn verify_backup_container(path: &Path) -> Result<()> {
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => return Err(file_error(&sidecar, error)),
         }
+    }
+
+    // A mistaken selection may be this process's open workspace. Keep the
+    // marker and journal inspection inside SQLite. Exclusive locking lets
+    // SQLite attempt a WAL read without creating a shared-memory sidecar.
+    // A read-only handle cannot acquire the required exclusive WAL lock.
+    let pool = connect(
+        SqliteConnectOptions::new()
+            .filename(path)
+            .read_only(true)
+            .locking_mode(SqliteLockingMode::Exclusive),
+    )
+    .await
+    .map_err(|error| crate::schema::database_open_error(path, error))?;
+    let result = check_backup_format(&pool).await;
+    pool.close().await;
+    result
+}
+
+async fn check_backup_format(pool: &SqlitePool) -> Result<()> {
+    let mut read = pool.begin().await?;
+    let marker = application_id(&mut read).await;
+    match marker {
+        Ok(BACKUP_APPLICATION_ID) => (),
+        Ok(_) => {
+            return Err(Error::InvalidWorkspaceBackup(
+                "The file has no RAbbitDen backup marker",
+            ));
+        }
+        Err(Error::Database(sqlx::Error::Database(error)))
+            if matches!(
+                error.code().as_deref(),
+                Some(SQLITE_NOT_A_DATABASE | SQLITE_CORRUPT)
+            ) =>
+        {
+            return Err(Error::InvalidWorkspaceBackup(
+                "The file has no RAbbitDen backup marker",
+            ));
+        }
+        Err(Error::Database(sqlx::Error::Database(error)))
+            if error.code().as_deref() == Some(SQLITE_IOERR_LOCK) =>
+        {
+            return Err(Error::InvalidWorkspaceBackup(
+                "The backup is not a standalone SQLite file",
+            ));
+        }
+        Err(error) => return Err(error),
+    }
+    let journal_mode: String = sqlx::query_scalar("PRAGMA journal_mode")
+        .fetch_one(&mut *read)
+        .await?;
+    if journal_mode != "delete" {
+        return Err(Error::InvalidWorkspaceBackup(
+            "The backup is not a standalone SQLite file",
+        ));
     }
     Ok(())
 }

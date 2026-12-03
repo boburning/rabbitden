@@ -3,19 +3,96 @@ use sqlx::{
     Connection, SqliteConnection, SqlitePool,
     sqlite::{SqliteConnectOptions, SqlitePoolOptions},
 };
-use std::{fs, path::Path, time::Duration};
+use std::{fs, io, path::Path, time::Duration};
 
 pub(crate) static MIGRATIONS: sqlx::migrate::Migrator = sqlx::migrate!();
 pub(crate) const BACKUP_APPLICATION_ID: i32 = i32::from_be_bytes(*b"RABK");
 const SQLITE_READONLY_ROLLBACK: &str = "776";
+pub(crate) const SQLITE_CORRUPT: &str = "11";
+pub(crate) const SQLITE_NOT_A_DATABASE: &str = "26";
+const SQLITE_CANNOT_OPEN: i32 = 14;
 
 type SchemaObject = (String, String, String, String);
 
 pub(crate) async fn open_read_only(path: &Path) -> Result<SqlitePool> {
-    Ok(SqlitePoolOptions::new()
+    require_database_file(path)?;
+    SqlitePoolOptions::new()
         .max_connections(1)
         .connect_with(inspection_options(path).read_only(true))
+        .await
+        .map_err(|error| database_open_error(path, error.into()))
+}
+
+pub(crate) fn database_open_error(path: &Path, error: Error) -> Error {
+    if let Error::Database(sqlx::Error::Database(detail)) = &error
+        && detail
+            .code()
+            .and_then(|code| code.parse::<i32>().ok())
+            .is_some_and(|code| {
+                // The low byte holds the primary SQLite result code.
+                code & 0xff == SQLITE_CANNOT_OPEN
+            })
+    {
+        Error::Io {
+            path: path.to_path_buf(),
+            source: io::Error::other(error),
+        }
+    } else {
+        error
+    }
+}
+
+pub(crate) fn require_database_file(path: &Path) -> Result<()> {
+    let io_error = |source| Error::Io {
+        path: path.to_path_buf(),
+        source,
+    };
+    if !fs::symlink_metadata(path).map_err(io_error)?.is_file() {
+        return Err(io_error(io::Error::other("Select a regular database file")));
+    }
+    Ok(())
+}
+
+pub(crate) async fn application_id(connection: &mut SqliteConnection) -> Result<i32> {
+    Ok(sqlx::query_scalar("PRAGMA application_id")
+        .fetch_one(connection)
         .await?)
+}
+
+/// Refuse a standalone backup before creating any workspace coordination file.
+pub(crate) async fn reject_backup_marker(path: &Path) -> Result<()> {
+    require_database_file(path)?;
+    let result = async {
+        // Like the original header check, only inspect the standalone marker
+        // here. Live workspace reads and recovery use the ordinary SQLite VFS.
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(inspection_options(path).read_only(true).immutable(true))
+            .await
+            .map_err(|error| database_open_error(path, error.into()))?;
+        let id = match pool.acquire().await {
+            Ok(mut connection) => application_id(&mut connection).await,
+            Err(error) => Err(error.into()),
+        };
+        pool.close().await;
+        id
+    }
+    .await;
+    match result {
+        Ok(BACKUP_APPLICATION_ID) => Err(Error::WorkspaceIsBackup(path.to_path_buf())),
+        Ok(_) => Ok(()),
+        // The header probe can see a stale main file when a live workspace has
+        // committed WAL pages. The normal SQLite open validates the full state.
+        Err(Error::Database(sqlx::Error::Database(error)))
+            if matches!(
+                error.code().as_deref(),
+                Some(SQLITE_READONLY_ROLLBACK | SQLITE_CORRUPT | SQLITE_NOT_A_DATABASE)
+            ) =>
+        {
+            Ok(())
+        }
+        Err(error) => Err(error),
+    }
 }
 
 fn inspection_options(path: &Path) -> SqliteConnectOptions {
@@ -71,10 +148,7 @@ async fn inspect_read_only(path: &Path) -> Result<()> {
 
 /// Validate the workspace on the caller's read snapshot. Return whether its schema is current.
 pub(crate) async fn inspect_workspace(read: &mut SqliteConnection, path: &Path) -> Result<bool> {
-    let application_id: i32 = sqlx::query_scalar("PRAGMA application_id")
-        .fetch_one(&mut *read)
-        .await?;
-    match application_id {
+    match application_id(read).await? {
         0 => (),
         BACKUP_APPLICATION_ID => return Err(Error::WorkspaceIsBackup(path.into())),
         _ => {
@@ -180,6 +254,84 @@ mod tests {
     use super::*;
     use crate::{ErrorCode, Library};
     use sqlx::sqlite::SqliteJournalMode;
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn workspace_reads_keep_a_live_rollback_lock() {
+        use crate::{DiagnosticSelection, LibraryLocation, inspect_workspace_backup};
+        use std::process::Command;
+
+        const LOCK_PROBE: &str = "RABBITDEN_TEST_ROLLBACK_LOCK_PROBE";
+        if let Some(path) = std::env::var_os(LOCK_PROBE) {
+            let mut challenger = SqliteConnection::connect_with(
+                &SqliteConnectOptions::new()
+                    .filename(path)
+                    .busy_timeout(Duration::ZERO),
+            )
+            .await
+            .unwrap();
+            let result = sqlx::query("BEGIN EXCLUSIVE")
+                .execute(&mut challenger)
+                .await;
+            assert!(
+                matches!(&result, Err(sqlx::Error::Database(error)) if error.code().as_deref() == Some("5")),
+                "{result:?}"
+            );
+            return;
+        }
+
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("workspace.sqlite3");
+        let mut owner = SqliteConnection::connect_with(
+            &SqliteConnectOptions::new()
+                .filename(&path)
+                .create_if_missing(true)
+                .journal_mode(SqliteJournalMode::Delete),
+        )
+        .await
+        .unwrap();
+        MIGRATIONS.run(&mut owner).await.unwrap();
+        let mut read = owner.begin().await.unwrap();
+        let root_count: i64 = sqlx::query_scalar("SELECT count(*) FROM library_roots")
+            .fetch_one(&mut *read)
+            .await
+            .unwrap();
+        assert_eq!(root_count, 0);
+
+        let assert_contended = |stage| {
+            let output = Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "schema::tests::workspace_reads_keep_a_live_rollback_lock",
+                ])
+                .env(LOCK_PROBE, &path)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{stage}: {output:?}");
+            assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
+        };
+        let location = LibraryLocation::Explicit(path.clone());
+        assert_contended("before inspection");
+        reject_backup_marker(&path).await.unwrap();
+        assert_contended("after checking workspace startup marker");
+        location
+            .backup_workspace(temp.path().join("snapshot.sqlite3"))
+            .await
+            .unwrap();
+        assert_contended("after workspace backup");
+        location
+            .preview_diagnostics(DiagnosticSelection {
+                runtime: false,
+                inventory: true,
+                scan_jobs: false,
+            })
+            .await
+            .unwrap();
+        assert_contended("after workspace diagnostics");
+        assert!(inspect_workspace_backup(&path).await.is_err());
+        assert_contended("after rejecting the live workspace as a backup");
+        read.rollback().await.unwrap();
+    }
 
     #[tokio::test]
     async fn incompatible_schema_is_rejected_before_sqlite_rewrites_the_file() {

@@ -2,7 +2,7 @@ use crate::{
     Error, LibraryOverview, LibraryPage, LibraryPageRequest, LibraryRoot, LibrarySnapshot,
     ReconciliationProblem, ReconciliationReport, Result, ScanActivity, ScanIssuePage,
     ScanIssuePageRequest, ScanJob, ScanJobPage, ScanJobPageRequest, ScanJobState, ScanReport,
-    ScanUpdate, backup,
+    ScanUpdate,
     fingerprint::LocalFingerprint,
     inventory, issues, jobs,
     paths::{claim_schema, try_claim_scan},
@@ -37,9 +37,7 @@ impl Library {
             source,
         })?;
         let database_path = resolve_database_path(&absolute)?;
-        if backup::has_backup_marker(&database_path)? {
-            return Err(Error::WorkspaceIsBackup(database_path));
-        }
+        schema::reject_backup_marker(&database_path).await?;
         let _schema_lock = claim_schema(&database_path).await?;
         schema::preflight(&database_path).await?;
         let options = SqliteConnectOptions::new()
