@@ -1,16 +1,16 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT g.game_id, g.title, g.captured_at, g.capture_sha256, h.labels,\n                (NOT EXISTS (SELECT 1 FROM json_each(h.labels) WHERE value = 'main')\n                 AND EXISTS (\n                     SELECT 1 FROM ra_catalog_hashes sibling, json_each(sibling.labels)\n                     WHERE sibling.system_id = h.system_id AND sibling.game_id = h.game_id\n                       AND value = 'main'\n                 )) AS \"alternate!: bool\"\n         FROM ra_catalog_hashes h JOIN ra_catalog_captures g USING (system_id, game_id)\n         WHERE h.system_id = ? AND h.ra_hash = ? ORDER BY h.game_id LIMIT 2",
+  "query": "SELECT c.page_game_id, c.title, c.captured_at, c.capture_sha256, h.labels\n         FROM ra_catalog_hashes h JOIN ra_catalog_captures c USING (system_id, page_game_id)\n         WHERE h.system_id = ? AND h.ra_hash = ? ORDER BY h.page_game_id LIMIT 2",
   "describe": {
     "columns": [
       {
-        "name": "game_id",
+        "name": "page_game_id",
         "ordinal": 0,
         "type_info": "Integer",
         "origin": {
           "Table": {
             "table": "ra_catalog_captures",
-            "name": "game_id"
+            "name": "page_game_id"
           }
         }
       },
@@ -57,12 +57,6 @@
             "name": "labels"
           }
         }
-      },
-      {
-        "name": "alternate!: bool",
-        "ordinal": 5,
-        "type_info": "Integer",
-        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -73,9 +67,8 @@
       false,
       false,
       false,
-      false,
       false
     ]
   },
-  "hash": "b00ead30ce44b295271a714e02b41e518222b2338b49a62e3d07eb7ed77273cb"
+  "hash": "50b405c02beac0aa030d7108b70d2aa511f640cf7953d94fafc5f7fcbf25ce96"
 }

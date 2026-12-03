@@ -812,22 +812,17 @@ fn print_ra_identity(identity: &RaIdentity) {
         }
         RaIdentityState::UnsupportedSystem => println!("This system's hash is unavailable."),
         RaIdentityState::Unknown => println!("No imported capture matches this hash."),
-        RaIdentityState::Ambiguous => {
-            println!("Imported captures link this hash to more than one game.")
+        RaIdentityState::MultipleListings => {
+            println!("More than one imported RetroAchievements listing includes this hash.")
         }
-        RaIdentityState::Known { game } | RaIdentityState::AlternateCompatible { game } => {
-            let status = if matches!(identity.state, RaIdentityState::Known { .. }) {
-                "Matched"
-            } else {
-                "Matched an alternate compatible hash for"
-            };
+        RaIdentityState::ListedCompatible { listing } => {
             println!(
-                "{status} {} (RetroAchievements game {}).",
-                game.title, game.game_id
+                "Listed as compatible with {} (RetroAchievements page {}).",
+                listing.title, listing.page_game_id
             );
             println!(
                 "Source capture from {} on {}.",
-                game.source_url, game.captured_at
+                listing.source_url, listing.captured_at
             );
         }
     }

@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT captured_at, capture_sha256 FROM ra_catalog_captures WHERE system_id = ? AND game_id = ?",
+  "query": "SELECT captured_at, capture_sha256 FROM ra_catalog_captures WHERE system_id = ? AND page_game_id = ?",
   "describe": {
     "columns": [
       {
@@ -34,5 +34,5 @@
       false
     ]
   },
-  "hash": "2be27117b9ba416a1166e58186ac1a2eee325c5ee39ff121704cf8520ab29771"
+  "hash": "2415741603c52dca33dded293b68385d9347ac342554dc5f2cbf6a20fecfbfb6"
 }

@@ -2330,7 +2330,8 @@ fn rematches_saved_ra_observations_after_a_scoped_capture_refresh() {
         serde_json::json!({
             "formatVersion": 1,
             "systemId": 7,
-            "gameId": id,
+            "pageGameId": id,
+            "sourceUrl": format!("https://retroachievements.org/game/{id}/hashes"),
             "title": format!("Fixture {id}"),
             "capturedAt": captured_at,
             "listedHashCount": hashes.len(),
@@ -2359,14 +2360,19 @@ fn rematches_saved_ra_observations_after_a_scoped_capture_refresh() {
     assert_eq!(receipt["updated"], true);
     assert_eq!(run(&import)["updated"], false);
     let matched = run(&lookup);
-    assert_eq!(matched["state"], "alternate_compatible");
-    assert_eq!(matched["game"]["gameId"], 10);
-    assert_eq!(matched["game"]["captureSha256"], receipt["captureSha256"]);
+    assert_eq!(matched["state"], "listed_compatible");
+    assert_eq!(matched["listing"]["pageGameId"], 10);
+    assert_eq!(
+        matched["listing"]["captureSha256"],
+        receipt["captureSha256"]
+    );
     assert_eq!(matched["observation"], *saved);
 
     let mut partial = captures(10, "2026-01-03T00:00:00Z", &[(other_hash, &["main"])]);
     partial["listedHashCount"] = 2.into();
-    for invalid in [&older, &partial] {
+    let mut subset = captures(10, "2026-01-03T00:00:00Z", &[]);
+    subset["sourceUrl"] = "https://retroachievements.org/game/10/hashes?set=123".into();
+    for invalid in [&older, &partial, &subset] {
         save(invalid);
         assert_eq!(invoke("workspace", &import).status.code(), Some(1));
         assert_eq!(run(&lookup), matched);
@@ -2374,16 +2380,12 @@ fn rematches_saved_ra_observations_after_a_scoped_capture_refresh() {
 
     save(&captures(11, "2026-01-02T00:00:00Z", &[(ra_hash, &[])]));
     run(&import);
-    assert_eq!(run(&lookup)["state"], "ambiguous");
-    save(&captures(
-        10,
-        "2026-01-03T00:00:00Z",
-        &[(other_hash, &["main"])],
-    ));
+    assert_eq!(run(&lookup)["state"], "multiple_listings");
+    save(&captures(10, "2026-01-03T00:00:00Z", &[]));
     run(&import);
     let remaining = run(&lookup);
-    assert_eq!(remaining["state"], "known");
-    assert_eq!(remaining["game"]["gameId"], 11);
+    assert_eq!(remaining["state"], "listed_compatible");
+    assert_eq!(remaining["listing"]["pageGameId"], 11);
     assert_eq!(remaining["observation"], *saved);
     assert_eq!(run(&["library"]), inventory);
 
@@ -2405,6 +2407,12 @@ fn rematches_saved_ra_observations_after_a_scoped_capture_refresh() {
         serde_json::from_slice::<Value>(&restored.stdout).unwrap(),
         remaining
     );
+
+    save(&captures(11, "2026-01-03T00:00:00Z", &[]));
+    assert_eq!(run(&import)["hashCount"], 0);
+    let withdrawn = run(&lookup);
+    assert_eq!(withdrawn["state"], "unknown");
+    assert_eq!(withdrawn["observation"], *saved);
 
     fs::rename(&offline, &games).unwrap();
     assert_eq!(fs::read(&game).unwrap(), image);

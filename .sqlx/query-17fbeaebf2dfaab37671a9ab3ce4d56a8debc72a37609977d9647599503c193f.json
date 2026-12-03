@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM ra_catalog_captures WHERE system_id = ? AND page_game_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "17fbeaebf2dfaab37671a9ab3ce4d56a8debc72a37609977d9647599503c193f"
+}

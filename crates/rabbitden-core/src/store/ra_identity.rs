@@ -1,4 +1,4 @@
-use super::ra_catalog::{self, RaGameMatch};
+use super::ra_catalog::{self, RaListingMatch};
 use crate::{Error, Library, Result, jobs, scanner::read_verified_copy};
 use rabbitden_rcheevos::{MAX_INES_BYTES, NesHashError, VERSION, hash_ines};
 use serde::Serialize;
@@ -23,7 +23,7 @@ pub struct RaHashProbe {
     rename_all_fields = "camelCase"
 )]
 pub enum RaHashStatus {
-    /// The engine calculated a hash. A source catalog must supply its game mapping.
+    /// The engine calculated a hash. Matching uses a separate source catalog.
     Computed {
         ra_hash: String,
         file_sha256: String,
@@ -56,9 +56,8 @@ pub enum RaIdentityState {
     EngineChanged,
     UnsupportedSystem,
     Unknown,
-    Ambiguous,
-    Known { game: RaGameMatch },
-    AlternateCompatible { game: RaGameMatch },
+    MultipleListings,
+    ListedCompatible { listing: RaListingMatch },
 }
 
 #[derive(Debug, Serialize)]
@@ -106,28 +105,34 @@ impl Library {
         system_id: u32,
     ) -> Result<RaIdentification> {
         let (source, result) = self.read_ra_probe(copy_id, system_id).await?;
-        let (
-            Some(source),
-            RaHashStatus::Computed {
-                ra_hash,
-                file_sha256,
-                engine_version,
-            },
-        ) = (source, &result)
+        let Some(source) = source else {
+            return Ok(unmatched(copy_id, system_id, result));
+        };
+        self.publish_ra_probe(copy_id, system_id, &source, result)
+            .await
+    }
+
+    async fn publish_ra_probe(
+        &self,
+        copy_id: &str,
+        system_id: u32,
+        source: &ProbeSource,
+        result: RaHashStatus,
+    ) -> Result<RaIdentification> {
+        let RaHashStatus::Computed {
+            ra_hash,
+            file_sha256,
+            engine_version,
+        } = &result
         else {
-            return Ok(RaIdentification {
-                probe: probe(copy_id, system_id, result),
-                identity: None,
-            });
+            let result = self.confirm_probe_source(copy_id, source, result).await?;
+            return Ok(unmatched(copy_id, system_id, result));
         };
 
         // The final source check and observation commit share the same write transaction.
         let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
-        if probe_source(&mut write, copy_id).await?.as_ref() != Some(&source) {
-            return Ok(RaIdentification {
-                probe: probe(copy_id, system_id, RaHashStatus::CopyChanged),
-                identity: None,
-            });
+        if probe_source(&mut write, copy_id).await?.as_ref() != Some(source) {
+            return Ok(unmatched(copy_id, system_id, RaHashStatus::CopyChanged));
         }
         let system = i64::from(system_id);
         let observed_at = jobs::now();
@@ -223,6 +228,13 @@ fn probe(copy_id: &str, system_id: u32, result: RaHashStatus) -> RaHashProbe {
     }
 }
 
+fn unmatched(copy_id: &str, system_id: u32, result: RaHashStatus) -> RaIdentification {
+    RaIdentification {
+        probe: probe(copy_id, system_id, result),
+        identity: None,
+    }
+}
+
 async fn interpret(
     read: &mut SqliteConnection,
     copy_id: &str,
@@ -251,11 +263,10 @@ async fn interpret(
         (_, Some(saved)) => {
             let mut candidates = ra_catalog::matches(read, system, &saved.ra_hash).await?;
             if candidates.len() > 1 {
-                RaIdentityState::Ambiguous
+                RaIdentityState::MultipleListings
             } else {
                 match candidates.pop() {
-                    Some((game, true)) => RaIdentityState::AlternateCompatible { game },
-                    Some((game, false)) => RaIdentityState::Known { game },
+                    Some(listing) => RaIdentityState::ListedCompatible { listing },
                     None => RaIdentityState::Unknown,
                 }
             }
@@ -335,20 +346,32 @@ mod tests {
             .unwrap();
         assert_eq!(library.snapshot().await.unwrap().entries[0].id, copy_id);
         assert_eq!(fs::read(&original_file).unwrap()[16], 0);
-        assert!(matches!(
-            library
-                .confirm_probe_source(&copy_id, &old_source, old_result)
+        let current = library
+            .identify_ra_copy(&copy_id, NES_SYSTEM_ID)
+            .await
+            .unwrap()
+            .identity
+            .unwrap()
+            .observation
+            .unwrap();
+        assert_ne!(old_source.sha256, current.file_sha256);
+
+        for result in [old_result, RaHashStatus::RejectedImage] {
+            let rejected = library
+                .publish_ra_probe(&copy_id, NES_SYSTEM_ID, &old_source, result)
                 .await
-                .unwrap(),
-            RaHashStatus::CopyChanged
-        ));
-        assert!(matches!(
-            library
-                .probe_ra_hash(&copy_id, NES_SYSTEM_ID)
-                .await
-                .unwrap()
-                .result,
-            RaHashStatus::Computed { .. }
-        ));
+                .unwrap();
+            assert!(matches!(rejected.probe.result, RaHashStatus::CopyChanged));
+            assert!(rejected.identity.is_none());
+        }
+        let saved = library
+            .ra_identity(&copy_id, NES_SYSTEM_ID)
+            .await
+            .unwrap()
+            .observation
+            .unwrap();
+        assert_eq!(saved.file_sha256, current.file_sha256);
+        assert_eq!(saved.ra_hash, current.ra_hash);
+        assert_eq!(saved.observed_at, current.observed_at);
     }
 }
