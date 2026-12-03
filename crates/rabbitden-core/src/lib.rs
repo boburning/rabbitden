@@ -31,7 +31,10 @@ pub use restore::{
     preview_workspace_restore, replace_workspace, restore_workspace_backup,
     undo_workspace_replacement,
 };
-pub use store::{DesktopWatchRoot, Library, RaHashProbe, RaHashStatus};
+pub use store::{
+    DesktopWatchRoot, Library, RaCaptureImport, RaGameMatch, RaHashProbe, RaHashStatus,
+    RaIdentification, RaIdentity, RaIdentityState, RaObservation,
+};
 pub use transfer::{
     PortableBinding, PortableCopy, PortableCopyPage, PortableLibrary, PortableRoot,
     inspect_portable_copies, inspect_portable_library,

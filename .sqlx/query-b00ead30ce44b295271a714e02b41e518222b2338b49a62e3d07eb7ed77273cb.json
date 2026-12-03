@@ -1,0 +1,81 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT g.game_id, g.title, g.captured_at, g.capture_sha256, h.labels,\n                (NOT EXISTS (SELECT 1 FROM json_each(h.labels) WHERE value = 'main')\n                 AND EXISTS (\n                     SELECT 1 FROM ra_catalog_hashes sibling, json_each(sibling.labels)\n                     WHERE sibling.system_id = h.system_id AND sibling.game_id = h.game_id\n                       AND value = 'main'\n                 )) AS \"alternate!: bool\"\n         FROM ra_catalog_hashes h JOIN ra_catalog_captures g USING (system_id, game_id)\n         WHERE h.system_id = ? AND h.ra_hash = ? ORDER BY h.game_id LIMIT 2",
+  "describe": {
+    "columns": [
+      {
+        "name": "game_id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ra_catalog_captures",
+            "name": "game_id"
+          }
+        }
+      },
+      {
+        "name": "title",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_catalog_captures",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "captured_at",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_catalog_captures",
+            "name": "captured_at"
+          }
+        }
+      },
+      {
+        "name": "capture_sha256",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_catalog_captures",
+            "name": "capture_sha256"
+          }
+        }
+      },
+      {
+        "name": "labels",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_catalog_hashes",
+            "name": "labels"
+          }
+        }
+      },
+      {
+        "name": "alternate!: bool",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "b00ead30ce44b295271a714e02b41e518222b2338b49a62e3d07eb7ed77273cb"
+}

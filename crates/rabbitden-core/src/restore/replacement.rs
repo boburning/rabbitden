@@ -32,6 +32,9 @@ const CONTENT_TABLES: &[&str] = &[
     "scan_issues",
     "provider_document_observations",
     "portable_copy_anchors",
+    "ra_copy_hash_observations",
+    "ra_catalog_captures",
+    "ra_catalog_hashes",
 ];
 
 #[derive(Clone, Copy)]

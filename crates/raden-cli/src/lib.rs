@@ -2,13 +2,13 @@ use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum, error::ErrorKind
 use rabbitden_core::{
     Availability, Channel, DiagnosticSelection, Error, InventoryDifferenceCounts, LibraryEntry,
     LibraryLocation, LibraryPageRequest, PortableCopyPage, PortableLibrary, RaHashStatus,
-    ReconciliationProblem, ReconciliationReport, ScanIssuePageRequest, ScanJob, ScanJobPageRequest,
-    ScanReport, WorkspaceBackup, WorkspaceInventoryComparison, WorkspaceReplacementReceipt,
-    WorkspaceReplacementReview, WorkspaceRestorePlan, WorkspaceRestoreStatus,
-    WorkspaceRestoreTarget, capabilities, inspect_portable_copies, inspect_portable_library,
-    inspect_workspace_backup, preview_workspace_replacement, preview_workspace_replacement_undo,
-    preview_workspace_restore, replace_workspace, restore_workspace_backup,
-    undo_workspace_replacement,
+    RaIdentity, RaIdentityState, ReconciliationProblem, ReconciliationReport, ScanIssuePageRequest,
+    ScanJob, ScanJobPageRequest, ScanReport, WorkspaceBackup, WorkspaceInventoryComparison,
+    WorkspaceReplacementReceipt, WorkspaceReplacementReview, WorkspaceRestorePlan,
+    WorkspaceRestoreStatus, WorkspaceRestoreTarget, capabilities, inspect_portable_copies,
+    inspect_portable_library, inspect_workspace_backup, preview_workspace_replacement,
+    preview_workspace_replacement_undo, preview_workspace_restore, replace_workspace,
+    restore_workspace_backup, undo_workspace_replacement,
 };
 use serde::Serialize;
 use std::{
@@ -109,6 +109,22 @@ enum Command {
     Reconcile,
     /// Calculate an official RetroAchievements hash for a selected library copy.
     ProbeRaHash {
+        copy_id: String,
+        /// RetroAchievements system ID. NES/Famicom is 7.
+        #[arg(long)]
+        system_id: u32,
+    },
+    /// Import one complete offline capture of a RetroAchievements NES game's supported hashes.
+    ImportRaCapture { capture: PathBuf },
+    /// Verify and save one local RetroAchievements hash, then check the imported catalog.
+    IdentifyRaCopy {
+        copy_id: String,
+        /// RetroAchievements system ID. NES/Famicom is 7.
+        #[arg(long)]
+        system_id: u32,
+    },
+    /// Match a saved RetroAchievements hash against the current imported catalog.
+    RaIdentity {
         copy_id: String,
         /// RetroAchievements system ID. NES/Famicom is 7.
         #[arg(long)]
@@ -561,30 +577,48 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             if args.json {
                 emit_json(&probe)?;
             } else {
-                match probe.result {
-                    RaHashStatus::Unknown {
-                        ra_hash,
-                        engine_version,
-                        ..
-                    } => {
-                        println!("RetroAchievements hash {ra_hash} from rcheevos {engine_version}");
-                        println!("Catalog match is unknown.");
-                    }
-                    RaHashStatus::UnsupportedSystem => {
-                        println!("This system's hash is unavailable.")
-                    }
-                    RaHashStatus::UnsupportedFormat => {
-                        println!("This image format is unsupported.")
-                    }
-                    RaHashStatus::RejectedImage => {
-                        println!("RAbbitDen could not read a complete iNES image.")
-                    }
-                    RaHashStatus::EngineRejected => println!("rcheevos rejected this image."),
-                    RaHashStatus::CopyUnavailable => println!("The library copy is unavailable."),
-                    RaHashStatus::CopyChanged => {
-                        println!("The copy changed. Rescan its folder and try again.")
-                    }
-                }
+                print_ra_probe(&probe.result);
+            }
+            Ok(0)
+        }
+        Command::ImportRaCapture { capture } => {
+            let imported = library.import_ra_capture(capture).await?;
+            if args.json {
+                emit_json(&imported)?;
+            } else {
+                let action = if imported.updated {
+                    "Imported"
+                } else {
+                    "Already saved"
+                };
+                println!(
+                    "{action} {} hashes from {}",
+                    imported.hash_count, imported.source_url
+                );
+                println!(
+                    "Captured {} (SHA-256 {})",
+                    imported.captured_at, imported.capture_sha256
+                );
+            }
+            Ok(0)
+        }
+        Command::IdentifyRaCopy { copy_id, system_id } => {
+            let checked = library.identify_ra_copy(&copy_id, system_id).await?;
+            if args.json {
+                emit_json(&checked)?;
+            } else if let Some(identity) = &checked.identity {
+                print_ra_identity(identity);
+            } else {
+                print_ra_probe(&checked.probe.result);
+            }
+            Ok(0)
+        }
+        Command::RaIdentity { copy_id, system_id } => {
+            let identity = library.ra_identity(&copy_id, system_id).await?;
+            if args.json {
+                emit_json(&identity)?;
+            } else {
+                print_ra_identity(&identity);
             }
             Ok(0)
         }
@@ -738,6 +772,64 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         | Command::ReplaceWorkspace { .. }
         | Command::PreviewUndoReplacement { .. }
         | Command::UndoReplacement { .. } => unreachable!("recovery commands use explicit paths"),
+    }
+}
+
+fn print_ra_probe(result: &RaHashStatus) {
+    match result {
+        RaHashStatus::Computed {
+            ra_hash,
+            engine_version,
+            ..
+        } => {
+            println!("RetroAchievements hash {ra_hash} from rcheevos {engine_version}");
+            println!("Run identify-ra-copy to check imported captures.");
+        }
+        RaHashStatus::UnsupportedSystem => println!("This system's hash is unavailable."),
+        RaHashStatus::UnsupportedFormat => println!("This image format is unsupported."),
+        RaHashStatus::RejectedImage => println!("RAbbitDen could not read a complete iNES image."),
+        RaHashStatus::EngineRejected => println!("rcheevos rejected this image."),
+        RaHashStatus::CopyUnavailable => println!("The library copy is unavailable."),
+        RaHashStatus::CopyChanged => println!("The copy changed. Rescan its folder and try again."),
+    }
+}
+
+fn print_ra_identity(identity: &RaIdentity) {
+    if let Some(saved) = &identity.observation {
+        println!(
+            "Saved RetroAchievements hash {} from rcheevos {}",
+            saved.ra_hash, saved.engine_version
+        );
+    }
+    match &identity.state {
+        RaIdentityState::Unobserved => println!("This copy has no saved RetroAchievements hash."),
+        RaIdentityState::CopyUnavailable => println!("The library copy is unavailable."),
+        RaIdentityState::CopyChanged => {
+            println!("The scanned bytes changed. Identify this copy again.")
+        }
+        RaIdentityState::EngineChanged => {
+            println!("The hashing engine changed. Identify this copy again.")
+        }
+        RaIdentityState::UnsupportedSystem => println!("This system's hash is unavailable."),
+        RaIdentityState::Unknown => println!("No imported capture matches this hash."),
+        RaIdentityState::Ambiguous => {
+            println!("Imported captures link this hash to more than one game.")
+        }
+        RaIdentityState::Known { game } | RaIdentityState::AlternateCompatible { game } => {
+            let status = if matches!(identity.state, RaIdentityState::Known { .. }) {
+                "Matched"
+            } else {
+                "Matched an alternate compatible hash for"
+            };
+            println!(
+                "{status} {} (RetroAchievements game {}).",
+                game.title, game.game_id
+            );
+            println!(
+                "Source capture from {} on {}.",
+                game.source_url, game.captured_at
+            );
+        }
     }
 }
 

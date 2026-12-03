@@ -161,11 +161,33 @@ Use `raden library-page --query <fragment>` to filter by a literal filename or r
 
 The desktop reads one inventory page and fetches diagnostic pages when requested. Router owns filter/search/cursor navigation, and inactive row pages are discarded instead of accumulating the entire library in Query's cache. Initial read failure, retained same-scope data after refresh failure, and a verified empty result have distinct states. Keyboard paging keeps focus on the page control even when the last page makes it unavailable; a successful keyboard retry moves focus to the results region. Search retains its input focus and can find matches beyond the initial page. Scan publication invalidates affected reads; stale cursors recover through the first page. The old full-snapshot native command is removed. `raden library` and `Library::snapshot` remain explicit full inventory exports. Resumable traversal, filesystem/provider reconciliation, and representative scale qualification remain in [#9](https://github.com/boburning/rabbitden/issues/9).
 
-### Probe a RetroAchievements hash
+### Identify a RetroAchievements game offline
 
 Run `raden probe-ra-hash <copy-id> --system-id 7` to calculate a RetroAchievements hash for a scanned NES/Famicom copy. The core opens the copy from its saved folder and compares the bytes with its SHA-256 scan observation. It checks the current saved copy again before reporting the hash. If the copy changed, rescan the folder. The probe preserves the source file and saved inventory.
 
-The first cohort covers conventional iNES images with the declared program, graphics, and optional trainer bytes. Other systems and file layouts return an unsupported result. A truncated iNES image returns a rejected result. A successful calculation reports an unknown catalog match with the RetroAchievements hash, input SHA-256, and engine version. Catalog matching and retained identity results remain in [#11](https://github.com/boburning/rabbitden/issues/11). [Pinned rcheevos source](../crates/rabbitden-rcheevos/UPSTREAM.md)
+The first cohort covers conventional iNES images with the declared program, graphics, and optional trainer bytes. Other systems and file layouts return an unsupported result. A truncated iNES image returns a rejected result. A successful calculation reports the RetroAchievements hash, input SHA-256, and engine version. [Pinned rcheevos source](../crates/rabbitden-rcheevos/UPSTREAM.md)
+
+Use `raden identify-ra-copy <copy-id> --system-id 7` to verify and save that observation. Use `raden ra-identity <copy-id> --system-id 7` to read its match against the latest imported records, without opening the ROM. A scan that publishes a new SHA-256 for the same copy makes its old hash stale. An engine version change also requires identification again. The saved result describes the last observed bytes. Run identification again to verify the current file.
+
+To seed or refresh the offline catalog, transcribe **one complete NES/Famicom listing** from its RetroAchievements Supported Game Hashes page. Record the listed count independently of the hash rows. Save it as JSON and run `raden import-ra-capture <file>`. Use the game ID from the page URL, NES/Famicom system ID `7`, the capture time with its time zone, and the labels shown for each hash. This example uses synthetic values. [RetroAchievements Supported Game Files](https://api-docs.retroachievements.org/v1/get-game-hashes.html)
+
+```json
+{
+  "formatVersion": 1,
+  "systemId": 7,
+  "gameId": 1,
+  "title": "Example game",
+  "capturedAt": "2026-01-01T00:00:00Z",
+  "listedHashCount": 1,
+  "hashes": [
+    { "md5": "00112233445566778899aabbccddeeff", "labels": [] }
+  ]
+}
+```
+
+An exact re-import keeps the saved capture. A newer complete capture replaces that game's hash rows in one transaction. Older and conflicting same-time captures, invalid rows, and a missing or inconsistent count leave the current capture usable. The source URL, capture time and input SHA-256 identify the operator-supplied snapshot. Verify the transcription against the source before importing. The program does no live authentication or completeness check against RetroAchievements.
+
+A single matching game returns `known`. When the listing marks another hash as `main` and leaves this one unmarked, the match is `alternate_compatible`. Several matching games return `ambiguous`, and no matching imported row returns `unknown`. A capture correction changes the derived result on the next lookup while retaining the local observation and inventory. Full workspace backups retain both kinds of data. Portable library exports omit them. Live and bulk import, set IDs, and native presentation remain in [#11](https://github.com/boburning/rabbitden/issues/11). [RetroAchievements Hash Labels](https://docs.retroachievements.org/guidelines/content/hash-labels.html)
 
 ### Local workspace backup
 
