@@ -50,6 +50,135 @@ async fn import(library: &Library, file: &Path, document: &Value) -> Result<RaGa
     library.import_ra_game_sets(file).await
 }
 
+async fn seed_profile(library: &Library, account_ulid: &str) {
+    sqlx::query(
+        "INSERT INTO ra_account_profiles VALUES (?, 'Synthetic profile', 0, 0, 0, ?, '2026-01-01T00:00:00Z', ?)",
+    )
+    .bind(account_ulid)
+    .bind(format!("https://retroachievements.org/API/API_GetUserProfile.php?u={account_ulid}"))
+    .bind("a".repeat(64))
+    .execute(&library.pool)
+    .await
+    .unwrap();
+}
+
+#[cfg(feature = "ra-web-api")]
+#[tokio::test]
+async fn game_set_refresh_saves_only_complete_authenticated_responses() {
+    use crate::ra_web_api::loopback_v2_exchange;
+
+    let temp = tempfile::tempdir().unwrap();
+    let location = LibraryLocation::Explicit(temp.path().join("library.sqlite3"));
+    let library = location.open().await.unwrap();
+    let file = temp.path().join("sets.json");
+    let captured_at = "2026-01-01T00:00:00Z";
+    let offline = capture(GAME, captured_at, &[(91, "core")]);
+    let previous = import(&library, &file, &offline).await.unwrap();
+    assert_eq!(previous.source_kind, RaCatalogSourceKind::OfflineCapture);
+
+    let key = "synthetic-v2-fixture-key";
+    let client = RaWebApi::loopback_fixture_client().unwrap();
+    let path = "/api/v2/games/101?include=achievementSets";
+    let fetch = |base| {
+        let library = &library;
+        let client = &client;
+        async move {
+            library
+                .request_game_sets(GAME, client, &format!("{base}{path}"), key)
+                .await
+        }
+    };
+    let valid = capture(GAME, captured_at, &[(91, "core"), (92, "bonus")])["response"].clone();
+    let mut decorated = valid.clone();
+    decorated["links"] = json!({"self": source_url(GAME), "next": null});
+    decorated["meta"] = json!({"catalog": "synthetic"});
+    let response = decorated.to_string();
+    let saved = loopback_v2_exchange(path, key, "200 OK", "", &response, fetch)
+        .await
+        .unwrap();
+    assert_eq!(saved.source_kind, RaCatalogSourceKind::WebApi);
+    assert_eq!(saved.source_url, source_url(GAME));
+    assert_eq!(saved.capture_sha256, hex::encode(Sha256::digest(&response)));
+    assert_eq!(saved.sets[1].kind, RaSetKind::Bonus);
+    assert!(import(&library, &file, &offline).await.is_err());
+
+    let account = "00000000000000000000000ABC";
+    let game_id = NonZeroU32::new(GAME).unwrap();
+    let set_id = NonZeroU32::new(92).unwrap();
+    seed_profile(&library, account).await;
+    library
+        .save_ra_subset_choice(account, game_id, set_id, Some(RaSubsetChoice::Include))
+        .await
+        .unwrap();
+
+    let mut reflected = valid.clone();
+    reflected["included"][1]["attributes"]["title"] = key.to_ascii_uppercase().into();
+    let mut partial = valid.clone();
+    partial["data"]["relationships"]["achievementSets"]["links"] = json!({"next": "/next"});
+    for invalid in [reflected, partial] {
+        let error = loopback_v2_exchange(path, key, "200 OK", "", &invalid.to_string(), fetch)
+            .await
+            .unwrap_err();
+        assert!(matches!(
+            error,
+            Error::RaWebApi(RaWebApiFailure::InvalidResponse)
+        ));
+    }
+    let unpaged = valid.to_string();
+    for members in [
+        r#""links":{"next":"/next"},"links":{}"#,
+        r#""links":{"next":"/next","next":null}"#,
+        r#""meta":{"page":2},"meta":{}"#,
+    ] {
+        let relationship = unpaged.replacen(
+            r#""achievementSets":{"data":"#,
+            &format!(r#""achievementSets":{{{members},"data":"#),
+            1,
+        );
+        let document = unpaged.replacen('{', &format!("{{{members},"), 1);
+        for invalid in [relationship, document] {
+            assert_ne!(invalid, unpaged, "Fixture must insert pagination members");
+            let error = loopback_v2_exchange(path, key, "200 OK", "", &invalid, fetch)
+                .await
+                .unwrap_err();
+            assert!(matches!(
+                error,
+                Error::RaWebApi(RaWebApiFailure::InvalidResponse)
+            ));
+        }
+    }
+    let denied = loopback_v2_exchange(path, key, "403 Forbidden", "", key, fetch)
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        denied,
+        Error::RaWebApi(RaWebApiFailure::AccessDenied)
+    ));
+    let retained = library.ra_game_sets(GAME).await.unwrap().unwrap();
+    assert_eq!(retained.captured_at, saved.captured_at);
+    assert_eq!(retained.capture_sha256, saved.capture_sha256);
+    assert_eq!(retained.source_kind, RaCatalogSourceKind::WebApi);
+
+    let empty = capture(GAME, captured_at, &[]);
+    let withdrawn = loopback_v2_exchange(
+        path,
+        key,
+        "200 OK",
+        "",
+        &empty["response"].to_string(),
+        fetch,
+    )
+    .await
+    .unwrap();
+    assert!(withdrawn.sets.is_empty());
+    let preference = library
+        .ra_subset_preference(account, game_id, set_id)
+        .await
+        .unwrap();
+    assert_eq!(preference.catalog_kind, None);
+    assert_eq!(preference.game_override, Some(RaSubsetChoice::Include));
+}
+
 #[tokio::test]
 async fn complete_game_set_capture_replaces_its_scope_and_survives_recovery() {
     let temp = tempfile::tempdir().unwrap();
@@ -184,15 +313,7 @@ async fn subset_overrides_keep_their_account_and_game_scope_across_catalog_updat
     let account = "00000000000000000000000ABC";
     let other_account = "00000000000000000000000ABD";
     for account_ulid in [account, other_account] {
-        sqlx::query(
-            "INSERT INTO ra_account_profiles VALUES (?, 'Synthetic profile', 0, 0, 0, ?, '2026-01-01T00:00:00Z', ?)",
-        )
-        .bind(account_ulid)
-        .bind(format!("https://retroachievements.org/API/API_GetUserProfile.php?u={account_ulid}"))
-        .bind("a".repeat(64))
-        .execute(&library.pool)
-        .await
-        .unwrap();
+        seed_profile(&library, account_ulid).await;
     }
     let file = temp.path().join("catalog.json");
     let baseline = [

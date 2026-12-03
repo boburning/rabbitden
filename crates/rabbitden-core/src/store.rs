@@ -38,7 +38,7 @@ pub use ra_account_game_progress::{
     RaAccountGameProgress, RaOfficialAward, RaOfficialAwardKind, RaSelectedGameProgress,
 };
 pub use ra_account_profile::{RaAccountProfile, RaRankTracking};
-pub use ra_catalog::{RaCaptureImport, RaListingMatch};
+pub use ra_catalog::{RaCaptureImport, RaCatalogSourceKind, RaListingMatch};
 pub use ra_game_index::{RaGameIndexImport, RaGameOwner, RaGameOwnership, RaOwnerState};
 pub use ra_game_sets::{RaGameSet, RaGameSets, RaSetKind};
 pub use ra_identity::{
@@ -51,7 +51,7 @@ pub use ra_subset_preferences::{
 };
 pub use ra_supported_files::{
     RaPatchReference, RaSupportedFile, RaSupportedFileImport, RaSupportedFileSource,
-    RaSupportedFileSourceKind, RaSupportedFiles,
+    RaSupportedFiles,
 };
 pub use watch_root::DesktopWatchRoot;
 
