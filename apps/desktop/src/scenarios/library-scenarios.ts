@@ -15,6 +15,8 @@ export type LibraryScenario =
   | 'read-error'
   | 'read-recovery'
   | 'refresh-error'
+  | 'scan-read-error'
+  | 'persisted-scan-recovery'
   | 'partial'
   | 'scan-recovery';
 
@@ -60,6 +62,7 @@ export function fixtureScanReport(snapshot: LibrarySnapshot, complete = true): S
 export function createLibraryScenario(scenario: LibraryScenario): ApplicationClient {
   const snapshot = sampleLibrary();
   let reads = 0;
+  let scanFailed = false;
   if (scenario === 'partial') snapshot.lastScan = fixtureScanReport(snapshot, false);
   const fixture: ApplicationClient = {
     ...createFixtureClient(`scenario-${scenario}`, snapshot, true),
@@ -68,22 +71,35 @@ export function createLibraryScenario(scenario: LibraryScenario): ApplicationCli
       reads += 1;
       if (
         scenario === 'read-error' ||
-        (scenario === 'read-recovery' && reads === 1) ||
+        ((scenario === 'read-recovery' || scenario === 'persisted-scan-recovery') && reads === 1) ||
+        (scenario === 'scan-read-error' && scanFailed) ||
         (scenario === 'refresh-error' && reads === 2)
       )
         throw new ApplicationError({
           code: 'database_error',
-          message: 'The local library could not be opened. Your files are unchanged.',
+          message:
+            scenario === 'scan-read-error' && reads > 2
+              ? 'The local library is still unavailable. Your files are unchanged.'
+              : 'The local library could not be opened. Your files are unchanged.',
         });
       return structuredClone(snapshot);
     },
     readCapabilities: async () => ({ ...fixtureCapabilities }),
     selectFolder: async () => snapshot.roots[0]?.path ?? null,
     scanFolder: async () => {
+      if (scenario === 'scan-read-error') {
+        scanFailed = true;
+        throw new ApplicationError({
+          code: 'database_error',
+          message: 'The scan could not save its results.',
+        });
+      }
       snapshot.lastScan = fixtureScanReport(snapshot, scenario !== 'partial');
       return structuredClone(snapshot.lastScan);
     },
   };
+  if (scenario === 'persisted-scan-recovery')
+    return scanRecoveryFixture(fixture, snapshot, 'interrupted');
   return scenario === 'scan-recovery' ? scanRecoveryFixture(fixture, snapshot) : fixture;
 }
 
@@ -97,14 +113,14 @@ export function createScanActivityScenario(resumed = false) {
       readLibrary: async () => structuredClone(snapshot),
     },
     snapshot,
-    resumed,
+    resumed ? 'running' : undefined,
   );
 }
 
 function scanRecoveryFixture(
   fixture: ApplicationClient,
   snapshot: LibrarySnapshot,
-  resumed = false,
+  initialState?: 'running' | 'interrupted',
 ) {
   const report = fixtureScanReport(snapshot);
   const jobs: ScanJob[] = [];
@@ -124,7 +140,7 @@ function scanRecoveryFixture(
       errorCode: null,
     };
   }
-  if (resumed) jobs.unshift(runningJob(report.rootPath));
+  if (initialState) jobs.unshift({ ...runningJob(report.rootPath), state: initialState });
   function announce(job: ScanJob) {
     for (const handler of listeners) {
       handler({
@@ -191,7 +207,11 @@ function scanRecoveryFixture(
     },
     retryScan: async (jobId) => {
       const previous = jobs[0];
-      if (!previous || previous.id !== jobId || !['cancelled', 'failed'].includes(previous.state)) {
+      if (
+        !previous ||
+        previous.id !== jobId ||
+        !['cancelled', 'failed', 'interrupted'].includes(previous.state)
+      ) {
         throw new Error('Unexpected fixture retry');
       }
       snapshot.lastScan = report;

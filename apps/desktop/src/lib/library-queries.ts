@@ -180,10 +180,7 @@ export function useLibraryData(client: ApplicationClient) {
     latestScan,
     activeScan,
     reload,
-    canScan:
-      client.environment !== 'preview' &&
-      library.data !== undefined &&
-      capabilities.data?.localInventory === true,
+    canScan: client.environment !== 'preview' && capabilities.data?.localInventory === true,
     loading: library.isPending,
     refreshing: library.isFetching || capabilities.isFetching || jobs.isFetching,
     busy,

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, waitFor } from 'storybook/test';
+import { expect, waitFor, within } from 'storybook/test';
 import { onlineManager } from '@tanstack/react-query';
 import { ApplicationScenario } from './ApplicationScenario';
 import { createScanActivityScenario } from './library-scenarios';
@@ -113,6 +113,37 @@ export const RefreshFailureRetainsInventory: Story = {
     await userEvent.click(canvas.getByRole('button', { name: 'Reload library' }));
     await waitFor(() => expect(canvas.queryByRole('alert')).not.toBeInTheDocument());
     await expect(canvas.getByRole('table')).toBeVisible();
+  },
+};
+
+export const ReadRetryPreservesOperationFailure: Story = {
+  args: { scenario: 'scan-read-error' },
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByRole('table')).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'Add folder' }));
+    await expect(await canvas.findByText('The scan could not save its results.')).toBeVisible();
+    const warning = canvas
+      .getAllByRole('alert')
+      .find((alert) => within(alert).queryByText('Couldn’t refresh your library'));
+    if (!warning) throw new Error('The failed read must keep the previous inventory visible.');
+    await userEvent.click(within(warning).getByRole('button', { name: 'Reload library' }));
+    await expect(await canvas.findByText(/The local library is still unavailable/)).toBeVisible();
+    await expect(canvas.getByText('The scan could not save its results.')).toBeVisible();
+    await expect(canvas.getByRole('table')).toBeVisible();
+  },
+};
+
+export const PersistedScanRetryAfterReadFailure: Story = {
+  args: { scenario: 'persisted-scan-recovery' },
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByRole('alert')).toHaveTextContent('Couldn’t load your library');
+    const retry = await canvas.findByRole('button', { name: 'Retry scan' });
+    await waitFor(() => expect(retry).not.toHaveAttribute('aria-disabled', 'true'));
+    await userEvent.click(retry);
+    await expect(await canvas.findByRole('heading', { level: 1, name: 'Handheld' })).toBeVisible();
+    await expect(await canvas.findByRole('table')).toBeVisible();
+    await expect(await canvas.findByText('Inventory updated')).toBeVisible();
+    await expect(canvas.queryByRole('alert')).not.toBeInTheDocument();
   },
 };
 
