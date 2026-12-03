@@ -137,6 +137,13 @@ impl Operation {
                 }
             })?;
         let _lock = try_claim_scan(&self.database_path)?.ok_or(Error::ScanInProgress)?;
+        if let (Some(root_id), Some(prior)) = (
+            root_to_rebind.as_deref().or(root_to_refresh.as_deref()),
+            retry_of.as_deref(),
+        ) && jobs::has_later_rebind(&self.pool, root_id, prior).await?
+        {
+            return Err(Error::RootBindingChanged);
+        }
         if let Some(root_id) = &root_to_refresh {
             if self.registered_path(root_id).await? != root_path {
                 return Err(Error::RootBindingChanged);

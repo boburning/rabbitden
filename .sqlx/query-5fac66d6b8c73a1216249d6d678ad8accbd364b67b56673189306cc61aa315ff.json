@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS (\n             SELECT 1 FROM scan_jobs\n             WHERE rebind_root_id = ? AND state = 'completed'\n               AND sequence > (SELECT sequence FROM scan_jobs WHERE id = ?)\n         )",
+  "describe": {
+    "columns": [
+      {
+        "name": "EXISTS (\n             SELECT 1 FROM scan_jobs\n             WHERE rebind_root_id = ? AND state = 'completed'\n               AND sequence > (SELECT sequence FROM scan_jobs WHERE id = ?)\n         )",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "5fac66d6b8c73a1216249d6d678ad8accbd364b67b56673189306cc61aa315ff"
+}
