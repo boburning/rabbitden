@@ -146,7 +146,7 @@ Open the recovered inventory with `raden --data-dir <same-directory> library`. R
 
 Back up a bootstrap workspace with `raden --data-dir <bootstrap-directory> backup-workspace <new-file>`. For an existing channel, use `raden --channel <source-channel> backup-workspace <new-file>`. Each command leaves the source available.
 
-Run `raden preview-restore <file> --to-channel <stable-or-preview>`. The preview shows the selected channel, database path, backup origin, and inventory counts. It leaves the destination untouched. If the preview is ready, run `raden restore-workspace <file> --to-channel <same-channel> --fingerprint <fingerprint>`. Restore can create the target directory. It refuses a destination that already contains workspace files. It also refuses a fingerprint for another channel or a changed directory.
+Run `raden preview-restore <file> --to-channel <stable-or-preview>`. The preview shows the selected channel, database path, backup origin, and inventory counts. It leaves the destination untouched. If the preview is ready, run `raden restore-workspace <file> --to-channel <same-channel> --fingerprint <fingerprint>`. Restore can create the target directory. It refuses existing workspace files and paths that share another channel's directory. It also refuses a fingerprint for another channel or a changed directory.
 
 Open the new inventory with `raden --channel <same-channel> library` or the matching desktop application. The transfer keeps root IDs, entry IDs, and scan history. It copies local inventory paths, so rescan or rebind them before relying on access. It leaves the source backup, the other channel, configuration, and cache in place. [Channel isolation and transfer](https://github.com/boburning/rabbitden/issues/39)
 

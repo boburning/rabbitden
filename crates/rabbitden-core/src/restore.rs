@@ -224,6 +224,22 @@ impl Destination {
                 .ok_or(Error::WorkspaceRestoreChanged)?;
             fs::create_dir_all(directory).map_err(|error| file_error(directory, error))?;
             self.verify(target, true)?;
+            #[cfg(unix)]
+            self.sync_created_parents(directory)?;
+        }
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    fn sync_created_parents(&self, directory: &Path) -> Result<()> {
+        // The staged publisher syncs the final directory. Persist the entries
+        // for any new directories all the way to the pre-existing anchor.
+        let mut current = directory;
+        while current != self.anchor {
+            current = current.parent().ok_or(Error::WorkspaceRestoreChanged)?;
+            fs::File::open(current)
+                .and_then(|directory| directory.sync_all())
+                .map_err(|error| file_error(current, error))?;
         }
         Ok(())
     }
