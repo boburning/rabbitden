@@ -1,4 +1,4 @@
-use super::DesktopCartridge;
+use super::CartridgeSystem;
 use flate2::bufread::GzDecoder;
 use rabbitden_rcheevos::CartridgeHashError;
 use sevenz_rust2::{Archive, BlockDecoder, EncoderMethod, Password};
@@ -28,14 +28,14 @@ const MAX_7Z_TOTAL_BYTES: u64 = 16 * 1024 * 1024;
 
 /// Identify a cartridge inside a verified archive without extracting files to disk.
 pub(super) fn hash_image(
-    cartridge: DesktopCartridge,
+    cartridge: CartridgeSystem,
     bytes: &[u8],
 ) -> Result<String, CartridgeHashError> {
     cartridge.hash(&image(cartridge, bytes)?)
 }
 
 pub(super) fn image(
-    cartridge: DesktopCartridge,
+    cartridge: CartridgeSystem,
     bytes: &[u8],
 ) -> Result<Cow<'_, [u8]>, CartridgeHashError> {
     member(bytes, cartridge.extension(), cartridge.max_bytes())
@@ -506,14 +506,14 @@ mod tests {
         image[0xb2] = 0x96;
         image[0xbd] = 0x51;
         assert_eq!(
-            hash_image(DesktopCartridge::GameBoyAdvance, &image[..0xbd]),
+            hash_image(CartridgeSystem::GameBoyAdvance, &image[..0xbd]),
             Err(CartridgeHashError::MalformedImage)
         );
         for offset in [0xb2, 0xbd] {
             image[offset] ^= 1;
             assert_eq!(
                 hash_image(
-                    DesktopCartridge::GameBoyAdvance,
+                    CartridgeSystem::GameBoyAdvance,
                     &zip(&[("invalid.gba", &image)])
                 ),
                 Err(CartridgeHashError::UnsupportedFormat)
@@ -522,7 +522,7 @@ mod tests {
         }
         assert_eq!(
             hash_image(
-                DesktopCartridge::GameBoyAdvance,
+                CartridgeSystem::GameBoyAdvance,
                 &zip(&[("wrong-system.gbc", &image)])
             ),
             Err(CartridgeHashError::UnsupportedFormat)
@@ -550,13 +550,13 @@ mod tests {
         let trailing = [good.as_slice(), &[0]].concat();
         for invalid in [&bad_crc, &bad_size, truncated, &concatenated, &trailing] {
             assert_eq!(
-                hash_image(DesktopCartridge::GameBoy, invalid),
+                hash_image(CartridgeSystem::GameBoy, invalid),
                 Err(CartridgeHashError::UnsupportedFormat)
             );
         }
         image[..3].copy_from_slice(&[0x1f, 0x8b, 0x08]);
         assert_eq!(
-            hash_image(DesktopCartridge::GameBoy, &gzip(&image)),
+            hash_image(CartridgeSystem::GameBoy, &gzip(&image)),
             Err(CartridgeHashError::UnsupportedFormat)
         );
     }
@@ -577,14 +577,14 @@ mod tests {
                 &bytes,
                 MemberSelection {
                     extension: "gb",
-                    max_bytes: DesktopCartridge::GameBoy.max_bytes()
+                    max_bytes: CartridgeSystem::GameBoy.max_bytes()
                 }
             )
             .is_none()
         );
         assert_eq!(
-            hash_image(DesktopCartridge::GameBoy, &bytes),
-            DesktopCartridge::GameBoy.hash(&image)
+            hash_image(CartridgeSystem::GameBoy, &bytes),
+            CartridgeSystem::GameBoy.hash(&image)
         );
 
         let mut bad_crc = bytes.clone();
@@ -594,7 +594,7 @@ mod tests {
             .unwrap();
         bad_crc[descriptor + 4] ^= 1;
         assert_eq!(
-            hash_image(DesktopCartridge::GameBoy, &bad_crc),
+            hash_image(CartridgeSystem::GameBoy, &bad_crc),
             Err(CartridgeHashError::UnsupportedFormat)
         );
 
@@ -602,7 +602,7 @@ mod tests {
         let footer = bad_count.len() - 22;
         bad_count[footer + 8..footer + 12].copy_from_slice(&[1, 0, 1, 0]);
         assert_eq!(
-            hash_image(DesktopCartridge::GameBoy, &bad_count),
+            hash_image(CartridgeSystem::GameBoy, &bad_count),
             Err(CartridgeHashError::UnsupportedFormat)
         );
 
@@ -610,7 +610,7 @@ mod tests {
         let directory = bounded_zip32_directory(&bytes).unwrap() as usize;
         bad_disk[directory + 34] = 1;
         assert_eq!(
-            hash_image(DesktopCartridge::GameBoy, &bad_disk),
+            hash_image(CartridgeSystem::GameBoy, &bad_disk),
             Err(CartridgeHashError::UnsupportedFormat)
         );
 
@@ -620,7 +620,7 @@ mod tests {
         assert!(bounded_zip32_directory(&patched_data).is_none());
         patched_data[directory + 8] |= patched_flag;
         assert_eq!(
-            hash_image(DesktopCartridge::GameBoy, &patched_data),
+            hash_image(CartridgeSystem::GameBoy, &patched_data),
             Err(CartridgeHashError::UnsupportedFormat)
         );
     }
@@ -636,7 +636,7 @@ mod tests {
             .unwrap();
         zip_with_mismatched_name[central_name] = b'x';
         assert_eq!(
-            hash_image(DesktopCartridge::GameBoy, &zip_with_mismatched_name),
+            hash_image(CartridgeSystem::GameBoy, &zip_with_mismatched_name),
             Err(CartridgeHashError::UnsupportedFormat)
         );
 
@@ -644,7 +644,7 @@ mod tests {
         // and checksum checks. Do not treat a nested container as a cartridge.
         image[..4].copy_from_slice(b"PK\x03\x04");
         assert_eq!(
-            hash_image(DesktopCartridge::GameBoy, &zip(&[("nested.gb", &image)])),
+            hash_image(CartridgeSystem::GameBoy, &zip(&[("nested.gb", &image)])),
             Err(CartridgeHashError::UnsupportedFormat)
         );
     }
@@ -663,13 +663,10 @@ mod tests {
         image[0x14d] = 0xe7;
         many.insert(0, ("game.gb", image.as_slice()));
         assert_eq!(
-            hash_image(
-                DesktopCartridge::GameBoy,
-                &zip(&many[..MAX_ARCHIVE_ENTRIES])
-            ),
-            DesktopCartridge::GameBoy.hash(&image)
+            hash_image(CartridgeSystem::GameBoy, &zip(&many[..MAX_ARCHIVE_ENTRIES])),
+            CartridgeSystem::GameBoy.hash(&image)
         );
-        let oversized = vec![0; DesktopCartridge::GameBoy.max_bytes() + 1];
+        let oversized = vec![0; CartridgeSystem::GameBoy.max_bytes() + 1];
         let oversized = [("large.gb", oversized.as_slice())];
         for archive in [
             zip(&two),
@@ -680,7 +677,7 @@ mod tests {
             seven_zip(&many),
         ] {
             assert_eq!(
-                hash_image(DesktopCartridge::GameBoy, &archive),
+                hash_image(CartridgeSystem::GameBoy, &archive),
                 Err(CartridgeHashError::UnsupportedFormat)
             );
         }

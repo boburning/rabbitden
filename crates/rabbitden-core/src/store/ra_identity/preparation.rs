@@ -1,5 +1,5 @@
 use super::{
-    DesktopCartridge, ProbeSource, RaHashStatus, archive, probe_source, ra_catalog,
+    CartridgeSystem, ProbeSource, RaHashStatus, archive, probe_source, ra_catalog,
     read_cartridge_source, rejected_cartridge,
 };
 use crate::{
@@ -189,7 +189,7 @@ impl Library {
     where
         F: Future<Output = std::result::Result<Zeroizing<Vec<u8>>, RaPatchTransferFailure>>,
     {
-        let Some(cartridge) = DesktopCartridge::for_system(system_id) else {
+        let Some(cartridge) = CartridgeSystem::for_system(system_id) else {
             return Ok(rejected(RaHashStatus::UnsupportedSystem));
         };
         let expected = cartridge.extension();
@@ -314,7 +314,7 @@ impl Library {
         if source.availability != "present" {
             return Ok(rejected(RaHashStatus::CopyUnavailable));
         }
-        let Some(cartridge) = DesktopCartridge::for_system(system_id) else {
+        let Some(cartridge) = CartridgeSystem::for_system(system_id) else {
             return Ok(rejected(RaHashStatus::UnsupportedSystem));
         };
         let expected = cartridge.extension();
@@ -438,7 +438,7 @@ fn rejected(reason: RaHashStatus) -> RaPreparation {
 
 fn verified_image(
     source: &ProbeSource,
-    cartridge: DesktopCartridge,
+    cartridge: CartridgeSystem,
 ) -> Result<std::result::Result<VerifiedImage, RaPreparation>> {
     let bytes = match read_cartridge_source(source)? {
         Ok(bytes) => bytes,
@@ -466,7 +466,7 @@ fn verified_image(
 
 fn apply_patch(
     input: VerifiedImage,
-    cartridge: DesktopCartridge,
+    cartridge: CartridgeSystem,
     patch: PatchInput,
 ) -> Result<std::result::Result<VerifiedImage, RaPreparation>> {
     let VerifiedImage {

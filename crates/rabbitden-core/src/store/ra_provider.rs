@@ -1,8 +1,8 @@
 use super::{
     provider_document_key,
     ra_identity::{
-        MAX_CARTRIDGE_SOURCE_BYTES, NES_SYSTEM_ID, hash_verified_nes, match_ra_observation, probe,
-        unmatched,
+        CartridgeSystem, MAX_CARTRIDGE_SOURCE_BYTES, hash_verified_cartridge, match_ra_observation,
+        probe, supports_cartridge_system, unmatched,
     },
 };
 use crate::{
@@ -57,9 +57,9 @@ impl Library {
         let Some(source) = source else {
             return Ok(None);
         };
-        let (source, result) = if system_id == NES_SYSTEM_ID {
+        let (source, result) = if let Some(cartridge) = CartridgeSystem::for_system(system_id) {
             tokio::task::spawn_blocking(move || {
-                let result = analyze_provider_nes(reader, &source)?;
+                let result = analyze_provider_cartridge(reader, &source, cartridge)?;
                 Ok::<_, Error>((source, result))
             })
             .await??
@@ -183,7 +183,7 @@ async fn interpret_provider(
     )
     .fetch_optional(&mut *read)
     .await?;
-    let state = if system_id == NES_SYSTEM_ID {
+    let state = if supports_cartridge_system(system_id) {
         match_ra_observation(read, system_id, &source.sha256, observation.as_ref()).await?
     } else {
         crate::RaIdentityState::UnsupportedSystem
@@ -196,7 +196,11 @@ async fn interpret_provider(
     })
 }
 
-fn analyze_provider_nes(reader: impl Read, source: &ProviderProbeSource) -> Result<RaHashStatus> {
+fn analyze_provider_cartridge(
+    reader: impl Read,
+    source: &ProviderProbeSource,
+    cartridge: CartridgeSystem,
+) -> Result<RaHashStatus> {
     let size = u64::try_from(source.size_bytes)
         .map_err(|_| Error::InvalidStoredValue("Invalid provider copy size".into()))?;
     if size > MAX_CARTRIDGE_SOURCE_BYTES as u64 {
@@ -210,7 +214,7 @@ fn analyze_provider_nes(reader: impl Read, source: &ProviderProbeSource) -> Resu
     if bytes.len() as u64 != size || hex::encode(Sha256::digest(&bytes)) != source.sha256 {
         return Ok(RaHashStatus::CopyChanged);
     }
-    Ok(hash_verified_nes(&bytes, &source.sha256))
+    Ok(hash_verified_cartridge(cartridge, &bytes, &source.sha256))
 }
 
 #[cfg(test)]
@@ -224,6 +228,8 @@ mod tests {
     };
     use tokio::sync::oneshot;
 
+    const GAME_BOY_ADVANCE_SYSTEM_ID: u32 = 5;
+    const NES_SYSTEM_ID: u32 = 7;
     const DOCUMENT_ID: &[u16] = &[0x61, 0xd800];
 
     fn image() -> Vec<u8> {
@@ -252,7 +258,10 @@ mod tests {
             .unwrap();
         let tree = DocumentTree::new("example.documents", &[0x31]).unwrap();
         let root = library.register_android_tree(&tree).await.unwrap();
-        let cartridge = image();
+        let mut cartridge = vec![0; 32_768];
+        cartridge[0xb2] = 0x96;
+        cartridge[0xbd] = 0x51;
+        cartridge[32_767] = 0x37;
         let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
         encoder.write_all(&cartridge).unwrap();
         let archive = encoder.finish().unwrap();
@@ -262,7 +271,7 @@ mod tests {
             .prepare_android_ra_check(
                 &root,
                 DOCUMENT_ID,
-                NES_SYSTEM_ID,
+                GAME_BOY_ADVANCE_SYSTEM_ID,
                 Cursor::new(archive.clone()),
             )
             .await
@@ -271,12 +280,17 @@ mod tests {
         let result = prepared.complete().await.unwrap();
         let observed = result.identity.unwrap().observation.unwrap();
         assert_eq!(result.probe.copy_id, copy);
-        assert_eq!(observed.ra_hash, "ce338fe6899778aacfc28414f2d9498b");
+        assert_eq!(observed.ra_hash, "9885e5e72c2c56fb7eee11515adab17f");
         assert_eq!(observed.file_sha256, hex::encode(Sha256::digest(&archive)));
 
         // The archive observation cannot authorize raw or changed provider bytes.
         let replaced = library
-            .prepare_android_ra_check(&root, DOCUMENT_ID, NES_SYSTEM_ID, Cursor::new(cartridge))
+            .prepare_android_ra_check(
+                &root,
+                DOCUMENT_ID,
+                GAME_BOY_ADVANCE_SYSTEM_ID,
+                Cursor::new(cartridge),
+            )
             .await
             .unwrap()
             .unwrap()
@@ -285,7 +299,7 @@ mod tests {
             .unwrap();
         assert!(matches!(replaced.probe.result, RaHashStatus::CopyChanged));
         let retained = library
-            .android_ra_identity(&root, DOCUMENT_ID, NES_SYSTEM_ID)
+            .android_ra_identity(&root, DOCUMENT_ID, GAME_BOY_ADVANCE_SYSTEM_ID)
             .await
             .unwrap()
             .unwrap()

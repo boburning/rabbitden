@@ -6,7 +6,7 @@ use sqlx::SqliteConnection;
 use std::{collections::HashSet, path::Path};
 use tokio::io::AsyncReadExt;
 
-use super::ra_identity::supports_desktop_system;
+use super::ra_identity::supports_cartridge_system;
 
 pub(super) const MAX_CAPTURE_BYTES: usize = 256 * 1024;
 
@@ -131,7 +131,7 @@ impl Library {
 impl Capture {
     fn validate(&mut self) -> Result<()> {
         if self.format_version != 1
-            || !supports_desktop_system(self.system_id)
+            || !supports_cartridge_system(self.system_id)
             || self.page_game_id == 0
         {
             return Err(invalid(

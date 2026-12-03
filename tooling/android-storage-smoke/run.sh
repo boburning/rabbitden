@@ -87,6 +87,8 @@ PY
 fixture_digest=$(sha256sum fixture.txt | cut -d' ' -f1)
 fixture_size=$(wc -c < fixture.txt)
 fixture_ra_hash=$(tail -c +17 fixture.txt | md5sum | cut -d' ' -f1)
+fixture_system=7
+previous_nes_digest=''
 fixture_fingerprint="$fixture_size $fixture_digest"
 fixture_status="Read through Rust: $fixture_fingerprint"
 adb push fixture.txt "$fixture_document"
@@ -102,7 +104,7 @@ adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 
 start() {
-  adb shell am start -W -n "$fixture_package/.StorageSmokeActivity"
+  adb shell am start -W -n "$fixture_package/.StorageSmokeActivity" --ei ra-system-id "$fixture_system"
 }
 
 stop() {
@@ -128,7 +130,7 @@ observed_identities() {
     adb exec-out run-as "$fixture_package" cat databases/storage-smoke.sqlite3-wal > "$capture/registry.sqlite3-wal"
   fi
   adb exec-out run-as "$fixture_package" cat files/ra-check.json > "$capture/ra-check.json"
-  python3 - "$capture/registry.sqlite3" "$fixture_size" "$fixture_digest" "$capture/ra-check.json" "$fixture_ra_hash" <<'PY'
+  python3 - "$capture/registry.sqlite3" "$fixture_size" "$fixture_digest" "$capture/ra-check.json" "$fixture_ra_hash" "$fixture_system" "$previous_nes_digest" <<'PY'
 import json
 import re
 import sqlite3
@@ -162,6 +164,7 @@ if (root, document, size, digest) != (rows[0][0], expected_document.encode("utf-
     sys.exit("The observation differs from the selected provider document")
 if not re.fullmatch(r"[a-f0-9]{32}", copy) or copy == root:
     sys.exit("Expected an independent logical copy ID")
+system = int(sys.argv[6])
 check = json.loads(Path(sys.argv[4]).read_bytes())
 expected_result = {
     "state": "computed",
@@ -169,20 +172,27 @@ expected_result = {
     "fileSha256": digest,
     "engineVersion": "12.5.0",
 }
-expected_probe = {"copyId": copy, "systemId": 7, "result": expected_result}
+expected_probe = {"copyId": copy, "systemId": system, "result": expected_result}
 if not isinstance(check, dict) or check.get("probe") != expected_probe:
-    sys.exit("Smoke check did not match the selected copy and independent iNES hash")
-if len(hashes) != 1 or hashes[0][:5] != (copy, 7, digest, sys.argv[5], "12.5.0"):
+    sys.exit("Smoke check did not match the selected copy and independent cartridge hash")
+current = [row for row in hashes if row[1] == system]
+if len(current) != 1 or current[0][:5] != (copy, system, digest, sys.argv[5], "12.5.0"):
     sys.exit("The workspace did not retain the checked provider hash")
+previous = [row for row in hashes if row[1] != system]
+if sys.argv[7]:
+    if [(row[0], row[1], row[2]) for row in previous] != [(copy, 7, sys.argv[7])]:
+        sys.exit("The Game Boy Advance check changed the previous NES observation")
+elif previous:
+    sys.exit("Unexpected provider observations from other systems")
 expected_identity = {
     "state": "unknown",
     "copyId": copy,
-    "systemId": 7,
+    "systemId": system,
     "observation": {
         "raHash": sys.argv[5],
         "fileSha256": digest,
         "engineVersion": "12.5.0",
-        "observedAt": hashes[0][5],
+        "observedAt": current[0][5],
     },
 }
 if check.get("identity") != expected_identity:
@@ -374,34 +384,49 @@ import io
 from pathlib import Path
 import zipfile
 
-image = Path("fixture.txt").read_bytes()
 class Stream(io.BytesIO):
     def seek(self, *_):
         raise OSError("Fixture output is not seekable")
 
-stream = Stream()
-with zipfile.ZipFile(stream, "w", zipfile.ZIP_DEFLATED) as archive:
-    archive.writestr("nested/fixture.nes", image)
-zip_bytes = stream.getvalue()
-assert b"PK\x07\x08" in zip_bytes, "Expected a streaming ZIP data descriptor"
-Path("fixture.zip").write_bytes(zip_bytes)
-Path("fixture.gz").write_bytes(gzip.compress(image, mtime=0))
+nes = Path("fixture.txt").read_bytes()
+gba = bytearray(32_768)
+gba[0xb2] = 0x96
+gba[0xbd] = 0x51
+gba[-1] = 0x37
+for extension, image in [("nes", nes), ("gba", gba)]:
+    cartridge = f"fixture.{extension}"
+    Path(cartridge).write_bytes(image)
+    stream = Stream()
+    with zipfile.ZipFile(stream, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr(f"nested/{cartridge}", image)
+    zip_bytes = stream.getvalue()
+    assert b"PK\x07\x08" in zip_bytes, "Expected a streaming ZIP data descriptor"
+    Path(f"{extension}.zip").write_bytes(zip_bytes)
+    Path(f"{extension}.gz").write_bytes(gzip.compress(image, mtime=0))
 PYFIXTURE
-cp fixture.txt fixture.nes
-7z a -t7z -m0=LZMA2 -md=16m -mhc=off fixture.7z fixture.nes
 
 raw_fixture_fingerprint=$fixture_fingerprint
-for compressed in fixture.zip fixture.7z fixture.gz; do
-  adb push "$compressed" "$fixture_document"
-  fixture_digest=$(sha256sum "$compressed" | cut -d' ' -f1)
-  fixture_size=$(wc -c < "$compressed")
-  adb shell run-as "$fixture_package" rm -f files/ra-check.json
-  start
-  find_control "Reopened verified copy: $raw_fixture_fingerprint"
-  stop
-  test "$(observed_identities)" = "$registered_observation"
-  adb exec-out cat "$fixture_document" | cmp "$compressed" -
-  list_output > compressed-outputs
-  cmp after-copy compressed-outputs
-done
-echo 'Android verified ZIP, 7z, and gzip NES hashes under the retained grant without changing source or output files'
+verify_compressed_cartridge() {
+  local fixture=$1 compressed
+  7z a -t7z -m0=LZMA2 -md=16m -mhc=off "$fixture.7z" "fixture.$fixture"
+  for compressed in "$fixture.zip" "$fixture.7z" "$fixture.gz"; do
+    adb push "$compressed" "$fixture_document"
+    fixture_digest=$(sha256sum "$compressed" | cut -d' ' -f1)
+    fixture_size=$(wc -c < "$compressed")
+    adb shell run-as "$fixture_package" rm -f files/ra-check.json
+    start
+    find_control "Reopened verified copy: $raw_fixture_fingerprint"
+    stop
+    test "$(observed_identities)" = "$registered_observation"
+    adb exec-out cat "$fixture_document" | cmp "$compressed" -
+    list_output > compressed-outputs
+    cmp after-copy compressed-outputs
+  done
+}
+
+verify_compressed_cartridge nes
+previous_nes_digest=$fixture_digest
+fixture_system=5
+fixture_ra_hash=$(md5sum fixture.gba | cut -d' ' -f1)
+verify_compressed_cartridge gba
+echo 'Android verified ZIP, 7z, and gzip NES and Game Boy Advance hashes under the retained grant without changing source or output files'
