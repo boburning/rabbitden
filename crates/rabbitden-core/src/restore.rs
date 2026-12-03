@@ -1,5 +1,5 @@
 use crate::{
-    Error, Result, WorkspaceRestorePlan, WorkspaceRestoreStatus,
+    Channel, Error, Result, WorkspaceRestorePlan, WorkspaceRestoreStatus,
     backup::{
         StagedOutput, file_error, inspect_workspace_backup, open_staged_database,
         verify_backup_container,
@@ -17,48 +17,44 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// Verify a backup and preview keeping it as a separate local workspace.
+/// A separate local directory or the default storage of a deliberately chosen channel.
+#[derive(Clone, Copy)]
+pub enum WorkspaceRestoreTarget<'a> {
+    Directory(&'a Path),
+    Channel(Channel),
+}
+
+struct Destination {
+    database: PathBuf,
+    anchor: PathBuf,
+    identity: Handle,
+    channel: Option<Channel>,
+}
+
+/// Verify a backup and preview restoring it to an unused local workspace.
 pub async fn preview_workspace_restore(
     backup: impl AsRef<Path>,
-    directory: impl AsRef<Path>,
+    target: WorkspaceRestoreTarget<'_>,
 ) -> Result<WorkspaceRestorePlan> {
     let source = canonicalize(backup.as_ref())?;
-    let target = destination(directory.as_ref())?;
-    #[expect(
-        clippy::expect_used,
-        reason = "destination joins the workspace filename onto an existing canonical directory"
-    )]
-    let parent = target
-        .parent()
-        .expect("the destination has an existing directory");
-    let directory = retained_identity(parent)?;
+    let destination = Destination::resolve(target)?;
     let (staged, digest) = capture(&source, std::env::temp_dir()).await?;
-    let preview = plan(&source, &target, &directory, &staged, &digest).await?;
-    if directory != retained_identity(parent)? {
-        return Err(Error::WorkspaceRestoreChanged);
-    }
+    let preview = plan(&source, &destination, &staged, &digest).await?;
+    destination.verify(target, false)?;
     Ok(preview)
 }
 
-/// Publish a separate local workspace only when the reviewed preview still matches.
+/// Publish an unused local workspace only when the reviewed preview still matches.
 pub async fn restore_workspace_backup(
     backup: impl AsRef<Path>,
-    directory: impl AsRef<Path>,
+    target: WorkspaceRestoreTarget<'_>,
     reviewed_fingerprint: &str,
 ) -> Result<WorkspaceRestorePlan> {
     let source = canonicalize(backup.as_ref())?;
-    let target = destination(directory.as_ref())?;
-    #[expect(
-        clippy::expect_used,
-        reason = "destination joins the workspace filename onto an existing canonical directory"
-    )]
-    let parent = target
-        .parent()
-        .expect("the destination has an existing directory");
-    let directory = retained_identity(parent)?;
-    require_ready(destination_status(&target, &directory)?)?;
-    let (staged, digest) = capture(&source, parent.into()).await?;
-    let mut preview = plan(&source, &target, &directory, &staged, &digest).await?;
+    let destination = Destination::resolve(target)?;
+    require_ready(destination.status()?)?;
+    let (staged, digest) = capture(&source, destination.anchor.clone()).await?;
+    let mut preview = plan(&source, &destination, &staged, &digest).await?;
     require_ready(preview.status)?;
     if preview.fingerprint.as_deref() != Some(reviewed_fingerprint) {
         return Err(Error::WorkspaceRestoreChanged);
@@ -75,16 +71,16 @@ pub async fn restore_workspace_backup(
         .await?;
     transaction.commit().await?;
     workspace.close().await;
-    if directory != retained_identity(parent)? {
-        return Err(Error::WorkspaceRestoreChanged);
-    }
-    require_ready(destination_status(&target, &directory)?)?;
-    staged.publish(&target).map_err(|error| match error {
-        Error::BackupDestinationInUse(_) => {
-            Error::WorkspaceRestoreUnavailable("Another process claimed the destination")
-        }
-        error => error,
-    })?;
+    destination.prepare(target)?;
+    require_ready(destination.status()?)?;
+    staged
+        .publish(&destination.database)
+        .map_err(|error| match error {
+            Error::BackupDestinationInUse(_) => {
+                Error::WorkspaceRestoreUnavailable("Another process claimed the destination")
+            }
+            error => error,
+        })?;
     preview.status = WorkspaceRestoreStatus::Restored;
     preview.fingerprint = None;
     Ok(preview)
@@ -92,42 +88,36 @@ pub async fn restore_workspace_backup(
 
 async fn plan(
     source: &Path,
-    target: &Path,
-    directory: &Handle,
+    destination: &Destination,
     staged: &StagedOutput,
     digest: &[u8; 32],
 ) -> Result<WorkspaceRestorePlan> {
     let mut backup = inspect_workspace_backup(staged.path()).await?;
     backup.path = path_text(source)?.into();
-    let database_path = path_text(target)?.to_owned();
+    let database_path = path_text(&destination.database)?.to_owned();
     let status = if backup.source_platform != std::env::consts::OS {
         WorkspaceRestoreStatus::DifferentPlatform
     } else {
-        destination_status(target, directory)?
+        destination.status()?
     };
     let fingerprint = if status == WorkspaceRestoreStatus::Ready {
         // A preview is local to this build and filesystem. Reuse same-file's
         // identity rules, and add creation time when the filesystem supplies it.
-        #[expect(
-            clippy::expect_used,
-            reason = "both plan callers pass a target constructed by destination"
-        )]
-        let parent = target
-            .parent()
-            .expect("the destination has an existing directory");
-        let metadata = directory
+        let metadata = destination
+            .identity
             .as_file()
             .metadata()
-            .map_err(|error| file_error(parent, error))?;
+            .map_err(|error| file_error(&destination.anchor, error))?;
         let mut identity = DefaultHasher::new();
-        directory.hash(&mut identity);
+        destination.identity.hash(&mut identity);
         metadata.created().ok().hash(&mut identity);
         let mut hash = Sha256::new();
-        hash.update(b"rabbitden-keep-both-restore-v1\0");
+        hash.update(b"rabbitden-workspace-restore-v2\0");
         hash.update(digest);
         hash.update(identity.finish().to_be_bytes());
         hash.update((backup.path.len() as u64).to_be_bytes());
         hash.update(backup.path.as_bytes());
+        hash.update(destination.channel.map_or("directory", Channel::name));
         hash.update(database_path.as_bytes());
         Some(hex::encode(hash.finalize()))
     } else {
@@ -136,6 +126,7 @@ async fn plan(
     Ok(WorkspaceRestorePlan {
         backup,
         database_path,
+        destination_channel: destination.channel,
         status,
         fingerprint,
     })
@@ -188,29 +179,98 @@ async fn capture(source: &Path, temporary_parent: PathBuf) -> Result<(StagedOutp
     .map_err(|error| file_error(source, io::Error::other(error)))?
 }
 
-fn destination(directory: &Path) -> Result<PathBuf> {
-    let canonical = canonicalize(directory)?;
-    if !canonical.is_dir() {
-        return Err(file_error(
-            directory,
-            io::Error::other("Select an existing workspace directory"),
-        ));
+impl Destination {
+    fn resolve(target: WorkspaceRestoreTarget<'_>) -> Result<Self> {
+        let (path, channel) = match target {
+            WorkspaceRestoreTarget::Directory(directory) => (directory.join(DATABASE), None),
+            WorkspaceRestoreTarget::Channel(channel) => {
+                (channel.checked_database_path()?, Some(channel))
+            }
+        };
+        let directory = path.parent().ok_or(Error::WorkspaceRestoreUnavailable(
+            "Select a workspace directory",
+        ))?;
+        let (existing, anchor) = existing_directory(directory, channel.is_some())?;
+        let suffix = directory
+            .strip_prefix(existing)
+            .map_err(|_| Error::WorkspaceRestoreChanged)?;
+        let database = anchor.join(suffix).join(DATABASE);
+        let identity = retained_identity(&anchor)?;
+        Ok(Self {
+            database,
+            anchor,
+            identity,
+            channel,
+        })
     }
-    Ok(canonical.join(DATABASE))
+
+    fn verify(&self, target: WorkspaceRestoreTarget<'_>, created_directory: bool) -> Result<()> {
+        let current = Self::resolve(target)?;
+        if current.database != self.database
+            || (!created_directory && current.anchor != self.anchor)
+            || self.identity != retained_identity(&self.anchor)?
+        {
+            return Err(Error::WorkspaceRestoreChanged);
+        }
+        Ok(())
+    }
+
+    fn prepare(&self, target: WorkspaceRestoreTarget<'_>) -> Result<()> {
+        self.verify(target, false)?;
+        if self.channel.is_some() {
+            let directory = self
+                .database
+                .parent()
+                .ok_or(Error::WorkspaceRestoreChanged)?;
+            fs::create_dir_all(directory).map_err(|error| file_error(directory, error))?;
+            self.verify(target, true)?;
+            #[cfg(unix)]
+            self.sync_created_parents(directory)?;
+        }
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    fn sync_created_parents(&self, directory: &Path) -> Result<()> {
+        // The staged publisher syncs the final directory. Persist the entries
+        // for any new directories all the way to the pre-existing anchor.
+        let mut current = directory;
+        while current != self.anchor {
+            current = current.parent().ok_or(Error::WorkspaceRestoreChanged)?;
+            fs::File::open(current)
+                .and_then(|directory| directory.sync_all())
+                .map_err(|error| file_error(current, error))?;
+        }
+        Ok(())
+    }
+
+    fn status(&self) -> Result<WorkspaceRestoreStatus> {
+        if self.channel.is_none() && is_default_workspace_directory(&self.identity)? {
+            return Ok(WorkspaceRestoreStatus::ReservedDestination);
+        }
+        for file in workspace_files(&self.database) {
+            match fs::symlink_metadata(&file) {
+                Ok(_) => return Ok(WorkspaceRestoreStatus::DestinationInUse),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(file_error(&file, error)),
+            }
+        }
+        Ok(WorkspaceRestoreStatus::Ready)
+    }
 }
 
-fn destination_status(target: &Path, directory: &Handle) -> Result<WorkspaceRestoreStatus> {
-    if is_default_workspace_directory(directory)? {
-        return Ok(WorkspaceRestoreStatus::ReservedDestination);
-    }
-    for file in workspace_files(target) {
-        match fs::symlink_metadata(&file) {
-            Ok(_) => return Ok(WorkspaceRestoreStatus::DestinationInUse),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => return Err(file_error(&file, error)),
+fn existing_directory(directory: &Path, allow_missing: bool) -> Result<(&Path, PathBuf)> {
+    for candidate in directory.ancestors() {
+        match fs::canonicalize(candidate) {
+            Ok(anchor) if anchor.is_dir() => return Ok((candidate, anchor)),
+            Ok(_) => break,
+            Err(error) if allow_missing && error.kind() == io::ErrorKind::NotFound => (),
+            Err(error) => return Err(file_error(candidate, error)),
         }
     }
-    Ok(WorkspaceRestoreStatus::Ready)
+    Err(Error::WorkspaceRestoreUnavailable(
+        "Select an existing workspace directory",
+    ))
 }
 
 fn require_ready(status: WorkspaceRestoreStatus) -> Result<()> {
@@ -220,7 +280,7 @@ fn require_ready(status: WorkspaceRestoreStatus) -> Result<()> {
             "The selected directory already contains workspace files",
         )),
         WorkspaceRestoreStatus::ReservedDestination => Err(Error::WorkspaceRestoreUnavailable(
-            "Select a separate directory outside the default stable and preview workspaces",
+            "Choose a separate directory or explicitly select the destination channel",
         )),
         WorkspaceRestoreStatus::DifferentPlatform => Err(Error::WorkspaceRestoreUnavailable(
             "This local backup was made on a different operating system",

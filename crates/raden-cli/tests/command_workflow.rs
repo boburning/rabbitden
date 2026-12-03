@@ -294,6 +294,175 @@ fn workspace_keep_both_restore_confirms_source_and_destination_before_publishing
     );
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn special_files_in_the_other_channel_do_not_block_startup() {
+    use std::time::{Duration, Instant};
+
+    let temp = TempDir::new().unwrap();
+    let preview = temp
+        .path()
+        .join("io.github.boburning.rabbitden.preview/data");
+    let command = || {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_raden"));
+        command
+            .env("XDG_DATA_HOME", temp.path())
+            .env("XDG_CONFIG_HOME", temp.path().join("config"))
+            .env("XDG_CACHE_HOME", temp.path().join("cache"))
+            .args(["--channel", "stable", "--json", "library"])
+            .stdout(Stdio::null());
+        command
+    };
+    assert!(command().status().unwrap().success());
+    fs::create_dir_all(&preview).unwrap();
+    for path in [preview.join("library.sqlite3-wal"), preview.clone()] {
+        assert!(
+            Command::new("mkfifo")
+                .arg(&path)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let mut reader = command().spawn().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            if let Some(status) = reader.try_wait().unwrap() {
+                assert!(status.success(), "{path:?}: {status}");
+                break;
+            }
+            if Instant::now() >= deadline {
+                reader.kill().unwrap();
+                reader.wait().unwrap();
+                panic!("Stable startup blocked on {path:?}");
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        fs::remove_file(&path).unwrap();
+        if path != preview {
+            fs::remove_dir(&preview).unwrap();
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn reviewed_workspace_adoption_keeps_channel_and_bootstrap_sources_separate() {
+    let temp = TempDir::new().unwrap();
+    let data = temp.path().join("data");
+    let bootstrap = data.join("rabbitden");
+    let stable = data.join("io.github.boburning.rabbitden/data");
+    let preview = data.join("io.github.boburning.rabbitden.preview/data");
+    let games = temp.path().join("games");
+    fs::create_dir(&games).unwrap();
+    let game = games.join("sample.bin");
+    fs::write(&game, b"synthetic source bytes").unwrap();
+    let run = |args: &[&str], success| {
+        let output = Command::new(env!("CARGO_BIN_EXE_raden"))
+            .current_dir(temp.path())
+            .env("HOME", temp.path())
+            .env("XDG_DATA_HOME", &data)
+            .env("XDG_CONFIG_HOME", temp.path().join("config"))
+            .env("XDG_CACHE_HOME", temp.path().join("cache"))
+            .arg("--json")
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.success(), success, "{output:?}");
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    let check_target =
+        |backup, channel| run(&["preview-restore", backup, "--to-channel", channel], true);
+    let adopt = |backup, channel, fingerprint, success| {
+        run(
+            &[
+                "restore-workspace",
+                backup,
+                "--to-channel",
+                channel,
+                "--fingerprint",
+                fingerprint,
+            ],
+            success,
+        )
+    };
+    let bootstrap_path = bootstrap.to_str().unwrap();
+    run(&["--data-dir", bootstrap_path, "scan", "games"], true);
+    let original = run(&["--data-dir", bootstrap_path, "library"], true);
+    run(
+        &[
+            "--data-dir",
+            bootstrap_path,
+            "backup-workspace",
+            "bootstrap.sqlite3",
+        ],
+        true,
+    );
+    let bootstrap_bytes = fs::read(bootstrap.join("library.sqlite3")).unwrap();
+    let first = check_target("bootstrap.sqlite3", "stable");
+    assert_eq!(first["status"], "ready");
+    assert_eq!(first["destinationChannel"], "stable");
+    assert!(first["backup"]["sourceChannel"].is_null());
+    assert_eq!(
+        first["databasePath"],
+        stable.join("library.sqlite3").to_str().unwrap()
+    );
+    assert!(!stable.exists(), "preview must leave the channel absent");
+    let reviewed = first["fingerprint"].as_str().unwrap();
+    let wrong_channel = adopt("bootstrap.sqlite3", "preview", reviewed, false);
+    assert_eq!(wrong_channel["error"]["code"], "workspace_restore_changed");
+    assert!(!preview.exists());
+
+    fs::create_dir_all(&stable).unwrap();
+    let changed_directory = adopt("bootstrap.sqlite3", "stable", reviewed, false);
+    assert_eq!(
+        changed_directory["error"]["code"],
+        "workspace_restore_changed"
+    );
+    assert!(!stable.join("library.sqlite3").exists());
+    let first = check_target("bootstrap.sqlite3", "stable");
+    adopt(
+        "bootstrap.sqlite3",
+        "stable",
+        first["fingerprint"].as_str().unwrap(),
+        true,
+    );
+    assert_eq!(run(&["--channel", "stable", "library"], true), original);
+    run(
+        &["--channel", "stable", "backup-workspace", "stable.sqlite3"],
+        true,
+    );
+    let stable_bytes = fs::read(stable.join("library.sqlite3")).unwrap();
+    let stable_archive = fs::read(temp.path().join("stable.sqlite3")).unwrap();
+    let occupied = check_target("stable.sqlite3", "stable");
+    assert_eq!(occupied["status"], "destination_in_use");
+    assert!(occupied["fingerprint"].is_null());
+    let transfer = check_target("stable.sqlite3", "preview");
+    assert_eq!(transfer["backup"]["sourceChannel"], "stable");
+    assert_eq!(transfer["destinationChannel"], "preview");
+    assert!(!preview.exists());
+    let restored = adopt(
+        "stable.sqlite3",
+        "preview",
+        transfer["fingerprint"].as_str().unwrap(),
+        true,
+    );
+    assert_eq!(restored["status"], "restored");
+    assert_eq!(run(&["--channel", "preview", "library"], true), original);
+    assert_eq!(
+        fs::read(bootstrap.join("library.sqlite3")).unwrap(),
+        bootstrap_bytes
+    );
+    assert_eq!(
+        fs::read(stable.join("library.sqlite3")).unwrap(),
+        stable_bytes
+    );
+    assert_eq!(
+        fs::read(temp.path().join("stable.sqlite3")).unwrap(),
+        stable_archive
+    );
+    assert_eq!(fs::read(game).unwrap(), b"synthetic source bytes");
+}
+
 #[test]
 fn diagnostic_export_only_writes_the_reviewed_redacted_sections() {
     let temp = TempDir::new().unwrap();

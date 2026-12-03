@@ -96,38 +96,68 @@ impl Channel {
             Self::Preview => Self::Stable,
         };
         let base = BaseDirs::new().ok_or(Error::DataDirectoryUnavailable)?;
+        let other_namespace = base.data_local_dir().join(other.application_id());
         let protected = [
-            base.data_local_dir()
-                .join(other.application_id())
-                .join("data"),
+            other_namespace.join("data"),
             base.data_local_dir().join("rabbitden"),
         ];
+        // An empty directory can already alias another workspace, including
+        // via a mount that has no symlink or reparse-point marker.
+        let protected_directories = protected
+            .iter()
+            .map(PathBuf::as_path)
+            .chain([other_namespace.as_path(), base.data_local_dir()]);
+        if let Some(namespace) = paths.data.parent() {
+            reject_shared_path(namespace, protected_directories.clone())?;
+        }
+        reject_shared_path(&paths.data, protected_directories)?;
         for file in workspace_files(&database) {
             reject_link(&file)?;
-            reject_shared_file(&file, &protected)?;
+            if file.is_file() {
+                reject_shared_path(
+                    &file,
+                    protected
+                        .iter()
+                        .flat_map(|directory| workspace_files(&directory.join(DATABASE))),
+                )?;
+            }
         }
         Ok(database)
     }
 }
 
-fn reject_shared_file(file: &Path, protected: &[PathBuf]) -> Result<()> {
-    if !file.is_file() {
+fn reject_shared_path(
+    path: &Path,
+    protected: impl IntoIterator<Item = impl AsRef<Path>>,
+) -> Result<()> {
+    let Some(selected) = existing_storage_identity(path)? else {
         return Ok(());
-    }
-    for other in protected
-        .iter()
-        .flat_map(|directory| workspace_files(&directory.join(DATABASE)))
-        .filter(|path| path.is_file())
-    {
-        match same_file::is_same_file(file, other) {
-            Ok(true) => return Err(link_error(file)),
-            Ok(false) => (),
-            // SQLite removes sidecars when the last connection closes.
-            Err(source) if path_missing(&source) => (),
-            Err(source) => return Err(path_error(file, source)),
+    };
+    for other in protected {
+        if existing_storage_identity(other.as_ref())?.as_ref() == Some(&selected) {
+            return Err(link_error(path));
         }
     }
     Ok(())
+}
+
+fn existing_storage_identity(path: &Path) -> Result<Option<same_file::Handle>> {
+    let read = || -> io::Result<_> {
+        let resolved = fs::canonicalize(path)?;
+        let metadata = resolved.metadata()?;
+        if !(metadata.is_file() || metadata.is_dir()) {
+            return Ok(None);
+        }
+        // Do not block on a special file substituted after the metadata read.
+        let file = open_no_follow(&resolved)?;
+        same_file::Handle::from_file(file).map(Some)
+    };
+    match read() {
+        Ok(handle) => Ok(handle),
+        // A destination may not exist yet. SQLite can also remove sidecars.
+        Err(source) if path_missing(&source) => Ok(None),
+        Err(source) => Err(path_error(path, source)),
+    }
 }
 
 #[derive(Debug)]

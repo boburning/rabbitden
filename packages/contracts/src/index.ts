@@ -198,6 +198,7 @@ export type WorkspaceBackup = {
 export type WorkspaceRestorePlan = {
 	backup: WorkspaceBackup,
 	databasePath: string,
+	destinationChannel: Channel | null,
 	status: WorkspaceRestoreStatus,
 	fingerprint: string | null,
 };
