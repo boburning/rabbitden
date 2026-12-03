@@ -308,7 +308,8 @@ export function createPagedLibraryScenario() {
   let issueReads = 0;
   let publishBeforePage = false;
   let revision = 0;
-  function publishRevision() {
+  const listeners = new Set<(update: ScanUpdate | null) => void>();
+  function publishRevision(notify = false) {
     revision += 1;
     if (snapshot.lastScan)
       snapshot.lastScan = { ...snapshot.lastScan, jobId: `fixture-revision-${revision}` };
@@ -322,6 +323,15 @@ export function createPagedLibraryScenario() {
       path: `/example/Games/Console/${fileName}`,
       extension: 'bin',
     });
+    if (notify && snapshot.lastScan) {
+      for (const handler of listeners)
+        handler({
+          jobId: snapshot.lastScan.jobId,
+          rootPath: snapshot.lastScan.rootPath,
+          state: 'completed',
+          filesExamined: snapshot.entries.length,
+        });
+    }
   }
   return {
     ...source,
@@ -331,6 +341,10 @@ export function createPagedLibraryScenario() {
       return issueReads;
     },
     publishRevision,
+    watchScanUpdates: async (handler) => {
+      listeners.add(handler);
+      return () => listeners.delete(handler);
+    },
     publishBeforeNextPageRead() {
       publishBeforePage = true;
     },
@@ -367,7 +381,7 @@ export function createPagedLibraryScenario() {
     },
   } satisfies ApplicationClient & {
     readonly issueReads: number;
-    publishRevision(): void;
+    publishRevision(notify?: boolean): void;
     publishBeforeNextPageRead(): void;
     failNextPageRead(): void;
     failNextIssueRead(): void;

@@ -155,6 +155,20 @@ export const RevisionReconciliation: Story = {
     await expect(await canvas.findByText(/125 files in 2 folders/)).toBeVisible();
     await expect(await canvas.findByRole('table')).toBeVisible();
     await waitFor(() => expect(canvas.queryByRole('alert')).not.toBeInTheDocument());
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'View details for Synthetic file 001.bin' }),
+    );
+    const copy = canvas.getByRole('button', { name: 'Copy file path' });
+    copy.focus();
+    await expect(copy).toHaveFocus();
+    fixture.publishRevision(true);
+    await expect(await canvas.findByText(/126 files in 2 folders/)).toBeVisible();
+    await waitFor(() =>
+      expect(
+        canvas.queryByRole('complementary', { name: 'Selected file details' }),
+      ).not.toBeInTheDocument(),
+    );
+    await expect(canvas.getByRole('main')).toHaveFocus();
   },
 };
 
@@ -176,8 +190,12 @@ export const DiagnosticPages: Story = {
     await userEvent.click(canvas.getByRole('button', { name: 'Next issue page' }));
     await expect(await canvas.findByRole('alert')).toHaveTextContent('Couldn’t load scan issues');
     await expect(canvas.queryByText(/Synthetic diagnostic 026\./)).not.toBeInTheDocument();
-    await userEvent.click(canvas.getByRole('button', { name: 'Reload scan issues' }));
+    const retry = canvas.getByRole('button', { name: 'Reload scan issues' });
+    retry.focus();
+    await userEvent.keyboard('{Enter}');
     await expect(await canvas.findByText('7 issues on this page · 57 total')).toBeVisible();
+    await expect(retry).not.toBeInTheDocument();
+    await expect(canvas.getByRole('group', { name: 'Scan issue details' })).toHaveFocus();
     await expect(canvas.getByRole('button', { name: 'Next issue page' })).toHaveAttribute(
       'aria-disabled',
       'true',

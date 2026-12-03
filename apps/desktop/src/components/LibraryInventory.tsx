@@ -334,18 +334,17 @@ function InventoryResults({
   onClearFilters: () => void;
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const region = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
   const selected = entries?.find((entry) => entry.id === selectedId);
   useLayoutEffect(() => {
-    const results = region.current;
+    const results = content.current;
     return () => {
       if (results?.contains(document.activeElement)) results.closest('main')?.focus();
     };
   }, []);
   return (
-    <div className={`library-content ${selected ? 'has-selection' : ''}`}>
+    <div ref={content} className={`library-content ${selected ? 'has-selection' : ''}`}>
       <div
-        ref={region}
         className="file-list-region"
         role="region"
         aria-label="Library results"

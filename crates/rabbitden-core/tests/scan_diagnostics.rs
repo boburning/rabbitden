@@ -315,6 +315,8 @@ async fn upgrade_preserves_embedded_diagnostics_and_history_predating_jobs() {
     assert_eq!(jobs[0].id, "retained-job");
     let legacy_job = jobs.iter().find(|job| job.id != "retained-job").unwrap();
     assert_eq!(legacy_job.state, ScanJobState::Completed);
+    // The directory traversal error is retained evidence, not an examined file.
+    assert_eq!(legacy_job.files_examined, 2);
     let recorded_job = jobs.iter().find(|job| job.id == "retained-job").unwrap();
     assert_eq!(recorded_job.files_examined, 3);
     for (job_id, expected) in [

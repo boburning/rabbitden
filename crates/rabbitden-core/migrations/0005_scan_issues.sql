@@ -8,7 +8,15 @@ SELECT scan_history.id - (SELECT max(id) + 1 FROM scan_history),
        lower(hex(randomblob(16))),
        report_json ->> '$.rootPath',
        'completed',
-       (report_json ->> '$.filesScanned') + (report_json ->> '$.failedFiles'),
+       -- Traversal/root issues were recorded without examining a file. Rebuild
+       -- only the file counter; retain every issue below and existing jobs as-is.
+       (report_json ->> '$.filesScanned') + (
+           SELECT count(*) FROM json_each(scan_history.report_json, '$.issues')
+           WHERE value ->> '$.code' IN (
+               'unsupported_path', 'outside_root', 'file_unreadable',
+               'file_changed', 'size_not_representable'
+           )
+       ),
        report_json ->> '$.startedAt',
        completed_at,
        scan_history.id

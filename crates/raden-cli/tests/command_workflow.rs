@@ -708,15 +708,41 @@ fn abrupt_scan_process_death_preserves_publication_and_recovers_for_retry() {
     let published = run(&["library"]);
     let overview = run(&["library-overview"]);
 
-    // Enough bounded batches to observe a committed stage, without a large file
-    // or a timer determining whether the child has reached the failure boundary.
-    for index in 0..4096 {
+    const NEW_FILES: u64 = 256;
+    for index in 0..NEW_FILES {
         fs::write(
             root.join(format!("new-{index:04}.bin")),
             b"new synthetic file",
         )
         .unwrap();
     }
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let database = workspace.join("library.sqlite3");
+    let mut inspection = runtime.block_on(async {
+        let options = SqliteConnectOptions::new()
+            .filename(&database)
+            .busy_timeout(Duration::from_secs(5));
+        let mut connection = SqliteConnection::connect_with(&options).await.unwrap();
+        // A disposable-schema barrier prevents a fast child from publishing
+        // before the observer is scheduled. The streaming recursive SELECT uses
+        // constant memory and can end only when this fixture kills the process.
+        // No production hook or platform-specific process suspension is needed.
+        sqlx::query(
+            "CREATE TRIGGER hold_scan_publication BEFORE UPDATE OF state ON scan_jobs
+             WHEN OLD.state = 'running' AND NEW.state = 'completed'
+             BEGIN
+               SELECT count(*) FROM (
+                 WITH RECURSIVE waiting(value) AS (
+                   VALUES(1) UNION ALL SELECT value FROM waiting
+                 ) SELECT value FROM waiting
+               );
+             END",
+        )
+        .execute(&mut connection)
+        .await
+        .unwrap();
+        connection
+    });
     let mut process = ScanProcess(
         Command::new(env!("CARGO_BIN_EXE_raden"))
             .arg("--data-dir")
@@ -728,25 +754,15 @@ fn abrupt_scan_process_death_preserves_publication_and_recovers_for_retry() {
             .spawn()
             .unwrap(),
     );
-    let runtime = tokio::runtime::Runtime::new().unwrap();
-    let database = workspace.join("library.sqlite3");
     let abandoned = runtime.block_on(async {
-        let options = SqliteConnectOptions::new()
-            .filename(&database)
-            .busy_timeout(Duration::from_secs(5));
-        let mut inspection = SqliteConnection::connect_with(&options).await.unwrap();
         let deadline = Instant::now() + Duration::from_secs(20);
         loop {
             assert!(
                 process.0.try_wait().unwrap().is_none(),
                 "scan finished before a committed staging batch was observed"
             );
-            // Hold the SQLite writer after observing the boundary so publication
-            // cannot race with the process kill. This is test coordination only.
-            sqlx::query("BEGIN IMMEDIATE")
-                .execute(&mut inspection)
-                .await
-                .unwrap();
+            // WAL reads can observe committed batches even if the child already
+            // holds the publication writer. Its barrier cannot commit past us.
             let staged = sqlx::query_scalar::<_, String>(
                 "SELECT id FROM scan_jobs WHERE state = 'running' AND EXISTS (SELECT 1 FROM scan_staged_files WHERE job_id = scan_jobs.id)",
             )
@@ -756,16 +772,8 @@ fn abrupt_scan_process_death_preserves_publication_and_recovers_for_retry() {
             if let Some(job_id) = staged {
                 process.0.kill().unwrap();
                 assert!(!process.0.wait().unwrap().success());
-                sqlx::query("ROLLBACK")
-                    .execute(&mut inspection)
-                    .await
-                    .unwrap();
                 break job_id;
             }
-            sqlx::query("ROLLBACK")
-                .execute(&mut inspection)
-                .await
-                .unwrap();
             assert!(Instant::now() < deadline, "no committed staging batch");
             std::thread::sleep(Duration::from_millis(2));
         }
@@ -790,15 +798,22 @@ fn abrupt_scan_process_death_preserves_publication_and_recovers_for_retry() {
     });
     assert_eq!(staged, 0, "abandoned staged rows are removed on recovery");
     assert_eq!(run(&["library"]), published);
+    runtime.block_on(async {
+        sqlx::query("DROP TRIGGER hold_scan_publication")
+            .execute(&mut inspection)
+            .await
+            .unwrap();
+        inspection.close().await.unwrap();
+    });
     let retried = run(&["retry-scan", &abandoned]);
     assert_eq!(retried["complete"], true);
-    assert_eq!(retried["filesAdded"], 4096);
+    assert_eq!(retried["filesAdded"], NEW_FILES);
     assert_eq!(retried["filesUnchanged"], 1);
     let attempts = run(&["scan-jobs"]);
     assert_eq!(attempts[0]["retryOf"], abandoned);
     assert_eq!(attempts[0]["state"], "completed");
     assert_eq!(attempts[1]["state"], "interrupted");
-    assert_eq!(run(&["library-overview"])["counts"]["files"], 4097);
+    assert_eq!(run(&["library-overview"])["counts"]["files"], NEW_FILES + 1);
     assert_eq!(fs::read(&original).unwrap(), b"original source bytes");
 }
 

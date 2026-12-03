@@ -1,5 +1,5 @@
 import { Button } from '@/components/ui/button';
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { AlertCircle, CheckCircle2, X } from 'lucide-react';
 import type { ScanReport } from '@rabbitden/contracts';
@@ -55,6 +55,13 @@ export function ScanSummary({ report, onDismiss }: { report: ScanReport; onDismi
 function ScanIssueDetails({ report }: { report: ScanReport }) {
   const { client } = useApplication();
   const [cursor, setCursor] = useState<string | null>(null);
+  const details = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const group = details.current;
+    return () => {
+      if (group?.contains(document.activeElement)) group.closest('main')?.focus();
+    };
+  }, []);
   const page = useQuery(
     scanIssueQueryOptions(client, {
       jobId: report.jobId,
@@ -63,7 +70,13 @@ function ScanIssueDetails({ report }: { report: ScanReport }) {
     }),
   );
   return (
-    <>
+    <div
+      ref={details}
+      className="scan-issue-details"
+      role="group"
+      aria-label="Scan issue details"
+      tabIndex={-1}
+    >
       {page.isPending && (
         <div className="scan-issue-loading">
           <IndeterminateProgress label="Loading scan issues" />
@@ -71,22 +84,12 @@ function ScanIssueDetails({ report }: { report: ScanReport }) {
         </div>
       )}
       {page.isError && (
-        <div className="scan-issue-error" role="alert">
-          <p>
-            Couldn’t {page.data ? 'refresh' : 'load'} scan issues.{' '}
-            {page.data ? 'Showing the last successful read. ' : ''}
-            {errorMessage(page.error)}
-          </p>
-          <Button
-            variant="secondary"
-            size="sm"
-            type="button"
-            onClick={() => void page.refetch()}
-            disabled={page.isFetching}
-          >
-            Reload scan issues
-          </Button>
-        </div>
+        <ScanIssueReadFailure
+          error={page.error}
+          retained={page.data !== undefined}
+          pending={page.isFetching}
+          onRetry={() => void page.refetch()}
+        />
       )}
       {page.data && (
         <>
@@ -134,6 +137,51 @@ function ScanIssueDetails({ report }: { report: ScanReport }) {
           Next issue page
         </Button>
       </nav>
-    </>
+    </div>
+  );
+}
+
+function ScanIssueReadFailure({
+  error,
+  retained,
+  pending,
+  onRetry,
+}: {
+  error: Error;
+  retained: boolean;
+  pending: boolean;
+  onRetry: () => void;
+}) {
+  const button = useRef<HTMLButtonElement>(null);
+  function focusIssues(control: HTMLButtonElement | null) {
+    if (control && document.activeElement === control)
+      control.closest<HTMLElement>('.scan-issue-details')?.focus();
+  }
+  useLayoutEffect(() => {
+    const control = button.current;
+    return () => focusIssues(control);
+  }, []);
+  return (
+    <div className="scan-issue-error" role="alert">
+      <p>
+        Couldn’t {retained ? 'refresh' : 'load'} scan issues.{' '}
+        {retained ? 'Showing the last successful read. ' : ''}
+        {errorMessage(error)}
+      </p>
+      <Button
+        ref={button}
+        variant="secondary"
+        size="sm"
+        type="button"
+        onClick={() => {
+          focusIssues(button.current);
+          onRetry();
+        }}
+        disabled={pending}
+        focusableWhenDisabled
+      >
+        Reload scan issues
+      </Button>
+    </div>
   );
 }
