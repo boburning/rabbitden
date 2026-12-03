@@ -851,9 +851,9 @@ mod tests {
                     99,
                     &changed_output,
                     Some(&target_hash),
-                    |selected_url| async {
+                    |selected_url| {
                         assert_eq!(selected_url, url);
-                        Err(RaPatchTransferFailure::NotFound)
+                        async { Err(RaPatchTransferFailure::NotFound) }
                     },
                 )
                 .await
