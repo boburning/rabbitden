@@ -43,8 +43,8 @@ class StorageSmokeActivity : Activity() {
     private var pendingCopy: ReviewedSource? = null
     private var copying = false
 
-    private external fun fingerprint(descriptor: Int): String?
-    private external fun copyBytes(source: Int, output: Int): String?
+    private external fun fingerprint(descriptor: Int, declaredSize: Long): String?
+    private external fun copyBytes(source: Int, output: Int, reviewedSize: Long): String?
 
     private data class ReviewedSource(val uri: Uri, val fingerprint: String)
     private data class SavedCopy(val tree: Uri, val document: Uri, val fingerprint: String)
@@ -248,12 +248,13 @@ class StorageSmokeActivity : Activity() {
     }
 
     private fun copyVerified(source: ReviewedSource, tree: Uri): Boolean {
+        val reviewedSize = source.fingerprint.substringBefore(' ').toLongOrNull() ?: return false
         val staged = File.createTempFile("verified-copy-", ".tmp", app.cacheDir)
         try {
             val stagedFingerprint = resolver.openFileDescriptor(source.uri, "r")?.use { input ->
                 val result = ParcelFileDescriptor.open(staged, ParcelFileDescriptor.MODE_READ_WRITE).use { output ->
-                    copyBytes(input.fd, output.fd)
-                }
+                    copyBytes(input.fd, output.fd, reviewedSize)
+                } ?: return@use null
                 input.checkError()
                 result
             }
@@ -263,8 +264,8 @@ class StorageSmokeActivity : Activity() {
                 ?: return false
             val copied = resolver.openFileDescriptor(destination, "rw")?.use { output ->
                 val result = ParcelFileDescriptor.open(staged, ParcelFileDescriptor.MODE_READ_ONLY).use { input ->
-                    copyBytes(input.fd, output.fd)
-                }
+                    copyBytes(input.fd, output.fd, reviewedSize)
+                } ?: return@use null
                 output.checkError()
                 result
             }
@@ -312,11 +313,30 @@ class StorageSmokeActivity : Activity() {
     private fun hasReadGrant(uri: Uri): Boolean =
         resolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission }
 
-    private fun fingerprintDocument(document: Uri): String? =
-        resolver.openFileDescriptor(document, "r")?.use { descriptor ->
-            val result = fingerprint(descriptor.fd)
+    private fun fingerprintDocument(document: Uri): String? {
+        val size = byteDocumentSize(document) ?: return null
+        return resolver.openFileDescriptor(document, "r")?.use { descriptor ->
+            val result = fingerprint(descriptor.fd, size) ?: return@use null
             descriptor.checkError()
             result
+        }
+    }
+
+    private fun byteDocumentSize(document: Uri): Long? =
+        resolver.query(
+            document,
+            arrayOf(Document.COLUMN_SIZE, Document.COLUMN_MIME_TYPE, Document.COLUMN_FLAGS),
+            null,
+            null,
+            null,
+        )?.use { entry ->
+            if (!entry.moveToFirst()) return@use null
+            val mime = entry.getString(1) ?: return@use null
+            if (mime == Document.MIME_TYPE_DIR || (entry.getInt(2) and Document.FLAG_VIRTUAL_DOCUMENT) != 0) {
+                return@use null
+            }
+            // Android uses null when a provider does not know the size.
+            if (entry.isNull(0)) -1L else entry.getLong(0).takeIf { it >= 0 }
         }
 
     private fun fixtureDocument(tree: Uri): Uri? {

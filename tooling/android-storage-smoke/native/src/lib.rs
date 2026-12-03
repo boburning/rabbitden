@@ -4,7 +4,7 @@
 use jni::{
     JNIEnv,
     objects::{JObject, JString},
-    sys::{jint, jstring},
+    sys::{jint, jlong, jstring},
 };
 use rabbitden_core::fingerprint::{LocalFingerprint, fingerprint_copy, fingerprint_reader};
 use std::{
@@ -27,10 +27,16 @@ pub unsafe extern "system" fn Java_io_github_boburning_rabbitden_storagesmoke_St
     env: JNIEnv<'_>,
     _activity: JObject<'_>,
     descriptor: jint,
+    declared_size: jlong,
 ) -> jstring {
+    let expected_size = match declared_size {
+        -1 => None,
+        size if size >= 0 => Some(size as u64),
+        _ => return ptr::null_mut(),
+    };
     // SAFETY: The private Kotlin caller keeps the descriptor open for the call.
-    let result =
-        unsafe { duplicate(descriptor) }.and_then(|file| fingerprint_reader(file, || Ok(())).ok());
+    let result = unsafe { duplicate(descriptor) }
+        .and_then(|file| fingerprint_reader(file, expected_size, || Ok(())).ok());
     java_fingerprint(&env, result)
 }
 
@@ -47,8 +53,10 @@ pub unsafe extern "system" fn Java_io_github_boburning_rabbitden_storagesmoke_St
     _activity: JObject<'_>,
     source: jint,
     output: jint,
+    reviewed_size: jlong,
 ) -> jstring {
     let result = (|| {
+        let expected_size = u64::try_from(reviewed_size).ok()?;
         // SAFETY: The two private Kotlin handles are open during this call.
         let input = unsafe { duplicate(source) }?;
         let mut destination = unsafe { duplicate(output) }?;
@@ -62,7 +70,8 @@ pub unsafe extern "system" fn Java_io_github_boburning_rabbitden_storagesmoke_St
         {
             return None;
         }
-        let fingerprint = fingerprint_copy(input, &mut destination, || Ok(())).ok()?;
+        let fingerprint =
+            fingerprint_copy(input, &mut destination, expected_size, || Ok(())).ok()?;
         destination.sync_all().ok()?;
         Some(fingerprint)
     })();
