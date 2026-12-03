@@ -5,9 +5,12 @@ import type {
   LibraryOverview,
   LibraryPage,
   LibraryPageRequest,
+  ScanActivity,
   ScanIssuePage,
   ScanIssuePageRequest,
   ScanJob,
+  ScanJobPage,
+  ScanJobPageRequest,
   ScanReport,
   ScanUpdate,
 } from '@rabbitden/contracts';
@@ -65,8 +68,12 @@ export async function scanLibrary(rootPath: string): Promise<ScanReport> {
   return unwrapCommand(await commands.scanLibrary(rootPath));
 }
 
-export async function getScanJobs(): Promise<ScanJob[]> {
-  return unwrapCommand(await commands.getScanJobs());
+export async function getScanActivity(): Promise<ScanActivity> {
+  return unwrapCommand(await commands.getScanActivity());
+}
+
+export async function getScanJobPage(request: ScanJobPageRequest): Promise<ScanJobPage> {
+  return unwrapCommand(await commands.getScanJobPage(request));
 }
 
 export async function cancelScan(jobId: string): Promise<ScanJob> {

@@ -129,7 +129,7 @@ export function ApplicationStatus({ showScanReport }: { showScanReport: boolean 
             key={`retry-${recovery.id}`}
             label="Retry scan"
             pending={!data.canScan || busy}
-            onActivate={() => retryScan(recovery.id)}
+            onActivate={() => retryScan(recovery)}
           />
         </div>
       )}

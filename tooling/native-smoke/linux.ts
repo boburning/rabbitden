@@ -185,8 +185,11 @@ function readCli(
     // only the fields this smoke consumes are claimed by the narrowed type.
     return result;
   }
-  assert(Array.isArray(result) && result.every(isSmokeJob), 'Invalid RADen scan-jobs result');
-  return result;
+  assert(
+    isRecord(result) && Array.isArray(result.jobs) && result.jobs.every(isSmokeJob),
+    'Invalid RADen scan-jobs result',
+  );
+  return result.jobs;
 }
 
 function listenerPids(portNumber: number): string[] {
@@ -563,6 +566,62 @@ try {
   assert.deepEqual(await readFile(source), bytes);
   console.log(
     'Native WebView paged 53 records with keyboard focus and searched beyond the first page.',
+  );
+
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    execFileSync(cli, ['--channel', channel, 'scan', folder, '--json'], { env });
+  }
+  await activeSession.$('a=Recovery').click();
+  await activeSession.$('summary=Scan history').click();
+  const olderAttempts = activeSession.$('button=Older attempts');
+  await olderAttempts.waitForEnabled();
+  const history = activeSession.$('.scan-history-list');
+  assert.equal((await history.$$('li')).length, 20);
+  assert.equal((await history.$$('button=Retry scan')).length, 0);
+  await activeSession.execute(
+    (button: unknown) => {
+      if (!(button instanceof HTMLElement))
+        throw new Error('The older-attempts control was missing');
+      button.focus();
+    },
+    await olderAttempts.getElement(),
+  );
+  await activeSession.keys(['Enter']);
+  const historyRetry = history.$('button=Retry scan');
+  await historyRetry.waitForDisplayed();
+  assert.equal(await olderAttempts.getAttribute('aria-disabled'), 'true');
+  assert.match(
+    await activeSession.execute(() => document.activeElement?.textContent ?? ''),
+    /Older attempts/,
+  );
+  const newestAttempts = activeSession.$('button=Newest attempts');
+  await activeSession.execute(
+    (button: unknown) => {
+      if (!(button instanceof HTMLElement))
+        throw new Error('The newest-attempts control was missing');
+      button.focus();
+    },
+    await newestAttempts.getElement(),
+  );
+  await activeSession.keys(['Enter']);
+  await olderAttempts.waitForEnabled();
+  assert.match(
+    await activeSession.execute(() => document.activeElement?.textContent ?? ''),
+    /Newest attempts/,
+  );
+  await olderAttempts.click();
+  await historyRetry.waitForDisplayed();
+  await historyRetry.click();
+  await activeSession.waitUntil(
+    () => {
+      const [newest] = readCli('scan-jobs');
+      return newest?.state === 'completed' && newest.retryOf === cancelled.id;
+    },
+    { timeoutMsg: 'The older attempt was not retried through Recovery' },
+  );
+  assert.deepEqual(await readFile(source), bytes);
+  console.log(
+    'Native Recovery paged past 20 newer attempts and retried the retained cancelled scan.',
   );
 } finally {
   try {

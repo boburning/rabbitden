@@ -511,7 +511,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(
-            reader.scan_jobs().await.unwrap()[0].state,
+            reader.scan_activity().await.unwrap().latest.unwrap().state,
             ScanJobState::Running
         );
         assert_eq!(
@@ -547,7 +547,16 @@ mod tests {
             )
             .await
             .unwrap();
-        let copied_jobs = jobs::recent(&copied).await.unwrap();
+        let copied_jobs = jobs::page(
+            &copied,
+            &crate::ScanJobPageRequest {
+                page_size: 2,
+                cursor: None,
+            },
+        )
+        .await
+        .unwrap()
+        .jobs;
         assert_eq!(copied_jobs[0].id, run.id);
         assert_eq!(copied_jobs[0].state, ScanJobState::Interrupted);
         assert_eq!(copied_jobs[1].state, ScanJobState::Completed);
@@ -665,7 +674,7 @@ mod tests {
         assert_eq!(fs::read(&rollback_source).unwrap(), initial);
         assert_eq!(staged_count().await.unwrap(), 1);
         assert_eq!(
-            reader.scan_jobs().await.unwrap()[0].state,
+            reader.scan_activity().await.unwrap().latest.unwrap().state,
             ScanJobState::Running
         );
         assert!(reader.cancel_scan(&run.id).await.unwrap().cancel_requested);
@@ -679,7 +688,7 @@ mod tests {
         );
         drop(ownership);
 
-        let cancelled = reader.scan_jobs().await.unwrap().remove(0);
+        let cancelled = reader.scan_activity().await.unwrap().latest.unwrap();
         assert_eq!(cancelled.state, ScanJobState::Cancelled);
         assert_eq!(cancelled.error_code, Some(ErrorCode::ScanCancelled));
         assert_eq!(staged_count().await.unwrap(), 0);
@@ -690,7 +699,7 @@ mod tests {
 
         let report = reader.retry_scan(&cancelled.id).await.unwrap();
         assert_eq!(report.files_updated, 1);
-        let completed = reader.scan_jobs().await.unwrap().remove(0);
+        let completed = reader.scan_activity().await.unwrap().latest.unwrap();
         assert_eq!(completed.state, ScanJobState::Completed);
         assert_eq!(completed.retry_of.as_deref(), Some(cancelled.id.as_str()));
         assert_eq!(completed.files_examined, 1);

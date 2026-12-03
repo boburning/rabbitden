@@ -212,23 +212,20 @@ async fn inspect_copy(copy: &SqlitePool, path: &Path) -> Result<WorkspaceBackup>
             "The SQLite integrity check failed",
         ));
     }
-    {
-        let mut connection = copy.acquire().await?;
-        inventory::latest_scan_report(&mut connection)
-            .await
-            .map_err(|error| match error {
-                Error::Serialization(_) => {
-                    Error::InvalidWorkspaceBackup("The latest scan report is invalid")
-                }
-                error => error,
-            })?;
-    }
-    jobs::recent(copy).await.map_err(|error| match error {
-        Error::Serialization(_) | Error::InvalidStoredValue(_) => {
-            Error::InvalidWorkspaceBackup("The recent scan history is invalid")
-        }
-        error => error,
-    })?;
+    inventory::validate_scan_reports(copy)
+        .await
+        .map_err(|error| match error {
+            Error::Serialization(_) => Error::InvalidWorkspaceBackup("A scan report is invalid"),
+            error => error,
+        })?;
+    jobs::validate_history(copy)
+        .await
+        .map_err(|error| match error {
+            Error::Serialization(_) | Error::InvalidStoredValue(_) => {
+                Error::InvalidWorkspaceBackup("A scan attempt is invalid")
+            }
+            error => error,
+        })?;
     let source_channel = match channel.as_deref() {
         Some("stable") => Some(Channel::Stable),
         Some("preview") => Some(Channel::Preview),

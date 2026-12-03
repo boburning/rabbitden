@@ -1,6 +1,6 @@
 import { createContext, useContext, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
-import type { ScanReport } from '@rabbitden/contracts';
+import type { ScanJob, ScanReport } from '@rabbitden/contracts';
 import type { ApplicationClient } from './application-client';
 import { samplePreviewClient } from './application-client';
 import { useApplicationClient } from './client-context';
@@ -15,7 +15,7 @@ interface ApplicationContextValue {
   addFolder: () => void;
   scanFolder: (path: string) => void;
   cancelScan: (jobId: string) => void;
-  retryScan: (jobId: string) => void;
+  retryScan: (job: Pick<ScanJob, 'id' | 'rootPath'>) => void;
   refresh: () => Promise<void>;
   exploreSamples: () => void;
   leaveSamples: () => void;
@@ -83,10 +83,10 @@ export function useApplicationController(): ApplicationContextValue {
     data.cancel.mutate(jobId);
   }
 
-  function retryScan(jobId: string) {
-    if (!canScan || busy || data.latestScan?.id !== jobId) return;
+  function retryScan(job: Pick<ScanJob, 'id' | 'rootPath'>) {
+    if (!canScan || busy) return;
     resetScanFeedback();
-    data.retry.mutate(jobId, {
+    data.retry.mutate(job, {
       onSuccess: (report) => {
         void navigate({ to: '/library', search: { folder: report.rootId } });
       },

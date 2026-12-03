@@ -581,6 +581,42 @@ button {
   margin: 0;
   min-width: 0;
 }
+.scan-history > summary {
+  width: fit-content;
+  cursor: pointer;
+  font-size: 18px;
+  font-weight: 600;
+}
+.scan-history-feedback,
+.scan-history-list p {
+  color: var(--muted);
+  font-size: 14px;
+}
+.scan-history-feedback:not(:empty),
+.scan-history-failure {
+  margin-top: 14px;
+}
+.scan-history-failure p {
+  margin-bottom: 8px;
+  color: var(--red);
+}
+.scan-history-list {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.scan-history-list li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.scan-history-list li > div {
+  min-width: 0;
+}
 .button {
   border: 1px solid transparent;
   display: inline-flex;

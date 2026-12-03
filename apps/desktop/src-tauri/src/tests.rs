@@ -79,9 +79,18 @@ fn registered_commands_scan_and_read_through_the_tauri_boundary() {
     assert_eq!(completed.state, rabbitden_core::ScanJobState::Completed);
     assert_eq!(started.job_id, completed.job_id);
     assert_eq!(completed.files_examined, 1);
-    let jobs = invoke(&window, "get_scan_jobs", json!({})).expect("persisted scan jobs");
-    assert_eq!(jobs[0]["id"], completed.job_id);
-    assert_eq!(jobs[0]["state"], "completed");
+    let activity = invoke(&window, "get_scan_activity", json!({})).expect("scan activity");
+    assert_eq!(activity["latest"]["id"], completed.job_id);
+    assert_eq!(activity["lastCompletedAt"], report["completedAt"]);
+    let jobs = invoke(
+        &window,
+        "get_scan_job_page",
+        json!({"request": {"pageSize": 1, "cursor": null}}),
+    )
+    .expect("persisted scan job page");
+    assert_eq!(jobs["jobs"][0]["id"], completed.job_id);
+    assert_eq!(jobs["jobs"][0]["state"], "completed");
+    assert!(jobs["nextCursor"].is_null());
     let page = invoke(
         &window,
         "get_library_page",

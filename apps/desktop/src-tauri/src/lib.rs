@@ -1,8 +1,8 @@
 use rabbitden_core::{
     Capabilities, Channel, ErrorCode, Library, LibraryLocation, LibraryOverview, LibraryPage,
-    LibraryPageRequest, ScanIssuePage, ScanIssuePageRequest, ScanJob, ScanReport, ScanUpdate,
-    WorkspaceBackup, WorkspaceRestorePlan, WorkspaceRestoreTarget, capabilities,
-    preview_workspace_restore, restore_workspace_backup,
+    LibraryPageRequest, ScanActivity, ScanIssuePage, ScanIssuePageRequest, ScanJob, ScanJobPage,
+    ScanJobPageRequest, ScanReport, ScanUpdate, WorkspaceBackup, WorkspaceRestorePlan,
+    WorkspaceRestoreTarget, capabilities, preview_workspace_restore, restore_workspace_backup,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -137,11 +137,25 @@ async fn scan_library(
 
 #[tauri::command]
 #[specta::specta]
-async fn get_scan_jobs(state: State<'_, AppState>) -> Result<Vec<ScanJob>, CommandError> {
+async fn get_scan_activity(state: State<'_, AppState>) -> Result<ScanActivity, CommandError> {
     state
         .library()
         .await?
-        .scan_jobs()
+        .scan_activity()
+        .await
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn get_scan_job_page(
+    request: ScanJobPageRequest,
+    state: State<'_, AppState>,
+) -> Result<ScanJobPage, CommandError> {
+    state
+        .library()
+        .await?
+        .scan_job_page(request)
         .await
         .map_err(CommandError::inventory)
 }
@@ -250,7 +264,8 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             get_library_overview,
             get_library_page,
             scan_library,
-            get_scan_jobs,
+            get_scan_activity,
+            get_scan_job_page,
             get_scan_issues,
             cancel_scan,
             retry_scan,

@@ -4,10 +4,13 @@ import type {
   LibraryPage,
   LibraryPageRequest,
   LibrarySnapshot,
+  ScanActivity,
   ScanIssue,
   ScanIssuePage,
   ScanIssuePageRequest,
   ScanJob,
+  ScanJobPage,
+  ScanJobPageRequest,
   ScanReport,
   ScanUpdate,
 } from '@rabbitden/contracts';
@@ -17,8 +20,9 @@ import {
   getCapabilities,
   getLibraryOverview,
   getLibraryPage,
+  getScanActivity,
   getScanIssues,
-  getScanJobs,
+  getScanJobPage,
   isDesktop,
   retryScan,
   scanLibrary,
@@ -41,7 +45,8 @@ export interface ApplicationClient {
   readCapabilities(): Promise<Capabilities>;
   selectFolder(): Promise<string | null>;
   scanFolder(rootPath: string): Promise<ScanReport>;
-  readScanJobs(): Promise<ScanJob[]>;
+  readScanActivity(): Promise<ScanActivity>;
+  readScanJobPage(request: ScanJobPageRequest): Promise<ScanJobPage>;
   cancelScan(jobId: string): Promise<ScanJob>;
   retryScan(jobId: string): Promise<ScanReport>;
   watchScanUpdates(handler: (update: ScanUpdate | null) => void): Promise<() => void>;
@@ -58,7 +63,8 @@ const nativeClient: ApplicationClient = {
   readCapabilities: getCapabilities,
   selectFolder: chooseFolder,
   scanFolder: scanLibrary,
-  readScanJobs: getScanJobs,
+  readScanActivity: getScanActivity,
+  readScanJobPage: getScanJobPage,
   cancelScan,
   retryScan,
   watchScanUpdates,
@@ -96,7 +102,8 @@ export function createFixtureClient(
     scanFolder: async () => {
       throw new Error('Scanning requires the desktop application. Preview files are synthetic.');
     },
-    readScanJobs: async () => [],
+    readScanActivity: async () => ({ latest: null, lastCompletedAt: null }),
+    readScanJobPage: async () => ({ jobs: [], nextCursor: null }),
     cancelScan: async () => {
       throw new Error('There is no active scan in this preview.');
     },

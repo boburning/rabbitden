@@ -133,6 +133,30 @@ pub struct ScanJob {
     pub error_code: Option<crate::ErrorCode>,
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanJobPageRequest {
+    pub page_size: u16,
+    pub cursor: Option<String>,
+}
+
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanJobPage {
+    pub jobs: Vec<ScanJob>,
+    pub next_cursor: Option<String>,
+}
+
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanActivity {
+    pub latest: Option<ScanJob>,
+    pub last_completed_at: Option<String>,
+}
+
 /// A notification about a persisted scan attempt. Read the job list to reconcile missed updates.
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Clone, Debug, Deserialize, Serialize)]

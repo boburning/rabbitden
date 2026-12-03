@@ -18,6 +18,7 @@ pub enum ErrorCode {
     MigrationError,
     InvalidStoredData,
     InvalidLibraryPage,
+    InvalidScanJobPage,
     InvalidScanIssuePage,
     LibraryChanged,
     BackupDestinationInUse,
@@ -48,6 +49,7 @@ impl std::fmt::Display for ErrorCode {
             Self::MigrationError => "migration_error",
             Self::InvalidStoredData => "invalid_stored_data",
             Self::InvalidLibraryPage => "invalid_library_page",
+            Self::InvalidScanJobPage => "invalid_scan_job_page",
             Self::InvalidScanIssuePage => "invalid_scan_issue_page",
             Self::LibraryChanged => "library_changed",
             Self::BackupDestinationInUse => "backup_destination_in_use",
@@ -98,6 +100,8 @@ pub enum Error {
     InvalidStoredValue(String),
     #[error("Cannot read this library page: {0}")]
     InvalidLibraryPage(&'static str),
+    #[error("Cannot read this scan history page: {0}")]
+    InvalidScanJobPage(&'static str),
     #[error("Cannot read this scan issue page: {0}")]
     InvalidScanIssuePage(&'static str),
     #[error("The library changed. Request the first page again")]
@@ -149,6 +153,7 @@ impl Error {
             Self::Migration(_) | Self::InvalidWorkspaceSchema(_) => ErrorCode::MigrationError,
             Self::Serialization(_) | Self::InvalidStoredValue(_) => ErrorCode::InvalidStoredData,
             Self::InvalidLibraryPage(_) => ErrorCode::InvalidLibraryPage,
+            Self::InvalidScanJobPage(_) => ErrorCode::InvalidScanJobPage,
             Self::InvalidScanIssuePage(_) => ErrorCode::InvalidScanIssuePage,
             Self::LibraryChanged => ErrorCode::LibraryChanged,
             Self::BackupDestinationInUse(_) => ErrorCode::BackupDestinationInUse,

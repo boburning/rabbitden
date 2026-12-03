@@ -33,7 +33,7 @@ RADen scans the replacement and keeps the root ID and the IDs of its existing fi
 
 ## Scan attempts and saved diagnostics
 
-`raden scan-jobs --json` reads the 50 most recent attempts and recovers an abandoned worker after acquiring its workspace lock. `cancel-scan <job-id>` requests cancellation before publication. `retry-scan <job-id>` creates a linked new attempt from the saved folder's beginning. Cancelled or interrupted work leaves the last published inventory intact.
+`raden scan-jobs --json` reads one page of attempts, with 50 per page by default. Pass `nextCursor` to `--cursor` to read older attempts. The first page recovers an abandoned worker after it acquires the workspace lock. `cancel-scan <job-id>` requests cancellation before publication. `retry-scan <job-id>` creates a linked new attempt from the saved folder's beginning. Cancelled or interrupted work leaves the last published inventory intact.
 
 Scan reports contain `jobId`, `issueCount` and file counts, without an embedded issue array. Read retained details explicitly:
 
