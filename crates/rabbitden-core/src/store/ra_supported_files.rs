@@ -21,7 +21,8 @@ const MAX_FILES: usize = 1024;
 mod download;
 #[cfg(feature = "ra-web-api")]
 pub(super) use download::{
-    CatalogPatchReference, catalog_patch_reference_is_current, fetch_patch_archive,
+    CatalogPatchReference, CatalogPatchSelection, catalog_patch_reference_is_current,
+    fetch_patch_archive,
 };
 #[cfg(feature = "ra-web-api")]
 pub use download::{RaPatchArchiveReceipt, RaPatchDownload, RaPatchTransferFailure};

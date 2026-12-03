@@ -22,7 +22,8 @@ use {
     crate::{
         RaPatchTransferFailure, RaSupportedFileSource,
         store::ra_supported_files::{
-            CatalogPatchReference, catalog_patch_reference_is_current, fetch_patch_archive,
+            CatalogPatchReference, CatalogPatchSelection, catalog_patch_reference_is_current,
+            fetch_patch_archive,
         },
     },
     std::future::Future,
@@ -44,6 +45,10 @@ pub enum RaPreparation {
     },
     #[cfg(feature = "ra-web-api")]
     PatchNotListed,
+    #[cfg(feature = "ra-web-api")]
+    PatchSelectionRequired {
+        target_ra_hashes: Vec<String>,
+    },
     #[cfg(feature = "ra-web-api")]
     PatchReferenceChanged,
     #[cfg(feature = "ra-web-api")]
@@ -155,7 +160,7 @@ impl Library {
         .await
     }
 
-    /// Download and apply one catalog-selected BPS archive, checking its exact target hash.
+    /// Download and apply a catalog BPS archive with a selected or uniquely listed target hash.
     #[cfg(feature = "ra-web-api")]
     pub async fn prepare_ra_copy_with_catalog_patch(
         &self,
@@ -163,7 +168,7 @@ impl Library {
         system_id: u32,
         page_game_id: u32,
         output: &Path,
-        target_ra_hash: &str,
+        target_ra_hash: Option<&str>,
     ) -> Result<RaPreparation> {
         self.prepare_catalog_patch_with(
             copy_id,
@@ -183,7 +188,7 @@ impl Library {
         system_id: u32,
         page_game_id: u32,
         output: &Path,
-        target_ra_hash: &str,
+        target_ra_hash: Option<&str>,
         fetch: impl FnOnce(String) -> F,
     ) -> Result<RaPreparation>
     where
@@ -197,11 +202,18 @@ impl Library {
             return Ok(RaPreparation::InvalidOutputExtension { expected });
         }
         require_serializable_path(output)?;
-        let Some(reference) = self
-            .catalog_patch_reference(page_game_id, target_ra_hash)
-            .await?
-        else {
-            return Ok(RaPreparation::PatchNotListed);
+        let reference = match target_ra_hash {
+            Some(hash) => match self.catalog_patch_reference(page_game_id, hash).await? {
+                Some(reference) => reference,
+                None => return Ok(RaPreparation::PatchNotListed),
+            },
+            None => match self.discover_catalog_patch(page_game_id).await? {
+                CatalogPatchSelection::None => return Ok(RaPreparation::PatchNotListed),
+                CatalogPatchSelection::Single(reference) => reference,
+                CatalogPatchSelection::Multiple(target_ra_hashes) => {
+                    return Ok(RaPreparation::PatchSelectionRequired { target_ra_hashes });
+                }
+            },
         };
         let mut read = self.pool.acquire().await?;
         let Some(source) = probe_source(&mut read, copy_id)
@@ -655,18 +667,28 @@ mod tests {
         let output = work.path().join("patched.nes");
         assert!(matches!(
             library
-                .prepare_catalog_patch_with(&copy_id, 7, 99, &output, &another_hash, |_| async {
-                    panic!("A hash without a qualified link started a request")
-                })
+                .prepare_catalog_patch_with(
+                    &copy_id,
+                    7,
+                    99,
+                    &output,
+                    Some(&another_hash),
+                    |_| async { panic!("A hash without a qualified link started a request") }
+                )
                 .await
                 .unwrap(),
             RaPreparation::PatchNotListed
         ));
         assert!(matches!(
             library
-                .prepare_catalog_patch_with(&copy_id, 7, 99, &output, &target_hash, |_| async {
-                    Err(RaPatchTransferFailure::NotFound)
-                })
+                .prepare_catalog_patch_with(
+                    &copy_id,
+                    7,
+                    99,
+                    &output,
+                    Some(&target_hash),
+                    |_| async { Err(RaPatchTransferFailure::NotFound) }
+                )
                 .await
                 .unwrap(),
             RaPreparation::PatchDownloadFailed {
@@ -674,7 +696,7 @@ mod tests {
             }
         ));
         assert!(matches!(
-            library.prepare_catalog_patch_with(&copy_id, 7, 99, &output, &target_hash, |_| async {
+            library.prepare_catalog_patch_with(&copy_id, 7, 99, &output, None, |_| async {
                 Ok(Zeroizing::new(archive_for(&another)))
             }).await.unwrap(),
             RaPreparation::PatchTargetMismatch { expected, actual }
@@ -686,7 +708,7 @@ mod tests {
         let headers = format!("Content-Length: {}\r\n", archive.len());
         let client = RapatchesClient::loopback_fixture_client().unwrap();
         let prepared = library
-            .prepare_catalog_patch_with(&copy_id, 7, 99, &output, &target_hash, |selected_url| {
+            .prepare_catalog_patch_with(&copy_id, 7, 99, &output, None, |selected_url| {
                 assert_eq!(selected_url, url);
                 loopback_archive_exchange(download_path, "200 OK", &headers, &archive, |base| {
                     let client = &client;
@@ -721,9 +743,14 @@ mod tests {
         assert_eq!(fs::read(&source).unwrap(), source_bytes);
         assert!(matches!(
             library
-                .prepare_catalog_patch_with(&copy_id, 7, 99, &output, &target_hash, |_| async {
-                    panic!("An occupied destination started a request")
-                })
+                .prepare_catalog_patch_with(
+                    &copy_id,
+                    7,
+                    99,
+                    &output,
+                    Some(&target_hash),
+                    |_| async { panic!("An occupied destination started a request") }
+                )
                 .await
                 .unwrap(),
             RaPreparation::OutputExists { .. }
@@ -732,7 +759,7 @@ mod tests {
         fs::remove_file(&source).unwrap();
         assert!(matches!(
             library.prepare_catalog_patch_with(
-                &copy_id, 7, 99, &changed_output, &target_hash, |_| async {
+                &copy_id, 7, 99, &changed_output, Some(&target_hash), |_| async {
                     panic!("A source deleted after scanning started a request")
                 }
             ).await,
@@ -747,7 +774,7 @@ mod tests {
                     7,
                     99,
                     &changed_output,
-                    &target_hash,
+                    Some(&target_hash),
                     |_| async {
                         fs::write(&source, [source_bytes.as_slice(), b"changed"].concat()).unwrap();
                         library.scan(&games).await.unwrap();
@@ -774,7 +801,7 @@ mod tests {
                     7,
                     99,
                     &changed_output,
-                    &target_hash,
+                    Some(&target_hash),
                     |_| async {
                         library
                             .import_ra_supported_files(&capture_path)
@@ -786,6 +813,54 @@ mod tests {
                 .await
                 .unwrap(),
             RaPreparation::PatchReferenceChanged
+        ));
+        assert!(!changed_output.exists());
+        assert!(matches!(
+            library
+                .prepare_catalog_patch_with(&copy_id, 7, 99, &changed_output, None, |_| async {
+                    panic!("An unlisted game patch started a request")
+                })
+                .await
+                .unwrap(),
+            RaPreparation::PatchNotListed
+        ));
+        changed_capture["capturedAt"] = "2026-01-03T00:00:00Z".into();
+        changed_capture["receivedCount"] = 2.into();
+        changed_capture["response"]["Results"] = serde_json::json!([
+            {"MD5": target_hash, "Name": "First", "Labels": [], "PatchUrl": url},
+            {"MD5": another_hash, "Name": "Second", "Labels": [], "PatchUrl": "https://raw.githubusercontent.com/RetroAchievements/RAPatches/main/NES/other.7z"}
+        ]);
+        fs::write(&capture_path, serde_json::to_vec(&changed_capture).unwrap()).unwrap();
+        library
+            .import_ra_supported_files(&capture_path)
+            .await
+            .unwrap();
+        let mut expected_targets = vec![target_hash.clone(), another_hash];
+        expected_targets.sort();
+        assert!(matches!(
+            library.prepare_catalog_patch_with(&copy_id, 7, 99, &changed_output, None, |_| async {
+                panic!("An ambiguous patch started a request")
+            }).await.unwrap(),
+            RaPreparation::PatchSelectionRequired { target_ra_hashes } if target_ra_hashes == expected_targets
+        ));
+        assert!(matches!(
+            library
+                .prepare_catalog_patch_with(
+                    &copy_id,
+                    7,
+                    99,
+                    &changed_output,
+                    Some(&target_hash),
+                    |selected_url| async {
+                        assert_eq!(selected_url, url);
+                        Err(RaPatchTransferFailure::NotFound)
+                    },
+                )
+                .await
+                .unwrap(),
+            RaPreparation::PatchDownloadFailed {
+                reason: RaPatchTransferFailure::NotFound
+            }
         ));
         assert!(!changed_output.exists());
     }
