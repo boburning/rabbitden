@@ -9,7 +9,7 @@ import type {
 import { Button } from '@/components/ui/button';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { ScanHistory } from '../components/ScanHistory';
-import { PortableFolderTransfer } from '../components/PortableFolderTransfer';
+import { PortableFolderTransfer } from './PortableFolderTransfer';
 import type { ApplicationClient } from '../lib/application-client';
 import { useApplication } from '../lib/application-context';
 import { errorMessage } from '../lib/errors';

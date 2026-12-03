@@ -43,7 +43,7 @@ async fn occupied_replacement_rejects_noninventory_changes_and_preserves_live_re
     let portable = temp.path().join("pending.sqlite3");
     location.export_portable_library(&portable).await.unwrap();
     incoming
-        .bind_portable_root(&portable, &old.root_id, &accepted_folder)
+        .bind_portable_root(&portable, &old.root_id, &accepted_folder, None)
         .await
         .unwrap();
     let source = temp.path().join("incoming-backup.sqlite3");
@@ -193,9 +193,13 @@ async fn portable_inventory_preserves_only_desktop_anchors_and_rejects_unsafe_pa
     let export = location.export_portable_library(&path).await.unwrap();
     assert_eq!((export.root_count, export.copy_count), (65, 129));
     assert_eq!(export.roots.len(), 64);
-    let remainder = inspect_portable_library(&path, export.next_after.as_deref())
-        .await
-        .unwrap();
+    let remainder = inspect_portable_library(
+        &path,
+        export.next_after.as_deref(),
+        Some(&export.fingerprint),
+    )
+    .await
+    .unwrap();
     assert_eq!(remainder.roots.len(), 1);
     assert!(remainder.next_after.is_none());
     let mut read = SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&path))
@@ -230,7 +234,7 @@ async fn portable_inventory_preserves_only_desktop_anchors_and_rejects_unsafe_pa
         .unwrap();
     read.close().await.unwrap();
     assert_eq!(
-        inspect_portable_library(&path, None)
+        inspect_portable_library(&path, None, None)
             .await
             .unwrap_err()
             .code(),
@@ -243,7 +247,9 @@ async fn portable_inventory_preserves_only_desktop_anchors_and_rejects_unsafe_pa
         .unwrap();
     sqlx::query("ANALYZE").execute(&mut read).await.unwrap();
     read.close().await.unwrap();
-    let error = inspect_portable_library(&analyzed, None).await.unwrap_err();
+    let error = inspect_portable_library(&analyzed, None, None)
+        .await
+        .unwrap_err();
     assert!(error.to_string().contains("tables differ"), "{error}");
 
     let mut source = SqliteConnection::connect_with(
@@ -314,7 +320,7 @@ async fn portable_binding_rolls_back_prior_batches_on_a_copy_id_conflict() {
     export.close().await.unwrap();
 
     let error = workspace
-        .bind_portable_root(&artifact, &root, &replacement)
+        .bind_portable_root(&artifact, &root, &replacement, None)
         .await
         .unwrap_err();
     assert!(error.to_string().contains("already contains a copy ID"));
@@ -345,7 +351,7 @@ async fn portable_binding_rolls_back_prior_batches_on_a_copy_id_conflict() {
         .await
         .unwrap();
     workspace
-        .bind_portable_root(&valid, &root, &replacement)
+        .bind_portable_root(&valid, &root, &replacement, None)
         .await
         .unwrap();
     let bound = workspace.library_overview().await.unwrap();

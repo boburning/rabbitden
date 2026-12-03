@@ -7,6 +7,7 @@ use crate::{
     schema::{application_id, inspect_workspace, open_read_only, require_database_file},
 };
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 use sqlx::{
     SqliteConnection, SqlitePool,
     sqlite::{SqliteConnectOptions, SqliteLockingMode},
@@ -40,6 +41,7 @@ CREATE TABLE portable_copies (
 #[serde(rename_all = "camelCase")]
 pub struct PortableLibrary {
     pub format_version: u32,
+    pub fingerprint: String,
     #[cfg_attr(feature = "bindings", specta(type = u32))]
     pub root_count: i64,
     #[cfg_attr(feature = "bindings", specta(type = u32))]
@@ -138,7 +140,8 @@ async fn write_transfer(read: &mut SqliteConnection, path: &Path) -> Result<Port
             .await?;
         copy_roots(read, &mut write).await?;
         copy_entries(read, &mut write).await?;
-        let summary = summarize(&mut write, "").await?;
+        let fingerprint = verify(&mut write).await?;
+        let summary = summarize(&mut write, "", fingerprint).await?;
         write.commit().await?;
         Ok(summary)
     }
@@ -256,6 +259,7 @@ fn verify_id(id: &str) -> Result<()> {
 pub async fn inspect_portable_library(
     requested: impl AsRef<Path>,
     after: Option<&str>,
+    fingerprint: Option<&str>,
 ) -> Result<PortableLibrary> {
     if let Some(after) = after {
         verify_id(after)?;
@@ -263,8 +267,8 @@ pub async fn inspect_portable_library(
     let pool = open_portable(requested.as_ref()).await?;
     let result = async {
         let mut read = pool.begin().await?;
-        verify(&mut read).await?;
-        summarize(&mut read, after.unwrap_or_default()).await
+        let current = verify_review(&mut read, fingerprint).await?;
+        summarize(&mut read, after.unwrap_or_default(), current).await
     }
     .await;
     pool.close().await;
@@ -276,6 +280,7 @@ pub async fn inspect_portable_copies(
     requested: impl AsRef<Path>,
     root: &str,
     after: Option<&str>,
+    fingerprint: Option<&str>,
 ) -> Result<PortableCopyPage> {
     verify_id(root)?;
     if let Some(after) = after {
@@ -284,7 +289,7 @@ pub async fn inspect_portable_copies(
     let pool = open_portable(requested.as_ref()).await?;
     let result = async {
         let mut read = pool.begin().await?;
-        verify(&mut read).await?;
+        verify_review(&mut read, fingerprint).await?;
         require_root(&mut read, root).await?;
         let after_path = match after {
             Some(id) => sqlx::query_scalar(
@@ -375,7 +380,18 @@ fn sqlite_companion(path: &Path) -> Result<Option<PathBuf>> {
     Ok(None)
 }
 
-async fn verify(read: &mut SqliteConnection) -> Result<()> {
+async fn verify_review(read: &mut SqliteConnection, expected: Option<&str>) -> Result<String> {
+    let fingerprint = verify(read).await?;
+    if expected.is_some_and(|expected| expected != fingerprint.as_str()) {
+        return Err(invalid(
+            "The export changed after review. Choose the export again",
+        ));
+    }
+    Ok(fingerprint)
+}
+
+/// Hash the validated logical IDs and paths from the same transaction as the consumer.
+async fn verify(read: &mut SqliteConnection) -> Result<String> {
     if application_id(read).await? != MARKER {
         return Err(invalid("The file is not a portable library"));
     }
@@ -418,26 +434,54 @@ async fn verify(read: &mut SqliteConnection) -> Result<()> {
             "The folder or copy records failed their integrity check",
         ));
     }
+    let mut digest = Sha256::new();
+    digest.update(b"RAbbitDen portable library format 1\0");
     let mut after = String::new();
     loop {
-        let rows: Vec<(String, String)> = sqlx::query_as(
-            "SELECT id, relative_path FROM portable_copies WHERE id > ? ORDER BY id LIMIT ?",
+        let roots: Vec<String> =
+            sqlx::query_scalar("SELECT id FROM portable_roots WHERE id > ? ORDER BY id LIMIT ?")
+                .bind(&after)
+                .bind(ROW_BATCH)
+                .fetch_all(&mut *read)
+                .await?;
+        if roots.is_empty() {
+            break;
+        }
+        for id in roots {
+            digest.update(b"R");
+            digest.update(id.as_bytes());
+            after = id;
+        }
+    }
+    after.clear();
+    loop {
+        let rows: Vec<(String, String, String)> = sqlx::query_as(
+            "SELECT id, root_id, relative_path FROM portable_copies WHERE id > ? ORDER BY id LIMIT ?",
         )
         .bind(&after)
         .bind(ROW_BATCH)
         .fetch_all(&mut *read)
         .await?;
         if rows.is_empty() {
-            return Ok(());
+            return Ok(hex::encode(digest.finalize()));
         }
-        for (id, path) in rows {
+        for (id, root, path) in rows {
             verify_path(&path)?;
+            digest.update(b"C");
+            digest.update(id.as_bytes());
+            digest.update(root.as_bytes());
+            digest.update((path.len() as u64).to_be_bytes());
+            digest.update(path.as_bytes());
             after = id;
         }
     }
 }
 
-async fn summarize(read: &mut SqliteConnection, after: &str) -> Result<PortableLibrary> {
+async fn summarize(
+    read: &mut SqliteConnection,
+    after: &str,
+    fingerprint: String,
+) -> Result<PortableLibrary> {
     let (root_count, copy_count): (i64, i64) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM portable_roots), (SELECT count(*) FROM portable_copies)",
     )
@@ -455,6 +499,7 @@ async fn summarize(read: &mut SqliteConnection, after: &str) -> Result<PortableL
     roots.truncate(ROOT_PAGE);
     Ok(PortableLibrary {
         format_version: VERSION,
+        fingerprint,
         root_count,
         copy_count,
         next_after: roots.last().filter(|_| more).map(|root| root.id.clone()),

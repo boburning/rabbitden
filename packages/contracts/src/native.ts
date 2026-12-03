@@ -24,9 +24,9 @@ export const commands = {
 	reviewWorkspaceChange: (request: WorkspaceChangeRequest, options?: InvokeOptions) => typedError<WorkspaceReplacementReview_Serialize, CommandError_Serialize>(__TAURI_INVOKE("review_workspace_change", { request }, options)),
 	applyWorkspaceChange: (request: WorkspaceChangeRequest, fingerprint: string, options?: InvokeOptions) => typedError<WorkspaceReplacementReceipt, CommandError_Serialize>(__TAURI_INVOKE("apply_workspace_change", { request, fingerprint }, options)),
 	exportPortableFolders: (path: string, options?: InvokeOptions) => typedError<PortableLibrary_Serialize, CommandError_Serialize>(__TAURI_INVOKE("export_portable_folders", { path }, options)),
-	reviewPortableFolders: (path: string, after: string | null, options?: InvokeOptions) => typedError<PortableLibrary_Serialize, CommandError_Serialize>(__TAURI_INVOKE("review_portable_folders", { path, after }, options)),
-	reviewPortableCopies: (path: string, root: string, after: string | null, options?: InvokeOptions) => typedError<PortableCopyPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("review_portable_copies", { path, root, after }, options)),
-	bindPortableFolder: (path: string, root: string, directory: string, options?: InvokeOptions) => typedError<PortableBinding, CommandError_Serialize>(__TAURI_INVOKE("bind_portable_folder", { path, root, directory }, options)),
+	reviewPortableFolders: (path: string, after: string | null, fingerprint: string | null, options?: InvokeOptions) => typedError<PortableLibrary_Serialize, CommandError_Serialize>(__TAURI_INVOKE("review_portable_folders", { path, after, fingerprint }, options)),
+	reviewPortableCopies: (path: string, root: string, after: string | null, fingerprint: string, options?: InvokeOptions) => typedError<PortableCopyPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("review_portable_copies", { path, root, after, fingerprint }, options)),
+	bindPortableFolder: (path: string, root: string, directory: string, fingerprint: string, options?: InvokeOptions) => typedError<PortableBinding, CommandError_Serialize>(__TAURI_INVOKE("bind_portable_folder", { path, root, directory, fingerprint }, options)),
 	getCapabilities: (options?: InvokeOptions) => __TAURI_INVOKE<Capabilities>("get_capabilities", undefined, options),
 };
 
@@ -218,6 +218,7 @@ export type PortableLibrary = PortableLibrary_Serialize | PortableLibrary_Deseri
 /**  Counts and one page of the desktop identities in a portable library file. */
 export type PortableLibrary_Deserialize = {
 	formatVersion: number,
+	fingerprint: string,
 	rootCount: number,
 	copyCount: number,
 	roots: PortableRoot[],
@@ -227,6 +228,7 @@ export type PortableLibrary_Deserialize = {
 /**  Counts and one page of the desktop identities in a portable library file. */
 export type PortableLibrary_Serialize = {
 	formatVersion: number,
+	fingerprint: string,
 	rootCount: number,
 	copyCount: number,
 	roots: PortableRoot[],

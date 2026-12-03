@@ -369,8 +369,9 @@ async fn export_portable_folders(
 async fn review_portable_folders(
     path: String,
     after: Option<String>,
+    fingerprint: Option<String>,
 ) -> Result<PortableLibrary, CommandError> {
-    inspect_portable_library(path, after.as_deref())
+    inspect_portable_library(path, after.as_deref(), fingerprint.as_deref())
         .await
         .map_err(CommandError::inventory)
 }
@@ -381,8 +382,9 @@ async fn review_portable_copies(
     path: String,
     root: String,
     after: Option<String>,
+    fingerprint: String,
 ) -> Result<PortableCopyPage, CommandError> {
-    inspect_portable_copies(path, &root, after.as_deref())
+    inspect_portable_copies(path, &root, after.as_deref(), Some(&fingerprint))
         .await
         .map_err(CommandError::inventory)
 }
@@ -393,12 +395,13 @@ async fn bind_portable_folder(
     path: String,
     root: String,
     directory: String,
+    fingerprint: String,
     state: State<'_, AppState>,
 ) -> Result<PortableBinding, CommandError> {
     state
         .library()
         .await?
-        .bind_portable_root(path, &root, directory)
+        .bind_portable_root(path, &root, directory, Some(&fingerprint))
         .await
         .map_err(CommandError::inventory)
 }

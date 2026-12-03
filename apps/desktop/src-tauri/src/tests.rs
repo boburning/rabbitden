@@ -181,23 +181,44 @@ fn portable_folder_commands_bind_without_observing_and_scan_locally() {
     let reviewed = invoke(
         &importer,
         "review_portable_folders",
-        json!({ "path": archive, "after": null }),
+        json!({ "path": archive, "after": null, "fingerprint": null }),
     )
     .unwrap();
     assert_eq!(&reviewed["roots"][0]["id"], root);
+    let fingerprint = &reviewed["fingerprint"];
+    assert_eq!(fingerprint, &output["fingerprint"]);
     let paths = invoke(
         &importer,
         "review_portable_copies",
-        json!({ "path": archive, "root": root, "after": null }),
+        json!({ "path": archive, "root": root, "after": null, "fingerprint": fingerprint }),
     )
     .unwrap();
     assert_eq!(paths["copies"][0]["relativePath"], "fixture.bin");
-    let bound = invoke(
-        &importer,
-        "bind_portable_folder",
-        json!({ "path": archive, "root": root, "directory": local }),
+    fs::write(source.join("other.bin"), b"added after review").unwrap();
+    invoke(&exporter, "refresh_root", json!({ "rootId": root })).unwrap();
+    let changed = temp.path().join("changed.sqlite3");
+    let after_edit = invoke(
+        &exporter,
+        "export_portable_folders",
+        json!({ "path": changed }),
     )
     .unwrap();
+    assert_eq!(after_edit["roots"][0]["id"], *root);
+    assert_ne!(after_edit["fingerprint"], *fingerprint);
+    let original = fs::read(&archive).unwrap();
+    fs::copy(changed, &archive).unwrap();
+    let bind_request =
+        json!({ "path": archive, "root": root, "directory": local, "fingerprint": fingerprint });
+    let refusal = invoke(&importer, "bind_portable_folder", bind_request.clone()).unwrap_err();
+    assert!(
+        refusal
+            .to_string()
+            .contains("The export changed after review")
+    );
+    let untouched = invoke(&importer, "get_library_overview", json!({})).unwrap();
+    assert_eq!(untouched["roots"], json!([]));
+    fs::write(&archive, original).unwrap();
+    let bound = invoke(&importer, "bind_portable_folder", bind_request).unwrap();
     assert_eq!(&bound["rootId"], root);
     let empty = invoke(&importer, "get_library_overview", json!({})).unwrap();
     assert_eq!(empty["counts"]["files"], 0);

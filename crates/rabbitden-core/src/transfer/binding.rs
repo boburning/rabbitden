@@ -1,4 +1,6 @@
-use super::{ROW_BATCH, invalid, open_portable, require_root, root_copies, verify, verify_id};
+use super::{
+    ROW_BATCH, invalid, open_portable, require_root, root_copies, verify_id, verify_review,
+};
 use crate::{Error, Result, backup::file_error, inventory, jobs, paths::try_claim_scan, scanner};
 use serde::Serialize;
 use sqlx::{SqliteConnection, SqlitePool};
@@ -21,12 +23,13 @@ pub(crate) async fn bind_root(
     artifact: &Path,
     root: &str,
     folder: &Path,
+    fingerprint: Option<&str>,
 ) -> Result<PortableBinding> {
     verify_id(root)?;
     let pool = open_portable(artifact).await?;
     let result = async {
         let mut read = pool.begin().await?;
-        verify(&mut read).await?;
+        verify_review(&mut read, fingerprint).await?;
         require_root(&mut read, root).await?;
         write_binding(workspace, database, &mut read, root, folder).await
     }

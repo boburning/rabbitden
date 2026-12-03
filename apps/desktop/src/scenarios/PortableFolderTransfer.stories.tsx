@@ -8,8 +8,10 @@ type PortableClient = NonNullable<ApplicationClient['portable']>;
 const archive = '/fixtures/portable.sqlite3';
 const directory = '/fixtures/local-games';
 const root = '0123456789abcdef0123456789abcdef';
+const fingerprint = 'a'.repeat(64);
 const catalog = {
   formatVersion: 1,
+  fingerprint,
   rootCount: 1,
   copyCount: 1,
   roots: [{ id: root, copyCount: 1 }],
@@ -67,7 +69,7 @@ export const ExportAndBind: Story = {
     apply.focus();
     await userEvent.keyboard('{Enter}');
     await expect(await canvas.findByText(/Scan the folder in Library/)).toBeVisible();
-    await expect(bind).toHaveBeenCalledWith(archive, root, directory);
+    await expect(bind).toHaveBeenCalledWith(archive, root, directory, fingerprint);
     await expect(apply).toHaveFocus();
     await expect(apply).toHaveAttribute('aria-disabled', 'true');
     await expect(canvas.getByRole('link', { name: 'Open bound folder' })).toHaveAttribute(
@@ -103,8 +105,33 @@ export const PortableFolderPaging: Story = {
     next.focus();
     await userEvent.keyboard('{Enter}');
     await expect(await canvas.findByRole('option', { name: new RegExp(root) })).toBeInTheDocument();
-    await expect(readFolderPages).toHaveBeenCalledWith(archive, nextAfter);
+    await expect(readFolderPages).toHaveBeenCalledWith(archive, nextAfter, fingerprint);
     await expect(next).toHaveFocus();
     await expect(next).toHaveAttribute('aria-disabled', 'true');
+  },
+};
+
+export const RecoverFromPagingFailure: Story = {
+  args: {
+    client: client({
+      readFolders: async (_path, after) => {
+        if (after) throw new Error('The next page could not be read.');
+        return { ...catalog, rootCount: 65, copyCount: 65, roots: firstPage, nextAfter };
+      },
+    }),
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByText('Transfer library folders'));
+    await userEvent.click(canvas.getByRole('button', { name: 'Choose library export' }));
+    const next = await canvas.findByRole('button', { name: 'Next folders' });
+    next.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText('The next page could not be read.')).toBeVisible();
+    await expect(next).toHaveFocus();
+    const first = canvas.getByRole('button', { name: 'First folders' });
+    first.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByLabelText('Folder from export')).toBeVisible();
+    await expect(first).toHaveFocus();
   },
 };

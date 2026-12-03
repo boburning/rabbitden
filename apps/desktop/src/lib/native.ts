@@ -140,10 +140,10 @@ export const portableFolders = {
     open({ title: 'Open portable library export', multiple: false, directory: false }),
   selectFolder: () => chooseFolder('Choose local library folder'),
   export: async (path: string) => unwrapCommand(await commands.exportPortableFolders(path)),
-  readFolders: async (path: string, after: string | null) =>
-    unwrapCommand(await commands.reviewPortableFolders(path, after)),
-  readCopies: async (path: string, root: string, after: string | null) =>
-    unwrapCommand(await commands.reviewPortableCopies(path, root, after)),
-  bind: async (path: string, root: string, directory: string) =>
-    unwrapCommand(await commands.bindPortableFolder(path, root, directory)),
+  readFolders: async (path: string, after: string | null, fingerprint: string | null) =>
+    unwrapCommand(await commands.reviewPortableFolders(path, after, fingerprint)),
+  readCopies: async (path: string, root: string, after: string | null, fingerprint: string) =>
+    unwrapCommand(await commands.reviewPortableCopies(path, root, after, fingerprint)),
+  bind: async (path: string, root: string, directory: string, fingerprint: string) =>
+    unwrapCommand(await commands.bindPortableFolder(path, root, directory, fingerprint)),
 };

@@ -110,10 +110,16 @@ function FolderBinding({
   const queryClient = useQueryClient();
   const pending = useIsMutating({ mutationKey }) > 0;
   const [after, setAfter] = useState<string | null>(null);
+  const [didPage, setDidPage] = useState(false);
   const [rootId, setRootId] = useState('');
+  const reviewed = useRef<string | null>(null);
   const folders = useQuery({
     queryKey: [...mutationKey, 'folders', archive.path, archive.choice, after],
-    queryFn: () => client.readFolders(archive.path, after),
+    queryFn: async () => {
+      const page = await client.readFolders(archive.path, after, reviewed.current);
+      reviewed.current = page.fingerprint;
+      return page;
+    },
     placeholderData: keepPreviousData,
     networkMode: 'always',
     gcTime: 0,
@@ -126,6 +132,7 @@ function FolderBinding({
   const next = folders.data?.nextAfter;
   const showPage = (next: string | null) => {
     if (folders.isFetching || queryClient.isMutating({ mutationKey })) return;
+    if (next !== null) setDidPage(true);
     setRootId('');
     setAfter(next);
   };
@@ -178,38 +185,39 @@ function FolderBinding({
                 ))}
               </NativeSelect>
             </div>
-            {(after || next) && (
-              <div className="recovery-field">
-                <Button
-                  variant="secondary"
-                  aria-disabled={paging || after === null}
-                  onClick={() => {
-                    if (after !== null) showPage(null);
-                  }}
-                >
-                  First folders
-                </Button>
-                <Button
-                  variant="secondary"
-                  aria-disabled={paging || !next}
-                  onClick={() => {
-                    if (next) showPage(next);
-                  }}
-                >
-                  Next folders
-                </Button>
-              </div>
-            )}
           </>
         )
       ) : (
         <p>Reading the library export…</p>
       )}
-      {root && (
+      {(didPage || next) && (
+        <div className="recovery-field">
+          <Button
+            variant="secondary"
+            aria-disabled={paging || after === null}
+            onClick={() => {
+              if (after !== null) showPage(null);
+            }}
+          >
+            First folders
+          </Button>
+          <Button
+            variant="secondary"
+            aria-disabled={paging || !next}
+            onClick={() => {
+              if (next) showPage(next);
+            }}
+          >
+            Next folders
+          </Button>
+        </div>
+      )}
+      {root && folders.data && (
         <LocalFolder
           key={root.id}
           archive={archive}
           rootId={root.id}
+          fingerprint={folders.data.fingerprint}
           client={client}
           clientId={clientId}
           mutationKey={mutationKey}
@@ -222,18 +230,20 @@ function FolderBinding({
 function LocalFolder({
   archive,
   rootId,
+  fingerprint,
   client,
   clientId,
   mutationKey,
-}: TransferScope & { archive: ExportSelection; rootId: string }) {
+}: TransferScope & { archive: ExportSelection; rootId: string; fingerprint: string }) {
   const queryClient = useQueryClient();
   const pending = useIsMutating({ mutationKey }) > 0;
   const submitted = useRef(false);
   const [directory, setDirectory] = useState<string | null>(null);
   const [after, setAfter] = useState<string | null>(null);
+  const [didPage, setDidPage] = useState(false);
   const copies = useQuery({
     queryKey: [...mutationKey, 'copies', archive.path, archive.choice, rootId, after],
-    queryFn: () => client.readCopies(archive.path, rootId, after),
+    queryFn: () => client.readCopies(archive.path, rootId, after, fingerprint),
     placeholderData: keepPreviousData,
     networkMode: 'always',
     gcTime: 0,
@@ -242,7 +252,7 @@ function LocalFolder({
   const binding = useMutation({
     mutationKey,
     networkMode: 'always',
-    mutationFn: (path: string) => client.bind(archive.path, rootId, path),
+    mutationFn: (path: string) => client.bind(archive.path, rootId, path, fingerprint),
     onSuccess: () => queryClient.resetQueries({ queryKey: applicationKeys.library(clientId) }),
     onError: () => {
       submitted.current = false;
@@ -264,13 +274,26 @@ function LocalFolder({
   const isBusy = () => copies.isFetching || queryClient.isMutating({ mutationKey }) > 0;
   const next = copies.data?.nextAfter;
   const error = picker.error ?? binding.error ?? copies.error;
+  const retryPaths = (
+    <Button
+      variant="secondary"
+      aria-disabled={busy}
+      onClick={() => {
+        if (!isBusy()) void copies.refetch();
+      }}
+    >
+      Retry saved paths
+    </Button>
+  );
 
   return (
     <>
-      {copies.data ? (
-        copies.data.copies.length ? (
-          <details className="portable-paths">
-            <summary>Review saved paths</summary>
+      {didPage || copies.data?.copies.length ? (
+        <details className="portable-paths">
+          <summary>Review saved paths</summary>
+          {copies.error ? (
+            retryPaths
+          ) : copies.data ? (
             <ul>
               {copies.data.copies.map((copy) => (
                 <li key={copy.id}>
@@ -278,42 +301,39 @@ function LocalFolder({
                 </li>
               ))}
             </ul>
-            {(after || next) && (
-              <div className="recovery-field">
-                <Button
-                  variant="secondary"
-                  aria-disabled={busy || after === null}
-                  onClick={() => {
-                    if (!isBusy() && after !== null) setAfter(null);
-                  }}
-                >
-                  First paths
-                </Button>
-                <Button
-                  variant="secondary"
-                  aria-disabled={busy || !next}
-                  onClick={() => {
-                    if (!isBusy() && next) setAfter(next);
-                  }}
-                >
-                  Next paths
-                </Button>
-              </div>
-            )}
-          </details>
-        ) : (
-          <p>This folder has no saved paths.</p>
-        )
+          ) : (
+            <p>Reading saved paths…</p>
+          )}
+          {(didPage || next) && (
+            <div className="recovery-field">
+              <Button
+                variant="secondary"
+                aria-disabled={busy || after === null}
+                onClick={() => {
+                  if (!isBusy() && after !== null) setAfter(null);
+                }}
+              >
+                First paths
+              </Button>
+              <Button
+                variant="secondary"
+                aria-disabled={busy || !next}
+                onClick={() => {
+                  if (!isBusy() && next) {
+                    setDidPage(true);
+                    setAfter(next);
+                  }
+                }}
+              >
+                Next paths
+              </Button>
+            </div>
+          )}
+        </details>
+      ) : copies.data ? (
+        <p>This folder has no saved paths.</p>
       ) : copies.error ? (
-        <Button
-          variant="secondary"
-          aria-disabled={busy}
-          onClick={() => {
-            if (!isBusy()) void copies.refetch();
-          }}
-        >
-          Retry saved paths
-        </Button>
+        retryPaths
       ) : (
         <p>Reading saved paths…</p>
       )}

@@ -604,7 +604,9 @@ try {
     });
   });
   assert.equal(typeof eventListener, 'number');
-  const rescan = activeSession.$('button=Rescan');
+  const rescan = activeSession.$(
+    `//div[@class="folder-activity"][div/strong="${localFolderName}"]//button[normalize-space(.)="Rescan"]`,
+  );
   await rescan.waitForEnabled();
   await rescan.click();
   try {
@@ -910,7 +912,9 @@ try {
   await folderSelect.waitForDisplayed();
   await folderSelect.selectByAttribute('value', portableRoot);
   await activeSession.$('summary=Review saved paths').click();
-  await activeSession.$('li code=nested/portable.bin').waitForDisplayed();
+  const savedPath = activeSession.$('.portable-paths li code');
+  await savedPath.waitForDisplayed();
+  assert.equal(await savedPath.getText(), 'nested/portable.bin');
   const bindTitle = 'Choose local library folder';
   await activeSession.$('button=Choose local folder').click();
   await activeSession.waitUntil(() => Boolean(pickerWindow(bindTitle)));
@@ -945,7 +949,9 @@ try {
 
   await activeSession.$('a=Open bound folder').click();
   await activeSession.waitUntil(async () => (await activeSession.getUrl()).includes(portableRoot));
-  await activeSession.$(`div.folder-activity*=${localFolderName}`).$('button=Rescan').click();
+  const rescan = activeSession.$('button=Rescan');
+  await rescan.waitForDisplayed();
+  await rescan.click();
   await activeSession.waitUntil(() =>
     readCli('library').entries.some(
       (entry) =>
