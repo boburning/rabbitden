@@ -28,6 +28,7 @@ required-features = ["bindings"]
 cap-fs-ext.workspace = true
 cap-std.workspace = true
 directories.workspace = true
+flate2 = { version = "=1.1.11", default-features = false, features = ["zlib-rs"] }
 hex.workspace = true
 jiff.workspace = true
 keyring-core = { workspace = true, optional = true }

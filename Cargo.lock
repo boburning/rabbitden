@@ -3262,6 +3262,7 @@ dependencies = [
  "cap-std",
  "dbus-secret-service-keyring-store",
  "directories",
+ "flate2",
  "hex",
  "jiff 1.1.0",
  "keyring-core",
