@@ -470,6 +470,12 @@ fn paged_search_matches_literal_unicode_across_candidate_batches() {
             .unwrap()
             .is_empty()
     );
+    assert!(
+        run(&["library-page", "--query", "late.bin z-Café%"], 0)["entries"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
     let dense = run(
         &["library-page", "--query", ".bin", "--page-size", "150"],
         0,

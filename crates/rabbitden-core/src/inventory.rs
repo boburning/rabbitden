@@ -206,9 +206,7 @@ async fn search_rows(
 }
 
 fn matches_search(file_name: &str, relative_path: &str, query: &str) -> bool {
-    format!("{file_name} {relative_path}")
-        .to_lowercase()
-        .contains(query)
+    file_name.to_lowercase().contains(query) || relative_path.to_lowercase().contains(query)
 }
 
 async fn page_rows(
