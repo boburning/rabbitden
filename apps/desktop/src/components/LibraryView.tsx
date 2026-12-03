@@ -1,10 +1,11 @@
 import { IndeterminateProgress } from '@/components/ui/indeterminate-progress';
 import { Button } from '@/components/ui/button';
-import { FolderPlus } from 'lucide-react';
+import { AlertCircle, FolderPlus } from 'lucide-react';
 import { EmptyLibrary } from './EmptyLibrary';
 import { LibraryInventory } from './LibraryInventory';
 import { useApplication } from '../lib/application-context';
 import { folderName, plural } from '../lib/format';
+import { errorMessage } from '../lib/errors';
 import type { LibrarySearch } from '../lib/library-search';
 
 interface Props {
@@ -14,7 +15,7 @@ interface Props {
 
 export function LibraryView({ search, onSearchChange }: Props) {
   const { client, data, addFolder, exploreSamples } = useApplication();
-  const { snapshot, indexes, loading, busy, canScan } = data;
+  const { library, snapshot, indexes, loading, busy, canScan } = data;
   const browser = client.environment === 'preview';
   const root = search.folder ? indexes.roots.get(search.folder) : undefined;
   const folderCount = search.folder
@@ -28,9 +29,13 @@ export function LibraryView({ search, onSearchChange }: Props) {
         <div>
           <h1>{root ? folderName(root.path) : 'Your library'}</h1>
           <p>
-            {snapshot.entries.length > 0
-              ? `${plural(folderCount, 'file')} ${collectionLabel} · ${sourceLabel}`
-              : 'Bring your collection home.'}
+            {library.data === undefined
+              ? loading
+                ? 'Opening your local library.'
+                : 'Your library is unavailable until it can be read.'
+              : snapshot.entries.length > 0
+                ? `${plural(folderCount, 'file')} ${collectionLabel} · ${sourceLabel}`
+                : 'Bring your collection home.'}
           </p>
         </div>
         <Button
@@ -44,28 +49,62 @@ export function LibraryView({ search, onSearchChange }: Props) {
           Add folder
         </Button>
       </header>
-      {loading ? (
+      {library.isError && library.data === undefined ? (
+        <section className="no-results library-read-failure" role="alert">
+          <AlertCircle size={32} />
+          <h2>Couldn’t load your library</h2>
+          <p>{errorMessage(library.error)}</p>
+          <Button
+            type="button"
+            onClick={() => void library.refetch()}
+            disabled={busy || library.isFetching}
+          >
+            {library.isFetching ? 'Reloading library…' : 'Reload library'}
+          </Button>
+        </section>
+      ) : loading ? (
         <div className="loading-library" role="status">
           <IndeterminateProgress label="Opening your local library" />
           Opening your local library…
         </div>
-      ) : snapshot.entries.length === 0 ? (
-        <EmptyLibrary
-          hasFolders={snapshot.roots.length > 0}
-          browser={browser}
-          canScan={canScan}
-          busy={busy}
-          onExplore={exploreSamples}
-          onAddFolder={addFolder}
-        />
       ) : (
-        <LibraryInventory
-          entries={snapshot.entries}
-          rootIndex={indexes.roots}
-          search={search}
-          onSearchChange={onSearchChange}
-          sample={client.samples}
-        />
+        <>
+          {library.isError && (
+            <div className="message warning-message library-read-warning" role="alert">
+              <AlertCircle size={20} />
+              <div>
+                <strong>Couldn’t refresh your library</strong>
+                <p>Showing the last successful read. {errorMessage(library.error)}</p>
+              </div>
+              <Button
+                variant="secondary"
+                type="button"
+                onClick={() => void library.refetch()}
+                disabled={busy || library.isFetching}
+              >
+                Reload library
+              </Button>
+            </div>
+          )}
+          {snapshot.entries.length === 0 ? (
+            <EmptyLibrary
+              hasFolders={snapshot.roots.length > 0}
+              browser={browser}
+              canScan={canScan}
+              busy={busy}
+              onExplore={exploreSamples}
+              onAddFolder={addFolder}
+            />
+          ) : (
+            <LibraryInventory
+              entries={snapshot.entries}
+              rootIndex={indexes.roots}
+              search={search}
+              onSearchChange={onSearchChange}
+              sample={client.samples}
+            />
+          )}
+        </>
       )}
     </>
   );

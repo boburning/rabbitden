@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, within } from 'storybook/test';
+import { expect, waitFor, within } from 'storybook/test';
 import { onlineManager } from '@tanstack/react-query';
 import { ApplicationScenario } from './ApplicationScenario';
 import { createScanActivityScenario } from './library-scenarios';
@@ -9,6 +9,22 @@ const meta = { title: 'Screens/Library', component: ApplicationScenario } satisf
 >;
 export default meta;
 type Story = StoryObj<typeof meta>;
+
+function scanActivityFixture(value: unknown) {
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    !('id' in value) ||
+    value.id !== 'scenario-managed-scan' ||
+    !('finishWithoutEvent' in value) ||
+    typeof value.finishWithoutEvent !== 'function' ||
+    !('failActiveScan' in value) ||
+    typeof value.failActiveScan !== 'function'
+  )
+    throw new Error('The story requires its managed scan fixture.');
+  // Storybook erases loader result types; the id and controls identify our own fixture factory.
+  return value as ReturnType<typeof createScanActivityScenario>;
+}
 
 export const OfflineInventory: Story = {
   args: { scenario: 'offline' },
@@ -59,13 +75,75 @@ export const OfflineInventory: Story = {
 
 export const ReadFailure: Story = {
   args: { scenario: 'read-error' },
-  play: async ({ canvasElement }) => {
-    const canvas = within(canvasElement);
+  play: async ({ canvas }) => {
     const alert = await canvas.findByRole('alert');
     await expect(alert).toHaveTextContent(
       'The local library could not be opened. Your files are unchanged.',
     );
     await expect(canvas.getByRole('button', { name: 'Reload library' })).toBeEnabled();
+    await expect(canvas.queryByRole('table')).not.toBeInTheDocument();
+    await expect(canvas.queryByText('Make room for your collection')).not.toBeInTheDocument();
+    await expect(canvas.queryByText('Bring your collection home.')).not.toBeInTheDocument();
+    await expect(canvas.getAllByRole('alert')).toHaveLength(1);
+  },
+};
+
+export const ReadFailureRecovery: Story = {
+  args: { scenario: 'read-recovery' },
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByRole('alert')).toHaveTextContent('Couldn’t load your library');
+    await userEvent.click(canvas.getByRole('button', { name: 'Reload library' }));
+    await expect(await canvas.findByRole('table')).toBeVisible();
+    await expect(canvas.getByText('Moonlit Meadow.gbc')).toBeVisible();
+    await expect(canvas.queryByRole('alert')).not.toBeInTheDocument();
+  },
+};
+
+export const RefreshFailureRetainsInventory: Story = {
+  args: { scenario: 'refresh-error' },
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByRole('table')).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'Refresh library' }));
+    const warning = await canvas.findByRole('alert');
+    await expect(warning).toHaveTextContent('Couldn’t refresh your library');
+    await expect(warning).toHaveTextContent('Showing the last successful read.');
+    await expect(canvas.getByRole('table')).toBeVisible();
+    await expect(canvas.getByText('Moonlit Meadow.gbc')).toBeVisible();
+    await expect(canvas.getAllByRole('alert')).toHaveLength(1);
+    await userEvent.click(canvas.getByRole('button', { name: 'Reload library' }));
+    await waitFor(() => expect(canvas.queryByRole('alert')).not.toBeInTheDocument());
+    await expect(canvas.getByRole('table')).toBeVisible();
+  },
+};
+
+export const ReadRetryPreservesOperationFailure: Story = {
+  args: { scenario: 'scan-read-error' },
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByRole('table')).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'Add folder' }));
+    await expect(await canvas.findByText('The scan could not save its results.')).toBeVisible();
+    const warning = canvas
+      .getAllByRole('alert')
+      .find((alert) => within(alert).queryByText('Couldn’t refresh your library'));
+    if (!warning) throw new Error('The failed read must keep the previous inventory visible.');
+    await userEvent.click(within(warning).getByRole('button', { name: 'Reload library' }));
+    await expect(await canvas.findByText(/The local library is still unavailable/)).toBeVisible();
+    await expect(canvas.getByText('The scan could not save its results.')).toBeVisible();
+    await expect(canvas.getByRole('table')).toBeVisible();
+  },
+};
+
+export const PersistedScanRetryAfterReadFailure: Story = {
+  args: { scenario: 'persisted-scan-recovery' },
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByRole('alert')).toHaveTextContent('Couldn’t load your library');
+    const retry = await canvas.findByRole('button', { name: 'Retry scan' });
+    await waitFor(() => expect(retry).not.toHaveAttribute('aria-disabled', 'true'));
+    await userEvent.click(retry);
+    await expect(await canvas.findByRole('heading', { level: 1, name: 'Handheld' })).toBeVisible();
+    await expect(await canvas.findByRole('table')).toBeVisible();
+    await expect(await canvas.findByText('Inventory updated')).toBeVisible();
+    await expect(canvas.queryByRole('alert')).not.toBeInTheDocument();
   },
 };
 
@@ -117,9 +195,11 @@ export const CancelAndRetryScan: Story = {
 export const RecoveredProgressWithoutEvent: Story = {
   args: { scenario: 'scan-recovery' },
   loaders: [async () => ({ fixture: createScanActivityScenario(true) })],
-  render: (args, { loaded }) => <ApplicationScenario {...args} client={loaded.fixture} />,
+  render: (args, { loaded }) => (
+    <ApplicationScenario {...args} client={scanActivityFixture(loaded.fixture)} />
+  ),
   play: async ({ canvas, loaded }) => {
-    const fixture: ReturnType<typeof createScanActivityScenario> = loaded.fixture;
+    const fixture = scanActivityFixture(loaded.fixture);
     await expect(await canvas.findByText('3 files examined')).toBeVisible();
     const cancel = canvas.getByRole('button', { name: 'Cancel scan' });
     cancel.focus();
@@ -134,9 +214,11 @@ export const RecoveredProgressWithoutEvent: Story = {
 export const RetryAfterFailedScan: Story = {
   args: { scenario: 'scan-recovery' },
   loaders: [async () => ({ fixture: createScanActivityScenario() })],
-  render: (args, { loaded }) => <ApplicationScenario {...args} client={loaded.fixture} />,
+  render: (args, { loaded }) => (
+    <ApplicationScenario {...args} client={scanActivityFixture(loaded.fixture)} />
+  ),
   play: async ({ canvas, userEvent, loaded }) => {
-    const fixture: ReturnType<typeof createScanActivityScenario> = loaded.fixture;
+    const fixture = scanActivityFixture(loaded.fixture);
     await userEvent.click(await canvas.findByRole('button', { name: 'Add folder' }));
     await expect(await canvas.findByText('3 files examined')).toBeVisible();
     fixture.failActiveScan();

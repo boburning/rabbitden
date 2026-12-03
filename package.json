@@ -15,7 +15,7 @@
   "scripts": {
     "dev": "npm run dev --workspace @rabbitden/desktop --",
     "build": "npm run build --workspace @rabbitden/desktop",
-    "typecheck": "npm run typecheck --workspace @rabbitden/desktop",
+    "typecheck": "vp check --no-fmt --no-lint apps/desktop/src apps/desktop/.storybook apps/desktop/vite.config.ts vite.config.ts",
     "desktop:dev": "npm run tauri --workspace @rabbitden/desktop -- dev",
     "desktop:build": "npm run tauri --workspace @rabbitden/desktop -- build --no-bundle",
     "check": "node scripts/check.mjs",
@@ -28,7 +28,7 @@
     "db:provision": "node scripts/provision-sqlx-cli.mjs",
     "db:prepare": "node scripts/sqlx.mjs prepare",
     "db:check": "node scripts/sqlx.mjs --check",
-    "check:frontend": "npm run check --workspace @rabbitden/desktop",
+    "check:frontend": "vp check --deny-warnings apps/desktop/src apps/desktop/.storybook apps/desktop/vite.config.ts vite.config.ts apps/desktop/tsconfig.json apps/desktop/tsconfig.node.json apps/desktop/tsconfig.stories.json apps/desktop/components.json tsconfig.json",
     "test:frontend": "npm run test --workspace @rabbitden/desktop",
     "test:stories": "npm run test:stories --workspace @rabbitden/desktop",
     "storybook": "npm run storybook --workspace @rabbitden/desktop",
@@ -37,7 +37,8 @@
     "check:architecture": "fallow architecture --boundaries --cycles",
     "check:dependencies": "cargo deny --locked check --warn unmaintained",
     "guidance:search": "node scripts/guidance.mjs search",
-    "guidance:read": "node scripts/guidance.mjs retrieve"
+    "guidance:read": "node scripts/guidance.mjs retrieve",
+    "format:frontend": "vp fmt apps/desktop/src apps/desktop/.storybook apps/desktop/vite.config.ts vite.config.ts apps/desktop/tsconfig.json apps/desktop/tsconfig.node.json apps/desktop/tsconfig.stories.json apps/desktop/components.json tsconfig.json"
   },
   "devDependencies": {
     "@tauri-apps/cli": "2.13.0",

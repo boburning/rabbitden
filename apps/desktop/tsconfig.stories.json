@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.json",
+  "include": [".storybook/preview.ts", "src/**/*.stories.tsx"],
+  "exclude": []
+}
