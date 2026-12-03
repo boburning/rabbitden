@@ -328,7 +328,7 @@ fn open_read_at(directory: &Dir, name: &OsStr) -> io::Result<fs::File> {
     Ok(file)
 }
 
-fn verify_unchanged(
+pub(crate) fn verify_unchanged(
     reopen: impl FnOnce() -> io::Result<fs::File>,
     file: &fs::File,
     opened: &fs::Metadata,

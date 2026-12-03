@@ -5,6 +5,7 @@
 mod backup;
 mod channel;
 mod diagnostics;
+mod emulators;
 mod error;
 pub mod fingerprint;
 mod inventory;
@@ -27,6 +28,9 @@ mod transfer;
 pub use backup::inspect_workspace_backup;
 pub use channel::{Channel, ChannelDirectories, LibraryLocation};
 pub use diagnostics::{DiagnosticPreview, DiagnosticSelection};
+pub use emulators::{
+    LibretroCoreDeclaration, RetroArchBuild, RetroArchInstallation, inspect_retroarch,
+};
 pub use error::{Error, ErrorCode, RaWebApiFailure, Result};
 pub use model::*;
 pub use restore::{
