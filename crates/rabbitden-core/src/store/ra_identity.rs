@@ -240,7 +240,7 @@ pub(super) fn unmatched(copy_id: &str, system_id: u32, result: RaHashStatus) -> 
     }
 }
 
-async fn interpret(
+pub(super) async fn interpret(
     read: &mut SqliteConnection,
     copy_id: &str,
     system_id: u32,

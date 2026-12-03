@@ -23,10 +23,12 @@ use std::{
 use tokio::sync::broadcast;
 
 mod ra_catalog;
+mod ra_game_index;
 mod ra_identity;
 mod ra_provider;
 mod watch_root;
 pub use ra_catalog::{RaCaptureImport, RaListingMatch};
+pub use ra_game_index::{RaGameIndexImport, RaGameOwner, RaGameOwnership, RaOwnerState};
 pub use ra_identity::{
     RaHashProbe, RaHashStatus, RaIdentification, RaIdentity, RaIdentityState, RaObservation,
 };

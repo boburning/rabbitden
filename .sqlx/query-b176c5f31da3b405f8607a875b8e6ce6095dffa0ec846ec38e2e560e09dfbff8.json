@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO ra_game_index\n         (system_id, game_id, title, published_achievements, achievements_modified_at,\n          icon_path, source_url, captured_at, capture_sha256)\n         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 9
+    },
+    "nullable": []
+  },
+  "hash": "b176c5f31da3b405f8607a875b8e6ce6095dffa0ec846ec38e2e560e09dfbff8"
+}
