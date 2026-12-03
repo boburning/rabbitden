@@ -58,7 +58,7 @@ pub(super) fn apply(
     match xps_rs::apply(&source, &staged_patch, &target, &mut |_| {}) {
         Ok(None) => {}
         Ok(Some(warning)) => return Ok(Err(warning.to_string())),
-        Err(xps_rs::Error::Io(error)) => return Err(file_error(patch_path, error)),
+        Err(xps_rs::Error::Io(error)) => return Err(file_error(work.path(), error)),
         Err(error) => return Ok(Err(error.to_string())),
     }
     let mut bytes = Vec::with_capacity(target_bytes);
