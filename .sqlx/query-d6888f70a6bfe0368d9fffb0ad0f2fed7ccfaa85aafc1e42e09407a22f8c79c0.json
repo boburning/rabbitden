@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO ra_game_subset_choices (account_ulid, game_id, set_id, opted_in)\n                 SELECT ?, game_id, set_id, ? FROM ra_game_sets\n                 WHERE game_id = ? AND set_id = ? AND source_type IN ('bonus', 'challenge')\n                 ON CONFLICT(account_ulid, game_id, set_id) DO UPDATE SET opted_in = excluded.opted_in",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "d6888f70a6bfe0368d9fffb0ad0f2fed7ccfaa85aafc1e42e09407a22f8c79c0"
+}

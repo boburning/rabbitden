@@ -324,6 +324,14 @@ Each linked set needs one included resource and a type for the same game. Use on
 
 `raden ra-game-sets <game-id>` reads the saved catalog offline. RADen displays the upstream `core` value as Base and labels the `will_be_*` values as planned. The set catalog provides metadata. A runtime observation is required to establish which sets loaded. [RetroAchievements set types](https://github.com/RetroAchievements/RAWeb/blob/1c22ea314ee40118a357593f36bc2b5b765d65eb/app/Platform/Enums/AchievementSetType.php)
 
+### Remember achievement subset choices
+
+Use `raden ra-subset-default <account-ulid> include` to include Bonus sets by default for a saved profile in this workspace. Use `exclude` to leave them out, or `clear` to remove the default. Run the command without the last argument to read the saved default.
+
+Use `raden ra-subset-choice <account-ulid> <game-id> <set-id> include` or `exclude` for a Bonus or Challenge set in the saved catalog. A game override takes precedence over the account default. A Challenge set requires an explicit `include` for that game and set. Use `clear` to remove the game override, or omit the last argument to read it. [RetroAchievements multiset and subset types](https://docs.retroachievements.org/guidelines/content/subsets.html)
+
+If a later capture removes the set or changes its type, RADen keeps the saved choice. RADen applies the saved choice to the local preference again when the game catalog lists the set as Bonus or Challenge. Specialty and Exclusive sets depend on the selected game copy and its hash. Full workspace backups include the defaults and game overrides. These preferences apply within RAbbitDen. The emulator reports which sets it loads.
+
 ### Local workspace backup
 
 In the desktop application, open **Recovery** and select **Save backup**. To restore, choose a backup and an unused folder or channel. Select **Review restore** to check the contents and destination. If the review is ready, select **Restore workspace**. The desktop and RADen use the same backup checks. The desktop uses the system file and folder pickers.

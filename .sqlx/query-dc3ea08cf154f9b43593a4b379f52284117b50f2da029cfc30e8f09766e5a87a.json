@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM ra_game_subset_choices WHERE account_ulid = ? AND game_id = ? AND set_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "dc3ea08cf154f9b43593a4b379f52284117b50f2da029cfc30e8f09766e5a87a"
+}

@@ -25,7 +25,7 @@ pub enum RaSetKind {
 }
 
 impl RaSetKind {
-    fn from_source(value: &str) -> Option<Self> {
+    pub(super) fn from_source(value: &str) -> Option<Self> {
         match value {
             "core" => Some(Self::Base),
             "bonus" => Some(Self::Bonus),
