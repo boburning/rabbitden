@@ -37,6 +37,7 @@ const compatible = {
   },
 } satisfies RaIdentity;
 let checked = false;
+let readUnavailable = false;
 const check = fn<RetroAchievementsClient['check']>(async (copy, system) => {
   if (checked) {
     return {
@@ -64,6 +65,10 @@ export const SavedResultAndChangedFile: Story = {
   args: {
     client: {
       ...createLibraryScenario('offline'),
+      refreshRoot: async () => {
+        readUnavailable = true;
+        throw new Error('The registered folder could not be rescanned.');
+      },
       retroAchievements: {
         read: async (copy, system) => {
           if (copy !== copyId || system !== systemId) {
@@ -72,7 +77,7 @@ export const SavedResultAndChangedFile: Story = {
               ownership: { state: 'hash_unavailable' },
             };
           }
-          if (checked) throw new Error('The saved check read is unavailable.');
+          if (readUnavailable) throw new Error('The saved check read is unavailable.');
           return {
             identity: compatible,
             ownership: {
@@ -96,6 +101,7 @@ export const SavedResultAndChangedFile: Story = {
   },
   beforeEach: () => {
     checked = false;
+    readUnavailable = false;
     check.mockClear();
   },
   play: async ({ canvas, userEvent }) => {
@@ -104,6 +110,14 @@ export const SavedResultAndChangedFile: Story = {
     await userEvent.keyboard('{Enter}');
     await expect(await canvas.findByText('Indexed RetroAchievements game 910000002')).toBeVisible();
     await expect(canvas.getByText('Public listing page 910000001')).toBeVisible();
+    const [rescan] = await canvas.findAllByRole('button', { name: 'Rescan' });
+    if (!rescan) throw new Error('The registered fixture folder is missing');
+    await userEvent.click(rescan);
+    await expect(await canvas.findByText(/Couldn’t read the saved check/)).toBeVisible();
+    await expect(
+      canvas.queryByText('Indexed RetroAchievements game 910000002'),
+    ).not.toBeInTheDocument();
+    await expect(canvas.queryByText('Public listing page 910000001')).not.toBeInTheDocument();
     const action = canvas.getByRole('button', { name: 'Check file' });
     action.focus();
     await userEvent.keyboard('{Enter}');

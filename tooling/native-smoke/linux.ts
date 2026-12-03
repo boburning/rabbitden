@@ -461,7 +461,13 @@ try {
       ['compact', 620, 540],
     ] as const) {
       await activeSession.setWindowSize(width, height);
-      await raDetail.scrollIntoView({ block: 'center' });
+      await activeSession.execute(
+        (section: unknown) => {
+          if (!(section instanceof HTMLElement)) throw new Error('File details were missing');
+          section.scrollIntoView({ block: 'center' });
+        },
+        await raDetail.getElement(),
+      );
       assert(
         await activeSession.execute(
           () => document.documentElement.scrollWidth <= window.innerWidth,

@@ -60,18 +60,14 @@ function probeStatus(result: RaHashStatus) {
   }
 }
 
-export function RetroAchievementsCheck({
-  clientId,
-  service,
-  copyId,
-  available,
-}: RetroAchievementsRequest & { available: boolean }) {
+export function RetroAchievementsCheck(request: RetroAchievementsRequest) {
   const checkButton = useRef<HTMLButtonElement>(null);
-  const { saved, check, checking } = useRetroAchievementsCheck({ clientId, service, copyId });
+  const { saved, check, checking } = useRetroAchievementsCheck(request);
   const probeFailure =
     check.data && !check.data.identity ? probeStatus(check.data.probe.result) : null;
   const checkError = check.error ? errorMessage(check.error) : probeFailure;
-  const data = checkError || checking ? undefined : saved.data;
+  const staleSnapshot = saved.isError && saved.data?.ownership;
+  const data = checkError || checking || staleSnapshot ? undefined : saved.data;
   const result = data?.identity;
   const game = data?.ownership?.state === 'matched' ? data.ownership.game : undefined;
   const indexStatus = ownerStatus(data?.ownership);
@@ -87,7 +83,7 @@ export function RetroAchievementsCheck({
           type="button"
           size="sm"
           variant="secondary"
-          disabled={!available || checking || saved.isPending}
+          disabled={!request.available || checking || saved.isPending}
           focusableWhenDisabled
           onClick={() => check.mutate()}
         >
