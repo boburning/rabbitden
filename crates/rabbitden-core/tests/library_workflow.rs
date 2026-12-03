@@ -1,4 +1,8 @@
-use rabbitden_core::{Availability, Compatibility, ErrorCode, Library, storage::DocumentTree};
+use rabbitden_core::{
+    Availability, Compatibility, ErrorCode, Library, fingerprint::fingerprint_reader,
+    storage::DocumentTree,
+};
+use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
 use std::fs;
 use tempfile::TempDir;
 
@@ -77,6 +81,64 @@ async fn provider_tree_identity_survives_reopen_and_stays_out_of_desktop_paths()
         library.register_android_tree(&original).await.unwrap(),
         root_id
     );
+}
+
+#[tokio::test]
+async fn provider_observations_use_scoped_document_ids_without_publishing_inventory() {
+    let (_temp, games, library) = setup().await;
+    let tree = DocumentTree::new("example.provider", &[1]).unwrap();
+    let root = library.register_android_tree(&tree).await.unwrap();
+    let first = [0x61, 0xd800];
+    let other = [0x61, 0xfffd];
+    let original = fingerprint_reader(b"same bytes".as_slice(), None, || Ok(())).unwrap();
+    for id in [&first, &other] {
+        library
+            .record_android_document(&root, id, &original)
+            .await
+            .unwrap();
+    }
+    let revised = fingerprint_reader(b"updated".as_slice(), None, || Ok(())).unwrap();
+    library
+        .record_android_document(&root, &first, &revised)
+        .await
+        .unwrap();
+
+    let desktop = library.scan(&games).await.unwrap();
+    assert_eq!(
+        library
+            .record_android_document(&desktop.root_id, &first, &original)
+            .await
+            .unwrap_err()
+            .code(),
+        ErrorCode::RootNotFound
+    );
+    let mut stored = SqliteConnection::connect_with(
+        &SqliteConnectOptions::new()
+            .filename(library.database_path())
+            .read_only(true),
+    )
+    .await
+    .unwrap();
+    let records = sqlx::query_as::<_, (Vec<u8>, i64, String)>(
+        "SELECT document_id, size_bytes, sha256 FROM provider_document_observations WHERE root_id = ? ORDER BY document_id",
+    ).bind(&root).fetch_all(&mut stored).await.unwrap();
+    assert_eq!(
+        records,
+        vec![
+            (
+                vec![0x61, 0, 0, 0xd8],
+                revised.size_bytes as i64,
+                revised.sha256
+            ),
+            (
+                vec![0x61, 0, 0xfd, 0xff],
+                original.size_bytes as i64,
+                original.sha256
+            ),
+        ]
+    );
+    assert!(library.snapshot().await.unwrap().entries.is_empty());
+    assert_eq!(library.library_overview().await.unwrap().counts.files, 0);
 }
 
 #[tokio::test]

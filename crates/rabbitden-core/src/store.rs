@@ -1,7 +1,9 @@
 use crate::{
     Error, LibraryOverview, LibraryPage, LibraryPageRequest, LibraryRoot, LibrarySnapshot, Result,
     ScanActivity, ScanIssuePage, ScanIssuePageRequest, ScanJob, ScanJobPage, ScanJobPageRequest,
-    ScanJobState, ScanReport, ScanUpdate, backup, inventory, issues, jobs,
+    ScanJobState, ScanReport, ScanUpdate, backup,
+    fingerprint::LocalFingerprint,
+    inventory, issues, jobs,
     paths::{claim_schema, try_claim_scan},
     scan::{self, ScanTarget},
     schema::{self, MIGRATIONS},
@@ -101,6 +103,47 @@ impl Library {
         )
         .fetch_one(&self.pool)
         .await?)
+    }
+
+    /// Record the bytes actually read from one provider document.
+    /// The caller verifies the provider's read result before recording it.
+    pub async fn record_android_document(
+        &self,
+        root_id: &str,
+        document_id: &[u16],
+        fingerprint: &LocalFingerprint,
+    ) -> Result<()> {
+        if document_id.is_empty() {
+            return Err(Error::InvalidStoredValue(
+                "Provider document ID is empty".into(),
+            ));
+        }
+        let document_id: Vec<_> = document_id
+            .iter()
+            .flat_map(|unit| unit.to_le_bytes())
+            .collect();
+        let size = i64::try_from(fingerprint.size_bytes).map_err(|_| {
+            Error::InvalidStoredValue("Provider document size exceeds SQLite range".into())
+        })?;
+        let observed_at = jobs::now();
+        let update = sqlx::query!(
+            r#"INSERT INTO provider_document_observations (root_id, document_id, size_bytes, sha256, observed_at)
+               SELECT id, ?, ?, ?, ? FROM library_roots
+               WHERE id = ? AND storage_kind = 'android_document_tree'
+               ON CONFLICT(root_id, document_id) DO UPDATE SET
+                   size_bytes = excluded.size_bytes, sha256 = excluded.sha256, observed_at = excluded.observed_at"#,
+            document_id,
+            size,
+            fingerprint.sha256,
+            observed_at,
+            root_id,
+        )
+        .execute(&self.pool)
+        .await?;
+        if update.rows_affected() == 0 {
+            return Err(Error::RootNotFound(root_id.into()));
+        }
+        Ok(())
     }
 
     /// Read counts and roots from a single published inventory revision.

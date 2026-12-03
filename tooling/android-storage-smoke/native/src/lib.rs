@@ -36,15 +36,9 @@ pub unsafe extern "system" fn Java_io_github_boburning_rabbitden_storagesmoke_St
     let registered = (|| {
         let path: String = env.get_string(&database_path).ok()?.into();
         let authority: String = env.get_string(&provider_authority).ok()?.into();
-        let length = usize::try_from(env.get_array_length(&document_id).ok()?).ok()?;
-        let mut id = vec![0; length];
-        env.get_char_array_region(&document_id, 0, &mut id).ok()?;
+        let id = document_id_units(&env, &document_id)?;
         let tree = DocumentTree::new(&authority, &id)?;
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_time()
-            .build()
-            .ok()?;
-        runtime.block_on(async {
+        storage_runtime()?.block_on(async {
             let library = Library::open(path).await.ok()?;
             library.register_android_tree(&tree).await.ok()
         })
@@ -52,6 +46,60 @@ pub unsafe extern "system" fn Java_io_github_boburning_rabbitden_storagesmoke_St
     registered
         .and_then(|root| env.new_string(root).ok())
         .map_or(ptr::null_mut(), JString::into_raw)
+}
+
+/// Record the byte observation only after Android confirms the read.
+///
+/// # Safety
+/// The JVM must supply valid arguments and keep the parcel descriptor open.
+#[allow(unsafe_code, reason = "JNI export and a borrowed Android descriptor")]
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_io_github_boburning_rabbitden_storagesmoke_StorageSmokeActivity_observeDocument(
+    mut env: JNIEnv<'_>,
+    _activity: JObject<'_>,
+    database_path: JString<'_>,
+    root_id: JString<'_>,
+    document_id: JCharArray<'_>,
+    parcel: JObject<'_>,
+    declared_size: jlong,
+) -> jstring {
+    let result = (|| {
+        let path: String = env.get_string(&database_path).ok()?.into();
+        let root_id: String = env.get_string(&root_id).ok()?.into();
+        let id = document_id_units(&env, &document_id)?;
+        let descriptor = env
+            .call_method(&parcel, "getFd", "()I", &[])
+            .ok()?
+            .i()
+            .ok()?;
+        // SAFETY: the Kotlin caller owns this parcel throughout the call.
+        let file = unsafe { duplicate(descriptor) }?;
+        let fingerprint = fingerprint_file(file, declared_size)?;
+        env.call_method(&parcel, "checkError", "()V", &[]).ok()?;
+        storage_runtime()?.block_on(async {
+            let library = Library::open(path).await.ok()?;
+            library
+                .record_android_document(&root_id, &id, &fingerprint)
+                .await
+                .ok()
+        })?;
+        Some(fingerprint)
+    })();
+    java_fingerprint(&env, result)
+}
+
+fn document_id_units(env: &JNIEnv<'_>, document_id: &JCharArray<'_>) -> Option<Vec<u16>> {
+    let length = usize::try_from(env.get_array_length(document_id).ok()?).ok()?;
+    let mut id = vec![0; length];
+    env.get_char_array_region(document_id, 0, &mut id).ok()?;
+    Some(id)
+}
+
+fn storage_runtime() -> Option<tokio::runtime::Runtime> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+        .ok()
 }
 
 /// Select a unique child from the provider cursor. Keep document IDs opaque.
@@ -180,15 +228,19 @@ pub unsafe extern "system" fn Java_io_github_boburning_rabbitden_storagesmoke_St
     descriptor: jint,
     declared_size: jlong,
 ) -> jstring {
+    // SAFETY: The private Kotlin caller keeps the descriptor open for the call.
+    let result =
+        unsafe { duplicate(descriptor) }.and_then(|file| fingerprint_file(file, declared_size));
+    java_fingerprint(&env, result)
+}
+
+fn fingerprint_file(file: File, declared_size: jlong) -> Option<LocalFingerprint> {
     let expected_size = match declared_size {
         -1 => None,
         size if size >= 0 => Some(size as u64),
-        _ => return ptr::null_mut(),
+        _ => return None,
     };
-    // SAFETY: The private Kotlin caller keeps the descriptor open for the call.
-    let result = unsafe { duplicate(descriptor) }
-        .and_then(|file| fingerprint_reader(file, expected_size, || Ok(())).ok());
-    java_fingerprint(&env, result)
+    fingerprint_reader(file, expected_size, || Ok(())).ok()
 }
 
 /// Copies between two local files whose handles remain open in the Activity.

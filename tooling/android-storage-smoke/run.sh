@@ -73,7 +73,8 @@ adb install smoke.apk
 adb shell mkdir -p "$fixture_directory/Reviewed" "$output_directory"
 python3 -c 'from pathlib import Path; Path("fixture.txt").write_bytes(bytes(range(256)) * 768)'
 fixture_digest=$(sha256sum fixture.txt | cut -d' ' -f1)
-fixture_fingerprint="$(wc -c < fixture.txt) $fixture_digest"
+fixture_size=$(wc -c < fixture.txt)
+fixture_fingerprint="$fixture_size $fixture_digest"
 fixture_status="Read through Rust: $fixture_fingerprint"
 adb push fixture.txt "$fixture_document"
 printf 'A different document with the same display name.' > shadow.txt
@@ -113,7 +114,7 @@ root_identity() {
   if adb shell run-as "$fixture_package" test -f databases/storage-smoke.sqlite3-wal; then
     adb exec-out run-as "$fixture_package" cat databases/storage-smoke.sqlite3-wal > "$capture/registry.sqlite3-wal"
   fi
-  python3 - "$capture/registry.sqlite3" <<'PY'
+  python3 - "$capture/registry.sqlite3" "$fixture_size" "$fixture_digest" <<'PY'
 import json
 import re
 import sqlite3
@@ -123,6 +124,9 @@ with sqlite3.connect(sys.argv[1]) as store:
     rows = store.execute(
         "SELECT id, locator FROM library_roots WHERE storage_kind = 'android_document_tree'"
     ).fetchall()
+    observations = store.execute(
+        "SELECT root_id, document_id, size_bytes, sha256 FROM provider_document_observations"
+    ).fetchall()
 if len(rows) != 1 or not re.fullmatch(r"[a-f0-9]{32}", rows[0][0]):
     sys.exit("Expected one core-owned provider root ID")
 expected = {
@@ -131,6 +135,9 @@ expected = {
 }
 if json.loads(rows[0][1]) != expected:
     sys.exit("Expected the provider's tree identity without a platform grant")
+expected_document = "primary:Documents/RabbitDenFeasibility/Reviewed/fixture.txt"
+if observations != [(rows[0][0], expected_document.encode("utf-16le"), int(sys.argv[2]), sys.argv[3])]:
+    sys.exit("Expected one byte observation for the selected nested provider document")
 print(rows[0][0])
 PY
 }
@@ -286,4 +293,4 @@ stop
 test "$(root_identity)" = "$registered_root"
 test "$(adb exec-out cat "$fixture_document" | sha256sum | cut -d' ' -f1)" = "$fixture_digest"
 adb exec-out cat "$fixture_directory/fixture.txt" | cmp shadow.txt -
-echo 'Android reported loss of retained access after restart and kept the core root ID after regrant'
+echo 'Android retained the core root and selected byte observation through restart, revocation and regrant'
