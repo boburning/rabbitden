@@ -80,13 +80,19 @@ fn notifications_refresh_nested_files_without_reacting_to_the_workspaces_own_wri
     let scratch = tempfile::tempdir().unwrap();
     let folder = scratch.path().join("source");
     let workspace = folder.join("workspace");
-    let nested = folder.join("nested");
+    let nested = (0..12).fold(folder.clone(), |path, index| {
+        path.join(format!("nested-{index}"))
+    });
     fs::create_dir_all(&nested).unwrap();
     let first = nested.join("fixture.bin");
     fs::write(&first, b"unchanged").unwrap();
     let scan = read_json(raden(&workspace).arg("scan").arg(&folder));
     let watch = WatchProcess::start(&workspace, &scan["rootId"], &["--reconcile-seconds", "300"]);
     assert_eq!(watch.read()["trigger"], "startup");
+    assert!(matches!(
+        watch.lines.recv_timeout(Duration::from_secs(1)),
+        Err(RecvTimeoutError::Timeout)
+    ));
     for number in 0..8 {
         fs::write(nested.join(format!("new-{number}.bin")), b"new contents").unwrap();
     }
@@ -95,10 +101,20 @@ fn notifications_refresh_nested_files_without_reacting_to_the_workspaces_own_wri
     let notified = watch.read();
     assert_eq!(notified["trigger"], "notification");
     assert_eq!(notified["scan"]["filesScanned"], 9);
-    assert!(matches!(
-        watch.lines.recv_timeout(Duration::from_secs(1)),
-        Err(RecvTimeoutError::Timeout)
-    ));
+    match watch.lines.recv_timeout(Duration::from_secs(1)) {
+        Err(RecvTimeoutError::Timeout) => (),
+        Ok(line) => {
+            // Some backends deliver a final directory modification after the first scan starts.
+            let trailing: Value = serde_json::from_str(&line).unwrap();
+            assert_eq!(trailing["trigger"], "notification");
+            assert_eq!(trailing["scan"]["filesUnchanged"], 9);
+            assert!(matches!(
+                watch.lines.recv_timeout(Duration::from_secs(1)),
+                Err(RecvTimeoutError::Timeout)
+            ));
+        }
+        Err(other) => panic!("watch-root stopped after the notification: {other}"),
+    }
     let inventory = read_json(raden(&workspace).arg("library"));
     assert_eq!(inventory["entries"].as_array().unwrap().len(), 9);
     assert_eq!(fs::read(first).unwrap(), b"unchanged");
@@ -123,6 +139,9 @@ fn periodic_refresh_recovers_missed_events_and_refuses_a_different_directory_at_
     assert_eq!(periodic["trigger"], "periodic");
     assert_eq!(periodic["scan"]["filesScanned"], 2);
     let observed = read_json(raden(&workspace).arg("library"));
+    #[cfg(unix)]
+    fs::remove_dir_all(&folder).unwrap();
+    #[cfg(windows)]
     fs::rename(&folder, scratch.path().join("original-folder")).unwrap();
     fs::create_dir(&folder).unwrap();
     fs::write(folder.join("wrong.bin"), b"another directory").unwrap();

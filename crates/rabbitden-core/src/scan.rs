@@ -81,7 +81,7 @@ impl Operation {
         retry_of: Option<String>,
     ) -> Result<ScanReport> {
         let _lock = try_claim_scan(&self.database_path)?.ok_or(Error::ScanInProgress)?;
-        let (requested, root_to_rebind, root_to_refresh, watched_identity) = match target {
+        let (requested, root_to_rebind, root_to_refresh, watch_anchor) = match target {
             ScanTarget::Path(path) => (path, None, None, None),
             ScanTarget::Rebind {
                 root_id,
@@ -102,7 +102,7 @@ impl Operation {
                 if Path::new(&stored) != watch.path {
                     return Err(Error::RootBindingChanged);
                 }
-                (watch.path, None, Some(watch.root_id), Some(watch.identity))
+                (watch.path, None, Some(watch.root_id), Some(watch.anchor))
             }
         };
         if let (Some(root_id), Some(prior)) = (
@@ -155,10 +155,10 @@ impl Operation {
         if root_to_refresh.is_some() {
             verify_refresh_path(&root)?;
         }
-        if let Some(identity) = watched_identity
+        if let Some(anchor) = watch_anchor
             && !selected_root
                 .as_ref()
-                .is_some_and(|selected| &selected.identity == identity.as_ref())
+                .is_some_and(|selected| selected.matches_watch(&anchor))
         {
             return Err(Error::RootBindingChanged);
         }

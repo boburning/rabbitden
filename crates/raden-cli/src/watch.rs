@@ -1,7 +1,7 @@
 use notify::{Config, Event, RecommendedWatcher, RecursiveMode, Watcher, event::EventKindMask};
 use rabbitden_core::{DesktopWatchRoot, Error, Library, Result, ScanReport};
 use serde::Serialize;
-use std::{path::PathBuf, time::Duration};
+use std::{cell::Cell, path::PathBuf, time::Duration};
 use tokio::{pin, signal, sync::mpsc, time::sleep};
 
 const EVENT_DELAY: Duration = Duration::from_millis(400);
@@ -49,14 +49,22 @@ pub(super) async fn run(
     pin!(stop);
     let mut trigger = Trigger::Startup;
     loop {
-        let refresh = library.refresh_watched_root(&root);
+        let started = Cell::new(false);
+        let refresh = async {
+            started.set(true);
+            library.refresh_watched_root(&root).await
+        };
         pin!(refresh);
         let (result, stopping) = tokio::select! {
-            result = &mut refresh => (result, false),
+            biased;
             stopped = &mut stop => {
                 stopped.map_err(interrupt_error)?;
+                if !started.get() {
+                    return Ok(0);
+                }
                 (refresh.await, true)
             }
+            result = &mut refresh => (result, false),
         };
         match result {
             Ok(scan) => {
@@ -74,11 +82,12 @@ pub(super) async fn run(
             Err(Error::ScanInProgress) if stopping => return Ok(0),
             Err(Error::ScanInProgress) => {
                 tokio::select! {
-                    () = sleep(BUSY_DELAY) => continue,
+                    biased;
                     stopped = &mut stop => {
                         stopped.map_err(interrupt_error)?;
                         return Ok(0);
                     }
+                    () = sleep(BUSY_DELAY) => continue,
                 }
             }
             Err(error) => return Err(error),
@@ -87,22 +96,24 @@ pub(super) async fn run(
             return Ok(0);
         }
         trigger = tokio::select! {
+            biased;
+            stopped = &mut stop => {
+                stopped.map_err(interrupt_error)?;
+                return Ok(0);
+            }
             _ = notifications.recv() => {
                 tokio::select! {
-                    () = sleep(EVENT_DELAY) => {}
+                    biased;
                     stopped = &mut stop => {
                         stopped.map_err(interrupt_error)?;
                         return Ok(0);
                     }
+                    () = sleep(EVENT_DELAY) => {}
                 }
                 let _ = notifications.try_recv();
                 Trigger::Notification
             }
             () = sleep(interval) => Trigger::Periodic,
-            stopped = &mut stop => {
-                stopped.map_err(interrupt_error)?;
-                return Ok(0);
-            }
         };
     }
 }

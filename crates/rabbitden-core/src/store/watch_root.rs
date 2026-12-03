@@ -2,7 +2,7 @@ use crate::{
     Error, Library, Result, ScanReport,
     paths::{SCAN_SCRATCH_PREFIX, workspace_files},
     scan::{self, ScanTarget, registered_desktop_path},
-    scanner::{FileIdentity, open_root_directory},
+    scanner::{WatchAnchor, open_watch_anchor},
 };
 use std::{
     fs,
@@ -16,7 +16,7 @@ use std::{
 pub struct DesktopWatchRoot {
     pub(crate) root_id: String,
     pub(crate) path: PathBuf,
-    pub(crate) identity: Arc<FileIdentity>,
+    pub(crate) anchor: Arc<WatchAnchor>,
     database: PathBuf,
     workspace_files: [PathBuf; 6],
 }
@@ -49,13 +49,12 @@ impl Library {
         if fs::canonicalize(&path).map_err(read_error)? != path {
             return Err(Error::RootBindingChanged);
         }
-        let root = open_root_directory(&path).map_err(read_error)?;
-        // Keep the identity without pinning the directory between scans.
+        let anchor = open_watch_anchor(&path).map_err(read_error)?;
         let database = self.database_path().to_owned();
         Ok(DesktopWatchRoot {
             root_id: root_id.into(),
             path,
-            identity: Arc::new(root.identity),
+            anchor: Arc::new(anchor),
             workspace_files: workspace_files(&database),
             database,
         })

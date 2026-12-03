@@ -6,7 +6,7 @@ use crate::{
 };
 use cap_fs_ext::{FollowSymlinks, OpenOptionsFollowExt};
 use cap_std::fs::{Dir, OpenOptions};
-pub(crate) use identity::FileIdentity;
+use identity::FileIdentity;
 use serde::Serialize;
 use std::ffi::OsStr;
 use std::{
@@ -67,7 +67,29 @@ impl ScanProgress {
 
 pub(crate) struct ScanRoot {
     directory: Dir,
-    pub(crate) identity: FileIdentity,
+    identity: FileIdentity,
+}
+
+impl ScanRoot {
+    pub(crate) fn matches_watch(&self, anchor: &WatchAnchor) -> bool {
+        self.identity == anchor.identity
+    }
+}
+
+pub(crate) struct WatchAnchor {
+    // Keep the original identity allocated even if its pathname is removed.
+    _handle: fs::File,
+    identity: FileIdentity,
+}
+
+pub(crate) fn open_watch_anchor(path: &Path) -> io::Result<WatchAnchor> {
+    // Windows' default sharing mode lets the original be renamed or deleted.
+    let file = open_no_follow(path)?;
+    let identity = directory_identity(&file)?;
+    Ok(WatchAnchor {
+        _handle: file,
+        identity,
+    })
 }
 
 pub(crate) fn open_root_directory(path: &Path) -> io::Result<ScanRoot> {
@@ -75,17 +97,21 @@ pub(crate) fn open_root_directory(path: &Path) -> io::Result<ScanRoot> {
     let file = open_no_follow(path)?;
     #[cfg(windows)]
     let file = crate::paths::open_scan_directory(path)?;
+    let identity = directory_identity(&file)?;
+    Ok(ScanRoot {
+        directory: Dir::from_std_file(file),
+        identity,
+    })
+}
+
+fn directory_identity(file: &fs::File) -> io::Result<FileIdentity> {
     if !file.metadata()?.is_dir() {
         return Err(io::Error::new(
             io::ErrorKind::NotADirectory,
             "The scan root is no longer a directory",
         ));
     }
-    let identity = FileIdentity::read(&file)?;
-    Ok(ScanRoot {
-        directory: Dir::from_std_file(file),
-        identity,
-    })
+    FileIdentity::read(file)
 }
 
 pub(crate) struct CollectedScan {
