@@ -261,6 +261,12 @@ Use `raden ra-credentials store-key` and paste the key at the hidden prompt. `ra
 
 The stable and preview channels have separate credential slots. An explicit workspace uses its own slot. Create the workspace directory before selecting it with `--data-dir`. The credential lives in the OS store, outside SQLite, workspace archives, and portable exports. Enter it again on a new device. If the store is unavailable, the signed-out library and recovery commands remain usable. Store status alone does not establish that a key is valid or that an account is signed in.
 
+### Read a RetroAchievements account profile
+
+`raden refresh-ra-account-profile <username-or-ulid>` uses the locally stored Web API key to request one account profile. The response supplies the stable account ULID and current display name. RADen validates a named lookup against the returned display name or login username. The cache groups updates by ULID, so a name change updates the same record. A failed or older refresh leaves the cached profile usable. [User Profile API](https://api-docs.retroachievements.org/v1/get-user-profile.html)
+
+`raden ra-account-profile <account-ulid>` reads the saved name, separate Hardcore and Casual point totals, rank tracking status, and response provenance without a network or key. A profile fetched with a Web API key does not establish that the key belongs to the requested account, that the user is signed in to an emulator, or that earning is available. The saved profile includes the local request time. Full workspace backups retain profile data. The OS credential stays outside the backup.
+
 ### Local workspace backup
 
 In the desktop application, open **Recovery** and select **Save backup**. To restore, choose a backup and an unused folder or channel. Select **Review restore** to check the contents and destination. If the review is ready, select **Restore workspace**. The desktop and RADen use the same backup checks. The desktop uses the system file and folder pickers.

@@ -55,7 +55,7 @@ impl RaWebApi {
                 return Err(RaWebApiFailure::AccessDenied.into());
             }
             StatusCode::TOO_MANY_REQUESTS => return Err(RaWebApiFailure::RateLimited.into()),
-            StatusCode::NOT_FOUND => return Err(RaWebApiFailure::GameUnavailable.into()),
+            StatusCode::NOT_FOUND => return Err(RaWebApiFailure::RecordUnavailable.into()),
             _ => return Err(RaWebApiFailure::Unavailable.into()),
         }
         if response
@@ -77,4 +77,63 @@ impl RaWebApi {
         }
         Ok(bytes)
     }
+}
+
+#[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    reason = "fixture setup and transport failures must fail the test"
+)]
+pub(crate) async fn loopback_exchange<T, F>(
+    path: &str,
+    key: &str,
+    status: &str,
+    headers: &str,
+    body: &str,
+    request: impl FnOnce(String) -> F,
+) -> T
+where
+    F: std::future::Future<Output = T>,
+{
+    use std::net::Ipv4Addr;
+    use tokio::{
+        io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+        net::TcpListener,
+    };
+
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let message = format!("HTTP/1.1 {status}\r\nConnection: close\r\n{headers}\r\n{body}");
+    let expected = format!("GET {path}&y={key} HTTP/1.1\r\n");
+    let fixture = async move {
+        let (mut connection, _) = listener.accept().await.unwrap();
+        let mut reader = BufReader::new(&mut connection);
+        let mut line = String::new();
+        reader.read_line(&mut line).await.unwrap();
+        assert!(
+            line == expected,
+            "Request did not send the expected lookup and authorization"
+        );
+        loop {
+            line.clear();
+            let bytes = reader.read_line(&mut line).await.unwrap();
+            if bytes == 0 || line == "\r\n" {
+                break;
+            }
+        }
+        let result = connection.write_all(message.as_bytes()).await;
+        if let Err(error) = result {
+            assert!(matches!(
+                error.kind(),
+                std::io::ErrorKind::BrokenPipe | std::io::ErrorKind::ConnectionReset
+            ));
+        }
+    };
+    let fetch = request(format!("http://127.0.0.1:{port}"));
+    let (result, ()) = tokio::time::timeout(Duration::from_secs(3), async {
+        tokio::join!(fetch, fixture)
+    })
+    .await
+    .unwrap();
+    result
 }
