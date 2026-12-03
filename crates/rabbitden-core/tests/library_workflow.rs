@@ -142,6 +142,31 @@ async fn provider_observations_use_scoped_document_ids_without_publishing_invent
 }
 
 #[tokio::test]
+async fn a_deep_scan_excludes_its_scratch_file_from_the_selected_tree() {
+    let temp = TempDir::new().unwrap();
+    let mut parent = temp.path().to_owned();
+    for _ in 0..14 {
+        parent = parent.join("child");
+        fs::create_dir(&parent).unwrap();
+    }
+    let file = parent.join("original.bin");
+    fs::write(&file, b"original").unwrap();
+    let library = Library::open(parent.join("library.sqlite3")).await.unwrap();
+    let report = library.scan(temp.path()).await.unwrap();
+    assert!(report.complete);
+    assert_eq!(report.files_scanned, 1);
+    assert_eq!(report.issue_count, 0);
+    assert_eq!(fs::read(&file).unwrap(), b"original");
+    assert!(fs::read_dir(&parent).unwrap().all(|entry| {
+        !entry
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with(".rabbitden-scan-")
+    }));
+}
+
+#[tokio::test]
 async fn scan_persists_fingerprints_and_preserves_sources_without_claiming_ra_support() {
     let (temp, games, library) = setup().await;
     fs::create_dir(games.join("nested")).unwrap();
