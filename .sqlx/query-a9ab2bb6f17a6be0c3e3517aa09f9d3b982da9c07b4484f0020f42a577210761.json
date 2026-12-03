@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT completed_at FROM scan_history ORDER BY id DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "completed_at",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scan_history",
+            "name": "completed_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "a9ab2bb6f17a6be0c3e3517aa09f9d3b982da9c07b4484f0020f42a577210761"
+}

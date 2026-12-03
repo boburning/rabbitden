@@ -1,11 +1,22 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id, root_path, rebind_root_id, retry_of, state, cancel_requested, files_examined, started_at, updated_at, error_code FROM scan_jobs ORDER BY sequence DESC LIMIT 50",
+  "query": "SELECT sequence, id, root_path, rebind_root_id, retry_of, state, cancel_requested, files_examined, started_at, updated_at, error_code FROM scan_jobs ORDER BY sequence DESC LIMIT 1",
   "describe": {
     "columns": [
       {
-        "name": "id",
+        "name": "sequence",
         "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "scan_jobs",
+            "name": "sequence"
+          }
+        }
+      },
+      {
+        "name": "id",
+        "ordinal": 1,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -16,7 +27,7 @@
       },
       {
         "name": "root_path",
-        "ordinal": 1,
+        "ordinal": 2,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -27,7 +38,7 @@
       },
       {
         "name": "rebind_root_id",
-        "ordinal": 2,
+        "ordinal": 3,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -38,7 +49,7 @@
       },
       {
         "name": "retry_of",
-        "ordinal": 3,
+        "ordinal": 4,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -49,7 +60,7 @@
       },
       {
         "name": "state",
-        "ordinal": 4,
+        "ordinal": 5,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -60,7 +71,7 @@
       },
       {
         "name": "cancel_requested",
-        "ordinal": 5,
+        "ordinal": 6,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -71,7 +82,7 @@
       },
       {
         "name": "files_examined",
-        "ordinal": 6,
+        "ordinal": 7,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -82,7 +93,7 @@
       },
       {
         "name": "started_at",
-        "ordinal": 7,
+        "ordinal": 8,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -93,7 +104,7 @@
       },
       {
         "name": "updated_at",
-        "ordinal": 8,
+        "ordinal": 9,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -104,7 +115,7 @@
       },
       {
         "name": "error_code",
-        "ordinal": 9,
+        "ordinal": 10,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -120,6 +131,7 @@
     "nullable": [
       false,
       false,
+      false,
       true,
       true,
       false,
@@ -130,5 +142,5 @@
       true
     ]
   },
-  "hash": "a82fbf19ea4e9499c0b737cd1d0f69796488d9bc6d4017dea26cbb5c9c047243"
+  "hash": "9605a6157f62c12bcbcb601f8bfb49eb81f26425c07721be6388661c5c7103b9"
 }

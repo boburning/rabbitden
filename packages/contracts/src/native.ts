@@ -11,7 +11,8 @@ export const commands = {
 	getLibraryOverview: (options?: InvokeOptions) => typedError<LibraryOverview_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_library_overview", undefined, options)),
 	getLibraryPage: (request: LibraryPageRequest_Deserialize, options?: InvokeOptions) => typedError<LibraryPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_library_page", { request }, options)),
 	scanLibrary: (rootPath: string, options?: InvokeOptions) => typedError<ScanReport, CommandError_Serialize>(__TAURI_INVOKE("scan_library", { rootPath }, options)),
-	getScanJobs: (options?: InvokeOptions) => typedError<ScanJob_Serialize[], CommandError_Serialize>(__TAURI_INVOKE("get_scan_jobs", undefined, options)),
+	getScanActivity: (options?: InvokeOptions) => typedError<ScanActivity_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_scan_activity", undefined, options)),
+	getScanJobPage: (request: ScanJobPageRequest_Deserialize, options?: InvokeOptions) => typedError<ScanJobPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_scan_job_page", { request }, options)),
 	getScanIssues: (request: ScanIssuePageRequest_Deserialize, options?: InvokeOptions) => typedError<ScanIssuePage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_scan_issues", { request }, options)),
 	cancelScan: (jobId: string, options?: InvokeOptions) => typedError<ScanJob_Serialize, CommandError_Serialize>(__TAURI_INVOKE("cancel_scan", { jobId }, options)),
 	retryScan: (jobId: string, options?: InvokeOptions) => typedError<ScanReport, CommandError_Serialize>(__TAURI_INVOKE("retry_scan", { jobId }, options)),
@@ -48,7 +49,7 @@ export type CommandError_Serialize = { kind: "application"; code: ErrorCode; mes
 export type Compatibility = "not_checked";
 
 /**  Stable machine-readable application failures shared by CLI and native IPC. */
-export type ErrorCode = "data_directory_unavailable" | "invalid_root" | "root_not_found" | "root_path_in_use" | "rebind_incomplete" | "unsupported_path" | "filesystem_error" | "database_error" | "migration_error" | "invalid_stored_data" | "invalid_library_page" | "invalid_scan_issue_page" | "library_changed" | "backup_destination_in_use" | "invalid_workspace_backup" | "workspace_is_backup" | "workspace_restore_unavailable" | "workspace_restore_changed" | "diagnostic_preview_changed" | "diagnostic_destination_in_use" | "scan_in_progress" | "scan_cancelled" | "scan_job_not_found" | "scan_job_not_retryable" | "scan_task_error";
+export type ErrorCode = "data_directory_unavailable" | "invalid_root" | "root_not_found" | "root_path_in_use" | "rebind_incomplete" | "unsupported_path" | "filesystem_error" | "database_error" | "migration_error" | "invalid_stored_data" | "invalid_library_page" | "invalid_scan_job_page" | "invalid_scan_issue_page" | "library_changed" | "backup_destination_in_use" | "invalid_workspace_backup" | "workspace_is_backup" | "workspace_restore_unavailable" | "workspace_restore_changed" | "diagnostic_preview_changed" | "diagnostic_destination_in_use" | "scan_in_progress" | "scan_cancelled" | "scan_job_not_found" | "scan_job_not_retryable" | "scan_task_error";
 
 /**  Counts describe the last published inventory, before search filters. */
 export type LibraryCounts = {
@@ -170,6 +171,18 @@ export type LibraryRoot_Serialize = {
 
 export type RestoreDestination = { kind: "directory"; path: string } | { kind: "channel"; channel: WorkspaceChannel };
 
+export type ScanActivity = ScanActivity_Serialize | ScanActivity_Deserialize;
+
+export type ScanActivity_Deserialize = {
+	latest?: ScanJob_Deserialize | null,
+	lastCompletedAt?: string | null,
+};
+
+export type ScanActivity_Serialize = {
+	latest: ScanJob_Serialize | null,
+	lastCompletedAt: string | null,
+};
+
 export type ScanIssue = {
 	path: string,
 	code: ScanIssueCode,
@@ -210,6 +223,30 @@ export type ScanIssuePage_Serialize = {
 };
 
 export type ScanJob = ScanJob_Serialize | ScanJob_Deserialize;
+
+export type ScanJobPage = ScanJobPage_Serialize | ScanJobPage_Deserialize;
+
+export type ScanJobPageRequest = ScanJobPageRequest_Serialize | ScanJobPageRequest_Deserialize;
+
+export type ScanJobPageRequest_Deserialize = {
+	pageSize: number,
+	cursor?: string | null,
+};
+
+export type ScanJobPageRequest_Serialize = {
+	pageSize: number,
+	cursor: string | null,
+};
+
+export type ScanJobPage_Deserialize = {
+	jobs: ScanJob_Deserialize[],
+	nextCursor?: string | null,
+};
+
+export type ScanJobPage_Serialize = {
+	jobs: ScanJob_Serialize[],
+	nextCursor: string | null,
+};
 
 export type ScanJobState = "running" | "completed" | "cancelled" | "interrupted" | "failed";
 

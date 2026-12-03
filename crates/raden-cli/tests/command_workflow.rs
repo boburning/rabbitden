@@ -70,10 +70,10 @@ fn cli_json_scans_and_reads_the_same_database_without_network() {
     let jobs = run(&["scan-jobs"]);
     assert!(jobs.status.success(), "{jobs:?}");
     let jobs: Value = serde_json::from_slice(&jobs.stdout).unwrap();
-    assert_eq!(jobs[0]["state"], "completed");
-    assert_eq!(jobs[0]["filesExamined"], 1);
-    assert_eq!(jobs[0]["rebindRootId"], report["rootId"]);
-    let id = jobs[0]["id"].as_str().unwrap();
+    assert_eq!(jobs["jobs"][0]["state"], "completed");
+    assert_eq!(jobs["jobs"][0]["filesExamined"], 1);
+    assert_eq!(jobs["jobs"][0]["rebindRootId"], report["rootId"]);
+    let id = jobs["jobs"][0]["id"].as_str().unwrap();
     let retry = run(&["retry-scan", id]);
     assert_eq!(retry.status.code(), Some(1));
     let error: Value = serde_json::from_slice(&retry.stdout).unwrap();
@@ -817,6 +817,112 @@ fn paged_search_matches_literal_unicode_across_candidate_batches() {
 }
 
 #[test]
+fn scan_history_reaches_old_attempts_and_backup_rejects_old_invalid_rows() {
+    use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
+
+    let temp = TempDir::new().unwrap();
+    let data = temp.path().join("work");
+    let games = temp.path().join("games");
+    fs::create_dir(&games).unwrap();
+    fs::write(games.join("fixture.bin"), b"unchanged source").unwrap();
+    let games = fs::canonicalize(games).unwrap();
+    let run = |args: &[&str], expected| {
+        let output = Command::new(env!("CARGO_BIN_EXE_raden"))
+            .arg("--data-dir")
+            .arg(&data)
+            .arg("--json")
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(expected), "{output:?}");
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    let root = games.to_str().unwrap();
+    run(&["scan", root], 0);
+    run(&["scan", root], 0);
+
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let database = data.join("library.sqlite3");
+    runtime.block_on(async {
+        let mut connection =
+            SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&database))
+                .await
+                .unwrap();
+        sqlx::query(
+            "WITH RECURSIVE n(i) AS (VALUES(-203) UNION ALL SELECT i + 1 FROM n WHERE i < 0)
+             INSERT INTO scan_jobs (sequence, id, root_path, state, started_at, updated_at)
+             SELECT i, 'fixture-' || i, ?, 'interrupted', '2026-12-01T00:00:00Z',
+                    '2026-12-01T00:00:00Z' FROM n",
+        )
+        .bind(root)
+        .execute(&mut connection)
+        .await
+        .unwrap();
+        connection.close().await.unwrap();
+    });
+
+    let first = run(&["scan-jobs", "--page-size", "200"], 0);
+    assert_eq!(first["jobs"].as_array().unwrap().len(), 200);
+    let cursor = first["nextCursor"].as_str().unwrap();
+    let invalid = run(&["scan-jobs", "--cursor", "bogus"], 1);
+    assert_eq!(invalid["error"]["code"], "invalid_scan_job_page");
+    let older = run(&["scan-jobs", "--cursor", cursor], 0);
+    assert_eq!(older["jobs"].as_array().unwrap().len(), 6);
+    assert!(older["nextCursor"].is_null());
+    assert_eq!(older["jobs"][5]["id"], "fixture--203");
+    let retried = run(&["retry-scan", "fixture--203"], 0);
+    assert_eq!(retried["filesUnchanged"], 1);
+    assert_eq!(run(&["scan-jobs", "--cursor", cursor], 0), older);
+    assert_eq!(
+        run(&["scan-jobs", "--page-size", "1"], 0)["jobs"][0]["retryOf"],
+        "fixture--203"
+    );
+
+    let archive = temp.path().join("archive.sqlite3");
+    let archive_arg = archive.to_str().unwrap();
+    assert_eq!(
+        run(&["backup-workspace", archive_arg], 0)["scanAttempts"],
+        207
+    );
+    let change_archive = |sql: &'static str| {
+        runtime.block_on(async {
+            let mut connection =
+                SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&archive))
+                    .await
+                    .unwrap();
+            sqlx::query(sql).execute(&mut connection).await.unwrap();
+            connection.close().await.unwrap();
+        });
+    };
+    change_archive("UPDATE scan_jobs SET error_code = 'unknown' WHERE sequence = -203");
+    let invalid = run(&["inspect-backup", archive_arg], 1);
+    assert_eq!(invalid["error"]["code"], "invalid_workspace_backup");
+    assert!(
+        invalid["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("scan attempt")
+    );
+
+    change_archive("UPDATE scan_jobs SET error_code = NULL WHERE sequence = -203");
+    change_archive(
+        "UPDATE scan_history SET report_json = '{}' WHERE id = (SELECT min(id) FROM scan_history)",
+    );
+    let invalid = run(&["inspect-backup", archive_arg], 1);
+    assert_eq!(invalid["error"]["code"], "invalid_workspace_backup");
+    assert!(
+        invalid["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("scan report")
+    );
+    assert_eq!(
+        fs::read(games.join("fixture.bin")).unwrap(),
+        b"unchanged source"
+    );
+}
+
+#[test]
 fn concurrent_first_open_migrates_one_workspace() {
     let temp = TempDir::new().unwrap();
     let workspace = temp.path().join("new");
@@ -838,7 +944,7 @@ fn concurrent_first_open_migrates_one_workspace() {
     for output in outputs {
         assert!(output.status.success(), "{output:?}");
         let jobs: Value = serde_json::from_slice(&output.stdout).unwrap();
-        assert_eq!(jobs, serde_json::json!([]));
+        assert_eq!(jobs, serde_json::json!({"jobs": [], "nextCursor": null}));
     }
 }
 
@@ -975,8 +1081,8 @@ fn abrupt_scan_process_death_preserves_publication_and_recovers_for_retry() {
     assert_eq!(run(&["library"]), published);
     assert_eq!(run(&["library-overview"]), overview);
     let recovered = run(&["scan-jobs"]);
-    assert_eq!(recovered[0]["id"], abandoned);
-    assert_eq!(recovered[0]["state"], "interrupted");
+    assert_eq!(recovered["jobs"][0]["id"], abandoned);
+    assert_eq!(recovered["jobs"][0]["state"], "interrupted");
     let staged: i64 = runtime.block_on(async {
         let options = SqliteConnectOptions::new()
             .filename(&database)
@@ -994,9 +1100,9 @@ fn abrupt_scan_process_death_preserves_publication_and_recovers_for_retry() {
     assert_eq!(retried["filesAdded"], NEW_FILES);
     assert_eq!(retried["filesUnchanged"], 1);
     let attempts = run(&["scan-jobs"]);
-    assert_eq!(attempts[0]["retryOf"], abandoned);
-    assert_eq!(attempts[0]["state"], "completed");
-    assert_eq!(attempts[1]["state"], "interrupted");
+    assert_eq!(attempts["jobs"][0]["retryOf"], abandoned);
+    assert_eq!(attempts["jobs"][0]["state"], "completed");
+    assert_eq!(attempts["jobs"][1]["state"], "interrupted");
     assert_eq!(run(&["library-overview"])["counts"]["files"], NEW_FILES + 1);
     assert_eq!(fs::read(&original).unwrap(), b"original source bytes");
 }

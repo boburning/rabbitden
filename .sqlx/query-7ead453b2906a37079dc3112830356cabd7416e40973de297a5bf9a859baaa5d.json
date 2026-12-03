@@ -1,0 +1,146 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT sequence, id, root_path, rebind_root_id, retry_of, state, cancel_requested, files_examined, started_at, updated_at, error_code FROM scan_jobs WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "sequence",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "scan_jobs",
+            "name": "sequence"
+          }
+        }
+      },
+      {
+        "name": "id",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scan_jobs",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "root_path",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scan_jobs",
+            "name": "root_path"
+          }
+        }
+      },
+      {
+        "name": "rebind_root_id",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scan_jobs",
+            "name": "rebind_root_id"
+          }
+        }
+      },
+      {
+        "name": "retry_of",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scan_jobs",
+            "name": "retry_of"
+          }
+        }
+      },
+      {
+        "name": "state",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scan_jobs",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "name": "cancel_requested",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "scan_jobs",
+            "name": "cancel_requested"
+          }
+        }
+      },
+      {
+        "name": "files_examined",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "scan_jobs",
+            "name": "files_examined"
+          }
+        }
+      },
+      {
+        "name": "started_at",
+        "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scan_jobs",
+            "name": "started_at"
+          }
+        }
+      },
+      {
+        "name": "updated_at",
+        "ordinal": 9,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scan_jobs",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "name": "error_code",
+        "ordinal": 10,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scan_jobs",
+            "name": "error_code"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "7ead453b2906a37079dc3112830356cabd7416e40973de297a5bf9a859baaa5d"
+}

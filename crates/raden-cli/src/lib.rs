@@ -1,9 +1,9 @@
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum, error::ErrorKind};
 use rabbitden_core::{
     Availability, Channel, DiagnosticSelection, Error, LibraryEntry, LibraryLocation,
-    LibraryPageRequest, ScanIssuePageRequest, ScanJob, ScanReport, WorkspaceBackup,
-    WorkspaceRestorePlan, WorkspaceRestoreStatus, WorkspaceRestoreTarget, capabilities,
-    inspect_workspace_backup, preview_workspace_restore, restore_workspace_backup,
+    LibraryPageRequest, ScanIssuePageRequest, ScanJob, ScanJobPageRequest, ScanReport,
+    WorkspaceBackup, WorkspaceRestorePlan, WorkspaceRestoreStatus, WorkspaceRestoreTarget,
+    capabilities, inspect_workspace_backup, preview_workspace_restore, restore_workspace_backup,
 };
 use serde::Serialize;
 use std::{
@@ -98,8 +98,15 @@ enum Command {
     Scan { path: PathBuf },
     /// Rebind a library root to its new folder and scan it under the same root ID.
     Rebind { root_id: String, path: PathBuf },
-    /// Show recent scan attempts and recover interrupted jobs.
-    ScanJobs,
+    /// Read one page of scan attempts, newest first.
+    ScanJobs {
+        /// Number of attempts per page.
+        #[arg(long, default_value_t = 50)]
+        page_size: u16,
+        /// Continue from the previous page's cursor in this workspace.
+        #[arg(long)]
+        cursor: Option<String>,
+    },
     /// Read one page of saved diagnostics for a scan attempt.
     ScanIssues {
         job_id: String,
@@ -346,15 +353,20 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Command::Rebind { root_id, path } => {
             scan_output(library.rebind_root(&root_id, path).await?, args.json)
         }
-        Command::ScanJobs => {
-            let jobs = library.scan_jobs().await?;
+        Command::ScanJobs { page_size, cursor } => {
+            let page = library
+                .scan_job_page(ScanJobPageRequest { page_size, cursor })
+                .await?;
             if args.json {
-                emit_json(&jobs)?;
-            } else if jobs.is_empty() {
+                emit_json(&page)?;
+            } else if page.jobs.is_empty() {
                 println!("No scan attempts yet.");
             } else {
-                for job in &jobs {
+                for job in &page.jobs {
                     print_job(job);
+                }
+                if let Some(cursor) = &page.next_cursor {
+                    println!("For older attempts, use --cursor {cursor}");
                 }
             }
             Ok(0)

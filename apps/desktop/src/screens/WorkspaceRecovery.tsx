@@ -3,6 +3,7 @@ import { useMutation } from '@tanstack/react-query';
 import type { WorkspaceRestorePlan, WorkspaceRestoreStatus } from '@rabbitden/contracts';
 import { Button } from '@/components/ui/button';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { ScanHistory } from '../components/ScanHistory';
 import type { ApplicationClient } from '../lib/application-client';
 import { useApplication } from '../lib/application-context';
 import { errorMessage } from '../lib/errors';
@@ -31,6 +32,7 @@ export function WorkspaceRecovery() {
         <>
           <BackUpWorkspace client={client.recovery} />
           <RestoreWorkspace client={client.recovery} />
+          <ScanHistory />
         </>
       ) : (
         <p>Open the desktop application to back up or restore a workspace.</p>

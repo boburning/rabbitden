@@ -7,7 +7,12 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import type { QueryClient } from '@tanstack/react-query';
-import type { LibraryPageRequest, ScanIssuePageRequest } from '@rabbitden/contracts';
+import type {
+  LibraryPageRequest,
+  ScanIssuePageRequest,
+  ScanJob,
+  ScanJobPageRequest,
+} from '@rabbitden/contracts';
 import { useEffect, useMemo } from 'react';
 import type { ApplicationClient } from './application-client';
 import { ApplicationError } from './errors';
@@ -22,7 +27,8 @@ export const applicationKeys = {
     [...applicationKeys.pages(clientId), request, revision] as const,
   issues: (clientId: string, request: ScanIssuePageRequest) =>
     [...applicationKeys.all(clientId), 'scan-issues', request] as const,
-  scanJobs: (clientId: string) => [...applicationKeys.all(clientId), 'scan-jobs'] as const,
+  scanActivity: (clientId: string) => [...applicationKeys.all(clientId), 'scan-activity'] as const,
+  scanHistory: (clientId: string) => [...applicationKeys.all(clientId), 'scan-history'] as const,
   capabilities: (clientId: string) => [...applicationKeys.all(clientId), 'capabilities'] as const,
 };
 
@@ -66,6 +72,15 @@ export const scanIssueQueryOptions = (client: ApplicationClient, request: ScanIs
     retry: false,
   });
 
+export const scanJobPageQueryOptions = (client: ApplicationClient, request: ScanJobPageRequest) =>
+  queryOptions({
+    queryKey: [...applicationKeys.scanHistory(client.id), request] as const,
+    queryFn: () => client.readScanJobPage(request),
+    gcTime: 0,
+    networkMode: 'always',
+    retry: false,
+  });
+
 export const capabilitiesQueryOptions = (client: ApplicationClient) =>
   queryOptions({
     queryKey: applicationKeys.capabilities(client.id),
@@ -97,7 +112,8 @@ const scanMutationKey = (client: ApplicationClient) => [...applicationKeys.all(c
 async function refreshScanEvidence(queryClient: QueryClient, client: ApplicationClient) {
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: applicationKeys.library(client.id) }),
-    queryClient.invalidateQueries({ queryKey: applicationKeys.scanJobs(client.id) }),
+    queryClient.invalidateQueries({ queryKey: applicationKeys.scanActivity(client.id) }),
+    queryClient.invalidateQueries({ queryKey: applicationKeys.scanHistory(client.id) }),
   ]);
 }
 
@@ -107,7 +123,7 @@ function useScanUpdates(client: ApplicationClient, queryClient: QueryClient) {
     let disposed = false;
     let stop: (() => void) | undefined;
     const refreshJobs = () =>
-      queryClient.invalidateQueries({ queryKey: applicationKeys.scanJobs(client.id) });
+      queryClient.invalidateQueries({ queryKey: applicationKeys.scanActivity(client.id) });
     void client
       .watchScanUpdates((update) => {
         if (disposed) return;
@@ -118,6 +134,10 @@ function useScanUpdates(client: ApplicationClient, queryClient: QueryClient) {
           void refreshScanEvidence(queryClient, client);
         } else {
           void refreshJobs();
+          if (update && (update.state !== 'running' || update.filesExamined === 0))
+            void queryClient.invalidateQueries({
+              queryKey: applicationKeys.scanHistory(client.id),
+            });
         }
       })
       .then(
@@ -157,7 +177,7 @@ export function useLibraryData(client: ApplicationClient) {
   const scan = useMutation(scanMutationOptions(client, queryClient));
   const retry = useMutation({
     mutationKey: scanMutationKey(client),
-    mutationFn: (jobId: string) => client.retryScan(jobId),
+    mutationFn: (job: Pick<ScanJob, 'id' | 'rootPath'>) => client.retryScan(job.id),
     networkMode: 'always',
     onSettled: () => refreshScanEvidence(queryClient, client),
     retry: false,
@@ -167,22 +187,22 @@ export function useLibraryData(client: ApplicationClient) {
     mutationFn: (jobId: string) => client.cancelScan(jobId),
     networkMode: 'always',
     onSettled: () =>
-      queryClient.invalidateQueries({ queryKey: applicationKeys.scanJobs(client.id) }),
+      queryClient.invalidateQueries({ queryKey: applicationKeys.scanActivity(client.id) }),
     retry: false,
   });
   const jobs = useQuery({
-    queryKey: applicationKeys.scanJobs(client.id),
-    queryFn: () => client.readScanJobs(),
+    queryKey: applicationKeys.scanActivity(client.id),
+    queryFn: () => client.readScanActivity(),
     enabled: client.environment !== 'preview',
     networkMode: 'always',
     retry: false,
     refetchInterval: ({ state }) =>
-      scan.isPending || retry.isPending || state.data?.[0]?.state === 'running' ? 1000 : false,
+      scan.isPending || retry.isPending || state.data?.latest?.state === 'running' ? 1000 : false,
   });
   useScanUpdates(client, queryClient);
-  const latestScan = jobs.data?.[0];
+  const latestScan = jobs.data?.latest ?? undefined;
   const activeScan = latestScan?.state === 'running' ? latestScan : undefined;
-  const completedAt = jobs.data?.find((job) => job.state === 'completed')?.updatedAt;
+  const completedAt = jobs.data?.lastCompletedAt;
   const shownScanAt = library.data?.lastScan?.completedAt;
   const hasInventory = library.data !== undefined;
   const writingScan = scan.isPending || retry.isPending;
@@ -230,7 +250,7 @@ export function useLibraryData(client: ApplicationClient) {
     busyRoot:
       activeScan?.rootPath ??
       (scan.isPending ? scan.variables : undefined) ??
-      (retry.isPending ? latestScan?.rootPath : undefined) ??
+      (retry.isPending ? retry.variables?.rootPath : undefined) ??
       null,
     // The library view owns read failures and retained-data warnings separately from actions.
     error:

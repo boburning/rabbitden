@@ -18,6 +18,30 @@ pub(crate) async fn latest_scan_report(
     Ok(report.map(|json| serde_json::from_str(&json)).transpose()?)
 }
 
+pub(crate) async fn validate_scan_reports(pool: &SqlitePool) -> Result<()> {
+    let mut ceiling = i64::MAX;
+    let limit = i64::from(MAX_PAGE_SIZE);
+    loop {
+        let reports = sqlx::query!(
+            "SELECT id, report_json FROM scan_history WHERE id <= ? ORDER BY id DESC LIMIT ?",
+            ceiling,
+            limit,
+        )
+        .fetch_all(pool)
+        .await?;
+        for report in &reports {
+            serde_json::from_str::<ScanReport>(&report.report_json)?;
+        }
+        if reports.len() < usize::from(MAX_PAGE_SIZE) {
+            return Ok(());
+        }
+        let Some(next) = reports.last().and_then(|report| report.id.checked_sub(1)) else {
+            return Ok(());
+        };
+        ceiling = next;
+    }
+}
+
 #[derive(Deserialize, Serialize)]
 struct Cursor {
     revision: i64,

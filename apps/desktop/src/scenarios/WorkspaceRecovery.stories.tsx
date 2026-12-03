@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn } from 'storybook/test';
-import type { WorkspaceBackup, WorkspaceRestorePlan } from '@rabbitden/contracts';
+import type { ScanJob, WorkspaceBackup, WorkspaceRestorePlan } from '@rabbitden/contracts';
 import { createFixtureClient, type ApplicationClient } from '../lib/application-client';
 import { ApplicationError } from '../lib/errors';
 import { emptyLibrary } from '../lib/library-state';
@@ -188,5 +188,92 @@ export const BrowserPreview: Story = {
       canvas.getByText('Open the desktop application to back up or restore a workspace.'),
     ).toBeVisible();
     await expect(canvas.queryByRole('button', { name: 'Save backup' })).not.toBeInTheDocument();
+  },
+};
+
+const latestAttempt: ScanJob = {
+  id: 'latest-job',
+  rootPath: '/fixtures/newer',
+  rebindRootId: null,
+  retryOf: null,
+  state: 'completed',
+  cancelRequested: false,
+  filesExamined: 2,
+  startedAt: '2026-12-02T12:00:00Z',
+  updatedAt: '2026-12-02T12:00:02Z',
+  errorCode: null,
+};
+const olderAttempt: ScanJob = {
+  ...latestAttempt,
+  id: 'older-job',
+  rootPath: '/fixtures/older',
+  state: 'interrupted',
+  startedAt: '2026-12-01T12:00:00Z',
+  updatedAt: '2026-12-01T12:00:02Z',
+};
+const retryOlder = fn<ApplicationClient['retryScan']>(async () => {
+  throw new ApplicationError({
+    code: 'filesystem_error',
+    message: 'The saved folder is unavailable.',
+  });
+});
+
+export const RetryAnOlderAttempt: Story = {
+  args: {
+    client: {
+      ...fixture(),
+      readCapabilities: async () => ({
+        ...(await fixture().readCapabilities()),
+        localInventory: true,
+      }),
+      readScanActivity: async () => ({ latest: latestAttempt, lastCompletedAt: null }),
+      readScanJobPage: async ({ cursor }) =>
+        cursor
+          ? { jobs: [olderAttempt], nextCursor: null }
+          : { jobs: [latestAttempt], nextCursor: 'older-page' },
+      retryScan: retryOlder,
+    },
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByText('Scan history'));
+    await expect(await canvas.findByText('/fixtures/newer')).toBeVisible();
+    const older = canvas.getByRole('button', { name: 'Older attempts' });
+    older.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText('/fixtures/older')).toBeVisible();
+    await expect(older).toHaveFocus();
+    await expect(older).toHaveAttribute('aria-disabled', 'true');
+    const retry = canvas.getByRole('button', { name: 'Retry scan' });
+    retry.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(retryOlder).toHaveBeenCalledWith(olderAttempt.id);
+    await expect(await canvas.findByText('The saved folder is unavailable.')).toBeVisible();
+  },
+};
+
+const recoverHistory = fn<ApplicationClient['readScanJobPage']>(async () => ({
+  jobs: [],
+  nextCursor: null,
+}));
+
+export const ReloadScanHistory: Story = {
+  beforeEach: () => {
+    recoverHistory.mockRejectedValueOnce(new Error('Scan history is temporarily unavailable.'));
+  },
+  args: {
+    client: {
+      ...fixture(),
+      readScanJobPage: recoverHistory,
+    },
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByText('Scan history'));
+    await expect(await canvas.findByText('Scan history is temporarily unavailable.')).toBeVisible();
+    const reload = canvas.getByRole('button', { name: 'Reload scan history' });
+    reload.focus();
+    await userEvent.keyboard('{Enter}');
+    const empty = await canvas.findByText('No scan attempts yet.');
+    await expect(empty).toBeVisible();
+    await expect(empty).toHaveFocus();
   },
 };

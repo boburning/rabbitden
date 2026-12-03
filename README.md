@@ -49,7 +49,7 @@ cargo run -p raden-cli --bin raden -- doctor --json
 
 `--data-dir /path/to/local-data` selects an isolated database location. Without it, the app and CLI use the core's platform-specific local data directory. The full-name `rabbitden` binary calls the same command implementation.
 
-While a scan runs, open another terminal and run `raden scan-jobs` for the same workspace. Copy the job ID to `raden cancel-scan <job-id>` to request cancellation. Check the job list again to see the outcome. If a scan ends without saving its results, `raden retry-scan <job-id>` starts a new attempt from the beginning of the saved folder. The previous inventory stays available until a scan commits its results.
+While a scan runs, open another terminal and run `raden scan-jobs` for the same workspace. Copy the job ID to `raden cancel-scan <job-id>` to request cancellation. Read the job list again to see the outcome. Pass the returned cursor with `--cursor` to read older attempts. If a scan ends without saving its results, `raden retry-scan <job-id>` starts a new attempt from the beginning of the saved folder. The previous inventory stays available until a scan commits its results.
 
 Use `raden library-overview --json` for folder and file counts without file details. Use `raden library-page --json` to read one page. Add `--query <fragment>` to find files by filename or relative path. Pass the returned `nextCursor` as `--cursor` to read the next page with the same filters. If a scan publishes between page requests, start again at the first page.
 

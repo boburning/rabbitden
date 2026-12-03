@@ -103,13 +103,13 @@ export function createLibraryScenario(scenario: LibraryScenario): ApplicationCli
         });
       return source.readLibraryOverview();
     },
-    readScanJobs: async () => {
+    readScanActivity: async () => {
       if (scenario === 'read-recovery' && reads < 2)
         throw new ApplicationError({
           code: 'database_error',
           message: 'The local library could not be opened. Your files are unchanged.',
         });
-      return [];
+      return { latest: null, lastCompletedAt: snapshot.lastScan?.completedAt ?? null };
     },
     readLibraryPage: async (request) => {
       pageReads += 1;
@@ -213,7 +213,10 @@ function scanRecoveryFixture(
       );
       rejectActiveScan = undefined;
     },
-    readScanJobs: async () => structuredClone(jobs),
+    readScanActivity: async () => ({
+      latest: jobs[0] ? structuredClone(jobs[0]) : null,
+      lastCompletedAt: jobs.find((job) => job.state === 'completed')?.updatedAt ?? null,
+    }),
     watchScanUpdates: async (handler) => {
       listeners.add(handler);
       return () => listeners.delete(handler);

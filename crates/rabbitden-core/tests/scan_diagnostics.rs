@@ -174,7 +174,7 @@ async fn failed_rebind_retains_diagnostics_without_publishing_its_files() {
         ErrorCode::RebindIncomplete,
     );
     let reopened = Library::open(&database).await.unwrap();
-    let failed = reopened.scan_jobs().await.unwrap().remove(0);
+    let failed = reopened.scan_activity().await.unwrap().latest.unwrap();
     assert_eq!(failed.state, ScanJobState::Failed);
     assert_eq!(failed.error_code, Some(ErrorCode::RebindIncomplete));
     let detail = reopened
@@ -310,7 +310,14 @@ async fn upgrade_preserves_embedded_diagnostics_and_history_predating_jobs() {
     assert_eq!(report.issue_count, 2);
     assert_eq!(report.failed_files, 2);
     assert!(!report.complete);
-    let jobs = library.scan_jobs().await.unwrap();
+    let jobs = library
+        .scan_job_page(rabbitden_core::ScanJobPageRequest {
+            page_size: 10,
+            cursor: None,
+        })
+        .await
+        .unwrap()
+        .jobs;
     assert_eq!(jobs.len(), 2);
     assert_eq!(jobs[0].id, "retained-job");
     let legacy_job = jobs.iter().find(|job| job.id != "retained-job").unwrap();
@@ -410,7 +417,7 @@ async fn publication_and_failure_recording_errors_both_survive() {
     // Failure recording rolled back. Recovery still recognizes the abandoned
     // job and clears its successful staged files without publishing them.
     assert_eq!(
-        library.scan_jobs().await.unwrap()[0].state,
+        library.scan_activity().await.unwrap().latest.unwrap().state,
         ScanJobState::Interrupted
     );
     let staged: i64 = sqlx::query_scalar("SELECT count(*) FROM scan_staged_files")

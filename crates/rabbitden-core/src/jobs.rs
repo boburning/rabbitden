@@ -1,6 +1,10 @@
-use crate::{Error, Result, ScanJob, ScanJobState};
+use crate::{Error, Result, ScanActivity, ScanJob, ScanJobPage, ScanJobPageRequest, ScanJobState};
 use jiff::Timestamp;
 use sqlx::{SqliteConnection, SqlitePool};
+
+const MAX_PAGE_SIZE: u16 = 200;
+const CURSOR_PREFIX: &str = "scan-jobs:";
+
 pub(crate) async fn recover(pool: &SqlitePool) -> Result<()> {
     // The caller owns the workspace lock, so any running job lost its worker.
     let mut transaction = pool.begin().await?;
@@ -130,22 +134,81 @@ pub(crate) async fn request_cancel(pool: &SqlitePool, id: &str) -> Result<()> {
     Ok(())
 }
 
-pub(crate) async fn recent(pool: &SqlitePool) -> Result<Vec<ScanJob>> {
-    sqlx::query_as!(
+pub(crate) async fn page(pool: &SqlitePool, request: &ScanJobPageRequest) -> Result<ScanJobPage> {
+    if !(1..=MAX_PAGE_SIZE).contains(&request.page_size) {
+        return Err(Error::InvalidScanJobPage(
+            "Page size must be between 1 and 200",
+        ));
+    }
+    let ceiling = match &request.cursor {
+        None => i64::MAX,
+        Some(cursor) => cursor
+            .strip_prefix(CURSOR_PREFIX)
+            .and_then(|position| position.parse::<i64>().ok())
+            .ok_or(Error::InvalidScanJobPage("The page cursor is invalid"))?,
+    };
+    let limit = i64::from(request.page_size) + 1;
+    let mut rows = sqlx::query_as!(
         StoredJob,
-        "SELECT id, root_path, rebind_root_id, retry_of, state, cancel_requested, files_examined, started_at, updated_at, error_code FROM scan_jobs ORDER BY sequence DESC LIMIT 50",
+        "SELECT sequence, id, root_path, rebind_root_id, retry_of, state, cancel_requested, files_examined, started_at, updated_at, error_code FROM scan_jobs WHERE sequence <= ? ORDER BY sequence DESC LIMIT ?",
+        ceiling,
+        limit,
     )
     .fetch_all(pool)
+    .await?;
+    let next_cursor = if rows.len() > usize::from(request.page_size) {
+        rows.pop()
+            .map(|next| format!("{CURSOR_PREFIX}{}", next.sequence))
+    } else {
+        None
+    };
+    Ok(ScanJobPage {
+        jobs: rows
+            .into_iter()
+            .map(TryInto::try_into)
+            .collect::<Result<_>>()?,
+        next_cursor,
+    })
+}
+
+pub(crate) async fn activity(pool: &SqlitePool) -> Result<ScanActivity> {
+    let mut snapshot = pool.begin().await?;
+    let latest = sqlx::query_as!(
+        StoredJob,
+        "SELECT sequence, id, root_path, rebind_root_id, retry_of, state, cancel_requested, files_examined, started_at, updated_at, error_code FROM scan_jobs ORDER BY sequence DESC LIMIT 1",
+    )
+    .fetch_optional(&mut *snapshot)
     .await?
-    .into_iter()
     .map(TryInto::try_into)
-    .collect()
+    .transpose()?;
+    let last_completed_at =
+        sqlx::query_scalar!("SELECT completed_at FROM scan_history ORDER BY id DESC LIMIT 1")
+            .fetch_optional(&mut *snapshot)
+            .await?;
+    snapshot.commit().await?;
+    Ok(ScanActivity {
+        latest,
+        last_completed_at,
+    })
+}
+
+pub(crate) async fn validate_history(pool: &SqlitePool) -> Result<()> {
+    let mut request = ScanJobPageRequest {
+        page_size: MAX_PAGE_SIZE,
+        cursor: None,
+    };
+    loop {
+        let Some(cursor) = page(pool, &request).await?.next_cursor else {
+            return Ok(());
+        };
+        request.cursor = Some(cursor);
+    }
 }
 
 pub(crate) async fn find(pool: &SqlitePool, id: &str) -> Result<ScanJob> {
     sqlx::query_as!(
         StoredJob,
-        "SELECT id, root_path, rebind_root_id, retry_of, state, cancel_requested, files_examined, started_at, updated_at, error_code FROM scan_jobs WHERE id = ?",
+        "SELECT sequence, id, root_path, rebind_root_id, retry_of, state, cancel_requested, files_examined, started_at, updated_at, error_code FROM scan_jobs WHERE id = ?",
         id,
     )
     .fetch_optional(pool)
@@ -155,6 +218,7 @@ pub(crate) async fn find(pool: &SqlitePool, id: &str) -> Result<ScanJob> {
 }
 
 struct StoredJob {
+    sequence: i64,
     id: String,
     root_path: String,
     rebind_root_id: Option<String>,

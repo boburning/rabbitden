@@ -1,7 +1,7 @@
 use crate::{
     Error, LibraryOverview, LibraryPage, LibraryPageRequest, LibraryRoot, LibrarySnapshot, Result,
-    ScanIssuePage, ScanIssuePageRequest, ScanJob, ScanJobState, ScanReport, ScanUpdate, backup,
-    inventory, issues, jobs,
+    ScanActivity, ScanIssuePage, ScanIssuePageRequest, ScanJob, ScanJobPage, ScanJobPageRequest,
+    ScanJobState, ScanReport, ScanUpdate, backup, inventory, issues, jobs,
     paths::{claim_schema, try_claim_scan},
     scan,
     schema::{self, MIGRATIONS},
@@ -130,17 +130,33 @@ impl Library {
         .await
     }
 
-    /// Read the 50 most recent scan attempts, recovering an abandoned attempt first.
-    pub async fn scan_jobs(&self) -> Result<Vec<ScanJob>> {
-        let recent = jobs::recent(&self.pool).await?;
-        if recent
-            .first()
+    /// Read one scan-history page, recovering an abandoned attempt on its first page.
+    pub async fn scan_job_page(&self, request: ScanJobPageRequest) -> Result<ScanJobPage> {
+        let page = jobs::page(&self.pool, &request).await?;
+        if request.cursor.is_none()
+            && page
+                .jobs
+                .first()
+                .is_some_and(|job| job.state == ScanJobState::Running)
+            && self.recover_abandoned_scan().await?
+        {
+            return jobs::page(&self.pool, &request).await;
+        }
+        Ok(page)
+    }
+
+    /// Reconcile the latest attempt and publication independently of history paging.
+    pub async fn scan_activity(&self) -> Result<ScanActivity> {
+        let activity = jobs::activity(&self.pool).await?;
+        if activity
+            .latest
+            .as_ref()
             .is_some_and(|job| job.state == ScanJobState::Running)
             && self.recover_abandoned_scan().await?
         {
-            return jobs::recent(&self.pool).await;
+            return jobs::activity(&self.pool).await;
         }
-        Ok(recent)
+        Ok(activity)
     }
 
     /// Request cancellation, or return the outcome if the scan has already ended.
