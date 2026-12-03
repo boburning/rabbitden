@@ -1,7 +1,7 @@
 use crate::{
     Error, Library, Result, ScanReport,
     paths::{SCAN_SCRATCH_PREFIX, verify_saved_root_path, workspace_files},
-    scan::{self, ScanTarget, registered_desktop_path},
+    scan::{self, ScanTarget, watched_desktop_binding},
     scanner::{WatchAnchor, open_watch_anchor},
 };
 use std::{
@@ -15,6 +15,7 @@ use std::{
 pub struct DesktopWatchRoot {
     pub(crate) root_id: String,
     pub(crate) path: PathBuf,
+    pub(crate) rebind_sequence: Option<i64>,
     pub(crate) anchor: Arc<WatchAnchor>,
     database: PathBuf,
     workspace_files: [PathBuf; 6],
@@ -42,7 +43,8 @@ impl Library {
     /// Inspect a registered desktop root before scheduling background refreshes.
     /// The adapter owns notification collection and the watch's lifetime.
     pub async fn review_watch_root(&self, root_id: &str) -> Result<DesktopWatchRoot> {
-        let path = PathBuf::from(registered_desktop_path(&self.pool, root_id).await?);
+        let (path, rebind_sequence) = watched_desktop_binding(&self.pool, root_id).await?;
+        let path = PathBuf::from(path);
         let read_error = |source| Error::ScanSource {
             path: path.clone(),
             source,
@@ -54,6 +56,7 @@ impl Library {
         Ok(DesktopWatchRoot {
             root_id: root_id.into(),
             path,
+            rebind_sequence,
             anchor: Arc::new(anchor),
             workspace_files: workspace_files(&database),
             database,

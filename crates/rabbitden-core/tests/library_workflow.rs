@@ -688,6 +688,36 @@ async fn separate_workspaces_allocate_distinct_identities_for_the_same_source() 
 }
 
 #[tokio::test]
+async fn a_completed_rebind_invalidates_a_watch_even_after_returning_to_the_same_directory() {
+    let (temp, original, library) = setup().await;
+    fs::write(original.join("original.bin"), b"source bytes").unwrap();
+    let root_id = library.scan(&original).await.unwrap().root_id;
+    let watch = library.review_watch_root(&root_id).await.unwrap();
+    let replacement = temp.path().join("replacement");
+    fs::create_dir(&replacement).unwrap();
+
+    library.rebind_root(&root_id, &replacement).await.unwrap();
+    library.rebind_root(&root_id, &original).await.unwrap();
+    let before = library.library_overview().await.unwrap();
+    fs::write(original.join("later.bin"), b"later source").unwrap();
+
+    let error = library.refresh_watched_root(&watch).await.unwrap_err();
+    assert_eq!(error.code(), ErrorCode::RootBindingChanged);
+    assert_eq!(
+        library.library_overview().await.unwrap().revision,
+        before.revision
+    );
+
+    let current = library.review_watch_root(&root_id).await.unwrap();
+    let report = library.refresh_watched_root(&current).await.unwrap();
+    assert_eq!(report.files_scanned, 2);
+    assert_eq!(
+        fs::read(original.join("original.bin")).unwrap(),
+        b"source bytes"
+    );
+}
+
+#[tokio::test]
 async fn rebind_preserves_entries_and_refuses_another_registered_root() {
     let (temp, original, library) = setup().await;
     fs::write(original.join("keep.bin"), b"retained").unwrap();
