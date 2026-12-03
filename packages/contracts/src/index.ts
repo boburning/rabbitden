@@ -17,7 +17,7 @@ export type Capabilities = {
 export type Compatibility = "not_checked";
 
 /**  Stable machine-readable application failures shared by CLI and native IPC. */
-export type ErrorCode = "data_directory_unavailable" | "invalid_root" | "root_not_found" | "root_path_in_use" | "rebind_incomplete" | "unsupported_path" | "filesystem_error" | "database_error" | "migration_error" | "invalid_stored_data" | "scan_in_progress" | "scan_cancelled" | "scan_job_not_found" | "scan_job_not_retryable" | "scan_task_error";
+export type ErrorCode = "data_directory_unavailable" | "invalid_root" | "root_not_found" | "root_path_in_use" | "rebind_incomplete" | "unsupported_path" | "filesystem_error" | "database_error" | "migration_error" | "invalid_stored_data" | "invalid_library_page" | "library_changed" | "scan_in_progress" | "scan_cancelled" | "scan_job_not_found" | "scan_job_not_retryable" | "scan_task_error";
 
 export type LibraryEntry = {
 	id: string,
@@ -32,6 +32,18 @@ export type LibraryEntry = {
 	availability: Availability,
 	firstSeenAt: string,
 	scannedAt: string,
+};
+
+export type LibraryPage = {
+	entries: LibraryEntry[],
+	nextCursor: string | null,
+};
+
+export type LibraryPageRequest = {
+	rootId: string | null,
+	availability: Availability | null,
+	pageSize: number,
+	cursor: string | null,
 };
 
 export type LibraryRoot = {

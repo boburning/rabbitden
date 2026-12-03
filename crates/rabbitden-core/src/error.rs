@@ -17,6 +17,8 @@ pub enum ErrorCode {
     DatabaseError,
     MigrationError,
     InvalidStoredData,
+    InvalidLibraryPage,
+    LibraryChanged,
     ScanInProgress,
     ScanCancelled,
     ScanJobNotFound,
@@ -37,6 +39,8 @@ impl std::fmt::Display for ErrorCode {
             Self::DatabaseError => "database_error",
             Self::MigrationError => "migration_error",
             Self::InvalidStoredData => "invalid_stored_data",
+            Self::InvalidLibraryPage => "invalid_library_page",
+            Self::LibraryChanged => "library_changed",
             Self::ScanInProgress => "scan_in_progress",
             Self::ScanCancelled => "scan_cancelled",
             Self::ScanJobNotFound => "scan_job_not_found",
@@ -74,6 +78,10 @@ pub enum Error {
     Serialization(#[from] serde_json::Error),
     #[error("The local library contains an unsupported value: {0}")]
     InvalidStoredValue(String),
+    #[error("Cannot read this library page: {0}")]
+    InvalidLibraryPage(&'static str),
+    #[error("The library changed. Request the first page again")]
+    LibraryChanged,
     #[error("Another scan is active in this workspace")]
     ScanInProgress,
     #[error("Scan {0} was cancelled before publication")]
@@ -100,6 +108,8 @@ impl Error {
             Self::Database(_) => ErrorCode::DatabaseError,
             Self::Migration(_) => ErrorCode::MigrationError,
             Self::Serialization(_) | Self::InvalidStoredValue(_) => ErrorCode::InvalidStoredData,
+            Self::InvalidLibraryPage(_) => ErrorCode::InvalidLibraryPage,
+            Self::LibraryChanged => ErrorCode::LibraryChanged,
             Self::ScanInProgress => ErrorCode::ScanInProgress,
             Self::ScanCancelled(_) => ErrorCode::ScanCancelled,
             Self::ScanJobNotFound(_) => ErrorCode::ScanJobNotFound,

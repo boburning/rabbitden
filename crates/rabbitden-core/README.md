@@ -25,6 +25,8 @@ cargo run --locked -p rabbitden-core --features bindings --example export_contra
 
 The second command verifies the checked-in contract without modifying it. Core export enables Specta's type derivation only; command/function introspection is scoped to the desktop registry.
 
+`library_page(request)` reads an indexed page of at most 200 entries. Use its cursor to continue with the same root and availability filters. Return to the first page after a new scan publishes.
+
 ## Scanning semantics
 
 - Canonicalize the selected root and require an existing directory. An explicitly selected root symlink resolves to its target; subsequent traversal does not follow root or descendant symlinks.
@@ -52,7 +54,7 @@ An entry absent from a **complete** traversal is marked missing and retained. Mi
 
 ## Current boundaries
 
-Snapshots and scan issue reports still return complete arrays. Resumable traversal, paged queries, native progress events, and watcher-driven updates remain tracked in [#9](https://github.com/boburning/rabbitden/issues/9). Directory traversal memory and publication time still need broader scale qualification.
+Snapshots and scan issue reports still return complete arrays. [Issue #9](https://github.com/boburning/rabbitden/issues/9) tracks resumable traversal, desktop adoption of indexed pages, native progress events, and watcher-driven updates. Directory traversal memory and publication time still need broader scale qualification.
 
 Symlink skipping and opened-handle comparisons protect ordinary traversal. `same-file` uses platform file identity, including Windows volume and file IDs. Ancestor replacement races and some filesystems remain outside those guarantees. Any later patch or emulator launch must revalidate the selected source.
 

@@ -75,6 +75,12 @@ The scanner sends file observations through a bounded queue. The store writes at
 
 Progress counts files whose reads finished or returned an error. Cancellation checks run between read buffers. A blocked operating-system read can delay the worker. An incomplete published scan keeps earlier presence for unseen files. The scan report still carries the complete issue list until paged diagnostics land.
 
+### Indexed library pages
+
+RADen's `library-page` and the native `get_library_page` command call the same core query. Both accept a logical root ID and availability filter. They return at most 200 entries in path and entry-ID order. Entry IDs distinguish equal paths recorded under overlapping roots. Use `nextCursor` with the same filters. A new publication makes the previous cursor stale. The `library_changed` result tells the caller to reload the first page.
+
+The current desktop interface and `raden library` still read the inventory snapshot. Desktop paging, text search, and summary queries follow through [#9](https://github.com/boburning/rabbitden/issues/9).
+
 ### Generated contracts
 
 ```sh

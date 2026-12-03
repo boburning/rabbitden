@@ -1,6 +1,6 @@
 use crate::{
-    Availability, Compatibility, Error, LibraryEntry, LibraryRoot, LibrarySnapshot, Result,
-    ScanJob, ScanJobState, ScanReport, jobs,
+    Error, LibraryPage, LibraryPageRequest, LibraryRoot, LibrarySnapshot, Result, ScanJob,
+    ScanJobState, ScanReport, inventory, jobs,
     paths::{claim_schema, try_claim_scan},
     scanner::{self, ScanDiagnostics, ScanProgress, ScannedFile},
     staging,
@@ -74,35 +74,7 @@ impl Library {
         )
         .fetch_all(&mut *transaction)
         .await?;
-        let rows = sqlx::query!(
-            "SELECT id, root_id, path, relative_path, file_name, extension, size_bytes, sha256, availability, first_seen_at, scanned_at FROM library_entries ORDER BY path, root_id"
-        )
-        .fetch_all(&mut *transaction)
-        .await?;
-        let mut entries = Vec::with_capacity(rows.len());
-        for row in rows {
-            let size_bytes = u64::try_from(row.size_bytes)
-                .map_err(|_| Error::InvalidStoredValue("negative file size".into()))?;
-            let availability = match row.availability.as_str() {
-                "present" => Availability::Present,
-                "missing" => Availability::Missing,
-                other => return Err(Error::InvalidStoredValue(format!("availability {other}"))),
-            };
-            entries.push(LibraryEntry {
-                id: row.id,
-                root_id: row.root_id,
-                path: row.path,
-                relative_path: row.relative_path,
-                file_name: row.file_name,
-                extension: row.extension,
-                size_bytes,
-                sha256: row.sha256,
-                compatibility: Compatibility::NotChecked,
-                availability,
-                first_seen_at: row.first_seen_at,
-                scanned_at: row.scanned_at,
-            });
-        }
+        let entries = inventory::snapshot_entries(&mut transaction).await?;
         let report =
             sqlx::query_scalar!("SELECT report_json FROM scan_history ORDER BY id DESC LIMIT 1")
                 .fetch_optional(&mut *transaction)
@@ -115,6 +87,11 @@ impl Library {
             entries,
             last_scan,
         })
+    }
+
+    /// Read a bounded, consistently ordered page from the current inventory.
+    pub async fn library_page(&self, request: LibraryPageRequest) -> Result<LibraryPage> {
+        inventory::page(&self.pool, request).await
     }
 
     /// Inventory a directory without modifying its files. Every present file is

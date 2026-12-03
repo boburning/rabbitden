@@ -1,0 +1,208 @@
+use crate::{
+    Availability, Compatibility, Error, LibraryEntry, LibraryPage, LibraryPageRequest, Result,
+};
+use serde::{Deserialize, Serialize};
+use sqlx::{SqliteConnection, SqlitePool};
+
+const MAX_PAGE_SIZE: u16 = 200;
+
+#[derive(Deserialize, Serialize)]
+struct Cursor {
+    revision: i64,
+    root_id: Option<String>,
+    availability: Option<Availability>,
+    entry_id: String,
+}
+
+pub(crate) async fn page(pool: &SqlitePool, request: LibraryPageRequest) -> Result<LibraryPage> {
+    if !(1..=MAX_PAGE_SIZE).contains(&request.page_size) {
+        return Err(Error::InvalidLibraryPage(
+            "Page size must be between 1 and 200",
+        ));
+    }
+
+    let mut transaction = pool.begin().await?;
+    let revision = sqlx::query_scalar!("SELECT id FROM scan_history ORDER BY id DESC LIMIT 1")
+        .fetch_optional(&mut *transaction)
+        .await?
+        .unwrap_or(0);
+    let (path, id) = position(&mut transaction, &request, revision).await?;
+    let rows = page_rows(&mut transaction, &request, &path, &id).await?;
+    transaction.commit().await?;
+
+    let page_size = usize::from(request.page_size);
+    let next_cursor = if rows.len() > page_size {
+        Some(serde_json::to_string(&Cursor {
+            revision,
+            root_id: request.root_id,
+            availability: request.availability,
+            entry_id: rows[page_size - 1].id.clone(),
+        })?)
+    } else {
+        None
+    };
+    Ok(LibraryPage {
+        entries: rows
+            .into_iter()
+            .take(page_size)
+            .map(TryInto::try_into)
+            .collect::<Result<_>>()?,
+        next_cursor,
+    })
+}
+
+async fn position(
+    connection: &mut SqliteConnection,
+    request: &LibraryPageRequest,
+    revision: i64,
+) -> Result<(String, String)> {
+    let Some(encoded) = &request.cursor else {
+        // Every inventoried path is absolute and nonempty.
+        return Ok((String::new(), String::new()));
+    };
+    let cursor: Cursor = serde_json::from_str(encoded)
+        .map_err(|_| Error::InvalidLibraryPage("The page cursor is invalid"))?;
+    if cursor.root_id != request.root_id || cursor.availability != request.availability {
+        return Err(Error::InvalidLibraryPage(
+            "The page cursor belongs to different filters",
+        ));
+    }
+    if cursor.revision != revision {
+        return Err(Error::LibraryChanged);
+    }
+    let anchor = sqlx::query!(
+        "SELECT path, root_id, availability FROM library_entries WHERE id = ?",
+        cursor.entry_id
+    )
+    .fetch_optional(connection)
+    .await?
+    .ok_or(Error::InvalidLibraryPage(
+        "The page cursor entry does not exist",
+    ))?;
+    let root = request.root_id.as_deref();
+    let availability = request.availability.as_ref().map(availability_key);
+    if root.is_some_and(|root| root != anchor.root_id)
+        || availability.is_some_and(|availability| availability != anchor.availability)
+    {
+        return Err(Error::InvalidLibraryPage(
+            "The page cursor entry is outside the filters",
+        ));
+    }
+    Ok((anchor.path, cursor.entry_id))
+}
+
+async fn page_rows(
+    connection: &mut SqliteConnection,
+    request: &LibraryPageRequest,
+    path: &str,
+    id: &str,
+) -> Result<Vec<StoredEntry>> {
+    let limit = i64::from(request.page_size) + 1;
+    let root = request.root_id.as_deref();
+    let availability = request.availability.as_ref().map(availability_key);
+    Ok(match (root, availability) {
+        (None, None) => sqlx::query_as!(
+            StoredEntry,
+            "SELECT id, root_id, path, relative_path, file_name, extension, size_bytes, sha256, availability, first_seen_at, scanned_at FROM library_entries WHERE (path, id) > (?, ?) ORDER BY path, id LIMIT ?",
+            path,
+            id,
+            limit,
+        )
+        .fetch_all(connection)
+        .await?,
+        (Some(root), None) => sqlx::query_as!(
+            StoredEntry,
+            "SELECT id, root_id, path, relative_path, file_name, extension, size_bytes, sha256, availability, first_seen_at, scanned_at FROM library_entries WHERE root_id = ? AND (path, id) > (?, ?) ORDER BY path, id LIMIT ?",
+            root,
+            path,
+            id,
+            limit,
+        )
+        .fetch_all(connection)
+        .await?,
+        (None, Some(availability)) => sqlx::query_as!(
+            StoredEntry,
+            "SELECT id, root_id, path, relative_path, file_name, extension, size_bytes, sha256, availability, first_seen_at, scanned_at FROM library_entries WHERE availability = ? AND (path, id) > (?, ?) ORDER BY path, id LIMIT ?",
+            availability,
+            path,
+            id,
+            limit,
+        )
+        .fetch_all(connection)
+        .await?,
+        (Some(root), Some(availability)) => sqlx::query_as!(
+            StoredEntry,
+            "SELECT id, root_id, path, relative_path, file_name, extension, size_bytes, sha256, availability, first_seen_at, scanned_at FROM library_entries WHERE root_id = ? AND availability = ? AND (path, id) > (?, ?) ORDER BY path, id LIMIT ?",
+            root,
+            availability,
+            path,
+            id,
+            limit,
+        )
+        .fetch_all(connection)
+        .await?,
+    })
+}
+
+fn availability_key(availability: &Availability) -> &'static str {
+    match availability {
+        Availability::Present => "present",
+        Availability::Missing => "missing",
+    }
+}
+
+pub(crate) async fn snapshot_entries(
+    connection: &mut SqliteConnection,
+) -> Result<Vec<LibraryEntry>> {
+    sqlx::query_as!(
+        StoredEntry,
+        "SELECT id, root_id, path, relative_path, file_name, extension, size_bytes, sha256, availability, first_seen_at, scanned_at FROM library_entries ORDER BY path, root_id",
+    )
+    .fetch_all(connection)
+    .await?
+    .into_iter()
+    .map(TryInto::try_into)
+    .collect()
+}
+
+struct StoredEntry {
+    id: String,
+    root_id: String,
+    path: String,
+    relative_path: String,
+    file_name: String,
+    extension: Option<String>,
+    size_bytes: i64,
+    sha256: String,
+    availability: String,
+    first_seen_at: String,
+    scanned_at: String,
+}
+
+impl TryFrom<StoredEntry> for LibraryEntry {
+    type Error = Error;
+
+    fn try_from(row: StoredEntry) -> Result<Self> {
+        let size_bytes = u64::try_from(row.size_bytes)
+            .map_err(|_| Error::InvalidStoredValue("negative file size".into()))?;
+        let availability = match row.availability.as_str() {
+            "present" => Availability::Present,
+            "missing" => Availability::Missing,
+            other => return Err(Error::InvalidStoredValue(format!("availability {other}"))),
+        };
+        Ok(Self {
+            id: row.id,
+            root_id: row.root_id,
+            path: row.path,
+            relative_path: row.relative_path,
+            file_name: row.file_name,
+            extension: row.extension,
+            size_bytes,
+            sha256: row.sha256,
+            compatibility: Compatibility::NotChecked,
+            availability,
+            first_seen_at: row.first_seen_at,
+            scanned_at: row.scanned_at,
+        })
+    }
+}

@@ -74,6 +74,91 @@ fn cli_json_scans_and_reads_the_same_database_without_network() {
 }
 
 #[test]
+fn indexed_pages_keep_duplicate_paths_distinct_and_reject_stale_cursors() {
+    let temp = TempDir::new().unwrap();
+    let workspace = temp.path().join("workspace");
+    let root = temp.path().join("files");
+    let nested = root.join("nested");
+    fs::create_dir_all(&nested).unwrap();
+    fs::write(root.join("first.bin"), b"first").unwrap();
+    fs::write(nested.join("missing.bin"), b"fixture will be removed").unwrap();
+    fs::write(
+        nested.join("present.bin"),
+        b"same file under overlapping roots",
+    )
+    .unwrap();
+    let run = |args: &[&str], expected_exit: i32| {
+        let output = Command::new(env!("CARGO_BIN_EXE_raden"))
+            .arg("--data-dir")
+            .arg(&workspace)
+            .arg("--json")
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(expected_exit), "{output:?}");
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    let parent_scan = ["scan", root.to_str().unwrap()];
+    let child_scan = ["scan", nested.to_str().unwrap()];
+    run(&parent_scan, 0);
+    let child = run(&child_scan, 0);
+    let child_id = child["rootId"].as_str().unwrap();
+    fs::remove_file(nested.join("missing.bin")).unwrap();
+    run(&parent_scan, 0);
+    run(&child_scan, 0);
+
+    let first = run(&["library-page", "--page-size", "1"], 0);
+    let first_cursor = first["nextCursor"].as_str().unwrap();
+    let different_filter = run(
+        &["library-page", "--cursor", first_cursor, "--root", child_id],
+        1,
+    );
+    assert_eq!(different_filter["error"]["code"], "invalid_library_page");
+    let mut page = first.clone();
+    let mut actual = Vec::new();
+    loop {
+        let entries = page["entries"].as_array().unwrap();
+        assert_eq!(entries.len(), 1);
+        actual.push(entries[0].clone());
+        assert!(actual.len() <= 5, "cursor did not advance");
+        let Some(cursor) = page["nextCursor"].as_str() else {
+            break;
+        };
+        page = run(&["library-page", "--page-size", "1", "--cursor", cursor], 0);
+    }
+    let snapshot = run(&["library"], 0);
+    let mut expected = snapshot["entries"].as_array().unwrap().clone();
+    expected.sort_by(|a, b| {
+        (a["path"].as_str(), a["id"].as_str()).cmp(&(b["path"].as_str(), b["id"].as_str()))
+    });
+    assert_eq!(actual, expected);
+    assert_eq!(actual.len(), 5);
+
+    let all_missing = run(&["library-page", "--availability", "missing"], 0);
+    assert_eq!(all_missing["entries"].as_array().unwrap().len(), 2);
+    let child_missing = run(
+        &[
+            "library-page",
+            "--root",
+            child_id,
+            "--availability",
+            "missing",
+        ],
+        0,
+    );
+    let entries = child_missing["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0]["rootId"], child_id);
+    assert_eq!(entries[0]["fileName"], "missing.bin");
+
+    run(&child_scan, 0);
+    let stale = run(&["library-page", "--cursor", first_cursor], 1);
+    assert_eq!(stale["error"]["code"], "library_changed");
+    let invalid_size = run(&["library-page", "--page-size", "201"], 1);
+    assert_eq!(invalid_size["error"]["code"], "invalid_library_page");
+}
+
+#[test]
 fn concurrent_first_open_migrates_one_workspace() {
     let temp = TempDir::new().unwrap();
     let workspace = temp.path().join("new");

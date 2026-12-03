@@ -1,6 +1,7 @@
 use clap::{CommandFactory, Parser, Subcommand, ValueEnum, error::ErrorKind};
 use rabbitden_core::{
-    Availability, Channel, Error, LibraryLocation, ScanJob, ScanReport, capabilities,
+    Availability, Channel, Error, LibraryEntry, LibraryLocation, LibraryPageRequest, ScanJob,
+    ScanReport, capabilities,
 };
 use serde::Serialize;
 use std::{
@@ -45,6 +46,21 @@ impl From<ChannelArgument> for Channel {
     }
 }
 
+#[derive(Clone, Copy, ValueEnum)]
+enum AvailabilityArgument {
+    Present,
+    Missing,
+}
+
+impl From<AvailabilityArgument> for Availability {
+    fn from(value: AvailabilityArgument) -> Self {
+        match value {
+            AvailabilityArgument::Present => Self::Present,
+            AvailabilityArgument::Missing => Self::Missing,
+        }
+    }
+}
+
 #[derive(Subcommand)]
 enum Command {
     /// Read and fingerprint every regular file below a directory. Sources stay untouched.
@@ -59,6 +75,21 @@ enum Command {
     RetryScan { job_id: String },
     /// Show persisted inventory, including history for missing files.
     Library,
+    /// Read one indexed page of the inventory.
+    LibraryPage {
+        /// Number of files per page.
+        #[arg(long, default_value_t = 50)]
+        page_size: u16,
+        /// Continue from the previous page's cursor with the same filters.
+        #[arg(long)]
+        cursor: Option<String>,
+        /// Restrict the page to one logical library root.
+        #[arg(long)]
+        root: Option<String>,
+        /// Restrict the page to present or missing files.
+        #[arg(long, value_enum)]
+        availability: Option<AvailabilityArgument>,
+    },
     /// Report implemented capabilities and the local database location. Does not create a database.
     Doctor,
 }
@@ -194,6 +225,33 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             Ok(0)
         }
         Command::RetryScan { job_id } => scan_output(library.retry_scan(&job_id).await?, args.json),
+        Command::LibraryPage {
+            page_size,
+            cursor,
+            root,
+            availability,
+        } => {
+            let page = library
+                .library_page(LibraryPageRequest {
+                    root_id: root,
+                    availability: availability.map(Availability::from),
+                    page_size,
+                    cursor,
+                })
+                .await?;
+            if args.json {
+                emit_json(&page)?;
+            } else {
+                for entry in &page.entries {
+                    print_entry(entry);
+                }
+                println!("{} files on this page", page.entries.len());
+                if let Some(cursor) = &page.next_cursor {
+                    println!("Next page cursor: {cursor}");
+                }
+            }
+            Ok(0)
+        }
         Command::Library => {
             let snapshot = library.snapshot().await?;
             if args.json {
@@ -202,15 +260,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                 println!("Your library is empty. Run: raden scan <directory>");
             } else {
                 for entry in &snapshot.entries {
-                    let availability = if entry.availability == Availability::Present {
-                        "present"
-                    } else {
-                        "missing"
-                    };
-                    println!(
-                        "{availability}\t{} bytes\t{}\tRA: not checked",
-                        entry.size_bytes, entry.path
-                    );
+                    print_entry(entry);
                 }
                 println!(
                     "{} files across {} roots",
@@ -222,6 +272,17 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         }
         Command::Doctor => unreachable!("doctor returns before database initialization"),
     }
+}
+
+fn print_entry(entry: &LibraryEntry) {
+    let availability = match entry.availability {
+        Availability::Present => "present",
+        Availability::Missing => "missing",
+    };
+    println!(
+        "{availability}\t{} bytes\t{}\tRA: not checked",
+        entry.size_bytes, entry.path
+    );
 }
 
 fn print_job(job: &ScanJob) {
