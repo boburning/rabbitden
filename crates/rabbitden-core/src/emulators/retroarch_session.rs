@@ -99,6 +99,8 @@ pub(super) struct RuntimeObservation {
     pub(super) core_initialization_reported: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) windows_display_server_reported: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) linux_x11_display_server_reported: Option<bool>,
     pub(super) content_run_reported: bool,
     pub(super) log_truncated: bool,
 }
@@ -127,6 +129,10 @@ impl RetroArchSessionReceipt {
             && self
                 .observation
                 .windows_display_server_reported
+                .unwrap_or(true)
+            && self
+                .observation
+                .linux_x11_display_server_reported
                 .unwrap_or(true)
             && !self.observation.log_truncated
     }

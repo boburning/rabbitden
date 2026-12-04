@@ -811,6 +811,7 @@ export type RuntimeObservation_Deserialize = {
 	differentContentLoadReported: boolean,
 	coreInitializationReported: boolean,
 	windowsDisplayServerReported?: boolean | null,
+	linuxX11DisplayServerReported?: boolean | null,
 	contentRunReported: boolean,
 	logTruncated: boolean,
 };
@@ -821,6 +822,7 @@ export type RuntimeObservation_Serialize = {
 	differentContentLoadReported: boolean,
 	coreInitializationReported: boolean,
 	windowsDisplayServerReported?: boolean,
+	linuxX11DisplayServerReported?: boolean,
 	contentRunReported: boolean,
 	logTruncated: boolean,
 };

@@ -28,6 +28,8 @@ mod transfer;
 pub use backup::inspect_workspace_backup;
 pub use channel::{Channel, ChannelDirectories, LibraryLocation};
 pub use diagnostics::{DiagnosticPreview, DiagnosticSelection};
+#[cfg(target_os = "linux")]
+pub use emulators::retroarch::play_linux_game_boy;
 #[cfg(any(target_os = "linux", windows))]
 pub use emulators::retroarch::{
     RetroArchProbe, RetroArchProbeSystem, run_retroarch_probe, run_retroarch_session,
