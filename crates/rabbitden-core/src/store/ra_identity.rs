@@ -39,9 +39,9 @@ use rabbitden_rcheevos::{
     hash_game_boy_advance, hash_game_boy_color, hash_game_gear, hash_ines, hash_intellivision,
     hash_interton_vc4000, hash_lynx, hash_master_system, hash_mega_drive, hash_mega_duck,
     hash_msx_binary_cassette, hash_msx_cartridge, hash_neo_geo_cartridge, hash_neo_geo_pocket,
-    hash_nintendo_ds, hash_nintendo64, hash_odyssey2, hash_pc_engine, hash_pokemon_mini,
-    hash_sega32x, hash_sg1000, hash_snes, hash_supervision, hash_uzebox, hash_vectrex,
-    hash_virtual_boy, hash_wasm4, hash_wonderswan, msx_cassette_signature,
+    hash_nintendo_ds, hash_nintendo64, hash_odyssey2, hash_pc_engine, hash_pc88_disk,
+    hash_pokemon_mini, hash_sega32x, hash_sg1000, hash_snes, hash_supervision, hash_uzebox,
+    hash_vectrex, hash_virtual_boy, hash_wasm4, hash_wonderswan, msx_cassette_signature,
     neo_geo_pocket_cartridge_extension, nintendo64_cartridge_extension,
     wonderswan_cartridge_extension,
 };
@@ -75,6 +75,7 @@ const AMSTRAD_CPC_SYSTEM_ID: u32 = 37;
 const COLECOVISION_SYSTEM_ID: u32 = 44;
 const INTELLIVISION_SYSTEM_ID: u32 = 45;
 const VECTREX_SYSTEM_ID: u32 = 46;
+const PC8800_SYSTEM_ID: u32 = 47;
 const ATARI7800_SYSTEM_ID: u32 = 51;
 const WONDERSWAN_SYSTEM_ID: u32 = 53;
 const CHANNEL_F_SYSTEM_ID: u32 = 57;
@@ -119,6 +120,7 @@ pub(super) enum CartridgeSystem {
     NintendoDs,
     NintendoDsi,
     Odyssey2,
+    Pc8800,
     PcEngine,
     PokemonMini,
     Sega32x,
@@ -163,6 +165,7 @@ impl CartridgeSystem {
             COLECOVISION_SYSTEM_ID => Some(Self::ColecoVision),
             INTELLIVISION_SYSTEM_ID => Some(Self::Intellivision),
             VECTREX_SYSTEM_ID => Some(Self::Vectrex),
+            PC8800_SYSTEM_ID => Some(Self::Pc8800),
             WONDERSWAN_SYSTEM_ID => Some(Self::WonderSwan),
             CHANNEL_F_SYSTEM_ID => Some(Self::ChannelF),
             SUPERVISION_SYSTEM_ID => Some(Self::Supervision),
@@ -264,6 +267,7 @@ impl CartridgeSystem {
             Self::NintendoDs => &["nds"],
             Self::NintendoDsi => &["nds", "dsi", "ids"],
             Self::Odyssey2 => &["bin"],
+            Self::Pc8800 => &["d88"],
             Self::PcEngine => &["pce"],
             Self::PokemonMini => &["min"],
             Self::Sega32x => &["32x", "bin"],
@@ -315,6 +319,7 @@ impl CartridgeSystem {
                 )
             }
             Self::Odyssey2 => hash_odyssey2(bytes),
+            Self::Pc8800 => hash_pc88_disk(bytes),
             Self::PcEngine => hash_pc_engine(bytes),
             Self::PokemonMini => hash_pokemon_mini(bytes),
             Self::Sega32x => hash_sega32x(bytes),
