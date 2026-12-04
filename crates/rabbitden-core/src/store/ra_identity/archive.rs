@@ -423,6 +423,14 @@ mod tests {
         image
     }
 
+    fn mega_drive() -> Vec<u8> {
+        let mut image = vec![0; 0x20000];
+        image[0x100..0x110].copy_from_slice(b"SEGA MEGA DRIVE ");
+        image[0x1a4..0x1a8].copy_from_slice(&0x1ffff_u32.to_be_bytes());
+        image[0x1ffff] = 0x37;
+        image
+    }
+
     #[tokio::test]
     async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy() {
         let temp = tempfile::tempdir().unwrap();
@@ -445,6 +453,12 @@ mod tests {
         let mut snes = vec![0x5a; 512];
         snes.extend(snes_lorom());
         let cases = [
+            (
+                1,
+                "nested/fixture.GEN",
+                mega_drive(),
+                "7f51582123b3a7766b99d24193d7f5c1",
+            ),
             (
                 3,
                 "nested/fixture.SMC",
@@ -520,6 +534,39 @@ mod tests {
             let changed = library.probe_ra_hash(&entry.id, *system).await.unwrap();
             assert!(matches!(changed.result, RaHashStatus::CopyChanged));
         }
+    }
+
+    #[test]
+    fn mega_drive_requires_a_linear_cartridge_and_one_archive_candidate() {
+        let mut image = mega_drive();
+        let cartridge = CartridgeSystem::MegaDrive;
+        let raw_hash = hash_image(cartridge, &image);
+        assert_eq!(raw_hash.as_deref(), Ok("7f51582123b3a7766b99d24193d7f5c1"));
+        assert_eq!(
+            hash_image(cartridge, &zip(&[("fixture.BIN", &image)])),
+            raw_hash
+        );
+        let ambiguous = [
+            ("fixture.md", image.as_slice()),
+            ("second.gen", image.as_slice()),
+        ];
+        for archive in [zip(&ambiguous), seven_zip(&ambiguous)] {
+            assert_eq!(
+                hash_image(cartridge, &archive),
+                Err(CartridgeHashError::UnsupportedFormat)
+            );
+        }
+        assert_eq!(
+            hash_image(cartridge, &image[..image.len() - 2]),
+            Err(CartridgeHashError::UnsupportedFormat)
+        );
+        image[0x100..0x110].copy_from_slice(b"SEGA GENESIS    ");
+        assert!(hash_image(cartridge, &image).is_ok());
+        image[0x100..0x110].copy_from_slice(b"SEGA 32X        ");
+        assert_eq!(
+            hash_image(cartridge, &image),
+            Err(CartridgeHashError::UnsupportedFormat)
+        );
     }
 
     #[test]

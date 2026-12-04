@@ -19,13 +19,14 @@ use super::ra_catalog::{self, RaListingMatch};
 use crate::{Error, Library, Result, jobs, scanner::read_verified_copy};
 use rabbitden_rcheevos::{
     CartridgeHashError, MAX_GAME_BOY_ADVANCE_BYTES, MAX_GAME_BOY_BYTES, MAX_INES_BYTES,
-    MAX_SNES_BYTES, VERSION, hash_game_boy, hash_game_boy_advance, hash_game_boy_color, hash_ines,
-    hash_snes,
+    MAX_MEGA_DRIVE_BYTES, MAX_SNES_BYTES, VERSION, hash_game_boy, hash_game_boy_advance,
+    hash_game_boy_color, hash_ines, hash_mega_drive, hash_snes,
 };
 use serde::Serialize;
 use sqlx::SqliteConnection;
 use std::path::Path;
 
+const MEGA_DRIVE_SYSTEM_ID: u32 = 1;
 const SNES_SYSTEM_ID: u32 = 3;
 const GAME_BOY_SYSTEM_ID: u32 = 4;
 const GAME_BOY_ADVANCE_SYSTEM_ID: u32 = 5;
@@ -38,6 +39,7 @@ pub(super) enum CartridgeSystem {
     GameBoy,
     GameBoyAdvance,
     GameBoyColor,
+    MegaDrive,
     Nes,
     Snes,
 }
@@ -45,6 +47,7 @@ pub(super) enum CartridgeSystem {
 impl CartridgeSystem {
     pub(super) fn for_system(id: u32) -> Option<Self> {
         match id {
+            MEGA_DRIVE_SYSTEM_ID => Some(Self::MegaDrive),
             SNES_SYSTEM_ID => Some(Self::Snes),
             GAME_BOY_SYSTEM_ID => Some(Self::GameBoy),
             GAME_BOY_ADVANCE_SYSTEM_ID => Some(Self::GameBoyAdvance),
@@ -58,6 +61,7 @@ impl CartridgeSystem {
         match self {
             Self::GameBoy | Self::GameBoyColor => MAX_GAME_BOY_BYTES,
             Self::GameBoyAdvance => MAX_GAME_BOY_ADVANCE_BYTES,
+            Self::MegaDrive => MAX_MEGA_DRIVE_BYTES,
             Self::Nes => MAX_INES_BYTES,
             Self::Snes => MAX_SNES_BYTES,
         }
@@ -72,6 +76,7 @@ impl CartridgeSystem {
             Self::GameBoy => &["gb"],
             Self::GameBoyAdvance => &["gba"],
             Self::GameBoyColor => &["gbc"],
+            Self::MegaDrive => &["md", "gen", "bin"],
             Self::Nes => &["nes"],
             Self::Snes => &["sfc", "smc"],
         }
@@ -82,6 +87,7 @@ impl CartridgeSystem {
             Self::GameBoy => hash_game_boy(bytes),
             Self::GameBoyAdvance => hash_game_boy_advance(bytes),
             Self::GameBoyColor => hash_game_boy_color(bytes),
+            Self::MegaDrive => hash_mega_drive(bytes),
             Self::Nes => hash_ines(bytes),
             Self::Snes => hash_snes(bytes),
         }
