@@ -24,6 +24,7 @@ pub(crate) struct RapatchesClient {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum RaPatchTransferFailure {
     Unavailable,

@@ -22,7 +22,7 @@ pub use batch::{
     verify_ra_preparation_batch, verify_ra_preparation_batch_from,
 };
 #[cfg(feature = "ra-web-api")]
-pub use preparation::RaPreparedPatchCatalog;
+pub use preparation::{RaCatalogPatchReview, RaCatalogPatchReviewResult, RaPreparedPatchCatalog};
 pub use preparation::{
     RaNesPatchResult, RaNesPatchReview, RaPreparation, RaPreparedCopy, RaPreparedPatch,
 };

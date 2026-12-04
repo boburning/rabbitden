@@ -374,9 +374,13 @@ Choose the program from the complete portable `RetroArch.7z` extraction and the 
 
 Select **Save setup** to check the selected files and remember the two paths under the current channel's Windows LocalAppData namespace. A failed check leaves the saved selection in place. Emulators opens the saved paths and checks their current bytes. The choices stay outside roaming configuration, the library, and library backups.
 
-#### Play a cartridge in a temporary RetroArch window
+#### Prepare a separate cartridge
+
+In Windows x64 Library, open the details for a scanned `.gb` or `.nes` file. To use a catalog patch, expand **Prepare a listed patch**, enter the game page ID from the imported Supported Game Hashes listing, and select **Find listed patch**. When one route is available, the review names its saved source and target hash. **Download patch and save copy** opens the native picker for a new filename. The core checks the source fingerprint, saved listing and patch reference again. It verifies the BPS source and result and writes a separate cartridge with the listed RetroAchievements hash. If the route or file changed, repeat the review. If several target hashes are available, use the RADen catalog patch command above. **Verified copy saved** shows the output and its verified hash. Scan the destination folder to add the new copy to Library.
 
 In Windows x64 Library, expand **Prepare a patched NES copy** in a scanned file's details. Enter the game page ID from its imported Supported Game Hashes listing and choose a local BPS patch. **Review patch** checks the selected source, applies the patch in private storage and verifies the expected output against the listing. The review shows the listing, the output RetroAchievements hash and the output SHA-256. **Save prepared copy** opens the system picker for a new `.nes` destination. The core checks the review again before writing. A changed source, patch or listing requires a new review. An occupied destination stays intact. Scan the output's folder to see the new copy in Library.
+
+#### Play a cartridge in a temporary RetroArch window
 
 In the Windows x64 desktop app, save the setup under **Emulators**. Open a NES/Famicom file's details in Library and check it against the public listings saved on your device. When the check finds one matching listing, select **Play temporarily** to discard save changes. Select **Keep a new cartridge save** and then **Play and keep a save** to keep a new battery save. Both actions start fresh with RetroAchievements tracking off. The app checks the copy and stages the current emulator files before opening RetroArch. Close the window normally to return. **Session details** shows the latest result and any saved snapshot ID.
 

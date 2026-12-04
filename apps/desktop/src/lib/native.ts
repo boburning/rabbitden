@@ -16,6 +16,7 @@ import {
   commands,
   events,
   type CommandError,
+  type RaCatalogPatchReview,
   type RaNesPatchReview,
   type RestoreDestination,
   type RetroArchFiles,
@@ -225,6 +226,20 @@ export const nesPatchPreparation = {
     });
     if (!destination) return null;
     return unwrapCommand(await commands.saveReviewedNesPatch(review, patch, destination));
+  },
+};
+
+export const catalogPatchPreparation = {
+  review: async (copyId: string, sourceSha256: string, systemId: number, pageGameId: number) =>
+    unwrapCommand(await commands.reviewCatalogPatch(copyId, sourceSha256, systemId, pageGameId)),
+  save: async (review: RaCatalogPatchReview, extensions: string[]) => {
+    const destination = await save({
+      title: 'Save prepared cartridge',
+      defaultPath: `prepared.${extensions[0]}`,
+      filters: [{ name: 'Cartridge copy', extensions }],
+    });
+    if (!destination) return null;
+    return unwrapCommand(await commands.saveReviewedCatalogPatch(review, destination));
   },
 };
 

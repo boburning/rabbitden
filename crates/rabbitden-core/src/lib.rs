@@ -86,8 +86,8 @@ pub use store::{
 pub use store::{LastRetroArchPlay, RetroArchPlayTarget};
 #[cfg(feature = "ra-web-api")]
 pub use store::{
-    RaBatchCatalogPatch, RaPatchArchiveReceipt, RaPatchDownload, RaPatchTransferFailure,
-    RaPreparedPatchCatalog,
+    RaBatchCatalogPatch, RaCatalogPatchReview, RaCatalogPatchReviewResult, RaPatchArchiveReceipt,
+    RaPatchDownload, RaPatchListing, RaPatchTransferFailure, RaPreparedPatchCatalog,
 };
 pub use store::{
     RaPreparationBatchItemVerification, RaPreparationBatchResume, RaPreparationBatchVerification,

@@ -20,6 +20,7 @@ import { emptyLibrary } from './library-state';
 import {
   androidInventory,
   cancelScan,
+  catalogPatchPreparation,
   chooseFolder,
   getCapabilities,
   getLibraryOverview,
@@ -57,6 +58,7 @@ export interface ApplicationClient {
   readonly retroArchSetup: typeof retroArchSetup | null;
   readonly ppssppPlay: typeof ppssppPlay | null;
   readonly nesPatchPreparation: typeof nesPatchPreparation | null;
+  readonly catalogPatchPreparation: typeof catalogPatchPreparation | null;
   readonly portable: typeof portableFolders | null;
   readonly androidInventory: typeof androidInventory | null;
   readLibraryOverview(): Promise<LibraryOverview>;
@@ -86,6 +88,7 @@ const nativeClient: ApplicationClient = {
   retroArchSetup,
   ppssppPlay,
   nesPatchPreparation,
+  catalogPatchPreparation,
   androidInventory,
   readLibraryOverview: getLibraryOverview,
   readLibraryPage: getLibraryPage,
@@ -135,6 +138,7 @@ export function createFixtureClient(
     retroArchSetup: null,
     ppssppPlay: null,
     nesPatchPreparation: null,
+    catalogPatchPreparation: null,
     androidInventory: null,
     ...fixtureLibraryReads(snapshot, issues),
     readCapabilities: async () => ({ ...previewCapabilities }),

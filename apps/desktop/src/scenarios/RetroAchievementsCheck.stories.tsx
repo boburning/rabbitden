@@ -1337,3 +1337,103 @@ export const ReviewThenSaveANesPatch: Story = {
     await expect(savePreparedCopy).toHaveBeenLastCalledWith(patchReview, patchPath);
   },
 };
+
+type CatalogPatch = NonNullable<ApplicationClient['catalogPatchPreparation']>;
+const catalogReview = {
+  copyId,
+  systemId: 7,
+  pageGameId: compatible.listing.pageGameId,
+  sourceSha256: observation.fileSha256,
+  targetRaHash: 'e'.repeat(32),
+  listingCaptureSha256: 'a'.repeat(64),
+  patchCaptureSha256: 'b'.repeat(64),
+  downloadUrl: 'https://raw.githubusercontent.com/RetroAchievements/RAPatches/main/NES/Example.zip',
+};
+
+const findCatalogPatch = fn<CatalogPatch['review']>(async () => ({
+  state: 'ready',
+  review: catalogReview,
+  listing: compatible.listing,
+  patchListing: 'supported_game_files',
+  patchSource: {
+    gameId: catalogReview.pageGameId,
+    captureSha256: catalogReview.patchCaptureSha256,
+    sourceUrl: `https://retroachievements.org/API/API_GetGameHashes.php?i=${catalogReview.pageGameId}`,
+    capturedAt: compatible.listing.capturedAt,
+    sourceKind: 'offline_capture',
+  },
+  outputExtensions: ['nes'],
+}));
+
+const publishCatalogCopy = fn<CatalogPatch['save']>(async () => ({
+  state: 'prepared',
+  copy: {
+    copyId,
+    systemId: catalogReview.systemId,
+    sourceSha256: catalogReview.sourceSha256,
+    output: preparedCopyPath,
+    outputSha256: 'c'.repeat(64),
+    outputBytes: 16400,
+    directorySyncError: null,
+    raHash: catalogReview.targetRaHash,
+    engineVersion: 'fixture',
+    readerVersion: 'fixture',
+    validatorVersion: 'fixture',
+    listing: compatible.listing,
+  },
+}));
+
+export const ReviewAndSaveAListedPatch: Story = {
+  args: {
+    client: {
+      ...progressClient,
+      readCapabilities: async () => ({
+        ...(await progressClient.readCapabilities()),
+        patching: true,
+      }),
+      catalogPatchPreparation: { review: findCatalogPatch, save: publishCatalogCopy },
+    },
+  },
+  beforeEach: () => {
+    resetProgressScenario();
+    findCatalogPatch.mockClear();
+    publishCatalogCopy.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Orbit Runner.nes' }),
+    );
+    await userEvent.click(
+      await canvas.findByText('Prepare a listed patch', { selector: 'summary' }),
+    );
+    const page = await canvas.findByRole('spinbutton', { name: 'RetroAchievements game page ID' });
+    await userEvent.type(page, String(catalogReview.pageGameId));
+    const find = canvas.getByRole('button', { name: 'Find listed patch' });
+    const save = () => canvas.getByRole('button', { name: 'Download patch and save copy' });
+    await userEvent.click(find);
+    const heading = await canvas.findByRole('heading', { name: 'Review listed patch' });
+    await expect(heading).toHaveFocus();
+    await expect(await canvas.findByText(/^Supported Game Files ·/)).toBeVisible();
+    await expect(findCatalogPatch).toHaveBeenCalledWith(
+      copyId,
+      catalogReview.sourceSha256,
+      7,
+      catalogReview.pageGameId,
+    );
+    await expect(publishCatalogCopy).not.toHaveBeenCalled();
+
+    publishCatalogCopy.mockResolvedValueOnce({ state: 'patch_reference_changed' });
+    await userEvent.click(save());
+    await expect(
+      await canvas.findByText('The saved patch listing changed. Review the patch again.'),
+    ).toBeVisible();
+    await expect(save()).toHaveAttribute('aria-disabled', 'true');
+    await expect(save()).toHaveFocus();
+
+    await userEvent.click(find);
+    await expect(heading).toHaveFocus();
+    await userEvent.click(save());
+    await expect(await canvas.findByRole('heading', { name: 'Verified copy saved' })).toHaveFocus();
+    await expect(publishCatalogCopy).toHaveBeenLastCalledWith(catalogReview, ['nes']);
+  },
+};

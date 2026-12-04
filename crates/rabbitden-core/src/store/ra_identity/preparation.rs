@@ -18,12 +18,16 @@ use std::{
 mod bps;
 mod ips;
 mod patch;
+#[cfg(feature = "ra-web-api")]
+mod reviewed_catalog_patch;
 mod reviewed_nes_patch;
 
 pub(super) fn valid_ips_source_sha256(digest: &str) -> bool {
     digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
+#[cfg(feature = "ra-web-api")]
+pub use reviewed_catalog_patch::{RaCatalogPatchReview, RaCatalogPatchReviewResult};
 pub use reviewed_nes_patch::{RaNesPatchResult, RaNesPatchReview};
 
 #[cfg(feature = "ra-web-api")]
@@ -40,6 +44,7 @@ use {
 };
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(
     tag = "state",
     rename_all = "snake_case",
@@ -91,6 +96,7 @@ pub enum RaPreparation {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RaPreparedCopy {
     pub copy_id: String,
@@ -98,6 +104,8 @@ pub struct RaPreparedCopy {
     pub source_sha256: String,
     pub output: PathBuf,
     pub output_sha256: String,
+    // Preparation read limits keep the byte count within JavaScript's exact integer range.
+    #[cfg_attr(feature = "bindings", specta(type = f64))]
     pub output_bytes: usize,
     pub directory_sync_error: Option<String>,
     pub ra_hash: String,
@@ -110,6 +118,7 @@ pub struct RaPreparedCopy {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RaPreparedPatch {
     pub format: &'static str,
@@ -126,6 +135,7 @@ pub struct RaPreparedPatch {
 
 #[cfg(feature = "ra-web-api")]
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RaPreparedPatchCatalog {
     pub source: RaSupportedFileSource,
@@ -189,6 +199,14 @@ impl ListingSelection {
             .as_ref()
             .is_none_or(|expected| *expected == listing.capture_sha256)
     }
+}
+
+#[cfg(feature = "ra-web-api")]
+struct CatalogPreparation<'a> {
+    copy_id: &'a str,
+    source_sha256: Option<&'a str>,
+    cartridge: CartridgeSystem,
+    listing: ListingSelection,
 }
 
 impl Library {
@@ -317,6 +335,37 @@ impl Library {
                 }
             },
         };
+        self.prepare_resolved_catalog_patch(
+            CatalogPreparation {
+                copy_id,
+                source_sha256: None,
+                cartridge,
+                listing: ListingSelection::current(system_id, page_game_id),
+            },
+            reference,
+            output,
+            fetch,
+        )
+        .await
+    }
+
+    #[cfg(feature = "ra-web-api")]
+    async fn prepare_resolved_catalog_patch<F>(
+        &self,
+        selection: CatalogPreparation<'_>,
+        reference: CatalogPatchReference,
+        output: &Path,
+        fetch: impl FnOnce(String) -> F,
+    ) -> Result<RaPreparation>
+    where
+        F: Future<Output = std::result::Result<Zeroizing<Vec<u8>>, RaPatchTransferFailure>>,
+    {
+        let CatalogPreparation {
+            copy_id,
+            source_sha256,
+            cartridge,
+            listing,
+        } = selection;
         let mut read = self.pool.acquire().await?;
         let Some(source) = probe_source(&mut read, copy_id)
             .await?
@@ -324,14 +373,17 @@ impl Library {
         else {
             return Ok(rejected(RaHashStatus::CopyUnavailable));
         };
+        if source_sha256.is_some_and(|expected| expected != source.sha256) {
+            return Ok(rejected(RaHashStatus::CopyChanged));
+        }
         if selected_listing(
             &mut read,
-            system_id,
-            page_game_id,
+            listing.system_id,
+            listing.page_game_id,
             &reference.target_ra_hash,
         )
         .await?
-        .is_none()
+        .is_none_or(|matched| !listing.accepts(&matched))
         {
             return Ok(RaPreparation::ListingUnverified {
                 ra_hash: reference.target_ra_hash,
@@ -391,7 +443,7 @@ impl Library {
             library
                 .publish_prepared_image(
                     copy_id,
-                    ListingSelection::current(system_id, page_game_id),
+                    listing,
                     output,
                     source,
                     patched.map_bytes(PreparedBytes::Buffered),
@@ -824,6 +876,20 @@ mod tests {
         });
         fs::write(&listing_path, serde_json::to_vec(&listing).unwrap()).unwrap();
         let public_capture = library.import_ra_capture(&listing_path).await.unwrap();
+        let source_sha256 = library.snapshot().await.unwrap().entries[0].sha256.clone();
+        let RaCatalogPatchReviewResult::Ready {
+            review,
+            patch_listing: crate::RaPatchListing::SupportedGameHashes,
+            ..
+        } = library
+            .review_catalog_patch(&copy_id, &source_sha256, 7, 99)
+            .await
+            .unwrap()
+        else {
+            panic!("Expected a review from the public listing");
+        };
+        assert_eq!(review.target_ra_hash, target_hash);
+        assert_eq!(review.patch_capture_sha256, public_capture.capture_sha256);
 
         let archive_for = |target: &[u8]| {
             let mut writer = zip::ZipWriter::new_stream(Vec::new());
@@ -890,6 +956,14 @@ mod tests {
             RaPreparation::PatchReferenceChanged
         ));
         assert!(!stale_output.exists());
+        assert!(matches!(
+            library
+                .prepare_reviewed_catalog_patch(*review, &stale_output)
+                .await
+                .unwrap(),
+            RaPreparation::PatchReferenceChanged
+        ));
+        assert!(!stale_output.exists());
 
         let capture_path = work.path().join("files.json");
         let download_path = "/RetroAchievements/RAPatches/main/NES/fixture.zip";
@@ -907,6 +981,14 @@ mod tests {
             .import_ra_supported_files(&capture_path)
             .await
             .unwrap();
+        assert!(matches!(
+            library.review_catalog_patch(&copy_id, &source_sha256, 7, 99).await.unwrap(),
+            RaCatalogPatchReviewResult::Ready {
+                patch_listing: crate::RaPatchListing::SupportedGameFiles,
+                patch_source,
+                ..
+            } if patch_source.source_kind == crate::RaCatalogSourceKind::OfflineCapture
+        ));
         let output = work.path().join("patched.nes");
         assert!(matches!(
             library
@@ -1080,6 +1162,13 @@ mod tests {
             .unwrap();
         let mut expected_targets = vec![target_hash.clone(), another_hash];
         expected_targets.sort();
+        assert!(matches!(
+            library
+                .review_catalog_patch(&copy_id, &source_sha256, 7, 99)
+                .await
+                .unwrap(),
+            RaCatalogPatchReviewResult::PatchSelectionRequired
+        ));
         assert!(matches!(
             library.prepare_catalog_patch_with(&copy_id, 7, 99, &changed_output, None, |_| async {
                 panic!("An ambiguous patch started a request")

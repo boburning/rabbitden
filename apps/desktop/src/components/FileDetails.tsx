@@ -1,4 +1,5 @@
 import type { LibraryEntry } from '@rabbitden/contracts';
+import { useQuery } from '@tanstack/react-query';
 import { File, Info, X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 
@@ -6,6 +7,8 @@ import { Button } from '@/components/ui/button';
 
 import { useApplication } from '../lib/application-context';
 import { formatBytes, formatDate } from '../lib/format';
+import { capabilitiesQueryOptions } from '../lib/library-queries';
+import { CatalogPatchPreparation } from './CatalogPatchPreparation';
 import { CopyText } from './CopyText';
 import { PpssppPlay } from './PpssppPlay';
 import { RetroAchievementsCheck } from './RetroAchievementsCheck';
@@ -21,6 +24,10 @@ export function FileDetails({
 }) {
   const { client, data } = useApplication();
   const ppsspp = data.ppssppHomebrewPlay ? client.ppssppPlay : null;
+  const capabilities = useQuery(capabilitiesQueryOptions(client));
+  const extension = entry.extension?.toLowerCase();
+  const cartridgeSystem = extension === 'gb' ? 4 : extension === 'nes' ? 7 : undefined;
+  const catalogPatch = capabilities.data?.patching ? client.catalogPatchPreparation : null;
   const panel = useRef<HTMLElement>(null);
   useEffect(() => {
     if (window.matchMedia('(max-width: 990px)').matches) {
@@ -46,7 +53,7 @@ export function FileDetails({
         {entry.availability === 'missing' ? 'Missing from folder' : 'Present at last scan'}
       </p>
       {sample && <p className="sample-note">Synthetic sample · no file on your device</p>}
-      {ppsspp && entry.availability === 'present' && entry.extension?.toLowerCase() === 'pbp' && (
+      {ppsspp && entry.availability === 'present' && extension === 'pbp' && (
         <PpssppPlay
           key={`${entry.id}:${entry.sha256}`}
           clientId={client.id}
@@ -74,6 +81,16 @@ export function FileDetails({
             <p className="status-text">Compatibility not checked</p>
             <p>Open the desktop app to check local files.</p>
           </>
+        )}
+        {catalogPatch && cartridgeSystem !== undefined && entry.availability === 'present' && (
+          <CatalogPatchPreparation
+            key={`${entry.id}:${entry.sha256}`}
+            clientId={client.id}
+            copyId={entry.id}
+            sourceSha256={entry.sha256}
+            systemId={cartridgeSystem}
+            service={catalogPatch}
+          />
         )}
       </section>
       <section className="detail-section">
