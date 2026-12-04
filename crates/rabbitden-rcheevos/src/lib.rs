@@ -449,7 +449,16 @@ pub fn hash_msx_binary_cassette(image: &[u8]) -> Result<String, CartridgeHashErr
     let end = u16::from_le_bytes([*end_lo, *end_hi]);
     let run = u16::from_le_bytes([*run_lo, *run_hi]);
     let expected_size = usize::from(end.checked_sub(start).ok_or(MalformedImage)?) + 1;
-    if program.len() != expected_size || !(start..=end).contains(&run) {
+    let (_, trailing) = program
+        .split_at_checked(expected_size)
+        .ok_or(MalformedImage)?;
+    if !(start..=end).contains(&run) {
+        return Err(MalformedImage);
+    }
+    if trailing.starts_with(MSX_CAS_MARKER) {
+        return Err(UnsupportedFormat);
+    }
+    if !trailing.is_empty() {
         return Err(MalformedImage);
     }
     if binary

@@ -128,6 +128,84 @@ fn msx_binary_cassette_wrappers_preserve_bytes_and_detect_mixed_media() {
     );
 }
 
+#[tokio::test]
+async fn msx_reader_change_requires_rechecking_old_mixed_archive_observations_and_receipts() {
+    use crate::{RaIdentityState, RaPreparedVerificationState, verify_prepared_copy};
+    use rabbitden_rcheevos::{VALIDATOR_REVISION, VERSION};
+    use sha2::{Digest, Sha256};
+
+    let temp = tempfile::tempdir().unwrap();
+    let games = temp.path().join("games");
+    fs::create_dir(&games).unwrap();
+    let mut cartridge = b"AB\x10\x40".to_vec();
+    cartridge.resize(16, 0);
+    cartridge.push(0xc9);
+    let rom_hash = CartridgeSystem::Msx.hash(&cartridge).unwrap();
+    // The previous MSX selector only considered cartridge extensions.
+    fs::write(
+        games.join("mixed.zip"),
+        zip(&[("game.rom", &cartridge), ("game.cas", b"another candidate")]),
+    )
+    .unwrap();
+    let library = Library::open(temp.path().join("workspace/library.sqlite3"))
+        .await
+        .unwrap();
+    library.scan(&games).await.unwrap();
+    let copy = library.snapshot().await.unwrap().entries.remove(0);
+    sqlx::query(
+        "INSERT INTO ra_copy_hash_observations (copy_id, system_id, file_sha256, ra_hash, engine_version, reader_version, validator_version, observed_at)
+         VALUES (?, 29, ?, ?, ?, ?, ?, '2026-12-03T00:00:00Z')",
+    )
+    .bind(&copy.id)
+    .bind(&copy.sha256)
+    .bind(&rom_hash)
+    .bind(VERSION)
+    .bind(READER_REVISION)
+    .bind(VALIDATOR_REVISION)
+    .execute(&library.pool)
+    .await
+    .unwrap();
+
+    let identity = library.ra_identity(&copy.id, 29).await.unwrap();
+    assert!(matches!(identity.state, RaIdentityState::ReaderChanged));
+    assert_eq!(identity.observation.unwrap().ra_hash, rom_hash);
+    let recheck = library.identify_ra_copy(&copy.id, 29).await.unwrap();
+    assert!(matches!(
+        recheck.probe.result,
+        RaHashStatus::ArchiveRejected {
+            reason: ArchiveReadError::AmbiguousMembers
+        }
+    ));
+    assert!(recheck.identity.is_none());
+
+    let candidate = temp.path().join("prepared.rom");
+    fs::write(&candidate, &cartridge).unwrap();
+    let receipt = temp.path().join("prepared.json");
+    fs::write(
+        &receipt,
+        serde_json::to_vec(&serde_json::json!({
+            "state": "prepared",
+            "copy": {
+                "copyId": copy.id,
+                "systemId": 29,
+                "outputSha256": hex::encode(Sha256::digest(&cartridge)),
+                "outputBytes": cartridge.len(),
+                "raHash": rom_hash,
+                "engineVersion": VERSION,
+                "readerVersion": READER_REVISION,
+                "validatorVersion": VALIDATOR_REVISION
+            }
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let verification = verify_prepared_copy(&receipt, &candidate).await.unwrap();
+    assert!(matches!(
+        verification.state,
+        RaPreparedVerificationState::ReaderChanged
+    ));
+}
+
 const ARDUBOY_HEX: &[u8] = b":040000000C9400005C\r\n:00000001FF";
 const ARDUBOY_MANIFEST: &[u8] =
     br#"{"binaries":[{"filename":"game.hex","flashdata":"fx.bin","flashsave":"save.bin"}]}"#;

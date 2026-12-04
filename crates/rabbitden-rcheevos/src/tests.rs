@@ -53,6 +53,17 @@ fn msx_binary_cassette_validates_one_complete_program_and_hashes_every_byte() {
         Err(CartridgeHashError::MalformedImage)
     );
 
+    let two_programs = [image.as_slice(), image.as_slice()].concat();
+    assert_eq!(
+        hash_msx_binary_cassette(&two_programs),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
+    let trailing_bytes = [image.as_slice(), b"extra"].concat();
+    assert_eq!(
+        hash_msx_binary_cassette(&trailing_bytes),
+        Err(CartridgeHashError::MalformedImage)
+    );
+
     let mut invalid_run = image.clone();
     invalid_run[36] = 3;
     assert_eq!(
