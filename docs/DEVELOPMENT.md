@@ -548,6 +548,8 @@ Each linked set needs one included resource and a type for the same game. RADen 
 
 `raden ra-game-sets <game-id>` reads the saved catalog offline and shows whether it came from an offline capture or the Web API. RADen displays the upstream `core` value as Base and labels the `will_be_*` values as planned. A runtime observation is required to establish which sets loaded. [RetroAchievements set types](https://github.com/RetroAchievements/RAWeb/blob/1c22ea314ee40118a357593f36bc2b5b765d65eb/app/Platform/Enums/AchievementSetType.php)
 
+In Library, **Achievement sets** shows the saved set names, types and published counts for a game matched in the saved index. You can read this catalog without choosing a progress profile. Select **Refresh sets** to use the device's RetroAchievements Web API key. If the refresh fails, the saved catalog stays visible with its capture date and source. These counts describe published achievements. The emulator session establishes which sets it loaded.
+
 ### Remember achievement subset choices
 
 Use `raden ra-subset-default <account-ulid> include` to include Bonus sets by default for a saved profile in this workspace. Use `exclude` to leave them out, or `clear` to remove the default. Run the command without the last argument to read the saved default.

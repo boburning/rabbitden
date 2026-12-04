@@ -166,6 +166,23 @@ export type RaGameOwnership = {
 	ownership: RaOwnerState,
 };
 
+export type RaGameSet = {
+	setId: number,
+	kind: RaSetKind,
+	title: string | null,
+	publishedAchievements: number,
+	updatedAt: string | null,
+};
+
+export type RaGameSets = {
+	gameId: number,
+	sourceUrl: string,
+	capturedAt: string,
+	captureSha256: string,
+	sourceKind: RaCatalogSourceKind,
+	sets: RaGameSet[],
+};
+
 /**  An on-demand identification observation for a selected library copy. */
 export type RaHashProbe = {
 	copyId: string,
@@ -221,6 +238,8 @@ export type RaSelectedGameProgress = {
 	displayName: string,
 	progress: RaAccountGameProgress | null,
 };
+
+export type RaSetKind = "base" | "bonus" | "challenge" | "specialty" | "exclusive" | "planned_bonus" | "planned_challenge" | "planned_specialty";
 
 export type ScanActivity = {
 	latest: ScanJob | null,

@@ -34,6 +34,7 @@ import {
   retroAchievements,
   retroAchievementsCredentials,
   retroAchievementsProfiles,
+  retroAchievementsSets,
   retroArchSetup,
   retryScan,
   scanLibrary,
@@ -51,6 +52,7 @@ export interface ApplicationClient {
   readonly retroAchievements: typeof retroAchievements | null;
   readonly retroAchievementsCredentials: typeof retroAchievementsCredentials | null;
   readonly retroAchievementsProfiles: typeof retroAchievementsProfiles | null;
+  readonly retroAchievementsSets: typeof retroAchievementsSets | null;
   readonly retroArchSetup: typeof retroArchSetup | null;
   readonly nesPatchPreparation: typeof nesPatchPreparation | null;
   readonly portable: typeof portableFolders | null;
@@ -78,6 +80,7 @@ const nativeClient: ApplicationClient = {
   retroAchievements,
   retroAchievementsCredentials,
   retroAchievementsProfiles,
+  retroAchievementsSets,
   retroArchSetup,
   nesPatchPreparation,
   androidInventory,
@@ -124,6 +127,7 @@ export function createFixtureClient(
     retroAchievements: null,
     retroAchievementsCredentials: null,
     retroAchievementsProfiles: null,
+    retroAchievementsSets: null,
     retroArchSetup: null,
     nesPatchPreparation: null,
     androidInventory: null,

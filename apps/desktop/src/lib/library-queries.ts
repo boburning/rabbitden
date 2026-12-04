@@ -227,6 +227,7 @@ export const capabilitiesQueryOptions = (client: ApplicationClient) =>
     retry: false,
   });
 
+export type RetroAchievementsSetsClient = NonNullable<ApplicationClient['retroAchievementsSets']>;
 export type RetroArchSetupClient = NonNullable<ApplicationClient['retroArchSetup']>;
 export type NesPatchPreparationClient = NonNullable<ApplicationClient['nesPatchPreparation']>;
 
