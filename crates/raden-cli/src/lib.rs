@@ -403,6 +403,15 @@ enum Command {
         #[arg(long, requires = "keep_checkpoint", value_name = "SNAPSHOT_ID")]
         use_checkpoint: Option<String>,
     },
+    /// Play a verified Game Boy cartridge in a temporary Linux X11 window without achievements.
+    #[cfg(target_os = "linux")]
+    PlayRetroarchGameBoy {
+        #[command(flatten)]
+        selection: RetroArchArguments,
+        /// Download and apply a catalog BPS archive. Give the target RA hash if several targets match.
+        #[arg(long, value_name = "TARGET_MD5")]
+        catalog_patch: Option<Option<String>>,
+    },
     /// Show the last verified RetroArch play for a copy's saved fingerprint.
     LastRetroarchPlay {
         /// ID of the library copy whose play record to read.
@@ -1541,6 +1550,29 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                 },
                 session,
                 None,
+                args.json,
+            )
+            .await
+        }
+        #[cfg(target_os = "linux")]
+        Command::PlayRetroarchGameBoy {
+            selection,
+            catalog_patch,
+        } => {
+            use rabbitden_core::{RetroArchProbe, RetroArchProbePatch, RetroArchProbeSystem};
+            retroarch::run(
+                &library,
+                channel.unwrap_or(Channel::Stable),
+                selection.selection(),
+                rabbitden_core::RetroArchSession::TemporaryPlay,
+                Some(RetroArchProbe {
+                    system: RetroArchProbeSystem::GameBoy,
+                    patch: catalog_patch
+                        .as_ref()
+                        .map(|target| RetroArchProbePatch::Catalog {
+                            target_ra_hash: target.as_deref(),
+                        }),
+                }),
                 args.json,
             )
             .await

@@ -35,9 +35,16 @@ pub(super) async fn run(
             }
         }
     }
-    let result = match probe {
-        Some(probe) => run_retroarch_probe(library, channel, selection, probe, cancelled).await,
-        None => run_retroarch_session(library, channel, selection, session, cancelled).await,
+    let result = match (session, probe) {
+        #[cfg(target_os = "linux")]
+        (RetroArchSession::TemporaryPlay, Some(probe)) => {
+            rabbitden_core::play_linux_game_boy(library, channel, selection, probe.patch, cancelled)
+                .await
+        }
+        (_, Some(probe)) => {
+            run_retroarch_probe(library, channel, selection, probe, cancelled).await
+        }
+        (_, None) => run_retroarch_session(library, channel, selection, session, cancelled).await,
     }?;
     if json {
         super::emit_json(&result)?;

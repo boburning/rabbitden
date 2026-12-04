@@ -22,6 +22,8 @@ use tokio::{
     io::AsyncRead,
     process::{Child, Command},
 };
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(windows)]
 mod windows;
 #[cfg(all(windows, target_arch = "x86_64"))]
@@ -114,11 +116,37 @@ impl RetroArchSession {
     fn settings(self) -> &'static str {
         match self {
             Self::HeadlessProbe => HEADLESS_SETTINGS,
-            Self::TemporaryPlay | Self::RecordLocalSave | Self::RecordCheckpoint => {
-                WINDOWED_SETTINGS
-            }
+            #[cfg(target_os = "linux")]
+            Self::TemporaryPlay => linux::WINDOWED_SETTINGS,
+            #[cfg(windows)]
+            Self::TemporaryPlay => WINDOWED_SETTINGS,
+            Self::RecordLocalSave | Self::RecordCheckpoint => WINDOWED_SETTINGS,
         }
     }
+}
+
+/// Run a listed Game Boy cartridge in a local X11 window with saving and tracking disabled.
+#[cfg(target_os = "linux")]
+pub async fn play_linux_game_boy(
+    library: &Library,
+    channel: Channel,
+    selection: RetroArchSelection<'_>,
+    patch: Option<RetroArchProbePatch<'_>>,
+    cancelled: impl Future<Output = ()>,
+) -> Result<RetroArchSessionResult> {
+    run_retroarch_session_tracked(
+        library,
+        channel,
+        selection,
+        RetroArchSession::TemporaryPlay,
+        cancelled,
+        None,
+        Some(RetroArchProbe {
+            system: RetroArchProbeSystem::GameBoy,
+            patch,
+        }),
+    )
+    .await
 }
 
 pub async fn run_retroarch_session(
@@ -171,10 +199,14 @@ pub(super) async fn run_retroarch_session_tracked(
             "Recording a RetroArch save or checkpoint requires Windows x64",
         ));
     }
-    #[cfg(not(windows))]
-    if !matches!(session, RetroArchSession::HeadlessProbe) {
+    #[cfg(target_os = "linux")]
+    if matches!(session, RetroArchSession::TemporaryPlay)
+        && !probe
+            .as_ref()
+            .is_some_and(|probe| matches!(probe.system, RetroArchProbeSystem::GameBoy))
+    {
         return Err(Error::InvalidEmulatorInstallation(
-            "Temporary RetroArch play is available on Windows x64",
+            "Choose the Linux Game Boy launch with Gambatte for temporary play",
         ));
     }
     let RetroArchSelection {
@@ -208,6 +240,10 @@ pub(super) async fn run_retroarch_session_tracked(
     check_core_name(core, expected_core)?;
     let executable = canonical_file(executable)?;
     let core = canonical_file(core)?;
+    #[cfg(target_os = "linux")]
+    let display = matches!(session, RetroArchSession::TemporaryPlay)
+        .then(linux::Display::read)
+        .transpose()?;
     tokio::pin!(cancelled);
     let workspace = temporary_session(channel)?;
     let directory =
@@ -310,9 +346,15 @@ pub(super) async fn run_retroarch_session_tracked(
     .map_err(|error| file_error(&config, error))?;
 
     #[cfg(target_os = "linux")]
-    let (mut child, stderr) =
-        start_linux_session(&directory, &executable, &core, session, cartridge_name)
-            .map_err(|error| file_error(Path::new(&executable), error))?;
+    let (mut child, stderr) = start_linux_session(
+        &directory,
+        &executable,
+        &core,
+        session,
+        cartridge_name,
+        display.as_ref(),
+    )
+    .map_err(|error| file_error(Path::new(&executable), error))?;
     #[cfg(all(windows, target_arch = "x86_64"))]
     let mut save_context = None;
     #[cfg(windows)]
@@ -550,6 +592,7 @@ fn start_linux_session(
     core: &str,
     session: RetroArchSession,
     cartridge_name: &'static str,
+    display: Option<&linux::Display>,
 ) -> io::Result<(Child, impl AsyncRead + Unpin)> {
     let mut command = Command::new(executable);
     command
@@ -572,6 +615,12 @@ fn start_linux_session(
     ] {
         command.env(key, directory);
     }
+    if let Some(display) = display {
+        // Giving D-Bus an explicit unavailable address prevents X11 from
+        // starting a separate session bus that can outlive the emulator.
+        command.env("DBUS_SESSION_BUS_ADDRESS", "disabled:");
+        display.configure(&mut command);
+    }
     let mut child = command.spawn()?;
     let stderr = child
         .stderr
@@ -588,17 +637,15 @@ fn observe(
 ) -> RuntimeObservation {
     let expected_content = format!("\"{cartridge_name}\".");
     let log_truncated = !log_complete || log.len() > MAX_LOG_BYTES;
-    let windows_display_server_reported = match session {
-        RetroArchSession::HeadlessProbe => None,
-        _ => Some(false),
-    };
+    let windowed = !matches!(session, RetroArchSession::HeadlessProbe);
     let log = String::from_utf8_lossy(&log[..log.len().min(MAX_LOG_BYTES)]);
     let mut observation = RuntimeObservation {
         retroarch_version: None,
         content_load_reported: false,
         different_content_load_reported: false,
         core_initialization_reported: false,
-        windows_display_server_reported,
+        windows_display_server_reported: (cfg!(windows) && windowed).then_some(false),
+        linux_x11_display_server_reported: (cfg!(target_os = "linux") && windowed).then_some(false),
         content_run_reported: false,
         log_truncated,
     };
@@ -626,6 +673,14 @@ fn observe(
             observation.core_initialization_reported = observation.content_load_reported;
         } else if line == r#"[INFO] [Video] Found display server: "win32"."# {
             if let Some(display) = &mut observation.windows_display_server_reported {
+                *display = observation.core_initialization_reported;
+            }
+        } else if matches!(
+            line,
+            r#"[INFO] [Video]: Found display server: "x11"."#
+                | r#"[INFO] [Video] Found display server: "x11"."#
+        ) {
+            if let Some(display) = &mut observation.linux_x11_display_server_reported {
                 *display = observation.core_initialization_reported;
             }
         } else if line.starts_with("[INFO] [Core]: Content ran for a total of: ")
@@ -706,6 +761,38 @@ fn file_error(path: &Path, source: io::Error) -> Error {
 #[cfg(test)]
 mod tests {
     use super::{GAME_BOY_CARTRIDGE, NES_CARTRIDGE, RetroArchSession, observe};
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_window_requires_x11_after_exact_cartridge_initialization() {
+        let content = "[INFO] [Content]: Loading content file: \"cartridge.gb\".\n";
+        let core = "[INFO] [Core]: Geometry: 160x144, Aspect: 1.111.\n";
+        let x11 = "[INFO] [Video]: Found display server: \"x11\".\n";
+        let run = "[INFO] [Core]: Content ran for a total of: 00 hours, 00 minutes, 01 seconds.\n";
+        let observe_window = |log: String| {
+            observe(
+                log.as_bytes(),
+                true,
+                RetroArchSession::TemporaryPlay,
+                GAME_BOY_CARTRIDGE,
+            )
+        };
+        let observed = observe_window(format!("{content}{core}{x11}{run}"));
+        assert!(observed.content_load_reported && observed.content_run_reported);
+        assert_eq!(observed.linux_x11_display_server_reported, Some(true));
+        assert_eq!(observed.windows_display_server_reported, None);
+
+        for log in [
+            format!("{content}{core}{run}"),
+            format!("{x11}{content}{core}{run}"),
+            format!("{content}{core}{x11}{run}").replace("cartridge.gb", "other.gb"),
+        ] {
+            assert_eq!(
+                observe_window(log).linux_x11_display_server_reported,
+                Some(false)
+            );
+        }
+    }
 
     #[cfg(target_os = "linux")]
     #[tokio::test]
