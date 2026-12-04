@@ -3,7 +3,7 @@ use crate::{Error, Library, Result, scanner::read_verified_prefix};
 use serde::Serialize;
 use std::path::Path;
 
-const HEADER_BYTES: usize = 124;
+pub(super) const HEADER_BYTES: usize = 124;
 const COMPRESSED_MAP_HEADER_BYTES: u64 = 16;
 const UNCOMPRESSED_MAP_ENTRY_BYTES: u64 = 4;
 const METADATA_HEADER_BYTES: u64 = 16;
@@ -15,6 +15,22 @@ pub struct DiscChdReview {
     pub sha256: String,
     pub stored_bytes: u64,
     pub header: DiscChdHeader,
+}
+
+impl DiscChdReview {
+    pub(super) fn from_verified_bytes(
+        copy_id: String,
+        sha256: String,
+        stored_bytes: u64,
+        bytes: &[u8],
+    ) -> Result<Self> {
+        Ok(Self {
+            copy_id,
+            sha256,
+            stored_bytes,
+            header: inspect_header(bytes, stored_bytes)?,
+        })
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -59,13 +75,7 @@ impl Library {
         if probe_source(&mut read, copy_id).await?.as_ref() != Some(&source) {
             return Err(changed());
         }
-        let header = inspect_header(&bytes, stored_bytes)?;
-        Ok(DiscChdReview {
-            copy_id: copy_id.to_owned(),
-            sha256: source.sha256,
-            stored_bytes,
-            header,
-        })
+        DiscChdReview::from_verified_bytes(copy_id.to_owned(), source.sha256, stored_bytes, &bytes)
     }
 }
 

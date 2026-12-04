@@ -177,17 +177,7 @@ pub(crate) fn verify_copy_fingerprint(
     expected_bytes: u64,
     expected_sha256: &str,
 ) -> Result<bool> {
-    Ok(observe_copy(
-        root,
-        relative,
-        expected_bytes,
-        |file| match fingerprint_reader(file, Some(expected_bytes), || Ok(())) {
-            Ok(fingerprint) => Ok(Some(fingerprint.sha256 == expected_sha256)),
-            Err(FingerprintError::LengthChanged { .. }) => Ok(None),
-            Err(FingerprintError::Io(error) | FingerprintError::Cancelled(error)) => Err(error),
-        },
-    )?
-    .unwrap_or(false))
+    Ok(read_verified_prefix::<0>(root, relative, expected_bytes, expected_sha256)?.is_some())
 }
 
 /// Keep only the prefix while fingerprinting the entire open registered file.
@@ -197,7 +187,7 @@ pub(crate) fn read_verified_prefix<const N: usize>(
     expected_bytes: u64,
     expected_sha256: &str,
 ) -> Result<Option<Vec<u8>>> {
-    observe_copy(root, relative, expected_bytes, |file| {
+    let observed = observe_copy(root, relative, expected_bytes, |file| {
         let mut prefix = vec![0; expected_bytes.min(N as u64) as usize];
         match file.read_exact(&mut prefix) {
             Ok(()) => {}
@@ -207,11 +197,15 @@ pub(crate) fn read_verified_prefix<const N: usize>(
         match fingerprint_reader(prefix.as_slice().chain(file), Some(expected_bytes), || {
             Ok(())
         }) {
-            Ok(fingerprint) => Ok((fingerprint.sha256 == expected_sha256).then_some(prefix)),
+            // Recheck the open file and its path after a complete read, even if its hash differs.
+            Ok(fingerprint) => Ok(Some(
+                (fingerprint.sha256 == expected_sha256).then_some(prefix),
+            )),
             Err(FingerprintError::LengthChanged { .. }) => Ok(None),
             Err(FingerprintError::Io(error) | FingerprintError::Cancelled(error)) => Err(error),
         }
-    })
+    })?;
+    Ok(observed.flatten())
 }
 
 fn observe_copy<T>(
