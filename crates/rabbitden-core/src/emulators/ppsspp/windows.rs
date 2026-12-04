@@ -43,7 +43,7 @@ pub async fn play_ppsspp_homebrew(
         let (archive, build) = verified_portable(&bundle)?;
         let cache = channel.hold_local_cache()?;
         let cache_path = cache.path.clone();
-        let mut workspace = SessionWorkspace::new(cache, WorkspaceKind::Ppsspp)
+        let mut workspace = SessionWorkspace::new(cache, WorkspaceKind::Ppsspp(channel))
             .map_err(|error| file_error(&cache_path, error))?;
         prepare(&mut workspace, archive, &build, &content, &bytes)?;
         Ok::<_, crate::Error>((workspace, build, content))

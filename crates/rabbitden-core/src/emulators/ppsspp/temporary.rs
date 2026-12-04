@@ -9,7 +9,7 @@ use serde::Serialize;
 use std::{path::Path, process::ExitStatus};
 
 pub(super) const MAX_LOG_BYTES: usize = 128 * 1024;
-pub(super) const SETTINGS: &str = "[General]\nEnableLogging = True\nCheckForNewVersion = False\nLoadPlugins = False\n[Achievements]\nAchievementsEnable = False\nAchievementsEnableRAIntegration = False\n[Network]\nEnableWlan = False\n";
+pub(super) const SETTINGS: &str = "[General]\nEnable Logging = True\nCheckForNewVersion = False\nLoadPlugins = False\n[Achievements]\nAchievementsEnable = False\nAchievementsEnableRAIntegration = False\n[Network]\nEnableWlan = False\n";
 
 #[derive(Serialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
