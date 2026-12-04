@@ -359,6 +359,34 @@ fn pokemon_mini_hashes_the_original_image_without_requiring_an_optional_marker()
 }
 
 #[test]
+fn supervision_hashes_the_whole_rom_when_reset_points_to_a_cartridge_bank() {
+    for (banks, expected) in [
+        (2, "0ca8c368de6944cda58d415fb6b702b9"),
+        (32, "d122009fd45aa4cd672a5c2a66cec48a"),
+    ] {
+        let size = banks * SUPERVISION_ROM_BANK_BYTES;
+        let mut image = vec![0; size];
+        image[..2].copy_from_slice(&[0xea, 0x37]);
+        image[size - 4..size - 2].copy_from_slice(&0x8000_u16.to_le_bytes());
+        assert_eq!(hash_supervision(&image).as_deref(), Ok(expected));
+        assert_eq!(
+            hash_supervision(&image[1..]),
+            Err(CartridgeHashError::UnsupportedFormat)
+        );
+        image[size - 3] = 0x7f;
+        assert_eq!(
+            hash_supervision(&image),
+            Err(CartridgeHashError::MalformedImage)
+        );
+    }
+    let unknown_size = vec![0; 9 * SUPERVISION_ROM_BANK_BYTES];
+    assert_eq!(
+        hash_supervision(&unknown_size),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
+}
+
+#[test]
 fn master_system_requires_a_console_header_and_hashes_copier_bytes() {
     for (size, offset, expected) in [
         (0x2000, 0x1ff0, "7388be95e44f72dc3732f7c532af6fa4"),
