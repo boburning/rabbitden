@@ -1,14 +1,14 @@
-import type { RaSetKind } from '@rabbitden/contracts';
+import type { LibraryOverview, RaSetKind } from '@rabbitden/contracts';
 import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { useId } from 'react';
+import { useId, useRef } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { IndeterminateProgress } from '@/components/ui/indeterminate-progress';
 
 import { ApplicationError, errorMessage } from '../lib/errors';
 import { formatDate } from '../lib/format';
-import type { RetroAchievementsSetsClient } from '../lib/library-queries';
+import { applicationKeys, type RetroAchievementsSetsClient } from '../lib/library-queries';
 
 const setNames = {
   base: 'Base',
@@ -24,17 +24,20 @@ const setNames = {
 export function RetroAchievementsSets({
   clientId,
   gameId,
+  revision,
   service,
   canRefresh,
 }: {
   clientId: string;
   gameId: number;
+  revision: string;
   service: RetroAchievementsSetsClient;
   canRefresh: boolean;
 }) {
   const heading = useId();
+  const headingElement = useRef<HTMLHeadingElement>(null);
   const cache = useQueryClient();
-  const queryKey = ['retro-achievement-sets', clientId, gameId] as const;
+  const queryKey = [...applicationKeys.raChecks(clientId), 'game-sets', gameId, revision] as const;
   const mutationKey = [...queryKey, 'refresh'] as const;
   const sets = useQuery({
     queryKey,
@@ -47,9 +50,16 @@ export function RetroAchievementsSets({
     mutationFn: () => service.refresh(gameId),
     networkMode: 'always',
     retry: false,
-    onSuccess: async () => {
+    onSuccess: async (snapshot) => {
       await cache.cancelQueries({ queryKey, exact: true });
-      await cache.invalidateQueries({ queryKey, exact: true });
+      const latestOverview = cache.getQueryData<LibraryOverview>(
+        applicationKeys.overview(clientId),
+      );
+      // A refresh that began before workspace replacement cannot reseed the retired view.
+      if (latestOverview?.revision === revision) {
+        cache.setQueryData(queryKey, snapshot);
+        await cache.invalidateQueries({ queryKey, exact: true });
+      }
     },
   });
   const attempts = useMutationState({
@@ -67,7 +77,9 @@ export function RetroAchievementsSets({
   return (
     <section className="ra-achievement-sets" aria-labelledby={heading}>
       <div className="ra-progress-heading">
-        <h5 id={heading}>Achievement sets</h5>
+        <h5 id={heading} ref={headingElement} tabIndex={-1}>
+          Achievement sets
+        </h5>
         {canRefresh && (
           <Button
             type="button"
@@ -107,7 +119,24 @@ export function RetroAchievementsSets({
         )}
       </div>
       {sets.isError && (
-        <Button type="button" size="sm" variant="link" onClick={() => void sets.refetch()}>
+        <Button
+          type="button"
+          size="sm"
+          variant="link"
+          disabled={sets.isFetching || refreshing}
+          focusableWhenDisabled
+          onClick={(event) => {
+            const retry = event.currentTarget;
+            void sets.refetch().then((result) => {
+              if (
+                result.isSuccess &&
+                (document.activeElement === retry || document.activeElement === document.body)
+              ) {
+                headingElement.current?.focus();
+              }
+            });
+          }}
+        >
           Reload saved sets
         </Button>
       )}
@@ -116,7 +145,7 @@ export function RetroAchievementsSets({
           Manage Web API key
         </Link>
       )}
-      {snapshot === null && <p>No saved achievement sets for this game.</p>}
+      {sets.isSuccess && snapshot === null && <p>No saved achievement sets for this game.</p>}
       {snapshot && (
         <>
           {snapshot.sets.length === 0 ? (

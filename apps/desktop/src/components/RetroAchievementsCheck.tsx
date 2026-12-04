@@ -105,7 +105,7 @@ function probeStatus(result: RaHashStatus) {
 }
 
 export function RetroAchievementsCheck(request: RetroAchievementsRequest) {
-  const { client } = useApplication();
+  const { client, data: library } = useApplication();
   const capabilities = useQuery(capabilitiesQueryOptions(client));
   const checkButton = useRef<HTMLButtonElement>(null);
   const { saved, check, checking } = useRetroAchievementsCheck(request);
@@ -218,6 +218,7 @@ export function RetroAchievementsCheck(request: RetroAchievementsRequest) {
           clientId={request.clientId}
           service={client.retroAchievementsSets}
           gameId={game.gameId}
+          revision={library.overview.revision}
           canRefresh={capabilities.data?.raWebApiCredentials === true}
         />
       )}
