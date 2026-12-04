@@ -1,0 +1,86 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT play.copy_id, play.session_id, play.source_sha256,\n                    play.page_game_id, play.ra_hash, play.started_at\n             FROM last_retroarch_play AS play\n             JOIN library_entries AS entry\n               ON entry.id = play.copy_id AND entry.sha256 = play.source_sha256\n             WHERE play.copy_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "copy_id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "last_retroarch_play",
+            "name": "copy_id"
+          }
+        }
+      },
+      {
+        "name": "session_id",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "last_retroarch_play",
+            "name": "session_id"
+          }
+        }
+      },
+      {
+        "name": "source_sha256",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "last_retroarch_play",
+            "name": "source_sha256"
+          }
+        }
+      },
+      {
+        "name": "page_game_id",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "last_retroarch_play",
+            "name": "page_game_id"
+          }
+        }
+      },
+      {
+        "name": "ra_hash",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "last_retroarch_play",
+            "name": "ra_hash"
+          }
+        }
+      },
+      {
+        "name": "started_at",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "last_retroarch_play",
+            "name": "started_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "e6a516bedf6ac393c3a4128ac9a0a45f13d5e49111eda16c9576168e2fe8453b"
+}

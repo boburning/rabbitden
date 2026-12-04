@@ -24,6 +24,7 @@ use tokio::sync::broadcast;
 
 mod android_inventory;
 mod disc_playlists;
+mod last_retroarch_play;
 mod launch_mode;
 mod psp_homebrew;
 mod ra_account_game_progress;
@@ -44,6 +45,7 @@ pub use disc_playlists::{
     DiscCueFile, DiscCueReview, DiscGdiReview, DiscGdiTrack, DiscMemberVerification,
     DiscPlaylistMember, DiscPlaylistReview, DiscPlaylistTrackReview, DiscReference,
 };
+pub use last_retroarch_play::LastRetroArchPlay;
 pub use launch_mode::{LaunchModePreference, PlayMode};
 pub use psp_homebrew::PspHomebrewInspection;
 pub use ra_account_game_progress::{

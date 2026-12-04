@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE retroarch_play_order SET last_order = last_order + 1\n             WHERE singleton = 1 RETURNING last_order",
+  "describe": {
+    "columns": [
+      {
+        "name": "last_order",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "retroarch_play_order",
+            "name": "last_order"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "90d57e4687649c3198e0e54613413af5702058e64a9922086c5e0905e8011ef8"
+}
