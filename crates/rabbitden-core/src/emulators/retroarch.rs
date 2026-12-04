@@ -316,7 +316,7 @@ pub(super) async fn run_retroarch_session_tracked(
             let scope = crate::RetroArchPlayScope {
                 copy_id: copy.copy_id.clone(),
                 source_sha256: copy.source_sha256.clone(),
-                page_game_id: copy.page_game_id,
+                page_game_id: copy.listing.page_game_id,
             };
             Some(
                 library
