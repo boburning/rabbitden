@@ -42,7 +42,6 @@ pub use restore::{
     preview_workspace_restore, replace_workspace, restore_workspace_backup,
     undo_workspace_replacement,
 };
-pub use store::PspHomebrewInspection;
 pub use store::{
     AndroidPreparedCartridge, AndroidRaPreparation, ArchiveReadError, ArchiveReadLimits,
     ArchiveResource, DesktopWatchRoot, DiscMemberVerification, DiscPlaylistMember,
@@ -59,6 +58,7 @@ pub use store::{
     RaSupportedFiles, SaveComparison, SaveRestore, SaveSnapshot, SaveSnapshotPage,
     verify_prepared_copy, verify_prepared_copy_with_limits,
 };
+pub use store::{DiscCueFile, DiscCueReview, PspHomebrewInspection};
 #[cfg(feature = "ra-web-api")]
 pub use store::{
     RaPatchArchiveReceipt, RaPatchDownload, RaPatchTransferFailure, RaPreparedPatchCatalog,
