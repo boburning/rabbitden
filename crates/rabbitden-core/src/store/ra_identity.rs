@@ -28,11 +28,11 @@ use crate::{Error, Library, Result, jobs, scanner::read_verified_copy};
 use rabbitden_rcheevos::{
     CartridgeHashError, VALIDATOR_REVISION, VERSION, hash_atari2600, hash_atari7800,
     hash_channel_f, hash_colecovision, hash_game_boy, hash_game_boy_advance, hash_game_boy_color,
-    hash_game_gear, hash_ines, hash_lynx, hash_master_system, hash_mega_drive, hash_mega_duck,
-    hash_neo_geo_pocket, hash_nintendo64, hash_odyssey2, hash_pc_engine, hash_pokemon_mini,
-    hash_sega32x, hash_sg1000, hash_snes, hash_supervision, hash_vectrex, hash_virtual_boy,
-    hash_wonderswan, neo_geo_pocket_cartridge_extension, nintendo64_cartridge_extension,
-    wonderswan_cartridge_extension,
+    hash_game_gear, hash_ines, hash_intellivision, hash_lynx, hash_master_system, hash_mega_drive,
+    hash_mega_duck, hash_neo_geo_pocket, hash_nintendo64, hash_odyssey2, hash_pc_engine,
+    hash_pokemon_mini, hash_sega32x, hash_sg1000, hash_snes, hash_supervision, hash_vectrex,
+    hash_virtual_boy, hash_wonderswan, neo_geo_pocket_cartridge_extension,
+    nintendo64_cartridge_extension, wonderswan_cartridge_extension,
 };
 use serde::Serialize;
 use sqlx::SqliteConnection;
@@ -57,6 +57,7 @@ const ATARI2600_SYSTEM_ID: u32 = 25;
 const VIRTUAL_BOY_SYSTEM_ID: u32 = 28;
 const SG1000_SYSTEM_ID: u32 = 33;
 const COLECOVISION_SYSTEM_ID: u32 = 44;
+const INTELLIVISION_SYSTEM_ID: u32 = 45;
 const VECTREX_SYSTEM_ID: u32 = 46;
 const ATARI7800_SYSTEM_ID: u32 = 51;
 const WONDERSWAN_SYSTEM_ID: u32 = 53;
@@ -75,6 +76,7 @@ pub(super) enum CartridgeSystem {
     GameBoyAdvance,
     GameBoyColor,
     GameGear,
+    Intellivision,
     MasterSystem,
     MegaDrive,
     MegaDuck,
@@ -116,6 +118,7 @@ impl CartridgeSystem {
             VIRTUAL_BOY_SYSTEM_ID => Some(Self::VirtualBoy),
             SG1000_SYSTEM_ID => Some(Self::Sg1000),
             COLECOVISION_SYSTEM_ID => Some(Self::ColecoVision),
+            INTELLIVISION_SYSTEM_ID => Some(Self::Intellivision),
             VECTREX_SYSTEM_ID => Some(Self::Vectrex),
             WONDERSWAN_SYSTEM_ID => Some(Self::WonderSwan),
             CHANNEL_F_SYSTEM_ID => Some(Self::ChannelF),
@@ -174,6 +177,7 @@ impl CartridgeSystem {
             Self::GameBoyAdvance => &["gba"],
             Self::GameBoyColor => &["gbc", "gb"],
             Self::GameGear => &["gg"],
+            Self::Intellivision => &["rom"],
             Self::MasterSystem => &["sms"],
             Self::MegaDrive => &["md", "gen", "bin"],
             Self::MegaDuck => &["duck", "bin"],
@@ -204,6 +208,7 @@ impl CartridgeSystem {
             Self::GameBoyAdvance => hash_game_boy_advance(bytes),
             Self::GameBoyColor => hash_game_boy_color(bytes),
             Self::GameGear => hash_game_gear(bytes),
+            Self::Intellivision => hash_intellivision(bytes),
             Self::MasterSystem => hash_master_system(bytes),
             Self::MegaDrive => hash_mega_drive(bytes),
             Self::MegaDuck => hash_mega_duck(bytes),

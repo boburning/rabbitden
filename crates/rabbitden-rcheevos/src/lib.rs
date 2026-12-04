@@ -32,6 +32,7 @@ const COLECOVISION_HEADER_BYTES: usize = 0x24;
 const COLECOVISION_ROM_START: usize = 0x8000;
 const MAX_MEGA_DUCK_CARTRIDGE_BYTES: usize = 128 * 1024;
 const MAX_CHANNEL_F_LINEAR_BYTES: usize = 0x1_0000 - 0x0800;
+const MAX_INTELLIVISION_ROM_BYTES: usize = 64 * 1024 * 1024;
 const SUPERVISION_ROM_BANK_BYTES: usize = 16 * 1024;
 const POKEMON_MINI_HEADER_END: usize = 0x21d0;
 const MAX_POKEMON_MINI_BYTES: usize = 2 * 1024 * 1024;
@@ -75,6 +76,7 @@ unsafe extern "C" {
     fn rabbitden_hash_mega_duck(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_odyssey2(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_channel_f(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
+    fn rabbitden_hash_intellivision(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_supervision(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_pokemon_mini(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_colecovision(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
@@ -535,6 +537,44 @@ pub fn hash_channel_f(image: &[u8]) -> Result<String, CartridgeHashError> {
         return Err(CartridgeHashError::MalformedImage);
     }
     hash_cartridge(image, rabbitden_hash_channel_f)
+}
+
+/// Hash a self-contained Intellivision ROM container, retaining its mapping data.
+pub fn hash_intellivision(image: &[u8]) -> Result<String, CartridgeHashError> {
+    if image.len() > MAX_INTELLIVISION_ROM_BYTES {
+        return Err(CartridgeHashError::UnsupportedFormat);
+    }
+    let [
+        0xa8 | 0x41 | 0x61,
+        segment_count,
+        complement,
+        remaining @ ..,
+    ] = image
+    else {
+        return Err(CartridgeHashError::UnsupportedFormat);
+    };
+    if *segment_count == 0 || *segment_count != !*complement {
+        return Err(CartridgeHashError::MalformedImage);
+    }
+    let mut remaining = remaining;
+    for _ in 0..*segment_count {
+        let [first, last, segment @ ..] = remaining else {
+            return Err(CartridgeHashError::MalformedImage);
+        };
+        let pages = last
+            .checked_sub(*first)
+            .map(|span| usize::from(span) + 1)
+            .ok_or(CartridgeHashError::MalformedImage)?;
+        // Each page contains 256 16-bit words. A two-byte CRC follows the data.
+        remaining = segment
+            .get(pages * 512 + 2..)
+            .ok_or(CartridgeHashError::MalformedImage)?;
+    }
+    // The 48-byte enable table and its CRC precede any trailing tags.
+    if remaining.len() < 50 {
+        return Err(CartridgeHashError::MalformedImage);
+    }
+    hash_cartridge(image, rabbitden_hash_intellivision)
 }
 
 /// Hash a conventional linear Master System cartridge, including any copier prefix.
