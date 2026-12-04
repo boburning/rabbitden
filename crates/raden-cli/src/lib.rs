@@ -332,7 +332,7 @@ enum Command {
     },
     /// Prepare selected cartridges and report the result of each item.
     PrepareRaBatch {
-        /// JSON file containing the selected copy IDs, listings, outputs and optional local patches.
+        /// JSON file with copy IDs, listings, outputs and optional local or catalog BPS patches.
         request: PathBuf,
     },
     /// Compare a selected cartridge with the bytes and RA hash in a saved preparation receipt.
