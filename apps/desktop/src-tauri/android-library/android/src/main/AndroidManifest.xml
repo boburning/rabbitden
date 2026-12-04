@@ -2,7 +2,6 @@
     <application>
         <activity
             android:name="io.github.boburning.rabbitden.androidlibrary.FolderPickerActivity"
-            android:configChanges="orientation|screenLayout|screenSize|smallestScreenSize|keyboardHidden|uiMode"
             android:exported="false"
             android:theme="@android:style/Theme.Material.Light.NoActionBar" />
     </application>

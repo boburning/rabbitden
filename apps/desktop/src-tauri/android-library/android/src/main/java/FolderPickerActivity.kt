@@ -3,6 +3,8 @@ package io.github.boburning.rabbitden.androidlibrary
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ContentResolver
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -14,8 +16,15 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.ActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.lifecycleScope
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /**
  * Android recreates this activity from its launch Intent before delivering the tree result.
@@ -23,11 +32,7 @@ import java.util.concurrent.atomic.AtomicReference
  */
 class FolderPickerActivity : ComponentActivity() {
     private val picker = registerForActivityResult(ActivityResultContracts.StartActivityForResult(), ::folderPicked)
-    private val resolver get() = contentResolver
-    private enum class ReadPhase { WAITING, LISTING, CANCELED, PUBLISHING }
-
-    private val phase = AtomicReference(ReadPhase.WAITING)
-    private val cancellation = CancellationSignal()
+    private val listing by viewModels<FolderListing>()
     private var failure: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -39,21 +44,15 @@ class FolderPickerActivity : ComponentActivity() {
         })
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (phase.compareAndSet(ReadPhase.LISTING, ReadPhase.CANCELED)) {
-                    // Cancel may contact the provider over Binder. Return to Library immediately.
-                    Thread({ cancellation.cancel() }, "RAbbitDen Android cancel").start()
-                    finish()
-                } else if (phase.get() == ReadPhase.WAITING) {
-                    finish()
-                }
+                if (!listing.started || listing.cancel()) finish()
             }
         })
         val previousFailure = savedInstanceState?.getString("failure")
         when {
             previousFailure != null -> showFailure(previousFailure)
-            savedInstanceState?.getBoolean("reading") == true ->
+            savedInstanceState?.getBoolean("reading") == true && !listing.started ->
                 showFailure("Opening the folder was interrupted. Choose the folder again.")
-            savedInstanceState == null && listing.get() ->
+            savedInstanceState == null && FolderListing.busy ->
                 showFailure("Another folder is still closing. Try again when it has stopped.")
             savedInstanceState == null -> {
                 val treeIntent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
@@ -66,11 +65,25 @@ class FolderPickerActivity : ComponentActivity() {
                 }
             }
         }
+        if (failure == null) {
+            lifecycleScope.launch {
+                val outcome = listing.outcome.filterNotNull().first()
+                if (!isFinishing) {
+                    val root = outcome.root
+                    if (root == null) {
+                        showFailure("Could not list the Android folder. Check access and choose it again.")
+                    } else {
+                        setResult(Activity.RESULT_OK, Intent().putExtra(ROOT_ID, root))
+                        finish()
+                    }
+                }
+            }
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        outState.putBoolean("reading", phase.get() != ReadPhase.WAITING)
+        outState.putBoolean("reading", listing.started)
         outState.putString("failure", failure)
     }
 
@@ -89,31 +102,9 @@ class FolderPickerActivity : ComponentActivity() {
             showFailure("Could not open the Android Library.")
             return
         }
-        if (!listing.compareAndSet(false, true)) {
+        if (!listing.start(applicationContext, path, uri)) {
             showFailure("Another folder is still closing. Try again when it has stopped.")
-            return
         }
-        phase.set(ReadPhase.LISTING)
-        Thread({
-            val root = try {
-                keepFolder(path, uri)
-            } catch (_: Exception) {
-                null
-            } finally {
-                listing.set(false)
-            }
-            runOnUiThread {
-                if (!isFinishing && !isDestroyed) {
-                    phase.set(ReadPhase.WAITING)
-                    if (root == null) {
-                        showFailure("Could not list the Android folder. Check access and choose it again.")
-                    } else {
-                        setResult(Activity.RESULT_OK, Intent().putExtra(ROOT_ID, root))
-                        finish()
-                    }
-                }
-            }
-        }, "RAbbitDen Android inventory").start()
     }
 
     private fun showFailure(message: String) {
@@ -126,6 +117,49 @@ class FolderPickerActivity : ComponentActivity() {
             .show()
     }
 
+    companion object {
+        internal const val DATABASE_PATH = "databasePath"
+        internal const val ROOT_ID = "rootId"
+    }
+}
+
+/** Retain one worker and its result through same-process configuration changes. */
+internal class FolderListing : ViewModel() {
+    private enum class Phase { WAITING, LISTING, CANCELED, PUBLISHING }
+    data class Outcome(val root: String?)
+
+    private val phase = AtomicReference(Phase.WAITING)
+    private val cancellation = CancellationSignal()
+    val outcome = MutableStateFlow<Outcome?>(null)
+    val started: Boolean get() = phase.get() != Phase.WAITING
+
+    fun start(app: Context, path: String, uri: Uri): Boolean {
+        if (!ownsProvider.compareAndSet(false, true)) return false
+        phase.set(Phase.LISTING)
+        Thread({
+            val root = try {
+                keepFolder(app, path, uri)
+            } catch (_: Exception) {
+                null
+            } finally {
+                ownsProvider.set(false)
+            }
+            if (phase.get() != Phase.CANCELED) outcome.value = Outcome(root)
+        }, "RAbbitDen Android inventory").start()
+        return true
+    }
+
+    fun cancel(): Boolean {
+        if (!phase.compareAndSet(Phase.LISTING, Phase.CANCELED)) return false
+        // Cancel may contact the provider over Binder. Return to Library immediately.
+        Thread({ cancellation.cancel() }, "RAbbitDen Android cancel").start()
+        return true
+    }
+
+    override fun onCleared() {
+        cancel()
+    }
+
     private external fun publishTree(
         databasePath: String,
         cacheDirectory: String,
@@ -135,10 +169,11 @@ class FolderPickerActivity : ComponentActivity() {
         cursor: ProviderInventoryCursor,
     ): String?
 
-    private fun keepFolder(databasePath: String, tree: Uri): String? {
+    private fun keepFolder(app: Context, databasePath: String, tree: Uri): String? {
+        val resolver = app.contentResolver
         val authority = tree.authority ?: return null
         val id = DocumentsContract.getTreeDocumentId(tree)
-        val alreadyRetained = hasReadGrant(tree)
+        val alreadyRetained = hasReadGrant(resolver, tree)
         cancellation.throwIfCanceled()
         resolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         var published: String? = null
@@ -160,12 +195,12 @@ class FolderPickerActivity : ComponentActivity() {
                 cancellation,
                 beforePublication = {
                     // A cancel that wins before cursor exhaustion prevents the SQLite commit.
-                    if (!phase.compareAndSet(ReadPhase.LISTING, ReadPhase.PUBLISHING)) {
+                    if (!phase.compareAndSet(Phase.LISTING, Phase.PUBLISHING)) {
                         throw OperationCanceledException()
                     }
                 },
-            ) { hasReadGrant(tree) }.use { entries ->
-                published = publishTree(databasePath, cacheDir.path, authority, id.toCharArray(), name, entries)
+            ) { hasReadGrant(resolver, tree) }.use { entries ->
+                published = publishTree(databasePath, app.cacheDir.path, authority, id.toCharArray(), name, entries)
             }
             return published
         } finally {
@@ -176,13 +211,12 @@ class FolderPickerActivity : ComponentActivity() {
         }
     }
 
-    private fun hasReadGrant(tree: Uri): Boolean =
+    private fun hasReadGrant(resolver: ContentResolver, tree: Uri): Boolean =
         resolver.persistedUriPermissions.any { it.isReadPermission && it.uri == tree }
 
     companion object {
-        internal const val DATABASE_PATH = "databasePath"
-        internal const val ROOT_ID = "rootId"
-        private val listing = AtomicBoolean(false)
+        private val ownsProvider = AtomicBoolean(false)
+        val busy: Boolean get() = ownsProvider.get()
 
         init {
             System.loadLibrary("rabbitden_desktop")

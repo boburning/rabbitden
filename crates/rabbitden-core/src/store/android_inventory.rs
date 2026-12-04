@@ -1,5 +1,8 @@
-use super::{Library, provider_document_key};
-use crate::{Error, Result, backup::file_error, inventory, jobs, paths::try_claim_scan};
+use super::{Library, provider_document_key, upsert_android_tree};
+use crate::{
+    Error, Result, backup::file_error, inventory, jobs, paths::try_claim_scan,
+    storage::DocumentTree,
+};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::{Connection, SqliteConnection};
@@ -48,6 +51,14 @@ struct Cursor {
     document_id: Vec<u8>,
 }
 
+enum InventoryRoot<'a> {
+    Registered(&'a str),
+    Tree {
+        address: &'a DocumentTree<'a>,
+        display_name: Option<&'a str>,
+    },
+}
+
 impl Library {
     /// Read retained folder identities, independently of device grant state.
     pub async fn android_inventory_folders(&self) -> Result<Vec<AndroidInventoryFolder>> {
@@ -90,6 +101,39 @@ impl Library {
         staging_directory: &Path,
         files: impl IntoIterator<Item = Result<AndroidInventoryFile>>,
     ) -> Result<u64> {
+        let (_, count) = self
+            .publish_tree_listing(InventoryRoot::Registered(root_id), staging_directory, files)
+            .await?;
+        Ok(count)
+    }
+
+    /// Register the selected tree and publish its complete listing in one transaction.
+    pub async fn publish_android_tree_inventory(
+        &self,
+        tree: &DocumentTree<'_>,
+        display_name: Option<&str>,
+        staging_directory: &Path,
+        files: impl IntoIterator<Item = Result<AndroidInventoryFile>>,
+    ) -> Result<String> {
+        let (root_id, _) = self
+            .publish_tree_listing(
+                InventoryRoot::Tree {
+                    address: tree,
+                    display_name,
+                },
+                staging_directory,
+                files,
+            )
+            .await?;
+        Ok(root_id)
+    }
+
+    async fn publish_tree_listing(
+        &self,
+        root: InventoryRoot<'_>,
+        staging_directory: &Path,
+        files: impl IntoIterator<Item = Result<AndroidInventoryFile>>,
+    ) -> Result<(String, u64)> {
         let _lock = try_claim_scan(&self.database_path)?.ok_or(Error::ScanInProgress)?;
         let cache = stage_path(&self.database_path, staging_directory);
         clear_abandoned_stage(&cache)?;
@@ -105,7 +149,7 @@ impl Library {
             .bind(stage_path)
             .execute(&mut *connection)
             .await?;
-        let published = publish_staged(&mut connection, root_id, files).await;
+        let published = publish_staged(&mut connection, root, files).await;
         // Close before removing the stage. Preserve the publication outcome.
         let _ = connection.close().await;
         published
@@ -135,9 +179,9 @@ fn clear_abandoned_stage(cache: &Path) -> Result<()> {
 
 async fn publish_staged(
     connection: &mut SqliteConnection,
-    root_id: &str,
+    root: InventoryRoot<'_>,
     files: impl IntoIterator<Item = Result<AndroidInventoryFile>>,
-) -> Result<u64> {
+) -> Result<(String, u64)> {
     let mut transaction = connection.begin().await?;
     // Keep unpublished rows in app-private cache. SQLite's default
     // temporary directory need not be writable in the Android sandbox.
@@ -178,17 +222,24 @@ async fn publish_staged(
         }
     }
 
+    let root_id = match root {
+        InventoryRoot::Registered(id) => id.to_owned(),
+        InventoryRoot::Tree {
+            address,
+            display_name,
+        } => upsert_android_tree(&mut *transaction, address, display_name).await?,
+    };
     let completed_at = jobs::now();
     let root = sqlx::query!(
         "UPDATE library_roots SET last_scanned_at = ?
              WHERE id = ? AND storage_kind = 'android_document_tree'",
         completed_at,
-        root_id,
+        root_id.as_str(),
     )
     .execute(&mut *transaction)
     .await?;
     if root.rows_affected() == 0 {
-        return Err(Error::RootNotFound(root_id.into()));
+        return Err(Error::RootNotFound(root_id));
     }
     sqlx::query!(
         "DELETE FROM android_inventory_files WHERE root_id = ?",
@@ -200,13 +251,13 @@ async fn publish_staged(
         "INSERT INTO android_inventory_files (root_id, document_id, display_name, declared_size)
              SELECT ?, document_id, display_name, declared_size FROM android_inventory_stage.files",
     )
-    .bind(root_id)
+    .bind(&root_id)
     .execute(&mut *transaction)
     .await?
     .rows_affected();
     inventory::advance_revision(&mut transaction).await?;
     transaction.commit().await?;
-    Ok(inserted)
+    Ok((root_id, inserted))
 }
 
 impl Library {
@@ -308,7 +359,6 @@ impl Library {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::storage::DocumentTree;
 
     fn entry(id: u16, name: &str, size: Option<u64>) -> AndroidInventoryFile {
         AndroidInventoryFile {
@@ -316,6 +366,65 @@ mod tests {
             display_name: name.into(),
             declared_size: size,
         }
+    }
+
+    #[tokio::test]
+    async fn interrupted_android_pick_leaves_no_root_or_renamed_listing() {
+        let directory = tempfile::tempdir().unwrap();
+        let database = directory.path().join("provider.sqlite3");
+        let library = Library::open(&database).await.unwrap();
+        let first = DocumentTree::new("android.test.provider", &[1]).unwrap();
+        let second = DocumentTree::new("android.test.provider", &[2]).unwrap();
+        let saved_file = entry(0x41, "Saved.nes", Some(256));
+        let root = library
+            .publish_android_tree_inventory(
+                &first,
+                Some("Saved folder"),
+                directory.path(),
+                [Ok(entry(0x41, "Saved.nes", Some(256)))],
+            )
+            .await
+            .unwrap();
+        let page = library
+            .android_inventory_page(&root, 1, None)
+            .await
+            .unwrap();
+        for tree in [&first, &second] {
+            assert!(matches!(
+                library
+                    .publish_android_tree_inventory(
+                        tree,
+                        Some("Unpublished folder"),
+                        directory.path(),
+                        [
+                            Ok(entry(0x42, "Unpublished.nes", None)),
+                            Err(Error::InvalidStoredValue("Provider read canceled".into())),
+                        ],
+                    )
+                    .await,
+                Err(Error::InvalidStoredValue(_)),
+            ));
+        }
+        drop(library);
+
+        let library = Library::open(&database).await.unwrap();
+        let folders = library.android_inventory_folders().await.unwrap();
+        assert_eq!(folders.len(), 1);
+        assert_eq!(folders[0].id, root);
+        assert_eq!(folders[0].display_name.as_deref(), Some("Saved folder"));
+        let saved = library
+            .android_inventory_page(&root, 1, None)
+            .await
+            .unwrap();
+        assert_eq!(saved.revision, page.revision);
+        assert_eq!(saved.files, vec![saved_file]);
+        assert_eq!(
+            library
+                .publish_android_tree_inventory(&first, None, directory.path(), [])
+                .await
+                .unwrap(),
+            root
+        );
     }
 
     #[tokio::test]
