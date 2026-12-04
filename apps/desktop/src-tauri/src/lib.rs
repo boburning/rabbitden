@@ -1,9 +1,9 @@
 use rabbitden_core::{
     Capabilities, Channel, ErrorCode, Library, LibraryLocation, LibraryOverview, LibraryPage,
     LibraryPageRequest, PortableBinding, PortableCopyPage, PortableLibrary, RaGameOwnership,
-    RaIdentification, RaSelectedGameProgress, ScanActivity, ScanIssuePage, ScanIssuePageRequest,
-    ScanJob, ScanJobPage, ScanJobPageRequest, ScanReport, ScanUpdate, WorkspaceBackup,
-    WorkspaceReplacementReceipt, WorkspaceReplacementReview, WorkspaceRestorePlan,
+    RaIdentification, RaSelectedGameProgress, RetroArchSetup, ScanActivity, ScanIssuePage,
+    ScanIssuePageRequest, ScanJob, ScanJobPage, ScanJobPageRequest, ScanReport, ScanUpdate,
+    WorkspaceBackup, WorkspaceReplacementReceipt, WorkspaceReplacementReview, WorkspaceRestorePlan,
     WorkspaceRestoreTarget, backup_restore_destination, capabilities, inspect_portable_copies,
     inspect_portable_library, preview_workspace_replacement, preview_workspace_replacement_undo,
     preview_workspace_restore, replace_workspace, restore_workspace_backup,
@@ -451,6 +451,17 @@ async fn bind_portable_folder(
         .map_err(CommandError::inventory)
 }
 
+#[tauri::command]
+#[specta::specta]
+async fn check_retroarch_setup(
+    executable: String,
+    core: String,
+) -> Result<RetroArchSetup, CommandError> {
+    rabbitden_core::check_retroarch_setup(executable.into(), core.into())
+        .await
+        .map_err(CommandError::inventory)
+}
+
 /// One command registry owns both native dispatch and generated IPC bindings.
 pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
     tauri_specta::Builder::new()
@@ -477,6 +488,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             review_portable_folders,
             review_portable_copies,
             bind_portable_folder,
+            check_retroarch_setup,
             get_capabilities
         ])
         .events(tauri_specta::collect_events![ScanProgressChanged])

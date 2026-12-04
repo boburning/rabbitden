@@ -30,6 +30,7 @@ import {
   portableFolders,
   refreshRoot,
   retroAchievements,
+  retroArchSetup,
   retryScan,
   scanLibrary,
   watchScanUpdates,
@@ -44,6 +45,7 @@ export interface ApplicationClient {
   readonly samples: boolean;
   readonly recovery: typeof workspaceRecovery | null;
   readonly retroAchievements: typeof retroAchievements | null;
+  readonly retroArchSetup: typeof retroArchSetup | null;
   readonly portable: typeof portableFolders | null;
   readLibraryOverview(): Promise<LibraryOverview>;
   readLibraryPage(request: LibraryPageRequest): Promise<LibraryPage>;
@@ -66,6 +68,7 @@ const nativeClient: ApplicationClient = {
   recovery: workspaceRecovery,
   portable: portableFolders,
   retroAchievements,
+  retroArchSetup,
   readLibraryOverview: getLibraryOverview,
   readLibraryPage: getLibraryPage,
   readScanIssues: getScanIssues,
@@ -84,6 +87,7 @@ const previewCapabilities: Capabilities = {
   localInventory: false,
   raIdentification: false,
   accountSync: false,
+  retroarchSetup: false,
   emulatorLaunch: false,
   patching: false,
   creatorStudio: false,
@@ -104,6 +108,7 @@ export function createFixtureClient(
     recovery: null,
     portable: null,
     retroAchievements: null,
+    retroArchSetup: null,
     ...fixtureLibraryReads(snapshot, issues),
     readCapabilities: async () => ({ ...previewCapabilities }),
     selectFolder: async () => {

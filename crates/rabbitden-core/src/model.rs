@@ -357,6 +357,7 @@ pub struct Capabilities {
     pub local_inventory: bool,
     pub ra_identification: bool,
     pub account_sync: bool,
+    pub retroarch_setup: bool,
     pub emulator_launch: bool,
     pub patching: bool,
     pub creator_studio: bool,

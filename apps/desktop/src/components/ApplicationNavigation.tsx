@@ -1,5 +1,14 @@
 import { Link } from '@tanstack/react-router';
-import { Archive, Folder, FolderPlus, HardDrive, Library, Route, Terminal } from 'lucide-react';
+import {
+  Archive,
+  Folder,
+  FolderPlus,
+  Gamepad2,
+  HardDrive,
+  Library,
+  Route,
+  Terminal,
+} from 'lucide-react';
 import type { ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -35,6 +44,16 @@ export function ApplicationNavigation({ onNavigate, closeButton }: Props) {
           <Library size={20} />
           <span>Library</span>
           {overview.counts.files > 0 && <span className="nav-count">{overview.counts.files}</span>}
+        </Link>
+        <Link
+          to="/emulators"
+          className="nav-item"
+          activeOptions={{ exact: true }}
+          activeProps={{ className: 'active' }}
+          onClick={onNavigate}
+        >
+          <Gamepad2 size={20} />
+          <span>Emulators</span>
         </Link>
         <Link
           to="/recovery"

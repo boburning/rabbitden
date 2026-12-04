@@ -1,7 +1,7 @@
 use super::{CORE_NAME, RetroArchSession, emulator_arguments, file_error};
 use crate::{
     Error, Result,
-    emulators::{emulator_capture_pipe, stage_emulator_binary},
+    emulators::{RetroArchSetup, emulator_capture_pipe, stage_emulator_binary},
 };
 use rabbitden_windows_process::SessionProcess;
 use serde::Serialize;
@@ -32,6 +32,11 @@ impl SessionChild {
     }
 }
 
+// Official Windows x64 RetroArch and FCEUmm from the verified portable release.
+const RETROARCH_VERSION: &str = "1.22.2";
+const RETROARCH_SHA256: &str = "81c11b6f24932bf7918f05eee8928035bff3887335fd2a081507c75e9d94d06a";
+const FCEUMM_SHA256: &str = "88daadbb6f277144b97f363d489c4a91337c674d1393e5ab0955591cc21f3750";
+
 const EXECUTABLE_NAME: &str = "retroarch.exe";
 
 #[derive(Serialize)]
@@ -42,29 +47,34 @@ pub(super) struct StagedInstallation {
 }
 
 impl StagedInstallation {
-    pub(super) fn require_temporary_play_profile(&self) -> Result<()> {
-        // Official Windows x64 RetroArch 1.22.2 and the FCEUmm build used
-        // for the protected windowed session. The probe accepts other builds.
-        if self.executable_sha256
-            != "81c11b6f24932bf7918f05eee8928035bff3887335fd2a081507c75e9d94d06a"
-            || self.core_sha256
-                != "88daadbb6f277144b97f363d489c4a91337c674d1393e5ab0955591cc21f3750"
-        {
-            return Err(Error::InvalidEmulatorInstallation(
-                "Temporary play requires the verified Windows x64 RetroArch 1.22.2 and FCEUmm builds",
-            ));
+    fn setup(&self) -> RetroArchSetup {
+        let executable_matches = self.executable_sha256 == RETROARCH_SHA256;
+        let core_matches = self.core_sha256 == FCEUMM_SHA256;
+        if executable_matches && core_matches {
+            RetroArchSetup::Qualified {
+                retroarch_version: RETROARCH_VERSION,
+            }
+        } else {
+            RetroArchSetup::UnqualifiedBuild {
+                retroarch_version: RETROARCH_VERSION,
+                executable_matches,
+                core_matches,
+            }
         }
-        Ok(())
+    }
+
+    pub(super) fn require_temporary_play_profile(&self) -> Result<()> {
+        if matches!(self.setup(), RetroArchSetup::Qualified { .. }) {
+            return Ok(());
+        }
+        Err(Error::InvalidEmulatorInstallation(
+            "Temporary play requires the verified Windows x64 RetroArch 1.22.2 and FCEUmm builds",
+        ))
     }
 }
 
-pub(super) async fn prepare_installation(
-    directory: &Path,
-    executable: &str,
-    core: &str,
-) -> Result<(OsString, StagedInstallation)> {
-    let original = Path::new(executable);
-    let install_directory = original
+fn selected_install_directory(original: &Path) -> Result<&Path> {
+    original
         .parent()
         .filter(|_| {
             original
@@ -76,7 +86,38 @@ pub(super) async fn prepare_installation(
                 original,
                 io::Error::new(io::ErrorKind::InvalidInput, "Choose retroarch.exe"),
             )
-        })?;
+        })
+}
+
+#[cfg(target_arch = "x86_64")]
+pub(in crate::emulators::retroarch) async fn check_setup(
+    executable: std::path::PathBuf,
+    core: std::path::PathBuf,
+) -> Result<RetroArchSetup> {
+    use crate::emulators::{MAX_BINARY_BYTES, SelectedFile};
+
+    tokio::task::spawn_blocking(move || {
+        let executable = SelectedFile::open(&executable, MAX_BINARY_BYTES)?;
+        selected_install_directory(&executable.path)?;
+        let core = SelectedFile::open(&core, MAX_BINARY_BYTES)?;
+        let observed = StagedInstallation {
+            executable_sha256: executable.fingerprint()?,
+            core_sha256: core.fingerprint()?,
+        };
+        executable.confirm()?;
+        core.confirm()?;
+        Ok(observed.setup())
+    })
+    .await?
+}
+
+pub(super) async fn prepare_installation(
+    directory: &Path,
+    executable: &str,
+    core: &str,
+) -> Result<(OsString, StagedInstallation)> {
+    let original = Path::new(executable);
+    let install_directory = selected_install_directory(original)?;
     let dll_search = env::join_paths([install_directory]).map_err(|error| {
         file_error(
             install_directory,
