@@ -3,8 +3,10 @@
 use std::{ffi::c_int, ops::RangeInclusive};
 
 mod arduboy;
+mod cpc_disk;
 mod nintendo_ds;
 pub use arduboy::{arduboy_package_member_extension, hash_arduboy_hex, hash_arduboy_package};
+pub use cpc_disk::hash_cpc_disk;
 pub use nintendo_ds::{NintendoDsHashError, hash_nintendo_ds};
 
 pub const VERSION: &str = "12.5.0";
@@ -86,6 +88,7 @@ pub enum CartridgeHashError {
 )]
 unsafe extern "C" {
     fn rabbitden_hash_nes(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
+    fn rabbitden_hash_cpc_disk(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_famicom_disk(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_game_boy(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_game_boy_color(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
