@@ -15,6 +15,9 @@ use std::{
 };
 use tokio::io::AsyncRead;
 
+mod workspace;
+pub(super) use workspace::SessionWorkspace;
+
 pub(super) struct SessionChild(SessionProcess);
 
 impl SessionChild {

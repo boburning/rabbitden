@@ -442,12 +442,10 @@ fn temporary_session(_channel: Channel) -> Result<tempfile::TempDir> {
 }
 
 #[cfg(windows)]
-fn temporary_session(channel: Channel) -> Result<tempfile::TempDir> {
-    let cache = channel.create_local_cache()?;
-    tempfile::Builder::new()
-        .prefix("raden-retroarch-")
-        .tempdir_in(&cache)
-        .map_err(|error| file_error(&cache, error))
+fn temporary_session(channel: Channel) -> Result<windows::SessionWorkspace> {
+    let cache = channel.hold_local_cache()?;
+    let path = cache.path.clone();
+    windows::SessionWorkspace::new(cache).map_err(|error| file_error(&path, error))
 }
 
 fn canonical_file(path: &Path) -> Result<String> {
