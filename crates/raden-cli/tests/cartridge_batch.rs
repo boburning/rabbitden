@@ -95,6 +95,13 @@ fn retries_a_saved_batch_and_preserves_verified_and_changed_outputs() {
     assert!(!directory.join("later/unfinished.nes").exists());
     assert!(!directory.join("output/deleted.nes").exists());
 
+    let mut contradictory = prior.clone();
+    contradictory["items"][3]["state"] = json!("failed");
+    fs::write(directory.join("malformed.json"), contradictory.to_string()).unwrap();
+    assert_eq!(run(&malformed, 1)["error"]["code"], "invalid_stored_data");
+    assert!(!directory.join("later/unfinished.nes").exists());
+    assert!(!directory.join("output/deleted.nes").exists());
+
     let retried = run(&retry, 1);
     assert_eq!(prior["requestSha256"], retried["requestSha256"]);
     assert_eq!(

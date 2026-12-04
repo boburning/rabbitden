@@ -311,31 +311,66 @@ struct PriorReport {
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct PriorItem {
     copy_id: String,
     output: PathBuf,
-    #[serde(flatten)]
-    outcome: PriorOutcome,
+    state: PriorOutcome,
+    preparation: Option<Value>,
+    prior_preparation: Option<Value>,
+    verification: Option<Value>,
+    code: Option<String>,
+    message: Option<String>,
 }
 
 #[derive(Deserialize)]
-#[serde(
-    tag = "state",
-    rename_all = "snake_case",
-    rename_all_fields = "camelCase"
-)]
+#[serde(rename_all = "snake_case")]
 enum PriorOutcome {
-    Reviewed {
-        preparation: Value,
-        prior_preparation: Option<Value>,
-    },
-    PriorOutput {
-        preparation: Value,
-    },
-    Failed {
-        prior_preparation: Option<Value>,
-    },
+    Reviewed,
+    PriorOutput,
+    Failed,
+}
+
+impl PriorItem {
+    fn receipt(self) -> Result<Option<Value>> {
+        let Self {
+            state,
+            preparation,
+            prior_preparation,
+            verification,
+            code,
+            message,
+            ..
+        } = self;
+        match (
+            state,
+            preparation,
+            prior_preparation,
+            verification,
+            code,
+            message,
+        ) {
+            (PriorOutcome::Reviewed, Some(preparation), prior, None, None, None) => {
+                report_receipt(preparation, prior)
+            }
+            (
+                PriorOutcome::PriorOutput,
+                Some(preparation),
+                None,
+                Some(verification),
+                None,
+                None,
+            ) if verification.is_object() => Ok(Some(preparation)),
+            (PriorOutcome::Failed, None, prior, None, Some(code), Some(message))
+                if !code.is_empty() && !message.is_empty() =>
+            {
+                Ok(prior)
+            }
+            _ => Err(Error::InvalidStoredValue(
+                "A saved batch item contains fields that disagree with its outcome".into(),
+            )),
+        }
+    }
 }
 
 fn read_prior_report(
@@ -362,15 +397,7 @@ fn read_prior_report(
                     "A saved batch result does not match its request item".into(),
                 ));
             }
-            let preparation = match item.outcome {
-                PriorOutcome::Reviewed {
-                    preparation,
-                    prior_preparation,
-                } => report_receipt(preparation, prior_preparation)?,
-                PriorOutcome::PriorOutput { preparation } => Some(preparation),
-                PriorOutcome::Failed { prior_preparation } => prior_preparation,
-            };
-            let Some(preparation) = preparation else {
+            let Some(preparation) = item.receipt()? else {
                 return Ok(None);
             };
             let copy = &preparation["copy"];

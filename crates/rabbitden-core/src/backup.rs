@@ -353,7 +353,7 @@ pub(crate) fn available_destination(requested: &Path) -> Result<PathBuf> {
     {
         let handle = open_no_follow(directory)
             .and_then(same_file::Handle::from_file)
-            .map_err(|error| file_error(&directory, error))?;
+            .map_err(|error| file_error(directory, error))?;
         if is_default_workspace_directory(&handle)? {
             return Err(Error::BackupDestinationInUse(output));
         }
