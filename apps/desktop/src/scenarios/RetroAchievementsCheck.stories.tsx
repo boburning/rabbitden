@@ -194,7 +194,7 @@ export const SavedSetsRemainVisibleWithoutAProfile: Story = {
     await expect(readSavedSets).not.toHaveBeenCalledWith(compatible.listing.pageGameId);
     await expect(canvas.getByText(/Imported capture/)).toBeVisible();
     await expect(
-      await canvas.findByRole('link', { name: 'Choose a profile for Library progress' }),
+      await canvas.findByRole('link', { name: 'Choose a progress profile' }),
     ).toBeVisible();
 
     const button = canvas.getByRole('button', { name: 'Refresh sets' });

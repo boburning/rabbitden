@@ -121,7 +121,7 @@ export function RetroAchievementsProgress({
       {account === null &&
         (canManageKey ? (
           <Link to="/retroachievements" className="text-button">
-            Choose a profile for Library progress
+            Choose a progress profile
           </Link>
         ) : (
           <p>Choose a saved profile in RADen to view progress.</p>
