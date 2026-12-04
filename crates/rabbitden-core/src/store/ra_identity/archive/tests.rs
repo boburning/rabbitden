@@ -1076,6 +1076,9 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
     let mut arcadia = vec![0; 3907];
     arcadia[..3].copy_from_slice(&[0x1f, 0, 4]);
     *arcadia.last_mut().unwrap() = 0x73;
+    let mut interton = vec![0; 601];
+    interton[..3].copy_from_slice(&[0x1f, 0, 4]);
+    *interton.last_mut().unwrap() = 0x74;
     let mut sg1000 = vec![0; 48 * 1024];
     sg1000[0] = 0x53;
     *sg1000.last_mut().unwrap() = 0x37;
@@ -1264,6 +1267,12 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
             "nested/fixture.BIN",
             arcadia,
             "1fab51ce1c0cf6a6934c8dfacff60004",
+        ),
+        (
+            74,
+            "nested/fixture.BIN",
+            interton,
+            "dabe7831fed469b74b76ea5d7ddc0cde",
         ),
     ];
     for (system, name, image, _) in &cases {
