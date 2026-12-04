@@ -485,6 +485,34 @@ fn intellivision_hash_keeps_container_data_and_rejects_incomplete_segments() {
 }
 
 #[test]
+fn wasm4_hash_keeps_custom_sections_and_rejects_short_sections() {
+    let image = b"\0asm\x01\0\0\0\x01\x04\x01\x60\0\0\x03\x02\x01\0\x07\x0a\x01\x06update\0\0\x0a\x04\x01\x02\0\x0b\0\x04\x01xYZ";
+    assert_eq!(
+        hash_wasm4(image).as_deref(),
+        Ok("17514d293ab59af5f552cce3619d3569")
+    );
+    assert_eq!(
+        hash_wasm4(&image[..image.len() - 1]),
+        Err(CartridgeHashError::MalformedImage)
+    );
+    let mut invalid = image.to_vec();
+    invalid.extend_from_slice(&[0, 0x80, 0x80, 0x80, 0x80, 0x10]);
+    assert_eq!(
+        hash_wasm4(&invalid),
+        Err(CartridgeHashError::MalformedImage)
+    );
+}
+
+#[test]
+fn wasm4_hash_accepts_a_cart_that_draws_with_data_sections_alone() {
+    let image = b"\0asm\x01\0\0\0\x02\x10\x01\x03env\x06memory\x02\x01\x01\x01\x0b\x0e\x02\0\x41\x1f\x0b\x01\x01\0\x41\xa0\x01\x0b\x01\xff";
+    assert_eq!(
+        hash_wasm4(image).as_deref(),
+        Ok("4a00c897407a33feaa23ba42d399749d")
+    );
+}
+
+#[test]
 fn master_system_requires_a_console_header_and_hashes_copier_bytes() {
     for (size, offset, expected) in [
         (0x2000, 0x1ff0, "7388be95e44f72dc3732f7c532af6fa4"),

@@ -1065,6 +1065,7 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
     intellivision[..7].copy_from_slice(&[0xa8, 1, 0xfe, 0x50, 0x50, 0, 0x51]);
     intellivision[517..519].copy_from_slice(&[0xb1, 0x94]);
     intellivision[567..].copy_from_slice(&[0xdf, 0x9d]);
+    let wasm4 = b"\0asm\x01\0\0\0\x01\x04\x01\x60\0\0\x03\x02\x01\0\x07\x0a\x01\x06update\0\0\x0a\x04\x01\x02\0\x0b\0\x04\x01xYZ".to_vec();
     let mut sg1000 = vec![0; 48 * 1024];
     sg1000[0] = 0x53;
     *sg1000.last_mut().unwrap() = 0x37;
@@ -1235,6 +1236,12 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
             "nested/fixture.ROM",
             intellivision,
             "03f625cadf5083d97e03ff3cf9ad8212",
+        ),
+        (
+            72,
+            "nested/fixture.WASM",
+            wasm4,
+            "17514d293ab59af5f552cce3619d3569",
         ),
     ];
     for (system, name, image, _) in &cases {

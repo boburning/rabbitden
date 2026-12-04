@@ -33,6 +33,7 @@ const COLECOVISION_ROM_START: usize = 0x8000;
 const MAX_MEGA_DUCK_CARTRIDGE_BYTES: usize = 128 * 1024;
 const MAX_CHANNEL_F_LINEAR_BYTES: usize = 0x1_0000 - 0x0800;
 const MAX_INTELLIVISION_ROM_BYTES: usize = 64 * 1024 * 1024;
+const MAX_WASM4_RELEASE_CART_BYTES: usize = 64 * 1024;
 const SUPERVISION_ROM_BANK_BYTES: usize = 16 * 1024;
 const POKEMON_MINI_HEADER_END: usize = 0x21d0;
 const MAX_POKEMON_MINI_BYTES: usize = 2 * 1024 * 1024;
@@ -77,6 +78,7 @@ unsafe extern "C" {
     fn rabbitden_hash_odyssey2(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_channel_f(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_intellivision(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
+    fn rabbitden_hash_wasm4(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_supervision(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_pokemon_mini(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_colecovision(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
@@ -575,6 +577,40 @@ pub fn hash_intellivision(image: &[u8]) -> Result<String, CartridgeHashError> {
         return Err(CartridgeHashError::MalformedImage);
     }
     hash_cartridge(image, rabbitden_hash_intellivision)
+}
+
+/// Hash a release-sized WASM-4 cartridge while retaining its custom sections.
+pub fn hash_wasm4(image: &[u8]) -> Result<String, CartridgeHashError> {
+    if image.len() > MAX_WASM4_RELEASE_CART_BYTES {
+        return Err(CartridgeHashError::UnsupportedFormat);
+    }
+    let mut remaining = image
+        .strip_prefix(b"\0asm\x01\0\0\0")
+        .ok_or(CartridgeHashError::UnsupportedFormat)?;
+    while let Some((_, section)) = remaining.split_first() {
+        let (length, payload) =
+            wasm_section_size(section).ok_or(CartridgeHashError::MalformedImage)?;
+        remaining = payload
+            .get(length..)
+            .ok_or(CartridgeHashError::MalformedImage)?;
+    }
+    hash_cartridge(image, rabbitden_hash_wasm4)
+}
+
+fn wasm_section_size(mut bytes: &[u8]) -> Option<(usize, &[u8])> {
+    let mut length = 0_u32;
+    for shift in (0..32).step_by(7) {
+        let (&byte, rest) = bytes.split_first()?;
+        if shift == 28 && byte > 0x0f {
+            return None;
+        }
+        length |= u32::from(byte & 0x7f) << shift;
+        if byte & 0x80 == 0 {
+            return Some((usize::try_from(length).ok()?, rest));
+        }
+        bytes = rest;
+    }
+    None
 }
 
 /// Hash a conventional linear Master System cartridge, including any copier prefix.
