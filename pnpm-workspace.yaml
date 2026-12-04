@@ -8,13 +8,12 @@ pmOnFail: ignore
 catalog:
   '@types/node': 24.19.4
   '@vitest/browser-playwright': 5.1.2
-  typescript: npm:@typescript/typescript6@6.0.2
+  typescript: 6.0.3
   vite: npm:@voidzero-dev/vite-plus-core@8.4.0
   vite-plus: 1.9.0
   vitest: 5.1.2
 
 overrides:
-  'typescript@*': 'catalog:'
   'vite@*': 'catalog:'
   'vitest@*': 'catalog:'
 
