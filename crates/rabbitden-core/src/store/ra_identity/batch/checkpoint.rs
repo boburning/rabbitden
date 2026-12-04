@@ -164,10 +164,11 @@ fn verify_checkpoint_destination(
             }
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error)
-                if error.kind() == io::ErrorKind::InvalidFilename
-                    && fs::symlink_metadata(&output).is_err_and(|original| {
-                        original.kind() == io::ErrorKind::InvalidFilename
-                    }) =>
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::InvalidFilename | io::ErrorKind::InvalidInput
+                ) && fs::symlink_metadata(&output)
+                    .is_err_and(|original| original.kind() == error.kind()) =>
             {
                 // Let the ordinary batch report a filename the output itself cannot use.
             }
