@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO library_roots (id, locator, added_at, storage_kind, android_display_name)\n               VALUES (lower(hex(randomblob(16))), ?, ?, 'android_document_tree', ?)\n               ON CONFLICT(locator) DO UPDATE\n                 SET android_display_name = coalesce(excluded.android_display_name, android_display_name)\n               WHERE storage_kind = 'android_document_tree'\n               RETURNING id AS \"id!: String\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "library_roots",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "995ef63452faa87f804ee1f123ccda01a7060f01a49b59b4dca285b7f5422023"
+}

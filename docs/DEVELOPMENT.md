@@ -759,6 +759,22 @@ RABBITDEN_NATIVE_BINARY="$PWD/target/debug/rabbitden-preview" RABBITDEN_NATIVE_C
 
 The dependency-policy and Chromium-story additions passed the earlier two-job workflow in [run 46955855385](https://github.com/boburning/rabbitden/actions/runs/46955855385) at `d0f89be9a24a98cfc07442753fd968f4f41a7900`, including all five stories and eight application-contract tests. [PR #41](https://github.com/boburning/rabbitden/pull/41) merged the identical source tree. This is historical evidence for that workflow; it does not certify later selection, cache or native changes. [Implementation status](IMPLEMENTATION-STATUS.md) and the implementing PR record each later hosted result against its own commit.
 
+### Android Library application
+
+Use the Tauri Android prerequisites with JDK 17, NDK `28.2.13676358`, SDK platform `37.0`, and Build Tools `36.0.0` and `37.0.0`. Install the locked frontend dependencies before generating the Android project. Run these commands from the repository root.
+
+```sh
+vp install --frozen-lockfile
+rustup target add x86_64-linux-android
+vp -C apps/desktop exec tauri android init --ci --skip-targets-install
+SQLX_OFFLINE=true SQLX_OFFLINE_DIR="$PWD/.sqlx" \
+  vp -C apps/desktop exec tauri android build --debug --target x86_64 --apk --ci -- --locked
+```
+
+The [Android Library workflow](../.github/workflows/android-library.yml) builds the Tauri application and uses an Android 15 emulator with 16 KB pages. It checks APK and Rust library alignment, opens a fixture folder through the system picker, and checks that the app keeps its read grant and indexed files after restart.
+
+In the Android Library, **Add folder** opens the system tree picker. The app keeps read access and indexes the provider's file names and reported sizes. The Library reads the saved listing in pages. If Android removes the grant, the saved listing remains available. Use **Add folder** to select the same folder again. Background scans, file preparation, emulator handoff, and physical-device verification have separate acceptance under [#20](https://github.com/boburning/rabbitden/issues/20).
+
 ### Android retained-storage feasibility
 
 The [Android storage smoke workflow](../.github/workflows/android-storage-smoke.yml) boots the official API 35 x86-64 image with 16 KB pages on a standard Ubuntu runner. The workflow builds a disposable APK with the Android SDK, NDK r28c, and a throwaway signing key. It checks the packaged Rust library's ELF segments and APK alignment before installation. The smoke uses the runner's 7-Zip command (`7z`) to generate a test archive. [Android page-alignment guidance](https://developer.android.com/guide/practices/page-sizes)
@@ -781,7 +797,7 @@ The preparation fixture selects the Game Boy Advance 7z document under the same 
 
 A saved Android hash belongs to the logical copy and system. Reading it can use the current imported catalog without reopening the document. A newer byte fingerprint for that copy makes the earlier hash stale. The core retains the hash and catalog in a full workspace backup. Retained metadata does not renew an Android grant.
 
-The native harness compares the persisted RetroAchievements hash and local fingerprint with separately calculated values. It asks for a fresh check after process restart and after regrant. The revoked grant allows no new check. During the selection and output cancellation checks, the harness sends Back only while the system folder picker has focus and waits for the fixture to report cancellation. The production Android interface, scheduling, prepared output integration, emulator handoff, and physical-device checks remain in [#20](https://github.com/boburning/rabbitden/issues/20).
+The native harness compares the persisted RetroAchievements hash and local fingerprint with separately calculated values. It asks for a fresh check after process restart and after regrant. The revoked grant allows no new check. During the selection and output cancellation checks, the harness sends Back only while the system folder picker has focus and waits for the fixture to report cancellation. Scheduling, prepared output integration, emulator handoff, and physical-device checks remain in [#20](https://github.com/boburning/rabbitden/issues/20).
 
 The smoke uses a second system folder picker to grant write access to a separate fixture directory. Before it stages the input, Kotlin checks the write grant and Rust checks whether the provider advertises file creation for that directory. The provider still controls the create operation. Rust stages the input in private cache storage and compares its fingerprint with the earlier read. Android asks the provider to create a distinct document. The app reopens that document and compares its fingerprint. It retains read access to the output folder and saves the verification receipt in an atomic file. [Android directory creation flags](https://developer.android.com/reference/android/provider/DocumentsContract.Document#FLAG_DIR_SUPPORTS_CREATE)
 

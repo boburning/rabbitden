@@ -78,51 +78,53 @@ export function ApplicationNavigation({ onNavigate, closeButton, inputHint }: Pr
           <span>What’s next</span>
         </Link>
       </nav>
-      <div className="folder-navigation">
-        <div className="sidebar-section-title">
-          <h2>Your folders</h2>
-          <Button
-            variant="ghost"
-            type="button"
-            onClick={() => {
-              onNavigate();
-              addFolder();
-            }}
-            aria-label="Add a library folder"
-            disabled={!canScan || busy || loading}
-          >
-            <FolderPlus size={17} />
-          </Button>
+      {!data.androidLibrary && (
+        <div className="folder-navigation">
+          <div className="sidebar-section-title">
+            <h2>Your folders</h2>
+            <Button
+              variant="ghost"
+              type="button"
+              onClick={() => {
+                onNavigate();
+                addFolder();
+              }}
+              aria-label="Add a library folder"
+              disabled={!canScan || busy || loading}
+            >
+              <FolderPlus size={17} />
+            </Button>
+          </div>
+          {overview.roots.length === 0 ? (
+            <p className="no-folders">
+              {library.data === undefined
+                ? loading
+                  ? 'Loading your folders…'
+                  : 'Your folders could not be loaded.'
+                : 'Folders you add will appear here.'}
+            </p>
+          ) : (
+            <nav aria-label="Library folders">
+              {overview.roots.map(({ root, counts }) => (
+                <Link
+                  to="/library"
+                  search={{ folder: root.id }}
+                  key={root.id}
+                  className="folder-nav-item"
+                  activeOptions={{ includeSearch: true }}
+                  activeProps={{ className: 'active' }}
+                  title={root.path}
+                  onClick={onNavigate}
+                >
+                  <Folder size={16} />
+                  <span>{folderName(root.path)}</span>
+                  <span>{counts.files}</span>
+                </Link>
+              ))}
+            </nav>
+          )}
         </div>
-        {overview.roots.length === 0 ? (
-          <p className="no-folders">
-            {library.data === undefined
-              ? loading
-                ? 'Loading your folders…'
-                : 'Your folders could not be loaded.'
-              : 'Folders you add will appear here.'}
-          </p>
-        ) : (
-          <nav aria-label="Library folders">
-            {overview.roots.map(({ root, counts }) => (
-              <Link
-                to="/library"
-                search={{ folder: root.id }}
-                key={root.id}
-                className="folder-nav-item"
-                activeOptions={{ includeSearch: true }}
-                activeProps={{ className: 'active' }}
-                title={root.path}
-                onClick={onNavigate}
-              >
-                <Folder size={16} />
-                <span>{folderName(root.path)}</span>
-                <span>{counts.files}</span>
-              </Link>
-            ))}
-          </nav>
-        )}
-      </div>
+      )}
       <div className="sidebar-bottom">
         <div className="storage-note">
           <HardDrive size={18} />

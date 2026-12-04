@@ -29,6 +29,7 @@ export type LibraryScenario =
 
 const fixtureCapabilities: Capabilities = {
   localInventory: true,
+  androidLibrary: false,
   raIdentification: false,
   accountSync: false,
   retroarchSetup: false,

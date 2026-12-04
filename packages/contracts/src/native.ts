@@ -10,6 +10,9 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 export const commands = {
 	getLibraryOverview: (options?: InvokeOptions) => typedError<LibraryOverview_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_library_overview", undefined, options)),
 	getLibraryPage: (request: LibraryPageRequest_Deserialize, options?: InvokeOptions) => typedError<LibraryPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_library_page", { request }, options)),
+	getAndroidFolders: (options?: InvokeOptions) => typedError<AndroidFolder_Serialize[], CommandError_Serialize>(__TAURI_INVOKE("get_android_folders", undefined, options)),
+	getAndroidFiles: (rootId: string, cursor: string | null, options?: InvokeOptions) => typedError<AndroidFiles_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_android_files", { rootId, cursor }, options)),
+	pickAndroidFolder: (options?: InvokeOptions) => typedError<string | null, CommandError_Serialize>(__TAURI_INVOKE("pick_android_folder", undefined, options)),
 	getRaGameOwnership: (copyId: string, systemId: number, options?: InvokeOptions) => typedError<RaGameOwnership_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_ra_game_ownership", { copyId, systemId }, options)),
 	getRaSavedGameProgress: (gameId: number, options?: InvokeOptions) => typedError<RaSelectedGameProgress_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_saved_game_progress", { gameId }, options)),
 	identifyRaCopy: (copyId: string, systemId: number, options?: InvokeOptions) => typedError<RaIdentification_Serialize, CommandError_Serialize>(__TAURI_INVOKE("identify_ra_copy", { copyId, systemId }, options)),
@@ -45,6 +48,48 @@ export const events = {
 };
 
 /* Types */
+export type AndroidFile = AndroidFile_Serialize | AndroidFile_Deserialize;
+
+export type AndroidFile_Deserialize = {
+	documentId: number[],
+	displayName: string,
+	declaredSize?: string | null,
+};
+
+export type AndroidFile_Serialize = {
+	documentId: number[],
+	displayName: string,
+	declaredSize: string | null,
+};
+
+export type AndroidFiles = AndroidFiles_Serialize | AndroidFiles_Deserialize;
+
+export type AndroidFiles_Deserialize = {
+	files: AndroidFile_Deserialize[],
+	nextCursor?: string | null,
+};
+
+export type AndroidFiles_Serialize = {
+	files: AndroidFile_Serialize[],
+	nextCursor: string | null,
+};
+
+export type AndroidFolder = AndroidFolder_Serialize | AndroidFolder_Deserialize;
+
+export type AndroidFolder_Deserialize = {
+	id: string,
+	displayName?: string | null,
+	completedAt?: string | null,
+	retainedRead: boolean,
+};
+
+export type AndroidFolder_Serialize = {
+	id: string,
+	displayName: string | null,
+	completedAt: string | null,
+	retainedRead: boolean,
+};
+
 /**  Expected archive failures remain distinct from cartridge validation failures. */
 export type ArchiveReadError = ArchiveReadError_Serialize | ArchiveReadError_Deserialize;
 
@@ -60,6 +105,7 @@ export type Availability = "present" | "missing";
 
 export type Capabilities = {
 	localInventory: boolean,
+	androidLibrary: boolean,
 	raIdentification: boolean,
 	accountSync: boolean,
 	retroarchSetup: boolean,

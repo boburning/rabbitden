@@ -26,6 +26,21 @@ pub struct AndroidInventoryPage {
     pub next_cursor: Option<String>,
 }
 
+/// A provider tree address can be matched to the native device's current grants.
+#[derive(Debug, Deserialize, PartialEq, Eq, Serialize)]
+pub struct AndroidTreeAddress {
+    pub authority: String,
+    pub document_id: Vec<u16>,
+}
+
+#[derive(Debug)]
+pub struct AndroidInventoryFolder {
+    pub id: String,
+    pub display_name: Option<String>,
+    pub completed_at: Option<String>,
+    pub address: AndroidTreeAddress,
+}
+
 #[derive(Deserialize, Serialize)]
 struct Cursor {
     root_id: String,
@@ -35,6 +50,26 @@ struct Cursor {
 }
 
 impl Library {
+    /// Read retained folder identities, independently of device grant state.
+    pub async fn android_inventory_folders(&self) -> Result<Vec<AndroidInventoryFolder>> {
+        sqlx::query!(
+            "SELECT id, locator, android_display_name, last_scanned_at FROM library_roots
+             WHERE storage_kind = 'android_document_tree' ORDER BY android_display_name, id",
+        )
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .map(|row| {
+            Ok(AndroidInventoryFolder {
+                id: row.id,
+                display_name: row.android_display_name,
+                completed_at: row.last_scanned_at,
+                address: serde_json::from_str(&row.locator)?,
+            })
+        })
+        .collect()
+    }
+
     /// Publish files reported by a complete Android tree traversal.
     ///
     /// The adapter verifies the retained grant and reports query failures as
@@ -281,7 +316,7 @@ mod tests {
         let database = directory.path().join("provider.sqlite3");
         let library = Library::open(&database).await.unwrap();
         let tree = DocumentTree::new("android.test.provider", &[1]).unwrap();
-        let root = library.register_android_tree(&tree).await.unwrap();
+        let root = library.register_android_tree(&tree, None).await.unwrap();
         let unopened = library
             .android_inventory_page(&root, 2, None)
             .await

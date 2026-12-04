@@ -3,12 +3,22 @@ import { AlertCircle, Folder, RefreshCw } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 
+import { AndroidLibrary } from '../components/AndroidLibrary';
 import { LibraryView } from '../components/LibraryView';
 import { useApplication } from '../lib/application-context';
 import { folderName, formatDate } from '../lib/format';
 import type { LibrarySearch } from '../lib/library-search';
 
 export function LibraryScreen() {
+  const { client, data } = useApplication();
+  return data.androidLibrary && client.androidInventory ? (
+    <AndroidLibrary clientId={client.id} inventory={client.androidInventory} />
+  ) : (
+    <DesktopLibrary />
+  );
+}
+
+function DesktopLibrary() {
   const { client, data, refreshRoot, refresh, showLastScan } = useApplication();
   const search = useSearch({ from: '/library' });
   const navigate = useNavigate({ from: '/library' });

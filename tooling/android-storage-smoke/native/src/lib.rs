@@ -7,7 +7,7 @@ use jni::{
     sys::{jboolean, jint, jlong, jstring},
 };
 use rabbitden_core::{
-    AndroidRaPreparation, Error, Library,
+    AndroidRaPreparation, Library,
     fingerprint::{LocalFingerprint, fingerprint_copy, fingerprint_reader},
     storage::{DocumentTree, StorageEntry},
 };
@@ -41,7 +41,7 @@ pub unsafe extern "system" fn Java_io_github_boburning_rabbitden_storagesmoke_St
         let tree = DocumentTree::new(&authority, &id)?;
         storage_runtime()?.block_on(async {
             let library = Library::open(path).await.ok()?;
-            library.register_android_tree(&tree).await.ok()
+            library.register_android_tree(&tree, None).await.ok()
         })
     })();
     registered
@@ -72,33 +72,17 @@ pub unsafe extern "system" fn Java_io_github_boburning_rabbitden_storagesmoke_St
         let cache: String = env.get_string(&cache_directory).ok()?.into();
         let runtime = storage_runtime()?;
         let library = runtime.block_on(Library::open(path)).ok()?;
-        let files = std::iter::from_fn(|| match next_inventory_file(&mut env, &cursor) {
-            Ok(Some(json)) => Some(serde_json::from_str(&json).map_err(Error::from)),
-            Ok(None) => None,
-            Err(_) => Some(Err(Error::InvalidStoredValue(
-                "The Android provider listing did not finish".into(),
-            ))),
-        });
         runtime
-            .block_on(library.publish_android_inventory(&root_id, cache.as_ref(), files))
+            .block_on(tauri_plugin_android_library::publish_inventory(
+                &library,
+                &root_id,
+                cache.as_ref(),
+                &mut env,
+                &cursor,
+            ))
             .ok()
     })();
     jboolean::from(published.is_some())
-}
-
-fn next_inventory_file(
-    env: &mut JNIEnv<'_>,
-    cursor: &JObject<'_>,
-) -> jni::errors::Result<Option<String>> {
-    env.with_local_frame(4, |env| {
-        let value = env
-            .call_method(cursor, "nextFile", "()Ljava/lang/String;", &[])?
-            .l()?;
-        if value.is_null() {
-            return Ok(None);
-        }
-        Ok(Some(env.get_string(&JString::from(value))?.into()))
-    })
 }
 
 /// Record the byte observation only after Android confirms the read.

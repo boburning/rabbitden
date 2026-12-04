@@ -139,7 +139,9 @@ export function App() {
               <div className="environment-label">
                 <Monitor size={16} />
                 {native
-                  ? 'Desktop application'
+                  ? application.data.androidLibrary
+                    ? 'Android application'
+                    : 'Desktop application'
                   : preview
                     ? 'Browser preview'
                     : 'Component scenario'}
@@ -183,7 +185,7 @@ export function App() {
               </div>
             )}
             <main ref={mainRef} id="main-content" className="main-content" tabIndex={-1}>
-              <ApplicationStatus showScanReport={showScanReport} />
+              {!client.androidInventory && <ApplicationStatus showScanReport={showScanReport} />}
               <Outlet />
             </main>
             <footer className="workspace-footer">

@@ -3301,6 +3301,7 @@ dependencies = [
  "specta-typescript",
  "tauri",
  "tauri-build",
+ "tauri-plugin-android-library",
  "tauri-plugin-dialog",
  "tauri-specta",
  "tempfile",
@@ -3322,6 +3323,7 @@ dependencies = [
  "jni",
  "rabbitden-core",
  "serde_json",
+ "tauri-plugin-android-library",
  "tokio",
 ]
 
@@ -4567,6 +4569,19 @@ dependencies = [
  "serde_json",
  "tauri-utils",
  "walkdir",
+]
+
+[[package]]
+name = "tauri-plugin-android-library"
+version = "0.1.0"
+dependencies = [
+ "jni",
+ "rabbitden-core",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-plugin",
+ "tokio",
 ]
 
 [[package]]

@@ -44,6 +44,9 @@ specta = { workspace = true, features = ["function"] }
 specta-typescript = { workspace = true, optional = true }
 tauri-specta.workspace = true
 
+[target.'cfg(target_os = "android")'.dependencies]
+tauri-plugin-android-library = { path = "android-library", features = ["shell"] }
+
 [dev-dependencies]
 serde_json.workspace = true
 tempfile.workspace = true

@@ -286,7 +286,7 @@ mod tests {
             .await
             .unwrap();
         let tree = DocumentTree::new("example.documents", &[0x31]).unwrap();
-        let root = library.register_android_tree(&tree).await.unwrap();
+        let root = library.register_android_tree(&tree, None).await.unwrap();
         let mut cartridge = vec![0; 32_768];
         cartridge[0xb2] = 0x96;
         cartridge[0xbd] = 0x51;
@@ -348,7 +348,7 @@ mod tests {
             .await
             .unwrap();
         let tree = DocumentTree::new("example.documents", &[0x31]).unwrap();
-        let root = library.register_android_tree(&tree).await.unwrap();
+        let root = library.register_android_tree(&tree, None).await.unwrap();
         let original = image();
         let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
         encoder.write_all(&original).unwrap();
@@ -408,9 +408,12 @@ mod tests {
             .await
             .unwrap();
         let tree = DocumentTree::new("example.documents", &[0x31]).unwrap();
-        let root = library.register_android_tree(&tree).await.unwrap();
+        let root = library.register_android_tree(&tree, None).await.unwrap();
         let other_tree = DocumentTree::new("example.documents", &[0x32]).unwrap();
-        let other_root = library.register_android_tree(&other_tree).await.unwrap();
+        let other_root = library
+            .register_android_tree(&other_tree, None)
+            .await
+            .unwrap();
         let original = image();
         let copy = record(&library, &root, &original).await;
 
@@ -471,7 +474,7 @@ mod tests {
         let database = temp.path().join("workspace/library.sqlite3");
         let library = Library::open(&database).await.unwrap();
         let tree = DocumentTree::new("example.documents", &[0x31]).unwrap();
-        let root = library.register_android_tree(&tree).await.unwrap();
+        let root = library.register_android_tree(&tree, None).await.unwrap();
         let original = image();
         let copy = record(&library, &root, &original).await;
         let prepared = library
@@ -601,7 +604,7 @@ mod tests {
             .await
             .unwrap();
         let tree = DocumentTree::new("example.documents", &[0x31]).unwrap();
-        let root = library.register_android_tree(&tree).await.unwrap();
+        let root = library.register_android_tree(&tree, None).await.unwrap();
         let original = image();
         let copy = record(&library, &root, &original).await;
         let (start, started) = oneshot::channel();

@@ -140,7 +140,7 @@ async fn occupied_replacement_rejects_noninventory_changes_and_preserves_live_re
         .unwrap();
     let before = local.library_overview().await.unwrap();
     let tree = DocumentTree::new("example.provider", &[42]).unwrap();
-    local.register_android_tree(&tree).await.unwrap();
+    local.register_android_tree(&tree, None).await.unwrap();
     assert_eq!(
         local.library_overview().await.unwrap().revision,
         before.revision
@@ -213,7 +213,10 @@ async fn occupied_replacement_rejects_noninventory_changes_and_preserves_live_re
         .await
         .unwrap();
     let added_provider = DocumentTree::new("example.later-provider", &[57]).unwrap();
-    local.register_android_tree(&added_provider).await.unwrap();
+    local
+        .register_android_tree(&added_provider, None)
+        .await
+        .unwrap();
     assert_eq!(
         local.library_overview().await.unwrap().revision,
         receipt.revision
@@ -252,7 +255,7 @@ async fn portable_inventory_preserves_only_desktop_anchors_and_rejects_unsafe_pa
         .find(|file| file.availability == Availability::Missing)
         .unwrap();
     let tree = DocumentTree::new("example.private-provider", &[12345]).unwrap();
-    let provider_id = library.register_android_tree(&tree).await.unwrap();
+    let provider_id = library.register_android_tree(&tree, None).await.unwrap();
 
     let mut local = SqliteConnection::connect_with(
         &SqliteConnectOptions::new().filename(library.database_path()),
@@ -528,21 +531,21 @@ async fn provider_tree_identity_survives_reopen_and_stays_out_of_desktop_paths()
     let different_provider = DocumentTree::new("example.other", &[0x61, 0xd800]).unwrap();
 
     let (first, repeated) = tokio::join!(
-        library.register_android_tree(&original),
-        library.register_android_tree(&original),
+        library.register_android_tree(&original, None),
+        library.register_android_tree(&original, None),
     );
     let root_id = first.unwrap();
     assert_eq!(repeated.unwrap(), root_id);
     assert_ne!(
         library
-            .register_android_tree(&different_code_units)
+            .register_android_tree(&different_code_units, None)
             .await
             .unwrap(),
         root_id
     );
     assert_ne!(
         library
-            .register_android_tree(&different_provider)
+            .register_android_tree(&different_provider, None)
             .await
             .unwrap(),
         root_id
@@ -556,7 +559,10 @@ async fn provider_tree_identity_survives_reopen_and_stays_out_of_desktop_paths()
         .await
         .unwrap();
     assert_eq!(
-        library.register_android_tree(&original).await.unwrap(),
+        library
+            .register_android_tree(&original, None)
+            .await
+            .unwrap(),
         root_id
     );
     let snapshot = library.snapshot().await.unwrap();
@@ -578,7 +584,10 @@ async fn provider_tree_identity_survives_reopen_and_stays_out_of_desktop_paths()
         ErrorCode::RootNotFound
     );
     assert_eq!(
-        library.register_android_tree(&original).await.unwrap(),
+        library
+            .register_android_tree(&original, None)
+            .await
+            .unwrap(),
         root_id
     );
 }
@@ -587,7 +596,7 @@ async fn provider_tree_identity_survives_reopen_and_stays_out_of_desktop_paths()
 async fn provider_observations_and_listings_keep_distinct_storage_contracts() {
     let (temp, games, library) = setup().await;
     let tree = DocumentTree::new("example.provider", &[1]).unwrap();
-    let root = library.register_android_tree(&tree).await.unwrap();
+    let root = library.register_android_tree(&tree, None).await.unwrap();
     let first = [0x61, 0xd800];
     let other = [0x61, 0xfffd];
     let original = fingerprint_reader(b"same bytes".as_slice(), None, || Ok(())).unwrap();
@@ -602,7 +611,7 @@ async fn provider_observations_and_listings_keep_distinct_storage_contracts() {
     assert_ne!(first_copy, other_copy);
     let alternate_tree = DocumentTree::new("example.provider", &[2]).unwrap();
     let alternate_root = library
-        .register_android_tree(&alternate_tree)
+        .register_android_tree(&alternate_tree, None)
         .await
         .unwrap();
     let scoped_copy = library
@@ -700,7 +709,10 @@ async fn provider_observations_and_listings_keep_distinct_storage_contracts() {
     let restored = Library::open(recovered.join("library.sqlite3"))
         .await
         .unwrap();
-    assert_eq!(restored.register_android_tree(&tree).await.unwrap(), root);
+    assert_eq!(
+        restored.register_android_tree(&tree, None).await.unwrap(),
+        root
+    );
     let recovered_listing = restored
         .android_inventory_page(&root, 4, None)
         .await
