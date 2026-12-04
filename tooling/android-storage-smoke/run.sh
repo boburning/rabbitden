@@ -37,7 +37,8 @@ adb shell settings put system screen_off_timeout 1800000
 )
 # Build the fixture Activity from the runner's Kotlin compiler and SDK tools.
 kotlinc -version
-kotlinc "$source_dir/StorageSmokeActivity.kt" -jvm-target 17 -include-runtime -no-reflect \
+kotlinc "$source_dir/StorageSmokeActivity.kt" "$source_dir/ProviderInventoryCursor.kt" \
+  -jvm-target 17 -include-runtime -no-reflect \
   -classpath "$android_jar" -d smoke.jar
 # The SDK 35 D8 cannot read the hosted Kotlin 2.4 metadata.
 curl --fail --silent --show-error --location --output r8.jar \
@@ -142,7 +143,10 @@ from pathlib import Path
 
 with sqlite3.connect(sys.argv[1]) as store:
     rows = store.execute(
-        "SELECT id, locator FROM library_roots WHERE storage_kind = 'android_document_tree'"
+        "SELECT id, locator, last_scanned_at FROM library_roots WHERE storage_kind = 'android_document_tree'"
+    ).fetchall()
+    inventory = store.execute(
+        "SELECT root_id, document_id, display_name, declared_size FROM android_inventory_files"
     ).fetchall()
     observations = store.execute(
         "SELECT root_id, document_id, copy_id, size_bytes, sha256 FROM provider_document_observations"
@@ -161,6 +165,14 @@ expected = {
 if json.loads(rows[0][1]) != expected:
     sys.exit("Expected the provider's tree identity without a platform grant")
 expected_document = "primary:Documents/RabbitDenFeasibility/Reviewed/fixture.txt"
+shadow_document = "primary:Documents/RabbitDenFeasibility/fixture.txt"
+expected_listing = {
+    (rows[0][0], expected_document.encode("utf-16le"), "fixture.txt", int(sys.argv[2])),
+    (rows[0][0], shadow_document.encode("utf-16le"), "fixture.txt",
+     len(b"A different document with the same display name.")),
+}
+if rows[0][2] is None or set(inventory) != expected_listing:
+    sys.exit("The published listing must retain both same-name documents and their reported sizes")
 if len(observations) != 1:
     sys.exit("Expected one byte observation for the selected nested provider document")
 root, document, copy, size, digest = observations[0]

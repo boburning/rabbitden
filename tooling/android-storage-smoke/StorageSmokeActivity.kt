@@ -73,6 +73,12 @@ class StorageSmokeActivity : Activity() {
     private external fun fingerprint(descriptor: Int, declaredSize: Long): String?
     private external fun copyBytes(source: Int, output: Int, reviewedSize: Long): String?
     private external fun registerDocumentTree(databasePath: String, authority: String, documentId: CharArray): String?
+    private external fun publishInventory(
+        databasePath: String,
+        rootId: String,
+        cacheDirectory: String,
+        cursor: ProviderInventoryCursor,
+    ): Boolean
     private external fun observeDocument(
         databasePath: String,
         rootId: String,
@@ -134,6 +140,7 @@ class StorageSmokeActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        checkInventoryCursorEnd()
         raSystemId = intent.getIntExtra("ra-system-id", NES_FAMICOM_SYSTEM)
         raPageGameId = intent.getIntExtra("ra-page-game-id", 0)
         ppssppHandoff = raPageGameId <= 0 && intent.getBooleanExtra("ppsspp-handoff", false)
@@ -536,6 +543,9 @@ class StorageSmokeActivity : Activity() {
 
     private fun observeSelectedDocument(tree: Uri): ReviewedSource? {
         val rootId = rememberTree(tree) ?: return null
+        ProviderInventoryCursor(resolver, tree) { hasReadGrant(tree) }.use { cursor ->
+            if (!publishInventory(databasePath, rootId, app.cacheDir.path, cursor)) return null
+        }
         val document = fixtureDocument(tree) ?: return null
         val uri = document.uri()
         val size = byteDocumentSize(uri) ?: return null

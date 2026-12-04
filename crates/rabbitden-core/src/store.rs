@@ -22,6 +22,7 @@ use std::{
 };
 use tokio::sync::broadcast;
 
+mod android_inventory;
 mod disc_playlists;
 mod launch_mode;
 mod psp_homebrew;
@@ -36,6 +37,7 @@ mod ra_subset_preferences;
 mod ra_supported_files;
 mod save_snapshots;
 mod watch_root;
+pub use android_inventory::{AndroidInventoryFile, AndroidInventoryPage};
 pub use disc_playlists::{
     DiscCueFile, DiscCueReview, DiscGdiReview, DiscGdiTrack, DiscMemberVerification,
     DiscPlaylistMember, DiscPlaylistReview, DiscReference,

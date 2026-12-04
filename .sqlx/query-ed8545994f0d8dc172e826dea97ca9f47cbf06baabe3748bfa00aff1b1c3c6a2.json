@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT last_scanned_at FROM library_roots\n             WHERE id = ? AND storage_kind = 'android_document_tree'",
+  "describe": {
+    "columns": [
+      {
+        "name": "last_scanned_at",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "library_roots",
+            "name": "last_scanned_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "ed8545994f0d8dc172e826dea97ca9f47cbf06baabe3748bfa00aff1b1c3c6a2"
+}
