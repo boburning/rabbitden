@@ -43,6 +43,8 @@ API 35 results remain historical evidence under [#20](https://github.com/boburni
 
 Both workflows use [setup-gradle 6.4.1's basic cache](https://github.com/gradle/actions/blob/v6.4.1/docs/setup-gradle.md) within the repository's existing shared 10 GB GitHub Actions cache allowance. The application restores it after Tauri generates its Gradle files, so those inputs enter the cache key. Caches written by a PR remain scoped to that PR; cold or partial caches still need Maven downloads and can encounter HTTP 429. Caching does not change dependency locks or enable build scans, dependency-graph submission, or Develocity injection.
 
+The application workflow installs the pinned NDK with its SDK inputs and builds the production APK before booting the emulator. This keeps the main Tauri/Rust compilation separate from the running guest. The smaller UI driver still builds after boot, using the SDK inputs provisioned by `boot.sh`. Failure diagnostics include bounded ANR reports and separately filtered ANR events, alongside process, crash and memory evidence. This sequencing does not establish the cause of a System UI ANR or justify dismissing its dialog during an acceptance test.
+
 `run.sh` builds the Rust library with Cargo's locked dependency graph, then passes the resulting JNI library to Gradle. The APK must contain the exact Cargo output: Gradle preserves the library's debug symbols, and the host compares the packaged bytes with the original artifact. The existing ELF-segment and APK 16 KB alignment checks run before installation. [Android's page-size guidance](https://developer.android.com/guide/practices/page-sizes) explains both checks.
 
 To exercise an already built Tauri application:
