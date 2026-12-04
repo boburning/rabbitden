@@ -83,6 +83,11 @@ int rabbitden_hash_neo_geo_pocket(const uint8_t* bytes, size_t length, uint8_t h
     return hash_rom(bytes, length, hash, RC_CONSOLE_NEOGEO_POCKET);
 }
 
+int rabbitden_hash_vectrex(const uint8_t* bytes, size_t length, uint8_t hash[33])
+{
+    return hash_rom(bytes, length, hash, RC_CONSOLE_VECTREX);
+}
+
 int rabbitden_hash_master_system(const uint8_t* bytes, size_t length, uint8_t hash[33])
 {
     return hash_rom(bytes, length, hash, RC_CONSOLE_MASTER_SYSTEM);

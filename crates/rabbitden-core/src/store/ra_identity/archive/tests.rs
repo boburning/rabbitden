@@ -1029,6 +1029,9 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
     let mut virtual_boy = vec![0; 256];
     virtual_boy[0] = 0x53;
     virtual_boy[255] = 0x37;
+    let vectrex =
+        b"g GCE 2026\x80\xfd\x0d\xf8\x50\x20\xd0FIRST\x80\xfa\x30\xd8\xc1SECOND\x80\0\x12\x39"
+            .to_vec();
     let mut sg1000 = vec![0; 48 * 1024];
     sg1000[0] = 0x53;
     *sg1000.last_mut().unwrap() = 0x37;
@@ -1139,6 +1142,12 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
             "nested/fixture.SG",
             sg1000,
             "90b763c7bbf9589bd38591e632aca039",
+        ),
+        (
+            46,
+            "nested/fixture.BIN",
+            vectrex,
+            "113a2cea6a91278946b55e240d3f9687",
         ),
         (
             51,
