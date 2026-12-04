@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO ra_catalog_hashes (system_id, page_game_id, ra_hash, labels, patch_url)\n                 VALUES (?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "090b454467fafc51a7f5326ef56c2febb84c43a6fc5158dd8703e6f62a925dd0"
+}
