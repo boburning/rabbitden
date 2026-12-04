@@ -43,13 +43,13 @@ export const KeyboardNavigation: Story = {
     const close = body.getByRole('button', { name: 'Close' });
     await waitFor(() => expect(back).toHaveFocus());
     await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
-    await expect(close).toHaveFocus();
+    await waitFor(() => expect(close).toHaveFocus());
     await userEvent.keyboard('{Tab}');
-    await expect(back).toHaveFocus();
+    await waitFor(() => expect(back).toHaveFocus());
 
     await userEvent.keyboard('{Escape}');
     await waitFor(() => expect(body.queryByRole('dialog')).not.toBeInTheDocument());
-    await expect(trigger).toHaveFocus();
+    await waitFor(() => expect(trigger).toHaveFocus());
 
     // Leave the portal open for the addon's accessibility check after play.
     await userEvent.keyboard('{Enter}');
