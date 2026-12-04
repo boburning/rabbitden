@@ -3,6 +3,7 @@ package io.github.boburning.rabbitden.smokedriver
 
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.ParcelFileDescriptor
 import android.view.KeyEvent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -86,9 +87,13 @@ class SmokeControls {
         assertEquals(pickerPackage, device.currentPackageName)
         // run-as restricts the signal to the debuggable app's own UID. SIGKILL
         // leaves Android's task and result routing intact, unlike force-stop.
-        val stopped = device.executeShellCommand(
-            "run-as $appPackage kill -9 $pid 2>&1 && echo stopped",
-        ).trim()
+        val (stdout, stdin) = instrumentation.uiAutomation.executeShellCommandRw("sh")
+        val stopped = ParcelFileDescriptor.AutoCloseInputStream(stdout).bufferedReader().use { reply ->
+            ParcelFileDescriptor.AutoCloseOutputStream(stdin).bufferedWriter().use { script ->
+                script.write("run-as $appPackage kill -9 $pid 2>&1 && echo stopped\n")
+            }
+            reply.readText().trim()
+        }
         assertEquals("Could not signal the original Library process", "stopped", stopped)
         assertTrue(
             "The Library process survived while the picker was open",
