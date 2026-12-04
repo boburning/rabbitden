@@ -31,6 +31,7 @@ const fixtureCapabilities: Capabilities = {
   localInventory: true,
   raIdentification: false,
   accountSync: false,
+  retroarchSetup: false,
   emulatorLaunch: false,
   patching: false,
   creatorStudio: false,

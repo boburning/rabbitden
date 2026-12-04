@@ -291,6 +291,12 @@ The probe uses temporary configuration, home and save directories. It disables S
 
 On Windows, RADen stages and verifies `retroarch.exe` and the selected core in the channel's per-user cache. The temporary executable directory supplies RetroArch's default data paths. The installed executable's directory supplies trusted DLLs needed by the portable build. The JSON receipt includes the fingerprints of both staged binaries. [RetroArch for Windows](https://docs.libretro.com/guides/install-windows/)
 
+#### Check RetroArch setup in the desktop app
+
+In the Windows x64 desktop app, open **Emulators**. Choose `retroarch.exe` and `fceumm_libretro.dll`, then select **Check setup**. RADen reads the two files and uses the same qualified Windows profile that the temporary-play command checks after staging. A result describes the bytes selected for that check. The page can show which file to replace. The browser preview and other desktop targets explain where to run the check.
+
+Choose the program from the complete portable `RetroArch.7z` extraction and the core from `RetroArch_cores.7z` in the official 1.22.2 Windows x64 release directory. The setup check reads the selected files without executing them. Temporary play remains available through RADen. [Official release archives](https://buildbot.libretro.com/stable/1.22.2/windows/x86_64/)
+
 #### Play a cartridge in a temporary RetroArch window
 
 On Windows x64, run `raden play-retroarch <copy-id> --page-game-id <id> --executable <path-to-retroarch.exe> --core <path-to-fceumm_libretro.dll>`. Extract the complete portable `RetroArch.7z` and use its `retroarch.exe`. Choose `fceumm_libretro.dll` from `RetroArch_cores.7z` in the same official 1.22.2 release directory. The command checks the two staged files against the verified build fingerprints. RetroArch loads companion DLLs from the trusted portable installation directory. It uses the same listing check and separate prepared cartridge as the headless probe. [Official Windows x64 release archives](https://buildbot.libretro.com/stable/1.22.2/windows/x86_64/)

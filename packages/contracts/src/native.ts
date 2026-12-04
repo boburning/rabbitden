@@ -30,6 +30,7 @@ export const commands = {
 	reviewPortableFolders: (path: string, after: string | null, fingerprint: string | null, options?: InvokeOptions) => typedError<PortableLibrary_Serialize, CommandError_Serialize>(__TAURI_INVOKE("review_portable_folders", { path, after, fingerprint }, options)),
 	reviewPortableCopies: (path: string, root: string, after: string | null, fingerprint: string, options?: InvokeOptions) => typedError<PortableCopyPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("review_portable_copies", { path, root, after, fingerprint }, options)),
 	bindPortableFolder: (path: string, root: string, directory: string, fingerprint: string, options?: InvokeOptions) => typedError<PortableBinding, CommandError_Serialize>(__TAURI_INVOKE("bind_portable_folder", { path, root, directory, fingerprint }, options)),
+	checkRetroarchSetup: (executable: string, core: string, options?: InvokeOptions) => typedError<RetroArchSetup, CommandError_Serialize>(__TAURI_INVOKE("check_retroarch_setup", { executable, core }, options)),
 	getCapabilities: (options?: InvokeOptions) => __TAURI_INVOKE<Capabilities>("get_capabilities", undefined, options),
 };
 
@@ -56,6 +57,7 @@ export type Capabilities = {
 	localInventory: boolean,
 	raIdentification: boolean,
 	accountSync: boolean,
+	retroarchSetup: boolean,
 	emulatorLaunch: boolean,
 	patching: boolean,
 	creatorStudio: boolean,
@@ -424,6 +426,8 @@ export type RaSelectedGameProgress_Serialize = {
 };
 
 export type RestoreDestination = { kind: "directory"; path: string } | { kind: "channel"; channel: WorkspaceChannel };
+
+export type RetroArchSetup = { state: "unsupported_platform" } | { state: "unqualified_build"; retroarchVersion: string; executableMatches: boolean; coreMatches: boolean } | { state: "qualified"; retroarchVersion: string };
 
 export type ScanActivity = ScanActivity_Serialize | ScanActivity_Deserialize;
 

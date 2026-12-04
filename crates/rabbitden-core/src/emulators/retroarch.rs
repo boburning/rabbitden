@@ -169,18 +169,7 @@ pub async fn run_retroarch_session(
         executable,
         core,
     } = selection;
-    if core.file_name().is_none_or(|name| {
-        if cfg!(windows) {
-            !name.eq_ignore_ascii_case(CORE_NAME)
-        } else {
-            name != CORE_NAME
-        }
-    }) {
-        return Err(file_error(
-            core,
-            io::Error::new(io::ErrorKind::InvalidInput, format!("Choose {CORE_NAME}")),
-        ));
-    }
+    check_core_name(core)?;
     let executable = canonical_file(executable)?;
     let core = canonical_file(core)?;
     tokio::pin!(cancelled);
@@ -446,6 +435,31 @@ fn temporary_session(channel: Channel) -> Result<windows::SessionWorkspace> {
     let cache = channel.hold_local_cache()?;
     let path = cache.path.clone();
     windows::SessionWorkspace::new(cache).map_err(|error| file_error(&path, error))
+}
+
+fn check_core_name(core: &Path) -> Result<()> {
+    if core.file_name().is_none_or(|name| {
+        if cfg!(windows) {
+            !name.eq_ignore_ascii_case(CORE_NAME)
+        } else {
+            name != CORE_NAME
+        }
+    }) {
+        return Err(file_error(
+            core,
+            io::Error::new(io::ErrorKind::InvalidInput, format!("Choose {CORE_NAME}")),
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub(super) async fn check_setup(
+    executable: PathBuf,
+    core: PathBuf,
+) -> Result<super::RetroArchSetup> {
+    check_core_name(&core)?;
+    windows::check_setup(executable, core).await
 }
 
 fn canonical_file(path: &Path) -> Result<String> {

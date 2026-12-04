@@ -56,6 +56,39 @@ pub struct LibretroCoreDeclaration {
     pub supported_extensions: Vec<String>,
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Debug, Serialize)]
+#[serde(
+    tag = "state",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+pub enum RetroArchSetup {
+    UnsupportedPlatform,
+    UnqualifiedBuild {
+        retroarch_version: &'static str,
+        executable_matches: bool,
+        core_matches: bool,
+    },
+    Qualified {
+        retroarch_version: &'static str,
+    },
+}
+
+/// Compare the selected files with the qualified temporary-play profile.
+/// This check only reads the two files.
+pub async fn check_retroarch_setup(executable: PathBuf, core: PathBuf) -> Result<RetroArchSetup> {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        retroarch::check_setup(executable, core).await
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = (executable, core);
+        Ok(RetroArchSetup::UnsupportedPlatform)
+    }
+}
+
 /// Inspect explicitly selected files from a trusted RetroArch installation.
 /// The version probe runs the executable. It reads declarations without loading the core.
 pub async fn inspect_retroarch(

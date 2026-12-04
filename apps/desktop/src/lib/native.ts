@@ -105,6 +105,26 @@ export async function chooseFolder(title = 'Add a folder to RAbbitDen'): Promise
   return typeof result === 'string' ? result : null;
 }
 
+export const retroArchSetup = {
+  selectFile: async (kind: 'executable' | 'core') => {
+    const executable = kind === 'executable';
+    const selected = await open({
+      title: executable ? 'Choose retroarch.exe' : 'Choose fceumm_libretro.dll',
+      directory: false,
+      multiple: false,
+      filters: [
+        {
+          name: executable ? 'Windows program' : 'Libretro core',
+          extensions: [executable ? 'exe' : 'dll'],
+        },
+      ],
+    });
+    return typeof selected === 'string' ? selected : null;
+  },
+  check: async (executable: string, core: string) =>
+    unwrapCommand(await commands.checkRetroarchSetup(executable, core)),
+};
+
 export const retroAchievements = {
   read: async (copyId: string, systemId: number) =>
     unwrapCommand(await commands.getRaGameOwnership(copyId, systemId)),

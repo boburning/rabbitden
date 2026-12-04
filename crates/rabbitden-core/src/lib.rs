@@ -34,7 +34,8 @@ pub use emulators::retroarch::{
     run_retroarch_session,
 };
 pub use emulators::{
-    LibretroCoreDeclaration, RetroArchBuild, RetroArchInstallation, inspect_retroarch,
+    LibretroCoreDeclaration, RetroArchBuild, RetroArchInstallation, RetroArchSetup,
+    check_retroarch_setup, inspect_retroarch,
 };
 pub use emulators::{PpssppBuildProfile, inspect_ppsspp_portable};
 pub use error::{Error, ErrorCode, RaWebApiFailure, Result};
@@ -81,6 +82,7 @@ pub fn capabilities() -> Capabilities {
         )),
         ra_identification: false,
         account_sync: false,
+        retroarch_setup: cfg!(all(windows, target_arch = "x86_64")),
         emulator_launch: false,
         patching: false,
         creator_studio: false,

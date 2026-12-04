@@ -13,6 +13,7 @@ export type Capabilities = {
 	localInventory: boolean,
 	raIdentification: boolean,
 	accountSync: boolean,
+	retroarchSetup: boolean,
 	emulatorLaunch: boolean,
 	patching: boolean,
 	creatorStudio: boolean,

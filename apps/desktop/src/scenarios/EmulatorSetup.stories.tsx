@@ -1,0 +1,85 @@
+import type { Meta, StoryObj } from '@storybook/react-vite';
+import { expect } from 'storybook/test';
+
+import { createFixtureClient, type ApplicationClient } from '../lib/application-client';
+import { emptyLibrary } from '../lib/library-state';
+import { ApplicationScenario } from './ApplicationScenario';
+
+type SetupClient = NonNullable<ApplicationClient['retroArchSetup']>;
+const program = 'C:\\Example\\RetroArch\\retroarch.exe';
+const unqualifiedCore = 'C:\\Example\\Downloads\\fceumm_libretro.dll';
+const qualifiedCore = 'C:\\Example\\Release\\fceumm_libretro.dll';
+
+function setupFixture(): ApplicationClient {
+  const fixture = createFixtureClient('emulator-setup', emptyLibrary);
+  let corePicks = 0;
+  const check: SetupClient['check'] = async (_, core) =>
+    core === qualifiedCore
+      ? { state: 'qualified', retroarchVersion: '1.22.2' }
+      : {
+          state: 'unqualified_build',
+          retroarchVersion: '1.22.2',
+          executableMatches: true,
+          coreMatches: false,
+        };
+  return {
+    ...fixture,
+    environment: 'fixture',
+    readCapabilities: async () => ({ ...(await fixture.readCapabilities()), retroarchSetup: true }),
+    retroArchSetup: {
+      selectFile: async (kind) => {
+        if (kind === 'executable') return program;
+        corePicks += 1;
+        return corePicks === 1 ? unqualifiedCore : qualifiedCore;
+      },
+      check,
+    },
+  };
+}
+
+const meta = {
+  component: ApplicationScenario,
+  args: { scenario: 'offline', initialEntry: '/emulators' },
+} satisfies Meta<typeof ApplicationScenario>;
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+export const CheckSelectedFiles: Story = {
+  render: (args) => <ApplicationScenario {...args} client={setupFixture()} />,
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByRole('link', { name: 'Emulators' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    const check = await canvas.findByRole('button', { name: 'Check setup' });
+    await expect(check).toBeDisabled();
+    await userEvent.click(canvas.getByRole('button', { name: 'Choose RetroArch' }));
+    await userEvent.click(canvas.getByRole('button', { name: 'Choose FCEUmm' }));
+    check.focus();
+    await userEvent.keyboard('{Enter}');
+    const incorrect = 'Choose FCEUmm from the RetroArch 1.22.2 Windows x64 core archive.';
+    await expect(await canvas.findByText(incorrect)).toBeVisible();
+    await expect(check).toHaveFocus();
+    await userEvent.click(canvas.getByRole('button', { name: 'Choose FCEUmm' }));
+    await expect(await canvas.findByText(qualifiedCore)).toBeVisible();
+    await expect(canvas.queryByText(incorrect)).not.toBeInTheDocument();
+    await userEvent.click(check);
+    await expect(
+      await canvas.findByText(
+        'RetroArch 1.22.2 and FCEUmm match the files qualified for temporary play.',
+      ),
+    ).toBeVisible();
+  },
+};
+
+export const BrowserPreview: Story = {
+  args: { client: createFixtureClient('emulator-preview', emptyLibrary) },
+  play: async ({ canvas }) => {
+    await expect(
+      await canvas.findByText('To check your RetroArch files, open RAbbitDen on Windows x64.'),
+    ).toBeVisible();
+    await expect(
+      canvas.queryByRole('button', { name: 'Choose RetroArch' }),
+    ).not.toBeInTheDocument();
+  },
+};
