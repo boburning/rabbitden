@@ -2,6 +2,11 @@ name: Android storage smoke
 
 on:
   workflow_dispatch:
+    inputs:
+      ppsspp_handoff:
+        description: Also verify the prepared PSP copy in PPSSPP
+        type: boolean
+        default: false
   pull_request:
     paths:
       - .github/workflows/android-storage-smoke.yml
@@ -77,6 +82,8 @@ jobs:
           tail -80 "$RUNNER_TEMP/emulator.log"
           exit 1
       - name: Verify retained Android access and the shared Rust read and copy
+        env:
+          RABBITDEN_SMOKE_PPSSPP: ${{ inputs.ppsspp_handoff }}
         run: |
           ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358" bash tooling/android-storage-smoke/run.sh
       - name: Stop the emulator
