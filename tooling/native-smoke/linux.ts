@@ -999,12 +999,16 @@ with sqlite3.connect(database) as connection:
   );
   await activeSession.keys(['Enter']);
   await activeSession.waitUntil(drawerHasFocus);
-  await activeSession.keys(['Tab']);
-  await activeSession.keys(['Tab']);
-  assert.equal(
-    await activeSession.execute(() => document.activeElement?.textContent?.trim()),
-    'Recovery',
-  );
+  for (const route of ['/library', '/emulators', '/recovery']) {
+    await activeSession.keys(['Tab']);
+    const focusedHref = await activeSession.execute(() => {
+      const focused = document.activeElement;
+      return focused?.matches('.mobile-sidebar nav.primary-navigation a')
+        ? focused.getAttribute('href')
+        : null;
+    });
+    assert.equal(focusedHref, `/#${route}`, `Expected keyboard focus on ${route} in the drawer`);
+  }
   await activeSession.keys(['Enter']);
   await activeSession.$('h1=Workspace recovery').waitForDisplayed();
   await drawer.waitForDisplayed({ reverse: true });
