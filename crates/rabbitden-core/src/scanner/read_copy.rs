@@ -19,19 +19,23 @@ pub(crate) fn read_verified_copy(
     expected_sha256: &str,
     limit: usize,
 ) -> Result<Option<Vec<u8>>> {
-    if expected_bytes > limit as u64 {
-        return Ok(None);
-    }
-    observe_copy(root, relative, expected_bytes, |file| {
-        let mut bytes = Vec::with_capacity(expected_bytes as usize);
-        file.take(limit as u64 + 1).read_to_end(&mut bytes)?;
-        if bytes.len() as u64 != expected_bytes {
+    let bytes = observe_copy(root, relative, expected_bytes, |file| {
+        if expected_bytes > limit as u64 {
             return Ok(None);
         }
-        let fingerprint = fingerprint_reader(bytes.as_slice(), Some(expected_bytes), || Ok(()))
-            .map_err(io::Error::other)?;
-        Ok((fingerprint.sha256 == expected_sha256).then_some(bytes))
-    })
+        let mut bytes = Vec::with_capacity(expected_bytes as usize);
+        file.take(limit as u64 + 1).read_to_end(&mut bytes)?;
+        Ok((bytes.len() as u64 == expected_bytes).then_some(bytes))
+    })?;
+    let Some(bytes) = bytes else {
+        return Ok(None);
+    };
+    let fingerprint = fingerprint_reader(bytes.as_slice(), Some(expected_bytes), || Ok(()))
+        .map_err(|source| Error::ScanSource {
+            path: root.join(relative),
+            source: io::Error::other(source),
+        })?;
+    Ok((fingerprint.sha256 == expected_sha256).then_some(bytes))
 }
 
 /// Verify a scanned copy in fixed-size chunks without buffering its contents.
@@ -46,12 +50,12 @@ pub(crate) fn verify_copy_fingerprint(
         relative,
         expected_bytes,
         |file| match fingerprint_reader(file, Some(expected_bytes), || Ok(())) {
-            Ok(fingerprint) => Ok((fingerprint.sha256 == expected_sha256).then_some(())),
+            Ok(fingerprint) => Ok(Some(fingerprint.sha256 == expected_sha256)),
             Err(FingerprintError::LengthChanged { .. }) => Ok(None),
             Err(FingerprintError::Io(error) | FingerprintError::Cancelled(error)) => Err(error),
         },
     )?
-    .is_some())
+    .unwrap_or(false))
 }
 
 fn observe_copy<T>(
@@ -83,7 +87,9 @@ fn observe_copy<T>(
     if !opened.is_file() || opened.len() != expected_bytes {
         return Ok(None);
     }
-    let result = read(&mut file).map_err(access_error)?;
+    let Some(result) = read(&mut file).map_err(access_error)? else {
+        return Ok(None);
+    };
     verify_unchanged(
         || open_at_current_path(&source.directory, relative),
         &file,
@@ -92,5 +98,31 @@ fn observe_copy<T>(
     .map_err(|(_, error)| access_error(error))?;
     verify_root(root, Some(&source)).map_err(access_error)?;
     verify_saved_root_path(root)?;
-    Ok(result)
+    Ok(Some(result))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn observed_length_mismatch_is_returned_before_the_post_read_check() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let relative = Path::new("disc.chd");
+        let path = root.join(relative);
+        fs::write(&path, b"original").unwrap();
+
+        let result = observe_copy(&root, relative, 8, |file| {
+            fs::write(&path, b"short")?;
+            let mut bytes = Vec::new();
+            file.read_to_end(&mut bytes)?;
+            assert_eq!(bytes, b"short");
+            Ok(None::<()>)
+        })
+        .unwrap();
+
+        assert_eq!(result, None);
+    }
 }
