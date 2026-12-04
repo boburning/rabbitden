@@ -28,6 +28,8 @@ mod transfer;
 pub use backup::inspect_workspace_backup;
 pub use channel::{Channel, ChannelDirectories, LibraryLocation};
 pub use diagnostics::{DiagnosticPreview, DiagnosticSelection};
+#[cfg(windows)]
+pub use emulators::{EmulatorStream, stage_emulator_binary, start_emulator_capture};
 pub use emulators::{
     LibretroCoreDeclaration, RetroArchBuild, RetroArchInstallation, inspect_retroarch,
 };

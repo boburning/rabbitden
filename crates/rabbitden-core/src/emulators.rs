@@ -223,10 +223,24 @@ async fn start_version_probe(mut command: Command) -> io::Result<(Child, impl As
 }
 
 #[cfg(windows)]
-async fn start_version_probe(mut command: Command) -> io::Result<(Child, impl AsyncRead + Unpin)> {
+async fn start_version_probe(command: Command) -> io::Result<(Child, impl AsyncRead + Unpin)> {
+    start_emulator_capture(command, EmulatorStream::Stdout).await
+}
+
+#[cfg(windows)]
+pub enum EmulatorStream {
+    Stdout,
+    Stderr,
+}
+
+#[cfg(windows)]
+pub async fn start_emulator_capture(
+    mut command: Command,
+    stream: EmulatorStream,
+) -> io::Result<(Child, impl AsyncRead + Unpin)> {
     use tokio::net::windows::named_pipe::ServerOptions;
 
-    // The Windows child-stdout adapter reads on the blocking pool. Use an
+    // The Windows child pipe adapter reads on the blocking pool. Use an
     // overlapped receiver so dropping the probe still cancels an inherited pipe.
     let nonce = tempfile::Builder::new().rand_bytes(16).tempdir()?;
     let suffix = nonce
@@ -234,7 +248,7 @@ async fn start_version_probe(mut command: Command) -> io::Result<(Child, impl As
         .file_name()
         .ok_or_else(|| io::Error::other("Missing pipe identifier"))?;
     let name = format!(
-        r"\\.\pipe\rabbitden-version-{}-{}",
+        r"\\.\pipe\rabbitden-emulator-{}-{}",
         std::process::id(),
         suffix.to_string_lossy()
     );
@@ -245,8 +259,41 @@ async fn start_version_probe(mut command: Command) -> io::Result<(Child, impl As
         .create(&name)?;
     let writer = fs::OpenOptions::new().write(true).open(&name)?;
     server.connect().await?;
-    let child = command.stdout(writer).spawn()?;
+    match stream {
+        EmulatorStream::Stdout => command.stdout(writer),
+        EmulatorStream::Stderr => command.stderr(writer),
+    };
+    let child = command.spawn()?;
     Ok((child, server))
+}
+
+/// Stage one selected native binary inside a caller-owned temporary directory.
+#[cfg(windows)]
+pub fn stage_emulator_binary(source: &Path, destination: &Path) -> Result<String> {
+    let source = SelectedFile::open(source, MAX_BINARY_BYTES)?;
+    let destination_error = |source| Error::Io {
+        path: destination.to_owned(),
+        source,
+    };
+    let output = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(destination)
+        .map_err(destination_error)?;
+    let staged = crate::fingerprint::fingerprint_copy(
+        &source.file,
+        output,
+        source.metadata.len(),
+        || Ok(()),
+    )
+    .map_err(|error| destination_error(io::Error::other(error)))?;
+    let check = SelectedFile::open(destination, MAX_BINARY_BYTES)?;
+    if check.fingerprint()? != staged.sha256 {
+        return Err(invalid("The staged emulator binary failed verification"));
+    }
+    check.confirm()?;
+    source.confirm()?;
+    Ok(staged.sha256)
 }
 
 fn parse_version(bytes: &[u8]) -> Result<RetroArchBuild> {

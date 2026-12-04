@@ -25,7 +25,7 @@ use std::{
 
 mod cartridge_batch;
 mod credentials;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 mod retroarch;
 mod saves;
 mod watch;
@@ -299,7 +299,7 @@ enum Command {
         request: PathBuf,
     },
     /// Check that a listed NES cartridge runs in a local RetroArch and FCEUmm installation.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     ProbeRetroarch {
         copy_id: String,
         /// Game ID from an imported NES/Famicom Supported Game Hashes listing.
@@ -1257,16 +1257,22 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Command::PrepareRaBatch { request } => {
             cartridge_batch::run(&library, &request, args.json).await
         }
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         Command::ProbeRetroarch {
             copy_id,
             page_game_id,
             executable,
             core,
         } => {
-            let result =
-                retroarch::probe(&library, &copy_id, page_game_id.get(), &executable, &core)
-                    .await?;
+            let result = retroarch::probe(
+                &library,
+                channel.unwrap_or(Channel::Stable),
+                &copy_id,
+                page_game_id.get(),
+                &executable,
+                &core,
+            )
+            .await?;
             if args.json {
                 emit_json(&result)?;
             } else {
