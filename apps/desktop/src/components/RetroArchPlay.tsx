@@ -214,6 +214,44 @@ export function RetroArchPlay({
         />
         Keep a new cartridge save
       </label>
+      <Button
+        type="button"
+        size="sm"
+        disabled={
+          canReturn
+            ? sameWindow && returnToWindow.isPending
+            : pending ||
+              !saved.data ||
+              pageGameId === undefined ||
+              (hasSelection && (unavailableSelection || history.isRefetchError))
+        }
+        focusableWhenDisabled
+        onClick={() => {
+          if (canReturn && pageGameId !== undefined && localLaunchId !== undefined) {
+            returnToWindow.mutate({
+              launch: localLaunchId,
+              page: pageGameId,
+              session: activeSessionId,
+            });
+            return;
+          }
+          if (pageGameId !== undefined && !queryClient.isMutating({ mutationKey: playKey })) {
+            launch.mutate({
+              page: pageGameId,
+              keepLocalSave,
+              inputSnapshotId: hasSelection ? snapshotId : null,
+            });
+          }
+        }}
+      >
+        {canReturn
+          ? 'Return to session'
+          : hasSelection
+            ? 'Play from selected save'
+            : keepLocalSave
+              ? 'Play and keep a save'
+              : 'Play temporarily'}
+      </Button>
       {canReadHistory && (
         <details
           open={saveHistoryOpen}
@@ -320,44 +358,6 @@ export function RetroArchPlay({
           )}
         </details>
       )}
-      <Button
-        type="button"
-        size="sm"
-        disabled={
-          canReturn
-            ? sameWindow && returnToWindow.isPending
-            : pending ||
-              !saved.data ||
-              pageGameId === undefined ||
-              (hasSelection && (unavailableSelection || history.isRefetchError))
-        }
-        focusableWhenDisabled
-        onClick={() => {
-          if (canReturn && pageGameId !== undefined && localLaunchId !== undefined) {
-            returnToWindow.mutate({
-              launch: localLaunchId,
-              page: pageGameId,
-              session: activeSessionId,
-            });
-            return;
-          }
-          if (pageGameId !== undefined && !queryClient.isMutating({ mutationKey: playKey })) {
-            launch.mutate({
-              page: pageGameId,
-              keepLocalSave,
-              inputSnapshotId: hasSelection ? snapshotId : null,
-            });
-          }
-        }}
-      >
-        {canReturn
-          ? 'Return to session'
-          : hasSelection
-            ? 'Play from selected save'
-            : keepLocalSave
-              ? 'Play and keep a save'
-              : 'Play temporarily'}
-      </Button>
       <div role="status">
         {feedback && <p>{feedback}</p>}
         {refusedSave && <p>Choose another cartridge save or start a fresh game.</p>}
