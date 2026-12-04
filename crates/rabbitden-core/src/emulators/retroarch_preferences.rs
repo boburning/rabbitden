@@ -53,7 +53,15 @@ pub(super) fn save(channel: Channel, files: &RetroArchFiles) -> Result<()> {
             Ok(metadata) if !metadata.is_file() => {
                 return Err(io::Error::other("Choose a regular RetroArch setup file"));
             }
-            Ok(_) => {}
+            Ok(_) => {
+                for selected in [&files.executable, &files.core] {
+                    if same_file::is_same_file(&path, selected)? {
+                        return Err(io::Error::other(
+                            "Choose RetroArch files outside the saved setup file",
+                        ));
+                    }
+                }
+            }
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => return Err(error),
         }

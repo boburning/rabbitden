@@ -103,7 +103,7 @@ impl Channel {
         create: bool,
     ) -> Result<Option<WindowsChannelDirectory>> {
         let paths = self.directories().ok_or(Error::DataDirectoryUnavailable)?;
-        match hold_channel_directory(&paths.config, create) {
+        match hold_channel_directory(&paths.data.with_file_name("device-config"), create) {
             Err(Error::Io { source, .. }) if !create && path_missing(&source) => Ok(None),
             result => result.map(Some),
         }

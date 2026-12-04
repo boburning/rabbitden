@@ -297,7 +297,7 @@ In the Windows x64 desktop app, open **Emulators**. Choose `retroarch.exe` and `
 
 Choose the program from the complete portable `RetroArch.7z` extraction and the core from `RetroArch_cores.7z` in the official 1.22.2 Windows x64 release directory. The setup check reads the selected files without executing them. Temporary play remains available through RADen. [Official release archives](https://buildbot.libretro.com/stable/1.22.2/windows/x86_64/)
 
-Select **Save setup** to check the selected files and remember the two paths in the current channel's configuration directory. A failed check leaves the saved selection in place. Emulators opens the saved paths and checks their current bytes. The file choices are device configuration and do not travel with a library or its backup.
+Select **Save setup** to check the selected files and remember the two paths under the current channel's Windows LocalAppData namespace. A failed check leaves the saved selection in place. Emulators opens the saved paths and checks their current bytes. The choices stay outside roaming configuration, the library, and library backups.
 
 #### Play a cartridge in a temporary RetroArch window
 
