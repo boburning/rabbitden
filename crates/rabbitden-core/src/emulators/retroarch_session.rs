@@ -1,4 +1,4 @@
-use crate::SaveSnapshotPage;
+use crate::{ActiveRetroArchPlay, RetroArchPlayScope, SaveSnapshotPage};
 use crate::{Channel, ErrorCode, Library, RaHashStatus, RaPreparation, Result, SaveSnapshot};
 use serde::Serialize;
 use std::path::Path;
@@ -158,14 +158,16 @@ pub enum RetroArchPlayResult {
 pub async fn play_saved_retroarch(
     library: &Library,
     channel: Channel,
-    copy_id: &str,
-    source_sha256: &str,
-    page_game_id: u32,
+    active: &ActiveRetroArchPlay,
+    scope: &RetroArchPlayScope,
     keep_local_save: bool,
     input_snapshot_id: Option<&str>,
 ) -> Result<RetroArchPlayResult> {
     #[cfg(all(windows, target_arch = "x86_64"))]
     {
+        let Some(_reservation) = active.reserve(scope) else {
+            return Ok(RetroArchPlayResult::AlreadyRunning);
+        };
         let Some(files) = crate::read_retroarch_files(channel).await? else {
             return Ok(RetroArchPlayResult::SetupRequired);
         };
@@ -174,19 +176,20 @@ pub async fn play_saved_retroarch(
         } else {
             RetroArchSession::TemporaryPlay
         };
-        let result = super::retroarch::run_retroarch_session(
+        let result = super::retroarch::run_retroarch_session_tracked(
             library,
             channel,
             RetroArchSelection {
-                copy_id,
-                expected_source_sha256: Some(source_sha256),
-                page_game_id,
+                copy_id: &scope.copy_id,
+                expected_source_sha256: Some(&scope.source_sha256),
+                page_game_id: scope.page_game_id,
                 executable: Path::new(&files.executable),
                 core: Path::new(&files.core),
                 input_snapshot_id,
             },
             session,
             std::future::pending(),
+            Some(active),
         )
         .await?;
         let completed = result.completed();
@@ -210,9 +213,8 @@ pub async fn play_saved_retroarch(
         let _ = (
             library,
             channel,
-            copy_id,
-            source_sha256,
-            page_game_id,
+            active,
+            scope,
             keep_local_save,
             input_snapshot_id,
         );

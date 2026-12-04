@@ -3,6 +3,7 @@ import {
   useInfiniteQuery,
   useIsMutating,
   useMutation,
+  useMutationState,
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
@@ -19,6 +20,7 @@ import { RetroArchRecoveryFiles } from './RetroArchRecoveryFiles';
 
 type PlayResult = Awaited<ReturnType<RetroArchSetupClient['play']>>;
 type PlayOutcome = { result: PlayResult | undefined; error: Error | null };
+type ReturnResult = Awaited<ReturnType<RetroArchSetupClient['returnToWindow']>>;
 
 export function RetroArchPlay({
   clientId,
@@ -47,8 +49,31 @@ export function RetroArchPlay({
   const outcomeKey = [...mutationKey, 'outcome'] as const;
   const recoveryKey = [...mutationKey, 'recovery-files'] as const;
   const historyKey = [...mutationKey, 'save-history', pageGameId, raHash] as const;
-  const ownPending = useIsMutating({ mutationKey, exact: true }) > 0;
+  const localLaunchId = useMutationState({
+    filters: { mutationKey, exact: true, status: 'pending' },
+    select: (mutation) => mutation.mutationId,
+  }).at(-1);
+  const ownPending = localLaunchId !== undefined;
   const pending = useIsMutating({ mutationKey: playKey }) > 0;
+  const activeWindow = useQuery({
+    queryKey: [...mutationKey, 'active-window', localLaunchId, pageGameId],
+    queryFn:
+      ownPending && pageGameId !== undefined
+        ? () => service.readActiveWindow(copyId, sourceSha256, pageGameId)
+        : skipToken,
+    refetchInterval: ownPending ? 500 : false,
+    gcTime: 0,
+    networkMode: 'always',
+    retry: false,
+  });
+  const activeSessionId = ownPending && !activeWindow.isError ? activeWindow.data : null;
+  const canReturn = activeSessionId !== undefined && activeSessionId !== null;
+  const returnToWindow = useMutation({
+    mutationFn: ({ page, session }: { launch: number; page: number; session: number }) =>
+      service.returnToWindow(copyId, sourceSha256, page, session),
+    networkMode: 'always',
+    retry: false,
+  });
   // The details keep the latest outcome alive after the launch observer unmounts.
   const outcome = useQuery<PlayOutcome>({ queryKey: outcomeKey, queryFn: skipToken });
   const recovery = useQuery({
@@ -127,8 +152,19 @@ export function RetroArchPlay({
   const selectionNeedsOlderPage = unavailableSelection && history.hasNextPage;
   const showHistory =
     keepLocalSave && saved.data && pageGameId !== undefined && raHash !== undefined;
+  const returnMessage =
+    returnToWindow.variables?.launch === localLaunchId
+      ? returnToWindow.error
+        ? errorMessage(returnToWindow.error)
+        : windowReturnFeedback(returnToWindow.data)
+      : null;
+  const windowMessage = activeWindow.isError
+    ? 'Could not check the RetroArch window. Select RetroArch on the Windows taskbar.'
+    : canReturn
+      ? 'Close the RetroArch window when you finish playing.'
+      : 'Waiting for RetroArch.';
   const feedback = ownPending
-    ? 'Waiting for RetroArch. Close its window when you finish playing.'
+    ? (returnMessage ?? windowMessage)
     : pending
       ? 'Another RetroArch session is in progress.'
       : play?.error
@@ -215,14 +251,24 @@ export function RetroArchPlay({
         type="button"
         size="sm"
         disabled={
-          pending ||
-          !saved.data ||
-          pageGameId === undefined ||
-          unavailableSelection ||
-          (hasSelection && history.isRefetchError)
+          canReturn
+            ? returnToWindow.isPending
+            : pending ||
+              !saved.data ||
+              pageGameId === undefined ||
+              unavailableSelection ||
+              (hasSelection && history.isRefetchError)
         }
         focusableWhenDisabled
         onClick={() => {
+          if (canReturn && pageGameId !== undefined && localLaunchId !== undefined) {
+            returnToWindow.mutate({
+              launch: localLaunchId,
+              page: pageGameId,
+              session: activeSessionId,
+            });
+            return;
+          }
           if (pageGameId !== undefined && !queryClient.isMutating({ mutationKey: playKey })) {
             launch.mutate({
               page: pageGameId,
@@ -232,11 +278,13 @@ export function RetroArchPlay({
           }
         }}
       >
-        {hasSelection
-          ? 'Play from selected save'
-          : keepLocalSave
-            ? 'Play and keep a save'
-            : 'Play temporarily'}
+        {canReturn
+          ? 'Return to session'
+          : hasSelection
+            ? 'Play from selected save'
+            : keepLocalSave
+              ? 'Play and keep a save'
+              : 'Play temporarily'}
       </Button>
       <div role="status">
         {feedback && <p>{feedback}</p>}
@@ -314,6 +362,18 @@ export function RetroArchPlay({
       />
     </section>
   );
+}
+
+function windowReturnFeedback(result: ReturnResult | undefined): string | null {
+  switch (result) {
+    case 'denied':
+      return 'Select RetroArch on the Windows taskbar.';
+    case 'unavailable':
+      return 'The RetroArch window is no longer available.';
+    case 'activated':
+    case undefined:
+      return null;
+  }
 }
 
 function playFeedback(result: PlayResult): string | null {

@@ -5,7 +5,7 @@ use super::retroarch_session::{
     RuntimeObservation,
 };
 use super::session_output::collect_exit;
-use crate::{Channel, Error, Library, RaHashStatus, RaPreparation, Result};
+use crate::{ActiveRetroArchPlay, Channel, Error, Library, RaHashStatus, RaPreparation, Result};
 use std::{
     fs,
     future::ready,
@@ -93,6 +93,19 @@ pub async fn run_retroarch_session(
     session: RetroArchSession,
     cancelled: impl Future<Output = ()>,
 ) -> Result<RetroArchSessionResult> {
+    run_retroarch_session_tracked(library, channel, selection, session, cancelled, None).await
+}
+
+pub(super) async fn run_retroarch_session_tracked(
+    library: &Library,
+    channel: Channel,
+    selection: RetroArchSelection<'_>,
+    session: RetroArchSession,
+    cancelled: impl Future<Output = ()>,
+    active: Option<&ActiveRetroArchPlay>,
+) -> Result<RetroArchSessionResult> {
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    let _ = active;
     if matches!(session, RetroArchSession::RecordLocalSave)
         && !cfg!(all(windows, target_arch = "x86_64"))
     {
@@ -223,6 +236,10 @@ pub async fn run_retroarch_session(
         )
         .await
         .map_err(|error| file_error(Path::new(&executable), error))?;
+        #[cfg(target_arch = "x86_64")]
+        if let Some(active) = active {
+            active.attach_window(child.window());
+        }
         (child, stderr, staged, started_at, play_order)
     };
     let mut log = Vec::new();

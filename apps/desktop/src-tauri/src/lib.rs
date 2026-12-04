@@ -1,10 +1,11 @@
 use rabbitden_core::{
-    Capabilities, Channel, ErrorCode, Library, LibraryLocation, LibraryOverview, LibraryPage,
-    LibraryPageRequest, PortableBinding, PortableCopyPage, PortableLibrary, RaGameOwnership,
-    RaIdentification, RaSelectedGameProgress, RetroArchFiles, RetroArchPlayResult,
-    RetroArchRecoveryFiles, RetroArchSetup, SaveSnapshotPage, ScanActivity, ScanIssuePage,
-    ScanIssuePageRequest, ScanJob, ScanJobPage, ScanJobPageRequest, ScanReport, ScanUpdate,
-    WorkspaceBackup, WorkspaceReplacementReceipt, WorkspaceReplacementReview, WorkspaceRestorePlan,
+    ActiveRetroArchPlay, Capabilities, Channel, ErrorCode, Library, LibraryLocation,
+    LibraryOverview, LibraryPage, LibraryPageRequest, PortableBinding, PortableCopyPage,
+    PortableLibrary, RaGameOwnership, RaIdentification, RaSelectedGameProgress, RetroArchFiles,
+    RetroArchPlayResult, RetroArchPlayScope, RetroArchRecoveryFiles, RetroArchSetup,
+    RetroArchWindowReturn, SaveSnapshotPage, ScanActivity, ScanIssuePage, ScanIssuePageRequest,
+    ScanJob, ScanJobPage, ScanJobPageRequest, ScanReport, ScanUpdate, WorkspaceBackup,
+    WorkspaceReplacementReceipt, WorkspaceReplacementReview, WorkspaceRestorePlan,
     WorkspaceRestoreTarget, backup_restore_destination, capabilities, inspect_portable_copies,
     inspect_portable_library, preview_workspace_replacement, preview_workspace_replacement_undo,
     preview_workspace_restore, replace_workspace, restore_workspace_backup,
@@ -18,7 +19,7 @@ use tauri::State;
 #[cfg(any(feature = "desktop-runtime", all(test, feature = "bindings")))]
 use tauri::{Manager, Runtime};
 use tauri_specta::Event;
-use tokio::sync::{Mutex, OnceCell, broadcast};
+use tokio::sync::{OnceCell, broadcast};
 
 mod android_library;
 
@@ -80,7 +81,7 @@ struct AppState {
     #[cfg(all(target_os = "android", feature = "desktop-runtime"))]
     android_library: tauri_plugin_android_library::AndroidLibrary<tauri::Wry>,
     library: OnceCell<Library>,
-    retroarch_play: Mutex<()>,
+    retroarch_play: ActiveRetroArchPlay,
     emit_scan_update: Arc<dyn Fn(Option<ScanUpdate>) + Send + Sync>,
 }
 
@@ -121,7 +122,7 @@ fn manage_library<R: Runtime>(app: &tauri::App<R>, location: LibraryLocation) {
             .inner()
             .clone(),
         library: OnceCell::new(),
-        retroarch_play: Mutex::new(()),
+        retroarch_play: ActiveRetroArchPlay::default(),
         emit_scan_update: Arc::new(move |update| {
             let _ = ScanProgressChanged(update).emit(&handle);
         }),
@@ -615,20 +616,60 @@ async fn play_retroarch(
     let LibraryLocation::Channel(channel) = state.location else {
         return Ok(RetroArchPlayResult::UnsupportedPlatform);
     };
-    let Ok(_play) = state.retroarch_play.try_lock() else {
-        return Ok(RetroArchPlayResult::AlreadyRunning);
-    };
     rabbitden_core::play_saved_retroarch(
         state.library().await?,
         channel,
-        &copy_id,
-        &source_sha256,
-        page_game_id,
+        &state.retroarch_play,
+        &RetroArchPlayScope {
+            copy_id,
+            source_sha256,
+            page_game_id,
+        },
         keep_local_save,
         input_snapshot_id.as_deref(),
     )
     .await
     .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn get_retroarch_active_window(
+    state: State<'_, AppState>,
+    copy_id: String,
+    source_sha256: String,
+    page_game_id: u32,
+) -> Result<Option<u32>, CommandError> {
+    state
+        .retroarch_play
+        .active_window(&RetroArchPlayScope {
+            copy_id,
+            source_sha256,
+            page_game_id,
+        })
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn return_to_retroarch_window(
+    state: State<'_, AppState>,
+    copy_id: String,
+    source_sha256: String,
+    page_game_id: u32,
+    session_id: u32,
+) -> Result<RetroArchWindowReturn, CommandError> {
+    state
+        .retroarch_play
+        .return_to_window(
+            &RetroArchPlayScope {
+                copy_id,
+                source_sha256,
+                page_game_id,
+            },
+            session_id,
+        )
+        .map_err(CommandError::inventory)
 }
 
 /// One command registry owns both native dispatch and generated IPC bindings.
@@ -668,6 +709,8 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             get_retroarch_recovery_files,
             get_retroarch_save_history,
             play_retroarch,
+            get_retroarch_active_window,
+            return_to_retroarch_window,
             get_capabilities
         ])
         .events(tauri_specta::collect_events![ScanProgressChanged])
