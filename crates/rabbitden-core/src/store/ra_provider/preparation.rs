@@ -83,7 +83,7 @@ impl Library {
         let Some(source) = source else {
             return Ok(None);
         };
-        let limits = self.ra_read_limits;
+        let limits = self.ra_read_limits.unwrap_or_default();
         let (source, image) = if let Some(cartridge) = CartridgeSystem::for_system(system_id) {
             tokio::task::spawn_blocking(move || {
                 let image = read_provider_cartridge(reader, &source, limits)?

@@ -10,7 +10,8 @@ use super::CartridgeSystem;
 use flate2::bufread::GzDecoder;
 use std::{
     borrow::Cow,
-    io::{self, BufRead, BufReader, Cursor, Read, Seek, SeekFrom},
+    fs::File,
+    io::{self, BufRead, BufReader, Cursor, Read, Seek, SeekFrom, Write},
     path::Path,
 };
 
@@ -45,6 +46,27 @@ impl Default for ArchiveReadLimits {
             entries: 4096,
             dictionary_memory_bytes: 64 * 1024 * 1024,
             expanded_block_bytes: 256 * 1024 * 1024,
+        }
+    }
+}
+
+impl ArchiveReadLimits {
+    /// Defaults for desktop hash probes and identification under the selected system.
+    pub fn for_desktop_probe(system_id: u32) -> Self {
+        if CartridgeSystem::for_system(system_id)
+            .and_then(CartridgeSystem::nintendo_ds_mode)
+            .is_none()
+        {
+            return Self::default();
+        }
+        // Include a 512 MiB cartridge and its optional 512-byte SuperCard prefix.
+        // Leave additional source space for archive framing and compression overhead.
+        let decoded_bytes = 512 * 1024 * 1024 + 512;
+        Self {
+            source_bytes: decoded_bytes + 1024 * 1024,
+            decoded_bytes,
+            expanded_block_bytes: decoded_bytes,
+            ..Default::default()
         }
     }
 }
@@ -187,6 +209,37 @@ fn read_image(
     max_bytes: usize,
     limits: ArchiveReadLimits,
 ) -> Result<Vec<u8>, ArchiveReadError> {
+    let input = inspect_input(&mut source, limits)?;
+    let selection = MemberSelection {
+        extensions,
+        max_bytes,
+    };
+    let mut output = Cursor::new(Vec::new());
+    let written = decode_into(source, input, selection, limits, &mut output)?;
+    if input.kind != ImageKind::Raw {
+        reject_nested_archive(&mut output, written)?;
+    }
+    Ok(output.into_inner())
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ImageKind {
+    Raw,
+    Zip,
+    SevenZip,
+    Gzip,
+}
+
+#[derive(Clone, Copy)]
+struct InspectedInput {
+    length: u64,
+    kind: ImageKind,
+}
+
+fn inspect_input(
+    mut source: impl Read + Seek,
+    limits: ArchiveReadLimits,
+) -> Result<InspectedInput, ArchiveReadError> {
     let length = source.seek(SeekFrom::End(0)).map_err(read_error)?;
     check_limit(length, limits.source_bytes, ArchiveResource::SourceBytes)?;
     let mut signature = [0; 6];
@@ -194,24 +247,167 @@ fn read_image(
     source.seek(SeekFrom::Start(0)).map_err(read_error)?;
     source.read_exact(prefix).map_err(read_error)?;
     source.seek(SeekFrom::Start(0)).map_err(read_error)?;
-    let selection = MemberSelection {
-        extensions,
-        max_bytes,
-    };
-    let unpacked = if zip_signature(prefix) {
-        zip::member(source, length, selection, limits)?
+    let kind = if zip_signature(prefix) {
+        ImageKind::Zip
     } else if seven_zip_signature(prefix) {
-        seven_zip::member(source, length, selection, limits)?
+        ImageKind::SevenZip
     } else if gzip_signature(prefix) {
-        gzip_image(source, length, max_bytes, limits)?
+        ImageKind::Gzip
     } else {
-        check_limit(length, max_bytes as u64, ArchiveResource::DecodedBytes)?;
-        return read_bounded(&mut source, max_bytes);
+        ImageKind::Raw
     };
-    if archive_signature(&unpacked) {
+    Ok(InspectedInput { length, kind })
+}
+
+fn decode_into(
+    mut source: impl Read + Seek,
+    input: InspectedInput,
+    selection: MemberSelection<'_>,
+    limits: ArchiveReadLimits,
+    output: &mut impl Write,
+) -> Result<u64, ArchiveReadError> {
+    match input.kind {
+        ImageKind::Zip => zip::member(source, input.length, selection, limits, output),
+        ImageKind::SevenZip => seven_zip::member(source, input.length, selection, limits, output),
+        ImageKind::Gzip => gzip_image(source, input.length, selection.max_bytes, limits, output),
+        ImageKind::Raw => {
+            check_limit(
+                input.length,
+                selection.max_bytes as u64,
+                ArchiveResource::DecodedBytes,
+            )?;
+            copy_bounded(&mut source, selection.max_bytes as u64, output)
+        }
+    }
+}
+
+pub(super) fn seekable_cartridge_image(
+    source: File,
+    cartridge: CartridgeSystem,
+    limits: ArchiveReadLimits,
+) -> crate::Result<Result<File, ArchiveReadError>> {
+    let directory = std::env::temp_dir();
+    let access_error = |source| crate::Error::Io {
+        path: directory.clone(),
+        source,
+    };
+    let length = source.metadata().map_err(access_error)?.len();
+    let mut source = ScratchFile::new(source, length);
+    let input = inspect_input(&mut source, limits);
+    if let Some(error) = source.error.take() {
+        return Err(access_error(error));
+    }
+    let input = match input {
+        Ok(input) => input,
+        Err(error) => return Ok(Err(error)),
+    };
+    if input.kind == ImageKind::Raw {
+        return Ok(check_limit(
+            input.length,
+            limits.decoded_bytes,
+            ArchiveResource::DecodedBytes,
+        )
+        .map(|()| source.file));
+    }
+
+    let mut output = ScratchFile::new(tempfile::tempfile_in(&directory).map_err(access_error)?, 0);
+    let selection = MemberSelection {
+        extensions: cartridge.extensions(),
+        max_bytes: usize::try_from(limits.decoded_bytes).unwrap_or(usize::MAX),
+    };
+    let result = decode_into(&mut source, input, selection, limits, &mut output)
+        .and_then(|written| reject_nested_archive(&mut output, written));
+    if let Some(error) = source.error.or(output.error) {
+        return Err(access_error(error));
+    }
+    Ok(result.map(|()| output.file))
+}
+
+struct ScratchFile<F> {
+    file: F,
+    length: u64,
+    position: u64,
+    error: Option<io::Error>,
+}
+
+impl<F> ScratchFile<F> {
+    fn new(file: F, length: u64) -> Self {
+        Self {
+            file,
+            length,
+            position: 0,
+            error: None,
+        }
+    }
+
+    fn access<T>(&mut self, mut operation: impl FnMut(&mut F) -> io::Result<T>) -> io::Result<T> {
+        loop {
+            match operation(&mut self.file) {
+                Ok(value) => return Ok(value),
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => {
+                    let kind = error.kind();
+                    self.error.get_or_insert(error);
+                    return Err(io::Error::new(
+                        kind,
+                        "Temporary cartridge file access failed",
+                    ));
+                }
+            }
+        }
+    }
+}
+
+impl<F: Read> Read for ScratchFile<F> {
+    fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+        let count = self.access(|file| file.read(bytes))?;
+        self.position += count as u64;
+        Ok(count)
+    }
+}
+
+impl<F: Seek> Seek for ScratchFile<F> {
+    fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
+        let target = match position {
+            SeekFrom::Start(target) => Some(target),
+            SeekFrom::Current(delta) => self.position.checked_add_signed(delta),
+            SeekFrom::End(delta) => self.length.checked_add_signed(delta),
+        };
+        // An impossible parser offset is archive damage, not a disk-access error.
+        let target = target
+            .filter(|target| *target <= self.length)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Seek outside archive"))?;
+        let position = self.access(|file| file.seek(SeekFrom::Start(target)))?;
+        self.position = position;
+        Ok(position)
+    }
+}
+
+impl<F: Write> Write for ScratchFile<F> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let count = self.access(|file| file.write(bytes))?;
+        self.position += count as u64;
+        self.length = self.length.max(self.position);
+        Ok(count)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.access(Write::flush)
+    }
+}
+
+fn reject_nested_archive(
+    source: &mut (impl Read + Seek),
+    length: u64,
+) -> Result<(), ArchiveReadError> {
+    let mut signature = [0; 6];
+    let prefix = &mut signature[..length.min(6) as usize];
+    source.rewind().map_err(read_error)?;
+    source.read_exact(prefix).map_err(read_error)?;
+    if archive_signature(prefix) {
         return Err(ArchiveReadError::NestedArchive);
     }
-    Ok(unpacked)
+    Ok(())
 }
 
 fn archive_signature(bytes: &[u8]) -> bool {
@@ -270,15 +466,16 @@ fn gzip_image(
     length: u64,
     max_bytes: usize,
     limits: ArchiveReadLimits,
-) -> Result<Vec<u8>, ArchiveReadError> {
-    let mut image = Vec::new();
+    output: &mut impl Write,
+) -> Result<u64, ArchiveReadError> {
+    let mut written = 0;
     let mut members = 0;
     let mut metadata_left = limits.metadata_bytes;
     let mut source = BufReader::new(source);
     loop {
         let offset = source.stream_position().map_err(read_error)?;
         if offset == length {
-            return Ok(image);
+            return Ok(written);
         }
         members += 1;
         check_limit(members, u64::from(limits.entries), ArchiveResource::Entries)?;
@@ -293,17 +490,17 @@ fn gzip_image(
 
         // A member decoder preserves unread input. Read through EOF to validate
         // its CRC and length, including empty members after a full output buffer.
-        let mut decoder = GzDecoder::new(&mut source);
-        decoder
-            .by_ref()
-            .take(((max_bytes - image.len()) as u64).saturating_add(1))
-            .read_to_end(&mut image)
-            .map_err(read_error)?;
-        check_limit(
-            image.len() as u64,
-            max_bytes as u64,
-            ArchiveResource::DecodedBytes,
-        )?;
+        let decoder = GzDecoder::new(&mut source);
+        written +=
+            copy_bounded(decoder, max_bytes as u64 - written, output).map_err(
+                |error| match error {
+                    ArchiveReadError::ResourceLimit { .. } => ArchiveReadError::ResourceLimit {
+                        resource: ArchiveResource::DecodedBytes,
+                        limit: max_bytes as u64,
+                    },
+                    error => error,
+                },
+            )?;
     }
 }
 
@@ -411,18 +608,15 @@ fn check_limit(actual: u64, limit: u64, resource: ArchiveResource) -> Result<(),
 
 /// Grow only as data arrives and read one byte beyond the budget to distinguish
 /// a complete bounded stream from a stream that merely filled the buffer.
-fn read_bounded(reader: &mut impl Read, max_bytes: usize) -> Result<Vec<u8>, ArchiveReadError> {
-    let mut image = Vec::new();
-    reader
-        .take((max_bytes as u64).saturating_add(1))
-        .read_to_end(&mut image)
-        .map_err(read_error)?;
-    check_limit(
-        image.len() as u64,
-        max_bytes as u64,
-        ArchiveResource::DecodedBytes,
-    )?;
-    Ok(image)
+fn copy_bounded(
+    reader: impl Read,
+    max_bytes: u64,
+    output: &mut impl Write,
+) -> Result<u64, ArchiveReadError> {
+    let written =
+        io::copy(&mut reader.take(max_bytes.saturating_add(1)), output).map_err(read_error)?;
+    check_limit(written, max_bytes, ArchiveResource::DecodedBytes)?;
+    Ok(written)
 }
 
 fn read_error(error: io::Error) -> ArchiveReadError {

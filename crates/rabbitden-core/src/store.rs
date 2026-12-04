@@ -94,7 +94,7 @@ pub struct Library {
     pool: SqlitePool,
     database_path: PathBuf,
     scan_updates: broadcast::Sender<ScanUpdate>,
-    ra_read_limits: ArchiveReadLimits,
+    ra_read_limits: Option<ArchiveReadLimits>,
 }
 
 impl Library {
@@ -122,7 +122,7 @@ impl Library {
             pool,
             database_path,
             scan_updates: broadcast::Sender::new(16),
-            ra_read_limits: ArchiveReadLimits::default(),
+            ra_read_limits: None,
         })
     }
 

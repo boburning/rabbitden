@@ -1,5 +1,67 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "rc_hash.h"
+#include <stdio.h>
+#include <string.h>
+
+typedef struct {
+    char name[16];
+    void* context;
+    int (*seek)(void*, uint64_t);
+    size_t (*read)(void*, uint8_t*, size_t);
+    int failed;
+} rabbitden_seekable_input;
+
+static void* RC_CCONV open_seekable_input(const char* path)
+{
+    /* The synthetic pathname is the initial member of the per-call input. */
+    return (void*)path;
+}
+
+static void RC_CCONV seek_input(void* handle, int64_t offset, int origin)
+{
+    rabbitden_seekable_input* input = (rabbitden_seekable_input*)handle;
+    if (origin != SEEK_SET || offset < 0 || !input->seek(input->context, (uint64_t)offset))
+        input->failed = 1;
+}
+
+static size_t RC_CCONV read_input(void* handle, void* buffer, size_t requested)
+{
+    rabbitden_seekable_input* input = (rabbitden_seekable_input*)handle;
+    if (!input->failed)
+        return input->read(input->context, (uint8_t*)buffer, requested);
+    /* Some upstream reads still hash a region after a failed seek. */
+    memset(buffer, 0, requested);
+    return 0;
+}
+
+static void RC_CCONV close_seekable_input(void* handle)
+{
+    (void)handle;
+}
+
+int rabbitden_hash_nintendo_ds(
+    void* context,
+    int (*seek)(void*, uint64_t),
+    size_t (*read)(void*, uint8_t*, size_t),
+    int dsi,
+    uint8_t hash[33])
+{
+    rabbitden_seekable_input input = { "cartridge.nds", context, seek, read, 0 };
+    rc_hash_iterator_t iterator;
+    int result;
+
+    rc_hash_initialize_iterator(&iterator, NULL, NULL, 0);
+    iterator.path = input.name;
+    iterator.callbacks.filereader.open = open_seekable_input;
+    iterator.callbacks.filereader.seek = seek_input;
+    iterator.callbacks.filereader.tell = NULL;
+    iterator.callbacks.filereader.read = read_input;
+    iterator.callbacks.filereader.close = close_seekable_input;
+    result = rc_hash_generate((char*)hash, dsi ? RC_CONSOLE_NINTENDO_DSI : RC_CONSOLE_NINTENDO_DS, &iterator);
+    iterator.path = NULL;
+    rc_hash_destroy_iterator(&iterator);
+    return result && !input.failed;
+}
 
 static int hash_rom(const uint8_t* bytes, size_t length, uint8_t hash[33], uint32_t console)
 {

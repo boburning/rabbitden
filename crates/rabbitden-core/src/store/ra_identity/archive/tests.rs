@@ -136,6 +136,29 @@ fn seekable_zip_can_skip_a_large_unselected_member() {
 }
 
 #[test]
+fn seekable_scratch_retries_interrupts_and_retains_storage_errors() {
+    let mut scratch = ScratchFile::new(Cursor::new(vec![0; 6]), 6);
+    let mut interrupted = false;
+    let mut bytes = [0; 2];
+    let count = scratch
+        .access(|file| {
+            if !std::mem::replace(&mut interrupted, true) {
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+            file.read(&mut bytes)
+        })
+        .unwrap();
+    assert_eq!(count, 2);
+    assert!(scratch.error.is_none());
+
+    let _: io::Result<()> = scratch.access(|_| Err(io::ErrorKind::PermissionDenied.into()));
+    assert_eq!(
+        scratch.error.unwrap().kind(),
+        io::ErrorKind::PermissionDenied
+    );
+}
+
+#[test]
 fn resource_limits_preserve_all_u64_bits_on_the_json_boundary() {
     let error = ArchiveReadError::ResourceLimit {
         resource: ArchiveResource::DecodedBytes,
@@ -664,6 +687,23 @@ fn seven_zip_validates_packed_crc_when_no_unpacked_crc_is_present() {
 }
 
 #[test]
+fn seekable_seven_zip_reports_an_out_of_range_header_offset_as_corrupt() {
+    let cart = gb();
+    let simple =
+        seven_zip_with_only_packed_crcs(&[("game.gb", &cart)], &[Some(fixture_crc(&cart))]);
+    let mut encoded = seven_zip_copy_encoded_header(simple, false);
+    let header = 32 + u64::from_le_bytes(encoded[12..20].try_into().unwrap()) as usize;
+    encoded[header + 3..header + 11].copy_from_slice(&(i64::MAX as u64 + 1).to_le_bytes());
+    set_seven_zip_next_header(&mut encoded, header);
+    let mut file = tempfile::tempfile().unwrap();
+    file.write_all(&encoded).unwrap();
+    assert!(matches!(
+        seekable_cartridge_image(file, CartridgeSystem::GameBoy, ArchiveReadLimits::default()),
+        Ok(Err(ArchiveReadError::Corrupt))
+    ));
+}
+
+#[test]
 fn seven_zip_packed_crc_validation_only_visits_the_selected_block() {
     let image = gb();
     let unrelated = b"unrelated independent block";
@@ -1130,6 +1170,24 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
     let mut jaguar = vec![0; 0x2002];
     jaguar[0x400..0x408].copy_from_slice(&[4, 4, 4, 4, 0, 0x80, 0x20, 0]);
     jaguar[0x2000..].copy_from_slice(&[0x60, 0xfe]);
+    let mut nds = vec![0; 0x20b];
+    for (offset, value) in [
+        (0x20, 0x200_u32),
+        (0x2c, 4),
+        (0x30, 0x204),
+        (0x3c, 4),
+        (0x68, 0x208),
+    ] {
+        nds[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    nds[0x200..].copy_from_slice(b"ARM9ARM7ICO");
+    let mut dsi = nds.clone();
+    dsi.resize(0x214, 0);
+    dsi[0x12] = 2;
+    for (offset, value) in [(0x1c0, 0x20c_u32), (0x1cc, 4), (0x1d0, 0x210), (0x1dc, 4)] {
+        dsi[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    dsi[0x20c..].copy_from_slice(b"TWL9TWL7");
     let mut sg1000 = vec![0; 48 * 1024];
     sg1000[0] = 0x53;
     *sg1000.last_mut().unwrap() = 0x37;
@@ -1145,6 +1203,18 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
     sega32x[0x3dc..0x3e0].copy_from_slice(&512_u32.to_be_bytes());
     *sega32x.last_mut().unwrap() = 0x37;
     let cases = [
+        (
+            18,
+            "nested/fixture.NDS",
+            nds,
+            "711438ce9622f0c8931f6759bc342349",
+        ),
+        (
+            78,
+            "nested/fixture.DSI",
+            dsi,
+            "74f7359b7aaf96d49263ee6fdcf13608",
+        ),
         (
             17,
             "nested/fixture.J64",
