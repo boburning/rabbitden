@@ -80,7 +80,8 @@ fn print(result: &RetroArchSessionResult) {
         } => {
             if let Some(patch) = preparation_patch {
                 println!(
-                    "Prepared the temporary cartridge with BPS patch {}.",
+                    "Prepared the temporary cartridge with {} patch {}.",
+                    patch.format.to_ascii_uppercase(),
                     patch.patch_sha256
                 );
             }
