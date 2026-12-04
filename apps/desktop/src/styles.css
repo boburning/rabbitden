@@ -544,6 +544,33 @@ button {
 .emulator-workspace {
   max-width: 48rem;
 }
+.ra-setup-workspace {
+  max-width: 40rem;
+}
+.ra-key-form,
+.ra-key-field {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+}
+.ra-key-form h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.ra-key-form p {
+  margin: 0;
+  color: var(--muted);
+}
+.ra-key-field {
+  width: min(100%, 30rem);
+  gap: 6px;
+  margin-top: 4px;
+}
+.ra-key-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 .emulator-setup-files {
   display: grid;
   gap: 16px;

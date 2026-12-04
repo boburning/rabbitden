@@ -1,0 +1,164 @@
+import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useId, useRef } from 'react';
+
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+
+import type { ApplicationClient } from '../lib/application-client';
+import { useApplication } from '../lib/application-context';
+import { ApplicationError, errorMessage } from '../lib/errors';
+import { capabilitiesQueryOptions } from '../lib/library-queries';
+
+type Credentials = NonNullable<ApplicationClient['retroAchievementsCredentials']>;
+
+function isInvalidKey(error: unknown) {
+  return error instanceof ApplicationError && error.code === 'invalid_credential_input';
+}
+
+export function RetroAchievementsSetup() {
+  const { client } = useApplication();
+  const capabilities = useQuery(capabilitiesQueryOptions(client));
+
+  return (
+    <div className="ra-setup-workspace">
+      <header className="page-heading">
+        <div>
+          <h1 tabIndex={-1}>RetroAchievements</h1>
+          <p>Set up progress refresh on this device.</p>
+        </div>
+      </header>
+      {!client.retroAchievementsCredentials || capabilities.data?.raWebApiCredentials === false ? (
+        <p>Manage the Web API key in the desktop app.</p>
+      ) : capabilities.data ? (
+        <WebApiKeyForm clientId={client.id} service={client.retroAchievementsCredentials} />
+      ) : capabilities.error ? (
+        <p role="status">{errorMessage(capabilities.error)}</p>
+      ) : (
+        <p role="status">Checking credential storage support…</p>
+      )}
+    </div>
+  );
+}
+
+function WebApiKeyForm({ clientId, service }: { clientId: string; service: Credentials }) {
+  const id = useId();
+  const keyInput = useRef<HTMLInputElement>(null);
+  const saveButton = useRef<HTMLButtonElement>(null);
+  const queryClient = useQueryClient();
+  const statusKey = ['ra-web-api-key-status', clientId] as const;
+  const mutationKey = ['update-ra-web-api-key', clientId] as const;
+  const saved = useQuery({
+    queryKey: statusKey,
+    queryFn: service.status,
+    networkMode: 'always',
+    retry: false,
+  });
+  const busy = useIsMutating({ mutationKey, exact: true }) > 0;
+  const write = useMutation({
+    mutationKey,
+    networkMode: 'always',
+    mutationFn: (action: 'store' | 'remove') => {
+      if (action === 'remove') return service.remove();
+      const field = keyInput.current;
+      const key = field?.value ?? '';
+      if (field) field.value = '';
+      // The key stays out of mutation variables, which Query retains after settlement.
+      return service.store(key);
+    },
+    onSuccess: async (status) => {
+      await queryClient.cancelQueries({ queryKey: statusKey, exact: true });
+      queryClient.setQueryData(statusKey, status);
+    },
+    onError: (error) => {
+      if (isInvalidKey(error) && document.activeElement === saveButton.current) {
+        keyInput.current?.focus();
+      }
+    },
+    retry: false,
+  });
+  const invalid = isInvalidKey(write.error);
+  const status = saved.isError ? undefined : saved.data;
+
+  return (
+    <form
+      className="ra-key-form"
+      aria-labelledby={`${id}-heading`}
+      method="post"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!queryClient.isMutating({ mutationKey, exact: true })) write.mutate('store');
+      }}
+    >
+      <h2 id={`${id}-heading`}>Web API key</h2>
+      <p>
+        The app keeps this key in your system’s credential store. RetroAchievements checks it when
+        you refresh progress.
+      </p>
+      <p role="status">
+        {saved.isError
+          ? 'Could not check whether a key is stored.'
+          : status === 'stored'
+            ? 'A key is stored on this device.'
+            : status === 'absent'
+              ? 'No key is stored on this device.'
+              : 'Checking key status…'}
+      </p>
+      {saved.isError && (
+        <Button
+          type="button"
+          variant="link"
+          disabled={busy || saved.isFetching}
+          focusableWhenDisabled
+          onClick={() => void saved.refetch()}
+        >
+          Check key status again
+        </Button>
+      )}
+      <div className="ra-key-field">
+        <label htmlFor={`${id}-key`}>
+          {status === 'stored' ? 'New Web API key' : 'Web API key'}
+        </label>
+        <Input
+          id={`${id}-key`}
+          name="web-api-key"
+          ref={keyInput}
+          type="password"
+          autoComplete="off"
+          required
+          readOnly={busy}
+          aria-invalid={invalid}
+          aria-describedby={invalid ? `${id}-help ${id}-message` : `${id}-help`}
+          onInput={() => {
+            if (invalid) write.reset();
+          }}
+        />
+        <p id={`${id}-help`}>
+          Copy the Web API key from Keys in your RetroAchievements account settings.
+        </p>
+      </div>
+      <div className="ra-key-actions">
+        <Button ref={saveButton} type="submit" disabled={busy} focusableWhenDisabled>
+          Save key
+        </Button>
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={busy || status !== 'stored'}
+          focusableWhenDisabled
+          onClick={() => {
+            if (!queryClient.isMutating({ mutationKey, exact: true })) write.mutate('remove');
+          }}
+        >
+          Remove stored key
+        </Button>
+      </div>
+      <div id={`${id}-message`} role="status">
+        {busy && <p>Updating key storage…</p>}
+        {!busy && write.isError && <p>{errorMessage(write.error)}</p>}
+        {!busy && write.isSuccess && (
+          <p>{write.data === 'stored' ? 'Web API key saved.' : 'Web API key removed.'}</p>
+        )}
+      </div>
+    </form>
+  );
+}

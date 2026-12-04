@@ -32,6 +32,7 @@ const fixtureCapabilities: Capabilities = {
   androidLibrary: false,
   raIdentification: false,
   accountSync: false,
+  raWebApiCredentials: false,
   retroarchSetup: false,
   emulatorLaunch: false,
   patching: false,

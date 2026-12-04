@@ -416,6 +416,7 @@ export function useLibraryData(client: ApplicationClient) {
     reloadRead: () => refreshScanEvidence(queryClient, client),
     canScan: client.environment !== 'preview' && capabilities.data?.localInventory === true,
     androidLibrary: capabilities.data?.androidLibrary === true,
+    raWebApiCredentials: capabilities.data?.raWebApiCredentials === true,
     loading: library.isPending,
     refreshing: inventoryFetching || capabilities.isFetching || jobs.isFetching,
     busy,

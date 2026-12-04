@@ -97,6 +97,10 @@ pub fn capabilities() -> Capabilities {
         android_library: false,
         ra_identification: false,
         account_sync: false,
+        ra_web_api_credentials: cfg!(all(
+            feature = "native-credentials",
+            any(target_os = "linux", target_os = "macos", windows)
+        )),
         retroarch_setup: cfg!(all(windows, target_arch = "x86_64")),
         emulator_launch: cfg!(all(windows, target_arch = "x86_64")),
         patching: false,

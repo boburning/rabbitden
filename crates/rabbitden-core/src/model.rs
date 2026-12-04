@@ -348,6 +348,15 @@ pub struct InventoryDifferenceCounts {
     pub changed: u64,
 }
 
+/// The local credential slot can hold a key before any server request uses it.
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RaCredentialStatus {
+    Absent,
+    Stored,
+}
+
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -356,6 +365,7 @@ pub struct Capabilities {
     pub android_library: bool,
     pub ra_identification: bool,
     pub account_sync: bool,
+    pub ra_web_api_credentials: bool,
     pub retroarch_setup: bool,
     pub emulator_launch: bool,
     pub patching: bool,

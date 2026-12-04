@@ -14,6 +14,7 @@ export type Capabilities = {
 	androidLibrary: boolean,
 	raIdentification: boolean,
 	accountSync: boolean,
+	raWebApiCredentials: boolean,
 	retroarchSetup: boolean,
 	emulatorLaunch: boolean,
 	patching: boolean,
