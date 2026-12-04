@@ -20,15 +20,17 @@ pub fn apple2_disk_extension(image: &[u8]) -> Result<&'static str, CartridgeHash
     if image.len() != TRACKS * TRACK_BYTES {
         return Err(CartridgeHashError::UnsupportedFormat);
     }
-    let Err(dos_error) = validate_dos_disk(image) else {
-        return Ok("dsk");
-    };
+    let dos = validate_dos_disk(image);
     let root = prodos_block(image, VOLUME_DIRECTORY);
-    if root[4] >> 4 == 0x0f {
-        validate_prodos_disk(image, root)?;
-        return Ok("po");
+    if root[4] >> 4 != 0x0f {
+        return dos.map(|()| "dsk");
     }
-    Err(dos_error)
+    match (dos, validate_prodos_disk(image, root)) {
+        (Ok(()), Ok(())) => Err(CartridgeHashError::UnsupportedFormat),
+        (Ok(()), Err(_)) => Ok("dsk"),
+        (Err(_), Ok(())) => Ok("po"),
+        (Err(_), Err(error)) => Err(error),
+    }
 }
 
 fn validate_dos_disk(image: &[u8]) -> Result<(), CartridgeHashError> {

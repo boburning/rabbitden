@@ -218,6 +218,7 @@ impl CartridgeSystem {
 
     pub(super) fn reader_version(self) -> &'static str {
         match self {
+            Self::Apple2 => archive::APPLE2_READER_REVISION,
             Self::Msx => archive::MSX_READER_REVISION,
             Self::Nintendo64 => archive::NINTENDO64_READER_REVISION,
             _ => READER_VERSION,
