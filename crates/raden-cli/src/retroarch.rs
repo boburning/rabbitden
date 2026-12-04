@@ -1,6 +1,6 @@
 use rabbitden_core::{
-    Channel, Error, Library, RaPreparation, RetroArchSelection, RetroArchSession,
-    RetroArchSessionResult, run_retroarch_session,
+    Channel, Error, Library, RaPreparation, RetroArchSaveCapture, RetroArchSelection,
+    RetroArchSession, RetroArchSessionResult, run_retroarch_session,
 };
 use std::io;
 
@@ -15,11 +15,16 @@ pub(super) async fn run(
         path: selection.executable.to_owned(),
         source,
     })?;
-    #[cfg(windows)]
-    if matches!(session, RetroArchSession::TemporaryPlay) && !json {
-        eprintln!(
-            "Temporary play discards progress. Close the RetroArch window to end the session."
-        );
+    if !json {
+        match session {
+            RetroArchSession::HeadlessProbe => {}
+            RetroArchSession::TemporaryPlay => eprintln!(
+                "Temporary play discards progress. Close the RetroArch window to end the session."
+            ),
+            RetroArchSession::RecordLocalSave => eprintln!(
+                "Starts a fresh game. Close RetroArch normally to keep the save it writes."
+            ),
+        }
     }
     let result = run_retroarch_session(library, channel, selection, session, cancelled).await?;
     if json {
@@ -27,7 +32,14 @@ pub(super) async fn run(
     } else {
         print(&result);
     }
-    Ok(u8::from(!result.completed()))
+    let saved = matches!(
+        &result,
+        RetroArchSessionResult::ProcessExited { receipt }
+            if matches!(receipt.save_capture, Some(RetroArchSaveCapture::Stored { .. }))
+    );
+    Ok(u8::from(
+        !result.completed() || matches!(session, RetroArchSession::RecordLocalSave) && !saved,
+    ))
 }
 
 fn print(result: &RetroArchSessionResult) {
@@ -49,6 +61,31 @@ fn print(result: &RetroArchSessionResult) {
                 println!("RetroArch reported loading and running the verified cartridge.");
             } else {
                 eprintln!("RADen could not confirm that RetroArch ran the cartridge.");
+            }
+            match &receipt.save_capture {
+                Some(RetroArchSaveCapture::Stored { snapshot }) => {
+                    println!("Stored the local save as snapshot {}.", snapshot.id);
+                }
+                Some(RetroArchSaveCapture::NoSaveReported) => {
+                    eprintln!("RetroArch did not report writing a save.");
+                }
+                Some(RetroArchSaveCapture::IncompleteSession) => {
+                    eprintln!("RADen could not verify a complete session for save capture.");
+                }
+                Some(RetroArchSaveCapture::Failed {
+                    message,
+                    retained_file,
+                    ..
+                }) => {
+                    eprintln!("Could not store the new save. {message}");
+                    if let Some(path) = retained_file {
+                        eprintln!("Kept a recovery copy at {path}.");
+                    }
+                }
+                None => {}
+            }
+            if let Some(message) = &receipt.cleanup_warning {
+                eprintln!("Could not finish cleaning the session files. {message}");
             }
         }
         RetroArchSessionResult::TimedOut => {

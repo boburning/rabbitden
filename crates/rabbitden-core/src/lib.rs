@@ -31,8 +31,8 @@ pub use diagnostics::{DiagnosticPreview, DiagnosticSelection};
 #[cfg(any(target_os = "linux", windows))]
 pub use emulators::retroarch::run_retroarch_session;
 pub use emulators::retroarch_session::{
-    RetroArchPlayResult, RetroArchSelection, RetroArchSession, RetroArchSessionReceipt,
-    RetroArchSessionResult, play_saved_retroarch,
+    RetroArchPlayResult, RetroArchSaveCapture, RetroArchSelection, RetroArchSession,
+    RetroArchSessionReceipt, RetroArchSessionResult, play_saved_retroarch,
 };
 pub use emulators::{
     LibretroCoreDeclaration, RetroArchBuild, RetroArchFiles, RetroArchInstallation, RetroArchSetup,
@@ -60,8 +60,8 @@ pub use store::{
     RaPreparedPatch, RaPreparedVerification, RaPreparedVerificationState, RaRankTracking,
     RaSelectedGameProgress, RaSetKind, RaSubsetChoice, RaSubsetChoiceSource, RaSubsetDefault,
     RaSubsetPreference, RaSupportedFile, RaSupportedFileImport, RaSupportedFileSource,
-    RaSupportedFiles, SaveComparison, SaveRestore, SaveSnapshot, SaveSnapshotPage,
-    verify_prepared_copy, verify_prepared_copy_with_limits,
+    RaSupportedFiles, RetroArchSaveContext, SaveComparison, SaveRestore, SaveSnapshot,
+    SaveSnapshotPage, verify_prepared_copy, verify_prepared_copy_with_limits,
 };
 pub use store::{DiscCueFile, DiscCueReview, DiscGdiReview, DiscGdiTrack, PspHomebrewInspection};
 #[cfg(feature = "ra-web-api")]

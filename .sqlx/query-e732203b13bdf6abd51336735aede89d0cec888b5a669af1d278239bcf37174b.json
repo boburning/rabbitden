@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "INSERT INTO save_snapshots (id, copy_id, copy_sha256, file_name, captured_at, size_bytes, sha256, content)\n             SELECT lower(hex(randomblob(16))), id, sha256, ?, ?, ?, ?, ?\n             FROM library_entries WHERE id = ?\n             RETURNING id, copy_id, copy_sha256, file_name, captured_at, size_bytes, sha256",
+  "query": "INSERT INTO save_snapshots\n                (id, copy_id, copy_sha256, file_name, captured_at, size_bytes, sha256, content, context)\n               SELECT lower(hex(randomblob(16))), id, coalesce(?, sha256), ?, ?, ?, ?, ?, ?\n               FROM library_entries WHERE id = ?\n               RETURNING id, copy_id, copy_sha256, file_name, captured_at, size_bytes, sha256,\n                         context as \"context: Json<RetroArchSaveContext>\"",
   "describe": {
     "columns": [
       {
@@ -79,10 +79,21 @@
             "name": "sha256"
           }
         }
+      },
+      {
+        "name": "context: Json<RetroArchSaveContext>",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "save_snapshots",
+            "name": "context"
+          }
+        }
       }
     ],
     "parameters": {
-      "Right": 6
+      "Right": 8
     },
     "nullable": [
       false,
@@ -91,8 +102,9 @@
       false,
       false,
       false,
-      false
+      false,
+      true
     ]
   },
-  "hash": "431560f53bd75cdf51a76ecc23749d16b9878728dc811fd7c5c44a441f4d8851"
+  "hash": "e732203b13bdf6abd51336735aede89d0cec888b5a669af1d278239bcf37174b"
 }
