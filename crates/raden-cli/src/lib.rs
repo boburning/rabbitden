@@ -442,6 +442,8 @@ enum Command {
         #[arg(long)]
         verify_files: bool,
     },
+    /// Review the declared geometry and parent requirement of a scanned CHD v5 image.
+    InspectDiscChd { copy_id: String },
     /// Read the version of a trusted RetroArch executable and inspect the selected core files.
     InspectRetroarch {
         #[arg(long)]
@@ -1506,6 +1508,37 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                 emit_json(&review)?;
             } else {
                 print_disc_cue(review);
+            }
+            Ok(0)
+        }
+        Command::InspectDiscChd { copy_id } => {
+            let review = library.inspect_disc_chd(&copy_id).await?;
+            if args.json {
+                emit_json(&review)?;
+            } else {
+                println!(
+                    "CHD v{} file {} (SHA-256 {})",
+                    review.header.version, review.copy_id, review.sha256
+                );
+                println!(
+                    "{} stored bytes · {} logical bytes · {} bytes per hunk · {} bytes per unit",
+                    review.stored_bytes,
+                    review.header.logical_bytes,
+                    review.header.hunk_bytes,
+                    review.header.unit_bytes
+                );
+                if review.header.compression.is_empty() {
+                    println!("Uncompressed");
+                } else {
+                    println!(
+                        "Declared compression {}",
+                        review.header.compression.join(", ")
+                    );
+                }
+                if let Some(parent) = review.header.parent_sha1 {
+                    println!("Requires parent CHD with SHA-1 {parent}");
+                }
+                println!("This review covers the stored bytes and declared header.");
             }
             Ok(0)
         }

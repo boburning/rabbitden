@@ -1,0 +1,96 @@
+use serde_json::{Value, json};
+use std::{fs, process::Command};
+
+#[test]
+fn reviews_a_fingerprinted_chd_header_and_reports_its_parent() {
+    let temp = tempfile::tempdir().unwrap();
+    let directory = temp.path();
+    let discs = directory.join("discs");
+    fs::create_dir(&discs).unwrap();
+    let mut standalone = vec![0u8; 256];
+    standalone[..16].copy_from_slice(b"MComprHD\x00\x00\x00\x7c\x00\x00\x00\x05");
+    standalone[16..20].copy_from_slice(b"cdzl");
+    standalone[32..40].copy_from_slice(&8512_u64.to_be_bytes());
+    standalone[40..48].copy_from_slice(&192_u64.to_be_bytes());
+    standalone[48..56].copy_from_slice(&128_u64.to_be_bytes());
+    standalone[56..60].copy_from_slice(&4096_u32.to_be_bytes());
+    standalone[60..64].copy_from_slice(&512_u32.to_be_bytes());
+    standalone[64..84].fill(0x17);
+    standalone[84..104].fill(0x22);
+    let standalone_path = discs.join("standalone.chd");
+    fs::write(&standalone_path, &standalone).unwrap();
+
+    let mut child = standalone.clone();
+    child[104..124].fill(0x22);
+    fs::write(discs.join("child.CHD"), child).unwrap();
+    let mut bad_map = standalone.clone();
+    bad_map[40..48].copy_from_slice(&u64::MAX.to_be_bytes());
+    fs::write(discs.join("bad-map.chd"), bad_map).unwrap();
+    let mut bad_units = standalone.clone();
+    bad_units[60..64].fill(0);
+    fs::write(discs.join("bad-units.chd"), bad_units).unwrap();
+    let mut old = standalone.clone();
+    old[15] = 4;
+    fs::write(discs.join("older.chd"), old).unwrap();
+
+    let run = |args: &[&str], expected| {
+        let result = Command::new(env!("CARGO_BIN_EXE_raden"))
+            .current_dir(directory)
+            .args(["--data-dir", "workspace", "--json"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(expected), "{args:?} {result:?}");
+        serde_json::from_slice::<Value>(&result.stdout).unwrap()
+    };
+    run(&["scan", "discs"], 0);
+    let library = run(&["library"], 0);
+    let entry = |name| {
+        library["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["fileName"] == name)
+            .unwrap()
+    };
+    let inspect = |name, expected| {
+        run(
+            &["inspect-disc-chd", entry(name)["id"].as_str().unwrap()],
+            expected,
+        )
+    };
+    let review = inspect("standalone.chd", 0);
+    assert_eq!(review["sha256"], entry("standalone.chd")["sha256"]);
+    assert_eq!(review["storedBytes"], 256);
+    assert_eq!(review["header"]["logicalBytes"], 8512);
+    assert_eq!(review["header"]["hunkBytes"], 4096);
+    assert_eq!(review["header"]["unitBytes"], 512);
+    assert_eq!(review["header"]["compression"], json!(["cdzl"]));
+    assert_eq!(review["header"]["dataSha1"], "17".repeat(20));
+    assert!(review["header"]["parentSha1"].is_null());
+    assert_eq!(
+        inspect("child.CHD", 0)["header"]["parentSha1"],
+        "22".repeat(20)
+    );
+    for (name, reason) in [
+        ("bad-map.chd", "outside the stored file"),
+        ("bad-units.chd", "invalid hunk or unit sizes"),
+        ("older.chd", "requires version 5"),
+    ] {
+        let error = inspect(name, 1);
+        assert_eq!(error["error"]["code"], "invalid_emulator_content");
+        assert!(error["error"]["message"].as_str().unwrap().contains(reason));
+    }
+
+    assert_eq!(fs::read(&standalone_path).unwrap(), standalone);
+    standalone[255] = 0x37;
+    fs::write(&standalone_path, &standalone).unwrap();
+    let refusal = inspect("standalone.chd", 1);
+    assert!(
+        refusal["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("Rescan")
+    );
+    assert_eq!(fs::read(&standalone_path).unwrap(), standalone);
+}
