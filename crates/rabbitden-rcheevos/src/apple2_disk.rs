@@ -1,5 +1,7 @@
 use super::{CartridgeHashError, hash_cartridge, rabbitden_hash_apple2_disk};
 
+mod nibble;
+
 const TRACKS: usize = 35;
 const SECTORS_PER_TRACK: usize = 16;
 const SECTOR_BYTES: usize = 256;
@@ -26,6 +28,10 @@ pub fn apple2_disk_extension(image: &[u8]) -> Result<&'static str, CartridgeHash
     if image.starts_with(b"2IMG") {
         validate_two_img(image)?;
         return Ok("2mg");
+    }
+    if image.len() == nibble::IMAGE_BYTES {
+        nibble::validate(image)?;
+        return Ok("nib");
     }
     Err(CartridgeHashError::UnsupportedFormat)
 }
