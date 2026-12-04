@@ -31,6 +31,7 @@ const MAX_VECTREX_BYTES: usize = 64 * 1024;
 const COLECOVISION_HEADER_BYTES: usize = 0x24;
 const COLECOVISION_ROM_START: usize = 0x8000;
 const MAX_MEGA_DUCK_CARTRIDGE_BYTES: usize = 128 * 1024;
+const MAX_CHANNEL_F_LINEAR_BYTES: usize = 0x1_0000 - 0x0800;
 const SUPERVISION_ROM_BANK_BYTES: usize = 16 * 1024;
 const POKEMON_MINI_HEADER_END: usize = 0x21d0;
 const MAX_POKEMON_MINI_BYTES: usize = 2 * 1024 * 1024;
@@ -73,6 +74,7 @@ unsafe extern "C" {
     fn rabbitden_hash_wonderswan(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_mega_duck(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_odyssey2(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
+    fn rabbitden_hash_channel_f(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_supervision(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_pokemon_mini(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_colecovision(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
@@ -521,6 +523,18 @@ pub fn hash_odyssey2(image: &[u8]) -> Result<String, CartridgeHashError> {
         return Err(CartridgeHashError::UnsupportedFormat);
     }
     hash_cartridge(image, rabbitden_hash_odyssey2)
+}
+
+/// Hash a linear Fairchild Channel F cartridge with its BIOS boot marker.
+pub fn hash_channel_f(image: &[u8]) -> Result<String, CartridgeHashError> {
+    if image.len() > MAX_CHANNEL_F_LINEAR_BYTES {
+        return Err(CartridgeHashError::UnsupportedFormat);
+    }
+    // The BIOS checks the marker at $0800 and starts executing at $0802.
+    if !matches!(image, [0x55, _, _, ..]) {
+        return Err(CartridgeHashError::MalformedImage);
+    }
+    hash_cartridge(image, rabbitden_hash_channel_f)
 }
 
 /// Hash a conventional linear Master System cartridge, including any copier prefix.
