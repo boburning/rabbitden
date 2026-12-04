@@ -45,7 +45,6 @@ await test('tooling changes receive types and tests without unrelated app suites
     'scripts/check-docs.ts',
     'scripts/ci.ts',
     'scripts/ci.test.ts',
-    'scripts/guidance.ts',
     'tooling/native-smoke/linux.ts',
     'tooling/native-smoke/tsconfig.json',
     'tooling/native-smoke/pnpm-lock.yaml',
