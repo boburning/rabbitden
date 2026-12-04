@@ -228,11 +228,13 @@ Save a successful `raden prepare-ra-copy --json` result to a file, or save one b
 
 The check distinguishes a missing or modified output, a different engine version and a RetroAchievements hash mismatch. It reports the bytes observed during that check and leaves the cartridge and receipt untouched. A local receipt represents the recorded preparation result. Checking whether the listing is current requires a separate catalog lookup. Any later recovery operation must check the file again before modifying it.
 
-#### Check a cartridge in RetroArch on Linux
+#### Check a cartridge in RetroArch
 
-Run `raden probe-retroarch <copy-id> --page-game-id <id> --executable <path-to-retroarch> --core <path-to-fceumm_libretro.so>` with an installed RetroArch and FCEUmm you trust. The command checks the scanned NES/Famicom file against the selected Supported Game Hashes listing. It accepts raw iNES, ZIP, 7z and gzip through the same preparation path as `prepare-ra-copy`. It stages a separate cartridge and gives RetroArch up to 15 seconds to run a four-frame headless check.
+On Linux or Windows, run `raden probe-retroarch <copy-id> --page-game-id <id> --executable <path-to-retroarch> --core <path-to-fceumm>` with an installation you trust. Choose `fceumm_libretro.so` on Linux or `fceumm_libretro.dll` on Windows. The command checks the scanned NES/Famicom file against the selected Supported Game Hashes listing. It accepts raw iNES, ZIP, 7z and gzip through the same preparation path as `prepare-ra-copy`. It stages a separate cartridge and gives RetroArch up to 15 seconds to run a four-frame headless check.
 
 The probe uses temporary configuration, home and save directories. It disables SRAM loading and saving, automatic save states, patch application and RetroAchievements. The JSON result reports the prepared cartridge and source hashes, selected listing, executable and core paths, process exit and the content observations emitted by RetroArch. These observations cover local launch and execution. Account, earning mode, runtime RetroAchievements identity, real play, saves and progress remain separate work. [RetroArch command-line options](https://docs.libretro.com/guides/cli-intro/) · [FCEUmm](https://docs.libretro.com/library/fceumm/)
+
+On Windows, RADen stages and verifies `retroarch.exe` and the selected core in the channel's per-user cache. The temporary executable directory supplies RetroArch's default data paths. The installed executable's directory supplies trusted DLLs needed by the portable build. The JSON receipt includes the fingerprints of both staged binaries. [RetroArch for Windows](https://docs.libretro.com/guides/install-windows/)
 
 #### Save one game-index page
 

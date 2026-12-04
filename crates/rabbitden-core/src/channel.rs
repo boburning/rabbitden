@@ -83,6 +83,22 @@ impl Channel {
             .validate_namespaces()
     }
 
+    /// Create the Windows cache under the channel's per-user local data root.
+    #[cfg(windows)]
+    pub fn create_local_cache(self) -> Result<PathBuf> {
+        let cache = self
+            .directories()
+            .ok_or(Error::DataDirectoryUnavailable)?
+            .cache;
+        let namespace = cache.parent().ok_or(Error::DataDirectoryUnavailable)?;
+        reject_link(namespace)?;
+        reject_link(&cache)?;
+        fs::create_dir_all(&cache).map_err(|error| path_error(&cache, error))?;
+        reject_link(namespace)?;
+        reject_link(&cache)?;
+        fs::canonicalize(&cache).map_err(|error| path_error(&cache, error))
+    }
+
     /// Reject links on application-owned default paths before opening storage.
     pub(crate) fn checked_database_path(self) -> Result<PathBuf> {
         let paths = self.directories().ok_or(Error::DataDirectoryUnavailable)?;
