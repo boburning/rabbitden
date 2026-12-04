@@ -6,7 +6,7 @@ use crate::{
 };
 use std::{
     fs::File,
-    io::{self, Read, Seek},
+    io::{self, Read, Seek, Write},
     path::{Component, Path},
 };
 
@@ -49,7 +49,11 @@ pub(crate) fn capture_verified_copy(
     should_spool: impl FnOnce(&mut File, u64) -> io::Result<bool>,
 ) -> Result<Option<VerifiedCopyInput>> {
     observe_copy(root, relative, expected_bytes, |file| {
-        let spool = should_spool(file, expected_bytes)?;
+        let spool = match should_spool(file, expected_bytes) {
+            Ok(spool) => spool,
+            Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
+            Err(error) => return Err(error),
+        };
         file.rewind()?;
         if !spool {
             let Some(bytes) = read_copy_bytes(file, expected_bytes, buffer_limit)? else {
@@ -60,14 +64,49 @@ pub(crate) fn capture_verified_copy(
             return Ok((fingerprint.sha256 == expected_sha256)
                 .then_some(VerifiedCopyInput::Buffered(bytes)));
         }
-        let mut snapshot = tempfile::tempfile()?;
-        match fingerprint_copy(file, &mut snapshot, expected_bytes, || Ok(())) {
+        let scratch_directory = std::env::temp_dir();
+        let mut snapshot = tempfile::tempfile_in(&scratch_directory)
+            .map_err(|error| scratch_error(&scratch_directory, "create", error))?;
+        let output = ScratchWriter {
+            file: &mut snapshot,
+            directory: &scratch_directory,
+        };
+        match fingerprint_copy(file, output, expected_bytes, || Ok(())) {
             Ok(fingerprint) => Ok((fingerprint.sha256 == expected_sha256)
                 .then_some(VerifiedCopyInput::Seekable(snapshot))),
             Err(FingerprintError::LengthChanged { .. }) => Ok(None),
             Err(FingerprintError::Io(error) | FingerprintError::Cancelled(error)) => Err(error),
         }
     })
+}
+
+struct ScratchWriter<'a> {
+    file: &'a mut File,
+    directory: &'a Path,
+}
+
+impl Write for ScratchWriter<'_> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.file
+            .write(bytes)
+            .map_err(|error| scratch_error(self.directory, "write", error))
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.file
+            .flush()
+            .map_err(|error| scratch_error(self.directory, "flush", error))
+    }
+}
+
+fn scratch_error(directory: &Path, action: &str, error: io::Error) -> io::Error {
+    io::Error::new(
+        error.kind(),
+        format!(
+            "Could not {action} a temporary archive snapshot in {} ({error})",
+            directory.display()
+        ),
+    )
 }
 
 fn read_copy_bytes(
@@ -207,5 +246,23 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn verified_capture_treats_a_short_prefix_as_changed() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let relative = Path::new("cartridge.zip");
+        let path = root.join(relative);
+        fs::write(&path, b"original").unwrap();
+
+        let capture = capture_verified_copy(&root, relative, 8, "", 8, |file, _| {
+            fs::write(&path, b"a")?;
+            file.read_exact(&mut [0; 6])?;
+            Ok(true)
+        })
+        .unwrap();
+
+        assert!(capture.is_none());
     }
 }
