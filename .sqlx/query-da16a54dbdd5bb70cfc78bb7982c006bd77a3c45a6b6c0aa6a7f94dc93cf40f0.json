@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT relative_path, id, sha256, availability FROM library_entries\n             WHERE root_id = ? AND relative_path IN (SELECT value FROM json_each(?))",
+  "query": "SELECT relative_path, id, sha256, availability, size_bytes FROM library_entries\n             WHERE root_id = ? AND relative_path IN (SELECT value FROM json_each(?))\n             ORDER BY relative_path",
   "describe": {
     "columns": [
       {
@@ -46,6 +46,17 @@
             "name": "availability"
           }
         }
+      },
+      {
+        "name": "size_bytes",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "library_entries",
+            "name": "size_bytes"
+          }
+        }
       }
     ],
     "parameters": {
@@ -55,8 +66,9 @@
       false,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "2a892181ad61e4122983e3cb1a9ba6f6501e694b36caa751de26def3019d2523"
+  "hash": "da16a54dbdd5bb70cfc78bb7982c006bd77a3c45a6b6c0aa6a7f94dc93cf40f0"
 }

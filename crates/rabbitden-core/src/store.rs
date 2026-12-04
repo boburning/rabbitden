@@ -36,7 +36,9 @@ mod ra_subset_preferences;
 mod ra_supported_files;
 mod save_snapshots;
 mod watch_root;
-pub use disc_playlists::{DiscPlaylistMember, DiscPlaylistReview, DiscReference};
+pub use disc_playlists::{
+    DiscMemberVerification, DiscPlaylistMember, DiscPlaylistReview, DiscReference,
+};
 pub use launch_mode::{LaunchModePreference, PlayMode};
 pub use psp_homebrew::PspHomebrewInspection;
 pub use ra_account_game_progress::{

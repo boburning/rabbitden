@@ -13,7 +13,9 @@ use rabbitden_core::{
     preview_workspace_replacement_undo, preview_workspace_restore, replace_workspace,
     restore_workspace_backup, undo_workspace_replacement,
 };
-use rabbitden_core::{DiscReference, RaPatchDownload, RaPreparation, inspect_retroarch};
+use rabbitden_core::{
+    DiscMemberVerification, DiscReference, RaPatchDownload, RaPreparation, inspect_retroarch,
+};
 use rabbitden_core::{RaSubsetChoice, RaSubsetChoiceSource, RaSubsetDefault, RaSubsetPreference};
 use serde::Serialize;
 use std::{
@@ -349,7 +351,12 @@ enum Command {
         output: PathBuf,
     },
     /// Review the ordered disc references in a scanned M3U playlist.
-    InspectDiscPlaylist { copy_id: String },
+    InspectDiscPlaylist {
+        copy_id: String,
+        /// Compare each indexed CUE or CHD file with its saved fingerprint.
+        #[arg(long)]
+        verify_members: bool,
+    },
     /// Read the version of a trusted RetroArch executable and inspect the selected core files.
     InspectRetroarch {
         #[arg(long)]
@@ -1332,8 +1339,15 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             }
             Ok(0)
         }
-        Command::InspectDiscPlaylist { copy_id } => {
-            let review = library.inspect_disc_playlist(&copy_id).await?;
+        Command::InspectDiscPlaylist {
+            copy_id,
+            verify_members,
+        } => {
+            let review = if verify_members {
+                library.verify_disc_playlist_members(&copy_id).await?
+            } else {
+                library.inspect_disc_playlist(&copy_id).await?
+            };
             if args.json {
                 emit_json(&review)?;
             } else {
@@ -1362,6 +1376,19 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                         }
                         DiscReference::RecordedPresent { copy_id, sha256 } => {
                             println!("  Recorded present (copy {copy_id}, SHA-256 {sha256}).")
+                        }
+                    }
+                    if let Some(verification) = member.verification {
+                        match verification {
+                            DiscMemberVerification::Verified => {
+                                println!("  Current file matches the saved fingerprint.")
+                            }
+                            DiscMemberVerification::Changed => {
+                                println!("  Current file differs from the saved fingerprint.")
+                            }
+                            DiscMemberVerification::Unavailable => {
+                                println!("  Current file could not be verified.")
+                            }
                         }
                     }
                 }
