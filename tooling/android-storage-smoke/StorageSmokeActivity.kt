@@ -336,8 +336,8 @@ class StorageSmokeActivity : Activity() {
                 val alreadyRetained = hasReadGrant(tree)
                 resolver.takePersistableUriPermission(tree, READ)
                 try {
-                    writeCopy(SavedCopy(tree, destination, copied), publication.preparation)
-                    recorded = true
+                    recorded = writeCopy(SavedCopy(tree, destination, copied), publication.preparation)
+                    if (!recorded) return null
                 } finally {
                     if (!recorded && !alreadyRetained) resolver.releasePersistableUriPermission(tree, READ)
                 }
@@ -390,11 +390,13 @@ class StorageSmokeActivity : Activity() {
             data.getString("fingerprint"))
     }
 
-    private fun writeCopy(copy: SavedCopy, preparation: JSONObject?) {
+    private fun writeCopy(copy: SavedCopy, preparation: JSONObject?): Boolean {
         val data = JSONObject().put("tree", copy.tree.toString())
             .put("document", copy.document.toString()).put("fingerprint", copy.fingerprint)
             .put("preparation", preparation)
-        writeReceipt(copyReceipt, data.toString())
+            .toString()
+        writeReceipt(copyReceipt, data)
+        return copyReceipt.readFully().decodeToString() == data
     }
 
     private fun writeReceipt(file: AtomicFile, data: String) {

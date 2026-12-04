@@ -437,11 +437,14 @@ echo 'Android verified ZIP, 7z, and gzip NES and Game Boy Advance hashes under t
 
 fixture_page_game=105
 adb push gba.7z "$fixture_document"
+select_prepared_output_folder() {
+  tap 'Prepare cartridge'
+  tap 'Use this folder'
+  tap 'Allow'
+}
 start
 find_control "Reopened verified copy: $raw_fixture_fingerprint"
-tap 'Prepare cartridge'
-tap 'Use this folder'
-tap 'Allow'
+select_prepared_output_folder
 find_control 'Copy could not be verified. Check the destination.'
 list_output > unlisted-outputs
 cmp after-copy unlisted-outputs
@@ -461,16 +464,32 @@ capture = dict(
 Path("catalog.json").write_text(json.dumps(capture))
 PY
 adb shell -T "run-as $fixture_package sh -c 'cat > files/ra-capture.json'" < catalog.json
+
+# A blocked receipt rename must not report success or leave untracked output.
+stop
+adb shell run-as "$fixture_package" mv files/verified-copy.json files/raw-copy-receipt.json
+adb shell run-as "$fixture_package" mkdir files/verified-copy.json
+adb shell run-as "$fixture_package" touch files/verified-copy.json/blocked
+start
+archive_fingerprint="$(wc -c < gba.7z) $(sha256sum gba.7z | cut -d' ' -f1)"
+find_control "Read through Rust: $archive_fingerprint"
+select_prepared_output_folder
+find_control 'Copy could not be verified. Check the destination.'
+list_output > failed-receipt-outputs
+cmp after-copy failed-receipt-outputs
+stop
+adb shell run-as "$fixture_package" rm -f files/verified-copy.json/blocked files/verified-copy.json.new
+adb shell run-as "$fixture_package" rmdir files/verified-copy.json
+adb shell run-as "$fixture_package" mv files/raw-copy-receipt.json files/verified-copy.json
+
 prepared_name=rabbitden-prepared.gba
 prepared_path="$output_directory/$prepared_name"
 prepared_size=$(wc -c < fixture.gba)
 prepared_digest=$(sha256sum fixture.gba | cut -d' ' -f1)
 prepared_fingerprint="$prepared_size $prepared_digest"
-restart
+start
 find_control "Reopened verified copy: $raw_fixture_fingerprint"
-tap 'Prepare cartridge'
-tap 'Use this folder'
-tap 'Allow'
+select_prepared_output_folder
 find_control "Verified copy: $prepared_fingerprint"
 adb exec-out cat "$prepared_path" | cmp fixture.gba -
 adb exec-out cat "$fixture_document" | cmp gba.7z -
@@ -496,4 +515,4 @@ PY
 restart
 find_control "Reopened verified copy: $prepared_fingerprint"
 stop
-echo 'Android refused an unlisted 7z cartridge, prepared its listed raw output, and reopened that output through the retained grant'
+echo 'Android refused an unlisted 7z cartridge, cleaned up an output whose receipt could not be saved, and reopened the verified output after retry'
