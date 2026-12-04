@@ -27,6 +27,8 @@ use std::{
 
 mod cartridge_batch;
 mod credentials;
+#[cfg(any(target_os = "linux", windows))]
+mod emulator_signals;
 mod ppsspp;
 mod ra_read_limits;
 #[cfg(any(target_os = "linux", windows))]
@@ -361,6 +363,14 @@ enum Command {
         /// The official PPSSPP 1.20.4 Windows x64 portable ZIP.
         #[arg(long)]
         portable: PathBuf,
+    },
+    /// Play a verified PSP homebrew copy in a temporary Linux session.
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    PlayPpsspp {
+        copy_id: String,
+        /// The official PPSSPP 1.20.4 Linux x64 AppImage.
+        #[arg(long)]
+        appimage: PathBuf,
     },
     /// Save a copy of a local save file in the workspace.
     SaveSnapshot {
@@ -1416,6 +1426,10 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                 result.print();
             }
             Ok(0)
+        }
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        Command::PlayPpsspp { copy_id, appimage } => {
+            ppsspp::play(&library, &copy_id, &appimage, args.json).await
         }
         Command::InspectDiscPlaylist {
             copy_id,

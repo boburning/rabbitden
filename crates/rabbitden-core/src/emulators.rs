@@ -1,5 +1,7 @@
 #[cfg(any(target_os = "linux", windows))]
 pub(crate) mod retroarch;
+#[cfg(any(target_os = "linux", windows))]
+mod session_output;
 
 use crate::{
     Channel, Error, Result, fingerprint::fingerprint_reader, paths::open_no_follow,
@@ -31,6 +33,8 @@ pub(crate) mod retroarch_recovery;
 pub(crate) mod retroarch_session;
 
 pub use ppsspp::{PpssppBuildProfile, inspect_ppsspp_portable};
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub use ppsspp::{PpssppPlayReceipt, PpssppSessionResult, play_ppsspp_homebrew};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -348,18 +352,21 @@ async fn emulator_capture_pipe() -> io::Result<(impl AsyncRead + Unpin, fs::File
 }
 
 /// Stage one selected native binary inside a caller-owned temporary directory.
-#[cfg(windows)]
+#[cfg(any(windows, all(target_os = "linux", target_arch = "x86_64")))]
 fn stage_emulator_binary(source: &Path, destination: &Path) -> Result<String> {
     let source = SelectedFile::open(source, MAX_BINARY_BYTES)?;
     let destination_error = |source| Error::Io {
         path: destination.to_owned(),
         source,
     };
-    let output = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(destination)
-        .map_err(destination_error)?;
+    let mut output = fs::OpenOptions::new();
+    output.write(true).create_new(true);
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        output.mode(0o700);
+    }
+    let output = output.open(destination).map_err(destination_error)?;
     let staged = crate::fingerprint::fingerprint_copy(
         &source.file,
         output,

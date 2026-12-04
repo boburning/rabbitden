@@ -40,3 +40,40 @@ pub(super) async fn inspect(
         windows_launch_qualification: "pending",
     })
 }
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub(super) async fn play(
+    library: &Library,
+    copy_id: &str,
+    appimage: &std::path::Path,
+    json: bool,
+) -> Result<u8> {
+    use rabbitden_core::{Error, PpssppSessionResult, play_ppsspp_homebrew};
+
+    let cancelled = super::emulator_signals::interruptions().map_err(|source| Error::Io {
+        path: appimage.to_owned(),
+        source,
+    })?;
+    let result = play_ppsspp_homebrew(library, copy_id, appimage, cancelled).await?;
+    if json {
+        super::emit_json(&result)?;
+    } else {
+        match &result {
+            PpssppSessionResult::ProcessExited { receipt } => {
+                if result.completed() {
+                    println!("PPSSPP reported starting the selected PSP homebrew and exited.");
+                } else {
+                    eprintln!("RADen could not confirm a complete PPSSPP session.");
+                }
+                if let Some(code) = receipt.exit_code {
+                    println!("PPSSPP exit code {code}.");
+                }
+                if let Some(message) = &receipt.cleanup_warning {
+                    eprintln!("Could not finish cleaning the session files. {message}");
+                }
+            }
+            PpssppSessionResult::Interrupted => eprintln!("The PPSSPP session was interrupted."),
+        }
+    }
+    Ok(u8::from(!result.completed()))
+}
