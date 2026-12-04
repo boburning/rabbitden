@@ -2,6 +2,8 @@
 
 Recorded **2026-12-02** during the [conversation audit](CONVERSATION-AUDIT.md). These clauses promote consequential details from the prototype and recovered conversation into the implementation handoff. They supplement the [feature inventory](PRODUCT-SCOPE.md), [integration contracts](INTEGRATIONS.md), and [roadmap](ROADMAP.md). **They describe required behavior when the corresponding feature is implemented; they do not claim those features exist in F0.**
 
+The **2026-12-03** [prototype alignment audit](PROTOTYPE-ALIGNMENT.md) adds WF-09 and WF-10 for the achievement experience and Home continuation retained in Site v24. Existing scope and issue owners remain unchanged.
+
 Historical recommendations, prototype demonstrations, official authority, and actual native observations have different status. Use current, versioned sources when implementing policy-sensitive behavior. Do not embed the archive's eligibility thresholds, vote windows, platform lists, or tool versions as timeless constants. A source-linked handoff can satisfy a workflow boundary without recreating an official service.
 
 ## WF-01 — Player compatibility testing
@@ -38,7 +40,7 @@ Related scope: **LIB-03/04, RUN-01/05, PLAY-03, UX-01**.
 - The game Overview retains source-attributed contributor roles and the official contributor handoff. Studio's credit editor does not replace player-visible credits.
 - Readiness includes required BIOS/support files, save-format compatibility and unresolved save conflicts where the adapter can observe them. Missing or inaccessible prerequisites remain explicit. Do not distribute BIOS files or infer valid prerequisites from a game title.
 
-Supported live-data follow-ons remain conditional: rarity/RetroPoints, official unlock dates, achievement comments/change history, and profile/system summaries. Show source, freshness, privacy and incomplete coverage; unavailable data stays unavailable. These were production follow-ons, not completed prototype data feeds or substitutes for the foundation milestone.
+Supported live-data follow-ons remain conditional: rarity/RetroPoints, official unlock dates, achievement comments/change history, and profile/system summaries. Show source, freshness, privacy and incomplete coverage. Unavailable data stays unavailable. The current prototype contains authored examples of these records, with explicit sample labels. Those examples do not establish live data feeds or new foundation prerequisites.
 
 Sources: [initial proposal](SOURCE-PROVENANCE.md#private-planning-sources), [player community iteration](research/prototype/docs/COMMUNITY-ITERATION-8.md), [iteration 12](research/prototype/docs/PROTOTYPE-ITERATION-12.md), [library iteration](research/prototype/docs/ITERATION-13-LIBRARY.md), and [production follow-ons](research/prototype/AUDIT-IMPLEMENTATION.md).
 
@@ -111,6 +113,65 @@ Runtime evidence records the actual definition, initial state, hash, runtime, en
 Relevant scope, logic, source or environment changes stale dependent evidence. Plan-scope approval and implementation evidence have separate fingerprints: a logic-only edit need not erase an unchanged scope approval, while it can invalidate runtime/code review. Maintenance fixes require both false-trigger prevention and legitimate-completion evidence when applicable. Incomplete review/release packets remain exportable with open findings and truthful provenance. Publication, claim completion, announcements, authorship and maintainership changes stay separate official actions.
 
 Sources: [Creator research](research/prototype/CREATOR-STUDIO-RESEARCH.md), [prototype product](research/prototype/PRODUCT.md), [connected workspaces](research/prototype/docs/CONNECTED-WORKSPACES-ITERATION-7.md), [later Creator previews](research/prototype/docs/PROTOTYPE-ITERATION-12.md), and the [pinned documentation ledger](research/prototype/docs/RA-DOCUMENTATION-COVERAGE.json).
+
+## WF-09 — Achievement identity, goals and session recaps
+
+Related scope: **LIB-03/10, PLAY-01–07/10, RUN-07, OFF-02, COM-05/06, HIST-01/03/04, UX-01–03**. The [glossary](../GLOSSARY.md#achievements-and-progress) defines the official terms. This contract preserves the v15 achievement work and v24 presentation across their existing issue owners.
+
+### Profile and game awards
+
+Show the selected account's Hardcore points prominently in the shell, Home and Achievements. Label Casual points separately. Show RetroPoints when the supported source supplies them. Treat the profile as an attributed snapshot with its account identity and retrieval time. Partial library totals, the point-history ledger, pending uploads and local sessions cannot supply an account score. Sample profiles remain explicitly labeled and separate from real account records.
+
+Keep Beaten, Completed and Mastered meaningful throughout Library, the game page and Achievements. Beaten requires all typed Progression achievements and any one Win Condition when Win Condition achievements exist. Completed means every achievement in the selected set is unlocked, including Hardcore unlocks. Mastered requires every achievement in Hardcore. Unknown or incomplete records cannot establish these results. Preserve the mode of Beaten when the source supplies it.
+
+Milestone filters can overlap: a mastered set also satisfies completion. Counters name their collection and set scope, and filters intersect the existing shelf, system and search choices. They survive route and view changes. Unknown subset progress cannot borrow the base set's badge. Keep earned milestones separate from file verification and readiness, with a written label or icon alongside color.
+
+Distinguish a reported game award and its date from the current set's requirements. Preserve dated awards when a set changes. Current requirements satisfied without a reported date cannot create an award date. Added, changed or removed achievements explain their effect on the player's goal without replacing its plan or rewriting history. A local checklist, percentage or placeholder total cannot grant an official award.
+
+### Goals and shared Working on
+
+Keep Beat, Complete, Master, personal goals and exploration available. The goal determines its remaining work: Beat uses the typed progression and win requirements, Complete uses Casual-inclusive progress, and Master uses Hardcore progress. Viewed progress mode, goal mode, requested launch mode and observed runtime mode remain independent. A satisfied goal offers Browse achievements, and unavailable set records have an explicit unavailable state.
+
+Home, the game page, Play plan, achievement inspector, cross-library Finder and Companion read one personal-plan owner. Working on membership, order, focus, notes, checklists and deliberate reveals stay consistent across these consumers. Removing an objective preserves its note. Adding stages or a journal preserves the existing finish goal and ordered objectives. Pause, hide, restore and archive retain authored records under their existing ownership rules.
+
+If persistence fails, retain the unsaved draft and report that it was not saved. A retry of the same wrap-up updates its pending record instead of duplicating history. Local plans and successful writes never establish official progress or the player's detected location.
+
+### Help and comparison
+
+Reveal credited Hint and More detail deliberately, with source and revision where available. A Full solution action needs an actual permitted source. Keep unavailable help explicit. Apply Blind and per-item reveal rules to visible text, images, notes and accessible labels. Missing missable flags cannot guarantee a safe run.
+
+Friend comparisons use the exact game, set and viewed mode with visible privacy and freshness limits. Adding an objective uses the same Working on owner. Quiet and spoiler preferences follow the comparison. A score that beats a saved reference does not establish a new official rank from a partial leaderboard.
+
+### Session return
+
+Capture a launch baseline with the account, game, set, goal, goal mode, viewed mode, runtime mode, goal total, Working on membership and session identity. Before/after comparisons require matching scope and session start. A refresh can retain that baseline. A new session cannot reuse it, and later account changes cannot be attributed to the old session.
+
+Keep confirmed, pending, already-recorded, sign-in-needed, rejected, failed and unavailable outcomes distinct in the inline return recap. Only correlated pending or sending records count as awaiting confirmation. An offline recap is a dated session-end snapshot with a separate route to current outcomes. An unrelated callback or falling queue count cannot confirm an unlock. Dismissing a recap or notification cannot delete unresolved evidence.
+
+Sources: [v24 prototype alignment and source record](PROTOTYPE-ALIGNMENT.md), [official glossary](https://docs.retroachievements.org/general/glossary.html), [Progression and Win Condition Guidelines](https://docs.retroachievements.org/guidelines/content/progression-and-win-condition-guidelines.html), and [User Profile API](https://api-docs.retroachievements.org/v1/get-user-profile.html). The prototype's profiles, friend records, help, revisions and session outcomes are authored examples. Production uses supported sources and qualified observations.
+
+## WF-10 — State-aware Home continuation
+
+Related scope: **LIB-10, RUN-01/04/06/07, PLAY-05, SAVE-01, UX-05/06**. Home and Play → Continue share the same selected game and primary action. Keep View play plan as the secondary action and size empty Working on content to its useful next step.
+
+| Current state | Action and result |
+| --- | --- |
+| Ready for a fresh start, or no successful initialized local play is recorded | Play runs the current checks and starts the supported launch. |
+| Ready, with successful initialized local play and a verified in-game checkpoint matching the game and selected copy | Continue playing follows the same checked launch path. |
+| The relevant session is open | Return to session opens that session without starting another. |
+| Selected sets, saves, emulator build or setup need attention | A specific recovery action opens the workflow that owns the blocker. |
+| The requested goal mode differs from the emulator profile | Review play mode retains the explicit mode-change decision. |
+| Prepared Offline play is active | Review Casual launch retains the offline decision. Preparation or routing-restoration blockers keep their own recovery. |
+
+When the current readiness checks pass, the primary action can proceed without a redundant generic confirmation. Preserve consequential copy, set, mode and permission choices. Run the final checks against the selected copy and environment. A prior dialog's fallback or failed-initialization options cannot carry into a fresh action. A process start alone does not establish successful initialization, a checkpoint or RA tracking.
+
+Choose the featured game from the explicit Home choice, relevant active session, recent successful local play, then the existing plan/library fallback. The feature and Change game chooser use the same eligible selection. Use last played game clears the explicit choice. Hidden or archived games retain history but are excluded where the active selection requires it. Return focus to the featured primary action after a game choice.
+
+Record successful local initialization with its game, copy, mode and session start identity. Failed initialization is not play. A successful retry can create the record. Do not seed real play history from illustrative activity, plan edits, notes, checkpoints or preview recaps. Revalidate continuation when the copy or relevant evidence changes. Unsupported native observations remain unknown and retain a useful manual or setup route.
+
+Keep the play action visually primary and reachable on narrow screens. Place the account record, selected goal and next step around that task without letting empty or optional sections displace it. This contract preserves the interaction and evidence rules. It does not require the browser prototype's storage architecture or exact panel layout.
+
+Sources: [v24 prototype alignment and source record](PROTOTYPE-ALIGNMENT.md), [readiness and account boundaries](INTEGRATIONS.md), and WF-03/05 above. The prototype demonstrates this flow with browser-local simulated sessions. Native continuation requires the implemented adapter's actual initialization and checkpoint evidence.
 
 ## Applying these contracts
 

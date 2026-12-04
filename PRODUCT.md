@@ -22,9 +22,11 @@ Make achievement readiness understandable and repairable while keeping a player'
 
 ## Current Implemented Scope
 
-This first slice inventories local files, computes SHA-256 file fingerprints, persists results in SQLite, and presents them through a shared CLI and desktop interface. The Library interface has an empty state, folder selection, scanning and recovery states, search, folder/availability filters, file details, and last-scan results. File details checks a selected NES/Famicom file against saved RetroAchievements data. It shows public listing compatibility and the owning game in the saved index as separate results. RADen can import or refresh one index page. File details shows the source and time for an owning game match. Recovery creates a local backup, restores to an unused workspace, and reviews replacement and undo for an occupied workspace. It can transfer desktop folder and copy identities to a chosen local directory and leaves local file observations to the scanner. Scan history shows saved attempts and lets users retry an earlier cancelled, interrupted, or failed attempt.
+This first slice inventories local files, computes SHA-256 file fingerprints, persists results in SQLite, and presents them through a shared CLI and desktop interface. The Library interface has an empty state, folder selection, scanning and recovery states, search, folder/availability filters, file details, and last-scan results. File details checks a selected NES/Famicom file against saved RetroAchievements data. It shows public listing compatibility and the owning game in the saved index as separate results. RADen can import or refresh one index page. File details shows the source and time for an owning game match and saved progress for the account selected through RADen, including total/Hardcore unlock counts and the highest reported award. Recovery creates a local backup, restores to an unused workspace, and reviews replacement and undo for an occupied workspace. It can transfer desktop folder and copy identities to a chosen local directory and leaves local file observations to the scanner. Scan history shows saved attempts and lets users retry an earlier cancelled, interrupted, or failed attempt.
 
 Real data enters the interface only through native commands. A browser visitor may explicitly explore synthetic samples; those samples stay in memory, carry a visible label, and do not imply native filesystem access, compatibility, or progress.
+
+The shared core and RADen also provide bounded cartridge/archive identification, selected preparation and BPS patch routes, save snapshots, playlist checks, saved account data/preferences and emulator probes. Those capabilities are not all exposed by desktop controls. [The dated source review](docs/IMPLEMENTATION-STATUS.md#source-review-for-prototype-alignment--2026-12-03) identifies their owners and limits.
 
 ## Capabilities and Constraints
 
@@ -33,7 +35,7 @@ Real data enters the interface only through native commands. A browser visitor m
 - Original game files and saves must be preserved. File inventory reads source data and writes metadata to the application database.
 - SHA-256 records the file bytes. A selected NES/Famicom check computes the official hash separately and reports what the captured listing supports. Exact owning game and set identity require additional source data.
 - Player-facing mode names are **Casual** and **Hardcore**. Technical `softcore` values refer to Casual. Requested mode, observed mode, and viewed progress must remain separate.
-- Account synchronization, emulator launch/setup, verified patch preparation, native session observations, RAOfflineProxy integration, and Creator Studio are planned. The bootstrap does not claim these capabilities.
+- The full desktop preparation/setup/launch experience, qualified session tracking, shared Working on, richer achievement presentation, RAOfflineProxy integration and Studio remain planned. Existing core/RADen slices contribute to these outcomes without completing them.
 - Android support is a target, not a claim that arbitrary file paths, emulators, or background processes work there.
 - The owner approved **GPL-3.0-or-later** on 2026-12-02; [LICENSE](LICENSE) and [ADR 0006](docs/architecture/decisions/0006-project-license.md) record the project grant. Third-party notices remain in force.
 
@@ -45,7 +47,9 @@ The user requested the RetroAchievements website as the original style reference
 
 The retained prototype is **RetroAchievements Hub — Launcher Prototype**. Its source, feature reports, official-document review ledger, community research, and native companion describe prior exploration. They are references and scope evidence, not proof that the corresponding native functionality has shipped here.
 
-The implementation imports generated contracts from `packages/contracts/src/index.ts`. `docs/IMPLEMENTATION-STATUS.md` owns the current delivery and validation status.
+The current reconciled prototype is version 24 at `1164c4cea10243fad17705b0a86f094281538fa3`. [Prototype alignment](docs/PROTOTYPE-ALIGNMENT.md) maps its achievement identity, state-aware Home flow and whole-interface refinements to the existing scope and issues. The original text archive remains historical.
+
+The implementation imports generated contracts from `packages/contracts/src/index.ts`. `docs/IMPLEMENTATION-STATUS.md` preserves dated source and verification evidence. GitHub Issues and the Project own live delivery status.
 
 ## Product Principles
 

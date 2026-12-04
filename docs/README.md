@@ -12,17 +12,18 @@ The [scope-to-issue map](SCOPE-ISSUES.json) connects all 93 retained requirement
 
 Use the root [domain glossary](../GLOSSARY.md) for shared vocabulary. It follows current official RetroAchievements naming, with RAbbitDen terms for local workflows. Definitions do not establish whether a feature has shipped.
 
-1. [Current implementation and verification](IMPLEMENTATION-STATUS.md): what exists, what ran, and the next concrete slice.
-2. [Decision register](DECISIONS.md): confirmed choices, implementation defaults, and genuinely open decisions.
-3. [Product scope and traceability](PRODUCT-SCOPE.md): the complete feature inventory carried forward from the prototype.
-4. [Architecture](architecture/README.md): shared core, application boundaries, persistence, and platform adapters.
-5. [Roadmap](ROADMAP.md): dependency-ordered delivery with observable exit criteria.
-6. [Development](DEVELOPMENT.md): how a person or coding agent changes and verifies the repository.
-7. [Integrations and evidence](INTEGRATIONS.md): source contracts, authority limits, and update strategy.
-8. [Dependency decisions and adherence audit](DEPENDENCIES.md): the recovered tool choices, actual adoption, deferred gates, and dynamic/scaling evidence matrix.
-9. [Authoritative planning adherence](PLANNING-ADHERENCE.md): original statements mapped to evidence, corrected interpretations, missed early acceptance, and the incomplete F1 milestone.
-10. [Frontend guidance](FRONTEND-GUIDANCE.md): Modern Web Guidance, supported-engine policy, semantic UI patterns, and the shadcn/Base UI interaction boundary.
-11. [Writing guidance](WRITING-GUIDANCE.md): STE80 Humanizer conventions for interface text, CLI help, and maintained documentation.
+1. [Implementation evidence](IMPLEMENTATION-STATUS.md): a dated current-source review and retained historical verification. Use linked GitHub issues for live status.
+2. [Prototype alignment](PROTOTYPE-ALIGNMENT.md): version 24 requirements, all-section coverage, remaining product boundaries and issue ownership.
+3. [Decision register](DECISIONS.md): confirmed choices, implementation defaults, and genuinely open decisions.
+4. [Product scope and traceability](PRODUCT-SCOPE.md): the complete feature inventory carried forward from the prototype.
+5. [Architecture](architecture/README.md): shared core, application boundaries, persistence, and platform adapters.
+6. [Roadmap](ROADMAP.md): dependency-ordered delivery with observable exit criteria.
+7. [Development](DEVELOPMENT.md): how a person or coding agent changes and verifies the repository.
+8. [Integrations and evidence](INTEGRATIONS.md): source contracts, authority limits, and update strategy.
+9. [Dependency decisions and adherence audit](DEPENDENCIES.md): the recovered tool choices, actual adoption, deferred gates, and dynamic/scaling evidence matrix.
+10. [Authoritative planning adherence](PLANNING-ADHERENCE.md): original statements mapped to evidence, corrected interpretations, missed early acceptance, and the incomplete F1 milestone.
+11. [Frontend guidance](FRONTEND-GUIDANCE.md): Modern Web Guidance, supported-engine policy, semantic UI patterns, and the shadcn/Base UI interaction boundary.
+12. [Writing guidance](WRITING-GUIDANCE.md): STE80 Humanizer conventions for interface text, CLI help, and maintained documentation.
 
 For the planning review, use the [conversation continuity audit](CONVERSATION-AUDIT.md) and its [44-request traceability ledger](verification/conversation-traceability-2026-12-02.json). Raw private conversations are excluded from the public source; [source provenance](SOURCE-PROVENANCE.md) records the reviewed material and its limits. Before implementing a mapped workflow, read the relevant [retained workflow contract](WORKFLOW-CONTRACTS.md); it preserves detailed state, ownership and recovery behavior that a feature name alone cannot express.
 
@@ -47,7 +48,7 @@ The private planning attachment corrected omissions and mistaken interpretations
 
 The [prototype archive guide](research/prototype/ARCHIVE.md) explains the preserved research and source fingerprints. It contains the original Studio/proxy research, community findings, iteration reports, product history, and the 132-document official-RA coverage ledger. The archive retains its old name and original wording deliberately; statements such as “implemented,” “passed,” or “ship” refer to the named prototype revision only.
 
-The archive comes from [RetroAchievements Hub — Launcher Prototype](https://retroachievements-hub-concept.boburning.chatgpt.site), source commit `32cffdea331302570df415fc1fb95d39a089d797`. The live prototype continues separately. Its later copy pass informs the maintained [writing guidance](WRITING-GUIDANCE.md); the archived wording and hashes remain intact. Naming is settled by the decision register; the archive's older open-name/framework statements are historical.
+The original archive preserves version 14 at `32cffdea331302570df415fc1fb95d39a089d797`. The [version 24 supplement](research/prototype/v24/ARCHIVE.md) preserves the later achievement, copy, whole-interface and Home-flow reports at `1164c4cea10243fad17705b0a86f094281538fa3`. [Prototype alignment](PROTOTYPE-ALIGNMENT.md) carries their accepted behavior into current contracts. Original wording and hashes remain intact. Naming and implementation ownership come from the maintained glossary and decision register.
 
 ## Keeping this useful
 

@@ -37,7 +37,7 @@ The [conversation audit](CONVERSATION-AUDIT.md) and [44-request summary ledger](
 
 ## Prototype research
 
-The [published prototype](https://retroachievements-hub-concept.boburning.chatgpt.site), source commit `32cffdea331302570df415fc1fb95d39a089d797`, remains the product/design reference. Its [text-only research archive](research/prototype/ARCHIVE.md) includes original source hashes and the historical 132-entry RA documentation review ledger. No ROMs, BIOS files, downloaded game artwork, screenshots, or prototype runtime data are included. Old prototype success claims remain scoped to that prototype and do not establish native application capability.
+The original [published prototype](https://retroachievements-hub-concept.boburning.chatgpt.site) reference was version 14, source commit `32cffdea331302570df415fc1fb95d39a089d797`. The [version 24 supplement](research/prototype/v24/ARCHIVE.md), captured December 3, 2026 (America/New_York), records source `1164c4cea10243fad17705b0a86f094281538fa3` with original-byte text-report hashes. [Prototype alignment](PROTOTYPE-ALIGNMENT.md) is the maintained scope handoff. Its [text-only research archive](research/prototype/ARCHIVE.md) includes original source hashes and the historical 132-entry RA documentation review ledger. No ROMs, BIOS files, downloaded game artwork, screenshots, or prototype runtime data are included. Old prototype success claims remain scoped to that prototype and do not establish native application capability.
 
 ## Historical evidence
 
