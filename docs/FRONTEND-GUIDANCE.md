@@ -9,9 +9,9 @@ The original prototype request explicitly selected **Impeccable** for design and
 The repository pins **`modern-web-guidance` 1.0.3** as a development dependency. Use its local search and retrieval commands when implementing or reviewing a relevant web-platform interaction:
 
 ```sh
-npm run guidance:search -- "accessible responsive table"
-npm run guidance:read -- "responsive-table"
-npm run guidance:read -- "spinner,dialog"
+vp run guidance:search "accessible responsive table"
+vp run guidance:read "responsive-table"
+vp run guidance:read "spinner,dialog"
 ```
 
 The supported commands resolve the installed CLI's declared entry point and force `DISABLE_TELEMETRY=1`, including when the calling shell supplies a conflicting value. This applies the upstream [telemetry opt-out](https://github.com/GoogleChrome/modern-web-guidance) through the repository's [Node launcher](../scripts/guidance.ts), without a shell-specific environment prefix or another dependency. Command arguments and failures are preserved. The package remains a development tool outside the shipped application.
@@ -28,6 +28,8 @@ Apply [Writing for RAbbitDen](WRITING-GUIDANCE.md) when editing labels, help, em
 
 Prefer **Baseline Widely available** web features for core functionality. For newer features, establish the supported-engine behavior and provide an appropriate fallback or harmless progressive enhancement. Do not copy an entire example merely because it appears in the guide. The [cross-browser guidance](https://developer.chrome.com/blog/cross-browser-by-default) explains the distinction between widely available, newly available, and limited features and the use of feature detection where required.
 
+Production builds use the browser target supplied by the pinned Vite+ toolchain. This controls output transformation; minimum supported Tauri WebView versions still require platform qualification before release. See the [Vite build target](https://v8.vite.dev/config/build-options#build-target) and [Tailwind browser requirements](https://tailwindcss.com/docs/compatibility#browser-support).
+
 RAbbitDen's release qualification is more specific than a Baseline label: test the actual Tauri WebKit engine on macOS/Linux, WebView2 on Windows, and Android WebView versions selected for support. A Chrome browser pass is useful development evidence, not proof for all these engines. Record minimum supported platform/WebView versions before durable external releases. Keep useful fallback behavior when an operating system supplies an older engine.
 
 ## React and TypeScript correctness
@@ -36,13 +38,13 @@ The following conventions apply to maintained application code, browser scenario
 
 ### State ownership
 
-| State | Owner | Implementation convention |
-| --- | --- | --- |
-| Durable facts, policy and operations | Rust/core and persistence | The desktop and RADen use the same domain behavior. A view unmounting must not decide a durable job's outcome. |
-| Asynchronous reads, mutations and cached results | TanStack Query through the typed application client | Keep complete query keys, operation-owned invalidation and explicit local/remote policies. Do not copy snapshots into React state. |
-| Navigation and shareable view state | TanStack Router | Validate search inputs; keep routes, filters and navigation history with Router. |
-| Temporary interaction state | Local React state | Keep open panels and unsaved edits near their owner. An editable draft has an explicit save/cancel lifecycle. |
-| Values calculated from existing inputs | Derived values | Derive filtered rows, counts, selected records and available actions. Store selection identity rather than a second copy of a record. |
+| State                                            | Owner                                               | Implementation convention                                                                                                             |
+| ------------------------------------------------ | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Durable facts, policy and operations             | Rust/core and persistence                           | The desktop and RADen use the same domain behavior. A view unmounting must not decide a durable job's outcome.                        |
+| Asynchronous reads, mutations and cached results | TanStack Query through the typed application client | Keep complete query keys, operation-owned invalidation and explicit local/remote policies. Do not copy snapshots into React state.    |
+| Navigation and shareable view state              | TanStack Router                                     | Validate search inputs; keep routes, filters and navigation history with Router.                                                      |
+| Temporary interaction state                      | Local React state                                   | Keep open panels and unsaved edits near their owner. An editable draft has an explicit save/cancel lifecycle.                         |
+| Values calculated from existing inputs           | Derived values                                      | Derive filtered rows, counts, selected records and available actions. Store selection identity rather than a second copy of a record. |
 
 Keep components and hooks pure during rendering: do not mutate props or Query data, invoke native commands, start operations or write persistence while rendering. Use stable record IDs for changing lists. Extract components and hooks for an understandable responsibility or actual reuse, without arbitrary line limits or wrappers that merely rename an existing API. Prefer readonly inputs where a component does not own mutation.
 
@@ -74,15 +76,15 @@ The existing linter enforces Hooks/dependencies, promise handling, unsafe-any us
 
 Derive presentation from the query's actual result and retained data, without maintaining another fetching state machine.
 
-| Situation | Required behavior |
-| --- | --- |
-| First read pending | Show an appropriate loading state. |
-| First read failed | Show the failed-read explanation and retry action; do not present empty-library onboarding as an established fact. |
-| Successful empty result | Show the empty state and its relevant next action. |
-| Existing data refreshing | Retain usable records and distinguish refresh from the first load. |
-| Refresh failed with retained data | Keep the records usable and explain that the refresh failed. |
-| Mutation or capability read failed | Identify that failure separately; do not erase a successfully loaded library. |
-| Route/render failure | Use the router's error boundary with working retry and navigation recovery. |
+| Situation                          | Required behavior                                                                                                  |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| First read pending                 | Show an appropriate loading state.                                                                                 |
+| First read failed                  | Show the failed-read explanation and retry action; do not present empty-library onboarding as an established fact. |
+| Successful empty result            | Show the empty state and its relevant next action.                                                                 |
+| Existing data refreshing           | Retain usable records and distinguish refresh from the first load.                                                 |
+| Refresh failed with retained data  | Keep the records usable and explain that the refresh failed.                                                       |
+| Mutation or capability read failed | Identify that failure separately; do not erase a successfully loaded library.                                      |
+| Route/render failure               | Use the router's error boundary with working retry and navigation recovery.                                        |
 
 Use semantic controls and accessible names for recovery, and avoid announcing the same failure twice. Critical asynchronous failures need appropriate live feedback; a loading state need not produce a stream of repeated announcements. Error boundaries handle render/route failures; expected command failures remain with the Query/client error path. Follow React's [error-boundary limits](https://react.dev/reference/react/Component#catching-rendering-errors-with-an-error-boundary).
 
@@ -94,13 +96,13 @@ Review state ownership, effect necessity/cleanup, truthful errors, runtime bound
 
 ## Patterns applied to the foundation
 
-| Concern | RAbbitDen implementation rule | Review evidence required |
-| --- | --- | --- |
-| Inventory table | Preserve semantic headers and a caption. Give the overflow region a name and keyboard focus. Let the table respond to its available container width while keeping its data/header relationships understandable. | Narrow and desktop layouts, long filenames, keyboard scrolling, visible focus, and accessible name. See the [responsive-table guide](https://developer.chrome.com/docs/modern-web-guidance/guides/ui-atoms/responsive-table). |
+| Concern               | RAbbitDen implementation rule                                                                                                                                                                                       | Review evidence required                                                                                                                                                                                                      |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Inventory table       | Preserve semantic headers and a caption. Give the overflow region a name and keyboard focus. Let the table respond to its available container width while keeping its data/header relationships understandable.     | Narrow and desktop layouts, long filenames, keyboard scrolling, visible focus, and accessible name. See the [responsive-table guide](https://developer.chrome.com/docs/modern-web-guidance/guides/ui-atoms/responsive-table). |
 | Unknown-duration work | Use an accessible native indeterminate `progress` element without a fabricated percentage, plus meaningful text. Respect reduced motion. Styling must preserve a usable indicator if an enhancement is unsupported. | Loading/scan fixture states, accessible label, reduced-motion behavior, and a clear completion/error transition. See the [spinner guide](https://developer.chrome.com/docs/modern-web-guidance/guides/ui-components/spinner). |
-| Modal navigation | Keep one interaction owner: the repository's shadcn/Base UI Sheet. Its underlying primitive owns modal semantics, focus containment, dismissal, and focus return. | Initial focus, forward/backward Tab containment, Escape, close control, focus return, and no interaction with the page behind the modal. |
-| Forms and actions | Use real buttons, labels, input semantics, and clear disabled/busy/error states through shared controls. Preserve keyboard and touch access. | Relevant interaction scenarios through the same typed application client used by the app. |
-| Layout and motion | Prefer CSS for responsive layout and nonessential motion. Keep content and controls usable with reduced motion and at constrained widths. | Real viewport/container checks; native-engine checks remain separate release gates. |
+| Modal navigation      | Keep one interaction owner: the repository's shadcn/Base UI Sheet. Its underlying primitive owns modal semantics, focus containment, dismissal, and focus return.                                                   | Initial focus, forward/backward Tab containment, Escape, close control, focus return, and no interaction with the page behind the modal.                                                                                      |
+| Forms and actions     | Use real buttons, labels, input semantics, and clear disabled/busy/error states through shared controls. Preserve keyboard and touch access.                                                                        | Relevant interaction scenarios through the same typed application client used by the app.                                                                                                                                     |
+| Layout and motion     | Prefer CSS for responsive layout and nonessential motion. Keep content and controls usable with reduced motion and at constrained widths.                                                                           | Real viewport/container checks; native-engine checks remain separate release gates.                                                                                                                                           |
 
 ### Why the Sheet remains the modal owner
 

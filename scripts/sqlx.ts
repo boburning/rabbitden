@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
 import { readSqlxTool, verifySqlxInstallation } from './sqlx-tool.ts';
 
 const cwd = fileURLToPath(new URL('../', import.meta.url));
@@ -33,7 +34,7 @@ try {
     verifySqlxInstallation(tool, toolEnvironment);
   } catch (error) {
     throw new Error(
-      `${error instanceof Error ? error.message : String(error)} Run npm run db:provision.`,
+      `${error instanceof Error ? error.message : String(error)} Run vp run db:provision.`,
     );
   }
   const localExecutable = tool.executable;

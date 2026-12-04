@@ -1,6 +1,7 @@
+import { ChevronDown } from 'lucide-react';
 // Adapted from shadcn/ui base-nova. Source and customization notes: provenance.json.
 import type { ComponentProps } from 'react';
-import { ChevronDown } from 'lucide-react';
+
 import { cn } from '@/lib/utils';
 
 type NativeSelectProps = Omit<ComponentProps<'select'>, 'size'> & { size?: 'sm' | 'default' };

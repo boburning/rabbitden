@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+
 import {
   readSqlxTool,
   verifySqlxDigest,
@@ -77,7 +78,7 @@ async function provision() {
   ]);
   verifySqlxExecutable(tool);
   writeFileSync(tool.receiptPath, tool.provenance);
-  console.log('SQLx CLI provisioned. Run npm run db:check; no PATH changes are needed.');
+  console.log('SQLx CLI provisioned. Run vp run db:check; no PATH changes are needed.');
 }
 
 try {

@@ -26,9 +26,9 @@ The [historical release discussion](../../SOURCE-PROVENANCE.md#private-planning-
 
 The owner approved the following identity and isolation contract on **2026-12-02**, recorded as D23 and in [issue #39](https://github.com/boburning/rabbitden/issues/39):
 
-| Channel | Approved application identity |
-| --- | --- |
-| Stable | `io.github.boburning.rabbitden` |
+| Channel | Approved application identity           |
+| ------- | --------------------------------------- |
+| Stable  | `io.github.boburning.rabbitden`         |
 | Preview | `io.github.boburning.rabbitden.preview` |
 
 Stable and preview use distinct data, configuration, and cache locations. Preview must not silently open, migrate, or overwrite the stable store. Transfer between channels is a deliberate reviewed export/import or migration with defined schema directions, destination backup, and recovery behavior. Preserve shared core ownership and desktop/CLI parity; implement channel-aware storage rather than relying on a package identifier to choose paths indirectly.

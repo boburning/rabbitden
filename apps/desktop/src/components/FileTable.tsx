@@ -1,7 +1,9 @@
-import { Button } from '@/components/ui/button';
-import { useId } from 'react';
-import { ChevronRight, File } from 'lucide-react';
 import type { LibraryEntry, LibraryRoot } from '@rabbitden/contracts';
+import { ChevronRight, File } from 'lucide-react';
+import { useId } from 'react';
+
+import { Button } from '@/components/ui/button';
+
 import { folderName, formatBytes } from '../lib/format';
 
 interface Props {

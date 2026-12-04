@@ -73,17 +73,17 @@ No RA credential, remote service, emulator, ROM download, or game artwork is req
 
 ## Run the interface
 
-Use the Node version pinned in `.node-version` (**24.22.3** for this bootstrap) and npm **11.19.1**. The root manifest defines the supported engine range. The frontend uses the selected **Vite+** toolchain:
+Install the [Vite+ CLI](https://viteplus.dev/guide#install-vp-globally) and open a new terminal. Vite+ manages the Node version in `.node-version` and the exact pnpm version in the root `packageManager` declaration. The root manifest defines the supported engine range; the committed pnpm lockfile defines the dependency graph.
 
 ```sh
-npm ci
-npm run dev
+vp install --frozen-lockfile
+vp run dev
 ```
 
 This starts the browser view for development. To run the native desktop application, install the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS, then run:
 
 ```sh
-npm run desktop:dev
+vp run desktop:dev
 ```
 
 The native desktop shell and browser preview have deliberately different capabilities. Android storage/intents/workers are part of the accepted architecture, with implementation and device qualification still ahead.
@@ -91,13 +91,15 @@ The native desktop shell and browser preview have deliberately different capabil
 ## Verify changes
 
 ```sh
-npm ci
-npm ci --prefix tooling/native-smoke --ignore-scripts
-npm run db:provision
-npm run check
+vp install --frozen-lockfile
+vp -C tooling/native-smoke install --frozen-lockfile --ignore-scripts
+vp run db:provision
+vp run check
 ```
 
-The portable check entry point runs strict Node-tooling checks and behavior tests, Rust formatting, SQLx schema/offline-metadata consistency, meaningful core/CLI tests, Clippy, generated domain contracts, frontend formatting/type-aware lint/types, application-contract tests, unused-code checks, architecture boundaries, a production build, and maintained documentation links. The separate native-smoke npm install supplies types for its script; type checking does not launch a native window or require GUI prerequisites. Run `db:provision` once after cloning and again when the reviewed SQLx tool record changes. Storybook browser tests, dependency policy, native builds, and device sessions have separate commands and evidence in the [development guide](docs/DEVELOPMENT.md) and current status. Core/CLI checks do not require desktop WebKitGTK dependencies.
+`vp run check` runs the repository's portable task graph: strict Node-tooling checks and behavior tests, Rust formatting, SQLx schema/offline-metadata consistency, meaningful core/CLI tests, Clippy, generated domain contracts, frontend formatting/type-aware lint/types, application-contract tests, unused-code checks, architecture boundaries, a production build, and maintained documentation links. Bare `vp check` runs Vite+'s format/lint/type checks; it does not run the portable task graph.
+
+The separate native-smoke install supplies types for its script and keeps lifecycle scripts disabled. Ordinary frontend setup does not install it. Type checking does not launch a native window or require GUI prerequisites. Run `db:provision` once after cloning and again when the reviewed SQLx tool record changes. Storybook browser tests, dependency policy, native builds, and device sessions have separate commands and evidence in the [development guide](docs/DEVELOPMENT.md) and current status. Core/CLI checks do not require desktop WebKitGTK dependencies.
 
 ## Repository boundaries
 

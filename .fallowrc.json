@@ -1,7 +1,7 @@
 {
   "minimumVersion": "3.52.0",
   "supportEntry": ["tooling/native-smoke/linux.ts"],
-  "ignoreBinaries": ["ss", "tauri-driver", "xdotool"],
+  "ignoreBinaries": ["dbus-run-session", "ss", "tauri-driver", "xdotool"],
   "rules": {
     "boundary-violation": "error",
     "circular-dependencies": "error"
@@ -10,49 +10,37 @@
     "zones": [
       {
         "name": "native",
-        "patterns": [
-          "apps/desktop/src/lib/native.ts"
-        ]
+        "patterns": ["apps/desktop/src/lib/native.ts"]
       },
       {
         "name": "native-bindings",
-        "patterns": [
-          "packages/contracts/src/native.ts"
-        ]
+        "patterns": ["packages/contracts/src/native.ts"]
       },
       {
         "name": "contracts",
-        "patterns": [
-          "packages/contracts/src/index.ts"
-        ]
+        "patterns": ["packages/contracts/src/index.ts"]
       },
       {
         "name": "client",
-        "patterns": [
-          "apps/desktop/src/lib/application-client.ts"
-        ]
+        "patterns": ["apps/desktop/src/lib/application-client.ts"]
       },
       {
         "name": "utilities",
-        "patterns": [
-          "apps/desktop/src/lib/{errors,format,library-state,library-search,utils}.ts"
-        ]
+        "patterns": ["apps/desktop/src/lib/{errors,format,library-state,library-search,utils}.ts"]
       },
       {
         "name": "application",
         "patterns": [
           "apps/desktop/src/lib/library-queries.ts",
           "apps/desktop/src/lib/application-context.tsx",
-          "apps/desktop/src/lib/client-context.tsx",
+          "apps/desktop/src/lib/client-context.ts",
+          "apps/desktop/src/lib/client-provider.tsx",
           "apps/desktop/src/lib/query-client.ts"
         ]
       },
       {
         "name": "fixtures",
-        "patterns": [
-          "apps/desktop/src/lib/samples.ts",
-          "apps/desktop/src/lib/fixture-library.ts"
-        ]
+        "patterns": ["apps/desktop/src/lib/samples.ts", "apps/desktop/src/lib/fixture-library.ts"]
       },
       {
         "name": "shared-ui",
@@ -64,9 +52,7 @@
       },
       {
         "name": "features",
-        "patterns": [
-          "apps/desktop/src/components/*.tsx"
-        ]
+        "patterns": ["apps/desktop/src/components/*.tsx"]
       },
       {
         "name": "composition",
@@ -80,27 +66,18 @@
       },
       {
         "name": "native-smoke",
-        "patterns": [
-          "tooling/native-smoke/linux.ts"
-        ]
+        "patterns": ["tooling/native-smoke/linux.ts"]
       },
       {
         "name": "scenarios",
-        "patterns": [
-          "apps/desktop/src/scenarios/**"
-        ]
+        "patterns": ["apps/desktop/src/scenarios/**"]
       }
     ],
     "rules": [
       {
         "from": "native",
-        "allow": [
-          "native-bindings",
-          "utilities"
-        ],
-        "allowTypeOnly": [
-          "contracts"
-        ]
+        "allow": ["native-bindings", "utilities"],
+        "allowTypeOnly": ["contracts"]
       },
       {
         "from": "native-bindings",
@@ -112,81 +89,43 @@
       },
       {
         "from": "client",
-        "allow": [
-          "native",
-          "utilities",
-          "fixtures"
-        ],
-        "allowTypeOnly": [
-          "contracts"
-        ]
+        "allow": ["native", "utilities", "fixtures"],
+        "allowTypeOnly": ["contracts"]
       },
       {
         "from": "utilities",
         "allow": [],
-        "allowTypeOnly": [
-          "contracts",
-          "native-bindings"
-        ]
+        "allowTypeOnly": ["contracts", "native-bindings"]
       },
       {
         "from": "application",
-        "allow": [
-          "client",
-          "utilities"
-        ],
-        "allowTypeOnly": [
-          "contracts"
-        ]
+        "allow": ["client", "utilities"],
+        "allowTypeOnly": ["contracts"]
       },
       {
         "from": "fixtures",
-        "allow": [
-          "utilities"
-        ],
-        "allowTypeOnly": [
-          "contracts"
-        ]
+        "allow": ["utilities"],
+        "allowTypeOnly": ["contracts"]
       },
       {
         "from": "shared-ui",
-        "allow": [
-          "utilities"
-        ],
-        "allowTypeOnly": [
-          "contracts"
-        ]
+        "allow": ["utilities"],
+        "allowTypeOnly": ["contracts"]
       },
       {
         "from": "features",
-        "allow": [
-          "shared-ui",
-          "utilities",
-          "application"
-        ],
-        "allowTypeOnly": [
-          "contracts"
-        ]
+        "allow": ["shared-ui", "utilities", "application"],
+        "allowTypeOnly": ["contracts"]
       },
       {
         "from": "composition",
-        "allow": [
-          "features",
-          "shared-ui",
-          "utilities",
-          "application",
-          "client"
-        ],
-        "allowTypeOnly": [
-          "contracts"
-        ]
+        "allow": ["features", "shared-ui", "utilities", "application", "client"],
+        "allowTypeOnly": ["contracts"]
       },
       {
         "from": "native-smoke",
         "allow": [],
-        "allowTypeOnly": [
-          "contracts"
-        ]
+        "allowTypeOnly": ["contracts"]
       },
       {
         "from": "scenarios",
@@ -199,9 +138,7 @@
           "client",
           "fixtures"
         ],
-        "allowTypeOnly": [
-          "contracts"
-        ]
+        "allowTypeOnly": ["contracts"]
       }
     ],
     "coverage": {
@@ -220,27 +157,15 @@
       "forbidden": [
         {
           "from": "shared-ui",
-          "callee": [
-            "invoke",
-            "commands.*",
-            "fetch"
-          ]
+          "callee": ["invoke", "commands.*", "fetch"]
         },
         {
           "from": "features",
-          "callee": [
-            "invoke",
-            "commands.*",
-            "fetch"
-          ]
+          "callee": ["invoke", "commands.*", "fetch"]
         },
         {
           "from": "composition",
-          "callee": [
-            "invoke",
-            "commands.*",
-            "fetch"
-          ]
+          "callee": ["invoke", "commands.*", "fetch"]
         }
       ]
     }

@@ -1,11 +1,18 @@
-import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
+import type { LibraryOverview } from '@rabbitden/contracts';
 import {
   environmentManager,
   MutationObserver,
   onlineManager,
   QueryObserver,
 } from '@tanstack/react-query';
-import { createApplicationQueryClient } from './query-client';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
+
+import {
+  createLibraryScenario,
+  createPagedLibraryScenario,
+  fixtureScanReport,
+} from '../scenarios/library-scenarios';
+import { createFixtureClient } from './application-client';
 import {
   applicationKeys,
   capabilitiesQueryOptions,
@@ -16,15 +23,9 @@ import {
   scanMutationOptions,
   selectFolderMutationOptions,
 } from './library-queries';
-import {
-  createLibraryScenario,
-  createPagedLibraryScenario,
-  fixtureScanReport,
-} from '../scenarios/library-scenarios';
-import { sampleLibrary } from './samples';
-import { createFixtureClient } from './application-client';
-import type { LibraryOverview } from '@rabbitden/contracts';
 import { libraryPageRequest } from './library-search';
+import { createApplicationQueryClient } from './query-client';
+import { sampleLibrary } from './samples';
 
 const originalServerEnvironment = environmentManager.isServer();
 afterEach(() => {

@@ -10,14 +10,14 @@ This is **F0 preparatory local inventory**. Publication and backlog creation do 
 
 ## Accepted requirement owners
 
-| Concern | Public source of truth |
-| --- | --- |
-| Product naming, budget, ownership, and architectural decisions | [Decision register](DECISIONS.md) and [ADRs](architecture/README.md) |
-| All 93 retained scope entries, including conditional follow-ons | [Product scope](PRODUCT-SCOPE.md) |
-| Detailed player, Creator, companion, import, and recovery semantics | [Workflow contracts](WORKFLOW-CONTRACTS.md) |
-| Selected dependency owners and original adoption timing | [Dependencies](DEPENDENCIES.md) and [planning adherence](PLANNING-ADHERENCE.md) |
-| Dynamic source data, provenance, scale, refresh, and reprocessing | [Integrations](INTEGRATIONS.md) and [ADR 0003](architecture/decisions/0003-dynamic-integrations.md) |
-| Milestone boundaries and original F1 exit criteria | [Roadmap](ROADMAP.md) |
+| Concern                                                                       | Public source of truth                                                                                               |
+| ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Product naming, budget, ownership, and architectural decisions                | [Decision register](DECISIONS.md) and [ADRs](architecture/README.md)                                                 |
+| All 93 retained scope entries, including conditional follow-ons               | [Product scope](PRODUCT-SCOPE.md)                                                                                    |
+| Detailed player, Creator, companion, import, and recovery semantics           | [Workflow contracts](WORKFLOW-CONTRACTS.md)                                                                          |
+| Selected dependency owners and original adoption timing                       | [Dependencies](DEPENDENCIES.md) and [planning adherence](PLANNING-ADHERENCE.md)                                      |
+| Dynamic source data, provenance, scale, refresh, and reprocessing             | [Integrations](INTEGRATIONS.md) and [ADR 0003](architecture/decisions/0003-dynamic-integrations.md)                  |
+| Milestone boundaries and original F1 exit criteria                            | [Roadmap](ROADMAP.md)                                                                                                |
 | Current priorities, dependencies, implementation status, and closure evidence | [Issues](https://github.com/boburning/rabbitden/issues) and [Project](https://github.com/users/boburning/projects/2) |
 
 The latest explicit choices take precedence over earlier recommendations. RAbbitDen is the application; RADen is the CLI brand and `raden` the command; `rabbitden` is the full-name command and package/repository base; RAbbitDen Studio is the achievement-authoring area. Local-first behavior, no telemetry, no in-app AI, no mandatory hosted backend, and no additional spending remain required. GPL-3.0-or-later is the approved project license. Final mascot assets and release signing/package identity remain distinct unresolved work.
@@ -26,12 +26,12 @@ The latest explicit choices take precedence over earlier recommendations. RAbbit
 
 The maintainer retains the original planning material privately. These hashes identify the bytes used by the earlier audit without publishing raw dialogue, private thread/Library identifiers, or personal environment details. Historical `L…` references in the adherence audit refer to line positions in the private planning attachment; each public row also states the actual requirement.
 
-| Reviewed source | Bytes | SHA-256 |
-| --- | ---: | --- |
+| Reviewed source                                                                                    |  Bytes | SHA-256                                                            |
+| -------------------------------------------------------------------------------------------------- | -----: | ------------------------------------------------------------------ |
 | Architecture, dependency, dynamic-data, scale, and implementation planning attachment; 1,352 lines | 92,091 | `8d9cd1e1ef2bb671a6e7d655dcb76c8b18513636516b727ccaf810d3b34aad4b` |
-| Initial launcher landscape and proposal excerpt | 13,449 | `9a9970284e82abbf198f33e9f8a38ee7d500d9b22603c77c970a56b7c5e8ab8e` |
-| Prototype and offline-workflow excerpt | 10,179 | `dae21ab3bff16e70c23bb372e7bc1b4dc393938ff3d5b1e26d97fe371cffb6e3` |
-| Naming and implementation handoff excerpt | 10,507 | `e149ee8eecf52edbd95c8f3c64e6d5369c742a5708603e804b0149a10545c026` |
+| Initial launcher landscape and proposal excerpt                                                    | 13,449 | `9a9970284e82abbf198f33e9f8a38ee7d500d9b22603c77c970a56b7c5e8ab8e` |
+| Prototype and offline-workflow excerpt                                                             | 10,179 | `dae21ab3bff16e70c23bb372e7bc1b4dc393938ff3d5b1e26d97fe371cffb6e3` |
+| Naming and implementation handoff excerpt                                                          | 10,507 | `e149ee8eecf52edbd95c8f3c64e6d5369c742a5708603e804b0149a10545c026` |
 
 The [conversation audit](CONVERSATION-AUDIT.md) and [44-request summary ledger](verification/conversation-traceability-2026-12-02.json) distinguish accepted choices, conditional proposals, superseded names, and unavailable evidence. They are not a complete transcript of every assistant turn. Historical competitor, naming, upstream-policy, and release statements require fresh primary-source verification when implementation depends on them.
 

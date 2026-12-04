@@ -1,7 +1,9 @@
-import { useId, useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
 import type { ScanJob } from '@rabbitden/contracts';
+import { useQuery } from '@tanstack/react-query';
+import { useId, useRef, useState } from 'react';
+
 import { Button } from '@/components/ui/button';
+
 import { useApplication } from '../lib/application-context';
 import { errorMessage } from '../lib/errors';
 import { formatDate, plural } from '../lib/format';

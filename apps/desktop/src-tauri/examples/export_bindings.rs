@@ -16,7 +16,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if std::env::args().any(|arg| arg == "--check") {
         if fs::read_to_string(&target)? != output {
             return Err(
-                "Native bindings differ; run npm run contracts:native and commit the result".into(),
+                "Native bindings differ; run vp run contracts:native and commit the result".into(),
             );
         }
         println!("Native command bindings match.");

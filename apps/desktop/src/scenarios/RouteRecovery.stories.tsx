@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, waitFor } from 'storybook/test';
+
 import { RouteRecoveryScenario } from './RouteRecoveryScenario';
 
 const meta = { component: RouteRecoveryScenario } satisfies Meta<typeof RouteRecoveryScenario>;

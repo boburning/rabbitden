@@ -1,11 +1,13 @@
-import { Button } from '@/components/ui/button';
-import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { Archive, Folder, FolderPlus, HardDrive, Library, Route, Terminal } from 'lucide-react';
-import { Brand } from './Brand';
+import type { ReactNode } from 'react';
+
+import { Button } from '@/components/ui/button';
+
+import packageInfo from '../../package.json';
 import { useApplication } from '../lib/application-context';
 import { folderName } from '../lib/format';
-import packageInfo from '../../package.json';
+import { Brand } from './Brand';
 
 interface Props {
   onNavigate: () => void;

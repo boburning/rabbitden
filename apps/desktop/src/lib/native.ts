@@ -1,5 +1,3 @@
-import { isTauri } from '@tauri-apps/api/core';
-import { open, save } from '@tauri-apps/plugin-dialog';
 import type {
   Capabilities,
   LibraryOverview,
@@ -20,6 +18,9 @@ import {
   type CommandError,
   type RestoreDestination,
 } from '@rabbitden/contracts/native';
+import { isTauri } from '@tauri-apps/api/core';
+import { open, save } from '@tauri-apps/plugin-dialog';
+
 import { ApplicationError } from './errors';
 
 export const isDesktop = isTauri();

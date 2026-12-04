@@ -3,8 +3,9 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
 import { requiredFailures, selectChecks } from './ci.ts';
 
 const all = { core: true, frontend: true, native: true, tooling: true };
@@ -24,11 +25,14 @@ await test('inert docs skip app jobs, while code, contracts and unknown inputs s
     'apps/desktop/src-tauri/src/lib.rs',
     'apps/desktop/package.json',
     'Cargo.lock',
-    'package-lock.json',
+    'pnpm-lock.yaml',
+    'pnpm-workspace.yaml',
     'tsconfig.json',
     '.github/workflows/ci.yml',
     'new-component/input.json',
     'scripts/new-shared-sqlx-helper.ts',
+    '.vite-hooks/post-checkout',
+    '.vscode/tasks.json',
     'docs/new-generator.ts',
     'unknown.md',
   ]) {
@@ -38,16 +42,23 @@ await test('inert docs skip app jobs, while code, contracts and unknown inputs s
 
 await test('tooling changes receive types and tests without unrelated app suites', () => {
   for (const path of [
-    'scripts/check.ts',
     'scripts/check-docs.ts',
     'scripts/ci.ts',
     'scripts/ci.test.ts',
     'scripts/guidance.ts',
     'tooling/native-smoke/linux.ts',
     'tooling/native-smoke/tsconfig.json',
-    'tooling/native-smoke/package-lock.json',
+    'tooling/native-smoke/pnpm-lock.yaml',
+    'tooling/native-smoke/pnpm-workspace.yaml',
   ]) {
     assert.deepEqual(selectChecks([path]), { ...none, tooling: true }, path);
+  }
+  for (const path of [
+    '.vite-hooks/pre-commit',
+    '.vscode/settings.json',
+    '.vscode/extensions.json',
+  ]) {
+    assert.deepEqual(selectChecks([path]), { ...none, frontend: true, tooling: true }, path);
   }
   for (const path of [
     'scripts/provision-sqlx-cli.ts',
@@ -70,7 +81,7 @@ await test('renaming executable input to documentation cannot hide the removed c
     ...none,
     frontend: true,
   });
-  assert.deepEqual(selectChecks(['scripts/check.ts', 'docs/old-check.md']), {
+  assert.deepEqual(selectChecks(['scripts/check-docs.ts', 'docs/old-check.md']), {
     ...none,
     tooling: true,
   });

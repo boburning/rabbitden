@@ -4,8 +4,8 @@
   "version": "0.1.0",
   "identifier": "io.github.boburning.rabbitden",
   "build": {
-    "beforeDevCommand": "npm run dev",
-    "beforeBuildCommand": "npm run build",
+    "beforeDevCommand": "vp run dev",
+    "beforeBuildCommand": "vp run build",
     "devUrl": "http://localhost:1420",
     "frontendDist": "../dist"
   },

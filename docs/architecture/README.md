@@ -4,14 +4,14 @@ The shared Rust core is the application. The desktop shell and CLI are adapters 
 
 ## Boundaries
 
-| Layer | Responsibilities | Excludes |
-| --- | --- | --- |
-| `rabbitden-core` | Domain models, SQLite repositories/migrations, operations, scanning, evidence, integration policy, capability negotiation. | Tauri handles, React state, UI dialogs, direct assumptions about Android paths. |
-| `raden` / full-name CLI | Argument parsing, stable JSON/text presentation, exit codes, invoking the same operations. | A second library scanner or different readiness logic. |
-| Tauri shell | Native dialog/lifecycle/storage access, managed core state, typed IPC, platform adapters. | A parallel domain model or generic remote-code/plugin execution. |
-| React frontend | Accessible workspaces, query/filter/presentation state, clear pending/error/unknown states, explicit user intent. | Credentials, secret-bearing URLs, independent official-state mutation. |
-| Android native adapter | Storage Access Framework handles, permission/lifecycle behavior, intents, supported provider calls, background work. | Emulating desktop process discovery or unrestricted filesystem permissions. |
-| External integration adapters | Translate one source's documented contract into a stable domain contract and preserve provenance. | Inferring capabilities from a brand name or inventing endpoints. |
+| Layer                         | Responsibilities                                                                                                           | Excludes                                                                        |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `rabbitden-core`              | Domain models, SQLite repositories/migrations, operations, scanning, evidence, integration policy, capability negotiation. | Tauri handles, React state, UI dialogs, direct assumptions about Android paths. |
+| `raden` / full-name CLI       | Argument parsing, stable JSON/text presentation, exit codes, invoking the same operations.                                 | A second library scanner or different readiness logic.                          |
+| Tauri shell                   | Native dialog/lifecycle/storage access, managed core state, typed IPC, platform adapters.                                  | A parallel domain model or generic remote-code/plugin execution.                |
+| React frontend                | Accessible workspaces, query/filter/presentation state, clear pending/error/unknown states, explicit user intent.          | Credentials, secret-bearing URLs, independent official-state mutation.          |
+| Android native adapter        | Storage Access Framework handles, permission/lifecycle behavior, intents, supported provider calls, background work.       | Emulating desktop process discovery or unrestricted filesystem permissions.     |
+| External integration adapters | Translate one source's documented contract into a stable domain contract and preserve provenance.                          | Inferring capabilities from a brand name or inventing endpoints.                |
 
 A monorepo keeps shared contracts, fixtures, migrations, and docs close to their consumers. Start with cohesive modules inside the core; extract additional crates only when an independent build/runtime boundary justifies it. Do not create a service or crate for every noun in the roadmap.
 

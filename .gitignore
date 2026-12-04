@@ -15,3 +15,8 @@
 .DS_Store
 /reports/local/
 /apps/desktop/src-tauri/gen/
+
+# Vite+ task results, temporary configs, and generated hook dispatcher.
+**/.vite/
+**/.vite-temp/
+/.vite-hooks/_/

@@ -1,5 +1,6 @@
-import { Button } from '@/components/ui/button';
 import { FolderOpen, FolderPlus, ShieldCheck } from 'lucide-react';
+
+import { Button } from '@/components/ui/button';
 
 interface Props {
   hasFolders: boolean;

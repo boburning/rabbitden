@@ -1,9 +1,10 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, fn, waitFor, within } from 'storybook/test';
 import { onlineManager } from '@tanstack/react-query';
+import { expect, fn, waitFor, within } from 'storybook/test';
+
+import { ApplicationError } from '../lib/errors';
 import { ApplicationScenario } from './ApplicationScenario';
 import { createLibraryScenario, createScanActivityScenario } from './library-scenarios';
-import { ApplicationError } from '../lib/errors';
 
 const meta = { title: 'Screens/Library', component: ApplicationScenario } satisfies Meta<
   typeof ApplicationScenario

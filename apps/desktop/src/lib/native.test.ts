@@ -1,8 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import type { LibraryPage, ScanIssuePage } from '@rabbitden/contracts';
+import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
+
 import { ApplicationError } from './errors';
-import { getLibraryOverview, getLibraryPage, getScanIssues, scanLibrary } from './native';
 import { libraryPageRequest } from './library-search';
+import { getLibraryOverview, getLibraryPage, getScanIssues, scanLibrary } from './native';
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock('@tauri-apps/api/core', async (importOriginal) => ({

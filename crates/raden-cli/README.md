@@ -54,12 +54,12 @@ The page size is 1–200. Details remain in observation order with typed codes; 
 
 ## Output and exit codes
 
-| Code | Meaning |
-| --- | --- |
-| `0` | Command completed; a scan traversal was complete. |
-| `1` | An application error prevented completion, such as an invalid root or database error. |
-| `2` | Command-line usage was invalid, as reported by Clap. |
-| `3` | A scan committed partial results and explicit issues. Unseen earlier entries were not marked missing. |
+| Code | Meaning                                                                                               |
+| ---- | ----------------------------------------------------------------------------------------------------- |
+| `0`  | Command completed; a scan traversal was complete.                                                     |
+| `1`  | An application error prevented completion, such as an invalid root or database error.                 |
+| `2`  | Command-line usage was invalid, as reported by Clap.                                                  |
+| `3`  | A scan committed partial results and explicit issues. Unseen earlier entries were not marked missing. |
 
 Successful `--json` commands emit one JSON value to stdout. Application errors also emit one JSON value there, shaped as `{"error":{"code":"...","message":"...","recordingCode":null}}`, with a failing exit code. If recording a failed scan also fails, `code` still identifies the original failure, `recordingCode` identifies the secondary failure, and the message contains both. Clap usage errors remain ordinary CLI diagnostics on stderr. Human-readable scan summaries point to saved diagnostics when present; `scan-issues` writes the requested details to stdout. Partial-scan notices and application errors use stderr.
 

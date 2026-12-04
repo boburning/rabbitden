@@ -155,13 +155,13 @@ Sources: [Official glossary](https://docs.retroachievements.org/general/glossary
 
 #### Compatibility at a glance
 
-| Term | What it describes |
-| --- | --- |
-| **Local availability** | The last recorded presence or absence of a copy at its location. |
-| **Listed compatibility** | A match between observed hash evidence and a captured supported-hash listing. |
-| **Indexed game** | The catalog game associated with the hash by the captured game index. |
-| **Achievement compatibility** | Evidence connecting the copy to supported content for an achievement set. |
-| **Readiness** | Whether the proposed play session meets its known requirements, including any unresolved prerequisites. |
+| Term                          | What it describes                                                                                       |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------- |
+| **Local availability**        | The last recorded presence or absence of a copy at its location.                                        |
+| **Listed compatibility**      | A match between observed hash evidence and a captured supported-hash listing.                           |
+| **Indexed game**              | The catalog game associated with the hash by the captured game index.                                   |
+| **Achievement compatibility** | Evidence connecting the copy to supported content for an achievement set.                               |
+| **Readiness**                 | Whether the proposed play session meets its known requirements, including any unresolved prerequisites. |
 
 A listing or game-index match alone does not establish readiness. See the [readiness requirements](docs/PRODUCT-SCOPE.md#compatibility-preparation-and-launch) and [conflict checks](docs/WORKFLOW-CONTRACTS.md#wf-03--player-counts-preferences-and-attributed-context).
 

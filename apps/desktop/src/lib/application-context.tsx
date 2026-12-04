@@ -1,11 +1,12 @@
-import { createContext, useContext, useState } from 'react';
-import { useNavigate } from '@tanstack/react-router';
 import type { LibraryRoot, ScanJob, ScanReport } from '@rabbitden/contracts';
+import { useNavigate } from '@tanstack/react-router';
+import { createContext, useContext, useState } from 'react';
+
 import type { ApplicationClient } from './application-client';
 import { samplePreviewClient } from './application-client';
 import { useApplicationClient } from './client-context';
-import { type ScanRequest, useLibraryData } from './library-queries';
 import { errorMessage } from './errors';
+import { type ScanRequest, useLibraryData } from './library-queries';
 
 interface ApplicationContextValue {
   client: ApplicationClient;

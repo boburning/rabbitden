@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import {
   createMemoryHistory,
   createRootRoute,
@@ -7,6 +6,8 @@ import {
   Outlet,
   RouterProvider,
 } from '@tanstack/react-router';
+import { useState } from 'react';
+
 import { RouteError } from '../components/RouteError';
 
 type FailureKind = 'loader' | 'render';

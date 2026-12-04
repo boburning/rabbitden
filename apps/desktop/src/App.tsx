@@ -1,5 +1,11 @@
-import { Button } from '@/components/ui/button';
+import { Outlet, useRouterState } from '@tanstack/react-router';
+import { ChevronRight, Info, Menu, Monitor, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+
+import { Button } from '@/components/ui/button';
+
+import { ApplicationNavigation } from './components/ApplicationNavigation';
+import { ApplicationStatus } from './components/ApplicationStatus';
 import {
   Sheet,
   SheetTrigger,
@@ -8,10 +14,6 @@ import {
   SheetDescription,
   SheetClose,
 } from './components/ui/sheet';
-import { Outlet, useRouterState } from '@tanstack/react-router';
-import { ChevronRight, Info, Menu, Monitor, X } from 'lucide-react';
-import { ApplicationNavigation } from './components/ApplicationNavigation';
-import { ApplicationStatus } from './components/ApplicationStatus';
 import { ApplicationContext, useApplicationController } from './lib/application-context';
 
 export function App() {

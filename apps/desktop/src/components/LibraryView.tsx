@@ -1,12 +1,14 @@
-import { IndeterminateProgress } from '@/components/ui/indeterminate-progress';
-import { Button } from '@/components/ui/button';
 import { AlertCircle, FolderPlus } from 'lucide-react';
+
+import { Button } from '@/components/ui/button';
+import { IndeterminateProgress } from '@/components/ui/indeterminate-progress';
+
+import { useApplication } from '../lib/application-context';
+import { errorMessage } from '../lib/errors';
+import { folderName, plural } from '../lib/format';
+import type { LibrarySearch } from '../lib/library-search';
 import { EmptyLibrary } from './EmptyLibrary';
 import { LibraryInventory } from './LibraryInventory';
-import { useApplication } from '../lib/application-context';
-import { folderName, plural } from '../lib/format';
-import { errorMessage } from '../lib/errors';
-import type { LibrarySearch } from '../lib/library-search';
 
 interface Props {
   search: LibrarySearch;

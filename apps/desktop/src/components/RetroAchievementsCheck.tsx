@@ -1,15 +1,17 @@
-import { Button } from '@/components/ui/button';
-import { IndeterminateProgress } from '@/components/ui/indeterminate-progress';
-import { useRef } from 'react';
 import type {
   ArchiveReadError,
   RaHashStatus,
   RaIdentity,
   RaOwnerState,
 } from '@rabbitden/contracts';
-import { useRetroAchievementsCheck, type RetroAchievementsRequest } from '../lib/library-queries';
+import { useRef } from 'react';
+
+import { Button } from '@/components/ui/button';
+import { IndeterminateProgress } from '@/components/ui/indeterminate-progress';
+
 import { errorMessage } from '../lib/errors';
 import { formatDate } from '../lib/format';
+import { useRetroAchievementsCheck, type RetroAchievementsRequest } from '../lib/library-queries';
 import { RetroAchievementsProgress } from './RetroAchievementsProgress';
 
 function savedStatus(identity: RaIdentity) {

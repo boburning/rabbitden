@@ -5,11 +5,15 @@ import { pathToFileURL } from 'node:url';
 const lanes = ['core', 'frontend', 'native', 'tooling'] as const;
 type Selection = Record<(typeof lanes)[number], boolean>;
 const toolingScripts = new Set([
-  'scripts/check.ts',
   'scripts/check-docs.ts',
   'scripts/ci.ts',
   'scripts/ci.test.ts',
   'scripts/guidance.ts',
+]);
+const frontendToolingConfig = new Set([
+  '.vite-hooks/pre-commit',
+  '.vscode/extensions.json',
+  '.vscode/settings.json',
 ]);
 const rootDocumentation = new Set([
   'README.md',
@@ -42,9 +46,16 @@ export function selectChecks(paths: readonly string[]): Selection {
       path.startsWith('.sqlx/')
     ) {
       for (const lane of lanes) selected[lane] = true;
-    } else if (path === 'apps/desktop/package.json') {
-      // This manifest owns Tauri as well as the interface dependencies.
+    } else if (
+      path === 'apps/desktop/package.json' ||
+      path === 'pnpm-lock.yaml' ||
+      path === 'pnpm-workspace.yaml'
+    ) {
+      // The desktop manifest and shared dependency graph also own Tauri tooling.
       for (const lane of lanes) selected[lane] = true;
+    } else if (frontendToolingConfig.has(path)) {
+      selected.frontend = true;
+      selected.tooling = true;
     } else if (path.startsWith('apps/desktop/')) {
       selected.frontend = true;
     } else if (path.startsWith('crates/raden-cli/')) {

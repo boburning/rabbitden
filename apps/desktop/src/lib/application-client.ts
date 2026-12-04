@@ -14,6 +14,9 @@ import type {
   ScanReport,
   ScanUpdate,
 } from '@rabbitden/contracts';
+
+import { fixtureLibraryReads } from './fixture-library';
+import { emptyLibrary } from './library-state';
 import {
   cancelScan,
   chooseFolder,
@@ -32,9 +35,7 @@ import {
   watchScanUpdates,
   workspaceRecovery,
 } from './native';
-import { emptyLibrary } from './library-state';
 import { sampleLibrary } from './samples';
-import { fixtureLibraryReads } from './fixture-library';
 
 /** The frontend depends on this application contract, not a transport or database. */
 export interface ApplicationClient {

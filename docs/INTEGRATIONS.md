@@ -6,30 +6,30 @@ Primary sources were spot-checked on **2026-12-02**. The full earlier prototype 
 
 ## Integration boundaries
 
-| Integration | Planned use | Authority and implementation boundary |
-| --- | --- | --- |
-| Official RA web/API | Systems, game/set metadata, supported files, progress, awards, permitted social/event/request data. | Read the documented endpoint's scope/auth/privacy. Metadata access is not runtime authentication, executable achievement logic, or write permission. |
-| rcheevos | System-specific game identification; canonical supported logic/runtime validation where needed. | Pin reviewed release code. Library does not supply the application's HTTP transport; console enum membership alone does not certify support. |
-| Supported emulators | Installed-build detection, launch/configuration, mode and runtime observations when actually exposed. | Integrate per platform/build/capability. Process existence/version/content title alone cannot establish account, RA identity, initialization, or loaded sets. |
-| Libretro core metadata | Import supported-format, system, firmware, and feature declarations. | Combine source declarations with official RA support rules and local observations; declarations are not achievement certification. |
-| Native companion | Typed local observation bridge and optional focused companion view. | Preserve pairing, connection/session epochs, observation sequence/freshness, and declared scope. Separate transport success from RA state. |
-| RAOfflineProxy | Optional Casual offline preparation, lifecycle, queue/status visibility, and supported outcome reporting. | Use the real native provider/CLI. Proxy support is not RAbbitDen certification, a generic REST dashboard, or a Hardcore route. |
-| RAPatches / patch tools | Reviewed compatible-copy preparation with input/output verification and RA re-identification. | Download patch material from a trusted declared source; never acquire/distribute ROMs or overwrite originals implicitly. |
-| RATools / RAIntegration / AutoCR | Native authoring, compilation, runtime testing, and review handoff. | Use actual tool output and supported platform paths. A local draft or static check does not grant claims, approval, or promotion. |
-| RomM / other user-selected sources | Library/source discovery, selected download-on-play, keep-local copies, and later qualified save continuity. | Optional user-owned provider; RomM is the historical first-provider recommendation. Metadata does not prove local bytes or RA compatibility. Local backup/restore/export precedes broad sync; see WF-02. |
-| Guides / collections | Credited versioned content exchange and optionally existing provider-backed discovery. | Keep public revisions separate from private notes/participation; no mandatory hosted community service. |
-| OS services | Credential protection, file/document selection, process/lifecycle, notifications, native capture, and packaging. | Platform-specific adapters with narrow access; no universal assumption that settings or another app's private data are accessible. |
+| Integration                        | Planned use                                                                                                      | Authority and implementation boundary                                                                                                                                                                    |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Official RA web/API                | Systems, game/set metadata, supported files, progress, awards, permitted social/event/request data.              | Read the documented endpoint's scope/auth/privacy. Metadata access is not runtime authentication, executable achievement logic, or write permission.                                                     |
+| rcheevos                           | System-specific game identification; canonical supported logic/runtime validation where needed.                  | Pin reviewed release code. Library does not supply the application's HTTP transport; console enum membership alone does not certify support.                                                             |
+| Supported emulators                | Installed-build detection, launch/configuration, mode and runtime observations when actually exposed.            | Integrate per platform/build/capability. Process existence/version/content title alone cannot establish account, RA identity, initialization, or loaded sets.                                            |
+| Libretro core metadata             | Import supported-format, system, firmware, and feature declarations.                                             | Combine source declarations with official RA support rules and local observations; declarations are not achievement certification.                                                                       |
+| Native companion                   | Typed local observation bridge and optional focused companion view.                                              | Preserve pairing, connection/session epochs, observation sequence/freshness, and declared scope. Separate transport success from RA state.                                                               |
+| RAOfflineProxy                     | Optional Casual offline preparation, lifecycle, queue/status visibility, and supported outcome reporting.        | Use the real native provider/CLI. Proxy support is not RAbbitDen certification, a generic REST dashboard, or a Hardcore route.                                                                           |
+| RAPatches / patch tools            | Reviewed compatible-copy preparation with input/output verification and RA re-identification.                    | Download patch material from a trusted declared source; never acquire/distribute ROMs or overwrite originals implicitly.                                                                                 |
+| RATools / RAIntegration / AutoCR   | Native authoring, compilation, runtime testing, and review handoff.                                              | Use actual tool output and supported platform paths. A local draft or static check does not grant claims, approval, or promotion.                                                                        |
+| RomM / other user-selected sources | Library/source discovery, selected download-on-play, keep-local copies, and later qualified save continuity.     | Optional user-owned provider; RomM is the historical first-provider recommendation. Metadata does not prove local bytes or RA compatibility. Local backup/restore/export precedes broad sync; see WF-02. |
+| Guides / collections               | Credited versioned content exchange and optionally existing provider-backed discovery.                           | Keep public revisions separate from private notes/participation; no mandatory hosted community service.                                                                                                  |
+| OS services                        | Credential protection, file/document selection, process/lifecycle, notifications, native capture, and packaging. | Platform-specific adapters with narrow access; no universal assumption that settings or another app's private data are accessible.                                                                       |
 
 ## Dynamic data contract
 
 The earlier design separates four kinds of input. No adapter should collapse them into a single `supported` flag or overwrite one with another:
 
-| Input | Owner and examples | Required distinction |
-| --- | --- | --- |
-| Upstream facts | RA IDs/linked hashes, official set metadata, emulator release assets, documented capabilities. | What a named source says, with source revision/digest and fetch time; not proof of this device's current state. |
-| Device observations | File fingerprint, installed build, process/session, exposed account/mode/initialization, cache state. | What a specific adapter observed, on a specific device/session, at a known time; not inferred from launch intent. |
-| User choices | Selected roots, preferred emulator, requested mode, selected set, spoiler level, approved patch plan. | User intent and local preferences; not official state or technical certification. |
-| Versioned application rules | Source precedence, capability conditions, supported operation semantics, readiness derivation. | A reviewed rule version that explains the result; not a mutable undocumented UI heuristic. |
+| Input                       | Owner and examples                                                                                    | Required distinction                                                                                              |
+| --------------------------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Upstream facts              | RA IDs/linked hashes, official set metadata, emulator release assets, documented capabilities.        | What a named source says, with source revision/digest and fetch time; not proof of this device's current state.   |
+| Device observations         | File fingerprint, installed build, process/session, exposed account/mode/initialization, cache state. | What a specific adapter observed, on a specific device/session, at a known time; not inferred from launch intent. |
+| User choices                | Selected roots, preferred emulator, requested mode, selected set, spoiler level, approved patch plan. | User intent and local preferences; not official state or technical certification.                                 |
+| Versioned application rules | Source precedence, capability conditions, supported operation semantics, readiness derivation.        | A reviewed rule version that explains the result; not a mutable undocumented UI heuristic.                        |
 
 Use stable `providerId` plus provider/entity IDs instead of titles as identity. Retain origin, source revision where available, source digest, fetched/observed timestamps, schema version, adapter version, and applicable device/account/session scope. A source's update time differs from the time we fetched it. Record both only when known; do not manufacture one from the other. Credentials and secret-bearing source URLs are excluded from this metadata.
 
@@ -45,15 +45,15 @@ The current local inventory implements root/entry IDs, file fingerprints, and ob
 
 Manifests describe stable integration data; reviewed compiled adapters perform bounded operations. The minimum contract covers:
 
-| Manifest area | Data it must preserve |
-| --- | --- |
-| Identity and compatibility | Stable manifest/provider IDs, revision, schema version, compatible adapter/engine versions, applicable rule versions. |
-| Systems, formats, and capabilities | Supported identifiers/formats, platform/build/mode conditions, observation requirements, explicit unknown/experimental/unavailable status. |
-| Releases and assets | Known upstream release channels, OS/architecture selection, source asset identity/URL, available digests/signatures, declared prerequisites and license/notice references. |
-| Installation ownership | RAbbitDen, package manager, app store, or user ownership; detection method, writable scope, appropriate update authority, and restore ownership. Detection does not transfer ownership. |
-| Configuration and launch | Typed configuration changes and supported launch argument fields interpreted by a named compiled adapter; expected backups/receipts and rollback behavior. |
-| Observations and permissions | Fields the adapter actually exposes, freshness/session conditions, required document/process/provider permissions, native credential boundary. |
-| Verification | Source references, known limitations, tested platform/build cohort, fixture/result references, and distinction between upstream assertion and RAbbitDen execution evidence. |
+| Manifest area                      | Data it must preserve                                                                                                                                                                   |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Identity and compatibility         | Stable manifest/provider IDs, revision, schema version, compatible adapter/engine versions, applicable rule versions.                                                                   |
+| Systems, formats, and capabilities | Supported identifiers/formats, platform/build/mode conditions, observation requirements, explicit unknown/experimental/unavailable status.                                              |
+| Releases and assets                | Known upstream release channels, OS/architecture selection, source asset identity/URL, available digests/signatures, declared prerequisites and license/notice references.              |
+| Installation ownership             | RAbbitDen, package manager, app store, or user ownership; detection method, writable scope, appropriate update authority, and restore ownership. Detection does not transfer ownership. |
+| Configuration and launch           | Typed configuration changes and supported launch argument fields interpreted by a named compiled adapter; expected backups/receipts and rollback behavior.                              |
+| Observations and permissions       | Fields the adapter actually exposes, freshness/session conditions, required document/process/provider permissions, native credential boundary.                                          |
+| Verification                       | Source references, known limitations, tested platform/build cohort, fixture/result references, and distinction between upstream assertion and RAbbitDen execution evidence.             |
 
 Reject unsupported schema/engine combinations and unknown operation types. Do not place executable scripts, arbitrary shell fragments, downloadable plugin code, or hidden fallback commands in remote manifests. New semantics require a reviewed adapter release. Updating a game label or known asset within a supported schema should not require one.
 
@@ -129,20 +129,20 @@ The [retained workflow contracts](WORKFLOW-CONTRACTS.md) carry the consequential
 
 ## Automatic, derived, and human work
 
-| Area | Automate or derive | Human/maintainer responsibility |
-| --- | --- | --- |
-| Local library | Enumeration, fingerprints, changes, missing history, search/counts, proven identity matching. | Select roots; resolve genuine ambiguous identities or inaccessible files. |
-| Catalog metadata | Versioned fetch/cache, source IDs, available hashes/labels, changed records, stale status. | Define source precedence; repair parsers when schemas/semantics change. |
-| Emulator releases | Discover candidates from known upstreams, normalize version/OS/architecture, verify declared integrity, inspect installed version. | Trust/bootstrap a source and validate new installation/configuration families. |
-| Compatibility | Match exact verified identity, apply documented capability/version constraints, explain blockers. | Unpublished hashes, empirical incompatibility, exceptions, and official testing approval. |
-| Patches | Applicable-recipe selection, input/output verification, separate output creation, RA re-identification, receipts. | Curate a trusted recipe format/source; resolve missing/ambiguous prerequisites or changed patch semantics. |
-| Saves and handoff | Fingerprints, provenance, comparisons, backup/keep-both plans, format checks where supported. | Resolve conflicts and select intent; validate conversions that cannot be proved generically. |
-| Runtime/companion | Fresh supported observations, invalidation, correlated operation outcomes, recovery prompts. | Add an actual integration when an emulator exposes no required observation. |
-| Offline | Read actual preparation/queue/lifecycle state and enforce supported transitions. | Obtain native permissions and perform any upstream-required user setup; investigate unsupported devices. |
-| Studio structure | References, deterministic validation, fixture replay, source diffs, evidence freshness, export completeness. | Memory meaning, stable game coverage, fair scoring, design, wording, rights, external review/approval. |
-| Guides/events/community | Revision history, source links, current event metadata when exposed, private/public export separation. | Attribution, editorial accuracy, spoilers, moderation, and official event submission. |
-| Dependency maintenance | Discover changes, produce reviewable updates, run affected contracts/fixtures, summarize release implications. | Review consequential semantic/platform changes and unresolved failures. |
-| Release qualification | Reproducible commands, artifact digests, generated notices, smoke-test collection. | License/distribution choices and actual unsupported-platform validation; no fabricated device evidence. |
+| Area                    | Automate or derive                                                                                                                 | Human/maintainer responsibility                                                                            |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Local library           | Enumeration, fingerprints, changes, missing history, search/counts, proven identity matching.                                      | Select roots; resolve genuine ambiguous identities or inaccessible files.                                  |
+| Catalog metadata        | Versioned fetch/cache, source IDs, available hashes/labels, changed records, stale status.                                         | Define source precedence; repair parsers when schemas/semantics change.                                    |
+| Emulator releases       | Discover candidates from known upstreams, normalize version/OS/architecture, verify declared integrity, inspect installed version. | Trust/bootstrap a source and validate new installation/configuration families.                             |
+| Compatibility           | Match exact verified identity, apply documented capability/version constraints, explain blockers.                                  | Unpublished hashes, empirical incompatibility, exceptions, and official testing approval.                  |
+| Patches                 | Applicable-recipe selection, input/output verification, separate output creation, RA re-identification, receipts.                  | Curate a trusted recipe format/source; resolve missing/ambiguous prerequisites or changed patch semantics. |
+| Saves and handoff       | Fingerprints, provenance, comparisons, backup/keep-both plans, format checks where supported.                                      | Resolve conflicts and select intent; validate conversions that cannot be proved generically.               |
+| Runtime/companion       | Fresh supported observations, invalidation, correlated operation outcomes, recovery prompts.                                       | Add an actual integration when an emulator exposes no required observation.                                |
+| Offline                 | Read actual preparation/queue/lifecycle state and enforce supported transitions.                                                   | Obtain native permissions and perform any upstream-required user setup; investigate unsupported devices.   |
+| Studio structure        | References, deterministic validation, fixture replay, source diffs, evidence freshness, export completeness.                       | Memory meaning, stable game coverage, fair scoring, design, wording, rights, external review/approval.     |
+| Guides/events/community | Revision history, source links, current event metadata when exposed, private/public export separation.                             | Attribution, editorial accuracy, spoilers, moderation, and official event submission.                      |
+| Dependency maintenance  | Discover changes, produce reviewable updates, run affected contracts/fixtures, summarize release implications.                     | Review consequential semantic/platform changes and unresolved failures.                                    |
+| Release qualification   | Reproducible commands, artifact digests, generated notices, smoke-test collection.                                                 | License/distribution choices and actual unsupported-platform validation; no fabricated device evidence.    |
 
 “No manual updates” is not a promise. The goal is to make routine content changes data-driven and concentrate human work on real ambiguity, external authority, and adapter changes. New data should not require a per-game code path or PR. New upstream semantics may require one.
 
@@ -150,25 +150,25 @@ The [retained workflow contracts](WORKFLOW-CONTRACTS.md) carry the consequential
 
 Once the user selects library locations, routine metadata refresh, changed-file identification, unknown-hash rechecks, patch discovery, emulator-update checks, readiness/progress refresh, and condition-based retry should run automatically. The current F0 slice does not implement those background adapters/jobs yet.
 
-| Operation | Default when its supported integration exists |
-| --- | --- |
-| Prepare a launched game | Automatic within the user's established library policy, preserving originals and verifying the output. |
-| Prepare selected games | One batch action with progress and grouped exceptions, not repeated per-game confirmations. |
-| Prepare every alternate copy | Optional setting. |
-| Check/download eligible emulator updates | Automatic where supported; application obeys the recorded installation owner. |
-| Apply updates or configuration changes | Coordinate with active sessions, backups, ownership, and recovery. Preserve unrelated settings. |
-| Change a meaningful preference | Ask once at the relevant decision, remember it, and preserve subsequent explicit choices. |
+| Operation                                | Default when its supported integration exists                                                          |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| Prepare a launched game                  | Automatic within the user's established library policy, preserving originals and verifying the output. |
+| Prepare selected games                   | One batch action with progress and grouped exceptions, not repeated per-game confirmations.            |
+| Prepare every alternate copy             | Optional setting.                                                                                      |
+| Check/download eligible emulator updates | Automatic where supported; application obeys the recorded installation owner.                          |
+| Apply updates or configuration changes   | Coordinate with active sessions, backups, ownership, and recovery. Preserve unrelated settings.        |
+| Change a meaningful preference           | Ask once at the relevant decision, remember it, and preserve subsequent explicit choices.              |
 
 Reviewed operation inputs and receipts make automation explainable; they do not impose a new approval dialog for every supported operation already authorized by policy. Rebuild an invalidated plan when its inputs change, and ask only when the change exceeds the established policy or changes meaningful intent.
 
 ### Exception ownership and reprocessing
 
-| Owner | Examples | Resolution path |
-| --- | --- | --- |
-| User | Missing folder access/source copy, account interaction, conflicting saves. | One focused local action. |
-| Maintainer | Parser defect, changed package/configuration convention. | One shared adapter/rule repair. |
-| Upstream | Missing accepted hash, broken patch link, incomplete metadata. | Source correction or a documented bounded fallback. |
-| Temporary | Rate limiting, network/device unavailability. | Retry when relevant conditions permit. |
+| Owner      | Examples                                                                   | Resolution path                                     |
+| ---------- | -------------------------------------------------------------------------- | --------------------------------------------------- |
+| User       | Missing folder access/source copy, account interaction, conflicting saves. | One focused local action.                           |
+| Maintainer | Parser defect, changed package/configuration convention.                   | One shared adapter/rule repair.                     |
+| Upstream   | Missing accepted hash, broken patch link, incomplete metadata.             | Source correction or a documented bounded fallback. |
+| Temporary  | Rate limiting, network/device unavailability.                              | Retry when relevant conditions permit.              |
 
 Group exceptions by root cause, source revision, and adapter version, with an affected population. When a rule or source changes, automatically revisit dependent records. A newly accepted hash can resolve an old unknown without reimporting the game. Preserve the specific cause and next action while unresolved; do not manufacture hundreds of unrelated game tasks from one integration failure.
 
@@ -182,16 +182,16 @@ Measure complete populations locally or in development runs: identified/all scan
 
 These rules are adoption gates, not a claim that the current scanner is already optimized for arbitrary library sizes.
 
-| Workload | Required architecture | Gate and evidence |
-| --- | --- | --- |
-| RA indexes and detail records | Persist a reusable index; import detailed records on demand; use documented bulk/paginated endpoints and conditional requests where supported. Refresh by data type/use, not one universal timestamp. | Before catalog-wide matching/account refresh. Verify offline cache reads, partial refresh, failed schema parsing, and last-known-good retention. |
-| Derived state | Reference input/file/source/adapter/rule versions and invalidate only affected results. | Before caching identity/readiness. A size/mtime match alone cannot certify unchanged bytes, and a UI cache cannot own official state. |
-| File scans | Stream enumeration and content into staged/checkpointed work; bound metadata memory and outstanding work. | Before large-library/background-scan claims. Preserve complete versus incomplete scan semantics, identity, and atomic published results when a job cancels or restarts. |
-| SQL and IPC | Indexed filter/sort queries with stable page/cursor contracts and separate aggregate counts. | Before broad imports or large-library UI claims. Avoid full-table arrays crossing IPC for each filter or progress event. |
-| Fetches/downloads | Deduplicate requests and content transfers by appropriate source/account/input key; batch when supported; enforce disk/network/CPU budgets with battery/power-aware scheduling. | Before automatic refresh/install/travel preparation. Keep private account scopes isolated and honor upstream backoff/rate limits and platform constraints. |
-| UI observation | Coalesce progress and entity updates; invalidate affected Query keys; render bounded pages/windows as needed. | Before continuous jobs or companion streams. Avoid one event/render per byte/file condition and avoid duplicate polling owners. |
-| Durable jobs | Persist states, attempt identity, input versions, checkpoints, cancellation requests, retry policy, and interrupted recovery. | Before long-running remote refresh/download/patch/preparation work. Confirm cancellation and restart behavior without claiming a canceled write completed. |
-| Android work | Native storage handles and lifecycle-aware scheduling with resumable core operations. | Before Android background-work support. A desktop path or long-lived web view does not meet this gate. |
+| Workload                      | Required architecture                                                                                                                                                                                 | Gate and evidence                                                                                                                                                       |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| RA indexes and detail records | Persist a reusable index; import detailed records on demand; use documented bulk/paginated endpoints and conditional requests where supported. Refresh by data type/use, not one universal timestamp. | Before catalog-wide matching/account refresh. Verify offline cache reads, partial refresh, failed schema parsing, and last-known-good retention.                        |
+| Derived state                 | Reference input/file/source/adapter/rule versions and invalidate only affected results.                                                                                                               | Before caching identity/readiness. A size/mtime match alone cannot certify unchanged bytes, and a UI cache cannot own official state.                                   |
+| File scans                    | Stream enumeration and content into staged/checkpointed work; bound metadata memory and outstanding work.                                                                                             | Before large-library/background-scan claims. Preserve complete versus incomplete scan semantics, identity, and atomic published results when a job cancels or restarts. |
+| SQL and IPC                   | Indexed filter/sort queries with stable page/cursor contracts and separate aggregate counts.                                                                                                          | Before broad imports or large-library UI claims. Avoid full-table arrays crossing IPC for each filter or progress event.                                                |
+| Fetches/downloads             | Deduplicate requests and content transfers by appropriate source/account/input key; batch when supported; enforce disk/network/CPU budgets with battery/power-aware scheduling.                       | Before automatic refresh/install/travel preparation. Keep private account scopes isolated and honor upstream backoff/rate limits and platform constraints.              |
+| UI observation                | Coalesce progress and entity updates; invalidate affected Query keys; render bounded pages/windows as needed.                                                                                         | Before continuous jobs or companion streams. Avoid one event/render per byte/file condition and avoid duplicate polling owners.                                         |
+| Durable jobs                  | Persist states, attempt identity, input versions, checkpoints, cancellation requests, retry policy, and interrupted recovery.                                                                         | Before long-running remote refresh/download/patch/preparation work. Confirm cancellation and restart behavior without claiming a canceled write completed.              |
+| Android work                  | Native storage handles and lifecycle-aware scheduling with resumable core operations.                                                                                                                 | Before Android background-work support. A desktop path or long-lived web view does not meet this gate.                                                                  |
 
 An initial job model should distinguish queued/running/completed/failed/canceled/interrupted work, with explicit waiting/retry state when needed. Do not add a separate queue per feature. Core-owned jobs coordinate the same identity/cache/download owners used by library, companion, travel packs, and Studio. Keep the amount of queued work bounded; persistence is not a reason to enqueue an unlimited catalog at once.
 
@@ -209,20 +209,20 @@ Distribution/update trust and dependency licensing must be resolved before shipp
 
 ## Primary-source register
 
-| Source | Reviewed scope on 2026-12-02 |
-| --- | --- |
-| [RA game identification](https://docs.retroachievements.org/developer-docs/game-identification.html) | Per-system hash behavior; generic digest distinction. |
-| [rcheevos README](https://github.com/RetroAchievements/rcheevos) | Canonical runtime/hash library, client-owned HTTP, release/master preference, console enum qualification. |
-| [Supported files API](https://api-docs.retroachievements.org/v1/get-game-hashes.html) | Documented read endpoint, credential type, linked hashes/labels/patch fields. |
-| [Game/hash index](https://api-docs.retroachievements.org/v1/get-game-list.html) and [account progress](https://api-docs.retroachievements.org/v1/get-user-completion-progress.html) | Cached catalog import and stable account ULID. |
-| [Libretro core metadata](https://github.com/libretro/libretro-core-info/blob/master/snes9x_libretro.info) and [RAPatches](https://github.com/RetroAchievements/RAPatches) | Importable declarations and archive/source-checksum conventions. |
-| [RA terms](https://retroachievements.org/terms) and [extended metadata implementation](https://github.com/RetroAchievements/RAWeb/blob/master/public/API/API_GetGameExtended.php) | Source-reuse boundary and hash-only public source fields. |
-| [Hardcore compliance](https://docs.retroachievements.org/general/hardcore-compliance-requirements.html) | Runtime obligations, resume/mode transitions, disconnected queueing distinction. |
-| [Progression/win policy](https://docs.retroachievements.org/guidelines/content/progression-and-win-condition-guidelines.html) | Typed beaten semantics. |
-| [RA glossary](https://docs.retroachievements.org/general/glossary.html) | Terminology reference. |
-| [RAOfflineProxy README](https://github.com/misantronic/RAOfflineProxy) and [platforms](https://raofflineproxy.com/platforms.html) | Casual-only project scope and qualified platforms; no new native execution. |
-| [Tauri architecture](https://v2.tauri.app/concept/architecture/) and [prerequisites](https://v2.tauri.app/start/prerequisites/) | Shell/core model and host native prerequisites. |
-| [Android SAF](https://developer.android.com/guide/topics/providers/document-provider) and [background work](https://developer.android.com/develop/background-work/background-tasks) | Native document handles and lifecycle-specific work boundaries. |
-| [Proxy Android automation](https://raofflineproxy.com/automation-api.html) and [Android page sizes](https://developer.android.com/guide/practices/page-sizes) | ContentObserver update mechanism and early native-library compatibility proof. |
+| Source                                                                                                                                                                              | Reviewed scope on 2026-12-02                                                                              |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| [RA game identification](https://docs.retroachievements.org/developer-docs/game-identification.html)                                                                                | Per-system hash behavior; generic digest distinction.                                                     |
+| [rcheevos README](https://github.com/RetroAchievements/rcheevos)                                                                                                                    | Canonical runtime/hash library, client-owned HTTP, release/master preference, console enum qualification. |
+| [Supported files API](https://api-docs.retroachievements.org/v1/get-game-hashes.html)                                                                                               | Documented read endpoint, credential type, linked hashes/labels/patch fields.                             |
+| [Game/hash index](https://api-docs.retroachievements.org/v1/get-game-list.html) and [account progress](https://api-docs.retroachievements.org/v1/get-user-completion-progress.html) | Cached catalog import and stable account ULID.                                                            |
+| [Libretro core metadata](https://github.com/libretro/libretro-core-info/blob/master/snes9x_libretro.info) and [RAPatches](https://github.com/RetroAchievements/RAPatches)           | Importable declarations and archive/source-checksum conventions.                                          |
+| [RA terms](https://retroachievements.org/terms) and [extended metadata implementation](https://github.com/RetroAchievements/RAWeb/blob/master/public/API/API_GetGameExtended.php)   | Source-reuse boundary and hash-only public source fields.                                                 |
+| [Hardcore compliance](https://docs.retroachievements.org/general/hardcore-compliance-requirements.html)                                                                             | Runtime obligations, resume/mode transitions, disconnected queueing distinction.                          |
+| [Progression/win policy](https://docs.retroachievements.org/guidelines/content/progression-and-win-condition-guidelines.html)                                                       | Typed beaten semantics.                                                                                   |
+| [RA glossary](https://docs.retroachievements.org/general/glossary.html)                                                                                                             | Terminology reference.                                                                                    |
+| [RAOfflineProxy README](https://github.com/misantronic/RAOfflineProxy) and [platforms](https://raofflineproxy.com/platforms.html)                                                   | Casual-only project scope and qualified platforms; no new native execution.                               |
+| [Tauri architecture](https://v2.tauri.app/concept/architecture/) and [prerequisites](https://v2.tauri.app/start/prerequisites/)                                                     | Shell/core model and host native prerequisites.                                                           |
+| [Android SAF](https://developer.android.com/guide/topics/providers/document-provider) and [background work](https://developer.android.com/develop/background-work/background-tasks) | Native document handles and lifecycle-specific work boundaries.                                           |
+| [Proxy Android automation](https://raofflineproxy.com/automation-api.html) and [Android page sizes](https://developer.android.com/guide/practices/page-sizes)                       | ContentObserver update mechanism and early native-library compatibility proof.                            |
 
 The earlier complete documentation snapshot and all other linked research claims retain their own dates/commits in the archive. Release-specific facts need a refreshed primary-source check when implementing the associated adapter.

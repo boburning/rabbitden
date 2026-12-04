@@ -1,0 +1,6 @@
+# Keep the optional native driver outside the frontend dependency installation.
+packages:
+  - .
+pmOnFail: ignore
+skills:
+  dirs: []

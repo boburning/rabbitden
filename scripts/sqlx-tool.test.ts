@@ -13,8 +13,9 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { test, type TestContext } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
 import { readSqlxTool, verifySqlxInstallation } from './sqlx-tool.ts';
 
 const repository = fileURLToPath(new URL('../', import.meta.url));

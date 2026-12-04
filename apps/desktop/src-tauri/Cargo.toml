@@ -11,7 +11,15 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 
 [features]
 default = ["desktop-runtime"]
-desktop-runtime = ["tauri/wry", "tauri/compression", "tauri/common-controls-v6", "tauri/dynamic-acl", "tauri/x11", "tauri/dbus", "dep:tauri-plugin-dialog"]
+desktop-runtime = [
+  "tauri/wry",
+  "tauri/compression",
+  "tauri/common-controls-v6",
+  "tauri/dynamic-acl",
+  "tauri/x11",
+  "tauri/dbus",
+  "dep:tauri-plugin-dialog",
+]
 bindings = ["tauri/test", "dep:specta-typescript", "tauri-specta/typescript"]
 
 [[bin]]

@@ -15,7 +15,7 @@ interface LibraryPageHistory {
   previous: readonly (string | null)[];
 }
 
-declare module '@tanstack/history' {
+declare module '@tanstack/react-router' {
   interface HistoryState {
     libraryPages?: LibraryPageHistory;
   }

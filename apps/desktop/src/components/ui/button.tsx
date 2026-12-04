@@ -1,8 +1,9 @@
-// Adapted from shadcn/ui base-nova. Source and customization notes: provenance.json.
-import type { ComponentProps } from 'react';
 import { Button as ButtonPrimitive } from '@base-ui/react/button';
 import { cva } from 'class-variance-authority';
 import type { VariantProps } from 'class-variance-authority';
+// Adapted from shadcn/ui base-nova. Source and customization notes: provenance.json.
+import type { ComponentProps } from 'react';
+
 import { cn } from '@/lib/utils';
 
 const buttonVariants = cva('', {
