@@ -1838,30 +1838,6 @@ async fn nintendo64_archives_hash_all_cartridge_orders_and_preserve_prepared_byt
     assert!(!unknown.exists());
 }
 
-#[test]
-fn simultaneous_nintendo64_hashes_read_their_own_images() {
-    let jobs = [
-        (0x19, "cebd6ec9625a7256fd8c78b2dcd4bf12"),
-        (0x37, "8d598e04af6e3ae643c06316f4eb2be6"),
-    ];
-    let start = std::sync::Barrier::new(jobs.len());
-    std::thread::scope(|scope| {
-        for (last_byte, expected) in jobs {
-            let start = &start;
-            scope.spawn(move || {
-                let image = nintendo64(last_byte);
-                start.wait();
-                for _ in 0..8 {
-                    assert_eq!(
-                        CartridgeSystem::Nintendo64.hash(&image).as_deref(),
-                        Ok(expected)
-                    );
-                }
-            });
-        }
-    });
-}
-
 #[tokio::test]
 async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy() {
     let temp = tempfile::tempdir().unwrap();

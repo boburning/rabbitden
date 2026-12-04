@@ -5,15 +5,64 @@ on:
   pull_request:
     paths:
       - .github/workflows/android-library.yml
-      - apps/desktop/src-tauri/**
+      # Native application modules include Android-only branches. Test and
+      # binding-export inputs retain their portable/native CI checks.
+      - apps/desktop/src-tauri/android-library/**
+      - apps/desktop/src-tauri/src/**
+      - '!apps/desktop/src-tauri/src/tests.rs'
+      - apps/desktop/src-tauri/Cargo.toml
+      - apps/desktop/src-tauri/build.rs
+      - apps/desktop/src-tauri/tauri.conf.json
+      - apps/desktop/src-tauri/tauri.android.conf.json
+      - apps/desktop/src-tauri/capabilities/**
+      - apps/desktop/index.html
+      - apps/desktop/src/main.tsx
+      - apps/desktop/src/styles.css
+      - apps/desktop/src/App.tsx
+      - apps/desktop/src/router.tsx
+      - apps/desktop/src/routes/__root.tsx
+      - apps/desktop/src/routes/index.tsx
+      - apps/desktop/src/routes/library.tsx
       - apps/desktop/src/components/AndroidLibrary.tsx
+      - apps/desktop/src/components/LibraryPageNavigation.tsx
+      - apps/desktop/src/components/ui/button.tsx
+      - apps/desktop/src/components/ui/native-select.tsx
       - apps/desktop/src/screens/LibraryScreen.tsx
+      - apps/desktop/src/lib/application-client.ts
+      - apps/desktop/src/lib/application-context.tsx
+      - apps/desktop/src/lib/client-context.ts
+      - apps/desktop/src/lib/library-queries.ts
+      - apps/desktop/src/lib/library-search.ts
+      - apps/desktop/src/lib/library-state.ts
       - apps/desktop/src/lib/native.ts
-      - tooling/android-storage-smoke/**
+      - apps/desktop/package.json
+      - apps/desktop/vite.config.ts
+      - packages/contracts/**
+      - tooling/android-storage-smoke/app-library.sh
+      - tooling/android-storage-smoke/boot.sh
+      - tooling/android-storage-smoke/controls.sh
+      - tooling/android-storage-smoke/driver/**
+      - tooling/android-storage-smoke/*.gradle.kts
+      - tooling/android-storage-smoke/**/build.gradle.kts
+      - tooling/android-storage-smoke/gradle/**
+      - tooling/android-storage-smoke/gradle.properties
+      - tooling/android-storage-smoke/gradlew*
+      - crates/rabbitden-core/src/lib.rs
+      - crates/rabbitden-core/src/inventory.rs
+      - crates/rabbitden-core/src/schema.rs
+      - crates/rabbitden-core/src/storage.rs
+      - crates/rabbitden-core/src/store.rs
       - crates/rabbitden-core/src/store/android_inventory.rs
       - crates/rabbitden-core/migrations/**
+      - crates/rabbitden-core/Cargo.toml
+      - .sqlx/**
+      - Cargo.toml
       - Cargo.lock
+      - rust-toolchain.toml
+      - .node-version
+      - package.json
       - pnpm-lock.yaml
+      - pnpm-workspace.yaml
 
 permissions:
   contents: read
@@ -46,14 +95,12 @@ jobs:
             args: [--frozen-lockfile]
       - name: Install the repository Rust target
         run: rustup target add x86_64-linux-android
-      - name: Boot the API 36 revision 7 emulator with 16 KB pages
-        run: bash tooling/android-storage-smoke/boot.sh
       - name: Initialize the Android application project
         shell: bash
         run: |
           set -euo pipefail
           export NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'platforms;android-37.0' 'build-tools;36.0.0' 'build-tools;37.0.0'
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'ndk;28.2.13676358' 'platforms;android-37.0' 'build-tools;36.0.0' 'build-tools;37.0.0'
           vp -C apps/desktop exec tauri android init --ci --skip-targets-install
       - name: Restore the Gradle cache
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
@@ -69,6 +116,8 @@ jobs:
           set -euo pipefail
           export NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
           vp -C apps/desktop exec tauri android build --debug --target x86_64 --apk --ci -- --locked
+      - name: Boot the API 36 revision 7 emulator with 16 KB pages
+        run: bash tooling/android-storage-smoke/boot.sh
       - name: Open a retained folder in the Android Library
         run: |
           apk=apps/desktop/src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk

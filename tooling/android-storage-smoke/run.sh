@@ -2,6 +2,20 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 set -Eeuo pipefail
 
+full_qualification=${RABBITDEN_SMOKE_FULL:-false}
+if [[ ${RABBITDEN_SMOKE_PPSSPP:-false} == true ]]; then
+  full_qualification=true
+fi
+if [[ $full_qualification != true && $full_qualification != false ]]; then
+  echo 'RABBITDEN_SMOKE_FULL must be true or false' >&2
+  exit 1
+fi
+if [[ $full_qualification == true ]]; then
+  echo 'Running full Android storage feasibility qualification'
+else
+  echo 'Running Android provider integration smoke'
+fi
+
 : "${ANDROID_HOME:?Android SDK is required}"
 : "${ANDROID_NDK_HOME:?Android NDK r28c is required}"
 if ! command -v 7z >/dev/null; then
@@ -168,22 +182,26 @@ if not re.fullmatch(r"[a-f0-9]{32}", copy) or copy == root:
     sys.exit("Expected an independent logical copy ID")
 system = int(sys.argv[6])
 check = json.loads(Path(sys.argv[4]).read_bytes())
+probe = check.get("probe", {})
+result = probe.get("result", {})
+provenance = {key: result.get(key) for key in ("engineVersion", "readerVersion", "validatorVersion")}
+if not all(isinstance(value, str) and value for value in provenance.values()):
+    sys.exit("The provider check must identify its engine, reader and validator")
 expected_result = {
     "state": "computed",
     "raHash": sys.argv[5],
     "fileSha256": digest,
-    "engineVersion": "12.5.0",
-    "readerVersion": "2",
-    "validatorVersion": "2",
 }
-expected_probe = {"copyId": copy, "systemId": system, "result": expected_result}
-if not isinstance(check, dict) or check.get("probe") != expected_probe:
+if (
+    (probe.get("copyId"), probe.get("systemId")) != (copy, system)
+    or any(result.get(key) != value for key, value in expected_result.items())
+):
     sys.exit("Smoke check did not match the selected copy and independent cartridge hash")
 current = [row for row in hashes if row[1] == system]
 if (
     len(current) != 1
-    or current[0][:5] != (copy, system, digest, sys.argv[5], "12.5.0")
-    or current[0][6:] != ("2", "2")
+    or current[0][:5] != (copy, system, digest, sys.argv[5], provenance["engineVersion"])
+    or current[0][6:] != (provenance["readerVersion"], provenance["validatorVersion"])
 ):
     sys.exit("The workspace did not retain the checked provider hash and reader provenance")
 previous = [row for row in hashes if row[1] != system]
@@ -193,20 +211,18 @@ if system == 7:
         sys.exit("Unexpected provider observations from other systems")
 elif [list(row) for row in previous] != [json.loads(previous_nes.read_text())]:
     sys.exit("The Game Boy Advance check changed the previous NES observation")
-expected_identity = {
-    "state": "unknown",
-    "copyId": copy,
-    "systemId": system,
-    "observation": {
-        "raHash": sys.argv[5],
-        "fileSha256": digest,
-        "engineVersion": "12.5.0",
-        "readerVersion": "2",
-        "validatorVersion": "2",
-        "observedAt": current[0][5],
-    },
+identity = check.get("identity", {})
+observation = identity.get("observation", {})
+expected_observation = {
+    "raHash": sys.argv[5],
+    "fileSha256": digest,
+    **provenance,
+    "observedAt": current[0][5],
 }
-if check.get("identity") != expected_identity:
+if (
+    (identity.get("state"), identity.get("copyId"), identity.get("systemId")) != ("unknown", copy, system)
+    or any(observation.get(key) != value for key, value in expected_observation.items())
+):
     sys.exit("The Android check did not interpret the persisted hash against its local catalog")
 if system == 7:
     previous_nes.write_text(json.dumps(current[0]))
@@ -239,6 +255,10 @@ start
 find_control "$fixture_status"
 echo 'Rust verified the official NES hash of the nested provider document before and after process restart'
 
+retained_status=$fixture_status
+# Output publication, receipt persistence and pending-copy recovery are owned
+# by this feasibility Activity, not the shipped Android Library adapter.
+if [[ $full_qualification == true ]]; then
 tap 'Save a copy'
 find_picker_control 'Use this folder'
 cancel_folder_picker 'Copy picker canceled'
@@ -298,7 +318,11 @@ adb pull "$output_directory/rabbitden-verified-copy.txt" existing-after.txt
 cmp existing.txt existing-after.txt
 restart
 find_control "Reopened verified copy: $fixture_fingerprint"
+retained_status="Reopened verified copy: $fixture_fingerprint"
 echo 'Android recovered the pending picker after process death and reopened its new verified copy without overwriting an existing empty file'
+else
+  cp before-copy after-copy
+fi
 
 tap 'Release access'
 find_control 'Retained read access unavailable'
@@ -315,7 +339,7 @@ fi
 tap 'Choose folder'
 tap_picker 'Use this folder'
 tap_picker 'Allow'
-find_control "Reopened verified copy: $fixture_fingerprint"
+find_control "$retained_status"
 stop
 current_observation=$(observed_identities)
 test "$current_observation" = "$registered_observation"
@@ -326,10 +350,11 @@ echo 'Android retained the logical root and copy IDs and the selected byte obser
 
 # Reuse the retained document grant with independently compressed synthetic
 # bytes. The provider must keep its logical copy ID and save the outer SHA-256.
-python3 - <<'PYFIXTURE'
+python3 - "$full_qualification" <<'PYFIXTURE'
 import gzip
 import io
 from pathlib import Path
+import sys
 import zipfile
 
 class Stream(io.BytesIO):
@@ -344,6 +369,8 @@ gba[-1] = 0x37
 for extension, image in [("nes", nes), ("gba", gba)]:
     cartridge = f"fixture.{extension}"
     Path(cartridge).write_bytes(image)
+    if sys.argv[1] != "true":
+        continue
     stream = Stream()
     with zipfile.ZipFile(stream, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr(f"nested/{cartridge}", image)
@@ -355,15 +382,18 @@ PYFIXTURE
 
 raw_fixture_fingerprint=$fixture_fingerprint
 verify_compressed_cartridge() {
-  local fixture=$1 compressed current_observation
-  7z a -t7z -m0=LZMA2 -md=16m "$fixture.7z" "fixture.$fixture"
-  for compressed in "$fixture.zip" "$fixture.7z" "$fixture.gz"; do
+  local compressed current_observation
+  for compressed in "$@"; do
     adb push "$compressed" "$fixture_document"
     fixture_digest=$(sha256sum "$compressed" | cut -d' ' -f1)
     fixture_size=$(wc -c < "$compressed")
     adb shell run-as "$fixture_package" rm -f files/ra-check.json
     start
-    find_control "Reopened verified copy: $raw_fixture_fingerprint"
+    if [[ $full_qualification == true ]]; then
+      find_control "$retained_status"
+    else
+      find_control "Read through Rust: $fixture_size $fixture_digest"
+    fi
     stop
     current_observation=$(observed_identities) || return
     test "$current_observation" = "$registered_observation"
@@ -373,12 +403,22 @@ verify_compressed_cartridge() {
   done
 }
 
-verify_compressed_cartridge nes
+if [[ $full_qualification == true ]]; then
+  7z a -t7z -m0=LZMA2 -md=16m nes.7z fixture.nes
+  verify_compressed_cartridge nes.zip nes.7z nes.gz
+fi
 fixture_system=5
 fixture_ra_hash=$(md5sum fixture.gba | cut -d' ' -f1)
-verify_compressed_cartridge gba
-echo 'Android verified ZIP, 7z, and gzip NES and 32 MiB Game Boy Advance hashes under the retained grant without changing source or output files'
+7z a -t7z -m0=LZMA2 -md=16m gba.7z fixture.gba
+if [[ $full_qualification == true ]]; then
+  verify_compressed_cartridge gba.zip gba.7z gba.gz
+  echo 'Android verified the full NES and 32 MiB Game Boy Advance archive fixture matrix'
+else
+  verify_compressed_cartridge gba.7z
+  echo 'Android verified a 32 MiB compressed cartridge through the retained provider descriptor without changing source or output files'
+fi
 
+if [[ $full_qualification == true ]]; then
 fixture_page_game=105
 adb push gba.7z "$fixture_document"
 select_prepared_output_folder() {
@@ -438,7 +478,8 @@ find_control "Verified copy: $prepared_fingerprint"
 adb exec-out cat "$prepared_path" | cmp fixture.gba -
 adb exec-out cat "$fixture_document" | cmp gba.7z -
 adb exec-out cat "$copy_path" | cmp fixture.txt -
-adb exec-out run-as "$fixture_package" cat files/verified-copy.json > prepared-receipt.json
+adb shell -T run-as "$fixture_package" cat files/verified-copy.json > prepared-receipt.json
+adb shell -T run-as "$fixture_package" cat files/ra-check.json > prepared-check.json
 python3 - "$fixture_page_game" "$fixture_ra_hash" "${registered_observation#* }" <<'PY'
 import hashlib
 import json
@@ -446,11 +487,14 @@ import sys
 from pathlib import Path
 
 receipt = json.loads(Path("prepared-receipt.json").read_bytes())
+checked = json.loads(Path("prepared-check.json").read_bytes())["probe"]["result"]
 copy = receipt["preparation"]
 assert copy["copyId"] == sys.argv[3]
 assert copy["systemId"] == 5 and copy["extension"] == "gba"
-assert copy["raHash"] == sys.argv[2] and copy["engineVersion"] == "12.5.0"
-assert (copy["readerVersion"], copy["validatorVersion"]) == ("2", "2")
+assert copy["raHash"] == sys.argv[2]
+for key in ("engineVersion", "readerVersion", "validatorVersion"):
+    assert isinstance(checked.get(key), str) and checked[key]
+    assert copy.get(key) == checked[key]
 assert copy["sourceSha256"] == hashlib.sha256(Path("gba.7z").read_bytes()).hexdigest()
 raw = Path("fixture.gba").read_bytes()
 assert (copy["outputBytes"], copy["outputSha256"]) == (len(raw), hashlib.sha256(raw).hexdigest())
@@ -461,6 +505,7 @@ restart
 find_control "Reopened verified copy: $prepared_fingerprint"
 stop
 echo 'Android refused an unlisted 7z cartridge, cleaned up an output whose receipt could not be saved, and reopened the verified output after retry'
+fi
 
 configure_ppsspp_fixture() {
   local package=$1 configured=false

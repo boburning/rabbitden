@@ -22,8 +22,6 @@ export type LibraryScenario =
   | 'scan-read-error'
   | 'persisted-scan-recovery'
   | 'partial'
-  | 'paged'
-  | 'page-recovery'
   | 'cancel-recording-error'
   | 'scan-recovery';
 
@@ -68,22 +66,7 @@ export function fixtureScanReport(snapshot: LibrarySnapshot, complete = true): S
 /** Used only by stories and tests. Scans change an in-memory fixture, never native storage. */
 export function createLibraryScenario(scenario: LibraryScenario): ApplicationClient {
   const snapshot = sampleLibrary();
-  if (scenario === 'paged') {
-    const template = snapshot.entries[0];
-    if (!template) throw new Error('The paged fixture needs a file template.');
-    snapshot.entries = Array.from({ length: 52 }, (_, index) => {
-      const name = `Synthetic ${String(index + 1).padStart(2, '0')}.gbc`;
-      return {
-        ...template,
-        id: `paged-${index + 1}`,
-        relativePath: name,
-        fileName: name,
-        path: `/example/Games/Handheld/${name}`,
-      };
-    });
-  }
   let reads = 0;
-  let pageReads = 0;
   let scans = 0;
   let scanFailed = false;
   if (scenario === 'partial') snapshot.lastScan = fixtureScanReport(snapshot, false);
@@ -121,15 +104,6 @@ export function createLibraryScenario(scenario: LibraryScenario): ApplicationCli
           message: 'The local library could not be opened. Your files are unchanged.',
         });
       return { latest: null, lastCompletedAt: snapshot.lastScan?.completedAt ?? null };
-    },
-    readLibraryPage: async (request) => {
-      pageReads += 1;
-      if (scenario === 'page-recovery' && pageReads === 1)
-        throw new ApplicationError({
-          code: 'database_error',
-          message: 'The first page is temporarily unavailable.',
-        });
-      return source.readLibraryPage(request);
     },
     readCapabilities: async () => ({ ...fixtureCapabilities }),
     selectFolder: async () => handheldFixtureRoot(snapshot).path,

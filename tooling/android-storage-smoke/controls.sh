@@ -37,6 +37,13 @@ report_android_failure() {
       printf 'Recent process exits for %s:\n' "$observed_package"
       adb shell dumpsys activity exit-info "$observed_package" | sed -n '1,80p' || true
     done
+    # Retain ANR reasons separately from noisy graphics and lifecycle messages.
+    printf 'Last Android activity ANR:\n'
+    timeout --kill-after=2s 10s adb shell -T dumpsys -t 5 activity lastanr | sed -n '1,240p' || true
+    printf 'Last Android window ANR:\n'
+    timeout --kill-after=2s 10s adb shell -T dumpsys -t 5 window lastanr | sed -n '1,160p' || true
+    printf 'Retained Android ANR events:\n'
+    timeout --kill-after=2s 10s adb logcat -b events -d -v threadtime 'am_anr:I' '*:S' | tail -60 || true
     # Keep native stacks separate so lifecycle traffic cannot crowd out the crash evidence.
     printf 'Recent Android crash buffer:\n'
     adb logcat -b crash -d -t 200 -v threadtime || true

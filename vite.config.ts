@@ -9,6 +9,7 @@ export default defineConfig({
         command: [
           'vp run check:format',
           'vp run check:tooling',
+          'vp run test:ci',
           'vp run test:tooling',
           'vp run check:rust-format',
           'vp run test:backend-boundaries',

@@ -7,7 +7,7 @@ import { createPagedLibraryScenario } from './library-scenarios';
 
 const meta = {
   component: ApplicationScenario,
-  args: { scenario: 'paged' },
+  args: { scenario: 'offline' },
   loaders: [async () => ({ fixture: createPagedLibraryScenario() })],
   render: (args, { loaded }) => (
     <ApplicationScenario
@@ -57,6 +57,7 @@ export const BoundedPages: Story = {
     first.focus();
     await userEvent.keyboard('{Enter}');
     await expect(await canvas.findByText('Synthetic file 001.bin')).toBeVisible();
+    await expect(canvas.queryByText('Synthetic file 051.bin')).not.toBeInTheDocument();
     await expect(first).not.toBeInTheDocument();
     await expect(canvas.getByRole('main')).toHaveFocus();
     await expect(
@@ -69,8 +70,11 @@ export const BoundedPages: Story = {
     await expect(
       canvas.getByRole('complementary', { name: 'Selected file details' }),
     ).toBeVisible();
-    await userEvent.click(canvas.getByRole('button', { name: 'Next page' }));
+    const next = canvas.getByRole('button', { name: 'Next page' });
+    next.focus();
+    await userEvent.keyboard('{Enter}');
     await expect(await canvas.findByText('Synthetic file 051.bin')).toBeVisible();
+    await expect(next).toHaveFocus();
     await expect(canvas.queryByText('Synthetic file 001.bin')).not.toBeInTheDocument();
     await expect(
       canvas.queryByRole('complementary', { name: 'Selected file details' }),
@@ -78,6 +82,13 @@ export const BoundedPages: Story = {
     await expect(
       within(canvas.getByRole('table', inventoryTable)).getAllByRole('row'),
     ).toHaveLength(51);
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText('Synthetic file 123.bin')).toBeVisible();
+    await expect(canvas.getByText('23 files on page 3')).toBeVisible();
+    await expect(next).toHaveFocus();
+    await expect(next).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(canvas.getByRole('button', { name: 'Previous page' }));
+    await expect(await canvas.findByText('Synthetic file 051.bin')).toBeVisible();
     await userEvent.selectOptions(
       canvas.getByRole('combobox', { name: 'File availability' }),
       'missing',
@@ -91,9 +102,11 @@ export const BoundedPages: Story = {
       canvas.getByRole('combobox', { name: 'File availability' }),
       'missing',
     );
-    await userEvent.type(canvas.getByRole('searchbox', { name: 'Search files' }), 'file 121');
+    const search = canvas.getByRole('searchbox', { name: 'Search files' });
+    await userEvent.type(search, 'file 121');
     await expect(await canvas.findByText('1 file')).toBeVisible();
     await expect(canvas.getByText('Synthetic file 121.bin')).toBeVisible();
+    await expect(search).toHaveFocus();
     await expect(
       within(canvas.getByRole('table', inventoryTable)).getAllByRole('row'),
     ).toHaveLength(2);
@@ -127,8 +140,12 @@ export const PageReadRecovery: Story = {
     await expect(await canvas.findByRole('alert')).toHaveTextContent('Couldn’t load these files');
     await expect(canvas.queryByRole('table', inventoryTable)).not.toBeInTheDocument();
     await expect(canvas.queryByText('No files match')).not.toBeInTheDocument();
-    await userEvent.click(canvas.getByRole('button', { name: 'Retry page' }));
+    const retry = canvas.getByRole('button', { name: 'Retry page' });
+    retry.focus();
+    await userEvent.keyboard('{Enter}');
     await expect(await canvas.findByRole('table', inventoryTable)).toBeVisible();
+    await expect(canvas.getByRole('region', { name: 'Library results' })).toHaveFocus();
+    await expect(canvas.queryByRole('alert')).not.toBeInTheDocument();
     fixture.failNextPageRead();
     await userEvent.click(canvas.getByRole('button', { name: 'Refresh library' }));
     await expect(await canvas.findByRole('alert')).toHaveTextContent(

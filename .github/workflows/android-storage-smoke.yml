@@ -3,27 +3,42 @@ name: Android storage smoke
 on:
   workflow_dispatch:
     inputs:
+      full_qualification:
+        description: Include fixture copy/receipt recovery and all archive permutations
+        type: boolean
+        default: false
       ppsspp_handoff:
-        description: Also verify the prepared PSP copy in PPSSPP
+        description: Run full fixture qualification and verify the prepared PSP copy in PPSSPP
         type: boolean
         default: false
   pull_request:
     paths:
       - .github/workflows/android-storage-smoke.yml
       - tooling/android-storage-smoke/**
+      - '!tooling/android-storage-smoke/*.md'
+      - '!tooling/android-storage-smoke/app-library.sh'
       - apps/desktop/src-tauri/android-library/android/src/main/java/ProviderInventoryCursor.kt
+      - apps/desktop/src-tauri/android-library/src/lib.rs
+      - apps/desktop/src-tauri/android-library/Cargo.toml
+      - apps/desktop/src-tauri/android-library/build.rs
       - crates/rabbitden-core/src/fingerprint.rs
+      - crates/rabbitden-core/src/inventory.rs
+      - crates/rabbitden-core/src/lib.rs
       - crates/rabbitden-core/src/schema.rs
       - crates/rabbitden-core/src/storage.rs
       - crates/rabbitden-core/src/store.rs
-      - crates/rabbitden-core/src/store/ra_identity.rs
-      - crates/rabbitden-core/src/store/ra_identity/**
+      - crates/rabbitden-core/src/store/android_inventory.rs
       - crates/rabbitden-core/src/store/ra_provider.rs
       - crates/rabbitden-core/src/store/ra_provider/**
       - crates/rabbitden-core/migrations/**
       - .sqlx/**
       - crates/rabbitden-core/Cargo.toml
-      - crates/rabbitden-rcheevos/**
+      # Portable format/hash cases run with their Rust owner. Device execution
+      # protects provider descriptors, JNI and native build inputs.
+      - crates/rabbitden-rcheevos/Cargo.toml
+      - crates/rabbitden-rcheevos/build.rs
+      - crates/rabbitden-rcheevos/src/cartridge.c
+      - crates/rabbitden-rcheevos/vendor/**
       - vendor/sevenz-rust2-0.27.0/**
       - Cargo.toml
       - Cargo.lock
@@ -61,8 +76,9 @@ jobs:
         shell: bash
         run: |
           bash tooling/android-storage-smoke/boot.sh
-      - name: Verify retained Android access and the shared Rust read and copy
+      - name: Verify retained Android access and the shared Rust provider integration
         env:
+          RABBITDEN_SMOKE_FULL: ${{ inputs.full_qualification }}
           RABBITDEN_SMOKE_PPSSPP: ${{ inputs.ppsspp_handoff }}
         run: |
           ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358" bash tooling/android-storage-smoke/run.sh

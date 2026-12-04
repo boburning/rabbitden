@@ -28,11 +28,22 @@ Use the repository's [Android development commands](../../docs/DEVELOPMENT.md#an
 ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358" bash tooling/android-storage-smoke/run.sh
 ```
 
-Hosted runs request 4 GiB of guest RAM with the emulator's [`-memory 4096` option](https://developer.android.com/studio/run/emulator-commandline#common). `boot.sh` logs the generated AVD's `hw.ramSize`, the running guest's `MemTotal`, image fingerprint, and WebView provider/version. Failure reports also include the image and WebView details. Acceptance still requires both complete native journeys, including the explicit process-death and source-preservation checks.
+The routine run covers provider cursor/JNI publication, a raw NES hash, picker cancellation, restart, revocation/regrant, stable logical identity, and one 32 MiB GBA 7z read through a retained descriptor. Full qualification also exercises output copy, picker process death, preparation/receipt recovery, and the six NES/GBA × ZIP/7z/gzip cases. Select **full_qualification** in the workflow's **Run workflow** form, or run:
+
+```sh
+RABBITDEN_SMOKE_FULL=true ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358" \
+  bash tooling/android-storage-smoke/run.sh
+```
+
+The optional PPSSPP handoff also selects full qualification. These fixture scenarios qualify the smoke Activity and the production components it calls; the production Library has its own workflow and acceptance scope.
+
+Hosted runs request 4 GiB of guest RAM with the emulator's [`-memory 4096` option](https://developer.android.com/studio/run/emulator-commandline#common). `boot.sh` logs the generated AVD's `hw.ramSize`, the running guest's `MemTotal`, image fingerprint, and WebView provider/version. Failure reports also include the image and WebView details. Qualifying a changed build, driver or emulator requires both the production Library journey and full storage qualification, including the explicit process-death and source-preservation checks.
 
 API 35 results remain historical evidence under [#20](https://github.com/boburning/rabbitden/issues/20) and [PR #261](https://github.com/boburning/rabbitden/pull/261). At `fbed9de327c1e5765d64afc5bb2b38ca7cf0f116`, the [retained-tree journey passed](https://github.com/boburning/rabbitden/actions/runs/47420881333), while the [application journey failed after a `LOW_MEMORY` kill](https://github.com/boburning/rabbitden/actions/runs/47420881317); its crash buffer also recorded earlier system-process SIGSEGVs. The earlier application native-crash failure and these low-memory failures remain unresolved. Moving qualification to API 36 does not establish their root cause or fix API 35, and does not change the application's minimum API level.
 
 Both workflows use [setup-gradle 6.4.1's basic cache](https://github.com/gradle/actions/blob/v6.4.1/docs/setup-gradle.md) within the repository's existing shared 10 GB GitHub Actions cache allowance. The application restores it after Tauri generates its Gradle files, so those inputs enter the cache key. Caches written by a PR remain scoped to that PR; cold or partial caches still need Maven downloads and can encounter HTTP 429. Caching does not change dependency locks or enable build scans, dependency-graph submission, or Develocity injection.
+
+The application workflow installs the pinned NDK with its SDK inputs and builds the production APK before booting the emulator. This keeps the main Tauri/Rust compilation separate from the running guest. The smaller UI driver still builds after boot, using the SDK inputs provisioned by `boot.sh`. Failure diagnostics include bounded ANR reports and separately filtered ANR events, alongside process, crash and memory evidence. This sequencing does not establish the cause of a System UI ANR or justify dismissing its dialog during an acceptance test.
 
 `run.sh` builds the Rust library with Cargo's locked dependency graph, then passes the resulting JNI library to Gradle. The APK must contain the exact Cargo output: Gradle preserves the library's debug symbols, and the host compares the packaged bytes with the original artifact. The existing ELF-segment and APK 16 KB alignment checks run before installation. [Android's page-size guidance](https://developer.android.com/guide/practices/page-sizes) explains both checks.
 
@@ -49,7 +60,7 @@ App selectors use the expected package; picker selectors resolve Android's `OPEN
 
 ## Dependency updates and local compilation
 
-The Gradle build files pin direct dependencies; Gradle lockfiles record the resolved graphs. Review the release notes and compatibility tables above before updating the cohort. Generate locks with the real dependency resolver, then compile both modules and run both Android workflows:
+The Gradle build files pin direct dependencies; Gradle lockfiles record the resolved graphs. Review the release notes and compatibility tables above before updating the cohort. Generate locks with the real dependency resolver, then compile both modules and run both Android workflows with **full_qualification** selected for storage:
 
 ```sh
 tooling/android-storage-smoke/gradlew -p tooling/android-storage-smoke \
