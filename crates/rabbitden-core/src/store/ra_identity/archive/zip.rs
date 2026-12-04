@@ -122,9 +122,12 @@ pub(super) fn member(
     let mut selected = None;
     for index in 0..archive.len() {
         let entry = archive.by_index_raw(index).map_err(zip_error)?;
-        let selected_here = !entry.is_dir() && selection.accepts(&entry.name().map_err(zip_error)?);
-        if selected_here {
-            let name = entry.name().map_err(zip_error)?;
+        if entry.is_dir() {
+            continue;
+        }
+        let name = entry.name().map_err(zip_error)?;
+        selection.check_companion(&name)?;
+        if selection.accepts(&name) {
             let unix_type = entry.unix_mode().unwrap_or(0) & 0o170000;
             if !entry.is_file() || !matches!(unix_type, 0 | 0o100000) || !safe_member_name(&name) {
                 return Err(ArchiveReadError::UnsafeMember);

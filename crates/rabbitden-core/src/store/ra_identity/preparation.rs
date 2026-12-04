@@ -527,6 +527,9 @@ fn verified_image(
     cartridge: CartridgeSystem,
     limits: ArchiveReadLimits,
 ) -> Result<std::result::Result<VerifiedImage, RaPreparation>> {
+    if !cartridge.accepts_source_name(&source.relative_path) {
+        return Ok(Err(rejected(RaHashStatus::UnsupportedFormat)));
+    }
     let bytes = match read_cartridge_source(source, limits)? {
         Ok(bytes) => bytes,
         Err(reason) => return Ok(Err(rejected(reason))),

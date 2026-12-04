@@ -170,6 +170,11 @@ int rabbitden_hash_wasm4(const uint8_t* bytes, size_t length, uint8_t hash[33])
     return hash_rom(bytes, length, hash, RC_CONSOLE_WASM4);
 }
 
+int rabbitden_hash_arduboy_hex(const uint8_t* bytes, size_t length, uint8_t hash[33])
+{
+    return hash_rom(bytes, length, hash, RC_CONSOLE_ARDUBOY);
+}
+
 int rabbitden_hash_uzebox(const uint8_t* bytes, size_t length, uint8_t hash[33])
 {
     return hash_rom(bytes, length, hash, RC_CONSOLE_UZEBOX);

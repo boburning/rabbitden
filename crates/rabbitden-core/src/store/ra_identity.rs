@@ -34,14 +34,14 @@ use crate::{
 };
 use rabbitden_rcheevos::{
     CartridgeHashError, NintendoDsHashError, VALIDATOR_REVISION, VERSION, hash_arcadia_2001,
-    hash_atari_jaguar, hash_atari2600, hash_atari7800, hash_channel_f, hash_colecovision,
-    hash_elektor_tvc, hash_famicom_disk, hash_game_boy, hash_game_boy_advance, hash_game_boy_color,
-    hash_game_gear, hash_ines, hash_intellivision, hash_interton_vc4000, hash_lynx,
-    hash_master_system, hash_mega_drive, hash_mega_duck, hash_neo_geo_pocket, hash_nintendo_ds,
-    hash_nintendo64, hash_odyssey2, hash_pc_engine, hash_pokemon_mini, hash_sega32x, hash_sg1000,
-    hash_snes, hash_supervision, hash_uzebox, hash_vectrex, hash_virtual_boy, hash_wasm4,
-    hash_wonderswan, neo_geo_pocket_cartridge_extension, nintendo64_cartridge_extension,
-    wonderswan_cartridge_extension,
+    hash_arduboy_hex, hash_atari_jaguar, hash_atari2600, hash_atari7800, hash_channel_f,
+    hash_colecovision, hash_elektor_tvc, hash_famicom_disk, hash_game_boy, hash_game_boy_advance,
+    hash_game_boy_color, hash_game_gear, hash_ines, hash_intellivision, hash_interton_vc4000,
+    hash_lynx, hash_master_system, hash_mega_drive, hash_mega_duck, hash_neo_geo_pocket,
+    hash_nintendo_ds, hash_nintendo64, hash_odyssey2, hash_pc_engine, hash_pokemon_mini,
+    hash_sega32x, hash_sg1000, hash_snes, hash_supervision, hash_uzebox, hash_vectrex,
+    hash_virtual_boy, hash_wasm4, hash_wonderswan, neo_geo_pocket_cartridge_extension,
+    nintendo64_cartridge_extension, wonderswan_cartridge_extension,
 };
 use serde::Serialize;
 use sqlx::SqliteConnection;
@@ -75,6 +75,7 @@ const WONDERSWAN_SYSTEM_ID: u32 = 53;
 const CHANNEL_F_SYSTEM_ID: u32 = 57;
 const SUPERVISION_SYSTEM_ID: u32 = 63;
 const MEGA_DUCK_SYSTEM_ID: u32 = 69;
+const ARDUBOY_SYSTEM_ID: u32 = 71;
 const WASM4_SYSTEM_ID: u32 = 72;
 const ARCADIA_2001_SYSTEM_ID: u32 = 73;
 const INTERTON_VC4000_SYSTEM_ID: u32 = 74;
@@ -86,6 +87,7 @@ const FAMICOM_DISK_SYSTEM_ID: u32 = 81;
 #[derive(Clone, Copy)]
 pub(super) enum CartridgeSystem {
     Arcadia2001,
+    ArduboyHex,
     Atari2600,
     Atari7800,
     AtariJaguar,
@@ -154,6 +156,7 @@ impl CartridgeSystem {
             CHANNEL_F_SYSTEM_ID => Some(Self::ChannelF),
             SUPERVISION_SYSTEM_ID => Some(Self::Supervision),
             MEGA_DUCK_SYSTEM_ID => Some(Self::MegaDuck),
+            ARDUBOY_SYSTEM_ID => Some(Self::ArduboyHex),
             WASM4_SYSTEM_ID => Some(Self::Wasm4),
             ARCADIA_2001_SYSTEM_ID => Some(Self::Arcadia2001),
             INTERTON_VC4000_SYSTEM_ID => Some(Self::IntertonVc4000),
@@ -210,9 +213,17 @@ impl CartridgeSystem {
         }
     }
 
+    fn accepts_source_name(self, name: &str) -> bool {
+        !matches!(self, Self::ArduboyHex)
+            || !Path::new(name)
+                .extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("arduboy"))
+    }
+
     fn extensions(self) -> &'static [&'static str] {
         match self {
             Self::Arcadia2001 => &["bin"],
+            Self::ArduboyHex => &["hex"],
             Self::Atari2600 => &["a26", "bin"],
             Self::Atari7800 => &["a78"],
             Self::AtariJaguar => &["jag", "j64", "rom"],
@@ -253,6 +264,7 @@ impl CartridgeSystem {
     fn hash(self, bytes: &[u8]) -> std::result::Result<String, CartridgeHashError> {
         match self {
             Self::Arcadia2001 => hash_arcadia_2001(bytes),
+            Self::ArduboyHex => hash_arduboy_hex(bytes),
             Self::Atari2600 => hash_atari2600(bytes),
             Self::Atari7800 => hash_atari7800(bytes),
             Self::AtariJaguar => hash_atari_jaguar(bytes),
@@ -663,6 +675,9 @@ fn analyze_cartridge(
     cartridge: CartridgeSystem,
     limits: ArchiveReadLimits,
 ) -> Result<RaHashStatus> {
+    if !cartridge.accepts_source_name(&source.relative_path) {
+        return Ok(RaHashStatus::UnsupportedFormat);
+    }
     if let Some(dsi) = cartridge.nintendo_ds_mode() {
         return Ok(
             match verified_seekable_cartridge(source, cartridge, dsi, limits)? {

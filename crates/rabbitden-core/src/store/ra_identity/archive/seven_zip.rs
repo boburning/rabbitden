@@ -33,7 +33,11 @@ pub(super) fn member(
 
     let mut selected = None;
     for (index, entry) in archive.files.iter().enumerate() {
-        if entry.is_directory || !selection.accepts(&entry.name) {
+        if entry.is_directory {
+            continue;
+        }
+        selection.check_companion(&entry.name)?;
+        if !selection.accepts(&entry.name) {
             continue;
         }
         if selected.is_some() {
