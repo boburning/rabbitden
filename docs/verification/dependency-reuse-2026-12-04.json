@@ -1,0 +1,194 @@
+{
+  "recordedDate": "2026-12-04",
+  "baseline": "586204c49d99f73496f1dbb25c76121baf3b12ee",
+  "purpose": "One-time dependency-reuse qualification, not a permanent benchmark or a new acceptance gate.",
+  "search": {
+    "runtime": {
+      "rust": "1.100.1",
+      "sqlite": "3.54.1",
+      "profile": "unoptimized test with debug information",
+      "platform": "Linux x86_64"
+    },
+    "data": "100,000 generated inventory rows plus seven Unicode/punctuation fixtures; two roots; present/missing states; synthetic metadata only.",
+    "method": "Production Library::library_page versus prototype SELECTs using the same database and locked SQLx graph. First page of 50; one warmup then median of five sequential reads per query. Path/id sort and selected root/availability applied. Prototype queries return IDs only; production maps complete entries, so timings are exploratory rather than an equal-work performance guarantee.",
+    "fts": {
+      "configuration": "fts5(file_name, relative_path, tokenize='trigram')",
+      "buildMilliseconds": 938.935,
+      "addedDatabaseBytes": 20541440,
+      "decision": "Do not adopt this direct MATCH replacement: valid short and Unicode substring queries lose results, common search regresses, and transactional index publication/cursor/recovery integration is not implemented."
+    },
+    "normalized": {
+      "configuration": "Separate prototype table containing Rust to_lowercase values, queried with SQLite instr on each field.",
+      "buildMilliseconds": 3516.713,
+      "addedDatabaseBytes": 5447680,
+      "decision": "Preserved the tested first-page results and improved rare reads, but a positively filtered common query was slower. Extra derived storage and publication/backfill/restore/cursor behavior need cohesive qualification under issue9."
+    },
+    "rowsTransferredObservation": "For an absent query, the production code fetches every scoped candidate in batches of128; both prototype queries return zero rows across the SQLx boundary. No independent row-transfer counter was added.",
+    "results": [
+      {
+        "queryRustDebug": "\"game\"",
+        "rootRustDebug": "None",
+        "availabilityRustDebug": "None",
+        "currentMilliseconds": 3.127,
+        "ftsMilliseconds": 63.95,
+        "normalizedMilliseconds": 0.543,
+        "resultCount": 50,
+        "ftsMatchesCurrent": true,
+        "normalizedMatchesCurrent": true
+      },
+      {
+        "queryRustDebug": "\"not-in-library\"",
+        "rootRustDebug": "None",
+        "availabilityRustDebug": "None",
+        "currentMilliseconds": 1320.909,
+        "ftsMilliseconds": 1.425,
+        "normalizedMilliseconds": 263.253,
+        "resultCount": 0,
+        "ftsMatchesCurrent": true,
+        "normalizedMatchesCurrent": true
+      },
+      {
+        "queryRustDebug": "\"099999\"",
+        "rootRustDebug": "None",
+        "availabilityRustDebug": "None",
+        "currentMilliseconds": 1376.991,
+        "ftsMilliseconds": 3.246,
+        "normalizedMilliseconds": 278.047,
+        "resultCount": 1,
+        "ftsMatchesCurrent": true,
+        "normalizedMatchesCurrent": true
+      },
+      {
+        "queryRustDebug": "\"not-in-library\"",
+        "rootRustDebug": "Some(\"a\")",
+        "availabilityRustDebug": "Some(Present)",
+        "currentMilliseconds": 484.646,
+        "ftsMilliseconds": 0.427,
+        "normalizedMilliseconds": 253.67,
+        "resultCount": 0,
+        "ftsMatchesCurrent": true,
+        "normalizedMatchesCurrent": true
+      },
+      {
+        "queryRustDebug": "\"é\"",
+        "rootRustDebug": "None",
+        "availabilityRustDebug": "None",
+        "currentMilliseconds": 1786.867,
+        "ftsMilliseconds": 0.339,
+        "normalizedMilliseconds": 255.551,
+        "resultCount": 1,
+        "ftsMatchesCurrent": false,
+        "normalizedMatchesCurrent": true
+      },
+      {
+        "queryRustDebug": "\"日本\"",
+        "rootRustDebug": "None",
+        "availabilityRustDebug": "None",
+        "currentMilliseconds": 1311.891,
+        "ftsMilliseconds": 0.398,
+        "normalizedMilliseconds": 254.298,
+        "resultCount": 1,
+        "ftsMatchesCurrent": false,
+        "normalizedMatchesCurrent": true
+      },
+      {
+        "queryRustDebug": "\"i\\u{307}st\"",
+        "rootRustDebug": "None",
+        "availabilityRustDebug": "None",
+        "currentMilliseconds": 1254.651,
+        "ftsMilliseconds": 0.355,
+        "normalizedMilliseconds": 259.934,
+        "resultCount": 1,
+        "ftsMatchesCurrent": false,
+        "normalizedMatchesCurrent": true
+      },
+      {
+        "queryRustDebug": "\"i\\u{307}\"",
+        "rootRustDebug": "None",
+        "availabilityRustDebug": "None",
+        "currentMilliseconds": 1471.724,
+        "ftsMilliseconds": 0.165,
+        "normalizedMilliseconds": 279.29,
+        "resultCount": 1,
+        "ftsMatchesCurrent": false,
+        "normalizedMatchesCurrent": true
+      },
+      {
+        "queryRustDebug": "\"οσοσ\"",
+        "rootRustDebug": "None",
+        "availabilityRustDebug": "None",
+        "currentMilliseconds": 1359.198,
+        "ftsMilliseconds": 0.415,
+        "normalizedMilliseconds": 277.75,
+        "resultCount": 1,
+        "ftsMatchesCurrent": true,
+        "normalizedMatchesCurrent": true
+      },
+      {
+        "queryRustDebug": "\"éTÉ\"",
+        "rootRustDebug": "None",
+        "availabilityRustDebug": "None",
+        "currentMilliseconds": 1425.273,
+        "ftsMilliseconds": 0.399,
+        "normalizedMilliseconds": 271.986,
+        "resultCount": 1,
+        "ftsMatchesCurrent": true,
+        "normalizedMatchesCurrent": true
+      },
+      {
+        "queryRustDebug": "\"%_\"",
+        "rootRustDebug": "None",
+        "availabilityRustDebug": "None",
+        "currentMilliseconds": 1673.016,
+        "ftsMilliseconds": 0.226,
+        "normalizedMilliseconds": 300.225,
+        "resultCount": 1,
+        "ftsMatchesCurrent": false,
+        "normalizedMatchesCurrent": true
+      },
+      {
+        "queryRustDebug": "\"game\"",
+        "rootRustDebug": "Some(\"b\")",
+        "availabilityRustDebug": "Some(Missing)",
+        "currentMilliseconds": 2.148,
+        "ftsMilliseconds": 57.072,
+        "normalizedMilliseconds": 65.031,
+        "resultCount": 50,
+        "ftsMatchesCurrent": true,
+        "normalizedMatchesCurrent": true
+      }
+    ],
+    "reproduce": "At baseline, write reproduction.source as crates/rabbitden-core/tests/dependency_search_probe.rs and run SQLX_OFFLINE=true cargo test --locked -p rabbitden-core --test dependency_search_probe -- --ignored --nocapture. Remove the temporary integration test after the experiment. It uses disposable metadata and makes no network requests.",
+    "reproduction": {
+      "sha256": "297441d294a403b9e047941d158c39fed0b08d12839d5e53dfe82acb9ccc8a47",
+      "source": "use rabbitden_core::{Availability, Library, LibraryPageRequest};\nuse sqlx::{Connection, Row, SqliteConnection, sqlite::SqliteConnectOptions};\nuse std::time::Instant;\n\n#[tokio::test]\n#[ignore = \"One-time dependency adoption measurement; synthetic data only\"]\nasync fn compare_database_search() {\n    let scratch = tempfile::tempdir().unwrap();\n    let library = Library::open(scratch.path().join(\"library.sqlite3\")).await.unwrap();\n    let mut db = SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(library.database_path())).await.unwrap();\n    let version: String = sqlx::query_scalar(\"SELECT sqlite_version()\").fetch_one(&mut db).await.unwrap();\n    println!(\"SQLite {version}; Rust core baseline 586204c; test profile; warm medians, 5 reads; 100,000 synthetic rows\");\n    sqlx::query(\"INSERT INTO library_roots(id, locator, added_at) VALUES ('a','/games/a','2026-12-04'),('b','/games/b','2026-12-04')\").execute(&mut db).await.unwrap();\n    // Bulk seed the production schema; this measures reads, not filesystem scanning.\n    sqlx::query(\"WITH RECURSIVE n(x) AS (VALUES(0) UNION ALL SELECT x+1 FROM n WHERE x<99999) INSERT INTO library_entries (id,root_id,path,relative_path,file_name,size_bytes,sha256,availability,first_seen_at,scanned_at,seen_in_scan) SELECT printf('%06d',x), CASE WHEN x%2=0 THEN 'a' ELSE 'b' END, printf('/games/%s/group%03d/Game %06d.nes',CASE WHEN x%2=0 THEN 'a' ELSE 'b' END,x%200,x), printf('group%03d/Game %06d.nes',x%200,x), printf('Game %06d.nes',x), 16400, printf('%064d',x), CASE WHEN x%5=0 THEN 'missing' ELSE 'present' END,'2026-12-04','2026-12-04','seed' FROM n\").execute(&mut db).await.unwrap();\n    let special = [\"İstanbul.nes\", \"ΑΘΗΝΑ.nes\", \"ΟΣΟΣ.nes\", \"a%_b.nes\", \"日本語.nes\", \"ÉTÉ.nes\", \"Straße.nes\"];\n    for (index, name) in special.iter().enumerate() {\n        let id = format!(\"s{index}\");\n        sqlx::query(\"INSERT INTO library_entries (id,root_id,path,relative_path,file_name,size_bytes,sha256,availability,first_seen_at,scanned_at,seen_in_scan) VALUES (?,'a',?,?,?,1,?,'present','2026-12-04','2026-12-04','seed')\").bind(id).bind(format!(\"/games/a/{name}\")).bind(name).bind(name).bind(\"0\".repeat(64)).execute(&mut db).await.unwrap();\n    }\n    let before_pages: i64 = sqlx::query_scalar(\"PRAGMA page_count\").fetch_one(&mut db).await.unwrap();\n    let page_size: i64 = sqlx::query_scalar(\"PRAGMA page_size\").fetch_one(&mut db).await.unwrap();\n    let build = Instant::now();\n    sqlx::query(\"CREATE VIRTUAL TABLE candidate_fts USING fts5(file_name, relative_path, tokenize='trigram')\").execute(&mut db).await.unwrap();\n    sqlx::query(\"INSERT INTO candidate_fts(rowid,file_name,relative_path) SELECT rowid,file_name,relative_path FROM library_entries\").execute(&mut db).await.unwrap();\n    let after_pages: i64 = sqlx::query_scalar(\"PRAGMA page_count\").fetch_one(&mut db).await.unwrap();\n    println!(\"FTS build_ms={:.3}; added_db_bytes={}\",build.elapsed().as_secs_f64()*1000.0,(after_pages-before_pages)*page_size);\n\n    // Alternative: persisted Rust-normalized values and SQLite's literal instr.\n    // This intentionally measures the extra projection as a candidate, not an adopted schema.\n    sqlx::query(\"CREATE TABLE candidate_normalized (entry_id TEXT PRIMARY KEY, file_name TEXT NOT NULL, relative_path TEXT NOT NULL)\").execute(&mut db).await.unwrap();\n    let mut after = String::new();\n    let normalize = Instant::now();\n    loop {\n        let rows = sqlx::query(\"SELECT id,file_name,relative_path FROM library_entries WHERE id > ? ORDER BY id LIMIT 128\").bind(&after).fetch_all(&mut db).await.unwrap();\n        if rows.is_empty() { break; }\n        let mut tx = db.begin().await.unwrap();\n        for row in rows {\n            after = row.get(\"id\");\n            let file: String = row.get(\"file_name\");\n            let relative: String = row.get(\"relative_path\");\n            sqlx::query(\"INSERT INTO candidate_normalized VALUES (?,?,?)\").bind(&after).bind(file.to_lowercase()).bind(relative.to_lowercase()).execute(&mut *tx).await.unwrap();\n        }\n        tx.commit().await.unwrap();\n    }\n    let normalized_pages: i64 = sqlx::query_scalar(\"PRAGMA page_count\").fetch_one(&mut db).await.unwrap();\n    println!(\"Normalized projection build_ms={:.3}; added_db_bytes={}\",normalize.elapsed().as_secs_f64()*1000.0,(normalized_pages-after_pages)*page_size);\n    for (query, root, availability) in [\n        (\"game\",None,None), (\"not-in-library\",None,None), (\"099999\",None,None),\n        (\"not-in-library\",Some(\"a\"),Some(Availability::Present)),\n        (\"game\",Some(\"b\"),Some(Availability::Missing)),\n        (\"é\",None,None), (\"日本\",None,None), (\"i\\u{307}st\",None,None),\n        (\"i\\u{307}\",None,None), (\"οσοσ\",None,None), (\"éTÉ\",None,None), (\"%_\",None,None),\n    ] {\n        if std::env::var_os(\"RABBITDEN_SEARCH_FILTER_PROBE\").is_some() && !(query == \"game\" && root == Some(\"b\")) { continue; }\n        let normalized = query.trim().to_lowercase();\n        let mut timings = [Vec::new(), Vec::new(), Vec::new()];\n        let mut expected = Vec::new();\n        let mut fts = Vec::new();\n        let mut literal = Vec::new();\n        for iteration in 0..6 {\n            let start = Instant::now();\n            let page = library.library_page(LibraryPageRequest { root_id:root.map(Into::into), availability: availability.clone(), query:Some(query.into()), page_size:50, cursor:None }).await.unwrap();\n            if iteration>0 { timings[0].push(start.elapsed().as_secs_f64()*1000.0); }\n            expected = page.entries.into_iter().map(|row| row.id).collect();\n            let avail = availability.as_ref().map(|value| match value { Availability::Present => \"present\", Availability::Missing => \"missing\" });\n            let start = Instant::now();\n            // Quote MATCH syntax so punctuation is literal. Short matches and tokenizer\n            // normalization are deliberately left to FTS to establish its actual contract.\n            let expression = format!(\"\\\"{}\\\"\", normalized.replace('\"', \"\\\"\\\"\"));\n            fts = sqlx::query_scalar::<_,String>(\"SELECT e.id FROM candidate_fts f JOIN library_entries e ON e.rowid=f.rowid WHERE candidate_fts MATCH ? AND (? IS NULL OR e.root_id=?) AND (? IS NULL OR e.availability=?) ORDER BY e.path,e.id LIMIT 50\").bind(expression).bind(root).bind(root).bind(avail).bind(avail).fetch_all(&mut db).await.unwrap();\n            if iteration>0 { timings[1].push(start.elapsed().as_secs_f64()*1000.0); }\n            let start = Instant::now();\n            literal = sqlx::query_scalar::<_,String>(\"SELECT e.id FROM library_entries e JOIN candidate_normalized n ON n.entry_id=e.id WHERE (instr(n.file_name,?)>0 OR instr(n.relative_path,?)>0) AND (? IS NULL OR e.root_id=?) AND (? IS NULL OR e.availability=?) ORDER BY e.path,e.id LIMIT 50\").bind(&normalized).bind(&normalized).bind(root).bind(root).bind(avail).bind(avail).fetch_all(&mut db).await.unwrap();\n            if iteration>0 { timings[2].push(start.elapsed().as_secs_f64()*1000.0); }\n        }\n        let medians: Vec<f64> = timings.iter_mut().map(|values| {values.sort_by(f64::total_cmp);values[2]}).collect();\n        assert_eq!(expected,literal,\"Rust-normalized instr mismatch for {query:?}\");\n        println!(\"query={query:?} root={root:?} availability={availability:?} current_ms={:.3} fts_ms={:.3} normalized_ms={:.3} results={} fts_equal={}\",medians[0],medians[1],medians[2],expected.len(),expected==fts);\n    }\n}\n"
+    },
+    "limits": [
+      "One synthetic scale point on a shared development host, not a supported-library capacity claim.",
+      "Only first-page matching, filtering and ordering were compared. Candidate revision/cursor continuation, writer atomicity, backup/restore and other platforms were not qualified.",
+      "Index construction and projection seeding timings are different bulk/incremental procedures, not equivalent write-cost benchmarks.",
+      "No schema, query, migration or dependency change was adopted."
+    ],
+    "reviewSupplement": "Independent review requested a positive root+availability case. The extra game/root b/missing case matched all50 ordered IDs for both prototypes; omitting either predicate changes that page in this fixture. Only this added case was rerun, using RABBITDEN_SEARCH_FILTER_PROBE=1; original11 timing records remain unchanged."
+  },
+  "desktopLifecycle": {
+    "registry": {
+      "service": "@wdio/tauri-service@1.5.1",
+      "servicePeerWebdriverio": "^9.0.0",
+      "serviceDirectWebdriverio": "9.31.9",
+      "projectWebdriverio": "10.2.0",
+      "nextTag": "2.0.0-next.1",
+      "serviceIntegrity": "sha512-nfzJU2x7bxvIXtYo+yvrX4Xwuba8h5hXOlJ0IyHanGg0ELavY/2UfyxygJDTcSGO+pCQMdC9JJEyMvaS50AtZQ=="
+    },
+    "exercisedDependency": "@wdio/native-core@1.3.1 DriverProcess, used by the stable service",
+    "setup": "Task-owned loopback HTTP listener returned503 and value.ready=false. The spawned idle child opened neither driver port and never started a native driver.",
+    "observed": "DriverProcess.start resolved successfully against the unrelated listener. The probe then stopped its own child and closed its own listener.",
+    "decision": "Retain current owned-process readiness and process-group cleanup. A service migration must first qualify a supported stable cohort and equivalent ownership/readiness/cleanup, with any app plugin limited to the test build.",
+    "reproduce": "In a disposable directory, npm install --prefix runtime --ignore-scripts --no-audit --no-fund --save-exact @wdio/native-core@1.3.1; write reproduction.source as driver_ownership_probe.ts; run node driver_ownership_probe.ts using Node24.22.3.",
+    "reproduction": {
+      "sha256": "da449bcaf95306ed59119c828b4c4d3c6560cf002e3730e9072d791fbd5012f7",
+      "source": "import assert from 'node:assert/strict';\nimport { createServer } from 'node:http';\nimport { mkdtemp, rm, writeFile } from 'node:fs/promises';\nimport { tmpdir } from 'node:os';\nimport { join } from 'node:path';\nimport { DriverProcess } from './runtime/node_modules/@wdio/native-core/dist/esm/index.js';\n\nconst scratch = await mkdtemp(join(tmpdir(), 'rabbitden-driver-probe-'));\nconst executable = join(scratch, 'idle-driver');\nawait writeFile(executable, '#!/usr/bin/env node\\nsetInterval(() => {}, 1000);\\n', {mode:0o755});\nconst unrelated = createServer((_, response) => {\n  response.writeHead(503, {'Content-Type':'application/json'});\n  response.end(JSON.stringify({value:{ready:false}}));\n});\nawait new Promise<void>((resolve) => unrelated.listen(0, '127.0.0.1', resolve));\nconst address = unrelated.address();\nassert(address && typeof address === 'object');\nconst driver = new DriverProcess();\ntry {\n  const started = await driver.start({identifier:'ownership-probe',port:address.port,nativePort:1,driverPath:executable,driverName:'idle probe',startupMarkers:[],errorMarkers:[]});\n  assert(started.proc.pid !== process.pid);\n  console.log(JSON.stringify({dependency:'@wdio/native-core@1.3.1',usedBy:'@wdio/tauri-service@1.5.1',acceptedUnownedHttp503ReadyFalse:true,serverPid:process.pid,driverPid:started.proc.pid,nativeDriverStarted:false}));\n} finally {\n  await driver.stop();\n  await new Promise<void>((resolve,reject)=>unrelated.close((error)=>error?reject(error):resolve()));\n  await rm(scratch,{recursive:true,force:true});\n}\n"
+    },
+    "limits": "This is the published lifecycle helper, not a full Tauri app/service run. No shipped plugin, native harness, lockfile or active PR240 branch was changed."
+  }
+}
