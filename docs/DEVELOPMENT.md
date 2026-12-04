@@ -286,6 +286,12 @@ The probe uses temporary configuration, home and save directories. It disables S
 
 On Windows, RADen stages and verifies `retroarch.exe` and the selected core in the channel's per-user cache. The temporary executable directory supplies RetroArch's default data paths. The installed executable's directory supplies trusted DLLs needed by the portable build. The JSON receipt includes the fingerprints of both staged binaries. [RetroArch for Windows](https://docs.libretro.com/guides/install-windows/)
 
+#### Play a cartridge in a temporary RetroArch window
+
+On Windows x64, run `raden play-retroarch <copy-id> --page-game-id <id> --executable <path-to-retroarch.exe> --core <path-to-fceumm_libretro.dll>`. Extract the complete portable `RetroArch.7z` and use its `retroarch.exe`. Choose `fceumm_libretro.dll` from `RetroArch_cores.7z` in the same official 1.22.2 release directory. The command checks the two staged files against the verified build fingerprints. RetroArch loads companion DLLs from the trusted portable installation directory. It uses the same listing check and separate prepared cartridge as the headless probe. [Official Windows x64 release archives](https://buildbot.libretro.com/stable/1.22.2/windows/x86_64/)
+
+The window starts a fresh game with keyboard input. Close the window to end the session. RADen discards session files. The session disables save loading, automatic saves, patches and RetroAchievements, so any progress in that window is temporary. RADen waits until RetroArch exits. Press Ctrl+C or Ctrl+Break to end the session from RADen. If you force RADen to exit or close its console, the RetroArch window and temporary files can remain. Close the game window in that case. With `--json`, the receipt identifies the temporary session and shows whether RetroArch reported cartridge loading, core initialization, the Windows display server and content execution. Saved games, account status, earning modes and the desktop launch flow remain separate work. [RetroArch command-line options](https://docs.libretro.com/guides/cli-intro/)
+
 #### Inspect a PSP homebrew and PPSSPP release
 
 Scan the folder with a trusted PSP homebrew PBP of 16 MiB or less. Find its copy ID with `raden library-page --query <filename> --json`. Run `raden inspect-ppsspp <copy-id> --portable <path-to-zip>` with the official PPSSPP 1.20.4 Windows x64 portable ZIP. [Official PPSSPP 1.20.4 release](https://github.com/hrydgard/ppsspp/releases/tag/v1.20.4)

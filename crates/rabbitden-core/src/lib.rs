@@ -28,8 +28,11 @@ mod transfer;
 pub use backup::inspect_workspace_backup;
 pub use channel::{Channel, ChannelDirectories, LibraryLocation};
 pub use diagnostics::{DiagnosticPreview, DiagnosticSelection};
-#[cfg(windows)]
-pub use emulators::{EmulatorStream, stage_emulator_binary, start_emulator_capture};
+#[cfg(any(target_os = "linux", windows))]
+pub use emulators::retroarch::{
+    RetroArchSelection, RetroArchSession, RetroArchSessionReceipt, RetroArchSessionResult,
+    run_retroarch_session,
+};
 pub use emulators::{
     LibretroCoreDeclaration, RetroArchBuild, RetroArchInstallation, inspect_retroarch,
 };

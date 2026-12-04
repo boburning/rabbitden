@@ -1,5 +1,5 @@
 use super::{CORE_NAME, file_error};
-use rabbitden_core::{Result, stage_emulator_binary};
+use crate::{Error, Result, emulators::stage_emulator_binary};
 use serde::Serialize;
 use std::{env, io, path::Path};
 use tokio::process::Command;
@@ -11,6 +11,23 @@ const EXECUTABLE_NAME: &str = "retroarch.exe";
 pub(super) struct StagedInstallation {
     executable_sha256: String,
     core_sha256: String,
+}
+
+impl StagedInstallation {
+    pub(super) fn require_temporary_play_profile(&self) -> Result<()> {
+        // Official Windows x64 RetroArch 1.22.2 and the FCEUmm build used
+        // for the protected windowed session. The probe accepts other builds.
+        if self.executable_sha256
+            != "81c11b6f24932bf7918f05eee8928035bff3887335fd2a081507c75e9d94d06a"
+            || self.core_sha256
+                != "88daadbb6f277144b97f363d489c4a91337c674d1393e5ab0955591cc21f3750"
+        {
+            return Err(Error::InvalidEmulatorInstallation(
+                "Temporary play requires the verified Windows x64 RetroArch 1.22.2 and FCEUmm builds",
+            ));
+        }
+        Ok(())
+    }
 }
 
 pub(super) async fn prepare_command(
@@ -47,7 +64,7 @@ pub(super) async fn prepare_command(
     let original = original.to_owned();
     let core = Path::new(core).to_owned();
     let staged = tokio::task::spawn_blocking(move || {
-        Ok::<_, rabbitden_core::Error>(StagedInstallation {
+        Ok::<_, Error>(StagedInstallation {
             executable_sha256: stage_emulator_binary(&original, &staged_executable)?,
             core_sha256: stage_emulator_binary(&core, &staged_core)?,
         })
