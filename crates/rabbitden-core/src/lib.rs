@@ -116,6 +116,10 @@ pub fn capabilities() -> Capabilities {
         )),
         retroarch_setup: cfg!(all(windows, target_arch = "x86_64")),
         emulator_launch: cfg!(all(windows, target_arch = "x86_64")),
+        ppsspp_homebrew_play: cfg!(all(
+            any(windows, target_os = "linux"),
+            target_arch = "x86_64"
+        )),
         patching: false,
         creator_studio: false,
         offline_proxy: false,

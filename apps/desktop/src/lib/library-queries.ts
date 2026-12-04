@@ -234,6 +234,7 @@ export type RetroArchSetupClient = NonNullable<ApplicationClient['retroArchSetup
 export type RetroArchPlayTarget = NonNullable<
   Awaited<ReturnType<RetroArchSetupClient['readRecentPlay']>>
 >;
+export type PpssppPlayClient = NonNullable<ApplicationClient['ppssppPlay']>;
 export type NesPatchPreparationClient = NonNullable<ApplicationClient['nesPatchPreparation']>;
 
 export const retroArchPlayKey = (clientId: string) => ['retroarch-play', clientId] as const;
@@ -483,6 +484,7 @@ export function useLibraryData(client: ApplicationClient) {
     reloadRead: () => refreshScanEvidence(queryClient, client),
     canScan: client.environment !== 'preview' && capabilities.data?.localInventory === true,
     androidLibrary: capabilities.data?.androidLibrary === true,
+    ppssppHomebrewPlay: capabilities.data?.ppssppHomebrewPlay === true,
     raWebApiCredentials: capabilities.data?.raWebApiCredentials === true,
     loading: library.isPending,
     refreshing: inventoryFetching || capabilities.isFetching || jobs.isFetching,

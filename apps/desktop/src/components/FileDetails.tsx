@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { useApplication } from '../lib/application-context';
 import { formatBytes, formatDate } from '../lib/format';
 import { CopyText } from './CopyText';
+import { PpssppPlay } from './PpssppPlay';
 import { RetroAchievementsCheck } from './RetroAchievementsCheck';
 
 export function FileDetails({
@@ -18,7 +19,8 @@ export function FileDetails({
   sample: boolean;
   onClose: () => void;
 }) {
-  const { client } = useApplication();
+  const { client, data } = useApplication();
+  const ppsspp = data.ppssppHomebrewPlay ? client.ppssppPlay : null;
   const panel = useRef<HTMLElement>(null);
   useEffect(() => {
     if (window.matchMedia('(max-width: 990px)').matches) {
@@ -44,6 +46,15 @@ export function FileDetails({
         {entry.availability === 'missing' ? 'Missing from folder' : 'Present at last scan'}
       </p>
       {sample && <p className="sample-note">Synthetic sample · no file on your device</p>}
+      {ppsspp && entry.availability === 'present' && entry.extension?.toLowerCase() === 'pbp' && (
+        <PpssppPlay
+          key={`${entry.id}:${entry.sha256}`}
+          clientId={client.id}
+          service={ppsspp}
+          copyId={entry.id}
+          sourceSha256={entry.sha256}
+        />
+      )}
       <section className="detail-section compatibility-detail">
         <div className="section-title">
           <h4>RetroAchievements</h4>

@@ -81,6 +81,7 @@ pub(super) async fn play(
     let result = play_ppsspp_homebrew(
         library,
         copy_id,
+        None,
         release,
         channel.ok_or(Error::InvalidEmulatorInstallation(
             "Choose the Stable or Preview workspace for temporary Windows PPSSPP play",

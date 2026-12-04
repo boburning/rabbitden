@@ -33,6 +33,7 @@ const fixtureCapabilities: Capabilities = {
   raWebApiCredentials: false,
   retroarchSetup: false,
   emulatorLaunch: false,
+  ppssppHomebrewPlay: false,
   patching: false,
   creatorStudio: false,
   offlineProxy: false,

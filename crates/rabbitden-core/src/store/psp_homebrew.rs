@@ -17,13 +17,14 @@ pub struct PspHomebrewInspection {
 impl Library {
     /// Verify a local PBP against its latest scan and inspect its executable header.
     pub async fn inspect_psp_homebrew(&self, copy_id: &str) -> Result<PspHomebrewInspection> {
-        let (inspection, _) = self.read_psp_homebrew(copy_id).await?;
+        let (inspection, _) = self.read_psp_homebrew(copy_id, None).await?;
         Ok(inspection)
     }
 
     pub(crate) async fn read_psp_homebrew(
         &self,
         copy_id: &str,
+        expected_sha256: Option<&str>,
     ) -> Result<(PspHomebrewInspection, Vec<u8>)> {
         let mut read = self.pool.acquire().await?;
         let source = probe_source(&mut read, copy_id)
@@ -33,6 +34,9 @@ impl Library {
                 "Choose a present PSP homebrew copy",
             ))?;
         drop(read);
+        if expected_sha256.is_some_and(|expected| expected != source.sha256) {
+            return Err(Error::LibraryChanged);
+        }
         let size = u64::try_from(source.size_bytes)
             .map_err(|_| Error::InvalidStoredValue("Negative homebrew size".into()))?;
         if size > MAX_PBP_BYTES as u64
@@ -98,9 +102,10 @@ fn validate_pbp(bytes: &[u8]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::validate_pbp;
+    use crate::{Error, Library};
+    use std::fs;
 
-    #[test]
-    fn requires_a_complete_psp_elf_header_and_an_empty_data_archive() {
+    fn homebrew_pbp() -> [u8; 92] {
         let mut bytes = [0_u8; 92];
         bytes[..4].copy_from_slice(b"\0PBP");
         for offset in bytes[8..36].as_chunks_mut::<4>().0 {
@@ -110,6 +115,12 @@ mod tests {
         bytes[40..47].copy_from_slice(b"\x7fELF\x01\x01\x01");
         bytes[58..64].copy_from_slice(b"\x08\0\x01\0\0\0");
         bytes[80..82].copy_from_slice(&52_u16.to_le_bytes());
+        bytes
+    }
+
+    #[test]
+    fn requires_a_complete_psp_elf_header_and_an_empty_data_archive() {
+        let mut bytes = homebrew_pbp();
         assert!(validate_pbp(&bytes).is_ok());
 
         let mut with_psar = bytes.to_vec();
@@ -120,5 +131,38 @@ mod tests {
         assert!(validate_pbp(&short_header).is_err());
         bytes[40..44].copy_from_slice(b"~PSP");
         assert!(validate_pbp(&bytes).is_err());
+    }
+
+    #[tokio::test]
+    async fn a_rescan_does_not_make_a_stale_homebrew_selection_current() {
+        let temp = tempfile::tempdir().unwrap();
+        let games = temp.path().join("games");
+        fs::create_dir(&games).unwrap();
+        let mut cartridge = homebrew_pbp().to_vec();
+        let game = games.join("homebrew.pbp");
+        fs::write(&game, &cartridge).unwrap();
+        let library = Library::open(temp.path().join("workspace/library.sqlite3"))
+            .await
+            .unwrap();
+        library.scan(&games).await.unwrap();
+        let selected = library.snapshot().await.unwrap().entries.remove(0);
+        library
+            .read_psp_homebrew(&selected.id, Some(&selected.sha256))
+            .await
+            .unwrap();
+
+        cartridge.extend_from_slice(&[0, 1]);
+        cartridge[36..40].copy_from_slice(&94_u32.to_le_bytes());
+        fs::write(&game, &cartridge).unwrap();
+        library.scan(&games).await.unwrap();
+        let current = library.inspect_psp_homebrew(&selected.id).await.unwrap();
+        assert_ne!(current.sha256, selected.sha256);
+        assert!(matches!(
+            library
+                .read_psp_homebrew(&selected.id, Some(&selected.sha256))
+                .await,
+            Err(Error::LibraryChanged)
+        ));
+        assert_eq!(fs::read(game).unwrap(), cartridge);
     }
 }

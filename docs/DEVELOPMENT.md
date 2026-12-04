@@ -422,6 +422,12 @@ RADen checks both inputs again and stages the release and a separate game copy. 
 
 Close the PPSSPP window or press Escape to return. Ctrl+C interrupts play. Use `--json` to read the build and copy fingerprints, the exit code, and whether the emulator log reports booting the exact staged game. The command exits with a failure status if it cannot confirm that boot and a normal return. Recovery keeps the session lease if Windows reports a profile whose ownership RADen cannot confirm.
 
+#### Play PSP homebrew from Windows Library
+
+On Windows x64, scan a trusted PSP homebrew PBP of 16 MiB or less. In its file details, select **Play PSP homebrew** and choose the official PPSSPP 1.20.4 Windows x64 portable ZIP. Close PPSSPP to return. [Official release](https://github.com/hrydgard/ppsspp/releases/tag/v1.20.4)
+
+The desktop sends the selected copy ID and its saved fingerprint to the same launch code as RADen. If the copy changes, scan its folder and select the copy again. A `.pbp` filename alone does not qualify a file. Rust checks the file and release before staging them. The app reports when it confirms that PPSSPP started the exact game and returned normally. The session uses a private temporary memory stick and keeps RetroAchievements tracking off.
+
 #### Play PSP homebrew in a temporary Linux session
 
 On Linux x64, open a local X11 session with a local PulseAudio socket. Use `/usr/bin/bwrap` with unprivileged user namespaces. The test environment used Bubblewrap 0.11.1. Run `raden play-ppsspp <copy-id> --appimage <path-to-appimage>` with the official PPSSPP 1.20.4 Linux x64 AppImage and a scanned, trusted PSP homebrew PBP of 16 MiB or less. [PPSSPP 1.20.4 release](https://github.com/hrydgard/ppsspp/releases/tag/v1.20.4) · [Bubblewrap 0.11.1](https://github.com/containers/bubblewrap/releases/tag/v0.11.1)
