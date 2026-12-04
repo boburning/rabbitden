@@ -71,6 +71,8 @@ pub use ra_supported_files::{
     RaPatchReference, RaSupportedFile, RaSupportedFileImport, RaSupportedFileSource,
     RaSupportedFiles,
 };
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub(crate) use save_snapshots::MAX_SAVE_BYTES;
 pub use save_snapshots::{
     RetroArchSaveContext, SaveComparison, SaveRestore, SaveSnapshot, SaveSnapshotPage,
 };

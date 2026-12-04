@@ -71,6 +71,13 @@ export function RetroArchPlay({
   const play = ownPending ? undefined : outcome.data;
   const receipt = play?.result?.state === 'process_exited' ? play.result.receipt : null;
   const capture = receipt?.saveCapture;
+  const recoveryPaths = recovery.isError
+    ? []
+    : (recovery.data?.files.map((file) => file.path) ?? []);
+  const reportedPath = capture?.state === 'failed' ? capture.retainedFile : null;
+  const absentPath = reportedPath && !recoveryPaths.includes(reportedPath) ? reportedPath : null;
+  const completeRecoveryRead =
+    recovery.data && !recovery.isError && !recovery.isFetching && !recovery.data.truncated;
   const setupRequired = saved.data === null;
   const feedback = ownPending
     ? 'Waiting for RetroArch. Close its window when you finish playing.'
@@ -146,9 +153,12 @@ export function RetroArchPlay({
         </details>
       )}
       <RetroArchRecoveryFiles
-        paths={recovery.data?.files.map((file) => file.path) ?? []}
-        recentPath={capture?.state === 'failed' ? capture.retainedFile : null}
+        paths={recoveryPaths}
+        reportedPath={completeRecoveryRead ? null : absentPath}
+        reportedFileUnavailable={Boolean(completeRecoveryRead && absentPath)}
         truncated={recovery.data?.truncated ?? false}
+        changed={recovery.data?.changed ?? 0}
+        unreadable={recovery.data?.unreadable ?? 0}
         failed={recovery.isError}
       />
     </section>

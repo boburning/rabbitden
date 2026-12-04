@@ -16,6 +16,8 @@ pub struct RetroArchRecoveryFile {
 pub struct RetroArchRecoveryFiles {
     pub files: Vec<RetroArchRecoveryFile>,
     pub truncated: bool,
+    pub changed: u32,
+    pub unreadable: u32,
 }
 
 /// Read retained recovery files for one exact library copy and source fingerprint.
@@ -45,80 +47,132 @@ mod windows {
     use crate::{
         Error,
         backup::file_error,
-        fingerprint::{LocalFingerprint, fingerprint_copy, fingerprint_reader},
-        paths::open_no_follow,
+        channel::WindowsChannelDirectory,
+        fingerprint::{FingerprintError, LocalFingerprint, fingerprint_copy, fingerprint_reader},
+        paths::{hold_existing_directory, open_no_follow},
+        store::MAX_SAVE_BYTES,
     };
+    use rabbitden_windows_process::{create_stage_directory, hold_stage_guard};
     use sha2::{Digest, Sha256};
-    use std::{fs, io, time::SystemTime};
+    use std::{
+        ffi::OsStr,
+        fs::{self, File},
+        io::{self, Read},
+        path::PathBuf,
+        time::SystemTime,
+    };
 
-    const SCAN_LIMIT: usize = 512;
+    const SCAN_LIMIT: usize = 64;
     const RESULT_LIMIT: usize = 16;
+    const READ_BUDGET: u64 = 4 * MAX_SAVE_BYTES;
     const NONCE_LENGTH: usize = 8;
+    const FILE_PREFIX: &str = "retroarch-save-";
+
+    struct RecoveryFolder {
+        path: PathBuf,
+        _guard: (File, File),
+    }
+
+    struct RecoveryCandidate {
+        path: PathBuf,
+        checksum: String,
+        modified: Option<SystemTime>,
+    }
+
+    enum RecoveryCheck {
+        Verified(RetroArchRecoveryFile),
+        Changed,
+        Unreadable,
+    }
 
     pub(super) fn read(
         channel: Channel,
         copy_id: &str,
         source_sha256: &str,
     ) -> Result<RetroArchRecoveryFiles> {
+        let mut found = RetroArchRecoveryFiles::default();
         let Some(cache) = channel.open_local_cache()? else {
-            return Ok(RetroArchRecoveryFiles::default());
+            return Ok(found);
         };
-        let prefix = recovery_prefix(copy_id, source_sha256);
+        let Some(folder) = recovery_folder(&cache, copy_id, source_sha256, false)? else {
+            return Ok(found);
+        };
         let mut entries =
-            fs::read_dir(&cache.path).map_err(|error| file_error(&cache.path, error))?;
-        let mut files: Vec<(Option<SystemTime>, RetroArchRecoveryFile)> = Vec::new();
+            fs::read_dir(&folder.path).map_err(|error| file_error(&folder.path, error))?;
+        let mut candidates = Vec::new();
         for entry in entries.by_ref().take(SCAN_LIMIT) {
-            let entry = entry.map_err(|error| file_error(&cache.path, error))?;
+            let entry = entry.map_err(|error| file_error(&folder.path, error))?;
             let name = entry.file_name();
-            let Some(checksum) = name
-                .to_str()
-                .and_then(|name| recovery_checksum(name, &prefix))
-            else {
+            let Some(checksum) = name.to_str().and_then(recovery_checksum) else {
                 continue;
             };
             let path = entry.path();
-            if !entry
-                .file_type()
-                .map_err(|error| file_error(&path, error))?
-                .is_file()
-            {
-                continue;
-            }
-            let file = match open_no_follow(&path) {
-                Ok(file) => file,
-                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
-                Err(error) => return Err(file_error(&path, error)),
-            };
-            let metadata = file.metadata().map_err(|error| file_error(&path, error))?;
-            if !metadata.is_file() || metadata.len() == 0 {
-                continue;
-            }
-            let Ok(size_bytes) = u32::try_from(metadata.len()) else {
-                continue;
-            };
-            let Some(path) = path.to_str() else { continue };
-            files.push((
-                metadata.modified().ok(),
-                RetroArchRecoveryFile {
-                    path: path.into(),
-                    saved_sha256: checksum.into(),
-                    size_bytes,
-                },
-            ));
+            candidates.push(RecoveryCandidate {
+                modified: fs::symlink_metadata(&path)
+                    .and_then(|metadata| metadata.modified())
+                    .ok(),
+                path,
+                checksum: checksum.into(),
+            });
         }
-        let truncated = entries.next().is_some() || files.len() > RESULT_LIMIT;
-        files.sort_unstable_by(|(first_at, first), (second_at, second)| {
-            second_at
-                .cmp(first_at)
+        found.truncated = entries.next().is_some() || candidates.len() > RESULT_LIMIT;
+        candidates.sort_unstable_by(|first, second| {
+            second
+                .modified
+                .cmp(&first.modified)
                 .then_with(|| first.path.cmp(&second.path))
         });
-        Ok(RetroArchRecoveryFiles {
-            files: files
-                .into_iter()
-                .take(RESULT_LIMIT)
-                .map(|(_, file)| file)
-                .collect(),
-            truncated,
+        let mut remaining = READ_BUDGET;
+        for candidate in candidates.into_iter().take(RESULT_LIMIT) {
+            // Reserve the largest allowed next read before opening another candidate.
+            if remaining < MAX_SAVE_BYTES + 1 {
+                found.truncated = true;
+                break;
+            }
+            match verify_candidate(candidate, &mut remaining) {
+                RecoveryCheck::Verified(file) => found.files.push(file),
+                RecoveryCheck::Changed => found.changed += 1,
+                RecoveryCheck::Unreadable => found.unreadable += 1,
+            }
+        }
+        Ok(found)
+    }
+
+    fn verify_candidate(candidate: RecoveryCandidate, remaining: &mut u64) -> RecoveryCheck {
+        let open = || open_no_follow(&candidate.path).and_then(same_file::Handle::from_file);
+        let Ok(file) = open() else {
+            return RecoveryCheck::Unreadable;
+        };
+        let Ok(metadata) = file.as_file().metadata() else {
+            return RecoveryCheck::Unreadable;
+        };
+        let size_bytes = metadata.len();
+        if !metadata.is_file() || size_bytes == 0 || size_bytes > MAX_SAVE_BYTES {
+            return RecoveryCheck::Changed;
+        }
+        *remaining -= size_bytes + 1;
+        let verified = fingerprint_reader(
+            file.as_file().take(size_bytes + 1),
+            Some(size_bytes),
+            || Ok(()),
+        );
+        match verified {
+            Ok(fingerprint) if fingerprint.sha256 == candidate.checksum => {}
+            Ok(_) | Err(FingerprintError::LengthChanged { .. }) => return RecoveryCheck::Changed,
+            Err(_) => return RecoveryCheck::Unreadable,
+        }
+        match open() {
+            Ok(current) if current == file => {}
+            Ok(_) => return RecoveryCheck::Changed,
+            Err(_) => return RecoveryCheck::Unreadable,
+        }
+        let Some(path) = candidate.path.to_str() else {
+            return RecoveryCheck::Unreadable;
+        };
+        RecoveryCheck::Verified(RetroArchRecoveryFile {
+            path: path.into(),
+            saved_sha256: candidate.checksum,
+            size_bytes: size_bytes as u32,
         })
     }
 
@@ -131,21 +185,22 @@ mod windows {
     ) -> Result<String> {
         tokio::task::spawn_blocking(move || {
             let cache = channel.hold_local_cache()?;
+            let folder = recovery_folder(&cache, &copy_id, &source_sha256, true)?
+                .ok_or(Error::DataDirectoryUnavailable)?;
             let mut output = tempfile::Builder::new()
-                .prefix(".retroarch-save-")
+                .prefix(".recovery-")
                 .rand_bytes(NONCE_LENGTH)
-                .tempfile_in(&cache.path)
-                .map_err(|error| file_error(&cache.path, error))?;
+                .tempfile_in(&folder.path)
+                .map_err(|error| file_error(&folder.path, error))?;
             let pending = output.path().to_owned();
             let nonce = pending
                 .file_name()
                 .and_then(|name| name.to_str())
-                .and_then(|name| name.strip_prefix(".retroarch-save-"))
+                .and_then(|name| name.strip_prefix(".recovery-"))
                 .ok_or_else(|| Error::UnsupportedPath(pending.clone()))?;
-            let prefix = recovery_prefix(&copy_id, &source_sha256);
-            let destination = cache
+            let destination = folder
                 .path
-                .join(format!("{prefix}{}-{nonce}.srm", fingerprint.sha256));
+                .join(format!("{FILE_PREFIX}{}-{nonce}.srm", fingerprint.sha256));
             let name = destination
                 .to_str()
                 .ok_or_else(|| Error::UnsupportedPath(destination.clone()))?
@@ -182,17 +237,49 @@ mod windows {
         .await?
     }
 
-    fn recovery_prefix(copy_id: &str, source_sha256: &str) -> String {
+    fn recovery_folder(
+        cache: &WindowsChannelDirectory,
+        copy_id: &str,
+        source_sha256: &str,
+        create: bool,
+    ) -> Result<Option<RecoveryFolder>> {
+        let name = recovery_scope(copy_id, source_sha256);
+        let path = cache.path.join(&name);
+        if create {
+            match create_stage_directory(cache.directory(), OsStr::new(&name)) {
+                Ok(guard) => {
+                    return Ok(Some(RecoveryFolder {
+                        path,
+                        _guard: guard,
+                    }));
+                }
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(file_error(&path, error)),
+            }
+        }
+        let directory = match hold_existing_directory(&path) {
+            Ok(directory) => directory,
+            Err(error) if !create && error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(file_error(&path, error)),
+        };
+        let guard = hold_stage_guard(&directory).map_err(|error| file_error(&path, error))?;
+        Ok(Some(RecoveryFolder {
+            path,
+            _guard: (directory, guard),
+        }))
+    }
+
+    fn recovery_scope(copy_id: &str, source_sha256: &str) -> String {
         let mut digest = Sha256::new();
         digest.update(copy_id.as_bytes());
         digest.update([0]);
         digest.update(source_sha256.as_bytes());
-        format!("retroarch-save-{}-", hex::encode(digest.finalize()))
+        format!("retroarch-recovery-{}", hex::encode(digest.finalize()))
     }
 
-    fn recovery_checksum<'a>(name: &'a str, prefix: &str) -> Option<&'a str> {
+    fn recovery_checksum(name: &str) -> Option<&str> {
         let (checksum, nonce) = name
-            .strip_prefix(prefix)?
+            .strip_prefix(FILE_PREFIX)?
             .strip_suffix(".srm")?
             .split_once('-')?;
         (checksum.len() == 64

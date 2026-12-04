@@ -460,6 +460,8 @@ export type RetroArchRecoveryFile = {
 export type RetroArchRecoveryFiles = {
 	files: RetroArchRecoveryFile[],
 	truncated: boolean,
+	changed: number,
+	unreadable: number,
 };
 
 export type RetroArchSaveCapture = RetroArchSaveCapture_Serialize | RetroArchSaveCapture_Deserialize;

@@ -19,6 +19,13 @@ pub(crate) struct WindowsChannelDirectory {
     _namespace: fs::File,
 }
 
+#[cfg(all(windows, target_arch = "x86_64"))]
+impl WindowsChannelDirectory {
+    pub(crate) fn directory(&self) -> &fs::File {
+        &self._directory
+    }
+}
+
 pub(crate) fn is_default_workspace_directory(selected: &same_file::Handle) -> Result<bool> {
     for paths in [Channel::Stable, Channel::Preview]
         .into_iter()

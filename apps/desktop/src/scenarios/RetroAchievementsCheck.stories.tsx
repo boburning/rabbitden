@@ -1,5 +1,6 @@
 import type { RaIdentity } from '@rabbitden/contracts';
 import type { Meta, StoryObj } from '@storybook/react-vite';
+import { focusManager } from '@tanstack/react-query';
 import { expect, fn } from 'storybook/test';
 
 import type { ApplicationClient } from '../lib/application-client';
@@ -262,6 +263,8 @@ const readRecovery = fn<NonNullable<ApplicationClient['retroArchSetup']>['readRe
   async () => ({
     files: [{ path: recoveryPath, savedSha256: 'b'.repeat(64), sizeBytes: 8192 }],
     truncated: false,
+    changed: 0,
+    unreadable: 0,
   }),
 );
 
@@ -301,9 +304,24 @@ export const TemporaryPlayRechecksListing: Story = {
   play: async ({ canvas, userEvent }) => {
     const file = await canvas.findByRole('button', { name: 'View details for Orbit Runner.nes' });
     await userEvent.click(file);
-    await userEvent.click(await canvas.findByText('Save recovery files'));
+    const recoverySummary = await canvas.findByText('Save recovery files');
+    await userEvent.click(recoverySummary);
     await expect(canvas.getByText(recoveryPath)).toBeVisible();
     await expect(readRecovery).toHaveBeenCalledWith(copyId, observation.fileSha256);
+    const copyRecoveryPath = canvas.getByRole('button', { name: 'Copy recovery file path' });
+    copyRecoveryPath.focus();
+    readRecovery.mockResolvedValueOnce({ files: [], truncated: false, changed: 1, unreadable: 0 });
+    try {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      await expect(
+        await canvas.findByText('Some files failed their saved fingerprint check.'),
+      ).toBeVisible();
+      await expect(copyRecoveryPath).not.toBeInTheDocument();
+      await expect(recoverySummary).toHaveFocus();
+    } finally {
+      focusManager.setFocused(undefined);
+    }
     const play = await canvas.findByRole('button', { name: 'Play temporarily' });
     await expect(play).not.toHaveAttribute('aria-disabled', 'true');
     let finish: (() => void) | undefined;

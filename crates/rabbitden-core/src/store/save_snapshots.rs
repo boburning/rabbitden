@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::types::Json;
 use std::{fs, io::Seek, path::Path};
 
-const MAX_SAVE_BYTES: u64 = 8 * 1024 * 1024;
+pub(crate) const MAX_SAVE_BYTES: u64 = 8 * 1024 * 1024;
 
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
