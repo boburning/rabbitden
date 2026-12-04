@@ -105,9 +105,10 @@ fn apple2_dos_wrappers_preserve_disk_order_and_reject_multiple_disk_formats() {
         disk[start + 1..start + 3].copy_from_slice(&[17, sector - 1]);
     }
     *disk.last_mut().unwrap() = 0xa5;
+    let readme = gzip(b"fixture notes");
     let entries = [
         ("nested/game.DO", disk.as_slice()),
-        ("readme.txt", b"fixture"),
+        ("readme.txt.gz", readme.as_slice()),
     ];
     for wrapped in [
         disk.clone(),
@@ -127,13 +128,25 @@ fn apple2_dos_wrappers_preserve_disk_order_and_reject_multiple_disk_formats() {
         assert_eq!(CartridgeSystem::Apple2.prepared_extension(&decoded), "dsk");
     }
 
-    let mixed = [entries[0], ("game.WOZ", b"second candidate")];
-    for wrapped in [zip(&mixed), seven_zip(&mixed, EncoderMethod::LZMA2, false)] {
-        assert_eq!(
-            image(CartridgeSystem::Apple2, &wrapped),
-            Err(ArchiveReadError::AmbiguousMembers)
-        );
+    let compressed_disk = gzip(&disk);
+    for other in [
+        ("other.NB2", b"nibble disk".as_slice()),
+        ("other.SDK", b"ShrinkIt disk".as_slice()),
+        ("other.DSK.GZ", compressed_disk.as_slice()),
+    ] {
+        let mixed = [entries[0], other];
+        for wrapped in [zip(&mixed), seven_zip(&mixed, EncoderMethod::LZMA2, false)] {
+            assert_eq!(
+                image(CartridgeSystem::Apple2, &wrapped),
+                Err(ArchiveReadError::AmbiguousMembers)
+            );
+        }
     }
+    let nested = zip(&[("game.dsk.gz", &compressed_disk)]);
+    assert_eq!(
+        image(CartridgeSystem::Apple2, &nested),
+        Err(ArchiveReadError::NestedArchive)
+    );
 
     disk.swap(catalog_start + 2 * 256 + 2, catalog_start + 3 * 256 + 2);
     assert_eq!(

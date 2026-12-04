@@ -242,7 +242,11 @@ impl CartridgeSystem {
     fn extensions(self) -> &'static [&'static str] {
         match self {
             Self::AmstradCpc => &["dsk"],
-            Self::Apple2 => &["dsk", "do", "po", "nib", "woz", "2mg", "2img", "hdv"],
+            Self::Apple2 => &[
+                "dsk", "do", "po", "nib", "nb2", "iie", "woz", "2mg", "2img", "hdv", "d13", "ddd",
+                "sdk", "shk", "bxy", "sea", "bse", "app", "co", "img", "raw", "dart", "dc", "dc42",
+                "dc6", "image",
+            ],
             Self::Arcadia2001 => &["bin"],
             Self::Arduboy => &["hex", "arduboy"],
             Self::Atari2600 => &["a26", "bin"],

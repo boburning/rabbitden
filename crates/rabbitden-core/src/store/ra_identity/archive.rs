@@ -220,6 +220,7 @@ pub(super) fn member_with_limits<'a>(
         extensions,
         max_bytes: max_bytes.min(usize::try_from(limits.decoded_bytes).unwrap_or(usize::MAX)),
         arduboy: false,
+        wrapped_disk_names: false,
     };
     member_with_selection(bytes, selection, limits)
 }
@@ -661,6 +662,7 @@ struct MemberSelection<'a> {
     extensions: &'a [&'a str],
     max_bytes: usize,
     arduboy: bool,
+    wrapped_disk_names: bool,
 }
 
 impl MemberSelection<'_> {
@@ -669,6 +671,7 @@ impl MemberSelection<'_> {
             extensions: cartridge.extensions(),
             max_bytes: usize::try_from(limits.decoded_bytes).unwrap_or(usize::MAX),
             arduboy: matches!(cartridge, CartridgeSystem::Arduboy),
+            wrapped_disk_names: matches!(cartridge, CartridgeSystem::Apple2),
         }
     }
 
@@ -692,8 +695,20 @@ impl MemberSelection<'_> {
     }
 
     fn accepts(self, name: &str) -> bool {
-        Path::new(name)
-            .extension()
+        let path = Path::new(name);
+        let path = match path.extension().and_then(|extension| extension.to_str()) {
+            Some(extension)
+                if self.wrapped_disk_names
+                    && ["zip", "7z", "gz", "gzip"]
+                        .iter()
+                        .any(|wrapper| extension.eq_ignore_ascii_case(wrapper)) =>
+            {
+                // A named disk counts toward ambiguity even inside a nested wrapper.
+                path.file_stem().map_or(path, Path::new)
+            }
+            _ => path,
+        };
+        path.extension()
             .and_then(|ext| ext.to_str())
             .is_some_and(|ext| {
                 self.extensions
