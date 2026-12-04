@@ -16,6 +16,18 @@ pub struct LastRetroArchPlay {
     pub started_at: String,
 }
 
+/// The most recent verified play with a current, present library copy.
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RetroArchPlayTarget {
+    pub copy_id: String,
+    pub source_sha256: String,
+    pub file_name: String,
+    pub page_game_id: u32,
+    pub ra_hash: String,
+}
+
 impl Library {
     /// Read the last verified play for the same inventory bytes. No emulator
     /// observation, save state, or network access takes place during this read.
@@ -41,6 +53,35 @@ impl Library {
                 })?,
                 ra_hash: play.ra_hash,
                 started_at: play.started_at,
+            })
+        })
+        .transpose()
+    }
+
+    pub async fn recent_retroarch_play(&self) -> Result<Option<RetroArchPlayTarget>> {
+        // SQLite keeps the indexed play order on the left of CROSS JOIN, so a
+        // Home read can stop at the first current copy without sorting inventory.
+        let row = sqlx::query!(
+            "SELECT play.copy_id, play.source_sha256, entry.file_name,
+                    play.page_game_id, play.ra_hash
+             FROM last_retroarch_play AS play
+             CROSS JOIN library_entries AS entry
+               ON entry.id = play.copy_id AND entry.sha256 = play.source_sha256
+             WHERE entry.availability = 'present'
+             ORDER BY play.launch_order DESC, play.copy_id
+             LIMIT 1",
+        )
+        .fetch_optional(&self.pool)
+        .await?;
+        row.map(|play| {
+            Ok(RetroArchPlayTarget {
+                copy_id: play.copy_id,
+                source_sha256: play.source_sha256,
+                file_name: play.file_name,
+                page_game_id: u32::try_from(play.page_game_id).map_err(|_| {
+                    Error::InvalidStoredValue("Invalid RetroArch listing ID".into())
+                })?,
+                ra_hash: play.ra_hash,
             })
         })
         .transpose()
@@ -159,6 +200,56 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[tokio::test]
+    async fn recent_play_skips_changed_and_missing_copies() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("games");
+        let first = root.join("first.nes");
+        let second = root.join("second.nes");
+        fs::create_dir(&root).unwrap();
+        fs::write(&first, b"first synthetic cartridge").unwrap();
+        fs::write(&second, b"second synthetic cartridge").unwrap();
+
+        let library = Library::open(&directory.path().join("library.sqlite3"))
+            .await
+            .unwrap();
+        library.scan(&root).await.unwrap();
+        assert!(library.recent_retroarch_play().await.unwrap().is_none());
+
+        let entries = library.snapshot().await.unwrap().entries;
+        let earlier = entries
+            .iter()
+            .find(|row| row.file_name == "first.nes")
+            .unwrap();
+        let later = entries
+            .iter()
+            .find(|row| row.file_name == "second.nes")
+            .unwrap();
+        let time = "2026-01-01T00:00:00Z".parse().unwrap();
+        let hash = "a".repeat(32);
+        for (copy, page) in [(earlier, 90), (later, 91)] {
+            let order = library.reserve_retroarch_play_order().await.unwrap();
+            library
+                .record_last_retroarch_play(&copy.id, &copy.sha256, page, &hash, time, order)
+                .await
+                .unwrap();
+        }
+        let recent = library.recent_retroarch_play().await.unwrap().unwrap();
+        assert_eq!(recent.copy_id, later.id);
+        assert_eq!(recent.source_sha256, later.sha256);
+        assert_eq!(recent.file_name, "second.nes");
+        assert_eq!(recent.page_game_id, 91);
+
+        fs::write(&second, b"a newer cartridge revision").unwrap();
+        library.scan(&root).await.unwrap();
+        let recent = library.recent_retroarch_play().await.unwrap().unwrap();
+        assert_eq!(recent.copy_id, earlier.id);
+
+        fs::remove_file(&first).unwrap();
+        library.scan(&root).await.unwrap();
+        assert!(library.recent_retroarch_play().await.unwrap().is_none());
     }
 
     #[tokio::test]

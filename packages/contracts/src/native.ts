@@ -46,6 +46,7 @@ export const commands = {
 	reviewPortableCopies: (path: string, root: string, after: string | null, fingerprint: string, options?: InvokeOptions) => typedError<PortableCopyPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("review_portable_copies", { path, root, after, fingerprint }, options)),
 	bindPortableFolder: (path: string, root: string, directory: string, fingerprint: string, options?: InvokeOptions) => typedError<PortableBinding, CommandError_Serialize>(__TAURI_INVOKE("bind_portable_folder", { path, root, directory, fingerprint }, options)),
 	checkRetroarchSetup: (executable: string, core: string, options?: InvokeOptions) => typedError<RetroArchSetup, CommandError_Serialize>(__TAURI_INVOKE("check_retroarch_setup", { executable, core }, options)),
+	getRecentRetroarchPlay: (options?: InvokeOptions) => typedError<RetroArchPlayTarget | null, CommandError_Serialize>(__TAURI_INVOKE("get_recent_retroarch_play", undefined, options)),
 	getRetroarchFiles: (options?: InvokeOptions) => typedError<RetroArchFiles | null, CommandError_Serialize>(__TAURI_INVOKE("get_retroarch_files", undefined, options)),
 	saveRetroarchFiles: (files: RetroArchFiles, options?: InvokeOptions) => typedError<RetroArchSetup, CommandError_Serialize>(__TAURI_INVOKE("save_retroarch_files", { files }, options)),
 	getRetroarchRecoveryFiles: (copyId: string, sourceSha256: string, options?: InvokeOptions) => typedError<RetroArchRecoveryFiles, CommandError_Serialize>(__TAURI_INVOKE("get_retroarch_recovery_files", { copyId, sourceSha256 }, options)),
@@ -585,6 +586,15 @@ export type RetroArchPlayResult = RetroArchPlayResult_Serialize | RetroArchPlayR
 export type RetroArchPlayResult_Deserialize = { state: "unsupported_platform" } | { state: "setup_required" } | { state: "already_running" } | { state: "copy_rejected"; reason: RaHashStatus_Deserialize } | { state: "listing_unverified" } | { state: "staging_refused" } | { state: "process_exited"; receipt: RetroArchSessionReceipt_Deserialize; completed: boolean } | { state: "interrupted" } | { state: "timed_out" };
 
 export type RetroArchPlayResult_Serialize = { state: "unsupported_platform" } | { state: "setup_required" } | { state: "already_running" } | { state: "copy_rejected"; reason: RaHashStatus_Serialize } | { state: "listing_unverified" } | { state: "staging_refused" } | { state: "process_exited"; receipt: RetroArchSessionReceipt_Serialize; completed: boolean } | { state: "interrupted" } | { state: "timed_out" };
+
+/**  The most recent verified play with a current, present library copy. */
+export type RetroArchPlayTarget = {
+	copyId: string,
+	sourceSha256: string,
+	fileName: string,
+	pageGameId: number,
+	raHash: string,
+};
 
 export type RetroArchRecoveryFile = {
 	path: string,

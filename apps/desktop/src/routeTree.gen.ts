@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root';
 import { Route as IndexRouteImport } from './routes/index';
 import { Route as EmulatorsRouteImport } from './routes/emulators';
+import { Route as HomeRouteImport } from './routes/home';
 import { Route as LibraryRouteImport } from './routes/library';
 import { Route as RecoveryRouteImport } from './routes/recovery';
 import { Route as RetroachievementsRouteImport } from './routes/retroachievements';
@@ -24,6 +25,11 @@ const IndexRoute = IndexRouteImport.update({
 const EmulatorsRoute = EmulatorsRouteImport.update({
   id: '/emulators',
   path: '/emulators',
+  getParentRoute: () => rootRouteImport,
+} as any);
+const HomeRoute = HomeRouteImport.update({
+  id: '/home',
+  path: '/home',
   getParentRoute: () => rootRouteImport,
 } as any);
 const LibraryRoute = LibraryRouteImport.update({
@@ -50,6 +56,7 @@ const RoadmapRoute = RoadmapRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute;
   '/emulators': typeof EmulatorsRoute;
+  '/home': typeof HomeRoute;
   '/library': typeof LibraryRoute;
   '/recovery': typeof RecoveryRoute;
   '/retroachievements': typeof RetroachievementsRoute;
@@ -58,6 +65,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute;
   '/emulators': typeof EmulatorsRoute;
+  '/home': typeof HomeRoute;
   '/library': typeof LibraryRoute;
   '/recovery': typeof RecoveryRoute;
   '/retroachievements': typeof RetroachievementsRoute;
@@ -67,6 +75,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport;
   '/': typeof IndexRoute;
   '/emulators': typeof EmulatorsRoute;
+  '/home': typeof HomeRoute;
   '/library': typeof LibraryRoute;
   '/recovery': typeof RecoveryRoute;
   '/retroachievements': typeof RetroachievementsRoute;
@@ -77,6 +86,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/emulators'
+    | '/home'
     | '/library'
     | '/recovery'
     | '/retroachievements'
@@ -85,6 +95,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/emulators'
+    | '/home'
     | '/library'
     | '/recovery'
     | '/retroachievements'
@@ -93,6 +104,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/emulators'
+    | '/home'
     | '/library'
     | '/recovery'
     | '/retroachievements'
@@ -102,6 +114,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute;
   EmulatorsRoute: typeof EmulatorsRoute;
+  HomeRoute: typeof HomeRoute;
   LibraryRoute: typeof LibraryRoute;
   RecoveryRoute: typeof RecoveryRoute;
   RetroachievementsRoute: typeof RetroachievementsRoute;
@@ -122,6 +135,13 @@ declare module '@tanstack/react-router' {
       path: '/emulators';
       fullPath: '/emulators';
       preLoaderRoute: typeof EmulatorsRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    '/home': {
+      id: '/home';
+      path: '/home';
+      fullPath: '/home';
+      preLoaderRoute: typeof HomeRouteImport;
       parentRoute: typeof rootRouteImport;
     };
     '/library': {
@@ -158,6 +178,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   EmulatorsRoute: EmulatorsRoute,
+  HomeRoute: HomeRoute,
   LibraryRoute: LibraryRoute,
   RecoveryRoute: RecoveryRoute,
   RetroachievementsRoute: RetroachievementsRoute,

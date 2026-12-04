@@ -136,6 +136,7 @@ export const retroArchSetup = {
   check: async (executable: string, core: string) =>
     unwrapCommand(await commands.checkRetroarchSetup(executable, core)),
   readSaved: async () => unwrapCommand(await commands.getRetroarchFiles()),
+  readRecentPlay: async () => unwrapCommand(await commands.getRecentRetroarchPlay()),
   readRecovery: async (copyId: string, sourceSha256: string) =>
     unwrapCommand(await commands.getRetroarchRecoveryFiles(copyId, sourceSha256)),
   readHistory: async (

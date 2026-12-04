@@ -15,7 +15,13 @@ import { NativeSelect } from '@/components/ui/native-select';
 
 import { ApplicationError, errorMessage } from '../lib/errors';
 import { formatDate } from '../lib/format';
-import { savedRetroArchQueryOptions, type RetroArchSetupClient } from '../lib/library-queries';
+import {
+  refreshRecentRetroArchPlay,
+  retroArchPlayKey,
+  savedRetroArchQueryOptions,
+  type RetroArchPlayTarget,
+  type RetroArchSetupClient,
+} from '../lib/library-queries';
 import { RetroArchRecoveryFiles } from './RetroArchRecoveryFiles';
 
 type PlayResult = Awaited<ReturnType<RetroArchSetupClient['play']>>;
@@ -26,16 +32,20 @@ export function RetroArchPlay({
   clientId,
   service,
   copyId,
+  fileName,
   sourceSha256,
   pageGameId,
   raHash,
+  surface = 'library',
 }: {
   clientId: string;
   service: RetroArchSetupClient;
   copyId: string;
+  fileName: string;
   sourceSha256: string;
   pageGameId?: number | undefined;
   raHash?: string | undefined;
+  surface?: 'home' | 'library';
 }) {
   const [keepLocalSave, setKeepLocalSave] = useState(false);
   const [keepCheckpoint, setKeepCheckpoint] = useState(false);
@@ -46,7 +56,7 @@ export function RetroArchPlay({
   const queryClient = useQueryClient();
   const savedOptions = savedRetroArchQueryOptions(clientId, service);
   const saved = useQuery(savedOptions);
-  const playKey = ['retroarch-play', clientId] as const;
+  const playKey = retroArchPlayKey(clientId);
   const mutationKey = [...playKey, copyId, sourceSha256] as const;
   const outcomeKey = [...mutationKey, 'outcome'] as const;
   const recoveryKey = [...mutationKey, 'recovery-files'] as const;
@@ -118,7 +128,12 @@ export function RetroArchPlay({
   });
   const launch = useMutation({
     mutationKey,
-    mutationFn: (request: { page: number; session: PlaySession; inputSnapshotId: string | null }) =>
+    mutationFn: (request: {
+      page: number;
+      session: PlaySession;
+      inputSnapshotId: string | null;
+      playTarget: RetroArchPlayTarget | null;
+    }) =>
       service.play(copyId, sourceSha256, request.page, request.session, request.inputSnapshotId),
     networkMode: 'always',
     onSuccess: async (result) => {
@@ -156,6 +171,9 @@ export function RetroArchPlay({
         const savedCheckpoint = { queryKey: checkpointKey, exact: true };
         await queryClient.cancelQueries(savedCheckpoint);
         await queryClient.invalidateQueries(savedCheckpoint);
+      }
+      if (result?.state === 'process_exited') {
+        await refreshRecentRetroArchPlay(queryClient, clientId);
       }
     },
   });
@@ -229,12 +247,14 @@ export function RetroArchPlay({
       page: pageGameId,
       session,
       inputSnapshotId: id ?? (hasSelection ? snapshotId : null),
+      playTarget:
+        raHash === undefined ? null : { copyId, fileName, sourceSha256, pageGameId, raHash },
     });
   }
 
   return (
     <section className="ra-play">
-      <h5>RetroArch play</h5>
+      {surface === 'library' && <h5>RetroArch play</h5>}
       <p>RetroAchievements tracking is turned off for this session.</p>
       <label className="ra-save-choice">
         <input
@@ -287,7 +307,9 @@ export function RetroArchPlay({
                   ? 'Play and keep a checkpoint'
                   : canReadHistory && checkpoint.isPending
                     ? 'Opening saved checkpoint…'
-                    : 'Play temporarily'}
+                    : surface === 'home'
+                      ? 'Play'
+                      : 'Play temporarily'}
       </Button>
       {canReadHistory && (
         <details

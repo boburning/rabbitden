@@ -48,7 +48,7 @@ pub use disc_playlists::{
     DiscGdiTrackExtent, DiscMemberVerification, DiscPbpReview, DiscPlaylistMember,
     DiscPlaylistReview, DiscPlaylistTrackReview, DiscReference,
 };
-pub use last_retroarch_play::LastRetroArchPlay;
+pub use last_retroarch_play::{LastRetroArchPlay, RetroArchPlayTarget};
 pub use launch_mode::{LaunchModePreference, PlayMode};
 pub use psp_homebrew::PspHomebrewInspection;
 pub use ra_account_game_progress::{

@@ -1408,6 +1408,40 @@ input[type='search']::-webkit-search-cancel-button {
 .ra-file-check .detail-facts > div {
   margin: 0;
 }
+.home-play {
+  display: grid;
+  justify-items: start;
+  gap: 16px;
+}
+.home-play h1,
+.home-play-copy h2,
+.home-play p {
+  margin: 0;
+}
+.home-play > p,
+.home-play-recovery p {
+  color: var(--muted);
+}
+.home-play-copy {
+  display: grid;
+  gap: 12px;
+  inline-size: min(100%, 44rem);
+  min-inline-size: 0;
+  padding: clamp(16px, 3vw, 26px);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+.home-play-copy h2 {
+  font-size: 20px;
+  line-height: 1.35;
+}
+.home-play-recovery {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
 .ra-achievement-sets,
 .ra-saved-progress,
 .ra-play {

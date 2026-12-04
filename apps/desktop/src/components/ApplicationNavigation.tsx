@@ -5,6 +5,7 @@ import {
   FolderPlus,
   Gamepad2,
   HardDrive,
+  House,
   KeyRound,
   Library,
   Route,
@@ -36,6 +37,16 @@ export function ApplicationNavigation({ onNavigate, closeButton, inputHint }: Pr
       </div>
       {inputHint}
       <nav className="primary-navigation" aria-label="Main">
+        <Link
+          to="/home"
+          className="nav-item"
+          activeOptions={{ exact: true }}
+          activeProps={{ className: 'active' }}
+          onClick={onNavigate}
+        >
+          <House size={20} />
+          <span>Home</span>
+        </Link>
         <Link
           to="/library"
           search={{}}

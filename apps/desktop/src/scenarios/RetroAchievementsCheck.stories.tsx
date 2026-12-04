@@ -466,6 +466,7 @@ const temporaryPlayClient = {
   },
   retroArchSetup: {
     readActiveWindow: async () => null,
+    readRecentPlay: async () => null,
     returnToWindow: async () => 'unavailable',
     exportSave: async () => null,
     readSaved: async () => ({
@@ -669,6 +670,172 @@ export const ReturnToTheOpenRetroArchWindow: Story = {
     await expect(await canvas.findByText('RetroArch play was interrupted.')).toBeVisible();
     await expect(play).toHaveAccessibleName('Play temporarily');
     await expect(play).toHaveFocus();
+  },
+};
+
+const homeTarget = {
+  copyId,
+  sourceSha256: observation.fileSha256,
+  fileName: 'Orbit Runner.nes',
+  pageGameId: compatible.listing.pageGameId,
+  raHash: observation.raHash,
+};
+const readRecentPlay = fn<NonNullable<ApplicationClient['retroArchSetup']>['readRecentPlay']>(
+  async () => homeTarget,
+);
+
+export const HomeReturnsToTheLibrarySession: Story = {
+  args: {
+    client: {
+      ...temporaryPlayClient,
+      retroArchSetup: {
+        ...temporaryPlayClient.retroArchSetup,
+        readActiveWindow,
+        returnToWindow,
+        readRecentPlay,
+      },
+    },
+  },
+  beforeEach: () => {
+    windowOpen = false;
+    temporaryPlay.mockClear();
+    returnToWindow.mockClear();
+    readRecentPlay.mockReset();
+  },
+  play: async ({ canvas, userEvent }) => {
+    const copy = await canvas.findByRole('button', { name: 'View details for Orbit Runner.nes' });
+    await userEvent.click(copy);
+    let finish: (() => void) | undefined;
+    let resolveRecent = () => {};
+    const pendingRead = new Promise<null>((resolve) => {
+      resolveRecent = () => resolve(null);
+    });
+    readRecentPlay.mockReturnValueOnce(pendingRead);
+    temporaryPlay.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          windowOpen = true;
+          finish = () =>
+            resolve({
+              state: 'process_exited',
+              completed: true,
+              receipt: {
+                session: 'temporary_play',
+                copyId,
+                sourceSha256: observation.fileSha256,
+                contentSha256: observation.fileSha256,
+                pageGameId: compatible.listing.pageGameId,
+                raHash: observation.raHash,
+                listingCaptureSha256: 'd'.repeat(64),
+                executable: 'retroarch.exe',
+                core: 'fceumm_libretro.dll',
+                exitCode: 0,
+                exitSuccess: true,
+                observation: {
+                  retroarchVersion: '1.22.2',
+                  contentLoadReported: true,
+                  differentContentLoadReported: false,
+                  coreInitializationReported: true,
+                  contentRunReported: true,
+                  logTruncated: false,
+                },
+              },
+            });
+        }),
+    );
+    await userEvent.click(await canvas.findByRole('button', { name: 'Play temporarily' }));
+    try {
+      await userEvent.click(canvas.getByRole('link', { name: 'Home' }));
+      await expect(await canvas.findByRole('heading', { name: 'Home' })).toBeVisible();
+      await expect(
+        await canvas.findByRole('heading', { name: 'Orbit Runner.nes', level: 2 }),
+      ).toBeVisible();
+      const active = await canvas.findByRole('button', { name: 'Return to session' });
+      active.focus();
+      await userEvent.keyboard('{Enter}');
+      await expect(
+        await canvas.findByText('Select RetroArch on the Windows taskbar.'),
+      ).toBeVisible();
+      await expect(returnToWindow).toHaveBeenCalledWith(
+        copyId,
+        observation.fileSha256,
+        compatible.listing.pageGameId,
+        windowSessionId,
+      );
+      await expect(temporaryPlay).toHaveBeenCalledTimes(1);
+      await expect(readRecentPlay).toHaveBeenCalledTimes(1);
+      windowOpen = false;
+      finish?.();
+      await expect(
+        await canvas.findByText('RetroArch ran the selected cartridge and closed.'),
+      ).toBeVisible();
+      await expect(readRecentPlay).toHaveBeenCalledTimes(2);
+    } finally {
+      windowOpen = false;
+      finish?.();
+      resolveRecent();
+    }
+  },
+};
+
+export const HomeStartsARecentCopyWithoutACheckpoint: Story = {
+  args: {
+    initialEntry: '/home',
+    client: {
+      ...temporaryPlayClient,
+      retroArchSetup: {
+        ...temporaryPlayClient.retroArchSetup,
+        readRecentPlay: async () => homeTarget,
+      },
+    },
+  },
+  beforeEach: () => {
+    temporaryPlay.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    const play = await canvas.findByRole('button', { name: /^Play$/ });
+    play.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(temporaryPlay).toHaveBeenCalledWith(
+      copyId,
+      observation.fileSha256,
+      compatible.listing.pageGameId,
+      'temporary_play',
+      null,
+    );
+  },
+};
+
+export const HomeKeepsKeyboardFocusWhileReloadingRecentPlay: Story = {
+  args: {
+    initialEntry: '/home',
+    client: {
+      ...temporaryPlayClient,
+      retroArchSetup: { ...temporaryPlayClient.retroArchSetup, readRecentPlay },
+    },
+  },
+  beforeEach: () => {
+    readRecentPlay.mockReset();
+    readRecentPlay.mockRejectedValueOnce(new Error('The workspace could not be read.'));
+  },
+  play: async ({ canvas, userEvent }) => {
+    const reload = await canvas.findByRole('button', { name: 'Reload recent play' });
+    let resolveRecent = () => {};
+    const pendingRead = new Promise<typeof homeTarget>((resolve) => {
+      resolveRecent = () => resolve(homeTarget);
+    });
+    readRecentPlay.mockReturnValueOnce(pendingRead);
+    const heading = canvas.getByRole('heading', { name: 'Home', level: 1 });
+    try {
+      reload.focus();
+      await userEvent.keyboard('{Enter}');
+      await expect(await canvas.findByText('Loading recent play…')).toBeVisible();
+      await expect(heading).toHaveFocus();
+    } finally {
+      resolveRecent();
+    }
+    await expect(await canvas.findByRole('button', { name: /^Play$/ })).toBeVisible();
+    await expect(heading).toHaveFocus();
   },
 };
 

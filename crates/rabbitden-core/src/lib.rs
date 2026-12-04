@@ -56,7 +56,6 @@ pub use restore::{
     preview_workspace_restore, replace_workspace, restore_workspace_backup,
     undo_workspace_replacement,
 };
-pub use store::LastRetroArchPlay;
 pub use store::RaBatchIpsPatch;
 pub use store::{
     AndroidInventoryFile, AndroidInventoryFolder, AndroidInventoryPage, AndroidPreparedCartridge,
@@ -81,6 +80,7 @@ pub use store::{
     DiscCueIndex, DiscCueReview, DiscCueTrack, DiscCueTrackIssue, DiscGdiReview, DiscGdiTrack,
     DiscGdiTrackExtent, DiscPbpReview, DiscPlaylistTrackReview, PspHomebrewInspection,
 };
+pub use store::{LastRetroArchPlay, RetroArchPlayTarget};
 #[cfg(feature = "ra-web-api")]
 pub use store::{
     RaBatchCatalogPatch, RaPatchArchiveReceipt, RaPatchDownload, RaPatchTransferFailure,

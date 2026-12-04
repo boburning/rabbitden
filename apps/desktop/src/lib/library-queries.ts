@@ -25,6 +25,8 @@ import { emptyOverview } from './library-state';
 export const applicationKeys = {
   all: (clientId: string) => ['application', clientId] as const,
   library: (clientId: string) => [...applicationKeys.all(clientId), 'library'] as const,
+  recentRetroArchPlay: (clientId: string) =>
+    [...applicationKeys.all(clientId), 'recent-retroarch-play'] as const,
   overview: (clientId: string) => [...applicationKeys.library(clientId), 'overview'] as const,
   pages: (clientId: string) => [...applicationKeys.library(clientId), 'page'] as const,
   page: (clientId: string, request: LibraryPageRequest, revision: string) =>
@@ -229,7 +231,54 @@ export const capabilitiesQueryOptions = (client: ApplicationClient) =>
 
 export type RetroAchievementsSetsClient = NonNullable<ApplicationClient['retroAchievementsSets']>;
 export type RetroArchSetupClient = NonNullable<ApplicationClient['retroArchSetup']>;
+export type RetroArchPlayTarget = NonNullable<
+  Awaited<ReturnType<RetroArchSetupClient['readRecentPlay']>>
+>;
 export type NesPatchPreparationClient = NonNullable<ApplicationClient['nesPatchPreparation']>;
+
+export const retroArchPlayKey = (clientId: string) => ['retroarch-play', clientId] as const;
+
+export function retroArchPlayTargetFromRequest(request: unknown): RetroArchPlayTarget | undefined {
+  if (!request || typeof request !== 'object' || !('playTarget' in request)) return undefined;
+  const target = request.playTarget;
+  if (!target || typeof target !== 'object') return undefined;
+  if (
+    'copyId' in target &&
+    typeof target.copyId === 'string' &&
+    'fileName' in target &&
+    typeof target.fileName === 'string' &&
+    'sourceSha256' in target &&
+    typeof target.sourceSha256 === 'string' &&
+    'pageGameId' in target &&
+    typeof target.pageGameId === 'number' &&
+    'raHash' in target &&
+    typeof target.raHash === 'string'
+  ) {
+    return {
+      copyId: target.copyId,
+      fileName: target.fileName,
+      sourceSha256: target.sourceSha256,
+      pageGameId: target.pageGameId,
+      raHash: target.raHash,
+    };
+  }
+  return undefined;
+}
+
+export const recentRetroArchPlayQueryOptions = (clientId: string, service: RetroArchSetupClient) =>
+  queryOptions({
+    queryKey: applicationKeys.recentRetroArchPlay(clientId),
+    queryFn: service.readRecentPlay,
+    networkMode: 'always',
+    retry: false,
+  });
+
+export async function refreshRecentRetroArchPlay(queryClient: QueryClient, clientId: string) {
+  const recentPlay = { queryKey: applicationKeys.recentRetroArchPlay(clientId), exact: true };
+  // The first read can be pending when play or a scan publishes fresh evidence.
+  await queryClient.cancelQueries(recentPlay);
+  await queryClient.invalidateQueries(recentPlay);
+}
 
 export const savedRetroArchQueryOptions = (clientId: string, service: RetroArchSetupClient) =>
   queryOptions({
@@ -266,24 +315,38 @@ export const scanMutationOptions = (client: ApplicationClient, queryClient: Quer
 
 const scanMutationKey = (client: ApplicationClient) => [...applicationKeys.all(client.id), 'scan'];
 
-const scanEvidenceKeys = (clientId: string) => [
-  applicationKeys.library(clientId),
+const relatedScanEvidenceKeys = (clientId: string) => [
   applicationKeys.raChecks(clientId),
   applicationKeys.scanActivity(clientId),
   applicationKeys.scanHistory(clientId),
 ];
 
+function refreshScannedInventory(queryClient: QueryClient, clientId: string) {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: applicationKeys.library(clientId) }),
+    refreshRecentRetroArchPlay(queryClient, clientId),
+  ]);
+}
+
 async function refreshScanEvidence(queryClient: QueryClient, client: ApplicationClient) {
-  await Promise.all(
-    scanEvidenceKeys(client.id).map((queryKey) => queryClient.invalidateQueries({ queryKey })),
-  );
+  await Promise.all([
+    refreshScannedInventory(queryClient, client.id),
+    ...relatedScanEvidenceKeys(client.id).map((queryKey) =>
+      queryClient.invalidateQueries({ queryKey }),
+    ),
+  ]);
 }
 
 export async function refreshWorkspaceEvidence(
   queryClient: QueryClient,
   client: ApplicationClient,
 ) {
-  const keys = [...scanEvidenceKeys(client.id), applicationKeys.allIssues(client.id)];
+  const keys = [
+    applicationKeys.library(client.id),
+    applicationKeys.recentRetroArchPlay(client.id),
+    ...relatedScanEvidenceKeys(client.id),
+    applicationKeys.allIssues(client.id),
+  ];
   // Replacement can remove prior records. Retire both cached and in-flight reads.
   await Promise.all(keys.map((queryKey) => queryClient.resetQueries({ queryKey })));
 }
@@ -383,7 +446,7 @@ export function useLibraryData(client: ApplicationClient) {
   }, [client.id, latestScanId, latestScanState, queryClient]);
   useEffect(() => {
     if (hasInventory && completedAt && completedAt !== shownScanAt && !writingScan) {
-      void queryClient.invalidateQueries({ queryKey: applicationKeys.library(client.id) });
+      void refreshScannedInventory(queryClient, client.id);
     }
   }, [client.id, completedAt, hasInventory, queryClient, shownScanAt, writingScan]);
   const busy =
