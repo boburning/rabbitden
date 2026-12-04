@@ -142,6 +142,12 @@ pub struct SaveRestore {
     pub directory_sync_error: Option<String>,
 }
 
+impl SaveRestore {
+    fn matches_fingerprint(&self, observed: &LocalFingerprint) -> bool {
+        observed.size_bytes == self.size_bytes && observed.sha256.eq_ignore_ascii_case(&self.sha256)
+    }
+}
+
 /// Compare the selected save bytes with a saved restore receipt without opening a workspace.
 pub async fn verify_restored_save(receipt: &Path, save: &Path) -> Result<SaveComparison> {
     let receipt = receipt.to_owned();
@@ -150,12 +156,35 @@ pub async fn verify_restored_save(receipt: &Path, save: &Path) -> Result<SaveCom
         let receipt = read_restore_receipt(&receipt)?;
         let observed = capture_file(&save, &[])?.fingerprint;
         Ok(SaveComparison {
+            bytes_match: receipt.matches_fingerprint(&observed),
             snapshot_id: receipt.snapshot_id,
-            bytes_match: observed.size_bytes == receipt.size_bytes
-                && observed.sha256.eq_ignore_ascii_case(&receipt.sha256),
             size_bytes: observed.size_bytes,
             sha256: observed.sha256,
         })
+    })
+    .await?
+}
+
+/// Verify a received save against its restore receipt and publish it to a new path.
+pub async fn copy_restored_save(receipt: &Path, save: &Path, output: &Path) -> Result<SaveRestore> {
+    let receipt = receipt.to_owned();
+    let save = save.to_owned();
+    let output = output.to_owned();
+    tokio::task::spawn_blocking(move || {
+        let receipt = read_restore_receipt(&receipt)?;
+        let received = capture_file(&save, &[])?;
+        if !receipt.matches_fingerprint(&received.fingerprint) {
+            return Err(invalid(
+                "The received save does not match the restore receipt",
+            ));
+        }
+        publish_snapshot_file(
+            receipt.snapshot_id,
+            &output,
+            &received.content,
+            receipt.size_bytes as i64,
+            &received.fingerprint.sha256,
+        )
     })
     .await?
 }
@@ -630,24 +659,34 @@ async fn publish_snapshot(
     let snapshot_id = id.to_owned();
     let requested = requested.to_owned();
     tokio::task::spawn_blocking(move || {
-        let output = available_destination(&requested)?;
-        let output_name = output
-            .to_str()
-            .ok_or_else(|| Error::UnsupportedPath(output.clone()))?
-            .to_owned();
-        let (staged, verified) = stage_snapshot_bytes(&content, size_bytes, &sha256, &output)?;
-        let directory_sync_error = staged
-            .publish_with_directory_sync(&output)?
-            .map(|error| error.to_string());
-        Ok(SaveRestore {
-            snapshot_id,
-            output: output_name,
-            size_bytes: verified.size_bytes,
-            sha256: verified.sha256,
-            directory_sync_error,
-        })
+        publish_snapshot_file(snapshot_id, &requested, &content, size_bytes, &sha256)
     })
     .await?
+}
+
+fn publish_snapshot_file(
+    snapshot_id: String,
+    requested: &Path,
+    content: &[u8],
+    size_bytes: i64,
+    sha256: &str,
+) -> Result<SaveRestore> {
+    let output = available_destination(requested)?;
+    let output_name = output
+        .to_str()
+        .ok_or_else(|| Error::UnsupportedPath(output.clone()))?
+        .to_owned();
+    let (staged, verified) = stage_snapshot_bytes(content, size_bytes, sha256, &output)?;
+    let directory_sync_error = staged
+        .publish_with_directory_sync(&output)?
+        .map(|error| error.to_string());
+    Ok(SaveRestore {
+        snapshot_id,
+        output: output_name,
+        size_bytes: verified.size_bytes,
+        sha256: verified.sha256,
+        directory_sync_error,
+    })
 }
 
 fn stage_snapshot_bytes(
