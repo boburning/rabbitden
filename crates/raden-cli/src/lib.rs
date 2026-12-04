@@ -419,13 +419,25 @@ enum Command {
         #[arg(long)]
         appimage: Option<PathBuf>,
     },
-    /// Play a verified PSP homebrew copy in a temporary Linux session.
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    /// Play a verified PSP homebrew copy in a temporary session.
+    #[cfg(all(any(target_os = "linux", windows), target_arch = "x86_64"))]
     PlayPpsspp {
         copy_id: String,
-        /// The official PPSSPP 1.20.4 Linux x64 AppImage.
-        #[arg(long)]
-        appimage: PathBuf,
+        #[cfg_attr(
+            windows,
+            arg(
+                long = "portable",
+                help = "The official PPSSPP 1.20.4 Windows x64 portable ZIP."
+            )
+        )]
+        #[cfg_attr(
+            target_os = "linux",
+            arg(
+                long = "appimage",
+                help = "The official PPSSPP 1.20.4 Linux x64 AppImage."
+            )
+        )]
+        release: PathBuf,
     },
     /// Save a copy of a local save file in the workspace.
     SaveSnapshot {
@@ -1521,9 +1533,9 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             }
             Ok(0)
         }
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-        Command::PlayPpsspp { copy_id, appimage } => {
-            ppsspp::play(&library, &copy_id, &appimage, args.json).await
+        #[cfg(all(any(target_os = "linux", windows), target_arch = "x86_64"))]
+        Command::PlayPpsspp { copy_id, release } => {
+            ppsspp::play(&library, &copy_id, &release, channel, args.json).await
         }
         Command::InspectDiscPlaylist {
             copy_id,
