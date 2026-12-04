@@ -185,6 +185,11 @@ fn neo_geo_pocket_hashes_both_display_modes_without_changing_the_header() {
         assert_eq!(neo_geo_pocket_cartridge_extension(&image), Some(extension));
         assert_eq!(hash_neo_geo_pocket(&image).as_deref(), Ok(expected));
     }
+    image[0x1f] = 0x01;
+    assert_eq!(
+        hash_neo_geo_pocket(&image).as_deref(),
+        Ok("0ebeda359f3905e964be533446c40457")
+    );
     assert_eq!(
         hash_neo_geo_pocket(&image[..64]),
         Err(CartridgeHashError::MalformedImage)

@@ -359,8 +359,8 @@ pub fn hash_neo_geo_pocket(image: &[u8]) -> Result<String, CartridgeHashError> {
     {
         return Err(CartridgeHashError::UnsupportedFormat);
     }
-    let start_address =
-        u32::from_le_bytes([header[0x1c], header[0x1d], header[0x1e], header[0x1f]]);
+    // The CPU uses the low 24 bits of the header's stored start address.
+    let start_address = u32::from_le_bytes([header[0x1c], header[0x1d], header[0x1e], 0]);
     // The second 2 MiB of the image maps at 0x800000, after the first bank at 0x200000.
     let start_offset = match start_address {
         0x20_0000..=0x3f_ffff => start_address - 0x20_0000,
