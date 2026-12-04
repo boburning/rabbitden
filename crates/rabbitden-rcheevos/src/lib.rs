@@ -28,6 +28,9 @@ const LYNX_PAGES_PER_BANK: usize = 256;
 const NEO_GEO_POCKET_HEADER_BYTES: usize = 64;
 const MAX_NEO_GEO_POCKET_BYTES: usize = 4 * 1024 * 1024;
 const MAX_VECTREX_BYTES: usize = 64 * 1024;
+const WONDERSWAN_FOOTER_BYTES: usize = 16;
+const WONDERSWAN_ROM_BANK_BYTES: usize = 64 * 1024;
+const WONDERSWAN_ROM_BANKS_BY_SIZE_CODE: [usize; 10] = [2, 4, 8, 16, 32, 48, 64, 96, 128, 256];
 const MAX_A78_PAYLOAD_BYTES: usize = 64 * 1024 * 1024;
 const MARS_HEADER_END: u64 = 0x3f0;
 const SGDK_ROM_ALIGNMENT_BYTES: usize = 128 * 1024;
@@ -60,6 +63,7 @@ unsafe extern "C" {
     fn rabbitden_hash_sg1000(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_neo_geo_pocket(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_vectrex(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
+    fn rabbitden_hash_wonderswan(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_master_system(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_game_gear(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_sega32x(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
@@ -410,6 +414,32 @@ pub fn hash_vectrex(image: &[u8]) -> Result<String, CartridgeHashError> {
 fn after_vectrex_title(bytes: &[u8]) -> Option<&[u8]> {
     let end = bytes.iter().position(|byte| *byte & 0x80 != 0)?;
     Some(&bytes[end + 1..])
+}
+
+/// Hash a conventional WonderSwan cartridge, including its reset vector and footer.
+pub fn hash_wonderswan(image: &[u8]) -> Result<String, CartridgeHashError> {
+    let footer = image
+        .last_chunk::<WONDERSWAN_FOOTER_BYTES>()
+        .ok_or(CartridgeHashError::MalformedImage)?;
+    if footer[0] != 0xea || wonderswan_cartridge_extension(image).is_none() {
+        return Err(CartridgeHashError::UnsupportedFormat);
+    }
+    let banks = WONDERSWAN_ROM_BANKS_BY_SIZE_CODE
+        .get(usize::from(footer[10]))
+        .ok_or(CartridgeHashError::UnsupportedFormat)?;
+    if image.len() != banks * WONDERSWAN_ROM_BANK_BYTES {
+        return Err(CartridgeHashError::MalformedImage);
+    }
+    hash_cartridge(image, rabbitden_hash_wonderswan)
+}
+
+/// Choose the canonical WonderSwan extension from the cartridge's declared mode.
+pub fn wonderswan_cartridge_extension(image: &[u8]) -> Option<&'static str> {
+    match image.last_chunk::<WONDERSWAN_FOOTER_BYTES>()?[7] {
+        0 => Some("ws"),
+        1 => Some("wsc"),
+        _ => None,
+    }
 }
 
 /// Hash a conventional linear Master System cartridge, including any copier prefix.

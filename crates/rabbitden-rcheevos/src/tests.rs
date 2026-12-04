@@ -259,6 +259,35 @@ fn vectrex_hashes_the_complete_image_after_checking_its_title_lines() {
 }
 
 #[test]
+fn wonderswan_preserves_its_footer_and_requires_the_declared_bank_count() {
+    for (bank_count, size_code, mode, extension, expected) in [
+        (2, 0, 0, "ws", "6c981d339c8aeb13b35c1e8c00639a06"),
+        (2, 0, 1, "wsc", "3af6f40e02941216cef3e5f220df4e92"),
+        (48, 5, 1, "wsc", "6cf8e6f61ffb428ab913c3838779b02c"),
+    ] {
+        let mut image = vec![0; bank_count * WONDERSWAN_ROM_BANK_BYTES];
+        image[0] = 0x50;
+        let footer = image.last_chunk_mut::<WONDERSWAN_FOOTER_BYTES>().unwrap();
+        footer[..5].copy_from_slice(&[0xea, 0, 0, 0, 0xfc]);
+        footer[7] = mode;
+        footer[10] = size_code;
+        footer[15] = 0x37;
+        assert_eq!(wonderswan_cartridge_extension(&image), Some(extension));
+        assert_eq!(hash_wonderswan(&image).as_deref(), Ok(expected));
+        assert_eq!(
+            hash_wonderswan(&image[1..]),
+            Err(CartridgeHashError::MalformedImage)
+        );
+        let footer = image.last_chunk_mut::<WONDERSWAN_FOOTER_BYTES>().unwrap();
+        footer[10] = 0xff;
+        assert_eq!(
+            hash_wonderswan(&image),
+            Err(CartridgeHashError::UnsupportedFormat)
+        );
+    }
+}
+
+#[test]
 fn master_system_requires_a_console_header_and_hashes_copier_bytes() {
     for (size, offset, expected) in [
         (0x2000, 0x1ff0, "7388be95e44f72dc3732f7c532af6fa4"),

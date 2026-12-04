@@ -29,8 +29,9 @@ use rabbitden_rcheevos::{
     CartridgeHashError, VALIDATOR_REVISION, VERSION, hash_atari2600, hash_atari7800, hash_game_boy,
     hash_game_boy_advance, hash_game_boy_color, hash_game_gear, hash_ines, hash_lynx,
     hash_master_system, hash_mega_drive, hash_neo_geo_pocket, hash_nintendo64, hash_pc_engine,
-    hash_sega32x, hash_sg1000, hash_snes, hash_vectrex, hash_virtual_boy,
+    hash_sega32x, hash_sg1000, hash_snes, hash_vectrex, hash_virtual_boy, hash_wonderswan,
     neo_geo_pocket_cartridge_extension, nintendo64_cartridge_extension,
+    wonderswan_cartridge_extension,
 };
 use serde::Serialize;
 use sqlx::SqliteConnection;
@@ -54,6 +55,7 @@ const VIRTUAL_BOY_SYSTEM_ID: u32 = 28;
 const SG1000_SYSTEM_ID: u32 = 33;
 const VECTREX_SYSTEM_ID: u32 = 46;
 const ATARI7800_SYSTEM_ID: u32 = 51;
+const WONDERSWAN_SYSTEM_ID: u32 = 53;
 
 #[derive(Clone, Copy)]
 pub(super) enum CartridgeSystem {
@@ -75,6 +77,7 @@ pub(super) enum CartridgeSystem {
     Snes,
     Vectrex,
     VirtualBoy,
+    WonderSwan,
 }
 
 impl CartridgeSystem {
@@ -98,6 +101,7 @@ impl CartridgeSystem {
             VIRTUAL_BOY_SYSTEM_ID => Some(Self::VirtualBoy),
             SG1000_SYSTEM_ID => Some(Self::Sg1000),
             VECTREX_SYSTEM_ID => Some(Self::Vectrex),
+            WONDERSWAN_SYSTEM_ID => Some(Self::WonderSwan),
             _ => None,
         }
     }
@@ -109,7 +113,7 @@ impl CartridgeSystem {
     pub(super) fn output_extensions(self) -> &'static [&'static str] {
         match self {
             Self::NeoGeoPocket => &self.extensions()[..2],
-            Self::Nintendo64 => self.extensions(),
+            Self::Nintendo64 | Self::WonderSwan => self.extensions(),
             _ => &self.extensions()[..1],
         }
     }
@@ -121,6 +125,9 @@ impl CartridgeSystem {
             }
             Self::Nintendo64 => {
                 nintendo64_cartridge_extension(verified_bytes).unwrap_or(self.extension())
+            }
+            Self::WonderSwan => {
+                wonderswan_cartridge_extension(verified_bytes).unwrap_or(self.extension())
             }
             _ => self.extension(),
         }
@@ -157,6 +164,7 @@ impl CartridgeSystem {
             Self::Snes => &["sfc", "smc"],
             Self::Vectrex => &["vec", "bin"],
             Self::VirtualBoy => &["vb", "vboy"],
+            Self::WonderSwan => &["ws", "wsc"],
         }
     }
 
@@ -180,6 +188,7 @@ impl CartridgeSystem {
             Self::Snes => hash_snes(bytes),
             Self::Vectrex => hash_vectrex(bytes),
             Self::VirtualBoy => hash_virtual_boy(bytes),
+            Self::WonderSwan => hash_wonderswan(bytes),
         }
     }
 }

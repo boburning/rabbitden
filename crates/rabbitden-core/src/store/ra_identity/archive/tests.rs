@@ -1029,6 +1029,12 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
     let mut virtual_boy = vec![0; 256];
     virtual_boy[0] = 0x53;
     virtual_boy[255] = 0x37;
+    let mut wonderswan = vec![0; 128 * 1024];
+    wonderswan[0] = 0x50;
+    let footer = wonderswan.last_chunk_mut::<16>().unwrap();
+    footer[..5].copy_from_slice(&[0xea, 0, 0, 0, 0xfc]);
+    footer[7] = 1;
+    footer[15] = 0x37;
     let vectrex =
         b"g GCE 2026\x80\xfd\x0d\xf8\x50\x20\xd0FIRST\x80\xfa\x30\xd8\xc1SECOND\x80\0\x12\x39"
             .to_vec();
@@ -1154,6 +1160,12 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
             "nested/fixture.A78",
             atari7800,
             "2d1097ba543b867831ec3f5d27e77082",
+        ),
+        (
+            53,
+            "nested/fixture.WSC",
+            wonderswan,
+            "3af6f40e02941216cef3e5f220df4e92",
         ),
     ];
     for (system, name, image, _) in &cases {
