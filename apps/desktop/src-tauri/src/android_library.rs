@@ -10,7 +10,6 @@ pub(super) struct AndroidFolder {
     id: String,
     display_name: Option<String>,
     completed_at: Option<String>,
-    retained_read: bool,
 }
 
 #[derive(Serialize, Type)]
@@ -43,11 +42,6 @@ pub(super) async fn get_android_folders(
 ) -> Result<Vec<AndroidFolder>, CommandError> {
     #[cfg(all(target_os = "android", feature = "desktop-runtime"))]
     {
-        let grants = state
-            .android_library
-            .retained_grants()
-            .await
-            .map_err(|_| android_error("Could not check Android folder access."))?;
         Ok(state
             .library()
             .await?
@@ -59,13 +53,41 @@ pub(super) async fn get_android_folders(
                 id: root.id,
                 display_name: root.display_name,
                 completed_at: root.completed_at,
-                retained_read: grants.contains(&root.address),
             })
             .collect())
     }
     #[cfg(not(all(target_os = "android", feature = "desktop-runtime")))]
     {
         let _ = state;
+        Err(android_error(
+            "This device does not support Android folders.",
+        ))
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(super) async fn check_android_folder_access(
+    root_id: String,
+    state: State<'_, AppState>,
+) -> Result<bool, CommandError> {
+    #[cfg(all(target_os = "android", feature = "desktop-runtime"))]
+    {
+        let address = state
+            .library()
+            .await?
+            .android_tree_address(&root_id)
+            .await
+            .map_err(CommandError::inventory)?;
+        state
+            .android_library
+            .folder_access(&address)
+            .await
+            .map_err(|_| android_error("Could not check Android folder access."))
+    }
+    #[cfg(not(all(target_os = "android", feature = "desktop-runtime")))]
+    {
+        let _ = (root_id, state);
         Err(android_error(
             "This device does not support Android folders.",
         ))

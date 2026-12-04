@@ -771,9 +771,9 @@ SQLX_OFFLINE=true SQLX_OFFLINE_DIR="$PWD/.sqlx" \
   vp -C apps/desktop exec tauri android build --debug --target x86_64 --apk --ci -- --locked
 ```
 
-The [Android Library workflow](../.github/workflows/android-library.yml) builds the Tauri application and uses an Android 15 emulator with 16 KB pages. It checks APK and Rust library alignment, opens a fixture folder through the system picker, and checks that the app keeps its read grant and indexed files after restart.
+The [Android Library workflow](../.github/workflows/android-library.yml) builds the Tauri application and uses an Android 15 emulator with 16 KB pages. It checks APK and Rust library alignment, picker cancellation, retained folder access after restart, and reconnection when a source folder becomes available again. The fixture verifies that the app preserves the source bytes.
 
-In the Android Library, **Add folder** opens the system tree picker. The app keeps read access and indexes the provider's file names and reported sizes. The Library reads the saved listing in pages. If Android removes the grant, the saved listing remains available. Use **Add folder** to select the same folder again. Background scans, file preparation, emulator handoff, and physical-device verification have separate acceptance under [#20](https://github.com/boburning/rabbitden/issues/20).
+In the Android Library, **Add folder** opens the system tree picker. The app keeps read access and indexes the provider's file names and reported sizes. The Library reads the saved listing in pages. It checks the selected folder's access through the provider. If Android removes the grant or the provider cannot open the folder, the saved listing remains available. Use **Add folder** to select the same folder again. Background scans, file preparation, emulator handoff, and physical-device verification have separate acceptance under [#20](https://github.com/boburning/rabbitden/issues/20).
 
 ### Android retained-storage feasibility
 

@@ -185,7 +185,9 @@ export function App() {
               </div>
             )}
             <main ref={mainRef} id="main-content" className="main-content" tabIndex={-1}>
-              {!client.androidInventory && <ApplicationStatus showScanReport={showScanReport} />}
+              {!application.data.androidLibrary && (
+                <ApplicationStatus showScanReport={showScanReport} />
+              )}
               <Outlet />
             </main>
             <footer className="workspace-footer">

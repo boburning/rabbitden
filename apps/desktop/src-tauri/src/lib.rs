@@ -583,6 +583,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             get_library_overview,
             get_library_page,
             android_library::get_android_folders,
+            android_library::check_android_folder_access,
             android_library::get_android_files,
             android_library::pick_android_folder,
             get_ra_game_ownership,

@@ -11,6 +11,7 @@ export const commands = {
 	getLibraryOverview: (options?: InvokeOptions) => typedError<LibraryOverview_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_library_overview", undefined, options)),
 	getLibraryPage: (request: LibraryPageRequest_Deserialize, options?: InvokeOptions) => typedError<LibraryPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_library_page", { request }, options)),
 	getAndroidFolders: (options?: InvokeOptions) => typedError<AndroidFolder_Serialize[], CommandError_Serialize>(__TAURI_INVOKE("get_android_folders", undefined, options)),
+	checkAndroidFolderAccess: (rootId: string, options?: InvokeOptions) => typedError<boolean, CommandError_Serialize>(__TAURI_INVOKE("check_android_folder_access", { rootId }, options)),
 	getAndroidFiles: (rootId: string, cursor: string | null, options?: InvokeOptions) => typedError<AndroidFiles_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_android_files", { rootId, cursor }, options)),
 	pickAndroidFolder: (options?: InvokeOptions) => typedError<string | null, CommandError_Serialize>(__TAURI_INVOKE("pick_android_folder", undefined, options)),
 	getRaGameOwnership: (copyId: string, systemId: number, options?: InvokeOptions) => typedError<RaGameOwnership_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_ra_game_ownership", { copyId, systemId }, options)),
@@ -80,14 +81,12 @@ export type AndroidFolder_Deserialize = {
 	id: string,
 	displayName?: string | null,
 	completedAt?: string | null,
-	retainedRead: boolean,
 };
 
 export type AndroidFolder_Serialize = {
 	id: string,
 	displayName: string | null,
 	completedAt: string | null,
-	retainedRead: boolean,
 };
 
 /**  Expected archive failures remain distinct from cartridge validation failures. */

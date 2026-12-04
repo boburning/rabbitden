@@ -1,15 +1,21 @@
 use rabbitden_core::AndroidTreeAddress;
 use serde::{Deserialize, Serialize};
 use tauri::{
-    Manager, Runtime,
+    AppHandle, Manager, Runtime,
     plugin::{Builder, PluginHandle, TauriPlugin, mobile::PluginInvokeError},
 };
 
-pub struct AndroidLibrary<R: Runtime>(PluginHandle<R>);
+pub struct AndroidLibrary<R: Runtime> {
+    plugin: PluginHandle<R>,
+    app: AppHandle<R>,
+}
 
 impl<R: Runtime> Clone for AndroidLibrary<R> {
     fn clone(&self) -> Self {
-        Self(self.0.clone())
+        Self {
+            plugin: self.plugin.clone(),
+            app: self.app.clone(),
+        }
     }
 }
 
@@ -26,8 +32,8 @@ pub struct PickedFolder {
 }
 
 #[derive(Deserialize)]
-struct GrantList {
-    grants: Vec<AndroidTreeAddress>,
+struct FolderAccess {
+    available: bool,
 }
 
 impl<R: Runtime> AndroidLibrary<R> {
@@ -35,14 +41,28 @@ impl<R: Runtime> AndroidLibrary<R> {
         &self,
         database_path: &str,
     ) -> Result<PickedFolder, PluginInvokeError> {
-        self.0
-            .run_mobile_plugin_async("pickFolder", PickRequest { database_path })
+        let webview = self
+            .app
+            .get_webview("main")
+            .ok_or(PluginInvokeError::UnreachableWebview)?;
+        self.plugin
+            .run_mobile_plugin_with_webview_async(
+                &webview,
+                "pickFolder",
+                PickRequest { database_path },
+            )
             .await
     }
 
-    pub async fn retained_grants(&self) -> Result<Vec<AndroidTreeAddress>, PluginInvokeError> {
-        let result: GrantList = self.0.run_mobile_plugin_async("retainedGrants", ()).await?;
-        Ok(result.grants)
+    pub async fn folder_access(
+        &self,
+        address: &AndroidTreeAddress,
+    ) -> Result<bool, PluginInvokeError> {
+        let result: FolderAccess = self
+            .plugin
+            .run_mobile_plugin_async("folderAccess", address)
+            .await?;
+        Ok(result.available)
     }
 }
 
@@ -53,7 +73,10 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
                 "io.github.boburning.rabbitden.androidlibrary",
                 "AndroidLibraryPlugin",
             )?;
-            app.manage(AndroidLibrary(handle));
+            app.manage(AndroidLibrary {
+                plugin: handle,
+                app: app.clone(),
+            });
             Ok(())
         })
         .build()

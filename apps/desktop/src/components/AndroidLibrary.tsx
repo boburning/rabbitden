@@ -3,7 +3,7 @@ import { useNavigate, useSearch } from '@tanstack/react-router';
 import { FolderPlus } from 'lucide-react';
 import { useId } from 'react';
 
-import type { ApplicationClient } from '../lib/application-client';
+import type { useApplication } from '../lib/application-context';
 import { errorMessage } from '../lib/errors';
 import { formatBytes } from '../lib/format';
 import { applicationKeys } from '../lib/library-queries';
@@ -11,7 +11,7 @@ import { Button } from './ui/button';
 import { IndeterminateProgress } from './ui/indeterminate-progress';
 import { NativeSelect, NativeSelectOption } from './ui/native-select';
 
-type Inventory = NonNullable<ApplicationClient['androidInventory']>;
+type Inventory = NonNullable<ReturnType<typeof useApplication>['client']['androidInventory']>;
 type Folder = Awaited<ReturnType<Inventory['folders']>>[number];
 
 const filesKey = (clientId: string) => [...applicationKeys.all(clientId), 'android-files'] as const;
@@ -31,17 +31,31 @@ export function AndroidLibrary({
   const folders = useQuery({
     queryKey: folderQueryKey,
     queryFn: inventory.folders,
+    networkMode: 'always',
   });
   const folder = folders.data?.find(({ id }) => id === selected) ?? folders.data?.[0];
+  const accessKey = [...applicationKeys.all(clientId), 'android-folder-access'];
+  const access = useQuery({
+    queryKey: [...accessKey, folder?.id],
+    queryFn: () => (folder ? inventory.folderAccess(folder.id) : null),
+    enabled: Boolean(folder),
+    networkMode: 'always',
+  });
   const pick = useMutation({
     mutationFn: inventory.pickFolder,
+    networkMode: 'always',
     onSuccess: async (id) => {
       if (!id) return;
       await queryClient.resetQueries({ queryKey: filesKey(clientId) });
       await queryClient.invalidateQueries({ queryKey: folderQueryKey });
+      await queryClient.invalidateQueries({ queryKey: accessKey });
       await navigate({ search: { folder: id }, state: {} });
     },
-    onError: () => queryClient.invalidateQueries({ queryKey: folderQueryKey }),
+    onError: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: folderQueryKey }),
+        queryClient.invalidateQueries({ queryKey: accessKey }),
+      ]),
   });
 
   return (
@@ -98,9 +112,9 @@ export function AndroidLibrary({
               ))}
             </NativeSelect>
           </div>
-          {!folder.retainedRead && (
+          {(access.data === false || access.isError) && (
             <p className="page-notice">
-              Folder access expired. Choose the same folder to reconnect it.
+              Folder access unavailable. Choose the same folder to reconnect it.
             </p>
           )}
           {folder.completedAt ? (
@@ -133,6 +147,7 @@ function AndroidFolderFiles({
   const files = useInfiniteQuery({
     queryKey: [...filesKey(clientId), folder.id],
     queryFn: ({ pageParam }) => inventory.files(folder.id, pageParam),
+    networkMode: 'always',
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.nextCursor ?? undefined,
   });

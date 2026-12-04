@@ -36,25 +36,56 @@ adb shell wm dismiss-keyguard
 start
 find_control 'No folders added.'
 tap 'Add folder'
-if ! find_control 'RAbbitDenAppProof' 2 >/dev/null 2>&1; then
-  if ! find_control 'Documents' 2 >/dev/null 2>&1; then
-    tap 'Show roots'
-    device=$(adb shell settings get global device_name | tr -d '\r')
-    model=$(adb shell getprop ro.product.model | tr -d '\r')
-    if [[ $device != null ]] && find_control "$device" 2 >/dev/null 2>&1; then
-      tap "$device"
-    else
-      tap "$model"
-    fi
+find_control 'Use this folder'
+adb shell input keyevent KEYCODE_BACK
+find_control 'No folders added.'
+
+pick_fixture() {
+  tap 'Add folder'
+  if ! find_control 'Reviewed' 2 >/dev/null 2>&1; then
+    show_fixture_parent
+    tap 'RAbbitDenAppProof'
   fi
-  tap 'Documents'
-fi
-tap 'RAbbitDenAppProof'
-tap 'Use this folder'
-tap 'Allow'
+  tap 'Use this folder'
+  tap 'Allow'
+  find_control 'Folder ready.'
+}
+
+show_fixture_parent() {
+  if ! find_control 'RAbbitDenAppProof' 2 >/dev/null 2>&1; then
+    if ! find_control 'Documents' 2 >/dev/null 2>&1; then
+      tap 'Show roots'
+      device=$(adb shell settings get global device_name | tr -d '\r')
+      model=$(adb shell getprop ro.product.model | tr -d '\r')
+      if [[ $device != null ]] && find_control "$device" 2 >/dev/null 2>&1; then
+        tap "$device"
+      else
+        tap "$model"
+      fi
+    fi
+    tap 'Documents'
+  fi
+}
+
+pick_fixture
 find_control 'Evening.nes'
 adb shell am force-stop "$package"
 start
 find_control 'Evening.nes'
+adb shell dumpsys uri_grants | python3 -c '
+import sys
+
+grants = sys.stdin.read()
+if "com.android.externalstorage.documents/tree/primary%3ADocuments%2FRAbbitDenAppProof" not in grants:
+    sys.exit("Android did not retain the selected tree URI")
+'
+adb shell am force-stop "$package"
+adb shell mv /sdcard/Documents/RAbbitDenAppProof /sdcard/Documents/RAbbitDenAppMoved
+start
+find_control 'Evening.nes'
+find_control 'Folder access unavailable. Choose the same folder to reconnect it.'
+adb shell mv /sdcard/Documents/RAbbitDenAppMoved /sdcard/Documents/RAbbitDenAppProof
+pick_fixture
+find_control 'Evening.nes'
 adb exec-out cat /sdcard/Documents/RAbbitDenAppProof/Reviewed/Evening.nes | cmp fixture.txt -
-echo 'The Android application retained its folder and listed unchanged content after restart.'
+echo 'The Android application handled picker cancellation, restart, unavailable access, and reconnect. The source bytes match.'

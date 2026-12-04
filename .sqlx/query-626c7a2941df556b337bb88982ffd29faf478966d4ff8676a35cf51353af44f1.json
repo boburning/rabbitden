@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id, locator, android_display_name, last_scanned_at FROM library_roots\n             WHERE storage_kind = 'android_document_tree' ORDER BY android_display_name, id",
+  "query": "SELECT id, android_display_name, last_scanned_at FROM library_roots\n             WHERE storage_kind = 'android_document_tree' ORDER BY android_display_name, id",
   "describe": {
     "columns": [
       {
@@ -15,19 +15,8 @@
         }
       },
       {
-        "name": "locator",
-        "ordinal": 1,
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "library_roots",
-            "name": "locator"
-          }
-        }
-      },
-      {
         "name": "android_display_name",
-        "ordinal": 2,
+        "ordinal": 1,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -38,7 +27,7 @@
       },
       {
         "name": "last_scanned_at",
-        "ordinal": 3,
+        "ordinal": 2,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -53,10 +42,9 @@
     },
     "nullable": [
       false,
-      false,
       true,
       true
     ]
   },
-  "hash": "34369ea3f05017fd1df130c6525ff47ea9d14b280c1dcfb374e30e34f5267d47"
+  "hash": "626c7a2941df556b337bb88982ffd29faf478966d4ff8676a35cf51353af44f1"
 }

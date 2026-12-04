@@ -38,7 +38,6 @@ pub struct AndroidInventoryFolder {
     pub id: String,
     pub display_name: Option<String>,
     pub completed_at: Option<String>,
-    pub address: AndroidTreeAddress,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -52,22 +51,31 @@ struct Cursor {
 impl Library {
     /// Read retained folder identities, independently of device grant state.
     pub async fn android_inventory_folders(&self) -> Result<Vec<AndroidInventoryFolder>> {
-        sqlx::query!(
-            "SELECT id, locator, android_display_name, last_scanned_at FROM library_roots
+        let rows = sqlx::query!(
+            "SELECT id, android_display_name, last_scanned_at FROM library_roots
              WHERE storage_kind = 'android_document_tree' ORDER BY android_display_name, id",
         )
         .fetch_all(&self.pool)
-        .await?
-        .into_iter()
-        .map(|row| {
-            Ok(AndroidInventoryFolder {
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|row| AndroidInventoryFolder {
                 id: row.id,
                 display_name: row.android_display_name,
                 completed_at: row.last_scanned_at,
-                address: serde_json::from_str(&row.locator)?,
             })
-        })
-        .collect()
+            .collect())
+    }
+
+    /// Resolve one Android folder for the platform's current access check.
+    pub async fn android_tree_address(&self, root_id: &str) -> Result<AndroidTreeAddress> {
+        let address = sqlx::query_scalar!(
+            "SELECT locator FROM library_roots WHERE id = ? AND storage_kind = 'android_document_tree'",
+            root_id,
+        )
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(serde_json::from_str(&address)?)
     }
 
     /// Publish files reported by a complete Android tree traversal.

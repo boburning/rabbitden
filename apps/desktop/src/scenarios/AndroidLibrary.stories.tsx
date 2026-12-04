@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
+import { onlineManager } from '@tanstack/react-query';
 import { expect, fn } from 'storybook/test';
 
 import { createFixtureClient, type ApplicationClient } from '../lib/application-client';
@@ -33,9 +34,9 @@ const client = {
         id: rootId,
         displayName: 'Games',
         completedAt: '2026-12-04T12:00:00Z',
-        retainedRead: retained,
       },
     ],
+    folderAccess: async () => retained,
     files: async (_rootId: string, cursor: string | null) =>
       cursor
         ? {
@@ -55,17 +56,20 @@ export const BrowseSavedFilesAndReconnect: Story = {
   beforeEach: () => {
     retained = false;
     pickFolder.mockClear();
+    const online = onlineManager.isOnline();
+    onlineManager.setOnline(false);
+    return () => onlineManager.setOnline(online);
   },
   play: async ({ canvas, userEvent }) => {
     await expect(await canvas.findByText('Evening Game.nes')).toBeVisible();
-    await expect(canvas.getByText(/Folder access expired/)).toBeVisible();
+    await expect(await canvas.findByText(/Folder access unavailable/)).toBeVisible();
     canvas.getByRole('button', { name: 'Show more files' }).focus();
     await userEvent.keyboard('{Enter}');
     await expect(await canvas.findByText('Weekend Game.nes')).toBeVisible();
     canvas.getByRole('button', { name: 'Add folder' }).focus();
     await userEvent.keyboard('{Enter}');
     await expect(await canvas.findByText('Folder ready.')).toBeVisible();
-    await expect(canvas.queryByText(/Folder access expired/)).not.toBeInTheDocument();
+    await expect(canvas.queryByText(/Folder access unavailable/)).not.toBeInTheDocument();
     await expect(canvas.getByRole('combobox', { name: 'Folder' })).toHaveValue(rootId);
     await expect(pickFolder).toHaveBeenCalledTimes(1);
   },

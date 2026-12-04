@@ -68,6 +68,8 @@ export function getCapabilities(): Promise<Capabilities> {
 
 export const androidInventory = {
   folders: async () => unwrapCommand(await commands.getAndroidFolders()),
+  folderAccess: async (rootId: string) =>
+    unwrapCommand(await commands.checkAndroidFolderAccess(rootId)),
   files: async (rootId: string, cursor: string | null) =>
     unwrapCommand(await commands.getAndroidFiles(rootId, cursor)),
   pickFolder: async () => unwrapCommand(await commands.pickAndroidFolder()),
