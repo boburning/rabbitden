@@ -15,12 +15,14 @@ type Story = StoryObj<typeof meta>;
 type Credentials = NonNullable<ApplicationClient['retroAchievementsCredentials']>;
 
 const invalidKey = 'spaces are invalid';
-const store = fn<Credentials['store']>(async () => {
+const rejectedInput = fn<(matchesExpected: boolean) => void>();
+const store: Credentials['store'] = async (key) => {
+  rejectedInput(key === invalidKey);
   throw new ApplicationError({
     code: 'invalid_credential_input',
     message: 'Enter one Web API key without spaces or line breaks',
   });
-});
+};
 const remove = fn<Credentials['remove']>(async () => 'absent');
 const fixture = createFixtureClient('ra-key-setup', emptyLibrary);
 const client: ApplicationClient = {
@@ -36,7 +38,7 @@ const client: ApplicationClient = {
 export const RejectedReplacementPreservesStoredKey: Story = {
   args: { client },
   beforeEach: () => {
-    store.mockClear();
+    rejectedInput.mockClear();
     remove.mockClear();
   },
   play: async ({ canvas, userEvent }) => {
@@ -54,8 +56,8 @@ export const RejectedReplacementPreservesStoredKey: Story = {
     await expect(field).toHaveAttribute('aria-invalid', 'true');
     await expect(field).toHaveValue('');
     await expect(field).toHaveFocus();
-    await expect(store).toHaveBeenCalledTimes(1);
-    await expect(store).toHaveBeenCalledWith(invalidKey);
+    await expect(rejectedInput).toHaveBeenCalledTimes(1);
+    await expect(rejectedInput).toHaveBeenCalledWith(true);
     await expect(canvas.getByText('A key is stored on this device.')).toBeVisible();
 
     const removeButton = canvas.getByRole('button', { name: 'Remove stored key' });
