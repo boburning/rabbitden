@@ -12,9 +12,11 @@ use std::{
 mod chd;
 mod cue;
 mod gdi;
+mod ps1_pbp;
 pub use chd::{DiscChdHeader, DiscChdParentMatch, DiscChdParentReview, DiscChdReview};
 pub use cue::{DiscCueFile, DiscCueReview};
 pub use gdi::{DiscGdiReview, DiscGdiTrack, DiscGdiTrackExtent};
+pub use ps1_pbp::DiscPbpReview;
 
 const MAX_MANIFEST_BYTES: usize = 64 * 1024;
 const MAX_MEMBERS: usize = 64;

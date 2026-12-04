@@ -1,10 +1,9 @@
-use super::ra_identity::probe_source;
+use super::{pbp::pbp_section_offsets, ra_identity::probe_source};
 use crate::{Error, Library, Result, scanner::read_verified_copy};
 use serde::Serialize;
 use std::path::Path;
 
 const MAX_PBP_BYTES: usize = 16 * 1024 * 1024;
-const PBP_HEADER_BYTES: usize = 40;
 const ELF32_HEADER_BYTES: usize = 52;
 
 #[derive(Serialize)]
@@ -80,25 +79,12 @@ fn validate_pbp(bytes: &[u8]) -> Result<()> {
             "Choose a PBP with a PSP ELF32 header and an empty data archive",
         )
     };
-    let header = bytes.get(..PBP_HEADER_BYTES).ok_or_else(invalid)?;
-    if !header.starts_with(b"\0PBP") {
-        return Err(invalid());
-    }
-    let mut previous = PBP_HEADER_BYTES;
-    let mut sections = [0; 8];
-    for (offset, field) in sections.iter_mut().zip(header[8..].as_chunks::<4>().0) {
-        let value = u32::from_le_bytes(*field) as usize;
-        if value < previous || value > bytes.len() {
-            return Err(invalid());
-        }
-        *offset = value;
-        previous = value;
-    }
+    let sections = pbp_section_offsets(bytes, bytes.len() as u64).ok_or_else(invalid)?;
     // DATA.PSAR can select a different PPSSPP loader, independent of DATA.PSP.
-    if sections[7] != bytes.len() {
+    if sections[7] != bytes.len() as u64 {
         return Err(invalid());
     }
-    let executable = bytes.get(sections[6]..).ok_or_else(invalid)?;
+    let executable = bytes.get(sections[6] as usize..).ok_or_else(invalid)?;
     if executable.len() < ELF32_HEADER_BYTES
         || !executable.starts_with(b"\x7fELF\x01\x01\x01")
         || executable.get(18..24) != Some(b"\x08\0\x01\0\0\0")

@@ -26,6 +26,7 @@ mod android_inventory;
 mod disc_playlists;
 mod last_retroarch_play;
 mod launch_mode;
+mod pbp;
 mod psp_homebrew;
 mod ra_account_game_progress;
 mod ra_account_profile;
@@ -44,7 +45,7 @@ pub use android_inventory::{
 pub use disc_playlists::{
     DiscChdHeader, DiscChdParentMatch, DiscChdParentReview, DiscChdReview, DiscCueFile,
     DiscCueReview, DiscGdiReview, DiscGdiTrack, DiscGdiTrackExtent, DiscMemberVerification,
-    DiscPlaylistMember, DiscPlaylistReview, DiscPlaylistTrackReview, DiscReference,
+    DiscPbpReview, DiscPlaylistMember, DiscPlaylistReview, DiscPlaylistTrackReview, DiscReference,
 };
 pub use last_retroarch_play::LastRetroArchPlay;
 pub use launch_mode::{LaunchModePreference, PlayMode};

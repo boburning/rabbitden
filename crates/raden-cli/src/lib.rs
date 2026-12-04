@@ -476,6 +476,8 @@ enum Command {
         #[arg(long)]
         verify_files: bool,
     },
+    /// Review the declared disc order of a scanned PlayStation PBP.
+    InspectDiscPbp { copy_id: String },
     /// Review the declared geometry and parent requirement of a scanned CHD v5 image.
     InspectDiscChd {
         copy_id: String,
@@ -1614,6 +1616,22 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                     emit_json(&review)?;
                 } else {
                     print_disc_chd(review);
+                }
+            }
+            Ok(0)
+        }
+        Command::InspectDiscPbp { copy_id } => {
+            let review = library.inspect_disc_pbp(&copy_id).await?;
+            if args.json {
+                emit_json(&review)?;
+            } else {
+                println!(
+                    "PlayStation PBP {} (SHA-256 {})",
+                    review.copy_id, review.sha256
+                );
+                println!("{} stored bytes", review.stored_bytes);
+                for (index, offset) in review.disc_header_offsets.iter().enumerate() {
+                    println!("Disc {} header at byte {offset}", index + 1);
                 }
             }
             Ok(0)
