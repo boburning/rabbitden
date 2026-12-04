@@ -1,5 +1,6 @@
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useId, useRef } from 'react';
+import { useRouterState } from '@tanstack/react-router';
+import { useEffect, useId, useRef } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -19,6 +20,7 @@ function isInvalidKey(error: unknown) {
 export function RetroAchievementsSetup() {
   const { client } = useApplication();
   const capabilities = useQuery(capabilitiesQueryOptions(client));
+  const focusKey = useRouterState({ select: ({ location }) => location.hash === 'web-api-key' });
 
   return (
     <div className="ra-setup-workspace">
@@ -38,7 +40,11 @@ export function RetroAchievementsSetup() {
               service={client.retroAchievementsProfiles}
             />
           )}
-          <WebApiKeyForm clientId={client.id} service={client.retroAchievementsCredentials} />
+          <WebApiKeyForm
+            clientId={client.id}
+            service={client.retroAchievementsCredentials}
+            focusHeading={focusKey}
+          />
         </div>
       ) : capabilities.error ? (
         <p role="status">{errorMessage(capabilities.error)}</p>
@@ -49,8 +55,17 @@ export function RetroAchievementsSetup() {
   );
 }
 
-function WebApiKeyForm({ clientId, service }: { clientId: string; service: Credentials }) {
+function WebApiKeyForm({
+  clientId,
+  service,
+  focusHeading,
+}: {
+  clientId: string;
+  service: Credentials;
+  focusHeading: boolean;
+}) {
   const id = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
   const keyInput = useRef<HTMLInputElement>(null);
   const saveButton = useRef<HTMLButtonElement>(null);
   const queryClient = useQueryClient();
@@ -88,17 +103,23 @@ function WebApiKeyForm({ clientId, service }: { clientId: string; service: Crede
   const invalid = isInvalidKey(write.error);
   const status = saved.isError ? undefined : saved.data;
 
+  useEffect(() => {
+    if (focusHeading) heading.current?.focus();
+  }, [focusHeading]);
+
   return (
     <form
       className="ra-setup-form"
-      aria-labelledby={`${id}-heading`}
+      aria-labelledby="web-api-key"
       method="post"
       onSubmit={(event) => {
         event.preventDefault();
         if (!queryClient.isMutating({ mutationKey, exact: true })) write.mutate('store');
       }}
     >
-      <h2 id={`${id}-heading`}>Web API key</h2>
+      <h2 id="web-api-key" tabIndex={-1} ref={heading}>
+        Web API key
+      </h2>
       <p>
         The app keeps this key in your system’s credential store. RetroAchievements checks it when
         you refresh progress.

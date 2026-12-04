@@ -112,7 +112,7 @@ export function RetroAchievementsProgress({
         )}
       </div>
       {showKeySettings && (
-        <Link to="/retroachievements" className="text-button">
+        <Link to="/retroachievements" hash="web-api-key" className="text-button">
           Manage Web API key
         </Link>
       )}

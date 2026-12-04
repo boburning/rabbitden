@@ -92,10 +92,18 @@ const alternateProfile: RaAccountProfile = {
   sourceUrl:
     'https://retroachievements.org/API/API_GetUserProfile.php?u=00000000000000000000000ABD',
 };
+const savedProfiles = [profile, alternateProfile];
 let selectedProfile: RaAccountProfile | null = null;
 const readSelectedProfile = fn<Profiles['selected']>(async () => selectedProfile);
 const selectProfile = fn<Profiles['select']>(async (accountUlid) => {
-  selectedProfile = accountUlid === profile.accountUlid ? profile : null;
+  const saved = savedProfiles.find((item) => item.accountUlid === accountUlid);
+  if (accountUlid !== null && !saved) {
+    throw new ApplicationError({
+      code: 'invalid_ra_account_identifier',
+      message: 'Refresh the RetroAchievements profile before selecting it',
+    });
+  }
+  selectedProfile = saved ?? null;
   return selectedProfile;
 });
 
@@ -107,8 +115,8 @@ export const ChooseLibraryProgressProfile: Story = {
       retroAchievementsProfiles: {
         selected: readSelectedProfile,
         find: async (identifier) => {
-          if (identifier === profile.accountUlid) return profile;
-          if (identifier === alternateProfile.accountUlid) return alternateProfile;
+          const saved = savedProfiles.find((item) => item.accountUlid === identifier);
+          if (saved) return saved;
           throw new ApplicationError({
             code: 'ra_web_api_key_missing',
             message: 'No Web API key is stored.',
@@ -165,6 +173,17 @@ export const ChooseLibraryProgressProfile: Story = {
     ).toBeVisible();
     await expect(canvas.getByText('Synthetic progress player')).toBeVisible();
     await expect(selectProfile).toHaveBeenCalledTimes(1);
+
+    await userEvent.clear(username);
+    await userEvent.type(username, alternateProfile.accountUlid);
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText('Synthetic alternate player')).toBeVisible();
+    const switchProfile = canvas.getByRole('button', { name: 'Use for Library progress' });
+    switchProfile.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText('Library progress profile selected.')).toBeVisible();
+    await expect(selectProfile).toHaveBeenLastCalledWith(alternateProfile.accountUlid);
+    await expect(canvas.queryByText('Synthetic progress player')).not.toBeInTheDocument();
 
     const clear = canvas.getByRole('button', { name: 'Clear selected profile' });
     clear.focus();
