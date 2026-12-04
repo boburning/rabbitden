@@ -334,7 +334,7 @@ enum Command {
         #[arg(long, conflicts_with_all = ["bps_patch", "catalog_patch"], requires = "ips_source_sha256")]
         ips_patch: Option<PathBuf>,
         /// Expected SHA-256 of the decoded NES file the IPS patch was made for.
-        #[arg(long, requires = "ips_patch", value_name = "SHA256")]
+        #[arg(long, conflicts_with_all = ["bps_patch", "catalog_patch"], requires = "ips_patch", value_name = "SHA256")]
         ips_source_sha256: Option<String>,
     },
     /// Prepare selected cartridges and report the result of each item.
@@ -2065,19 +2065,16 @@ fn print_ra_preparation(preparation: &RaPreparation) {
             println!("RetroAchievements hash {}", copy.ra_hash);
             println!("Output SHA-256 {}", copy.output_sha256);
             if let Some(patch) = &copy.patch {
-                println!(
-                    "{} patch SHA-256 {}",
-                    patch.format.to_ascii_uppercase(),
-                    patch.patch_sha256
-                );
+                let format = patch.format.to_ascii_uppercase();
+                println!("{format} patch SHA-256 {}", patch.patch_sha256);
                 if let Some(input_sha256) = &patch.input_sha256 {
                     println!("Decoded input SHA-256 {input_sha256}");
                 }
                 if let Some(archive_sha256) = &patch.archive_sha256 {
-                    println!("BPS archive SHA-256 {archive_sha256}");
+                    println!("{format} archive SHA-256 {archive_sha256}");
                 }
                 if let Some(catalog) = &patch.catalog {
-                    println!("BPS archive source {}", catalog.download_url);
+                    println!("{format} archive source {}", catalog.download_url);
                 }
             }
             if let Some(error) = &copy.directory_sync_error {
@@ -2566,4 +2563,32 @@ fn emit_json(value: &impl Serialize) -> rabbitden_core::Result<()> {
         path: PathBuf::from("stdout"),
         source,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ips_source_digest_cannot_be_used_with_a_bps_route() {
+        let base = [
+            "raden",
+            "prepare-ra-copy",
+            "copy",
+            "--system-id",
+            "7",
+            "--page-game-id",
+            "6070",
+            "--output",
+            "new.nes",
+            "--ips-source-sha256",
+            "abc",
+        ];
+        for bps in [&["--bps-patch", "local.bps"][..], &["--catalog-patch"][..]] {
+            let error = Arguments::try_parse_from(base.into_iter().chain(bps.iter().copied()))
+                .err()
+                .expect("IPS digest must conflict with the BPS route");
+            assert_eq!(error.kind(), ErrorKind::ArgumentConflict);
+        }
+    }
 }
