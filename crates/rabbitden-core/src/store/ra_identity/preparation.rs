@@ -18,7 +18,6 @@ use std::{
 mod bps;
 mod ips;
 mod patch;
-#[cfg(feature = "ra-web-api")]
 mod reviewed_catalog_patch;
 mod reviewed_nes_patch;
 
@@ -26,7 +25,6 @@ pub(super) fn valid_ips_source_sha256(digest: &str) -> bool {
     digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
-#[cfg(feature = "ra-web-api")]
 pub use reviewed_catalog_patch::{RaCatalogPatchReview, RaCatalogPatchReviewResult};
 pub use reviewed_nes_patch::{RaNesPatchResult, RaNesPatchReview};
 

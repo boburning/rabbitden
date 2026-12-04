@@ -20,16 +20,21 @@ pub(crate) async fn review_catalog_patch(
     system_id: u32,
     page_game_id: u32,
 ) -> Result<Option<RaCatalogPatchReviewResult>, CommandError> {
-    if !supported() {
-        return Ok(None);
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        state
+            .library()
+            .await?
+            .review_catalog_patch(&copy_id, &source_sha256, system_id, page_game_id)
+            .await
+            .map(Some)
+            .map_err(CommandError::inventory)
     }
-    state
-        .library()
-        .await?
-        .review_catalog_patch(&copy_id, &source_sha256, system_id, page_game_id)
-        .await
-        .map(Some)
-        .map_err(CommandError::inventory)
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = (state, copy_id, source_sha256, system_id, page_game_id);
+        Ok(None)
+    }
 }
 
 #[tauri::command]
@@ -39,16 +44,21 @@ pub(crate) async fn save_reviewed_catalog_patch(
     review: RaCatalogPatchReview,
     destination: String,
 ) -> Result<Option<RaPreparation>, CommandError> {
-    if !supported() {
-        return Ok(None);
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        state
+            .library()
+            .await?
+            .prepare_reviewed_catalog_patch(review, Path::new(&destination))
+            .await
+            .map(Some)
+            .map_err(CommandError::inventory)
     }
-    state
-        .library()
-        .await?
-        .prepare_reviewed_catalog_patch(review, Path::new(&destination))
-        .await
-        .map(Some)
-        .map_err(CommandError::inventory)
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = (state, review, destination);
+        Ok(None)
+    }
 }
 
 #[tauri::command]

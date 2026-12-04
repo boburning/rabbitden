@@ -68,10 +68,11 @@ pub use store::{
     DiscPlaylistMember, DiscPlaylistReview, DiscReference, LaunchModePreference, Library, PlayMode,
     PreparedAndroidRaCheck, PreparedAndroidRaOutput, RaAccountGameProgress, RaAccountProfile,
     RaAchievementProgress, RaAchievementProgressSource, RaAchievementProgressState,
-    RaCaptureImport, RaCatalogSourceKind, RaEffectiveSubsetChoice, RaGameIndexImport, RaGameOwner,
-    RaGameOwnership, RaGameSet, RaGameSets, RaHashProbe, RaHashStatus, RaIdentification,
-    RaIdentity, RaIdentityState, RaListingMatch, RaNesPatchResult, RaNesPatchReview, RaObservation,
-    RaOfficialAward, RaOfficialAwardKind, RaOwnerState, RaPatchReference, RaPreparation,
+    RaCaptureImport, RaCatalogPatchReview, RaCatalogPatchReviewResult, RaCatalogSourceKind,
+    RaEffectiveSubsetChoice, RaGameIndexImport, RaGameOwner, RaGameOwnership, RaGameSet,
+    RaGameSets, RaHashProbe, RaHashStatus, RaIdentification, RaIdentity, RaIdentityState,
+    RaListingMatch, RaNesPatchResult, RaNesPatchReview, RaObservation, RaOfficialAward,
+    RaOfficialAwardKind, RaOwnerState, RaPatchListing, RaPatchReference, RaPreparation,
     RaPreparationBatch, RaPreparationBatchItem, RaPreparationBatchOutcome,
     RaPreparationBatchRequest, RaPreparedCopy, RaPreparedPatch, RaPreparedVerification,
     RaPreparedVerificationState, RaRankTracking, RaSelectedGameProgress, RaSetKind, RaSubsetChoice,
@@ -89,8 +90,8 @@ pub use store::{
 pub use store::{LastRetroArchPlay, RetroArchPlayTarget};
 #[cfg(feature = "ra-web-api")]
 pub use store::{
-    RaBatchCatalogPatch, RaCatalogPatchReview, RaCatalogPatchReviewResult, RaPatchArchiveReceipt,
-    RaPatchDownload, RaPatchListing, RaPatchTransferFailure, RaPreparedPatchCatalog,
+    RaBatchCatalogPatch, RaPatchArchiveReceipt, RaPatchDownload, RaPatchTransferFailure,
+    RaPreparedPatchCatalog,
 };
 pub use store::{
     RaPreparationBatchItemVerification, RaPreparationBatchResume, RaPreparationBatchVerification,
