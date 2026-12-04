@@ -51,6 +51,10 @@ pub enum RaPreparation {
         target_ra_hashes: Vec<String>,
     },
     #[cfg(feature = "ra-web-api")]
+    PatchListingsUnverified {
+        target_ra_hashes: Vec<String>,
+    },
+    #[cfg(feature = "ra-web-api")]
     PatchReferenceChanged,
     #[cfg(feature = "ra-web-api")]
     PatchDownloadFailed {
@@ -229,11 +233,19 @@ impl Library {
                 Some(reference) => reference,
                 None => return Ok(RaPreparation::PatchNotListed),
             },
-            None => match self.discover_catalog_patch(page_game_id).await? {
+            None => match self.discover_catalog_patch(system_id, page_game_id).await? {
                 CatalogPatchSelection::None => return Ok(RaPreparation::PatchNotListed),
                 CatalogPatchSelection::Single(reference) => reference,
                 CatalogPatchSelection::Multiple(target_ra_hashes) => {
                     return Ok(RaPreparation::PatchSelectionRequired { target_ra_hashes });
+                }
+                CatalogPatchSelection::Unverified(target_ra_hashes) => {
+                    return Ok(match target_ra_hashes.as_slice() {
+                        [ra_hash] => RaPreparation::ListingUnverified {
+                            ra_hash: ra_hash.clone(),
+                        },
+                        _ => RaPreparation::PatchListingsUnverified { target_ra_hashes },
+                    });
                 }
             },
         };
@@ -946,6 +958,44 @@ mod tests {
             }
         ));
         assert!(!changed_output.exists());
+
+        let mut refreshed = listing;
+        refreshed["capturedAt"] = "2026-01-04T00:00:00Z".into();
+        refreshed["listedHashCount"] = 1.into();
+        refreshed["hashes"] = serde_json::json!([{"md5": target_hash, "labels": []}]);
+        fs::write(&listing_path, serde_json::to_vec(&refreshed).unwrap()).unwrap();
+        library.import_ra_capture(&listing_path).await.unwrap();
+        let prepared = library
+            .prepare_catalog_patch_with(&copy_id, 7, 99, &changed_output, None, |selected_url| {
+                assert_eq!(selected_url, url);
+                async { Ok(Zeroizing::new(archive_for(&target))) }
+            })
+            .await
+            .unwrap();
+        let RaPreparation::Prepared { copy } = prepared else {
+            panic!("Expected the only matching patch to be prepared");
+        };
+        assert_eq!(copy.ra_hash, target_hash);
+        assert_eq!(
+            copy.patch.unwrap().catalog.unwrap().target_ra_hash,
+            target_hash
+        );
+        assert_eq!(fs::read(&changed_output).unwrap(), target);
+        assert_eq!(fs::read(&source).unwrap(), source_bytes);
+
+        refreshed["capturedAt"] = "2026-01-05T00:00:00Z".into();
+        refreshed["hashes"] =
+            serde_json::json!([{"md5": "00000000000000000000000000000000", "labels": []}]);
+        fs::write(&listing_path, serde_json::to_vec(&refreshed).unwrap()).unwrap();
+        library.import_ra_capture(&listing_path).await.unwrap();
+        let unresolved = work.path().join("unresolved.nes");
+        assert!(matches!(
+            library.prepare_catalog_patch_with(&copy_id, 7, 99, &unresolved, None, |_| async {
+                panic!("A patch without a unique listing triggered a download")
+            }).await.unwrap(),
+            RaPreparation::PatchListingsUnverified { target_ra_hashes } if target_ra_hashes == expected_targets
+        ));
+        assert!(!unresolved.exists());
     }
 
     #[tokio::test]

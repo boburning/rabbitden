@@ -13,13 +13,15 @@ fn prepares_selected_items_in_order_and_preserves_files_when_some_items_fail() {
     fs::write(workspace.join("games/bad.zip"), b"PK\x03\x04bad archive").unwrap();
     let listed_hash = "ce338fe6899778aacfc28414f2d9498b";
     let other_hash = "c1f9bc122cb53b332a56cef79d4fd494";
+    let second_listed_hash = "ef338fe6899778aacfc28414f2d9498b";
     let listing = json!({
         "formatVersion": 1, "systemId": 7, "pageGameId": 100,
         "sourceUrl": "https://retroachievements.org/game/100/hashes",
         "title": "Synthetic cartridge", "capturedAt": "2026-01-01T00:00:00Z",
-        "listedHashCount": 1, "hashes": [{
-            "md5": listed_hash, "labels": ["synthetic"]
-        }]
+        "listedHashCount": 2, "hashes": [
+            {"md5": listed_hash, "labels": ["synthetic"]},
+            {"md5": second_listed_hash, "labels": ["synthetic"]}
+        ]
     });
     fs::write(workspace.join("hashes.json"), listing.to_string()).unwrap();
     let run = |args: &[&str], expected| {
@@ -76,7 +78,7 @@ fn prepares_selected_items_in_order_and_preserves_files_when_some_items_fail() {
     let supported_files = json!({
         "formatVersion": 1, "gameId": 100,
         "sourceUrl": "https://retroachievements.org/API/API_GetGameHashes.php?i=100",
-        "statusCode": 200, "receivedCount": 2, "capturedAt": "2026-01-01T00:00:00Z",
+        "statusCode": 200, "receivedCount": 3, "capturedAt": "2026-01-01T00:00:00Z",
         "response": {"Results": [
             {
                 "MD5": listed_hash, "Name": "Listed", "Labels": [],
@@ -85,6 +87,10 @@ fn prepares_selected_items_in_order_and_preserves_files_when_some_items_fail() {
             {
                 "MD5": other_hash, "Name": "Other", "Labels": [],
                 "PatchUrl": "https://raw.githubusercontent.com/RetroAchievements/RAPatches/main/NES/other.zip"
+            },
+            {
+                "MD5": second_listed_hash, "Name": "Second listed", "Labels": [],
+                "PatchUrl": "https://raw.githubusercontent.com/RetroAchievements/RAPatches/main/NES/second.zip"
             }
         ]}
     });
@@ -134,12 +140,27 @@ fn prepares_selected_items_in_order_and_preserves_files_when_some_items_fail() {
     assert_eq!(items[4]["preparation"]["state"], "patch_selection_required");
     assert_eq!(
         items[4]["preparation"]["targetRaHashes"],
-        json!([other_hash, listed_hash])
+        json!([listed_hash, second_listed_hash])
     );
     assert_eq!(items[5]["preparation"]["state"], "output_exists");
     assert_eq!(items[6]["preparation"]["state"], "listing_unverified");
     assert_eq!(items[6]["preparation"]["raHash"], other_hash);
     assert_eq!(items[7]["preparation"]["state"], "prepared");
+
+    let mut refreshed = listing;
+    refreshed["capturedAt"] = json!("2026-01-02T00:00:00Z");
+    refreshed["listedHashCount"] = json!(1);
+    refreshed["hashes"] = json!([{"md5": "00000000000000000000000000000000", "labels": []}]);
+    fs::write(workspace.join("hashes.json"), refreshed.to_string()).unwrap();
+    run(&["import-ra-capture", "hashes.json"], 0);
+    fs::write(&request, json!([catalog]).to_string()).unwrap();
+    let unavailable = run(&command, 1);
+    let preparation = &unavailable["items"][0]["preparation"];
+    assert_eq!(preparation["state"], "patch_listings_unverified");
+    assert_eq!(
+        preparation["targetRaHashes"],
+        json!([other_hash, listed_hash, second_listed_hash])
+    );
     fs::write(
         workspace.join("receipt.json"),
         items[7]["preparation"].to_string(),

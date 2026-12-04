@@ -38,8 +38,17 @@ pub(super) async fn run(library: &Library, request: &Path, json: bool) -> Result
                         println!("no qualified RAPatches archive is listed for this choice.");
                     }
                     RaPreparation::PatchSelectionRequired { target_ra_hashes } => {
-                        println!("several catalog patches are listed.");
+                        println!("several catalog patches match the saved listing.");
                         println!("  Set catalogPatch.targetRaHash to one of these hashes.");
+                        for hash in target_ra_hashes {
+                            println!("  {hash}");
+                        }
+                    }
+                    RaPreparation::PatchListingsUnverified { target_ra_hashes } => {
+                        println!(
+                            "the saved listing does not uniquely match these catalog patch targets."
+                        );
+                        println!("  Refresh the listing and try this item again.");
                         for hash in target_ra_hashes {
                             println!("  {hash}");
                         }
