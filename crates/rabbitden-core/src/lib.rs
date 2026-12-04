@@ -48,9 +48,9 @@ pub use restore::{
     undo_workspace_replacement,
 };
 pub use store::{
-    AndroidPreparedCartridge, AndroidRaPreparation, ArchiveReadError, ArchiveReadLimits,
-    ArchiveResource, DesktopWatchRoot, DiscMemberVerification, DiscPlaylistMember,
-    DiscPlaylistReview, DiscReference, LaunchModePreference, Library, PlayMode,
+    AndroidPreparedCartridge, AndroidRaPreparation, ArchiveReadError, ArchiveReadLimitOverrides,
+    ArchiveReadLimits, ArchiveResource, DesktopWatchRoot, DiscMemberVerification,
+    DiscPlaylistMember, DiscPlaylistReview, DiscReference, LaunchModePreference, Library, PlayMode,
     PreparedAndroidRaCheck, PreparedAndroidRaOutput, RaAccountGameProgress, RaAccountProfile,
     RaCaptureImport, RaCatalogSourceKind, RaEffectiveSubsetChoice, RaGameIndexImport, RaGameOwner,
     RaGameOwnership, RaGameSet, RaGameSets, RaHashProbe, RaHashStatus, RaIdentification,
@@ -61,7 +61,8 @@ pub use store::{
     RaSelectedGameProgress, RaSetKind, RaSubsetChoice, RaSubsetChoiceSource, RaSubsetDefault,
     RaSubsetPreference, RaSupportedFile, RaSupportedFileImport, RaSupportedFileSource,
     RaSupportedFiles, RetroArchSaveContext, SaveComparison, SaveRestore, SaveSnapshot,
-    SaveSnapshotPage, verify_prepared_copy, verify_prepared_copy_with_limits,
+    SaveSnapshotPage, verify_prepared_copy, verify_prepared_copy_with_limit_overrides,
+    verify_prepared_copy_with_limits,
 };
 pub use store::{DiscCueFile, DiscCueReview, DiscGdiReview, DiscGdiTrack, PspHomebrewInspection};
 #[cfg(feature = "ra-web-api")]

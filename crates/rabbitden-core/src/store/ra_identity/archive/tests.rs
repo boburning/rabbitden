@@ -173,6 +173,27 @@ fn resource_limits_preserve_all_u64_bits_on_the_json_boundary() {
 }
 
 #[test]
+fn partial_limits_keep_each_operations_defaults() {
+    let standard = ArchiveReadLimits::default();
+    let seekable = ArchiveReadLimits::for_seekable_desktop(18);
+    let overrides = ArchiveReadLimitOverrides {
+        metadata_bytes: Some(128 * 1024),
+        ..Default::default()
+    };
+    assert!(seekable.decoded_bytes > standard.decoded_bytes);
+    for defaults in [standard, seekable] {
+        let limits = overrides.resolve(defaults);
+        assert_eq!(limits.decoded_bytes, defaults.decoded_bytes);
+        assert_eq!(limits.source_bytes, defaults.source_bytes);
+        assert_eq!(limits.metadata_bytes, 128 * 1024);
+    }
+    assert_eq!(
+        ArchiveReadLimitOverrides::from(standard).resolve(seekable),
+        standard
+    );
+}
+
+#[test]
 fn gzip_concatenation_is_one_complete_validated_stream() {
     let image = gb();
     let split = image.len() / 2;

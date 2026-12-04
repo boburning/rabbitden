@@ -671,14 +671,17 @@ pub fn main_entry() -> ExitCode {
 }
 
 async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
-    let ra_read_limits = args.ra_read_limits.limits(&args.command);
+    let ra_read_limits = args.ra_read_limits.overrides();
     match &args.command {
         Command::VerifyPreparedCopy { receipt, output } => {
             use rabbitden_core::RaPreparedVerificationState as State;
 
-            let report =
-                rabbitden_core::verify_prepared_copy_with_limits(receipt, output, ra_read_limits)
-                    .await?;
+            let report = rabbitden_core::verify_prepared_copy_with_limit_overrides(
+                receipt,
+                output,
+                ra_read_limits,
+            )
+            .await?;
             if args.json {
                 emit_json(&report)?;
             } else {
@@ -991,7 +994,10 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
     ) {
         return Box::pin(saves::run(location, args.command, args.json)).await;
     }
-    let library = location.open().await?.with_ra_read_limits(ra_read_limits);
+    let library = location
+        .open()
+        .await?
+        .with_ra_read_limit_overrides(ra_read_limits);
     match args.command {
         Command::SaveSnapshot { .. }
         | Command::SaveSnapshots { .. }

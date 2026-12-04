@@ -60,7 +60,7 @@ impl Library {
         let Some(source) = source else {
             return Ok(None);
         };
-        let limits = self.ra_read_limits.unwrap_or_default();
+        let limits = self.ra_read_limits.resolve(ArchiveReadLimits::default());
         let (source, result) = if let Some(cartridge) = CartridgeSystem::for_system(system_id) {
             tokio::task::spawn_blocking(move || {
                 let result = analyze_provider_cartridge(reader, &source, cartridge, limits)?;

@@ -1,6 +1,5 @@
-use super::Command;
 use clap::Args;
-use rabbitden_core::ArchiveReadLimits;
+use rabbitden_core::ArchiveReadLimitOverrides;
 
 /// Per-command execution budgets. Omitted values use the core's defaults.
 #[derive(Args, Default)]
@@ -26,57 +25,15 @@ pub(crate) struct RaReadLimitArguments {
 }
 
 impl RaReadLimitArguments {
-    pub(crate) fn limits(&self, command: &Command) -> ArchiveReadLimits {
-        let defaults = match command {
-            Command::ProbeRaHash { system_id, .. } | Command::IdentifyRaCopy { system_id, .. } => {
-                ArchiveReadLimits::for_desktop_probe(*system_id)
-            }
-            _ => ArchiveReadLimits::default(),
-        };
-        let mib = |value: Option<u32>, default| {
-            value.map_or(default, |value| u64::from(value) * 1024 * 1024)
-        };
-        ArchiveReadLimits {
-            source_bytes: mib(self.ra_source_mib, defaults.source_bytes),
-            decoded_bytes: mib(self.ra_decoded_mib, defaults.decoded_bytes),
-            metadata_bytes: self
-                .ra_metadata_kib
-                .map_or(defaults.metadata_bytes, |value| u64::from(value) * 1024),
-            entries: self.ra_archive_entries.unwrap_or(defaults.entries),
-            dictionary_memory_bytes: mib(self.ra_dictionary_mib, defaults.dictionary_memory_bytes),
-            expanded_block_bytes: mib(self.ra_block_mib, defaults.expanded_block_bytes),
+    pub(crate) fn overrides(&self) -> ArchiveReadLimitOverrides {
+        let mib = |value: u32| u64::from(value) * 1024 * 1024;
+        ArchiveReadLimitOverrides {
+            source_bytes: self.ra_source_mib.map(mib),
+            decoded_bytes: self.ra_decoded_mib.map(mib),
+            metadata_bytes: self.ra_metadata_kib.map(|value| u64::from(value) * 1024),
+            entries: self.ra_archive_entries,
+            dictionary_memory_bytes: self.ra_dictionary_mib.map(mib),
+            expanded_block_bytes: self.ra_block_mib.map(mib),
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn ds_probe_fills_omitted_limits_from_the_seekable_defaults() {
-        let args = RaReadLimitArguments {
-            ra_metadata_kib: Some(128),
-            ..Default::default()
-        };
-        let probe = Command::ProbeRaHash {
-            copy_id: "copy".into(),
-            system_id: 18,
-        };
-        let identify = Command::IdentifyRaCopy {
-            copy_id: "copy".into(),
-            system_id: 78,
-        };
-        let default = ArchiveReadLimits::default();
-        for command in [probe, identify] {
-            let limits = args.limits(&command);
-            assert!(limits.decoded_bytes > default.decoded_bytes);
-            assert!(limits.source_bytes > default.source_bytes);
-            assert_eq!(limits.metadata_bytes, 128 * 1024);
-        }
-        assert_eq!(
-            args.limits(&Command::Reconcile).decoded_bytes,
-            default.decoded_bytes
-        );
     }
 }

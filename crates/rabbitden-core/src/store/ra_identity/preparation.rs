@@ -1,16 +1,17 @@
 use super::{
     ArchiveReadLimits, CartridgeSystem, ProbeSource, RaHashStatus, decode_verified_cartridge,
-    probe_source, read_cartridge_source, selected_listing,
+    probe_source, read_cartridge_source, selected_listing, verified_seekable_cartridge,
 };
 use crate::{
     Error, Library, RaListingMatch, Result,
     backup::{StagedOutput, available_destination, file_error},
+    fingerprint::{fingerprint_copy, fingerprint_reader},
 };
 use rabbitden_rcheevos::{VALIDATOR_REVISION, VERSION};
 use serde::Serialize;
-use sha2::{Digest, Sha256};
 use std::{
-    io::{self, Read, Seek, Write},
+    fs::File,
+    io::{self, Seek},
     path::{Path, PathBuf},
 };
 
@@ -127,11 +128,27 @@ enum PatchInput {
     },
 }
 
-struct VerifiedImage {
-    bytes: Vec<u8>,
+struct VerifiedImage<T = Vec<u8>> {
+    bytes: T,
     ra_hash: String,
     extension: &'static str,
     patch: Option<RaPreparedPatch>,
+}
+
+impl<T> VerifiedImage<T> {
+    fn map_bytes<U>(self, map: impl FnOnce(T) -> U) -> VerifiedImage<U> {
+        VerifiedImage {
+            bytes: map(self.bytes),
+            ra_hash: self.ra_hash,
+            extension: self.extension,
+            patch: self.patch,
+        }
+    }
+}
+
+enum PreparedBytes {
+    Buffered(Vec<u8>),
+    Seekable(File),
 }
 
 impl Library {
@@ -254,7 +271,7 @@ impl Library {
                 }
                 Err(error) => return Err(error),
             };
-        let limits = self.ra_read_limits.unwrap_or_default();
+        let limits = self.ra_read_limits.resolve(ArchiveReadLimits::default());
         let (source, verified) = tokio::task::spawn_blocking(move || {
             let verified = verified_image(&source, cartridge, limits)?;
             Ok::<_, Error>((source, verified))
@@ -292,7 +309,14 @@ impl Library {
                 Err(refusal) => return Ok(refusal),
             };
             library
-                .publish_prepared_image(copy_id, system_id, page_game_id, output, source, patched)
+                .publish_prepared_image(
+                    copy_id,
+                    system_id,
+                    page_game_id,
+                    output,
+                    source,
+                    patched.map_bytes(PreparedBytes::Buffered),
+                )
                 .await
         })
         .await?
@@ -342,11 +366,33 @@ impl Library {
         require_serializable_path(&output)?;
         drop(read);
 
-        let limits = self.ra_read_limits.unwrap_or_default();
+        let seekable_mode = if patch.is_none() {
+            cartridge.nintendo_ds_mode()
+        } else {
+            None
+        };
+        let defaults = if seekable_mode.is_some() {
+            ArchiveReadLimits::for_seekable_desktop(system_id)
+        } else {
+            ArchiveReadLimits::default()
+        };
+        let limits = self.ra_read_limits.resolve(defaults);
         let (source, verified) = tokio::task::spawn_blocking(move || {
-            let verified = match (verified_image(&source, cartridge, limits)?, patch) {
-                (Ok(verified), Some(patch)) => apply_patch(verified, cartridge, patch, limits)?,
-                (verified, _) => verified,
+            let verified = if let Some(dsi) = seekable_mode {
+                verified_seekable_cartridge(&source, cartridge, dsi, limits)?
+                    .map(|(file, ra_hash)| VerifiedImage {
+                        bytes: PreparedBytes::Seekable(file),
+                        ra_hash,
+                        extension: cartridge.extension(),
+                        patch: None,
+                    })
+                    .map_err(rejected)
+            } else {
+                let verified = match (verified_image(&source, cartridge, limits)?, patch) {
+                    (Ok(verified), Some(patch)) => apply_patch(verified, cartridge, patch, limits)?,
+                    (verified, _) => verified,
+                };
+                verified.map(|image| image.map_bytes(PreparedBytes::Buffered))
             };
             Ok::<_, Error>((source, verified))
         })
@@ -366,7 +412,7 @@ impl Library {
         page_game_id: u32,
         output: PathBuf,
         source: ProbeSource,
-        verified: VerifiedImage,
+        verified: VerifiedImage<PreparedBytes>,
     ) -> Result<RaPreparation> {
         let VerifiedImage {
             bytes,
@@ -389,9 +435,8 @@ impl Library {
         }
         drop(read);
 
-        let output_bytes = bytes.len();
-        let staged = tokio::task::spawn_blocking(move || stage_image(&output, &bytes)).await?;
-        let (staged, output, output_sha256) = match staged {
+        let staged = tokio::task::spawn_blocking(move || stage_image(&output, bytes)).await?;
+        let (staged, output, output_sha256, output_bytes) = match staged {
             Ok(staged) => staged,
             Err(Error::BackupDestinationInUse(output)) => {
                 require_serializable_path(&output)?;
@@ -562,7 +607,10 @@ fn apply_patch(
     }))
 }
 
-fn stage_image(output: &Path, image: &[u8]) -> Result<(StagedOutput, PathBuf, String)> {
+fn stage_image(
+    output: &Path,
+    image: PreparedBytes,
+) -> Result<(StagedOutput, PathBuf, String, usize)> {
     let output = available_destination(output)?;
     require_serializable_path(&output)?;
     let parent = output.parent().ok_or_else(|| {
@@ -573,20 +621,32 @@ fn stage_image(output: &Path, image: &[u8]) -> Result<(StagedOutput, PathBuf, St
     })?;
     let staged = StagedOutput::new(parent)?;
     let mut file = staged.file();
-    file.write_all(image)
-        .and_then(|()| file.rewind())
-        .map_err(|error| file_error(&output, error))?;
-    let mut checked = Vec::with_capacity(image.len());
-    file.take(image.len() as u64 + 1)
-        .read_to_end(&mut checked)
-        .map_err(|error| file_error(&output, error))?;
-    if checked != image {
+    let input = match image {
+        PreparedBytes::Buffered(bytes) => {
+            fingerprint_copy(bytes.as_slice(), &mut file, bytes.len() as u64, || Ok(()))
+        }
+        PreparedBytes::Seekable(mut image) => {
+            let length = image
+                .metadata()
+                .map_err(|error| file_error(&output, error))?
+                .len();
+            image.rewind().map_err(|error| file_error(&output, error))?;
+            fingerprint_copy(image, &mut file, length, || Ok(()))
+        }
+    }
+    .map_err(|error| file_error(&output, io::Error::other(error)))?;
+    file.rewind().map_err(|error| file_error(&output, error))?;
+    let checked = fingerprint_reader(file, Some(input.size_bytes), || Ok(()))
+        .map_err(|error| file_error(&output, io::Error::other(error)))?;
+    if checked.sha256 != input.sha256 {
         return Err(file_error(
             &output,
             io::Error::other("The staged cartridge differs from the verified image"),
         ));
     }
-    Ok((staged, output, hex::encode(Sha256::digest(checked))))
+    let output_bytes = usize::try_from(checked.size_bytes)
+        .map_err(|error| file_error(&output, io::Error::other(error)))?;
+    Ok((staged, output, checked.sha256, output_bytes))
 }
 
 fn require_serializable_path(path: &Path) -> Result<()> {
@@ -606,7 +666,8 @@ fn require_serializable_path(path: &Path) -> Result<()> {
 mod tests {
     use super::*;
     use flate2::{Compression, write::GzEncoder};
-    use std::fs;
+    use sha2::{Digest, Sha256};
+    use std::{fs, io::Write as _};
 
     #[cfg(feature = "ra-web-api")]
     #[tokio::test]

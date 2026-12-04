@@ -52,11 +52,12 @@ pub use ra_game_sets::{RaGameSet, RaGameSets, RaSetKind};
 #[cfg(feature = "ra-web-api")]
 pub use ra_identity::RaPreparedPatchCatalog;
 pub use ra_identity::{
-    ArchiveReadError, ArchiveReadLimits, ArchiveResource, RaHashProbe, RaHashStatus,
-    RaIdentification, RaIdentity, RaIdentityState, RaObservation, RaPreparation,
+    ArchiveReadError, ArchiveReadLimitOverrides, ArchiveReadLimits, ArchiveResource, RaHashProbe,
+    RaHashStatus, RaIdentification, RaIdentity, RaIdentityState, RaObservation, RaPreparation,
     RaPreparationBatch, RaPreparationBatchItem, RaPreparationBatchOutcome,
     RaPreparationBatchRequest, RaPreparedCopy, RaPreparedPatch, RaPreparedVerification,
-    RaPreparedVerificationState, verify_prepared_copy, verify_prepared_copy_with_limits,
+    RaPreparedVerificationState, verify_prepared_copy, verify_prepared_copy_with_limit_overrides,
+    verify_prepared_copy_with_limits,
 };
 pub use ra_provider::{
     AndroidPreparedCartridge, AndroidRaPreparation, PreparedAndroidRaCheck, PreparedAndroidRaOutput,
@@ -94,7 +95,7 @@ pub struct Library {
     pool: SqlitePool,
     database_path: PathBuf,
     scan_updates: broadcast::Sender<ScanUpdate>,
-    ra_read_limits: Option<ArchiveReadLimits>,
+    ra_read_limits: ArchiveReadLimitOverrides,
 }
 
 impl Library {
@@ -122,7 +123,7 @@ impl Library {
             pool,
             database_path,
             scan_updates: broadcast::Sender::new(16),
-            ra_read_limits: None,
+            ra_read_limits: ArchiveReadLimitOverrides::default(),
         })
     }
 

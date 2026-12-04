@@ -1,9 +1,12 @@
 use super::{
-    ArchiveReadError, ArchiveReadLimits, ArchiveResource, CartridgeSystem, RaHashStatus,
-    rejected_cartridge,
+    ArchiveReadError, ArchiveReadLimitOverrides, ArchiveReadLimits, ArchiveResource,
+    CartridgeSystem, RaHashStatus, hash_seekable_cartridge, rejected_cartridge,
 };
 use crate::{
-    Error, Result, backup::file_error, paths::open_no_follow, scanner::read_verified_copy,
+    Error, Result,
+    backup::file_error,
+    paths::open_no_follow,
+    scanner::{VerifiedCopyInput, read_verified_copy, snapshot_verified_copy},
 };
 use rabbitden_rcheevos::{VALIDATOR_REVISION, VERSION};
 use serde::{Deserialize, Serialize};
@@ -94,7 +97,12 @@ pub async fn verify_prepared_copy(
     receipt: &Path,
     candidate: &Path,
 ) -> Result<RaPreparedVerification> {
-    verify_prepared_copy_with_limits(receipt, candidate, ArchiveReadLimits::default()).await
+    verify_prepared_copy_with_limit_overrides(
+        receipt,
+        candidate,
+        ArchiveReadLimitOverrides::default(),
+    )
+    .await
 }
 
 /// Verify a preparation receipt with an explicit decoded-output read budget.
@@ -102,6 +110,15 @@ pub async fn verify_prepared_copy_with_limits(
     receipt: &Path,
     candidate: &Path,
     limits: ArchiveReadLimits,
+) -> Result<RaPreparedVerification> {
+    verify_prepared_copy_with_limit_overrides(receipt, candidate, limits.into()).await
+}
+
+/// Verify a receipt using its system's defaults and the supplied budget overrides.
+pub async fn verify_prepared_copy_with_limit_overrides(
+    receipt: &Path,
+    candidate: &Path,
+    overrides: ArchiveReadLimitOverrides,
 ) -> Result<RaPreparedVerification> {
     let (receipt, candidate) = (receipt.to_owned(), candidate.to_owned());
     tokio::task::spawn_blocking(move || {
@@ -123,6 +140,7 @@ pub async fn verify_prepared_copy_with_limits(
         {
             RaPreparedVerificationState::ReaderChanged
         } else {
+            let limits = overrides.resolve(ArchiveReadLimits::for_seekable_desktop(copy.system_id));
             verify_candidate(&candidate, &copy, cartridge, limits)?
         };
         Ok(RaPreparedVerification {
@@ -179,14 +197,26 @@ fn verify_candidate(
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(OutputMissing),
         Err(error) => return Err(file_error(candidate, error)),
     };
-    let bytes = match read_verified_copy(
-        &root,
-        Path::new(name),
-        copy.output_bytes,
-        &copy.output_sha256,
-        decoded_limit as usize,
-    ) {
-        Ok(Some(bytes)) => bytes,
+    let snapshot = if cartridge.nintendo_ds_mode().is_some() {
+        snapshot_verified_copy(
+            &root,
+            Path::new(name),
+            copy.output_bytes,
+            &copy.output_sha256,
+        )
+        .map(|file| file.map(VerifiedCopyInput::Seekable))
+    } else {
+        read_verified_copy(
+            &root,
+            Path::new(name),
+            copy.output_bytes,
+            &copy.output_sha256,
+            decoded_limit as usize,
+        )
+        .map(|bytes| bytes.map(VerifiedCopyInput::Buffered))
+    };
+    let snapshot = match snapshot {
+        Ok(Some(snapshot)) => snapshot,
         Ok(None) => return Ok(OutputChanged),
         Err(Error::ScanSource { source, .. }) if source.kind() == io::ErrorKind::NotFound => {
             return Ok(OutputMissing);
@@ -196,15 +226,19 @@ fn verify_candidate(
     if fs::canonicalize(parent).map_err(|error| file_error(candidate, error))? != root {
         return Ok(OutputChanged);
     }
-    Ok(match cartridge.hash(&bytes) {
+    let hash = match snapshot {
+        VerifiedCopyInput::Buffered(bytes) => cartridge.hash(&bytes).map_err(rejected_cartridge),
+        VerifiedCopyInput::Seekable(mut file) => {
+            hash_seekable_cartridge(&mut file, matches!(cartridge, CartridgeSystem::NintendoDsi))?
+        }
+    };
+    Ok(match hash {
         Ok(ra_hash) if ra_hash == copy.ra_hash => Verified { ra_hash },
         Ok(actual) => IdentityMismatch {
             expected: copy.ra_hash.clone(),
             actual,
         },
-        Err(error) => UnsupportedCartridge {
-            reason: rejected_cartridge(error),
-        },
+        Err(reason) => UnsupportedCartridge { reason },
     })
 }
 

@@ -2,7 +2,7 @@ use super::{
     ProviderProbeSource, provider_document_key, provider_probe_source, read_provider_cartridge,
 };
 use crate::{
-    Error, Library, RaHashStatus, RaListingMatch, Result,
+    ArchiveReadLimits, Error, Library, RaHashStatus, RaListingMatch, Result,
     store::ra_identity::{CartridgeSystem, decode_verified_cartridge, selected_listing},
 };
 use rabbitden_rcheevos::{VALIDATOR_REVISION, VERSION};
@@ -83,7 +83,7 @@ impl Library {
         let Some(source) = source else {
             return Ok(None);
         };
-        let limits = self.ra_read_limits.unwrap_or_default();
+        let limits = self.ra_read_limits.resolve(ArchiveReadLimits::default());
         let (source, image) = if let Some(cartridge) = CartridgeSystem::for_system(system_id) {
             tokio::task::spawn_blocking(move || {
                 let image = read_provider_cartridge(reader, &source, limits)?
