@@ -114,7 +114,7 @@ When navigation opens a different page, focus its heading, bring it into view, a
 
 A controller with the browser's standard mapping can move among visible buttons, links and checkboxes with the D-pad. The bottom button uses the focused control. In compact navigation, the right button uses the Sheet's close control. Each action requires a fresh press after release. The app stops reading buttons when its window loses focus and waits for release when it resumes.
 
-Controller movement uses the current layout and scrolls the focused control into view. Keyboard focus and modal behavior stay with the existing controls. Text entry and native select menus use their existing inputs. See [#21](https://github.com/boburning/rabbitden/issues/21) for checks on specific runtimes and devices.
+Controller movement uses the current layout and scrolls the focused control into view. The inventory table accounts for its sticky header when it reveals a row. Closing file details returns focus to the control that opened it, the visible file button in the same row, or Library results. Keyboard focus and modal behavior stay with the existing controls. Text entry and native select menus use their existing inputs. See [#21](https://github.com/boburning/rabbitden/issues/21) for checks on specific runtimes and devices.
 
 ## Palette integration — 2026-12-03
 

@@ -1067,6 +1067,8 @@ input[type='search']::-webkit-search-cancel-button {
   max-inline-size: 100%;
   max-block-size: min(65vh, 42rem);
   overflow: auto;
+  scroll-padding-block-start: calc(var(--file-table-header-height, 0px) + 5px);
+  scroll-padding-block-end: 5px;
 }
 .file-table-wrap:focus-visible,
 .scan-issue-list:focus-visible,

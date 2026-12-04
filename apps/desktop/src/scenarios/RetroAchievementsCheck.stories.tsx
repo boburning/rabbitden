@@ -336,7 +336,17 @@ export const ControllerSelectsCopyAndPlays: Story = {
         .closest('tr')
         ?.nextElementSibling?.querySelector<HTMLButtonElement>('button.row-detail');
       if (!neighbour) throw new Error('The controller fixture needs a row after the target.');
-      neighbour.focus();
+      const scrollport = canvas.getByRole('region', {
+        name: 'Indexed files and their last observed availability',
+      });
+      const header = scrollport.querySelector('thead');
+      if (!header) throw new Error('The controller fixture needs its sticky table header.');
+      scrollport.style.maxBlockSize = '100px';
+      neighbour.focus({ preventScroll: true });
+      scrollport.scrollTop += file.getBoundingClientRect().top - header.getBoundingClientRect().top;
+      await expect(file.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+        header.getBoundingClientRect().bottom,
+      );
       window.dispatchEvent(new Event('gamepadconnected'));
       await nextFrame();
       await nextFrame();
@@ -350,6 +360,10 @@ export const ControllerSelectsCopyAndPlays: Story = {
       await press(12);
       await expect(file).toHaveFocus();
       await expect(file).toHaveAttribute('data-controller-focus');
+      await expect(file.getBoundingClientRect().top).toBeGreaterThan(
+        header.getBoundingClientRect().bottom,
+      );
+      scrollport.style.removeProperty('max-block-size');
       await press(0);
       const play = await canvas.findByRole('button', { name: 'Play temporarily' });
       const keep = canvas.getByRole('checkbox', { name: 'Keep a new cartridge save' });
@@ -381,6 +395,9 @@ export const ControllerSelectsCopyAndPlays: Story = {
         false,
         null,
       );
+      canvas.getByRole('button', { name: 'Close file details' }).focus();
+      await press(0);
+      await expect(file).toHaveFocus();
     } finally {
       if (getGamepads) Object.defineProperty(navigator, 'getGamepads', getGamepads);
       else Reflect.deleteProperty(navigator, 'getGamepads');
