@@ -1,4 +1,3 @@
-import type { RetroArchPlayTarget } from '@rabbitden/contracts/native';
 import {
   skipToken,
   useInfiniteQuery,
@@ -20,6 +19,7 @@ import {
   applicationKeys,
   retroArchPlayKey,
   savedRetroArchQueryOptions,
+  type RetroArchPlayTarget,
   type RetroArchSetupClient,
 } from '../lib/library-queries';
 import { RetroArchRecoveryFiles } from './RetroArchRecoveryFiles';
@@ -173,10 +173,9 @@ export function RetroArchPlay({
         await queryClient.invalidateQueries(savedCheckpoint);
       }
       if (result?.state === 'process_exited') {
-        await queryClient.invalidateQueries({
-          queryKey: applicationKeys.recentRetroArchPlay(clientId),
-          exact: true,
-        });
+        const recentPlay = { queryKey: applicationKeys.recentRetroArchPlay(clientId), exact: true };
+        await queryClient.cancelQueries(recentPlay);
+        await queryClient.invalidateQueries(recentPlay);
       }
     },
   });

@@ -5,7 +5,6 @@ import type {
   ScanJob,
   ScanJobPageRequest,
 } from '@rabbitden/contracts';
-import type { RetroArchPlayTarget } from '@rabbitden/contracts/native';
 import {
   mutationOptions,
   queryOptions,
@@ -232,6 +231,9 @@ export const capabilitiesQueryOptions = (client: ApplicationClient) =>
 
 export type RetroAchievementsSetsClient = NonNullable<ApplicationClient['retroAchievementsSets']>;
 export type RetroArchSetupClient = NonNullable<ApplicationClient['retroArchSetup']>;
+export type RetroArchPlayTarget = NonNullable<
+  Awaited<ReturnType<RetroArchSetupClient['readRecentPlay']>>
+>;
 export type NesPatchPreparationClient = NonNullable<ApplicationClient['nesPatchPreparation']>;
 
 export const retroArchPlayKey = (clientId: string) => ['retroarch-play', clientId] as const;
@@ -306,24 +308,39 @@ export const scanMutationOptions = (client: ApplicationClient, queryClient: Quer
 
 const scanMutationKey = (client: ApplicationClient) => [...applicationKeys.all(client.id), 'scan'];
 
-const scanEvidenceKeys = (clientId: string) => [
-  applicationKeys.library(clientId),
+const relatedScanEvidenceKeys = (clientId: string) => [
   applicationKeys.raChecks(clientId),
   applicationKeys.scanActivity(clientId),
   applicationKeys.scanHistory(clientId),
 ];
 
+async function refreshScannedInventory(queryClient: QueryClient, clientId: string) {
+  // The scan can change which copy is eligible, even during the first Home read.
+  await queryClient.cancelQueries({
+    queryKey: applicationKeys.recentRetroArchPlay(clientId),
+    exact: true,
+  });
+  await queryClient.invalidateQueries({ queryKey: applicationKeys.library(clientId) });
+}
+
 async function refreshScanEvidence(queryClient: QueryClient, client: ApplicationClient) {
-  await Promise.all(
-    scanEvidenceKeys(client.id).map((queryKey) => queryClient.invalidateQueries({ queryKey })),
-  );
+  await Promise.all([
+    refreshScannedInventory(queryClient, client.id),
+    ...relatedScanEvidenceKeys(client.id).map((queryKey) =>
+      queryClient.invalidateQueries({ queryKey }),
+    ),
+  ]);
 }
 
 export async function refreshWorkspaceEvidence(
   queryClient: QueryClient,
   client: ApplicationClient,
 ) {
-  const keys = [...scanEvidenceKeys(client.id), applicationKeys.allIssues(client.id)];
+  const keys = [
+    applicationKeys.library(client.id),
+    ...relatedScanEvidenceKeys(client.id),
+    applicationKeys.allIssues(client.id),
+  ];
   // Replacement can remove prior records. Retire both cached and in-flight reads.
   await Promise.all(keys.map((queryKey) => queryClient.resetQueries({ queryKey })));
 }
@@ -423,7 +440,7 @@ export function useLibraryData(client: ApplicationClient) {
   }, [client.id, latestScanId, latestScanState, queryClient]);
   useEffect(() => {
     if (hasInventory && completedAt && completedAt !== shownScanAt && !writingScan) {
-      void queryClient.invalidateQueries({ queryKey: applicationKeys.library(client.id) });
+      void refreshScannedInventory(queryClient, client.id);
     }
   }, [client.id, completedAt, hasInventory, queryClient, shownScanAt, writingScan]);
   const busy =

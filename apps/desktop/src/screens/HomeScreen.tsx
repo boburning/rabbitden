@@ -1,5 +1,6 @@
 import { useMutationState, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
+import { useRef } from 'react';
 
 import { Button } from '@/components/ui/button';
 
@@ -15,15 +16,23 @@ import {
 } from '../lib/library-queries';
 
 export function HomeScreen() {
+  const heading = useRef<HTMLHeadingElement>(null);
   const { client } = useApplication();
   const capabilities = useQuery(capabilitiesQueryOptions(client));
   const service = capabilities.data?.emulatorLaunch ? client.retroArchSetup : null;
 
   return (
     <section className="home-play">
-      <h1 tabIndex={-1}>Home</h1>
+      <h1 ref={heading} tabIndex={-1}>
+        Home
+      </h1>
       {service ? (
-        <HomeRetroArchPlay key={client.id} clientId={client.id} service={service} />
+        <HomeRetroArchPlay
+          key={client.id}
+          clientId={client.id}
+          service={service}
+          focusHeading={() => heading.current?.focus()}
+        />
       ) : (
         <LibraryLink />
       )}
@@ -34,9 +43,11 @@ export function HomeScreen() {
 function HomeRetroArchPlay({
   clientId,
   service,
+  focusHeading,
 }: {
   clientId: string;
   service: RetroArchSetupClient;
+  focusHeading: () => void;
 }) {
   const recent = useQuery(recentRetroArchPlayQueryOptions(clientId, service));
   const launch = useMutationState({
@@ -55,7 +66,10 @@ function HomeRetroArchPlay({
             variant="secondary"
             disabled={recent.isFetching}
             focusableWhenDisabled
-            onClick={() => void recent.refetch()}
+            onClick={() => {
+              focusHeading();
+              void recent.refetch();
+            }}
           >
             Reload recent play
           </Button>

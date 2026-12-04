@@ -1,7 +1,7 @@
 import type { RaIdentity } from '@rabbitden/contracts';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { focusManager } from '@tanstack/react-query';
-import { expect, fn, within } from 'storybook/test';
+import { expect, fn, waitFor, within } from 'storybook/test';
 
 import type { ApplicationClient } from '../lib/application-client';
 import { ApplicationError } from '../lib/errors';
@@ -673,27 +673,74 @@ export const ReturnToTheOpenRetroArchWindow: Story = {
   },
 };
 
+const homeTarget = {
+  copyId,
+  sourceSha256: observation.fileSha256,
+  fileName: 'Orbit Runner.nes',
+  pageGameId: compatible.listing.pageGameId,
+  raHash: observation.raHash,
+};
+const readRecentPlay = fn<NonNullable<ApplicationClient['retroArchSetup']>['readRecentPlay']>(
+  async () => homeTarget,
+);
+
 export const HomeReturnsToTheLibrarySession: Story = {
   args: {
     client: {
       ...temporaryPlayClient,
-      retroArchSetup: { ...temporaryPlayClient.retroArchSetup, readActiveWindow, returnToWindow },
+      retroArchSetup: {
+        ...temporaryPlayClient.retroArchSetup,
+        readActiveWindow,
+        returnToWindow,
+        readRecentPlay,
+      },
     },
   },
   beforeEach: () => {
     windowOpen = false;
     temporaryPlay.mockClear();
     returnToWindow.mockClear();
+    readRecentPlay.mockReset();
   },
   play: async ({ canvas, userEvent }) => {
     const copy = await canvas.findByRole('button', { name: 'View details for Orbit Runner.nes' });
     await userEvent.click(copy);
     let finish: (() => void) | undefined;
+    let resolveRecent = () => {};
+    const pendingRead = new Promise<null>((resolve) => {
+      resolveRecent = () => resolve(null);
+    });
+    readRecentPlay.mockReturnValueOnce(pendingRead);
     temporaryPlay.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
           windowOpen = true;
-          finish = () => resolve({ state: 'interrupted' });
+          finish = () =>
+            resolve({
+              state: 'process_exited',
+              completed: true,
+              receipt: {
+                session: 'temporary_play',
+                copyId,
+                sourceSha256: observation.fileSha256,
+                contentSha256: observation.fileSha256,
+                pageGameId: compatible.listing.pageGameId,
+                raHash: observation.raHash,
+                listingCaptureSha256: 'd'.repeat(64),
+                executable: 'retroarch.exe',
+                core: 'fceumm_libretro.dll',
+                exitCode: 0,
+                exitSuccess: true,
+                observation: {
+                  retroarchVersion: '1.22.2',
+                  contentLoadReported: true,
+                  differentContentLoadReported: false,
+                  coreInitializationReported: true,
+                  contentRunReported: true,
+                  logTruncated: false,
+                },
+              },
+            });
         }),
     );
     await userEvent.click(await canvas.findByRole('button', { name: 'Play temporarily' }));
@@ -716,13 +763,19 @@ export const HomeReturnsToTheLibrarySession: Story = {
         windowSessionId,
       );
       await expect(temporaryPlay).toHaveBeenCalledTimes(1);
+      await expect(readRecentPlay).toHaveBeenCalledTimes(1);
+      windowOpen = false;
+      finish?.();
+      await waitFor(() => expect(readRecentPlay).toHaveBeenCalledTimes(2));
+      resolveRecent();
+      await expect(
+        await canvas.findByText('RetroArch ran the selected cartridge and closed.'),
+      ).toBeVisible();
     } finally {
       windowOpen = false;
       finish?.();
+      resolveRecent();
     }
-    await expect(
-      await canvas.findByText('Play a checked game from Library to find it here.'),
-    ).toBeVisible();
   },
 };
 
@@ -733,13 +786,7 @@ export const HomeStartsARecentCopyWithoutACheckpoint: Story = {
       ...temporaryPlayClient,
       retroArchSetup: {
         ...temporaryPlayClient.retroArchSetup,
-        readRecentPlay: async () => ({
-          copyId,
-          sourceSha256: observation.fileSha256,
-          fileName: 'Orbit Runner.nes',
-          pageGameId: compatible.listing.pageGameId,
-          raHash: observation.raHash,
-        }),
+        readRecentPlay: async () => homeTarget,
       },
     },
   },
@@ -757,6 +804,39 @@ export const HomeStartsARecentCopyWithoutACheckpoint: Story = {
       'temporary_play',
       null,
     );
+  },
+};
+
+export const HomeKeepsKeyboardFocusWhileReloadingRecentPlay: Story = {
+  args: {
+    initialEntry: '/home',
+    client: {
+      ...temporaryPlayClient,
+      retroArchSetup: { ...temporaryPlayClient.retroArchSetup, readRecentPlay },
+    },
+  },
+  beforeEach: () => {
+    readRecentPlay.mockReset();
+    readRecentPlay.mockRejectedValueOnce(new Error('The workspace could not be read.'));
+  },
+  play: async ({ canvas, userEvent }) => {
+    const reload = await canvas.findByRole('button', { name: 'Reload recent play' });
+    let resolveRecent = () => {};
+    const pendingRead = new Promise<typeof homeTarget>((resolve) => {
+      resolveRecent = () => resolve(homeTarget);
+    });
+    readRecentPlay.mockReturnValueOnce(pendingRead);
+    const heading = canvas.getByRole('heading', { name: 'Home', level: 1 });
+    try {
+      reload.focus();
+      await userEvent.keyboard('{Enter}');
+      await expect(await canvas.findByText('Loading recent play…')).toBeVisible();
+      await expect(heading).toHaveFocus();
+    } finally {
+      resolveRecent();
+    }
+    await expect(await canvas.findByRole('button', { name: /^Play$/ })).toBeVisible();
+    await expect(heading).toHaveFocus();
   },
 };
 
