@@ -5,7 +5,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use sqlx::{SqliteConnection, SqlitePool};
 
-const MAX_PAGE_SIZE: u16 = 200;
+pub(crate) const MAX_PAGE_SIZE: u16 = 200;
 const SEARCH_BATCH_SIZE: usize = 128;
 
 pub(crate) async fn latest_scan_report(
@@ -148,7 +148,7 @@ pub(crate) async fn overview(pool: &SqlitePool) -> Result<LibraryOverview> {
     })
 }
 
-async fn published_revision(connection: &mut SqliteConnection) -> Result<i64> {
+pub(crate) async fn published_revision(connection: &mut SqliteConnection) -> Result<i64> {
     Ok(
         sqlx::query_scalar!("SELECT revision FROM inventory_publication WHERE id = 1")
             .fetch_one(connection)

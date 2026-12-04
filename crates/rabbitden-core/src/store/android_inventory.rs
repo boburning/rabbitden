@@ -1,0 +1,342 @@
+use super::{Library, provider_document_key};
+use crate::{Error, Result, backup::file_error, inventory, jobs, paths::try_claim_scan};
+use serde::{Deserialize, Serialize};
+use sqlx::{Connection, SqliteConnection};
+use std::path::Path;
+
+/// Metadata reported by a provider about a file under an Android tree grant.
+#[derive(Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AndroidInventoryFile {
+    pub document_id: Vec<u16>,
+    pub display_name: String,
+    pub declared_size: Option<u64>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AndroidInventoryPage {
+    pub revision: String,
+    pub completed_at: Option<String>,
+    pub files: Vec<AndroidInventoryFile>,
+    pub next_cursor: Option<String>,
+}
+
+#[derive(Deserialize, Serialize)]
+struct Cursor {
+    root_id: String,
+    revision: i64,
+    display_name: String,
+    document_id: Vec<u8>,
+}
+
+impl Library {
+    /// Publish files reported by a complete Android tree traversal.
+    ///
+    /// The adapter verifies the retained grant and reports query failures as
+    /// errors. It must only exhaust the iterator after a complete traversal.
+    /// The staging directory is private application cache, separate from the
+    /// selected provider tree.
+    pub async fn publish_android_inventory(
+        &self,
+        root_id: &str,
+        staging_directory: &Path,
+        files: impl IntoIterator<Item = Result<AndroidInventoryFile>>,
+    ) -> Result<u64> {
+        let _lock = try_claim_scan(&self.database_path)?.ok_or(Error::ScanInProgress)?;
+        let stage = tempfile::Builder::new()
+            .prefix("android-inventory-")
+            .tempfile_in(staging_directory)
+            .map_err(|error| file_error(staging_directory, error))?;
+        let stage_path = stage
+            .path()
+            .to_str()
+            .ok_or_else(|| Error::UnsupportedPath(stage.path().to_owned()))?;
+        let mut connection = self.pool.acquire().await?;
+        connection.close_on_drop();
+        sqlx::query("ATTACH DATABASE ? AS android_inventory_stage")
+            .bind(stage_path)
+            .execute(&mut *connection)
+            .await?;
+        let published = publish_staged(&mut connection, root_id, files).await;
+        // Close before removing the stage. Preserve the publication outcome.
+        let _ = connection.close().await;
+        published
+    }
+}
+
+async fn publish_staged(
+    connection: &mut SqliteConnection,
+    root_id: &str,
+    files: impl IntoIterator<Item = Result<AndroidInventoryFile>>,
+) -> Result<u64> {
+    let mut transaction = connection.begin().await?;
+    // Keep unpublished rows in app-private cache. SQLite's default
+    // temporary directory need not be writable in the Android sandbox.
+    sqlx::query(
+        "CREATE TABLE android_inventory_stage.files (
+                document_id BLOB PRIMARY KEY NOT NULL,
+                display_name TEXT NOT NULL CHECK (length(display_name) > 0),
+                declared_size INTEGER
+            ) STRICT, WITHOUT ROWID",
+    )
+    .execute(&mut *transaction)
+    .await?;
+    for file in files {
+        let file = file?;
+        let document_id = provider_document_key(&file.document_id)?;
+        let declared_size = file
+            .declared_size
+            .map(i64::try_from)
+            .transpose()
+            .map_err(|_| {
+                Error::InvalidStoredValue("Declared Android file size exceeds SQLite range".into())
+            })?;
+        let result = sqlx::query(
+                "INSERT INTO android_inventory_stage.files (document_id, display_name, declared_size)
+                 VALUES (?, ?, ?)
+                 ON CONFLICT(document_id) DO UPDATE SET display_name = excluded.display_name
+                 WHERE display_name = excluded.display_name AND declared_size IS excluded.declared_size",
+            )
+            .bind(document_id)
+            .bind(file.display_name)
+            .bind(declared_size)
+            .execute(&mut *transaction)
+            .await?;
+        if result.rows_affected() == 0 {
+            return Err(Error::InvalidStoredValue(
+                "Android provider reported conflicting metadata for the same file".into(),
+            ));
+        }
+    }
+
+    let completed_at = jobs::now();
+    let root = sqlx::query!(
+        "UPDATE library_roots SET last_scanned_at = ?
+             WHERE id = ? AND storage_kind = 'android_document_tree'",
+        completed_at,
+        root_id,
+    )
+    .execute(&mut *transaction)
+    .await?;
+    if root.rows_affected() == 0 {
+        return Err(Error::RootNotFound(root_id.into()));
+    }
+    sqlx::query!(
+        "DELETE FROM android_inventory_files WHERE root_id = ?",
+        root_id
+    )
+    .execute(&mut *transaction)
+    .await?;
+    let inserted = sqlx::query(
+        "INSERT INTO android_inventory_files (root_id, document_id, display_name, declared_size)
+             SELECT ?, document_id, display_name, declared_size FROM android_inventory_stage.files",
+    )
+    .bind(root_id)
+    .execute(&mut *transaction)
+    .await?
+    .rows_affected();
+    inventory::advance_revision(&mut transaction).await?;
+    transaction.commit().await?;
+    Ok(inserted)
+}
+
+impl Library {
+    /// Browse the last complete provider listing, even if access is now unavailable.
+    pub async fn android_inventory_page(
+        &self,
+        root_id: &str,
+        page_size: u16,
+        cursor: Option<&str>,
+    ) -> Result<AndroidInventoryPage> {
+        if !(1..=inventory::MAX_PAGE_SIZE).contains(&page_size) {
+            return Err(Error::InvalidLibraryPage(
+                "Android inventory page size is out of range",
+            ));
+        }
+        let mut read = self.pool.begin().await?;
+        let revision = inventory::published_revision(&mut read).await?;
+        let completed_at = sqlx::query_scalar!(
+            "SELECT last_scanned_at FROM library_roots
+             WHERE id = ? AND storage_kind = 'android_document_tree'",
+            root_id,
+        )
+        .fetch_optional(&mut *read)
+        .await?
+        .ok_or_else(|| Error::RootNotFound(root_id.into()))?;
+        let (display_name, document_id) = match cursor {
+            Some(encoded) => {
+                let cursor: Cursor = serde_json::from_str(encoded).map_err(|_| {
+                    Error::InvalidLibraryPage("The Android inventory cursor is invalid")
+                })?;
+                if cursor.root_id != root_id {
+                    return Err(Error::InvalidLibraryPage(
+                        "The Android inventory cursor belongs to a different folder",
+                    ));
+                }
+                if cursor.revision != revision {
+                    return Err(Error::LibraryChanged);
+                }
+                (cursor.display_name, cursor.document_id)
+            }
+            None => (String::new(), Vec::new()),
+        };
+        let limit = i64::from(page_size) + 1;
+        let mut rows = sqlx::query!(
+            "SELECT document_id, display_name, declared_size FROM android_inventory_files
+             WHERE root_id = ? AND (display_name, document_id) > (?, ?)
+             ORDER BY display_name, document_id LIMIT ?",
+            root_id,
+            display_name,
+            document_id,
+            limit,
+        )
+        .fetch_all(&mut *read)
+        .await?;
+        read.commit().await?;
+
+        let next_cursor = if rows.len() > usize::from(page_size) {
+            rows.pop();
+            rows.last()
+                .map(|row| {
+                    serde_json::to_string(&Cursor {
+                        root_id: root_id.into(),
+                        revision,
+                        display_name: row.display_name.clone(),
+                        document_id: row.document_id.clone(),
+                    })
+                })
+                .transpose()?
+        } else {
+            None
+        };
+        let files = rows
+            .into_iter()
+            .map(|row| {
+                let (units, remainder) = row.document_id.as_chunks::<2>();
+                if !remainder.is_empty() {
+                    return Err(Error::InvalidStoredValue(
+                        "Incomplete Android document ID".into(),
+                    ));
+                }
+                Ok(AndroidInventoryFile {
+                    document_id: units.iter().copied().map(u16::from_le_bytes).collect(),
+                    display_name: row.display_name,
+                    declared_size: row.declared_size.map(u64::try_from).transpose().map_err(
+                        |_| Error::InvalidStoredValue("Negative declared Android file size".into()),
+                    )?,
+                })
+            })
+            .collect::<Result<_>>()?;
+        Ok(AndroidInventoryPage {
+            revision: revision.to_string(),
+            completed_at,
+            files,
+            next_cursor,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::storage::DocumentTree;
+
+    fn entry(id: u16, name: &str, size: Option<u64>) -> AndroidInventoryFile {
+        AndroidInventoryFile {
+            document_id: vec![id],
+            display_name: name.into(),
+            declared_size: size,
+        }
+    }
+
+    #[tokio::test]
+    async fn only_complete_android_listings_replace_the_published_page() {
+        let directory = tempfile::tempdir().unwrap();
+        let database = directory.path().join("provider.sqlite3");
+        let library = Library::open(&database).await.unwrap();
+        let tree = DocumentTree::new("android.test.provider", &[1]).unwrap();
+        let root = library.register_android_tree(&tree).await.unwrap();
+        let unopened = library
+            .android_inventory_page(&root, 2, None)
+            .await
+            .unwrap();
+        assert!(unopened.completed_at.is_none());
+        assert!(unopened.files.is_empty());
+
+        library
+            .publish_android_inventory(
+                &root,
+                directory.path(),
+                [
+                    Ok(entry(0x41, "Atlas.nes", None)),
+                    Ok(entry(0xD841, "Atlas.nes", Some(16384))),
+                    Ok(entry(0x42, "beacon.sfc", Some(256))),
+                ],
+            )
+            .await
+            .unwrap();
+        let first = library
+            .android_inventory_page(&root, 1, None)
+            .await
+            .unwrap();
+        assert!(first.completed_at.is_some());
+        assert_eq!(first.files, vec![entry(0x41, "Atlas.nes", None)]);
+        let cursor = first.next_cursor.as_deref().unwrap();
+        assert_eq!(
+            library
+                .android_inventory_page(&root, 2, Some(cursor))
+                .await
+                .unwrap()
+                .files,
+            vec![
+                entry(0xD841, "Atlas.nes", Some(16384)),
+                entry(0x42, "beacon.sfc", Some(256))
+            ],
+        );
+
+        let failure = library
+            .publish_android_inventory(
+                &root,
+                directory.path(),
+                [
+                    Ok(entry(0x43, "unpublished.nes", None)),
+                    Err(Error::InvalidStoredValue("Provider did not finish".into())),
+                ],
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(failure, Error::InvalidStoredValue(_)));
+        drop(library);
+
+        let library = Library::open(&database).await.unwrap();
+        let recovered = library
+            .android_inventory_page(&root, 1, None)
+            .await
+            .unwrap();
+        assert_eq!(recovered.revision, first.revision);
+        assert_eq!(recovered.files, first.files);
+        let new = library
+            .publish_android_inventory(
+                &root,
+                directory.path(),
+                [
+                    Ok(entry(0x42, "Beacon.sfc", Some(256))),
+                    Ok(entry(0x42, "Beacon.sfc", Some(256))),
+                ],
+            )
+            .await
+            .unwrap();
+        assert_eq!(new, 1);
+        assert!(matches!(
+            library.android_inventory_page(&root, 2, Some(cursor)).await,
+            Err(Error::LibraryChanged),
+        ));
+        let complete = library
+            .android_inventory_page(&root, 2, None)
+            .await
+            .unwrap();
+        assert_eq!(complete.files, vec![entry(0x42, "Beacon.sfc", Some(256))]);
+        assert!(complete.next_cursor.is_none());
+    }
+}

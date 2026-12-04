@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE library_roots SET last_scanned_at = ?\n             WHERE id = ? AND storage_kind = 'android_document_tree'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "7747e7e9a4d497bcf7db0dd31237c292a5af6070b92064d782b7cbcf8ab6f8eb"
+}

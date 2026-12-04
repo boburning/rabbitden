@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM android_inventory_files WHERE root_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "26d6c85b91fbe225b5f2f2228dc51938a52cf98dc39d483c810aa8c27b1842f6"
+}

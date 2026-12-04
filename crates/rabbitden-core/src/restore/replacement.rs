@@ -34,6 +34,7 @@ const CONTENT_TABLES: &[&str] = &[
     "scan_jobs",
     "scan_staged_files",
     "scan_issues",
+    "android_inventory_files",
     "provider_document_observations",
     "portable_copy_anchors",
     "ra_copy_hash_observations",

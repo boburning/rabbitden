@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT document_id, display_name, declared_size FROM android_inventory_files\n             WHERE root_id = ? AND (display_name, document_id) > (?, ?)\n             ORDER BY display_name, document_id LIMIT ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "document_id",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "android_inventory_files",
+            "name": "document_id"
+          }
+        }
+      },
+      {
+        "name": "display_name",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "android_inventory_files",
+            "name": "display_name"
+          }
+        }
+      },
+      {
+        "name": "declared_size",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "android_inventory_files",
+            "name": "declared_size"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "077746ffca4f7a6c324c620c517438d46aa076ea426a6cfae2176396c57bc0cb"
+}
