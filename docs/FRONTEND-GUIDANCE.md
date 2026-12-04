@@ -110,6 +110,12 @@ The [dialog guide](https://developer.chrome.com/docs/modern-web-guidance/guides/
 
 When navigation opens a different page, focus its heading, bring it into view, and update the document title. A page change from Back or Forward also closes the compact drawer. Escape and dismissal on the same page return focus to the menu button. Base UI makes that choice when the drawer closes. A search or filter change keeps focus in the current interaction.
 
+### Controller navigation
+
+A controller with the browser's standard mapping can move among visible buttons, links and checkboxes with the D-pad. The bottom button uses the focused control. In compact navigation, the right button uses the Sheet's close control. Each action requires a fresh press after release. The app stops reading buttons when its window loses focus and waits for release when it resumes.
+
+Controller movement uses the current layout and scrolls the focused control into view. The inventory table accounts for its sticky header when it reveals a row. Closing file details returns focus to the control that opened it, the visible file button in the same row, or Library results. Keyboard focus and modal behavior stay with the existing controls. Text entry and native select menus use their existing inputs. See [#21](https://github.com/boburning/rabbitden/issues/21) for checks on specific runtimes and devices.
+
 ## Palette integration — 2026-12-03
 
 The current [design system](../DESIGN.md#final-palette--2026-12-03) applies the reviewed palette through the existing `tokens.css` owner. The pinned CLI's `color` and `dark-mode` guides informed paired text/fill tokens, system appearance, early HTML color-scheme metadata, actual control borders, blue focus with a surface gap, and system-color fallbacks in forced colors. Impeccable's colorize/craft guidance informed restrained semantic color and the treatment of selected, warning, empty and error states.

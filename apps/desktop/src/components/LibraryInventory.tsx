@@ -360,6 +360,21 @@ function InventoryResults({
   // cannot restore an older fingerprint or path for the same selected copy.
   if (selected !== selection) setSelection(selected);
   const content = useRef<HTMLDivElement>(null);
+  const resultsRegion = useRef<HTMLDivElement>(null);
+  const invoker = useRef<HTMLButtonElement | null>(null);
+  const restoreFocus = useRef(false);
+  useLayoutEffect(() => {
+    if (selected || !restoreFocus.current) return;
+    restoreFocus.current = false;
+    const opener = invoker.current;
+    invoker.current = null;
+    const file = opener?.closest('tr')?.querySelector<HTMLButtonElement>('.file-choice');
+    const target = [opener, file, resultsRegion.current].find(
+      (candidate) => candidate?.isConnected && candidate.getClientRects().length > 0,
+    );
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [selected]);
   useLayoutEffect(() => {
     const results = content.current;
     return () => {
@@ -369,6 +384,7 @@ function InventoryResults({
   return (
     <div ref={content} className={`library-content ${selected ? 'has-selection' : ''}`}>
       <div
+        ref={resultsRegion}
         className="file-list-region"
         role="region"
         aria-label="Library results"
@@ -398,7 +414,10 @@ function InventoryResults({
               entries={entries}
               rootIndex={rootIndex}
               selectedId={selected?.id ?? null}
-              onSelect={(id) => setSelection(entries.find((entry) => entry.id === id) ?? null)}
+              onSelect={(entry, control) => {
+                invoker.current = control;
+                setSelection(entry);
+              }}
             />
           )
         )}
@@ -416,7 +435,10 @@ function InventoryResults({
           key={`${selected.id}-${selected.sha256}`}
           entry={selected}
           sample={sample}
-          onClose={() => setSelection(null)}
+          onClose={() => {
+            restoreFocus.current = true;
+            setSelection(null);
+          }}
         />
       )}
     </div>
