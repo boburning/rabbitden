@@ -1021,6 +1021,9 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
     lynx[4..6].copy_from_slice(&0x100_u16.to_le_bytes());
     lynx[8..10].copy_from_slice(&1_u16.to_le_bytes());
     *lynx.last_mut().unwrap() = 0x37;
+    let mut virtual_boy = vec![0; 256];
+    virtual_boy[0] = 0x53;
+    virtual_boy[255] = 0x37;
     let mut sms = vec![0; 0x8000];
     sms[0] = 0x37;
     sms[0x7ff0..0x7ff8].copy_from_slice(b"TMR SEGA");
@@ -1110,6 +1113,12 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
             "nested/fixture.BIN",
             atari2600,
             "fe3e7bed36541ddb0458a75a8e923063",
+        ),
+        (
+            28,
+            "nested/fixture.VBOY",
+            virtual_boy,
+            "1b99837ba8caf204a887a40b44523c0c",
         ),
         (
             51,

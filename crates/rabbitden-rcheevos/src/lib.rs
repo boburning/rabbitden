@@ -53,6 +53,7 @@ unsafe extern "C" {
     fn rabbitden_hash_atari2600(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_atari7800(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_lynx(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
+    fn rabbitden_hash_virtual_boy(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_master_system(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_game_gear(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_sega32x(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
@@ -321,6 +322,14 @@ pub fn hash_lynx(image: &[u8]) -> Result<String, CartridgeHashError> {
         return Err(CartridgeHashError::MalformedImage);
     }
     hash_cartridge(image, rabbitden_hash_lynx)
+}
+
+/// Hash an unmodified Virtual Boy ROM within the Beetle VB image bounds.
+pub fn hash_virtual_boy(image: &[u8]) -> Result<String, CartridgeHashError> {
+    if !image.len().is_power_of_two() || !(256..=16 * 1024 * 1024).contains(&image.len()) {
+        return Err(CartridgeHashError::UnsupportedFormat);
+    }
+    hash_cartridge(image, rabbitden_hash_virtual_boy)
 }
 
 /// Hash a conventional linear Master System cartridge, including any copier prefix.

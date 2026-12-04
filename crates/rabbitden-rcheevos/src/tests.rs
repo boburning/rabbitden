@@ -121,6 +121,29 @@ fn lynx_hashes_stored_payload_without_padding_the_declared_bank() {
 }
 
 #[test]
+fn virtual_boy_hashes_the_entire_image_at_supported_sizes() {
+    let largest = 16 * 1024 * 1024;
+    let mut image = vec![0; largest * 2];
+    image[0] = 0x53;
+    image[255] = 0x37;
+    image[largest - 1] = 0x61;
+    assert_eq!(
+        hash_virtual_boy(&image[..256]).as_deref(),
+        Ok("1b99837ba8caf204a887a40b44523c0c")
+    );
+    assert_eq!(
+        hash_virtual_boy(&image[..largest]).as_deref(),
+        Ok("a076aa34c059937e8163bdd86441af83")
+    );
+    for length in [0, 128, 257, image.len()] {
+        assert_eq!(
+            hash_virtual_boy(&image[..length]),
+            Err(CartridgeHashError::UnsupportedFormat)
+        );
+    }
+}
+
+#[test]
 fn master_system_requires_a_console_header_and_hashes_copier_bytes() {
     for (size, offset, expected) in [
         (0x2000, 0x1ff0, "7388be95e44f72dc3732f7c532af6fa4"),
