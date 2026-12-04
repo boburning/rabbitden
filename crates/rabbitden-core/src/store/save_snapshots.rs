@@ -153,7 +153,9 @@ impl Library {
             )
             .await;
         Ok(match publication {
-            Ok(snapshot) => RetroArchSaveCapture::Stored { snapshot },
+            Ok(snapshot) => RetroArchSaveCapture::Stored {
+                snapshot: Box::new(snapshot),
+            },
             Err(error) => RetroArchSaveCapture::Failed {
                 code: error.code(),
                 message: error.to_string(),

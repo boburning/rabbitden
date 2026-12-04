@@ -63,7 +63,7 @@ pub enum RetroArchSaveCapture {
     IncompleteSession,
     NoSaveReported,
     Stored {
-        snapshot: SaveSnapshot,
+        snapshot: Box<SaveSnapshot>,
     },
     Failed {
         code: ErrorCode,
