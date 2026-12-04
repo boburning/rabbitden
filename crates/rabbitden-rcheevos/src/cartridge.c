@@ -47,3 +47,8 @@ int rabbitden_hash_nintendo64(const uint8_t* bytes, size_t length, uint8_t hash[
 {
     return hash_rom(bytes, length, hash, RC_CONSOLE_NINTENDO_64);
 }
+
+int rabbitden_hash_pc_engine(const uint8_t* bytes, size_t length, uint8_t hash[33])
+{
+    return hash_rom(bytes, length, hash, RC_CONSOLE_PC_ENGINE);
+}

@@ -1006,6 +1006,9 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
     nes[4] = 1;
     let mut snes = vec![0x5a; 512];
     snes.extend(snes_lorom());
+    let mut pce = vec![0x5a; 512];
+    pce.resize(512 + 16_384, 0);
+    *pce.last_mut().unwrap() = 0x37;
     let cases = [
         (
             1,
@@ -1048,6 +1051,12 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
             "nested/fixture.nes",
             nes,
             "ce338fe6899778aacfc28414f2d9498b",
+        ),
+        (
+            8,
+            "nested/fixture.PCE",
+            pce,
+            "2d1097ba543b867831ec3f5d27e77082",
         ),
     ];
     for (system, name, image, _) in &cases {
