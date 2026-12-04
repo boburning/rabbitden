@@ -44,8 +44,9 @@ pub use restore::{
 };
 pub use store::PspHomebrewInspection;
 pub use store::{
-    DesktopWatchRoot, DiscPlaylistMember, DiscPlaylistReview, DiscReference, LaunchModePreference,
-    Library, PlayMode, PreparedAndroidRaCheck, RaAccountGameProgress, RaAccountProfile,
+    AndroidPreparedCartridge, AndroidRaPreparation, DesktopWatchRoot, DiscPlaylistMember,
+    DiscPlaylistReview, DiscReference, LaunchModePreference, Library, PlayMode,
+    PreparedAndroidRaCheck, PreparedAndroidRaOutput, RaAccountGameProgress, RaAccountProfile,
     RaCaptureImport, RaCatalogSourceKind, RaEffectiveSubsetChoice, RaGameIndexImport, RaGameOwner,
     RaGameOwnership, RaGameSet, RaGameSets, RaHashProbe, RaHashStatus, RaIdentification,
     RaIdentity, RaIdentityState, RaListingMatch, RaObservation, RaOfficialAward,

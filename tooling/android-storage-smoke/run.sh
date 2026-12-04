@@ -88,6 +88,7 @@ fixture_digest=$(sha256sum fixture.txt | cut -d' ' -f1)
 fixture_size=$(wc -c < fixture.txt)
 fixture_ra_hash=$(tail -c +17 fixture.txt | md5sum | cut -d' ' -f1)
 fixture_system=7
+fixture_page_game=0
 previous_nes_observation="$scratch/previous-nes.json"
 fixture_fingerprint="$fixture_size $fixture_digest"
 fixture_status="Read through Rust: $fixture_fingerprint"
@@ -104,7 +105,8 @@ adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 
 start() {
-  adb shell am start -W -n "$fixture_package/.StorageSmokeActivity" --ei ra-system-id "$fixture_system"
+  adb shell am start -W -n "$fixture_package/.StorageSmokeActivity" \
+    --ei ra-system-id "$fixture_system" --ei ra-page-game-id "$fixture_page_game"
 }
 
 stop() {
@@ -432,3 +434,66 @@ fixture_system=5
 fixture_ra_hash=$(md5sum fixture.gba | cut -d' ' -f1)
 verify_compressed_cartridge gba
 echo 'Android verified ZIP, 7z, and gzip NES and Game Boy Advance hashes under the retained grant without changing source or output files'
+
+fixture_page_game=105
+adb push gba.7z "$fixture_document"
+start
+find_control "Reopened verified copy: $raw_fixture_fingerprint"
+tap 'Prepare cartridge'
+tap 'Use this folder'
+tap 'Allow'
+find_control 'Copy could not be verified. Check the destination.'
+list_output > unlisted-outputs
+cmp after-copy unlisted-outputs
+
+python3 - "$fixture_page_game" "$fixture_ra_hash" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+game = int(sys.argv[1])
+capture = dict(
+    formatVersion=1, systemId=5, pageGameId=game, title="Synthetic Android cartridge",
+    sourceUrl=f"https://retroachievements.org/game/{game}/hashes",
+    capturedAt="2026-01-01T00:00:00Z", listedHashCount=1,
+    hashes=[dict(md5=sys.argv[2], labels=["synthetic"])],
+)
+Path("catalog.json").write_text(json.dumps(capture))
+PY
+adb shell -T "run-as $fixture_package sh -c 'cat > files/ra-capture.json'" < catalog.json
+prepared_name=rabbitden-prepared.gba
+prepared_path="$output_directory/$prepared_name"
+prepared_size=$(wc -c < fixture.gba)
+prepared_digest=$(sha256sum fixture.gba | cut -d' ' -f1)
+prepared_fingerprint="$prepared_size $prepared_digest"
+restart
+find_control "Reopened verified copy: $raw_fixture_fingerprint"
+tap 'Prepare cartridge'
+tap 'Use this folder'
+tap 'Allow'
+find_control "Verified copy: $prepared_fingerprint"
+adb exec-out cat "$prepared_path" | cmp fixture.gba -
+adb exec-out cat "$fixture_document" | cmp gba.7z -
+adb exec-out cat "$copy_path" | cmp fixture.txt -
+adb exec-out run-as "$fixture_package" cat files/verified-copy.json > prepared-receipt.json
+python3 - "$fixture_page_game" "$fixture_ra_hash" "${registered_observation#* }" <<'PY'
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+receipt = json.loads(Path("prepared-receipt.json").read_bytes())
+copy = receipt["preparation"]
+assert copy["copyId"] == sys.argv[3]
+assert copy["systemId"] == 5 and copy["extension"] == "gba"
+assert copy["raHash"] == sys.argv[2] and copy["engineVersion"] == "12.5.0"
+assert copy["sourceSha256"] == hashlib.sha256(Path("gba.7z").read_bytes()).hexdigest()
+raw = Path("fixture.gba").read_bytes()
+assert (copy["outputBytes"], copy["outputSha256"]) == (len(raw), hashlib.sha256(raw).hexdigest())
+assert copy["listing"]["pageGameId"] == int(sys.argv[1])
+assert copy["listing"]["captureSha256"] == hashlib.sha256(Path("catalog.json").read_bytes()).hexdigest()
+PY
+restart
+find_control "Reopened verified copy: $prepared_fingerprint"
+stop
+echo 'Android refused an unlisted 7z cartridge, prepared its listed raw output, and reopened that output through the retained grant'

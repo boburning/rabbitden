@@ -1,6 +1,6 @@
 use super::{
-    CartridgeSystem, ProbeSource, RaHashStatus, archive, probe_source, ra_catalog,
-    read_cartridge_source, rejected_cartridge,
+    CartridgeSystem, ProbeSource, RaHashStatus, decode_verified_cartridge, probe_source,
+    read_cartridge_source, selected_listing,
 };
 use crate::{
     Error, Library, RaListingMatch, Result,
@@ -9,7 +9,6 @@ use crate::{
 use rabbitden_rcheevos::VERSION;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use sqlx::SqliteConnection;
 use std::{
     io::{self, Read, Seek, Write},
     path::{Path, PathBuf},
@@ -19,6 +18,7 @@ mod bps;
 
 #[cfg(feature = "ra-web-api")]
 use {
+    super::archive,
     crate::{
         RaPatchTransferFailure, RaSupportedFileSource,
         store::ra_supported_files::{
@@ -456,22 +456,13 @@ fn verified_image(
         Ok(bytes) => bytes,
         Err(reason) => return Ok(Err(rejected(reason))),
     };
-    let input = (|| {
-        let image = archive::image(cartridge, &bytes)?;
-        let ra_hash = cartridge.hash(&image)?;
-        Ok((image, ra_hash))
-    })();
-    let (image, input_ra_hash) = match input {
-        Ok(input) => input,
-        Err(error) => return Ok(Err(rejected(rejected_cartridge(error)))),
-    };
-    let bytes = match image {
-        std::borrow::Cow::Borrowed(_) => bytes,
-        std::borrow::Cow::Owned(image) => image,
+    let (bytes, ra_hash) = match decode_verified_cartridge(cartridge, bytes) {
+        Ok(image) => image,
+        Err(reason) => return Ok(Err(rejected(reason))),
     };
     Ok(Ok(VerifiedImage {
         bytes,
-        ra_hash: input_ra_hash,
+        ra_hash,
         patch: None,
     }))
 }
@@ -536,18 +527,6 @@ fn apply_patch(
             catalog,
         }),
     }))
-}
-
-async fn selected_listing(
-    read: &mut SqliteConnection,
-    system_id: u32,
-    page_game_id: u32,
-    ra_hash: &str,
-) -> Result<Option<RaListingMatch>> {
-    let mut candidates = ra_catalog::matches(read, i64::from(system_id), ra_hash).await?;
-    Ok(candidates
-        .pop()
-        .filter(|listing| candidates.is_empty() && listing.page_game_id == page_game_id))
 }
 
 fn stage_image(output: &Path, image: &[u8]) -> Result<(StagedOutput, PathBuf, String)> {
