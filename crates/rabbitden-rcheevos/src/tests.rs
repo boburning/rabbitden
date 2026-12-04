@@ -581,6 +581,26 @@ fn interton_vc4000_hashes_the_unpadded_cartridge_bytes() {
 }
 
 #[test]
+fn elektor_tvc_hashes_its_header_and_bounds_the_load_range() {
+    let image = [2, 9, 0, 9, 1, 0x1f, 9, 3];
+    assert_eq!(
+        hash_elektor_tvc(&image).as_deref(),
+        Ok("af4f001b629c269e447d20610a3952f9")
+    );
+    for bad in [
+        &image[..5],
+        &[2, 0x7f, 0xff, 9, 0, 1, 2],
+        &[2, 9, 0, 0x80, 0, 1],
+    ] {
+        assert_eq!(
+            hash_elektor_tvc(bad),
+            Err(CartridgeHashError::MalformedImage)
+        );
+    }
+    assert!(hash_elektor_tvc(&[2, 0x7f, 0xff, 0x7f, 0xff, 1]).is_ok());
+}
+
+#[test]
 fn master_system_requires_a_console_header_and_hashes_copier_bytes() {
     for (size, offset, expected) in [
         (0x2000, 0x1ff0, "7388be95e44f72dc3732f7c532af6fa4"),
