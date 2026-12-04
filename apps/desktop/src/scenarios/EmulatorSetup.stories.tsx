@@ -69,7 +69,7 @@ export const CheckSelectedFiles: Story = {
     await userEvent.click(check);
     await expect(
       await canvas.findByText(
-        'RetroArch 1.22.2 and FCEUmm match the files qualified for temporary play.',
+        'RetroArch 1.22.2 and FCEUmm match the files qualified for NES and Famicom play.',
       ),
     ).toBeVisible();
     const save = canvas.getByRole('button', { name: 'Save setup' });
