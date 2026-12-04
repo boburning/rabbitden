@@ -20,6 +20,9 @@ const MAX_BATCH_ITEMS: usize = 32;
 const MAX_REQUEST_BYTES: usize = 64 * 1024;
 const MAX_REPORT_BYTES: usize = 4 * 1024 * 1024;
 
+mod checkpoint;
+use checkpoint::BatchCheckpoint;
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RaPreparationBatchRequest {
@@ -30,6 +33,11 @@ pub struct RaPreparationBatchRequest {
     pub bps_patch: Option<PathBuf>,
     #[cfg(feature = "ra-web-api")]
     pub catalog_patch: Option<RaBatchCatalogPatch>,
+}
+
+pub enum RaPreparationBatchResume {
+    Report(PathBuf),
+    Checkpoint(PathBuf),
 }
 
 #[cfg(feature = "ra-web-api")]
@@ -174,7 +182,7 @@ pub async fn verify_ra_preparation_batch(
 impl Library {
     /// Read a bounded local request before starting any preparation work.
     pub async fn prepare_ra_batch_from_file(&self, path: &Path) -> Result<RaPreparationBatch> {
-        self.run_batch_from_files(path, None).await
+        self.prepare_ra_batch_from_files(path, None, None).await
     }
 
     /// Retry a saved report for the same request, rechecking its prior outputs.
@@ -183,26 +191,45 @@ impl Library {
         path: &Path,
         report: &Path,
     ) -> Result<RaPreparationBatch> {
-        self.run_batch_from_files(path, Some(report)).await
+        self.prepare_ra_batch_from_files(
+            path,
+            Some(RaPreparationBatchResume::Report(report.to_owned())),
+            None,
+        )
+        .await
     }
 
-    async fn run_batch_from_files(
+    /// Prepare a request, optionally resuming prior receipts and saving new results as they finish.
+    pub async fn prepare_ra_batch_from_files(
         &self,
         path: &Path,
-        report: Option<&Path>,
+        previous: Option<RaPreparationBatchResume>,
+        checkpoint: Option<&Path>,
     ) -> Result<RaPreparationBatch> {
         let path = path.to_owned();
-        let report = report.map(Path::to_owned);
-        let (requests, request_sha256, prior) = tokio::task::spawn_blocking(move || {
-            let (requests, request_sha256) = read_request(&path)?;
-            let prior = match report {
-                Some(report) => read_prior_report(&report, &requests, &request_sha256)?,
-                None => Vec::new(),
-            };
-            Ok::<_, Error>((requests, request_sha256, prior))
-        })
-        .await??;
-        let mut batch = self.prepare_ra_batch_items(requests, prior).await?;
+        let checkpoint = checkpoint.map(Path::to_owned);
+        let (requests, request_sha256, prior, checkpoint) =
+            tokio::task::spawn_blocking(move || {
+                let (requests, request_sha256) = read_request(&path)?;
+                validate_requests(&requests)?;
+                let prior = match previous {
+                    Some(RaPreparationBatchResume::Report(report)) => {
+                        read_prior_report(&report, &requests, &request_sha256)?
+                    }
+                    Some(RaPreparationBatchResume::Checkpoint(previous)) => {
+                        checkpoint::read_checkpoint(&previous, &requests, &request_sha256)?
+                    }
+                    None => Vec::new(),
+                };
+                let checkpoint = checkpoint
+                    .map(|path| BatchCheckpoint::create(&path, &request_sha256, &requests))
+                    .transpose()?;
+                Ok::<_, Error>((requests, request_sha256, prior, checkpoint))
+            })
+            .await??;
+        let mut batch = self
+            .prepare_ra_batch_items(requests, prior, checkpoint)
+            .await?;
         batch.request_sha256 = Some(request_sha256);
         Ok(batch)
     }
@@ -212,15 +239,17 @@ impl Library {
         &self,
         requests: Vec<RaPreparationBatchRequest>,
     ) -> Result<RaPreparationBatch> {
-        self.prepare_ra_batch_items(requests, Vec::new()).await
+        validate_requests(&requests)?;
+        self.prepare_ra_batch_items(requests, Vec::new(), None)
+            .await
     }
 
     async fn prepare_ra_batch_items(
         &self,
         requests: Vec<RaPreparationBatchRequest>,
         prior: Vec<Option<Value>>,
+        mut checkpoint: Option<BatchCheckpoint>,
     ) -> Result<RaPreparationBatch> {
-        validate_requests(&requests)?;
         let mut items = Vec::with_capacity(requests.len());
         let mut prior = prior.into_iter();
         for request in requests {
@@ -231,11 +260,15 @@ impl Library {
                         .await
                 }
             };
-            items.push(RaPreparationBatchItem {
+            let item = RaPreparationBatchItem {
                 copy_id: request.copy_id,
                 output: request.output,
                 outcome,
-            });
+            };
+            if let Some(checkpoint) = &mut checkpoint {
+                checkpoint.record(&item).await?;
+            }
+            items.push(item);
         }
         Ok(RaPreparationBatch {
             request_sha256: None,
@@ -470,31 +503,36 @@ fn read_prior_report(
         .items
         .into_iter()
         .zip(requests)
-        .map(|(item, request)| {
-            if item.copy_id != request.copy_id || item.output != request.output {
-                return Err(Error::InvalidStoredValue(
-                    "A saved batch result does not match its request item".into(),
-                ));
-            }
-            let Some(preparation) = item.receipt()? else {
-                return Ok(None);
-            };
-            let copy = &preparation["copy"];
-            if preparation["state"] != "prepared"
-                || copy["copyId"] != request.copy_id
-                || copy["systemId"] != request.system_id.get()
-                || copy["listing"]["pageGameId"] != request.page_game_id.get()
-                || !copy["output"]
-                    .as_str()
-                    .is_some_and(|path| Path::new(path).is_absolute())
-            {
-                return Err(Error::InvalidStoredValue(
-                    "A saved preparation receipt does not match its request item".into(),
-                ));
-            }
-            Ok(Some(preparation))
-        })
+        .map(|(item, request)| validate_prior_item(item, request))
         .collect()
+}
+
+fn validate_prior_item(
+    item: PriorItem,
+    request: &RaPreparationBatchRequest,
+) -> Result<Option<Value>> {
+    if item.copy_id != request.copy_id || item.output != request.output {
+        return Err(Error::InvalidStoredValue(
+            "A saved batch result does not match its request item".into(),
+        ));
+    }
+    let Some(preparation) = item.receipt()? else {
+        return Ok(None);
+    };
+    let copy = &preparation["copy"];
+    if preparation["state"] != "prepared"
+        || copy["copyId"] != request.copy_id
+        || copy["systemId"] != request.system_id.get()
+        || copy["listing"]["pageGameId"] != request.page_game_id.get()
+        || !copy["output"]
+            .as_str()
+            .is_some_and(|path| Path::new(path).is_absolute())
+    {
+        return Err(Error::InvalidStoredValue(
+            "A saved preparation receipt does not match its request item".into(),
+        ));
+    }
+    Ok(Some(preparation))
 }
 
 fn report_receipt(preparation: Value, prior_preparation: Option<Value>) -> Result<Option<Value>> {
