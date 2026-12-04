@@ -19,6 +19,8 @@ const MAX_NINTENDO64_BYTES: usize = 64 * 1024 * 1024;
 const NINTENDO64_BOOT_END: usize = 0x1000;
 const PC_ENGINE_BANK_BYTES: usize = 8 * 1024;
 const PC_ENGINE_COPIER_HEADER_BYTES: usize = 512;
+const MASTER_SYSTEM_BANK_BYTES: usize = 8 * 1024;
+const MASTER_SYSTEM_COPIER_HEADER_BYTES: usize = 512;
 const SGDK_ROM_ALIGNMENT_BYTES: usize = 128 * 1024;
 const SGDK_STANDARD_ROM_END: u32 = 0x000f_ffff;
 
@@ -43,6 +45,7 @@ unsafe extern "C" {
     fn rabbitden_hash_nintendo64(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_pc_engine(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_atari2600(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
+    fn rabbitden_hash_master_system(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
 }
 
 /// Calculate the official hash for an iNES or NES 2.0 image.
@@ -237,6 +240,24 @@ pub fn hash_atari2600(image: &[u8]) -> Result<String, CartridgeHashError> {
         return Err(CartridgeHashError::UnsupportedFormat);
     }
     hash_cartridge(image, rabbitden_hash_atari2600)
+}
+
+/// Hash a conventional linear Master System cartridge, including any copier prefix.
+pub fn hash_master_system(image: &[u8]) -> Result<String, CartridgeHashError> {
+    let prefix_bytes = image.len() % MASTER_SYSTEM_BANK_BYTES;
+    if !matches!(prefix_bytes, 0 | MASTER_SYSTEM_COPIER_HEADER_BYTES) {
+        return Err(CartridgeHashError::UnsupportedFormat);
+    }
+    let cartridge = &image[prefix_bytes..];
+    let valid_header = [0x1ff0, 0x3ff0, 0x7ff0].into_iter().any(|offset| {
+        cartridge.get(offset..offset + 16).is_some_and(|header| {
+            header.starts_with(b"TMR SEGA") && matches!(header[15] >> 4, 3 | 4)
+        })
+    });
+    if !valid_header {
+        return Err(CartridgeHashError::UnsupportedFormat);
+    }
+    hash_cartridge(image, rabbitden_hash_master_system)
 }
 
 /// Hash a conventional Nintendo 64 cartridge using the upstream byte-order handling.
