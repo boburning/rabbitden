@@ -1401,7 +1401,16 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
     neo_geo[4..8].copy_from_slice(&16_u32.to_le_bytes());
     neo_geo[24..28].copy_from_slice(&16_u32.to_le_bytes());
     neo_geo.extend_from_slice(b"Neo Geo program, tiles and sound");
+    let mut msx = vec![0; 16];
+    msx[..4].copy_from_slice(b"AB\x10\x40");
+    msx.extend_from_slice(b"MSX synthetic ROM");
     let cases = [
+        (
+            29,
+            "nested/game.MX2",
+            msx,
+            "2450b0046e2c3717764a00735fe49e5f",
+        ),
         (
             27,
             "nested/game.NEO",

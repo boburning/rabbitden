@@ -30,6 +30,9 @@ const MAX_SEGA32X_BYTES: usize = 64 * 1024 * 1024;
 const A78_HEADER_BYTES: usize = 128;
 const LYNX_HEADER_BYTES: usize = 64;
 const LYNX_PAGES_PER_BANK: usize = 256;
+const MSX_HEADER_BYTES: usize = 16;
+const MSX_CART_BASE: usize = 0x4000;
+const MAX_MSX_LINEAR_BYTES: usize = 32 * 1024;
 const NEO_GEO_HEADER_BYTES: usize = 4096;
 const NEO_GEO_POCKET_HEADER_BYTES: usize = 64;
 const MAX_NEO_GEO_POCKET_BYTES: usize = 4 * 1024 * 1024;
@@ -93,6 +96,7 @@ unsafe extern "C" {
     fn rabbitden_hash_lynx(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_virtual_boy(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_sg1000(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
+    fn rabbitden_hash_msx_cartridge(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_neo_geo_cartridge(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_neo_geo_pocket(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_vectrex(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
@@ -396,6 +400,25 @@ pub fn hash_sg1000(image: &[u8]) -> Result<String, CartridgeHashError> {
         return Err(CartridgeHashError::UnsupportedFormat);
     }
     hash_cartridge(image, rabbitden_hash_sg1000)
+}
+
+/// Hash a linear MSX cartridge with its header at the start of page 1.
+pub fn hash_msx_cartridge(image: &[u8]) -> Result<String, CartridgeHashError> {
+    use CartridgeHashError::{MalformedImage, UnsupportedFormat};
+
+    if !image.starts_with(b"AB") || image.len() > MAX_MSX_LINEAR_BYTES {
+        return Err(UnsupportedFormat);
+    }
+    let header = image.get(..MSX_HEADER_BYTES).ok_or(MalformedImage)?;
+    let init = usize::from(u16::from_le_bytes([header[2], header[3]]));
+    if !(MSX_CART_BASE..MSX_CART_BASE + MAX_MSX_LINEAR_BYTES).contains(&init) {
+        return Err(UnsupportedFormat);
+    }
+    if !(MSX_HEADER_BYTES..image.len()).contains(&(init - MSX_CART_BASE)) {
+        return Err(MalformedImage);
+    }
+
+    hash_cartridge(image, rabbitden_hash_msx_cartridge)
 }
 
 /// Hash a consolidated Neo Geo cartridge through the pinned Arcade content route.
