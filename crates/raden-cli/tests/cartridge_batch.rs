@@ -2,6 +2,237 @@ use serde_json::{Value, json};
 use std::{fs, process::Command};
 
 #[test]
+fn resumes_a_partial_checkpoint_without_replacing_an_unrecorded_output() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    for dir in ["games", "output", "other"] {
+        fs::create_dir(root.join(dir)).unwrap();
+    }
+    let mut cartridge = vec![0_u8; 16 + 16_384];
+    cartridge[..5].copy_from_slice(b"NES\x1a\x01");
+    fs::write(root.join("games/game.nes"), &cartridge).unwrap();
+    let workspace = root.join("data");
+    let run = |directory: &std::path::Path, args: &[&str], expected| {
+        let output = Command::new(env!("CARGO_BIN_EXE_raden"))
+            .current_dir(directory)
+            .arg("--data-dir")
+            .arg(&workspace)
+            .arg("--json")
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(expected), "{args:?} {output:?}");
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    run(root, &["scan", "games"], 0);
+    let library = run(root, &["library"], 0);
+    let copy = &library["entries"][0];
+    let listing = json!({
+        "formatVersion": 1, "systemId": 7, "pageGameId": 100,
+        "sourceUrl": "https://retroachievements.org/game/100/hashes",
+        "title": "Synthetic cartridge", "capturedAt": "2026-01-01T00:00:00Z",
+        "listedHashCount": 1,
+        "hashes": [{"md5": "ce338fe6899778aacfc28414f2d9498b", "labels": ["synthetic"]}]
+    });
+    fs::write(root.join("hashes.json"), listing.to_string()).unwrap();
+    run(root, &["import-ra-capture", "hashes.json"], 0);
+    let saved_inventory = run(root, &["library"], 0);
+    let paths = [
+        "output/kept.nes",
+        "output/occupied.nes",
+        "output/missing.nes",
+    ];
+    let request = paths.map(
+        |output| json!({"copyId": copy["id"], "systemId": 7, "pageGameId": 100, "output": output}),
+    );
+    let request = serde_json::to_string(&request).unwrap();
+    let request_path = root.join("request.json");
+    fs::write(&request_path, &request).unwrap();
+    let conflicting = run(
+        root,
+        &["prepare-ra-batch", "request.json", "--checkpoint", paths[0]],
+        1,
+    );
+    assert_eq!(conflicting["error"]["code"], "invalid_stored_data");
+    assert!(paths.iter().all(|path| !root.join(path).exists()));
+
+    let full = run(
+        root,
+        &[
+            "prepare-ra-batch",
+            "request.json",
+            "--checkpoint",
+            "first.jsonl",
+        ],
+        0,
+    );
+    let recorded = fs::read_to_string(root.join("first.jsonl")).unwrap();
+    let lines = recorded.lines().collect::<Vec<_>>();
+    assert_eq!(lines.len(), 4);
+    let header: Value = serde_json::from_str(lines[0]).unwrap();
+    let positional_header = json!([1, header["requestSha256"], header["itemCount"]]);
+    let positional_item = json!([
+        copy["id"], paths[0], "failed", null, null, null, "code", "message"
+    ]);
+    let torn = format!("{}\n{}\n{{\"copyId\":", lines[0], lines[1]);
+    let torn_path = root.join("torn.jsonl");
+    fs::write(&torn_path, &torn).unwrap();
+    fs::write(root.join("malformed.jsonl"), format!("{torn}\n")).unwrap();
+    fs::write(
+        root.join("positional-header.jsonl"),
+        format!("{positional_header}\n{}\n", lines[1]),
+    )
+    .unwrap();
+    fs::write(
+        root.join("positional-item.jsonl"),
+        format!("{}\n{positional_item}\n", lines[0]),
+    )
+    .unwrap();
+    fs::remove_file(root.join(paths[2])).unwrap();
+    let newer = b"An unrecorded output must be kept";
+    fs::write(root.join(paths[1]), newer).unwrap();
+    let resume = [
+        "prepare-ra-batch",
+        "request.json",
+        "--resume-checkpoint",
+        "torn.jsonl",
+        "--checkpoint",
+        "next.jsonl",
+    ];
+    fs::write(&request_path, format!("{request} \n")).unwrap();
+    assert_eq!(
+        run(root, &resume, 1)["error"]["code"],
+        "invalid_stored_data"
+    );
+    fs::write(&request_path, &request).unwrap();
+    for invalid in [
+        "malformed.jsonl",
+        "positional-header.jsonl",
+        "positional-item.jsonl",
+    ] {
+        let mut malformed_resume = resume;
+        malformed_resume[3] = invalid;
+        assert_eq!(
+            run(root, &malformed_resume, 1)["error"]["code"],
+            "invalid_stored_data"
+        );
+    }
+    let absolute_resume = [
+        resume[0],
+        request_path.to_str().unwrap(),
+        resume[2],
+        torn_path.to_str().unwrap(),
+    ];
+    assert_eq!(
+        run(&root.join("other"), &absolute_resume, 1)["error"]["code"],
+        "invalid_stored_data"
+    );
+    assert!(!root.join("next.jsonl").exists());
+    assert!(!root.join(paths[2]).exists());
+
+    let recovered = run(root, &resume, 1);
+    assert_eq!(recovered["requestSha256"], full["requestSha256"]);
+    assert_eq!(recovered["items"][0]["verification"]["state"], "verified");
+    assert_eq!(
+        recovered["items"][1]["preparation"]["state"],
+        "output_exists"
+    );
+    assert_eq!(recovered["items"][2]["preparation"]["state"], "prepared");
+    assert_eq!(fs::read(root.join(paths[1])).unwrap(), newer);
+    assert_eq!(fs::read(root.join(paths[2])).unwrap(), cartridge);
+    assert_eq!(fs::read_to_string(root.join("torn.jsonl")).unwrap(), torn);
+
+    let next = fs::read_to_string(root.join("next.jsonl")).unwrap();
+    assert_eq!(next.lines().count(), 4);
+    assert_eq!(
+        run(root, &resume, 1)["error"]["code"],
+        "backup_destination_in_use"
+    );
+    assert_eq!(fs::read_to_string(root.join("next.jsonl")).unwrap(), next);
+    for (output_name, checkpoint_name) in [("variant.nes", "VARIANT.NES"), ("café.nes", "café.nes")]
+    {
+        fs::write(root.join("other").join(checkpoint_name), b"probe").unwrap();
+        let aliases = root.join("other").join(output_name).exists();
+        let variant_output = format!("output/{output_name}");
+        let variant_checkpoint = format!("output/{checkpoint_name}");
+        let variant_request = json!([{
+            "copyId": copy["id"], "systemId": 7, "pageGameId": 100, "output": variant_output,
+        }]);
+        fs::write(root.join("variant.json"), variant_request.to_string()).unwrap();
+        let result = run(
+            root,
+            &[
+                "prepare-ra-batch",
+                "variant.json",
+                "--checkpoint",
+                &variant_checkpoint,
+            ],
+            i32::from(aliases),
+        );
+        if aliases {
+            assert_eq!(result["error"]["code"], "invalid_stored_data");
+            assert!(!root.join(variant_output).exists());
+            assert!(!root.join(variant_checkpoint).exists());
+        } else {
+            assert_eq!(result["items"][0]["preparation"]["state"], "prepared");
+            assert_eq!(fs::read(root.join(variant_output)).unwrap(), cartridge);
+            assert!(root.join(variant_checkpoint).is_file());
+        }
+    }
+    let output_dir = fs::canonicalize(root.join("output")).unwrap();
+    for (kind, name, error) in [
+        (
+            "overlong",
+            format!("{}.nes", "a".repeat(256)),
+            std::io::ErrorKind::InvalidFilename,
+        ),
+        (
+            "nul",
+            "nul\0name.nes".to_owned(),
+            std::io::ErrorKind::InvalidInput,
+        ),
+    ] {
+        if !fs::symlink_metadata(output_dir.join(&name))
+            .is_err_and(|observed| observed.kind() == error)
+        {
+            continue;
+        }
+        let before = format!("output/{kind}-before.nes");
+        let malformed = format!("output/{name}");
+        let after = format!("output/{kind}-after.nes");
+        let mixed = [&before, &malformed, &after].map(|output| {
+            json!({"copyId": copy["id"], "systemId": 7, "pageGameId": 100, "output": output})
+        });
+        fs::write(root.join("mixed.json"), serde_json::to_vec(&mixed).unwrap()).unwrap();
+        let checkpoint = format!("output/{kind}.jsonl");
+        let mixed = run(
+            root,
+            &[
+                "prepare-ra-batch",
+                "mixed.json",
+                "--checkpoint",
+                &checkpoint,
+            ],
+            1,
+        );
+        assert_eq!(mixed["items"][0]["preparation"]["state"], "prepared");
+        assert_eq!(mixed["items"][1]["state"], "failed");
+        assert_eq!(mixed["items"][2]["preparation"]["state"], "prepared");
+        assert_eq!(
+            fs::read_to_string(root.join(checkpoint))
+                .unwrap()
+                .lines()
+                .count(),
+            4
+        );
+        assert_eq!(fs::read(root.join(before)).unwrap(), cartridge);
+        assert_eq!(fs::read(root.join(after)).unwrap(), cartridge);
+    }
+    assert_eq!(fs::read(root.join("games/game.nes")).unwrap(), cartridge);
+    assert_eq!(run(root, &["library"], 0), saved_inventory);
+}
+
+#[test]
 fn retries_a_saved_batch_and_preserves_verified_and_changed_outputs() {
     let temp = tempfile::tempdir().unwrap();
     let directory = temp.path();

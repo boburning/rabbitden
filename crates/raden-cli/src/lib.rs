@@ -338,6 +338,12 @@ enum Command {
         /// Recheck a saved JSON result and retry only unfinished items.
         #[arg(long, value_name = "REPORT")]
         retry_from: Option<PathBuf>,
+        /// Save each completed item in a new checkpoint file.
+        #[arg(long, value_name = "FILE")]
+        checkpoint: Option<PathBuf>,
+        /// Recheck the completed records in a saved checkpoint and continue the batch.
+        #[arg(long, conflicts_with = "retry_from", value_name = "FILE")]
+        resume_checkpoint: Option<PathBuf>,
     },
     /// Check the saved outputs of a preparation batch without retrying it.
     VerifyPreparedBatch {
@@ -1359,7 +1365,22 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Command::PrepareRaBatch {
             request,
             retry_from,
-        } => cartridge_batch::run(&library, &request, retry_from.as_deref(), args.json).await,
+            checkpoint,
+            resume_checkpoint,
+        } => {
+            use rabbitden_core::RaPreparationBatchResume as Resume;
+            let previous = retry_from
+                .map(Resume::Report)
+                .or_else(|| resume_checkpoint.map(Resume::Checkpoint));
+            cartridge_batch::run(
+                &library,
+                &request,
+                previous,
+                checkpoint.as_deref(),
+                args.json,
+            )
+            .await
+        }
         #[cfg(any(target_os = "linux", windows))]
         Command::ProbeRetroarch {
             selection,

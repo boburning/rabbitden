@@ -175,7 +175,8 @@ fn apple2_two_img(disk: &[u8], format: u32) -> Vec<u8> {
     image[..12].copy_from_slice(b"2IMGTEST\x40\x00\x01\x00");
     image[0x0c..0x10].copy_from_slice(&format.to_le_bytes());
     image[0x10..0x14].copy_from_slice(&0x8000_017au32.to_le_bytes());
-    image[0x14..0x18].copy_from_slice(&280u32.to_le_bytes());
+    let block_count = if format == 1 { disk.len() / 512 } else { 280 };
+    image[0x14..0x18].copy_from_slice(&(block_count as u32).to_le_bytes());
     image[0x18..0x1c].copy_from_slice(&64u32.to_le_bytes());
     image[0x1c..0x20].copy_from_slice(&(disk.len() as u32).to_le_bytes());
     let comment = 64 + disk.len() as u32;
@@ -186,6 +187,56 @@ fn apple2_two_img(disk: &[u8], format: u32) -> Vec<u8> {
     image.extend(disk);
     image.extend(b"note\x00\xff");
     image
+}
+
+#[test]
+fn apple2_800k_prodos_images_require_consistent_block_counts() {
+    use crate::store::ra_identity::decode_verified_cartridge;
+
+    let system = CartridgeSystem::Apple2;
+    let mut disk = apple2_prodos_disk();
+    disk.resize(800 * 1024, 0);
+    let volume_block_count = 2 * 512 + 4 + 0x25;
+    disk[volume_block_count..volume_block_count + 2].copy_from_slice(&1600u16.to_le_bytes());
+    *disk.last_mut().unwrap() = 0xb7;
+    let container = apple2_two_img(&disk, 1);
+    for (image, extension, expected) in [
+        (&disk, "po", "8649857c6bb0b0e242fdce58be2098ba"),
+        (&container, "2mg", "f4b02f6dc1d5a254d81b83b7881e85bc"),
+    ] {
+        let name = format!("disk.{extension}");
+        for source in [
+            image.to_vec(),
+            zip(&[(&name, image)]),
+            seven_zip(&[(&name, image)], EncoderMethod::LZMA2, false),
+            gzip(image),
+        ] {
+            let (decoded, hash) =
+                decode_verified_cartridge(system, source, ArchiveReadLimits::default(), false)
+                    .unwrap();
+            assert_eq!(&decoded, image);
+            assert_eq!(hash, expected);
+            assert_eq!(system.prepared_extension(&decoded), extension);
+        }
+    }
+    let mut invalid = container;
+    invalid[0x14..0x18].copy_from_slice(&280u32.to_le_bytes());
+    assert_eq!(
+        system.hash(&invalid),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
+    disk[volume_block_count..volume_block_count + 2].copy_from_slice(&280u16.to_le_bytes());
+    assert_eq!(system.hash(&disk), Err(CartridgeHashError::MalformedImage));
+    disk[2 * 512 + 4] = 0;
+    assert_eq!(
+        system.hash(&disk),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
+
+    let mut padded = apple2_two_img(&apple2_dos_disk(), 0);
+    padded.resize(800 * 1024, 0);
+    assert_eq!(system.prepared_extension(&padded), "2mg");
+    assert!(system.hash(&padded).is_ok());
 }
 
 #[test]

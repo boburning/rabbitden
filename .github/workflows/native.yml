@@ -34,15 +34,7 @@ jobs:
         # macos-15 is ARM64. This is not qualification of every CPU or OS version.
         os: ${{ fromJSON(inputs.full-platforms && '["ubuntu-24.04", "windows-2025", "macos-15"]' || '["ubuntu-24.04"]') }}
     runs-on: ${{ matrix.os }}
-    # Temporary allowance for this cleanup's real WebView qualification.
-    timeout-minutes: >-
-      ${{
-        matrix.os == 'ubuntu-24.04' &&
-        github.event_name == 'pull_request' &&
-        github.event.pull_request.head.repo.full_name == 'boburning/rabbitden' &&
-        github.head_ref == 'codex/test-value-cleanup' &&
-        45 || 25
-      }}
+    timeout-minutes: 25
     env:
       CARGO_TERM_COLOR: always
       SQLX_OFFLINE: 'true'
@@ -75,68 +67,6 @@ jobs:
         env:
           CARGO_BUILD_WARNINGS: deny
         run: cargo clippy --locked -p rabbitden-desktop --all-targets --features bindings
-      # One-time qualification for the split harness. Remove after this PR's run.
-      - name: Prepare temporary native qualification
-        if: >-
-          runner.os == 'Linux' &&
-          github.event_name == 'pull_request' &&
-          github.event.pull_request.head.repo.full_name == 'boburning/rabbitden' &&
-          github.head_ref == 'codex/test-value-cleanup'
-        uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
-        env:
-          VP_GIT_HOOKS: '0'
-        with:
-          version-file: package.json
-          node-version-file: .node-version
-          cache: true
-          cache-dependency-path: pnpm-lock.yaml
-          run-install: |
-            - args: [--frozen-lockfile]
-            - cwd: tooling/native-smoke
-              args: [--frozen-lockfile, --ignore-scripts]
-      - name: Install temporary Linux native smoke runtime
-        if: >-
-          runner.os == 'Linux' &&
-          github.event_name == 'pull_request' &&
-          github.event.pull_request.head.repo.full_name == 'boburning/rabbitden' &&
-          github.head_ref == 'codex/test-value-cleanup'
-        shell: bash
-        timeout-minutes: 10
-        run: |
-          sudo apt-get install --no-install-recommends -y \
-            webkit2gtk-driver xvfb xauth dbus-x11 xdotool iproute2 \
-            python3-gi gir1.2-atspi-2.0 at-spi2-core
-          cargo install tauri-driver --version 2.0.6 --locked \
-            --root "$RUNNER_TEMP/rabbitden-tauri-driver"
-          printf '%s/bin\n' "$RUNNER_TEMP/rabbitden-tauri-driver" >> "$GITHUB_PATH"
-          command -v WebKitWebDriver
-          dpkg-query -W webkit2gtk-driver libwebkit2gtk-4.1-0
-          cargo install --list --root "$RUNNER_TEMP/rabbitden-tauri-driver"
-      - name: Qualify the split Linux native scenarios
-        if: >-
-          runner.os == 'Linux' &&
-          github.event_name == 'pull_request' &&
-          github.event.pull_request.head.repo.full_name == 'boburning/rabbitden' &&
-          github.head_ref == 'codex/test-value-cleanup'
-        shell: bash
-        timeout-minutes: 20
-        env:
-          VP_GIT_HOOKS: '0'
-        run: |
-          printf 'Native qualification commit: `%s`\n\n' "$(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
-          printf 'Native qualification tree: `%s`\n\n' "$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_STEP_SUMMARY"
-          git diff --exit-code
-          node --version
-          rustc --version
-          vp run build
-          cargo build --locked --target-dir target \
-            -p rabbitden-desktop --bin rabbitden-desktop \
-            --features tauri/custom-protocol
-          cargo build --locked --target-dir target -p raden-cli --bin raden
-          sha256sum target/debug/rabbitden-desktop target/debug/raden
-          vp -C tooling/native-smoke run test
-          git diff --exit-code
-          printf 'All eight split Linux native scenarios passed against the built binaries above.\n' >> "$GITHUB_STEP_SUMMARY"
       - name: Record verification boundary
         shell: bash
         run: |

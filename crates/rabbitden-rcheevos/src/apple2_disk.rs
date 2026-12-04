@@ -8,9 +8,9 @@ const SECTOR_BYTES: usize = 256;
 const TRACK_BYTES: usize = SECTORS_PER_TRACK * SECTOR_BYTES;
 const CATALOG_TRACK: usize = 17;
 const BLOCK_BYTES: usize = 512;
-const BLOCK_COUNT: usize = TRACKS * TRACK_BYTES / BLOCK_BYTES;
 const VOLUME_DIRECTORY: usize = 2;
 const SECTOR_IMAGE_BYTES: usize = TRACKS * TRACK_BYTES;
+const PRODOS_800K_BYTES: usize = 800 * 1024;
 const TWO_IMG_HEADER_BYTES: usize = 64;
 const MAX_TWO_IMG_BYTES: usize = 64 * 1024 * 1024;
 const TWO_IMG_NIBBLE_FORMAT: usize = 2;
@@ -30,6 +30,9 @@ pub fn apple2_disk_extension(image: &[u8]) -> Result<&'static str, CartridgeHash
         validate_two_img(image)?;
         return Ok("2mg");
     }
+    if image.len() == PRODOS_800K_BYTES {
+        return sector_disk_extension(image);
+    }
     nibble::extension(image)
 }
 
@@ -45,13 +48,18 @@ fn validate_two_img(image: &[u8]) -> Result<(), CartridgeHashError> {
         return Err(UnsupportedFormat);
     }
     let format = two_img_u32(header, 0x0c);
+    let declared_payload = two_img_u32(header, 0x1c);
     let (payload_bytes, expected_extension) = match format {
         0 => (SECTOR_IMAGE_BYTES, "dsk"),
-        1 if two_img_u32(header, 0x14) == BLOCK_COUNT => (SECTOR_IMAGE_BYTES, "po"),
+        1 if matches!(declared_payload, SECTOR_IMAGE_BYTES | PRODOS_800K_BYTES)
+            && two_img_u32(header, 0x14) == declared_payload / BLOCK_BYTES =>
+        {
+            (declared_payload, "po")
+        }
         TWO_IMG_NIBBLE_FORMAT => (nibble::NIB_IMAGE_BYTES, "nib"),
         _ => return Err(UnsupportedFormat),
     };
-    if two_img_u32(header, 0x1c) != payload_bytes {
+    if declared_payload != payload_bytes {
         return Err(UnsupportedFormat);
     }
     let data_start = two_img_u32(header, 0x18);
@@ -90,8 +98,11 @@ fn two_img_u32(header: &[u8], offset: usize) -> usize {
 }
 
 fn sector_disk_extension(image: &[u8]) -> Result<&'static str, CartridgeHashError> {
-    let dos = validate_dos_disk(image);
     let root = prodos_block(image, VOLUME_DIRECTORY);
+    if image.len() == PRODOS_800K_BYTES {
+        return validate_prodos_disk(image, root).map(|()| "po");
+    }
+    let dos = validate_dos_disk(image);
     if root[4] >> 4 != 0x0f {
         return dos.map(|()| "dsk");
     }
@@ -127,10 +138,14 @@ fn validate_dos_disk(image: &[u8]) -> Result<(), CartridgeHashError> {
 }
 
 fn validate_prodos_disk(image: &[u8], root: &[u8]) -> Result<(), CartridgeHashError> {
-    use CartridgeHashError::MalformedImage;
+    use CartridgeHashError::{MalformedImage, UnsupportedFormat};
 
     // The header is the first entry, after the volume directory's two block links.
     let header = &root[4..];
+    if header[0] >> 4 != 0x0f {
+        return Err(UnsupportedFormat);
+    }
+    let block_count = image.len() / BLOCK_BYTES;
     let name_size = usize::from(header[0] & 0x0f);
     let name = &header[1..1 + name_size];
     let bitmap_block = read_le_u16(header, 0x23);
@@ -140,8 +155,8 @@ fn validate_prodos_disk(image: &[u8], root: &[u8]) -> Result<(), CartridgeHashEr
         || !name
             .iter()
             .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit() || *byte == b'.')
-        || read_le_u16(header, 0x25) != BLOCK_COUNT
-        || !(VOLUME_DIRECTORY + 1..BLOCK_COUNT).contains(&bitmap_block)
+        || read_le_u16(header, 0x25) != block_count
+        || !(VOLUME_DIRECTORY + 1..block_count).contains(&bitmap_block)
         || entry_length < 39
         || entries_per_block == 0
         || entry_length * entries_per_block > BLOCK_BYTES - 4
@@ -158,8 +173,8 @@ fn validate_prodos_disk(image: &[u8], root: &[u8]) -> Result<(), CartridgeHashEr
 
     let mut previous = 0;
     let mut block = VOLUME_DIRECTORY;
-    for directory_blocks in 1..=BLOCK_COUNT {
-        if !(VOLUME_DIRECTORY..BLOCK_COUNT).contains(&block)
+    for directory_blocks in 1..=block_count {
+        if !(VOLUME_DIRECTORY..block_count).contains(&block)
             || block == bitmap_block
             || !prodos_block_in_use(bitmap, block)
         {

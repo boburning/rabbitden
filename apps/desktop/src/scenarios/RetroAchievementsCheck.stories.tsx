@@ -4,6 +4,7 @@ import { focusManager } from '@tanstack/react-query';
 import { expect, fn, within } from 'storybook/test';
 
 import type { ApplicationClient } from '../lib/application-client';
+import { ApplicationError } from '../lib/errors';
 import { ApplicationScenario } from './ApplicationScenario';
 import { createLibraryScenario } from './library-scenarios';
 
@@ -136,6 +137,116 @@ function resetProgressScenario() {
   refreshProgress.mockClear();
   progressClient.refreshRoot.mockClear();
 }
+
+type SetClient = NonNullable<ApplicationClient['retroAchievementsSets']>;
+const setCapture = (gameId: number): Awaited<ReturnType<SetClient['refresh']>> => ({
+  gameId,
+  sourceUrl: `https://retroachievements.org/api/v2/games/${gameId}?include=achievementSets`,
+  capturedAt: observedAt,
+  captureSha256: 'b'.repeat(64),
+  sourceKind: 'offline_capture',
+  sets: [
+    { setId: 70, kind: 'base', title: null, publishedAchievements: 3, updatedAt: null },
+    {
+      setId: 71,
+      kind: 'challenge',
+      title: 'Synthetic time trial',
+      publishedAchievements: 1,
+      updatedAt: observedAt,
+    },
+  ],
+});
+const readSavedSets = fn<SetClient['read']>(async (gameId) => setCapture(gameId));
+const refreshSets = fn<SetClient['refresh']>(async () => {
+  throw new ApplicationError({
+    code: 'ra_web_api_key_missing',
+    message: 'Save a Web API key.',
+  });
+});
+
+export const SavedSetsRemainVisibleWithoutAProfile: Story = {
+  args: {
+    client: {
+      ...progressClient,
+      readCapabilities: async () => ({
+        ...(await progressClient.readCapabilities()),
+        raWebApiCredentials: true,
+      }),
+      retroAchievements: {
+        ...progressClient.retroAchievements,
+        readProgress: async () => null,
+      },
+      retroAchievementsSets: { read: readSavedSets, refresh: refreshSets },
+    },
+  },
+  beforeEach: () => {
+    resetProgressScenario();
+    readSavedSets.mockClear();
+    refreshSets.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Orbit Runner.nes' }),
+    );
+    await expect(await canvas.findByRole('region', { name: 'Achievement sets' })).toBeVisible();
+    await expect(await canvas.findByText('Synthetic time trial')).toBeVisible();
+    await expect(readSavedSets).toHaveBeenCalledWith(owningGameId);
+    await expect(readSavedSets).not.toHaveBeenCalledWith(compatible.listing.pageGameId);
+    await expect(canvas.getByText(/Imported capture/)).toBeVisible();
+    await expect(
+      await canvas.findByRole('link', { name: 'Choose a profile for Library progress' }),
+    ).toBeVisible();
+
+    const button = canvas.getByRole('button', { name: 'Refresh sets' });
+    button.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText(/Could not refresh achievement sets/)).toBeVisible();
+    await expect(refreshSets).toHaveBeenCalledWith(owningGameId);
+    await expect(canvas.getByText('Synthetic time trial')).toBeVisible();
+    await expect(canvas.getByRole('link', { name: 'Manage Web API key' })).toBeVisible();
+    await expect(button).toHaveFocus();
+  },
+};
+
+const readRefreshedSets = fn<SetClient['read']>(async (gameId) => setCapture(gameId));
+
+export const RefreshedSetsSurviveLocalReadFailure: Story = {
+  args: {
+    client: {
+      ...progressClient,
+      readCapabilities: async () => ({
+        ...(await progressClient.readCapabilities()),
+        raWebApiCredentials: true,
+      }),
+      retroAchievementsSets: {
+        read: readRefreshedSets,
+        refresh: async (gameId) => setCapture(gameId),
+      },
+    },
+  },
+  beforeEach: () => {
+    resetProgressScenario();
+    readRefreshedSets.mockReset();
+    readRefreshedSets.mockResolvedValueOnce(null);
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Orbit Runner.nes' }),
+    );
+    await expect(await canvas.findByText('No saved achievement sets for this game.')).toBeVisible();
+    readRefreshedSets.mockRejectedValueOnce(new Error('Saved catalog read failed.'));
+    await userEvent.click(canvas.getByRole('button', { name: 'Refresh sets' }));
+    await expect(await canvas.findByText(/Could not read saved sets/)).toBeVisible();
+    await expect(canvas.getByText('Synthetic time trial')).toBeVisible();
+    await expect(canvas.queryByText('No saved achievement sets for this game.')).toBeNull();
+
+    const retry = canvas.getByRole('button', { name: 'Reload saved sets' });
+    retry.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByRole('heading', { name: 'Achievement sets' })).toHaveFocus();
+    await expect(canvas.getByText('Synthetic time trial')).toBeVisible();
+  },
+};
 
 export const SavedResultAndChangedFile: Story = {
   args: { client: progressClient },

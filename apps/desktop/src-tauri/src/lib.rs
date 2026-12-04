@@ -25,6 +25,7 @@ mod android_library;
 mod nes_patch;
 mod ra_account;
 mod ra_credentials;
+mod ra_sets;
 
 #[derive(Clone, Debug, Deserialize, Serialize, Type)]
 struct ScanProgressChanged(Option<ScanUpdate>);
@@ -743,6 +744,8 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             get_ra_game_ownership,
             get_ra_saved_game_progress,
             refresh_ra_game_progress,
+            ra_sets::get_ra_game_sets,
+            ra_sets::refresh_ra_game_sets,
             ra_account::get_selected_ra_profile,
             ra_account::find_ra_profile,
             ra_account::select_ra_profile,

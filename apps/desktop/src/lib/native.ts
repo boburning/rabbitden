@@ -239,6 +239,11 @@ export const retroAchievements = {
   },
 };
 
+export const retroAchievementsSets = {
+  read: async (gameId: number) => unwrapCommand(await commands.getRaGameSets(gameId)),
+  refresh: async (gameId: number) => unwrapCommand(await commands.refreshRaGameSets(gameId)),
+};
+
 export const retroAchievementsCredentials = {
   status: async () => unwrapCommand(await commands.getRaCredentialStatus()),
   store: async (key: string) => unwrapCommand(await commands.storeRaWebApiKey(key)),

@@ -19,6 +19,7 @@ use {
 const MAX_SETS: usize = 64;
 const SET_RESOURCE: &str = "achievement-sets";
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RaSetKind {
@@ -61,6 +62,7 @@ impl RaSetKind {
     }
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RaGameSet {
@@ -71,6 +73,7 @@ pub struct RaGameSet {
     pub updated_at: Option<String>,
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RaGameSets {

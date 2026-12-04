@@ -17,6 +17,8 @@ export const commands = {
 	getRaGameOwnership: (copyId: string, systemId: number, options?: InvokeOptions) => typedError<RaGameOwnership_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_ra_game_ownership", { copyId, systemId }, options)),
 	getRaSavedGameProgress: (gameId: number, options?: InvokeOptions) => typedError<RaSelectedGameProgress_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_saved_game_progress", { gameId }, options)),
 	refreshRaGameProgress: (gameId: number, accountUlid: string, options?: InvokeOptions) => typedError<null, CommandError_Serialize>(__TAURI_INVOKE("refresh_ra_game_progress", { gameId, accountUlid }, options)),
+	getRaGameSets: (gameId: number, options?: InvokeOptions) => typedError<RaGameSets_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_game_sets", { gameId }, options)),
+	refreshRaGameSets: (gameId: number, options?: InvokeOptions) => typedError<RaGameSets_Serialize, CommandError_Serialize>(__TAURI_INVOKE("refresh_ra_game_sets", { gameId }, options)),
 	getSelectedRaProfile: (options?: InvokeOptions) => typedError<RaAccountProfile | null, CommandError_Serialize>(__TAURI_INVOKE("get_selected_ra_profile", undefined, options)),
 	findRaProfile: (identifier: string, options?: InvokeOptions) => typedError<RaAccountProfile, CommandError_Serialize>(__TAURI_INVOKE("find_ra_profile", { identifier }, options)),
 	selectRaProfile: (accountUlid: string | null, options?: InvokeOptions) => typedError<RaAccountProfile | null, CommandError_Serialize>(__TAURI_INVOKE("select_ra_profile", { accountUlid }, options)),
@@ -408,6 +410,44 @@ export type RaGameOwnership_Serialize = {
 	ownership: RaOwnerState_Serialize,
 };
 
+export type RaGameSet = RaGameSet_Serialize | RaGameSet_Deserialize;
+
+export type RaGameSet_Deserialize = {
+	setId: number,
+	kind: RaSetKind,
+	title?: string | null,
+	publishedAchievements: number,
+	updatedAt?: string | null,
+};
+
+export type RaGameSet_Serialize = {
+	setId: number,
+	kind: RaSetKind,
+	title: string | null,
+	publishedAchievements: number,
+	updatedAt: string | null,
+};
+
+export type RaGameSets = RaGameSets_Serialize | RaGameSets_Deserialize;
+
+export type RaGameSets_Deserialize = {
+	gameId: number,
+	sourceUrl: string,
+	capturedAt: string,
+	captureSha256: string,
+	sourceKind: RaCatalogSourceKind,
+	sets: RaGameSet_Deserialize[],
+};
+
+export type RaGameSets_Serialize = {
+	gameId: number,
+	sourceUrl: string,
+	capturedAt: string,
+	captureSha256: string,
+	sourceKind: RaCatalogSourceKind,
+	sets: RaGameSet_Serialize[],
+};
+
 /**  An on-demand identification observation for a selected library copy. */
 export type RaHashProbe = RaHashProbe_Serialize | RaHashProbe_Deserialize;
 
@@ -524,6 +564,8 @@ export type RaSelectedGameProgress_Serialize = {
 	displayName: string,
 	progress: RaAccountGameProgress_Serialize | null,
 };
+
+export type RaSetKind = "base" | "bonus" | "challenge" | "specialty" | "exclusive" | "planned_bonus" | "planned_challenge" | "planned_specialty";
 
 export type RestoreDestination = { kind: "directory"; path: string } | { kind: "channel"; channel: WorkspaceChannel };
 
