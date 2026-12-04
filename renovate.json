@@ -49,9 +49,11 @@
       "matchPackageNames": ["@vitejs/**"]
     },
     {
-      "groupName": "TypeScript API compatibility",
+      "description": "Storybook component metadata requires the TypeScript 6 API or TypeScript 7.1 and newer.",
+      "groupName": "TypeScript component metadata",
       "matchManagers": ["npm"],
-      "matchPackageNames": ["typescript", "@typescript/typescript6"]
+      "matchPackageNames": ["typescript"],
+      "allowedVersions": ">=6.0.3 <7.0.0 || >=7.1.0"
     },
     {
       "groupName": "Storybook component environment",
