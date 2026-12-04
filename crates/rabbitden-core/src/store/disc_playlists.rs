@@ -13,10 +13,12 @@ mod chd;
 mod cue;
 mod gdi;
 mod ps1_pbp;
+mod toc;
 pub use chd::{DiscChdHeader, DiscChdParentMatch, DiscChdParentReview, DiscChdReview};
 pub use cue::{DiscCueFile, DiscCueIndex, DiscCueReview, DiscCueTrack, DiscCueTrackIssue};
 pub use gdi::{DiscGdiReview, DiscGdiTrack, DiscGdiTrackExtent};
 pub use ps1_pbp::DiscPbpReview;
+pub use toc::{DiscTocFile, DiscTocReview, DiscTocSourceIssue, DiscTocTrack};
 
 const MAX_MANIFEST_BYTES: usize = 64 * 1024;
 const MAX_MEMBERS: usize = 64;
@@ -119,13 +121,14 @@ enum DiscManifestKind {
     Playlist,
     Cue,
     Gdi,
+    Toc,
 }
 
 impl DiscManifestKind {
     fn error(self, message: &'static str) -> Error {
         match self {
             Self::Playlist => Error::InvalidDiscPlaylist(message),
-            Self::Cue | Self::Gdi => Error::InvalidEmulatorContent(message),
+            Self::Cue | Self::Gdi | Self::Toc => Error::InvalidEmulatorContent(message),
         }
     }
 
@@ -136,6 +139,7 @@ impl DiscManifestKind {
             }
             Self::Cue => "The CUE sheet changed. Rescan its folder and review the sheet again",
             Self::Gdi => "The GDI file changed. Rescan its folder and review the file again",
+            Self::Toc => "The TOC file changed. Rescan its folder and review the file again",
         })
     }
 
@@ -147,6 +151,7 @@ impl DiscManifestKind {
             ),
             Self::Cue => ("cue", "Choose a present CUE sheet from the desktop library"),
             Self::Gdi => ("gdi", "Choose a present GDI file from the desktop library"),
+            Self::Toc => ("toc", "Choose a present TOC file from the desktop library"),
         }
     }
 }
@@ -371,6 +376,7 @@ impl Library {
                 DiscManifestKind::Playlist => "Choose an M3U playlist",
                 DiscManifestKind::Cue => "Choose a CUE sheet",
                 DiscManifestKind::Gdi => "Choose a GDI file",
+                DiscManifestKind::Toc => "Choose a TOC file",
             }));
         }
         let size = u64::try_from(source.size_bytes)
@@ -380,6 +386,7 @@ impl Library {
                 DiscManifestKind::Playlist => "Choose an M3U playlist of 64 KiB or less",
                 DiscManifestKind::Cue => "Choose a CUE sheet of 64 KiB or less",
                 DiscManifestKind::Gdi => "Choose a GDI file of 64 KiB or less",
+                DiscManifestKind::Toc => "Choose a TOC file of 64 KiB or less",
             }));
         }
 
@@ -478,6 +485,9 @@ impl Library {
                     }
                     DiscManifestKind::Gdi => {
                         "The disc inventory changed. Review the GDI file again"
+                    }
+                    DiscManifestKind::Toc => {
+                        "The disc inventory changed. Review the TOC file again"
                     }
                 }));
             }
