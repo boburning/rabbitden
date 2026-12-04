@@ -318,9 +318,10 @@ mod tests {
             decoded_bytes: image.len() as u64 - 1,
             ..ArchiveReadLimits::default()
         };
-        let limited = verify_prepared_copy_with_limit_overrides(&receipt, &candidate, limits.into())
-            .await
-            .unwrap();
+        let limited =
+            verify_prepared_copy_with_limit_overrides(&receipt, &candidate, limits.into())
+                .await
+                .unwrap();
         assert!(
             matches!(limited.state, RaPreparedVerificationState::UnsupportedCartridge {
             reason: RaHashStatus::ArchiveRejected {
@@ -332,9 +333,10 @@ mod tests {
         );
 
         limits.decoded_bytes = image.len() as u64;
-        let verified = verify_prepared_copy_with_limit_overrides(&receipt, &candidate, limits.into())
-            .await
-            .unwrap();
+        let verified =
+            verify_prepared_copy_with_limit_overrides(&receipt, &candidate, limits.into())
+                .await
+                .unwrap();
         assert!(
             matches!(verified.state, RaPreparedVerificationState::Verified { ra_hash }
             if ra_hash == hash)

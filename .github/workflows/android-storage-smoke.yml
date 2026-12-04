@@ -42,7 +42,7 @@ jobs:
           persist-credentials: false
       - name: Install the repository Rust toolchain and Android target
         run: |
-          rustup show active-toolchain
+          rustup install
           rustup target add x86_64-linux-android
       - name: Boot an API 35 emulator with 16 KB pages
         shell: bash
@@ -57,7 +57,7 @@ jobs:
           mkdir -p "$ANDROID_AVD_HOME"
           sudo chmod a+rw /dev/kvm # Disposable hosted runner
           image='system-images;android-35;google_apis_ps16k;x86_64'
-          command_tools="$ANDROID_HOME/cmdline-tools/12.0/bin"
+          command_tools="$ANDROID_HOME/cmdline-tools/latest/bin"
           "$command_tools/sdkmanager" --install emulator "$image" 'ndk;28.2.13676358'
           "$command_tools/avdmanager" create avd --name rabbitden-storage --package "$image" \
             --device pixel_2 --path "$ANDROID_AVD_HOME/rabbitden-storage.avd"

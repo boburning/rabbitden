@@ -84,7 +84,7 @@ try {
       : 'SQLx metadata prepared and offline compilation passed. Commit the .sqlx directory with query or migration changes.',
   );
 } catch (error) {
-  console.error(error instanceof Error ? error.message : String(error));
+  console.error(error);
   process.exitCode = 1;
 } finally {
   if (temporaryDirectory) rmSync(temporaryDirectory, { recursive: true, force: true });

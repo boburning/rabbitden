@@ -212,19 +212,31 @@ void test(
 );
 
 void test('a failed installation leaves no reusable receipt', subprocessOptions, async (t) => {
-  const failures: Record<string, (fixture: Fixture) => void> = {
-    'nonzero exit': (f) => executable(f.cargo, 'process.exit(7);'),
-    'missing executable': (f) => rmSync(f.cargo),
-    'terminated process': (f) => executable(f.cargo, 'process.kill(process.pid, "SIGTERM");'),
+  const failures: Record<
+    string,
+    { breakInstallation: (fixture: Fixture) => void; diagnostic: RegExp }
+  > = {
+    'nonzero exit': {
+      breakInstallation: (f) => executable(f.cargo, 'process.exit(7);'),
+      diagnostic: /status: 7/,
+    },
+    'missing executable': {
+      breakInstallation: (f) => rmSync(f.cargo),
+      diagnostic: /ENOENT/,
+    },
+    'terminated process': {
+      breakInstallation: (f) => executable(f.cargo, 'process.kill(process.pid, "SIGTERM");'),
+      diagnostic: /signal: 'SIGTERM'/,
+    },
   };
-  for (const [name, breakInstallation] of Object.entries(failures)) {
+  for (const [name, { breakInstallation, diagnostic }] of Object.entries(failures)) {
     await t.test(name, (t) => {
       const f = fixture(t);
       executable(f.localExecutable, 'process.exit(1);');
       breakInstallation(f);
       const result = provision(f, ['--archive', f.archive]);
       assert.equal(result.status, 1);
-      assert.match(result.stderr, /Command failed:|ENOENT/);
+      assert.match(result.stderr, diagnostic);
       assert.equal(existsSync(f.tool.receiptPath), false);
     });
   }

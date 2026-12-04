@@ -93,7 +93,10 @@ fn compares_current_cartridge_with_saved_preparation_without_a_workspace() {
         let mut unversioned = receipt.clone();
         unversioned["copy"].as_object_mut().unwrap().remove(field);
         fs::write(&receipt_path, unversioned.to_string()).unwrap();
-        assert_eq!(verify("moved.nes", 1)["error"]["code"], "invalid_stored_data");
+        assert_eq!(
+            verify("moved.nes", 1)["error"]["code"],
+            "invalid_stored_data"
+        );
         assert_eq!(fs::read(dir.join("moved.nes")).unwrap(), image);
     }
     let mut too_large = receipt;
