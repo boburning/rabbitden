@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "INSERT INTO save_snapshots\n                (id, copy_id, copy_sha256, file_name, captured_at, size_bytes, sha256, content, context)\n               SELECT lower(hex(randomblob(16))), id, coalesce(?, sha256), ?, ?, ?, ?, ?, ?\n               FROM library_entries WHERE id = ?\n               RETURNING id, copy_id, copy_sha256, file_name, captured_at, size_bytes, sha256,\n                         context as \"context: Json<RetroArchSaveContext>\"",
+  "query": "SELECT id, copy_id, copy_sha256, file_name, captured_at, size_bytes, sha256,\n                  context as \"context: Json<RetroArchSaveContext>\",\n                  CASE WHEN size_bytes BETWEEN 0 AND ? AND length(content) = size_bytes\n                       THEN content END AS \"content?: Vec<u8>\"\n           FROM save_snapshots WHERE id = ?",
   "describe": {
     "columns": [
       {
@@ -90,10 +90,16 @@
             "name": "context"
           }
         }
+      },
+      {
+        "name": "content?: Vec<u8>",
+        "ordinal": 8,
+        "type_info": "Blob",
+        "origin": "Expression"
       }
     ],
     "parameters": {
-      "Right": 8
+      "Right": 2
     },
     "nullable": [
       false,
@@ -103,8 +109,9 @@
       false,
       false,
       false,
+      true,
       true
     ]
   },
-  "hash": "e732203b13bdf6abd51336735aede89d0cec888b5a669af1d278239bcf37174b"
+  "hash": "1c7fccc75e3683a4c23ae915d6b7b7278b1f3baa76f55d337bdd48d554e377d6"
 }

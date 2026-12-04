@@ -1,7 +1,7 @@
 use super::ra_identity::{ProbeSource, probe_source};
 use crate::{
     Error, ErrorCode, Library, Result,
-    scanner::{read_verified_copy, verify_copy_fingerprint},
+    scanner::{read_verified_copy, read_verified_prefix, verify_copy_fingerprint},
 };
 use serde::Serialize;
 use std::{
@@ -12,7 +12,7 @@ use std::{
 mod chd;
 mod cue;
 mod gdi;
-pub use chd::{DiscChdHeader, DiscChdReview};
+pub use chd::{DiscChdHeader, DiscChdParentMatch, DiscChdParentReview, DiscChdReview};
 pub use cue::{DiscCueFile, DiscCueReview};
 pub use gdi::{DiscGdiReview, DiscGdiTrack};
 
@@ -34,8 +34,18 @@ pub struct DiscPlaylistReview {
 pub enum DiscPlaylistTrackReview {
     Cue { review: DiscCueReview },
     Gdi { review: DiscGdiReview },
+    Chd { review: DiscChdReview },
     DescriptorChanged,
     Failed { code: ErrorCode, message: String },
+}
+
+impl DiscPlaylistTrackReview {
+    fn failed(error: Error) -> Self {
+        Self::Failed {
+            code: error.code(),
+            message: error.to_string(),
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -85,11 +95,21 @@ struct IndexedMember {
     size_bytes: i64,
 }
 
-#[derive(PartialEq, Eq)]
-enum PlaylistCheck {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DiscFileCheck {
     Inventory,
     Members,
     Tracks,
+}
+
+impl From<bool> for DiscFileCheck {
+    fn from(verify_files: bool) -> Self {
+        if verify_files {
+            Self::Members
+        } else {
+            Self::Inventory
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -139,6 +159,7 @@ struct DiscManifest {
 struct DiscFileIndex {
     entries: HashMap<String, IndexedMember>,
     verification: HashMap<String, DiscMemberVerification>,
+    chd_reviews: BTreeMap<String, DiscPlaylistTrackReview>,
 }
 
 impl DiscFileIndex {
@@ -177,26 +198,26 @@ impl DiscFileIndex {
 impl Library {
     /// Read a scanned M3U and look up its local disc references in the same folder's inventory.
     pub async fn inspect_disc_playlist(&self, copy_id: &str) -> Result<DiscPlaylistReview> {
-        self.review_disc_playlist(copy_id, PlaylistCheck::Inventory)
+        self.review_disc_playlist(copy_id, DiscFileCheck::Inventory)
             .await
     }
 
     /// Also verify the current bytes of each indexed playlist reference.
     pub async fn verify_disc_playlist_members(&self, copy_id: &str) -> Result<DiscPlaylistReview> {
-        self.review_disc_playlist(copy_id, PlaylistCheck::Members)
+        self.review_disc_playlist(copy_id, DiscFileCheck::Members)
             .await
     }
 
-    /// Verify playlist members and resolve the track files of fingerprint-matched CUE and GDI discs.
+    /// Verify playlist members, CUE and GDI track files, and declared CHD headers.
     pub async fn verify_disc_playlist_tracks(&self, copy_id: &str) -> Result<DiscPlaylistReview> {
-        self.review_disc_playlist(copy_id, PlaylistCheck::Tracks)
+        self.review_disc_playlist(copy_id, DiscFileCheck::Tracks)
             .await
     }
 
     async fn review_disc_playlist(
         &self,
         copy_id: &str,
-        check: PlaylistCheck,
+        check: DiscFileCheck,
     ) -> Result<DiscPlaylistReview> {
         let (manifest, bytes) = self
             .read_disc_manifest(copy_id, DiscManifestKind::Playlist)
@@ -208,12 +229,7 @@ impl Library {
             .filter(|target| disc_format(target))
             .collect::<Vec<_>>();
         let index = self
-            .disc_file_index(
-                copy_id,
-                &manifest,
-                &paths,
-                check != PlaylistCheck::Inventory,
-            )
+            .disc_file_index(copy_id, &manifest, &paths, check)
             .await?;
         let members: Vec<_> = references
             .into_iter()
@@ -230,8 +246,10 @@ impl Library {
                 }
             })
             .collect();
-        let track_reviews = if check == PlaylistCheck::Tracks {
-            let reviews = self.review_playlist_tracks(&members).await;
+        let track_reviews = if check == DiscFileCheck::Tracks {
+            let mut reviews = index.chd_reviews;
+            self.review_playlist_descriptors(&members, &mut reviews)
+                .await;
             if !reviews.is_empty() {
                 let (current, _) = self
                     .read_disc_manifest(copy_id, DiscManifestKind::Playlist)
@@ -252,11 +270,11 @@ impl Library {
         })
     }
 
-    async fn review_playlist_tracks(
+    async fn review_playlist_descriptors(
         &self,
         members: &[DiscPlaylistMember],
-    ) -> BTreeMap<String, DiscPlaylistTrackReview> {
-        let mut reviews = BTreeMap::new();
+        reviews: &mut BTreeMap<String, DiscPlaylistTrackReview>,
+    ) {
         for member in members {
             let DiscReference::RecordedPresent { copy_id, sha256 } = &member.reference else {
                 continue;
@@ -275,14 +293,8 @@ impl Library {
                 continue;
             };
             let result = self.review_playlist_descriptor(copy_id, sha256, cue).await;
-            entry.insert(
-                result.unwrap_or_else(|error| DiscPlaylistTrackReview::Failed {
-                    code: error.code(),
-                    message: error.to_string(),
-                }),
-            );
+            entry.insert(result.unwrap_or_else(DiscPlaylistTrackReview::failed));
         }
-        reviews
     }
 
     async fn review_playlist_descriptor(
@@ -378,26 +390,51 @@ impl Library {
         copy_id: &str,
         manifest: &DiscManifest,
         paths: &[&str],
-        verify_files: bool,
+        check: DiscFileCheck,
     ) -> Result<DiscFileIndex> {
         let paths_json = serde_json::to_string(paths)?;
         let indexed = self
             .indexed_disc_files(copy_id, manifest, &paths_json)
             .await?;
-        let (indexed, verification) = if verify_files {
+        let (indexed, verification, chd_reviews) = if check != DiscFileCheck::Inventory {
             let checked_manifest = manifest.clone();
-            let (indexed, verification) = tokio::task::spawn_blocking(move || {
+            let (indexed, verification, chd_reviews) = tokio::task::spawn_blocking(move || {
                 let root = Path::new(&checked_manifest.source.locator);
                 let mut verification = HashMap::new();
+                let mut chd_reviews = BTreeMap::new();
                 for member in &indexed {
                     let size = u64::try_from(member.size_bytes)
                         .map_err(|_| Error::InvalidStoredValue("Negative disc size".into()))?;
-                    let status = match verify_copy_fingerprint(
-                        root,
-                        Path::new(&member.relative_path),
-                        size,
-                        &member.sha256,
-                    ) {
+                    let path = Path::new(&member.relative_path);
+                    let verified = if check == DiscFileCheck::Tracks
+                        && member.availability == "present"
+                        && has_extension(path, "chd")
+                    {
+                        read_verified_prefix::<{ chd::HEADER_BYTES }>(
+                            root,
+                            path,
+                            size,
+                            &member.sha256,
+                        )
+                        .map(|bytes| {
+                            let Some(bytes) = bytes else {
+                                return false;
+                            };
+                            let review = DiscChdReview::from_verified_bytes(
+                                member.id.clone(),
+                                member.sha256.clone(),
+                                size,
+                                &bytes,
+                            )
+                            .map(|review| DiscPlaylistTrackReview::Chd { review })
+                            .unwrap_or_else(DiscPlaylistTrackReview::failed);
+                            chd_reviews.insert(member.id.clone(), review);
+                            true
+                        })
+                    } else {
+                        verify_copy_fingerprint(root, path, size, &member.sha256)
+                    };
+                    let status = match verified {
                         Ok(true) => DiscMemberVerification::Verified,
                         Ok(false) => DiscMemberVerification::Changed,
                         Err(_) => DiscMemberVerification::Unavailable,
@@ -412,7 +449,7 @@ impl Library {
                 )? {
                     return Err(checked_manifest.kind.changed());
                 }
-                Ok((indexed, verification))
+                Ok((indexed, verification, chd_reviews))
             })
             .await??;
             if self
@@ -432,9 +469,9 @@ impl Library {
                     }
                 }));
             }
-            (indexed, verification)
+            (indexed, verification, chd_reviews)
         } else {
-            (indexed, HashMap::new())
+            (indexed, HashMap::new(), BTreeMap::new())
         };
         let entries = indexed
             .into_iter()
@@ -443,6 +480,7 @@ impl Library {
         Ok(DiscFileIndex {
             entries,
             verification,
+            chd_reviews,
         })
     }
 
@@ -535,7 +573,7 @@ fn invalid(message: &'static str) -> Error {
 #[cfg(test)]
 mod tests {
     use super::{DiscPlaylistTrackReview, Library};
-    use std::fs;
+    use std::{collections::BTreeMap, fs};
 
     #[tokio::test]
     async fn playlist_track_review_refuses_a_descriptor_replaced_during_a_rescan() {
@@ -570,7 +608,10 @@ mod tests {
         fs::write(&first, "FILE malformed\n").unwrap();
         library.scan(&games).await.unwrap();
 
-        let tracks = library.review_playlist_tracks(&playlist.members).await;
+        let mut tracks = BTreeMap::new();
+        library
+            .review_playlist_descriptors(&playlist.members, &mut tracks)
+            .await;
         assert!(matches!(
             tracks[id("first.cue")],
             DiscPlaylistTrackReview::DescriptorChanged

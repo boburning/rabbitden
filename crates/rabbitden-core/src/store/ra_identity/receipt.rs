@@ -107,10 +107,11 @@ pub async fn verify_prepared_copy_with_limit_overrides(
 pub(super) fn verify_batch_receipt(
     receipt: &serde_json::Value,
     candidate: &Path,
+    overrides: ArchiveReadLimitOverrides,
 ) -> Result<RaPreparedVerification> {
     let receipt = SavedReceipt::deserialize(receipt)
         .map_err(|_| invalid("Expected a successful RADen preparation receipt"))?;
-    verify_receipt(receipt, candidate, ArchiveReadLimitOverrides::default())
+    verify_receipt(receipt, candidate, overrides)
 }
 
 fn verify_receipt(

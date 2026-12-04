@@ -14,19 +14,17 @@ const none = { core: false, frontend: false, native: false, tooling: false };
 await test('inert docs skip app jobs, while code, contracts and unknown inputs select their consumers', () => {
   assert.deepEqual(selectChecks(['README.md', 'docs/verification/evidence.json']), none);
   assert.deepEqual(selectChecks(['GLOSSARY.md']), none);
-  assert.deepEqual(selectChecks(['GLOSSARY.md', 'crates/rabbitden-core/src/model.rs']), all);
+  assert.deepEqual(selectChecks(['GLOSSARY.md', 'crates/rabbitden-core/src/model.rs']), {
+    ...none,
+    core: true,
+    native: true,
+  });
   assert.deepEqual(selectChecks(['apps/desktop/src/App.tsx']), { ...none, frontend: true });
   assert.deepEqual(selectChecks(['apps/desktop/src/help.md']), { ...none, frontend: true });
   assert.deepEqual(selectChecks(['crates/raden-cli/src/main.rs']), { ...none, core: true });
   for (const path of [
-    'crates/rabbitden-core/src/model.rs',
-    'crates/rabbitden-core/fixtures/query.md',
     'packages/contracts/src/native.ts',
-    'apps/desktop/src-tauri/src/lib.rs',
-    'apps/desktop/package.json',
-    'Cargo.lock',
-    'pnpm-lock.yaml',
-    'pnpm-workspace.yaml',
+    'packages/contracts/src/index.ts',
     'tsconfig.json',
     '.github/workflows/ci.yml',
     'new-component/input.json',
@@ -38,6 +36,46 @@ await test('inert docs skip app jobs, while code, contracts and unknown inputs s
   ]) {
     assert.deepEqual(selectChecks([path]), all, path);
   }
+});
+
+await test('Rust changes retain native consumers and contract drift without JavaScript builds', () => {
+  for (const path of [
+    'crates/rabbitden-core/src/model.rs',
+    'crates/rabbitden-rcheevos/src/lib.rs',
+    'crates/rabbitden-windows-process/src/lib.rs',
+    'apps/desktop/src-tauri/src/lib.rs',
+    '.sqlx/query-example.json',
+    'vendor/sevenz-rust2-0.27.0/src/reader.rs',
+    'Cargo.lock',
+  ]) {
+    assert.deepEqual(selectChecks([path]), { ...none, core: true, native: true }, path);
+  }
+  assert.deepEqual(
+    selectChecks(['crates/rabbitden-core/src/model.rs', 'packages/contracts/src/index.ts']),
+    all,
+  );
+  for (const path of [
+    'Cargo.toml',
+    'rust-toolchain.toml',
+    'deny.toml',
+    'crates/rabbitden-core/Cargo.toml',
+    'crates/rabbitden-core/fixtures/query.md',
+    'apps/desktop/src-tauri/tauri.conf.json',
+    'apps/desktop/src-tauri/capabilities/default.json',
+  ]) {
+    assert.deepEqual(
+      selectChecks([path]),
+      { ...none, core: true, native: true, tooling: true },
+      path,
+    );
+  }
+});
+
+await test('JavaScript dependency changes select JavaScript consumers', () => {
+  for (const path of ['apps/desktop/package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml']) {
+    assert.deepEqual(selectChecks([path]), { ...none, frontend: true, tooling: true }, path);
+  }
+  assert.deepEqual(selectChecks(['pnpm-lock.yaml', 'Cargo.lock']), all);
 });
 
 await test('tooling changes receive types and tests without unrelated app suites', () => {

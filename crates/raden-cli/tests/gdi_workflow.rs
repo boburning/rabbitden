@@ -124,8 +124,9 @@ fn reviews_gdi_tracks_and_playlist_fingerprints_without_writing_inventory() {
     let review = run(&verify_tracks, 0);
     assert_eq!(review["members"], playlist["members"]);
     let tracks = review["trackReviews"].as_object().unwrap();
-    assert_eq!(tracks.len(), 3);
-    assert!(!tracks.contains_key(chd_id));
+    assert_eq!(tracks.len(), 4);
+    assert_eq!(tracks[chd_id]["state"], "failed");
+    assert_eq!(tracks[chd_id]["code"], "invalid_emulator_content");
     assert_eq!(tracks[id]["state"], "gdi");
     assert_eq!(tracks[id]["review"]["tracks"], changed["tracks"]);
     assert_eq!(tracks[cue_id]["state"], "cue");

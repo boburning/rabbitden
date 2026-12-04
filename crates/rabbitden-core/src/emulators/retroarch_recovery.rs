@@ -94,7 +94,7 @@ mod windows {
         let Some(cache) = channel.open_local_cache()? else {
             return Ok(found);
         };
-        let Some(folder) = recovery_folder(&cache, copy_id, source_sha256, false)? else {
+        let Some(folder) = recovery_folder(&cache, copy_id, source_sha256, false, false)? else {
             return Ok(found);
         };
         let mut entries =
@@ -182,10 +182,11 @@ mod windows {
         source_sha256: String,
         content: Vec<u8>,
         fingerprint: LocalFingerprint,
+        checkpoint: bool,
     ) -> Result<String> {
         tokio::task::spawn_blocking(move || {
             let cache = channel.hold_local_cache()?;
-            let folder = recovery_folder(&cache, &copy_id, &source_sha256, true)?
+            let folder = recovery_folder(&cache, &copy_id, &source_sha256, true, checkpoint)?
                 .ok_or(Error::DataDirectoryUnavailable)?;
             let mut output = tempfile::Builder::new()
                 .prefix(".recovery-")
@@ -198,9 +199,11 @@ mod windows {
                 .and_then(|name| name.to_str())
                 .and_then(|name| name.strip_prefix(".recovery-"))
                 .ok_or_else(|| Error::UnsupportedPath(pending.clone()))?;
-            let destination = folder
-                .path
-                .join(format!("{FILE_PREFIX}{}-{nonce}.srm", fingerprint.sha256));
+            let extension = if checkpoint { "state.auto" } else { "srm" };
+            let destination = folder.path.join(format!(
+                "{FILE_PREFIX}{}-{nonce}.{extension}",
+                fingerprint.sha256
+            ));
             let name = destination
                 .to_str()
                 .ok_or_else(|| Error::UnsupportedPath(destination.clone()))?
@@ -242,8 +245,9 @@ mod windows {
         copy_id: &str,
         source_sha256: &str,
         create: bool,
+        checkpoint: bool,
     ) -> Result<Option<RecoveryFolder>> {
-        let name = recovery_scope(copy_id, source_sha256);
+        let name = recovery_scope(copy_id, source_sha256, checkpoint);
         let path = cache.path.join(&name);
         let guard = hold_recovery_directory(cache.directory(), OsStr::new(&name), create)
             .map_err(|error| file_error(&path, error))?;
@@ -253,12 +257,17 @@ mod windows {
         }))
     }
 
-    fn recovery_scope(copy_id: &str, source_sha256: &str) -> String {
+    fn recovery_scope(copy_id: &str, source_sha256: &str, checkpoint: bool) -> String {
         let mut digest = Sha256::new();
         digest.update(copy_id.as_bytes());
         digest.update([0]);
         digest.update(source_sha256.as_bytes());
-        format!("retroarch-recovery-{}", hex::encode(digest.finalize()))
+        let prefix = if checkpoint {
+            "retroarch-checkpoint-recovery"
+        } else {
+            "retroarch-recovery"
+        };
+        format!("{prefix}-{}", hex::encode(digest.finalize()))
     }
 
     fn recovery_checksum(name: &str) -> Option<&str> {

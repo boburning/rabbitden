@@ -42,9 +42,9 @@ pub use android_inventory::{
     AndroidInventoryFile, AndroidInventoryFolder, AndroidInventoryPage, AndroidTreeAddress,
 };
 pub use disc_playlists::{
-    DiscChdHeader, DiscChdReview, DiscCueFile, DiscCueReview, DiscGdiReview, DiscGdiTrack,
-    DiscMemberVerification, DiscPlaylistMember, DiscPlaylistReview, DiscPlaylistTrackReview,
-    DiscReference,
+    DiscChdHeader, DiscChdParentMatch, DiscChdParentReview, DiscChdReview, DiscCueFile,
+    DiscCueReview, DiscGdiReview, DiscGdiTrack, DiscMemberVerification, DiscPlaylistMember,
+    DiscPlaylistReview, DiscPlaylistTrackReview, DiscReference,
 };
 pub use last_retroarch_play::LastRetroArchPlay;
 pub use launch_mode::{LaunchModePreference, PlayMode};
@@ -58,10 +58,12 @@ pub use ra_game_index::{RaGameIndexImport, RaGameOwner, RaGameOwnership, RaOwner
 pub use ra_game_sets::{RaGameSet, RaGameSets, RaSetKind};
 pub use ra_identity::{
     ArchiveReadError, ArchiveReadLimitOverrides, ArchiveReadLimits, ArchiveResource, RaHashProbe,
-    RaHashStatus, RaIdentification, RaIdentity, RaIdentityState, RaObservation, RaPreparation,
-    RaPreparationBatch, RaPreparationBatchItem, RaPreparationBatchOutcome,
-    RaPreparationBatchRequest, RaPreparedCopy, RaPreparedPatch, RaPreparedVerification,
-    RaPreparedVerificationState, verify_prepared_copy_with_limit_overrides,
+    RaHashStatus, RaIdentification, RaIdentity, RaIdentityState, RaNesPatchResult,
+    RaNesPatchReview, RaObservation, RaPreparation, RaPreparationBatch, RaPreparationBatchItem,
+    RaPreparationBatchItemVerification, RaPreparationBatchOutcome, RaPreparationBatchRequest,
+    RaPreparationBatchVerification, RaPreparationBatchVerificationOutcome, RaPreparedCopy,
+    RaPreparedPatch, RaPreparedVerification, RaPreparedVerificationState,
+    verify_prepared_copy_with_limit_overrides, verify_ra_preparation_batch,
 };
 #[cfg(feature = "ra-web-api")]
 pub use ra_identity::{RaBatchCatalogPatch, RaPreparedPatchCatalog};
@@ -81,7 +83,8 @@ pub use ra_supported_files::{
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) use save_snapshots::MAX_SAVE_BYTES;
 pub use save_snapshots::{
-    RetroArchSaveContext, SaveComparison, SaveRestore, SaveSnapshot, SaveSnapshotPage,
+    RetroArchSaveContext, SaveComparison, SaveRestore, SaveSnapshot, SaveSnapshotComparison,
+    SaveSnapshotPage,
 };
 pub use watch_root::DesktopWatchRoot;
 

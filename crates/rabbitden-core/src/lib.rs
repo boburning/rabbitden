@@ -36,7 +36,7 @@ pub use emulators::retroarch_recovery::{
 pub use emulators::retroarch_session::{
     RetroArchPlayResult, RetroArchProbePatch, RetroArchSaveCapture, RetroArchSelection,
     RetroArchSession, RetroArchSessionReceipt, RetroArchSessionResult, export_retroarch_save,
-    play_saved_retroarch, read_retroarch_save_history,
+    play_saved_retroarch, read_retroarch_checkpoint, read_retroarch_save_history,
 };
 pub use emulators::{ActiveRetroArchPlay, RetroArchPlayScope, RetroArchWindowReturn};
 pub use emulators::{
@@ -63,23 +63,28 @@ pub use store::{
     PreparedAndroidRaCheck, PreparedAndroidRaOutput, RaAccountGameProgress, RaAccountProfile,
     RaCaptureImport, RaCatalogSourceKind, RaEffectiveSubsetChoice, RaGameIndexImport, RaGameOwner,
     RaGameOwnership, RaGameSet, RaGameSets, RaHashProbe, RaHashStatus, RaIdentification,
-    RaIdentity, RaIdentityState, RaListingMatch, RaObservation, RaOfficialAward,
-    RaOfficialAwardKind, RaOwnerState, RaPatchReference, RaPreparation, RaPreparationBatch,
-    RaPreparationBatchItem, RaPreparationBatchOutcome, RaPreparationBatchRequest, RaPreparedCopy,
-    RaPreparedPatch, RaPreparedVerification, RaPreparedVerificationState, RaRankTracking,
-    RaSelectedGameProgress, RaSetKind, RaSubsetChoice, RaSubsetChoiceSource, RaSubsetDefault,
-    RaSubsetPreference, RaSupportedFile, RaSupportedFileImport, RaSupportedFileSource,
-    RaSupportedFiles, RetroArchSaveContext, SaveComparison, SaveRestore, SaveSnapshot,
-    SaveSnapshotPage, verify_prepared_copy_with_limit_overrides,
+    RaIdentity, RaIdentityState, RaListingMatch, RaNesPatchResult, RaNesPatchReview, RaObservation,
+    RaOfficialAward, RaOfficialAwardKind, RaOwnerState, RaPatchReference, RaPreparation,
+    RaPreparationBatch, RaPreparationBatchItem, RaPreparationBatchOutcome,
+    RaPreparationBatchRequest, RaPreparedCopy, RaPreparedPatch, RaPreparedVerification,
+    RaPreparedVerificationState, RaRankTracking, RaSelectedGameProgress, RaSetKind, RaSubsetChoice,
+    RaSubsetChoiceSource, RaSubsetDefault, RaSubsetPreference, RaSupportedFile,
+    RaSupportedFileImport, RaSupportedFileSource, RaSupportedFiles, RetroArchSaveContext,
+    SaveComparison, SaveRestore, SaveSnapshot, SaveSnapshotComparison, SaveSnapshotPage,
+    verify_prepared_copy_with_limit_overrides,
 };
 pub use store::{
-    DiscChdHeader, DiscChdReview, DiscCueFile, DiscCueReview, DiscGdiReview, DiscGdiTrack,
-    DiscPlaylistTrackReview, PspHomebrewInspection,
+    DiscChdHeader, DiscChdParentMatch, DiscChdParentReview, DiscChdReview, DiscCueFile,
+    DiscCueReview, DiscGdiReview, DiscGdiTrack, DiscPlaylistTrackReview, PspHomebrewInspection,
 };
 #[cfg(feature = "ra-web-api")]
 pub use store::{
     RaBatchCatalogPatch, RaPatchArchiveReceipt, RaPatchDownload, RaPatchTransferFailure,
     RaPreparedPatchCatalog,
+};
+pub use store::{
+    RaPreparationBatchItemVerification, RaPreparationBatchVerification,
+    RaPreparationBatchVerificationOutcome, verify_ra_preparation_batch,
 };
 pub use transfer::{
     PortableBinding, PortableCopy, PortableCopyPage, PortableLibrary, PortableRoot,

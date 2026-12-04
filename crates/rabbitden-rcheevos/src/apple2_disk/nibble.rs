@@ -2,7 +2,7 @@ use super::{CartridgeHashError, TRACKS};
 
 const NIB_TRACK_BYTES: usize = 6656;
 const NB2_TRACK_BYTES: usize = 6384;
-const NIB_IMAGE_BYTES: usize = TRACKS * NIB_TRACK_BYTES;
+pub(super) const NIB_IMAGE_BYTES: usize = TRACKS * NIB_TRACK_BYTES;
 const NB2_IMAGE_BYTES: usize = TRACKS * NB2_TRACK_BYTES;
 const PROLOG_BYTES: usize = 3;
 const DATA_PROLOG: &[u8] = b"\xd5\xaa\xad";

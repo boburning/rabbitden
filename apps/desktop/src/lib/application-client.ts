@@ -28,6 +28,7 @@ import {
   getScanIssues,
   getScanJobPage,
   isNative,
+  nesPatchPreparation,
   portableFolders,
   refreshRoot,
   retroAchievements,
@@ -51,6 +52,7 @@ export interface ApplicationClient {
   readonly retroAchievementsCredentials: typeof retroAchievementsCredentials | null;
   readonly retroAchievementsProfiles: typeof retroAchievementsProfiles | null;
   readonly retroArchSetup: typeof retroArchSetup | null;
+  readonly nesPatchPreparation: typeof nesPatchPreparation | null;
   readonly portable: typeof portableFolders | null;
   readonly androidInventory: typeof androidInventory | null;
   readLibraryOverview(): Promise<LibraryOverview>;
@@ -77,6 +79,7 @@ const nativeClient: ApplicationClient = {
   retroAchievementsCredentials,
   retroAchievementsProfiles,
   retroArchSetup,
+  nesPatchPreparation,
   androidInventory,
   readLibraryOverview: getLibraryOverview,
   readLibraryPage: getLibraryPage,
@@ -122,6 +125,7 @@ export function createFixtureClient(
     retroAchievementsCredentials: null,
     retroAchievementsProfiles: null,
     retroArchSetup: null,
+    nesPatchPreparation: null,
     androidInventory: null,
     ...fixtureLibraryReads(snapshot, issues),
     readCapabilities: async () => ({ ...previewCapabilities }),

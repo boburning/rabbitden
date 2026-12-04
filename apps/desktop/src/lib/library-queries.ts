@@ -228,6 +228,7 @@ export const capabilitiesQueryOptions = (client: ApplicationClient) =>
   });
 
 export type RetroArchSetupClient = NonNullable<ApplicationClient['retroArchSetup']>;
+export type NesPatchPreparationClient = NonNullable<ApplicationClient['nesPatchPreparation']>;
 
 export const savedRetroArchQueryOptions = (clientId: string, service: RetroArchSetupClient) =>
   queryOptions({

@@ -339,6 +339,13 @@ enum Command {
         #[arg(long, value_name = "REPORT")]
         retry_from: Option<PathBuf>,
     },
+    /// Check the saved outputs of a preparation batch without retrying it.
+    VerifyPreparedBatch {
+        /// The original JSON batch request.
+        request: PathBuf,
+        /// A full saved JSON result from that batch.
+        report: PathBuf,
+    },
     /// Compare a selected cartridge with the bytes and RA hash in a saved preparation receipt.
     VerifyPreparedCopy {
         /// JSON result from a successful `prepare-ra-copy` or one batch item's `preparation`.
@@ -369,6 +376,12 @@ enum Command {
         /// Start with a save from this copy's RetroArch snapshot history.
         #[arg(long, requires = "keep_local_save", value_name = "SNAPSHOT_ID")]
         use_snapshot: Option<String>,
+        /// Keep a new in-game checkpoint after a verified session.
+        #[arg(long, conflicts_with = "keep_local_save")]
+        keep_checkpoint: bool,
+        /// Continue from an exact checkpoint for this copy and emulator build.
+        #[arg(long, requires = "keep_checkpoint", value_name = "SNAPSHOT_ID")]
+        use_checkpoint: Option<String>,
     },
     /// Show the last verified RetroArch play for a copy's saved fingerprint.
     LastRetroarchPlay {
@@ -413,6 +426,8 @@ enum Command {
     },
     /// Compare a local file with a saved snapshot.
     CompareSaveSnapshot { snapshot_id: String, path: PathBuf },
+    /// Verify and compare two saved snapshots.
+    CompareSaveSnapshots { first_id: String, second_id: String },
     /// Restore a saved snapshot to an unused path.
     RestoreSaveSnapshot {
         snapshot_id: String,
@@ -424,7 +439,7 @@ enum Command {
         /// Compare each indexed CUE, GDI, or CHD file with its saved fingerprint.
         #[arg(long)]
         verify_members: bool,
-        /// Also check the track files listed in verified CUE and GDI descriptors.
+        /// Also check CUE and GDI track files and report declared CHD headers.
         #[arg(long)]
         verify_tracks: bool,
     },
@@ -443,7 +458,12 @@ enum Command {
         verify_files: bool,
     },
     /// Review the declared geometry and parent requirement of a scanned CHD v5 image.
-    InspectDiscChd { copy_id: String },
+    InspectDiscChd {
+        copy_id: String,
+        /// Compare the required parent SHA-1 with a second scanned CHD copy.
+        #[arg(long, value_name = "COPY_ID")]
+        parent_copy: Option<String>,
+    },
     /// Read the version of a trusted RetroArch executable and inspect the selected core files.
     InspectRetroarch {
         #[arg(long)]
@@ -717,6 +737,9 @@ pub fn main_entry() -> ExitCode {
 async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
     let ra_read_limits = args.ra_read_limits.overrides();
     match &args.command {
+        Command::VerifyPreparedBatch { request, report } => {
+            return cartridge_batch::verify(request, report, ra_read_limits, args.json).await;
+        }
         Command::VerifyPreparedCopy { receipt, output } => {
             use rabbitden_core::RaPreparedVerificationState as State;
 
@@ -729,29 +752,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             if args.json {
                 emit_json(&report)?;
             } else {
-                match &report.state {
-                    State::Verified { ra_hash } => {
-                        println!("The cartridge matches the saved output and RA hash {ra_hash}.");
-                    }
-                    State::OutputMissing => println!("The selected cartridge is missing."),
-                    State::OutputChanged => {
-                        println!("The selected cartridge differs from the saved output.")
-                    }
-                    State::EngineChanged => {
-                        println!("The receipt used a different rcheevos version.")
-                    }
-                    State::ReaderChanged => {
-                        println!(
-                            "The file reader or validation rules changed. Prepare this copy again."
-                        )
-                    }
-                    State::IdentityMismatch { expected, actual } => {
-                        println!(
-                            "The receipt gives RA hash {expected}. rcheevos returned {actual}."
-                        );
-                    }
-                    State::UnsupportedCartridge { reason } => print_ra_probe(reason),
-                }
+                print_prepared_verification(&report.state);
             }
             return Ok(u8::from(!matches!(report.state, State::Verified { .. })));
         }
@@ -1037,6 +1038,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Command::SaveSnapshot { .. }
             | Command::SaveSnapshots { .. }
             | Command::CompareSaveSnapshot { .. }
+            | Command::CompareSaveSnapshots { .. }
             | Command::RestoreSaveSnapshot { .. }
     ) {
         return Box::pin(saves::run(location, args.command, args.json)).await;
@@ -1049,6 +1051,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Command::SaveSnapshot { .. }
         | Command::SaveSnapshots { .. }
         | Command::CompareSaveSnapshot { .. }
+        | Command::CompareSaveSnapshots { .. }
         | Command::RestoreSaveSnapshot { .. } => {
             unreachable!("save commands use their own workspace access")
         }
@@ -1390,8 +1393,12 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             selection,
             keep_local_save,
             use_snapshot,
+            keep_checkpoint,
+            use_checkpoint,
         } => {
-            let session = if keep_local_save {
+            let session = if keep_checkpoint {
+                rabbitden_core::RetroArchSession::RecordCheckpoint
+            } else if keep_local_save {
                 rabbitden_core::RetroArchSession::RecordLocalSave
             } else {
                 rabbitden_core::RetroArchSession::TemporaryPlay
@@ -1400,7 +1407,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                 &library,
                 channel.unwrap_or(Channel::Stable),
                 rabbitden_core::RetroArchSelection {
-                    input_snapshot_id: use_snapshot.as_deref(),
+                    input_snapshot_id: use_checkpoint.as_deref().or(use_snapshot.as_deref()),
                     ..selection.selection()
                 },
                 session,
@@ -1485,13 +1492,14 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                     match tracks {
                         Some(DiscPlaylistTrackReview::Cue { review }) => print_disc_cue(review),
                         Some(DiscPlaylistTrackReview::Gdi { review }) => print_disc_gdi(review),
+                        Some(DiscPlaylistTrackReview::Chd { review }) => print_disc_chd(review),
                         Some(DiscPlaylistTrackReview::DescriptorChanged) => {
                             println!(
                                 "  The descriptor changed during the review. Rescan and review it again."
                             );
                         }
                         Some(DiscPlaylistTrackReview::Failed { message, .. }) => {
-                            println!("  Track review failed. {message}");
+                            println!("  Disc review failed. {message}");
                         }
                         None => {}
                     }
@@ -1511,44 +1519,26 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             }
             Ok(0)
         }
-        Command::InspectDiscChd { copy_id } => {
-            let review = library.inspect_disc_chd(&copy_id).await?;
-            if args.json {
-                emit_json(&review)?;
+        Command::InspectDiscChd {
+            copy_id,
+            parent_copy,
+        } => {
+            if let Some(candidate_id) = parent_copy {
+                let review = library
+                    .compare_disc_chd_parent(&copy_id, &candidate_id)
+                    .await?;
+                if args.json {
+                    emit_json(&review)?;
+                } else {
+                    print_disc_chd_parent(review);
+                }
             } else {
-                println!(
-                    "CHD v{} file {} (SHA-256 {})",
-                    review.header.version, review.copy_id, review.sha256
-                );
-                println!(
-                    "{} stored bytes · {} logical bytes · {} bytes per hunk · {} bytes per unit",
-                    review.stored_bytes,
-                    review.header.logical_bytes,
-                    review.header.hunk_bytes,
-                    review.header.unit_bytes
-                );
-                if review.header.compression.is_empty() {
-                    println!("Uncompressed");
+                let review = library.inspect_disc_chd(&copy_id).await?;
+                if args.json {
+                    emit_json(&review)?;
                 } else {
-                    println!(
-                        "Declared compression {}",
-                        review.header.compression.join(", ")
-                    );
+                    print_disc_chd(review);
                 }
-                println!(
-                    "Overall SHA-1 {}",
-                    review.header.sha1.as_deref().unwrap_or("unrecorded")
-                );
-                println!(
-                    "Data SHA-1 {}",
-                    review.header.data_sha1.as_deref().unwrap_or("unrecorded")
-                );
-                if let Some(parent) = review.header.parent_sha1 {
-                    println!("Requires parent CHD with SHA-1 {parent}");
-                } else {
-                    println!("The header declares a standalone CHD.");
-                }
-                println!("This review covers the stored bytes and declared header.");
             }
             Ok(0)
         }
@@ -1712,7 +1702,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             Ok(0)
         }
         Command::Doctor => unreachable!("doctor returns before database initialization"),
-        Command::VerifyPreparedCopy { .. } => {
+        Command::VerifyPreparedCopy { .. } | Command::VerifyPreparedBatch { .. } => {
             unreachable!("receipt verification uses explicit paths")
         }
         Command::InspectRetroarch { .. } => {
@@ -2052,6 +2042,30 @@ fn print_ra_preparation(preparation: &RaPreparation) {
     }
 }
 
+fn print_prepared_verification(state: &rabbitden_core::RaPreparedVerificationState) {
+    use rabbitden_core::RaPreparedVerificationState as State;
+
+    match state {
+        State::Verified { ra_hash } => {
+            println!("The cartridge matches the saved output and RA hash {ra_hash}.");
+        }
+        State::OutputMissing => println!("The selected cartridge is missing."),
+        State::OutputChanged => {
+            println!("The selected cartridge differs from the saved output.")
+        }
+        State::EngineChanged => {
+            println!("The receipt used a different rcheevos version.")
+        }
+        State::ReaderChanged => {
+            println!("The file reader or validation rules changed. Prepare this copy again.")
+        }
+        State::IdentityMismatch { expected, actual } => {
+            println!("The receipt gives RA hash {expected}. rcheevos returned {actual}.");
+        }
+        State::UnsupportedCartridge { reason } => print_ra_probe(reason),
+    }
+}
+
 fn print_ra_probe(result: &RaHashStatus) {
     match result {
         RaHashStatus::Computed {
@@ -2129,6 +2143,63 @@ fn print_disc_gdi(review: rabbitden_core::DiscGdiReview) {
             "This GDI track type or sector size is unsupported.",
         );
     }
+}
+
+fn print_disc_chd(review: rabbitden_core::DiscChdReview) {
+    println!(
+        "CHD v{} file {} (SHA-256 {})",
+        review.header.version, review.copy_id, review.sha256
+    );
+    println!(
+        "{} stored bytes · {} logical bytes · {} bytes per hunk · {} bytes per unit",
+        review.stored_bytes,
+        review.header.logical_bytes,
+        review.header.hunk_bytes,
+        review.header.unit_bytes
+    );
+    if review.header.compression.is_empty() {
+        println!("Uncompressed");
+    } else {
+        println!(
+            "Declared compression {}",
+            review.header.compression.join(", ")
+        );
+    }
+    println!(
+        "Overall SHA-1 {}",
+        review.header.sha1.as_deref().unwrap_or("unrecorded")
+    );
+    println!(
+        "Data SHA-1 {}",
+        review.header.data_sha1.as_deref().unwrap_or("unrecorded")
+    );
+    if let Some(parent) = review.header.parent_sha1 {
+        println!("Requires parent CHD with SHA-1 {parent}");
+    } else {
+        println!("The header declares a standalone CHD.");
+    }
+    println!("This review covers the stored bytes and declared header.");
+}
+
+fn print_disc_chd_parent(review: rabbitden_core::DiscChdParentReview) {
+    use rabbitden_core::DiscChdParentMatch;
+    println!("Selected disc");
+    print_disc_chd(review.child);
+    println!("Parent candidate");
+    print_disc_chd(review.candidate);
+    let message = match review.parent_match {
+        DiscChdParentMatch::MatchesDeclaredSha1 => {
+            "The candidate declares the required overall SHA-1."
+        }
+        DiscChdParentMatch::DifferentDeclaredSha1 => {
+            "The candidate's declared overall SHA-1 differs from the parent requirement."
+        }
+        DiscChdParentMatch::CandidateSha1Unrecorded => {
+            "The candidate has no declared overall SHA-1 to compare."
+        }
+        DiscChdParentMatch::NoParentRequired => "The selected disc declares no parent requirement.",
+    };
+    println!("{message}");
 }
 
 fn print_disc_reference(

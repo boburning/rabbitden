@@ -18,6 +18,8 @@ use tokio::io::AsyncRead;
 mod workspace;
 pub(super) use workspace::SessionWorkspace;
 
+#[cfg(target_arch = "x86_64")]
+pub(super) mod checkpoint;
 pub(super) struct SessionChild(SessionProcess);
 
 impl SessionChild {
@@ -52,13 +54,21 @@ pub(crate) fn known_save_context(
     page_game_id: u32,
     ra_hash: &str,
 ) -> bool {
+    known_session_context(context, page_game_id, ra_hash) && context.format == "srm"
+}
+
+#[cfg(target_arch = "x86_64")]
+fn known_session_context(
+    context: &crate::RetroArchSaveContext,
+    page_game_id: u32,
+    ra_hash: &str,
+) -> bool {
     context.system_id == super::NES_FAMICOM_SYSTEM_ID
         && context.page_game_id == page_game_id
         && context.ra_hash == ra_hash
         && context.retroarch_version == RETROARCH_VERSION
         && context.executable_sha256 == RETROARCH_SHA256
         && context.core_sha256 == FCEUMM_SHA256
-        && context.format == "srm"
         && context.account_observed.is_none()
         && context.mode_observed.is_none()
 }
@@ -95,6 +105,7 @@ pub(super) fn save_context(
     copy: &crate::RaPreparedCopy,
     fingerprints: &RetroArchBinaryFingerprints,
     input_snapshot_id: Option<&str>,
+    format: &str,
 ) -> crate::RetroArchSaveContext {
     crate::RetroArchSaveContext {
         system_id: copy.system_id,
@@ -105,7 +116,7 @@ pub(super) fn save_context(
         retroarch_version: RETROARCH_VERSION.into(),
         executable_sha256: fingerprints.executable_sha256.clone(),
         core_sha256: fingerprints.core_sha256.clone(),
-        format: "srm".into(),
+        format: format.into(),
         account_observed: None,
         mode_observed: None,
         input_snapshot_id: input_snapshot_id.map(str::to_owned),
@@ -141,6 +152,7 @@ pub(super) async fn capture_save(
             &receipt.source_sha256,
             &save,
             context,
+            None,
         )
         .await
     {

@@ -1,0 +1,241 @@
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+use super::{
+    ArchiveReadLimits, CartridgeSystem, Library, ListingSelection, PatchInput, PreparedBytes,
+    ProbeSource, RaHashStatus, RaPreparation, Result, VerifiedImage, apply_patch,
+    invalid_requested_output, probe_source, selected_listing, verified_image,
+};
+use crate::Error;
+
+const NES_FAMICOM_SYSTEM_ID: u32 = 7;
+
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RaNesPatchReview {
+    pub copy_id: String,
+    pub page_game_id: u32,
+    pub listing_title: String,
+    pub listing_capture_sha256: String,
+    pub source_sha256: String,
+    pub patch_sha256: String,
+    pub output_sha256: String,
+    pub ra_hash: String,
+}
+
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Debug, Serialize)]
+#[serde(
+    tag = "state",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+pub enum RaNesPatchResult {
+    UnsupportedPlatform,
+    Ready {
+        review: RaNesPatchReview,
+    },
+    Saved {
+        output: PathBuf,
+        directory_sync_error: Option<String>,
+    },
+    CopyRejected {
+        reason: RaHashStatus,
+    },
+    PatchRejected {
+        reason: String,
+    },
+    ListingUnverified {
+        ra_hash: String,
+    },
+    ReviewChanged,
+    OutputExists,
+    InvalidOutputExtension,
+}
+
+struct CheckedPatch {
+    source: ProbeSource,
+    image: VerifiedImage,
+    review: RaNesPatchReview,
+}
+
+impl Library {
+    /// Verify a local patch and its prospective output without publishing a copy.
+    pub async fn review_nes_patch(
+        &self,
+        copy_id: &str,
+        source_sha256: &str,
+        page_game_id: u32,
+        patch: &Path,
+    ) -> Result<RaNesPatchResult> {
+        Ok(
+            match self
+                .check_nes_patch(copy_id, source_sha256, page_game_id, patch)
+                .await?
+            {
+                Ok(checked) => RaNesPatchResult::Ready {
+                    review: checked.review,
+                },
+                Err(refusal) => refusal,
+            },
+        )
+    }
+
+    /// Repeat the same checks and publish only the bytes and listing the player reviewed.
+    pub async fn save_reviewed_nes_patch(
+        &self,
+        review: RaNesPatchReview,
+        patch: &Path,
+        output: &Path,
+    ) -> Result<RaNesPatchResult> {
+        if let Some(refusal) = invalid_requested_output(output, CartridgeSystem::Nes) {
+            return patch_result(refusal);
+        }
+        let checked = match self
+            .check_nes_patch(
+                &review.copy_id,
+                &review.source_sha256,
+                review.page_game_id,
+                patch,
+            )
+            .await?
+        {
+            Ok(checked) if checked.review == review => checked,
+            Ok(_) | Err(RaNesPatchResult::ListingUnverified { .. }) => {
+                return Ok(RaNesPatchResult::ReviewChanged);
+            }
+            Err(refusal) => return Ok(refusal),
+        };
+        let library = self.clone();
+        let output = output.to_owned();
+        // Retain the atomic publication guard if the caller stops waiting.
+        tokio::spawn(async move {
+            let prepared = library
+                .publish_prepared_image(
+                    review.copy_id,
+                    ListingSelection {
+                        system_id: NES_FAMICOM_SYSTEM_ID,
+                        page_game_id: review.page_game_id,
+                        capture_sha256: Some(review.listing_capture_sha256),
+                    },
+                    output,
+                    checked.source,
+                    checked.image.map_bytes(PreparedBytes::Buffered),
+                )
+                .await?;
+            match prepared {
+                RaPreparation::ListingUnverified { .. } => Ok(RaNesPatchResult::ReviewChanged),
+                result => patch_result(result),
+            }
+        })
+        .await?
+    }
+
+    async fn check_nes_patch(
+        &self,
+        copy_id: &str,
+        source_sha256: &str,
+        page_game_id: u32,
+        patch: &Path,
+    ) -> Result<std::result::Result<CheckedPatch, RaNesPatchResult>> {
+        let mut read = self.pool.acquire().await?;
+        let Some(source) = probe_source(&mut read, copy_id)
+            .await?
+            .filter(|source| source.availability == "present")
+        else {
+            return Ok(Err(RaNesPatchResult::CopyRejected {
+                reason: RaHashStatus::CopyUnavailable,
+            }));
+        };
+        if source.sha256 != source_sha256 {
+            return Ok(Err(RaNesPatchResult::CopyRejected {
+                reason: RaHashStatus::CopyChanged,
+            }));
+        }
+        drop(read);
+
+        let limits = self.ra_read_limits.resolve(ArchiveReadLimits::default());
+        let patch = PatchInput::Local(patch.to_owned());
+        let cartridge = CartridgeSystem::Nes;
+        let (source, image) = tokio::task::spawn_blocking(move || {
+            let image = match verified_image(&source, cartridge, limits)? {
+                Ok(image) => apply_patch(image, cartridge, patch, limits)?,
+                Err(refusal) => Err(refusal),
+            };
+            let image = image.map(|image| {
+                let sha256 = hex::encode(Sha256::digest(&image.bytes));
+                (image, sha256)
+            });
+            Ok::<_, Error>((source, image))
+        })
+        .await??;
+        let (image, output_sha256) = match image {
+            Ok(image) => image,
+            Err(refusal) => return Ok(Err(patch_result(refusal)?)),
+        };
+
+        let mut read = self.pool.begin().await?;
+        if probe_source(&mut read, copy_id).await?.as_ref() != Some(&source) {
+            return Ok(Err(RaNesPatchResult::CopyRejected {
+                reason: RaHashStatus::CopyChanged,
+            }));
+        }
+        let Some(listing) = selected_listing(
+            &mut read,
+            NES_FAMICOM_SYSTEM_ID,
+            page_game_id,
+            &image.ra_hash,
+        )
+        .await?
+        else {
+            return Ok(Err(RaNesPatchResult::ListingUnverified {
+                ra_hash: image.ra_hash,
+            }));
+        };
+        let Some(patch) = image.patch.as_ref() else {
+            return Err(Error::InvalidStoredValue(
+                "the NES patch check did not return patch evidence".into(),
+            ));
+        };
+        let review = RaNesPatchReview {
+            copy_id: copy_id.to_owned(),
+            page_game_id,
+            listing_title: listing.title,
+            listing_capture_sha256: listing.capture_sha256,
+            source_sha256: source.sha256.clone(),
+            patch_sha256: patch
+                .archive_sha256
+                .as_ref()
+                .unwrap_or(&patch.patch_sha256)
+                .clone(),
+            output_sha256,
+            ra_hash: image.ra_hash.clone(),
+        };
+        Ok(Ok(CheckedPatch {
+            source,
+            image,
+            review,
+        }))
+    }
+}
+
+fn patch_result(result: RaPreparation) -> Result<RaNesPatchResult> {
+    Ok(match result {
+        RaPreparation::Prepared { copy } => RaNesPatchResult::Saved {
+            output: copy.output,
+            directory_sync_error: copy.directory_sync_error,
+        },
+        RaPreparation::CopyRejected { reason } => RaNesPatchResult::CopyRejected { reason },
+        RaPreparation::PatchRejected { reason } => RaNesPatchResult::PatchRejected { reason },
+        RaPreparation::OutputExists { .. } => RaNesPatchResult::OutputExists,
+        RaPreparation::InvalidOutputExtension { .. } => RaNesPatchResult::InvalidOutputExtension,
+        _ => {
+            return Err(Error::InvalidStoredValue(
+                "the NES patch check returned an unexpected result".into(),
+            ));
+        }
+    })
+}

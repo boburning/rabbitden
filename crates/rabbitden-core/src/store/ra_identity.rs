@@ -15,12 +15,15 @@ pub(super) use archive::contains_bps_archive;
 #[cfg(feature = "ra-web-api")]
 pub use batch::RaBatchCatalogPatch;
 pub use batch::{
-    RaPreparationBatch, RaPreparationBatchItem, RaPreparationBatchOutcome,
-    RaPreparationBatchRequest,
+    RaPreparationBatch, RaPreparationBatchItem, RaPreparationBatchItemVerification,
+    RaPreparationBatchOutcome, RaPreparationBatchRequest, RaPreparationBatchVerification,
+    RaPreparationBatchVerificationOutcome, verify_ra_preparation_batch,
 };
 #[cfg(feature = "ra-web-api")]
 pub use preparation::RaPreparedPatchCatalog;
-pub use preparation::{RaPreparation, RaPreparedCopy, RaPreparedPatch};
+pub use preparation::{
+    RaNesPatchResult, RaNesPatchReview, RaPreparation, RaPreparedCopy, RaPreparedPatch,
+};
 pub use receipt::{
     RaPreparedVerification, RaPreparedVerificationState, verify_prepared_copy_with_limit_overrides,
 };

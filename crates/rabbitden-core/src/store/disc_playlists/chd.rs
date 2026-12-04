@@ -1,9 +1,11 @@
 use super::{has_extension, probe_source};
+use crate::store::ra_identity::ProbeSource;
 use crate::{Error, Library, Result, scanner::read_verified_prefix};
 use serde::Serialize;
+use sqlx::SqliteConnection;
 use std::path::Path;
 
-const HEADER_BYTES: usize = 124;
+pub(super) const HEADER_BYTES: usize = 124;
 const COMPRESSED_MAP_HEADER_BYTES: u64 = 16;
 const UNCOMPRESSED_MAP_ENTRY_BYTES: u64 = 4;
 const METADATA_HEADER_BYTES: u64 = 16;
@@ -15,6 +17,22 @@ pub struct DiscChdReview {
     pub sha256: String,
     pub stored_bytes: u64,
     pub header: DiscChdHeader,
+}
+
+impl DiscChdReview {
+    pub(super) fn from_verified_bytes(
+        copy_id: String,
+        sha256: String,
+        stored_bytes: u64,
+        bytes: &[u8],
+    ) -> Result<Self> {
+        Ok(Self {
+            copy_id,
+            sha256,
+            stored_bytes,
+            header: inspect_header(bytes, stored_bytes)?,
+        })
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -30,43 +48,130 @@ pub struct DiscChdHeader {
     pub parent_sha1: Option<String>,
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiscChdParentReview {
+    pub child: DiscChdReview,
+    pub candidate: DiscChdReview,
+    pub parent_match: DiscChdParentMatch,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DiscChdParentMatch {
+    MatchesDeclaredSha1,
+    DifferentDeclaredSha1,
+    CandidateSha1Unrecorded,
+    NoParentRequired,
+}
+
+struct VerifiedChd {
+    source: ProbeSource,
+    size: u64,
+    prefix: Vec<u8>,
+}
+
+impl VerifiedChd {
+    fn read(source: ProbeSource) -> Result<Self> {
+        let size = u64::try_from(source.size_bytes)
+            .map_err(|_| Error::InvalidStoredValue("Negative CHD file size".into()))?;
+        let prefix = read_verified_prefix::<HEADER_BYTES>(
+            Path::new(&source.locator),
+            Path::new(&source.relative_path),
+            size,
+            &source.sha256,
+        )?
+        .ok_or_else(changed)?;
+        Ok(Self {
+            source,
+            size,
+            prefix,
+        })
+    }
+
+    fn review(self, copy_id: &str) -> Result<DiscChdReview> {
+        DiscChdReview::from_verified_bytes(
+            copy_id.to_owned(),
+            self.source.sha256,
+            self.size,
+            &self.prefix,
+        )
+    }
+}
+
 impl Library {
     /// Read declared CHD v5 facts from the exact file recorded by the desktop scanner.
     pub async fn inspect_disc_chd(&self, copy_id: &str) -> Result<DiscChdReview> {
         let mut read = self.pool.acquire().await?;
-        let source = probe_source(&mut read, copy_id)
-            .await?
-            .filter(|source| {
-                source.availability == "present"
-                    && has_extension(Path::new(&source.relative_path), "chd")
-            })
-            .ok_or_else(|| invalid("Choose a present CHD file from the desktop library"))?;
+        let source = chd_source(&mut read, copy_id).await?;
         drop(read);
-        let stored_bytes = u64::try_from(source.size_bytes)
-            .map_err(|_| Error::InvalidStoredValue("Negative CHD file size".into()))?;
-        let (source, bytes) = tokio::task::spawn_blocking(move || {
-            let bytes = read_verified_prefix::<HEADER_BYTES>(
-                Path::new(&source.locator),
-                Path::new(&source.relative_path),
-                stored_bytes,
-                &source.sha256,
-            )?
-            .ok_or_else(changed)?;
-            Ok::<_, Error>((source, bytes))
+        let verified = tokio::task::spawn_blocking(move || VerifiedChd::read(source)).await??;
+        let mut read = self.pool.acquire().await?;
+        require_current_chd_source(&mut read, copy_id, &verified.source).await?;
+        verified.review(copy_id)
+    }
+
+    /// Compare a CHD child's declared parent SHA-1 with an explicitly selected CHD header.
+    pub async fn compare_disc_chd_parent(
+        &self,
+        child_id: &str,
+        candidate_id: &str,
+    ) -> Result<DiscChdParentReview> {
+        if child_id == candidate_id {
+            return Err(invalid("Choose a different copy as the parent candidate"));
+        }
+        let mut read = self.pool.begin().await?;
+        let child = chd_source(&mut read, child_id).await?;
+        let candidate = chd_source(&mut read, candidate_id).await?;
+        read.commit().await?;
+
+        let (child, candidate) = tokio::task::spawn_blocking(move || {
+            Ok::<_, Error>((VerifiedChd::read(child)?, VerifiedChd::read(candidate)?))
         })
         .await??;
-        let mut read = self.pool.acquire().await?;
-        if probe_source(&mut read, copy_id).await?.as_ref() != Some(&source) {
-            return Err(changed());
-        }
-        let header = inspect_header(&bytes, stored_bytes)?;
-        Ok(DiscChdReview {
-            copy_id: copy_id.to_owned(),
-            sha256: source.sha256,
-            stored_bytes,
-            header,
+
+        let mut read = self.pool.begin().await?;
+        require_current_chd_source(&mut read, child_id, &child.source).await?;
+        require_current_chd_source(&mut read, candidate_id, &candidate.source).await?;
+        read.commit().await?;
+
+        let child = child.review(child_id)?;
+        let candidate = candidate.review(candidate_id)?;
+        let parent_match = match (&child.header.parent_sha1, &candidate.header.sha1) {
+            (None, _) => DiscChdParentMatch::NoParentRequired,
+            (Some(_), None) => DiscChdParentMatch::CandidateSha1Unrecorded,
+            (Some(required), Some(declared)) if required == declared => {
+                DiscChdParentMatch::MatchesDeclaredSha1
+            }
+            (Some(_), Some(_)) => DiscChdParentMatch::DifferentDeclaredSha1,
+        };
+        Ok(DiscChdParentReview {
+            child,
+            candidate,
+            parent_match,
         })
     }
+}
+
+async fn chd_source(connection: &mut SqliteConnection, copy_id: &str) -> Result<ProbeSource> {
+    probe_source(connection, copy_id)
+        .await?
+        .filter(|source| {
+            source.availability == "present"
+                && has_extension(Path::new(&source.relative_path), "chd")
+        })
+        .ok_or_else(|| invalid("Choose a present CHD file from the desktop library"))
+}
+
+async fn require_current_chd_source(
+    connection: &mut SqliteConnection,
+    copy_id: &str,
+    source: &ProbeSource,
+) -> Result<()> {
+    if probe_source(connection, copy_id).await?.as_ref() != Some(source) {
+        return Err(changed());
+    }
+    Ok(())
 }
 
 fn inspect_header(bytes: &[u8], stored_bytes: u64) -> Result<DiscChdHeader> {

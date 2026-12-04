@@ -2,14 +2,14 @@ use rabbitden_core::{
     ActiveRetroArchPlay, Capabilities, Channel, ErrorCode, Library, LibraryLocation,
     LibraryOverview, LibraryPage, LibraryPageRequest, PortableBinding, PortableCopyPage,
     PortableLibrary, RaGameOwnership, RaIdentification, RaSelectedGameProgress, RetroArchFiles,
-    RetroArchPlayResult, RetroArchPlayScope, RetroArchRecoveryFiles, RetroArchSetup,
-    RetroArchWindowReturn, SaveRestore, SaveSnapshotPage, ScanActivity, ScanIssuePage,
-    ScanIssuePageRequest, ScanJob, ScanJobPage, ScanJobPageRequest, ScanReport, ScanUpdate,
-    WorkspaceBackup, WorkspaceReplacementReceipt, WorkspaceReplacementReview, WorkspaceRestorePlan,
-    WorkspaceRestoreTarget, backup_restore_destination, capabilities, inspect_portable_copies,
-    inspect_portable_library, preview_workspace_replacement, preview_workspace_replacement_undo,
-    preview_workspace_restore, replace_workspace, restore_workspace_backup,
-    undo_workspace_replacement,
+    RetroArchPlayResult, RetroArchPlayScope, RetroArchRecoveryFiles, RetroArchSession,
+    RetroArchSetup, RetroArchWindowReturn, SaveRestore, SaveSnapshotPage, ScanActivity,
+    ScanIssuePage, ScanIssuePageRequest, ScanJob, ScanJobPage, ScanJobPageRequest, ScanReport,
+    ScanUpdate, WorkspaceBackup, WorkspaceReplacementReceipt, WorkspaceReplacementReview,
+    WorkspaceRestorePlan, WorkspaceRestoreTarget, backup_restore_destination, capabilities,
+    inspect_portable_copies, inspect_portable_library, preview_workspace_replacement,
+    preview_workspace_replacement_undo, preview_workspace_restore, replace_workspace,
+    restore_workspace_backup, undo_workspace_replacement,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -22,6 +22,7 @@ use tauri_specta::Event;
 use tokio::sync::{OnceCell, broadcast};
 
 mod android_library;
+mod nes_patch;
 mod ra_account;
 mod ra_credentials;
 
@@ -335,6 +336,7 @@ async fn retry_scan(
 fn get_capabilities() -> Capabilities {
     Capabilities {
         android_library: cfg!(all(target_os = "android", feature = "desktop-runtime")),
+        patching: nes_patch::supported(),
         ..capabilities()
     }
 }
@@ -638,7 +640,7 @@ async fn play_retroarch(
     copy_id: String,
     source_sha256: String,
     page_game_id: u32,
-    keep_local_save: bool,
+    session: RetroArchSession,
     input_snapshot_id: Option<String>,
 ) -> Result<RetroArchPlayResult, CommandError> {
     if !capabilities().emulator_launch {
@@ -656,8 +658,33 @@ async fn play_retroarch(
             source_sha256,
             page_game_id,
         },
-        keep_local_save,
+        session,
         input_snapshot_id.as_deref(),
+    )
+    .await
+    .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn get_retroarch_checkpoint(
+    state: State<'_, AppState>,
+    copy_id: String,
+    source_sha256: String,
+    page_game_id: u32,
+    ra_hash: String,
+) -> Result<Option<rabbitden_core::SaveSnapshot>, CommandError> {
+    if !capabilities().emulator_launch {
+        return Ok(None);
+    }
+    rabbitden_core::read_retroarch_checkpoint(
+        state.library().await?,
+        &RetroArchPlayScope {
+            copy_id,
+            source_sha256,
+            page_game_id,
+        },
+        &ra_hash,
     )
     .await
     .map_err(CommandError::inventory)
@@ -723,6 +750,8 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             ra_credentials::store_ra_web_api_key,
             ra_credentials::remove_ra_web_api_key,
             identify_ra_copy,
+            nes_patch::review_nes_patch,
+            nes_patch::save_reviewed_nes_patch,
             scan_library,
             refresh_root,
             get_scan_activity,
@@ -747,6 +776,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             get_retroarch_save_history,
             export_retroarch_save,
             play_retroarch,
+            get_retroarch_checkpoint,
             get_retroarch_active_window,
             return_to_retroarch_window,
             get_capabilities

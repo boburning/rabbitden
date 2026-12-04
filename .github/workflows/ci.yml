@@ -22,9 +22,10 @@ env:
   VP_GIT_HOOKS: '0'
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
-  # Finish an active main integration run; keep only the newest pending push.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.event.pull_request.number || github.ref }}
+  # The latest main push runs the full baseline, including superseded changes.
+  # Keep explicit manual verification separate from automatic runs.
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 # Standard hosted runners and the default bounded cache allowance are free for
 # public repositories. Keep the repository cache limit at or below 10 GB and the

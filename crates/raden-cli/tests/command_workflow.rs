@@ -185,6 +185,81 @@ fn disc_playlist_reviews_ordered_members_in_the_saved_folder_scope() {
 }
 
 #[test]
+fn saved_snapshot_comparison_separates_byte_equality_from_copy_identity() {
+    let temp = TempDir::new().unwrap();
+    let games = temp.path().join("games");
+    fs::create_dir(&games).unwrap();
+    let origin = games.join("origin.nes");
+    let other = games.join("other.nes");
+    let save = temp.path().join("save.srm");
+    fs::write(&origin, b"same cartridge").unwrap();
+    fs::write(&other, b"same cartridge").unwrap();
+    fs::write(&save, b"earlier save").unwrap();
+    let run = |args: &[&str], expected| {
+        let result = Command::new(env!("CARGO_BIN_EXE_raden"))
+            .current_dir(temp.path())
+            .args(["--data-dir", "workspace", "--json"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(expected), "{args:?} {result:?}");
+        serde_json::from_slice::<Value>(&result.stdout).unwrap()
+    };
+    run(&["scan", "games"], 0);
+    let library = run(&["library"], 0);
+    let copy = |name| {
+        library["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["fileName"] == name)
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+    };
+    let original = run(&["save-snapshot", copy("origin.nes"), "save.srm"], 0);
+    let other_copy = run(&["save-snapshot", copy("other.nes"), "save.srm"], 0);
+    let original_id = original["id"].as_str().unwrap();
+    let compare = |second: &Value| {
+        run(
+            &[
+                "compare-save-snapshots",
+                original_id,
+                second["id"].as_str().unwrap(),
+            ],
+            0,
+        )
+    };
+    let result = compare(&other_copy);
+    assert_eq!(result["first"], original);
+    assert_eq!(result["second"], other_copy);
+    assert_eq!(result["bytesMatch"], true);
+    assert_eq!(result["sameCopyVersion"], false);
+    assert_eq!(compare(&original)["sameCopyVersion"], true);
+
+    fs::write(&save, b"later save").unwrap();
+    let later = run(&["save-snapshot", copy("origin.nes"), "save.srm"], 0);
+    let result = compare(&later);
+    assert_eq!(result["bytesMatch"], false);
+    assert_eq!(result["sameCopyVersion"], true);
+
+    fs::write(&origin, b"new cartridge revision").unwrap();
+    run(&["scan", "games"], 0);
+    let inventory = run(&["library"], 0);
+    let revised = run(&["save-snapshot", copy("origin.nes"), "save.srm"], 0);
+    assert_eq!(revised["copyId"], original["copyId"]);
+    assert_eq!(compare(&revised)["sameCopyVersion"], false);
+    assert_eq!(
+        run(&["compare-save-snapshots", original_id, "unknown"], 1)["error"]["code"],
+        "invalid_save_snapshot"
+    );
+    assert_eq!(run(&["library"], 0), inventory);
+    assert_eq!(fs::read(origin).unwrap(), b"new cartridge revision");
+    assert_eq!(fs::read(other).unwrap(), b"same cartridge");
+    assert_eq!(fs::read(save).unwrap(), b"later save");
+}
+
+#[test]
 fn save_snapshot_commands_preserve_the_original_and_survive_workspace_restore() {
     let temp = TempDir::new().unwrap();
     for name in ["games", "recovered"] {
