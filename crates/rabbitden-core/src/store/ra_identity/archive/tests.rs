@@ -1015,6 +1015,8 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
     sms[0] = 0x37;
     sms[0x7ff0..0x7ff8].copy_from_slice(b"TMR SEGA");
     sms[0x7fff] = 0x4c;
+    let mut game_gear = sms.clone();
+    game_gear[0x7fff] = 0x6c;
     let cases = [
         (
             1,
@@ -1069,6 +1071,12 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
             "nested/fixture.SMS",
             sms,
             "db5403050c176b2fdd42bd3e866a5d3f",
+        ),
+        (
+            15,
+            "nested/fixture.GG",
+            game_gear,
+            "b41129fe747ad9fbec7e4d3434cf9ba5",
         ),
         (
             25,

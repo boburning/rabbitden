@@ -62,3 +62,8 @@ int rabbitden_hash_master_system(const uint8_t* bytes, size_t length, uint8_t ha
 {
     return hash_rom(bytes, length, hash, RC_CONSOLE_MASTER_SYSTEM);
 }
+
+int rabbitden_hash_game_gear(const uint8_t* bytes, size_t length, uint8_t hash[33])
+{
+    return hash_rom(bytes, length, hash, RC_CONSOLE_GAME_GEAR);
+}
