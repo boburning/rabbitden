@@ -1021,6 +1021,11 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
     lynx[4..6].copy_from_slice(&0x100_u16.to_le_bytes());
     lynx[8..10].copy_from_slice(&1_u16.to_le_bytes());
     *lynx.last_mut().unwrap() = 0x37;
+    let mut ngpc = vec![0; 128];
+    ngpc[..28].copy_from_slice(b" LICENSED BY SNK CORPORATION");
+    ngpc[0x1c..0x20].copy_from_slice(&0x20_0040_u32.to_le_bytes());
+    ngpc[0x23] = 0x10;
+    ngpc[127] = 0x37;
     let mut virtual_boy = vec![0; 256];
     virtual_boy[0] = 0x53;
     virtual_boy[255] = 0x37;
@@ -1104,6 +1109,12 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
             "nested/fixture.LNX",
             lynx,
             "fe3e7bed36541ddb0458a75a8e923063",
+        ),
+        (
+            14,
+            "nested/fixture.NGPC",
+            ngpc,
+            "4ffbb83e982490c518c16b849abd906a",
         ),
         (
             15,

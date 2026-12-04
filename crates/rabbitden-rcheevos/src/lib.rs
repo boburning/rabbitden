@@ -25,6 +25,8 @@ const MAX_SEGA32X_BYTES: usize = 64 * 1024 * 1024;
 const A78_HEADER_BYTES: usize = 128;
 const LYNX_HEADER_BYTES: usize = 64;
 const LYNX_PAGES_PER_BANK: usize = 256;
+const NEO_GEO_POCKET_HEADER_BYTES: usize = 64;
+const MAX_NEO_GEO_POCKET_BYTES: usize = 4 * 1024 * 1024;
 const MAX_A78_PAYLOAD_BYTES: usize = 64 * 1024 * 1024;
 const MARS_HEADER_END: u64 = 0x3f0;
 const SGDK_ROM_ALIGNMENT_BYTES: usize = 128 * 1024;
@@ -55,6 +57,7 @@ unsafe extern "C" {
     fn rabbitden_hash_lynx(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_virtual_boy(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_sg1000(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
+    fn rabbitden_hash_neo_geo_pocket(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_master_system(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_game_gear(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_sega32x(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
@@ -339,6 +342,44 @@ pub fn hash_sg1000(image: &[u8]) -> Result<String, CartridgeHashError> {
         return Err(CartridgeHashError::UnsupportedFormat);
     }
     hash_cartridge(image, rabbitden_hash_sg1000)
+}
+
+/// Hash the complete stored Neo Geo Pocket or Pocket Color cartridge image.
+pub fn hash_neo_geo_pocket(image: &[u8]) -> Result<String, CartridgeHashError> {
+    if !image.starts_with(b"COPYRIGHT BY SNK CORPORATION")
+        && !image.starts_with(b" LICENSED BY SNK CORPORATION")
+    {
+        return Err(CartridgeHashError::UnsupportedFormat);
+    }
+    let Some(header) = image.get(..NEO_GEO_POCKET_HEADER_BYTES) else {
+        return Err(CartridgeHashError::MalformedImage);
+    };
+    if image.len() > MAX_NEO_GEO_POCKET_BYTES
+        || neo_geo_pocket_cartridge_extension(header).is_none()
+    {
+        return Err(CartridgeHashError::UnsupportedFormat);
+    }
+    let start_address =
+        u32::from_le_bytes([header[0x1c], header[0x1d], header[0x1e], header[0x1f]]);
+    // The second 2 MiB of the image maps at 0x800000, after the first bank at 0x200000.
+    let start_offset = match start_address {
+        0x20_0000..=0x3f_ffff => start_address - 0x20_0000,
+        0x80_0000..=0x9f_ffff => start_address - 0x60_0000,
+        _ => return Err(CartridgeHashError::MalformedImage),
+    };
+    if !(NEO_GEO_POCKET_HEADER_BYTES..image.len()).contains(&(start_offset as usize)) {
+        return Err(CartridgeHashError::MalformedImage);
+    }
+    hash_cartridge(image, rabbitden_hash_neo_geo_pocket)
+}
+
+/// Select the canonical cartridge extension according to its declared display mode.
+pub fn neo_geo_pocket_cartridge_extension(image: &[u8]) -> Option<&'static str> {
+    match image.get(0x23)? {
+        0x00 => Some("ngp"),
+        0x10 => Some("ngc"),
+        _ => None,
+    }
 }
 
 /// Hash a conventional linear Master System cartridge, including any copier prefix.

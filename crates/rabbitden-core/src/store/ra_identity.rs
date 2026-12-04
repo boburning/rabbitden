@@ -28,8 +28,9 @@ use crate::{Error, Library, Result, jobs, scanner::read_verified_copy};
 use rabbitden_rcheevos::{
     CartridgeHashError, VALIDATOR_REVISION, VERSION, hash_atari2600, hash_atari7800, hash_game_boy,
     hash_game_boy_advance, hash_game_boy_color, hash_game_gear, hash_ines, hash_lynx,
-    hash_master_system, hash_mega_drive, hash_nintendo64, hash_pc_engine, hash_sega32x,
-    hash_sg1000, hash_snes, hash_virtual_boy, nintendo64_cartridge_extension,
+    hash_master_system, hash_mega_drive, hash_neo_geo_pocket, hash_nintendo64, hash_pc_engine,
+    hash_sega32x, hash_sg1000, hash_snes, hash_virtual_boy, neo_geo_pocket_cartridge_extension,
+    nintendo64_cartridge_extension,
 };
 use serde::Serialize;
 use sqlx::SqliteConnection;
@@ -46,6 +47,7 @@ const PC_ENGINE_SYSTEM_ID: u32 = 8;
 const SEGA32X_SYSTEM_ID: u32 = 10;
 const MASTER_SYSTEM_ID: u32 = 11;
 const ATARI_LYNX_SYSTEM_ID: u32 = 13;
+const NEO_GEO_POCKET_SYSTEM_ID: u32 = 14;
 const GAME_GEAR_SYSTEM_ID: u32 = 15;
 const ATARI2600_SYSTEM_ID: u32 = 25;
 const VIRTUAL_BOY_SYSTEM_ID: u32 = 28;
@@ -63,6 +65,7 @@ pub(super) enum CartridgeSystem {
     GameGear,
     MasterSystem,
     MegaDrive,
+    NeoGeoPocket,
     Nes,
     Nintendo64,
     PcEngine,
@@ -78,6 +81,7 @@ impl CartridgeSystem {
             ATARI2600_SYSTEM_ID => Some(Self::Atari2600),
             ATARI7800_SYSTEM_ID => Some(Self::Atari7800),
             ATARI_LYNX_SYSTEM_ID => Some(Self::AtariLynx),
+            NEO_GEO_POCKET_SYSTEM_ID => Some(Self::NeoGeoPocket),
             MEGA_DRIVE_SYSTEM_ID => Some(Self::MegaDrive),
             NINTENDO64_SYSTEM_ID => Some(Self::Nintendo64),
             SNES_SYSTEM_ID => Some(Self::Snes),
@@ -101,6 +105,7 @@ impl CartridgeSystem {
 
     pub(super) fn output_extensions(self) -> &'static [&'static str] {
         match self {
+            Self::NeoGeoPocket => &self.extensions()[..2],
             Self::Nintendo64 => self.extensions(),
             _ => &self.extensions()[..1],
         }
@@ -108,6 +113,9 @@ impl CartridgeSystem {
 
     pub(super) fn prepared_extension(self, verified_bytes: &[u8]) -> &'static str {
         match self {
+            Self::NeoGeoPocket => {
+                neo_geo_pocket_cartridge_extension(verified_bytes).unwrap_or(self.extension())
+            }
             Self::Nintendo64 => {
                 nintendo64_cartridge_extension(verified_bytes).unwrap_or(self.extension())
             }
@@ -137,6 +145,7 @@ impl CartridgeSystem {
             Self::GameGear => &["gg"],
             Self::MasterSystem => &["sms"],
             Self::MegaDrive => &["md", "gen", "bin"],
+            Self::NeoGeoPocket => &["ngp", "ngc", "ngpc", "npc"],
             Self::Nes => &["nes"],
             Self::Nintendo64 => &["z64", "v64", "n64"],
             Self::PcEngine => &["pce"],
@@ -158,6 +167,7 @@ impl CartridgeSystem {
             Self::GameGear => hash_game_gear(bytes),
             Self::MasterSystem => hash_master_system(bytes),
             Self::MegaDrive => hash_mega_drive(bytes),
+            Self::NeoGeoPocket => hash_neo_geo_pocket(bytes),
             Self::Nes => hash_ines(bytes),
             Self::Nintendo64 => hash_nintendo64(bytes),
             Self::PcEngine => hash_pc_engine(bytes),
