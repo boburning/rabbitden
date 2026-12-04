@@ -183,7 +183,7 @@ pub(super) fn start(display: &LocalDisplay, workspace: &Path) -> Command {
             CONTENT,
         ])
         .stdin(Stdio::piped())
-        .stdout(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     command
 }

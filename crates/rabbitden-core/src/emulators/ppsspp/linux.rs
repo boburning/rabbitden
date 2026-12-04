@@ -9,7 +9,7 @@ use crate::{
 use sandbox::{LocalDisplay, SANDBOX, start};
 use serde::Serialize;
 use std::{env, fs, os::unix::fs::PermissionsExt as _, path::Path};
-use tokio::io::AsyncWriteExt as _;
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
 mod sandbox;
 
@@ -118,10 +118,12 @@ pub async fn play_ppsspp_homebrew(
             std::io::Error::other("Missing PPSSPP control pipe"),
         )
     })?;
-    control
-        .write_all(b"play\n")
-        .await
-        .map_err(|error| file_error(Path::new(SANDBOX), error))?;
+    let mut readiness = child.stdout.take().ok_or_else(|| {
+        file_error(
+            Path::new(SANDBOX),
+            std::io::Error::other("Missing PPSSPP setup pipe"),
+        )
+    })?;
     let mut log = Vec::new();
     let (exit, output_complete) = tokio::select! {
         biased;
@@ -131,7 +133,15 @@ pub async fn play_ppsspp_homebrew(
             child.wait().await.map_err(|error| file_error(Path::new(SANDBOX), error))?;
             return Ok(PpssppSessionResult::Interrupted);
         }
-        outcome = collect_exit(child.wait(), stderr, &mut log, MAX_LOG_BYTES) => {
+        outcome = async {
+            let mut marker = [0; b"ready\n".len()];
+            readiness.read_exact(&mut marker).await?;
+            if &marker != b"ready\n" {
+                return Err(std::io::Error::other("PPSSPP sandbox setup did not confirm readiness"));
+            }
+            control.write_all(b"play\n").await?;
+            collect_exit(child.wait(), stderr, &mut log, MAX_LOG_BYTES).await
+        } => {
             outcome.map_err(|error| file_error(Path::new(SANDBOX), error))?
         }
     };
