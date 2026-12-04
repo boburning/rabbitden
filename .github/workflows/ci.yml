@@ -88,6 +88,8 @@ jobs:
         run: vp run check:format && vp run check:tooling
       - name: Test repository tooling and SQLx recovery
         run: vp run test:tooling
+      - name: Check installed guidance command wiring
+        run: vp run guidance:search --help && vp run guidance:read --help
       - name: Check architecture boundaries for tooling-only work
         if: ${{ needs.select.outputs.frontend != 'true' }}
         run: vp run check:architecture

@@ -51,10 +51,9 @@ try {
   delete env.SQLX_OFFLINE_DIR;
 
   console.log('Creating a disposable database from the tracked migrations.');
-  run(localExecutable, ['sqlx', 'database', 'create'], env);
   run(
     localExecutable,
-    ['sqlx', 'migrate', 'run', '--source', 'crates/rabbitden-core/migrations'],
+    ['sqlx', 'database', 'setup', '--source', 'crates/rabbitden-core/migrations'],
     env,
   );
 

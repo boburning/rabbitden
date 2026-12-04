@@ -25,12 +25,12 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         .register::<RaSelectedGameProgress>()
         .register::<Capabilities>()
         .register::<ErrorCode>();
-    let output = Typescript::default()
-        .header("// Generated with Specta from rabbitden-core. Do not edit by hand.\n// Run: cargo run -p rabbitden-core --features bindings --example export_contracts\n")
-        .export(&types, specta_serde::Format)?;
+    let exporter = Typescript::default()
+        .header("// Generated with Specta from rabbitden-core. Do not edit by hand.\n// Run: cargo run -p rabbitden-core --features bindings --example export_contracts\n");
     let target =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../packages/contracts/src/index.ts");
     if std::env::args().any(|arg| arg == "--check") {
+        let output = exporter.export(&types, specta_serde::Format)?;
         if fs::read_to_string(&target)? != output {
             return Err(
                 "Generated contracts differ; rerun the exporter and commit the result".into(),
@@ -38,8 +38,7 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         }
         println!("Rust/TypeScript contracts match.");
     } else {
-        fs::create_dir_all(target.parent().ok_or("Missing output parent")?)?;
-        fs::write(&target, output)?;
+        exporter.export_to(&target, &types, specta_serde::Format)?;
         println!("Wrote {}", target.display());
     }
     Ok(())

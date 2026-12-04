@@ -4,12 +4,7 @@ import { pathToFileURL } from 'node:url';
 
 const lanes = ['core', 'frontend', 'native', 'tooling'] as const;
 type Selection = Record<(typeof lanes)[number], boolean>;
-const toolingScripts = new Set([
-  'scripts/check-docs.ts',
-  'scripts/ci.ts',
-  'scripts/ci.test.ts',
-  'scripts/guidance.ts',
-]);
+const toolingScripts = new Set(['scripts/check-docs.ts', 'scripts/ci.ts', 'scripts/ci.test.ts']);
 const frontendToolingConfig = new Set([
   '.vite-hooks/pre-commit',
   '.vscode/extensions.json',
