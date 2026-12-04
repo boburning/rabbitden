@@ -537,6 +537,28 @@ fn uzebox_requires_a_complete_program_and_preserves_appended_data() {
 }
 
 #[test]
+fn arcadia_2001_hashes_the_unpadded_cartridge_bytes() {
+    let mut image = vec![0; 3907];
+    image[..3].copy_from_slice(&[0x1f, 0, 4]);
+    *image.last_mut().unwrap() = 0x73;
+    assert_eq!(
+        hash_arcadia_2001(&image).as_deref(),
+        Ok("1fab51ce1c0cf6a6934c8dfacff60004")
+    );
+    assert_eq!(
+        hash_arcadia_2001(&[]),
+        Err(CartridgeHashError::MalformedImage)
+    );
+    image.resize(MAX_ARCADIA_2001_ROM_BYTES, 0xff);
+    assert!(hash_arcadia_2001(&image).is_ok());
+    image.push(0);
+    assert_eq!(
+        hash_arcadia_2001(&image),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
+}
+
+#[test]
 fn master_system_requires_a_console_header_and_hashes_copier_bytes() {
     for (size, offset, expected) in [
         (0x2000, 0x1ff0, "7388be95e44f72dc3732f7c532af6fa4"),
