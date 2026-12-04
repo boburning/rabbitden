@@ -570,6 +570,7 @@ export type RetroArchSessionReceipt_Deserialize = {
 	observation: RuntimeObservation_Deserialize,
 	saveCapture?: RetroArchSaveCapture_Deserialize | null,
 	cleanupWarning?: string | null,
+	playRecordWarning?: string | null,
 };
 
 export type RetroArchSessionReceipt_Serialize = {
@@ -589,6 +590,7 @@ export type RetroArchSessionReceipt_Serialize = {
 	observation: RuntimeObservation_Serialize,
 	saveCapture?: RetroArchSaveCapture_Serialize,
 	cleanupWarning?: string,
+	playRecordWarning?: string,
 };
 
 export type RetroArchSetup = { state: "unsupported_platform" } | { state: "unqualified_build"; retroarchVersion: string; executableMatches: boolean; coreMatches: boolean } | { state: "qualified"; retroarchVersion: string };

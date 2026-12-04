@@ -53,6 +53,8 @@ pub struct RetroArchSessionReceipt {
     pub save_capture: Option<RetroArchSaveCapture>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cleanup_warning: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub play_record_warning: Option<String>,
 }
 
 #[cfg_attr(feature = "bindings", derive(specta::Type))]

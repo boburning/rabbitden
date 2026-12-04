@@ -358,6 +358,11 @@ enum Command {
         #[arg(long, requires = "keep_local_save", value_name = "SNAPSHOT_ID")]
         use_snapshot: Option<String>,
     },
+    /// Show the last verified RetroArch play for a copy's saved fingerprint.
+    LastRetroarchPlay {
+        /// ID of the library copy whose play record to read.
+        copy_id: String,
+    },
     /// Inspect a scanned PSP homebrew and a verified PPSSPP release without running either.
     InspectPpsspp {
         copy_id: String,
@@ -1431,6 +1436,22 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                 args.json,
             )
             .await
+        }
+        Command::LastRetroarchPlay { copy_id } => {
+            let play = library.last_retroarch_play(&copy_id).await?;
+            if args.json {
+                emit_json(&play)?;
+            } else if let Some(play) = play {
+                println!(
+                    "Last verified RetroArch play started at {}.",
+                    play.started_at
+                );
+                println!("Session {}", play.session_id);
+                println!("Public listing page {}", play.page_game_id);
+            } else {
+                println!("No verified RetroArch play for the current copy.");
+            }
+            Ok(0)
         }
         Command::InspectPpsspp {
             copy_id,

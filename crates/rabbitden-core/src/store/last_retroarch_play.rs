@@ -1,0 +1,246 @@
+use crate::{Error, Library, Result};
+use serde::Serialize;
+
+#[cfg(any(windows, test))]
+use jiff::Timestamp;
+
+/// The last verified local RetroArch play of the currently inventoried copy.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LastRetroArchPlay {
+    pub copy_id: String,
+    pub session_id: String,
+    pub source_sha256: String,
+    pub page_game_id: u32,
+    pub ra_hash: String,
+    pub started_at: String,
+}
+
+impl Library {
+    /// Read the last verified play for the same inventory bytes. No emulator
+    /// observation, save state, or network access takes place during this read.
+    pub async fn last_retroarch_play(&self, copy_id: &str) -> Result<Option<LastRetroArchPlay>> {
+        let row = sqlx::query!(
+            "SELECT play.copy_id, play.session_id, play.source_sha256,
+                    play.page_game_id, play.ra_hash, play.started_at
+             FROM last_retroarch_play AS play
+             JOIN library_entries AS entry
+               ON entry.id = play.copy_id AND entry.sha256 = play.source_sha256
+             WHERE play.copy_id = ?",
+            copy_id,
+        )
+        .fetch_optional(&self.pool)
+        .await?;
+        row.map(|play| {
+            Ok(LastRetroArchPlay {
+                copy_id: play.copy_id,
+                session_id: play.session_id,
+                source_sha256: play.source_sha256,
+                page_game_id: u32::try_from(play.page_game_id).map_err(|_| {
+                    Error::InvalidStoredValue("Invalid RetroArch listing ID".into())
+                })?,
+                ra_hash: play.ra_hash,
+                started_at: play.started_at,
+            })
+        })
+        .transpose()
+    }
+
+    #[cfg(any(windows, test))]
+    pub(crate) async fn reserve_retroarch_play_order(&self) -> Result<i64> {
+        let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let order = sqlx::query_scalar!(
+            "UPDATE retroarch_play_order SET last_order = last_order + 1
+             WHERE singleton = 1 RETURNING last_order",
+        )
+        .fetch_one(&mut *write)
+        .await?;
+        write.commit().await?;
+        Ok(order)
+    }
+
+    #[cfg(any(windows, test))]
+    pub(crate) async fn record_last_retroarch_play(
+        &self,
+        copy_id: &str,
+        source_sha256: &str,
+        page_game_id: u32,
+        ra_hash: &str,
+        started_at: Timestamp,
+        launch_order: i64,
+    ) -> Result<()> {
+        let page_game_id = i64::from(page_game_id);
+        let started_at = started_at.to_string();
+        // An older session can close after a newer session. Only the current
+        // source bytes and most recent start can replace the saved evidence.
+        sqlx::query!(
+            "INSERT INTO last_retroarch_play
+                (copy_id, session_id, source_sha256, page_game_id, ra_hash, started_at, launch_order)
+             SELECT id, lower(hex(randomblob(16))), sha256, ?, ?, ?, ?
+             FROM library_entries WHERE id = ? AND sha256 = ?
+               AND ? > (SELECT invalid_through_order FROM retroarch_play_order WHERE singleton = 1)
+             ON CONFLICT(copy_id) DO UPDATE SET
+                session_id = excluded.session_id,
+                source_sha256 = excluded.source_sha256,
+                page_game_id = excluded.page_game_id,
+                ra_hash = excluded.ra_hash,
+                started_at = excluded.started_at,
+                launch_order = excluded.launch_order
+             WHERE excluded.launch_order > last_retroarch_play.launch_order",
+            page_game_id,
+            ra_hash,
+            started_at,
+            launch_order,
+            copy_id,
+            source_sha256,
+            launch_order,
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[tokio::test]
+    async fn reopening_keeps_the_latest_play_bound_to_the_inventoried_bytes() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("games");
+        let database = directory.path().join("workspace/library.sqlite3");
+        let file = root.join("game.nes");
+        fs::create_dir(&root).unwrap();
+        fs::write(&file, b"first-party synthetic bytes").unwrap();
+
+        let library = Library::open(&database).await.unwrap();
+        library.scan(&root).await.unwrap();
+        let copy = library.snapshot().await.unwrap().entries.remove(0);
+        let earlier_order = library.reserve_retroarch_play_order().await.unwrap();
+        let later_order = library.reserve_retroarch_play_order().await.unwrap();
+        // A backward wall-clock adjustment must not reverse the actual launch order.
+        let earlier = "2026-01-01T00:00:00.0000009Z".parse().unwrap();
+        let later = "2026-01-01T00:00:00.0000001Z".parse().unwrap();
+        let hash = "a".repeat(32);
+        library
+            .record_last_retroarch_play(&copy.id, &copy.sha256, 91, &hash, later, later_order)
+            .await
+            .unwrap();
+        let first_record = library
+            .last_retroarch_play(&copy.id)
+            .await
+            .unwrap()
+            .unwrap();
+        library
+            .record_last_retroarch_play(&copy.id, &copy.sha256, 90, &hash, earlier, earlier_order)
+            .await
+            .unwrap();
+        drop(library);
+
+        let library = Library::open(&database).await.unwrap();
+        let saved = library
+            .last_retroarch_play(&copy.id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(saved.session_id, first_record.session_id);
+        assert_eq!(saved.source_sha256, copy.sha256);
+        assert_eq!(saved.page_game_id, 91);
+        assert_eq!(saved.started_at, later.to_string());
+
+        fs::write(&file, b"other first-party synthetic bytes").unwrap();
+        library.scan(&root).await.unwrap();
+        assert!(
+            library
+                .last_retroarch_play(&copy.id)
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn occupied_replacement_and_undo_keep_records_without_rewinding_launch_order() {
+        use crate::{
+            LibraryLocation, WorkspaceRestoreTarget, preview_workspace_replacement,
+            preview_workspace_replacement_undo, replace_workspace, undo_workspace_replacement,
+        };
+
+        let temporary = tempfile::tempdir().unwrap();
+        let workspace = temporary.path().join("workspace");
+        let root = temporary.path().join("games");
+        let location = LibraryLocation::Explicit(workspace.join("library.sqlite3"));
+        let incoming = temporary.path().join("incoming.sqlite3");
+        let previous = temporary.path().join("previous.sqlite3");
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join("game.nes"), b"synthetic cartridge").unwrap();
+        let library = location.open().await.unwrap();
+        library.scan(&root).await.unwrap();
+        let copy = library.snapshot().await.unwrap().entries.remove(0);
+        let hash = "a".repeat(32);
+        let time = "2026-01-01T00:00:00Z".parse().unwrap();
+
+        let first_order = library.reserve_retroarch_play_order().await.unwrap();
+        library
+            .record_last_retroarch_play(&copy.id, &copy.sha256, 91, &hash, time, first_order)
+            .await
+            .unwrap();
+        location.backup_workspace(&incoming).await.unwrap();
+
+        let second_order = library.reserve_retroarch_play_order().await.unwrap();
+        library
+            .record_last_retroarch_play(&copy.id, &copy.sha256, 92, &hash, time, second_order)
+            .await
+            .unwrap();
+        location.backup_workspace(&previous).await.unwrap();
+        let open_before_replacement = library.reserve_retroarch_play_order().await.unwrap();
+
+        let target = WorkspaceRestoreTarget::Directory(&workspace);
+        let review = preview_workspace_replacement(&incoming, &previous, target)
+            .await
+            .unwrap();
+        replace_workspace(&incoming, &previous, target, &review.fingerprint)
+            .await
+            .unwrap();
+        // This session was still open when the earlier archive was installed.
+        library
+            .record_last_retroarch_play(
+                &copy.id,
+                &copy.sha256,
+                93,
+                &hash,
+                time,
+                open_before_replacement,
+            )
+            .await
+            .unwrap();
+        let installed = library
+            .last_retroarch_play(&copy.id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(installed.page_game_id, 91);
+
+        let next_order = library.reserve_retroarch_play_order().await.unwrap();
+        assert!(next_order > open_before_replacement);
+        let review = preview_workspace_replacement_undo(&previous, &incoming, target)
+            .await
+            .unwrap();
+        undo_workspace_replacement(&previous, &incoming, target, &review.fingerprint)
+            .await
+            .unwrap();
+        library
+            .record_last_retroarch_play(&copy.id, &copy.sha256, 94, &hash, time, next_order)
+            .await
+            .unwrap();
+        let restored = library
+            .last_retroarch_play(&copy.id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(restored.page_game_id, 92);
+        assert!(library.reserve_retroarch_play_order().await.unwrap() > next_order);
+    }
+}
