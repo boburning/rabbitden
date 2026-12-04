@@ -113,6 +113,11 @@ int rabbitden_hash_arcadia_2001(const uint8_t* bytes, size_t length, uint8_t has
     return hash_rom(bytes, length, hash, RC_CONSOLE_ARCADIA_2001);
 }
 
+int rabbitden_hash_interton_vc4000(const uint8_t* bytes, size_t length, uint8_t hash[33])
+{
+    return hash_rom(bytes, length, hash, RC_CONSOLE_INTERTON_VC_4000);
+}
+
 int rabbitden_hash_supervision(const uint8_t* bytes, size_t length, uint8_t hash[33])
 {
     return hash_rom(bytes, length, hash, RC_CONSOLE_SUPERVISION);

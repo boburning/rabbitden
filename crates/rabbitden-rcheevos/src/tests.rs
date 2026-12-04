@@ -559,6 +559,28 @@ fn arcadia_2001_hashes_the_unpadded_cartridge_bytes() {
 }
 
 #[test]
+fn interton_vc4000_hashes_the_unpadded_cartridge_bytes() {
+    let mut image = vec![0; 601];
+    image[..3].copy_from_slice(&[0x1f, 0, 4]);
+    *image.last_mut().unwrap() = 0x74;
+    assert_eq!(
+        hash_interton_vc4000(&image).as_deref(),
+        Ok("dabe7831fed469b74b76ea5d7ddc0cde")
+    );
+    assert_eq!(
+        hash_interton_vc4000(&[]),
+        Err(CartridgeHashError::MalformedImage)
+    );
+    image.resize(MAX_INTERTON_VC4000_ROM_BYTES, 0xff);
+    assert!(hash_interton_vc4000(&image).is_ok());
+    image.push(0);
+    assert_eq!(
+        hash_interton_vc4000(&image),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
+}
+
+#[test]
 fn master_system_requires_a_console_header_and_hashes_copier_bytes() {
     for (size, offset, expected) in [
         (0x2000, 0x1ff0, "7388be95e44f72dc3732f7c532af6fa4"),
