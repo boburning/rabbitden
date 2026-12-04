@@ -23,6 +23,10 @@ fn reviews_a_fingerprinted_chd_header_and_reports_its_parent() {
     let mut child = standalone.clone();
     child[104..124].fill(0x22);
     fs::write(discs.join("child.CHD"), child).unwrap();
+    let mut uncompressed = standalone.clone();
+    uncompressed[16..20].fill(0);
+    uncompressed[64..104].fill(0);
+    fs::write(discs.join("uncompressed.chd"), uncompressed).unwrap();
     let mut bad_map = standalone.clone();
     bad_map[40..48].copy_from_slice(&u64::MAX.to_be_bytes());
     fs::write(discs.join("bad-map.chd"), bad_map).unwrap();
@@ -33,13 +37,18 @@ fn reviews_a_fingerprinted_chd_header_and_reports_its_parent() {
     old[15] = 4;
     fs::write(discs.join("older.chd"), old).unwrap();
 
-    let run = |args: &[&str], expected| {
-        let result = Command::new(env!("CARGO_BIN_EXE_raden"))
+    let cli = |args: &[&str], json: bool| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_raden"));
+        command
             .current_dir(directory)
-            .args(["--data-dir", "workspace", "--json"])
-            .args(args)
-            .output()
-            .unwrap();
+            .args(["--data-dir", "workspace"]);
+        if json {
+            command.arg("--json");
+        }
+        command.args(args).output().unwrap()
+    };
+    let run = |args: &[&str], expected| {
+        let result = cli(args, true);
         assert_eq!(result.status.code(), Some(expected), "{args:?} {result:?}");
         serde_json::from_slice::<Value>(&result.stdout).unwrap()
     };
@@ -53,12 +62,8 @@ fn reviews_a_fingerprinted_chd_header_and_reports_its_parent() {
             .find(|entry| entry["fileName"] == name)
             .unwrap()
     };
-    let inspect = |name, expected| {
-        run(
-            &["inspect-disc-chd", entry(name)["id"].as_str().unwrap()],
-            expected,
-        )
-    };
+    let copy = |name| entry(name)["id"].as_str().unwrap();
+    let inspect = |name, expected| run(&["inspect-disc-chd", copy(name)], expected);
     let review = inspect("standalone.chd", 0);
     assert_eq!(review["sha256"], entry("standalone.chd")["sha256"]);
     assert_eq!(review["storedBytes"], 256);
@@ -72,6 +77,28 @@ fn reviews_a_fingerprinted_chd_header_and_reports_its_parent() {
         inspect("child.CHD", 0)["header"]["parentSha1"],
         "22".repeat(20)
     );
+    for (name, message) in [
+        (
+            "standalone.chd",
+            "The header declares a standalone CHD.".to_owned(),
+        ),
+        (
+            "child.CHD",
+            format!("Requires parent CHD with SHA-1 {}", "22".repeat(20)),
+        ),
+    ] {
+        let output = cli(&["inspect-disc-chd", copy(name)], false);
+        assert!(output.status.success(), "{output:?}");
+        let text = String::from_utf8(output.stdout).unwrap();
+        assert!(text.contains(&message));
+        assert!(text.contains(&format!("Data SHA-1 {}", "17".repeat(20))));
+        assert!(text.contains(&format!("Overall SHA-1 {}", "22".repeat(20))));
+    }
+    let output = cli(&["inspect-disc-chd", copy("uncompressed.chd")], false);
+    assert!(output.status.success(), "{output:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("Overall SHA-1 unrecorded"));
+    assert!(text.contains("Data SHA-1 unrecorded"));
     for (name, reason) in [
         ("bad-map.chd", "outside the stored file"),
         ("bad-units.chd", "invalid hunk or unit sizes"),

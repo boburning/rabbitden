@@ -1535,8 +1535,18 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                         review.header.compression.join(", ")
                     );
                 }
+                println!(
+                    "Overall SHA-1 {}",
+                    review.header.sha1.as_deref().unwrap_or("unrecorded")
+                );
+                println!(
+                    "Data SHA-1 {}",
+                    review.header.data_sha1.as_deref().unwrap_or("unrecorded")
+                );
                 if let Some(parent) = review.header.parent_sha1 {
                     println!("Requires parent CHD with SHA-1 {parent}");
+                } else {
+                    println!("The header declares a standalone CHD.");
                 }
                 println!("This review covers the stored bytes and declared header.");
             }
