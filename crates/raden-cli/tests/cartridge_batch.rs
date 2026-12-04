@@ -24,6 +24,26 @@ fn resumes_a_partial_checkpoint_without_replacing_an_unrecorded_output() {
         assert_eq!(output.status.code(), Some(expected), "{args:?} {output:?}");
         serde_json::from_slice::<Value>(&output.stdout).unwrap()
     };
+    let inspect = |checkpoint: &str, expected| {
+        let output = Command::new(env!("CARGO_BIN_EXE_raden"))
+            .current_dir(root)
+            .args([
+                "--data-dir",
+                "unused-review",
+                "--json",
+                "verify-prepared-batch",
+            ])
+            .args(["request.json", checkpoint, "--from-checkpoint"])
+            .output()
+            .unwrap();
+        assert_eq!(
+            output.status.code(),
+            Some(expected),
+            "{checkpoint} {output:?}"
+        );
+        assert!(!root.join("unused-review").exists());
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
     run(root, &["scan", "games"], 0);
     let library = run(root, &["library"], 0);
     let copy = &library["entries"][0];
@@ -66,6 +86,14 @@ fn resumes_a_partial_checkpoint_without_replacing_an_unrecorded_output() {
         ],
         0,
     );
+    let complete = inspect("first.jsonl", 0);
+    assert!(
+        complete["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|item| { item["verification"]["state"] == "verified" })
+    );
     let recorded = fs::read_to_string(root.join("first.jsonl")).unwrap();
     let lines = recorded.lines().collect::<Vec<_>>();
     assert_eq!(lines.len(), 4);
@@ -91,6 +119,25 @@ fn resumes_a_partial_checkpoint_without_replacing_an_unrecorded_output() {
     fs::remove_file(root.join(paths[2])).unwrap();
     let newer = b"An unrecorded output must be kept";
     fs::write(root.join(paths[1]), newer).unwrap();
+    let partial = inspect("torn.jsonl", 1);
+    assert_eq!(partial["requestSha256"], full["requestSha256"]);
+    assert_eq!(partial["items"][0]["verification"]["state"], "verified");
+    assert_eq!(partial["items"][1]["state"], "not_recorded");
+    assert_eq!(partial["items"][2]["state"], "not_recorded");
+    let kept = root.join(paths[0]);
+    fs::write(&kept, b"New content").unwrap();
+    assert_eq!(
+        inspect("torn.jsonl", 1)["items"][0]["verification"]["state"],
+        "output_changed"
+    );
+    assert_eq!(fs::read(&kept).unwrap(), b"New content");
+    fs::remove_file(&kept).unwrap();
+    assert_eq!(
+        inspect("torn.jsonl", 1)["items"][0]["verification"]["state"],
+        "output_missing"
+    );
+    assert!(!kept.exists());
+    fs::write(&kept, &cartridge).unwrap();
     let resume = [
         "prepare-ra-batch",
         "request.json",
@@ -102,6 +149,10 @@ fn resumes_a_partial_checkpoint_without_replacing_an_unrecorded_output() {
     fs::write(&request_path, format!("{request} \n")).unwrap();
     assert_eq!(
         run(root, &resume, 1)["error"]["code"],
+        "invalid_stored_data"
+    );
+    assert_eq!(
+        inspect("torn.jsonl", 1)["error"]["code"],
         "invalid_stored_data"
     );
     fs::write(&request_path, &request).unwrap();
@@ -142,6 +193,12 @@ fn resumes_a_partial_checkpoint_without_replacing_an_unrecorded_output() {
     assert_eq!(fs::read(root.join(paths[2])).unwrap(), cartridge);
     assert_eq!(fs::read_to_string(root.join("torn.jsonl")).unwrap(), torn);
 
+    let after_resume = inspect("next.jsonl", 1);
+    assert_eq!(after_resume["items"][1]["state"], "no_receipt");
+    assert_eq!(
+        after_resume["items"][2]["verification"]["state"],
+        "verified"
+    );
     let next = fs::read_to_string(root.join("next.jsonl")).unwrap();
     assert_eq!(next.lines().count(), 4);
     assert_eq!(

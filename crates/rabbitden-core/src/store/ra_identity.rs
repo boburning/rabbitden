@@ -18,7 +18,7 @@ pub use batch::{
     RaPreparationBatch, RaPreparationBatchItem, RaPreparationBatchItemVerification,
     RaPreparationBatchOutcome, RaPreparationBatchRequest, RaPreparationBatchResume,
     RaPreparationBatchVerification, RaPreparationBatchVerificationOutcome,
-    verify_ra_preparation_batch,
+    verify_ra_preparation_batch, verify_ra_preparation_batch_from,
 };
 #[cfg(feature = "ra-web-api")]
 pub use preparation::RaPreparedPatchCatalog;
