@@ -1,4 +1,4 @@
-use crate::{ActiveRetroArchPlay, RetroArchPlayScope, SaveSnapshotPage};
+use crate::{ActiveRetroArchPlay, RetroArchPlayScope, SaveRestore, SaveSnapshotPage};
 use crate::{
     Channel, ErrorCode, Library, RaHashStatus, RaPreparation, RaPreparedPatch, Result, SaveSnapshot,
 };
@@ -269,5 +269,27 @@ pub async fn read_retroarch_save_history(
             before,
         );
         Ok(SaveSnapshotPage::default())
+    }
+}
+
+/// Write a verified snapshot for the selected RetroArch copy to a new file.
+pub async fn export_retroarch_save(
+    library: &Library,
+    scope: &RetroArchPlayScope,
+    ra_hash: &str,
+    snapshot_id: &str,
+    destination: &Path,
+) -> Result<Option<SaveRestore>> {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        library
+            .export_retroarch_snapshot(snapshot_id, scope, ra_hash, destination)
+            .await
+            .map(Some)
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = (library, scope, ra_hash, snapshot_id, destination);
+        Ok(None)
     }
 }

@@ -354,6 +354,7 @@ const temporaryPlayClient = {
   retroArchSetup: {
     readActiveWindow: async () => null,
     returnToWindow: async () => 'unavailable',
+    exportSave: async () => null,
     readSaved: async () => ({
       executable: 'C:\\Example\\retroarch.exe',
       core: 'C:\\Example\\fceumm_libretro.dll',
@@ -639,23 +640,19 @@ export const TemporaryPlayRechecksListing: Story = {
 };
 
 const inputSaveId = 'b'.repeat(32);
+const cartridgeSave = {
+  id: inputSaveId,
+  copyId,
+  copySha256: observation.fileSha256,
+  fileName: 'cartridge.srm',
+  capturedAt: observedAt,
+  sizeBytes: 8192,
+  sha256: 'f'.repeat(64),
+};
 const snapshotHistory = fn<NonNullable<ApplicationClient['retroArchSetup']>['readHistory']>(
   async (_copy, _source, _page, _hash, before) =>
     before
-      ? {
-          snapshots: [
-            {
-              id: inputSaveId,
-              copyId,
-              copySha256: observation.fileSha256,
-              fileName: 'cartridge.srm',
-              capturedAt: observedAt,
-              sizeBytes: 8192,
-              sha256: 'f'.repeat(64),
-            },
-          ],
-          nextBefore: null,
-        }
+      ? { snapshots: [cartridgeSave], nextBefore: null }
       : { snapshots: [], nextBefore: 'older-saves' },
 );
 
@@ -731,5 +728,59 @@ export const RestoreAnEarlierCartridgeSave: Story = {
     } finally {
       focusManager.setFocused(undefined);
     }
+  },
+};
+
+const exportedSavePath = 'C:\\Example\\exported-save.srm';
+const exportSave = fn<NonNullable<ApplicationClient['retroArchSetup']>['exportSave']>(async () => ({
+  snapshotId: inputSaveId,
+  output: exportedSavePath,
+  sizeBytes: cartridgeSave.sizeBytes,
+  sha256: cartridgeSave.sha256,
+  directorySyncError: null,
+}));
+
+export const ExportSaveWithoutEmulatorSetup: Story = {
+  args: {
+    client: {
+      ...temporaryPlayClient,
+      retroArchSetup: {
+        ...temporaryPlayClient.retroArchSetup,
+        readSaved: async () => null,
+        readHistory: async () => ({ snapshots: [cartridgeSave], nextBefore: null }),
+        exportSave,
+      },
+    },
+  },
+  beforeEach: () => {
+    exportSave.mockClear();
+    temporaryPlay.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    const file = await canvas.findByRole('button', { name: 'View details for Orbit Runner.nes' });
+    file.focus();
+    await userEvent.keyboard('{Enter}');
+    const history = await canvas.findByText('Cartridge saves', { selector: 'summary' });
+    await userEvent.click(history);
+    const select = await canvas.findByRole('combobox', { name: 'Cartridge save' });
+    await userEvent.selectOptions(select, inputSaveId);
+    const action = canvas.getByRole('button', { name: 'Export selected save' });
+    await expect(
+      canvas.getByRole('checkbox', { name: 'Keep a new cartridge save' }),
+    ).not.toBeChecked();
+    action.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText('Saved to ' + exportedSavePath + '.')).toBeVisible();
+    await expect(action).toHaveFocus();
+    await expect(exportSave).toHaveBeenCalledTimes(1);
+    await expect(exportSave).toHaveBeenCalledWith(
+      copyId,
+      observation.fileSha256,
+      compatible.listing.pageGameId,
+      observation.raHash,
+      inputSaveId,
+      cartridgeSave.fileName,
+    );
+    await expect(temporaryPlay).not.toHaveBeenCalled();
   },
 };
