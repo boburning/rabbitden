@@ -44,8 +44,9 @@ pub use android_inventory::{
 };
 pub use disc_playlists::{
     DiscChdHeader, DiscChdParentMatch, DiscChdParentReview, DiscChdReview, DiscCueFile,
-    DiscCueReview, DiscGdiReview, DiscGdiTrack, DiscGdiTrackExtent, DiscMemberVerification,
-    DiscPbpReview, DiscPlaylistMember, DiscPlaylistReview, DiscPlaylistTrackReview, DiscReference,
+    DiscCueIndex, DiscCueReview, DiscCueTrack, DiscCueTrackIssue, DiscGdiReview, DiscGdiTrack,
+    DiscGdiTrackExtent, DiscMemberVerification, DiscPbpReview, DiscPlaylistMember,
+    DiscPlaylistReview, DiscPlaylistTrackReview, DiscReference,
 };
 pub use last_retroarch_play::LastRetroArchPlay;
 pub use launch_mode::{LaunchModePreference, PlayMode};

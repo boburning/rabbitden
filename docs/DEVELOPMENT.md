@@ -593,7 +593,9 @@ Use `--verify-tracks` to check the members, the files named by verified CUE or G
 
 Run `raden inspect-disc-cue <copy-id>` with a scanned CUE sheet's copy ID to review its `FILE` declarations in order. Use UTF-8 and list up to 64 files beside the sheet or in its subfolders. Quote filenames with spaces. The review recognizes `BINARY`, `MOTOROLA`, `WAVE`, `AIFF`, and `MP3` declarations and looks up the paths in the same registered folder's inventory.
 
-Add `--verify-files` to compare each indexed file's current bytes with its saved SHA-256, including compressed MP3 tracks. The report uses the same verification results as the playlist command and preserves the inventory. Audio decoding, track layout, and emulator loading require separate verification.
+Each file lists its declared tracks in order, with track numbers, modes and file-relative index times. RADen reports an invalid or misplaced TRACK or INDEX line beside the file results. M3U `--verify-tracks` includes the same details for verified CUE sheets.
+
+Add `--verify-files` to compare each indexed file's current bytes with its saved SHA-256, including compressed MP3 tracks. The report uses the same verification results as the playlist command and preserves the inventory. Audio decoding, sector layout, and emulator loading require separate verification.
 
 Run `raden inspect-disc-gdi <copy-id>` to review a scanned Dreamcast GDI file and its ordered track references. Save the descriptor as UTF-8. The first line declares 1 to 99 tracks. Each track row contains its number, start sector, track type, sector size, filename, and offset. Use paired single or double quotes around filenames with spaces. Use track paths beside the descriptor or in its subfolders. RADen recognizes 2352-byte audio sectors and 2048- or 2352-byte data sectors. [MAME GDI reader](https://github.com/mamedev/mame/blob/mame0276/src/lib/util/cdrom.cpp)
 
