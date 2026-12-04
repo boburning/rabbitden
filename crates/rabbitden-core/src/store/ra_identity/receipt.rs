@@ -99,35 +99,52 @@ pub async fn verify_prepared_copy_with_limit_overrides(
 ) -> Result<RaPreparedVerification> {
     let (receipt, candidate) = (receipt.to_owned(), candidate.to_owned());
     tokio::task::spawn_blocking(move || {
-        let SavedReceipt::Prepared { copy } = read_receipt(&receipt)?;
-        let Some(cartridge) = CartridgeSystem::for_system(copy.system_id) else {
-            return Err(invalid("Unsupported receipt system"));
-        };
-        if copy.copy_id.is_empty()
-            || copy.output_bytes == 0
-            || !is_hex(&copy.output_sha256, 64)
-            || !is_hex(&copy.ra_hash, 32)
-        {
-            return Err(invalid("The receipt has invalid cartridge evidence"));
-        }
-        let state = if copy.engine_version != VERSION {
-            RaPreparedVerificationState::EngineChanged
-        } else if copy.reader_version != cartridge.reader_version()
-            || copy.validator_version != VALIDATOR_REVISION
-        {
-            RaPreparedVerificationState::ReaderChanged
-        } else {
-            let limits = overrides.resolve(ArchiveReadLimits::for_seekable_desktop(copy.system_id));
-            verify_candidate(&candidate, &copy, cartridge, limits)?
-        };
-        Ok(RaPreparedVerification {
-            copy_id: copy.copy_id,
-            system_id: copy.system_id,
-            expected_sha256: copy.output_sha256,
-            state,
-        })
+        verify_receipt(read_receipt(&receipt)?, &candidate, overrides)
     })
     .await?
+}
+
+pub(super) fn verify_batch_receipt(
+    receipt: &serde_json::Value,
+    candidate: &Path,
+) -> Result<RaPreparedVerification> {
+    let receipt = SavedReceipt::deserialize(receipt)
+        .map_err(|_| invalid("Expected a successful RADen preparation receipt"))?;
+    verify_receipt(receipt, candidate, ArchiveReadLimitOverrides::default())
+}
+
+fn verify_receipt(
+    receipt: SavedReceipt,
+    candidate: &Path,
+    overrides: ArchiveReadLimitOverrides,
+) -> Result<RaPreparedVerification> {
+    let SavedReceipt::Prepared { copy } = receipt;
+    let Some(cartridge) = CartridgeSystem::for_system(copy.system_id) else {
+        return Err(invalid("Unsupported receipt system"));
+    };
+    if copy.copy_id.is_empty()
+        || copy.output_bytes == 0
+        || !is_hex(&copy.output_sha256, 64)
+        || !is_hex(&copy.ra_hash, 32)
+    {
+        return Err(invalid("The receipt has invalid cartridge evidence"));
+    }
+    let state = if copy.engine_version != VERSION {
+        RaPreparedVerificationState::EngineChanged
+    } else if copy.reader_version != cartridge.reader_version()
+        || copy.validator_version != VALIDATOR_REVISION
+    {
+        RaPreparedVerificationState::ReaderChanged
+    } else {
+        let limits = overrides.resolve(ArchiveReadLimits::for_seekable_desktop(copy.system_id));
+        verify_candidate(candidate, &copy, cartridge, limits)?
+    };
+    Ok(RaPreparedVerification {
+        copy_id: copy.copy_id,
+        system_id: copy.system_id,
+        expected_sha256: copy.output_sha256,
+        state,
+    })
 }
 
 fn verify_candidate(

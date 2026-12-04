@@ -335,6 +335,9 @@ enum Command {
     PrepareRaBatch {
         /// JSON file with copy IDs, listings, outputs and optional local or catalog BPS patches.
         request: PathBuf,
+        /// Recheck a saved JSON result and retry only unfinished items.
+        #[arg(long, value_name = "REPORT")]
+        retry_from: Option<PathBuf>,
     },
     /// Compare a selected cartridge with the bytes and RA hash in a saved preparation receipt.
     VerifyPreparedCopy {
@@ -1348,9 +1351,10 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             let completed = matches!(preparation, RaPreparation::Prepared { copy } if copy.directory_sync_error.is_none());
             Ok(u8::from(!completed))
         }
-        Command::PrepareRaBatch { request } => {
-            cartridge_batch::run(&library, &request, args.json).await
-        }
+        Command::PrepareRaBatch {
+            request,
+            retry_from,
+        } => cartridge_batch::run(&library, &request, retry_from.as_deref(), args.json).await,
         #[cfg(any(target_os = "linux", windows))]
         Command::ProbeRetroarch {
             selection,
