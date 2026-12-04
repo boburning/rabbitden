@@ -7,7 +7,7 @@ export async function compactNavigation(t: TestContext) {
   const { folder, runCli, start } = await createNativeFixture(t);
   runCli('scan', folder);
   const activeSession = await start();
-  await activeSession.$('button.file-choice').waitForDisplayed();
+  await activeSession.$('button*=fixture.nes').waitForDisplayed();
   await activeSession.setWindowSize(620, 540);
   const menu = activeSession.$('button[aria-label="Open navigation"]');
   await menu.waitForDisplayed();

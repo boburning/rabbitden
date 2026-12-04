@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
@@ -11,6 +10,7 @@ import {
   isRecord,
   isSmokeLibrary,
   pickerWindow,
+  runRaden,
 } from './linux-fixture.ts';
 
 export async function workspaceRecovery(t: TestContext) {
@@ -19,7 +19,7 @@ export async function workspaceRecovery(t: TestContext) {
   runCli('scan', folder);
   const snapshot = readCli('library');
   const activeSession = await start();
-  await activeSession.$('button.file-choice').waitForDisplayed();
+  await activeSession.$('button*=fixture.nes').waitForDisplayed();
   await activeSession.$('a=Recovery').click();
   await activeSession.$('h1=Workspace recovery').waitForDisplayed();
   await activeSession.waitUntil(() =>
@@ -57,10 +57,7 @@ export async function workspaceRecovery(t: TestContext) {
   await activeSession.$('button=Restore workspace').click();
   await activeSession.$('p=Workspace restored.').waitForDisplayed();
   const recoveredInventory = () =>
-    execFileSync(cli, ['--data-dir', recoveredPath, 'library', '--json'], {
-      env,
-      encoding: 'utf8',
-    });
+    runRaden(cli, ['--data-dir', recoveredPath, 'library', '--json'], env);
   const recovered: unknown = JSON.parse(recoveredInventory());
   assert(isSmokeLibrary(recovered), 'RADen could not reopen the workspace restored by the desktop');
   assert.deepEqual(recovered, snapshot);
@@ -71,7 +68,7 @@ export async function workspaceRecovery(t: TestContext) {
   const destinationOnly = join(scratch, 'Destination only');
   await mkdir(destinationOnly);
   await writeFile(join(destinationOnly, 'extra.bin'), 'destination fixture');
-  execFileSync(cli, ['--data-dir', recoveredPath, 'scan', destinationOnly, '--json'], { env });
+  runRaden(cli, ['--data-dir', recoveredPath, 'scan', destinationOnly, '--json'], env);
   const occupiedInventory = recoveredInventory();
   await activeSession.$('button=Review restore').click();
   const comparison = activeSession.$('table.recovery-comparison');
@@ -108,10 +105,7 @@ export async function workspaceRecovery(t: TestContext) {
   await destinationBackupStatus.waitForDisplayed();
   assert.equal(await destinationBackupStatus.$('code').getText(), destinationBackupPath);
   const destinationBackup: unknown = JSON.parse(
-    execFileSync(cli, ['inspect-backup', destinationBackupPath, '--json'], {
-      env,
-      encoding: 'utf8',
-    }),
+    runRaden(cli, ['inspect-backup', destinationBackupPath, '--json'], env),
   );
   assert(isRecord(destinationBackup));
   assert.equal(destinationBackup.roots, 2);

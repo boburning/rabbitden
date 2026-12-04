@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -11,13 +10,14 @@ import {
   createNativeFixture,
   isRecord,
   pickerWindow,
+  runRaden,
 } from './linux-fixture.ts';
 
 export async function portableTransfer(t: TestContext) {
   const { scratch, folder, env, cli, runCli, readCli, start } = await createNativeFixture(t);
   runCli('scan', folder);
   const activeSession = await start();
-  await activeSession.$('button.file-choice').waitForDisplayed();
+  await activeSession.$('button*=fixture.nes').waitForDisplayed();
   await activeSession.$('a=Recovery').click();
   await activeSession.$('h1=Workspace recovery').waitForDisplayed();
   const captureDirectory = process.env.RABBITDEN_NATIVE_RESTORE_CAPTURES;
@@ -32,7 +32,7 @@ export async function portableTransfer(t: TestContext) {
   await writeFile(join(transferSource, 'nested', 'portable.bin'), sourceBytes);
   await writeFile(join(localFolder, 'nested', 'portable.bin'), localBytes);
   const portableCommand = (args: string[]): unknown =>
-    JSON.parse(execFileSync(cli, [...args, '--json'], { env, encoding: 'utf8' }));
+    JSON.parse(runRaden(cli, [...args, '--json'], env));
   const sourceScan = portableCommand(['--data-dir', transferWorkspace, 'scan', transferSource]);
   assert(isRecord(sourceScan) && typeof sourceScan.rootId === 'string');
   const portableRoot = sourceScan.rootId;

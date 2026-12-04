@@ -12,7 +12,7 @@ export async function retroAchievements(t: TestContext) {
   const [firstEntry] = readCli('library').entries;
   assert(firstEntry, 'The scanned entry was missing');
   const activeSession = await start();
-  const fileChoice = activeSession.$('button.file-choice');
+  const fileChoice = activeSession.$('button*=fixture.nes');
   await fileChoice.waitForDisplayed();
   await fileChoice.click();
   const raDetail = activeSession.$('.compatibility-detail');
@@ -111,9 +111,11 @@ export async function retroAchievements(t: TestContext) {
   const savedProgress = activeSession.$('.compatibility-detail section.ra-saved-progress');
   await savedProgress.$(profileSetupLink).waitForDisplayed();
   const accountUlid = '00000000000000000000000ABC';
-  execFileSync('/usr/bin/python3', [
-    '-c',
-    `import sqlite3, sys
+  execFileSync(
+    '/usr/bin/python3',
+    [
+      '-c',
+      `import sqlite3, sys
 database, account = sys.argv[1:]
 with sqlite3.connect(database) as connection:
     connection.execute(
@@ -122,9 +124,11 @@ with sqlite3.connect(database) as connection:
     connection.execute(
         "INSERT INTO ra_account_game_progress VALUES (?, 910000002, 7, 'Synthetic index owner', 3, 3, 2, 'beaten-softcore', '2026-01-01T00:00:00Z', ?, '2026-01-02T00:00:00Z', ?)",
         (account, f'https://retroachievements.org/API/API_GetGameInfoAndUserProgress.php?g=910000002&u={account}&a=1', 'd' * 64))`,
-    join(readCli('doctor').dataDirectory, 'library.sqlite3'),
-    accountUlid,
-  ]);
+      join(readCli('doctor').dataDirectory, 'library.sqlite3'),
+      accountUlid,
+    ],
+    { timeout: 10_000, killSignal: 'SIGKILL' },
+  );
   runCli('ra-account', 'select', accountUlid);
   const progress = runCli('ra-game-progress', '910000002');
   assert(isRecord(progress) && isRecord(progress.highestAward));

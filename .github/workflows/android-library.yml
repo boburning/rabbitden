@@ -124,4 +124,4 @@ jobs:
           ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358" bash tooling/android-storage-smoke/app-library.sh "$apk"
       - name: Stop the emulator
         if: always()
-        run: adb emu kill || true
+        run: timeout --kill-after=2s 10s adb -e emu kill || true
