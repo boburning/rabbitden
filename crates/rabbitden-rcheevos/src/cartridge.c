@@ -85,6 +85,11 @@ int rabbitden_hash_cpc_disk(const uint8_t* bytes, size_t length, uint8_t hash[33
     return hash_rom(bytes, length, hash, RC_CONSOLE_AMSTRAD_PC);
 }
 
+int rabbitden_hash_pc88_disk(const uint8_t* bytes, size_t length, uint8_t hash[33])
+{
+    return hash_rom(bytes, length, hash, RC_CONSOLE_PC8800);
+}
+
 int rabbitden_hash_famicom_disk(const uint8_t* bytes, size_t length, uint8_t hash[33])
 {
     return hash_rom(bytes, length, hash, RC_CONSOLE_FAMICOM_DISK_SYSTEM);

@@ -1534,7 +1534,21 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
     cpc_disk[0x115] = 1;
     cpc_disk[0x11e] = 128;
     cpc_disk[0x200] = 0xa5;
+    let mut pc88_disk = vec![0; 0x340];
+    pc88_disk[..4].copy_from_slice(b"Test");
+    pc88_disk[0x1c..0x20].copy_from_slice(&0x340_u32.to_le_bytes());
+    pc88_disk[0x20..0x24].copy_from_slice(&0x2b0_u32.to_le_bytes());
+    pc88_disk[0x2b2] = 1;
+    pc88_disk[0x2b4] = 1;
+    pc88_disk[0x2be] = 128;
+    pc88_disk[0x33f] = 0xa5;
     let cases = [
+        (
+            47,
+            "nested/game.D88",
+            pc88_disk,
+            "63a8693f48dfa89ff46f77f0e7ff7b31",
+        ),
         (
             37,
             "nested/game.DSK",
