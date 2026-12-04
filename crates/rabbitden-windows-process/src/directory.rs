@@ -13,7 +13,7 @@ use windows_sys::{
     Wdk::{
         Foundation::OBJECT_ATTRIBUTES,
         Storage::FileSystem::{
-            FILE_CREATE, FILE_DIRECTORY_FILE, FILE_NON_DIRECTORY_FILE, FILE_OPEN,
+            FILE_CREATE, FILE_DIRECTORY_FILE, FILE_NON_DIRECTORY_FILE, FILE_OPEN, FILE_OPEN_IF,
             FILE_SYNCHRONOUS_IO_NONALERT, NTCREATEFILE_CREATE_DISPOSITION,
             NTCREATEFILE_CREATE_OPTIONS, NtCreateFile,
         },
@@ -45,21 +45,44 @@ pub fn create_stage_directory(parent: &File, name: &OsStr) -> io::Result<(File, 
     )?;
     // Create a file relative to the directory object before any named-path
     // writes. The directory then stays nonempty during staging and play.
-    let guard = open_relative(
-        &stage,
-        OsStr::new(STAGE_GUARD_FILE),
-        FILE_CREATE,
-        FILE_NON_DIRECTORY_FILE,
-        FILE_READ_DATA | FILE_READ_ATTRIBUTES,
-    )?;
+    let guard = open_stage_guard(&stage, FILE_CREATE)?;
     Ok((stage, guard))
 }
 
+/// Pin a persistent recovery directory and repair its guard after an interruption.
+pub fn hold_recovery_directory(
+    parent: &File,
+    name: &OsStr,
+    create: bool,
+) -> io::Result<Option<(File, File)>> {
+    let disposition = if create { FILE_OPEN_IF } else { FILE_OPEN };
+    let directory = match open_relative(
+        parent,
+        name,
+        disposition,
+        FILE_DIRECTORY_FILE,
+        DIRECTORY_READ,
+    ) {
+        Ok(directory) => directory,
+        Err(error) if !create && error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    let guard = open_stage_guard(&directory, disposition)?;
+    Ok(Some((directory, guard)))
+}
+
 pub fn hold_stage_guard(stage: &File) -> io::Result<File> {
+    open_stage_guard(stage, FILE_OPEN)
+}
+
+fn open_stage_guard(
+    stage: &File,
+    disposition: NTCREATEFILE_CREATE_DISPOSITION,
+) -> io::Result<File> {
     open_relative(
         stage,
         OsStr::new(STAGE_GUARD_FILE),
-        FILE_OPEN,
+        disposition,
         FILE_NON_DIRECTORY_FILE,
         FILE_READ_DATA | FILE_READ_ATTRIBUTES,
     )
@@ -91,7 +114,7 @@ fn open_relative(
         .to_str()
         .filter(|name| {
             !name.is_empty()
-                && name.len() <= 64
+                && name.len() <= 96
                 && !matches!(*name, "." | "..")
                 && name
                     .bytes()

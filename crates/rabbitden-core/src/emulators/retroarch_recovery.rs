@@ -49,10 +49,10 @@ mod windows {
         backup::file_error,
         channel::WindowsChannelDirectory,
         fingerprint::{FingerprintError, LocalFingerprint, fingerprint_copy, fingerprint_reader},
-        paths::{hold_existing_directory, open_no_follow},
+        paths::open_no_follow,
         store::MAX_SAVE_BYTES,
     };
-    use rabbitden_windows_process::{create_stage_directory, hold_stage_guard};
+    use rabbitden_windows_process::hold_recovery_directory;
     use sha2::{Digest, Sha256};
     use std::{
         ffi::OsStr,
@@ -245,27 +245,11 @@ mod windows {
     ) -> Result<Option<RecoveryFolder>> {
         let name = recovery_scope(copy_id, source_sha256);
         let path = cache.path.join(&name);
-        if create {
-            match create_stage_directory(cache.directory(), OsStr::new(&name)) {
-                Ok(guard) => {
-                    return Ok(Some(RecoveryFolder {
-                        path,
-                        _guard: guard,
-                    }));
-                }
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-                Err(error) => return Err(file_error(&path, error)),
-            }
-        }
-        let directory = match hold_existing_directory(&path) {
-            Ok(directory) => directory,
-            Err(error) if !create && error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(file_error(&path, error)),
-        };
-        let guard = hold_stage_guard(&directory).map_err(|error| file_error(&path, error))?;
-        Ok(Some(RecoveryFolder {
+        let guard = hold_recovery_directory(cache.directory(), OsStr::new(&name), create)
+            .map_err(|error| file_error(&path, error))?;
+        Ok(guard.map(|guard| RecoveryFolder {
             path,
-            _guard: (directory, guard),
+            _guard: guard,
         }))
     }
 

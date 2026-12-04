@@ -4,7 +4,8 @@
 
 mod directory;
 pub use directory::{
-    STAGE_GUARD_FILE, create_stage_directory, hold_stage_for_cleanup, hold_stage_guard,
+    STAGE_GUARD_FILE, create_stage_directory, hold_recovery_directory, hold_stage_for_cleanup,
+    hold_stage_guard,
 };
 
 use std::{
