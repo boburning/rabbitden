@@ -12,7 +12,7 @@ use std::{
 mod chd;
 mod cue;
 mod gdi;
-pub use chd::{DiscChdHeader, DiscChdReview};
+pub use chd::{DiscChdHeader, DiscChdParentMatch, DiscChdParentReview, DiscChdReview};
 pub use cue::{DiscCueFile, DiscCueReview};
 pub use gdi::{DiscGdiReview, DiscGdiTrack};
 

@@ -74,8 +74,8 @@ pub use store::{
     verify_prepared_copy_with_limit_overrides,
 };
 pub use store::{
-    DiscChdHeader, DiscChdReview, DiscCueFile, DiscCueReview, DiscGdiReview, DiscGdiTrack,
-    DiscPlaylistTrackReview, PspHomebrewInspection,
+    DiscChdHeader, DiscChdParentMatch, DiscChdParentReview, DiscChdReview, DiscCueFile,
+    DiscCueReview, DiscGdiReview, DiscGdiTrack, DiscPlaylistTrackReview, PspHomebrewInspection,
 };
 #[cfg(feature = "ra-web-api")]
 pub use store::{

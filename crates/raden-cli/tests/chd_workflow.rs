@@ -23,6 +23,10 @@ fn reviews_a_fingerprinted_chd_header_and_reports_its_parent() {
     let mut child = standalone.clone();
     child[104..124].fill(0x22);
     fs::write(discs.join("child.CHD"), child).unwrap();
+    let mut wrong_parent = standalone.clone();
+    wrong_parent[64..84].fill(0x22);
+    wrong_parent[84..104].fill(0x33);
+    fs::write(discs.join("wrong-parent.chd"), wrong_parent).unwrap();
     let mut uncompressed = standalone.clone();
     uncompressed[16..20].fill(0);
     uncompressed[64..104].fill(0);
@@ -112,6 +116,46 @@ fn reviews_a_fingerprinted_chd_header_and_reports_its_parent() {
         inspect("child.CHD", 0)["header"]["parentSha1"],
         "22".repeat(20)
     );
+    let parent_check = |child, candidate, code| {
+        run(
+            &["inspect-disc-chd", child, "--parent-copy", candidate],
+            code,
+        )
+    };
+    let child_id = copy("child.CHD");
+    let parent_id = copy("standalone.chd");
+    let match_report = parent_check(child_id, parent_id, 0);
+    assert_eq!(match_report["parentMatch"], "matches_declared_sha1");
+    assert_eq!(match_report["child"], inspect("child.CHD", 0));
+    assert_eq!(match_report["candidate"], review);
+    assert_eq!(
+        parent_check(child_id, copy("wrong-parent.chd"), 0)["parentMatch"],
+        "different_declared_sha1"
+    );
+    assert_eq!(
+        parent_check(child_id, copy("uncompressed.chd"), 0)["parentMatch"],
+        "candidate_sha1_unrecorded"
+    );
+    assert_eq!(
+        parent_check(parent_id, child_id, 0)["parentMatch"],
+        "no_parent_required"
+    );
+    for candidate in [child_id, "missing-copy"] {
+        assert_eq!(
+            parent_check(child_id, candidate, 1)["error"]["code"],
+            "invalid_emulator_content"
+        );
+    }
+    let text = cli(
+        &["inspect-disc-chd", child_id, "--parent-copy", parent_id],
+        false,
+    );
+    assert!(text.status.success(), "{text:?}");
+    assert!(
+        String::from_utf8(text.stdout)
+            .unwrap()
+            .contains("The candidate declares the required overall SHA-1.")
+    );
     for (name, message) in [
         (
             "standalone.chd",
@@ -153,6 +197,10 @@ fn reviews_a_fingerprinted_chd_header_and_reports_its_parent() {
             .as_str()
             .unwrap()
             .contains("Rescan")
+    );
+    assert_eq!(
+        parent_check(child_id, parent_id, 1)["error"]["code"],
+        "invalid_emulator_content"
     );
     let playlist_review = run(&verify_tracks, 0);
     for index in [0, 3] {

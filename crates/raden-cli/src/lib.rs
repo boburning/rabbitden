@@ -445,7 +445,12 @@ enum Command {
         verify_files: bool,
     },
     /// Review the declared geometry and parent requirement of a scanned CHD v5 image.
-    InspectDiscChd { copy_id: String },
+    InspectDiscChd {
+        copy_id: String,
+        /// Compare the required parent SHA-1 with a second scanned CHD copy.
+        #[arg(long, value_name = "COPY_ID")]
+        parent_copy: Option<String>,
+    },
     /// Read the version of a trusted RetroArch executable and inspect the selected core files.
     InspectRetroarch {
         #[arg(long)]
@@ -1516,12 +1521,26 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             }
             Ok(0)
         }
-        Command::InspectDiscChd { copy_id } => {
-            let review = library.inspect_disc_chd(&copy_id).await?;
-            if args.json {
-                emit_json(&review)?;
+        Command::InspectDiscChd {
+            copy_id,
+            parent_copy,
+        } => {
+            if let Some(candidate_id) = parent_copy {
+                let review = library
+                    .compare_disc_chd_parent(&copy_id, &candidate_id)
+                    .await?;
+                if args.json {
+                    emit_json(&review)?;
+                } else {
+                    print_disc_chd_parent(review);
+                }
             } else {
-                print_disc_chd(review);
+                let review = library.inspect_disc_chd(&copy_id).await?;
+                if args.json {
+                    emit_json(&review)?;
+                } else {
+                    print_disc_chd(review);
+                }
             }
             Ok(0)
         }
@@ -2138,6 +2157,27 @@ fn print_disc_chd(review: rabbitden_core::DiscChdReview) {
         println!("The header declares a standalone CHD.");
     }
     println!("This review covers the stored bytes and declared header.");
+}
+
+fn print_disc_chd_parent(review: rabbitden_core::DiscChdParentReview) {
+    use rabbitden_core::DiscChdParentMatch;
+    println!("Selected disc");
+    print_disc_chd(review.child);
+    println!("Parent candidate");
+    print_disc_chd(review.candidate);
+    let message = match review.parent_match {
+        DiscChdParentMatch::MatchesDeclaredSha1 => {
+            "The candidate declares the required overall SHA-1."
+        }
+        DiscChdParentMatch::DifferentDeclaredSha1 => {
+            "The candidate's declared overall SHA-1 differs from the parent requirement."
+        }
+        DiscChdParentMatch::CandidateSha1Unrecorded => {
+            "The candidate has no declared overall SHA-1 to compare."
+        }
+        DiscChdParentMatch::NoParentRequired => "The selected disc declares no parent requirement.",
+    };
+    println!("{message}");
 }
 
 fn print_disc_reference(
