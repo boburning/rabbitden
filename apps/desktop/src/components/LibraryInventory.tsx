@@ -1,7 +1,7 @@
 import type { LibraryEntry, LibraryRoot } from '@rabbitden/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigate } from '@tanstack/react-router';
-import { AlertCircle, ChevronLeft, ChevronRight, Info, Search, ShieldCheck, X } from 'lucide-react';
+import { AlertCircle, Info, Search, ShieldCheck, X } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -14,6 +14,7 @@ import { libraryPageRequest, validateLibrarySearch } from '../lib/library-search
 import type { LibrarySearch } from '../lib/library-search';
 import { FileDetails } from './FileDetails';
 import { FileTable } from './FileTable';
+import { LibraryPageNavigation } from './LibraryPageNavigation';
 import { IndeterminateProgress } from './ui/indeterminate-progress';
 import { Input } from './ui/input';
 import { NativeSelect } from './ui/native-select';
@@ -25,62 +26,6 @@ interface Props {
   search: LibrarySearch;
   onSearchChange: (search: LibrarySearch, replace?: boolean) => void;
   sample: boolean;
-}
-
-function PageNavigation({
-  prev,
-  next,
-  first,
-}: {
-  prev: (() => void) | undefined;
-  next: (() => void) | undefined;
-  first: (() => void) | undefined;
-}) {
-  const navigation = useRef<HTMLElement>(null);
-  useLayoutEffect(() => {
-    const region = navigation.current;
-    return () => {
-      if (region?.contains(document.activeElement)) region.closest('main')?.focus();
-    };
-  }, []);
-  return (
-    <nav ref={navigation} className="library-pagination" aria-label="Library pages">
-      {first && (
-        <Button
-          type="button"
-          variant="secondary"
-          size="sm"
-          onClick={(event) => {
-            if (document.activeElement === event.currentTarget)
-              event.currentTarget.closest('main')?.focus();
-            first();
-          }}
-        >
-          First page
-        </Button>
-      )}
-      <Button
-        type="button"
-        variant="secondary"
-        size="sm"
-        disabled={!prev}
-        focusableWhenDisabled
-        onClick={prev}
-      >
-        <ChevronLeft size={16} /> Previous page
-      </Button>
-      <Button
-        type="button"
-        variant="secondary"
-        size="sm"
-        disabled={!next}
-        focusableWhenDisabled
-        onClick={next}
-      >
-        Next page <ChevronRight size={16} />
-      </Button>
-    </nav>
-  );
 }
 
 function PageReadFailure({
@@ -283,7 +228,7 @@ export function LibraryInventory({ rootIndex, search, onSearchChange, sample }: 
                 : plural(entries.length, 'file'))}
           </span>
           {showPagination && (
-            <PageNavigation
+            <LibraryPageNavigation
               prev={
                 !waiting && previous.length > 0
                   ? () => changePage(previous.at(-1) ?? null, previous.slice(0, -1))
