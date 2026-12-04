@@ -1079,6 +1079,10 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
     let mut interton = vec![0; 601];
     interton[..3].copy_from_slice(&[0x1f, 0, 4]);
     *interton.last_mut().unwrap() = 0x74;
+    let mut famicom_disk = vec![0; 16 + 65_500];
+    famicom_disk[..5].copy_from_slice(b"FDS\x1a\x01");
+    famicom_disk[16..31].copy_from_slice(b"\x01*NINTENDO-HVC*");
+    *famicom_disk.last_mut().unwrap() = 0x81;
     let mut sg1000 = vec![0; 48 * 1024];
     sg1000[0] = 0x53;
     *sg1000.last_mut().unwrap() = 0x37;
@@ -1279,6 +1283,12 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
             "nested/fixture.TVC",
             vec![2, 9, 0, 9, 1, 0x1f, 9, 3],
             "af4f001b629c269e447d20610a3952f9",
+        ),
+        (
+            81,
+            "nested/fixture.FDS",
+            famicom_disk,
+            "8731e71d72ae03ff24f00ef57eeb9fef",
         ),
     ];
     for (system, name, image, _) in &cases {
