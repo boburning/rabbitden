@@ -3,15 +3,16 @@ use rabbitden_core::{
     Availability, Channel, DiagnosticSelection, Error, InventoryDifferenceCounts,
     LaunchModePreference, LibraryEntry, LibraryLocation, LibraryPageRequest, PlayMode,
     PortableCopyPage, PortableLibrary, RaAccountGameProgress, RaAccountProfile,
-    RaCatalogSourceKind, RaGameIndexImport, RaGameSets, RaHashStatus, RaIdentity, RaIdentityState,
-    RaOfficialAwardKind, RaOwnerState, RaPatchReference, RaRankTracking, RaSetKind,
-    RaSupportedFileImport, RaWebApi, ReconciliationProblem, ReconciliationReport,
-    ScanIssuePageRequest, ScanJob, ScanJobPageRequest, ScanReport, WorkspaceBackup,
-    WorkspaceInventoryComparison, WorkspaceReplacementReceipt, WorkspaceReplacementReview,
-    WorkspaceRestorePlan, WorkspaceRestoreStatus, WorkspaceRestoreTarget, capabilities,
-    inspect_portable_copies, inspect_portable_library, inspect_workspace_backup,
-    preview_workspace_replacement, preview_workspace_replacement_undo, preview_workspace_restore,
-    replace_workspace, restore_workspace_backup, undo_workspace_replacement,
+    RaAchievementProgressState, RaCatalogSourceKind, RaGameIndexImport, RaGameSets, RaHashStatus,
+    RaIdentity, RaIdentityState, RaOfficialAwardKind, RaOwnerState, RaPatchReference,
+    RaRankTracking, RaSetKind, RaSupportedFileImport, RaWebApi, ReconciliationProblem,
+    ReconciliationReport, ScanIssuePageRequest, ScanJob, ScanJobPageRequest, ScanReport,
+    WorkspaceBackup, WorkspaceInventoryComparison, WorkspaceReplacementReceipt,
+    WorkspaceReplacementReview, WorkspaceRestorePlan, WorkspaceRestoreStatus,
+    WorkspaceRestoreTarget, capabilities, inspect_portable_copies, inspect_portable_library,
+    inspect_workspace_backup, preview_workspace_replacement, preview_workspace_replacement_undo,
+    preview_workspace_restore, replace_workspace, restore_workspace_backup,
+    undo_workspace_replacement,
 };
 use rabbitden_core::{
     DiscMemberVerification, DiscPlaylistTrackReview, DiscReference, RaPatchDownload, RaPreparation,
@@ -294,6 +295,14 @@ enum Command {
     /// Show saved RetroAchievements progress for one account and game.
     RaGameProgress {
         game_id: u32,
+        /// Use this account ULID instead of the local account selection.
+        #[arg(long, value_name = "ULID")]
+        account: Option<String>,
+    },
+    /// Read the saved earned dates for one RetroAchievements achievement.
+    RaAchievementProgress {
+        game_id: NonZeroU32,
+        achievement_id: NonZeroU32,
         /// Use this account ULID instead of the local account selection.
         #[arg(long, value_name = "ULID")]
         account: Option<String>,
@@ -1236,6 +1245,51 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                 None => library.selected_ra_account_game_progress(game_id).await?,
             };
             game_progress_output(progress, args.json)
+        }
+        Command::RaAchievementProgress {
+            game_id,
+            achievement_id,
+            account,
+        } => {
+            let account = match account {
+                Some(account) => account,
+                None => require_selected_account(&library).await?,
+            };
+            let progress = library
+                .ra_achievement_progress(&account, game_id.get(), achievement_id.get())
+                .await?;
+            if args.json {
+                emit_json(&progress)?;
+            } else {
+                match progress.state {
+                    RaAchievementProgressState::SnapshotUnavailable => {
+                        println!("No achievement details are saved for this game and account.");
+                    }
+                    RaAchievementProgressState::Unlisted => {
+                        println!(
+                            "Achievement {} was absent from the saved response.",
+                            progress.achievement_id
+                        );
+                    }
+                    RaAchievementProgressState::Listed {
+                        earned_at,
+                        hardcore_earned_at,
+                    } => {
+                        if let Some(earned) = earned_at {
+                            println!("Earned {earned}");
+                        } else {
+                            println!("No unlock was reported for this achievement.");
+                        }
+                        if let Some(earned) = hardcore_earned_at {
+                            println!("Hardcore unlock {earned}");
+                        }
+                    }
+                }
+                if let Some(source) = progress.source {
+                    println!("Captured {}", source.fetched_at);
+                }
+            }
+            Ok(0)
         }
         Command::RaAccountProfile { account_ulid } => {
             profile_output(library.ra_account_profile(&account_ulid).await?, args.json)

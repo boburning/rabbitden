@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT fetched_at, has_achievement_details FROM ra_account_game_progress\n             WHERE account_ulid = ? AND game_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "fetched_at",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_account_game_progress",
+            "name": "fetched_at"
+          }
+        }
+      },
+      {
+        "name": "has_achievement_details",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ra_account_game_progress",
+            "name": "has_achievement_details"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "ddc969560a448f5d46d7dd7e3414cf29b8c7cfbe1dc5812f7a9c9d1ec66c6544"
+}

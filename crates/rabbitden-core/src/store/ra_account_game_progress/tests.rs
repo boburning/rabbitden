@@ -48,7 +48,11 @@ fn response(award_kind: Option<&str>, awarded_at: Option<&str>) -> Value {
         "NumAwardedToUserHardcore": 2,
         "HighestAwardKind": award_kind,
         "HighestAwardDate": awarded_at,
-        "Achievements": {}
+        "Achievements": {
+            "100": {"ID": 100, "DateEarned": "2026-01-01 00:00:00", "DateEarnedHardcore": "2026-01-01 00:00:00"},
+            "101": {"ID": 101, "DateEarned": "2026-01-02 00:00:00", "DateEarnedHardcore": "2026-01-02 00:00:00"},
+            "102": {"ID": 102, "DateEarned": "2026-01-03 00:00:00"}
+        }
     })
 }
 
@@ -155,7 +159,7 @@ async fn caches_the_reported_award_without_inventing_one_from_unlock_counts() {
     let earlier = before.fetched_at.parse().unwrap();
     assert!(
         library
-            .publish_account_game_progress(&before, earlier)
+            .publish_account_game_progress(&before, None, earlier)
             .await
             .is_err()
     );
@@ -197,5 +201,129 @@ async fn caches_the_reported_award_without_inventing_one_from_unlock_counts() {
     assert_eq!(
         serde_json::to_value(&saved).unwrap(),
         serde_json::to_value(progress).unwrap()
+    );
+}
+
+#[tokio::test]
+async fn retains_exact_achievement_dates_and_replaces_only_complete_details() {
+    use RaAchievementProgressState::{Listed, SnapshotUnavailable, Unlisted};
+
+    let scratch = tempfile::tempdir().unwrap();
+    let library = LibraryLocation::Explicit(scratch.path().join("library.sqlite3"))
+        .open()
+        .await
+        .unwrap();
+    let key = "synthetic-fixture-key-for-achievement-ids";
+    let client = RaWebApi::loopback_fixture_client().unwrap();
+    let mut legacy_summary = response(None, None);
+    legacy_summary
+        .as_object_mut()
+        .unwrap()
+        .remove("Achievements");
+    respond(&library, &client, ACCOUNT, key, &legacy_summary.to_string())
+        .await
+        .unwrap();
+    assert!(matches!(
+        library
+            .ra_achievement_progress(ACCOUNT, GAME, 100)
+            .await
+            .unwrap()
+            .state,
+        SnapshotUnavailable
+    ));
+
+    let mut complete = response(None, None);
+    complete["Achievements"]["100"] = serde_json::json!({"ID": 100});
+    let complete_body = complete.to_string();
+    let summary = respond(&library, &client, ACCOUNT, key, &complete_body)
+        .await
+        .unwrap();
+    let read = async |id| {
+        library
+            .ra_achievement_progress(ACCOUNT, GAME, id)
+            .await
+            .unwrap()
+    };
+    let hardcore = read(101).await;
+    assert!(matches!(
+        hardcore.state,
+        Listed { earned_at: Some(earned), hardcore_earned_at: Some(hardcore) }
+            if earned == "2026-01-02 00:00:00" && hardcore == earned
+    ));
+    let source = hardcore.source.unwrap();
+    assert_eq!(source.source_url, summary.source_url);
+    assert_eq!(source.fetched_at, summary.fetched_at);
+    assert_eq!(source.response_sha256, summary.response_sha256);
+    assert!(matches!(
+        read(102).await.state,
+        Listed { earned_at: Some(earned), hardcore_earned_at: None }
+            if earned == "2026-01-03 00:00:00"
+    ));
+    assert!(matches!(
+        read(100).await.state,
+        Listed {
+            earned_at: None,
+            hardcore_earned_at: None
+        }
+    ));
+    assert!(matches!(read(999).await.state, Unlisted));
+    assert!(matches!(
+        library
+            .ra_achievement_progress(ANOTHER_ACCOUNT, GAME, 101)
+            .await
+            .unwrap()
+            .state,
+        SnapshotUnavailable
+    ));
+
+    let mut incomplete = complete.clone();
+    incomplete["Achievements"]
+        .as_object_mut()
+        .unwrap()
+        .remove("102");
+    let mut invalid_date = complete.clone();
+    invalid_date["Achievements"]["101"]["DateEarned"] = "2026-02-30 00:00:00".into();
+    let mut mismatched_id = complete.clone();
+    mismatched_id["Achievements"]["101"]["ID"] = 102.into();
+    let repeated = complete_body.replace(
+        r#""100":{"ID":100}"#,
+        r#""100":{"ID":100},"100":{"ID":100}"#,
+    );
+    assert_ne!(repeated, complete_body);
+    for invalid in [
+        legacy_summary.to_string(),
+        incomplete.to_string(),
+        invalid_date.to_string(),
+        mismatched_id.to_string(),
+        repeated,
+    ] {
+        let error = respond(&library, &client, ACCOUNT, key, &invalid)
+            .await
+            .unwrap_err();
+        assert_eq!(error.code(), crate::ErrorCode::RaWebApiInvalidResponse);
+    }
+    assert_eq!(
+        read(101).await.source.unwrap().response_sha256,
+        summary.response_sha256
+    );
+
+    let mut replacement = complete;
+    replacement["NumAchievements"] = 1.into();
+    replacement["Achievements"] = serde_json::json!({"102": {"ID":102}});
+    let refreshed = respond(&library, &client, ACCOUNT, key, &replacement.to_string())
+        .await
+        .unwrap();
+    assert!(matches!(read(101).await.state, Unlisted));
+    let locked = read(102).await;
+    assert!(matches!(
+        locked.state,
+        Listed {
+            earned_at: None,
+            hardcore_earned_at: None
+        }
+    ));
+    assert_eq!(
+        locked.source.unwrap().response_sha256,
+        refreshed.response_sha256
     );
 }

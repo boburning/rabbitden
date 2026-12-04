@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM ra_account_achievement_progress WHERE account_ulid = ? AND game_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "13ba3e851b0a459a5e4cb26f3c1e68c3881480b1ef52dd0a0b46b2268c49b3e5"
+}

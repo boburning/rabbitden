@@ -572,6 +572,10 @@ Each linked set needs one included resource and a type for the same game. RADen 
 
 `raden ra-game-sets <game-id>` reads the saved catalog offline and shows whether it came from an offline capture or the Web API. RADen displays the upstream `core` value as Base and labels the `will_be_*` values as planned. A runtime observation is required to establish which sets loaded. [RetroAchievements set types](https://github.com/RetroAchievements/RAWeb/blob/1c22ea314ee40118a357593f36bc2b5b765d65eb/app/Platform/Enums/AchievementSetType.php)
 
+Run `raden ra-achievement-progress <game-id> <achievement-id>` to read the earned dates captured by the existing game progress refresh. Add `--account <ULID>` to read a different saved profile, or `--json` to include the capture source and fingerprint. RADen checks the exact published ID in the account's saved response. The result distinguishes a missing detail snapshot, an achievement absent from the captured list, and a listed achievement with no reported unlock. The command reads the workspace without contacting RetroAchievements.
+
+The read keeps the source's earned timestamp and optional Hardcore timestamp. A newer complete response replaces the captured achievement list. A failed, malformed or incomplete refresh leaves usable details in place. Workspaces with older summary-only captures can refresh to add details. [RetroAchievements response implementation](https://github.com/RetroAchievements/RAWeb/blob/ebf936b93ee08481da0ced9c1beb4f2cc34a0cc7/public/API/API_GetGameInfoAndUserProgress.php)
+
 In Library, **Achievement sets** shows the saved set names, types and published counts for a game matched in the saved index. You can read this catalog without choosing a progress profile. Select **Refresh sets** to use the device's RetroAchievements Web API key. If the refresh fails, the saved catalog stays visible with its capture date and source. These counts describe published achievements. The emulator session establishes which sets it loaded.
 
 ### Remember achievement subset choices

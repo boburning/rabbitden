@@ -13,6 +13,13 @@ use {
     sha2::{Digest, Sha256},
 };
 
+mod achievement_details;
+#[cfg(feature = "ra-web-api")]
+use achievement_details::WebAchievements;
+pub use achievement_details::{
+    RaAchievementProgress, RaAchievementProgressSource, RaAchievementProgressState,
+};
+
 const PROGRESS_URL: &str = "https://retroachievements.org/API/API_GetGameInfoAndUserProgress.php";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -100,6 +107,8 @@ struct WebGameProgress {
     award_kind: Option<String>,
     #[serde(rename = "HighestAwardDate", deserialize_with = "Option::deserialize")]
     awarded_at: Option<String>,
+    #[serde(rename = "Achievements")]
+    achievements: Option<WebAchievements>,
 }
 
 #[cfg(feature = "ra-web-api")]
@@ -207,8 +216,8 @@ impl Library {
         let bytes = api
             .get(&format!("{endpoint}?{query}"), key, MAX_CAPTURE_BYTES)
             .await?;
-        let progress = parse_progress(&bytes, account_ulid, game_id, key, started)?;
-        self.publish_account_game_progress(&progress, started)
+        let (progress, details) = parse_progress(&bytes, account_ulid, game_id, key, started)?;
+        self.publish_account_game_progress(&progress, details.as_ref(), started)
             .await?;
         Ok(progress)
     }
@@ -217,12 +226,14 @@ impl Library {
     async fn publish_account_game_progress(
         &self,
         progress: &RaAccountGameProgress,
+        details: Option<&WebAchievements>,
         started: Timestamp,
     ) -> Result<()> {
         let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         let game_id = i64::from(progress.game_id);
         let previous = sqlx::query!(
-            "SELECT fetched_at FROM ra_account_game_progress WHERE account_ulid = ? AND game_id = ?",
+            "SELECT fetched_at, has_achievement_details FROM ra_account_game_progress
+             WHERE account_ulid = ? AND game_id = ?",
             progress.account_ulid,
             game_id
         )
@@ -230,6 +241,9 @@ impl Library {
         .await?;
         if let Some(previous) = previous {
             require_capture_advances(&previous.fetched_at, started)?;
+            if previous.has_achievement_details != 0 && details.is_none() {
+                return Err(RaWebApiFailure::InvalidResponse.into());
+            }
         }
         let award_kind = progress
             .highest_award
@@ -239,12 +253,13 @@ impl Library {
             .highest_award
             .as_ref()
             .map(|award| award.awarded_at.as_str());
+        let has_achievement_details = i64::from(details.is_some());
         sqlx::query!(
             "INSERT INTO ra_account_game_progress (
                 account_ulid, game_id, system_id, title, published_achievements,
                 unlocked_achievements, hardcore_unlocks, award_kind, awarded_at,
-                source_url, fetched_at, response_sha256
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                source_url, fetched_at, response_sha256, has_achievement_details
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(account_ulid, game_id) DO UPDATE SET
                 system_id = excluded.system_id,
                 title = excluded.title,
@@ -255,7 +270,8 @@ impl Library {
                 awarded_at = excluded.awarded_at,
                 source_url = excluded.source_url,
                 fetched_at = excluded.fetched_at,
-                response_sha256 = excluded.response_sha256",
+                response_sha256 = excluded.response_sha256,
+                has_achievement_details = excluded.has_achievement_details",
             progress.account_ulid,
             game_id,
             progress.system_id,
@@ -267,10 +283,16 @@ impl Library {
             awarded_at,
             progress.source_url,
             progress.fetched_at,
-            progress.response_sha256
+            progress.response_sha256,
+            has_achievement_details
         )
         .execute(&mut *write)
         .await?;
+        if let Some(details) = details {
+            details
+                .replace(&mut write, &progress.account_ulid, game_id)
+                .await?;
+        }
         write.commit().await?;
         Ok(())
     }
@@ -374,7 +396,7 @@ fn parse_progress(
     game_id: u32,
     key: &str,
     started: Timestamp,
-) -> Result<RaAccountGameProgress> {
+) -> Result<(RaAccountGameProgress, Option<WebAchievements>)> {
     if bytes.iter().find(|byte| !byte.is_ascii_whitespace()) != Some(&b'{') {
         if serde_json::from_slice::<serde_json::Value>(bytes)
             .is_ok_and(|value| value.as_array().is_some_and(Vec::is_empty))
@@ -398,19 +420,25 @@ fn parse_progress(
     }
     let highest_award = parse_award(wire.award_kind.as_deref(), wire.awarded_at)
         .map_err(|_| RaWebApiFailure::InvalidResponse)?;
-    Ok(RaAccountGameProgress {
-        account_ulid: account_ulid.to_owned(),
-        game_id,
-        system_id: wire.system_id,
-        title: wire.title,
-        published_achievements: wire.published_achievements,
-        unlocked_achievements: wire.unlocked_achievements,
-        hardcore_unlocks: wire.hardcore_unlocks,
-        highest_award,
-        source_url: source_url(account_ulid, game_id),
-        fetched_at: format!("{started:.9}"),
-        response_sha256: hex::encode(Sha256::digest(bytes)),
-    })
+    if let Some(details) = &wire.achievements {
+        details.validate(wire.published_achievements, key)?;
+    }
+    Ok((
+        RaAccountGameProgress {
+            account_ulid: account_ulid.to_owned(),
+            game_id,
+            system_id: wire.system_id,
+            title: wire.title,
+            published_achievements: wire.published_achievements,
+            unlocked_achievements: wire.unlocked_achievements,
+            hardcore_unlocks: wire.hardcore_unlocks,
+            highest_award,
+            source_url: source_url(account_ulid, game_id),
+            fetched_at: format!("{started:.9}"),
+            response_sha256: hex::encode(Sha256::digest(bytes)),
+        },
+        wire.achievements,
+    ))
 }
 
 #[cfg(all(test, feature = "ra-web-api"))]
