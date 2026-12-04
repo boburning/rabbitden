@@ -12,6 +12,9 @@ use sha2::{Digest, Sha256};
 use sqlx::SqliteConnection;
 use std::io::Read;
 
+mod preparation;
+pub use preparation::{AndroidPreparedCartridge, AndroidRaPreparation, PreparedAndroidRaOutput};
+
 struct ProviderProbeSource {
     copy_id: String,
     locator: String,
@@ -201,10 +204,20 @@ fn analyze_provider_cartridge(
     source: &ProviderProbeSource,
     cartridge: CartridgeSystem,
 ) -> Result<RaHashStatus> {
+    Ok(match read_provider_cartridge(reader, source)? {
+        Ok(bytes) => hash_verified_cartridge(cartridge, &bytes, &source.sha256),
+        Err(reason) => reason,
+    })
+}
+
+fn read_provider_cartridge(
+    reader: impl Read,
+    source: &ProviderProbeSource,
+) -> Result<std::result::Result<Vec<u8>, RaHashStatus>> {
     let size = u64::try_from(source.size_bytes)
         .map_err(|_| Error::InvalidStoredValue("Invalid provider copy size".into()))?;
     if size > MAX_CARTRIDGE_SOURCE_BYTES as u64 {
-        return Ok(RaHashStatus::UnsupportedFormat);
+        return Ok(Err(RaHashStatus::UnsupportedFormat));
     }
     let mut bytes = Vec::with_capacity(size as usize + 1);
     reader
@@ -212,9 +225,9 @@ fn analyze_provider_cartridge(
         .read_to_end(&mut bytes)
         .map_err(Error::ProviderRead)?;
     if bytes.len() as u64 != size || hex::encode(Sha256::digest(&bytes)) != source.sha256 {
-        return Ok(RaHashStatus::CopyChanged);
+        return Ok(Err(RaHashStatus::CopyChanged));
     }
-    Ok(hash_verified_cartridge(cartridge, &bytes, &source.sha256))
+    Ok(Ok(bytes))
 }
 
 #[cfg(test)]
@@ -307,6 +320,69 @@ mod tests {
             .unwrap();
         assert_eq!(retained.observed_at, observed.observed_at);
         assert_eq!(retained.file_sha256, observed.file_sha256);
+    }
+
+    #[tokio::test]
+    async fn provider_preparation_rechecks_the_saved_copy_before_releasing_output() {
+        use flate2::{Compression, write::GzEncoder};
+        use std::io::Write;
+
+        let temp = tempfile::tempdir().unwrap();
+        let library = Library::open(temp.path().join("workspace/library.sqlite3"))
+            .await
+            .unwrap();
+        let tree = DocumentTree::new("example.documents", &[0x31]).unwrap();
+        let root = library.register_android_tree(&tree).await.unwrap();
+        let original = image();
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
+        encoder.write_all(&original).unwrap();
+        let archive = encoder.finish().unwrap();
+        let copy_id = record(&library, &root, &archive).await;
+        let capture = temp.path().join("capture.json");
+        std::fs::write(
+            &capture,
+            serde_json::to_vec(&serde_json::json!({
+                "formatVersion": 1,
+                "systemId": NES_SYSTEM_ID,
+                "pageGameId": 101,
+                "sourceUrl": "https://retroachievements.org/game/101/hashes",
+                "title": "Synthetic fixture",
+                "capturedAt": "2026-01-01T00:00:00Z",
+                "listedHashCount": 1,
+                "hashes": [{
+                    "md5": "ce338fe6899778aacfc28414f2d9498b",
+                    "labels": ["synthetic"]
+                }]
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        library.import_ra_capture(&capture).await.unwrap();
+        let prepare = || {
+            library.prepare_android_ra_output(
+                &root,
+                DOCUMENT_ID,
+                NES_SYSTEM_ID,
+                101,
+                Cursor::new(archive.clone()),
+            )
+        };
+        let AndroidRaPreparation::Prepared { copy } =
+            prepare().await.unwrap().unwrap().complete().await.unwrap()
+        else {
+            panic!("expected prepared cartridge");
+        };
+        assert_eq!(copy.copy_id, copy_id);
+        assert_eq!(copy.bytes(), original);
+        assert_eq!(copy.source_sha256, hex::encode(Sha256::digest(&archive)));
+        let prepared = prepare().await.unwrap().unwrap();
+        assert_eq!(record(&library, &root, &original).await, copy_id);
+        assert!(matches!(
+            prepared.complete().await.unwrap(),
+            AndroidRaPreparation::CopyRejected {
+                reason: RaHashStatus::CopyChanged
+            }
+        ));
     }
 
     #[tokio::test]

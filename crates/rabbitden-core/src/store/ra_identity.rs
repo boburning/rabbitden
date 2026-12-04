@@ -63,7 +63,7 @@ impl CartridgeSystem {
         }
     }
 
-    fn extension(self) -> &'static str {
+    pub(super) fn extension(self) -> &'static str {
         self.extensions()[0]
     }
 
@@ -90,6 +90,31 @@ impl CartridgeSystem {
 
 pub(super) fn supports_cartridge_system(id: u32) -> bool {
     CartridgeSystem::for_system(id).is_some()
+}
+
+pub(super) fn decode_verified_cartridge(
+    cartridge: CartridgeSystem,
+    bytes: Vec<u8>,
+) -> std::result::Result<(Vec<u8>, String), RaHashStatus> {
+    let image = archive::image(cartridge, &bytes).map_err(rejected_cartridge)?;
+    let hash = cartridge.hash(&image).map_err(rejected_cartridge)?;
+    let bytes = match image {
+        std::borrow::Cow::Borrowed(_) => bytes,
+        std::borrow::Cow::Owned(image) => image,
+    };
+    Ok((bytes, hash))
+}
+
+pub(super) async fn selected_listing(
+    read: &mut SqliteConnection,
+    system_id: u32,
+    page_game_id: u32,
+    ra_hash: &str,
+) -> Result<Option<RaListingMatch>> {
+    let mut candidates = ra_catalog::matches(read, i64::from(system_id), ra_hash).await?;
+    Ok(candidates
+        .pop()
+        .filter(|listing| candidates.is_empty() && listing.page_game_id == page_game_id))
 }
 
 /// An on-demand identification observation for a selected library copy.

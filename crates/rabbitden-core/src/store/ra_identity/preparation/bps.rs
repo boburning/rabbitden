@@ -7,7 +7,7 @@ use std::{
     path::Path,
 };
 
-use super::super::MAX_BPS_PATCH_BYTES as MAX_PATCH_BYTES;
+use super::super::{MAX_BPS_PATCH_BYTES as MAX_PATCH_BYTES, archive};
 
 pub(super) struct AppliedPatch {
     pub(super) bytes: Vec<u8>,
@@ -45,7 +45,7 @@ pub(super) fn apply_bytes(
     input: &[u8],
     max_target_bytes: usize,
 ) -> Result<std::result::Result<AppliedPatch, String>> {
-    let Some(patch) = super::archive::member(supplied, &["bps"], MAX_PATCH_BYTES) else {
+    let Some(patch) = archive::member(supplied, &["bps"], MAX_PATCH_BYTES) else {
         return Ok(Err("Expected one supported BPS patch in the archive".into()));
     };
     let archive_sha256 =

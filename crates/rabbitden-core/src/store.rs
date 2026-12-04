@@ -54,7 +54,9 @@ pub use ra_identity::{
     RaPreparationBatchRequest, RaPreparedCopy, RaPreparedPatch, RaPreparedVerification,
     RaPreparedVerificationState, verify_prepared_copy,
 };
-pub use ra_provider::PreparedAndroidRaCheck;
+pub use ra_provider::{
+    AndroidPreparedCartridge, AndroidRaPreparation, PreparedAndroidRaCheck, PreparedAndroidRaOutput,
+};
 pub use ra_subset_preferences::{
     RaEffectiveSubsetChoice, RaSubsetChoice, RaSubsetChoiceSource, RaSubsetDefault,
     RaSubsetPreference,

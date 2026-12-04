@@ -7,12 +7,13 @@ use jni::{
     sys::{jboolean, jint, jlong, jstring},
 };
 use rabbitden_core::{
-    Library,
+    AndroidRaPreparation, Library,
     fingerprint::{LocalFingerprint, fingerprint_copy, fingerprint_reader},
     storage::{DocumentTree, StorageEntry},
 };
 use std::{
     fs::File,
+    io::Write,
     os::{fd::BorrowedFd, unix::fs::MetadataExt},
     ptr,
 };
@@ -123,6 +124,64 @@ pub unsafe extern "system" fn Java_io_github_boburning_rabbitden_storagesmoke_St
 
 fn parcel_descriptor(env: &mut JNIEnv<'_>, parcel: &JObject<'_>) -> Option<jint> {
     env.call_method(parcel, "getFd", "()I", &[]).ok()?.i().ok()
+}
+
+/// Prepare reviewed cartridge bytes in an app-private scratch file.
+///
+/// # Safety
+/// The JVM must supply valid arguments and keep both parcel descriptors open.
+#[allow(unsafe_code, reason = "JNI export and borrowed Android descriptors")]
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_io_github_boburning_rabbitden_storagesmoke_StorageSmokeActivity_prepareDocument(
+    mut env: JNIEnv<'_>,
+    _activity: JObject<'_>,
+    database_path: JString<'_>,
+    capture_path: JString<'_>,
+    root_id: JString<'_>,
+    document_id: JCharArray<'_>,
+    parcel: JObject<'_>,
+    staging_descriptor: jint,
+    system_id: jint,
+    page_game_id: jint,
+) -> jstring {
+    let result = (|| {
+        let path: String = env.get_string(&database_path).ok()?.into();
+        let capture_path: String = env.get_string(&capture_path).ok()?.into();
+        let root_id: String = env.get_string(&root_id).ok()?.into();
+        let id = document_id_units(&env, &document_id)?;
+        let system_id = u32::try_from(system_id).ok()?;
+        let page_game_id = u32::try_from(page_game_id).ok()?;
+        let descriptor = parcel_descriptor(&mut env, &parcel)?;
+        // SAFETY: the Kotlin caller owns both descriptors throughout the call.
+        let input = unsafe { duplicate(descriptor) }?;
+        let mut staging = unsafe { duplicate(staging_descriptor) }?;
+        let runtime = storage_runtime()?;
+        let library = runtime.block_on(Library::open(path)).ok()?;
+        if std::path::Path::new(&capture_path).is_file() {
+            runtime
+                .block_on(library.import_ra_capture(capture_path))
+                .ok()?;
+        }
+        let prepared = runtime
+            .block_on(library.prepare_android_ra_output(
+                &root_id,
+                &id,
+                system_id,
+                page_game_id,
+                input,
+            ))
+            .ok()
+            .flatten()?;
+        env.call_method(&parcel, "checkError", "()V", &[]).ok()?;
+        let result = runtime.block_on(prepared.complete()).ok()?;
+        if let AndroidRaPreparation::Prepared { copy } = &result {
+            staging.write_all(copy.bytes()).ok()?;
+            staging.sync_all().ok()?;
+        }
+        let json = serde_json::to_string(&result).ok()?;
+        env.new_string(json).ok()
+    })();
+    result.map_or(ptr::null_mut(), JString::into_raw)
 }
 
 fn document_id_units(env: &JNIEnv<'_>, document_id: &JCharArray<'_>) -> Option<Vec<u16>> {

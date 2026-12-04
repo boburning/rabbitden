@@ -48,6 +48,7 @@ class StorageSmokeActivity : Activity() {
     private val identityReceipt by lazy { AtomicFile(File(app.filesDir, "ra-check.json")) }
     private var readGeneration = 0
     private var raSystemId = NES_FAMICOM_SYSTEM
+    private var raPageGameId = 0
     private var source: ReviewedSource? = null
     private var pendingCopy: ReviewedSource? = null
     private var copying = false
@@ -69,6 +70,16 @@ class StorageSmokeActivity : Activity() {
         descriptor: ParcelFileDescriptor,
         systemId: Int,
     ): String?
+    private external fun prepareDocument(
+        databasePath: String,
+        capturePath: String,
+        rootId: String,
+        documentId: CharArray,
+        descriptor: ParcelFileDescriptor,
+        stagingDescriptor: Int,
+        systemId: Int,
+        pageGameId: Int,
+    ): String?
     private external fun findDocument(
         cursor: Cursor,
         name: String,
@@ -86,6 +97,12 @@ class StorageSmokeActivity : Activity() {
 
     private data class ReviewedSource(val uri: Uri, val fingerprint: String)
     private data class SavedCopy(val tree: Uri, val document: Uri, val fingerprint: String)
+    private data class StagedCopy(
+        val name: String,
+        val mimeType: String,
+        val fingerprint: String,
+        val preparation: JSONObject? = null,
+    )
     private data class DocumentReference(val tree: Uri, val id: String) {
         fun uri(): Uri = DocumentsContract.buildDocumentUriUsingTree(tree, id)
     }
@@ -101,6 +118,7 @@ class StorageSmokeActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         raSystemId = intent.getIntExtra("ra-system-id", NES_FAMICOM_SYSTEM)
+        raPageGameId = intent.getIntExtra("ra-page-game-id", 0)
         val pendingUri = savedInstanceState?.getString("pendingCopyUri")
         val pendingFingerprint = savedInstanceState?.getString("pendingCopyFingerprint")
         if (pendingUri != null && pendingFingerprint != null) {
@@ -116,7 +134,7 @@ class StorageSmokeActivity : Activity() {
             setOnClickListener { chooseFolder() }
         }
         saveCopy = Button(this).apply {
-            text = "Save a copy"
+            text = if (raPageGameId > 0) "Prepare cartridge" else "Save a copy"
             isAllCaps = false
             isEnabled = false
             setOnClickListener { chooseCopy() }
@@ -274,61 +292,91 @@ class StorageSmokeActivity : Activity() {
         copying = true
         updateControls()
         storage.execute {
-            val copied = runCatching { copyVerified(selected, tree) }.getOrDefault(false)
+            val copied = runCatching { copyVerified(selected, tree) }.getOrNull()
             runOnUiThread {
                 if (!isDestroyed) {
                     copying = false
                     source = selected
                     updateControls()
-                    status.text = if (copied) "Verified copy: ${selected.fingerprint}"
+                    status.text = if (copied != null) "Verified copy: $copied"
                         else "Copy could not be verified. Check the destination."
                 }
             }
         }
     }
 
-    private fun copyVerified(source: ReviewedSource, tree: Uri): Boolean {
-        val reviewedSize = source.fingerprint.substringBefore(' ').toLongOrNull() ?: return false
-        if (checkCallingOrSelfUriPermission(tree, WRITE) != PackageManager.PERMISSION_GRANTED) return false
+    private fun copyVerified(source: ReviewedSource, tree: Uri): String? {
+        if (checkCallingOrSelfUriPermission(tree, WRITE) != PackageManager.PERMISSION_GRANTED) return null
         val folder = DocumentsContract.buildDocumentUriUsingTree(tree, OUTPUT_TREE)
         val allowsCreation = resolver.query(folder, ENTRY_COLUMNS, null, null, null)?.use { entry ->
             entry.moveToFirst() && canCreateFiles(
                 entry, Document.MIME_TYPE_DIR, UNAVAILABLE_DOCUMENT_FLAGS, Document.FLAG_DIR_SUPPORTS_CREATE,
             )
         } ?: false
-        if (!allowsCreation) return false
+        if (!allowsCreation) return null
         val staged = File.createTempFile("verified-copy-", ".tmp", app.cacheDir)
         try {
-            val stagedFingerprint = resolver.openFileDescriptor(source.uri, "r")?.use { input ->
-                val result = ParcelFileDescriptor.open(staged, ParcelFileDescriptor.MODE_READ_WRITE).use { output ->
-                    copyBytes(input.fd, output.fd, reviewedSize)
-                } ?: return@use null
-                input.checkError()
-                result
-            }
-            if (stagedFingerprint != source.fingerprint) return false
-            val destination = DocumentsContract.createDocument(resolver, folder, "text/plain", COPY_NAME)
-                ?: return false
-            val copied = resolver.openFileDescriptor(destination, "rw")?.use { output ->
-                val result = ParcelFileDescriptor.open(staged, ParcelFileDescriptor.MODE_READ_ONLY).use { input ->
-                    copyBytes(input.fd, output.fd, reviewedSize)
-                } ?: return@use null
-                output.checkError()
-                result
-            }
-            if (copied != source.fingerprint || fingerprintDocument(destination) != source.fingerprint) return false
-            // Retain only read access after independently reopening the saved output.
-            val alreadyRetained = hasReadGrant(tree)
-            resolver.takePersistableUriPermission(tree, READ)
+            val publication = stageCopy(source, staged) ?: return null
+            val size = publication.fingerprint.substringBefore(' ').toLong()
+            val destination = DocumentsContract.createDocument(resolver, folder, publication.mimeType, publication.name)
+                ?: return null
             var recorded = false
             try {
-                recorded = writeCopy(SavedCopy(tree, destination, source.fingerprint))
-                return recorded
+                val copied = resolver.openFileDescriptor(destination, "rw")?.use { output ->
+                    val result = ParcelFileDescriptor.open(staged, ParcelFileDescriptor.MODE_READ_ONLY).use { input ->
+                        copyBytes(input.fd, output.fd, size)
+                    } ?: return@use null
+                    output.checkError()
+                    result
+                } ?: return null
+                if (copied != publication.fingerprint || fingerprintDocument(destination) != publication.fingerprint) {
+                    return null
+                }
+                // Retain read access after independently reopening the result.
+                val alreadyRetained = hasReadGrant(tree)
+                resolver.takePersistableUriPermission(tree, READ)
+                try {
+                    recorded = writeCopy(SavedCopy(tree, destination, copied), publication.preparation)
+                    if (!recorded) return null
+                } finally {
+                    if (!recorded && !alreadyRetained) resolver.releasePersistableUriPermission(tree, READ)
+                }
+                return copied
             } finally {
-                if (!recorded && !alreadyRetained) resolver.releasePersistableUriPermission(tree, READ)
+                if (!recorded) runCatching { DocumentsContract.deleteDocument(resolver, destination) }
             }
         } finally {
             staged.delete()
+        }
+    }
+
+    private fun stageCopy(source: ReviewedSource, staged: File): StagedCopy? {
+        val size = source.fingerprint.substringBefore(' ').toLongOrNull() ?: return null
+        return resolver.openFileDescriptor(source.uri, "r")?.use { input ->
+            ParcelFileDescriptor.open(staged, ParcelFileDescriptor.MODE_READ_WRITE).use stage@{ output ->
+                if (raPageGameId <= 0) {
+                    val copied = copyBytes(input.fd, output.fd, size) ?: return@stage null
+                    input.checkError()
+                    if (copied != source.fingerprint) return@stage null
+                    return@stage StagedCopy(COPY_NAME, "text/plain", copied)
+                }
+                val tree = state.getString("tree", null)?.let(Uri::parse) ?: return@stage null
+                if (!hasReadGrant(tree)) return@stage null
+                val documentId = DocumentsContract.getDocumentId(source.uri)
+                if (DocumentsContract.buildDocumentUriUsingTree(tree, documentId) != source.uri) return@stage null
+                val rootId = rememberTree(tree) ?: return@stage null
+                val json = prepareDocument(
+                    databasePath, File(app.filesDir, "ra-capture.json").path, rootId,
+                    documentId.toCharArray(), input, output.fd, raSystemId, raPageGameId,
+                ) ?: return@stage null
+                val result = JSONObject(json)
+                if (result.getString("state") != "prepared") return@stage null
+                val copy = result.getJSONObject("copy")
+                if (copy.getString("sourceSha256") != source.fingerprint.substringAfter(' ')) return@stage null
+                val name = "rabbitden-prepared.${copy.getString("extension")}"
+                val expected = "${copy.getLong("outputBytes")} ${copy.getString("outputSha256")}"
+                StagedCopy(name, "application/octet-stream", expected, copy)
+            }
         }
     }
 
@@ -342,11 +390,13 @@ class StorageSmokeActivity : Activity() {
             data.getString("fingerprint"))
     }
 
-    private fun writeCopy(copy: SavedCopy): Boolean {
+    private fun writeCopy(copy: SavedCopy, preparation: JSONObject?): Boolean {
         val data = JSONObject().put("tree", copy.tree.toString())
             .put("document", copy.document.toString()).put("fingerprint", copy.fingerprint)
-        writeReceipt(copyReceipt, data.toString())
-        return readCopy() == copy
+            .put("preparation", preparation)
+            .toString()
+        writeReceipt(copyReceipt, data)
+        return copyReceipt.readFully().decodeToString() == data
     }
 
     private fun writeReceipt(file: AtomicFile, data: String) {
