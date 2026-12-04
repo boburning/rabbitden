@@ -90,6 +90,16 @@ export async function clickNative(session: Session, label: string, title = picke
   input('mousemove', ...point, 'click', '1');
 }
 
+export function runRaden(
+  executable: string,
+  args: string[],
+  env: NodeJS.ProcessEnv,
+  timeout = 45_000,
+): string {
+  // execFileSync waits for the child to exit after sending the configured signal.
+  return execFileSync(executable, args, { env, encoding: 'utf8', timeout, killSignal: 'SIGKILL' });
+}
+
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -373,9 +383,7 @@ export async function createNativeFixture(t: TestContext) {
   }
 
   function runCli(...args: string[]): unknown {
-    return JSON.parse(
-      execFileSync(cli, ['--channel', channel, ...args, '--json'], { env, encoding: 'utf8' }),
-    );
+    return JSON.parse(runRaden(cli, ['--channel', channel, ...args, '--json'], env));
   }
 
   function readCli(command: 'doctor'): { dataDirectory: string };

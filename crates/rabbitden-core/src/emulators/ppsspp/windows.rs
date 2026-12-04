@@ -33,11 +33,12 @@ const LOG: &str = "ppsspp.log";
 pub async fn play_ppsspp_homebrew(
     library: &Library,
     copy_id: &str,
+    expected_sha256: Option<&str>,
     bundle: &Path,
     channel: Channel,
     cancelled: impl Future<Output = ()>,
 ) -> Result<PpssppSessionResult> {
-    let (content, bytes) = library.read_psp_homebrew(copy_id).await?;
+    let (content, bytes) = library.read_psp_homebrew(copy_id, expected_sha256).await?;
     let bundle = bundle.to_owned();
     let (workspace, build, content) = tokio::task::spawn_blocking(move || {
         let (archive, build) = verified_portable(&bundle)?;

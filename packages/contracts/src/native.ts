@@ -28,6 +28,7 @@ export const commands = {
 	identifyRaCopy: (copyId: string, systemId: number, options?: InvokeOptions) => typedError<RaIdentification_Serialize, CommandError_Serialize>(__TAURI_INVOKE("identify_ra_copy", { copyId, systemId }, options)),
 	reviewNesPatch: (copyId: string, sourceSha256: string, pageGameId: number, patch: string, options?: InvokeOptions) => typedError<RaNesPatchResult_Serialize, CommandError_Serialize>(__TAURI_INVOKE("review_nes_patch", { copyId, sourceSha256, pageGameId, patch }, options)),
 	saveReviewedNesPatch: (review: RaNesPatchReview, patch: string, destination: string, options?: InvokeOptions) => typedError<RaNesPatchResult_Serialize, CommandError_Serialize>(__TAURI_INVOKE("save_reviewed_nes_patch", { review, patch, destination }, options)),
+	playPspHomebrew: (copyId: string, sourceSha256: string, portableZip: string, options?: InvokeOptions) => typedError<PpssppDesktopReceipt | null, CommandError_Serialize>(__TAURI_INVOKE("play_psp_homebrew", { copyId, sourceSha256, portableZip }, options)),
 	scanLibrary: (rootPath: string, options?: InvokeOptions) => typedError<ScanReport, CommandError_Serialize>(__TAURI_INVOKE("scan_library", { rootPath }, options)),
 	refreshRoot: (rootId: string, options?: InvokeOptions) => typedError<ScanReport, CommandError_Serialize>(__TAURI_INVOKE("refresh_root", { rootId }, options)),
 	getScanActivity: (options?: InvokeOptions) => typedError<ScanActivity_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_scan_activity", undefined, options)),
@@ -126,6 +127,7 @@ export type Capabilities = {
 	raWebApiCredentials: boolean,
 	retroarchSetup: boolean,
 	emulatorLaunch: boolean,
+	ppssppHomebrewPlay: boolean,
 	patching: boolean,
 	creatorStudio: boolean,
 	offlineProxy: boolean,
@@ -325,6 +327,11 @@ export type PortableLibrary_Serialize = {
 export type PortableRoot = {
 	id: string,
 	copyCount: number,
+};
+
+export type PpssppDesktopReceipt = {
+	completed: boolean,
+	cleanupPending: boolean,
 };
 
 export type RaAccountGameProgress = RaAccountGameProgress_Serialize | RaAccountGameProgress_Deserialize;

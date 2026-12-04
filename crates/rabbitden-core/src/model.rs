@@ -368,6 +368,7 @@ pub struct Capabilities {
     pub ra_web_api_credentials: bool,
     pub retroarch_setup: bool,
     pub emulator_launch: bool,
+    pub ppsspp_homebrew_play: bool,
     pub patching: bool,
     pub creator_studio: bool,
     pub offline_proxy: bool,

@@ -228,6 +228,22 @@ export const nesPatchPreparation = {
   },
 };
 
+export const ppssppPlay = {
+  play: async (copyId: string, sourceSha256: string) => {
+    const zip = await open({
+      title: 'Choose a PPSSPP portable ZIP',
+      directory: false,
+      multiple: false,
+      filters: [{ name: 'PPSSPP portable ZIP', extensions: ['zip'] }],
+    });
+    if (typeof zip !== 'string') return { state: 'cancelled' } as const;
+    const receipt = unwrapCommand(await commands.playPspHomebrew(copyId, sourceSha256, zip));
+    return receipt
+      ? ({ state: 'returned', receipt } as const)
+      : ({ state: 'unavailable' } as const);
+  },
+};
+
 export const retroAchievements = {
   read: async (copyId: string, systemId: number) =>
     unwrapCommand(await commands.getRaGameOwnership(copyId, systemId)),

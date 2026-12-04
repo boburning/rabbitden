@@ -34,9 +34,11 @@ const CORE_NAME: &str = "fceumm_libretro.so";
 #[cfg(windows)]
 const CORE_NAME: &str = "fceumm_libretro.dll";
 
-const CARTRIDGE: &str = "cartridge.nes";
+const NES_CARTRIDGE: &str = "cartridge.nes";
+const GAME_BOY_CARTRIDGE: &str = "cartridge.gb";
 const CONFIG: &str = "retroarch.cfg";
 const NES_FAMICOM_SYSTEM_ID: u32 = 7;
+const GAME_BOY_SYSTEM_ID: u32 = 4;
 const MAX_LOG_BYTES: usize = 128 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(15);
 const HEADLESS_SETTINGS: &str = r#"
@@ -84,6 +86,30 @@ savestates_in_content_dir = "false"
 block_sram_overwrite = "false"
 "#;
 
+#[derive(Clone, Copy)]
+pub enum RetroArchProbeSystem {
+    NesFamicom,
+    GameBoy,
+}
+
+impl RetroArchProbeSystem {
+    fn as_cartridge(self) -> (u32, &'static str, &'static str) {
+        match self {
+            Self::NesFamicom => (NES_FAMICOM_SYSTEM_ID, NES_CARTRIDGE, CORE_NAME),
+            Self::GameBoy => (
+                GAME_BOY_SYSTEM_ID,
+                GAME_BOY_CARTRIDGE,
+                "gambatte_libretro.so",
+            ),
+        }
+    }
+}
+
+pub struct RetroArchProbe<'a> {
+    pub system: RetroArchProbeSystem,
+    pub patch: Option<RetroArchProbePatch<'a>>,
+}
+
 impl RetroArchSession {
     fn settings(self) -> &'static str {
         match self {
@@ -105,12 +131,12 @@ pub async fn run_retroarch_session(
     run_retroarch_session_tracked(library, channel, selection, session, cancelled, None, None).await
 }
 
-/// Probe an isolated NES session after preparing a patched cartridge.
-pub async fn run_retroarch_patch_probe(
+/// Probe an isolated session after preparing the selected cartridge.
+pub async fn run_retroarch_probe(
     library: &Library,
     channel: Channel,
     selection: RetroArchSelection<'_>,
-    patch: RetroArchProbePatch<'_>,
+    probe: RetroArchProbe<'_>,
     cancelled: impl Future<Output = ()>,
 ) -> Result<RetroArchSessionResult> {
     run_retroarch_session_tracked(
@@ -120,7 +146,7 @@ pub async fn run_retroarch_patch_probe(
         RetroArchSession::HeadlessProbe,
         cancelled,
         None,
-        Some(patch),
+        Some(probe),
     )
     .await
 }
@@ -132,7 +158,7 @@ pub(super) async fn run_retroarch_session_tracked(
     session: RetroArchSession,
     cancelled: impl Future<Output = ()>,
     active: Option<&ActiveRetroArchPlay>,
-    patch: Option<RetroArchProbePatch<'_>>,
+    probe: Option<RetroArchProbe<'_>>,
 ) -> Result<RetroArchSessionResult> {
     #[cfg(not(all(windows, target_arch = "x86_64")))]
     let _ = active;
@@ -169,7 +195,17 @@ pub(super) async fn run_retroarch_session_tracked(
             "Select a snapshot only when keeping a RetroArch save or checkpoint",
         ));
     }
-    check_core_name(core)?;
+    let RetroArchProbe { system, patch } = probe.unwrap_or(RetroArchProbe {
+        system: RetroArchProbeSystem::NesFamicom,
+        patch: None,
+    });
+    if matches!(system, RetroArchProbeSystem::GameBoy) && !cfg!(target_os = "linux") {
+        return Err(Error::InvalidEmulatorInstallation(
+            "The Game Boy probe requires Linux and Gambatte",
+        ));
+    }
+    let (system_id, cartridge_name, expected_core) = system.as_cartridge();
+    check_core_name(core, expected_core)?;
     let executable = canonical_file(executable)?;
     let core = canonical_file(core)?;
     tokio::pin!(cancelled);
@@ -186,22 +222,16 @@ pub(super) async fn run_retroarch_session_tracked(
         None
     };
     // The core owns the publication task. Let it settle before removing the workspace.
-    let cartridge = directory.join(CARTRIDGE);
+    let cartridge = directory.join(cartridge_name);
     let preparation = match patch {
         None => {
             library
-                .prepare_ra_copy(copy_id, NES_FAMICOM_SYSTEM_ID, page_game_id, &cartridge)
+                .prepare_ra_copy(copy_id, system_id, page_game_id, &cartridge)
                 .await
         }
         Some(RetroArchProbePatch::Local(patch)) => {
             library
-                .prepare_ra_copy_with_bps(
-                    copy_id,
-                    NES_FAMICOM_SYSTEM_ID,
-                    page_game_id,
-                    &cartridge,
-                    patch,
-                )
+                .prepare_ra_copy_with_bps(copy_id, system_id, page_game_id, &cartridge, patch)
                 .await
         }
         Some(RetroArchProbePatch::LocalIps {
@@ -211,7 +241,7 @@ pub(super) async fn run_retroarch_session_tracked(
             library
                 .prepare_ra_copy_with_ips(
                     copy_id,
-                    NES_FAMICOM_SYSTEM_ID,
+                    system_id,
                     page_game_id,
                     &cartridge,
                     path,
@@ -224,7 +254,7 @@ pub(super) async fn run_retroarch_session_tracked(
             library
                 .prepare_ra_copy_with_catalog_patch(
                     copy_id,
-                    NES_FAMICOM_SYSTEM_ID,
+                    system_id,
                     page_game_id,
                     &cartridge,
                     target_ra_hash,
@@ -280,8 +310,9 @@ pub(super) async fn run_retroarch_session_tracked(
     .map_err(|error| file_error(&config, error))?;
 
     #[cfg(target_os = "linux")]
-    let (mut child, stderr) = start_linux_session(&directory, &executable, &core, session)
-        .map_err(|error| file_error(Path::new(&executable), error))?;
+    let (mut child, stderr) =
+        start_linux_session(&directory, &executable, &core, session, cartridge_name)
+            .map_err(|error| file_error(Path::new(&executable), error))?;
     #[cfg(all(windows, target_arch = "x86_64"))]
     let mut save_context = None;
     #[cfg(windows)]
@@ -403,7 +434,7 @@ pub(super) async fn run_retroarch_session_tracked(
         }
     };
     drop(child);
-    let observation = observe(&log, log_complete, session);
+    let observation = observe(&log, log_complete, session, cartridge_name);
     let mut receipt = RetroArchSessionReceipt {
         session,
         copy_id: copy.copy_id,
@@ -482,7 +513,12 @@ pub(super) async fn run_retroarch_session_tracked(
     })
 }
 
-fn emulator_arguments(session: RetroArchSession, core: &str, use_snapshot: bool) -> Vec<&str> {
+fn emulator_arguments<'a>(
+    session: RetroArchSession,
+    core: &'a str,
+    cartridge_name: &'static str,
+    use_snapshot: bool,
+) -> Vec<&'a str> {
     let sram = match (session, use_snapshot) {
         (RetroArchSession::RecordLocalSave, true) => "load-save",
         (RetroArchSession::RecordLocalSave, false) => "noload-save",
@@ -503,7 +539,7 @@ fn emulator_arguments(session: RetroArchSession, core: &str, use_snapshot: bool)
     arguments.push("--verbose");
     #[cfg(target_os = "linux")]
     arguments.push("--");
-    arguments.push(CARTRIDGE);
+    arguments.push(cartridge_name);
     arguments
 }
 
@@ -513,11 +549,12 @@ fn start_linux_session(
     executable: &str,
     core: &str,
     session: RetroArchSession,
+    cartridge_name: &'static str,
 ) -> io::Result<(Child, impl AsyncRead + Unpin)> {
     let mut command = Command::new(executable);
     command
         .current_dir(directory)
-        .args(emulator_arguments(session, core, false))
+        .args(emulator_arguments(session, core, cartridge_name, false))
         .env_clear()
         .env("LC_ALL", "C")
         .stdin(Stdio::null())
@@ -543,7 +580,13 @@ fn start_linux_session(
     Ok((child, stderr))
 }
 
-fn observe(log: &[u8], log_complete: bool, session: RetroArchSession) -> RuntimeObservation {
+fn observe(
+    log: &[u8],
+    log_complete: bool,
+    session: RetroArchSession,
+    cartridge_name: &str,
+) -> RuntimeObservation {
+    let expected_content = format!("\"{cartridge_name}\".");
     let log_truncated = !log_complete || log.len() > MAX_LOG_BYTES;
     let windows_display_server_reported = match session {
         RetroArchSession::HeadlessProbe => None,
@@ -572,7 +615,7 @@ fn observe(log: &[u8], log_complete: bool, session: RetroArchSession) -> Runtime
             .strip_prefix("[INFO] [Content]: Loading content file: ")
             .or_else(|| line.strip_prefix("[INFO] [Content] Loading content file: "))
         {
-            if path == r#""cartridge.nes"."# {
+            if path == expected_content {
                 observation.content_load_reported = true;
             } else {
                 observation.different_content_load_reported = true;
@@ -614,17 +657,17 @@ fn temporary_session(channel: Channel) -> Result<super::windows_workspace::Sessi
     .map_err(|error| file_error(&path, error))
 }
 
-fn check_core_name(core: &Path) -> Result<()> {
+fn check_core_name(core: &Path, expected: &str) -> Result<()> {
     if core.file_name().is_none_or(|name| {
         if cfg!(windows) {
-            !name.eq_ignore_ascii_case(CORE_NAME)
+            !name.eq_ignore_ascii_case(expected)
         } else {
-            name != CORE_NAME
+            name != expected
         }
     }) {
         return Err(file_error(
             core,
-            io::Error::new(io::ErrorKind::InvalidInput, format!("Choose {CORE_NAME}")),
+            io::Error::new(io::ErrorKind::InvalidInput, format!("Choose {expected}")),
         ));
     }
     Ok(())
@@ -635,7 +678,7 @@ pub(super) async fn check_setup(
     executable: PathBuf,
     core: PathBuf,
 ) -> Result<super::RetroArchSetup> {
-    check_core_name(&core)?;
+    check_core_name(&core, CORE_NAME)?;
     windows::check_setup(executable, core).await
 }
 
@@ -662,7 +705,7 @@ fn file_error(path: &Path, source: io::Error) -> Error {
 
 #[cfg(test)]
 mod tests {
-    use super::{RetroArchSession, observe};
+    use super::{GAME_BOY_CARTRIDGE, NES_CARTRIDGE, RetroArchSession, observe};
 
     #[cfg(target_os = "linux")]
     #[tokio::test]
@@ -699,17 +742,29 @@ mod tests {
             format!("{content}{runtime}").as_bytes(),
             true,
             RetroArchSession::HeadlessProbe,
+            NES_CARTRIDGE,
         );
         assert!(observed.content_load_reported);
         assert!(!observed.different_content_load_reported);
         assert!(observed.core_initialization_reported);
         assert!(observed.content_run_reported);
 
-        let wrong_content = content.replace("cartridge.nes", "another.nes");
+        let wrong_content = content.replace(NES_CARTRIDGE, GAME_BOY_CARTRIDGE);
         let observed = observe(
             format!("{wrong_content}{runtime}").as_bytes(),
             true,
             RetroArchSession::HeadlessProbe,
+            GAME_BOY_CARTRIDGE,
+        );
+        assert!(observed.content_load_reported);
+        assert!(observed.core_initialization_reported);
+        assert!(observed.content_run_reported);
+
+        let observed = observe(
+            format!("{wrong_content}{runtime}").as_bytes(),
+            true,
+            RetroArchSession::HeadlessProbe,
+            NES_CARTRIDGE,
         );
         assert!(!observed.content_load_reported);
         assert!(observed.different_content_load_reported);

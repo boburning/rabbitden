@@ -42,13 +42,13 @@ mod watch;
 #[derive(Args)]
 struct RetroArchArguments {
     copy_id: String,
-    /// Game ID from an imported NES/Famicom Supported Game Hashes listing.
+    /// Game ID from the selected system’s imported Supported Game Hashes listing.
     #[arg(long)]
     page_game_id: NonZeroU32,
     /// Path to the executable in a complete RetroArch installation you trust.
     #[arg(long)]
     executable: PathBuf,
-    /// Path to the installed FCEUmm core.
+    /// Path to the installed core.
     #[arg(long)]
     core: PathBuf,
 }
@@ -383,9 +383,12 @@ enum Command {
         /// Path to the prepared file to check.
         output: PathBuf,
     },
-    /// Check that a listed NES cartridge runs in a local RetroArch and FCEUmm installation.
+    /// Check that a listed cartridge runs in a local RetroArch installation.
     #[cfg(any(target_os = "linux", windows))]
     ProbeRetroarch {
+        /// Use Game Boy and Gambatte on Linux. The default is NES/Famicom and FCEUmm.
+        #[arg(long)]
+        game_boy: bool,
         #[command(flatten)]
         selection: RetroArchArguments,
         #[command(flatten)]
@@ -482,10 +485,10 @@ enum Command {
     /// Review the ordered disc references in a scanned M3U playlist.
     InspectDiscPlaylist {
         copy_id: String,
-        /// Compare each indexed CUE, GDI, or CHD file with its saved fingerprint.
+        /// Compare each indexed CUE, GDI, TOC or CHD file with its saved fingerprint.
         #[arg(long)]
         verify_members: bool,
-        /// Also check CUE and GDI track files and report declared CHD headers.
+        /// Also check CUE, GDI and TOC track files and report declared CHD headers.
         #[arg(long)]
         verify_tracks: bool,
     },
@@ -1521,6 +1524,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         }
         #[cfg(any(target_os = "linux", windows))]
         Command::ProbeRetroarch {
+            game_boy,
             selection,
             patch:
                 CartridgePatchArguments {
@@ -1530,7 +1534,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                     ips_source_sha256,
                 },
         } => {
-            use rabbitden_core::RetroArchProbePatch;
+            use rabbitden_core::{RetroArchProbe, RetroArchProbePatch, RetroArchProbeSystem};
 
             let patch = bps_patch
                 .as_deref()
@@ -1555,7 +1559,14 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                 channel.unwrap_or(Channel::Stable),
                 selection.selection(),
                 rabbitden_core::RetroArchSession::HeadlessProbe,
-                patch,
+                Some(RetroArchProbe {
+                    system: if game_boy {
+                        RetroArchProbeSystem::GameBoy
+                    } else {
+                        RetroArchProbeSystem::NesFamicom
+                    },
+                    patch,
+                }),
                 args.json,
             )
             .await
@@ -1659,11 +1670,12 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                         member.reference,
                         member.verification,
                         "Use a path inside the playlist folder.",
-                        "This review accepts CUE, GDI, and CHD files.",
+                        "This review accepts CUE, GDI, TOC and CHD files.",
                     );
                     match tracks {
                         Some(DiscPlaylistTrackReview::Cue { review }) => print_disc_cue(review),
                         Some(DiscPlaylistTrackReview::Gdi { review }) => print_disc_gdi(review),
+                        Some(DiscPlaylistTrackReview::Toc { review }) => print_disc_toc(review),
                         Some(DiscPlaylistTrackReview::Chd { review }) => print_disc_chd(review),
                         Some(DiscPlaylistTrackReview::DescriptorChanged) => {
                             println!(

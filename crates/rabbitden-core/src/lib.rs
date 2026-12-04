@@ -29,7 +29,9 @@ pub use backup::inspect_workspace_backup;
 pub use channel::{Channel, ChannelDirectories, LibraryLocation};
 pub use diagnostics::{DiagnosticPreview, DiagnosticSelection};
 #[cfg(any(target_os = "linux", windows))]
-pub use emulators::retroarch::{run_retroarch_patch_probe, run_retroarch_session};
+pub use emulators::retroarch::{
+    RetroArchProbe, RetroArchProbeSystem, run_retroarch_probe, run_retroarch_session,
+};
 pub use emulators::retroarch_recovery::{
     RetroArchRecoveryFile, RetroArchRecoveryFiles, read_retroarch_recovery_files,
 };
@@ -115,6 +117,10 @@ pub fn capabilities() -> Capabilities {
         )),
         retroarch_setup: cfg!(all(windows, target_arch = "x86_64")),
         emulator_launch: cfg!(all(windows, target_arch = "x86_64")),
+        ppsspp_homebrew_play: cfg!(all(
+            any(windows, target_os = "linux"),
+            target_arch = "x86_64"
+        )),
         patching: false,
         creator_studio: false,
         offline_proxy: false,

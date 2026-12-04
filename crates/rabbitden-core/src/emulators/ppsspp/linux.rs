@@ -30,7 +30,7 @@ pub async fn play_ppsspp_homebrew(
             "Temporary PPSSPP play requires Bubblewrap",
         ));
     }
-    let (content, bytes) = library.read_psp_homebrew(copy_id).await?;
+    let (content, bytes) = library.read_psp_homebrew(copy_id, None).await?;
     let appimage = appimage.to_owned();
     let (workspace, build, content) = tokio::task::spawn_blocking(move || {
         let workspace = tempfile::Builder::new()

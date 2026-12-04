@@ -1,5 +1,5 @@
 use rabbitden_core::{
-    AndroidInventoryFile, Availability, Compatibility, ErrorCode, Library, LibraryLocation,
+    AndroidInventoryFile, Availability, Compatibility, Error, ErrorCode, Library, LibraryLocation,
     LibraryPageRequest, PlayMode, WorkspaceRestoreTarget, backup_restore_destination,
     fingerprint::fingerprint_reader, inspect_portable_library, inspect_workspace_backup,
     preview_workspace_replacement, preview_workspace_replacement_undo, preview_workspace_restore,
@@ -158,16 +158,21 @@ async fn occupied_replacement_rejects_noninventory_changes_and_preserves_live_re
         SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&unfinished))
             .await
             .unwrap();
-    sqlx::query("UPDATE scan_jobs SET state = 'running', scan_id = NULL WHERE id = ?")
-        .bind(&new.job_id)
-        .execute(&mut archive)
-        .await
-        .unwrap();
+    let changed =
+        sqlx::query("UPDATE scan_jobs SET state = 'running', scan_id = NULL WHERE id = ?")
+            .bind(&new.job_id)
+            .execute(&mut archive)
+            .await
+            .unwrap();
+    assert_eq!(changed.rows_affected(), 1);
     archive.close().await.unwrap();
     let error = preview_workspace_replacement(&unfinished, &preserved, target)
         .await
         .unwrap_err();
-    assert!(error.to_string().contains("unfinished scans"), "{error}");
+    assert!(
+        matches!(error, Error::WorkspaceRestoreUnavailable(_)),
+        "{error}"
+    );
     let review = preview_workspace_replacement(&source, &preserved, target)
         .await
         .unwrap();
@@ -225,9 +230,7 @@ async fn occupied_replacement_rejects_noninventory_changes_and_preserves_live_re
         .await
         .unwrap_err();
     assert!(
-        error
-            .to_string()
-            .contains("workspace changed after replacement"),
+        matches!(error, Error::WorkspaceRestoreUnavailable(_)),
         "{error}"
     );
     assert_eq!(
@@ -330,12 +333,15 @@ async fn portable_inventory_preserves_only_desktop_anchors_and_rejects_unsafe_pa
     let mut read = SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&analyzed))
         .await
         .unwrap();
+    inspect_portable_library(&analyzed, None, None)
+        .await
+        .unwrap();
     sqlx::query("ANALYZE").execute(&mut read).await.unwrap();
     read.close().await.unwrap();
     let error = inspect_portable_library(&analyzed, None, None)
         .await
         .unwrap_err();
-    assert!(error.to_string().contains("tables differ"), "{error}");
+    assert!(matches!(error, Error::InvalidStoredValue(_)), "{error}");
 
     let mut source = SqliteConnection::connect_with(
         &SqliteConnectOptions::new().filename(library.database_path()),
@@ -354,7 +360,7 @@ async fn portable_inventory_preserves_only_desktop_anchors_and_rejects_unsafe_pa
         .export_portable_library(rejected.join("portable.sqlite3"))
         .await
         .unwrap_err();
-    assert!(error.to_string().contains("copy path"), "{error}");
+    assert!(matches!(error, Error::InvalidStoredValue(_)), "{error}");
     assert_eq!(fs::read_dir(rejected).unwrap().count(), 0);
 }
 
@@ -403,12 +409,15 @@ async fn portable_binding_rolls_back_prior_batches_on_a_copy_id_conflict() {
         .await
         .unwrap();
     export.close().await.unwrap();
+    inspect_portable_library(&artifact, None, None)
+        .await
+        .unwrap();
 
     let error = workspace
         .bind_portable_root(&artifact, &root, &replacement, None)
         .await
         .unwrap_err();
-    assert!(error.to_string().contains("already contains a copy ID"));
+    assert!(matches!(error, Error::InvalidStoredValue(_)), "{error}");
     let after = workspace.snapshot().await.unwrap();
     assert_eq!(
         serde_json::to_value(before).unwrap(),

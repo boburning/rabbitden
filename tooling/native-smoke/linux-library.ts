@@ -53,9 +53,7 @@ export async function storageAndPicker(t: TestContext) {
   await clickNative(activeSession, 'Home');
   await clickNative(activeSession, folderName);
   await clickNative(activeSession, 'Open');
-  const fileChoice = activeSession.$('button.file-choice');
-  await fileChoice.waitForDisplayed();
-  assert.match(await fileChoice.getText(), /fixture\.nes/);
+  await activeSession.$('button*=fixture.nes').waitForDisplayed();
   assert.equal(await activeSession.$('h1').getText(), folderName);
   const snapshot = readCli('library');
   assert.equal(snapshot.roots.length, 1);
@@ -71,9 +69,7 @@ export async function storageAndPicker(t: TestContext) {
   console.log('GTK picker scan matched RADen inventory and preserved source bytes');
 
   activeSession = await restart();
-  const restoredFile = activeSession.$('button.file-choice');
-  await restoredFile.waitForDisplayed();
-  assert.match(await restoredFile.getText(), /fixture\.nes/);
+  await activeSession.$('button*=fixture.nes').waitForDisplayed();
   assert.deepEqual(readCli('library'), snapshot);
   assert.deepEqual(await readFile(source), bytes);
   console.log('Fresh desktop process reopened persisted inventory');
@@ -83,7 +79,7 @@ export async function pagingAndSearch(t: TestContext) {
   const { folder, source, bytes, runCli, readCli, start } = await createNativeFixture(t);
   runCli('scan', folder);
   const activeSession = await start();
-  await activeSession.$('button.file-choice').waitForDisplayed();
+  await activeSession.$('button*=fixture.nes').waitForDisplayed();
   for (let index = 0; index < 52; index += 1) {
     const name = `paging-${String(index).padStart(2, '0')}.bin`;
     await writeFile(join(folder, name), 'synthetic page fixture', { flag: 'wx' });
@@ -112,10 +108,9 @@ export async function pagingAndSearch(t: TestContext) {
   await activeSession.$('button=Previous page').click();
   await activeSession.$('button*=fixture.nes').waitForDisplayed();
   await activeSession.$('input[type="search"]').setValue('PAGING-51.BIN');
-  await activeSession.waitUntil(
-    async () => (await activeSession.$('.results-count').getText()) === '1 file',
-    { timeoutMsg: 'The native search did not return the match from the second page' },
-  );
+  await activeSession.$('[role="status"]=1 file').waitForDisplayed({
+    timeoutMsg: 'The native search did not return the match from the second page',
+  });
   assert.equal(await activeSession.execute(() => document.querySelectorAll('tbody tr').length), 1);
   assert.equal(readCli('library').entries.length, 53);
   assert.deepEqual(await readFile(source), bytes);
