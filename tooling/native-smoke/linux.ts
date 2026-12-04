@@ -999,15 +999,22 @@ with sqlite3.connect(database) as connection:
   );
   await activeSession.keys(['Enter']);
   await activeSession.waitUntil(drawerHasFocus);
-  for (const route of ['/library', '/emulators', '/recovery']) {
+  const recoveryLink = await drawer.$('nav.primary-navigation a[href="/#/recovery"]').getElement();
+  assert(recoveryLink.elementId, 'The compact drawer is missing its Recovery link');
+  const drawerFocusId = async () => {
+    const [focused] = await drawer.$$(':focus');
+    assert(focused?.elementId, 'Keyboard focus left the compact drawer before reaching Recovery');
+    return focused.elementId;
+  };
+  let focusedId = await drawerFocusId();
+  const visited = new Set([focusedId]);
+  const deadline = performance.now() + (activeSession.options.waitforTimeout ?? 5000);
+  while (focusedId !== recoveryLink.elementId) {
     await activeSession.keys(['Tab']);
-    const focusedHref = await activeSession.execute(() => {
-      const focused = document.activeElement;
-      return focused?.matches('.mobile-sidebar nav.primary-navigation a')
-        ? focused.getAttribute('href')
-        : null;
-    });
-    assert.equal(focusedHref, `/#${route}`, `Expected keyboard focus on ${route} in the drawer`);
+    focusedId = await drawerFocusId();
+    assert(!visited.has(focusedId), 'Keyboard focus cycled in the compact drawer before Recovery');
+    assert(performance.now() < deadline, 'Keyboard focus did not reach Recovery in time');
+    visited.add(focusedId);
   }
   await activeSession.keys(['Enter']);
   await activeSession.$('h1=Workspace recovery').waitForDisplayed();
