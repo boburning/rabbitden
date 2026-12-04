@@ -42,17 +42,18 @@ pub(super) fn member(
         }
         let name = entry.name().map_err(zip_error)?;
         selection.check_companion(&name)?;
-        if selection.accepts(&name) {
+        if let Some(extension) = selection.matching_extension(&name) {
             check_regular_member(&entry, &name)?;
             check_limit(
                 entry.size(),
                 selection.max_bytes as u64,
                 ArchiveResource::DecodedBytes,
             )?;
-            selected = Some((index, selection.requires_package(&name)));
+            selected = Some((index, selection.requires_package(&name), extension));
         }
     }
-    let (index, package_required) = selected.ok_or(ArchiveReadError::NoMatchingMember)?;
+    let (index, package_required, extension) =
+        selected.ok_or(ArchiveReadError::NoMatchingMember)?;
     let entry = archive.by_index(index).map_err(zip_error)?;
     let declared = entry.size();
     let written = copy_bounded(entry, selection.max_bytes as u64, output)?;
@@ -62,6 +63,7 @@ pub(super) fn member(
     Ok(DecodedMember {
         length: written,
         package_required,
+        matching_extension: Some(extension),
     })
 }
 

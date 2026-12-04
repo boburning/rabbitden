@@ -37,15 +37,15 @@ pub(super) fn member(
             continue;
         }
         selection.check_companion(&entry.name)?;
-        if !selection.accepts(&entry.name) {
+        let Some(extension) = selection.matching_extension(&entry.name) else {
             continue;
-        }
+        };
         if selected.is_some() {
             return Err(ArchiveReadError::AmbiguousMembers);
         }
-        selected = Some(index);
+        selected = Some((index, extension));
     }
-    let index = selected.ok_or(ArchiveReadError::NoMatchingMember)?;
+    let (index, extension) = selected.ok_or(ArchiveReadError::NoMatchingMember)?;
     let member = &archive.files[index];
     let package_required = selection.requires_package(&member.name);
     let attributes = member.windows_attributes;
@@ -70,6 +70,7 @@ pub(super) fn member(
             Ok(DecodedMember {
                 length: 0,
                 package_required,
+                matching_extension: Some(extension),
             })
         } else {
             Err(ArchiveReadError::Corrupt)
@@ -134,6 +135,7 @@ pub(super) fn member(
     Ok(DecodedMember {
         length: written,
         package_required,
+        matching_extension: Some(extension),
     })
 }
 
