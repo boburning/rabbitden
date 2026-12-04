@@ -143,7 +143,23 @@ fn disc_playlist_reviews_ordered_members_in_the_saved_folder_scope() {
     let snapshot = run(&["save-snapshot", playlist_id, "card.srm"], 0);
     assert_eq!(snapshot["copySha256"], result["sha256"]);
 
+    let verify = ["inspect-disc-playlist", playlist_id, "--verify-members"];
+    let verified = run(&verify, 0);
+    assert_eq!(verified["members"][0]["verification"], "verified");
+    assert_eq!(verified["members"][1]["verification"], "verified");
+    assert!(verified["members"][2].get("verification").is_none());
+    assert!(members[1].get("verification").is_none());
+    fs::write(folder.join("discs/Disc A.chd"), b"Synthetic first disc").unwrap();
     fs::remove_file(folder.join("Disc B.cue")).unwrap();
+    let unverified = run(&verify, 0);
+    assert_eq!(unverified["members"][0]["verification"], "unavailable");
+    assert_eq!(unverified["members"][1]["verification"], "changed");
+    assert_eq!(
+        unverified["members"][1]["reference"],
+        members[1]["reference"]
+    );
+    assert_eq!(unverified["members"][7]["verification"], "verified");
+    assert_eq!(run(&inspect, 0), result);
     run(&["scan", "library"], 0);
     let missing = run(&inspect, 0);
     assert_eq!(

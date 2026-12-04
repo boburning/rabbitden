@@ -198,7 +198,7 @@ pub struct RaIdentification {
     pub identity: Option<RaIdentity>,
 }
 
-#[derive(PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub(super) struct ProbeSource {
     pub(super) root_id: String,
     pub(super) locator: String,

@@ -1,5 +1,8 @@
-use super::ra_identity::probe_source;
-use crate::{Error, Library, Result, scanner::read_verified_copy};
+use super::ra_identity::{ProbeSource, probe_source};
+use crate::{
+    Error, Library, Result,
+    scanner::{read_verified_copy, verify_copy_fingerprint},
+};
 use serde::Serialize;
 use std::{
     collections::HashMap,
@@ -24,6 +27,16 @@ pub struct DiscPlaylistMember {
     pub line_number: usize,
     pub relative_path: Option<String>,
     pub reference: DiscReference,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub verification: Option<DiscMemberVerification>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DiscMemberVerification {
+    Verified,
+    Changed,
+    Unavailable,
 }
 
 #[derive(Debug, Serialize)]
@@ -45,9 +58,31 @@ struct Reference {
     target: Option<String>,
 }
 
+#[derive(PartialEq, Eq)]
+struct IndexedMember {
+    relative_path: String,
+    id: String,
+    sha256: String,
+    availability: String,
+    size_bytes: i64,
+}
+
 impl Library {
     /// Read a scanned M3U and look up its local disc references in the same folder's inventory.
     pub async fn inspect_disc_playlist(&self, copy_id: &str) -> Result<DiscPlaylistReview> {
+        self.review_disc_playlist(copy_id, false).await
+    }
+
+    /// Also verify the current bytes of each indexed playlist reference.
+    pub async fn verify_disc_playlist_members(&self, copy_id: &str) -> Result<DiscPlaylistReview> {
+        self.review_disc_playlist(copy_id, true).await
+    }
+
+    async fn review_disc_playlist(
+        &self,
+        copy_id: &str,
+        verify_members: bool,
+    ) -> Result<DiscPlaylistReview> {
         let mut read = self.pool.acquire().await?;
         let source = probe_source(&mut read, copy_id)
             .await?
@@ -78,28 +113,56 @@ impl Library {
         })
         .await??;
 
-        let mut read = self.pool.begin().await?;
-        if probe_source(&mut read, copy_id).await?.as_ref() != Some(&source) {
-            return Err(changed());
-        }
         let paths = references
             .iter()
             .filter_map(|entry| entry.target.as_deref())
             .filter(|target| disc_format(target))
             .collect::<Vec<_>>();
         let paths_json = serde_json::to_string(&paths)?;
-        let rows = sqlx::query!(
-            "SELECT relative_path, id, sha256, availability FROM library_entries
-             WHERE root_id = ? AND relative_path IN (SELECT value FROM json_each(?))",
-            source.root_id,
-            paths_json
-        )
-        .fetch_all(&mut *read)
-        .await?;
-        read.commit().await?;
-        let indexed = rows
-            .into_iter()
-            .map(|row| (row.relative_path, (row.id, row.sha256, row.availability)))
+        let indexed = self.playlist_index(copy_id, &source, &paths_json).await?;
+        let (indexed, verification) = if verify_members {
+            let playlist = source.clone();
+            let (indexed, verification) = tokio::task::spawn_blocking(move || {
+                let root = Path::new(&playlist.locator);
+                let mut verification = HashMap::new();
+                for member in &indexed {
+                    let size = u64::try_from(member.size_bytes)
+                        .map_err(|_| Error::InvalidStoredValue("Negative disc size".into()))?;
+                    let result = match verify_copy_fingerprint(
+                        root,
+                        Path::new(&member.relative_path),
+                        size,
+                        &member.sha256,
+                    ) {
+                        Ok(true) => DiscMemberVerification::Verified,
+                        Ok(false) => DiscMemberVerification::Changed,
+                        Err(_) => DiscMemberVerification::Unavailable,
+                    };
+                    verification.insert(member.relative_path.clone(), result);
+                }
+                if !verify_copy_fingerprint(
+                    root,
+                    Path::new(&playlist.relative_path),
+                    size,
+                    &playlist.sha256,
+                )? {
+                    return Err(changed());
+                }
+                Ok((indexed, verification))
+            })
+            .await??;
+            if self.playlist_index(copy_id, &source, &paths_json).await? != indexed {
+                return Err(invalid(
+                    "The disc inventory changed. Review the playlist again",
+                ));
+            }
+            (indexed, verification)
+        } else {
+            (indexed, HashMap::new())
+        };
+        let indexed = indexed
+            .iter()
+            .map(|member| (member.relative_path.as_str(), member))
             .collect::<HashMap<_, _>>();
         let members = references
             .into_iter()
@@ -110,21 +173,25 @@ impl Library {
                     Some(target) if !disc_format(target) => DiscReference::UnsupportedFormat,
                     Some(target) => match indexed.get(target) {
                         None => DiscReference::Unindexed,
-                        Some((id, sha256, availability)) if availability == "present" => {
+                        Some(member) if member.availability == "present" => {
                             DiscReference::RecordedPresent {
-                                copy_id: id.clone(),
-                                sha256: sha256.clone(),
+                                copy_id: member.id.clone(),
+                                sha256: member.sha256.clone(),
                             }
                         }
-                        Some((id, sha256, _)) => DiscReference::RecordedMissing {
-                            copy_id: id.clone(),
-                            sha256: sha256.clone(),
+                        Some(member) => DiscReference::RecordedMissing {
+                            copy_id: member.id.clone(),
+                            sha256: member.sha256.clone(),
                         },
                     },
                 };
                 DiscPlaylistMember {
                     disc_number: index + 1,
                     line_number: entry.line,
+                    verification: entry
+                        .target
+                        .as_ref()
+                        .and_then(|target| verification.get(target).copied()),
                     relative_path: entry.target,
                     reference,
                 }
@@ -135,6 +202,30 @@ impl Library {
             sha256: source.sha256,
             members,
         })
+    }
+
+    async fn playlist_index(
+        &self,
+        copy_id: &str,
+        source: &ProbeSource,
+        paths_json: &str,
+    ) -> Result<Vec<IndexedMember>> {
+        let mut read = self.pool.begin().await?;
+        if probe_source(&mut read, copy_id).await?.as_ref() != Some(source) {
+            return Err(changed());
+        }
+        let rows = sqlx::query_as!(
+            IndexedMember,
+            "SELECT relative_path, id, sha256, availability, size_bytes FROM library_entries
+             WHERE root_id = ? AND relative_path IN (SELECT value FROM json_each(?))
+             ORDER BY relative_path",
+            source.root_id,
+            paths_json
+        )
+        .fetch_all(&mut *read)
+        .await?;
+        read.commit().await?;
+        Ok(rows)
     }
 }
 
