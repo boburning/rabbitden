@@ -8,7 +8,7 @@ fn reviews_gdi_tracks_and_playlist_fingerprints_without_writing_inventory() {
     let disc = games.join("Disc");
     fs::create_dir_all(disc.join("Tracks")).unwrap();
     let data = disc.join("Tracks/Data Track.bin");
-    let audio = disc.join("audio.raw");
+    let audio = disc.join("Sound Track.raw");
     let manifest = disc.join("Game.GDI");
     fs::write(&data, vec![0x41; 2048]).unwrap();
     fs::write(&audio, vec![0; 2352]).unwrap();
@@ -16,11 +16,11 @@ fn reviews_gdi_tracks_and_playlist_fingerprints_without_writing_inventory() {
     let descriptor = concat!(
         "\u{feff}5\r\n",
         "1 0 4 2048 \"Tracks\\Data Track.bin\" 0\r\n",
-        "2 450 0 2352 audio.raw 0\r\n",
+        "2 450 0 2352 'Sound Track.raw' 0\r\n",
         "\r\n",
         "3 45000 4 2352 ..\\outside.bin 0\r\n",
         "4 45100 4 2352 missing.bin 0\r\n",
-        "5 45200 4 512 audio.raw 42\r\n",
+        "5 45200 4 512 'Sound Track.raw' 42\r\n",
     );
     fs::write(&manifest, descriptor).unwrap();
     fs::write(games.join("Discs.m3u"), "Disc/Game.GDI\nDisc/Game.chd\n").unwrap();
@@ -57,6 +57,10 @@ fn reviews_gdi_tracks_and_playlist_fingerprints_without_writing_inventory() {
     assert_eq!(
         primary["reference"]["copyId"],
         entry("Data Track.bin")["id"]
+    );
+    assert_eq!(
+        review["tracks"][1]["reference"]["copyId"],
+        entry("Sound Track.raw")["id"]
     );
     assert_eq!(review["tracks"][2]["lineNumber"], 5);
     assert_eq!(review["tracks"][2]["reference"]["state"], "unusable_path");

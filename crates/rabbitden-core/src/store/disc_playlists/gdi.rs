@@ -127,15 +127,20 @@ fn parse_track(line: &str, line_number: usize, parent: &Path) -> Option<GdiTrack
     let (start_sector, rest) = take_field(rest)?;
     let (track_type, rest) = take_field(rest)?;
     let (sector_size, rest) = take_field(rest)?;
-    let (name, offset) = if let Some(quoted) = rest.strip_prefix('"') {
-        let (name, offset) = quoted.split_once('"')?;
+    let quote = rest
+        .chars()
+        .next()
+        .filter(|character| matches!(character, '"' | '\''));
+    let (name, offset) = if let Some(quote) = quote {
+        let (name, offset) = rest.strip_prefix(quote)?.split_once(quote)?;
         offset
             .starts_with(char::is_whitespace)
             .then_some((name, offset.trim()))?
     } else {
-        take_field(rest)?
+        let (name, offset) = take_field(rest)?;
+        (!name.contains(['"', '\''])).then_some((name, offset))?
     };
-    if name.is_empty() || name.contains('"') {
+    if name.is_empty() {
         return None;
     }
     Some(GdiTrack {
