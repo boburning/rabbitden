@@ -816,9 +816,7 @@ export const ReviewThenSaveANesPatch: Story = {
       readCapabilities: async () => ({
         ...(await progressClient.readCapabilities()),
         patching: true,
-        emulatorLaunch: true,
       }),
-      retroArchSetup: temporaryPlayClient.retroArchSetup,
       nesPatchPreparation: {
         choosePatch: async () => patchPath,
         review: reviewPatch,
@@ -867,9 +865,30 @@ export const ReviewThenSaveANesPatch: Story = {
     await expect(save).toHaveAttribute('aria-disabled', 'true');
     await expect(save).toHaveFocus();
     await userEvent.click(review);
+    let finishPublication: (() => void) | undefined;
+    savePreparedCopy.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishPublication = () =>
+            resolve({ state: 'saved', output: preparedCopyPath, directorySyncError: null });
+        }),
+    );
     await userEvent.click(await canvas.findByRole('button', { name: 'Save prepared copy' }));
+    try {
+      await expect(
+        await canvas.findByRole('progressbar', { name: 'Saving cartridge copy' }),
+      ).toBeVisible();
+      await userEvent.click(canvas.getByRole('button', { name: 'Close file details' }));
+      await expect(
+        canvas.queryByRole('complementary', { name: 'Selected file details' }),
+      ).not.toBeInTheDocument();
+    } finally {
+      finishPublication?.();
+    }
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'View details for Orbit Runner.nes' }),
+    );
     await expect(await canvas.findByText(preparedCopyPath)).toBeVisible();
     await expect(savePreparedCopy).toHaveBeenLastCalledWith(patchReview, patchPath);
-    await expect(canvas.getAllByRole('button', { name: 'Play temporarily' })).toHaveLength(1);
   },
 };

@@ -1,4 +1,10 @@
-import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+  skipToken,
+  useIsMutating,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -11,6 +17,7 @@ import type { NesPatchPreparationClient } from '../lib/library-queries';
 
 type RaNesPatchResult = Awaited<ReturnType<NesPatchPreparationClient['review']>>;
 type RaNesPatchReview = Parameters<NesPatchPreparationClient['save']>[0];
+type SaveOutcome = { result: RaNesPatchResult | null | undefined; error: Error | null };
 
 function preparationMessage(result: RaNesPatchResult) {
   switch (result.state) {
@@ -57,11 +64,17 @@ export function NesPatchPreparation({
   const id = useId();
   const queryClient = useQueryClient();
   const mutationKey = ['prepare-nes-patch', clientId, copyId, sourceSha256] as const;
-  const busy = useIsMutating({ mutationKey, exact: true }) > 0;
+  const saveKey = [...mutationKey, 'save'] as const;
+  const outcomeKey = [...mutationKey, 'outcome'] as const;
+  const busy = useIsMutating({ mutationKey }) > 0;
+  const saving = useIsMutating({ mutationKey: saveKey, exact: true }) > 0;
+  const outcome = useQuery<SaveOutcome | null>({ queryKey: outcomeKey, queryFn: skipToken });
+  const [open, setOpen] = useState(saving || !!outcome.data);
   const [page, setPage] = useState('');
   const [patch, setPatch] = useState<string | null>(null);
   const reviewHeading = useRef<HTMLHeadingElement>(null);
-  const summary = useRef<HTMLElement>(null);
+  const disclosure = useRef<HTMLDetailsElement>(null);
+  const clearOutcome = () => queryClient.setQueryData(outcomeKey, null);
   const check = useMutation({
     mutationKey,
     mutationFn: ({ pageId, patchPath }: { pageId: number; patchPath: string }) =>
@@ -70,10 +83,14 @@ export function NesPatchPreparation({
     retry: false,
   });
   const save = useMutation({
-    mutationKey,
+    mutationKey: saveKey,
     mutationFn: (selection: { review: RaNesPatchReview; patch: string }) =>
       service.save(selection.review, selection.patch),
     networkMode: 'always',
+    // The publication can finish after the selected file's details close.
+    onSettled: (result, error) => {
+      if (result || error) queryClient.setQueryData<SaveOutcome>(outcomeKey, { result, error });
+    },
     retry: false,
   });
   const choose = useMutation({
@@ -84,35 +101,43 @@ export function NesPatchPreparation({
       if (!result) return;
       setPatch(result);
       check.reset();
-      save.reset();
+      clearOutcome();
     },
     retry: false,
   });
   const review = check.data?.state === 'ready' ? check.data.review : null;
-  const saved = save.data?.state === 'saved' ? save.data : null;
+  const saveResult = saving ? undefined : outcome.data?.result;
+  const saved = saveResult?.state === 'saved' ? saveResult : null;
   const requiresReview =
-    save.data?.state === 'review_changed' ||
-    save.data?.state === 'copy_rejected' ||
-    save.data?.state === 'patch_rejected';
-  const result = save.data ?? check.data;
-  const error = choose.error ?? save.error ?? check.error;
+    saveResult?.state === 'review_changed' ||
+    saveResult?.state === 'copy_rejected' ||
+    saveResult?.state === 'patch_rejected';
+  const result = saveResult ?? check.data;
+  const error = choose.error ?? (saving ? null : outcome.data?.error) ?? check.error;
   const message = error ? errorMessage(error) : result ? preparationMessage(result) : null;
 
   useEffect(() => {
-    if (review && summary.current?.parentElement?.hasAttribute('open')) {
-      reviewHeading.current?.focus();
+    const heading = reviewHeading.current;
+    if (review && heading && disclosure.current?.open) {
+      heading.focus({ preventScroll: true });
+      heading.scrollIntoView({ block: 'center' });
     }
   }, [review]);
 
   return (
-    <details className="nes-patch">
-      <summary ref={summary}>Prepare a patched NES copy</summary>
+    <details
+      ref={disclosure}
+      className="nes-patch"
+      open={open}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <summary>Prepare a patched NES copy</summary>
       <form
         className="nes-patch-form"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!patch || queryClient.isMutating({ mutationKey, exact: true })) return;
-          save.reset();
+          if (!patch || queryClient.isMutating({ mutationKey })) return;
+          clearOutcome();
           choose.reset();
           check.mutate({ pageId: Number(page), patchPath: patch });
         }}
@@ -134,7 +159,8 @@ export function NesPatchPreparation({
           onChange={(event) => {
             setPage(event.currentTarget.value);
             check.reset();
-            save.reset();
+            choose.reset();
+            clearOutcome();
           }}
         />
         <div className="ra-check-actions">
@@ -145,7 +171,7 @@ export function NesPatchPreparation({
             disabled={busy}
             focusableWhenDisabled
             onClick={() => {
-              if (!queryClient.isMutating({ mutationKey, exact: true })) choose.mutate();
+              if (!queryClient.isMutating({ mutationKey })) choose.mutate();
             }}
           >
             Choose BPS patch
@@ -160,7 +186,7 @@ export function NesPatchPreparation({
             label={
               choose.isPending
                 ? 'Choosing a patch'
-                : save.isPending
+                : saving
                   ? 'Saving cartridge copy'
                   : 'Checking patch'
             }
@@ -193,7 +219,7 @@ export function NesPatchPreparation({
               disabled={busy || requiresReview || !!saved}
               focusableWhenDisabled
               onClick={() => {
-                if (!queryClient.isMutating({ mutationKey, exact: true })) {
+                if (!queryClient.isMutating({ mutationKey })) {
                   save.mutate({ review, patch });
                 }
               }}
