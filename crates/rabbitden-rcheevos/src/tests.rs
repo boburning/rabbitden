@@ -611,6 +611,23 @@ fn atari_jaguar_hashes_the_native_cartridge_with_its_header() {
 }
 
 #[test]
+fn atari_jaguar_accepts_low_cart_entries_and_rejects_copier_prefixes() {
+    let mut cart = vec![0; 1024 * 1024];
+    let vectors = [4, 4, 4, 4, 0, 0x80, 1, 0];
+    cart[0x100..0x102].copy_from_slice(&[0x60, 0xfe]);
+    cart[0x200..0x208].copy_from_slice(&vectors);
+    cart[0x400..0x408].copy_from_slice(&vectors);
+    assert!(hash_atari_jaguar(&cart).is_ok());
+
+    let mut prefixed = vec![0; 512];
+    prefixed.extend_from_slice(&cart);
+    assert_eq!(
+        hash_atari_jaguar(&prefixed),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
+}
+
+#[test]
 fn elektor_tvc_hashes_its_header_and_bounds_the_load_range() {
     let image = [2, 9, 0, 9, 1, 0x1f, 9, 3];
     assert_eq!(
