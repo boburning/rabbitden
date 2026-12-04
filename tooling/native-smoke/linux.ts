@@ -27,6 +27,7 @@ import type {
   ScanJob,
   ScanJobState,
 } from '../../packages/contracts/src/index.ts';
+import { hasDirectChildListener } from './linux-listener.ts';
 
 type Session = Awaited<ReturnType<typeof remote>>;
 type SmokeLibrary = {
@@ -216,15 +217,14 @@ function listenerPids(portNumber: number): string[] {
 }
 
 async function ownsDriverListeners(driver: ChildProcess) {
-  if (!driver.pid || driver.exitCode !== null) return false;
-  if (!listenerPids(port).includes(String(driver.pid))) return false;
-  const children = await readFile(`/proc/${driver.pid}/task/${driver.pid}/children`, 'utf8').catch(
-    (error: unknown) => {
-      if (isRecord(error) && error.code === 'ENOENT') return '';
-      throw error;
-    },
+  const pid = driver.pid;
+  if (!pid || driver.exitCode !== null || driver.signalCode !== null) return false;
+  if (!listenerPids(port).includes(String(pid))) return false;
+  return (
+    (await hasDirectChildListener(listenerPids(port + 1), pid)) &&
+    driver.exitCode === null &&
+    driver.signalCode === null
   );
-  return listenerPids(port + 1).some((pid) => children.trim().split(/\s+/).includes(pid));
 }
 
 function startSession() {
@@ -243,7 +243,7 @@ function startSession() {
 
 async function startOwnedSession(driver: ChildProcess) {
   for (let attempt = 0; attempt < 100; attempt++) {
-    if (driver.exitCode !== null) break;
+    if (driver.exitCode !== null || driver.signalCode !== null) break;
     if (await ownsDriverListeners(driver)) {
       const status: unknown = await fetch(`${driverUrl}/status`, {
         signal: AbortSignal.timeout(1000),

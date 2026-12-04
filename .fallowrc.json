@@ -65,7 +65,7 @@
       },
       {
         "name": "native-smoke",
-        "patterns": ["tooling/native-smoke/linux.ts"]
+        "patterns": ["tooling/native-smoke/*.ts"]
       },
       {
         "name": "scenarios",
