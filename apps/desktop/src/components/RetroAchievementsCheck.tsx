@@ -20,6 +20,7 @@ import {
 } from '../lib/library-queries';
 import { NesPatchPreparation } from './NesPatchPreparation';
 import { RetroAchievementsProgress } from './RetroAchievementsProgress';
+import { RetroAchievementsSets } from './RetroAchievementsSets';
 import { RetroArchPlay } from './RetroArchPlay';
 
 function savedStatus(identity: RaIdentity) {
@@ -211,6 +212,14 @@ export function RetroAchievementsCheck(request: RetroAchievementsRequest) {
             <dd className="fingerprint">{result.observation.raHash}</dd>
           </div>
         </dl>
+      )}
+      {game && client.retroAchievementsSets && (
+        <RetroAchievementsSets
+          clientId={request.clientId}
+          service={client.retroAchievementsSets}
+          gameId={game.gameId}
+          canRefresh={capabilities.data?.raWebApiCredentials === true}
+        />
       )}
       {game && (
         <RetroAchievementsProgress
