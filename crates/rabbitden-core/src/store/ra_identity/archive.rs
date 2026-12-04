@@ -196,7 +196,7 @@ pub(super) fn image_with_limits(
     bytes: &[u8],
     limits: ArchiveReadLimits,
 ) -> Result<Cow<'_, [u8]>, ArchiveReadError> {
-    member_with_limits(bytes, cartridge.extensions(), usize::MAX, limits)
+    member_with_selection(bytes, MemberSelection::cartridge(cartridge, limits), limits)
 }
 
 #[cfg(any(test, feature = "ra-web-api"))]
@@ -214,7 +214,19 @@ pub(super) fn member_with_limits<'a>(
     max_bytes: usize,
     limits: ArchiveReadLimits,
 ) -> Result<Cow<'a, [u8]>, ArchiveReadError> {
-    let max_bytes = max_bytes.min(usize::try_from(limits.decoded_bytes).unwrap_or(usize::MAX));
+    let selection = MemberSelection {
+        extensions,
+        max_bytes: max_bytes.min(usize::try_from(limits.decoded_bytes).unwrap_or(usize::MAX)),
+        standalone_arduboy_hex: false,
+    };
+    member_with_selection(bytes, selection, limits)
+}
+
+fn member_with_selection<'a>(
+    bytes: &'a [u8],
+    selection: MemberSelection<'_>,
+    limits: ArchiveReadLimits,
+) -> Result<Cow<'a, [u8]>, ArchiveReadError> {
     if !archive_signature(bytes) {
         check_limit(
             bytes.len() as u64,
@@ -223,12 +235,12 @@ pub(super) fn member_with_limits<'a>(
         )?;
         check_limit(
             bytes.len() as u64,
-            max_bytes as u64,
+            selection.max_bytes as u64,
             ArchiveResource::DecodedBytes,
         )?;
         return Ok(Cow::Borrowed(bytes));
     }
-    read_image(Cursor::new(bytes), extensions, max_bytes, limits).map(Cow::Owned)
+    read_image(Cursor::new(bytes), selection, limits).map(Cow::Owned)
 }
 
 pub(super) fn read_cartridge_image(
@@ -238,23 +250,17 @@ pub(super) fn read_cartridge_image(
 ) -> Result<Vec<u8>, ArchiveReadError> {
     read_image(
         source,
-        cartridge.extensions(),
-        usize::try_from(limits.decoded_bytes).unwrap_or(usize::MAX),
+        MemberSelection::cartridge(cartridge, limits),
         limits,
     )
 }
 
 fn read_image(
     mut source: impl Read + Seek,
-    extensions: &[&str],
-    max_bytes: usize,
+    selection: MemberSelection<'_>,
     limits: ArchiveReadLimits,
 ) -> Result<Vec<u8>, ArchiveReadError> {
     let input = inspect_input(&mut source, limits)?;
-    let selection = MemberSelection {
-        extensions,
-        max_bytes,
-    };
     let mut output = Cursor::new(Vec::new());
     let written = decode_into(source, input, selection, limits, &mut output)?;
     if input.kind != ImageKind::Raw {
@@ -352,10 +358,7 @@ pub(super) fn seekable_cartridge_image(
     }
 
     let mut output = ScratchFile::new(tempfile::tempfile_in(&directory).map_err(access_error)?, 0);
-    let selection = MemberSelection {
-        extensions: cartridge.extensions(),
-        max_bytes: usize::try_from(limits.decoded_bytes).unwrap_or(usize::MAX),
-    };
+    let selection = MemberSelection::cartridge(cartridge, limits);
     let result = decode_into(&mut source, input, selection, limits, &mut output)
         .and_then(|written| reject_nested_archive(&mut output, written));
     if let Some(error) = source.error.or(output.error) {
@@ -624,9 +627,35 @@ fn skip_gzip_header_bytes(
 struct MemberSelection<'a> {
     extensions: &'a [&'a str],
     max_bytes: usize,
+    standalone_arduboy_hex: bool,
 }
 
 impl MemberSelection<'_> {
+    fn cartridge(cartridge: CartridgeSystem, limits: ArchiveReadLimits) -> Self {
+        Self {
+            extensions: cartridge.extensions(),
+            max_bytes: usize::try_from(limits.decoded_bytes).unwrap_or(usize::MAX),
+            standalone_arduboy_hex: matches!(cartridge, CartridgeSystem::ArduboyHex),
+        }
+    }
+
+    fn check_companion(self, name: &str) -> Result<(), ArchiveReadError> {
+        if self.standalone_arduboy_hex {
+            let file = name.rsplit(['/', '\\']).next().unwrap_or(name);
+            let extension = Path::new(file)
+                .extension()
+                .and_then(|extension| extension.to_str());
+            if file.eq_ignore_ascii_case("info.json")
+                || extension.is_some_and(|ext| {
+                    ext.eq_ignore_ascii_case("bin") || ext.eq_ignore_ascii_case("arduboy")
+                })
+            {
+                return Err(ArchiveReadError::UnsupportedLayout);
+            }
+        }
+        Ok(())
+    }
+
     fn accepts(self, name: &str) -> bool {
         Path::new(name)
             .extension()

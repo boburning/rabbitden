@@ -92,6 +92,34 @@ fn wrappers_preserve_the_known_cartridge_hash() {
 }
 
 #[test]
+fn arduboy_archives_keep_package_contents_out_of_the_hex_route() {
+    let image = b":040000000C9400005C\r\n:00000001FF";
+    let cartridge = CartridgeSystem::ArduboyHex;
+    for marker in [
+        "info.json",
+        "nested/INFO.JSON",
+        "fxdata.BIN",
+        "game.arduboy",
+    ] {
+        let entries = [("game.hex", image.as_slice()), (marker, b"companion")];
+        for wrapped in [
+            zip(&entries),
+            seven_zip(&entries, EncoderMethod::LZMA2, false),
+        ] {
+            assert_eq!(
+                image_with_limits(cartridge, &wrapped, ArchiveReadLimits::default()),
+                Err(ArchiveReadError::UnsupportedLayout)
+            );
+        }
+    }
+    let package = zip(&[("game.hex", image), ("info.json", b"{}")]);
+    assert_eq!(
+        image_with_limits(cartridge, &gzip(&package), ArchiveReadLimits::default()),
+        Err(ArchiveReadError::NestedArchive)
+    );
+}
+
+#[test]
 fn seekable_zip_can_skip_a_large_unselected_member() {
     use std::cell::Cell;
 
@@ -1224,6 +1252,12 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
     sega32x[0x3dc..0x3e0].copy_from_slice(&512_u32.to_be_bytes());
     *sega32x.last_mut().unwrap() = 0x37;
     let cases = [
+        (
+            71,
+            "nested/game.HEX",
+            b":040000000C9400005C\r\n:00000001FF".to_vec(),
+            "3fc711420a7380c5b4fe29627d90df6e",
+        ),
         (
             18,
             "nested/fixture.NDS",
