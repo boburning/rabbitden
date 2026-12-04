@@ -1,6 +1,6 @@
 use super::{
-    ArchiveReadError, ArchiveReadLimits, ArchiveResource, MemberSelection, check_limit, read_at,
-    read_bounded, read_error, safe_member_name,
+    ArchiveReadError, ArchiveReadLimits, ArchiveResource, MemberSelection, check_limit,
+    copy_bounded, read_at, read_error, safe_member_name,
 };
 use ::zip::{
     CompressionMethod, ZipArchive,
@@ -18,14 +18,15 @@ use ::zip::{
         read::ZipIterable,
     },
 };
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{Read, Seek, SeekFrom, Write};
 
 pub(super) fn member(
     mut source: impl Read + Seek,
     length: u64,
     selection: MemberSelection<'_>,
     limits: ArchiveReadLimits,
-) -> Result<Vec<u8>, ArchiveReadError> {
+    output: &mut impl Write,
+) -> Result<u64, ArchiveReadError> {
     let config = Config {
         archive_offset: ArchiveOffset::Known(0),
     };
@@ -155,15 +156,15 @@ pub(super) fn member(
             selected = Some(index);
         }
     }
-    let mut entry = archive
+    let entry = archive
         .by_index(selected.ok_or(ArchiveReadError::NoMatchingMember)?)
         .map_err(zip_error)?;
     let declared = entry.size();
-    let image = read_bounded(&mut entry, selection.max_bytes)?;
-    if image.len() as u64 != declared {
+    let written = copy_bounded(entry, selection.max_bytes as u64, output)?;
+    if written != declared {
         return Err(ArchiveReadError::Corrupt);
     }
-    Ok(image)
+    Ok(written)
 }
 
 /// Bounds the footer allocations performed by zip 9.9 before it exposes any

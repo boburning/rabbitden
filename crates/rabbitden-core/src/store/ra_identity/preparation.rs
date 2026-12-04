@@ -254,7 +254,7 @@ impl Library {
                 }
                 Err(error) => return Err(error),
             };
-        let limits = self.ra_read_limits;
+        let limits = self.ra_read_limits.unwrap_or_default();
         let (source, verified) = tokio::task::spawn_blocking(move || {
             let verified = verified_image(&source, cartridge, limits)?;
             Ok::<_, Error>((source, verified))
@@ -342,7 +342,7 @@ impl Library {
         require_serializable_path(&output)?;
         drop(read);
 
-        let limits = self.ra_read_limits;
+        let limits = self.ra_read_limits.unwrap_or_default();
         let (source, verified) = tokio::task::spawn_blocking(move || {
             let verified = match (verified_image(&source, cartridge, limits)?, patch) {
                 (Ok(verified), Some(patch)) => apply_patch(verified, cartridge, patch, limits)?,

@@ -2,6 +2,9 @@
 
 use std::{ffi::c_int, ops::RangeInclusive, sync::Mutex};
 
+mod nintendo_ds;
+pub use nintendo_ds::{NintendoDsHashError, hash_nintendo_ds};
+
 pub const VERSION: &str = "12.5.0";
 /// Revision of RAbbitDen's representation checks, separate from the hash engine.
 pub const VALIDATOR_REVISION: &str = "2";
@@ -831,6 +834,10 @@ fn hash_cartridge(
     // SAFETY: input is a complete nonempty cartridge buffer. C writes at most 33
     // bytes and neither retains these pointers nor opens a pathname.
     let result = unsafe { generate(image.as_ptr(), image.len(), hash.as_mut_ptr()) };
+    decode_hash(result, hash)
+}
+
+fn decode_hash(result: c_int, hash: [u8; 33]) -> Result<String, CartridgeHashError> {
     if result == 0
         || hash[32] != 0
         || !hash[..32]

@@ -29,19 +29,19 @@ use crate::{
     scanner::{VerifiedCopyInput, capture_verified_copy, read_verified_copy},
 };
 use rabbitden_rcheevos::{
-    CartridgeHashError, VALIDATOR_REVISION, VERSION, hash_arcadia_2001, hash_atari_jaguar,
-    hash_atari2600, hash_atari7800, hash_channel_f, hash_colecovision, hash_elektor_tvc,
-    hash_famicom_disk, hash_game_boy, hash_game_boy_advance, hash_game_boy_color, hash_game_gear,
-    hash_ines, hash_intellivision, hash_interton_vc4000, hash_lynx, hash_master_system,
-    hash_mega_drive, hash_mega_duck, hash_neo_geo_pocket, hash_nintendo64, hash_odyssey2,
-    hash_pc_engine, hash_pokemon_mini, hash_sega32x, hash_sg1000, hash_snes, hash_supervision,
-    hash_uzebox, hash_vectrex, hash_virtual_boy, hash_wasm4, hash_wonderswan,
-    neo_geo_pocket_cartridge_extension, nintendo64_cartridge_extension,
+    CartridgeHashError, NintendoDsHashError, VALIDATOR_REVISION, VERSION, hash_arcadia_2001,
+    hash_atari_jaguar, hash_atari2600, hash_atari7800, hash_channel_f, hash_colecovision,
+    hash_elektor_tvc, hash_famicom_disk, hash_game_boy, hash_game_boy_advance, hash_game_boy_color,
+    hash_game_gear, hash_ines, hash_intellivision, hash_interton_vc4000, hash_lynx,
+    hash_master_system, hash_mega_drive, hash_mega_duck, hash_neo_geo_pocket, hash_nintendo_ds,
+    hash_nintendo64, hash_odyssey2, hash_pc_engine, hash_pokemon_mini, hash_sega32x, hash_sg1000,
+    hash_snes, hash_supervision, hash_uzebox, hash_vectrex, hash_virtual_boy, hash_wasm4,
+    hash_wonderswan, neo_geo_pocket_cartridge_extension, nintendo64_cartridge_extension,
     wonderswan_cartridge_extension,
 };
 use serde::Serialize;
 use sqlx::SqliteConnection;
-use std::path::Path;
+use std::{io::Cursor, path::Path};
 
 const MEGA_DRIVE_SYSTEM_ID: u32 = 1;
 const NINTENDO64_SYSTEM_ID: u32 = 2;
@@ -57,6 +57,7 @@ const ATARI_LYNX_SYSTEM_ID: u32 = 13;
 const NEO_GEO_POCKET_SYSTEM_ID: u32 = 14;
 const GAME_GEAR_SYSTEM_ID: u32 = 15;
 const ATARI_JAGUAR_SYSTEM_ID: u32 = 17;
+const NINTENDO_DS_SYSTEM_ID: u32 = 18;
 const ODYSSEY2_SYSTEM_ID: u32 = 23;
 const POKEMON_MINI_SYSTEM_ID: u32 = 24;
 const ATARI2600_SYSTEM_ID: u32 = 25;
@@ -74,6 +75,7 @@ const WASM4_SYSTEM_ID: u32 = 72;
 const ARCADIA_2001_SYSTEM_ID: u32 = 73;
 const INTERTON_VC4000_SYSTEM_ID: u32 = 74;
 const ELEKTOR_TV_GAMES_COMPUTER_SYSTEM_ID: u32 = 75;
+const NINTENDO_DSI_SYSTEM_ID: u32 = 78;
 const UZEBOX_SYSTEM_ID: u32 = 80;
 const FAMICOM_DISK_SYSTEM_ID: u32 = 81;
 
@@ -100,6 +102,8 @@ pub(super) enum CartridgeSystem {
     NeoGeoPocket,
     Nes,
     Nintendo64,
+    NintendoDs,
+    NintendoDsi,
     Odyssey2,
     PcEngine,
     PokemonMini,
@@ -124,6 +128,8 @@ impl CartridgeSystem {
             NEO_GEO_POCKET_SYSTEM_ID => Some(Self::NeoGeoPocket),
             MEGA_DRIVE_SYSTEM_ID => Some(Self::MegaDrive),
             NINTENDO64_SYSTEM_ID => Some(Self::Nintendo64),
+            NINTENDO_DS_SYSTEM_ID => Some(Self::NintendoDs),
+            NINTENDO_DSI_SYSTEM_ID => Some(Self::NintendoDsi),
             SNES_SYSTEM_ID => Some(Self::Snes),
             GAME_BOY_SYSTEM_ID => Some(Self::GameBoy),
             GAME_BOY_ADVANCE_SYSTEM_ID => Some(Self::GameBoyAdvance),
@@ -192,6 +198,14 @@ impl CartridgeSystem {
         Self::for_system(system_id).map_or(READER_VERSION, Self::reader_version)
     }
 
+    fn nintendo_ds_mode(self) -> Option<bool> {
+        match self {
+            Self::NintendoDs => Some(false),
+            Self::NintendoDsi => Some(true),
+            _ => None,
+        }
+    }
+
     fn extensions(self) -> &'static [&'static str] {
         match self {
             Self::Arcadia2001 => &["bin"],
@@ -215,6 +229,8 @@ impl CartridgeSystem {
             Self::NeoGeoPocket => &["ngp", "ngc", "ngpc", "npc"],
             Self::Nes => &["nes"],
             Self::Nintendo64 => &["z64", "v64", "n64"],
+            Self::NintendoDs => &["nds"],
+            Self::NintendoDsi => &["nds", "dsi", "ids"],
             Self::Odyssey2 => &["bin"],
             Self::PcEngine => &["pce"],
             Self::PokemonMini => &["min"],
@@ -253,6 +269,14 @@ impl CartridgeSystem {
             Self::NeoGeoPocket => hash_neo_geo_pocket(bytes),
             Self::Nes => hash_ines(bytes),
             Self::Nintendo64 => hash_nintendo64(bytes),
+            Self::NintendoDs | Self::NintendoDsi => {
+                hash_nintendo_ds(Cursor::new(bytes), matches!(self, Self::NintendoDsi)).map_err(
+                    |error| match error {
+                        NintendoDsHashError::Cartridge(error) => error,
+                        NintendoDsHashError::Read(_) => CartridgeHashError::EngineRejected,
+                    },
+                )
+            }
             Self::Odyssey2 => hash_odyssey2(bytes),
             Self::PcEngine => hash_pc_engine(bytes),
             Self::PokemonMini => hash_pokemon_mini(bytes),
@@ -397,7 +421,7 @@ impl Library {
     /// Set execution budgets for cartridge identification and preparation on this handle.
     /// These limits do not define which formats or cartridge sizes are valid.
     pub fn with_ra_read_limits(mut self, limits: ArchiveReadLimits) -> Self {
-        self.ra_read_limits = limits;
+        self.ra_read_limits = Some(limits);
         self
     }
 
@@ -507,7 +531,13 @@ impl Library {
         if source.availability != "present" {
             return Ok((None, RaHashStatus::CopyUnavailable));
         }
-        let limits = self.ra_read_limits;
+        let limits = self.ra_read_limits.unwrap_or_else(|| {
+            if cartridge.nintendo_ds_mode().is_some() {
+                archive::nintendo_ds_probe_limits()
+            } else {
+                ArchiveReadLimits::default()
+            }
+        });
         tokio::task::spawn_blocking(move || {
             let result = analyze_cartridge(&source, cartridge, limits)?;
             Ok((Some(source), result))
@@ -637,7 +667,13 @@ fn analyze_cartridge(
         size,
         &source.sha256,
         size as usize,
-        archive::probe_archive_signature,
+        |file, length| {
+            if cartridge.nintendo_ds_mode().is_some() {
+                Ok(true)
+            } else {
+                archive::probe_archive_signature(file, length)
+            }
+        },
     )?
     else {
         return Ok(RaHashStatus::CopyChanged);
@@ -652,6 +688,20 @@ fn analyze_cartridge(
             ));
         }
         VerifiedCopyInput::Seekable(file) => {
+            if let Some(dsi) = cartridge.nintendo_ds_mode() {
+                let image = match archive::seekable_cartridge_image(file, cartridge, limits)? {
+                    Ok(image) => image,
+                    Err(reason) => return Ok(RaHashStatus::ArchiveRejected { reason }),
+                };
+                return match hash_nintendo_ds(image, dsi) {
+                    Ok(hash) => Ok(computed_cartridge_hash(cartridge, hash, &source.sha256)),
+                    Err(NintendoDsHashError::Cartridge(error)) => Ok(rejected_cartridge(error)),
+                    Err(NintendoDsHashError::Read(source)) => Err(Error::Io {
+                        path: std::env::temp_dir(),
+                        source,
+                    }),
+                };
+            }
             match archive::read_cartridge_image(file, cartridge, limits) {
                 Ok(bytes) => bytes,
                 Err(reason) => return Ok(RaHashStatus::ArchiveRejected { reason }),
@@ -720,14 +770,22 @@ fn hash_cartridge_image(
     file_sha256: &str,
 ) -> RaHashStatus {
     match cartridge.hash(image) {
-        Ok(ra_hash) => RaHashStatus::Computed {
-            ra_hash,
-            file_sha256: file_sha256.into(),
-            engine_version: VERSION,
-            reader_version: cartridge.reader_version(),
-            validator_version: VALIDATOR_REVISION,
-        },
+        Ok(ra_hash) => computed_cartridge_hash(cartridge, ra_hash, file_sha256),
         Err(error) => rejected_cartridge(error),
+    }
+}
+
+fn computed_cartridge_hash(
+    cartridge: CartridgeSystem,
+    ra_hash: String,
+    file_sha256: &str,
+) -> RaHashStatus {
+    RaHashStatus::Computed {
+        ra_hash,
+        file_sha256: file_sha256.into(),
+        engine_version: VERSION,
+        reader_version: cartridge.reader_version(),
+        validator_version: VALIDATOR_REVISION,
     }
 }
 

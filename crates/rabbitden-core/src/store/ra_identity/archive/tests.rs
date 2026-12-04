@@ -1130,6 +1130,24 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
     let mut jaguar = vec![0; 0x2002];
     jaguar[0x400..0x408].copy_from_slice(&[4, 4, 4, 4, 0, 0x80, 0x20, 0]);
     jaguar[0x2000..].copy_from_slice(&[0x60, 0xfe]);
+    let mut nds = vec![0; 0x20b];
+    for (offset, value) in [
+        (0x20, 0x200_u32),
+        (0x2c, 4),
+        (0x30, 0x204),
+        (0x3c, 4),
+        (0x68, 0x208),
+    ] {
+        nds[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    nds[0x200..].copy_from_slice(b"ARM9ARM7ICO");
+    let mut dsi = nds.clone();
+    dsi.resize(0x214, 0);
+    dsi[0x12] = 2;
+    for (offset, value) in [(0x1c0, 0x20c_u32), (0x1cc, 4), (0x1d0, 0x210), (0x1dc, 4)] {
+        dsi[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    dsi[0x20c..].copy_from_slice(b"TWL9TWL7");
     let mut sg1000 = vec![0; 48 * 1024];
     sg1000[0] = 0x53;
     *sg1000.last_mut().unwrap() = 0x37;
@@ -1145,6 +1163,18 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
     sega32x[0x3dc..0x3e0].copy_from_slice(&512_u32.to_be_bytes());
     *sega32x.last_mut().unwrap() = 0x37;
     let cases = [
+        (
+            18,
+            "nested/fixture.NDS",
+            nds,
+            "711438ce9622f0c8931f6759bc342349",
+        ),
+        (
+            78,
+            "nested/fixture.DSI",
+            dsi,
+            "74f7359b7aaf96d49263ee6fdcf13608",
+        ),
         (
             17,
             "nested/fixture.J64",

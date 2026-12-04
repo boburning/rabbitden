@@ -3,7 +3,7 @@ use super::{
     safe_member_name,
 };
 use sevenz_rust2::{Archive, BlockDecoder, EncoderMethod, Error, Password};
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 
 mod header;
 
@@ -12,7 +12,8 @@ pub(super) fn member(
     length: u64,
     selection: MemberSelection<'_>,
     limits: ArchiveReadLimits,
-) -> Result<Vec<u8>, ArchiveReadError> {
+    output: &mut impl Write,
+) -> Result<u64, ArchiveReadError> {
     // sevenz 0.27 applies one limit to header buffers AND decoder dictionaries.
     // The vendored entry-limit API checks counts before allocating the file
     // table; upstream ExtractLimits only checks them after Archive construction.
@@ -61,7 +62,7 @@ pub(super) fn member(
     )?;
     if !member.has_stream {
         return if member.size == 0 {
-            Ok(Vec::new())
+            Ok(0)
         } else {
             Err(ArchiveReadError::Corrupt)
         };
@@ -107,24 +108,22 @@ pub(super) fn member(
         &password,
         &mut source,
     );
-    let mut image = Vec::new();
+    let mut written = 0;
     decoder
         .for_each_entries(&mut |entry, reader| {
             if std::ptr::eq(entry, member) {
                 // The declared entry size has already been bounded. Reading through
                 // EOF observes deferred LZMA/CRC errors; upstream also drains every
                 // unselected entry before completing this selected solid block.
-                reader
-                    .take(member.size.saturating_add(1))
-                    .read_to_end(&mut image)?;
+                written = io::copy(&mut reader.take(member.size.saturating_add(1)), output)?;
             }
             Ok(true)
         })
         .map_err(seven_zip_error)?;
-    if image.len() as u64 != member.size {
+    if written != member.size {
         return Err(ArchiveReadError::Corrupt);
     }
-    Ok(image)
+    Ok(written)
 }
 
 fn seven_zip_error(error: Error) -> ArchiveReadError {
