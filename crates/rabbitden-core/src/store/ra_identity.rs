@@ -29,8 +29,8 @@ use rabbitden_rcheevos::{
     CartridgeHashError, VALIDATOR_REVISION, VERSION, hash_atari2600, hash_atari7800, hash_game_boy,
     hash_game_boy_advance, hash_game_boy_color, hash_game_gear, hash_ines, hash_lynx,
     hash_master_system, hash_mega_drive, hash_neo_geo_pocket, hash_nintendo64, hash_pc_engine,
-    hash_sega32x, hash_sg1000, hash_snes, hash_virtual_boy, neo_geo_pocket_cartridge_extension,
-    nintendo64_cartridge_extension,
+    hash_sega32x, hash_sg1000, hash_snes, hash_vectrex, hash_virtual_boy,
+    neo_geo_pocket_cartridge_extension, nintendo64_cartridge_extension,
 };
 use serde::Serialize;
 use sqlx::SqliteConnection;
@@ -52,6 +52,7 @@ const GAME_GEAR_SYSTEM_ID: u32 = 15;
 const ATARI2600_SYSTEM_ID: u32 = 25;
 const VIRTUAL_BOY_SYSTEM_ID: u32 = 28;
 const SG1000_SYSTEM_ID: u32 = 33;
+const VECTREX_SYSTEM_ID: u32 = 46;
 const ATARI7800_SYSTEM_ID: u32 = 51;
 
 #[derive(Clone, Copy)]
@@ -72,6 +73,7 @@ pub(super) enum CartridgeSystem {
     Sega32x,
     Sg1000,
     Snes,
+    Vectrex,
     VirtualBoy,
 }
 
@@ -95,6 +97,7 @@ impl CartridgeSystem {
             GAME_GEAR_SYSTEM_ID => Some(Self::GameGear),
             VIRTUAL_BOY_SYSTEM_ID => Some(Self::VirtualBoy),
             SG1000_SYSTEM_ID => Some(Self::Sg1000),
+            VECTREX_SYSTEM_ID => Some(Self::Vectrex),
             _ => None,
         }
     }
@@ -152,6 +155,7 @@ impl CartridgeSystem {
             Self::Sega32x => &["32x", "bin"],
             Self::Sg1000 => &["sg"],
             Self::Snes => &["sfc", "smc"],
+            Self::Vectrex => &["vec", "bin"],
             Self::VirtualBoy => &["vb", "vboy"],
         }
     }
@@ -174,6 +178,7 @@ impl CartridgeSystem {
             Self::Sega32x => hash_sega32x(bytes),
             Self::Sg1000 => hash_sg1000(bytes),
             Self::Snes => hash_snes(bytes),
+            Self::Vectrex => hash_vectrex(bytes),
             Self::VirtualBoy => hash_virtual_boy(bytes),
         }
     }

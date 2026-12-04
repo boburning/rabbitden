@@ -214,6 +214,34 @@ fn neo_geo_pocket_hashes_both_display_modes_without_changing_the_header() {
 }
 
 #[test]
+fn vectrex_hashes_the_complete_image_after_checking_its_title_lines() {
+    let image =
+        b"g GCE 2026\x80\xfd\x0d\xf8\x50\x20\xd0FIRST\x80\xfa\x30\xd8\xc1SECOND\x80\0\x12\x39";
+    assert_eq!(
+        hash_vectrex(image).as_deref(),
+        Ok("113a2cea6a91278946b55e240d3f9687")
+    );
+    for truncated in [&image[..10], &image[..12], &image[..33], &image[..35]] {
+        assert_eq!(
+            hash_vectrex(truncated),
+            Err(CartridgeHashError::MalformedImage)
+        );
+    }
+    assert_eq!(
+        hash_vectrex(&image[5..]),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
+    let mut larger = image.to_vec();
+    larger.resize(MAX_VECTREX_BYTES, 0);
+    assert!(hash_vectrex(&larger).is_ok());
+    larger.push(0);
+    assert_eq!(
+        hash_vectrex(&larger),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
+}
+
+#[test]
 fn master_system_requires_a_console_header_and_hashes_copier_bytes() {
     for (size, offset, expected) in [
         (0x2000, 0x1ff0, "7388be95e44f72dc3732f7c532af6fa4"),

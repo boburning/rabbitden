@@ -27,6 +27,7 @@ const LYNX_HEADER_BYTES: usize = 64;
 const LYNX_PAGES_PER_BANK: usize = 256;
 const NEO_GEO_POCKET_HEADER_BYTES: usize = 64;
 const MAX_NEO_GEO_POCKET_BYTES: usize = 4 * 1024 * 1024;
+const MAX_VECTREX_BYTES: usize = 64 * 1024;
 const MAX_A78_PAYLOAD_BYTES: usize = 64 * 1024 * 1024;
 const MARS_HEADER_END: u64 = 0x3f0;
 const SGDK_ROM_ALIGNMENT_BYTES: usize = 128 * 1024;
@@ -58,6 +59,7 @@ unsafe extern "C" {
     fn rabbitden_hash_virtual_boy(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_sg1000(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_neo_geo_pocket(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
+    fn rabbitden_hash_vectrex(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_master_system(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_game_gear(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_sega32x(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
@@ -380,6 +382,33 @@ pub fn neo_geo_pocket_cartridge_extension(image: &[u8]) -> Option<&'static str> 
         0x10 => Some("ngc"),
         _ => None,
     }
+}
+
+/// Hash the complete stored Vectrex cartridge, including its boot header.
+pub fn hash_vectrex(image: &[u8]) -> Result<String, CartridgeHashError> {
+    if !image.starts_with(b"g GCE") || image.len() > MAX_VECTREX_BYTES {
+        return Err(CartridgeHashError::UnsupportedFormat);
+    }
+    // The copyright string is followed by a two-byte music pointer. Each title line
+    // has four position and size bytes before its string, and a zero marks the end.
+    let mut title = after_vectrex_text(image)
+        .and_then(|bytes| bytes.get(2..))
+        .ok_or(CartridgeHashError::MalformedImage)?;
+    while title.first().is_some_and(|height| *height != 0) {
+        title = title
+            .get(4..)
+            .and_then(after_vectrex_text)
+            .ok_or(CartridgeHashError::MalformedImage)?;
+    }
+    if title.len() < 2 {
+        return Err(CartridgeHashError::MalformedImage);
+    }
+    hash_cartridge(image, rabbitden_hash_vectrex)
+}
+
+fn after_vectrex_text(bytes: &[u8]) -> Option<&[u8]> {
+    let end = bytes.iter().position(|byte| *byte == 0x80)?;
+    Some(&bytes[end + 1..])
 }
 
 /// Hash a conventional linear Master System cartridge, including any copier prefix.
