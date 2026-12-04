@@ -25,6 +25,7 @@ use std::{
 
 mod cartridge_batch;
 mod credentials;
+mod ppsspp;
 #[cfg(any(target_os = "linux", windows))]
 mod retroarch;
 mod saves;
@@ -318,6 +319,13 @@ enum Command {
         /// Path to the installed FCEUmm core (fceumm_libretro.so).
         #[arg(long)]
         core: PathBuf,
+    },
+    /// Inspect a scanned PSP homebrew and a verified Windows PPSSPP portable release.
+    InspectPpsspp {
+        copy_id: String,
+        /// The official PPSSPP 1.20.4 Windows x64 portable ZIP.
+        #[arg(long)]
+        portable: PathBuf,
     },
     /// Save a copy of a local save file in the workspace.
     SaveSnapshot {
@@ -1314,6 +1322,15 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                 result.print();
             }
             Ok(u8::from(!result.completed()))
+        }
+        Command::InspectPpsspp { copy_id, portable } => {
+            let result = ppsspp::inspect(&library, &copy_id, portable).await?;
+            if args.json {
+                emit_json(&result)?;
+            } else {
+                result.print();
+            }
+            Ok(0)
         }
         Command::InspectDiscPlaylist { copy_id } => {
             let review = library.inspect_disc_playlist(&copy_id).await?;

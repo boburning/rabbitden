@@ -33,6 +33,7 @@ pub use emulators::{EmulatorStream, stage_emulator_binary, start_emulator_captur
 pub use emulators::{
     LibretroCoreDeclaration, RetroArchBuild, RetroArchInstallation, inspect_retroarch,
 };
+pub use emulators::{PpssppBuildProfile, inspect_ppsspp_portable};
 pub use error::{Error, ErrorCode, RaWebApiFailure, Result};
 pub use model::*;
 pub use restore::{
@@ -41,6 +42,7 @@ pub use restore::{
     preview_workspace_restore, replace_workspace, restore_workspace_backup,
     undo_workspace_replacement,
 };
+pub use store::PspHomebrewInspection;
 pub use store::{
     DesktopWatchRoot, DiscPlaylistMember, DiscPlaylistReview, DiscReference, LaunchModePreference,
     Library, PlayMode, PreparedAndroidRaCheck, RaAccountGameProgress, RaAccountProfile,
