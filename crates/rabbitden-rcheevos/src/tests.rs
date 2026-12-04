@@ -144,6 +144,24 @@ fn virtual_boy_hashes_the_entire_image_at_supported_sizes() {
 }
 
 #[test]
+fn sg1000_hashes_the_complete_linear_cartridge() {
+    let mut image = vec![0; 56 * 1024];
+    image[0] = 0x53;
+    image[48 * 1024 - 1] = 0x37;
+    assert_eq!(
+        hash_sg1000(&image[..48 * 1024]).as_deref(),
+        Ok("90b763c7bbf9589bd38591e632aca039")
+    );
+    assert!(hash_sg1000(&image[..8 * 1024]).is_ok());
+    for length in [0, 4 * 1024, 32 * 1024 + 512, image.len()] {
+        assert_eq!(
+            hash_sg1000(&image[..length]),
+            Err(CartridgeHashError::UnsupportedFormat)
+        );
+    }
+}
+
+#[test]
 fn master_system_requires_a_console_header_and_hashes_copier_bytes() {
     for (size, offset, expected) in [
         (0x2000, 0x1ff0, "7388be95e44f72dc3732f7c532af6fa4"),

@@ -1024,6 +1024,9 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
     let mut virtual_boy = vec![0; 256];
     virtual_boy[0] = 0x53;
     virtual_boy[255] = 0x37;
+    let mut sg1000 = vec![0; 48 * 1024];
+    sg1000[0] = 0x53;
+    *sg1000.last_mut().unwrap() = 0x37;
     let mut sms = vec![0; 0x8000];
     sms[0] = 0x37;
     sms[0x7ff0..0x7ff8].copy_from_slice(b"TMR SEGA");
@@ -1119,6 +1122,12 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
             "nested/fixture.VBOY",
             virtual_boy,
             "1b99837ba8caf204a887a40b44523c0c",
+        ),
+        (
+            33,
+            "nested/fixture.SG",
+            sg1000,
+            "90b763c7bbf9589bd38591e632aca039",
         ),
         (
             51,
