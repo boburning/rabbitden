@@ -252,18 +252,27 @@ fn apple2_two_img_refuses_unsupported_headers_and_invalid_chunks() {
 }
 
 const NIB_TRACK_BYTES: usize = 6656;
+const NB2_TRACK_BYTES: usize = 6384;
 const NIB_FIRST_SECTOR: usize = 40;
 const NIB_SECTOR_BYTES: usize = 480;
 
 fn apple2_nibble_disk() -> Vec<u8> {
-    let mut disk = vec![0xff; 35 * NIB_TRACK_BYTES];
-    let (tracks, _) = disk.as_chunks_mut::<NIB_TRACK_BYTES>();
-    for (track_number, track) in tracks.iter_mut().enumerate() {
+    apple2_nibble_image(NIB_TRACK_BYTES, 13)
+}
+
+fn apple2_nibble_image(track_bytes: usize, sectors: u8) -> Vec<u8> {
+    let (spacing, prolog, encoded_bytes, zero) = if sectors == 13 {
+        (NIB_SECTOR_BYTES, b"\xd5\xaa\xb5", 411, 0xab)
+    } else {
+        (375, b"\xd5\xaa\x96", 343, 0x96)
+    };
+    let mut disk = vec![0xff; 35 * track_bytes];
+    for (track_number, track) in disk.chunks_exact_mut(track_bytes).enumerate() {
         let track_number = track_number as u8;
-        for sector in 0..13_u8 {
-            let start = NIB_FIRST_SECTOR + usize::from(sector) * NIB_SECTOR_BYTES;
+        for sector in 0..sectors {
+            let start = NIB_FIRST_SECTOR + usize::from(sector) * spacing;
             let address = &mut track[start..start + 14];
-            address[..3].copy_from_slice(b"\xd5\xaa\xb5");
+            address[..3].copy_from_slice(prolog);
             let (words, _) = address[3..11].as_chunks_mut::<2>();
             for (pair, byte) in
                 words
@@ -273,13 +282,60 @@ fn apple2_nibble_disk() -> Vec<u8> {
                 pair.copy_from_slice(&[((byte >> 1) | 0xaa), byte | 0xaa]);
             }
             address[11..].copy_from_slice(b"\xde\xaa\xeb");
-            let data = &mut track[start + 24..start + 24 + 417];
+            let data = &mut track[start + 24..start + 24 + encoded_bytes + 6];
             data[..3].copy_from_slice(b"\xd5\xaa\xad");
-            data[3..414].fill(0xab);
-            data[414..].copy_from_slice(b"\xde\xaa\xeb");
+            data[3..encoded_bytes + 3].fill(zero);
+            data[encoded_bytes + 3..].copy_from_slice(b"\xde\xaa\xeb");
         }
     }
     disk
+}
+
+#[test]
+fn apple2_sixteen_sector_images_keep_their_stored_track_length() {
+    use crate::store::ra_identity::decode_verified_cartridge;
+
+    let system = CartridgeSystem::Apple2;
+    for (track_bytes, extension, expected) in [
+        (NIB_TRACK_BYTES, "nib", "a9b7a2c6e8baf67b85afe58db85560de"),
+        (NB2_TRACK_BYTES, "nb2", "0bbe970821d3353da5545048006e8c66"),
+    ] {
+        let mut disk = apple2_nibble_image(track_bytes, 16);
+        disk[..track_bytes].rotate_left(NIB_FIRST_SECTOR + 1);
+        let member = format!("nested/floppy.{extension}");
+        for source in [
+            disk.clone(),
+            zip(&[(&member, &disk)]),
+            seven_zip(&[(&member, &disk)], EncoderMethod::LZMA2, false),
+            gzip(&disk),
+        ] {
+            let (decoded, hash) =
+                decode_verified_cartridge(system, source, ArchiveReadLimits::default(), false)
+                    .unwrap();
+            assert_eq!(decoded, disk);
+            assert_eq!(hash, expected);
+            assert_eq!(system.prepared_extension(&decoded), extension);
+        }
+        disk[track_bytes + NIB_FIRST_SECTOR + 27] = 0x97;
+        assert_eq!(system.hash(&disk), Err(CartridgeHashError::MalformedImage));
+    }
+}
+
+#[test]
+fn apple2_nibble_refuses_mixed_tracks_and_thirteen_sector_nb2() {
+    let system = CartridgeSystem::Apple2;
+    let mut mixed = apple2_nibble_image(NIB_TRACK_BYTES, 16);
+    let thirteen = apple2_nibble_disk();
+    mixed[..NIB_TRACK_BYTES].copy_from_slice(&thirteen[..NIB_TRACK_BYTES]);
+    assert_eq!(
+        system.hash(&mixed),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
+    let packed = apple2_nibble_image(NB2_TRACK_BYTES, 13);
+    assert_eq!(
+        system.hash(&packed),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
 }
 
 #[test]

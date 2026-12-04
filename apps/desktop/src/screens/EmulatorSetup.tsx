@@ -119,7 +119,8 @@ function RetroArchForm({ client }: { client: RetroArchSetupClient }) {
               type="button"
               variant="secondary"
               aria-describedby={`${id}-${kind}`}
-              aria-disabled={busy}
+              disabled={busy}
+              focusableWhenDisabled
               onClick={() => {
                 if (!saved.isPending && !queryClient.isMutating({ mutationKey }))
                   picker.mutate(kind);
@@ -131,14 +132,14 @@ function RetroArchForm({ client }: { client: RetroArchSetupClient }) {
         ))}
       </fieldset>
       <div className="emulator-setup-actions">
-        <Button type="submit" disabled={!hasBothFiles} aria-disabled={busy}>
+        <Button type="submit" disabled={!hasBothFiles || busy} focusableWhenDisabled={hasBothFiles}>
           {check.isPending && !check.variables.save ? 'Checking setup…' : 'Check setup'}
         </Button>
         <Button
           type="button"
           variant="secondary"
-          disabled={!hasBothFiles}
-          aria-disabled={busy}
+          disabled={!hasBothFiles || busy}
+          focusableWhenDisabled={hasBothFiles}
           onClick={() => checkFiles(true)}
         >
           {check.isPending && check.variables.save ? 'Saving setup…' : 'Save setup'}

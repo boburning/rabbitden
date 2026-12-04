@@ -22,6 +22,7 @@ use tauri_specta::Event;
 use tokio::sync::{OnceCell, broadcast};
 
 mod android_library;
+mod ra_account;
 mod ra_credentials;
 
 #[derive(Clone, Debug, Deserialize, Serialize, Type)]
@@ -715,6 +716,9 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             get_ra_game_ownership,
             get_ra_saved_game_progress,
             refresh_ra_game_progress,
+            ra_account::get_selected_ra_profile,
+            ra_account::find_ra_profile,
+            ra_account::select_ra_profile,
             ra_credentials::get_ra_credential_status,
             ra_credentials::store_ra_web_api_key,
             ra_credentials::remove_ra_web_api_key,

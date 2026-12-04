@@ -78,12 +78,7 @@ function BackUpWorkspace({ client }: { client: RecoveryClient }) {
           <h2 id="backup-heading">Back up this workspace</h2>
           <p>Save the local inventory, folder paths, and scan history in a single file.</p>
         </div>
-        <Button
-          aria-disabled={backup.isPending}
-          onClick={() => {
-            if (!backup.isPending) backup.mutate();
-          }}
-        >
+        <Button disabled={backup.isPending} focusableWhenDisabled onClick={() => backup.mutate()}>
           {backup.isPending ? 'Saving backup…' : 'Save backup'}
         </Button>
       </div>
@@ -174,6 +169,7 @@ function RestoreWorkspace({
     changeApply.reset();
   };
   const isUndo = mode === 'undo';
+  const canReview = Boolean(archive && destination && (!isUndo || currentBackup));
   const archiveLabel = isUndo ? 'Choose previous backup' : 'Choose backup';
   const currentBackupLabel = isUndo ? 'Choose installed backup' : 'Choose destination backup';
   const picker = useMutation({
@@ -318,13 +314,18 @@ function RestoreWorkspace({
               : 'Review the backup before changing a workspace.'}
           </p>
         </div>
-        <Button variant="secondary" aria-disabled={busy} onClick={switchMode}>
+        <Button variant="secondary" disabled={busy} focusableWhenDisabled onClick={switchMode}>
           {isUndo ? 'Back to restore' : 'Undo a replacement'}
         </Button>
       </div>
       <div className="recovery-fields">
         <div className="recovery-field">
-          <Button variant="secondary" aria-disabled={busy} onClick={() => choose('archive')}>
+          <Button
+            variant="secondary"
+            disabled={busy}
+            focusableWhenDisabled
+            onClick={() => choose('archive')}
+          >
             {archiveLabel}
           </Button>
           {archive && <code>{archive}</code>}
@@ -349,7 +350,12 @@ function RestoreWorkspace({
             <option value="preview">Preview channel</option>
           </NativeSelect>
           {channel === null && (
-            <Button variant="secondary" aria-disabled={busy} onClick={() => choose('directory')}>
+            <Button
+              variant="secondary"
+              disabled={busy}
+              focusableWhenDisabled
+              onClick={() => choose('directory')}
+            >
               Choose folder
             </Button>
           )}
@@ -359,7 +365,8 @@ function RestoreWorkspace({
           <div className="recovery-field">
             <Button
               variant="secondary"
-              aria-disabled={busy}
+              disabled={busy}
+              focusableWhenDisabled
               onClick={() => choose('currentBackup')}
             >
               {currentBackupLabel}
@@ -371,8 +378,8 @@ function RestoreWorkspace({
       <div className="workspace-recovery-actions">
         <Button
           variant="secondary"
-          disabled={!archive || !destination || (isUndo && !currentBackup)}
-          aria-disabled={busy}
+          disabled={!canReview || busy}
+          focusableWhenDisabled={canReview}
           onClick={isUndo ? reviewChange : review}
         >
           {preview.isPending || (isUndo && changeReview.isPending)
@@ -401,14 +408,19 @@ function RestoreWorkspace({
       {!isUndo && (
         <div className="workspace-recovery-actions">
           {canBackUpDestination && (
-            <Button variant="secondary" aria-disabled={busy} onClick={backUpDestination}>
+            <Button
+              variant="secondary"
+              disabled={busy}
+              focusableWhenDisabled
+              onClick={backUpDestination}
+            >
               {destinationBackup.isPending ? 'Saving destination backup…' : 'Back up destination'}
             </Button>
           )}
           {!changeReview.data && (
             <Button
-              disabled={!preview.data}
-              aria-disabled={busy || fingerprint === null}
+              disabled={!preview.data || busy || fingerprint === null}
+              focusableWhenDisabled={!!preview.data}
               aria-describedby={result ? details : undefined}
               onClick={apply}
             >
@@ -419,12 +431,22 @@ function RestoreWorkspace({
       )}
       {canBackUpDestination && (
         <div className="workspace-recovery-actions">
-          <Button variant="secondary" aria-disabled={busy} onClick={() => choose('currentBackup')}>
+          <Button
+            variant="secondary"
+            disabled={busy}
+            focusableWhenDisabled
+            onClick={() => choose('currentBackup')}
+          >
             {currentBackupLabel}
           </Button>
           {currentBackup && <code>{currentBackup}</code>}
           {currentBackup && (
-            <Button variant="secondary" aria-disabled={busy} onClick={reviewChange}>
+            <Button
+              variant="secondary"
+              disabled={busy}
+              focusableWhenDisabled
+              onClick={reviewChange}
+            >
               {changeReview.isPending ? 'Checking backups…' : 'Review replacement'}
             </Button>
           )}
@@ -435,7 +457,8 @@ function RestoreWorkspace({
           {showChangeDetails && <ChangeDetails id={changeDetails} plan={changeReview.data} />}
           <div className="workspace-recovery-actions">
             <Button
-              aria-disabled={busy || changeApply.isSuccess || changeApply.isError}
+              disabled={busy || changeApply.isSuccess || changeApply.isError}
+              focusableWhenDisabled
               aria-describedby={showChangeDetails ? changeDetails : undefined}
               onClick={applyChange}
             >

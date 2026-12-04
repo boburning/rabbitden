@@ -112,11 +112,18 @@ export function RetroAchievementsProgress({
         )}
       </div>
       {showKeySettings && (
-        <Link to="/retroachievements" className="text-button">
+        <Link to="/retroachievements" hash="web-api-key" className="text-button">
           Manage Web API key
         </Link>
       )}
-      {account === null && <p>Choose a saved profile in RADen to view progress.</p>}
+      {account === null &&
+        (canManageKey ? (
+          <Link to="/retroachievements" className="text-button">
+            Choose a profile for Library progress
+          </Link>
+        ) : (
+          <p>Choose a saved profile in RADen to view progress.</p>
+        ))}
       {account && (
         <>
           <p className="ra-progress-account">{account.displayName}</p>

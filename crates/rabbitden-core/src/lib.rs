@@ -73,8 +73,8 @@ pub use store::{
     SaveSnapshotPage, verify_prepared_copy_with_limit_overrides,
 };
 pub use store::{
-    DiscCueFile, DiscCueReview, DiscGdiReview, DiscGdiTrack, DiscPlaylistTrackReview,
-    PspHomebrewInspection,
+    DiscChdHeader, DiscChdReview, DiscCueFile, DiscCueReview, DiscGdiReview, DiscGdiTrack,
+    DiscPlaylistTrackReview, PspHomebrewInspection,
 };
 #[cfg(feature = "ra-web-api")]
 pub use store::{

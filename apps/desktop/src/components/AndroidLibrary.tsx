@@ -1,12 +1,13 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigate, useSearch } from '@tanstack/react-router';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useLocation, useNavigate, useSearch } from '@tanstack/react-router';
 import { FolderPlus } from 'lucide-react';
-import { useId } from 'react';
+import { useEffect, useId, useState } from 'react';
 
 import type { useApplication } from '../lib/application-context';
-import { errorMessage } from '../lib/errors';
-import { formatBytes } from '../lib/format';
+import { ApplicationError, errorMessage } from '../lib/errors';
+import { formatBytes, plural } from '../lib/format';
 import { applicationKeys } from '../lib/library-queries';
+import { LibraryPageNavigation } from './LibraryPageNavigation';
 import { Button } from './ui/button';
 import { IndeterminateProgress } from './ui/indeterminate-progress';
 import { NativeSelect } from './ui/native-select';
@@ -119,7 +120,7 @@ export function AndroidLibrary({
           )}
           {folder.completedAt ? (
             <AndroidFolderFiles
-              key={folder.id}
+              key={JSON.stringify([clientId, folder.id])}
               clientId={clientId}
               folder={folder}
               inventory={inventory}
@@ -144,33 +145,109 @@ function AndroidFolderFiles({
   inventory: Inventory;
 }) {
   const queryClient = useQueryClient();
-  const files = useInfiniteQuery({
-    queryKey: [...filesKey(clientId), folder.id],
-    queryFn: ({ pageParam }) => inventory.files(folder.id, pageParam),
+  const navigate = useNavigate({ from: '/library' });
+  const cursor = useSearch({ from: '/library', select: (search) => search.cursor ?? null });
+  const history = useLocation({ select: (location) => location.state.libraryPages });
+  const [pageNotice, setPageNotice] = useState<string | null>(null);
+  const pageScope = JSON.stringify([clientId, 'android-files', folder.id, folder.completedAt]);
+  const previous =
+    history?.scope === pageScope && history.cursor === cursor ? history.previous : [];
+  const files = useQuery({
+    queryKey: [...filesKey(clientId), folder.id, folder.completedAt, cursor],
+    queryFn: () => inventory.files(folder.id, cursor),
+    // Match desktop paging: retain cursor history, not every visited file page.
+    gcTime: 0,
     networkMode: 'always',
-    initialPageParam: null as string | null,
-    getNextPageParam: (page) => page.nextCursor ?? undefined,
+    retry: false,
   });
-  const entries = files.data?.pages.flatMap((page) => page.files);
+  const changed = files.error instanceof ApplicationError && files.error.code === 'library_changed';
+  const invalidCursor =
+    !!cursor &&
+    files.error instanceof ApplicationError &&
+    (changed || files.error.code === 'invalid_library_page');
+  useEffect(() => {
+    if (!invalidCursor) return;
+    setPageNotice(
+      changed
+        ? 'The folder changed. Returned to the first page of the current inventory.'
+        : 'That page is no longer available. Returned to the first page.',
+    );
+    void navigate({ search: { folder: folder.id }, state: {}, replace: true });
+    if (changed)
+      void queryClient.invalidateQueries({
+        queryKey: [...applicationKeys.all(clientId), 'android-folders'],
+      });
+  }, [changed, clientId, folder.id, invalidCursor, navigate, queryClient]);
+
+  function changePage(nextCursor: string | null, prior: readonly (string | null)[]) {
+    setPageNotice(null);
+    void navigate({
+      search: { folder: folder.id, ...(nextCursor ? { cursor: nextCursor } : {}) },
+      state: nextCursor
+        ? { libraryPages: { scope: pageScope, cursor: nextCursor, previous: prior } }
+        : {},
+    });
+  }
+
+  const entries = invalidCursor ? undefined : files.data?.files;
+  const next = files.data?.nextCursor;
+  const showPagination = files.isPending || !!cursor || !!next;
+  const pageLabel = cursor && previous[0] !== null ? 'this page' : `page ${previous.length + 1}`;
   return (
     <>
-      {files.isPending && (
+      <div className="library-page-controls has-pages">
+        <span className="results-count" role="status">
+          {entries &&
+            (showPagination
+              ? `${plural(entries.length, 'file')} on ${pageLabel}`
+              : plural(entries.length, 'file'))}
+        </span>
+        {showPagination && (
+          <LibraryPageNavigation
+            prev={
+              !files.isFetching && previous.length > 0
+                ? () => changePage(previous.at(-1) ?? null, previous.slice(0, -1))
+                : undefined
+            }
+            next={
+              !files.isFetching && !files.isError && next
+                ? () => changePage(next, [...previous, cursor])
+                : undefined
+            }
+            first={
+              !files.isFetching && cursor && previous[0] !== null
+                ? () => changePage(null, [])
+                : undefined
+            }
+          />
+        )}
+      </div>
+      {pageNotice && (
+        <p className="page-notice" role="status">
+          {pageNotice}
+        </p>
+      )}
+      {(files.isPending || invalidCursor) && (
         <div className="loading-library">
           <IndeterminateProgress label="Opening the file list" />
           Opening the file list…
         </div>
       )}
-      {files.isError && (
+      {files.isError && !invalidCursor && (
         <div role="alert">
           <p>{errorMessage(files.error)}</p>
           <Button
             type="button"
             variant="secondary"
-            onClick={() =>
-              void queryClient.resetQueries({ queryKey: [...filesKey(clientId), folder.id] })
-            }
+            disabled={files.isFetching}
+            focusableWhenDisabled
+            onClick={(event) => {
+              if (document.activeElement === event.currentTarget)
+                event.currentTarget.closest('main')?.focus();
+              void files.refetch();
+            }}
           >
-            Reload files
+            Retry page
           </Button>
         </div>
       )}
@@ -186,21 +263,6 @@ function AndroidFolderFiles({
             </li>
           ))}
         </ul>
-      )}
-      {(files.hasNextPage || (files.data?.pages.length ?? 0) > 1) && (
-        <Button
-          type="button"
-          variant="secondary"
-          disabled={files.isFetchingNextPage || files.isError || !files.hasNextPage}
-          focusableWhenDisabled
-          onClick={() => void files.fetchNextPage()}
-        >
-          {files.isFetchingNextPage
-            ? 'Reading more files…'
-            : files.hasNextPage
-              ? 'Show more files'
-              : 'All files shown'}
-        </Button>
       )}
     </>
   );
