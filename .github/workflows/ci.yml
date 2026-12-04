@@ -197,7 +197,7 @@ jobs:
         run: vp run test:frontend
       - name: Install the locked Playwright Chromium browser
         run: vp -C apps/desktop exec playwright install --with-deps chromium
-      - name: Test Storybook interactions in Chromium
+      - name: Test Storybook interactions and accessibility in Chromium
         run: vp run test:stories
       - name: Check architecture boundaries
         run: vp run check:architecture
@@ -206,8 +206,8 @@ jobs:
       - name: Record verification boundary
         run: |
           cat >> "$GITHUB_STEP_SUMMARY" <<'SUMMARY'
-          Frontend checks, application-contract tests, Storybook interactions in
-          Chromium, production JavaScript dependency advisories, architecture boundaries,
+          Frontend checks, application-contract tests, Storybook interactions and
+          accessibility in Chromium, production JavaScript dependency advisories, architecture boundaries,
           unused code/dependency hygiene, and production build ran. The pnpm advisory gate
           fails on high or critical findings in the production graph; development
           dependency advisories remain a separate review. Native-window automation,
