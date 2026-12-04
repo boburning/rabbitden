@@ -4,7 +4,7 @@ use super::retroarch_session::{
     RetroArchSelection, RetroArchSession, RetroArchSessionReceipt, RetroArchSessionResult,
     RuntimeObservation,
 };
-use crate::{Channel, Error, Library, RaPreparation, Result};
+use crate::{Channel, Error, Library, RaHashStatus, RaPreparation, Result};
 use std::{
     fs,
     future::ready,
@@ -95,6 +95,7 @@ pub async fn run_retroarch_session(
     }
     let RetroArchSelection {
         copy_id,
+        expected_source_sha256,
         page_game_id,
         executable,
         core,
@@ -121,6 +122,13 @@ pub async fn run_retroarch_session(
             preparation: Box::new(preparation),
         });
     };
+    if expected_source_sha256.is_some_and(|expected| expected != copy.source_sha256) {
+        return Ok(RetroArchSessionResult::PreparationRefused {
+            preparation: Box::new(RaPreparation::CopyRejected {
+                reason: RaHashStatus::CopyChanged,
+            }),
+        });
+    }
     let config = directory.join(CONFIG);
     #[cfg(windows)]
     if matches!(session, RetroArchSession::TemporaryPlay) {

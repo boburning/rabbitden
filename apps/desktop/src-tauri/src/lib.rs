@@ -496,6 +496,7 @@ async fn save_retroarch_files(
 async fn play_retroarch_temporarily(
     state: State<'_, AppState>,
     copy_id: String,
+    source_sha256: String,
     page_game_id: u32,
 ) -> Result<RetroArchPlayResult, CommandError> {
     if !capabilities().emulator_launch {
@@ -507,9 +508,15 @@ async fn play_retroarch_temporarily(
     let Ok(_play) = state.temporary_play.try_lock() else {
         return Ok(RetroArchPlayResult::AlreadyRunning);
     };
-    rabbitden_core::play_saved_retroarch(state.library().await?, channel, &copy_id, page_game_id)
-        .await
-        .map_err(CommandError::inventory)
+    rabbitden_core::play_saved_retroarch(
+        state.library().await?,
+        channel,
+        &copy_id,
+        &source_sha256,
+        page_game_id,
+    )
+    .await
+    .map_err(CommandError::inventory)
 }
 
 /// One command registry owns both native dispatch and generated IPC bindings.

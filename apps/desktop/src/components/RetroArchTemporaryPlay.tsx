@@ -1,45 +1,68 @@
-import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  useIsMutating,
+  useMutation,
+  useMutationState,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 
 import { Button } from '@/components/ui/button';
 
-import type { ApplicationClient } from '../lib/application-client';
 import { errorMessage } from '../lib/errors';
-import { savedRetroArchQueryOptions } from '../lib/library-queries';
+import { savedRetroArchQueryOptions, type RetroArchSetupClient } from '../lib/library-queries';
 
-type SetupService = NonNullable<ApplicationClient['retroArchSetup']>;
-type PlayResult = Awaited<ReturnType<SetupService['play']>>;
+type PlayResult = Awaited<ReturnType<RetroArchSetupClient['play']>>;
 
 export function RetroArchTemporaryPlay({
   clientId,
   service,
   copyId,
+  sourceSha256,
   pageGameId,
 }: {
   clientId: string;
-  service: SetupService;
+  service: RetroArchSetupClient;
   copyId: string;
+  sourceSha256: string;
   pageGameId?: number | undefined;
 }) {
   const queryClient = useQueryClient();
-  const saved = useQuery(savedRetroArchQueryOptions(clientId, service));
-  const mutationKey = ['retroarch-temporary-play', clientId] as const;
-  const pending = useIsMutating({ mutationKey }) > 0;
-  const play = useMutation({
+  const savedOptions = savedRetroArchQueryOptions(clientId, service);
+  const saved = useQuery(savedOptions);
+  const playKey = ['retroarch-temporary-play', clientId] as const;
+  const mutationKey = [...playKey, copyId, sourceSha256] as const;
+  const pending = useIsMutating({ mutationKey: playKey }) > 0;
+  const launch = useMutation({
     mutationKey,
-    mutationFn: (page: number) => service.play(copyId, page),
+    mutationFn: (page: number) => service.play(copyId, sourceSha256, page),
     networkMode: 'always',
+    onSuccess: async (result) => {
+      if (result.state !== 'setup_required') return;
+      await queryClient.cancelQueries({ queryKey: savedOptions.queryKey, exact: true });
+      queryClient.setQueryData(savedOptions.queryKey, null);
+    },
   });
-  const setupRequired = saved.data === null || play.data?.state === 'setup_required';
-  const feedback = play.isPending
-    ? 'Waiting for RetroArch. Close its window to end temporary play.'
-    : pending
-      ? 'Another RetroArch session is in progress.'
-      : play.error
-        ? errorMessage(play.error)
-        : play.data
-          ? playFeedback(play.data)
-          : null;
+  const play = useMutationState({
+    filters: { mutationKey, exact: true },
+    select: ({ state }) => ({
+      status: state.status,
+      // This exact key is written only by the typed launch mutation above.
+      data: state.data as PlayResult | undefined,
+      error: state.error,
+    }),
+  }).at(-1);
+  const setupRequired = saved.data === null;
+  const feedback =
+    play?.status === 'pending'
+      ? 'Waiting for RetroArch. Close its window to end temporary play.'
+      : pending
+        ? 'Another RetroArch session is in progress.'
+        : play?.error
+          ? errorMessage(play.error)
+          : play?.data
+            ? playFeedback(play.data)
+            : null;
 
   return (
     <section className="ra-temporary-play">
@@ -51,8 +74,8 @@ export function RetroArchTemporaryPlay({
         disabled={pending || !saved.data || pageGameId === undefined}
         focusableWhenDisabled
         onClick={() => {
-          if (pageGameId !== undefined && !queryClient.isMutating({ mutationKey })) {
-            play.mutate(pageGameId);
+          if (pageGameId !== undefined && !queryClient.isMutating({ mutationKey: playKey })) {
+            launch.mutate(pageGameId);
           }
         }}
       >
@@ -64,12 +87,12 @@ export function RetroArchTemporaryPlay({
         {saved.isError && !saved.data && <p>{errorMessage(saved.error)}</p>}
         {pageGameId === undefined && <p>Check this file for a single matching public listing.</p>}
       </div>
-      {(setupRequired || (saved.isError && !saved.data) || play.isError) && (
+      {(setupRequired || (saved.isError && !saved.data) || play?.status === 'error') && (
         <Link to="/emulators" className="text-button">
           {setupRequired ? 'Set up RetroArch' : 'Review RetroArch setup'}
         </Link>
       )}
-      {play.data?.state === 'process_exited' && (
+      {play?.data?.state === 'process_exited' && (
         <details className="ra-session-receipt">
           <summary>Session details</summary>
           <dl className="detail-facts">

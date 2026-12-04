@@ -84,6 +84,7 @@ impl RetroArchSessionResult {
 
 pub struct RetroArchSelection<'a> {
     pub copy_id: &'a str,
+    pub expected_source_sha256: Option<&'a str>,
     pub page_game_id: u32,
     pub executable: &'a Path,
     pub core: &'a Path,
@@ -119,6 +120,7 @@ pub async fn play_saved_retroarch(
     library: &Library,
     channel: Channel,
     copy_id: &str,
+    source_sha256: &str,
     page_game_id: u32,
 ) -> Result<RetroArchPlayResult> {
     #[cfg(all(windows, target_arch = "x86_64"))]
@@ -131,6 +133,7 @@ pub async fn play_saved_retroarch(
             channel,
             RetroArchSelection {
                 copy_id,
+                expected_source_sha256: Some(source_sha256),
                 page_game_id,
                 executable: Path::new(&files.executable),
                 core: Path::new(&files.core),
@@ -157,7 +160,7 @@ pub async fn play_saved_retroarch(
     }
     #[cfg(not(all(windows, target_arch = "x86_64")))]
     {
-        let _ = (library, channel, copy_id, page_game_id);
+        let _ = (library, channel, copy_id, source_sha256, page_game_id);
         Ok(RetroArchPlayResult::UnsupportedPlatform)
     }
 }

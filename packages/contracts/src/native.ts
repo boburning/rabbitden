@@ -33,7 +33,7 @@ export const commands = {
 	checkRetroarchSetup: (executable: string, core: string, options?: InvokeOptions) => typedError<RetroArchSetup, CommandError_Serialize>(__TAURI_INVOKE("check_retroarch_setup", { executable, core }, options)),
 	getRetroarchFiles: (options?: InvokeOptions) => typedError<RetroArchFiles | null, CommandError_Serialize>(__TAURI_INVOKE("get_retroarch_files", undefined, options)),
 	saveRetroarchFiles: (files: RetroArchFiles, options?: InvokeOptions) => typedError<RetroArchSetup, CommandError_Serialize>(__TAURI_INVOKE("save_retroarch_files", { files }, options)),
-	playRetroarchTemporarily: (copyId: string, pageGameId: number, options?: InvokeOptions) => typedError<RetroArchPlayResult_Serialize, CommandError_Serialize>(__TAURI_INVOKE("play_retroarch_temporarily", { copyId, pageGameId }, options)),
+	playRetroarchTemporarily: (copyId: string, sourceSha256: string, pageGameId: number, options?: InvokeOptions) => typedError<RetroArchPlayResult_Serialize, CommandError_Serialize>(__TAURI_INVOKE("play_retroarch_temporarily", { copyId, sourceSha256, pageGameId }, options)),
 	getCapabilities: (options?: InvokeOptions) => __TAURI_INVOKE<Capabilities>("get_capabilities", undefined, options),
 };
 

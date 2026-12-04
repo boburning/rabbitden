@@ -190,10 +190,9 @@ export const capabilitiesQueryOptions = (client: ApplicationClient) =>
     retry: false,
   });
 
-export const savedRetroArchQueryOptions = (
-  clientId: string,
-  service: NonNullable<ApplicationClient['retroArchSetup']>,
-) =>
+export type RetroArchSetupClient = NonNullable<ApplicationClient['retroArchSetup']>;
+
+export const savedRetroArchQueryOptions = (clientId: string, service: RetroArchSetupClient) =>
   queryOptions({
     queryKey: [...applicationKeys.all(clientId), 'saved-retroarch-files'] as const,
     queryFn: service.readSaved,

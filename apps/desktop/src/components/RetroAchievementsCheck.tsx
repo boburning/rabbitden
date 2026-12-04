@@ -198,6 +198,7 @@ export function RetroAchievementsCheck(request: RetroAchievementsRequest) {
           clientId={request.clientId}
           service={client.retroArchSetup}
           copyId={request.copyId}
+          sourceSha256={request.sha256}
           pageGameId={request.available ? listing?.pageGameId : undefined}
         />
       )}

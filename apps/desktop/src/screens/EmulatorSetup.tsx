@@ -3,14 +3,16 @@ import { useId, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 
-import type { ApplicationClient } from '../lib/application-client';
 import { useApplication } from '../lib/application-context';
 import { errorMessage } from '../lib/errors';
-import { capabilitiesQueryOptions, savedRetroArchQueryOptions } from '../lib/library-queries';
+import {
+  capabilitiesQueryOptions,
+  savedRetroArchQueryOptions,
+  type RetroArchSetupClient,
+} from '../lib/library-queries';
 
-type SetupClient = NonNullable<ApplicationClient['retroArchSetup']>;
-type SetupResult = Awaited<ReturnType<SetupClient['check']>>;
-type FileSelection = Parameters<SetupClient['save']>[0];
+type SetupResult = Awaited<ReturnType<RetroArchSetupClient['check']>>;
+type FileSelection = Parameters<RetroArchSetupClient['save']>[0];
 
 const files = [
   { kind: 'executable', title: 'Choose RetroArch', empty: 'No program selected' },
@@ -42,7 +44,7 @@ export function EmulatorSetup() {
   );
 }
 
-function RetroArchForm({ client }: { client: SetupClient }) {
+function RetroArchForm({ client }: { client: RetroArchSetupClient }) {
   const id = useId();
   const { client: application } = useApplication();
   const queryClient = useQueryClient();
