@@ -3,12 +3,6 @@
   "compilerOptions": {
     "types": ["node", "vite/client"]
   },
-  "include": [
-    "vite.config.ts",
-    "../../vite.config.ts",
-    ".storybook/main.ts",
-    "src/**/*.test.ts",
-    "measure-android-paging.ts"
-  ],
+  "include": ["vite.config.ts", "../../vite.config.ts", ".storybook/main.ts", "src/**/*.test.ts"],
   "exclude": []
 }

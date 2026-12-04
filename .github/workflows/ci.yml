@@ -200,13 +200,6 @@ jobs:
         run: vp -C apps/desktop exec playwright install --with-deps chromium
       - name: Test Storybook interactions and accessibility in Chromium
         run: vp run test:stories
-      # Temporary evidence capture for #253. Remove after recording this run;
-      # ordinary PRs and main do not gain a recurring benchmark gate.
-      - name: Measure bounded Android paging once
-        if: ${{ github.event_name == 'pull_request' && github.head_ref == 'codex/dependency-reuse-paging-measurement' }}
-        run: |
-          vp -C apps/desktop run build:storybook
-          vp -C apps/desktop run measure:android-paging
       - name: Check architecture boundaries
         run: vp run check:architecture
       - name: Check unused code and dependency hygiene
