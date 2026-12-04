@@ -5,17 +5,19 @@ on:
   pull_request:
     paths:
       - .github/workflows/android-library.yml
-      # Android adapter and shared application entry points; desktop-only
-      # command modules, binding generators and native unit tests use CI.
+      # Native application modules include Android-only branches. Test and
+      # binding-export inputs retain their portable/native CI checks.
       - apps/desktop/src-tauri/android-library/**
-      - apps/desktop/src-tauri/src/android_library.rs
-      - apps/desktop/src-tauri/src/lib.rs
+      - apps/desktop/src-tauri/src/**
+      - '!apps/desktop/src-tauri/src/tests.rs'
       - apps/desktop/src-tauri/Cargo.toml
       - apps/desktop/src-tauri/build.rs
       - apps/desktop/src-tauri/tauri.conf.json
       - apps/desktop/src-tauri/tauri.android.conf.json
       - apps/desktop/src-tauri/capabilities/**
+      - apps/desktop/index.html
       - apps/desktop/src/main.tsx
+      - apps/desktop/src/styles.css
       - apps/desktop/src/App.tsx
       - apps/desktop/src/router.tsx
       - apps/desktop/src/routes/__root.tsx
@@ -28,6 +30,7 @@ on:
       - apps/desktop/src/screens/LibraryScreen.tsx
       - apps/desktop/src/lib/application-client.ts
       - apps/desktop/src/lib/application-context.tsx
+      - apps/desktop/src/lib/client-context.ts
       - apps/desktop/src/lib/library-queries.ts
       - apps/desktop/src/lib/library-search.ts
       - apps/desktop/src/lib/library-state.ts

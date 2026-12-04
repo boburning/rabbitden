@@ -234,47 +234,103 @@ export async function createNativeFixture(t: TestContext) {
     LC_ALL: 'C.UTF-8',
   };
   let driver: ChildProcess | undefined;
-  let stopped: Promise<void> | undefined;
+  let driverClosed = true;
   let session: Session | undefined;
   let cleanup: Promise<void> | undefined;
   let interrupted = false;
+  const cleanupWaitMs = 5000;
+  const cleanupFailures: unknown[] = [];
+
+  function signalDriverGroup(signal: 'SIGTERM' | 'SIGKILL') {
+    if (!driver?.pid) return;
+    try {
+      process.kill(-driver.pid, signal);
+    } catch (error) {
+      if (!isRecord(error) || error.code !== 'ESRCH') cleanupFailures.push(error);
+    }
+  }
+
+  async function waitForDriverGroup(signal: 'SIGTERM' | 'SIGKILL') {
+    const deadline = performance.now() + cleanupWaitMs;
+    for (;;) {
+      let groupExists = false;
+      if (driver?.pid) {
+        try {
+          process.kill(-driver.pid, 0);
+          groupExists = true;
+        } catch (error) {
+          if (!isRecord(error) || error.code !== 'ESRCH') throw error;
+        }
+      }
+      if (driverClosed && !groupExists) return;
+      if (performance.now() >= deadline) {
+        throw new Error(
+          `Native smoke driver group did not stop within ${cleanupWaitMs}ms of ${signal}`,
+        );
+      }
+      await delay(50);
+    }
+  }
+
+  async function closeSession() {
+    if (!session) return;
+    const timeout = new AbortController();
+    try {
+      await Promise.race([
+        session.deleteSession(),
+        delay(cleanupWaitMs, undefined, { signal: timeout.signal }).then(() => {
+          throw new Error(`Native smoke WebDriver session did not close within ${cleanupWaitMs}ms`);
+        }),
+      ]);
+    } finally {
+      timeout.abort();
+    }
+  }
 
   function cleanUp() {
     cleanup ??= (async () => {
-      const failures: unknown[] = [];
       try {
-        await session?.deleteSession();
+        if (!interrupted) await closeSession();
       } catch (error) {
-        failures.push(error);
+        cleanupFailures.push(error);
       }
       try {
-        if (driver?.pid) {
-          try {
-            process.kill(-driver.pid, 'SIGTERM');
-          } catch (error) {
-            if (!isRecord(error) || error.code !== 'ESRCH') throw error;
-          }
+        signalDriverGroup('SIGTERM');
+        try {
+          await waitForDriverGroup('SIGTERM');
+        } catch (error) {
+          cleanupFailures.push(error);
+          signalDriverGroup('SIGKILL');
+          await waitForDriverGroup('SIGKILL');
         }
-        await stopped;
         await rm(scratch, { recursive: true, force: true });
       } catch (error) {
-        failures.push(error);
+        cleanupFailures.push(error);
+        cleanupFailures.push(new Error(`Native smoke profile retained at ${scratch}`));
       } finally {
         process.off('SIGINT', interrupt);
         process.off('SIGTERM', terminate);
       }
-      if (failures.length > 0) throw new AggregateError(failures, 'Native smoke cleanup failed');
+      if (cleanupFailures.length > 0) {
+        throw new AggregateError(cleanupFailures, 'Native smoke cleanup failed');
+      }
     })();
     return cleanup;
   }
-  const interrupt = () => {
+  function stopForSignal(exitCode: number) {
     interrupted = true;
-    void cleanUp().finally(() => process.exit(130));
-  };
-  const terminate = () => {
-    interrupted = true;
-    void cleanUp().finally(() => process.exit(143));
-  };
+    // Signal the owned group before any WebDriver request, including an in-flight cleanup.
+    signalDriverGroup('SIGTERM');
+    void cleanUp().then(
+      () => process.exit(exitCode),
+      (error: unknown) => {
+        console.error(error);
+        process.exit(exitCode);
+      },
+    );
+  }
+  const interrupt = () => stopForSignal(130);
+  const terminate = () => stopForSignal(143);
   t.after(cleanUp);
   process.once('SIGINT', interrupt);
   process.once('SIGTERM', terminate);
@@ -296,7 +352,10 @@ export async function createNativeFixture(t: TestContext) {
       },
     );
     driver = startedDriver;
-    stopped = new Promise<void>((done) => startedDriver.once('close', () => done()));
+    driverClosed = false;
+    startedDriver.once('close', () => {
+      driverClosed = true;
+    });
     startedDriver.once('error', (error) => console.error(error.message));
     session = await startOwnedSession(startedDriver);
     await session.setWindowSize(1360, 900);

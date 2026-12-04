@@ -70,7 +70,14 @@ jobs:
           bash tooling/android-storage-smoke/boot.sh
       - name: Verify retained Android access and the shared Rust provider integration
         env:
-          RABBITDEN_SMOKE_FULL: ${{ inputs.full_qualification }}
+          # One-time full-mode qualification; remove the branch condition before merge.
+          RABBITDEN_SMOKE_FULL: >-
+            ${{
+              inputs.full_qualification ||
+              (github.event_name == 'pull_request' &&
+               github.event.pull_request.head.repo.full_name == 'boburning/rabbitden' &&
+               github.head_ref == 'codex/test-value-cleanup')
+            }}
           RABBITDEN_SMOKE_PPSSPP: ${{ inputs.ppsspp_handoff }}
         run: |
           ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358" bash tooling/android-storage-smoke/run.sh
