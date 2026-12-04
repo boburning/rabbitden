@@ -27,11 +27,11 @@ use super::ra_catalog::{self, RaListingMatch};
 use crate::{Error, Library, Result, jobs, scanner::read_verified_copy};
 use rabbitden_rcheevos::{
     CartridgeHashError, VALIDATOR_REVISION, VERSION, hash_atari2600, hash_atari7800,
-    hash_colecovision, hash_game_boy, hash_game_boy_advance, hash_game_boy_color, hash_game_gear,
-    hash_ines, hash_lynx, hash_master_system, hash_mega_drive, hash_mega_duck, hash_neo_geo_pocket,
-    hash_nintendo64, hash_odyssey2, hash_pc_engine, hash_pokemon_mini, hash_sega32x, hash_sg1000,
-    hash_snes, hash_supervision, hash_vectrex, hash_virtual_boy, hash_wonderswan,
-    neo_geo_pocket_cartridge_extension, nintendo64_cartridge_extension,
+    hash_channel_f, hash_colecovision, hash_game_boy, hash_game_boy_advance, hash_game_boy_color,
+    hash_game_gear, hash_ines, hash_lynx, hash_master_system, hash_mega_drive, hash_mega_duck,
+    hash_neo_geo_pocket, hash_nintendo64, hash_odyssey2, hash_pc_engine, hash_pokemon_mini,
+    hash_sega32x, hash_sg1000, hash_snes, hash_supervision, hash_vectrex, hash_virtual_boy,
+    hash_wonderswan, neo_geo_pocket_cartridge_extension, nintendo64_cartridge_extension,
     wonderswan_cartridge_extension,
 };
 use serde::Serialize;
@@ -60,6 +60,7 @@ const COLECOVISION_SYSTEM_ID: u32 = 44;
 const VECTREX_SYSTEM_ID: u32 = 46;
 const ATARI7800_SYSTEM_ID: u32 = 51;
 const WONDERSWAN_SYSTEM_ID: u32 = 53;
+const CHANNEL_F_SYSTEM_ID: u32 = 57;
 const SUPERVISION_SYSTEM_ID: u32 = 63;
 const MEGA_DUCK_SYSTEM_ID: u32 = 69;
 
@@ -68,6 +69,7 @@ pub(super) enum CartridgeSystem {
     Atari2600,
     Atari7800,
     AtariLynx,
+    ChannelF,
     ColecoVision,
     GameBoy,
     GameBoyAdvance,
@@ -116,6 +118,7 @@ impl CartridgeSystem {
             COLECOVISION_SYSTEM_ID => Some(Self::ColecoVision),
             VECTREX_SYSTEM_ID => Some(Self::Vectrex),
             WONDERSWAN_SYSTEM_ID => Some(Self::WonderSwan),
+            CHANNEL_F_SYSTEM_ID => Some(Self::ChannelF),
             SUPERVISION_SYSTEM_ID => Some(Self::Supervision),
             MEGA_DUCK_SYSTEM_ID => Some(Self::MegaDuck),
             _ => None,
@@ -165,6 +168,7 @@ impl CartridgeSystem {
             Self::Atari2600 => &["a26", "bin"],
             Self::Atari7800 => &["a78"],
             Self::AtariLynx => &["lnx"],
+            Self::ChannelF => &["chf", "bin"],
             Self::ColecoVision => &["col", "cv", "bin", "rom"],
             Self::GameBoy => &["gb", "gbc"],
             Self::GameBoyAdvance => &["gba"],
@@ -194,6 +198,7 @@ impl CartridgeSystem {
             Self::Atari2600 => hash_atari2600(bytes),
             Self::Atari7800 => hash_atari7800(bytes),
             Self::AtariLynx => hash_lynx(bytes),
+            Self::ChannelF => hash_channel_f(bytes),
             Self::ColecoVision => hash_colecovision(bytes),
             Self::GameBoy => hash_game_boy(bytes),
             Self::GameBoyAdvance => hash_game_boy_advance(bytes),

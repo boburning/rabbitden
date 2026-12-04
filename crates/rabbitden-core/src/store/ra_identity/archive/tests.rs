@@ -1058,6 +1058,9 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
     let mut odyssey2 = vec![0; 3 * 1024];
     odyssey2[..4].copy_from_slice(&[0x04, 0x20, 0x04, 0x22]);
     *odyssey2.last_mut().unwrap() = 0xb9;
+    let mut channel_f = vec![0; 2305];
+    channel_f[..3].copy_from_slice(&[0x55, 0x2b, 0x1a]);
+    *channel_f.last_mut().unwrap() = 0xcf;
     let mut sg1000 = vec![0; 48 * 1024];
     sg1000[0] = 0x53;
     *sg1000.last_mut().unwrap() = 0x37;
@@ -1216,6 +1219,12 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
             "nested/fixture.BIN",
             odyssey2,
             "27623c77ade3363387423bd99d9a2c5e",
+        ),
+        (
+            57,
+            "nested/fixture.CHF",
+            channel_f,
+            "8ed1c9e58a6a3437c3ee0fa300c6bafa",
         ),
     ];
     for (system, name, image, _) in &cases {

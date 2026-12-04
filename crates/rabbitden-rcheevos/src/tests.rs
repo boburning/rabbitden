@@ -434,6 +434,34 @@ fn odyssey2_hashes_bank_layouts_without_repacking() {
 }
 
 #[test]
+fn channel_f_requires_a_cartridge_marker_and_hashes_unpadded_bytes() {
+    let mut image = vec![0; 2305];
+    image[..3].copy_from_slice(&[0x55, 0x2b, 0x1a]);
+    *image.last_mut().unwrap() = 0xcf;
+    assert_eq!(
+        hash_channel_f(&image).as_deref(),
+        Ok("8ed1c9e58a6a3437c3ee0fa300c6bafa")
+    );
+    image[0] = 0;
+    assert_eq!(
+        hash_channel_f(&image),
+        Err(CartridgeHashError::MalformedImage)
+    );
+    assert_eq!(
+        hash_channel_f(&[0x55]),
+        Err(CartridgeHashError::MalformedImage)
+    );
+    image[0] = 0x55;
+    image.resize(MAX_CHANNEL_F_LINEAR_BYTES, 0xff);
+    assert!(hash_channel_f(&image).is_ok());
+    image.push(0);
+    assert_eq!(
+        hash_channel_f(&image),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
+}
+
+#[test]
 fn master_system_requires_a_console_header_and_hashes_copier_bytes() {
     for (size, offset, expected) in [
         (0x2000, 0x1ff0, "7388be95e44f72dc3732f7c532af6fa4"),
