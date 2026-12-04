@@ -18,6 +18,9 @@ const SNES_COPIER_HEADER_BYTES: usize = 512;
 const SNES_HASH_ALIGNMENT_BYTES: usize = 8192;
 pub const MAX_SNES_BYTES: usize = 8 * 1024 * 1024 + SNES_COPIER_HEADER_BYTES;
 pub const MAX_MEGA_DRIVE_BYTES: usize = 4 * 1024 * 1024;
+const SGDK_ROM_ALIGNMENT_BYTES: usize = 128 * 1024;
+const SGDK_STANDARD_ROM_END: u32 = 0x000f_ffff;
+const SGDK_LARGE_ROM_END: u32 = 0x003f_ffff;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum CartridgeHashError {
@@ -139,7 +142,12 @@ pub fn hash_mega_drive(image: &[u8]) -> Result<String, CartridgeHashError> {
         return Err(CartridgeHashError::UnsupportedFormat);
     };
     let declared_end = u32::from_be_bytes([end_a, end_b, end_c, end_d]);
-    if declared_end != (image.len() - 1) as u32 {
+    let actual_end = (image.len() - 1) as u32;
+    // SGDK can retain a template address range while padding the file to 128 KiB.
+    let sgdk_range = matches!(declared_end, SGDK_STANDARD_ROM_END | SGDK_LARGE_ROM_END)
+        && declared_end > actual_end
+        && image.len().is_multiple_of(SGDK_ROM_ALIGNMENT_BYTES);
+    if declared_end != actual_end && !sgdk_range {
         return Err(CartridgeHashError::UnsupportedFormat);
     }
     hash_cartridge(image, rabbitden_hash_mega_drive)

@@ -560,6 +560,20 @@ mod tests {
             hash_image(cartridge, &image[..image.len() - 2]),
             Err(CartridgeHashError::UnsupportedFormat)
         );
+        for end in [0x000f_ffff_u32, 0x003f_ffff] {
+            image[0x1a4..0x1a8].copy_from_slice(&end.to_be_bytes());
+            assert!(hash_image(cartridge, &image).is_ok());
+            assert_eq!(
+                hash_image(cartridge, &image[..image.len() - 2]),
+                Err(CartridgeHashError::UnsupportedFormat)
+            );
+        }
+        image[0x1a4..0x1a8].copy_from_slice(&0x0007_ffff_u32.to_be_bytes());
+        assert_eq!(
+            hash_image(cartridge, &image),
+            Err(CartridgeHashError::UnsupportedFormat)
+        );
+        image[0x1a4..0x1a8].copy_from_slice(&0x1ffff_u32.to_be_bytes());
         image[0x100..0x110].copy_from_slice(b"SEGA GENESIS    ");
         assert!(hash_image(cartridge, &image).is_ok());
         image[0x100..0x110].copy_from_slice(b"SEGA 32X        ");
