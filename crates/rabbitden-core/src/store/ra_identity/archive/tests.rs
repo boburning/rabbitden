@@ -1043,6 +1043,10 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
     colecovision[10..12].copy_from_slice(&0x8024_u16.to_le_bytes());
     colecovision[0x24] = 0xc9;
     colecovision[106] = 0x37;
+    let mut pokemon_mini = vec![0; 0x21d0 + 17];
+    pokemon_mini[0x2100..0x2102].copy_from_slice(b"MN");
+    pokemon_mini[0x21a4..0x21ac].copy_from_slice(b"NINTENDO");
+    *pokemon_mini.last_mut().unwrap() = 0x37;
     let mut sg1000 = vec![0; 48 * 1024];
     sg1000[0] = 0x53;
     *sg1000.last_mut().unwrap() = 0x37;
@@ -1135,6 +1139,12 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
             "nested/fixture.GG",
             game_gear,
             "b41129fe747ad9fbec7e4d3434cf9ba5",
+        ),
+        (
+            24,
+            "nested/fixture.MIN",
+            pokemon_mini,
+            "dd199f2ef9317cf96dead84dcd5ccb15",
         ),
         (
             25,

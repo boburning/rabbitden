@@ -29,8 +29,8 @@ use rabbitden_rcheevos::{
     CartridgeHashError, VALIDATOR_REVISION, VERSION, hash_atari2600, hash_atari7800,
     hash_colecovision, hash_game_boy, hash_game_boy_advance, hash_game_boy_color, hash_game_gear,
     hash_ines, hash_lynx, hash_master_system, hash_mega_drive, hash_neo_geo_pocket,
-    hash_nintendo64, hash_pc_engine, hash_sega32x, hash_sg1000, hash_snes, hash_vectrex,
-    hash_virtual_boy, hash_wonderswan, neo_geo_pocket_cartridge_extension,
+    hash_nintendo64, hash_pc_engine, hash_pokemon_mini, hash_sega32x, hash_sg1000, hash_snes,
+    hash_vectrex, hash_virtual_boy, hash_wonderswan, neo_geo_pocket_cartridge_extension,
     nintendo64_cartridge_extension, wonderswan_cartridge_extension,
 };
 use serde::Serialize;
@@ -50,6 +50,7 @@ const MASTER_SYSTEM_ID: u32 = 11;
 const ATARI_LYNX_SYSTEM_ID: u32 = 13;
 const NEO_GEO_POCKET_SYSTEM_ID: u32 = 14;
 const GAME_GEAR_SYSTEM_ID: u32 = 15;
+const POKEMON_MINI_SYSTEM_ID: u32 = 24;
 const ATARI2600_SYSTEM_ID: u32 = 25;
 const VIRTUAL_BOY_SYSTEM_ID: u32 = 28;
 const SG1000_SYSTEM_ID: u32 = 33;
@@ -74,6 +75,7 @@ pub(super) enum CartridgeSystem {
     Nes,
     Nintendo64,
     PcEngine,
+    PokemonMini,
     Sega32x,
     Sg1000,
     Snes,
@@ -100,6 +102,7 @@ impl CartridgeSystem {
             SEGA32X_SYSTEM_ID => Some(Self::Sega32x),
             MASTER_SYSTEM_ID => Some(Self::MasterSystem),
             GAME_GEAR_SYSTEM_ID => Some(Self::GameGear),
+            POKEMON_MINI_SYSTEM_ID => Some(Self::PokemonMini),
             VIRTUAL_BOY_SYSTEM_ID => Some(Self::VirtualBoy),
             SG1000_SYSTEM_ID => Some(Self::Sg1000),
             COLECOVISION_SYSTEM_ID => Some(Self::ColecoVision),
@@ -163,6 +166,7 @@ impl CartridgeSystem {
             Self::Nes => &["nes"],
             Self::Nintendo64 => &["z64", "v64", "n64"],
             Self::PcEngine => &["pce"],
+            Self::PokemonMini => &["min"],
             Self::Sega32x => &["32x", "bin"],
             Self::Sg1000 => &["sg"],
             Self::Snes => &["sfc", "smc"],
@@ -188,6 +192,7 @@ impl CartridgeSystem {
             Self::Nes => hash_ines(bytes),
             Self::Nintendo64 => hash_nintendo64(bytes),
             Self::PcEngine => hash_pc_engine(bytes),
+            Self::PokemonMini => hash_pokemon_mini(bytes),
             Self::Sega32x => hash_sega32x(bytes),
             Self::Sg1000 => hash_sg1000(bytes),
             Self::Snes => hash_snes(bytes),
