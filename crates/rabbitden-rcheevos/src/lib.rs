@@ -1,6 +1,6 @@
 //! Safe entry point for the pinned rcheevos cartridge algorithms.
 
-use std::ffi::c_int;
+use std::{ffi::c_int, sync::Mutex};
 
 pub const VERSION: &str = "12.5.0";
 
@@ -18,6 +18,8 @@ const SNES_COPIER_HEADER_BYTES: usize = 512;
 const SNES_HASH_ALIGNMENT_BYTES: usize = 8192;
 pub const MAX_SNES_BYTES: usize = 8 * 1024 * 1024 + SNES_COPIER_HEADER_BYTES;
 pub const MAX_MEGA_DRIVE_BYTES: usize = 4 * 1024 * 1024;
+pub const MAX_NINTENDO64_BYTES: usize = 64 * 1024 * 1024;
+const NINTENDO64_BOOT_END: usize = 0x1000;
 const SGDK_ROM_ALIGNMENT_BYTES: usize = 128 * 1024;
 const SGDK_STANDARD_ROM_END: u32 = 0x000f_ffff;
 
@@ -39,6 +41,7 @@ unsafe extern "C" {
     fn rabbitden_hash_game_boy_advance(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_snes(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_mega_drive(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
+    fn rabbitden_hash_nintendo64(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
 }
 
 /// Calculate the official hash for a conventional iNES image.
@@ -176,6 +179,26 @@ fn validate_game_boy_image(image: &[u8], color: bool) -> Result<(), CartridgeHas
         return Err(CartridgeHashError::UnsupportedFormat);
     }
     Ok(())
+}
+
+/// Hash a conventional big-endian Nintendo 64 cartridge image.
+pub fn hash_nintendo64(image: &[u8]) -> Result<String, CartridgeHashError> {
+    if !image.starts_with(&[0x80, 0x37, 0x12, 0x40])
+        || image.len() > MAX_NINTENDO64_BYTES
+        || !image.len().is_multiple_of(4)
+    {
+        return Err(CartridgeHashError::UnsupportedFormat);
+    }
+    if image.len() < NINTENDO64_BOOT_END {
+        return Err(CartridgeHashError::MalformedImage);
+    }
+    // rcheevos v12.5.0 uses a shared input slot when its file hasher reads
+    // from a buffer. Keep the slot exclusive until it no longer reads the image.
+    static BUFFER_LOCK: Mutex<()> = Mutex::new(());
+    let _guard = BUFFER_LOCK
+        .lock()
+        .map_err(|_| CartridgeHashError::EngineRejected)?;
+    hash_cartridge(image, rabbitden_hash_nintendo64)
 }
 
 #[allow(
