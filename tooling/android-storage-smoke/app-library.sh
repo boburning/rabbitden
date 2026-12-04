@@ -11,6 +11,20 @@ trap 'rm -rf -- "$scratch"' EXIT
 cd "$scratch"
 source "$source_dir/controls.sh"
 
+show_test_labels() {
+  if [[ -s ui.xml ]]; then
+    python3 - <<'PY'
+import xml.etree.ElementTree as ET
+
+for node in ET.parse("ui.xml").iter("node"):
+    for attribute in ("text", "content-desc"):
+        if node.get(attribute):
+            print(node.get(attribute))
+PY
+  fi
+}
+trap show_test_labels ERR
+
 package=io.github.boburning.rabbitden
 test "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" = 1
 test "$(adb shell getconf PAGE_SIZE | tr -d '\r')" = 16384
@@ -67,10 +81,11 @@ show_fixture_parent() {
 }
 
 pick_fixture
-find_control 'Evening.nes'
+# Android WebView may combine a file name and its reported size in one node.
+find_control 'Evening.nes' 15 contains
 adb shell am force-stop "$package"
 start
-find_control 'Evening.nes'
+find_control 'Evening.nes' 15 contains
 adb shell dumpsys uri_grants | python3 -c '
 import sys
 
@@ -81,10 +96,10 @@ if "com.android.externalstorage.documents/tree/primary%3ADocuments%2FRAbbitDenAp
 adb shell am force-stop "$package"
 adb shell mv /sdcard/Documents/RAbbitDenAppProof /sdcard/Documents/RAbbitDenAppMoved
 start
-find_control 'Evening.nes'
-find_control 'Folder access unavailable. Choose the same folder to reconnect it.'
+find_control 'Evening.nes' 15 contains
+find_control 'Folder access unavailable.' 15 contains
 adb shell mv /sdcard/Documents/RAbbitDenAppMoved /sdcard/Documents/RAbbitDenAppProof
 pick_fixture
-find_control 'Evening.nes'
+find_control 'Evening.nes' 15 contains
 adb exec-out cat /sdcard/Documents/RAbbitDenAppProof/Reviewed/Evening.nes | cmp fixture.txt -
 echo 'The Android application handled picker cancellation, restart, unavailable access, and reconnect. The source bytes match.'

@@ -4,24 +4,26 @@
 find_control() {
   local label=$1
   local max_attempts=${2:-15}
+  local match=${3:-exact}
   for ((attempt=1; attempt<=max_attempts; attempt++)); do
     if adb shell rm -f /sdcard/rabbitden-smoke-ui.xml &&
         adb shell uiautomator dump /sdcard/rabbitden-smoke-ui.xml >/dev/null &&
         adb shell test -s /sdcard/rabbitden-smoke-ui.xml &&
         adb exec-out cat /sdcard/rabbitden-smoke-ui.xml > ui.xml &&
-        python3 - "$label" <<'PY'
+        python3 - "$label" "$match" <<'PY'
 import re
 import sys
 import xml.etree.ElementTree as ET
 
 label = sys.argv[1].casefold()
+match = sys.argv[2]
 try:
     root = ET.parse("ui.xml").getroot()
 except ET.ParseError:
     sys.exit(1)
 for node in root.iter("node"):
-    name = node.get("text") or node.get("content-desc") or ""
-    if name.casefold() != label:
+    names = [node.get(attribute, "").casefold() for attribute in ("text", "content-desc")]
+    if label not in names and (match != "contains" or not any(label in name for name in names)):
         continue
     x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.attrib["bounds"]))
     if x2 > x1 and y2 > y1:
