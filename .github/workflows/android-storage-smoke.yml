@@ -60,11 +60,19 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Restore the Gradle cache
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-provider: basic
+          cache-read-only: false
+          dependency-graph: disabled
+          build-scan-publish: false
+          develocity-injection-enabled: false
       - name: Install the repository Rust toolchain and Android target
         run: |
           rustup install
           rustup target add x86_64-linux-android
-      - name: Boot an API 35 emulator with 16 KB pages
+      - name: Boot the API 36 revision 7 emulator with 16 KB pages
         shell: bash
         run: |
           bash tooling/android-storage-smoke/boot.sh

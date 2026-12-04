@@ -18,7 +18,7 @@ pub use batch::{
     RaPreparationBatch, RaPreparationBatchItem, RaPreparationBatchItemVerification,
     RaPreparationBatchOutcome, RaPreparationBatchRequest, RaPreparationBatchResume,
     RaPreparationBatchVerification, RaPreparationBatchVerificationOutcome,
-    verify_ra_preparation_batch,
+    verify_ra_preparation_batch, verify_ra_preparation_batch_from,
 };
 #[cfg(feature = "ra-web-api")]
 pub use preparation::RaPreparedPatchCatalog;
@@ -43,10 +43,10 @@ use rabbitden_rcheevos::{
     hash_atari7800, hash_channel_f, hash_colecovision, hash_cpc_disk, hash_elektor_tvc,
     hash_famicom_disk, hash_game_boy, hash_game_boy_advance, hash_game_boy_color, hash_game_gear,
     hash_ines, hash_intellivision, hash_interton_vc4000, hash_lynx, hash_master_system,
-    hash_mega_drive, hash_mega_duck, hash_msx_binary_cassette, hash_msx_cartridge,
-    hash_neo_geo_cartridge, hash_neo_geo_pocket, hash_nintendo_ds, hash_nintendo64, hash_odyssey2,
-    hash_pc_engine, hash_pc88_disk, hash_pokemon_mini, hash_sega32x, hash_sg1000, hash_snes,
-    hash_supervision, hash_uzebox, hash_vectrex, hash_virtual_boy, hash_wasm4, hash_wonderswan,
+    hash_mega_drive, hash_mega_duck, hash_msx_cartridge, hash_msx_cassette, hash_neo_geo_cartridge,
+    hash_neo_geo_pocket, hash_nintendo_ds, hash_nintendo64, hash_odyssey2, hash_pc_engine,
+    hash_pc88_disk, hash_pokemon_mini, hash_sega32x, hash_sg1000, hash_snes, hash_supervision,
+    hash_uzebox, hash_vectrex, hash_virtual_boy, hash_wasm4, hash_wonderswan,
     msx_cassette_signature, neo_geo_pocket_cartridge_extension, nintendo64_cartridge_extension,
     wonderswan_cartridge_extension,
 };
@@ -321,7 +321,7 @@ impl CartridgeSystem {
             Self::MasterSystem => hash_master_system(bytes),
             Self::MegaDrive => hash_mega_drive(bytes),
             Self::MegaDuck => hash_mega_duck(bytes),
-            Self::Msx if msx_cassette_signature(bytes) => hash_msx_binary_cassette(bytes),
+            Self::Msx if msx_cassette_signature(bytes) => hash_msx_cassette(bytes),
             Self::Msx => hash_msx_cartridge(bytes),
             Self::NeoGeoCartridge => hash_neo_geo_cartridge(bytes),
             Self::NeoGeoPocket => hash_neo_geo_pocket(bytes),

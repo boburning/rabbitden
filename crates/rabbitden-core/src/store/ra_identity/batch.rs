@@ -40,6 +40,19 @@ pub enum RaPreparationBatchResume {
     Checkpoint(PathBuf),
 }
 
+impl RaPreparationBatchResume {
+    fn read(
+        self,
+        requests: &[RaPreparationBatchRequest],
+        request_sha256: &str,
+    ) -> Result<Vec<Option<Value>>> {
+        match self {
+            Self::Report(report) => read_prior_report(&report, requests, request_sha256),
+            Self::Checkpoint(path) => checkpoint::read_checkpoint(&path, requests, request_sha256),
+        }
+    }
+}
+
 #[cfg(feature = "ra-web-api")]
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -130,6 +143,7 @@ pub enum RaPreparationBatchVerificationOutcome {
         verification: Box<RaPreparedVerification>,
     },
     NoReceipt,
+    NotRecorded,
     Failed {
         code: ErrorCode,
         message: String,
@@ -142,30 +156,44 @@ pub async fn verify_ra_preparation_batch(
     report: &Path,
     overrides: ArchiveReadLimitOverrides,
 ) -> Result<RaPreparationBatchVerification> {
+    verify_ra_preparation_batch_from(
+        request,
+        RaPreparationBatchResume::Report(report.to_owned()),
+        overrides,
+    )
+    .await
+}
+
+/// Verify saved receipts without opening a workspace or changing the report, checkpoint, or outputs.
+pub async fn verify_ra_preparation_batch_from(
+    request: &Path,
+    previous: RaPreparationBatchResume,
+    overrides: ArchiveReadLimitOverrides,
+) -> Result<RaPreparationBatchVerification> {
+    use RaPreparationBatchVerificationOutcome as Outcome;
+
     let request = request.to_owned();
-    let report = report.to_owned();
     tokio::task::spawn_blocking(move || {
         let (requests, request_sha256) = read_request(&request)?;
         validate_requests(&requests)?;
-        let prior = read_prior_report(&report, &requests, &request_sha256)?;
+        let mut prior = previous.read(&requests, &request_sha256)?.into_iter();
         let items = requests
             .into_iter()
-            .zip(prior)
-            .map(|(request, receipt)| RaPreparationBatchItemVerification {
-                outcome: match receipt {
-                    Some(receipt) => match check_prior_output(&receipt, &request.output, overrides)
-                    {
-                        Ok((_, verification)) => {
-                            RaPreparationBatchVerificationOutcome::ReceiptChecked {
+            .map(|request| RaPreparationBatchItemVerification {
+                outcome: match prior.next() {
+                    Some(Some(receipt)) => {
+                        match check_prior_output(&receipt, &request.output, overrides) {
+                            Ok((_, verification)) => Outcome::ReceiptChecked {
                                 verification: Box::new(verification),
-                            }
+                            },
+                            Err(error) => Outcome::Failed {
+                                code: error.code(),
+                                message: error.to_string(),
+                            },
                         }
-                        Err(error) => RaPreparationBatchVerificationOutcome::Failed {
-                            code: error.code(),
-                            message: error.to_string(),
-                        },
-                    },
-                    None => RaPreparationBatchVerificationOutcome::NoReceipt,
+                    }
+                    Some(None) => Outcome::NoReceipt,
+                    None => Outcome::NotRecorded,
                 },
                 copy_id: request.copy_id,
                 output: request.output,
@@ -212,15 +240,10 @@ impl Library {
             tokio::task::spawn_blocking(move || {
                 let (requests, request_sha256) = read_request(&path)?;
                 validate_requests(&requests)?;
-                let prior = match previous {
-                    Some(RaPreparationBatchResume::Report(report)) => {
-                        read_prior_report(&report, &requests, &request_sha256)?
-                    }
-                    Some(RaPreparationBatchResume::Checkpoint(previous)) => {
-                        checkpoint::read_checkpoint(&previous, &requests, &request_sha256)?
-                    }
-                    None => Vec::new(),
-                };
+                let prior = previous
+                    .map(|previous| previous.read(&requests, &request_sha256))
+                    .transpose()?
+                    .unwrap_or_default();
                 let checkpoint = checkpoint
                     .map(|path| BatchCheckpoint::create(&path, &request_sha256, &requests))
                     .transpose()?;

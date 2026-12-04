@@ -11,24 +11,10 @@ trap 'rm -rf -- "$scratch"' EXIT
 cd "$scratch"
 source "$source_dir/controls.sh"
 
-report_failure() {
-  adb logcat -b crash -d -t 100 || true
-  if [[ -s ui.xml ]]; then
-    python3 - <<'PY'
-import xml.etree.ElementTree as ET
-
-for node in ET.parse("ui.xml").iter("node"):
-    for attribute in ("text", "content-desc"):
-        if node.get(attribute):
-            print(node.get(attribute))
-PY
-  fi
-}
-trap report_failure ERR
-
 package=io.github.boburning.rabbitden
 test "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" = 1
 test "$(adb shell getconf PAGE_SIZE | tr -d '\r')" = 16384
+trap 'if (( BASH_SUBSHELL == 0 )); then report_android_failure "$package"; fi' ERR
 "$ANDROID_HOME/build-tools/37.0.0/zipalign" -c -P 16 4 "$apk"
 unzip -p "$apk" lib/x86_64/librabbitden_desktop.so > native.so
 "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -lW native.so | python3 -c '
@@ -38,7 +24,9 @@ sections = [line.split() for line in sys.stdin if line.strip().startswith("LOAD 
 if not sections or any(int(section[-1], 0) < 16384 for section in sections):
     sys.exit("The packaged app library does not have 16 KB ELF alignment")
 '
+build_control_driver
 adb install "$apk"
+install_control_driver "$package"
 adb shell svc power stayon true
 adb shell mkdir -p /sdcard/Documents/RAbbitDenAppProof/Reviewed
 printf 'Synthetic metadata fixture\n' > fixture.txt
@@ -53,33 +41,33 @@ start
 find_control 'No folders added.'
 echo 'Canceling the system tree picker'
 tap 'Add folder'
-find_control 'Use this folder'
+find_picker_control 'Use this folder'
 cancel_folder_picker 'No folders added.'
 
 pick_fixture() {
   tap 'Add folder'
-  if ! find_control 'Reviewed' 2 >/dev/null 2>&1; then
+  if ! find_picker_control 'Reviewed' 2 >/dev/null 2>&1; then
     show_fixture_parent
-    tap 'RAbbitDenAppProof'
+    tap_picker 'RAbbitDenAppProof'
   fi
-  tap 'Use this folder'
-  tap 'Allow'
+  tap_picker 'Use this folder'
+  tap_picker 'Allow'
   find_control 'Folder ready.'
 }
 
 show_fixture_parent() {
-  if ! find_control 'RAbbitDenAppProof' 2 >/dev/null 2>&1; then
-    if ! find_control 'Documents' 2 >/dev/null 2>&1; then
-      tap 'Show roots'
+  if ! find_picker_control 'RAbbitDenAppProof' 2 >/dev/null 2>&1; then
+    if ! find_picker_control 'Documents' 2 >/dev/null 2>&1; then
+      tap_picker 'Show roots'
       device=$(adb shell settings get global device_name | tr -d '\r')
       model=$(adb shell getprop ro.product.model | tr -d '\r')
-      if [[ $device != null ]] && find_control "$device" 2 >/dev/null 2>&1; then
-        tap "$device"
+      if [[ $device != null ]] && find_picker_control "$device" 2 >/dev/null 2>&1; then
+        tap_picker "$device"
       else
-        tap "$model"
+        tap_picker "$model"
       fi
     fi
-    tap 'Documents'
+    tap_picker 'Documents'
   fi
 }
 

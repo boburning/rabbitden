@@ -95,15 +95,28 @@ jobs:
             args: [--frozen-lockfile]
       - name: Install the repository Rust target
         run: rustup target add x86_64-linux-android
-      - name: Boot the Android 15 emulator with 16 KB pages
+      - name: Boot the API 36 revision 7 emulator with 16 KB pages
         run: bash tooling/android-storage-smoke/boot.sh
-      - name: Build the Android application APK
+      - name: Initialize the Android application project
         shell: bash
         run: |
           set -euo pipefail
           export NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'platforms;android-37.0' 'build-tools;36.0.0' 'build-tools;37.0.0'
           vp -C apps/desktop exec tauri android init --ci --skip-targets-install
+      - name: Restore the Gradle cache
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-provider: basic
+          cache-read-only: false
+          dependency-graph: disabled
+          build-scan-publish: false
+          develocity-injection-enabled: false
+      - name: Build the Android application APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          export NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
           vp -C apps/desktop exec tauri android build --debug --target x86_64 --apk --ci -- --locked
       - name: Open a retained folder in the Android Library
         run: |
