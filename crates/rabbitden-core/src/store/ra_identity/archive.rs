@@ -14,7 +14,13 @@ use std::{
     path::Path,
 };
 
-pub const READER_REVISION: &str = "2";
+macro_rules! shared_reader_revision {
+    () => {
+        "2"
+    };
+}
+pub const READER_REVISION: &str = shared_reader_revision!();
+pub(super) const NINTENDO64_READER_REVISION: &str = concat!(shared_reader_revision!(), "-n64-2");
 
 /// A read budget, not a claim that larger archives are invalid.
 /// Callers may supply a larger budget through the same reader.

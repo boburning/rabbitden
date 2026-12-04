@@ -27,6 +27,12 @@ pub(super) async fn run(library: &Library, request: &Path, json: bool) -> Result
                     RaPreparation::InvalidOutputExtension { expected } => {
                         println!("choose an output ending in .{expected}.");
                     }
+                    RaPreparation::InvalidOutputExtensions { allowed } => {
+                        println!(
+                            "choose an output ending in one of .{}.",
+                            allowed.join(", .")
+                        );
+                    }
                     RaPreparation::OutputExists { .. } => println!("output already exists."),
                     _ => println!("preparation refused. Use --json to read the full result."),
                 },

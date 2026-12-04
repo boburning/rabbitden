@@ -203,9 +203,19 @@ fn validate_game_boy_image(image: &[u8], color: bool) -> Result<(), CartridgeHas
     Ok(())
 }
 
-/// Hash a conventional big-endian Nintendo 64 cartridge image.
+/// Identify the filename extension for a conventional Nintendo 64 cartridge byte order.
+pub fn nintendo64_cartridge_extension(image: &[u8]) -> Option<&'static str> {
+    match image.get(..4)? {
+        [0x80, 0x37, 0x12, 0x40] => Some("z64"),
+        [0x37, 0x80, 0x40, 0x12] => Some("v64"),
+        [0x40, 0x12, 0x37, 0x80] => Some("n64"),
+        _ => None,
+    }
+}
+
+/// Hash a conventional Nintendo 64 cartridge using the upstream byte-order handling.
 pub fn hash_nintendo64(image: &[u8]) -> Result<String, CartridgeHashError> {
-    if !image.starts_with(&[0x80, 0x37, 0x12, 0x40])
+    if nintendo64_cartridge_extension(image).is_none()
         || image.len() > MAX_NINTENDO64_BYTES
         || !image.len().is_multiple_of(4)
     {
