@@ -1038,6 +1038,11 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
     let vectrex =
         b"g GCE 2026\x80\xfd\x0d\xf8\x50\x20\xd0FIRST\x80\xfa\x30\xd8\xc1SECOND\x80\0\x12\x39"
             .to_vec();
+    let mut colecovision = vec![0; 107];
+    colecovision[..2].copy_from_slice(&[0x55, 0xaa]);
+    colecovision[10..12].copy_from_slice(&0x8024_u16.to_le_bytes());
+    colecovision[0x24] = 0xc9;
+    colecovision[106] = 0x37;
     let mut sg1000 = vec![0; 48 * 1024];
     sg1000[0] = 0x53;
     *sg1000.last_mut().unwrap() = 0x37;
@@ -1148,6 +1153,12 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
             "nested/fixture.SG",
             sg1000,
             "90b763c7bbf9589bd38591e632aca039",
+        ),
+        (
+            44,
+            "nested/fixture.CV",
+            colecovision,
+            "0f757f32a971bddc2018b4de39257f37",
         ),
         (
             46,

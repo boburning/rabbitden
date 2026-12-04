@@ -288,6 +288,41 @@ fn wonderswan_preserves_its_footer_and_requires_the_declared_bank_count() {
 }
 
 #[test]
+fn colecovision_hashes_unpadded_linear_cartridges_with_either_signature() {
+    let mut image = vec![0; 107];
+    image[10..12].copy_from_slice(&0x8024_u16.to_le_bytes());
+    image[0x24] = 0xc9;
+    image[106] = 0x37;
+    for (signature, expected) in [
+        ([0x55, 0xaa], "0f757f32a971bddc2018b4de39257f37"),
+        ([0xaa, 0x55], "2c5ee1d8ef3687ea9e28b1b0fe15d155"),
+    ] {
+        image[..2].copy_from_slice(&signature);
+        assert_eq!(hash_colecovision(&image).as_deref(), Ok(expected));
+    }
+    assert_eq!(
+        hash_colecovision(&image[..35]),
+        Err(CartridgeHashError::MalformedImage)
+    );
+    assert_eq!(
+        hash_colecovision(&image[..36]),
+        Err(CartridgeHashError::MalformedImage)
+    );
+    image[10..12].copy_from_slice(&0xffff_u16.to_le_bytes());
+    assert_eq!(
+        hash_colecovision(&image),
+        Err(CartridgeHashError::MalformedImage)
+    );
+    image.resize(MAX_COLECOVISION_LINEAR_BYTES, 0);
+    assert!(hash_colecovision(&image).is_ok());
+    image.push(0);
+    assert_eq!(
+        hash_colecovision(&image),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
+}
+
+#[test]
 fn master_system_requires_a_console_header_and_hashes_copier_bytes() {
     for (size, offset, expected) in [
         (0x2000, 0x1ff0, "7388be95e44f72dc3732f7c532af6fa4"),
