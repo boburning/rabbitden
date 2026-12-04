@@ -134,10 +134,6 @@ mod tests {
     }
 
     #[tokio::test]
-    #[expect(
-        clippy::unwrap_used,
-        reason = "A failed workspace or scan invalidates the fixture"
-    )]
     async fn a_rescan_does_not_make_a_stale_homebrew_selection_current() {
         let temp = tempfile::tempdir().unwrap();
         let games = temp.path().join("games");
