@@ -157,9 +157,11 @@ async fn caches_the_reported_award_without_inventing_one_from_unlock_counts() {
         assert!(!failure.to_string().contains(&key));
     }
     let earlier = before.fetched_at.parse().unwrap();
+    let (_, earlier_details) =
+        parse_progress(without_award.as_bytes(), ACCOUNT, GAME, &key, earlier).unwrap();
     assert!(
         library
-            .publish_account_game_progress(&before, None, earlier)
+            .publish_account_game_progress(&before, &earlier_details, earlier)
             .await
             .is_err()
     );
@@ -220,9 +222,20 @@ async fn retains_exact_achievement_dates_and_replaces_only_complete_details() {
         .as_object_mut()
         .unwrap()
         .remove("Achievements");
-    respond(&library, &client, ACCOUNT, key, &legacy_summary.to_string())
+    let incomplete_error = respond(&library, &client, ACCOUNT, key, &legacy_summary.to_string())
         .await
-        .unwrap();
+        .unwrap_err();
+    assert_eq!(
+        incomplete_error.code(),
+        crate::ErrorCode::RaWebApiInvalidResponse
+    );
+    assert!(
+        library
+            .ra_account_game_progress(ACCOUNT, GAME)
+            .await
+            .unwrap()
+            .is_none()
+    );
     assert!(matches!(
         library
             .ra_achievement_progress(ACCOUNT, GAME, 100)
@@ -281,8 +294,22 @@ async fn retains_exact_achievement_dates_and_replaces_only_complete_details() {
         .as_object_mut()
         .unwrap()
         .remove("102");
-    let mut invalid_date = complete.clone();
-    invalid_date["Achievements"]["101"]["DateEarned"] = "2026-02-30 00:00:00".into();
+    let invalid_dates = [
+        "2026-02-30 00:00:00",
+        "2026-01-01\n00:00:00",
+        "2026-01-01 00:00: 1",
+        "2026-06-30 12:22:60",
+    ]
+    .map(|date| {
+        let mut body = complete.clone();
+        body["Achievements"]["101"]["DateEarned"] = date.into();
+        body.to_string()
+    });
+    let mut null_map = complete.clone();
+    null_map["Achievements"] = Value::Null;
+    let mut null_date = complete.clone();
+    null_date["Achievements"]["101"]["DateEarned"] = Value::Null;
+    null_date["Achievements"]["101"]["DateEarnedHardcore"] = Value::Null;
     let mut mismatched_id = complete.clone();
     mismatched_id["Achievements"]["101"]["ID"] = 102.into();
     let repeated = complete_body.replace(
@@ -293,10 +320,14 @@ async fn retains_exact_achievement_dates_and_replaces_only_complete_details() {
     for invalid in [
         legacy_summary.to_string(),
         incomplete.to_string(),
-        invalid_date.to_string(),
+        null_map.to_string(),
+        null_date.to_string(),
         mismatched_id.to_string(),
         repeated,
-    ] {
+    ]
+    .into_iter()
+    .chain(invalid_dates)
+    {
         let error = respond(&library, &client, ACCOUNT, key, &invalid)
             .await
             .unwrap_err();

@@ -108,7 +108,7 @@ struct WebGameProgress {
     #[serde(rename = "HighestAwardDate", deserialize_with = "Option::deserialize")]
     awarded_at: Option<String>,
     #[serde(rename = "Achievements")]
-    achievements: Option<WebAchievements>,
+    achievements: WebAchievements,
 }
 
 #[cfg(feature = "ra-web-api")]
@@ -217,7 +217,7 @@ impl Library {
             .get(&format!("{endpoint}?{query}"), key, MAX_CAPTURE_BYTES)
             .await?;
         let (progress, details) = parse_progress(&bytes, account_ulid, game_id, key, started)?;
-        self.publish_account_game_progress(&progress, details.as_ref(), started)
+        self.publish_account_game_progress(&progress, &details, started)
             .await?;
         Ok(progress)
     }
@@ -226,14 +226,13 @@ impl Library {
     async fn publish_account_game_progress(
         &self,
         progress: &RaAccountGameProgress,
-        details: Option<&WebAchievements>,
+        details: &WebAchievements,
         started: Timestamp,
     ) -> Result<()> {
         let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         let game_id = i64::from(progress.game_id);
         let previous = sqlx::query!(
-            "SELECT fetched_at, has_achievement_details FROM ra_account_game_progress
-             WHERE account_ulid = ? AND game_id = ?",
+            "SELECT fetched_at FROM ra_account_game_progress WHERE account_ulid = ? AND game_id = ?",
             progress.account_ulid,
             game_id
         )
@@ -241,9 +240,6 @@ impl Library {
         .await?;
         if let Some(previous) = previous {
             require_capture_advances(&previous.fetched_at, started)?;
-            if previous.has_achievement_details != 0 && details.is_none() {
-                return Err(RaWebApiFailure::InvalidResponse.into());
-            }
         }
         let award_kind = progress
             .highest_award
@@ -253,13 +249,12 @@ impl Library {
             .highest_award
             .as_ref()
             .map(|award| award.awarded_at.as_str());
-        let has_achievement_details = i64::from(details.is_some());
         sqlx::query!(
             "INSERT INTO ra_account_game_progress (
                 account_ulid, game_id, system_id, title, published_achievements,
                 unlocked_achievements, hardcore_unlocks, award_kind, awarded_at,
                 source_url, fetched_at, response_sha256, has_achievement_details
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
             ON CONFLICT(account_ulid, game_id) DO UPDATE SET
                 system_id = excluded.system_id,
                 title = excluded.title,
@@ -283,16 +278,13 @@ impl Library {
             awarded_at,
             progress.source_url,
             progress.fetched_at,
-            progress.response_sha256,
-            has_achievement_details
+            progress.response_sha256
         )
         .execute(&mut *write)
         .await?;
-        if let Some(details) = details {
-            details
-                .replace(&mut write, &progress.account_ulid, game_id)
-                .await?;
-        }
+        details
+            .replace(&mut write, &progress.account_ulid, game_id)
+            .await?;
         write.commit().await?;
         Ok(())
     }
@@ -396,7 +388,7 @@ fn parse_progress(
     game_id: u32,
     key: &str,
     started: Timestamp,
-) -> Result<(RaAccountGameProgress, Option<WebAchievements>)> {
+) -> Result<(RaAccountGameProgress, WebAchievements)> {
     if bytes.iter().find(|byte| !byte.is_ascii_whitespace()) != Some(&b'{') {
         if serde_json::from_slice::<serde_json::Value>(bytes)
             .is_ok_and(|value| value.as_array().is_some_and(Vec::is_empty))
@@ -420,9 +412,8 @@ fn parse_progress(
     }
     let highest_award = parse_award(wire.award_kind.as_deref(), wire.awarded_at)
         .map_err(|_| RaWebApiFailure::InvalidResponse)?;
-    if let Some(details) = &wire.achievements {
-        details.validate(wire.published_achievements, key)?;
-    }
+    wire.achievements
+        .validate(wire.published_achievements, key)?;
     Ok((
         RaAccountGameProgress {
             account_ulid: account_ulid.to_owned(),

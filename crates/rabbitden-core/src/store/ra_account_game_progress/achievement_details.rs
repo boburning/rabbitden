@@ -110,8 +110,12 @@ impl Library {
 }
 
 fn valid_dates(earned_at: Option<&str>, hardcore_earned_at: Option<&str>) -> bool {
-    let valid =
-        |date: &str| date.len() == 19 && DateTime::strptime("%Y-%m-%d %H:%M:%S", date).is_ok();
+    let valid = |date: &str| {
+        const FORMAT: &str = "%Y-%m-%d %H:%M:%S";
+        date.len() == 19
+            && DateTime::strptime(FORMAT, date)
+                .is_ok_and(|parsed| parsed.strftime(FORMAT).to_string() == date)
+    };
     earned_at.is_none_or(valid)
         && hardcore_earned_at.is_none_or(|date| earned_at.is_some() && valid(date))
 }
@@ -133,10 +137,20 @@ mod web {
     struct WebAchievement {
         #[serde(rename = "ID")]
         achievement_id: u32,
-        #[serde(rename = "DateEarned")]
+        #[serde(rename = "DateEarned", default, deserialize_with = "present_date")]
         earned_at: Option<String>,
-        #[serde(rename = "DateEarnedHardcore")]
+        #[serde(
+            rename = "DateEarnedHardcore",
+            default,
+            deserialize_with = "present_date"
+        )]
         hardcore_earned_at: Option<String>,
+    }
+
+    fn present_date<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Option<String>, D::Error> {
+        String::deserialize(deserializer).map(Some)
     }
 
     pub(in crate::store::ra_account_game_progress) struct WebAchievements(
