@@ -52,12 +52,12 @@ async fn many_diagnostics_are_persisted_and_paged_without_losing_equal_display_p
     let report = library.scan(&root).await.unwrap();
     assert!(!report.complete);
     assert_eq!(report.issue_count, 302);
-    assert_eq!(report.failed_files, 302);
     assert_eq!(report.files_scanned, 1);
     assert_eq!(report.files_added, 1);
     assert_eq!(report.files_missing, 0);
     let report_value = serde_json::to_value(&report).unwrap();
     assert!(report_value.get("issues").is_none());
+    assert!(report_value.get("failedFiles").is_none());
 
     let first_page = library
         .scan_issues(issue_request(&report.job_id, 37, None))
@@ -308,7 +308,6 @@ async fn upgrade_preserves_embedded_diagnostics_and_history_predating_jobs() {
     let report = snapshot.last_scan.unwrap();
     assert_eq!(report.job_id, "retained-job");
     assert_eq!(report.issue_count, 2);
-    assert_eq!(report.failed_files, 2);
     assert!(!report.complete);
     let jobs = library
         .scan_job_page(rabbitden_core::ScanJobPageRequest {

@@ -58,8 +58,7 @@ pub use ra_identity::{
     RaHashStatus, RaIdentification, RaIdentity, RaIdentityState, RaObservation, RaPreparation,
     RaPreparationBatch, RaPreparationBatchItem, RaPreparationBatchOutcome,
     RaPreparationBatchRequest, RaPreparedCopy, RaPreparedPatch, RaPreparedVerification,
-    RaPreparedVerificationState, verify_prepared_copy, verify_prepared_copy_with_limit_overrides,
-    verify_prepared_copy_with_limits,
+    RaPreparedVerificationState, verify_prepared_copy_with_limit_overrides,
 };
 pub use ra_provider::{
     AndroidPreparedCartridge, AndroidRaPreparation, PreparedAndroidRaCheck, PreparedAndroidRaOutput,

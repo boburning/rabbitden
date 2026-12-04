@@ -9,7 +9,7 @@ import { Link } from '@tanstack/react-router';
 import { useId, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { NativeSelect } from '@/components/ui/native-select';
 
 import type { ApplicationClient } from '../lib/application-client';
 import { errorMessage } from '../lib/errors';
@@ -179,11 +179,11 @@ function FolderBinding({
                     setRootId(event.currentTarget.value);
                 }}
               >
-                <NativeSelectOption value="">Choose a saved folder</NativeSelectOption>
+                <option value="">Choose a saved folder</option>
                 {folders.data.roots.map((folder) => (
-                  <NativeSelectOption key={folder.id} value={folder.id}>
+                  <option key={folder.id} value={folder.id}>
                     {folder.id} · {plural(folder.copyCount, 'saved path')}
-                  </NativeSelectOption>
+                  </option>
                 ))}
               </NativeSelect>
             </div>

@@ -408,7 +408,6 @@ impl Operation {
             files_unchanged: counts.unchanged as u64,
             files_missing: 0,
             symlinks_skipped: collected.diagnostics.symlinks_skipped,
-            failed_files: issue_count,
             issue_count,
             complete: issue_count == 0,
         };

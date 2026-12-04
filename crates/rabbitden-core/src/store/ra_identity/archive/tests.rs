@@ -130,7 +130,9 @@ fn msx_binary_cassette_wrappers_preserve_bytes_and_detect_mixed_media() {
 
 #[tokio::test]
 async fn msx_reader_change_requires_rechecking_old_mixed_archive_observations_and_receipts() {
-    use crate::{RaIdentityState, RaPreparedVerificationState, verify_prepared_copy};
+    use crate::{
+        RaIdentityState, RaPreparedVerificationState, verify_prepared_copy_with_limit_overrides,
+    };
     use rabbitden_rcheevos::{VALIDATOR_REVISION, VERSION};
     use sha2::{Digest, Sha256};
 
@@ -199,7 +201,13 @@ async fn msx_reader_change_requires_rechecking_old_mixed_archive_observations_an
         .unwrap(),
     )
     .unwrap();
-    let verification = verify_prepared_copy(&receipt, &candidate).await.unwrap();
+    let verification = verify_prepared_copy_with_limit_overrides(
+        &receipt,
+        &candidate,
+        ArchiveReadLimitOverrides::default(),
+    )
+    .await
+    .unwrap();
     assert!(matches!(
         verification.state,
         RaPreparedVerificationState::ReaderChanged

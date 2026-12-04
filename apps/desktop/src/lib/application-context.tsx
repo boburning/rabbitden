@@ -4,7 +4,7 @@ import { createContext, useContext, useState } from 'react';
 
 import type { ApplicationClient } from './application-client';
 import { samplePreviewClient } from './application-client';
-import { useApplicationClient } from './client-context';
+import { ApplicationClientContext } from './client-context';
 import { errorMessage } from './errors';
 import { type ScanRequest, useLibraryData } from './library-queries';
 
@@ -33,7 +33,7 @@ export function useApplicationController(): ApplicationContextValue {
   const [dismissedError, setDismissedError] = useState<string | null>(null);
   const [dismissedScan, setDismissedScan] = useState<string | null>(null);
   const navigate = useNavigate();
-  const initialClient = useApplicationClient();
+  const initialClient = useContext(ApplicationClientContext);
   const preview = initialClient.environment === 'preview';
   const client = preview && previewSamples ? samplePreviewClient : initialClient;
   const data = useLibraryData(client);

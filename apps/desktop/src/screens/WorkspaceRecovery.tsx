@@ -8,7 +8,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useId, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { NativeSelect } from '@/components/ui/native-select';
 
 import { ScanHistory } from '../components/ScanHistory';
 import type { ApplicationClient } from '../lib/application-client';
@@ -341,9 +341,9 @@ function RestoreWorkspace({
               resetReview();
             }}
           >
-            <NativeSelectOption value="directory">Separate folder</NativeSelectOption>
-            <NativeSelectOption value="stable">Stable channel</NativeSelectOption>
-            <NativeSelectOption value="preview">Preview channel</NativeSelectOption>
+            <option value="directory">Separate folder</option>
+            <option value="stable">Stable channel</option>
+            <option value="preview">Preview channel</option>
           </NativeSelect>
           {channel === null && (
             <Button variant="secondary" aria-disabled={busy} onClick={() => choose('directory')}>

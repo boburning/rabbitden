@@ -59,7 +59,7 @@ The private scan operation owns the worker, staging, and publication; `Library` 
 
 If recording a failed scan also fails, `Error::ScanFailureRecording` retains both typed errors. Its `code()` identifies the original operation failure and its display includes the recording failure, so storage trouble cannot replace the cause of the failed operation.
 
-An entry absent from a **complete** traversal is marked missing and retained. Missing entries that reappear reuse their original identity and first-seen timestamp. A partial traversal publishes successfully read files and a report referencing its persisted issues, but does not mark unseen earlier entries missing. The latest scan report's `complete` field, issue count, and detail access must remain visible alongside earlier file observations; an old presence record is not proof that the file still exists now. `failedFiles` retains its existing diagnostic-count semantics, including directory and traversal issues; `issueCount` is the explicit total of those observations.
+An entry absent from a **complete** traversal is marked missing and retained. Missing entries that reappear reuse their original identity and first-seen timestamp. A partial traversal publishes successfully read files and a report referencing its persisted issues, but does not mark unseen earlier entries missing. The latest scan report's `complete` field, issue count, and detail access must remain visible alongside earlier file observations; an old presence record is not proof that the file still exists now. `issueCount` is the total number of diagnostic observations, including directory and traversal issues.
 
 ## Current boundaries
 

@@ -933,13 +933,16 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                 println!("Channel: {channel_name}");
             }
             println!("Database: {}", report.database_path);
-            println!("Local file inventory: available");
             println!(
-                "RA identification: check selected Mega Drive / Genesis, Game Boy, Game Boy Advance, Game Boy Color, NES/Famicom, Nintendo 64, and Super Nintendo copies against imported captures"
+                "Local file inventory: {}",
+                if report.capabilities.local_inventory {
+                    "available"
+                } else {
+                    "unavailable on this platform"
+                }
             );
-            println!(
-                "Account sync, emulator launch, patches, Studio, offline proxy: not implemented"
-            );
+            println!("Available platform commands: raden --help");
+            println!("Supported cartridge systems: raden probe-ra-hash --help");
             println!("Network required: no. Telemetry: none.");
         }
         return Ok(0);
