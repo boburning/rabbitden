@@ -219,6 +219,13 @@ export const retroAchievementsCredentials = {
   remove: async () => unwrapCommand(await commands.removeRaWebApiKey()),
 };
 
+export const retroAchievementsProfiles = {
+  selected: async () => unwrapCommand(await commands.getSelectedRaProfile()),
+  find: async (identifier: string) => unwrapCommand(await commands.findRaProfile(identifier)),
+  select: async (accountUlid: string | null) =>
+    unwrapCommand(await commands.selectRaProfile(accountUlid)),
+};
+
 export const workspaceRecovery = {
   selectOutput: () =>
     save({ title: 'Save workspace backup', defaultPath: 'rabbitden-backup.sqlite3' }),

@@ -67,6 +67,12 @@ async fn caches_profile_by_stable_identity_and_preserves_it_after_failed_refresh
     assert_eq!(first.rank_tracking, RaRankTracking::Untracked);
     assert_eq!((first.hardcore_points, first.casual_points), (190, 80));
     assert_eq!(first.source_url, profile_source_url("LoginAlias"));
+    let cached = location
+        .find_ra_account_profile(&ACCOUNT.to_ascii_lowercase())
+        .await
+        .unwrap();
+    assert_eq!(cached.account_ulid, ACCOUNT);
+    assert_eq!(cached.response_sha256, first.response_sha256);
     assert!(library.selected_ra_account().await.unwrap().is_none());
     library
         .select_ra_account(Some(&ACCOUNT.to_ascii_lowercase()))

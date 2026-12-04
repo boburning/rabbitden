@@ -30,6 +30,8 @@ export const applicationKeys = {
   page: (clientId: string, request: LibraryPageRequest, revision: string) =>
     [...applicationKeys.pages(clientId), request, revision] as const,
   raChecks: (clientId: string) => [...applicationKeys.all(clientId), 'retro-achievements'] as const,
+  raSelectedProgress: (clientId: string) =>
+    [...applicationKeys.raChecks(clientId), 'selected-account-progress'] as const,
   allIssues: (clientId: string) => [...applicationKeys.all(clientId), 'scan-issues'] as const,
   issues: (clientId: string, request: ScanIssuePageRequest) =>
     [...applicationKeys.allIssues(clientId), request] as const,
@@ -123,7 +125,7 @@ export function retroAchievementsCheckMutationOptions(
 }
 
 const savedRaProgressKey = (clientId: string, gameId: number) =>
-  [...applicationKeys.raChecks(clientId), 'selected-account-progress', gameId] as const;
+  [...applicationKeys.raSelectedProgress(clientId), gameId] as const;
 
 export function useSavedRetroAchievementsProgress(
   clientId: string,

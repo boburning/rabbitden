@@ -547,29 +547,47 @@ button {
 .ra-setup-workspace {
   max-width: 40rem;
 }
-.ra-key-form,
-.ra-key-field {
+.ra-setup-sections {
+  display: grid;
+  gap: 24px;
+}
+.ra-setup-sections > form + form {
+  border-block-start: 1px solid var(--line);
+  padding-block-start: 24px;
+}
+.ra-setup-form,
+.ra-setup-field {
   display: grid;
   justify-items: start;
   gap: 12px;
 }
-.ra-key-form h2 {
+.ra-setup-form h2 {
   margin: 0;
   font-size: 18px;
 }
-.ra-key-form p {
+.ra-setup-form p {
   margin: 0;
   color: var(--muted);
 }
-.ra-key-field {
+.ra-setup-field {
   width: min(100%, 30rem);
   gap: 6px;
   margin-top: 4px;
 }
-.ra-key-actions {
+.ra-setup-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+.ra-profile-summary,
+.ra-profile-choice {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+}
+.ra-profile-choice {
+  padding-inline-start: 12px;
+  border-inline-start: 1px solid var(--line);
 }
 .emulator-setup-files {
   display: grid;
