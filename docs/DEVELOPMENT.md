@@ -586,7 +586,7 @@ A snapshot is a saved copy of a file. Run `raden save-snapshot <copy-id> <save-f
 
 RADen records the snapshot ID, file name, time, byte count, and SHA-256 fingerprint. It also records the library copy and its last saved file fingerprint. The account, emulator, mode, and save format are unknown for this manual selection.
 
-Run `raden save-snapshots <copy-id>` to list the newest 50 snapshots. If the result includes `nextBefore`, pass its value to `--before` to read the next page. Use `raden compare-save-snapshot <snapshot-id> <file>` to compare the selected file's size and fingerprint with the saved record.
+Run `raden save-snapshots <copy-id>` to list the newest 50 snapshots. If the result includes `nextBefore`, pass its value to `--before` to read the next page. Use `raden compare-save-snapshot <snapshot-id> <file>` to compare a selected file with verified saved bytes. Run `raden compare-save-snapshots <first-id> <second-id>` to verify and compare two stored snapshots without exporting files. It reports byte equality and whether the recorded copy ID and fingerprint agree. An emulator still needs to load a save to establish compatibility.
 
 Run `raden restore-save-snapshot <snapshot-id> <new-file>` to write a separate file. Choose an existing folder and an unused name. RADen checks the saved and staged bytes before it publishes the file. If another file already uses that path, RADen leaves it intact. A matching fingerprint establishes byte integrity. An emulator must load the file to establish that the save works.
 

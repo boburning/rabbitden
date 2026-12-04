@@ -413,6 +413,8 @@ enum Command {
     },
     /// Compare a local file with a saved snapshot.
     CompareSaveSnapshot { snapshot_id: String, path: PathBuf },
+    /// Verify and compare two saved snapshots.
+    CompareSaveSnapshots { first_id: String, second_id: String },
     /// Restore a saved snapshot to an unused path.
     RestoreSaveSnapshot {
         snapshot_id: String,
@@ -1037,6 +1039,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Command::SaveSnapshot { .. }
             | Command::SaveSnapshots { .. }
             | Command::CompareSaveSnapshot { .. }
+            | Command::CompareSaveSnapshots { .. }
             | Command::RestoreSaveSnapshot { .. }
     ) {
         return Box::pin(saves::run(location, args.command, args.json)).await;
@@ -1049,6 +1052,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Command::SaveSnapshot { .. }
         | Command::SaveSnapshots { .. }
         | Command::CompareSaveSnapshot { .. }
+        | Command::CompareSaveSnapshots { .. }
         | Command::RestoreSaveSnapshot { .. } => {
             unreachable!("save commands use their own workspace access")
         }

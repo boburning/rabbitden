@@ -49,6 +49,41 @@ pub(super) async fn run(location: LibraryLocation, command: Command, json: bool)
             }
             Ok(0)
         }
+        Command::CompareSaveSnapshots {
+            first_id,
+            second_id,
+        } => {
+            let comparison = location
+                .open()
+                .await?
+                .compare_saved_snapshots(&first_id, &second_id)
+                .await?;
+            if json {
+                emit_json(&comparison)?;
+            } else {
+                for snapshot in [comparison.first, comparison.second] {
+                    println!(
+                        "Snapshot {} · {} ({} bytes) · SHA-256 {}",
+                        snapshot.id, snapshot.file_name, snapshot.size_bytes, snapshot.sha256
+                    );
+                    println!(
+                        "Copy {} · SHA-256 {}",
+                        snapshot.copy_id, snapshot.copy_sha256
+                    );
+                }
+                if comparison.bytes_match {
+                    println!("The saved bytes match.");
+                } else {
+                    println!("The saved bytes differ.");
+                }
+                if comparison.same_copy_version {
+                    println!("Both snapshots record the same copy and fingerprint.");
+                } else {
+                    println!("The snapshots record different copies or fingerprints.");
+                }
+            }
+            Ok(0)
+        }
         Command::RestoreSaveSnapshot {
             snapshot_id,
             output,

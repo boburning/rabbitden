@@ -70,7 +70,7 @@ pub use store::{
     RaPreparedVerificationState, RaRankTracking, RaSelectedGameProgress, RaSetKind, RaSubsetChoice,
     RaSubsetChoiceSource, RaSubsetDefault, RaSubsetPreference, RaSupportedFile,
     RaSupportedFileImport, RaSupportedFileSource, RaSupportedFiles, RetroArchSaveContext,
-    SaveComparison, SaveRestore, SaveSnapshot, SaveSnapshotPage,
+    SaveComparison, SaveRestore, SaveSnapshot, SaveSnapshotComparison, SaveSnapshotPage,
     verify_prepared_copy_with_limit_overrides,
 };
 pub use store::{

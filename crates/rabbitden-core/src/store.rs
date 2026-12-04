@@ -81,7 +81,8 @@ pub use ra_supported_files::{
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) use save_snapshots::MAX_SAVE_BYTES;
 pub use save_snapshots::{
-    RetroArchSaveContext, SaveComparison, SaveRestore, SaveSnapshot, SaveSnapshotPage,
+    RetroArchSaveContext, SaveComparison, SaveRestore, SaveSnapshot, SaveSnapshotComparison,
+    SaveSnapshotPage,
 };
 pub use watch_root::DesktopWatchRoot;
 
