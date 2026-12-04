@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT ra_hash, file_sha256, engine_version, observed_at\n         FROM ra_copy_hash_observations WHERE copy_id = ? AND system_id = ?",
+  "query": "SELECT ra_hash, file_sha256, engine_version, reader_version, validator_version, observed_at\n         FROM ra_copy_hash_observations WHERE copy_id = ? AND system_id = ?",
   "describe": {
     "columns": [
       {
@@ -37,8 +37,30 @@
         }
       },
       {
-        "name": "observed_at",
+        "name": "reader_version",
         "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_copy_hash_observations",
+            "name": "reader_version"
+          }
+        }
+      },
+      {
+        "name": "validator_version",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_copy_hash_observations",
+            "name": "validator_version"
+          }
+        }
+      },
+      {
+        "name": "observed_at",
+        "ordinal": 5,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -55,8 +77,10 @@
       false,
       false,
       false,
+      false,
+      false,
       false
     ]
   },
-  "hash": "e541293d2c0e26dd6b2703992afbfc08234e883f7f5e26efe1a375d3c2a01edc"
+  "hash": "144b8d74d8bbc646907249a71006160de2eceac3bfcebb43cfffde14b62d435b"
 }

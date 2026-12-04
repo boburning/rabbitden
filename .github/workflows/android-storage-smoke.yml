@@ -11,13 +11,14 @@ on:
       - crates/rabbitden-core/src/storage.rs
       - crates/rabbitden-core/src/store.rs
       - crates/rabbitden-core/src/store/ra_identity.rs
-      - crates/rabbitden-core/src/store/ra_identity/archive.rs
+      - crates/rabbitden-core/src/store/ra_identity/**
       - crates/rabbitden-core/src/store/ra_provider.rs
       - crates/rabbitden-core/src/store/ra_provider/**
       - crates/rabbitden-core/migrations/**
       - .sqlx/**
       - crates/rabbitden-core/Cargo.toml
       - crates/rabbitden-rcheevos/**
+      - vendor/sevenz-rust2-0.27.0/**
       - Cargo.toml
       - Cargo.lock
       - rust-toolchain.toml

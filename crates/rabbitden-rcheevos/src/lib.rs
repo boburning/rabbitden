@@ -3,22 +3,19 @@
 use std::{ffi::c_int, sync::Mutex};
 
 pub const VERSION: &str = "12.5.0";
+/// Revision of RAbbitDen's representation checks, separate from the hash engine.
+pub const VALIDATOR_REVISION: &str = "2";
 
 const HEADER_BYTES: usize = 16;
 const TRAINER_BYTES: usize = 512;
 const PRG_BANK_BYTES: usize = 16 * 1024;
 const CHR_BANK_BYTES: usize = 8 * 1024;
-pub const MAX_INES_BYTES: usize =
-    HEADER_BYTES + TRAINER_BYTES + u8::MAX as usize * (PRG_BANK_BYTES + CHR_BANK_BYTES);
-
 const GAME_BOY_BASE_BYTES: usize = 32 * 1024;
-pub const MAX_GAME_BOY_BYTES: usize = GAME_BOY_BASE_BYTES << 8;
-pub const MAX_GAME_BOY_ADVANCE_BYTES: usize = 32 * 1024 * 1024;
 const SNES_COPIER_HEADER_BYTES: usize = 512;
 const SNES_HASH_ALIGNMENT_BYTES: usize = 8192;
-pub const MAX_SNES_BYTES: usize = 8 * 1024 * 1024 + SNES_COPIER_HEADER_BYTES;
-pub const MAX_MEGA_DRIVE_BYTES: usize = 4 * 1024 * 1024;
-pub const MAX_NINTENDO64_BYTES: usize = 64 * 1024 * 1024;
+// Preserve the existing Nintendo 64 qualification boundary independently of
+// the core's configurable source and decoder resource budgets.
+const MAX_NINTENDO64_BYTES: usize = 64 * 1024 * 1024;
 const NINTENDO64_BOOT_END: usize = 0x1000;
 const SGDK_ROM_ALIGNMENT_BYTES: usize = 128 * 1024;
 const SGDK_STANDARD_ROM_END: u32 = 0x000f_ffff;
@@ -44,7 +41,9 @@ unsafe extern "C" {
     fn rabbitden_hash_nintendo64(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
 }
 
-/// Calculate the official hash for a conventional iNES image.
+/// Calculate the official hash for an iNES or NES 2.0 image.
+/// Validate its declared areas without changing trainer or miscellaneous data;
+/// upstream alone owns the bytes included in the hash.
 /// A hash alone does not establish a match in the RetroAchievements catalog.
 pub fn hash_ines(image: &[u8]) -> Result<String, CartridgeHashError> {
     if !image.starts_with(b"NES\x1a") {
@@ -53,24 +52,50 @@ pub fn hash_ines(image: &[u8]) -> Result<String, CartridgeHashError> {
     let header = image
         .get(..HEADER_BYTES)
         .ok_or(CartridgeHashError::MalformedImage)?;
-    if header[7] & 0x0f != 0 {
-        // NES 2.0 and nonstandard console types have different length rules.
-        return Err(CartridgeHashError::UnsupportedFormat);
-    }
     let trainer = usize::from(header[6] & 4 != 0) * TRAINER_BYTES;
-    let prg = usize::from(header[4]) * PRG_BANK_BYTES;
-    let chr = usize::from(header[5]) * CHR_BANK_BYTES;
-    let expected = HEADER_BYTES + trainer + prg + chr;
+    let (prg, chr, miscellaneous) = match header[7] & 0x0c {
+        0 => (
+            usize::from(header[4]) * PRG_BANK_BYTES,
+            usize::from(header[5]) * CHR_BANK_BYTES,
+            false,
+        ),
+        8 => (
+            nes2_rom_bytes(header[4], header[9] & 0x0f, PRG_BANK_BYTES)?,
+            nes2_rom_bytes(header[5], header[9] >> 4, CHR_BANK_BYTES)?,
+            header[14] & 3 != 0,
+        ),
+        _ => return Err(CartridgeHashError::UnsupportedFormat),
+    };
+    let expected = HEADER_BYTES
+        .checked_add(trainer)
+        .and_then(|size| size.checked_add(prg))
+        .and_then(|size| size.checked_add(chr))
+        .ok_or(CartridgeHashError::MalformedImage)?;
     if prg == 0 || image.len() < expected {
         return Err(CartridgeHashError::MalformedImage);
     }
-    if image.len() > expected {
+    if miscellaneous && image.len() == expected {
+        return Err(CartridgeHashError::MalformedImage);
+    }
+    if !miscellaneous && image.len() > expected {
         return Err(CartridgeHashError::UnsupportedFormat);
     }
     hash_cartridge(image, rabbitden_hash_nes)
 }
 
-/// Hash a Game Boy image after checking its header checksum, CGB flag, and declared ROM length.
+fn nes2_rom_bytes(lsb: u8, msb: u8, bank_bytes: usize) -> Result<usize, CartridgeHashError> {
+    if msb != 0x0f {
+        return Ok(((usize::from(msb) << 8) | usize::from(lsb)) * bank_bytes);
+    }
+    // NES 2.0 exponent/multiplier sizes are in bytes, not PRG/CHR banks.
+    1_usize
+        .checked_shl(u32::from(lsb >> 2))
+        .and_then(|size| size.checked_mul(usize::from(lsb & 3) * 2 + 1))
+        .ok_or(CartridgeHashError::MalformedImage)
+}
+
+/// Hash a Game Boy or dual-mode image with a supported declared ROM length.
+/// Header checksums are boot metadata, not a prerequisite for RA identity.
 pub fn hash_game_boy(image: &[u8]) -> Result<String, CartridgeHashError> {
     validate_game_boy_image(image, false)?;
     hash_cartridge(image, rabbitden_hash_game_boy)
@@ -82,35 +107,31 @@ pub fn hash_game_boy_color(image: &[u8]) -> Result<String, CartridgeHashError> {
     hash_cartridge(image, rabbitden_hash_game_boy_color)
 }
 
-/// Hash a Game Boy Advance image with the fixed header byte and valid complement checksum.
+/// Hash a Game Boy Advance image with its fixed marker and complete header.
+/// Preserve the complement checksum as input even when it is not boot-valid.
 pub fn hash_game_boy_advance(image: &[u8]) -> Result<String, CartridgeHashError> {
-    if image.get(0xb2) != Some(&0x96) || image.len() > MAX_GAME_BOY_ADVANCE_BYTES {
+    if image.get(0xb2) != Some(&0x96) {
         return Err(CartridgeHashError::UnsupportedFormat);
     }
-    let header = image
+    image
         .get(..0xc0)
         .ok_or(CartridgeHashError::MalformedImage)?;
-    let checksum = header[0xa0..0xbd]
-        .iter()
-        .fold(0_u8.wrapping_sub(0x19), |sum, &byte| sum.wrapping_sub(byte));
-    if header[0xbd] != checksum {
-        return Err(CartridgeHashError::UnsupportedFormat);
-    }
     hash_cartridge(image, rabbitden_hash_game_boy_advance)
 }
 
-/// Hash a conventional LoROM or HiROM image, with an optional 512-byte copier header.
+/// Hash a recognized linear SNES mapping, with an optional copier header.
+/// Mapping and reset-vector checks identify this representation; a checksum
+/// mismatch does not prevent hashing a hack or homebrew image unchanged.
 pub fn hash_snes(image: &[u8]) -> Result<String, CartridgeHashError> {
-    if image.len() > MAX_SNES_BYTES {
-        return Err(CartridgeHashError::UnsupportedFormat);
-    }
     let payload = match image.len() % SNES_HASH_ALIGNMENT_BYTES {
         0 => image,
         SNES_COPIER_HEADER_BYTES => &image[SNES_COPIER_HEADER_BYTES..],
         _ => return Err(CartridgeHashError::UnsupportedFormat),
     };
-    if !has_snes_header(payload, 0x7fc0, [0x20, 0x30])
-        && !has_snes_header(payload, 0xffc0, [0x21, 0x31])
+    if !has_snes_header(payload, 0x7fc0, &[0x20, 0x30, 0x22, 0x32, 0x23])
+        && !has_snes_header(payload, 0xffc0, &[0x21, 0x31, 0x3a])
+        && !has_snes_header(payload, 0x407fc0, &[0x20, 0x30, 0x22, 0x32])
+        && !has_snes_header(payload, 0x40ffc0, &[0x25, 0x35])
     {
         return Err(CartridgeHashError::UnsupportedFormat);
     }
@@ -118,20 +139,16 @@ pub fn hash_snes(image: &[u8]) -> Result<String, CartridgeHashError> {
     hash_cartridge(image, rabbitden_hash_snes)
 }
 
-fn has_snes_header(payload: &[u8], offset: usize, map_modes: [u8; 2]) -> bool {
+fn has_snes_header(payload: &[u8], offset: usize, map_modes: &[u8]) -> bool {
     payload.get(offset..offset + 0x40).is_some_and(|header| {
-        let complement = u16::from_le_bytes([header[0x1c], header[0x1d]]);
-        let checksum = u16::from_le_bytes([header[0x1e], header[0x1f]]);
         let reset_vector = u16::from_le_bytes([header[0x3c], header[0x3d]]);
-        map_modes.contains(&header[0x15])
-            && complement ^ checksum == u16::MAX
-            && reset_vector >= 0x8000
+        map_modes.contains(&header[0x15]) && reset_vector >= 0x8000
     })
 }
 
 /// Hash an unheadered, linear Mega Drive or Genesis cartridge image.
 pub fn hash_mega_drive(image: &[u8]) -> Result<String, CartridgeHashError> {
-    if image.len() > MAX_MEGA_DRIVE_BYTES || !image.len().is_multiple_of(2) {
+    if !image.len().is_multiple_of(2) {
         return Err(CartridgeHashError::UnsupportedFormat);
     }
     let Some(header) = image.get(0x100..0x200) else {
@@ -144,7 +161,8 @@ pub fn hash_mega_drive(image: &[u8]) -> Result<String, CartridgeHashError> {
         return Err(CartridgeHashError::UnsupportedFormat);
     };
     let declared_end = u32::from_be_bytes([end_a, end_b, end_c, end_d]);
-    let actual_end = (image.len() - 1) as u32;
+    let actual_end =
+        u32::try_from(image.len() - 1).map_err(|_| CartridgeHashError::UnsupportedFormat)?;
     // SGDK can retain a template address range while padding the file to 128 KiB.
     let sgdk_range = declared_end == SGDK_STANDARD_ROM_END
         && declared_end > actual_end
@@ -156,22 +174,26 @@ pub fn hash_mega_drive(image: &[u8]) -> Result<String, CartridgeHashError> {
 }
 
 fn validate_game_boy_image(image: &[u8], color: bool) -> Result<(), CartridgeHashError> {
-    let Some(header) = image.get(0x134..=0x14d) else {
+    if image.get(..0x150).is_none() {
         return Err(CartridgeHashError::UnsupportedFormat);
-    };
-    let checksum = header[..25]
-        .iter()
-        .fold(0_u8, |sum, &byte| sum.wrapping_sub(byte).wrapping_sub(1));
+    }
     let color_flag = image[0x143];
     let supports_system = if color {
         matches!(color_flag, 0x80 | 0xc0)
     } else {
-        color_flag & 0x80 == 0
+        color_flag & 0x80 == 0 || color_flag == 0x80
     };
-    if header[25] != checksum || !supports_system || image[0x148] > 8 {
+    if !supports_system {
         return Err(CartridgeHashError::UnsupportedFormat);
     }
-    let expected = GAME_BOY_BASE_BYTES << image[0x148];
+    let expected = match image[0x148] {
+        size @ 0..=8 => GAME_BOY_BASE_BYTES << size,
+        // Legacy size codes documented by Pan Docs; do not treat them as shift counts.
+        0x52 => 72 * 16 * 1024,
+        0x53 => 80 * 16 * 1024,
+        0x54 => 96 * 16 * 1024,
+        _ => return Err(CartridgeHashError::UnsupportedFormat),
+    };
     if image.len() < expected {
         return Err(CartridgeHashError::MalformedImage);
     }
@@ -223,3 +245,6 @@ fn hash_cartridge(
     }
     String::from_utf8(hash[..32].to_vec()).map_err(|_| CartridgeHashError::EngineRejected)
 }
+
+#[cfg(test)]
+mod tests;

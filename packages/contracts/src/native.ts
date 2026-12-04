@@ -39,6 +39,17 @@ export const events = {
 };
 
 /* Types */
+/**  Expected archive failures remain distinct from cartridge validation failures. */
+export type ArchiveReadError = ArchiveReadError_Serialize | ArchiveReadError_Deserialize;
+
+/**  Expected archive failures remain distinct from cartridge validation failures. */
+export type ArchiveReadError_Deserialize = { kind: "noMatchingMember" } | { kind: "ambiguousMembers" } | { kind: "encrypted" } | { kind: "unsupportedCodec" } | { kind: "corrupt" } | { kind: "unsupportedLayout" } | { kind: "unsafeMember" } | { kind: "nestedArchive" } | { kind: "resourceLimit"; resource: ArchiveResource; limit: string };
+
+/**  Expected archive failures remain distinct from cartridge validation failures. */
+export type ArchiveReadError_Serialize = { kind: "noMatchingMember" } | { kind: "ambiguousMembers" } | { kind: "encrypted" } | { kind: "unsupportedCodec" } | { kind: "corrupt" } | { kind: "unsupportedLayout" } | { kind: "unsafeMember" } | { kind: "nestedArchive" } | { kind: "resourceLimit"; resource: ArchiveResource; limit: string };
+
+export type ArchiveResource = "sourceBytes" | "decodedBytes" | "metadataBytes" | "entries" | "dictionaryMemory" | "expandedBlockBytes";
+
 export type Availability = "present" | "missing";
 
 export type Capabilities = {
@@ -315,31 +326,45 @@ export type RaGameOwnership_Serialize = {
 };
 
 /**  An on-demand identification observation for a selected library copy. */
-export type RaHashProbe = {
+export type RaHashProbe = RaHashProbe_Serialize | RaHashProbe_Deserialize;
+
+/**  An on-demand identification observation for a selected library copy. */
+export type RaHashProbe_Deserialize = {
 	copyId: string,
 	systemId: number,
-	result: RaHashStatus,
+	result: RaHashStatus_Deserialize,
 };
 
-export type RaHashStatus = { state: "computed"; raHash: string; fileSha256: string; engineVersion: string } | { state: "unsupported_system" } | { state: "unsupported_format" } | { state: "rejected_image" } | { state: "engine_rejected" } | { state: "copy_unavailable" } | { state: "copy_changed" };
+/**  An on-demand identification observation for a selected library copy. */
+export type RaHashProbe_Serialize = {
+	copyId: string,
+	systemId: number,
+	result: RaHashStatus_Serialize,
+};
+
+export type RaHashStatus = RaHashStatus_Serialize | RaHashStatus_Deserialize;
+
+export type RaHashStatus_Deserialize = { state: "computed"; raHash: string; fileSha256: string; engineVersion: string; readerVersion: string; validatorVersion: string } | { state: "archive_rejected"; reason: ArchiveReadError_Deserialize } | { state: "unsupported_system" } | { state: "unsupported_format" } | { state: "rejected_image" } | { state: "engine_rejected" } | { state: "copy_unavailable" } | { state: "copy_changed" };
+
+export type RaHashStatus_Serialize = { state: "computed"; raHash: string; fileSha256: string; engineVersion: string; readerVersion: string; validatorVersion: string } | { state: "archive_rejected"; reason: ArchiveReadError_Serialize } | { state: "unsupported_system" } | { state: "unsupported_format" } | { state: "rejected_image" } | { state: "engine_rejected" } | { state: "copy_unavailable" } | { state: "copy_changed" };
 
 export type RaIdentification = RaIdentification_Serialize | RaIdentification_Deserialize;
 
 export type RaIdentification_Deserialize = {
-	probe: RaHashProbe,
+	probe: RaHashProbe_Deserialize,
 	/**  Current interpretation of the saved observation when this probe verified the input. */
 	identity?: RaIdentity_Deserialize | null,
 };
 
 export type RaIdentification_Serialize = {
-	probe: RaHashProbe,
+	probe: RaHashProbe_Serialize,
 	/**  Current interpretation of the saved observation when this probe verified the input. */
 	identity: RaIdentity_Serialize | null,
 };
 
 export type RaIdentity = RaIdentity_Serialize | RaIdentity_Deserialize;
 
-export type RaIdentityState = { state: "unobserved" } | { state: "copy_unavailable" } | { state: "copy_changed" } | { state: "engine_changed" } | { state: "unsupported_system" } | { state: "unknown" } | { state: "multiple_listings" } | { state: "listed_compatible"; listing: RaListingMatch };
+export type RaIdentityState = { state: "unobserved" } | { state: "copy_unavailable" } | { state: "copy_changed" } | { state: "engine_changed" } | { state: "reader_changed" } | { state: "unsupported_system" } | { state: "unknown" } | { state: "multiple_listings" } | { state: "listed_compatible"; listing: RaListingMatch };
 
 export type RaIdentity_Deserialize = {
 	copyId: string,
@@ -366,6 +391,8 @@ export type RaObservation = {
 	raHash: string,
 	fileSha256: string,
 	engineVersion: string,
+	readerVersion: string,
+	validatorVersion: string,
 	observedAt: string,
 };
 

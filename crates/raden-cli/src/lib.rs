@@ -28,6 +28,7 @@ use std::{
 mod cartridge_batch;
 mod credentials;
 mod ppsspp;
+mod ra_read_limits;
 #[cfg(any(target_os = "linux", windows))]
 mod retroarch;
 mod saves;
@@ -50,6 +51,8 @@ struct Arguments {
     /// Write JSON to stdout. watch-root writes one value per line.
     #[arg(long, global = true)]
     json: bool,
+    #[command(flatten)]
+    ra_read_limits: ra_read_limits::RaReadLimitArguments,
     #[command(subcommand)]
     command: Command,
 }
@@ -628,11 +631,14 @@ pub fn main_entry() -> ExitCode {
 }
 
 async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
+    let ra_read_limits = args.ra_read_limits.limits();
     match &args.command {
         Command::VerifyPreparedCopy { receipt, output } => {
             use rabbitden_core::RaPreparedVerificationState as State;
 
-            let report = rabbitden_core::verify_prepared_copy(receipt, output).await?;
+            let report =
+                rabbitden_core::verify_prepared_copy_with_limits(receipt, output, ra_read_limits)
+                    .await?;
             if args.json {
                 emit_json(&report)?;
             } else {
@@ -646,6 +652,11 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                     }
                     State::EngineChanged => {
                         println!("The receipt used a different rcheevos version.")
+                    }
+                    State::ReaderChanged => {
+                        println!(
+                            "The file reader or validation rules changed. Prepare this copy again."
+                        )
                     }
                     State::IdentityMismatch { expected, actual } => {
                         println!(
@@ -940,7 +951,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
     ) {
         return Box::pin(saves::run(location, args.command, args.json)).await;
     }
-    let library = location.open().await?;
+    let library = location.open().await?.with_ra_read_limits(ra_read_limits);
     match args.command {
         Command::SaveSnapshot { .. }
         | Command::SaveSnapshots { .. }
@@ -1821,6 +1832,23 @@ fn print_ra_probe(result: &RaHashStatus) {
             println!("Run identify-ra-copy to check imported captures.");
         }
         RaHashStatus::UnsupportedSystem => println!("This system's hash is unavailable."),
+        RaHashStatus::ArchiveRejected { reason } => {
+            println!("Could not read this file: {reason}.");
+            if let rabbitden_core::ArchiveReadError::ResourceLimit { resource, .. } = reason {
+                use rabbitden_core::ArchiveResource;
+                let option = match resource {
+                    ArchiveResource::SourceBytes => "--ra-source-mib",
+                    ArchiveResource::DecodedBytes => "--ra-decoded-mib",
+                    ArchiveResource::MetadataBytes => "--ra-metadata-kib",
+                    ArchiveResource::Entries => "--ra-archive-entries",
+                    ArchiveResource::DictionaryMemory => "--ra-dictionary-mib",
+                    ArchiveResource::ExpandedBlockBytes => "--ra-block-mib",
+                };
+                println!(
+                    "Retry with a larger {option} budget, or select an extracted cartridge copy."
+                );
+            }
+        }
         RaHashStatus::UnsupportedFormat => println!("This image format is unsupported."),
         RaHashStatus::RejectedImage => println!("The cartridge image is incomplete."),
         RaHashStatus::EngineRejected => println!("rcheevos rejected this image."),
@@ -1844,6 +1872,9 @@ fn print_ra_identity(identity: &RaIdentity) {
         }
         RaIdentityState::EngineChanged => {
             println!("The hashing engine changed. Identify this copy again.")
+        }
+        RaIdentityState::ReaderChanged => {
+            println!("The file reader or validation rules changed. Identify this copy again.")
         }
         RaIdentityState::UnsupportedSystem => println!("This system's hash is unavailable."),
         RaIdentityState::Unknown => println!("No imported public listing includes this hash."),

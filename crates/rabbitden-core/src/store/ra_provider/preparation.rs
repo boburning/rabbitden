@@ -3,9 +3,11 @@ use super::{
 };
 use crate::{
     Error, Library, RaHashStatus, RaListingMatch, Result,
-    store::ra_identity::{CartridgeSystem, decode_verified_cartridge, selected_listing},
+    store::ra_identity::{
+        CartridgeSystem, READER_VERSION, decode_verified_cartridge, selected_listing,
+    },
 };
-use rabbitden_rcheevos::VERSION;
+use rabbitden_rcheevos::{VALIDATOR_REVISION, VERSION};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::io::Read;
@@ -52,6 +54,8 @@ pub struct AndroidPreparedCartridge {
     pub extension: &'static str,
     pub ra_hash: String,
     pub engine_version: &'static str,
+    pub reader_version: &'static str,
+    pub validator_version: &'static str,
     pub listing: RaListingMatch,
     #[serde(skip)]
     bytes: Vec<u8>,
@@ -81,10 +85,11 @@ impl Library {
         let Some(source) = source else {
             return Ok(None);
         };
+        let limits = self.ra_read_limits;
         let (source, image) = if let Some(cartridge) = CartridgeSystem::for_system(system_id) {
             tokio::task::spawn_blocking(move || {
-                let image = read_provider_cartridge(reader, &source, cartridge)?
-                    .and_then(|bytes| decode_verified_cartridge(cartridge, bytes))
+                let image = read_provider_cartridge(reader, &source, limits)?
+                    .and_then(|bytes| decode_verified_cartridge(cartridge, bytes, limits))
                     .map(|(bytes, ra_hash)| ProviderCartridge {
                         sha256: hex::encode(Sha256::digest(&bytes)),
                         bytes,
@@ -151,6 +156,8 @@ impl PreparedAndroidRaOutput<'_> {
                 extension: image.extension,
                 ra_hash: image.ra_hash,
                 engine_version: VERSION,
+                reader_version: READER_VERSION,
+                validator_version: VALIDATOR_REVISION,
                 listing,
                 bytes: image.bytes,
             }),

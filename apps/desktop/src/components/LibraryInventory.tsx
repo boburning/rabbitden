@@ -133,6 +133,7 @@ export function LibraryInventory({ rootIndex, search, onSearchChange, sample }: 
   const history = useLocation({ select: (location) => location.state.libraryPages });
   const searchId = useId();
   const [pageNotice, setPageNotice] = useState<string | null>(null);
+  const [reconciledCursor, setReconciledCursor] = useState<string | null>(null);
   const reconciledScope = useRef<string | null>(null);
   const query = search.q ?? '';
   const [settledQuery, setSettledQuery] = useState(query);
@@ -162,6 +163,9 @@ export function LibraryInventory({ rootIndex, search, onSearchChange, sample }: 
   useEffect(() => {
     if (searchPending) return;
     if (search.cursor && invalidCursor) {
+      // An automatic return to page one keeps an unchanged selected file open.
+      // Explicit navigation and a new scan still replace the selection scope.
+      setReconciledCursor(search.cursor);
       setPageNotice(
         changed
           ? 'The library changed. Returned to the first page of the current inventory.'
@@ -197,10 +201,12 @@ export function LibraryInventory({ rootIndex, search, onSearchChange, sample }: 
 
   function changeFilters(next: LibrarySearch, replace = false) {
     setPageNotice(null);
+    setReconciledCursor(null);
     onSearchChange(validateLibrarySearch({ ...next, cursor: null }), replace);
   }
 
   function changePage(cursor: string | null, prior: readonly (string | null)[]) {
+    setReconciledCursor(null);
     void navigate({
       search: validateLibrarySearch({ ...search, cursor }),
       state: cursor ? { libraryPages: { scope: pageScope, cursor, previous: prior } } : {},
@@ -301,8 +307,15 @@ export function LibraryInventory({ rootIndex, search, onSearchChange, sample }: 
         </p>
       )}
       <InventoryResults
-        key={JSON.stringify([request, overview.revision, query])}
+        key={JSON.stringify([
+          client.id,
+          { ...request, cursor: request.cursor ?? reconciledCursor },
+          overview.lastScan,
+          overview.roots.map(({ root }) => root),
+          query,
+        ])}
         entries={entries}
+        keepSelectionOffPage={!!reconciledCursor && !request.cursor}
         rootIndex={rootIndex}
         sample={sample}
         waiting={waiting}
@@ -317,6 +330,7 @@ export function LibraryInventory({ rootIndex, search, onSearchChange, sample }: 
 
 function InventoryResults({
   entries,
+  keepSelectionOffPage,
   rootIndex,
   sample,
   waiting,
@@ -326,6 +340,7 @@ function InventoryResults({
   onClearFilters,
 }: {
   entries: readonly LibraryEntry[] | undefined;
+  keepSelectionOffPage: boolean;
   rootIndex: ReadonlyMap<string, LibraryRoot>;
   sample: boolean;
   waiting: boolean;
@@ -334,9 +349,15 @@ function InventoryResults({
   onRetry: () => void;
   onClearFilters: () => void;
 }) {
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  // Keep only the user's selected file observation while identity publication
+  // reloads the bounded page. Scan/filter/navigation scope changes reset it.
+  const [selection, setSelection] = useState<LibraryEntry | null>(null);
+  const current = entries?.find((entry) => entry.id === selection?.id);
+  const selected = current ?? (entries === undefined || keepSelectionOffPage ? selection : null);
+  // Adopt a newer observation before rendering children, so a later loading gap
+  // cannot restore an older fingerprint or path for the same selected copy.
+  if (selected !== selection) setSelection(selected);
   const content = useRef<HTMLDivElement>(null);
-  const selected = entries?.find((entry) => entry.id === selectedId);
   useLayoutEffect(() => {
     const results = content.current;
     return () => {
@@ -374,8 +395,8 @@ function InventoryResults({
             <FileTable
               entries={entries}
               rootIndex={rootIndex}
-              selectedId={selectedId}
-              onSelect={setSelectedId}
+              selectedId={selected?.id ?? null}
+              onSelect={(id) => setSelection(entries.find((entry) => entry.id === id) ?? null)}
             />
           )
         )}
@@ -393,7 +414,7 @@ function InventoryResults({
           key={`${selected.id}-${selected.sha256}`}
           entry={selected}
           sample={sample}
-          onClose={() => setSelectedId(null)}
+          onClose={() => setSelection(null)}
         />
       )}
     </div>

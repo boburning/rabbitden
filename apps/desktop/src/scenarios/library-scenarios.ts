@@ -1,6 +1,7 @@
 import type {
   Capabilities,
   LibrarySnapshot,
+  RaIdentity,
   ScanIssue,
   ScanJob,
   ScanReport,
@@ -10,6 +11,7 @@ import type { ApplicationClient } from '../lib/application-client';
 import { createFixtureClient } from '../lib/application-client';
 import { ApplicationError } from '../lib/errors';
 import { sampleLibrary } from '../lib/samples';
+import { fixtureLibraryReads } from '../lib/fixture-library';
 
 export type LibraryScenario =
   | 'offline'
@@ -298,7 +300,7 @@ function scanRecoveryFixture(
   } satisfies ApplicationClient & { finishWithoutEvent(): void; failActiveScan(): void };
 }
 
-export function createPagedLibraryScenario() {
+export function createPagedLibraryScenario({ raChecks = false }: { raChecks?: boolean } = {}) {
   const snapshot = sampleLibrary();
   const firstEntry = snapshot.entries[0];
   if (!firstEntry) throw new Error('The paged scenario needs a synthetic source entry.');
@@ -323,12 +325,49 @@ export function createPagedLibraryScenario() {
     message: `Synthetic diagnostic ${String(index + 1).padStart(3, '0')}. The previous observation was retained.`,
   }));
   snapshot.lastScan = { ...fixtureScanReport(snapshot, false), issueCount: issues.length };
-  const source = createFixtureClient('scenario-paged-library', snapshot, true, issues);
+  let revision = 0;
+  const source = {
+    ...createFixtureClient('scenario-paged-library', snapshot, true, issues),
+    ...fixtureLibraryReads(snapshot, issues, () => `fixture-revision-${revision}`),
+  };
   let pageFailure = false;
   let issueFailure = false;
   let issueReads = 0;
   let publishBeforePage = false;
-  let revision = 0;
+  const identities = new Map<string, RaIdentity>();
+  const retroAchievements = {
+    read: async (copyId, systemId) => {
+      const identity = identities.get(copyId);
+      return {
+        identity: identity ?? { copyId, systemId, observation: null, state: 'unobserved' },
+        ownership: identity ? { state: 'unknown' } : { state: 'hash_unavailable' },
+      };
+    },
+    check: async (copyId, systemId) => {
+      const copy = snapshot.entries.find((candidate) => candidate.id === copyId);
+      if (!copy) throw new Error('The checked fixture copy must exist.');
+      const observation = {
+        raHash: 'e'.repeat(32),
+        fileSha256: copy.sha256,
+        engineVersion: 'fixture',
+        readerVersion: 'fixture',
+        validatorVersion: 'fixture',
+      };
+      const identity: RaIdentity = {
+        copyId,
+        systemId,
+        observation: { ...observation, observedAt: '2026-12-03T12:00:00Z' },
+        state: 'unknown',
+      };
+      identities.set(copyId, identity);
+      revision += 1;
+      return {
+        probe: { copyId, systemId, result: { state: 'computed', ...observation } },
+        identity,
+      };
+    },
+    readProgress: async () => null,
+  } satisfies NonNullable<ApplicationClient['retroAchievements']>;
   const listeners = new Set<(update: ScanUpdate | null) => void>();
   function publishRevision(notify = false) {
     revision += 1;
@@ -357,6 +396,7 @@ export function createPagedLibraryScenario() {
   return {
     ...source,
     environment: 'fixture',
+    retroAchievements: raChecks ? retroAchievements : null,
     readCapabilities: async () => ({ ...fixtureCapabilities }),
     get issueReads() {
       return issueReads;

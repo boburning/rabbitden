@@ -1,7 +1,12 @@
 mod archive;
 mod batch;
 mod preparation;
+#[cfg(test)]
+mod provenance_tests;
 mod receipt;
+
+pub(super) use archive::READER_REVISION as READER_VERSION;
+pub use archive::{ArchiveReadError, ArchiveReadLimits, ArchiveResource};
 
 #[cfg(feature = "ra-web-api")]
 pub(super) use archive::contains_bps_archive;
@@ -12,16 +17,17 @@ pub use batch::{
 #[cfg(feature = "ra-web-api")]
 pub use preparation::RaPreparedPatchCatalog;
 pub use preparation::{RaPreparation, RaPreparedCopy, RaPreparedPatch};
-pub use receipt::{RaPreparedVerification, RaPreparedVerificationState, verify_prepared_copy};
+pub use receipt::{
+    RaPreparedVerification, RaPreparedVerificationState, verify_prepared_copy,
+    verify_prepared_copy_with_limits,
+};
 pub(super) const MAX_BPS_PATCH_BYTES: usize = 16 * 1024 * 1024;
 
 use super::ra_catalog::{self, RaListingMatch};
 use crate::{Error, Library, Result, jobs, scanner::read_verified_copy};
 use rabbitden_rcheevos::{
-    CartridgeHashError, MAX_GAME_BOY_ADVANCE_BYTES, MAX_GAME_BOY_BYTES, MAX_INES_BYTES,
-    MAX_MEGA_DRIVE_BYTES, MAX_NINTENDO64_BYTES, MAX_SNES_BYTES, VERSION, hash_game_boy,
-    hash_game_boy_advance, hash_game_boy_color, hash_ines, hash_mega_drive, hash_nintendo64,
-    hash_snes,
+    CartridgeHashError, VALIDATOR_REVISION, VERSION, hash_game_boy, hash_game_boy_advance,
+    hash_game_boy_color, hash_ines, hash_mega_drive, hash_nintendo64, hash_snes,
 };
 use serde::Serialize;
 use sqlx::SqliteConnection;
@@ -34,8 +40,6 @@ const GAME_BOY_SYSTEM_ID: u32 = 4;
 const GAME_BOY_ADVANCE_SYSTEM_ID: u32 = 5;
 const GAME_BOY_COLOR_SYSTEM_ID: u32 = 6;
 const NES_SYSTEM_ID: u32 = 7;
-const MAX_STANDARD_CARTRIDGE_SOURCE_BYTES: usize = 16 * 1024 * 1024;
-const LARGE_CARTRIDGE_CONTAINER_ALLOWANCE_BYTES: usize = 1024 * 1024;
 
 #[derive(Clone, Copy)]
 pub(super) enum CartridgeSystem {
@@ -62,35 +66,15 @@ impl CartridgeSystem {
         }
     }
 
-    fn max_bytes(self) -> usize {
-        match self {
-            Self::GameBoy | Self::GameBoyColor => MAX_GAME_BOY_BYTES,
-            Self::GameBoyAdvance => MAX_GAME_BOY_ADVANCE_BYTES,
-            Self::MegaDrive => MAX_MEGA_DRIVE_BYTES,
-            Self::Nes => MAX_INES_BYTES,
-            Self::Nintendo64 => MAX_NINTENDO64_BYTES,
-            Self::Snes => MAX_SNES_BYTES,
-        }
-    }
-
-    pub(super) fn source_limit(self) -> usize {
-        match self {
-            Self::GameBoyAdvance | Self::Nintendo64 => {
-                self.max_bytes() + LARGE_CARTRIDGE_CONTAINER_ALLOWANCE_BYTES
-            }
-            _ => MAX_STANDARD_CARTRIDGE_SOURCE_BYTES,
-        }
-    }
-
     pub(super) fn extension(self) -> &'static str {
         self.extensions()[0]
     }
 
     fn extensions(self) -> &'static [&'static str] {
         match self {
-            Self::GameBoy => &["gb"],
+            Self::GameBoy => &["gb", "gbc"],
             Self::GameBoyAdvance => &["gba"],
-            Self::GameBoyColor => &["gbc"],
+            Self::GameBoyColor => &["gbc", "gb"],
             Self::MegaDrive => &["md", "gen", "bin"],
             Self::Nes => &["nes"],
             Self::Nintendo64 => &["z64"],
@@ -118,8 +102,10 @@ pub(super) fn supports_cartridge_system(id: u32) -> bool {
 pub(super) fn decode_verified_cartridge(
     cartridge: CartridgeSystem,
     bytes: Vec<u8>,
+    limits: ArchiveReadLimits,
 ) -> std::result::Result<(Vec<u8>, String), RaHashStatus> {
-    let image = archive::image(cartridge, &bytes).map_err(rejected_cartridge)?;
+    let image = archive::image_with_limits(cartridge, &bytes, limits)
+        .map_err(|reason| RaHashStatus::ArchiveRejected { reason })?;
     let hash = cartridge.hash(&image).map_err(rejected_cartridge)?;
     let bytes = match image {
         std::borrow::Cow::Borrowed(_) => bytes,
@@ -162,6 +148,11 @@ pub enum RaHashStatus {
         ra_hash: String,
         file_sha256: String,
         engine_version: &'static str,
+        reader_version: &'static str,
+        validator_version: &'static str,
+    },
+    ArchiveRejected {
+        reason: ArchiveReadError,
     },
     UnsupportedSystem,
     UnsupportedFormat,
@@ -190,6 +181,7 @@ pub enum RaIdentityState {
     CopyUnavailable,
     CopyChanged,
     EngineChanged,
+    ReaderChanged,
     UnsupportedSystem,
     Unknown,
     MultipleListings,
@@ -203,6 +195,8 @@ pub struct RaObservation {
     pub ra_hash: String,
     pub file_sha256: String,
     pub engine_version: String,
+    pub reader_version: String,
+    pub validator_version: String,
     pub observed_at: String,
 }
 
@@ -226,6 +220,13 @@ pub(super) struct ProbeSource {
 }
 
 impl Library {
+    /// Set execution budgets for cartridge identification and preparation on this handle.
+    /// These limits do not define which formats or cartridge sizes are valid.
+    pub fn with_ra_read_limits(mut self, limits: ArchiveReadLimits) -> Self {
+        self.ra_read_limits = limits;
+        self
+    }
+
     /// Probe a present desktop copy by logical ID and an explicitly selected RA system.
     pub async fn probe_ra_hash(&self, copy_id: &str, system_id: u32) -> Result<RaHashProbe> {
         let (source, result) = self.read_ra_probe(copy_id, system_id).await?;
@@ -262,6 +263,8 @@ impl Library {
             ra_hash,
             file_sha256,
             engine_version,
+            reader_version,
+            validator_version,
         } = &result
         else {
             let result = self.confirm_probe_source(copy_id, source, result).await?;
@@ -277,20 +280,25 @@ impl Library {
         let observed_at = jobs::now();
         sqlx::query!(
             "INSERT INTO ra_copy_hash_observations
-             (copy_id, system_id, file_sha256, ra_hash, engine_version, observed_at)
-             VALUES (?, ?, ?, ?, ?, ?)
+             (copy_id, system_id, file_sha256, ra_hash, engine_version, reader_version, validator_version, observed_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT (copy_id, system_id) DO UPDATE SET
                file_sha256 = excluded.file_sha256, ra_hash = excluded.ra_hash,
-               engine_version = excluded.engine_version, observed_at = excluded.observed_at",
+               engine_version = excluded.engine_version,
+               reader_version = excluded.reader_version, validator_version = excluded.validator_version,
+               observed_at = excluded.observed_at",
             copy_id,
             system,
             file_sha256,
             ra_hash,
             engine_version,
+            reader_version,
+            validator_version,
             observed_at,
         )
         .execute(&mut *write)
         .await?;
+        crate::inventory::advance_revision(&mut write).await?;
         let identity = interpret(&mut write, copy_id, system_id).await?;
         write.commit().await?;
         Ok(RaIdentification {
@@ -325,8 +333,9 @@ impl Library {
         if source.availability != "present" {
             return Ok((None, RaHashStatus::CopyUnavailable));
         }
+        let limits = self.ra_read_limits;
         tokio::task::spawn_blocking(move || {
-            let result = analyze_cartridge(&source, cartridge)?;
+            let result = analyze_cartridge(&source, cartridge, limits)?;
             Ok((Some(source), result))
         })
         .await?
@@ -385,7 +394,7 @@ pub(super) async fn interpret(
     let system = i64::from(system_id);
     let observation = sqlx::query_as!(
         RaObservation,
-        "SELECT ra_hash, file_sha256, engine_version, observed_at
+        "SELECT ra_hash, file_sha256, engine_version, reader_version, validator_version, observed_at
          FROM ra_copy_hash_observations WHERE copy_id = ? AND system_id = ?",
         copy_id,
         system,
@@ -424,6 +433,9 @@ pub(super) async fn match_ra_observation(
     if saved.engine_version != VERSION {
         return Ok(RaIdentityState::EngineChanged);
     }
+    if saved.reader_version != READER_VERSION || saved.validator_version != VALIDATOR_REVISION {
+        return Ok(RaIdentityState::ReaderChanged);
+    }
     let mut candidates = ra_catalog::matches(read, i64::from(system_id), &saved.ra_hash).await?;
     if candidates.len() > 1 {
         return Ok(RaIdentityState::MultipleListings);
@@ -434,30 +446,44 @@ pub(super) async fn match_ra_observation(
     })
 }
 
-fn analyze_cartridge(source: &ProbeSource, cartridge: CartridgeSystem) -> Result<RaHashStatus> {
-    let bytes = match read_cartridge_source(source, cartridge)? {
+fn analyze_cartridge(
+    source: &ProbeSource,
+    cartridge: CartridgeSystem,
+    limits: ArchiveReadLimits,
+) -> Result<RaHashStatus> {
+    let bytes = match read_cartridge_source(source, limits)? {
         Ok(bytes) => bytes,
         Err(status) => return Ok(status),
     };
-    Ok(hash_verified_cartridge(cartridge, &bytes, &source.sha256))
+    Ok(hash_verified_cartridge(
+        cartridge,
+        &bytes,
+        &source.sha256,
+        limits,
+    ))
 }
 
 fn read_cartridge_source(
     source: &ProbeSource,
-    cartridge: CartridgeSystem,
+    limits: ArchiveReadLimits,
 ) -> Result<std::result::Result<Vec<u8>, RaHashStatus>> {
     let size = u64::try_from(source.size_bytes)
         .map_err(|_| Error::InvalidStoredValue("Negative library copy size".into()))?;
-    let limit = cartridge.source_limit();
-    if size > limit as u64 {
-        return Ok(Err(RaHashStatus::UnsupportedFormat));
+    let source_limit = limits.source_bytes.min(isize::MAX as u64 - 1);
+    if size > source_limit {
+        return Ok(Err(RaHashStatus::ArchiveRejected {
+            reason: ArchiveReadError::ResourceLimit {
+                resource: ArchiveResource::SourceBytes,
+                limit: source_limit,
+            },
+        }));
     }
     let Some(bytes) = read_verified_copy(
         Path::new(&source.locator),
         Path::new(&source.relative_path),
         size,
         &source.sha256,
-        limit,
+        source_limit as usize,
     )?
     else {
         return Ok(Err(RaHashStatus::CopyChanged));
@@ -469,12 +495,19 @@ pub(super) fn hash_verified_cartridge(
     cartridge: CartridgeSystem,
     bytes: &[u8],
     file_sha256: &str,
+    limits: ArchiveReadLimits,
 ) -> RaHashStatus {
-    match archive::hash_image(cartridge, bytes) {
+    let image = match archive::image_with_limits(cartridge, bytes, limits) {
+        Ok(image) => image,
+        Err(reason) => return RaHashStatus::ArchiveRejected { reason },
+    };
+    match cartridge.hash(&image) {
         Ok(ra_hash) => RaHashStatus::Computed {
             ra_hash,
             file_sha256: file_sha256.into(),
             engine_version: VERSION,
+            reader_version: READER_VERSION,
+            validator_version: VALIDATOR_REVISION,
         },
         Err(error) => rejected_cartridge(error),
     }
@@ -517,7 +550,12 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        let old_result = analyze_cartridge(&old_source, CartridgeSystem::Nes).unwrap();
+        let old_result = analyze_cartridge(
+            &old_source,
+            CartridgeSystem::Nes,
+            ArchiveReadLimits::default(),
+        )
+        .unwrap();
         assert!(matches!(old_result, RaHashStatus::Computed { .. }));
 
         library
