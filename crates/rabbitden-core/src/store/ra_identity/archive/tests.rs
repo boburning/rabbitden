@@ -1051,6 +1051,10 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
     supervision[..2].copy_from_slice(&[0xea, 0x37]);
     let supervision_vectors = supervision.last_chunk_mut::<4>().unwrap();
     supervision_vectors[..2].copy_from_slice(&0x8000_u16.to_le_bytes());
+    let mut mega_duck = vec![0; 10923];
+    mega_duck[..3].copy_from_slice(&[0xc3, 0, 1]);
+    mega_duck[0x100] = 0xc9;
+    *mega_duck.last_mut().unwrap() = 0x57;
     let mut sg1000 = vec![0; 48 * 1024];
     sg1000[0] = 0x53;
     *sg1000.last_mut().unwrap() = 0x37;
@@ -1197,6 +1201,12 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
             "nested/fixture.SV",
             supervision,
             "d122009fd45aa4cd672a5c2a66cec48a",
+        ),
+        (
+            69,
+            "nested/fixture.DUCK",
+            mega_duck,
+            "7f604ee6724b5006e3286d3563a1d144",
         ),
     ];
     for (system, name, image, _) in &cases {

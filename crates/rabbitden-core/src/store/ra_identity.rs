@@ -28,7 +28,7 @@ use crate::{Error, Library, Result, jobs, scanner::read_verified_copy};
 use rabbitden_rcheevos::{
     CartridgeHashError, VALIDATOR_REVISION, VERSION, hash_atari2600, hash_atari7800,
     hash_colecovision, hash_game_boy, hash_game_boy_advance, hash_game_boy_color, hash_game_gear,
-    hash_ines, hash_lynx, hash_master_system, hash_mega_drive, hash_neo_geo_pocket,
+    hash_ines, hash_lynx, hash_master_system, hash_mega_drive, hash_mega_duck, hash_neo_geo_pocket,
     hash_nintendo64, hash_pc_engine, hash_pokemon_mini, hash_sega32x, hash_sg1000, hash_snes,
     hash_supervision, hash_vectrex, hash_virtual_boy, hash_wonderswan,
     neo_geo_pocket_cartridge_extension, nintendo64_cartridge_extension,
@@ -60,6 +60,7 @@ const VECTREX_SYSTEM_ID: u32 = 46;
 const ATARI7800_SYSTEM_ID: u32 = 51;
 const WONDERSWAN_SYSTEM_ID: u32 = 53;
 const SUPERVISION_SYSTEM_ID: u32 = 63;
+const MEGA_DUCK_SYSTEM_ID: u32 = 69;
 
 #[derive(Clone, Copy)]
 pub(super) enum CartridgeSystem {
@@ -73,6 +74,7 @@ pub(super) enum CartridgeSystem {
     GameGear,
     MasterSystem,
     MegaDrive,
+    MegaDuck,
     NeoGeoPocket,
     Nes,
     Nintendo64,
@@ -112,6 +114,7 @@ impl CartridgeSystem {
             VECTREX_SYSTEM_ID => Some(Self::Vectrex),
             WONDERSWAN_SYSTEM_ID => Some(Self::WonderSwan),
             SUPERVISION_SYSTEM_ID => Some(Self::Supervision),
+            MEGA_DUCK_SYSTEM_ID => Some(Self::MegaDuck),
             _ => None,
         }
     }
@@ -166,6 +169,7 @@ impl CartridgeSystem {
             Self::GameGear => &["gg"],
             Self::MasterSystem => &["sms"],
             Self::MegaDrive => &["md", "gen", "bin"],
+            Self::MegaDuck => &["duck", "bin"],
             Self::NeoGeoPocket => &["ngp", "ngc", "ngpc", "npc"],
             Self::Nes => &["nes"],
             Self::Nintendo64 => &["z64", "v64", "n64"],
@@ -193,6 +197,7 @@ impl CartridgeSystem {
             Self::GameGear => hash_game_gear(bytes),
             Self::MasterSystem => hash_master_system(bytes),
             Self::MegaDrive => hash_mega_drive(bytes),
+            Self::MegaDuck => hash_mega_duck(bytes),
             Self::NeoGeoPocket => hash_neo_geo_pocket(bytes),
             Self::Nes => hash_ines(bytes),
             Self::Nintendo64 => hash_nintendo64(bytes),
