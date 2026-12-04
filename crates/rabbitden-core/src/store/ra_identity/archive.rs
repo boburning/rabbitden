@@ -408,8 +408,12 @@ mod tests {
     }
 
     fn zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
+        zip_with_method(entries, CompressionMethod::Deflated)
+    }
+
+    fn zip_with_method(entries: &[(&str, &[u8])], method: CompressionMethod) -> Vec<u8> {
         let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
-        let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+        let options = SimpleFileOptions::default().compression_method(method);
         for (name, bytes) in entries {
             archive.start_file(*name, options).unwrap();
             archive.write_all(bytes).unwrap();
@@ -510,7 +514,15 @@ mod tests {
                 (*name, image.as_slice()),
                 ("readme.txt", b"Synthetic fixture"),
             ];
-            fs::write(games.join(format!("{system}.zip")), zip(&entries)).unwrap();
+            let archive = if *system == 5 {
+                // Exercise the source limit as well as the decoded cartridge limit.
+                let stored = zip_with_method(&entries, CompressionMethod::Stored);
+                assert!(stored.len() > image.len());
+                stored
+            } else {
+                zip(&entries)
+            };
+            fs::write(games.join(format!("{system}.zip")), archive).unwrap();
             fs::write(games.join(format!("{system}.7z")), seven_zip(&entries[..1])).unwrap();
             fs::write(games.join(format!("{system}.gz")), gzip(image)).unwrap();
         }
