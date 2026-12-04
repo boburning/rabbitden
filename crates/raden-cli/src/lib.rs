@@ -330,6 +330,12 @@ enum Command {
         /// Download and apply a catalog BPS archive. Give the target RA hash if several targets match the listing.
         #[arg(long, conflicts_with = "bps_patch", value_name = "TARGET_MD5")]
         catalog_patch: Option<Option<String>>,
+        /// Apply a local NES IPS file or a single IPS patch in ZIP, 7z, or gzip.
+        #[arg(long, conflicts_with_all = ["bps_patch", "catalog_patch"], requires = "ips_source_sha256")]
+        ips_patch: Option<PathBuf>,
+        /// Expected SHA-256 of the decoded NES file the IPS patch was made for.
+        #[arg(long, requires = "ips_patch", value_name = "SHA256")]
+        ips_source_sha256: Option<String>,
     },
     /// Prepare selected cartridges and report the result of each item.
     PrepareRaBatch {
@@ -1328,6 +1334,8 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             output,
             bps_patch,
             catalog_patch,
+            ips_patch,
+            ips_source_sha256,
         } => {
             let preparation = if let Some(hash) = catalog_patch {
                 library
@@ -1347,6 +1355,17 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                         page_game_id.get(),
                         &output,
                         &patch,
+                    )
+                    .await?
+            } else if let Some((patch, source_sha256)) = ips_patch.zip(ips_source_sha256) {
+                library
+                    .prepare_ra_copy_with_ips(
+                        &copy_id,
+                        system_id,
+                        page_game_id.get(),
+                        &output,
+                        &patch,
+                        &source_sha256,
                     )
                     .await?
             } else {
@@ -1994,7 +2013,7 @@ fn print_ra_preparation(preparation: &RaPreparation) {
     match preparation {
         RaPreparation::CopyRejected { reason } => print_ra_probe(reason),
         RaPreparation::PatchRejected { reason } => {
-            eprintln!("BPS patch rejected. {reason}")
+            eprintln!("Patch rejected. {reason}")
         }
         RaPreparation::PatchNotListed => {
             eprintln!(
@@ -2046,7 +2065,14 @@ fn print_ra_preparation(preparation: &RaPreparation) {
             println!("RetroAchievements hash {}", copy.ra_hash);
             println!("Output SHA-256 {}", copy.output_sha256);
             if let Some(patch) = &copy.patch {
-                println!("BPS patch SHA-256 {}", patch.patch_sha256);
+                println!(
+                    "{} patch SHA-256 {}",
+                    patch.format.to_ascii_uppercase(),
+                    patch.patch_sha256
+                );
+                if let Some(input_sha256) = &patch.input_sha256 {
+                    println!("Decoded input SHA-256 {input_sha256}");
+                }
                 if let Some(archive_sha256) = &patch.archive_sha256 {
                     println!("BPS archive SHA-256 {archive_sha256}");
                 }

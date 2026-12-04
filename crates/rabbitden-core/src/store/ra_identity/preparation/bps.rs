@@ -1,48 +1,18 @@
-use crate::{Result, backup::file_error, paths::open_no_follow};
-use sha2::{Digest, Sha256};
-use std::{
-    borrow::Cow,
-    fs::{self, File},
-    io::{self, Read},
-    path::Path,
-};
+use crate::Result;
+use std::path::Path;
 
-use super::super::{ArchiveReadLimits, MAX_BPS_PATCH_BYTES as MAX_PATCH_BYTES, archive};
-
-pub(super) struct AppliedPatch {
-    pub(super) bytes: Vec<u8>,
-    pub(super) sha256: String,
-    pub(super) archive_sha256: Option<String>,
-}
+use super::super::{ArchiveReadLimits, archive};
+use super::patch::{AppliedPatch, MAX_PATCH_BYTES, apply_xps, read_local_patch};
 
 pub(super) fn apply(
     patch_path: &Path,
     input: &[u8],
     limits: ArchiveReadLimits,
 ) -> Result<std::result::Result<AppliedPatch, String>> {
-    let patch_file = open_no_follow(patch_path).map_err(|error| file_error(patch_path, error))?;
-    let metadata = patch_file
-        .metadata()
-        .map_err(|error| file_error(patch_path, error))?;
-    if !metadata.is_file() || metadata.len() > MAX_PATCH_BYTES as u64 {
-        return Ok(Err(
-            "Use a regular BPS patch or archive of at most 16 MiB".into()
-        ));
-    }
-    if metadata.len() > limits.source_bytes {
-        return Ok(Err(format!(
-            "The BPS patch input exceeds the source byte budget ({})",
-            limits.source_bytes
-        )));
-    }
-    let mut supplied = Vec::with_capacity(metadata.len() as usize);
-    patch_file
-        .take((MAX_PATCH_BYTES as u64).min(limits.source_bytes) + 1)
-        .read_to_end(&mut supplied)
-        .map_err(|error| file_error(patch_path, error))?;
-    if supplied.len() > MAX_PATCH_BYTES {
-        return Ok(Err("Use a BPS patch or archive of at most 16 MiB".into()));
-    }
+    let supplied = match read_local_patch(patch_path, limits, "BPS")? {
+        Ok(bytes) => bytes,
+        Err(reason) => return Ok(Err(reason)),
+    };
     apply_bytes(&supplied, input, limits)
 }
 
@@ -58,8 +28,6 @@ pub(super) fn apply_bytes(
         Ok(patch) => patch,
         Err(reason) => return Ok(Err(reason.to_string())),
     };
-    let archive_sha256 =
-        matches!(&patch, Cow::Owned(_)).then(|| hex::encode(Sha256::digest(supplied)));
     let Some(target_bytes) = declared_target_bytes(&patch) else {
         return Ok(Err("The BPS header is invalid".into()));
     };
@@ -71,43 +39,7 @@ pub(super) fn apply_bytes(
         )));
     }
 
-    // xps-rs opens and renames paths itself. Give it only private, bounded files.
-    let mut builder = tempfile::Builder::new();
-    builder.prefix("rabbitden-bps-");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        builder.permissions(fs::Permissions::from_mode(0o700));
-    }
-    let work = builder
-        .tempdir()
-        .map_err(|error| file_error(&std::env::temp_dir(), error))?;
-    let source = work.path().join("source");
-    let staged_patch = work.path().join("patch.bps");
-    let target = work.path().join("target");
-    fs::write(&source, input).map_err(|error| file_error(&source, error))?;
-    fs::write(&staged_patch, &patch).map_err(|error| file_error(&staged_patch, error))?;
-    match xps_rs::apply(&source, &staged_patch, &target, &mut |_| {}) {
-        Ok(None) => {}
-        Ok(Some(warning)) => return Ok(Err(warning.to_string())),
-        Err(xps_rs::Error::Io(error)) => return Err(file_error(work.path(), error)),
-        Err(error) => return Ok(Err(error.to_string())),
-    }
-    let mut bytes = Vec::with_capacity(target_bytes);
-    File::open(&target)
-        .and_then(|file| file.take(target_bytes as u64 + 1).read_to_end(&mut bytes))
-        .map_err(|error| file_error(&target, error))?;
-    if bytes.len() != target_bytes {
-        return Err(file_error(
-            &target,
-            io::Error::other("The BPS output length changed"),
-        ));
-    }
-    Ok(Ok(AppliedPatch {
-        bytes,
-        sha256: hex::encode(Sha256::digest(patch)),
-        archive_sha256,
-    }))
+    apply_xps(supplied, patch, input, target_bytes)
 }
 
 fn declared_target_bytes(patch: &[u8]) -> Option<usize> {
