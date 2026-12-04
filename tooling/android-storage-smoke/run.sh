@@ -106,7 +106,8 @@ adb shell wm dismiss-keyguard
 
 start() {
   adb shell am start -W -n "$fixture_package/.StorageSmokeActivity" \
-    --ei ra-system-id "$fixture_system" --ei ra-page-game-id "$fixture_page_game"
+    --ei ra-system-id "$fixture_system" --ei ra-page-game-id "$fixture_page_game" \
+    --ez ppsspp-handoff "${handoff_mode:-false}"
 }
 
 stop() {
@@ -526,3 +527,154 @@ restart
 find_control "Reopened verified copy: $prepared_fingerprint"
 stop
 echo 'Android refused an unlisted 7z cartridge, cleaned up an output whose receipt could not be saved, and reopened the verified output after retry'
+
+configure_ppsspp_fixture() {
+  local package=$1 configured=false
+  # PPSSPP creates its own private directories on first start. Set the same
+  # private storage choice as its setup UI before testing a separate launch.
+  adb shell am start -W -n "$package/.PpssppActivity"
+  adb shell am force-stop "$package"
+  adb root
+  if timeout 20s adb wait-for-device && [[ $(adb shell id -u | tr -d '\r') == 0 ]] &&
+      adb shell sh -s <<'ANDROID'
+set -eu
+app_files=/data/user/0/org.ppsspp.ppsspp/files
+private_storage=/storage/emulated/0/Android/data/org.ppsspp.ppsspp/files
+marker="$app_files/memstick_dir.txt"
+test -d "$app_files"
+test -d "$private_storage"
+test ! -e "$marker"
+umask 077
+printf %s "$private_storage" > "$marker"
+chown "$(stat -c '%u:%g' "$app_files")" "$marker"
+restorecon "$marker"
+ANDROID
+  then
+    configured=true
+  fi
+  adb unroot
+  timeout 20s adb wait-for-device
+  test "$(adb shell id -u | tr -d '\r')" = 2000
+  if [[ $configured != true ]]; then
+    echo 'Could not configure private PPSSPP storage in the disposable emulator' >&2
+    return 1
+  fi
+}
+
+verify_ppsspp_handoff() (
+  local ppsspp_package=org.ppsspp.ppsspp
+  local psp_digest=7d83a5e28740699623a4e37feb118699e9e117e8c0277e5b4b50becc6154ddd6
+  local apk_digest=dd702a31270ecd68db37afee311d6efe08b1d4da9601d2750ce1a73bbd316c3f
+  local reviewed_output="$output_directory/rabbitden-verified-copy.pbp"
+  local psp_fingerprint receipt_uri expected_boot_uri fixture_pid emulator_pid log_pid
+  local recheck_pattern rechecks_before rechecks_after observed_boot=
+  local attempt
+  curl --proto '=https' --fail --silent --show-error --location --max-time 90 --max-filesize 80000000 \
+    --output ppsspp.apk https://www.ppsspp.org/files/1_20_4/ppsspp.apk
+  curl --proto '=https' --fail --silent --show-error --location --max-time 60 --max-filesize 200000 \
+    --output EBOOT.PBP https://github.com/Saymond/PSP-apps/releases/download/v2.0-C/EBOOT.PBP
+  printf '%s  %s\n' "$apk_digest" ppsspp.apk "$psp_digest" EBOOT.PBP | sha256sum --check
+  adb install ppsspp.apk
+  if ! adb shell dumpsys package "$ppsspp_package" | tr -d '\r' | grep -E 'versionName=v1\.20\.4$'; then
+    echo 'The installed PPSSPP package did not report v1.20.4' >&2
+    return 1
+  fi
+  configure_ppsspp_fixture "$ppsspp_package"
+
+  local handoff_mode=true fixture_page_game=0
+  psp_fingerprint="$(wc -c < EBOOT.PBP) $psp_digest"
+  adb push EBOOT.PBP "$fixture_document"
+  start
+  find_control "Read through Rust: $psp_fingerprint"
+  tap 'Save a copy'
+  tap 'Use this folder'
+  tap 'Allow'
+  find_control "Reopened verified copy: $psp_fingerprint"
+  adb exec-out cat "$reviewed_output" | cmp EBOOT.PBP -
+
+  # Change one byte after the success state to exercise the pre-handoff recheck.
+  cp EBOOT.PBP changed.pbp
+  printf '\0' | dd of=changed.pbp bs=1 seek=1 conv=notrunc status=none
+  test "$(wc -c < changed.pbp)" = "$(wc -c < EBOOT.PBP)"
+  if cmp -s EBOOT.PBP changed.pbp; then
+    echo 'Expected a same-size edit' >&2
+    return 1
+  fi
+  adb push changed.pbp "$reviewed_output"
+  tap 'Open verified copy in PPSSPP'
+  find_control 'The saved copy changed or could not be read'
+  if adb shell pidof "$ppsspp_package"; then
+    echo 'PPSSPP opened a changed copy' >&2
+    return 1
+  fi
+  adb push EBOOT.PBP "$reviewed_output"
+  restart
+  find_control "Reopened verified copy: $psp_fingerprint"
+  fixture_pid=$(adb shell pidof "$fixture_package" | tr -d '\r')
+  [[ $fixture_pid =~ ^[0-9]+$ ]]
+  recheck_pattern="I/RabbitDenSmoke[[:space:]]*\\([[:space:]]*$fixture_pid\\): Reopened PPSSPP fixture copy after resume"
+  receipt_uri=$(adb exec-out run-as "$fixture_package" cat files/verified-ppsspp-copy.json |
+    python3 -c 'import json, sys; print(json.load(sys.stdin)["document"])')
+  [[ $receipt_uri == content://com.android.externalstorage.documents/* ]]
+  expected_boot_uri=$(python3 - "$receipt_uri" <<'PY'
+import re
+import sys
+from urllib.parse import urlsplit
+
+# Other reserved characters in these synthetic IDs are already escaped by Android.
+uri = urlsplit(sys.argv[1])
+path = re.sub(r"[-.]", lambda match: f"%{ord(match[0]):02X}", uri.path)
+print(uri._replace(path=path).geturl())
+PY
+  )
+
+  # Capture startup as it happens. Graphics messages can overwrite the device
+  # log buffer before a later dump sees the boot report.
+  adb logcat -T 1 -v brief 'PPSSPP:V' 'PpssppActivity:V' 'AndroidRuntime:E' 'RabbitDenSmoke:I' '*:S' > ppsspp-log.txt &
+  log_pid=$!
+  trap 'kill "$log_pid" 2>/dev/null || true; wait "$log_pid" 2>/dev/null || true' EXIT
+  tap 'Open verified copy in PPSSPP'
+  for attempt in {1..45}; do
+    emulator_pid=$(adb shell pidof "$ppsspp_package" 2>/dev/null | tr -d '\r') || true
+    if [[ $emulator_pid =~ ^[0-9]+$ ]]; then
+      if observed_boot=$(grep -E "\\([[:space:]]*$emulator_pid\\):" ppsspp-log.txt |
+          grep -F "Booted $expected_boot_uri..."); then
+        break
+      fi
+    fi
+    sleep 1
+  done
+  if [[ -z $observed_boot ]]; then
+    tail -60 ppsspp-log.txt >&2
+    echo 'PPSSPP did not report booting the verified document' >&2
+    return 1
+  fi
+  printf '%s\n' "$observed_boot"
+  adb shell dumpsys activity activities | grep 'topResumedActivity' | grep -F "$ppsspp_package/"
+  adb shell input keyevent KEYCODE_HOME
+  rechecks_before=$(grep -Ec "$recheck_pattern" ppsspp-log.txt) || true
+  adb shell am start -W --activity-reorder-to-front --activity-single-top \
+    -n "$fixture_package/.StorageSmokeActivity" --ez ppsspp-handoff true
+  test "$(adb shell pidof "$fixture_package" | tr -d '\r')" = "$fixture_pid"
+  find_control 'Copy verified after return'
+  for attempt in {1..10}; do
+    rechecks_after=$(grep -Ec "$recheck_pattern" ppsspp-log.txt) || true
+    if ((rechecks_after > rechecks_before)); then
+      break
+    fi
+    sleep 0.5
+  done
+  if ((rechecks_after <= rechecks_before)); then
+    echo 'The fixture did not report a fresh copy check after task re-entry' >&2
+    return 1
+  fi
+  test "$(adb shell pidof "$fixture_package" | tr -d '\r')" = "$fixture_pid"
+  adb exec-out cat "$fixture_document" | cmp EBOOT.PBP -
+  adb exec-out cat "$reviewed_output" | cmp EBOOT.PBP -
+  adb shell am force-stop "$ppsspp_package"
+  echo 'PPSSPP booted the verified Android output. The fixture reopened it after task re-entry and both files retained their bytes.'
+)
+
+if [[ ${RABBITDEN_SMOKE_PPSSPP:-false} == true ]]; then
+  verify_ppsspp_handoff
+fi
