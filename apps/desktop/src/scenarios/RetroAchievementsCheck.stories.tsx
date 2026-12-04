@@ -325,7 +325,21 @@ export const TemporaryPlayRechecksListing: Story = {
       copyId,
       observation.fileSha256,
       compatible.listing.pageGameId,
+      false,
     );
     await expect(reopened).toHaveFocus();
+    const save = canvas.getByRole('checkbox', { name: 'Keep a new cartridge save' });
+    await expect(save).not.toBeChecked();
+    save.focus();
+    await userEvent.keyboard(' ');
+    const keep = canvas.getByRole('button', { name: 'Play and keep a save' });
+    keep.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(temporaryPlay).toHaveBeenLastCalledWith(
+      copyId,
+      observation.fileSha256,
+      compatible.listing.pageGameId,
+      true,
+    );
   },
 };

@@ -28,7 +28,7 @@ export function EmulatorSetup() {
       <header className="page-heading">
         <div>
           <h1 tabIndex={-1}>Emulators</h1>
-          <p>Check the RetroArch setup for temporary NES and Famicom play.</p>
+          <p>Check the RetroArch setup for NES and Famicom play.</p>
         </div>
       </header>
       {!client.retroArchSetup || capabilities.data?.retroarchSetup === false ? (
@@ -164,7 +164,7 @@ function RetroArchForm({ client }: { client: RetroArchSetupClient }) {
 function describeSetup(result: SetupResult): string {
   switch (result.state) {
     case 'qualified':
-      return `RetroArch ${result.retroarchVersion} and FCEUmm match the files qualified for temporary play.`;
+      return `RetroArch ${result.retroarchVersion} and FCEUmm match the files qualified for NES and Famicom play.`;
     case 'unsupported_platform':
       return 'To check your RetroArch files, open RAbbitDen on Windows x64.';
     case 'unqualified_build': {

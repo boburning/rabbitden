@@ -60,7 +60,7 @@ impl CommandError {
 struct AppState {
     location: LibraryLocation,
     library: OnceCell<Library>,
-    temporary_play: Mutex<()>,
+    retroarch_play: Mutex<()>,
     emit_scan_update: Arc<dyn Fn(Option<ScanUpdate>) + Send + Sync>,
 }
 
@@ -96,7 +96,7 @@ fn manage_library<R: Runtime>(app: &tauri::App<R>, location: LibraryLocation) {
     app.manage(AppState {
         location,
         library: OnceCell::new(),
-        temporary_play: Mutex::new(()),
+        retroarch_play: Mutex::new(()),
         emit_scan_update: Arc::new(move |update| {
             let _ = ScanProgressChanged(update).emit(&handle);
         }),
@@ -493,11 +493,12 @@ async fn save_retroarch_files(
 
 #[tauri::command]
 #[specta::specta]
-async fn play_retroarch_temporarily(
+async fn play_retroarch(
     state: State<'_, AppState>,
     copy_id: String,
     source_sha256: String,
     page_game_id: u32,
+    keep_local_save: bool,
 ) -> Result<RetroArchPlayResult, CommandError> {
     if !capabilities().emulator_launch {
         return Ok(RetroArchPlayResult::UnsupportedPlatform);
@@ -505,7 +506,7 @@ async fn play_retroarch_temporarily(
     let LibraryLocation::Channel(channel) = state.location else {
         return Ok(RetroArchPlayResult::UnsupportedPlatform);
     };
-    let Ok(_play) = state.temporary_play.try_lock() else {
+    let Ok(_play) = state.retroarch_play.try_lock() else {
         return Ok(RetroArchPlayResult::AlreadyRunning);
     };
     rabbitden_core::play_saved_retroarch(
@@ -514,6 +515,7 @@ async fn play_retroarch_temporarily(
         &copy_id,
         &source_sha256,
         page_game_id,
+        keep_local_save,
     )
     .await
     .map_err(CommandError::inventory)
@@ -548,7 +550,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             check_retroarch_setup,
             get_retroarch_files,
             save_retroarch_files,
-            play_retroarch_temporarily,
+            play_retroarch,
             get_capabilities
         ])
         .events(tauri_specta::collect_events![ScanProgressChanged])

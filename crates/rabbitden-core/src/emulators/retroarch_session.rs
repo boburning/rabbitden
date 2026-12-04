@@ -147,19 +147,25 @@ pub enum RetroArchPlayResult {
     TimedOut,
 }
 
-/// Use the device's current file choices and the requested library copy for
-/// temporary play. The existing staging path checks both binaries again.
+/// Start the requested library copy with the device's current emulator choices.
+/// The existing staging path checks both binaries again.
 pub async fn play_saved_retroarch(
     library: &Library,
     channel: Channel,
     copy_id: &str,
     source_sha256: &str,
     page_game_id: u32,
+    keep_local_save: bool,
 ) -> Result<RetroArchPlayResult> {
     #[cfg(all(windows, target_arch = "x86_64"))]
     {
         let Some(files) = crate::read_retroarch_files(channel).await? else {
             return Ok(RetroArchPlayResult::SetupRequired);
+        };
+        let session = if keep_local_save {
+            RetroArchSession::RecordLocalSave
+        } else {
+            RetroArchSession::TemporaryPlay
         };
         let result = super::retroarch::run_retroarch_session(
             library,
@@ -171,7 +177,7 @@ pub async fn play_saved_retroarch(
                 executable: Path::new(&files.executable),
                 core: Path::new(&files.core),
             },
-            RetroArchSession::TemporaryPlay,
+            session,
             std::future::pending(),
         )
         .await?;
@@ -193,7 +199,14 @@ pub async fn play_saved_retroarch(
     }
     #[cfg(not(all(windows, target_arch = "x86_64")))]
     {
-        let _ = (library, channel, copy_id, source_sha256, page_game_id);
+        let _ = (
+            library,
+            channel,
+            copy_id,
+            source_sha256,
+            page_game_id,
+            keep_local_save,
+        );
         Ok(RetroArchPlayResult::UnsupportedPlatform)
     }
 }
