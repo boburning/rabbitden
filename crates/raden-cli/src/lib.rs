@@ -1295,6 +1295,12 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                     RaPreparation::InvalidOutputExtension { expected } => {
                         eprintln!("Choose an output file ending in .{expected}.");
                     }
+                    RaPreparation::InvalidOutputExtensions { allowed } => {
+                        eprintln!(
+                            "Choose an output file ending in one of .{}.",
+                            allowed.join(", .")
+                        );
+                    }
                     RaPreparation::OutputExists { output } => {
                         eprintln!("The output already exists at {}.", output.display());
                     }

@@ -953,6 +953,12 @@ async fn nintendo64_archives_hash_all_cartridge_orders_and_preserve_prepared_byt
         refreshed.identity.unwrap().state,
         crate::RaIdentityState::ListedCompatible { .. }
     ));
+    let unknown = temp.path().join("prepared.rom");
+    assert!(matches!(
+        library.prepare_ra_copy(&entry.id, 2, 99, &unknown).await.unwrap(),
+        crate::RaPreparation::InvalidOutputExtensions { allowed } if allowed == ["z64", "v64", "n64"]
+    ));
+    assert!(!unknown.exists());
 }
 
 #[test]

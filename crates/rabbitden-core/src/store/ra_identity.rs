@@ -89,8 +89,7 @@ impl CartridgeSystem {
 
     pub(super) fn reader_version(self) -> &'static str {
         match self {
-            // This route also has its own archive member selection revision.
-            Self::Nintendo64 => "2-n64-2",
+            Self::Nintendo64 => archive::NINTENDO64_READER_REVISION,
             _ => READER_VERSION,
         }
     }

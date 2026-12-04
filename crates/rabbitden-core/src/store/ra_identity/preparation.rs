@@ -66,6 +66,9 @@ pub enum RaPreparation {
     InvalidOutputExtension {
         expected: &'static str,
     },
+    InvalidOutputExtensions {
+        allowed: &'static [&'static str],
+    },
     OutputExists {
         output: PathBuf,
     },
@@ -200,10 +203,8 @@ impl Library {
         let Some(cartridge) = CartridgeSystem::for_system(system_id) else {
             return Ok(rejected(RaHashStatus::UnsupportedSystem));
         };
-        if !has_allowed_output_extension(output, cartridge) {
-            return Ok(RaPreparation::InvalidOutputExtension {
-                expected: cartridge.extension(),
-            });
+        if let Some(refusal) = invalid_requested_output(output, cartridge) {
+            return Ok(refusal);
         }
         require_serializable_path(output)?;
         let reference = match target_ra_hash {
@@ -335,10 +336,8 @@ impl Library {
         let Some(cartridge) = CartridgeSystem::for_system(system_id) else {
             return Ok(rejected(RaHashStatus::UnsupportedSystem));
         };
-        if !has_allowed_output_extension(&output, cartridge) {
-            return Ok(RaPreparation::InvalidOutputExtension {
-                expected: cartridge.extension(),
-            });
+        if let Some(refusal) = invalid_requested_output(&output, cartridge) {
+            return Ok(refusal);
         }
         require_serializable_path(&output)?;
         drop(read);
@@ -454,11 +453,18 @@ impl Library {
     }
 }
 
-fn has_allowed_output_extension(output: &Path, cartridge: CartridgeSystem) -> bool {
-    cartridge
-        .output_extensions()
+fn invalid_requested_output(output: &Path, cartridge: CartridgeSystem) -> Option<RaPreparation> {
+    let allowed = cartridge.output_extensions();
+    if allowed
         .iter()
         .any(|extension| matches_output_extension(output, extension))
+    {
+        return None;
+    }
+    Some(match allowed {
+        [expected] => RaPreparation::InvalidOutputExtension { expected },
+        _ => RaPreparation::InvalidOutputExtensions { allowed },
+    })
 }
 
 fn matches_output_extension(output: &Path, expected: &str) -> bool {
