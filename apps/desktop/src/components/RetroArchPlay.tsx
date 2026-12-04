@@ -14,7 +14,7 @@ import { Button } from '@/components/ui/button';
 import { NativeSelect } from '@/components/ui/native-select';
 
 import { ApplicationError, errorMessage } from '../lib/errors';
-import { formatDate } from '../lib/format';
+import { folderName, formatDate } from '../lib/format';
 import {
   refreshRecentRetroArchPlay,
   retroArchPlayKey,
@@ -62,12 +62,19 @@ export function RetroArchPlay({
   const recoveryKey = [...mutationKey, 'recovery-files'] as const;
   const historyKey = [...mutationKey, 'save-history', pageGameId, raHash] as const;
   const checkpointKey = [...mutationKey, 'checkpoint', pageGameId, raHash] as const;
-  const exportKey = ['retroarch-save-export', clientId] as const;
-  const exporting = useIsMutating({ mutationKey: exportKey, exact: true }) > 0;
+  const saveFileKey = ['retroarch-save-file', clientId] as const;
+  const saveFileBusy = useIsMutating({ mutationKey: saveFileKey }) > 0;
   const exportSave = useMutation({
-    mutationKey: exportKey,
+    mutationKey: [...saveFileKey, 'export'],
     mutationFn: (request: Parameters<RetroArchSetupClient['exportSave']>) =>
       service.exportSave(...request),
+    networkMode: 'always',
+    retry: false,
+  });
+  const compareSave = useMutation({
+    mutationKey: [...saveFileKey, 'compare'],
+    mutationFn: (request: Parameters<RetroArchSetupClient['compareSave']>) =>
+      service.compareSave(...request),
     networkMode: 'always',
     retry: false,
   });
@@ -199,13 +206,16 @@ export function RetroArchPlay({
   const resumePoint = !keepLocalSave && !checkpoint.isError ? checkpoint.data : null;
   const shouldKeepCheckpoint = !keepLocalSave && !resumePoint && keepCheckpoint;
   const showHistory = saveHistoryOpen && canReadHistory;
-  const lastExport = exportSave.variables;
-  const sameExport =
-    lastExport?.[0] === copyId &&
-    lastExport[1] === sourceSha256 &&
-    lastExport[2] === pageGameId &&
-    lastExport[3] === raHash &&
-    lastExport[4] === snapshotId;
+  const matchesSelectedSave = (
+    request: typeof exportSave.variables | typeof compareSave.variables,
+  ) =>
+    request?.[0] === copyId &&
+    request[1] === sourceSha256 &&
+    request[2] === pageGameId &&
+    request[3] === raHash &&
+    request[4] === selectedSave?.id;
+  const sameExport = matchesSelectedSave(exportSave.variables);
+  const sameComparison = matchesSelectedSave(compareSave.variables);
   const lastReturn = returnToWindow.variables;
   const sameWindow =
     canReturn &&
@@ -324,7 +334,7 @@ export function RetroArchPlay({
                 ref={snapshotSelect}
                 id={inputId}
                 value={snapshotId}
-                disabled={pending || exporting}
+                disabled={pending || saveFileBusy}
                 aria-invalid={unavailableSelection || undefined}
                 aria-describedby={unavailableSelection ? `${inputId}-error` : undefined}
                 onChange={(event) => setSnapshotId(event.currentTarget.value)}
@@ -376,14 +386,10 @@ export function RetroArchPlay({
                 type="button"
                 variant="secondary"
                 size="sm"
-                disabled={pending || exporting || !selectedSave || history.isRefetchError}
+                disabled={pending || saveFileBusy || !selectedSave || history.isRefetchError}
                 focusableWhenDisabled
                 onClick={() => {
-                  if (
-                    !selectedSave ||
-                    queryClient.isMutating({ mutationKey: exportKey, exact: true })
-                  )
-                    return;
+                  if (!selectedSave || queryClient.isMutating({ mutationKey: saveFileKey })) return;
                   exportSave.mutate([
                     copyId,
                     sourceSha256,
@@ -396,6 +402,22 @@ export function RetroArchPlay({
               >
                 Export selected save
               </Button>
+              {surface === 'library' && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={pending || saveFileBusy || !selectedSave || history.isRefetchError}
+                  focusableWhenDisabled
+                  onClick={() => {
+                    if (!selectedSave || queryClient.isMutating({ mutationKey: saveFileKey }))
+                      return;
+                    compareSave.mutate([copyId, sourceSha256, pageGameId, raHash, selectedSave.id]);
+                  }}
+                >
+                  Compare with a local save
+                </Button>
+              )}
               <div role="status">
                 {sameExport && exportSave.isPending && <p>Exporting cartridge save…</p>}
                 {sameExport && exportSave.isError && (
@@ -410,6 +432,15 @@ export function RetroArchPlay({
                   <p>
                     Saved to {exportSave.data.output}.
                     {exportSave.data.directorySyncError && ' Could not confirm the folder update.'}
+                  </p>
+                )}
+                {sameComparison && compareSave.isError && <p>{errorMessage(compareSave.error)}</p>}
+                {sameComparison && compareSave.data && (
+                  <p>
+                    {folderName(compareSave.data.source)}{' '}
+                    {compareSave.data.result.bytesMatch
+                      ? 'matches the selected save byte for byte.'
+                      : 'has different bytes from the selected save.'}
                   </p>
                 )}
               </div>
