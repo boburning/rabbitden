@@ -1,2 +1,3 @@
 -keep class io.github.boburning.rabbitden.androidlibrary.AndroidLibraryPlugin { *; }
 -keep class io.github.boburning.rabbitden.androidlibrary.ProviderInventoryCursor { *; }
+-keep class io.github.boburning.rabbitden.androidlibrary.FolderPickerActivity { *; }

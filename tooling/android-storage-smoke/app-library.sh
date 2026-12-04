@@ -44,15 +44,18 @@ tap 'Add folder'
 find_picker_control 'Use this folder'
 cancel_folder_picker 'No folders added.'
 
-pick_fixture() {
+open_fixture_picker() {
   tap 'Add folder'
   if ! find_picker_control 'Reviewed' 2 >/dev/null 2>&1; then
     show_fixture_parent
     tap_picker 'RAbbitDenAppProof'
   fi
+  find_picker_control 'Use this folder'
+}
+
+allow_fixture() {
   tap_picker 'Use this folder'
   tap_picker 'Allow'
-  find_control 'Folder ready.'
 }
 
 show_fixture_parent() {
@@ -71,11 +74,60 @@ show_fixture_parent() {
   fi
 }
 
-echo 'Indexing the synthetic folder'
-pick_fixture
+inventory_identity() {
+  # The app is stopped so the database and its WAL can be copied consistently.
+  local database
+  database=$(adb shell run-as "$package" find . -name library.sqlite3 | tr -d '\r')
+  test -n "$database"
+  adb exec-out run-as "$package" cat "$database" > workspace.sqlite3
+  rm -f workspace.sqlite3-wal workspace.sqlite3-shm
+  if adb shell run-as "$package" test -f "$database-wal"; then
+    adb exec-out run-as "$package" cat "$database-wal" > workspace.sqlite3-wal
+  fi
+  python3 - <<'PYTHON'
+import sqlite3
+from pathlib import Path
+
+expected_size = Path("fixture.txt").stat().st_size
+with sqlite3.connect("file:workspace.sqlite3?mode=ro", uri=True) as db:
+    roots = db.execute(
+        "SELECT id, android_display_name, last_scanned_at FROM library_roots "
+        "WHERE storage_kind = 'android_document_tree'"
+    ).fetchall()
+    assert len(roots) == 1 and roots[0][1] == "RAbbitDenAppProof" and roots[0][2], roots
+    files = db.execute(
+        "SELECT root_id, hex(document_id), display_name, declared_size FROM android_inventory_files"
+    ).fetchall()
+    assert len(files) == 1 and files[0][2:] == ("Evening.nes", expected_size), files
+    assert files[0][0] == roots[0][0] and files[0][1], files
+    print(files[0][0], files[0][1])
+PYTHON
+}
+
+echo 'Stopping the background application while the system picker remains open'
+open_fixture_picker
+picker_pid=$(adb shell pidof "$package" | tr -d '\r')
+test -n "$picker_pid"
+# am kill stops a cached process while preserving its activity stack and result routing.
+adb shell am kill "$package"
+for attempt in {1..15}; do
+  if ! adb shell pidof "$package"; then
+    break
+  fi
+  sleep 0.5
+done
+if adb shell pidof "$package"; then
+  echo 'The application process did not stop while the picker stayed open' >&2
+  exit 1
+fi
+allow_fixture
 # Android WebView may combine a file name and its reported size in one node.
 find_control 'Evening.nes' 15 contains
+recovered_pid=$(adb shell pidof "$package" | tr -d '\r')
+test -n "$recovered_pid"
+test "$recovered_pid" != "$picker_pid"
 adb shell am force-stop "$package"
+inventory_identity > recovered-identity
 echo 'Verifying the retained folder after restart'
 start
 find_control 'Evening.nes' 15 contains
@@ -100,7 +152,12 @@ start
 find_control 'Evening.nes' 15 contains
 find_control 'Folder access unavailable.' 15 contains
 adb shell mv /sdcard/Documents/RAbbitDenAppMoved /sdcard/Documents/RAbbitDenAppProof
-pick_fixture
+open_fixture_picker
+allow_fixture
+find_control 'Folder ready.'
 find_control 'Evening.nes' 15 contains
+adb shell am force-stop "$package"
+inventory_identity > reconnected-identity
+cmp recovered-identity reconnected-identity
 adb exec-out cat /sdcard/Documents/RAbbitDenAppProof/Reviewed/Evening.nes | cmp fixture.txt -
-echo 'The Android application handled picker cancellation, restart, unavailable access, and reconnect. The source bytes match.'
+echo 'The Android application handled picker cancellation, process recreation, restart, unavailable access, and reconnect with stable folder and file identity. The source bytes match.'

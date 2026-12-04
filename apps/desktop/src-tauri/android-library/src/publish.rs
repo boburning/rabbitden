@@ -15,9 +15,9 @@ use std::ptr;
     reason = "JNI entry point for the Android tree picker worker"
 )]
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_io_github_boburning_rabbitden_androidlibrary_AndroidLibraryPlugin_publishTree(
+pub unsafe extern "system" fn Java_io_github_boburning_rabbitden_androidlibrary_FolderPickerActivity_publishTree(
     mut env: JNIEnv<'_>,
-    _plugin: JObject<'_>,
+    _activity: JObject<'_>,
     database_path: JString<'_>,
     cache_path: JString<'_>,
     authority: JString<'_>,
