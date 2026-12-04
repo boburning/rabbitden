@@ -163,7 +163,7 @@ fn parse_track(line: &str, line_number: usize, parent: &Path) -> Option<GdiTrack
         track_type: track_type.parse().ok()?,
         sector_size: sector_size.parse().ok()?,
         file_offset: offset.parse().ok()?,
-        relative_path: relative_target(parent, &name.replace('\\', "/")),
+        relative_path: relative_target(parent, name),
     })
 }
 

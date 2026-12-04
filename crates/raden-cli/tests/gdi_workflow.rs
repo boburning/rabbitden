@@ -29,8 +29,9 @@ fn reviews_gdi_tracks_and_playlist_fingerprints_without_writing_inventory() {
     fs::write(disc.join("Game.cue"), cue).unwrap();
     fs::write(disc.join("Invalid.cue"), "FILE invalid\n").unwrap();
     let playlist_text = concat!(
-        "Disc/Game.GDI\nDisc/Game.chd\nDisc/Invalid.cue\n",
+        "Disc\\Game.GDI\nDisc/Game.chd\nDisc/Invalid.cue\n",
         "Disc/Game.cue\nDisc/Game.GDI\n",
+        "Disc\\..\\Game.cue\nC:\\Games\\Game.cue\n\\\\Server\\Share\\Game.cue\n",
     );
     fs::write(games.join("Discs.m3u"), playlist_text).unwrap();
     let run = |args: &[&str], expected| {
@@ -109,6 +110,14 @@ fn reviews_gdi_tracks_and_playlist_fingerprints_without_writing_inventory() {
     assert_eq!(playlist["members"][0]["reference"]["copyId"], id);
     assert_eq!(playlist["members"][0]["verification"], "verified");
     assert_eq!(playlist["members"][1]["verification"], "verified");
+    assert_eq!(
+        playlist["members"][4]["reference"],
+        playlist["members"][0]["reference"]
+    );
+    for member in &playlist["members"].as_array().unwrap()[5..] {
+        assert_eq!(member["reference"]["state"], "unusable_path");
+        assert!(member.get("verification").is_none());
+    }
     assert!(playlist.get("trackReviews").is_none());
 
     let verify_tracks = ["inspect-disc-playlist", m3u, "--verify-tracks"];
