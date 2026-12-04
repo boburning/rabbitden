@@ -37,6 +37,7 @@ export function RetroArchPlay({
   raHash?: string | undefined;
 }) {
   const [keepLocalSave, setKeepLocalSave] = useState(false);
+  const [saveHistoryOpen, setSaveHistoryOpen] = useState(false);
   const [snapshotId, setSnapshotId] = useState('');
   const inputId = useId();
   const snapshotSelect = useRef<HTMLSelectElement>(null);
@@ -48,6 +49,15 @@ export function RetroArchPlay({
   const outcomeKey = [...mutationKey, 'outcome'] as const;
   const recoveryKey = [...mutationKey, 'recovery-files'] as const;
   const historyKey = [...mutationKey, 'save-history', pageGameId, raHash] as const;
+  const exportKey = ['retroarch-save-export', clientId] as const;
+  const exporting = useIsMutating({ mutationKey: exportKey, exact: true }) > 0;
+  const exportSave = useMutation({
+    mutationKey: exportKey,
+    mutationFn: (request: Parameters<RetroArchSetupClient['exportSave']>) =>
+      service.exportSave(...request),
+    networkMode: 'always',
+    retry: false,
+  });
   const localLaunchId = useMutationState({
     filters: { mutationKey, exact: true, status: 'pending' },
     select: (mutation) => mutation.mutationId,
@@ -90,8 +100,7 @@ export function RetroArchPlay({
             service.readHistory(copyId, sourceSha256, pageGameId, raHash, pageParam),
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.nextBefore,
-    enabled:
-      keepLocalSave && Boolean(saved.data) && pageGameId !== undefined && raHash !== undefined,
+    enabled: (saveHistoryOpen || keepLocalSave) && pageGameId !== undefined && raHash !== undefined,
     networkMode: 'always',
     retry: false,
   });
@@ -145,12 +154,19 @@ export function RetroArchPlay({
     recovery.data && !recovery.isError && !recovery.isFetching && !recovery.data.truncated;
   const setupRequired = saved.data === null;
   const snapshots = history.data?.pages.flatMap((page) => page.snapshots) ?? [];
+  const selectedSave = snapshots.find((snapshot) => snapshot.id === snapshotId);
   const hasSelection = keepLocalSave && snapshotId !== '';
-  const unavailableSelection =
-    hasSelection && !snapshots.some((snapshot) => snapshot.id === snapshotId);
+  const unavailableSelection = snapshotId !== '' && !selectedSave;
   const selectionNeedsOlderPage = unavailableSelection && history.hasNextPage;
-  const showHistory =
-    keepLocalSave && saved.data && pageGameId !== undefined && raHash !== undefined;
+  const canReadHistory = pageGameId !== undefined && raHash !== undefined;
+  const showHistory = saveHistoryOpen && canReadHistory;
+  const lastExport = exportSave.variables;
+  const sameExport =
+    lastExport?.[0] === copyId &&
+    lastExport[1] === sourceSha256 &&
+    lastExport[2] === pageGameId &&
+    lastExport[3] === raHash &&
+    lastExport[4] === snapshotId;
   const lastReturn = returnToWindow.variables;
   const sameWindow =
     canReturn &&
@@ -192,67 +208,117 @@ export function RetroArchPlay({
           onChange={(event) => {
             const keep = event.currentTarget.checked;
             setKeepLocalSave(keep);
-            if (!keep) setSnapshotId('');
+            setSnapshotId('');
+            if (keep) setSaveHistoryOpen(true);
           }}
         />
         Keep a new cartridge save
       </label>
-      {showHistory && (
-        <div className="ra-save-history">
-          <label htmlFor={inputId}>Start with</label>
-          <NativeSelect
-            ref={snapshotSelect}
-            id={inputId}
-            value={snapshotId}
-            disabled={pending}
-            aria-invalid={unavailableSelection || undefined}
-            aria-describedby={unavailableSelection ? `${inputId}-error` : undefined}
-            onChange={(event) => setSnapshotId(event.currentTarget.value)}
-          >
-            <option value="">A fresh game</option>
-            {unavailableSelection && (
-              <option value={snapshotId} disabled>
-                {selectionNeedsOlderPage
-                  ? 'Check older saves for the selection'
-                  : 'Selected save unavailable'}
-              </option>
-            )}
-            {snapshots.length > 0 && (
-              <optgroup label="Cartridge saves">
-                {snapshots.map((snapshot) => (
-                  <option key={snapshot.id} value={snapshot.id}>
-                    {formatDate(snapshot.capturedAt, 'medium')}
+      {canReadHistory && (
+        <details
+          open={saveHistoryOpen}
+          onToggle={(event) => setSaveHistoryOpen(event.currentTarget.open)}
+        >
+          <summary>Cartridge saves</summary>
+          {showHistory && (
+            <div className="ra-save-history">
+              <label htmlFor={inputId}>{keepLocalSave ? 'Start with' : 'Cartridge save'}</label>
+              <NativeSelect
+                ref={snapshotSelect}
+                id={inputId}
+                value={snapshotId}
+                disabled={pending || exporting}
+                aria-invalid={unavailableSelection || undefined}
+                aria-describedby={unavailableSelection ? `${inputId}-error` : undefined}
+                onChange={(event) => setSnapshotId(event.currentTarget.value)}
+              >
+                <option value="">{keepLocalSave ? 'A fresh game' : 'Choose a save'}</option>
+                {unavailableSelection && (
+                  <option value={snapshotId} disabled>
+                    {selectionNeedsOlderPage
+                      ? 'Check older saves for the selection'
+                      : 'Selected save unavailable'}
                   </option>
-                ))}
-              </optgroup>
-            )}
-          </NativeSelect>
-          {(history.hasNextPage || (history.data?.pages.length ?? 0) > 1) && (
-            <Button
-              type="button"
-              variant="link"
-              size="sm"
-              disabled={pending || history.isFetching || !history.hasNextPage}
-              focusableWhenDisabled
-              onClick={() => void history.fetchNextPage()}
-            >
-              Show older saves
-            </Button>
+                )}
+                {snapshots.length > 0 && (
+                  <optgroup label="Cartridge saves">
+                    {snapshots.map((snapshot) => (
+                      <option key={snapshot.id} value={snapshot.id}>
+                        {formatDate(snapshot.capturedAt, 'medium')}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+              </NativeSelect>
+              {(history.hasNextPage || (history.data?.pages.length ?? 0) > 1) && (
+                <Button
+                  type="button"
+                  variant="link"
+                  size="sm"
+                  disabled={pending || history.isFetching || !history.hasNextPage}
+                  focusableWhenDisabled
+                  onClick={() => void history.fetchNextPage()}
+                >
+                  Show older saves
+                </Button>
+              )}
+              {history.isError && !history.isFetchNextPageError && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="link"
+                  onClick={() => {
+                    snapshotSelect.current?.focus();
+                    void history.refetch();
+                  }}
+                >
+                  Reload saves
+                </Button>
+              )}
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={pending || exporting || !selectedSave || history.isRefetchError}
+                focusableWhenDisabled
+                onClick={() => {
+                  if (
+                    !selectedSave ||
+                    queryClient.isMutating({ mutationKey: exportKey, exact: true })
+                  )
+                    return;
+                  exportSave.mutate([
+                    copyId,
+                    sourceSha256,
+                    pageGameId,
+                    raHash,
+                    selectedSave.id,
+                    selectedSave.fileName,
+                  ]);
+                }}
+              >
+                Export selected save
+              </Button>
+              <div role="status">
+                {sameExport && exportSave.isPending && <p>Exporting cartridge save…</p>}
+                {sameExport && exportSave.isError && (
+                  <p>
+                    {exportSave.error instanceof ApplicationError &&
+                    exportSave.error.code === 'backup_destination_in_use'
+                      ? 'Choose a new file. The selected destination is in use.'
+                      : errorMessage(exportSave.error)}
+                  </p>
+                )}
+                {sameExport && exportSave.data && (
+                  <p>
+                    Saved to {exportSave.data.output}.
+                    {exportSave.data.directorySyncError && ' Could not confirm the folder update.'}
+                  </p>
+                )}
+              </div>
+            </div>
           )}
-          {history.isError && !history.isFetchNextPageError && (
-            <Button
-              type="button"
-              size="sm"
-              variant="link"
-              onClick={() => {
-                snapshotSelect.current?.focus();
-                void history.refetch();
-              }}
-            >
-              Reload saves
-            </Button>
-          )}
-        </div>
+        </details>
       )}
       <Button
         type="button"
@@ -263,8 +329,7 @@ export function RetroArchPlay({
             : pending ||
               !saved.data ||
               pageGameId === undefined ||
-              unavailableSelection ||
-              (hasSelection && history.isRefetchError)
+              (hasSelection && (unavailableSelection || history.isRefetchError))
         }
         focusableWhenDisabled
         onClick={() => {
@@ -308,11 +373,13 @@ export function RetroArchPlay({
               : 'Couldn’t open cartridge saves.'}
           </p>
         )}
-        {showHistory && unavailableSelection && (
+        {(showHistory || hasSelection) && unavailableSelection && (
           <p id={`${inputId}-error`}>
             {selectionNeedsOlderPage
               ? 'Show older saves to check for your selection.'
-              : 'Choose another save or start a fresh game.'}
+              : keepLocalSave
+                ? 'Choose another save or start a fresh game.'
+                : 'Choose another save.'}
           </p>
         )}
         {showHistory && history.isSuccess && !history.hasNextPage && snapshots.length === 0 && (

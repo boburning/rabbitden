@@ -40,6 +40,7 @@ export const commands = {
 	saveRetroarchFiles: (files: RetroArchFiles, options?: InvokeOptions) => typedError<RetroArchSetup, CommandError_Serialize>(__TAURI_INVOKE("save_retroarch_files", { files }, options)),
 	getRetroarchRecoveryFiles: (copyId: string, sourceSha256: string, options?: InvokeOptions) => typedError<RetroArchRecoveryFiles, CommandError_Serialize>(__TAURI_INVOKE("get_retroarch_recovery_files", { copyId, sourceSha256 }, options)),
 	getRetroarchSaveHistory: (copyId: string, sourceSha256: string, pageGameId: number, raHash: string, before: string | null, options?: InvokeOptions) => typedError<SaveSnapshotPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_retroarch_save_history", { copyId, sourceSha256, pageGameId, raHash, before }, options)),
+	exportRetroarchSave: (copyId: string, sourceSha256: string, pageGameId: number, raHash: string, snapshotId: string, destination: string, options?: InvokeOptions) => typedError<SaveRestore_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("export_retroarch_save", { copyId, sourceSha256, pageGameId, raHash, snapshotId, destination }, options)),
 	playRetroarch: (copyId: string, sourceSha256: string, pageGameId: number, keepLocalSave: boolean, inputSnapshotId: string | null, options?: InvokeOptions) => typedError<RetroArchPlayResult_Serialize, CommandError_Serialize>(__TAURI_INVOKE("play_retroarch", { copyId, sourceSha256, pageGameId, keepLocalSave, inputSnapshotId }, options)),
 	getRetroarchActiveWindow: (copyId: string, sourceSha256: string, pageGameId: number, options?: InvokeOptions) => typedError<number | null, CommandError_Serialize>(__TAURI_INVOKE("get_retroarch_active_window", { copyId, sourceSha256, pageGameId }, options)),
 	returnToRetroarchWindow: (copyId: string, sourceSha256: string, pageGameId: number, sessionId: number, options?: InvokeOptions) => typedError<RetroArchWindowReturn, CommandError_Serialize>(__TAURI_INVOKE("return_to_retroarch_window", { copyId, sourceSha256, pageGameId, sessionId }, options)),
@@ -619,6 +620,24 @@ export type RuntimeObservation_Serialize = {
 	windowsDisplayServerReported?: boolean,
 	contentRunReported: boolean,
 	logTruncated: boolean,
+};
+
+export type SaveRestore = SaveRestore_Serialize | SaveRestore_Deserialize;
+
+export type SaveRestore_Deserialize = {
+	snapshotId: string,
+	output: string,
+	sizeBytes: number,
+	sha256: string,
+	directorySyncError?: string | null,
+};
+
+export type SaveRestore_Serialize = {
+	snapshotId: string,
+	output: string,
+	sizeBytes: number,
+	sha256: string,
+	directorySyncError: string | null,
 };
 
 export type SaveSnapshot = SaveSnapshot_Serialize | SaveSnapshot_Deserialize;

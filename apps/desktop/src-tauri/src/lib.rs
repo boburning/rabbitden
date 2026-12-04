@@ -3,9 +3,9 @@ use rabbitden_core::{
     LibraryOverview, LibraryPage, LibraryPageRequest, PortableBinding, PortableCopyPage,
     PortableLibrary, RaGameOwnership, RaIdentification, RaSelectedGameProgress, RetroArchFiles,
     RetroArchPlayResult, RetroArchPlayScope, RetroArchRecoveryFiles, RetroArchSetup,
-    RetroArchWindowReturn, SaveSnapshotPage, ScanActivity, ScanIssuePage, ScanIssuePageRequest,
-    ScanJob, ScanJobPage, ScanJobPageRequest, ScanReport, ScanUpdate, WorkspaceBackup,
-    WorkspaceReplacementReceipt, WorkspaceReplacementReview, WorkspaceRestorePlan,
+    RetroArchWindowReturn, SaveRestore, SaveSnapshotPage, ScanActivity, ScanIssuePage,
+    ScanIssuePageRequest, ScanJob, ScanJobPage, ScanJobPageRequest, ScanReport, ScanUpdate,
+    WorkspaceBackup, WorkspaceReplacementReceipt, WorkspaceReplacementReview, WorkspaceRestorePlan,
     WorkspaceRestoreTarget, backup_restore_destination, capabilities, inspect_portable_copies,
     inspect_portable_library, preview_workspace_replacement, preview_workspace_replacement_undo,
     preview_workspace_restore, replace_workspace, restore_workspace_backup,
@@ -602,6 +602,35 @@ async fn get_retroarch_save_history(
 
 #[tauri::command]
 #[specta::specta]
+async fn export_retroarch_save(
+    state: State<'_, AppState>,
+    copy_id: String,
+    source_sha256: String,
+    page_game_id: u32,
+    ra_hash: String,
+    snapshot_id: String,
+    destination: String,
+) -> Result<Option<SaveRestore>, CommandError> {
+    if !capabilities().emulator_launch || !matches!(state.location, LibraryLocation::Channel(_)) {
+        return Ok(None);
+    }
+    rabbitden_core::export_retroarch_save(
+        state.library().await?,
+        &RetroArchPlayScope {
+            copy_id,
+            source_sha256,
+            page_game_id,
+        },
+        &ra_hash,
+        &snapshot_id,
+        Path::new(&destination),
+    )
+    .await
+    .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
 async fn play_retroarch(
     state: State<'_, AppState>,
     copy_id: String,
@@ -708,6 +737,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             save_retroarch_files,
             get_retroarch_recovery_files,
             get_retroarch_save_history,
+            export_retroarch_save,
             play_retroarch,
             get_retroarch_active_window,
             return_to_retroarch_window,
