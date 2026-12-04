@@ -53,9 +53,10 @@ pub fn hash_nintendo_ds<R: Read + Seek>(
     dsi: bool,
 ) -> Result<String, NintendoDsHashError> {
     let length = reader.seek(SeekFrom::End(0))?;
-    validate(&mut reader, length, dsi)?;
+    let header = read_validated_header(&mut reader, length, dsi)?;
     let mut input = Input {
         reader,
+        header,
         length,
         position: 0,
         error: None,
@@ -78,28 +79,38 @@ pub fn hash_nintendo_ds<R: Read + Seek>(
     Ok(decode_hash(result, hash)?)
 }
 
-fn validate(
+struct ValidatedHeader {
+    bytes: [u8; 2 * HEADER_BYTES as usize],
+    length: usize,
+}
+
+fn read_validated_header(
     reader: &mut (impl Read + Seek),
     length: u64,
     dsi: bool,
-) -> Result<(), NintendoDsHashError> {
+) -> Result<ValidatedHeader, NintendoDsHashError> {
     use CartridgeHashError::{EngineRejected, MalformedImage, UnsupportedFormat};
 
     if length < HEADER_BYTES {
         return Err(MalformedImage.into());
     }
-    let mut header = [0; HEADER_BYTES as usize];
+    let mut bytes = [0; 2 * HEADER_BYTES as usize];
+    let (first, second) = bytes.split_at_mut(HEADER_BYTES as usize);
     reader.rewind()?;
-    reader.read_exact(&mut header)?;
+    reader.read_exact(first)?;
     let mut payload_length = length;
-    if header.starts_with(&[0x2e, 0x00, 0x00, 0xea]) && header[0xb0..0xb4] == [0x44, 0x46, 0x96, 0]
-    {
+    let prefixed =
+        first.starts_with(&[0x2e, 0x00, 0x00, 0xea]) && first[0xb0..0xb4] == [0x44, 0x46, 0x96, 0];
+    let header = if prefixed {
         payload_length -= HEADER_BYTES;
         if payload_length < HEADER_BYTES {
             return Err(MalformedImage.into());
         }
-        reader.read_exact(&mut header)?;
-    }
+        reader.read_exact(second)?;
+        second
+    } else {
+        first
+    };
 
     if !matches!((dsi, header[0x12]), (false, 0 | 2) | (true, 2 | 3)) {
         return Err(UnsupportedFormat.into());
@@ -130,11 +141,15 @@ fn validate(
     {
         return Err(MalformedImage.into());
     }
-    Ok(())
+    Ok(ValidatedHeader {
+        bytes,
+        length: (1 + usize::from(prefixed)) * HEADER_BYTES as usize,
+    })
 }
 
 struct Input<R> {
     reader: R,
+    header: ValidatedHeader,
     length: u64,
     position: u64,
     error: Option<io::Error>,
@@ -145,14 +160,13 @@ unsafe extern "C" fn seek<R: Read + Seek>(context: *mut c_void, offset: u64) -> 
     // SAFETY: the synchronous call keeps the original, exclusively borrowed Input alive.
     let input = unsafe { &mut *context.cast::<Input<R>>() };
     let seek = input.perform(|input| {
-        let position = input.reader.seek(SeekFrom::Start(offset))?;
-        if position != offset || position > input.length {
+        if offset > input.length {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "Invalid cartridge seek",
             ));
         }
-        input.position = position;
+        input.position = offset;
         Ok(())
     });
     c_int::from(seek.is_some())
@@ -179,7 +193,24 @@ unsafe extern "C" fn read<R: Read + Seek>(
     input
         .perform(|input| {
             let available = (input.length - input.position).min(requested as u64) as usize;
-            input.reader.read_exact(&mut output[..available])?;
+            // Serve the exact header and prefix bytes already validated in Rust.
+            let header_start = input.position.min(input.header.length as u64) as usize;
+            let header_available = (input.header.length - header_start).min(available);
+            output[..header_available].copy_from_slice(
+                &input.header.bytes[header_start..header_start + header_available],
+            );
+            if header_available < available {
+                let file_offset = input.position + header_available as u64;
+                if input.reader.seek(SeekFrom::Start(file_offset))? != file_offset {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "Invalid cartridge seek",
+                    ));
+                }
+                input
+                    .reader
+                    .read_exact(&mut output[header_available..available])?;
+            }
             input.position += available as u64;
             Ok(available)
         })
@@ -278,5 +309,36 @@ mod tests {
             hash_nintendo_ds(reader, false),
             Err(NintendoDsHashError::Read(_))
         ));
+    }
+
+    #[test]
+    fn nintendo_ds_engine_reads_the_already_validated_header() {
+        struct OneHeaderRead {
+            bytes: Cursor<Vec<u8>>,
+            header_read: bool,
+        }
+        impl Read for OneHeaderRead {
+            fn read(&mut self, output: &mut [u8]) -> io::Result<usize> {
+                if self.bytes.position() == 0 && std::mem::replace(&mut self.header_read, true) {
+                    return Err(io::Error::other(
+                        "Cartridge header changed after validation",
+                    ));
+                }
+                self.bytes.read(output)
+            }
+        }
+        impl Seek for OneHeaderRead {
+            fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
+                self.bytes.seek(position)
+            }
+        }
+        let reader = OneHeaderRead {
+            bytes: Cursor::new(cartridge()),
+            header_read: false,
+        };
+        assert_eq!(
+            hash_nintendo_ds(reader, false).unwrap(),
+            "711438ce9622f0c8931f6759bc342349"
+        );
     }
 }

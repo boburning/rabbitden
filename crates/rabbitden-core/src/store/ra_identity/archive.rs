@@ -50,15 +50,24 @@ impl Default for ArchiveReadLimits {
     }
 }
 
-pub(super) fn nintendo_ds_probe_limits() -> ArchiveReadLimits {
-    // Include a 512 MiB cartridge and its optional 512-byte SuperCard prefix.
-    // The source budget also leaves room for archive framing and compression overhead.
-    let decoded_bytes = 512 * 1024 * 1024 + 512;
-    ArchiveReadLimits {
-        source_bytes: decoded_bytes + 1024 * 1024,
-        decoded_bytes,
-        expanded_block_bytes: decoded_bytes,
-        ..Default::default()
+impl ArchiveReadLimits {
+    /// Defaults for desktop hash probes and identification under the selected system.
+    pub fn for_desktop_probe(system_id: u32) -> Self {
+        if CartridgeSystem::for_system(system_id)
+            .and_then(CartridgeSystem::nintendo_ds_mode)
+            .is_none()
+        {
+            return Self::default();
+        }
+        // Include a 512 MiB cartridge and its optional 512-byte SuperCard prefix.
+        // Leave additional source space for archive framing and compression overhead.
+        let decoded_bytes = 512 * 1024 * 1024 + 512;
+        Self {
+            source_bytes: decoded_bytes + 1024 * 1024,
+            decoded_bytes,
+            expanded_block_bytes: decoded_bytes,
+            ..Default::default()
+        }
     }
 }
 
@@ -273,11 +282,21 @@ fn decode_into(
 }
 
 pub(super) fn seekable_cartridge_image(
-    mut source: File,
+    source: File,
     cartridge: CartridgeSystem,
     limits: ArchiveReadLimits,
 ) -> crate::Result<Result<File, ArchiveReadError>> {
-    let input = match inspect_input(&mut source, limits) {
+    let directory = std::env::temp_dir();
+    let access_error = |source| crate::Error::Io {
+        path: directory.clone(),
+        source,
+    };
+    let mut source = ScratchFile::new(source);
+    let input = inspect_input(&mut source, limits);
+    if let Some(error) = source.error.take() {
+        return Err(access_error(error));
+    }
+    let input = match input {
         Ok(input) => input,
         Err(error) => return Ok(Err(error)),
     };
@@ -287,50 +306,69 @@ pub(super) fn seekable_cartridge_image(
             limits.decoded_bytes,
             ArchiveResource::DecodedBytes,
         )
-        .map(|()| source));
+        .map(|()| source.file));
     }
 
-    let directory = std::env::temp_dir();
-    let access_error = |source| crate::Error::Io {
-        path: directory.clone(),
-        source,
-    };
-    let mut decoded = tempfile::tempfile_in(&directory).map_err(access_error)?;
+    let mut output = ScratchFile::new(tempfile::tempfile_in(&directory).map_err(access_error)?);
     let selection = MemberSelection {
         extensions: cartridge.extensions(),
         max_bytes: usize::try_from(limits.decoded_bytes).unwrap_or(usize::MAX),
     };
-    let mut output = ScratchOutput {
-        file: &mut decoded,
-        error: None,
-    };
-    let result = decode_into(source, input, selection, limits, &mut output);
-    if let Some(error) = output.error {
+    let result = decode_into(&mut source, input, selection, limits, &mut output)
+        .and_then(|written| reject_nested_archive(&mut output, written));
+    if let Some(error) = source.error.or(output.error) {
         return Err(access_error(error));
     }
-    let written = match result {
-        Ok(written) => written,
-        Err(error) => return Ok(Err(error)),
-    };
-    Ok(reject_nested_archive(&mut decoded, written).map(|()| decoded))
+    Ok(result.map(|()| output.file))
 }
 
-struct ScratchOutput<'a> {
-    file: &'a mut File,
+struct ScratchFile<F> {
+    file: F,
     error: Option<io::Error>,
 }
 
-impl Write for ScratchOutput<'_> {
+impl<F> ScratchFile<F> {
+    fn new(file: F) -> Self {
+        Self { file, error: None }
+    }
+
+    fn access<T>(&mut self, mut operation: impl FnMut(&mut F) -> io::Result<T>) -> io::Result<T> {
+        loop {
+            match operation(&mut self.file) {
+                Ok(value) => return Ok(value),
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => {
+                    let kind = error.kind();
+                    self.error.get_or_insert(error);
+                    return Err(io::Error::new(
+                        kind,
+                        "Temporary cartridge file access failed",
+                    ));
+                }
+            }
+        }
+    }
+}
+
+impl<F: Read> Read for ScratchFile<F> {
+    fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+        self.access(|file| file.read(bytes))
+    }
+}
+
+impl<F: Seek> Seek for ScratchFile<F> {
+    fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
+        self.access(|file| file.seek(position))
+    }
+}
+
+impl<F: Write> Write for ScratchFile<F> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.file.write(bytes).map_err(|error| {
-            let kind = error.kind();
-            self.error.get_or_insert(error);
-            io::Error::new(kind, "Could not write decoded cartridge")
-        })
+        self.access(|file| file.write(bytes))
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        self.file.flush()
+        self.access(Write::flush)
     }
 }
 

@@ -671,7 +671,7 @@ pub fn main_entry() -> ExitCode {
 }
 
 async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
-    let ra_read_limits = args.ra_read_limits.limits();
+    let ra_read_limits = args.ra_read_limits.limits(&args.command);
     match &args.command {
         Command::VerifyPreparedCopy { receipt, output } => {
             use rabbitden_core::RaPreparedVerificationState as State;

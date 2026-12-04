@@ -531,13 +531,9 @@ impl Library {
         if source.availability != "present" {
             return Ok((None, RaHashStatus::CopyUnavailable));
         }
-        let limits = self.ra_read_limits.unwrap_or_else(|| {
-            if cartridge.nintendo_ds_mode().is_some() {
-                archive::nintendo_ds_probe_limits()
-            } else {
-                ArchiveReadLimits::default()
-            }
-        });
+        let limits = self
+            .ra_read_limits
+            .unwrap_or_else(|| ArchiveReadLimits::for_desktop_probe(system_id));
         tokio::task::spawn_blocking(move || {
             let result = analyze_cartridge(&source, cartridge, limits)?;
             Ok((Some(source), result))

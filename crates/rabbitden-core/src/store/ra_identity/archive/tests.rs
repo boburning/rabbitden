@@ -136,6 +136,29 @@ fn seekable_zip_can_skip_a_large_unselected_member() {
 }
 
 #[test]
+fn seekable_scratch_retries_interrupts_and_retains_storage_errors() {
+    let mut scratch = ScratchFile::new(Cursor::new(vec![0; 6]));
+    let mut interrupted = false;
+    let mut bytes = [0; 2];
+    let count = scratch
+        .access(|file| {
+            if !std::mem::replace(&mut interrupted, true) {
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+            file.read(&mut bytes)
+        })
+        .unwrap();
+    assert_eq!(count, 2);
+    assert!(scratch.error.is_none());
+
+    let _: io::Result<()> = scratch.access(|_| Err(io::ErrorKind::PermissionDenied.into()));
+    assert_eq!(
+        scratch.error.unwrap().kind(),
+        io::ErrorKind::PermissionDenied
+    );
+}
+
+#[test]
 fn resource_limits_preserve_all_u64_bits_on_the_json_boundary() {
     let error = ArchiveReadError::ResourceLimit {
         resource: ArchiveResource::DecodedBytes,
