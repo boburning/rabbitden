@@ -91,13 +91,20 @@ adb shell am force-stop "$package"
 echo 'Verifying the retained folder after restart'
 start
 find_control 'Evening.nes' 15 contains
-adb shell dumpsys uri_grants | python3 -c '
+adb shell dumpsys activity permissions | python3 -c '
+import re
 import sys
+from urllib.parse import unquote
 
-grants = sys.stdin.read()
-if "com.android.externalstorage.documents/tree/primary%3ADocuments%2FRAbbitDenAppProof" not in grants:
-    sys.exit("Android did not retain the selected tree URI")
-'
+tree = "content://com.android.externalstorage.documents/tree/primary:Documents/RAbbitDenAppProof"
+for grant in re.split(r"(?m)^\s*UriPermission\{", unquote(sys.stdin.read()))[1:]:
+    uri = grant.splitlines()[0].split()[1]
+    target = re.search(r"\btargetPkg=(\S+)", grant)
+    persisted = re.search(r"\bpersisted=0x([0-9a-f]+)", grant)
+    if uri == tree and target and target[1] == sys.argv[1] and persisted and int(persisted[1], 16) & 1:
+        sys.exit(0)
+sys.exit("Android did not report a persisted read grant for the selected tree")
+' "$package"
 adb shell am force-stop "$package"
 adb shell mv /sdcard/Documents/RAbbitDenAppProof /sdcard/Documents/RAbbitDenAppMoved
 echo 'Checking saved metadata while the source folder is unavailable'
