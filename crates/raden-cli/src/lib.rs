@@ -2204,6 +2204,8 @@ fn print_disc_cue(review: rabbitden_core::DiscCueReview) {
 }
 
 fn print_disc_gdi(review: rabbitden_core::DiscGdiReview) {
+    use rabbitden_core::DiscGdiTrackExtent as Extent;
+
     println!("GDI file {} (SHA-256 {})", review.copy_id, review.sha256);
     for track in review.tracks {
         let path = track
@@ -2224,6 +2226,25 @@ fn print_disc_gdi(review: rabbitden_core::DiscGdiReview) {
             "Use a path inside the GDI folder.",
             "This GDI track type or sector size is unsupported.",
         );
+        match track.file_extent {
+            Some(Extent::OffsetBeyondEnd { file_bytes }) => {
+                println!("The file offset is beyond the end of the {file_bytes}-byte track file.");
+            }
+            Some(Extent::NoCompleteSector { remaining_bytes }) => {
+                println!(
+                    "A complete sector exceeds the remaining byte count of {remaining_bytes}."
+                );
+            }
+            Some(Extent::Sectors {
+                complete_sectors,
+                trailing_bytes,
+            }) => {
+                println!(
+                    "The sector count from the offset is {complete_sectors}. The trailing byte count is {trailing_bytes}."
+                );
+            }
+            None => {}
+        }
     }
 }
 

@@ -28,6 +28,27 @@ pub struct DiscGdiTrack {
     pub reference: DiscReference,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub verification: Option<DiscMemberVerification>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub file_extent: Option<DiscGdiTrackExtent>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(
+    tag = "state",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+pub enum DiscGdiTrackExtent {
+    OffsetBeyondEnd {
+        file_bytes: u64,
+    },
+    NoCompleteSector {
+        remaining_bytes: u64,
+    },
+    Sectors {
+        complete_sectors: u64,
+        trailing_bytes: u64,
+    },
 }
 
 struct GdiTrack {
@@ -41,6 +62,20 @@ struct GdiTrack {
 }
 
 impl GdiTrack {
+    fn file_extent(&self, file_bytes: u64) -> DiscGdiTrackExtent {
+        let Some(remaining_bytes) = file_bytes.checked_sub(u64::from(self.file_offset)) else {
+            return DiscGdiTrackExtent::OffsetBeyondEnd { file_bytes };
+        };
+        let sector_size = u64::from(self.sector_size);
+        if remaining_bytes < sector_size {
+            return DiscGdiTrackExtent::NoCompleteSector { remaining_bytes };
+        }
+        DiscGdiTrackExtent::Sectors {
+            complete_sectors: remaining_bytes / sector_size,
+            trailing_bytes: remaining_bytes % sector_size,
+        }
+    }
+
     fn supported(&self) -> bool {
         matches!(
             (self.track_type, self.sector_size),
@@ -93,6 +128,9 @@ impl Library {
                     file_offset: track.file_offset,
                     reference: index.reference(target, supported),
                     verification: index.verification(target, supported),
+                    file_extent: index
+                        .verified_size(target, supported)
+                        .map(|size| track.file_extent(size)),
                     relative_path: track.relative_path,
                 }
             })

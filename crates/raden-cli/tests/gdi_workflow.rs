@@ -10,19 +10,21 @@ fn reviews_gdi_tracks_and_playlist_fingerprints_without_writing_inventory() {
     let data = disc.join("Tracks/Data Track.bin");
     let audio = disc.join("Sound Track.raw");
     let manifest = disc.join("Game.GDI");
-    fs::write(&data, vec![0x41; 2048]).unwrap();
-    fs::write(&audio, vec![0; 2352]).unwrap();
+    fs::write(&data, vec![0x41; 2080]).unwrap();
+    fs::write(&audio, vec![0; 2353]).unwrap();
     fs::write(disc.join("Pilot's.bin"), vec![0x43; 2048]).unwrap();
     fs::write(disc.join("Game.chd"), b"synthetic CHD placeholder").unwrap();
     let descriptor = concat!(
-        "\u{feff}6\r\n",
-        "1 0 4 2048 \"Tracks\\Data Track.bin\" 0\r\n",
+        "\u{feff}8\r\n",
+        "1 0 4 2048 \"Tracks\\Data Track.bin\" 32\r\n",
         "2 450 0 2352 'Sound Track.raw' 0\r\n",
         "\r\n",
         "3 45000 4 2352 ..\\outside.bin 0\r\n",
         "4 45100 4 2352 missing.bin 0\r\n",
         "5 45200 4 512 'Sound Track.raw' 42\r\n",
         "6 45300 4 2048 Pilot's.bin 0\r\n",
+        "7 45400 4 2048 Pilot's.bin 2048\r\n",
+        "8 45500 4 2048 Pilot's.bin 2049\r\n",
     );
     fs::write(&manifest, descriptor).unwrap();
     let cue = "FILE \"Tracks/Data Track.bin\" BINARY\n  TRACK 01 MODE1/2048\n";
@@ -66,7 +68,7 @@ fn reviews_gdi_tracks_and_playlist_fingerprints_without_writing_inventory() {
     assert_eq!(primary["startSector"], 0);
     assert_eq!(primary["trackType"], 4);
     assert_eq!(primary["sectorSize"], 2048);
-    assert_eq!(primary["fileOffset"], 0);
+    assert_eq!(primary["fileOffset"], 32);
     assert_eq!(
         primary["reference"]["copyId"],
         entry("Data Track.bin")["id"]
@@ -87,7 +89,7 @@ fn reviews_gdi_tracks_and_playlist_fingerprints_without_writing_inventory() {
             .as_array()
             .unwrap()
             .iter()
-            .all(|track| track.get("verification").is_none())
+            .all(|track| track.get("verification").is_none() && track.get("fileExtent").is_none())
     );
 
     let verify = ["inspect-disc-gdi", id, "--verify-files"];
@@ -96,15 +98,34 @@ fn reviews_gdi_tracks_and_playlist_fingerprints_without_writing_inventory() {
     assert_eq!(initial["tracks"][1]["verification"], "verified");
     assert_eq!(initial["tracks"][5]["verification"], "verified");
     assert_eq!(
+        initial["tracks"][0]["fileExtent"],
+        serde_json::json!({"state":"sectors","completeSectors":1,"trailingBytes":0})
+    );
+    assert_eq!(
+        initial["tracks"][1]["fileExtent"],
+        serde_json::json!({"state":"sectors","completeSectors":1,"trailingBytes":1})
+    );
+    assert_eq!(
+        initial["tracks"][6]["fileExtent"],
+        serde_json::json!({"state":"no_complete_sector","remainingBytes":0})
+    );
+    assert_eq!(
+        initial["tracks"][7]["fileExtent"],
+        serde_json::json!({"state":"offset_beyond_end","fileBytes":2048})
+    );
+    assert_eq!(
         initial["tracks"][5]["reference"]["copyId"],
         entry("Pilot's.bin")["id"]
     );
-    fs::write(&data, vec![0x42; 2048]).unwrap();
+    fs::write(&data, vec![0x42; 2080]).unwrap();
     fs::remove_file(&audio).unwrap();
     let changed = run(&verify, 0);
     assert_eq!(changed["tracks"][0]["verification"], "changed");
     assert_eq!(changed["tracks"][1]["verification"], "unavailable");
     assert!(changed["tracks"][4].get("verification").is_none());
+    for index in [0, 1, 2, 3, 4] {
+        assert!(changed["tracks"][index].get("fileExtent").is_none());
+    }
 
     let playlist = run(&["inspect-disc-playlist", m3u, "--verify-members"], 0);
     assert_eq!(playlist["members"][0]["reference"]["copyId"], id);
@@ -137,8 +158,8 @@ fn reviews_gdi_tracks_and_playlist_fingerprints_without_writing_inventory() {
     assert_eq!(tracks[invalid_cue_id]["state"], "failed");
     assert_eq!(tracks[invalid_cue_id]["code"], "invalid_emulator_content");
 
-    fs::write(&data, vec![0x41; 2048]).unwrap();
-    fs::write(&audio, vec![0; 2352]).unwrap();
+    fs::write(&data, vec![0x41; 2080]).unwrap();
+    fs::write(&audio, vec![0; 2353]).unwrap();
     let restored = run(&verify_tracks, 0);
     assert_eq!(
         restored["trackReviews"][id]["review"]["tracks"],

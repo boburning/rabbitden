@@ -14,7 +14,7 @@ mod cue;
 mod gdi;
 pub use chd::{DiscChdHeader, DiscChdParentMatch, DiscChdParentReview, DiscChdReview};
 pub use cue::{DiscCueFile, DiscCueReview};
-pub use gdi::{DiscGdiReview, DiscGdiTrack};
+pub use gdi::{DiscGdiReview, DiscGdiTrack, DiscGdiTrackExtent};
 
 const MAX_MANIFEST_BYTES: usize = 64 * 1024;
 const MAX_MEMBERS: usize = 64;
@@ -192,6 +192,16 @@ impl DiscFileIndex {
             return self.verification.get(target?).copied();
         }
         None
+    }
+
+    fn verified_size(&self, target: Option<&str>, supported: bool) -> Option<u64> {
+        if !matches!(
+            self.verification(target, supported),
+            Some(DiscMemberVerification::Verified)
+        ) {
+            return None;
+        }
+        u64::try_from(self.entries.get(target?)?.size_bytes).ok()
     }
 }
 
