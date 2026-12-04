@@ -7,6 +7,11 @@ use std::{
 };
 use zip::ZipArchive;
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod linux;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub use linux::{PpssppPlayReceipt, PpssppSessionResult, play_ppsspp_homebrew};
+
 const BUNDLE_LIMIT: u64 = 24 * 1024 * 1024;
 const EXECUTABLE_LIMIT: u64 = 64 * 1024 * 1024;
 const VERSION: &str = "v1.20.4";

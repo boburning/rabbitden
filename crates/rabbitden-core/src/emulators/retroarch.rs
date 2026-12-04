@@ -4,19 +4,16 @@ use super::retroarch_session::{
     RetroArchSelection, RetroArchSession, RetroArchSessionReceipt, RetroArchSessionResult,
     RuntimeObservation,
 };
+use super::session_output::collect_exit;
 use crate::{Channel, Error, Library, RaHashStatus, RaPreparation, Result};
 use std::{
     fs,
     future::ready,
     io,
     path::{Path, PathBuf},
-    process::ExitStatus,
     time::Duration,
 };
-use tokio::{
-    io::{AsyncRead, AsyncReadExt as _},
-    time::timeout,
-};
+use tokio::{io::AsyncRead, time::timeout};
 
 #[cfg(target_os = "linux")]
 use std::{os::unix::fs::PermissionsExt as _, process::Stdio};
@@ -39,7 +36,6 @@ const CONFIG: &str = "retroarch.cfg";
 const NES_FAMICOM_SYSTEM_ID: u32 = 7;
 const MAX_LOG_BYTES: usize = 128 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(15);
-const LOG_CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
 const HEADLESS_SETTINGS: &str = r#"
 video_driver = "null"
 audio_driver = "null"
@@ -224,7 +220,7 @@ pub async fn run_retroarch_session(
     };
     let mut log = Vec::new();
     let execution = async {
-        let result = collect_exit(&mut child, stderr, &mut log);
+        let result = collect_exit(child.wait(), stderr, &mut log, MAX_LOG_BYTES);
         match session {
             RetroArchSession::HeadlessProbe => timeout(TIMEOUT, result).await.ok(),
             RetroArchSession::TemporaryPlay | RetroArchSession::RecordLocalSave => {
@@ -355,41 +351,6 @@ fn start_linux_session(
         .take()
         .ok_or_else(|| io::Error::other("Could not read RetroArch's log"))?;
     Ok((child, stderr))
-}
-
-// Keep reading after the retained prefix fills so a long session cannot block
-// on a full pipe. Stop waiting for EOF if another process inherited the writer.
-async fn collect_exit(
-    child: &mut Child,
-    mut stderr: impl AsyncRead + Unpin,
-    log: &mut Vec<u8>,
-) -> io::Result<(ExitStatus, bool)> {
-    let drain = async {
-        let mut chunk = [0; 4096];
-        loop {
-            let read = stderr.read(&mut chunk).await?;
-            if read == 0 {
-                return Ok::<_, io::Error>(());
-            }
-            let remaining = MAX_LOG_BYTES + 1 - log.len();
-            log.extend_from_slice(&chunk[..read.min(remaining)]);
-        }
-    };
-    tokio::pin!(drain);
-    tokio::select! {
-        result = &mut drain => {
-            result?;
-            Ok((child.wait().await?, true))
-        }
-        status = child.wait() => {
-            let status = status?;
-            let log_complete = match timeout(LOG_CLOSE_TIMEOUT, &mut drain).await {
-                Ok(result) => { result?; true }
-                Err(_) => false,
-            };
-            Ok((status, log_complete))
-        }
-    }
 }
 
 fn observe(log: &[u8], log_complete: bool, session: RetroArchSession) -> RuntimeObservation {
@@ -526,7 +487,7 @@ mod tests {
         let mut log = Vec::new();
         let (exit, complete) = timeout(
             Duration::from_secs(5),
-            collect_exit(&mut child, stderr, &mut log),
+            collect_exit(child.wait(), stderr, &mut log, MAX_LOG_BYTES),
         )
         .await
         .unwrap()

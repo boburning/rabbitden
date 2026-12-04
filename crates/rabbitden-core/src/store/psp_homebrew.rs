@@ -18,6 +18,14 @@ pub struct PspHomebrewInspection {
 impl Library {
     /// Verify a local PBP against its latest scan and inspect its executable header.
     pub async fn inspect_psp_homebrew(&self, copy_id: &str) -> Result<PspHomebrewInspection> {
+        let (inspection, _) = self.read_psp_homebrew(copy_id).await?;
+        Ok(inspection)
+    }
+
+    pub(crate) async fn read_psp_homebrew(
+        &self,
+        copy_id: &str,
+    ) -> Result<(PspHomebrewInspection, Vec<u8>)> {
         let mut read = self.pool.acquire().await?;
         let source = probe_source(&mut read, copy_id)
             .await?
@@ -37,7 +45,7 @@ impl Library {
                 "Choose a PSP homebrew PBP of 16 MiB or less",
             ));
         }
-        let source = tokio::task::spawn_blocking(move || {
+        let (source, bytes) = tokio::task::spawn_blocking(move || {
             let bytes = read_verified_copy(
                 Path::new(&source.locator),
                 Path::new(&source.relative_path),
@@ -47,7 +55,7 @@ impl Library {
             )?
             .ok_or(Error::LibraryChanged)?;
             validate_pbp(&bytes)?;
-            Ok::<_, Error>(source)
+            Ok::<_, Error>((source, bytes))
         })
         .await??;
 
@@ -55,11 +63,14 @@ impl Library {
         if probe_source(&mut read, copy_id).await?.as_ref() != Some(&source) {
             return Err(Error::LibraryChanged);
         }
-        Ok(PspHomebrewInspection {
-            copy_id: copy_id.into(),
-            sha256: source.sha256,
-            size_bytes: size,
-        })
+        Ok((
+            PspHomebrewInspection {
+                copy_id: copy_id.into(),
+                sha256: source.sha256,
+                size_bytes: size,
+            },
+            bytes,
+        ))
     }
 }
 

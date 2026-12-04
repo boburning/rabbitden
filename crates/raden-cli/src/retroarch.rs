@@ -1,8 +1,8 @@
+use super::emulator_signals::interruptions;
 use rabbitden_core::{
     Channel, Error, Library, RaPreparation, RetroArchSaveCapture, RetroArchSelection,
     RetroArchSession, RetroArchSessionResult, run_retroarch_session,
 };
-use std::io;
 
 pub(super) async fn run(
     library: &Library,
@@ -101,30 +101,4 @@ fn print(result: &RetroArchSessionResult) {
         }
         RetroArchSessionResult::Interrupted => eprintln!("The RetroArch session was interrupted."),
     }
-}
-
-#[cfg(target_os = "linux")]
-fn interruptions() -> io::Result<impl Future<Output = ()>> {
-    use tokio::signal::unix::{SignalKind, signal};
-    let mut interrupt = signal(SignalKind::interrupt())?;
-    let mut terminate = signal(SignalKind::terminate())?;
-    Ok(async move {
-        tokio::select! {
-            _ = interrupt.recv() => {},
-            _ = terminate.recv() => {},
-        }
-    })
-}
-
-#[cfg(windows)]
-fn interruptions() -> io::Result<impl Future<Output = ()>> {
-    use tokio::signal::windows::{ctrl_break, ctrl_c};
-    let mut interrupt = ctrl_c()?;
-    let mut terminate = ctrl_break()?;
-    Ok(async move {
-        tokio::select! {
-            _ = interrupt.recv() => {},
-            _ = terminate.recv() => {},
-        }
-    })
 }
