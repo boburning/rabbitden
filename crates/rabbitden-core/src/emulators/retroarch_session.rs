@@ -141,9 +141,13 @@ pub struct RetroArchSelection<'a> {
     pub input_snapshot_id: Option<&'a str>,
 }
 
-/// A BPS source selected for an isolated NES headless probe.
+/// A patch selected for an isolated NES headless probe.
 pub enum RetroArchProbePatch<'a> {
     Local(&'a Path),
+    LocalIps {
+        path: &'a Path,
+        source_sha256: &'a str,
+    },
     #[cfg(feature = "ra-web-api")]
     Catalog {
         target_ra_hash: Option<&'a str>,

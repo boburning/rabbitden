@@ -105,7 +105,7 @@ pub async fn run_retroarch_session(
     run_retroarch_session_tracked(library, channel, selection, session, cancelled, None, None).await
 }
 
-/// Probe an isolated NES session after preparing a BPS-patched cartridge.
+/// Probe an isolated NES session after preparing a patched cartridge.
 pub async fn run_retroarch_patch_probe(
     library: &Library,
     channel: Channel,
@@ -201,6 +201,21 @@ pub(super) async fn run_retroarch_session_tracked(
                     page_game_id,
                     &cartridge,
                     patch,
+                )
+                .await
+        }
+        Some(RetroArchProbePatch::LocalIps {
+            path,
+            source_sha256,
+        }) => {
+            library
+                .prepare_ra_copy_with_ips(
+                    copy_id,
+                    NES_FAMICOM_SYSTEM_ID,
+                    page_game_id,
+                    &cartridge,
+                    path,
+                    source_sha256,
                 )
                 .await
         }

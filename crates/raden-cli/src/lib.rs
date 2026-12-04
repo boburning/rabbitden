@@ -105,6 +105,22 @@ impl From<ChannelArgument> for Channel {
 }
 
 #[derive(Args)]
+struct CartridgePatchArguments {
+    /// Apply a local BPS file or a single patch in ZIP, 7z, or gzip.
+    #[arg(long)]
+    bps_patch: Option<PathBuf>,
+    /// Download and apply a catalog BPS archive. Give the target RA hash if several targets match the listing.
+    #[arg(long, conflicts_with = "bps_patch", value_name = "TARGET_MD5")]
+    catalog_patch: Option<Option<String>>,
+    /// Apply a local NES IPS file or a single IPS patch in ZIP, 7z, or gzip.
+    #[arg(long, conflicts_with_all = ["bps_patch", "catalog_patch"], requires = "ips_source_sha256")]
+    ips_patch: Option<PathBuf>,
+    /// Expected SHA-256 of the decoded NES file the IPS patch was made for.
+    #[arg(long, conflicts_with_all = ["bps_patch", "catalog_patch"], requires = "ips_patch", value_name = "SHA256")]
+    ips_source_sha256: Option<String>,
+}
+
+#[derive(Args)]
 struct RestoreDestination {
     /// Existing directory for the selected workspace.
     #[arg(required_unless_present = "to_channel")]
@@ -324,18 +340,8 @@ enum Command {
         /// Path for the new prepared image.
         #[arg(long)]
         output: PathBuf,
-        /// Apply a local BPS file or a single patch in ZIP, 7z, or gzip.
-        #[arg(long)]
-        bps_patch: Option<PathBuf>,
-        /// Download and apply a catalog BPS archive. Give the target RA hash if several targets match the listing.
-        #[arg(long, conflicts_with = "bps_patch", value_name = "TARGET_MD5")]
-        catalog_patch: Option<Option<String>>,
-        /// Apply a local NES IPS file or a single IPS patch in ZIP, 7z, or gzip.
-        #[arg(long, conflicts_with_all = ["bps_patch", "catalog_patch"], requires = "ips_source_sha256")]
-        ips_patch: Option<PathBuf>,
-        /// Expected SHA-256 of the decoded NES file the IPS patch was made for.
-        #[arg(long, conflicts_with_all = ["bps_patch", "catalog_patch"], requires = "ips_patch", value_name = "SHA256")]
-        ips_source_sha256: Option<String>,
+        #[command(flatten)]
+        patch: CartridgePatchArguments,
     },
     /// Prepare selected cartridges and report the result of each item.
     PrepareRaBatch {
@@ -373,12 +379,8 @@ enum Command {
     ProbeRetroarch {
         #[command(flatten)]
         selection: RetroArchArguments,
-        /// Apply a local BPS file or a single patch in ZIP, 7z, or gzip.
-        #[arg(long)]
-        bps_patch: Option<PathBuf>,
-        /// Download and apply a catalog BPS archive. Give the target RA hash if several targets match the listing.
-        #[arg(long, conflicts_with = "bps_patch", value_name = "TARGET_MD5")]
-        catalog_patch: Option<Option<String>>,
+        #[command(flatten)]
+        patch: CartridgePatchArguments,
     },
     /// Play a listed NES cartridge in an isolated Windows session without achievements.
     #[cfg(windows)]
@@ -1350,10 +1352,13 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             system_id,
             page_game_id,
             output,
-            bps_patch,
-            catalog_patch,
-            ips_patch,
-            ips_source_sha256,
+            patch:
+                CartridgePatchArguments {
+                    bps_patch,
+                    catalog_patch,
+                    ips_patch,
+                    ips_source_sha256,
+                },
         } => {
             let preparation = if let Some(hash) = catalog_patch {
                 library
@@ -1421,8 +1426,13 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         #[cfg(any(target_os = "linux", windows))]
         Command::ProbeRetroarch {
             selection,
-            bps_patch,
-            catalog_patch,
+            patch:
+                CartridgePatchArguments {
+                    bps_patch,
+                    catalog_patch,
+                    ips_patch,
+                    ips_source_sha256,
+                },
         } => {
             use rabbitden_core::RetroArchProbePatch;
 
@@ -1435,6 +1445,14 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                         .map(|target| RetroArchProbePatch::Catalog {
                             target_ra_hash: target.as_deref(),
                         })
+                })
+                .or_else(|| {
+                    ips_patch.as_deref().zip(ips_source_sha256.as_deref()).map(
+                        |(path, source_sha256)| RetroArchProbePatch::LocalIps {
+                            path,
+                            source_sha256,
+                        },
+                    )
                 });
             retroarch::run(
                 &library,
@@ -2610,5 +2628,38 @@ mod tests {
                 .expect("IPS digest must conflict with the BPS route");
             assert_eq!(error.kind(), ErrorKind::ArgumentConflict);
         }
+    }
+    #[cfg(any(target_os = "linux", windows))]
+    #[test]
+    fn ips_probe_requires_the_source_digest_before_dispatch() {
+        let base = [
+            "raden",
+            "probe-retroarch",
+            "copy",
+            "--page-game-id",
+            "6070",
+            "--executable",
+            "retroarch",
+            "--core",
+            "fceumm",
+            "--ips-patch",
+            "local.ips",
+        ];
+        let error = Arguments::try_parse_from(base)
+            .err()
+            .expect("IPS requires an expected source digest");
+        assert_eq!(error.kind(), ErrorKind::MissingRequiredArgument);
+        let command =
+            Arguments::try_parse_from(base.into_iter().chain(["--ips-source-sha256", "abc"]))
+                .unwrap()
+                .command;
+        let Command::ProbeRetroarch { patch, .. } = command else {
+            panic!("Expected a RetroArch probe");
+        };
+        assert_eq!(
+            patch.ips_patch.as_deref(),
+            Some(std::path::Path::new("local.ips"))
+        );
+        assert_eq!(patch.ips_source_sha256.as_deref(), Some("abc"));
     }
 }
