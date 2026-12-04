@@ -59,6 +59,7 @@
         "patterns": [
           "apps/desktop/src/{App,main,router,routeTree.gen}.tsx",
           "apps/desktop/src/routeTree.gen.ts",
+          "apps/desktop/src/lib/use-controller-navigation.ts",
           "apps/desktop/src/routes/**",
           "apps/desktop/src/screens/**",
           "apps/desktop/index.html"

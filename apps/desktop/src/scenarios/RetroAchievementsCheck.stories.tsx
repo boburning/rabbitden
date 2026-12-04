@@ -296,6 +296,121 @@ const temporaryPlayClient = {
   },
 } satisfies ApplicationClient;
 
+export const ControllerSelectsCopyAndPlays: Story = {
+  args: { client: temporaryPlayClient },
+  beforeEach: () => {
+    temporaryPlay.mockClear();
+  },
+  play: async ({ mount, canvas }) => {
+    const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    let held: number | undefined = 0;
+    let focused = true;
+    const buttons = Array.from({ length: 17 }, (_, index) => ({
+      get pressed() {
+        return held === index;
+      },
+    }));
+    const getGamepads = Object.getOwnPropertyDescriptor(navigator, 'getGamepads');
+    const hasFocus = Object.getOwnPropertyDescriptor(document, 'hasFocus');
+    const requestFrame = window.requestAnimationFrame;
+    const cancelFrame = window.cancelAnimationFrame;
+    window.requestAnimationFrame = (callback) =>
+      window.setTimeout(() => callback(performance.now()), 16);
+    window.cancelAnimationFrame = window.clearTimeout;
+    const loadGamepads = fn(() => [{ index: 0, mapping: 'standard', connected: true, buttons }]);
+    Object.defineProperty(navigator, 'getGamepads', {
+      configurable: true,
+      value: loadGamepads,
+    });
+    Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => focused });
+    const press = async (button: number) => {
+      held = undefined;
+      await nextFrame();
+      held = button;
+      await nextFrame();
+    };
+    try {
+      await mount();
+      const file = await canvas.findByRole('button', { name: 'View details for Orbit Runner.nes' });
+      const neighbour = file
+        .closest('tr')
+        ?.nextElementSibling?.querySelector<HTMLButtonElement>('button.row-detail');
+      if (!neighbour) throw new Error('The controller fixture needs a row after the target.');
+      const scrollport = canvas.getByRole('region', {
+        name: 'Indexed files and their last observed availability',
+      });
+      const header = scrollport.querySelector('thead');
+      if (!header) throw new Error('The controller fixture needs its sticky table header.');
+      scrollport.style.maxBlockSize = '100px';
+      neighbour.focus({ preventScroll: true });
+      scrollport.scrollTop += file.getBoundingClientRect().top - header.getBoundingClientRect().top;
+      await expect(file.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+        header.getBoundingClientRect().bottom,
+      );
+      window.dispatchEvent(new Event('gamepadconnected'));
+      await nextFrame();
+      await nextFrame();
+      await expect(loadGamepads).toHaveBeenCalled();
+      await expect(await canvas.findByText(/Controller connected/)).toBeVisible();
+      await expect(neighbour).toHaveFocus();
+      await expect(
+        canvas.queryByRole('button', { name: 'Close file details' }),
+      ).not.toBeInTheDocument();
+
+      await press(12);
+      await expect(file).toHaveFocus();
+      await expect(file).toHaveAttribute('data-controller-focus');
+      await expect(file.getBoundingClientRect().top).toBeGreaterThan(
+        header.getBoundingClientRect().bottom,
+      );
+      scrollport.style.removeProperty('max-block-size');
+      await press(0);
+      const play = await canvas.findByRole('button', { name: 'Play temporarily' });
+      const keep = canvas.getByRole('checkbox', { name: 'Keep a new cartridge save' });
+      keep.focus();
+      await press(13);
+      await expect(play).toHaveFocus();
+
+      held = undefined;
+      await nextFrame();
+      // A WebView frame can see lost focus before it receives a blur event.
+      focused = false;
+      await nextFrame();
+      held = 0;
+      focused = true;
+      window.dispatchEvent(new Event('focus'));
+      await nextFrame();
+      await expect(temporaryPlay).not.toHaveBeenCalled();
+      await press(0);
+      await expect(
+        await canvas.findByText(
+          'The public listing could not be confirmed. Check the file again before playing.',
+        ),
+      ).toBeVisible();
+      await expect(temporaryPlay).toHaveBeenCalledTimes(1);
+      await expect(temporaryPlay).toHaveBeenCalledWith(
+        copyId,
+        observation.fileSha256,
+        compatible.listing.pageGameId,
+        false,
+        null,
+      );
+      canvas.getByRole('button', { name: 'Close file details' }).focus();
+      await press(0);
+      await expect(file).toHaveFocus();
+    } finally {
+      if (getGamepads) Object.defineProperty(navigator, 'getGamepads', getGamepads);
+      else Reflect.deleteProperty(navigator, 'getGamepads');
+      if (hasFocus) Object.defineProperty(document, 'hasFocus', hasFocus);
+      else Reflect.deleteProperty(document, 'hasFocus');
+      window.dispatchEvent(new Event('gamepaddisconnected'));
+      await nextFrame();
+      window.requestAnimationFrame = requestFrame;
+      window.cancelAnimationFrame = cancelFrame;
+    }
+  },
+};
+
 export const TemporaryPlayRechecksListing: Story = {
   args: { client: temporaryPlayClient },
   beforeEach: () => {

@@ -15,6 +15,7 @@ import {
   SheetClose,
 } from './components/ui/sheet';
 import { ApplicationContext, useApplicationController } from './lib/application-context';
+import { useControllerNavigation } from './lib/use-controller-navigation';
 
 function pageFocusTarget(main: HTMLElement | null) {
   return main?.querySelector<HTMLElement>('h1[tabindex="-1"]') ?? main;
@@ -24,7 +25,14 @@ export function App() {
   const [navigationOpen, setNavigationOpen] = useState(false);
   const navigationTriggerRef = useRef<HTMLButtonElement>(null);
   const navigationCloseRef = useRef<HTMLButtonElement>(null);
+  const navigationDrawerRef = useRef<HTMLDivElement>(null);
+  const shellRef = useRef<HTMLDivElement>(null);
   const mainRef = useRef<HTMLElement>(null);
+  const controllerConnected = useControllerNavigation(
+    shellRef,
+    navigationDrawerRef,
+    navigationCloseRef,
+  );
   const pathname = useRouterState({
     select: ({ location, resolvedLocation }) => (resolvedLocation ?? location).pathname,
   });
@@ -98,7 +106,7 @@ export function App() {
           if (!open) drawerOwnsFocus.current = false;
         }}
       >
-        <div className="app-shell">
+        <div ref={shellRef} className="app-shell">
           <a
             className="skip-link"
             href="#main-content"
@@ -137,6 +145,10 @@ export function App() {
                     : 'Component scenario'}
               </div>
             </header>
+            <p className="controller-hint" role="status">
+              {controllerConnected &&
+                'Controller connected. D-pad to move, bottom button to select.'}
+            </p>
             {preview && (
               <div
                 className={`preview-banner ${client.samples ? 'showing-samples' : ''}`}
@@ -181,6 +193,7 @@ export function App() {
           </div>
         </div>
         <SheetContent
+          ref={navigationDrawerRef}
           side="left"
           className="sidebar mobile-sidebar"
           overlayClassName="navigation-scrim"
@@ -200,6 +213,13 @@ export function App() {
           </SheetDescription>
           <ApplicationNavigation
             onNavigate={() => setNavigationOpen(false)}
+            inputHint={
+              controllerConnected && (
+                <p className="controller-hint controller-hint-drawer">
+                  D-pad to move, bottom button to select, right button to close.
+                </p>
+              )
+            }
             closeButton={
               <SheetClose
                 ref={navigationCloseRef}

@@ -1,6 +1,6 @@
 import type { LibraryEntry, LibraryRoot } from '@rabbitden/contracts';
 import { ChevronRight, File } from 'lucide-react';
-import { useId } from 'react';
+import { useId, useLayoutEffect, useRef } from 'react';
 
 import { Button } from '@/components/ui/button';
 
@@ -10,18 +10,40 @@ interface Props {
   entries: readonly LibraryEntry[];
   rootIndex: ReadonlyMap<string, LibraryRoot>;
   selectedId: string | null;
-  onSelect: (id: string) => void;
+  onSelect: (entry: LibraryEntry, invoker: HTMLButtonElement) => void;
 }
 
 export function FileTable({ entries, rootIndex, selectedId, onSelect }: Props) {
   const captionId = useId();
+  const scrollportRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLTableSectionElement>(null);
+
+  useLayoutEffect(() => {
+    const scrollport = scrollportRef.current;
+    const header = headerRef.current;
+    if (!scrollport || !header) return;
+    const measureHeader = () => {
+      scrollport.style.setProperty('--file-table-header-height', `${header.offsetHeight}px`);
+    };
+    const observer = new ResizeObserver(measureHeader);
+    measureHeader();
+    observer.observe(header, { box: 'border-box' });
+    return () => observer.disconnect();
+  }, []);
+
   return (
-    <div className="file-table-wrap" tabIndex={0} role="region" aria-labelledby={captionId}>
+    <div
+      ref={scrollportRef}
+      className="file-table-wrap"
+      tabIndex={0}
+      role="region"
+      aria-labelledby={captionId}
+    >
       <table className="file-table">
         <caption id={captionId} className="sr-only">
           Indexed files and their last observed availability
         </caption>
-        <thead>
+        <thead ref={headerRef}>
           <tr>
             <th scope="col">File</th>
             <th scope="col" className="folder-column">
@@ -43,7 +65,7 @@ export function FileTable({ entries, rootIndex, selectedId, onSelect }: Props) {
               entry={entry}
               rootName={folderName(rootIndex.get(entry.rootId)?.path || '')}
               selected={selectedId === entry.id}
-              onSelect={() => onSelect(entry.id)}
+              onSelect={(invoker) => onSelect(entry, invoker)}
             />
           ))}
         </tbody>
@@ -61,7 +83,7 @@ function FileRow({
   entry: LibraryEntry;
   rootName: string;
   selected: boolean;
-  onSelect: () => void;
+  onSelect: (invoker: HTMLButtonElement) => void;
 }) {
   const missing = entry.availability === 'missing';
   return (
@@ -71,7 +93,7 @@ function FileRow({
           type="button"
           variant="unstyled"
           className="file-choice"
-          onClick={onSelect}
+          onClick={(event) => onSelect(event.currentTarget)}
           aria-pressed={selected}
         >
           <span className={`file-symbol ${missing ? 'is-missing' : ''}`}>
@@ -99,7 +121,7 @@ function FileRow({
           variant="ghost"
           className="row-detail"
           type="button"
-          onClick={onSelect}
+          onClick={(event) => onSelect(event.currentTarget)}
           aria-label={`View details for ${entry.fileName}`}
         >
           <ChevronRight size={17} />
