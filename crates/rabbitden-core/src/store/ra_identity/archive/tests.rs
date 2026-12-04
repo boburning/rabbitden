@@ -1016,6 +1016,11 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
     atari7800[1..10].copy_from_slice(b"ATARI7800");
     atari7800[49..53].copy_from_slice(&16_384_u32.to_be_bytes());
     *atari7800.last_mut().unwrap() = 0x37;
+    let mut lynx = vec![0; 64 + 8192];
+    lynx[..4].copy_from_slice(b"LYNX");
+    lynx[4..6].copy_from_slice(&0x100_u16.to_le_bytes());
+    lynx[8..10].copy_from_slice(&1_u16.to_le_bytes());
+    *lynx.last_mut().unwrap() = 0x37;
     let mut sms = vec![0; 0x8000];
     sms[0] = 0x37;
     sms[0x7ff0..0x7ff8].copy_from_slice(b"TMR SEGA");
@@ -1087,6 +1092,12 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
             "nested/fixture.SMS",
             sms,
             "db5403050c176b2fdd42bd3e866a5d3f",
+        ),
+        (
+            13,
+            "nested/fixture.LNX",
+            lynx,
+            "fe3e7bed36541ddb0458a75a8e923063",
         ),
         (
             15,

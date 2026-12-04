@@ -86,6 +86,41 @@ fn atari7800_hashes_declared_payload_and_refuses_invalid_lengths() {
 }
 
 #[test]
+fn lynx_hashes_stored_payload_without_padding_the_declared_bank() {
+    let mut image = vec![0; LYNX_HEADER_BYTES + 8192];
+    image[..4].copy_from_slice(b"LYNX");
+    image[4..6].copy_from_slice(&0x100_u16.to_le_bytes());
+    image[8..10].copy_from_slice(&1_u16.to_le_bytes());
+    *image.last_mut().unwrap() = 0x37;
+    let expected = Ok("fe3e7bed36541ddb0458a75a8e923063");
+    assert_eq!(hash_lynx(&image).as_deref(), expected);
+    image[10..15].copy_from_slice(b"Title");
+    assert_eq!(hash_lynx(&image).as_deref(), expected);
+    assert_eq!(
+        hash_lynx(&image[..LYNX_HEADER_BYTES]),
+        Err(CartridgeHashError::MalformedImage)
+    );
+    assert_eq!(
+        hash_lynx(&image[LYNX_HEADER_BYTES..]),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
+    image[7] = 1;
+    assert_eq!(
+        hash_lynx(&image),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
+    image[7] = 0;
+    image[59] = 1;
+    assert_eq!(
+        hash_lynx(&image),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
+    image[59] = 0;
+    image.resize(LYNX_HEADER_BYTES + 0x10001, 0);
+    assert_eq!(hash_lynx(&image), Err(CartridgeHashError::MalformedImage));
+}
+
+#[test]
 fn master_system_requires_a_console_header_and_hashes_copier_bytes() {
     for (size, offset, expected) in [
         (0x2000, 0x1ff0, "7388be95e44f72dc3732f7c532af6fa4"),

@@ -27,8 +27,8 @@ use super::ra_catalog::{self, RaListingMatch};
 use crate::{Error, Library, Result, jobs, scanner::read_verified_copy};
 use rabbitden_rcheevos::{
     CartridgeHashError, VALIDATOR_REVISION, VERSION, hash_atari2600, hash_atari7800, hash_game_boy,
-    hash_game_boy_advance, hash_game_boy_color, hash_game_gear, hash_ines, hash_master_system,
-    hash_mega_drive, hash_nintendo64, hash_pc_engine, hash_sega32x, hash_snes,
+    hash_game_boy_advance, hash_game_boy_color, hash_game_gear, hash_ines, hash_lynx,
+    hash_master_system, hash_mega_drive, hash_nintendo64, hash_pc_engine, hash_sega32x, hash_snes,
     nintendo64_cartridge_extension,
 };
 use serde::Serialize;
@@ -45,6 +45,7 @@ const NES_SYSTEM_ID: u32 = 7;
 const PC_ENGINE_SYSTEM_ID: u32 = 8;
 const SEGA32X_SYSTEM_ID: u32 = 10;
 const MASTER_SYSTEM_ID: u32 = 11;
+const ATARI_LYNX_SYSTEM_ID: u32 = 13;
 const GAME_GEAR_SYSTEM_ID: u32 = 15;
 const ATARI2600_SYSTEM_ID: u32 = 25;
 const ATARI7800_SYSTEM_ID: u32 = 51;
@@ -53,6 +54,7 @@ const ATARI7800_SYSTEM_ID: u32 = 51;
 pub(super) enum CartridgeSystem {
     Atari2600,
     Atari7800,
+    AtariLynx,
     GameBoy,
     GameBoyAdvance,
     GameBoyColor,
@@ -71,6 +73,7 @@ impl CartridgeSystem {
         match id {
             ATARI2600_SYSTEM_ID => Some(Self::Atari2600),
             ATARI7800_SYSTEM_ID => Some(Self::Atari7800),
+            ATARI_LYNX_SYSTEM_ID => Some(Self::AtariLynx),
             MEGA_DRIVE_SYSTEM_ID => Some(Self::MegaDrive),
             NINTENDO64_SYSTEM_ID => Some(Self::Nintendo64),
             SNES_SYSTEM_ID => Some(Self::Snes),
@@ -121,6 +124,7 @@ impl CartridgeSystem {
         match self {
             Self::Atari2600 => &["a26", "bin"],
             Self::Atari7800 => &["a78"],
+            Self::AtariLynx => &["lnx"],
             Self::GameBoy => &["gb", "gbc"],
             Self::GameBoyAdvance => &["gba"],
             Self::GameBoyColor => &["gbc", "gb"],
@@ -139,6 +143,7 @@ impl CartridgeSystem {
         match self {
             Self::Atari2600 => hash_atari2600(bytes),
             Self::Atari7800 => hash_atari7800(bytes),
+            Self::AtariLynx => hash_lynx(bytes),
             Self::GameBoy => hash_game_boy(bytes),
             Self::GameBoyAdvance => hash_game_boy_advance(bytes),
             Self::GameBoyColor => hash_game_boy_color(bytes),
