@@ -221,6 +221,23 @@ fn vectrex_hashes_the_complete_image_after_checking_its_title_lines() {
         hash_vectrex(image).as_deref(),
         Ok("113a2cea6a91278946b55e240d3f9687")
     );
+    let mut alternate = *image;
+    alternate[22] = 0x81;
+    alternate[33] = 0x82;
+    assert_eq!(
+        hash_vectrex(&alternate).as_deref(),
+        Ok("15f91ed5dcdc15edf887bf8ada6265d6")
+    );
+    alternate[10] = 0;
+    assert_eq!(
+        hash_vectrex(&alternate),
+        Err(CartridgeHashError::MalformedImage)
+    );
+    alternate[5] = b'X';
+    assert_eq!(
+        hash_vectrex(&alternate),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
     for truncated in [&image[..10], &image[..12], &image[..33], &image[..35]] {
         assert_eq!(
             hash_vectrex(truncated),

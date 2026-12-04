@@ -386,18 +386,19 @@ pub fn neo_geo_pocket_cartridge_extension(image: &[u8]) -> Option<&'static str> 
 
 /// Hash the complete stored Vectrex cartridge, including its boot header.
 pub fn hash_vectrex(image: &[u8]) -> Result<String, CartridgeHashError> {
-    if !image.starts_with(b"g GCE") || image.len() > MAX_VECTREX_BYTES {
+    if !image.starts_with(b"g GCE ") || image.len() > MAX_VECTREX_BYTES {
         return Err(CartridgeHashError::UnsupportedFormat);
     }
-    // The copyright string is followed by a two-byte music pointer. Each title line
-    // has four position and size bytes before its string, and a zero marks the end.
-    let mut title = after_vectrex_text(image)
-        .and_then(|bytes| bytes.get(2..))
-        .ok_or(CartridgeHashError::MalformedImage)?;
+    // The BIOS checks the 11-byte copyright field. A two-byte music pointer follows.
+    let mut title = image.get(13..).ok_or(CartridgeHashError::MalformedImage)?;
+    if image[10] != 0x80 {
+        return Err(CartridgeHashError::MalformedImage);
+    }
+    // Each title line begins with four size and position bytes. A zero height ends the list.
     while title.first().is_some_and(|height| *height != 0) {
         title = title
             .get(4..)
-            .and_then(after_vectrex_text)
+            .and_then(after_vectrex_title)
             .ok_or(CartridgeHashError::MalformedImage)?;
     }
     if title.len() < 2 {
@@ -406,8 +407,8 @@ pub fn hash_vectrex(image: &[u8]) -> Result<String, CartridgeHashError> {
     hash_cartridge(image, rabbitden_hash_vectrex)
 }
 
-fn after_vectrex_text(bytes: &[u8]) -> Option<&[u8]> {
-    let end = bytes.iter().position(|byte| *byte == 0x80)?;
+fn after_vectrex_title(bytes: &[u8]) -> Option<&[u8]> {
+    let end = bytes.iter().position(|byte| *byte & 0x80 != 0)?;
     Some(&bytes[end + 1..])
 }
 
