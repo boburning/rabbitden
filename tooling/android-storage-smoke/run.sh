@@ -394,7 +394,7 @@ class Stream(io.BytesIO):
         raise OSError("Fixture output is not seekable")
 
 nes = Path("fixture.txt").read_bytes()
-gba = bytearray(32_768)
+gba = bytearray(32 * 1024 * 1024)
 gba[0xb2] = 0x96
 gba[0xbd] = 0x51
 gba[-1] = 0x37
@@ -433,7 +433,7 @@ verify_compressed_cartridge nes
 fixture_system=5
 fixture_ra_hash=$(md5sum fixture.gba | cut -d' ' -f1)
 verify_compressed_cartridge gba
-echo 'Android verified ZIP, 7z, and gzip NES and Game Boy Advance hashes under the retained grant without changing source or output files'
+echo 'Android verified ZIP, 7z, and gzip NES and 32 MiB Game Boy Advance hashes under the retained grant without changing source or output files'
 
 fixture_page_game=105
 adb push gba.7z "$fixture_document"

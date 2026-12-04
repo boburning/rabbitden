@@ -452,7 +452,7 @@ fn verified_image(
     source: &ProbeSource,
     cartridge: CartridgeSystem,
 ) -> Result<std::result::Result<VerifiedImage, RaPreparation>> {
-    let bytes = match read_cartridge_source(source)? {
+    let bytes = match read_cartridge_source(source, cartridge)? {
         Ok(bytes) => bytes,
         Err(reason) => return Ok(Err(rejected(reason))),
     };

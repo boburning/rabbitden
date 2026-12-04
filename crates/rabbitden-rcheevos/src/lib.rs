@@ -13,7 +13,7 @@ pub const MAX_INES_BYTES: usize =
 
 const GAME_BOY_BASE_BYTES: usize = 32 * 1024;
 pub const MAX_GAME_BOY_BYTES: usize = GAME_BOY_BASE_BYTES << 8;
-pub const MAX_GAME_BOY_ADVANCE_BYTES: usize = 16 * 1024 * 1024;
+pub const MAX_GAME_BOY_ADVANCE_BYTES: usize = 32 * 1024 * 1024;
 const SNES_COPIER_HEADER_BYTES: usize = 512;
 const SNES_HASH_ALIGNMENT_BYTES: usize = 8192;
 pub const MAX_SNES_BYTES: usize = 8 * 1024 * 1024 + SNES_COPIER_HEADER_BYTES;
