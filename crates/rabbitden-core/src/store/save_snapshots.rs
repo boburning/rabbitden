@@ -292,10 +292,9 @@ impl Library {
             SaveSnapshot,
             r#"SELECT id, copy_id, copy_sha256, file_name, captured_at, size_bytes, sha256,
                       context as "context: Json<RetroArchSaveContext>"
-             FROM save_snapshots WHERE copy_id = ? AND (? IS NULL OR sequence < ?)
+             FROM save_snapshots WHERE copy_id = ? AND sequence <= coalesce(? - 1, 9223372036854775807)
              ORDER BY sequence DESC LIMIT 51"#,
             copy_id,
-            before,
             before
         )
         .fetch_all(&mut *read)

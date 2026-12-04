@@ -124,6 +124,7 @@ export function RetroArchPlay({
   const hasSelection = keepLocalSave && snapshotId !== '';
   const unavailableSelection =
     hasSelection && !snapshots.some((snapshot) => snapshot.id === snapshotId);
+  const selectionNeedsOlderPage = unavailableSelection && history.hasNextPage;
   const showHistory =
     keepLocalSave && saved.data && pageGameId !== undefined && raHash !== undefined;
   const feedback = ownPending
@@ -169,7 +170,9 @@ export function RetroArchPlay({
             <NativeSelectOption value="">A fresh game</NativeSelectOption>
             {unavailableSelection && (
               <NativeSelectOption value={snapshotId} disabled>
-                Selected save unavailable
+                {selectionNeedsOlderPage
+                  ? 'Check older saves for the selection'
+                  : 'Selected save unavailable'}
               </NativeSelectOption>
             )}
             {snapshots.length > 0 && (
@@ -252,7 +255,11 @@ export function RetroArchPlay({
           </p>
         )}
         {showHistory && unavailableSelection && (
-          <p id={`${inputId}-error`}>Choose another save or start a fresh game.</p>
+          <p id={`${inputId}-error`}>
+            {selectionNeedsOlderPage
+              ? 'Show older saves to check for your selection.'
+              : 'Choose another save or start a fresh game.'}
+          </p>
         )}
         {showHistory && history.isSuccess && !history.hasNextPage && snapshots.length === 0 && (
           <p>No cartridge saves for this copy yet.</p>

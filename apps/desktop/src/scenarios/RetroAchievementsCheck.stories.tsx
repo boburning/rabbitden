@@ -443,8 +443,23 @@ export const RestoreAnEarlierCartridgeSave: Story = {
       inputSaveId,
     );
     await expect(start).toHaveFocus();
-    snapshotHistory.mockResolvedValueOnce({ snapshots: [], nextBefore: null });
     try {
+      snapshotHistory
+        .mockResolvedValueOnce({ snapshots: [], nextBefore: 'refreshed-page' })
+        .mockResolvedValueOnce({ snapshots: [], nextBefore: 'another-older-page' });
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      await expect(
+        await canvas.findByText('Show older saves to check for your selection.'),
+      ).toBeVisible();
+      await expect(start).toHaveAttribute('aria-disabled', 'true');
+      await expect(start).toHaveFocus();
+      await userEvent.click(older);
+      await expect(start).not.toHaveAttribute('aria-disabled', 'true');
+      await expect(select).toHaveValue(inputSaveId);
+
+      start.focus();
+      snapshotHistory.mockResolvedValueOnce({ snapshots: [], nextBefore: null });
       focusManager.setFocused(false);
       focusManager.setFocused(true);
       await expect(
