@@ -13,16 +13,17 @@ use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
-use tokio::{io::AsyncRead, time::timeout};
+use tokio::time::timeout;
 
 #[cfg(target_os = "linux")]
 use std::{os::unix::fs::PermissionsExt as _, process::Stdio};
 #[cfg(target_os = "linux")]
-use tokio::process::{Child, Command};
+use tokio::{
+    io::AsyncRead,
+    process::{Child, Command},
+};
 #[cfg(windows)]
 mod windows;
-#[cfg(windows)]
-use windows::SessionChild as Child;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) use windows::known_save_context;
 

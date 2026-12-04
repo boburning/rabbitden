@@ -9,6 +9,7 @@ use crate::{
 use sandbox::{LocalDisplay, SANDBOX, start};
 use serde::Serialize;
 use std::{env, fs, os::unix::fs::PermissionsExt as _, path::Path};
+use tokio::io::AsyncWriteExt as _;
 
 mod sandbox;
 
@@ -111,11 +112,23 @@ pub async fn play_ppsspp_homebrew(
             std::io::Error::other("Missing PPSSPP output"),
         )
     })?;
+    let mut control = child.stdin.take().ok_or_else(|| {
+        file_error(
+            Path::new(SANDBOX),
+            std::io::Error::other("Missing PPSSPP control pipe"),
+        )
+    })?;
+    control
+        .write_all(b"play\n")
+        .await
+        .map_err(|error| file_error(Path::new(SANDBOX), error))?;
     let mut log = Vec::new();
     let (exit, output_complete) = tokio::select! {
         biased;
         () = &mut cancelled => {
-            child.kill().await.map_err(|error| file_error(Path::new(SANDBOX), error))?;
+            // Closing the pipe also stops a sandbox that has not finished setup.
+            drop(control);
+            child.wait().await.map_err(|error| file_error(Path::new(SANDBOX), error))?;
             return Ok(PpssppSessionResult::Interrupted);
         }
         outcome = collect_exit(child.wait(), stderr, &mut log, MAX_LOG_BYTES) => {
@@ -167,9 +180,12 @@ fn read_boot_reports(log: &[u8]) -> (bool, bool) {
         let Ok(line) = str::from_utf8(line) else {
             continue;
         };
-        let Some((_, report)) = line.split_once(BOOT_REPORT) else {
+        let Some((prefix, report)) = line.split_once(BOOT_REPORT) else {
             continue;
         };
+        if !is_native_log_prefix(prefix) {
+            continue;
+        }
         if report.strip_suffix("...") == Some(CONTENT) {
             selected = true;
         } else {
@@ -177,6 +193,27 @@ fn read_boot_reports(log: &[u8]) -> (bool, bool) {
         }
     }
     (selected, different)
+}
+
+fn is_native_log_prefix(prefix: &str) -> bool {
+    let Some((time, thread)) = prefix.split_once(' ') else {
+        return false;
+    };
+    let time = time.as_bytes();
+    if time.len() != 9
+        || !time.iter().enumerate().all(|(index, byte)| match index {
+            2 | 5 => *byte == b':',
+            _ => byte.is_ascii_digit(),
+        })
+    {
+        return false;
+    }
+    let thread = thread.trim();
+    !thread.is_empty()
+        && thread.len() <= 32
+        && thread
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b" _-.".contains(&byte))
 }
 
 #[cfg(test)]
@@ -187,6 +224,8 @@ mod tests {
     fn different_boot_report_remains_visible_after_a_matching_report() {
         let startup_only = b"49:01:837 UI/NativeApp.cpp:728 I[SYSTEM]: Launching EmuScreen";
         assert_eq!(read_boot_reports(startup_only), (false, false));
+        let non_boot_record = b"49:01:919 user_main    I[PRINTF]: text N[BOOT]: UI/EmuScreen.cpp:391 Booted /run/raden-game.pbp...\n";
+        assert_eq!(read_boot_reports(non_boot_record), (false, false));
         let selected =
             b"49:01:919 idle0        N[BOOT]: UI/EmuScreen.cpp:391 Booted /run/raden-game.pbp...
 ";

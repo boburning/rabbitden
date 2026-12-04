@@ -66,12 +66,13 @@ pub(super) fn start(display: &LocalDisplay, workspace: &Path) -> Command {
     let mut command = Command::new(SANDBOX);
     command
         .env_clear()
+        .process_group(0)
         .args([
             "--unshare-all",
             "--unshare-user",
             "--disable-userns",
+            "--as-pid-1",
             "--new-session",
-            "--die-with-parent",
             "--clearenv",
             "--ro-bind",
             "/usr",
@@ -170,16 +171,19 @@ pub(super) fn start(display: &LocalDisplay, workspace: &Path) -> Command {
             "--setenv",
             "DISPLAY",
             &display.name,
+            "/bin/sh",
+            "-c",
+            include_str!("session.sh"),
+            "raden-ppsspp",
             PROGRAM,
             "--appimage-extract-and-run",
             "--windowed",
             "--escape-exit",
-            "--loglevel=4",
+            "--loglevel=1",
             CONTENT,
         ])
-        .stdin(Stdio::null())
+        .stdin(Stdio::piped())
         .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
+        .stderr(Stdio::piped());
     command
 }
