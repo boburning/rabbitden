@@ -454,15 +454,19 @@ The report includes the Git revision when the executable provides it. Use `--jso
 
 An M3U playlist lists a game's disc files in order. Scan the folder with `raden scan`. Find the playlist's copy ID with `raden library-page --query <playlist-name> --json`. Run `raden inspect-disc-playlist <copy-id>` to review the references. [Libretro disc images guide](https://docs.libretro.com/guides/disc-images/#multi-disc-games-and-m3u)
 
-Use a UTF-8 M3U file of 64 KiB or less, with one CUE or CHD path per line and up to 64 discs. RADen skips blank lines and comments that start with `#`. Use relative paths to files beside the playlist or in its subfolders. Match the spelling, case, and spaces of each file in the saved inventory for the same registered folder.
+Use a UTF-8 M3U file of 64 KiB or less, with one CUE, GDI, or CHD path per line and up to 64 discs. RADen skips blank lines and comments that start with `#`. Use relative paths to files beside the playlist or in its subfolders. Match the spelling, case, and spaces of each file in the saved inventory for the same registered folder.
 
 The review shows the copy ID and stored fingerprint for each indexed member. It reports whether the inventory records the copy as present or missing. It also identifies unindexed references, unsupported formats, and unusable paths. If the playlist changes, rescan its folder before reviewing it again.
 
-By default, RADen verifies the playlist's bytes and reports the saved inventory. Add `--verify-members` to compare each indexed CUE or CHD file with its saved SHA-256. RADen reads each indexed path once in fixed-size chunks. The report adds a current result of `verified`, `changed`, or `unavailable` beside the saved status. Missing or unreadable files report `unavailable`. The check preserves the inventory. For CHD, it hashes the compressed file as stored. For CUE, it hashes the sheet itself. Track-file integrity, emulator loading, disc swaps, and RetroAchievements compatibility need separate evidence.
+By default, RADen verifies the playlist's bytes and reports the saved inventory. Add `--verify-members` to compare each indexed CUE, GDI, or CHD file with its saved SHA-256. RADen reads each indexed path once in fixed-size chunks. The report adds a current result of `verified`, `changed`, or `unavailable` beside the saved status. Missing or unreadable files report `unavailable`. The check preserves the inventory. For CHD, it hashes the compressed file as stored. For CUE and GDI, it hashes the descriptor itself. Track-file integrity, emulator loading, disc swaps, and RetroAchievements compatibility need separate evidence.
 
 Run `raden inspect-disc-cue <copy-id>` with a scanned CUE sheet's copy ID to review its `FILE` declarations in order. Use UTF-8 and list up to 64 files beside the sheet or in its subfolders. Quote filenames with spaces. The review recognizes `BINARY`, `MOTOROLA`, `WAVE`, `AIFF`, and `MP3` declarations and looks up the paths in the same registered folder's inventory.
 
 Add `--verify-files` to compare each indexed file's current bytes with its saved SHA-256, including compressed MP3 tracks. The report uses the same verification results as the playlist command and preserves the inventory. Audio decoding, track layout, and emulator loading require separate verification.
+
+Run `raden inspect-disc-gdi <copy-id>` to review a scanned Dreamcast GDI file and its ordered track references. Save the descriptor as UTF-8. The first line declares 1 to 99 tracks. Each track row contains its number, start sector, track type, sector size, filename, and offset. Use paired single or double quotes around filenames with spaces. Use track paths beside the descriptor or in its subfolders. RADen recognizes 2352-byte audio sectors and 2048- or 2352-byte data sectors. [MAME GDI reader](https://github.com/mamedev/mame/blob/mame0276/src/lib/util/cdrom.cpp)
+
+Add `--verify-files` to compare each indexed track file's full SHA-256 with the saved fingerprint. The reported sector numbers and offsets come from the descriptor. Disc layout, track decoding, and equivalence with a compressed CHD require separate evidence.
 
 You can use the playlist's copy ID when saving a manual snapshot for the game. The snapshot records the playlist fingerprint and the file that you select. Memory card format and emulator save directory remain unknown.
 

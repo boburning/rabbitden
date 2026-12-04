@@ -37,8 +37,8 @@ mod ra_supported_files;
 mod save_snapshots;
 mod watch_root;
 pub use disc_playlists::{
-    DiscCueFile, DiscCueReview, DiscMemberVerification, DiscPlaylistMember, DiscPlaylistReview,
-    DiscReference,
+    DiscCueFile, DiscCueReview, DiscGdiReview, DiscGdiTrack, DiscMemberVerification,
+    DiscPlaylistMember, DiscPlaylistReview, DiscReference,
 };
 pub use launch_mode::{LaunchModePreference, PlayMode};
 pub use psp_homebrew::PspHomebrewInspection;

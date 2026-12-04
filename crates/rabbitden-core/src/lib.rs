@@ -58,7 +58,7 @@ pub use store::{
     RaSupportedFiles, SaveComparison, SaveRestore, SaveSnapshot, SaveSnapshotPage,
     verify_prepared_copy, verify_prepared_copy_with_limits,
 };
-pub use store::{DiscCueFile, DiscCueReview, PspHomebrewInspection};
+pub use store::{DiscCueFile, DiscCueReview, DiscGdiReview, DiscGdiTrack, PspHomebrewInspection};
 #[cfg(feature = "ra-web-api")]
 pub use store::{
     RaPatchArchiveReceipt, RaPatchDownload, RaPatchTransferFailure, RaPreparedPatchCatalog,
