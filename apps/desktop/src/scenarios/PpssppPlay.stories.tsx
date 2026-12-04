@@ -54,20 +54,48 @@ export const PlayPspHomebrewAfterChoosingAnotherZip: Story = {
     );
   },
   play: async ({ canvas, userEvent }) => {
-    await userEvent.click(
-      await canvas.findByRole('button', { name: `View details for ${fileName}` }),
-    );
-    const button = await canvas.findByRole('button', { name: 'Play PSP homebrew' });
+    const openDetails = async () => {
+      await userEvent.click(
+        await canvas.findByRole('button', { name: `View details for ${fileName}` }),
+      );
+      return canvas.findByRole('button', { name: 'Play PSP homebrew' });
+    };
+    const button = await openDetails();
     button.focus();
     await userEvent.keyboard('{Enter}');
     await expect(
-      await canvas.findByText('Choose the official PPSSPP 1.20.4 Windows x64 portable ZIP.'),
+      await canvas.findByText('Choose the official PPSSPP 1.20.4 Windows x64 portable ZIP.', {
+        selector: '[role="status"]',
+      }),
     ).toBeVisible();
     await expect(button).toHaveFocus();
 
-    await userEvent.keyboard('{Enter}');
+    let returnFromPpsspp = () => {};
+    play.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          returnFromPpsspp = () =>
+            resolve({
+              state: 'returned',
+              receipt: { completed: true, cleanupPending: false },
+            });
+        }),
+    );
+    let reopened: HTMLElement;
+    try {
+      await userEvent.keyboard('{Enter}');
+      await expect(
+        await canvas.findByText('Choose a ZIP, then close PPSSPP when you finish playing.'),
+      ).toBeVisible();
+      await userEvent.click(canvas.getByRole('button', { name: 'Close file details' }));
+      reopened = await openDetails();
+      await expect(reopened).toHaveAttribute('aria-disabled', 'true');
+      reopened.focus();
+    } finally {
+      returnFromPpsspp();
+    }
     await expect(await canvas.findByText('PPSSPP started this game and closed.')).toBeVisible();
     await expect(play).toHaveBeenLastCalledWith(copyId, sourceSha256);
-    await expect(button).toHaveFocus();
+    await expect(reopened).toHaveFocus();
   },
 };
