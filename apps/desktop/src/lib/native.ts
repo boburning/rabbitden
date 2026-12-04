@@ -182,6 +182,32 @@ export const retroArchSetup = {
       ),
     );
   },
+  compareSave: async (
+    copyId: string,
+    sourceSha256: string,
+    pageGameId: number,
+    raHash: string,
+    snapshotId: string,
+  ) => {
+    const selected = await open({
+      title: 'Choose a cartridge save to compare',
+      directory: false,
+      multiple: false,
+      filters: [{ name: 'Cartridge save', extensions: ['srm'] }],
+    });
+    if (typeof selected !== 'string') return null;
+    const result = unwrapCommand(
+      await commands.compareRetroarchSave(
+        copyId,
+        sourceSha256,
+        pageGameId,
+        raHash,
+        snapshotId,
+        selected,
+      ),
+    );
+    return result ? { source: selected, result } : null;
+  },
   save: async (files: RetroArchFiles) => unwrapCommand(await commands.saveRetroarchFiles(files)),
   readActiveWindow: async (copyId: string, sourceSha256: string, pageGameId: number) =>
     unwrapCommand(await commands.getRetroarchActiveWindow(copyId, sourceSha256, pageGameId)),
