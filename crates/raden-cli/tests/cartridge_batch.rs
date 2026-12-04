@@ -7,6 +7,12 @@ fn retries_a_saved_batch_and_preserves_verified_and_changed_outputs() {
     let directory = temp.path();
     fs::create_dir(directory.join("games")).unwrap();
     fs::create_dir(directory.join("output")).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("output", directory.join("alias")).unwrap();
+    #[cfg(unix)]
+    let changed_path = "alias/changed.nes";
+    #[cfg(not(unix))]
+    let changed_path = "output/changed.nes";
     let mut cartridge = vec![0_u8; 16 + 16_384];
     cartridge[..5].copy_from_slice(b"NES\x1a\x01");
     fs::write(directory.join("games/game.nes"), &cartridge).unwrap();
@@ -35,7 +41,7 @@ fn retries_a_saved_batch_and_preserves_verified_and_changed_outputs() {
 
     let request = [
         "output/kept.nes",
-        "output/changed.nes",
+        changed_path,
         "later/unfinished.nes",
         "output/deleted.nes",
     ]
@@ -76,9 +82,26 @@ fn retries_a_saved_batch_and_preserves_verified_and_changed_outputs() {
     assert_eq!(run(&unrelated, 1)["error"]["code"], "invalid_stored_data");
     assert!(!directory.join("later/unfinished.nes").exists());
 
+    let mut malformed = prior.clone();
+    malformed["items"][3]["preparation"]["state"] = json!("preparxd");
+    fs::write(directory.join("malformed.json"), malformed.to_string()).unwrap();
+    let malformed = [
+        "prepare-ra-batch",
+        "request.json",
+        "--retry-from",
+        "malformed.json",
+    ];
+    assert_eq!(run(&malformed, 1)["error"]["code"], "invalid_stored_data");
+    assert!(!directory.join("later/unfinished.nes").exists());
+    assert!(!directory.join("output/deleted.nes").exists());
+
     let retried = run(&retry, 1);
     assert_eq!(prior["requestSha256"], retried["requestSha256"]);
-    assert_eq!(retried["items"][0]["state"], "prior_output");
+    assert_eq!(
+        retried["items"][0]["state"], "prior_output",
+        "{}",
+        retried["items"][0]
+    );
     assert_eq!(retried["items"][0]["verification"]["state"], "verified");
     assert_eq!(
         retried["items"][0]["preparation"],
@@ -110,6 +133,73 @@ fn retries_a_saved_batch_and_preserves_verified_and_changed_outputs() {
         assert_eq!(item["state"], "prior_output");
         assert_eq!(item["verification"]["state"], "verified");
     }
+
+    fs::write(directory.join("complete.json"), retried.to_string()).unwrap();
+    fs::remove_file(directory.join("output/deleted.nes")).unwrap();
+    let mut withdrawn = listing;
+    withdrawn["capturedAt"] = json!("2026-01-02T00:00:00Z");
+    withdrawn["listedHashCount"] = json!(0);
+    withdrawn["hashes"] = json!([]);
+    fs::write(directory.join("withdrawn.json"), withdrawn.to_string()).unwrap();
+    run(&["import-ra-capture", "withdrawn.json"], 0);
+    let refused = run(
+        &[
+            "prepare-ra-batch",
+            "request.json",
+            "--retry-from",
+            "complete.json",
+        ],
+        1,
+    );
+    assert_eq!(
+        refused["items"][3]["preparation"]["state"],
+        "listing_unverified"
+    );
+    assert_eq!(
+        refused["items"][3]["priorPreparation"],
+        retried["items"][3]["preparation"]
+    );
+    fs::write(directory.join("output/deleted.nes"), &cartridge).unwrap();
+    fs::write(directory.join("refused.json"), refused.to_string()).unwrap();
+    let restored = run(
+        &[
+            "prepare-ra-batch",
+            "request.json",
+            "--retry-from",
+            "refused.json",
+        ],
+        0,
+    );
+    assert_eq!(restored["items"][3]["verification"]["state"], "verified");
+
+    #[cfg(unix)]
+    {
+        fs::create_dir(directory.join("different")).unwrap();
+        fs::remove_file(directory.join("alias")).unwrap();
+        std::os::unix::fs::symlink("different", directory.join("alias")).unwrap();
+        let redirected = run(
+            &[
+                "prepare-ra-batch",
+                "request.json",
+                "--retry-from",
+                "complete.json",
+            ],
+            1,
+        );
+        assert_eq!(redirected["items"][1]["state"], "failed");
+        assert_eq!(
+            redirected["items"][1]["priorPreparation"],
+            retried["items"][1]["preparation"]
+        );
+        assert!(!directory.join("different/changed.nes").exists());
+        assert_eq!(
+            fs::read(directory.join("output/changed.nes")).unwrap(),
+            cartridge
+        );
+        fs::remove_file(directory.join("alias")).unwrap();
+        std::os::unix::fs::symlink("output", directory.join("alias")).unwrap();
+    }
+
     let mut invalid_receipt = retried;
     invalid_receipt["items"][0]["preparation"]["copy"]["outputSha256"] = json!("invalid");
     fs::write(

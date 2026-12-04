@@ -20,7 +20,9 @@ pub(super) async fn run(
             let output = item.output.display();
             print!("Item {} ({output}) ", index + 1);
             match &item.outcome {
-                RaPreparationBatchOutcome::Reviewed { preparation } => match preparation.as_ref() {
+                RaPreparationBatchOutcome::Reviewed { preparation, .. } => match preparation
+                    .as_ref()
+                {
                     RaPreparation::Prepared { copy } => {
                         println!("prepared with RA hash {}", copy.ra_hash);
                         if let Some(error) = &copy.directory_sync_error {

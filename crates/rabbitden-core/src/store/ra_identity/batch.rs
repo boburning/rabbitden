@@ -2,12 +2,15 @@ use super::{
     RaPreparation, RaPreparedVerification, RaPreparedVerificationState,
     receipt::verify_batch_receipt,
 };
-use crate::{Error, ErrorCode, Library, Result, backup::file_error, paths::open_no_follow};
+use crate::{
+    Error, ErrorCode, Library, Result,
+    backup::{file_error, resolve_destination_path},
+    paths::open_no_follow,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
-    fs,
     io::{self, Read as _},
     num::NonZeroU32,
     path::{Path, PathBuf},
@@ -63,6 +66,8 @@ pub struct RaPreparationBatchItem {
 pub enum RaPreparationBatchOutcome {
     Reviewed {
         preparation: Box<RaPreparation>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        prior_preparation: Option<Box<Value>>,
     },
     PriorOutput {
         preparation: Box<Value>,
@@ -79,7 +84,7 @@ pub enum RaPreparationBatchOutcome {
 impl RaPreparationBatchItem {
     pub fn completed(&self) -> bool {
         match &self.outcome {
-            RaPreparationBatchOutcome::Reviewed { preparation } => {
+            RaPreparationBatchOutcome::Reviewed { preparation, .. } => {
                 matches!(preparation.as_ref(), RaPreparation::Prepared { copy }
                     if copy.directory_sync_error.is_none())
             }
@@ -165,18 +170,11 @@ impl Library {
         let mut prior = prior.into_iter();
         for request in requests {
             let outcome = match prior.next().flatten() {
-                Some(receipt) => prior_output(receipt, &request.output).await,
-                None => Ok(None),
-            };
-            let outcome = match outcome {
-                Ok(Some(verified)) => verified,
-                Ok(None) => match self.prepare_batch_item(&request).await {
-                    Ok(preparation) => RaPreparationBatchOutcome::Reviewed {
-                        preparation: Box::new(preparation),
-                    },
-                    Err(error) => failed(error),
-                },
-                Err(error) => failed(error),
+                Some(receipt) => self.retry_batch_item(&request, receipt).await,
+                None => {
+                    self.prepare_batch_outcome(&request, &request.output, None)
+                        .await
+                }
             };
             items.push(RaPreparationBatchItem {
                 copy_id: request.copy_id,
@@ -190,9 +188,62 @@ impl Library {
         })
     }
 
+    async fn retry_batch_item(
+        &self,
+        request: &RaPreparationBatchRequest,
+        preparation: Value,
+    ) -> RaPreparationBatchOutcome {
+        let output = request.output.clone();
+        let checked = tokio::task::spawn_blocking(move || {
+            let result = check_prior_output(&preparation, &output);
+            (preparation, result)
+        })
+        .await;
+        match checked {
+            Ok((preparation, Ok((destination, verification))))
+                if matches!(
+                    verification.state,
+                    RaPreparedVerificationState::OutputMissing
+                ) =>
+            {
+                self.prepare_batch_outcome(request, &destination, Some(Box::new(preparation)))
+                    .await
+            }
+            Ok((preparation, Ok((_, verification)))) => RaPreparationBatchOutcome::PriorOutput {
+                preparation: Box::new(preparation),
+                verification: Box::new(verification),
+            },
+            Ok((preparation, Err(error))) => failed(error, Some(Box::new(preparation))),
+            Err(error) => failed(error.into(), None),
+        }
+    }
+
+    async fn prepare_batch_outcome(
+        &self,
+        request: &RaPreparationBatchRequest,
+        output: &Path,
+        prior_preparation: Option<Box<Value>>,
+    ) -> RaPreparationBatchOutcome {
+        match self.prepare_batch_item(request, output).await {
+            Ok(preparation) => {
+                let prior_preparation = if matches!(preparation, RaPreparation::Prepared { .. }) {
+                    None
+                } else {
+                    prior_preparation
+                };
+                RaPreparationBatchOutcome::Reviewed {
+                    preparation: Box::new(preparation),
+                    prior_preparation,
+                }
+            }
+            Err(error) => failed(error, prior_preparation),
+        }
+    }
+
     async fn prepare_batch_item(
         &self,
         request: &RaPreparationBatchRequest,
+        output: &Path,
     ) -> Result<RaPreparation> {
         let system = request.system_id.get();
         let page = request.page_game_id.get();
@@ -210,7 +261,7 @@ impl Library {
                     &request.copy_id,
                     system,
                     page,
-                    &request.output,
+                    output,
                     target,
                 )
                 .await
@@ -219,73 +270,37 @@ impl Library {
                 bps_patch: Some(patch),
                 ..
             } => {
-                self.prepare_ra_copy_with_bps(
-                    &request.copy_id,
-                    system,
-                    page,
-                    &request.output,
-                    patch,
-                )
-                .await
+                self.prepare_ra_copy_with_bps(&request.copy_id, system, page, output, patch)
+                    .await
             }
             _ => {
-                self.prepare_ra_copy(&request.copy_id, system, page, &request.output)
+                self.prepare_ra_copy(&request.copy_id, system, page, output)
                     .await
             }
         }
     }
 }
 
-fn failed(error: Error) -> RaPreparationBatchOutcome {
+fn failed(error: Error, prior_preparation: Option<Box<Value>>) -> RaPreparationBatchOutcome {
     RaPreparationBatchOutcome::Failed {
         code: error.code(),
         message: error.to_string(),
-        prior_preparation: None,
+        prior_preparation,
     }
 }
 
-async fn prior_output(
-    preparation: Value,
+fn check_prior_output(
+    preparation: &Value,
     output: &Path,
-) -> Result<Option<RaPreparationBatchOutcome>> {
-    let output = output.to_owned();
-    tokio::task::spawn_blocking(move || match check_prior_output(&preparation, &output) {
-        Ok(verification)
-            if matches!(
-                verification.state,
-                RaPreparedVerificationState::OutputMissing
-            ) =>
-        {
-            None
-        }
-        Ok(verification) => Some(RaPreparationBatchOutcome::PriorOutput {
-            preparation: Box::new(preparation),
-            verification: Box::new(verification),
-        }),
-        Err(error) => Some(RaPreparationBatchOutcome::Failed {
-            code: error.code(),
-            message: error.to_string(),
-            prior_preparation: Some(Box::new(preparation)),
-        }),
-    })
-    .await
-    .map_err(Error::from)
-}
-
-fn check_prior_output(preparation: &Value, output: &Path) -> Result<RaPreparedVerification> {
-    let verification = verify_batch_receipt(preparation, output)?;
-    if matches!(
-        verification.state,
-        RaPreparedVerificationState::Verified { .. }
-    ) {
-        let resolved = fs::canonicalize(output).map_err(|error| file_error(output, error))?;
-        if preparation["copy"]["output"].as_str().map(Path::new) != Some(resolved.as_path()) {
-            return Err(Error::InvalidStoredValue(
-                "The prepared output no longer resolves to the path in its batch receipt".into(),
-            ));
-        }
+) -> Result<(PathBuf, RaPreparedVerification)> {
+    let destination = resolve_destination_path(output)?;
+    if preparation["copy"]["output"].as_str().map(Path::new) != Some(destination.as_path()) {
+        return Err(Error::InvalidStoredValue(
+            "The prepared output no longer resolves to the path in its batch receipt".into(),
+        ));
     }
-    Ok(verification)
+    let verification = verify_batch_receipt(preparation, &destination)?;
+    Ok((destination, verification))
 }
 
 #[derive(Deserialize)]
@@ -311,9 +326,16 @@ struct PriorItem {
     rename_all_fields = "camelCase"
 )]
 enum PriorOutcome {
-    Reviewed { preparation: Value },
-    PriorOutput { preparation: Value },
-    Failed { prior_preparation: Option<Value> },
+    Reviewed {
+        preparation: Value,
+        prior_preparation: Option<Value>,
+    },
+    PriorOutput {
+        preparation: Value,
+    },
+    Failed {
+        prior_preparation: Option<Value>,
+    },
 }
 
 fn read_prior_report(
@@ -341,20 +363,15 @@ fn read_prior_report(
                 ));
             }
             let preparation = match item.outcome {
-                PriorOutcome::Reviewed { preparation } if preparation["state"] != "prepared" => {
-                    if !preparation["state"].is_string() {
-                        return Err(Error::InvalidStoredValue(
-                            "A saved batch item has no preparation result".into(),
-                        ));
-                    }
-                    return Ok(None);
-                }
-                PriorOutcome::Reviewed { preparation }
-                | PriorOutcome::PriorOutput { preparation } => preparation,
-                PriorOutcome::Failed { prior_preparation } => match prior_preparation {
-                    Some(preparation) => preparation,
-                    None => return Ok(None),
-                },
+                PriorOutcome::Reviewed {
+                    preparation,
+                    prior_preparation,
+                } => report_receipt(preparation, prior_preparation)?,
+                PriorOutcome::PriorOutput { preparation } => Some(preparation),
+                PriorOutcome::Failed { prior_preparation } => prior_preparation,
+            };
+            let Some(preparation) = preparation else {
+                return Ok(None);
             };
             let copy = &preparation["copy"];
             if preparation["state"] != "prepared"
@@ -372,6 +389,29 @@ fn read_prior_report(
             Ok(Some(preparation))
         })
         .collect()
+}
+
+fn report_receipt(preparation: Value, prior_preparation: Option<Value>) -> Result<Option<Value>> {
+    match preparation["state"].as_str() {
+        Some("prepared") if prior_preparation.is_none() => Ok(Some(preparation)),
+        Some(
+            "copy_rejected"
+            | "patch_rejected"
+            | "patch_not_listed"
+            | "patch_selection_required"
+            | "patch_listings_unverified"
+            | "patch_reference_changed"
+            | "patch_download_failed"
+            | "patch_target_mismatch"
+            | "listing_unverified"
+            | "invalid_output_extension"
+            | "invalid_output_extensions"
+            | "output_exists",
+        ) if preparation.get("copy").is_none() => Ok(prior_preparation),
+        _ => Err(Error::InvalidStoredValue(
+            "Invalid preparation state in the saved batch report".into(),
+        )),
+    }
 }
 
 fn read_request(path: &Path) -> Result<(Vec<RaPreparationBatchRequest>, String)> {

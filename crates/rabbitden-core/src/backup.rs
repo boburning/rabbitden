@@ -328,7 +328,8 @@ async fn schema_version(pool: &SqlitePool) -> Result<u32> {
         .map_err(|_| Error::InvalidWorkspaceBackup("The workspace schema version is invalid"))
 }
 
-pub(crate) fn available_destination(requested: &Path) -> Result<PathBuf> {
+/// Resolve the parent directory while preserving the requested leaf name.
+pub(crate) fn resolve_destination_path(requested: &Path) -> Result<PathBuf> {
     let absolute = std::path::absolute(requested).map_err(|error| file_error(requested, error))?;
     let (Some(parent), Some(name)) = (absolute.parent(), absolute.file_name()) else {
         return Err(file_error(
@@ -337,15 +338,20 @@ pub(crate) fn available_destination(requested: &Path) -> Result<PathBuf> {
         ));
     };
     let directory = fs::canonicalize(parent).map_err(|error| file_error(parent, error))?;
-    let output = directory.join(name);
+    Ok(directory.join(name))
+}
+
+pub(crate) fn available_destination(requested: &Path) -> Result<PathBuf> {
+    let output = resolve_destination_path(requested)?;
     if has_workspace_sidecar_suffix(&output) {
         return Err(Error::BackupDestinationInUse(output));
     }
-    if name
-        .as_encoded_bytes()
-        .eq_ignore_ascii_case(DATABASE.as_bytes())
+    if let (Some(name), Some(directory)) = (output.file_name(), output.parent())
+        && name
+            .as_encoded_bytes()
+            .eq_ignore_ascii_case(DATABASE.as_bytes())
     {
-        let handle = open_no_follow(&directory)
+        let handle = open_no_follow(directory)
             .and_then(same_file::Handle::from_file)
             .map_err(|error| file_error(&directory, error))?;
         if is_default_workspace_directory(&handle)? {
