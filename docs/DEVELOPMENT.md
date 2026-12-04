@@ -236,6 +236,14 @@ The probe uses temporary configuration, home and save directories. It disables S
 
 On Windows, RADen stages and verifies `retroarch.exe` and the selected core in the channel's per-user cache. The temporary executable directory supplies RetroArch's default data paths. The installed executable's directory supplies trusted DLLs needed by the portable build. The JSON receipt includes the fingerprints of both staged binaries. [RetroArch for Windows](https://docs.libretro.com/guides/install-windows/)
 
+#### Inspect a PSP homebrew and PPSSPP release
+
+Scan the folder with a trusted PSP homebrew PBP of 16 MiB or less. Find its copy ID with `raden library-page --query <filename> --json`. Run `raden inspect-ppsspp <copy-id> --portable <path-to-zip>` with the official PPSSPP 1.20.4 Windows x64 portable ZIP. [Official PPSSPP 1.20.4 release](https://github.com/hrydgard/ppsspp/releases/tag/v1.20.4)
+
+RADen verifies the release archive and executable fingerprints in memory. It reopens the scanned PBP, checks it against the saved fingerprint, and checks its little-endian MIPS ELF32 header and empty `DATA.PSAR` section. These facts describe the selected files. Running the game and supporting RetroAchievements each require separate evidence. [PPSSPP PBP loader](https://github.com/hrydgard/ppsspp/blob/v1.20.4/Core/Loaders.cpp)
+
+Windows launch qualification is pending. PPSSPP 1.20.4 can fall back to the real Documents memory stick when a portable directory fails its startup check. A settings change can also restart the application. A launch adapter needs to preserve the user's memory stick and manage the lifetime of a replacement process before RADen can offer this route. [Memory stick startup](https://github.com/hrydgard/ppsspp/blob/v1.20.4/Windows/main.cpp) · [Process restart](https://github.com/hrydgard/ppsspp/blob/v1.20.4/Windows/W32Util/Misc.cpp)
+
 #### Save one game-index page
 
 RetroAchievements returns owning game IDs and compatible hashes on the same `API_GetGameList` row when the request includes hashes. A public listing can also include hashes for related achievement sets. `raden ra-game-ownership <copy-id> --system-id 7` checks both sources against a saved hash. Desktop File details shows the two results separately. It labels the game index source as **Offline capture** or **Web API response** and shows the time of the capture or request. [RetroAchievements game-index API](https://api-docs.retroachievements.org/v1/get-game-list.html)

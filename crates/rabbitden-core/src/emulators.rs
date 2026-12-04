@@ -21,6 +21,10 @@ const MAX_BINARY_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_CORE_INFO_BYTES: u64 = 64 * 1024;
 const MAX_VERSION_BYTES: u64 = 4096;
 
+mod ppsspp;
+
+pub use ppsspp::{PpssppBuildProfile, inspect_ppsspp_portable};
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RetroArchInstallation {
