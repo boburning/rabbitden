@@ -1,4 +1,4 @@
-use crate::{Channel, Library, RaHashStatus, RaPreparation, Result};
+use crate::{Channel, ErrorCode, Library, RaHashStatus, RaPreparation, Result, SaveSnapshot};
 use serde::Serialize;
 use std::path::Path;
 
@@ -8,6 +8,7 @@ use std::path::Path;
 pub enum RetroArchSession {
     HeadlessProbe,
     TemporaryPlay,
+    RecordLocalSave,
 }
 
 #[derive(Serialize)]
@@ -45,6 +46,30 @@ pub struct RetroArchSessionReceipt {
     pub exit_code: Option<i32>,
     pub(super) exit_success: bool,
     pub(super) observation: RuntimeObservation,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub save_capture: Option<RetroArchSaveCapture>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cleanup_warning: Option<String>,
+}
+
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Serialize)]
+#[serde(
+    tag = "state",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+pub enum RetroArchSaveCapture {
+    IncompleteSession,
+    NoSaveReported,
+    Stored {
+        snapshot: SaveSnapshot,
+    },
+    Failed {
+        code: ErrorCode,
+        message: String,
+        retained_file: Option<String>,
+    },
 }
 
 #[derive(Serialize)]
@@ -71,14 +96,22 @@ pub(super) struct RetroArchBinaryFingerprints {
 
 impl RetroArchSessionResult {
     pub fn completed(&self) -> bool {
-        matches!(self, Self::ProcessExited { receipt }
-            if receipt.exit_success
-                && receipt.observation.content_load_reported
-                && !receipt.observation.different_content_load_reported
-                && receipt.observation.core_initialization_reported
-                && receipt.observation.content_run_reported
-                && receipt.observation.windows_display_server_reported.unwrap_or(true)
-                && !receipt.observation.log_truncated)
+        matches!(self, Self::ProcessExited { receipt } if receipt.completed())
+    }
+}
+
+impl RetroArchSessionReceipt {
+    pub(super) fn completed(&self) -> bool {
+        self.exit_success
+            && self.observation.content_load_reported
+            && !self.observation.different_content_load_reported
+            && self.observation.core_initialization_reported
+            && self.observation.content_run_reported
+            && self
+                .observation
+                .windows_display_server_reported
+                .unwrap_or(true)
+            && !self.observation.log_truncated
     }
 }
 

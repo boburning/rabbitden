@@ -66,6 +66,56 @@ impl RetroArchBinaryFingerprints {
     }
 }
 
+#[cfg(target_arch = "x86_64")]
+pub(super) async fn capture_save(
+    library: &crate::Library,
+    channel: crate::Channel,
+    directory: &Path,
+    receipt: &crate::RetroArchSessionReceipt,
+    log: &[u8],
+) -> crate::RetroArchSaveCapture {
+    use crate::{RetroArchSaveCapture, RetroArchSaveContext};
+
+    let Some(fingerprints) = receipt
+        .staged_installation
+        .as_ref()
+        .filter(|_| receipt.completed())
+    else {
+        return RetroArchSaveCapture::IncompleteSession;
+    };
+    let save_reported = log.split(|byte| *byte == b'\n').any(|line| {
+        line.strip_suffix(b"\r").unwrap_or(line)
+            == br#"[INFO] [SRAM] Saved successfully to ".\cartridge.srm"."#
+    });
+    if !save_reported {
+        return RetroArchSaveCapture::NoSaveReported;
+    }
+    let context = RetroArchSaveContext {
+        system_id: 7,
+        page_game_id: receipt.page_game_id,
+        ra_hash: receipt.ra_hash.clone(),
+        content_sha256: receipt.content_sha256.clone(),
+        retroarch_version: RETROARCH_VERSION.into(),
+        executable_sha256: fingerprints.executable_sha256.clone(),
+        core_sha256: fingerprints.core_sha256.clone(),
+        format: "srm".into(),
+        account_observed: None,
+        mode_observed: None,
+    };
+    let save = directory.join("cartridge.srm");
+    match library
+        .snapshot_retroarch_save(&receipt.copy_id, &receipt.source_sha256, &save, context)
+        .await
+    {
+        Ok(snapshot) => RetroArchSaveCapture::Stored { snapshot },
+        Err(error) => RetroArchSaveCapture::Failed {
+            code: error.code(),
+            message: error.to_string(),
+            retained_file: library.retain_retroarch_save(channel, &save).await.ok(),
+        },
+    }
+}
+
 fn selected_install_directory(original: &Path) -> Result<&Path> {
     original
         .parent()

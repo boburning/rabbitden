@@ -202,6 +202,9 @@ export type LibraryRoot_Serialize = {
 	lastScannedAt: string | null,
 };
 
+/**  A player choice. An emulator can report a different observed mode. */
+export type PlayMode = "casual" | "hardcore";
+
 /**  A local folder binding with imported copy identities awaiting observation. */
 export type PortableBinding = {
 	rootId: string,
@@ -447,7 +450,41 @@ export type RetroArchPlayResult_Deserialize = { state: "unsupported_platform" } 
 
 export type RetroArchPlayResult_Serialize = { state: "unsupported_platform" } | { state: "setup_required" } | { state: "already_running" } | { state: "copy_rejected"; reason: RaHashStatus_Serialize } | { state: "listing_unverified" } | { state: "staging_refused" } | { state: "process_exited"; receipt: RetroArchSessionReceipt_Serialize; completed: boolean } | { state: "interrupted" } | { state: "timed_out" };
 
-export type RetroArchSession = "headless_probe" | "temporary_play";
+export type RetroArchSaveCapture = RetroArchSaveCapture_Serialize | RetroArchSaveCapture_Deserialize;
+
+export type RetroArchSaveCapture_Deserialize = { state: "incomplete_session" } | { state: "no_save_reported" } | { state: "stored"; snapshot: SaveSnapshot_Deserialize } | { state: "failed"; code: ErrorCode; message: string; retainedFile?: string | null };
+
+export type RetroArchSaveCapture_Serialize = { state: "incomplete_session" } | { state: "no_save_reported" } | { state: "stored"; snapshot: SaveSnapshot_Serialize } | { state: "failed"; code: ErrorCode; message: string; retainedFile: string | null };
+
+export type RetroArchSaveContext = RetroArchSaveContext_Serialize | RetroArchSaveContext_Deserialize;
+
+export type RetroArchSaveContext_Deserialize = {
+	systemId: number,
+	pageGameId: number,
+	raHash: string,
+	contentSha256: string,
+	retroarchVersion: string,
+	executableSha256: string,
+	coreSha256: string,
+	format: string,
+	accountObserved?: string | null,
+	modeObserved?: PlayMode | null,
+};
+
+export type RetroArchSaveContext_Serialize = {
+	systemId: number,
+	pageGameId: number,
+	raHash: string,
+	contentSha256: string,
+	retroarchVersion: string,
+	executableSha256: string,
+	coreSha256: string,
+	format: string,
+	accountObserved: string | null,
+	modeObserved: PlayMode | null,
+};
+
+export type RetroArchSession = "headless_probe" | "temporary_play" | "record_local_save";
 
 export type RetroArchSessionReceipt = RetroArchSessionReceipt_Serialize | RetroArchSessionReceipt_Deserialize;
 
@@ -465,6 +502,8 @@ export type RetroArchSessionReceipt_Deserialize = {
 	exitCode?: number | null,
 	exitSuccess: boolean,
 	observation: RuntimeObservation_Deserialize,
+	saveCapture?: RetroArchSaveCapture_Deserialize | null,
+	cleanupWarning?: string | null,
 };
 
 export type RetroArchSessionReceipt_Serialize = {
@@ -481,6 +520,8 @@ export type RetroArchSessionReceipt_Serialize = {
 	exitCode: number | null,
 	exitSuccess: boolean,
 	observation: RuntimeObservation_Serialize,
+	saveCapture?: RetroArchSaveCapture_Serialize,
+	cleanupWarning?: string,
 };
 
 export type RetroArchSetup = { state: "unsupported_platform" } | { state: "unqualified_build"; retroarchVersion: string; executableMatches: boolean; coreMatches: boolean } | { state: "qualified"; retroarchVersion: string };
@@ -505,6 +546,30 @@ export type RuntimeObservation_Serialize = {
 	windowsDisplayServerReported?: boolean,
 	contentRunReported: boolean,
 	logTruncated: boolean,
+};
+
+export type SaveSnapshot = SaveSnapshot_Serialize | SaveSnapshot_Deserialize;
+
+export type SaveSnapshot_Deserialize = {
+	id: string,
+	copyId: string,
+	copySha256: string,
+	fileName: string,
+	capturedAt: string,
+	sizeBytes: number,
+	sha256: string,
+	context?: RetroArchSaveContext_Deserialize | null,
+};
+
+export type SaveSnapshot_Serialize = {
+	id: string,
+	copyId: string,
+	copySha256: string,
+	fileName: string,
+	capturedAt: string,
+	sizeBytes: number,
+	sha256: string,
+	context?: RetroArchSaveContext_Serialize,
 };
 
 export type ScanActivity = ScanActivity_Serialize | ScanActivity_Deserialize;

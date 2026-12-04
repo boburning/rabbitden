@@ -342,9 +342,15 @@ enum Command {
     /// Check that a listed NES cartridge runs in a local RetroArch and FCEUmm installation.
     #[cfg(any(target_os = "linux", windows))]
     ProbeRetroarch(RetroArchArguments),
-    /// Play a listed NES cartridge in a temporary Windows session without saves or achievements.
+    /// Play a listed NES cartridge in an isolated Windows session without achievements.
     #[cfg(windows)]
-    PlayRetroarch(RetroArchArguments),
+    PlayRetroarch {
+        #[command(flatten)]
+        selection: RetroArchArguments,
+        /// Start fresh and keep a new SRAM snapshot in the workspace if RetroArch writes one.
+        #[arg(long)]
+        keep_local_save: bool,
+    },
     /// Inspect a scanned PSP homebrew and a verified Windows PPSSPP portable release.
     InspectPpsspp {
         copy_id: String,
@@ -1370,12 +1376,20 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             .await
         }
         #[cfg(windows)]
-        Command::PlayRetroarch(selection) => {
+        Command::PlayRetroarch {
+            selection,
+            keep_local_save,
+        } => {
+            let session = if keep_local_save {
+                rabbitden_core::RetroArchSession::RecordLocalSave
+            } else {
+                rabbitden_core::RetroArchSession::TemporaryPlay
+            };
             retroarch::run(
                 &library,
                 channel.unwrap_or(Channel::Stable),
                 selection.selection(),
-                rabbitden_core::RetroArchSession::TemporaryPlay,
+                session,
                 args.json,
             )
             .await
