@@ -79,6 +79,47 @@ export interface RetroAchievementsRequest {
 
 type SavedRaCheck = Pick<RaGameOwnership, 'identity'> & Partial<Pick<RaGameOwnership, 'ownership'>>;
 
+const retroAchievementsCheckKey = ({
+  clientId,
+  copyId,
+  sha256,
+  available,
+}: RetroAchievementsRequest) =>
+  [...applicationKeys.raChecks(clientId), copyId, NES_FAMICOM, sha256, available] as const;
+
+export function retroAchievementsCheckMutationOptions(
+  request: RetroAchievementsRequest,
+  cache: QueryClient,
+) {
+  const queryKey = retroAchievementsCheckKey(request);
+  return mutationOptions({
+    mutationKey: [...queryKey, 'check'] as const,
+    mutationFn: () => request.service.check(request.copyId, NES_FAMICOM),
+    networkMode: 'always',
+    retry: false,
+    onSuccess: async (checked) => {
+      if (!checked.identity) return;
+      await cache.cancelQueries({ queryKey, exact: true });
+      const sameObservation = checked.identity.observation?.fileSha256 === request.sha256;
+      // Retain the confirmed result when the follow-up read fails.
+      if (sameObservation && cache.getQueryState(queryKey)) {
+        cache.setQueryData<SavedRaCheck>(queryKey, { identity: checked.identity });
+      }
+      // Identity publication advances the inventory revision, even if this view
+      // already belongs to an older file observation. Future pages need that revision.
+      await Promise.all([
+        cache.invalidateQueries({
+          queryKey: applicationKeys.overview(request.clientId),
+          exact: true,
+        }),
+        sameObservation
+          ? cache.invalidateQueries({ queryKey, exact: true })
+          : cache.resetQueries({ queryKey, exact: true }),
+      ]);
+    },
+  });
+}
+
 export function useSavedRetroAchievementsProgress(
   clientId: string,
   service: RetroAchievementsRequest['service'],
@@ -93,22 +134,10 @@ export function useSavedRetroAchievementsProgress(
   });
 }
 
-export function useRetroAchievementsCheck({
-  clientId,
-  service,
-  copyId,
-  sha256,
-  available,
-}: RetroAchievementsRequest) {
+export function useRetroAchievementsCheck(request: RetroAchievementsRequest) {
+  const { service, copyId, sha256, available } = request;
   const cache = useQueryClient();
-  const queryKey = [
-    ...applicationKeys.raChecks(clientId),
-    copyId,
-    NES_FAMICOM,
-    sha256,
-    available,
-  ] as const;
-  const mutationKey = [...queryKey, 'check'] as const;
+  const queryKey = retroAchievementsCheckKey(request);
   const saved = useQuery({
     queryKey,
     queryFn: async (): Promise<SavedRaCheck> => {
@@ -128,26 +157,9 @@ export function useRetroAchievementsCheck({
     networkMode: 'always',
     retry: false,
   });
-  const check = useMutation({
-    mutationKey,
-    mutationFn: () => service.check(copyId, NES_FAMICOM),
-    networkMode: 'always',
-    retry: false,
-    onSuccess: async (checked) => {
-      if (!checked.identity) return;
-      await cache.cancelQueries({ queryKey, exact: true });
-      // Retain the confirmed result when the follow-up read fails.
-      if (checked.identity.observation?.fileSha256 !== sha256) {
-        await cache.resetQueries({ queryKey, exact: true });
-        return;
-      }
-      if (cache.getQueryState(queryKey)) {
-        cache.setQueryData<SavedRaCheck>(queryKey, { identity: checked.identity });
-      }
-      await cache.invalidateQueries({ queryKey, exact: true });
-    },
-  });
-  const checking = useIsMutating({ mutationKey, exact: true }) > 0;
+  const options = retroAchievementsCheckMutationOptions(request, cache);
+  const check = useMutation(options);
+  const checking = useIsMutating({ mutationKey: options.mutationKey, exact: true }) > 0;
   return { saved, check, checking };
 }
 

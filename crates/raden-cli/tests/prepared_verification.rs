@@ -59,6 +59,9 @@ fn compares_current_cartridge_with_saved_preparation_without_a_workspace() {
     assert_eq!(verified["state"], "verified");
     assert_eq!(verified["raHash"], ra_hash);
     assert_eq!(verified["expectedSha256"], receipt["copy"]["outputSha256"]);
+    for field in ["readerVersion", "validatorVersion"] {
+        assert!(!receipt["copy"][field].as_str().unwrap().is_empty());
+    }
     assert_eq!(verify("prepared.nes", 1)["state"], "output_missing");
     assert_eq!(verify("missing/file.nes", 1)["state"], "output_missing");
     #[cfg(unix)]
@@ -80,12 +83,28 @@ fn compares_current_cartridge_with_saved_preparation_without_a_workspace() {
     old_engine["copy"]["engineVersion"] = json!("another engine");
     fs::write(&receipt_path, old_engine.to_string()).unwrap();
     assert_eq!(verify("moved.nes", 1)["state"], "engine_changed");
+    for field in ["readerVersion", "validatorVersion"] {
+        let mut stale = receipt.clone();
+        stale["copy"][field] = json!("outdated");
+        fs::write(&receipt_path, stale.to_string()).unwrap();
+        assert_eq!(verify("moved.nes", 1)["state"], "reader_changed");
+    }
+    let mut unversioned = receipt.clone();
+    let fields = unversioned["copy"].as_object_mut().unwrap();
+    fields.remove("readerVersion");
+    fields.remove("validatorVersion");
+    fs::write(&receipt_path, unversioned.to_string()).unwrap();
+    assert_eq!(verify("moved.nes", 1)["state"], "reader_changed");
     let mut too_large = receipt;
-    too_large["copy"]["outputBytes"] = json!(64 * 1024 * 1024);
+    let limit = rabbitden_core::ArchiveReadLimits::default().decoded_bytes;
+    too_large["copy"]["outputBytes"] = json!(limit + 1);
     fs::write(&receipt_path, too_large.to_string()).unwrap();
+    let over_budget = verify("moved.nes", 1);
+    assert_eq!(over_budget["state"], "unsupported_cartridge");
+    assert_eq!(over_budget["reason"]["state"], "archive_rejected");
     assert_eq!(
-        verify("moved.nes", 1)["error"]["code"],
-        "invalid_stored_data"
+        over_budget["reason"]["reason"],
+        json!({"kind": "resourceLimit", "resource": "decodedBytes", "limit": limit.to_string()})
     );
     assert_eq!(fs::read(dir.join("games/game.nes")).unwrap(), image);
     assert!(!dir.join("unused").exists());

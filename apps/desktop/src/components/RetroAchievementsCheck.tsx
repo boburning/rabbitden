@@ -1,7 +1,12 @@
 import { Button } from '@/components/ui/button';
 import { IndeterminateProgress } from '@/components/ui/indeterminate-progress';
 import { useRef } from 'react';
-import type { RaHashStatus, RaIdentity, RaOwnerState } from '@rabbitden/contracts';
+import type {
+  ArchiveReadError,
+  RaHashStatus,
+  RaIdentity,
+  RaOwnerState,
+} from '@rabbitden/contracts';
 import { useRetroAchievementsCheck, type RetroAchievementsRequest } from '../lib/library-queries';
 import { errorMessage } from '../lib/errors';
 import { formatDate } from '../lib/format';
@@ -23,6 +28,8 @@ function savedStatus(identity: RaIdentity) {
       return 'File changed since its saved check. Check it again.';
     case 'engine_changed':
       return 'Hashing engine changed. Check the file again.';
+    case 'reader_changed':
+      return 'File reader or validation rules changed. Check the file again.';
     case 'unsupported_system':
       return 'System unsupported';
   }
@@ -42,14 +49,39 @@ function ownerStatus(ownership: RaOwnerState | undefined) {
   }
 }
 
+function archiveStatus(reason: ArchiveReadError) {
+  switch (reason.kind) {
+    case 'noMatchingMember':
+      return 'This archive has no NES/Famicom cartridge file. Choose a .nes file or an archive that contains one.';
+    case 'ambiguousMembers':
+      return 'This archive has more than one cartridge file. Choose an extracted .nes file to check.';
+    case 'encrypted':
+      return 'This archive is encrypted. Choose an extracted cartridge copy.';
+    case 'unsupportedCodec':
+      return 'This compression method is not supported. Choose an extracted cartridge copy.';
+    case 'corrupt':
+      return 'The archive is damaged or incomplete. Check the original archive before trying again.';
+    case 'unsupportedLayout':
+      return 'This archive layout is not supported. Choose an extracted cartridge copy.';
+    case 'unsafeMember':
+      return 'The cartridge entry is not a safe regular file. Choose a separate cartridge copy.';
+    case 'nestedArchive':
+      return 'This archive contains another archive. Choose the cartridge file from the inner archive.';
+    case 'resourceLimit':
+      return 'This file exceeds the current read limit. Try an extracted cartridge copy, or raise the matching read budget in RADen.';
+  }
+}
+
 function probeStatus(result: RaHashStatus) {
   switch (result.state) {
     case 'unsupported_system':
       return 'System unsupported';
+    case 'archive_rejected':
+      return archiveStatus(result.reason);
     case 'unsupported_format':
-      return 'File format not supported. Choose a conventional NES/Famicom cartridge image in iNES format.';
+      return 'File format not supported. Choose a NES/Famicom cartridge image in iNES or NES 2.0 format.';
     case 'rejected_image':
-      return 'Couldn’t read a complete NES/Famicom image in iNES format.';
+      return 'Couldn’t read a complete NES/Famicom image in iNES or NES 2.0 format.';
     case 'engine_rejected':
       return 'The hashing engine rejected this image.';
     case 'copy_unavailable':
@@ -78,7 +110,8 @@ export function RetroAchievementsCheck(request: RetroAchievementsRequest) {
   return (
     <div className="ra-file-check">
       <p>
-        Check a NES/Famicom cartridge image in iNES format against saved RetroAchievements data.
+        Check a NES/Famicom cartridge image in iNES or NES 2.0 format against saved
+        RetroAchievements data.
       </p>
       <div className="ra-check-actions">
         <Button

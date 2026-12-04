@@ -1,12 +1,12 @@
 use super::{
-    CartridgeSystem, ProbeSource, RaHashStatus, decode_verified_cartridge, probe_source,
-    read_cartridge_source, selected_listing,
+    ArchiveReadLimits, CartridgeSystem, ProbeSource, READER_VERSION, RaHashStatus,
+    decode_verified_cartridge, probe_source, read_cartridge_source, selected_listing,
 };
 use crate::{
     Error, Library, RaListingMatch, Result,
     backup::{StagedOutput, available_destination, file_error},
 };
-use rabbitden_rcheevos::VERSION;
+use rabbitden_rcheevos::{VALIDATOR_REVISION, VERSION};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{
@@ -86,6 +86,8 @@ pub struct RaPreparedCopy {
     pub directory_sync_error: Option<String>,
     pub ra_hash: String,
     pub engine_version: &'static str,
+    pub reader_version: &'static str,
+    pub validator_version: &'static str,
     pub listing: RaListingMatch,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub patch: Option<RaPreparedPatch>,
@@ -249,8 +251,9 @@ impl Library {
                 }
                 Err(error) => return Err(error),
             };
+        let limits = self.ra_read_limits;
         let (source, verified) = tokio::task::spawn_blocking(move || {
-            let verified = verified_image(&source, cartridge)?;
+            let verified = verified_image(&source, cartridge, limits)?;
             Ok::<_, Error>((source, verified))
         })
         .await??;
@@ -277,6 +280,7 @@ impl Library {
                     verified,
                     cartridge,
                     PatchInput::Catalog { reference, bytes },
+                    limits,
                 )
             })
             .await??;
@@ -336,9 +340,10 @@ impl Library {
         require_serializable_path(&output)?;
         drop(read);
 
+        let limits = self.ra_read_limits;
         let (source, verified) = tokio::task::spawn_blocking(move || {
-            let verified = match (verified_image(&source, cartridge)?, patch) {
-                (Ok(verified), Some(patch)) => apply_patch(verified, cartridge, patch)?,
+            let verified = match (verified_image(&source, cartridge, limits)?, patch) {
+                (Ok(verified), Some(patch)) => apply_patch(verified, cartridge, patch, limits)?,
                 (verified, _) => verified,
             };
             Ok::<_, Error>((source, verified))
@@ -426,6 +431,8 @@ impl Library {
                     directory_sync_error: directory_error.map(|error| error.to_string()),
                     ra_hash,
                     engine_version: VERSION,
+                    reader_version: READER_VERSION,
+                    validator_version: VALIDATOR_REVISION,
                     listing,
                     patch,
                 }),
@@ -451,12 +458,13 @@ fn rejected(reason: RaHashStatus) -> RaPreparation {
 fn verified_image(
     source: &ProbeSource,
     cartridge: CartridgeSystem,
+    limits: ArchiveReadLimits,
 ) -> Result<std::result::Result<VerifiedImage, RaPreparation>> {
-    let bytes = match read_cartridge_source(source, cartridge)? {
+    let bytes = match read_cartridge_source(source, limits)? {
         Ok(bytes) => bytes,
         Err(reason) => return Ok(Err(rejected(reason))),
     };
-    let (bytes, ra_hash) = match decode_verified_cartridge(cartridge, bytes) {
+    let (bytes, ra_hash) = match decode_verified_cartridge(cartridge, bytes, limits) {
         Ok(image) => image,
         Err(reason) => return Ok(Err(rejected(reason))),
     };
@@ -471,6 +479,7 @@ fn apply_patch(
     input: VerifiedImage,
     cartridge: CartridgeSystem,
     patch: PatchInput,
+    limits: ArchiveReadLimits,
 ) -> Result<std::result::Result<VerifiedImage, RaPreparation>> {
     let VerifiedImage {
         bytes: image,
@@ -478,9 +487,9 @@ fn apply_patch(
         ..
     } = input;
     let applied = match &patch {
-        PatchInput::Local(path) => bps::apply(path, &image, cartridge.max_bytes()),
+        PatchInput::Local(path) => bps::apply(path, &image, limits),
         #[cfg(feature = "ra-web-api")]
-        PatchInput::Catalog { bytes, .. } => bps::apply_bytes(bytes, &image, cartridge.max_bytes()),
+        PatchInput::Catalog { bytes, .. } => bps::apply_bytes(bytes, &image, limits),
     }?;
     let bps::AppliedPatch {
         bytes,
@@ -1040,6 +1049,26 @@ mod tests {
         fs::write(&capture, serde_json::to_vec(&listing).unwrap()).unwrap();
         library.import_ra_capture(&capture).await.unwrap();
 
+        let limited = library.clone().with_ra_read_limits(ArchiveReadLimits {
+            decoded_bytes: image.len() as u64 - 1,
+            ..ArchiveReadLimits::default()
+        });
+        assert!(matches!(
+            limited
+                .prepare_ra_copy(&copy_id, 7, 99, &output)
+                .await
+                .unwrap(),
+            RaPreparation::CopyRejected {
+                reason: RaHashStatus::ArchiveRejected {
+                    reason: super::super::ArchiveReadError::ResourceLimit {
+                        resource: super::super::ArchiveResource::DecodedBytes,
+                        ..
+                    }
+                }
+            }
+        ));
+        assert!(!output.exists());
+
         let (first, second) = tokio::join!(
             library.prepare_ra_copy(&copy_id, 7, 99, &output),
             library.prepare_ra_copy(&copy_id, 7, 99, &output)
@@ -1054,6 +1083,8 @@ mod tests {
         assert_eq!(copied.source_sha256, hex::encode(Sha256::digest(&archive)));
         assert_eq!(copied.output_sha256, hex::encode(Sha256::digest(&image)));
         assert_eq!(copied.ra_hash, RA_HASH);
+        assert_eq!(copied.reader_version, READER_VERSION);
+        assert_eq!(copied.validator_version, VALIDATOR_REVISION);
         assert_eq!(fs::read(&output).unwrap(), image);
         assert_eq!(fs::read(&source).unwrap(), archive);
 

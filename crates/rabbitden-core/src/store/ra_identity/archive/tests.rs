@@ -1,0 +1,942 @@
+use super::*;
+use crate::{Library, RaHashStatus};
+use ::zip::{CompressionMethod, ZipArchive, ZipWriter, write::SimpleFileOptions};
+use flate2::{Compression, write::GzEncoder};
+use sevenz_rust2::{
+    Archive, ArchiveEntry, ArchiveWriter, EncoderConfiguration, EncoderMethod, Password,
+    SourceReader, encoder_options::Lzma2Options,
+};
+use std::{
+    fs,
+    io::{Cursor, Write},
+};
+
+fn gzip(bytes: &[u8]) -> Vec<u8> {
+    let mut writer = GzEncoder::new(Vec::new(), Compression::fast());
+    writer.write_all(bytes).unwrap();
+    writer.finish().unwrap()
+}
+
+fn zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    zip_with_method(entries, CompressionMethod::Deflated)
+}
+
+fn zip_with_method(entries: &[(&str, &[u8])], method: CompressionMethod) -> Vec<u8> {
+    let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+    let options = SimpleFileOptions::default().compression_method(method);
+    for (name, bytes) in entries {
+        writer.start_file(*name, options).unwrap();
+        writer.write_all(bytes).unwrap();
+    }
+    writer.finish().unwrap().into_inner()
+}
+
+fn seven_zip(entries: &[(&str, &[u8])], method: EncoderMethod, solid: bool) -> Vec<u8> {
+    seven_zip_with_configuration(entries, EncoderConfiguration::new(method), solid)
+}
+
+fn seven_zip_with_configuration(
+    entries: &[(&str, &[u8])],
+    configuration: EncoderConfiguration,
+    solid: bool,
+) -> Vec<u8> {
+    let mut writer = ArchiveWriter::new(Cursor::new(Vec::new())).unwrap();
+    writer.set_content_methods(vec![configuration]);
+    if solid {
+        writer
+            .push_archive_entries(
+                entries
+                    .iter()
+                    .map(|(name, _)| ArchiveEntry::new_file(name))
+                    .collect(),
+                entries
+                    .iter()
+                    .map(|(_, data)| SourceReader::new(*data))
+                    .collect(),
+            )
+            .unwrap();
+    } else {
+        for (name, bytes) in entries {
+            writer
+                .push_archive_entry(ArchiveEntry::new_file(name), Some(*bytes))
+                .unwrap();
+        }
+    }
+    writer.finish().unwrap().into_inner()
+}
+
+fn gb() -> Vec<u8> {
+    let mut bytes = vec![0; 32_768];
+    bytes[0x14d] = 0xe7;
+    bytes[32_767] = 0x37;
+    bytes
+}
+
+fn hash(cartridge: CartridgeSystem, bytes: &[u8]) -> String {
+    cartridge.hash(&image(cartridge, bytes).unwrap()).unwrap()
+}
+
+#[test]
+fn wrappers_preserve_the_known_cartridge_hash() {
+    let image = gb();
+    let expected = "8145426a211b5f84e9ee23fe2daade70";
+    assert_eq!(hash(CartridgeSystem::GameBoy, &image), expected);
+    for wrapped in [
+        zip(&[("nested/fixture.GB", &image), ("readme.txt", b"fixture")]),
+        seven_zip(&[("fixture.gb", &image)], EncoderMethod::LZMA2, false),
+        gzip(&image),
+    ] {
+        assert_eq!(hash(CartridgeSystem::GameBoy, &wrapped), expected);
+    }
+}
+
+#[test]
+fn resource_limits_preserve_all_u64_bits_on_the_json_boundary() {
+    let error = ArchiveReadError::ResourceLimit {
+        resource: ArchiveResource::DecodedBytes,
+        limit: u64::MAX,
+    };
+    let value = serde_json::to_value(&error).unwrap();
+    assert_eq!(value["limit"], "18446744073709551615");
+    assert_eq!(
+        serde_json::from_value::<ArchiveReadError>(value).unwrap(),
+        error
+    );
+}
+
+#[test]
+fn gzip_concatenation_is_one_complete_validated_stream() {
+    let image = gb();
+    let split = image.len() / 2;
+    let first = gzip(&image[..split]);
+    let second = gzip(&image[split..]);
+    let combined = [first.as_slice(), second.as_slice(), gzip(&[]).as_slice()].concat();
+    assert_eq!(
+        member(&combined, &["gb"], image.len()).unwrap().as_ref(),
+        image
+    );
+    assert_eq!(
+        hash(CartridgeSystem::GameBoy, &combined),
+        hash(CartridgeSystem::GameBoy, &image)
+    );
+    assert_eq!(
+        member(&combined, &["gb"], image.len() - 1),
+        Err(ArchiveReadError::ResourceLimit {
+            resource: ArchiveResource::DecodedBytes,
+            limit: (image.len() - 1) as u64,
+        })
+    );
+
+    let mut damaged = second.clone();
+    let crc = damaged.len() - 8;
+    damaged[crc] ^= 1;
+    for suffix in [damaged, second[..second.len() - 1].to_vec(), vec![0]] {
+        let bad = [first.as_slice(), suffix.as_slice()].concat();
+        assert_eq!(
+            member(&bad, &["gb"], image.len()),
+            Err(ArchiveReadError::Corrupt)
+        );
+    }
+}
+
+#[test]
+fn zip_comments_zip64_and_streamed_descriptors_are_supported() {
+    let image = gb();
+    for large in [false, true] {
+        let mut writer = ZipWriter::new_stream(Vec::new());
+        writer.set_comment("A normal archive comment").unwrap();
+        let options = SimpleFileOptions::default()
+            .compression_method(CompressionMethod::Deflated)
+            .large_file(large);
+        writer.start_file("nested/game.gb", options).unwrap();
+        writer.write_all(&image).unwrap();
+        writer.start_file("readme.txt", options).unwrap();
+        writer.write_all(b"not a cartridge").unwrap();
+        let bytes = writer.finish().unwrap().into_inner();
+        assert_eq!(
+            member(&bytes, &["gb"], image.len()).unwrap().as_ref(),
+            image
+        );
+        assert_eq!(
+            member(&zip64_footer(bytes), &["gb"], image.len())
+                .unwrap()
+                .as_ref(),
+            image
+        );
+    }
+}
+
+// A small legal ZIP64 EOCD avoids requiring a multi-gigabyte test fixture.
+fn zip64_footer(bytes: Vec<u8>) -> Vec<u8> {
+    zip64_footer_with_extension(bytes, &[])
+}
+
+fn zip64_footer_with_extension(mut bytes: Vec<u8>, extension: &[u8]) -> Vec<u8> {
+    let footer = bytes.windows(4).rposition(|s| s == b"PK\x05\x06").unwrap();
+    let mut classic = bytes[footer..].to_vec();
+    let count = u16::from_le_bytes(classic[10..12].try_into().unwrap());
+    let size = u32::from_le_bytes(classic[12..16].try_into().unwrap());
+    let offset = u32::from_le_bytes(classic[16..20].try_into().unwrap());
+    bytes.truncate(footer);
+    bytes.extend_from_slice(b"PK\x06\x06");
+    bytes.extend_from_slice(&(44 + extension.len() as u64).to_le_bytes());
+    bytes.extend_from_slice(&45_u16.to_le_bytes());
+    bytes.extend_from_slice(&45_u16.to_le_bytes());
+    bytes.extend_from_slice(&0_u32.to_le_bytes());
+    bytes.extend_from_slice(&0_u32.to_le_bytes());
+    bytes.extend_from_slice(&u64::from(count).to_le_bytes());
+    bytes.extend_from_slice(&u64::from(count).to_le_bytes());
+    bytes.extend_from_slice(&u64::from(size).to_le_bytes());
+    bytes.extend_from_slice(&u64::from(offset).to_le_bytes());
+    bytes.extend_from_slice(extension);
+    bytes.extend_from_slice(b"PK\x06\x07");
+    bytes.extend_from_slice(&0_u32.to_le_bytes());
+    bytes.extend_from_slice(&(footer as u64).to_le_bytes());
+    bytes.extend_from_slice(&1_u32.to_le_bytes());
+    classic[8..12].fill(0xff);
+    classic[12..20].fill(0xff);
+    bytes.extend_from_slice(&classic);
+    bytes
+}
+
+#[test]
+fn zip64_extensible_metadata_is_bounded_before_reader_construction() {
+    let image = gb();
+    // One opaque extensible-data item, substantially larger than the normal
+    // metadata policy. Its payload is unrelated to the cartridge's contents.
+    let mut extension = Vec::new();
+    extension.extend_from_slice(&0xcafe_u16.to_le_bytes());
+    extension.extend_from_slice(&(512 * 1024_u32).to_le_bytes());
+    extension.resize(6 + 512 * 1024, 0);
+    let bytes = zip64_footer_with_extension(zip(&[("game.gb", &image)]), &extension);
+    let limits = ArchiveReadLimits::default();
+    assert_eq!(
+        member_with_limits(&bytes, &["gb"], image.len(), limits),
+        Err(ArchiveReadError::ResourceLimit {
+            resource: ArchiveResource::MetadataBytes,
+            limit: limits.metadata_bytes,
+        })
+    );
+    let raised = ArchiveReadLimits {
+        metadata_bytes: 1024 * 1024,
+        ..limits
+    };
+    assert_eq!(
+        member_with_limits(&bytes, &["gb"], image.len(), raised)
+            .unwrap()
+            .as_ref(),
+        image
+    );
+}
+
+#[test]
+fn zip_archive_comments_and_local_only_extras_share_the_metadata_budget() {
+    let image = gb();
+    let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+    writer.set_comment("x".repeat(16 * 1024)).unwrap();
+    writer
+        .start_file("game.gb", SimpleFileOptions::default())
+        .unwrap();
+    writer.write_all(&image).unwrap();
+    let commented = writer.finish().unwrap().into_inner();
+
+    // A valid unknown extra field present only in the local header. The
+    // central directory deliberately has no corresponding variable allocation.
+    let mut local_extra = zip(&[("game.gb", &image)]);
+    let filename_length = u16::from_le_bytes(local_extra[26..28].try_into().unwrap()) as usize;
+    let extra_length = u16::from_le_bytes(local_extra[28..30].try_into().unwrap()) as usize;
+    let insert = 30 + filename_length + extra_length;
+    let mut extra = Vec::new();
+    extra.extend_from_slice(&0xcafe_u16.to_le_bytes());
+    extra.extend_from_slice(&(16 * 1024_u16).to_le_bytes());
+    extra.resize(4 + 16 * 1024, 0);
+    local_extra.splice(insert..insert, extra.iter().copied());
+    local_extra[28..30].copy_from_slice(&((extra_length + extra.len()) as u16).to_le_bytes());
+    let footer = local_extra.len() - 22;
+    let directory = u32::from_le_bytes(local_extra[footer + 16..footer + 20].try_into().unwrap());
+    local_extra[footer + 16..footer + 20]
+        .copy_from_slice(&(directory + extra.len() as u32).to_le_bytes());
+
+    for bytes in [commented, local_extra] {
+        let limits = ArchiveReadLimits {
+            metadata_bytes: 1024,
+            ..Default::default()
+        };
+        assert_eq!(
+            member_with_limits(&bytes, &["gb"], image.len(), limits),
+            Err(ArchiveReadError::ResourceLimit {
+                resource: ArchiveResource::MetadataBytes,
+                limit: 1024,
+            })
+        );
+        let raised = ArchiveReadLimits {
+            metadata_bytes: 32 * 1024,
+            ..limits
+        };
+        assert_eq!(
+            member_with_limits(&bytes, &["gb"], image.len(), raised)
+                .unwrap()
+                .as_ref(),
+            image
+        );
+    }
+}
+
+#[test]
+fn zip_footer_budget_does_not_treat_stored_payload_signatures_as_metadata() {
+    let mut image = gb();
+    image[128..132].copy_from_slice(b"PK\x05\x06");
+    image[148..150].copy_from_slice(&32_000_u16.to_le_bytes());
+    let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+    writer
+        .start_file(
+            "game.gb",
+            SimpleFileOptions::default().compression_method(CompressionMethod::Stored),
+        )
+        .unwrap();
+    writer.write_all(&image).unwrap();
+    let bytes = writer.finish().unwrap().into_inner();
+    let mut padded = bytes.clone();
+    let footer = padded.len() - 22;
+    padded.splice(footer..footer, [0_u8; 8]);
+    let limits = ArchiveReadLimits {
+        metadata_bytes: 1024,
+        ..Default::default()
+    };
+    for bytes in [
+        bytes.clone(),
+        zip64_footer(bytes),
+        padded.clone(),
+        zip64_footer(padded),
+    ] {
+        assert_eq!(
+            member_with_limits(&bytes, &["gb"], image.len(), limits)
+                .unwrap()
+                .as_ref(),
+            image
+        );
+    }
+}
+
+#[test]
+fn unsigned_zip_descriptor_is_validated_not_ignored() {
+    let image = gb();
+    for large in [false, true] {
+        let mut writer = ZipWriter::new_stream(Vec::new());
+        let options = SimpleFileOptions::default()
+            .compression_method(CompressionMethod::Deflated)
+            .large_file(large);
+        writer.start_file("game.gb", options).unwrap();
+        writer.write_all(&image).unwrap();
+        let mut bytes = writer.finish().unwrap().into_inner();
+        let descriptor = bytes.windows(4).position(|s| s == b"PK\x07\x08").unwrap();
+        bytes.drain(descriptor..descriptor + 4);
+        let footer = bytes.len() - 22;
+        let offset = u32::from_le_bytes(bytes[footer + 16..footer + 20].try_into().unwrap()) - 4;
+        bytes[footer + 16..footer + 20].copy_from_slice(&offset.to_le_bytes());
+        assert_eq!(
+            member(&bytes, &["gb"], image.len()).unwrap().as_ref(),
+            image
+        );
+        bytes[descriptor] ^= 1;
+        assert_eq!(
+            member(&bytes, &["gb"], image.len()),
+            Err(ArchiveReadError::Corrupt)
+        );
+    }
+}
+
+#[test]
+fn zip_rejects_damaged_content_descriptor_and_conflicting_headers() {
+    let image = gb();
+    let good = zip(&[("game.gb", &image)]);
+    let mut archive = ZipArchive::new(Cursor::new(&good)).unwrap();
+    let file = archive.by_index_raw(0).unwrap();
+    let body = file.data_start().unwrap() as usize;
+    let central = file.central_header_start() as usize;
+    let mut damaged = good.clone();
+    damaged[body] ^= 0x80;
+    assert_eq!(
+        member(&damaged, &["gb"], image.len()),
+        Err(ArchiveReadError::Corrupt)
+    );
+    let mut conflicting = good.clone();
+    conflicting[central + 46] = b'x';
+    assert_eq!(
+        member(&conflicting, &["gb"], image.len()),
+        Err(ArchiveReadError::Corrupt)
+    );
+
+    let mut writer = ZipWriter::new_stream(Vec::new());
+    writer
+        .start_file(
+            "game.gb",
+            SimpleFileOptions::default().compression_method(CompressionMethod::Deflated),
+        )
+        .unwrap();
+    writer.write_all(&image).unwrap();
+    let mut bad_descriptor = writer.finish().unwrap().into_inner();
+    let at = bad_descriptor
+        .windows(4)
+        .position(|s| s == b"PK\x07\x08")
+        .unwrap();
+    bad_descriptor[at + 4] ^= 1;
+    assert_eq!(
+        member(&bad_descriptor, &["gb"], image.len()),
+        Err(ArchiveReadError::Corrupt)
+    );
+}
+
+#[test]
+fn zip_keeps_selection_encryption_codec_and_budget_failures_distinct() {
+    let bytes = zip(&[("first.gb", b"first"), ("other.gb", b"other")]);
+    assert_eq!(
+        member(&bytes, &["gb"], 32),
+        Err(ArchiveReadError::AmbiguousMembers)
+    );
+    assert_eq!(
+        member(&bytes, &["gba"], 32),
+        Err(ArchiveReadError::NoMatchingMember)
+    );
+
+    let good = zip(&[("game.gb", b"fixture")]);
+    let mut archive = ZipArchive::new(Cursor::new(&good)).unwrap();
+    let central = archive.by_index_raw(0).unwrap().central_header_start() as usize;
+    let mut encrypted = good.clone();
+    encrypted[6] |= 1;
+    encrypted[central + 8] |= 1;
+    assert_eq!(
+        member(&encrypted, &["gb"], 32),
+        Err(ArchiveReadError::Encrypted)
+    );
+
+    let mut codec = good.clone();
+    codec[8..10].copy_from_slice(&12_u16.to_le_bytes()); // BZip2 is not enabled.
+    codec[central + 10..central + 12].copy_from_slice(&12_u16.to_le_bytes());
+    assert_eq!(
+        member(&codec, &["gb"], 32),
+        Err(ArchiveReadError::UnsupportedCodec)
+    );
+
+    let limits = ArchiveReadLimits {
+        entries: 1,
+        ..Default::default()
+    };
+    assert_eq!(
+        member_with_limits(&bytes, &["gb"], 32, limits),
+        Err(ArchiveReadError::ResourceLimit {
+            resource: ArchiveResource::Entries,
+            limit: 1,
+        })
+    );
+    let limits = ArchiveReadLimits {
+        decoded_bytes: 3,
+        ..Default::default()
+    };
+    assert_eq!(
+        member_with_limits(&good, &["gb"], 32, limits),
+        Err(ArchiveReadError::ResourceLimit {
+            resource: ArchiveResource::DecodedBytes,
+            limit: 3,
+        })
+    );
+    assert_eq!(
+        member(&zip(&[("../game.gb", b"unsafe")]), &["gb"], 32),
+        Err(ArchiveReadError::UnsafeMember)
+    );
+}
+
+#[test]
+fn seven_zip_normal_encoded_headers_and_solid_blocks_match_raw_bytes() {
+    let image = gb();
+    let names: Vec<_> = (0..140)
+        .map(|i| format!("documentation/readme-{i:03}.txt"))
+        .collect();
+    let mut entries: Vec<_> = names
+        .iter()
+        .map(|name| (name.as_str(), &b"documentation"[..]))
+        .collect();
+    entries.insert(1, ("game.gb", &image));
+    for method in [EncoderMethod::LZMA, EncoderMethod::LZMA2] {
+        let bytes = seven_zip(&entries, method, true);
+        let next = 32 + u64::from_le_bytes(bytes[12..20].try_into().unwrap()) as usize;
+        assert_eq!(bytes[next], 0x17, "fixture must have a compressed header");
+        let archive = Archive::read_with_memory_limit(
+            &mut Cursor::new(&bytes),
+            &Password::empty(),
+            64 * 1024,
+        )
+        .unwrap();
+        assert!(archive.is_solid);
+        assert_eq!(
+            member(&bytes, &["gb"], image.len()).unwrap().as_ref(),
+            image
+        );
+        assert_eq!(
+            hash(CartridgeSystem::GameBoy, &bytes),
+            hash(CartridgeSystem::GameBoy, &image)
+        );
+    }
+}
+
+// Minimal legal COPY archives let these tests deliberately omit unpacked CRCs.
+// Otherwise a second checksum would hide the packed-CRC reader regression.
+fn seven_zip_with_only_packed_crcs(entries: &[(&str, &[u8])], crcs: &[Option<u32>]) -> Vec<u8> {
+    assert_eq!(entries.len(), crcs.len());
+    let mut header = vec![0x01, 0x04, 0x06]; // Header, MainStreamsInfo, PackInfo.
+    seven_zip_number(&mut header, 0);
+    seven_zip_number(&mut header, entries.len() as u64);
+    header.push(0x09);
+    for (_, payload) in entries {
+        seven_zip_number(&mut header, payload.len() as u64);
+    }
+    header.extend_from_slice(&[0x0a, 0]); // CRCs, explicit defined bitmap.
+    for chunk in crcs.chunks(8) {
+        let bits = chunk.iter().enumerate().fold(0_u8, |bits, (index, crc)| {
+            bits | if crc.is_some() { 0x80 >> index } else { 0 }
+        });
+        header.push(bits);
+    }
+    for crc in crcs.iter().flatten() {
+        header.extend_from_slice(&crc.to_le_bytes());
+    }
+    header.extend_from_slice(&[0, 0x07, 0x0b]); // PackInfo end, UnpackInfo, Folder.
+    seven_zip_number(&mut header, entries.len() as u64);
+    header.push(0); // Folder declarations are inline.
+    for _ in entries {
+        header.extend_from_slice(&[1, 1, 0]); // One COPY coder.
+    }
+    header.push(0x0c);
+    for (_, payload) in entries {
+        seven_zip_number(&mut header, payload.len() as u64);
+    }
+    header.extend_from_slice(&[0, 0x08, 0, 0, 0x05]); // Empty SubStreamsInfo, then FilesInfo.
+    seven_zip_number(&mut header, entries.len() as u64);
+    let mut names = vec![0];
+    for (name, _) in entries {
+        for word in name.encode_utf16().chain(std::iter::once(0)) {
+            names.extend_from_slice(&word.to_le_bytes());
+        }
+    }
+    header.push(0x11);
+    seven_zip_number(&mut header, names.len() as u64);
+    header.extend_from_slice(&names);
+    header.extend_from_slice(&[0, 0]);
+    let mut bytes = vec![0; 32];
+    bytes[..8].copy_from_slice(b"7z\xbc\xaf\x27\x1c\x00\x04");
+    for (_, payload) in entries {
+        bytes.extend_from_slice(payload);
+    }
+    let next = bytes.len();
+    bytes.extend_from_slice(&header);
+    set_seven_zip_next_header(&mut bytes, next);
+    bytes
+}
+
+fn seven_zip_number(output: &mut Vec<u8>, value: u64) {
+    // The format's full-width representation is legal for every unsigned value.
+    output.push(0xff);
+    output.extend_from_slice(&value.to_le_bytes());
+}
+
+fn fixture_crc(bytes: &[u8]) -> u32 {
+    let mut crc = flate2::Crc::new();
+    crc.update(bytes);
+    crc.sum()
+}
+
+fn set_seven_zip_next_header(bytes: &mut [u8], next: usize) {
+    let size = bytes.len() - next;
+    let crc = fixture_crc(&bytes[next..]);
+    bytes[12..20].copy_from_slice(&((next - 32) as u64).to_le_bytes());
+    bytes[20..28].copy_from_slice(&(size as u64).to_le_bytes());
+    bytes[28..32].copy_from_slice(&crc.to_le_bytes());
+    let crc = fixture_crc(&bytes[12..32]);
+    bytes[8..12].copy_from_slice(&crc.to_le_bytes());
+}
+
+fn seven_zip_copy_encoded_header(mut bytes: Vec<u8>, wrong_packed_crc: bool) -> Vec<u8> {
+    let original_next = 32 + u64::from_le_bytes(bytes[12..20].try_into().unwrap()) as usize;
+    let size = bytes.len() - original_next;
+    let crc = fixture_crc(&bytes[original_next..]) ^ u32::from(wrong_packed_crc);
+    let mut header = vec![0x17, 0x06];
+    seven_zip_number(&mut header, (original_next - 32) as u64);
+    seven_zip_number(&mut header, 1);
+    header.push(0x09);
+    seven_zip_number(&mut header, size as u64);
+    header.extend_from_slice(&[0x0a, 1]);
+    header.extend_from_slice(&crc.to_le_bytes());
+    header.extend_from_slice(&[0, 0x07, 0x0b, 1, 0, 1, 1, 0, 0x0c]);
+    seven_zip_number(&mut header, size as u64);
+    header.extend_from_slice(&[0, 0]);
+    let next = bytes.len();
+    bytes.extend_from_slice(&header);
+    set_seven_zip_next_header(&mut bytes, next);
+    bytes
+}
+
+#[test]
+fn seven_zip_validates_packed_crc_when_no_unpacked_crc_is_present() {
+    let image = gb();
+    let entries = [("game.gb", image.as_slice())];
+    let valid = seven_zip_with_only_packed_crcs(&entries, &[Some(fixture_crc(&image))]);
+    let archive = Archive::read(&mut Cursor::new(&valid), &Password::empty()).unwrap();
+    assert!(!archive.blocks[0].has_crc);
+    assert!(!archive.files[0].has_crc);
+    let contradictory = seven_zip_with_only_packed_crcs(&entries, &[Some(fixture_crc(&image) ^ 1)]);
+    let mut damaged_payload = valid.clone();
+    damaged_payload[32] ^= 1;
+    for encoded in [false, true] {
+        let wrap = |bytes| {
+            if encoded {
+                seven_zip_copy_encoded_header(bytes, false)
+            } else {
+                bytes
+            }
+        };
+        assert_eq!(
+            member(&wrap(valid.clone()), &["gb"], image.len())
+                .unwrap()
+                .as_ref(),
+            image
+        );
+        for invalid in [&contradictory, &damaged_payload] {
+            assert_eq!(
+                member(&wrap(invalid.clone()), &["gb"], image.len()),
+                Err(ArchiveReadError::Corrupt)
+            );
+        }
+    }
+    let corrupt_header_crc = seven_zip_copy_encoded_header(valid, true);
+    assert!(matches!(
+        Archive::read(&mut Cursor::new(&corrupt_header_crc), &Password::empty()),
+        Err(sevenz_rust2::Error::ChecksumVerificationFailed)
+    ));
+    assert_eq!(
+        member(&corrupt_header_crc, &["gb"], image.len()),
+        Err(ArchiveReadError::Corrupt)
+    );
+}
+
+#[test]
+fn seven_zip_packed_crc_validation_only_visits_the_selected_block() {
+    let image = gb();
+    let unrelated = b"unrelated independent block";
+    let entries = [
+        ("game.gb", image.as_slice()),
+        ("other.gba", unrelated.as_slice()),
+    ];
+    let bytes = seven_zip_with_only_packed_crcs(
+        &entries,
+        &[Some(fixture_crc(&image)), Some(fixture_crc(unrelated) ^ 1)],
+    );
+    assert_eq!(
+        member(&bytes, &["gb"], image.len()).unwrap().as_ref(),
+        image
+    );
+    assert_eq!(
+        member(&bytes, &["gba"], image.len()),
+        Err(ArchiveReadError::Corrupt)
+    );
+    let optional = seven_zip_with_only_packed_crcs(&entries, &[None, Some(fixture_crc(unrelated))]);
+    assert_eq!(
+        member(&optional, &["gb"], image.len()).unwrap().as_ref(),
+        image
+    );
+}
+
+#[test]
+fn seven_zip_entry_limit_precedes_file_table_allocation_and_name_parsing() {
+    let mut oversized = vec![0; 32];
+    oversized[..8].copy_from_slice(b"7z\xbc\xaf\x27\x1c\x00\x04");
+    oversized.extend_from_slice(&[0x01, 0x05]); // Raw Header, FilesInfo.
+    seven_zip_number(&mut oversized, 200_000);
+    // Enough bounded header bytes to pass the upstream count/input check, but
+    // intentionally malformed name metadata that must never be parsed here.
+    oversized.extend_from_slice(&[0x11, 0xff]);
+    oversized.resize(32 + 200_032, 0);
+    set_seven_zip_next_header(&mut oversized, 32);
+    let limits = ArchiveReadLimits {
+        entries: 1,
+        ..Default::default()
+    };
+    for bytes in [
+        oversized.clone(),
+        seven_zip_copy_encoded_header(oversized, false),
+    ] {
+        assert!(matches!(
+            Archive::read_with_memory_and_entry_limit(
+                &mut Cursor::new(&bytes),
+                &Password::empty(),
+                64 * 1024,
+                1,
+            ),
+            Err(sevenz_rust2::Error::EntryLimitExceeded {
+                max: 1,
+                actual: 200_000,
+            })
+        ));
+        assert_eq!(
+            member_with_limits(&bytes, &["gb"], 32, limits),
+            Err(ArchiveReadError::ResourceLimit {
+                resource: ArchiveResource::Entries,
+                limit: 1,
+            })
+        );
+    }
+
+    let image = gb();
+    let valid = seven_zip(
+        &[("game.gb", &image), ("readme.txt", b"two files")],
+        EncoderMethod::LZMA2,
+        false,
+    );
+    assert_eq!(
+        member_with_limits(&valid, &["gb"], image.len(), limits),
+        Err(ArchiveReadError::ResourceLimit {
+            resource: ArchiveResource::Entries,
+            limit: 1,
+        })
+    );
+    assert_eq!(
+        member_with_limits(
+            &valid,
+            &["gb"],
+            image.len(),
+            ArchiveReadLimits {
+                entries: 2,
+                ..limits
+            },
+        )
+        .unwrap()
+        .as_ref(),
+        image
+    );
+}
+
+#[test]
+fn seven_zip_finishes_the_selected_block_and_reports_work_and_memory_limits() {
+    let image = gb();
+    let prefix = b"prefix";
+    let tail = b"tail that must be verified";
+    let entries = [
+        ("before.txt", prefix.as_slice()),
+        ("game.gb", image.as_slice()),
+        ("after.txt", tail.as_slice()),
+    ];
+    let bytes = seven_zip(&entries, EncoderMethod::COPY, true);
+    let mut corrupted_tail = bytes.clone();
+    corrupted_tail[32 + prefix.len() + image.len()] ^= 1;
+    assert_eq!(
+        member(&corrupted_tail, &["gb"], image.len()),
+        Err(ArchiveReadError::Corrupt)
+    );
+
+    let limits = ArchiveReadLimits {
+        expanded_block_bytes: image.len() as u64,
+        ..Default::default()
+    };
+    assert_eq!(
+        member_with_limits(&bytes, &["gb"], image.len(), limits),
+        Err(ArchiveReadError::ResourceLimit {
+            resource: ArchiveResource::ExpandedBlockBytes,
+            limit: image.len() as u64,
+        })
+    );
+    assert_eq!(
+        member(&bytes, &["gb"], image.len()).unwrap().as_ref(),
+        image
+    );
+
+    let compressed = seven_zip(&entries, EncoderMethod::LZMA2, true);
+    let limits = ArchiveReadLimits {
+        dictionary_memory_bytes: 1024,
+        ..Default::default()
+    };
+    assert_eq!(
+        member_with_limits(&compressed, &["gb"], image.len(), limits),
+        Err(ArchiveReadError::ResourceLimit {
+            resource: ArchiveResource::DictionaryMemory,
+            limit: 1024,
+        })
+    );
+    let limits = ArchiveReadLimits {
+        metadata_bytes: 16,
+        ..Default::default()
+    };
+    assert_eq!(
+        member_with_limits(&compressed, &["gb"], image.len(), limits),
+        Err(ArchiveReadError::ResourceLimit {
+            resource: ArchiveResource::MetadataBytes,
+            limit: 16,
+        })
+    );
+}
+
+#[test]
+fn source_budgets_and_nested_archives_have_explicit_results() {
+    let bytes = zip(&[("game.gb", b"payload")]);
+    let limits = ArchiveReadLimits {
+        source_bytes: (bytes.len() - 1) as u64,
+        ..Default::default()
+    };
+    assert_eq!(
+        member_with_limits(&bytes, &["gb"], 32, limits),
+        Err(ArchiveReadError::ResourceLimit {
+            resource: ArchiveResource::SourceBytes,
+            limit: limits.source_bytes,
+        })
+    );
+    let nested = zip(&[("nested.gb", &bytes)]);
+    assert_eq!(
+        member(&nested, &["gb"], nested.len()),
+        Err(ArchiveReadError::NestedArchive)
+    );
+}
+
+fn snes_lorom() -> Vec<u8> {
+    let mut image = vec![0; 0x8000];
+    image[..3].copy_from_slice(&[0x78, 0x80, 0xfe]);
+    image[0x7fd5] = 0x20;
+    image[0x7fd7] = 5;
+    image[0x7fdc..0x7fe0].copy_from_slice(&[0x66, 0xfb, 0x99, 0x04]);
+    image[0x7ffc..0x7ffe].copy_from_slice(&[0, 0x80]);
+    image
+}
+
+fn mega_drive() -> Vec<u8> {
+    let mut image = vec![0; 0x20000];
+    image[0x100..0x110].copy_from_slice(b"SEGA MEGA DRIVE ");
+    image[0x1a4..0x1a8].copy_from_slice(&0x1ffff_u32.to_be_bytes());
+    image[0x1ffff] = 0x37;
+    image
+}
+
+#[tokio::test]
+async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy() {
+    let temp = tempfile::tempdir().unwrap();
+    let games = temp.path().join("games");
+    fs::create_dir(&games).unwrap();
+
+    let mut gb = vec![0; 32_768];
+    gb[0x14d] = 0xe7;
+    gb[32_767] = 0x37;
+    let mut gbc = gb.clone();
+    gbc[0x143] = 0xc0;
+    gbc[0x14d] = 0x27;
+    let mut gba = vec![0; 32 * 1024 * 1024];
+    gba[0xb2] = 0x96;
+    gba[0xbd] = 0x51;
+    *gba.last_mut().unwrap() = 0x37;
+    let mut nes = vec![0; 16 + 16_384];
+    nes[..4].copy_from_slice(b"NES\x1a");
+    nes[4] = 1;
+    let mut snes = vec![0x5a; 512];
+    snes.extend(snes_lorom());
+    let cases = [
+        (
+            1,
+            "nested/fixture.GEN",
+            mega_drive(),
+            "7f51582123b3a7766b99d24193d7f5c1",
+        ),
+        (
+            3,
+            "nested/fixture.SMC",
+            snes,
+            "8015cacd1b4501b92bca1c66c6878e3b",
+        ),
+        (
+            4,
+            "nested/fixture.GB",
+            gb,
+            "8145426a211b5f84e9ee23fe2daade70",
+        ),
+        (
+            5,
+            "nested/fixture.GBA",
+            gba,
+            "2b723a6399c5e22f858b3f55d0d2f2cd",
+        ),
+        (
+            6,
+            "nested/fixture.GBC",
+            gbc,
+            "ed9d4652370e70128c513e52754c7df1",
+        ),
+        (
+            7,
+            "nested/fixture.nes",
+            nes,
+            "ce338fe6899778aacfc28414f2d9498b",
+        ),
+    ];
+    for (system, name, image, _) in &cases {
+        let entries = [
+            (*name, image.as_slice()),
+            ("readme.txt", b"Synthetic fixture"),
+        ];
+        let (zip_archive, seven_zip_archive) = if *system == 5 {
+            let stored = zip_with_method(&entries, CompressionMethod::Stored);
+            assert!(stored.len() > image.len());
+            let mut options = Lzma2Options::from_level(1);
+            options.set_dictionary_size(32 * 1024 * 1024);
+            let compressed = seven_zip_with_configuration(&entries, options.into(), false);
+            let limits = ArchiveReadLimits {
+                decoded_bytes: 16 * 1024 * 1024,
+                ..Default::default()
+            };
+            assert_eq!(
+                image_with_limits(CartridgeSystem::GameBoyAdvance, &compressed, limits),
+                Err(ArchiveReadError::ResourceLimit {
+                    resource: ArchiveResource::DecodedBytes,
+                    limit: 16 * 1024 * 1024,
+                })
+            );
+            (stored, compressed)
+        } else {
+            (
+                zip(&entries),
+                seven_zip(&entries[..1], EncoderMethod::LZMA2, false),
+            )
+        };
+        fs::write(games.join(format!("{system}.zip")), zip_archive).unwrap();
+        fs::write(games.join(format!("{system}.7z")), seven_zip_archive).unwrap();
+        fs::write(games.join(format!("{system}.gz")), gzip(image)).unwrap();
+    }
+
+    let library = Library::open(temp.path().join("workspace/library.sqlite3"))
+        .await
+        .unwrap();
+    library.scan(&games).await.unwrap();
+    for entry in library.snapshot().await.unwrap().entries {
+        let (system, _, _, expected) = cases
+            .iter()
+            .find(|(system, ..)| entry.file_name.starts_with(&format!("{system}.")))
+            .unwrap();
+        let report = library.identify_ra_copy(&entry.id, *system).await.unwrap();
+        let RaHashStatus::Computed {
+            ra_hash,
+            file_sha256,
+            ..
+        } = report.probe.result
+        else {
+            panic!("Expected an archive hash for {}", entry.file_name);
+        };
+        assert_eq!(&ra_hash, expected);
+        assert_eq!(file_sha256, entry.sha256);
+        assert_eq!(
+            report.identity.unwrap().observation.unwrap().ra_hash,
+            ra_hash
+        );
+
+        // Change only the container without rescanning. Its saved fingerprint is stale.
+        let path = games.join(&entry.file_name);
+        let mut changed = fs::read(&path).unwrap();
+        let last = changed.len() - 1;
+        changed[last] ^= 1;
+        fs::write(path, changed).unwrap();
+        let changed = library.probe_ra_hash(&entry.id, *system).await.unwrap();
+        assert!(matches!(changed.result, RaHashStatus::CopyChanged));
+    }
+}

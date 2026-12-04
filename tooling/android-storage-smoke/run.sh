@@ -413,7 +413,7 @@ PYFIXTURE
 raw_fixture_fingerprint=$fixture_fingerprint
 verify_compressed_cartridge() {
   local fixture=$1 compressed
-  7z a -t7z -m0=LZMA2 -md=16m -mhc=off "$fixture.7z" "fixture.$fixture"
+  7z a -t7z -m0=LZMA2 -md=16m "$fixture.7z" "fixture.$fixture"
   for compressed in "$fixture.zip" "$fixture.7z" "$fixture.gz"; do
     adb push "$compressed" "$fixture_document"
     fixture_digest=$(sha256sum "$compressed" | cut -d' ' -f1)

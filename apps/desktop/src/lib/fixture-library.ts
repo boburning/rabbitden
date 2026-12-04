@@ -56,11 +56,14 @@ function fixtureOffset(cursor: string | null, revision: string, scope: string, c
 }
 
 /** Full synthetic sources stay in the fixture; consumers receive only bounded responses. */
-export function fixtureLibraryReads(snapshot: LibrarySnapshot, issues: readonly ScanIssue[]) {
-  const revision = () =>
+export function fixtureLibraryReads(
+  snapshot: LibrarySnapshot,
+  issues: readonly ScanIssue[],
+  revision = () =>
     snapshot.lastScan
       ? `${snapshot.lastScan.jobId}:${snapshot.lastScan.completedAt}`
-      : 'fixture-empty';
+      : 'fixture-empty',
+) {
   return {
     readLibraryOverview: async (): Promise<LibraryOverview> =>
       structuredClone({
