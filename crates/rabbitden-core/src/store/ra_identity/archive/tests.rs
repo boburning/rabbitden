@@ -137,7 +137,7 @@ fn seekable_zip_can_skip_a_large_unselected_member() {
 
 #[test]
 fn seekable_scratch_retries_interrupts_and_retains_storage_errors() {
-    let mut scratch = ScratchFile::new(Cursor::new(vec![0; 6]));
+    let mut scratch = ScratchFile::new(Cursor::new(vec![0; 6]), 6);
     let mut interrupted = false;
     let mut bytes = [0; 2];
     let count = scratch
@@ -684,6 +684,23 @@ fn seven_zip_validates_packed_crc_when_no_unpacked_crc_is_present() {
         member(&corrupt_header_crc, &["gb"], image.len()),
         Err(ArchiveReadError::Corrupt)
     );
+}
+
+#[test]
+fn seekable_seven_zip_reports_an_out_of_range_header_offset_as_corrupt() {
+    let cart = gb();
+    let simple =
+        seven_zip_with_only_packed_crcs(&[("game.gb", &cart)], &[Some(fixture_crc(&cart))]);
+    let mut encoded = seven_zip_copy_encoded_header(simple, false);
+    let header = 32 + u64::from_le_bytes(encoded[12..20].try_into().unwrap()) as usize;
+    encoded[header + 3..header + 11].copy_from_slice(&(i64::MAX as u64 + 1).to_le_bytes());
+    set_seven_zip_next_header(&mut encoded, header);
+    let mut file = tempfile::tempfile().unwrap();
+    file.write_all(&encoded).unwrap();
+    assert!(matches!(
+        seekable_cartridge_image(file, CartridgeSystem::GameBoy, ArchiveReadLimits::default()),
+        Ok(Err(ArchiveReadError::Corrupt))
+    ));
 }
 
 #[test]

@@ -291,7 +291,8 @@ pub(super) fn seekable_cartridge_image(
         path: directory.clone(),
         source,
     };
-    let mut source = ScratchFile::new(source);
+    let length = source.metadata().map_err(access_error)?.len();
+    let mut source = ScratchFile::new(source, length);
     let input = inspect_input(&mut source, limits);
     if let Some(error) = source.error.take() {
         return Err(access_error(error));
@@ -309,7 +310,7 @@ pub(super) fn seekable_cartridge_image(
         .map(|()| source.file));
     }
 
-    let mut output = ScratchFile::new(tempfile::tempfile_in(&directory).map_err(access_error)?);
+    let mut output = ScratchFile::new(tempfile::tempfile_in(&directory).map_err(access_error)?, 0);
     let selection = MemberSelection {
         extensions: cartridge.extensions(),
         max_bytes: usize::try_from(limits.decoded_bytes).unwrap_or(usize::MAX),
@@ -324,12 +325,19 @@ pub(super) fn seekable_cartridge_image(
 
 struct ScratchFile<F> {
     file: F,
+    length: u64,
+    position: u64,
     error: Option<io::Error>,
 }
 
 impl<F> ScratchFile<F> {
-    fn new(file: F) -> Self {
-        Self { file, error: None }
+    fn new(file: F, length: u64) -> Self {
+        Self {
+            file,
+            length,
+            position: 0,
+            error: None,
+        }
     }
 
     fn access<T>(&mut self, mut operation: impl FnMut(&mut F) -> io::Result<T>) -> io::Result<T> {
@@ -352,19 +360,35 @@ impl<F> ScratchFile<F> {
 
 impl<F: Read> Read for ScratchFile<F> {
     fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
-        self.access(|file| file.read(bytes))
+        let count = self.access(|file| file.read(bytes))?;
+        self.position += count as u64;
+        Ok(count)
     }
 }
 
 impl<F: Seek> Seek for ScratchFile<F> {
     fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
-        self.access(|file| file.seek(position))
+        let target = match position {
+            SeekFrom::Start(target) => Some(target),
+            SeekFrom::Current(delta) => self.position.checked_add_signed(delta),
+            SeekFrom::End(delta) => self.length.checked_add_signed(delta),
+        };
+        // An impossible parser offset is archive damage, not a disk-access error.
+        let target = target
+            .filter(|target| *target <= self.length)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Seek outside archive"))?;
+        let position = self.access(|file| file.seek(SeekFrom::Start(target)))?;
+        self.position = position;
+        Ok(position)
     }
 }
 
 impl<F: Write> Write for ScratchFile<F> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.access(|file| file.write(bytes))
+        let count = self.access(|file| file.write(bytes))?;
+        self.position += count as u64;
+        self.length = self.length.max(self.position);
+        Ok(count)
     }
 
     fn flush(&mut self) -> io::Result<()> {
