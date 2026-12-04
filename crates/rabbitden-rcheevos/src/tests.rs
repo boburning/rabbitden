@@ -91,6 +91,37 @@ fn master_system_requires_a_console_header_and_hashes_copier_bytes() {
 }
 
 #[test]
+fn game_gear_accepts_handheld_regions_and_hashes_the_original_bytes() {
+    let mut image = vec![0; 0x8000];
+    image[0] = 0x37;
+    image[0x7ff0..0x7ff8].copy_from_slice(b"TMR SEGA");
+    for (region, expected) in [
+        (0x5c, "95a0a9c6c74b23006f41d39deb878954"),
+        (0x6c, "b41129fe747ad9fbec7e4d3434cf9ba5"),
+        (0x7c, "2d7f0156528f465a071df3ac4f86bcd2"),
+    ] {
+        image[0x7fff] = region;
+        assert_eq!(hash_game_gear(&image).as_deref(), Ok(expected));
+        assert_eq!(
+            hash_master_system(&image),
+            Err(CartridgeHashError::UnsupportedFormat)
+        );
+    }
+
+    let mut prefixed = vec![0x5a; 512];
+    prefixed.extend_from_slice(&image);
+    assert_eq!(
+        hash_game_gear(&prefixed).as_deref(),
+        Ok("1a0d90b796aec0a74ed3a8a244222f64")
+    );
+    image[0x7fff] = 0x4c;
+    assert_eq!(
+        hash_game_gear(&image),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
+}
+
+#[test]
 fn nes2_hashes_extended_lengths_trainer_and_miscellaneous_roms_unchanged() {
     let prg = 257 * PRG_BANK_BYTES;
     let chr = 257 * CHR_BANK_BYTES;

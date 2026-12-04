@@ -27,8 +27,8 @@ use super::ra_catalog::{self, RaListingMatch};
 use crate::{Error, Library, Result, jobs, scanner::read_verified_copy};
 use rabbitden_rcheevos::{
     CartridgeHashError, VALIDATOR_REVISION, VERSION, hash_atari2600, hash_game_boy,
-    hash_game_boy_advance, hash_game_boy_color, hash_ines, hash_master_system, hash_mega_drive,
-    hash_nintendo64, hash_pc_engine, hash_snes, nintendo64_cartridge_extension,
+    hash_game_boy_advance, hash_game_boy_color, hash_game_gear, hash_ines, hash_master_system,
+    hash_mega_drive, hash_nintendo64, hash_pc_engine, hash_snes, nintendo64_cartridge_extension,
 };
 use serde::Serialize;
 use sqlx::SqliteConnection;
@@ -43,6 +43,7 @@ const GAME_BOY_COLOR_SYSTEM_ID: u32 = 6;
 const NES_SYSTEM_ID: u32 = 7;
 const PC_ENGINE_SYSTEM_ID: u32 = 8;
 const MASTER_SYSTEM_ID: u32 = 11;
+const GAME_GEAR_SYSTEM_ID: u32 = 15;
 const ATARI2600_SYSTEM_ID: u32 = 25;
 
 #[derive(Clone, Copy)]
@@ -51,6 +52,7 @@ pub(super) enum CartridgeSystem {
     GameBoy,
     GameBoyAdvance,
     GameBoyColor,
+    GameGear,
     MasterSystem,
     MegaDrive,
     Nes,
@@ -72,6 +74,7 @@ impl CartridgeSystem {
             NES_SYSTEM_ID => Some(Self::Nes),
             PC_ENGINE_SYSTEM_ID => Some(Self::PcEngine),
             MASTER_SYSTEM_ID => Some(Self::MasterSystem),
+            GAME_GEAR_SYSTEM_ID => Some(Self::GameGear),
             _ => None,
         }
     }
@@ -113,6 +116,7 @@ impl CartridgeSystem {
             Self::GameBoy => &["gb", "gbc"],
             Self::GameBoyAdvance => &["gba"],
             Self::GameBoyColor => &["gbc", "gb"],
+            Self::GameGear => &["gg"],
             Self::MasterSystem => &["sms"],
             Self::MegaDrive => &["md", "gen", "bin"],
             Self::Nes => &["nes"],
@@ -128,6 +132,7 @@ impl CartridgeSystem {
             Self::GameBoy => hash_game_boy(bytes),
             Self::GameBoyAdvance => hash_game_boy_advance(bytes),
             Self::GameBoyColor => hash_game_boy_color(bytes),
+            Self::GameGear => hash_game_gear(bytes),
             Self::MasterSystem => hash_master_system(bytes),
             Self::MegaDrive => hash_mega_drive(bytes),
             Self::Nes => hash_ines(bytes),
