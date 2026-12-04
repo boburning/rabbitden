@@ -124,6 +124,15 @@ fn verify_candidate(
         IdentityMismatch, OutputChanged, OutputMissing, UnsupportedCartridge, Verified,
     };
 
+    // Check the original spelling before splitting it. Path components omit trailing
+    // directory syntax such as `cartridge.nes/.`.
+    match fs::symlink_metadata(candidate) {
+        Ok(metadata) if metadata.is_file() => {}
+        Ok(_) => return Ok(OutputChanged),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(OutputMissing),
+        Err(error) if error.kind() == io::ErrorKind::NotADirectory => return Ok(OutputChanged),
+        Err(error) => return Err(file_error(candidate, error)),
+    }
     let absolute = std::path::absolute(candidate).map_err(|error| file_error(candidate, error))?;
     let (Some(parent), Some(name)) = (absolute.parent(), absolute.file_name()) else {
         return Err(file_error(

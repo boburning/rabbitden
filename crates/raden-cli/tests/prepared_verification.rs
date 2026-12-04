@@ -61,6 +61,10 @@ fn compares_current_cartridge_with_saved_preparation_without_a_workspace() {
     assert_eq!(verified["expectedSha256"], receipt["copy"]["outputSha256"]);
     assert_eq!(verify("prepared.nes", 1)["state"], "output_missing");
     assert_eq!(verify("missing/file.nes", 1)["state"], "output_missing");
+    #[cfg(unix)]
+    for directory_path in ["moved.nes/", "moved.nes/."] {
+        assert_eq!(verify(directory_path, 1)["state"], "output_changed");
+    }
     let mut changed = image.clone();
     changed[16] ^= 1;
     fs::write(dir.join("moved.nes"), &changed).unwrap();
