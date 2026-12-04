@@ -1083,6 +1083,9 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
     famicom_disk[..5].copy_from_slice(b"FDS\x1a\x01");
     famicom_disk[16..31].copy_from_slice(b"\x01*NINTENDO-HVC*");
     *famicom_disk.last_mut().unwrap() = 0x81;
+    let mut jaguar = vec![0; 0x2002];
+    jaguar[0x400..0x408].copy_from_slice(&[4, 4, 4, 4, 0, 0x80, 0x20, 0]);
+    jaguar[0x2000..].copy_from_slice(&[0x60, 0xfe]);
     let mut sg1000 = vec![0; 48 * 1024];
     sg1000[0] = 0x53;
     *sg1000.last_mut().unwrap() = 0x37;
@@ -1098,6 +1101,12 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
     sega32x[0x3dc..0x3e0].copy_from_slice(&512_u32.to_be_bytes());
     *sega32x.last_mut().unwrap() = 0x37;
     let cases = [
+        (
+            17,
+            "nested/fixture.J64",
+            jaguar,
+            "6c40ea77621e4d8910adcc8befd754a0",
+        ),
         (
             1,
             "nested/fixture.GEN",

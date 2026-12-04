@@ -128,6 +128,11 @@ int rabbitden_hash_elektor_tvc(const uint8_t* bytes, size_t length, uint8_t hash
     return hash_rom(bytes, length, hash, RC_CONSOLE_ELEKTOR_TV_GAMES_COMPUTER);
 }
 
+int rabbitden_hash_atari_jaguar(const uint8_t* bytes, size_t length, uint8_t hash[33])
+{
+    return hash_rom(bytes, length, hash, RC_CONSOLE_ATARI_JAGUAR);
+}
+
 int rabbitden_hash_supervision(const uint8_t* bytes, size_t length, uint8_t hash[33])
 {
     return hash_rom(bytes, length, hash, RC_CONSOLE_SUPERVISION);
