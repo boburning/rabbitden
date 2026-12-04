@@ -40,9 +40,14 @@ const fixtureCapabilities: Capabilities = {
   offlineProxy: false,
 };
 
+function handheldFixtureRoot(snapshot: LibrarySnapshot) {
+  const root = snapshot.roots.find(({ id }) => id === 'handheld');
+  if (!root) throw new Error('The library scenario requires its Handheld folder.');
+  return root;
+}
+
 export function fixtureScanReport(snapshot: LibrarySnapshot, complete = true): ScanReport {
-  const root = snapshot.roots[0];
-  if (!root) throw new Error('The library scenario requires a synthetic folder.');
+  const root = handheldFixtureRoot(snapshot);
   return {
     jobId: 'fixture-scan',
     rootId: root.id,
@@ -84,7 +89,7 @@ export function createLibraryScenario(scenario: LibraryScenario): ApplicationCli
   if (scenario === 'partial') snapshot.lastScan = fixtureScanReport(snapshot, false);
   const source = createFixtureClient(`scenario-${scenario}`, snapshot, true, [
     {
-      path: `${snapshot.roots[0]?.path}/Pocket Circuit.gb`,
+      path: `${handheldFixtureRoot(snapshot).path}/Pocket Circuit.gb`,
       code: 'file_unreadable',
       message: 'The file could not be read. Its previous observation has been retained.',
     },
@@ -127,7 +132,7 @@ export function createLibraryScenario(scenario: LibraryScenario): ApplicationCli
       return source.readLibraryPage(request);
     },
     readCapabilities: async () => ({ ...fixtureCapabilities }),
-    selectFolder: async () => snapshot.roots[0]?.path ?? null,
+    selectFolder: async () => handheldFixtureRoot(snapshot).path,
     refreshRoot: async (rootId) => {
       const root = snapshot.roots.find(({ id }) => id === rootId);
       if (!root) throw new Error('Unexpected fixture root');
@@ -163,7 +168,7 @@ export function createScanActivityScenario(resumed = false) {
       ...createFixtureClient('scenario-managed-scan', snapshot, true),
       environment: 'fixture',
       readCapabilities: async () => ({ ...fixtureCapabilities }),
-      selectFolder: async () => snapshot.roots[0]?.path ?? null,
+      selectFolder: async () => handheldFixtureRoot(snapshot).path,
     },
     snapshot,
     resumed ? 'running' : undefined,

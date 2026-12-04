@@ -6,8 +6,11 @@ use std::{
     process::{Child, Command, Stdio},
     sync::mpsc::{self, Receiver, RecvTimeoutError},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
+
+const REPORT_TIMEOUT: Duration = Duration::from_secs(15);
+const QUIET_WINDOW: Duration = Duration::from_secs(1);
 
 fn raden(workspace: &Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_raden"));
@@ -59,12 +62,28 @@ impl WatchProcess {
         clippy::expect_used,
         reason = "A missing report or invalid JSON fails the fixture"
     )]
-    fn read(&self) -> Value {
+    fn read_before(&self, deadline: Instant) -> Value {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        assert!(
+            !remaining.is_zero(),
+            "Timed out waiting for the required watch-root report"
+        );
         let line = self
             .lines
-            .recv_timeout(Duration::from_secs(15))
-            .expect("read next watch-root report");
+            .recv_timeout(remaining)
+            .expect("read next watch-root report before deadline");
         serde_json::from_str(&line).expect("read watch-root JSON")
+    }
+
+    fn wait_for_scan(&self, deadline: Instant, trigger: &str, expected_files: u64) -> Value {
+        loop {
+            let report = self.read_before(deadline);
+            let count = scanned_files(&report, trigger);
+            assert!((1..=expected_files).contains(&count), "{report}");
+            if count == expected_files {
+                return report;
+            }
+        }
     }
 }
 
@@ -73,6 +92,15 @@ impl Drop for WatchProcess {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
+}
+
+#[expect(clippy::expect_used, reason = "Invalid report counts fail the fixture")]
+fn scanned_files(report: &Value, trigger: &str) -> u64 {
+    assert_eq!(report["trigger"], trigger, "{report}");
+    assert_eq!(report["scan"]["complete"], true, "{report}");
+    report["scan"]["filesScanned"]
+        .as_u64()
+        .expect("watch-root scan count")
 }
 
 #[test]
@@ -88,36 +116,47 @@ fn notifications_refresh_nested_files_without_reacting_to_the_workspaces_own_wri
     fs::write(&first, b"unchanged").unwrap();
     let scan = read_json(raden(&workspace).arg("scan").arg(&folder));
     let watch = WatchProcess::start(&workspace, &scan["rootId"], &["--reconcile-seconds", "300"]);
-    assert_eq!(watch.read()["trigger"], "startup");
+    assert_eq!(
+        watch.read_before(Instant::now() + REPORT_TIMEOUT)["trigger"],
+        "startup"
+    );
     assert!(matches!(
-        watch.lines.recv_timeout(Duration::from_secs(1)),
+        watch.lines.recv_timeout(QUIET_WINDOW),
         Err(RecvTimeoutError::Timeout)
     ));
+    let deadline = Instant::now() + REPORT_TIMEOUT;
     for number in 0..8 {
         fs::write(nested.join(format!("new-{number}.bin")), b"new contents").unwrap();
     }
     fs::write(workspace.join("real-file.bin"), b"another user file").unwrap();
     // The interval is intentionally longer than the test timeout.
     // Only a real filesystem hint can trigger this refresh.
-    let notified = watch.read();
-    assert_eq!(notified["trigger"], "notification");
-    assert_eq!(notified["scan"]["filesScanned"], 10);
-    match watch.lines.recv_timeout(Duration::from_secs(1)) {
-        Err(RecvTimeoutError::Timeout) => (),
-        Ok(line) => {
-            // Some backends deliver a final directory modification after the first scan starts.
-            let trailing: Value = serde_json::from_str(&line).unwrap();
-            assert_eq!(trailing["trigger"], "notification");
-            assert_eq!(trailing["scan"]["filesUnchanged"], 10);
-            assert!(matches!(
-                watch.lines.recv_timeout(Duration::from_secs(1)),
-                Err(RecvTimeoutError::Timeout)
-            ));
+    watch.wait_for_scan(deadline, "notification", 10);
+    // Allow trailing notifications only for unchanged scans within the original budget.
+    // A watcher that keeps reacting to its own writes never reaches the quiet window.
+    loop {
+        assert!(
+            deadline.saturating_duration_since(Instant::now()) >= QUIET_WINDOW,
+            "watch-root did not settle after the user writes"
+        );
+        match watch.lines.recv_timeout(QUIET_WINDOW) {
+            Err(RecvTimeoutError::Timeout) => break,
+            Ok(line) => {
+                let trailing: Value = serde_json::from_str(&line).unwrap();
+                assert_eq!(scanned_files(&trailing, "notification"), 10, "{trailing}");
+                assert_eq!(trailing["scan"]["filesUnchanged"], 10, "{trailing}");
+            }
+            Err(other) => panic!("watch-root stopped after the notification: {other}"),
         }
-        Err(other) => panic!("watch-root stopped after the notification: {other}"),
     }
     let inventory = read_json(raden(&workspace).arg("library"));
-    assert_eq!(inventory["entries"].as_array().unwrap().len(), 10);
+    let entries = inventory["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 10);
+    assert!(
+        entries
+            .iter()
+            .any(|entry| entry["fileName"] == "real-file.bin")
+    );
     assert_eq!(fs::read(first).unwrap(), b"unchanged");
 }
 
@@ -134,11 +173,13 @@ fn periodic_refresh_recovers_missed_events_and_refuses_a_different_directory_at_
         &scan["rootId"],
         &["--periodic-only", "--reconcile-seconds", "1"],
     );
-    assert_eq!(watch.read()["trigger"], "startup");
+    assert_eq!(
+        watch.read_before(Instant::now() + REPORT_TIMEOUT)["trigger"],
+        "startup"
+    );
     fs::write(folder.join("added.bin"), b"added without a notification").unwrap();
-    let periodic = watch.read();
-    assert_eq!(periodic["trigger"], "periodic");
-    assert_eq!(periodic["scan"]["filesScanned"], 2);
+    let periodic = watch.wait_for_scan(Instant::now() + REPORT_TIMEOUT, "periodic", 2);
+    let mut last_scan = periodic["scan"].clone();
     let observed = read_json(raden(&workspace).arg("library"));
     #[cfg(unix)]
     fs::remove_dir_all(&folder).unwrap();
@@ -146,9 +187,39 @@ fn periodic_refresh_recovers_missed_events_and_refuses_a_different_directory_at_
     fs::rename(&folder, scratch.path().join("original-folder")).unwrap();
     fs::create_dir(&folder).unwrap();
     fs::write(folder.join("wrong.bin"), b"another directory").unwrap();
-    let refusal = watch.read();
-    assert_eq!(refusal["error"]["code"], "root_binding_changed");
-    assert_eq!(read_json(raden(&workspace).arg("library")), observed);
+    let deadline = Instant::now() + REPORT_TIMEOUT;
+    loop {
+        let report = watch.read_before(deadline);
+        if report.get("error").is_some() {
+            assert_eq!(report["error"]["code"], "root_binding_changed", "{report}");
+            break;
+        }
+        // A refresh may have completed on the original directory before its replacement.
+        assert_eq!(scanned_files(&report, "periodic"), 2, "{report}");
+        assert_eq!(report["scan"]["filesUnchanged"], 2, "{report}");
+        last_scan = report["scan"].clone();
+    }
+    let after_refusal = read_json(raden(&workspace).arg("library"));
+    assert_eq!(after_refusal["lastScan"], last_scan);
+    if observed["lastScan"] == last_scan {
+        assert_eq!(after_refusal, observed);
+    } else {
+        // Reports identify the last valid scan. Ignore only the timestamps it advances.
+        let without_scan_metadata = |mut inventory: Value| {
+            inventory.as_object_mut().unwrap().remove("lastScan");
+            for root in inventory["roots"].as_array_mut().unwrap() {
+                root.as_object_mut().unwrap().remove("lastScannedAt");
+            }
+            for entry in inventory["entries"].as_array_mut().unwrap() {
+                entry.as_object_mut().unwrap().remove("scannedAt");
+            }
+            inventory
+        };
+        assert_eq!(
+            without_scan_metadata(after_refusal),
+            without_scan_metadata(observed)
+        );
+    }
     assert_eq!(
         fs::read(folder.join("wrong.bin")).unwrap(),
         b"another directory"

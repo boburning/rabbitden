@@ -574,7 +574,9 @@ with sqlite3.connect(database) as connection:
   await activeSession.$('button=Review restore').click();
   const comparison = activeSession.$('table.recovery-comparison');
   await comparison.waitForDisplayed();
-  const comparedCells = await comparison.$$('tbody tr:nth-child(2) > *');
+  const comparedCells = await comparison.$$(
+    './/tbody/tr[th[normalize-space(.) = "Only in destination"]]/*',
+  );
   assert.deepEqual(await comparedCells.map((cell) => cell.getText()), [
     'Only in destination',
     '1',

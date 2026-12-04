@@ -77,8 +77,8 @@ export const RedirectedFolderKeepsItsInventory: Story = {
     client: { ...createLibraryScenario('offline'), refreshRoot: rejectRedirectedRoot },
   },
   play: async ({ canvas, userEvent }) => {
-    const [rescan] = await canvas.findAllByRole('button', { name: 'Rescan' });
-    if (!rescan) throw new Error('The registered fixture folder is missing');
+    const folder = await canvas.findByRole('group', { name: '/example/Games/Handheld' });
+    const rescan = within(folder).getByRole('button', { name: 'Rescan' });
     await expect(await canvas.findByText('Inventory updated')).toBeVisible();
     await waitFor(() => expect(rescan).toBeEnabled());
     rescan.focus();

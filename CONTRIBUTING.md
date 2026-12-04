@@ -39,6 +39,8 @@ Run relevant [native, Storybook browser, and dependency checks](docs/DEVELOPMENT
 
 Tests should exercise meaningful behavior and failure boundaries. File mutation, patch verification, migrations, recovery, identity, and IPC deserve explicit evidence. Prefer representative synthetic fixtures and invariants; routine changes to upstream records must not require hardcoded production-count updates or per-game compiled tests. Do not add tests that merely repeat implementation or expand the full matrix without a concrete risk or required gate.
 
+When reviewing a test, identify the contract and one unrelated change the test should tolerate. Scope a control, row, or count to its named target. Use real key input for keyboard reachability. For asynchronous work, use one deadline to observe the required state and fail immediately on terminal errors. Keep exact values, ordering, and quiet periods wherever the contract requires them.
+
 Frontend work follows [Modern Web Guidance and Impeccable](docs/FRONTEND-GUIDANCE.md), the accepted component owners, and the actual native-engine qualification rules. Consult version-matched primary documentation when behavior or dependencies change.
 
 Use [Writing for RAbbitDen](docs/WRITING-GUIDANCE.md) for interface text, CLI help, and maintained documentation. Apply the pinned STE80 Humanizer reference with the surrounding workflow in view. Preserve product terms, factual limits, commands, machine-readable contracts, and historical evidence. Update existing text assertions when needed; a wording change alone does not need a new test harness.
