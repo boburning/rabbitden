@@ -113,7 +113,13 @@ pub async fn run_retroarch_session(
         page_game_id,
         executable,
         core,
+        input_snapshot_id,
     } = selection;
+    if input_snapshot_id.is_some() && !matches!(session, RetroArchSession::RecordLocalSave) {
+        return Err(Error::InvalidSaveSnapshot(
+            "Select a snapshot only when keeping a local RetroArch save",
+        ));
+    }
     check_core_name(core)?;
     let executable = canonical_file(executable)?;
     let core = canonical_file(core)?;
@@ -169,6 +175,8 @@ pub async fn run_retroarch_session(
     #[cfg(target_os = "linux")]
     let (mut child, stderr) = start_linux_session(&directory, &executable, &core, session)
         .map_err(|error| file_error(Path::new(&executable), error))?;
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    let mut save_context = None;
     #[cfg(windows)]
     let (mut child, stderr, staged_installation) = {
         let (dll_search, staged) =
@@ -181,9 +189,35 @@ pub async fn run_retroarch_session(
         if !matches!(session, RetroArchSession::HeadlessProbe) {
             staged.require_temporary_play_profile()?;
         }
-        let (child, stderr) = windows::start_session(&directory, &dll_search, session)
-            .await
-            .map_err(|error| file_error(Path::new(&executable), error))?;
+        #[cfg(target_arch = "x86_64")]
+        if matches!(session, RetroArchSession::RecordLocalSave) {
+            let context = windows::save_context(&copy, &staged, input_snapshot_id);
+            if let Some(id) = input_snapshot_id {
+                library
+                    .stage_retroarch_snapshot(
+                        id,
+                        &copy.copy_id,
+                        &copy.source_sha256,
+                        &context,
+                        &directory.join(windows::CARTRIDGE_SAVE),
+                    )
+                    .await?;
+                tokio::select! {
+                    biased;
+                    () = &mut cancelled => return Ok(RetroArchSessionResult::Interrupted),
+                    () = ready(()) => {},
+                }
+            }
+            save_context = Some(context);
+        }
+        let (child, stderr) = windows::start_session(
+            &directory,
+            &dll_search,
+            session,
+            input_snapshot_id.is_some(),
+        )
+        .await
+        .map_err(|error| file_error(Path::new(&executable), error))?;
         (child, stderr, staged)
     };
     let mut log = Vec::new();
@@ -230,6 +264,7 @@ pub async fn run_retroarch_session(
         listing_capture_sha256: copy.listing.capture_sha256,
         executable,
         core,
+        input_snapshot_id: input_snapshot_id.map(str::to_owned),
         #[cfg(windows)]
         staged_installation: Some(staged_installation),
         #[cfg(not(windows))]
@@ -241,9 +276,10 @@ pub async fn run_retroarch_session(
         cleanup_warning: None,
     };
     #[cfg(all(windows, target_arch = "x86_64"))]
-    if matches!(session, RetroArchSession::RecordLocalSave) {
-        receipt.save_capture =
-            Some(windows::capture_save(library, channel, &directory, &receipt, &log).await);
+    if let Some(context) = save_context {
+        receipt.save_capture = Some(
+            windows::capture_save(library, channel, &directory, &receipt, &log, context).await,
+        );
     }
     if let Err(error) = workspace.close() {
         let error = file_error(&directory, error);
@@ -258,9 +294,10 @@ pub async fn run_retroarch_session(
     })
 }
 
-fn emulator_arguments(session: RetroArchSession, core: &str) -> Vec<&str> {
-    let sram = match session {
-        RetroArchSession::RecordLocalSave => "noload-save",
+fn emulator_arguments(session: RetroArchSession, core: &str, use_snapshot: bool) -> Vec<&str> {
+    let sram = match (session, use_snapshot) {
+        (RetroArchSession::RecordLocalSave, true) => "load-save",
+        (RetroArchSession::RecordLocalSave, false) => "noload-save",
         _ => "noload-nosave",
     };
     let mut arguments = vec![
@@ -292,7 +329,7 @@ fn start_linux_session(
     let mut command = Command::new(executable);
     command
         .current_dir(directory)
-        .args(emulator_arguments(session, core))
+        .args(emulator_arguments(session, core, false))
         .env_clear()
         .env("LC_ALL", "C")
         .stdin(Stdio::null())

@@ -43,6 +43,25 @@ pub struct RetroArchSaveContext {
     pub format: String,
     pub account_observed: Option<String>,
     pub mode_observed: Option<PlayMode>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub input_snapshot_id: Option<String>,
+}
+
+#[cfg(any(test, all(windows, target_arch = "x86_64")))]
+impl RetroArchSaveContext {
+    fn matches_cartridge_save(&self, expected: &Self) -> bool {
+        // A refreshed listing can independently confirm the same game and hash.
+        self.system_id == expected.system_id
+            && self.page_game_id == expected.page_game_id
+            && self.ra_hash == expected.ra_hash
+            && self.content_sha256 == expected.content_sha256
+            && self.retroarch_version == expected.retroarch_version
+            && self.executable_sha256 == expected.executable_sha256
+            && self.core_sha256 == expected.core_sha256
+            && self.format == expected.format
+            && self.account_observed.is_none()
+            && self.mode_observed.is_none()
+    }
 }
 
 struct SaveBytes {
@@ -125,6 +144,44 @@ impl LibraryLocation {
 }
 
 impl Library {
+    #[cfg(any(test, all(windows, target_arch = "x86_64")))]
+    pub(crate) async fn stage_retroarch_snapshot(
+        &self,
+        id: &str,
+        copy_id: &str,
+        copy_sha256: &str,
+        expected: &RetroArchSaveContext,
+        destination: &Path,
+    ) -> Result<()> {
+        let saved = sqlx::query!(
+            r#"SELECT size_bytes, sha256, content, context as "context: Json<RetroArchSaveContext>"
+               FROM save_snapshots
+               WHERE id = ? AND copy_id = ? AND copy_sha256 = ? AND size_bytes > 0"#,
+            id,
+            copy_id,
+            copy_sha256,
+        )
+        .fetch_optional(&self.pool)
+        .await?
+        .filter(|saved| {
+            saved
+                .context
+                .as_ref()
+                .is_some_and(|context| context.matches_cartridge_save(expected))
+        })
+        .ok_or_else(|| {
+            invalid("Choose a cartridge save captured for this copy and RetroArch setup")
+        })?;
+        let destination = destination.to_owned();
+        tokio::task::spawn_blocking(move || {
+            let output = available_destination(&destination)?;
+            let (staged, _) =
+                stage_snapshot_bytes(&saved.content, saved.size_bytes, &saved.sha256, &output)?;
+            staged.publish(&output)
+        })
+        .await?
+    }
+
     #[cfg(all(windows, target_arch = "x86_64"))]
     pub(crate) async fn snapshot_retroarch_save(
         &self,
@@ -265,46 +322,54 @@ impl Library {
                 .to_str()
                 .ok_or_else(|| Error::UnsupportedPath(output.clone()))?
                 .to_owned();
-            let directory = output
-                .parent()
-                .ok_or_else(|| invalid("Choose an existing output folder"))?;
-            let size_bytes = u64::try_from(saved.size_bytes)
-                .ok()
-                .filter(|size| *size <= MAX_SAVE_BYTES)
-                .ok_or_else(|| invalid("The snapshot has an invalid file size"))?;
-            let staged = StagedOutput::new(directory)?;
-            let fingerprint =
-                fingerprint_copy(saved.content.as_slice(), staged.file(), size_bytes, || {
-                    Ok(())
-                })
-                .map_err(|error| fingerprint_error(staged.path(), error))?;
-            if fingerprint.sha256 != saved.sha256 {
-                return Err(invalid(
-                    "The saved bytes do not match the snapshot fingerprint",
-                ));
-            }
-            let staged_read =
-                open_no_follow(staged.path()).map_err(|error| file_error(staged.path(), error))?;
-            let verified = fingerprint_reader(staged_read, Some(size_bytes), || Ok(()))
-                .map_err(|error| fingerprint_error(staged.path(), error))?;
-            if verified.sha256 != fingerprint.sha256 {
-                return Err(invalid(
-                    "The staged file does not match the snapshot fingerprint",
-                ));
-            }
+            let (staged, verified) =
+                stage_snapshot_bytes(&saved.content, saved.size_bytes, &saved.sha256, &output)?;
             let directory_sync_error = staged
                 .publish_with_directory_sync(&output)?
                 .map(|error| error.to_string());
             Ok(SaveRestore {
                 snapshot_id,
                 output: output_name,
-                size_bytes,
+                size_bytes: verified.size_bytes,
                 sha256: verified.sha256,
                 directory_sync_error,
             })
         })
         .await?
     }
+}
+
+fn stage_snapshot_bytes(
+    content: &[u8],
+    size_bytes: i64,
+    sha256: &str,
+    output: &Path,
+) -> Result<(StagedOutput, LocalFingerprint)> {
+    let directory = output
+        .parent()
+        .ok_or_else(|| invalid("Choose an existing output folder"))?;
+    let size_bytes = u64::try_from(size_bytes)
+        .ok()
+        .filter(|size| *size <= MAX_SAVE_BYTES)
+        .ok_or_else(|| invalid("The snapshot has an invalid file size"))?;
+    let staged = StagedOutput::new(directory)?;
+    let fingerprint = fingerprint_copy(content, staged.file(), size_bytes, || Ok(()))
+        .map_err(|error| fingerprint_error(staged.path(), error))?;
+    if fingerprint.sha256 != sha256 {
+        return Err(invalid(
+            "The saved bytes do not match the snapshot fingerprint",
+        ));
+    }
+    let staged_read =
+        open_no_follow(staged.path()).map_err(|error| file_error(staged.path(), error))?;
+    let verified = fingerprint_reader(staged_read, Some(size_bytes), || Ok(()))
+        .map_err(|error| fingerprint_error(staged.path(), error))?;
+    if verified.sha256 != fingerprint.sha256 {
+        return Err(invalid(
+            "The staged file does not match the snapshot fingerprint",
+        ));
+    }
+    Ok((staged, verified))
 }
 
 fn snapshot_file_name(path: &Path) -> Result<&str> {
@@ -429,6 +494,71 @@ mod tests {
     #![allow(clippy::unwrap_used, reason = "fixture errors must fail the test")]
 
     use super::*;
+
+    #[tokio::test]
+    async fn retroarch_input_requires_verified_bytes_and_matching_copy_revision() {
+        let temp = tempfile::tempdir().unwrap();
+        let games = temp.path().join("games");
+        tokio::fs::create_dir(&games).await.unwrap();
+        tokio::fs::write(games.join("sample.nes"), b"synthetic cartridge")
+            .await
+            .unwrap();
+        let library = LibraryLocation::Explicit(temp.path().join("library.sqlite3"))
+            .open()
+            .await
+            .unwrap();
+        library.scan(&games).await.unwrap();
+        let inventory = library.snapshot().await.unwrap();
+        let copy = &inventory.entries[0];
+        let save = SaveBytes {
+            fingerprint: fingerprint_reader(b"original SRAM".as_slice(), None, || Ok(())).unwrap(),
+            content: b"original SRAM".to_vec(),
+        };
+        let mut expected = RetroArchSaveContext {
+            system_id: 7,
+            page_game_id: 5,
+            ra_hash: "ra hash".into(),
+            listing_capture_sha256: "initial listing".into(),
+            content_sha256: "content hash".into(),
+            retroarch_version: "1.22.2".into(),
+            executable_sha256: "emulator hash".into(),
+            core_sha256: "core hash".into(),
+            format: "srm".into(),
+            account_observed: None,
+            mode_observed: None,
+            input_snapshot_id: None,
+        };
+        let snapshot = library
+            .publish_save_snapshot(&copy.id, None, "cartridge.srm", &save, Some(expected))
+            .await
+            .unwrap();
+        expected = snapshot.context.unwrap().0;
+        expected.listing_capture_sha256 = "new listing".into();
+        expected.input_snapshot_id = Some(snapshot.id.clone());
+        let output = temp.path().join("cartridge.srm");
+        let stage = |revision| {
+            library.stage_retroarch_snapshot(&snapshot.id, &copy.id, revision, &expected, &output)
+        };
+        assert!(matches!(
+            stage("different revision").await,
+            Err(Error::InvalidSaveSnapshot(_))
+        ));
+        assert!(!output.exists());
+        stage(&copy.sha256).await.unwrap();
+        assert_eq!(tokio::fs::read(&output).await.unwrap(), save.content);
+        tokio::fs::remove_file(&output).await.unwrap();
+        sqlx::query("UPDATE save_snapshots SET content = ? WHERE id = ?")
+            .bind(b"changed SRAM!".as_slice())
+            .bind(&snapshot.id)
+            .execute(&library.pool)
+            .await
+            .unwrap();
+        assert!(matches!(
+            stage(&copy.sha256).await,
+            Err(Error::InvalidSaveSnapshot(_))
+        ));
+        assert!(!output.exists());
+    }
 
     #[tokio::test]
     async fn restore_refuses_saved_bytes_that_do_not_match_their_fingerprint() {
