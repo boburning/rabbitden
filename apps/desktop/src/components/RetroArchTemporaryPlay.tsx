@@ -1,7 +1,7 @@
 import {
+  skipToken,
   useIsMutating,
   useMutation,
-  useMutationState,
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
@@ -13,6 +13,7 @@ import { errorMessage } from '../lib/errors';
 import { savedRetroArchQueryOptions, type RetroArchSetupClient } from '../lib/library-queries';
 
 type PlayResult = Awaited<ReturnType<RetroArchSetupClient['play']>>;
+type PlayOutcome = { result: PlayResult | undefined; error: Error | null };
 
 export function RetroArchTemporaryPlay({
   clientId,
@@ -32,7 +33,11 @@ export function RetroArchTemporaryPlay({
   const saved = useQuery(savedOptions);
   const playKey = ['retroarch-temporary-play', clientId] as const;
   const mutationKey = [...playKey, copyId, sourceSha256] as const;
+  const outcomeKey = [...mutationKey, 'outcome'] as const;
+  const ownPending = useIsMutating({ mutationKey, exact: true }) > 0;
   const pending = useIsMutating({ mutationKey: playKey }) > 0;
+  // The details keep the latest outcome alive after the launch observer unmounts.
+  const outcome = useQuery<PlayOutcome>({ queryKey: outcomeKey, queryFn: skipToken });
   const launch = useMutation({
     mutationKey,
     mutationFn: (page: number) => service.play(copyId, sourceSha256, page),
@@ -42,27 +47,21 @@ export function RetroArchTemporaryPlay({
       await queryClient.cancelQueries({ queryKey: savedOptions.queryKey, exact: true });
       queryClient.setQueryData(savedOptions.queryKey, null);
     },
+    onSettled: (result, error) => {
+      queryClient.setQueryData<PlayOutcome>(outcomeKey, { result, error });
+    },
   });
-  const play = useMutationState({
-    filters: { mutationKey, exact: true },
-    select: ({ state }) => ({
-      status: state.status,
-      // This exact key is written only by the typed launch mutation above.
-      data: state.data as PlayResult | undefined,
-      error: state.error,
-    }),
-  }).at(-1);
+  const play = ownPending ? undefined : outcome.data;
   const setupRequired = saved.data === null;
-  const feedback =
-    play?.status === 'pending'
-      ? 'Waiting for RetroArch. Close its window to end temporary play.'
-      : pending
-        ? 'Another RetroArch session is in progress.'
-        : play?.error
-          ? errorMessage(play.error)
-          : play?.data
-            ? playFeedback(play.data)
-            : null;
+  const feedback = ownPending
+    ? 'Waiting for RetroArch. Close its window to end temporary play.'
+    : pending
+      ? 'Another RetroArch session is in progress.'
+      : play?.error
+        ? errorMessage(play.error)
+        : play?.result
+          ? playFeedback(play.result)
+          : null;
 
   return (
     <section className="ra-temporary-play">
@@ -87,26 +86,26 @@ export function RetroArchTemporaryPlay({
         {saved.isError && !saved.data && <p>{errorMessage(saved.error)}</p>}
         {pageGameId === undefined && <p>Check this file for a single matching public listing.</p>}
       </div>
-      {(setupRequired || (saved.isError && !saved.data) || play?.status === 'error') && (
+      {(setupRequired || (saved.isError && !saved.data) || play?.error) && (
         <Link to="/emulators" className="text-button">
           {setupRequired ? 'Set up RetroArch' : 'Review RetroArch setup'}
         </Link>
       )}
-      {play?.data?.state === 'process_exited' && (
+      {play?.result?.state === 'process_exited' && (
         <details className="ra-session-receipt">
           <summary>Session details</summary>
           <dl className="detail-facts">
             <div>
               <dt>Public listing page</dt>
-              <dd>{play.data.receipt.pageGameId}</dd>
+              <dd>{play.result.receipt.pageGameId}</dd>
             </div>
             <div>
               <dt>RetroAchievements hash</dt>
-              <dd className="fingerprint">{play.data.receipt.raHash}</dd>
+              <dd className="fingerprint">{play.result.receipt.raHash}</dd>
             </div>
             <div>
               <dt>Prepared cartridge fingerprint</dt>
-              <dd className="fingerprint">{play.data.receipt.contentSha256}</dd>
+              <dd className="fingerprint">{play.result.receipt.contentSha256}</dd>
             </div>
           </dl>
         </details>
