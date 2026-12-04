@@ -162,6 +162,58 @@ fn sg1000_hashes_the_complete_linear_cartridge() {
 }
 
 #[test]
+fn neo_geo_pocket_hashes_both_display_modes_without_changing_the_header() {
+    let mut image = [0; 128];
+    image[0x1c..0x20].copy_from_slice(&0x20_0040_u32.to_le_bytes());
+    image[127] = 0x37;
+    for (licence, mode, extension, expected) in [
+        (
+            b"COPYRIGHT BY SNK CORPORATION",
+            0x00,
+            "ngp",
+            "f317eee606590a7906ab517f05ecdcce",
+        ),
+        (
+            b" LICENSED BY SNK CORPORATION",
+            0x10,
+            "ngc",
+            "4ffbb83e982490c518c16b849abd906a",
+        ),
+    ] {
+        image[..28].copy_from_slice(licence);
+        image[0x23] = mode;
+        assert_eq!(neo_geo_pocket_cartridge_extension(&image), Some(extension));
+        assert_eq!(hash_neo_geo_pocket(&image).as_deref(), Ok(expected));
+    }
+    image[0x1f] = 0x01;
+    assert_eq!(
+        hash_neo_geo_pocket(&image).as_deref(),
+        Ok("0ebeda359f3905e964be533446c40457")
+    );
+    assert_eq!(
+        hash_neo_geo_pocket(&image[..64]),
+        Err(CartridgeHashError::MalformedImage)
+    );
+    assert_eq!(
+        hash_neo_geo_pocket(&image[..32]),
+        Err(CartridgeHashError::MalformedImage)
+    );
+    image[0x1c..0x20].copy_from_slice(&0x80_0000_u32.to_le_bytes());
+    assert_eq!(
+        hash_neo_geo_pocket(&image),
+        Err(CartridgeHashError::MalformedImage)
+    );
+    let mut banked_image = image.to_vec();
+    banked_image.resize(2 * 1024 * 1024 + 1, 0);
+    assert!(hash_neo_geo_pocket(&banked_image).is_ok());
+    image[0x23] = 0xff;
+    assert_eq!(
+        hash_neo_geo_pocket(&image),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
+}
+
+#[test]
 fn master_system_requires_a_console_header_and_hashes_copier_bytes() {
     for (size, offset, expected) in [
         (0x2000, 0x1ff0, "7388be95e44f72dc3732f7c532af6fa4"),
