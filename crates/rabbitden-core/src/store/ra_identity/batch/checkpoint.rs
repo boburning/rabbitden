@@ -9,7 +9,8 @@ use crate::{
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use std::{
-    io::Write as _,
+    fs,
+    io::{self, Write as _},
     path::{Path, PathBuf},
 };
 use tokio::io::AsyncWriteExt;
@@ -37,14 +38,6 @@ impl BatchCheckpoint {
         requests: &[RaPreparationBatchRequest],
     ) -> Result<Self> {
         let path = available_destination(requested)?;
-        if requests
-            .iter()
-            .any(|item| same_destination(&item.output, &path))
-        {
-            return Err(invalid(
-                "Choose a checkpoint path separate from the batch outputs",
-            ));
-        }
         let header = encode_line(&Header {
             format_version: FORMAT_VERSION,
             request_sha256: request_sha256.to_owned(),
@@ -54,6 +47,7 @@ impl BatchCheckpoint {
             .parent()
             .ok_or_else(|| invalid("Choose an existing checkpoint folder"))?;
         let staged = StagedOutput::new(parent)?;
+        verify_checkpoint_destination(&path, parent, staged.path(), requests)?;
         // Keep the original file open across publication. Do not reopen a path
         // that another process could replace before the first append.
         let mut file = staged
@@ -131,23 +125,48 @@ pub(super) fn read_checkpoint(
         .collect()
 }
 
-fn same_destination(requested: &Path, checkpoint: &Path) -> bool {
-    let Ok(output) = resolve_destination_path(requested) else {
-        return false;
-    };
-    if output == checkpoint {
-        return true;
+fn verify_checkpoint_destination(
+    checkpoint: &Path,
+    directory: &Path,
+    staged: &Path,
+    requests: &[RaPreparationBatchRequest],
+) -> Result<()> {
+    let staging_directory = staged
+        .parent()
+        .ok_or_else(|| invalid("The checkpoint staging folder is missing"))?;
+    let name = checkpoint
+        .file_name()
+        .ok_or_else(|| invalid("Choose a checkpoint filename"))?;
+    let probe = tempfile::tempdir_in(staging_directory)
+        .map_err(|error| file_error(staging_directory, error))?;
+    // Ask the filesystem which names alias the checkpoint. The marker stays
+    // private and no cartridge destination is touched during this check.
+    let marker = probe.path().join(name);
+    fs::File::create_new(&marker).map_err(|error| file_error(&marker, error))?;
+    for request in requests {
+        let Ok(output) = resolve_destination_path(&request.output) else {
+            continue;
+        };
+        let Some((output_directory, output_name)) = output.parent().zip(output.file_name()) else {
+            continue;
+        };
+        if output_directory != directory
+            && !same_file::is_same_file(output_directory, directory)
+                .map_err(|error| file_error(output_directory, error))?
+        {
+            continue;
+        }
+        match fs::symlink_metadata(probe.path().join(output_name)) {
+            Ok(_) => {
+                return Err(invalid(
+                    "Choose a checkpoint path separate from the batch outputs",
+                ));
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(file_error(&request.output, error)),
+        }
     }
-    // A volume can alias the same directory entry under different filename case.
-    let Some((output_name, checkpoint_name)) = output.file_name().zip(checkpoint.file_name())
-    else {
-        return false;
-    };
-    output_name.to_string_lossy().to_uppercase() == checkpoint_name.to_string_lossy().to_uppercase()
-        && output
-            .parent()
-            .zip(checkpoint.parent())
-            .is_some_and(|(a, b)| same_file::is_same_file(a, b).unwrap_or(false))
+    Ok(())
 }
 
 fn decode_object<T: DeserializeOwned>(line: &[u8], description: &str) -> Result<T> {

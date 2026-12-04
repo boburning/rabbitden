@@ -48,20 +48,12 @@ fn resumes_a_partial_checkpoint_without_replacing_an_unrecorded_output() {
     let request = serde_json::to_string(&request).unwrap();
     let request_path = root.join("request.json");
     fs::write(&request_path, &request).unwrap();
-    for candidate in [paths[0], "output/KEPT.NES"] {
-        let conflicting = run(
-            root,
-            &[
-                "prepare-ra-batch",
-                "request.json",
-                "--checkpoint",
-                candidate,
-            ],
-            1,
-        );
-        assert_eq!(conflicting["error"]["code"], "invalid_stored_data");
-        assert!(!root.join(candidate).exists());
-    }
+    let conflicting = run(
+        root,
+        &["prepare-ra-batch", "request.json", "--checkpoint", paths[0]],
+        1,
+    );
+    assert_eq!(conflicting["error"]["code"], "invalid_stored_data");
     assert!(paths.iter().all(|path| !root.join(path).exists()));
 
     let full = run(
@@ -157,6 +149,36 @@ fn resumes_a_partial_checkpoint_without_replacing_an_unrecorded_output() {
         "backup_destination_in_use"
     );
     assert_eq!(fs::read_to_string(root.join("next.jsonl")).unwrap(), next);
+    for (output_name, checkpoint_name) in [("variant.nes", "VARIANT.NES"), ("café.nes", "café.nes")]
+    {
+        fs::write(root.join("other").join(checkpoint_name), b"probe").unwrap();
+        let aliases = root.join("other").join(output_name).exists();
+        let variant_output = format!("output/{output_name}");
+        let variant_checkpoint = format!("output/{checkpoint_name}");
+        let variant_request = json!([{
+            "copyId": copy["id"], "systemId": 7, "pageGameId": 100, "output": variant_output,
+        }]);
+        fs::write(root.join("variant.json"), variant_request.to_string()).unwrap();
+        let result = run(
+            root,
+            &[
+                "prepare-ra-batch",
+                "variant.json",
+                "--checkpoint",
+                &variant_checkpoint,
+            ],
+            i32::from(aliases),
+        );
+        if aliases {
+            assert_eq!(result["error"]["code"], "invalid_stored_data");
+            assert!(!root.join(variant_output).exists());
+            assert!(!root.join(variant_checkpoint).exists());
+        } else {
+            assert_eq!(result["items"][0]["preparation"]["state"], "prepared");
+            assert_eq!(fs::read(root.join(variant_output)).unwrap(), cartridge);
+            assert!(root.join(variant_checkpoint).is_file());
+        }
+    }
     assert_eq!(fs::read(root.join("games/game.nes")).unwrap(), cartridge);
     assert_eq!(run(root, &["library"], 0), saved_inventory);
 }
