@@ -78,6 +78,7 @@ impl Library {
                 (copy_id, session_id, source_sha256, page_game_id, ra_hash, started_at, launch_order)
              SELECT id, lower(hex(randomblob(16))), sha256, ?, ?, ?, ?
              FROM library_entries WHERE id = ? AND sha256 = ?
+               AND ? > (SELECT invalid_through_order FROM retroarch_play_order WHERE singleton = 1)
              ON CONFLICT(copy_id) DO UPDATE SET
                 session_id = excluded.session_id,
                 source_sha256 = excluded.source_sha256,
@@ -92,6 +93,7 @@ impl Library {
             launch_order,
             copy_id,
             source_sha256,
+            launch_order,
         )
         .execute(&self.pool)
         .await?;
@@ -193,12 +195,25 @@ mod tests {
             .await
             .unwrap();
         location.backup_workspace(&previous).await.unwrap();
+        let open_before_replacement = library.reserve_retroarch_play_order().await.unwrap();
 
         let target = WorkspaceRestoreTarget::Directory(&workspace);
         let review = preview_workspace_replacement(&incoming, &previous, target)
             .await
             .unwrap();
         replace_workspace(&incoming, &previous, target, &review.fingerprint)
+            .await
+            .unwrap();
+        // This session was still open when the earlier archive was installed.
+        library
+            .record_last_retroarch_play(
+                &copy.id,
+                &copy.sha256,
+                93,
+                &hash,
+                time,
+                open_before_replacement,
+            )
             .await
             .unwrap();
         let installed = library
@@ -209,11 +224,15 @@ mod tests {
         assert_eq!(installed.page_game_id, 91);
 
         let next_order = library.reserve_retroarch_play_order().await.unwrap();
-        assert!(next_order > second_order);
+        assert!(next_order > open_before_replacement);
         let review = preview_workspace_replacement_undo(&previous, &incoming, target)
             .await
             .unwrap();
         undo_workspace_replacement(&previous, &incoming, target, &review.fingerprint)
+            .await
+            .unwrap();
+        library
+            .record_last_retroarch_play(&copy.id, &copy.sha256, 94, &hash, time, next_order)
             .await
             .unwrap();
         let restored = library

@@ -1,9 +1,10 @@
 CREATE TABLE retroarch_play_order (
     singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
-    last_order INTEGER NOT NULL CHECK (last_order >= 0)
+    last_order INTEGER NOT NULL CHECK (last_order >= 0),
+    invalid_through_order INTEGER NOT NULL CHECK (invalid_through_order BETWEEN 0 AND last_order)
 ) STRICT;
 
-INSERT INTO retroarch_play_order (singleton, last_order) VALUES (1, 0);
+INSERT INTO retroarch_play_order (singleton, last_order, invalid_through_order) VALUES (1, 0, 0);
 
 CREATE TABLE last_retroarch_play (
     copy_id TEXT PRIMARY KEY NOT NULL REFERENCES library_entries(id),

@@ -568,8 +568,8 @@ async fn replace_state(connection: &mut SqliteConnection) -> Result<i64> {
     )
     .execute(&mut *connection)
     .await?;
-    // A play can still be running when the archive is installed. An older
-    // archive must not rewind the destination's launch order.
+    // Keep launch order monotonic and fence sessions still open across the
+    // replacement. Their reservations belong to the outgoing workspace state.
     sqlx::query(
         "UPDATE main.retroarch_play_order
          SET last_order = max(last_order, coalesce(
@@ -579,6 +579,9 @@ async fn replace_state(connection: &mut SqliteConnection) -> Result<i64> {
     )
     .execute(&mut *connection)
     .await?;
+    sqlx::query("UPDATE main.retroarch_play_order SET invalid_through_order = last_order WHERE singleton = 1")
+        .execute(&mut *connection)
+        .await?;
     Ok(sqlx::query_scalar(
         "UPDATE main.inventory_publication
          SET revision = max(revision, (SELECT revision FROM incoming.inventory_publication WHERE id = 1)) + 1
