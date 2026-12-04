@@ -336,6 +336,8 @@ Run `raden verify-prepared-batch request.json previous.json` from the original w
 
 Add `--checkpoint batch.jsonl` to save each item before RADen starts the next one. Choose a new file in an existing folder, separate from the batch outputs. RADen syncs complete records and stops if it cannot save one. After an interruption, run `raden prepare-ra-batch request.json --resume-checkpoint batch.jsonl --checkpoint resumed.jsonl` from the original working directory with the same request bytes. The old checkpoint stays intact. An incomplete final line is ignored. A file that appeared before its record could be saved still occupies its destination. RADen leaves that file in place and reports it during the resumed batch.
 
+Run `raden verify-prepared-batch request.json batch.jsonl --from-checkpoint` to review the saved outputs before resuming. It verifies the receipts in complete checkpoint records and reports the items that have no complete record. It preserves the checkpoint and output files.
+
 #### Check a prepared cartridge against its receipt
 
 Save a successful `raden prepare-ra-copy --json` result to a file, or save one batch item's `preparation` object. Use `raden verify-prepared-copy <receipt.json> <cartridge>` to compare the selected file with the saved byte count, SHA-256 and RetroAchievements hash. The cartridge can be at a new path, and the original copy or workspace can be offline. The command accepts receipts up to 64 KiB and verifies the raw output, including output prepared from ZIP, 7z or gzip inputs.

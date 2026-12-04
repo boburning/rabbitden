@@ -355,8 +355,11 @@ enum Command {
     VerifyPreparedBatch {
         /// The original JSON batch request.
         request: PathBuf,
-        /// A full saved JSON result from that batch.
+        /// A full saved JSON report or an interrupted checkpoint for that batch.
         report: PathBuf,
+        /// Read the saved file as a checkpoint.
+        #[arg(long)]
+        from_checkpoint: bool,
     },
     /// Compare a selected cartridge with the bytes and RA hash in a saved preparation receipt.
     VerifyPreparedCopy {
@@ -749,8 +752,18 @@ pub fn main_entry() -> ExitCode {
 async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
     let ra_read_limits = args.ra_read_limits.overrides();
     match &args.command {
-        Command::VerifyPreparedBatch { request, report } => {
-            return cartridge_batch::verify(request, report, ra_read_limits, args.json).await;
+        Command::VerifyPreparedBatch {
+            request,
+            report,
+            from_checkpoint,
+        } => {
+            use rabbitden_core::RaPreparationBatchResume as Resume;
+            let previous = if *from_checkpoint {
+                Resume::Checkpoint(report.clone())
+            } else {
+                Resume::Report(report.clone())
+            };
+            return cartridge_batch::verify(request, previous, ra_read_limits, args.json).await;
         }
         Command::VerifyPreparedCopy { receipt, output } => {
             use rabbitden_core::RaPreparedVerificationState as State;
