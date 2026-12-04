@@ -191,7 +191,7 @@ impl CartridgeSystem {
 
     pub(super) fn output_extensions(self) -> &'static [&'static str] {
         match self {
-            Self::Apple2 => &["dsk", "po"],
+            Self::Apple2 => &["dsk", "po", "2mg"],
             Self::Msx | Self::NeoGeoPocket => &self.extensions()[..2],
             Self::Arduboy | Self::Nintendo64 | Self::WonderSwan => self.extensions(),
             _ => &self.extensions()[..1],
