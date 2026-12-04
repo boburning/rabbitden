@@ -447,8 +447,31 @@ try {
   await raDetail.$('p=Indexed RetroAchievements game 910000002').waitForDisplayed();
   await raDetail.$('dt=Index source').waitForDisplayed();
   await raDetail.$('dd*=Offline capture').waitForDisplayed();
-  const savedProgress = raDetail.$('.ra-saved-progress');
-  await savedProgress.$('p=Choose a saved profile in RADen to view progress.').waitForDisplayed();
+  const profileSetup = raDetail
+    .$('section.ra-saved-progress')
+    .$('a=Choose a profile for Library progress');
+  await profileSetup.waitForDisplayed();
+  assert.equal(
+    await activeSession.execute(
+      (link) => link.getAttribute('href'),
+      await profileSetup.getElement(),
+    ),
+    '/#/retroachievements',
+  );
+  await profileSetup.click();
+  const profileForm = activeSession.$(
+    '//form[.//h2[normalize-space(.) = "Library progress profile"]]',
+  );
+  await profileForm.waitForDisplayed();
+  await profileForm.$('input[name="profile"]').waitForDisplayed();
+  await profileForm.$('button=Find profile').waitForDisplayed();
+
+  await activeSession.$('.desktop-sidebar nav.primary-navigation a[href="/#/library"]').click();
+  const fixtureDetails = activeSession.$('button[aria-label="View details for fixture.nes"]');
+  await fixtureDetails.waitForDisplayed();
+  await fixtureDetails.click();
+  const savedProgress = activeSession.$('.compatibility-detail section.ra-saved-progress');
+  await savedProgress.waitForDisplayed();
   const accountUlid = '00000000000000000000000ABC';
   execFileSync('/usr/bin/python3', [
     '-c',
