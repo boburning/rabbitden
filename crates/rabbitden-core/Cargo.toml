@@ -65,6 +65,7 @@ tokio = { workspace = true, features = ["net"] }
 windows-native-keyring-store = { version = "=1.1.0", default-features = false, optional = true }
 windows-namespace-request-sys.workspace = true
 windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+rabbitden-windows-process = { path = "../rabbitden-windows-process" }
 
 [dev-dependencies]
 sevenz-rust2 = { version = "=0.27.0", default-features = false, features = ["compress"] }

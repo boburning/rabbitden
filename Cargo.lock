@@ -3268,6 +3268,7 @@ dependencies = [
  "keyring-core",
  "libc",
  "rabbitden-rcheevos",
+ "rabbitden-windows-process",
  "reqwest",
  "same-file",
  "serde",
@@ -3321,6 +3322,13 @@ dependencies = [
  "rabbitden-core",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "rabbitden-windows-process"
+version = "0.1.0"
+dependencies = [
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

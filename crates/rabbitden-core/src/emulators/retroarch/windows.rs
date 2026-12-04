@@ -1,8 +1,33 @@
-use super::{CORE_NAME, file_error};
-use crate::{Error, Result, emulators::stage_emulator_binary};
+use super::{CORE_NAME, RetroArchSession, emulator_arguments, file_error};
+use crate::{
+    Error, Result,
+    emulators::{emulator_capture_pipe, stage_emulator_binary},
+};
+use rabbitden_windows_process::SessionProcess;
 use serde::Serialize;
-use std::{env, io, path::Path};
-use tokio::process::Command;
+use std::{
+    collections::BTreeMap,
+    env,
+    ffi::{OsStr, OsString},
+    io,
+    path::Path,
+    process::ExitStatus,
+};
+use tokio::io::AsyncRead;
+
+pub(super) struct SessionChild(SessionProcess);
+
+impl SessionChild {
+    pub(super) async fn wait(&mut self) -> io::Result<ExitStatus> {
+        let process = self.0.waiter();
+        tokio::task::spawn_blocking(move || process.wait()).await?
+    }
+
+    pub(super) async fn kill(&mut self) -> io::Result<()> {
+        self.0.terminate()?;
+        self.wait().await.map(|_| ())
+    }
+}
 
 const EXECUTABLE_NAME: &str = "retroarch.exe";
 
@@ -30,11 +55,11 @@ impl StagedInstallation {
     }
 }
 
-pub(super) async fn prepare_command(
+pub(super) async fn prepare_installation(
     directory: &Path,
     executable: &str,
     core: &str,
-) -> Result<(Command, StagedInstallation)> {
+) -> Result<(OsString, StagedInstallation)> {
     let original = Path::new(executable);
     let install_directory = original
         .parent()
@@ -60,7 +85,6 @@ pub(super) async fn prepare_command(
     // Keep the selected installation as a DLL lookup directory and run from scratch.
     let staged_executable = directory.join(EXECUTABLE_NAME);
     let staged_core = directory.join(CORE_NAME);
-    let mut command = Command::new(&staged_executable);
     let original = original.to_owned();
     let core = Path::new(core).to_owned();
     let staged = tokio::task::spawn_blocking(move || {
@@ -71,10 +95,37 @@ pub(super) async fn prepare_command(
     })
     .await??;
 
-    command.env_clear().env("PATH", dll_search);
-    for key in ["SystemRoot", "windir", "SystemDrive"] {
+    Ok((dll_search, staged))
+}
+
+pub(super) async fn start_session(
+    directory: &Path,
+    dll_search: &OsStr,
+    session: RetroArchSession,
+) -> io::Result<(SessionChild, impl AsyncRead + Unpin + use<>)> {
+    let (stderr, writer) = emulator_capture_pipe().await?;
+    let executable = directory.join(EXECUTABLE_NAME);
+    // The session passes only fixed ASCII filenames and arguments. Windows
+    // receives the actual executable and directory as separate wide paths.
+    let command_line = std::iter::once(EXECUTABLE_NAME)
+        .chain(emulator_arguments(session, CORE_NAME))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let child = SessionProcess::spawn(
+        &executable,
+        directory,
+        OsStr::new(&command_line),
+        &child_environment(directory, dll_search),
+        writer,
+    )?;
+    Ok((SessionChild(child), stderr))
+}
+
+fn child_environment(directory: &Path, dll_search: &OsStr) -> BTreeMap<&'static str, OsString> {
+    let mut variables = BTreeMap::from([("PATH", dll_search.to_owned())]);
+    for key in ["SYSTEMROOT", "WINDIR", "SYSTEMDRIVE"] {
         if let Some(value) = env::var_os(key) {
-            command.env(key, value);
+            variables.insert(key, value);
         }
     }
     for key in [
@@ -85,7 +136,8 @@ pub(super) async fn prepare_command(
         "TMP",
         "TEMP",
     ] {
-        command.env(key, directory);
+        variables.insert(key, directory.as_os_str().to_owned());
     }
-    Ok((command, staged))
+
+    variables
 }
