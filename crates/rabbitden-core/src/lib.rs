@@ -49,10 +49,11 @@ pub use store::{
     RaIdentity, RaIdentityState, RaListingMatch, RaObservation, RaOfficialAward,
     RaOfficialAwardKind, RaOwnerState, RaPatchReference, RaPreparation, RaPreparationBatch,
     RaPreparationBatchItem, RaPreparationBatchOutcome, RaPreparationBatchRequest, RaPreparedCopy,
-    RaPreparedPatch, RaRankTracking, RaSelectedGameProgress, RaSetKind, RaSubsetChoice,
-    RaSubsetChoiceSource, RaSubsetDefault, RaSubsetPreference, RaSupportedFile,
-    RaSupportedFileImport, RaSupportedFileSource, RaSupportedFiles, SaveComparison, SaveRestore,
-    SaveSnapshot, SaveSnapshotPage,
+    RaPreparedPatch, RaPreparedVerification, RaPreparedVerificationState, RaRankTracking,
+    RaSelectedGameProgress, RaSetKind, RaSubsetChoice, RaSubsetChoiceSource, RaSubsetDefault,
+    RaSubsetPreference, RaSupportedFile, RaSupportedFileImport, RaSupportedFileSource,
+    RaSupportedFiles, SaveComparison, SaveRestore, SaveSnapshot, SaveSnapshotPage,
+    verify_prepared_copy,
 };
 #[cfg(feature = "ra-web-api")]
 pub use store::{
