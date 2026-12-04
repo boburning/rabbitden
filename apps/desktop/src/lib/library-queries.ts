@@ -239,6 +239,9 @@ export type RetroArchPlayTarget = NonNullable<
 >;
 export type PpssppPlayClient = NonNullable<ApplicationClient['ppssppPlay']>;
 export type NesPatchPreparationClient = NonNullable<ApplicationClient['nesPatchPreparation']>;
+export type CatalogPatchPreparationClient = NonNullable<
+  ApplicationClient['catalogPatchPreparation']
+>;
 
 export const retroArchPlayKey = (clientId: string) => ['retroarch-play', clientId] as const;
 

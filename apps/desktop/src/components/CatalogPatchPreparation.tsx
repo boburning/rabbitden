@@ -11,14 +11,13 @@ import { Button } from '@/components/ui/button';
 import { IndeterminateProgress } from '@/components/ui/indeterminate-progress';
 import { Input } from '@/components/ui/input';
 
-import type { ApplicationClient } from '../lib/application-client';
 import { errorMessage } from '../lib/errors';
 import { folderName, formatDate } from '../lib/format';
+import type { CatalogPatchPreparationClient } from '../lib/library-queries';
 
-type CatalogPatchClient = NonNullable<ApplicationClient['catalogPatchPreparation']>;
-type ReviewResult = NonNullable<Awaited<ReturnType<CatalogPatchClient['review']>>>;
+type ReviewResult = NonNullable<Awaited<ReturnType<CatalogPatchPreparationClient['review']>>>;
 type ReadyReview = Extract<ReviewResult, { state: 'ready' }>;
-type SaveResult = NonNullable<Awaited<ReturnType<CatalogPatchClient['save']>>>;
+type SaveResult = NonNullable<Awaited<ReturnType<CatalogPatchPreparationClient['save']>>>;
 type SaveOutcome = { result: SaveResult | null | undefined; error: Error | null };
 
 function copyRefusal(reason: string) {
@@ -77,7 +76,7 @@ export function CatalogPatchPreparation({
   copyId: string;
   sourceSha256: string;
   systemId: number;
-  service: CatalogPatchClient;
+  service: CatalogPatchPreparationClient;
 }) {
   const id = useId();
   const cache = useQueryClient();
