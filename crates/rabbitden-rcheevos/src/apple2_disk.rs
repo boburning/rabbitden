@@ -5,14 +5,37 @@ const SECTORS_PER_TRACK: usize = 16;
 const SECTOR_BYTES: usize = 256;
 const TRACK_BYTES: usize = SECTORS_PER_TRACK * SECTOR_BYTES;
 const CATALOG_TRACK: usize = 17;
+const BLOCK_BYTES: usize = 512;
+const BLOCK_COUNT: usize = TRACKS * TRACK_BYTES / BLOCK_BYTES;
+const VOLUME_DIRECTORY: usize = 2;
 
-/// Hash a standard DOS 3.3 sector image in DOS sector order without conversion.
-pub fn hash_apple2_dos_disk(image: &[u8]) -> Result<String, CartridgeHashError> {
+/// Hash an Apple II floppy in its stored DOS or ProDOS sector order.
+pub fn hash_apple2_disk(image: &[u8]) -> Result<String, CartridgeHashError> {
+    apple2_disk_extension(image)?;
+    hash_cartridge(image, rabbitden_hash_apple2_disk)
+}
+
+/// Choose the canonical extension from the actual sector layout.
+pub fn apple2_disk_extension(image: &[u8]) -> Result<&'static str, CartridgeHashError> {
+    if image.len() != TRACKS * TRACK_BYTES {
+        return Err(CartridgeHashError::UnsupportedFormat);
+    }
+    let dos = validate_dos_disk(image);
+    let root = prodos_block(image, VOLUME_DIRECTORY);
+    if root[4] >> 4 != 0x0f {
+        return dos.map(|()| "dsk");
+    }
+    match (dos, validate_prodos_disk(image, root)) {
+        (Ok(()), Ok(())) => Err(CartridgeHashError::UnsupportedFormat),
+        (Ok(()), Err(_)) => Ok("dsk"),
+        (Err(_), Ok(())) => Ok("po"),
+        (Err(_), Err(error)) => Err(error),
+    }
+}
+
+fn validate_dos_disk(image: &[u8]) -> Result<(), CartridgeHashError> {
     use CartridgeHashError::{MalformedImage, UnsupportedFormat};
 
-    if image.len() != TRACKS * TRACK_BYTES {
-        return Err(UnsupportedFormat);
-    }
     let start = CATALOG_TRACK * TRACK_BYTES;
     let (catalog, _) = image[start..start + TRACK_BYTES].as_chunks::<SECTOR_BYTES>();
     let vtoc = &catalog[0];
@@ -30,5 +53,75 @@ pub fn hash_apple2_dos_disk(image: &[u8]) -> Result<String, CartridgeHashError> 
         return Err(MalformedImage);
     }
 
-    hash_cartridge(image, rabbitden_hash_apple2_disk)
+    Ok(())
+}
+
+fn validate_prodos_disk(image: &[u8], root: &[u8]) -> Result<(), CartridgeHashError> {
+    use CartridgeHashError::MalformedImage;
+
+    // The header is the first entry, after the volume directory's two block links.
+    let header = &root[4..];
+    let name_size = usize::from(header[0] & 0x0f);
+    let name = &header[1..1 + name_size];
+    let bitmap_block = prodos_u16(header, 0x23);
+    let entry_length = usize::from(header[0x1f]);
+    let entries_per_block = usize::from(header[0x20]);
+    if !name.first().is_some_and(u8::is_ascii_uppercase)
+        || !name
+            .iter()
+            .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit() || *byte == b'.')
+        || prodos_u16(header, 0x25) != BLOCK_COUNT
+        || !(VOLUME_DIRECTORY + 1..BLOCK_COUNT).contains(&bitmap_block)
+        || entry_length < 39
+        || entries_per_block == 0
+        || entry_length * entries_per_block > BLOCK_BYTES - 4
+    {
+        return Err(MalformedImage);
+    }
+    let bitmap = prodos_block(image, bitmap_block);
+    if [0, 1, bitmap_block]
+        .into_iter()
+        .any(|block| !prodos_block_in_use(bitmap, block))
+    {
+        return Err(MalformedImage);
+    }
+
+    let mut previous = 0;
+    let mut block = VOLUME_DIRECTORY;
+    for directory_blocks in 1..=BLOCK_COUNT {
+        if !(VOLUME_DIRECTORY..BLOCK_COUNT).contains(&block)
+            || block == bitmap_block
+            || !prodos_block_in_use(bitmap, block)
+        {
+            return Err(MalformedImage);
+        }
+        let directory = prodos_block(image, block);
+        if prodos_u16(directory, 0) != previous {
+            return Err(MalformedImage);
+        }
+        let next = prodos_u16(directory, 2);
+        if next == 0 {
+            let capacity = directory_blocks * entries_per_block - 1;
+            return if prodos_u16(header, 0x21) <= capacity {
+                Ok(())
+            } else {
+                Err(MalformedImage)
+            };
+        }
+        previous = block;
+        block = next;
+    }
+    Err(MalformedImage)
+}
+
+fn prodos_block(image: &[u8], block: usize) -> &[u8] {
+    &image[block * BLOCK_BYTES..(block + 1) * BLOCK_BYTES]
+}
+
+fn prodos_u16(bytes: &[u8], offset: usize) -> usize {
+    usize::from(u16::from_le_bytes([bytes[offset], bytes[offset + 1]]))
+}
+
+fn prodos_block_in_use(bitmap: &[u8], block: usize) -> bool {
+    bitmap[block / 8] & (0x80 >> (block % 8)) == 0
 }
