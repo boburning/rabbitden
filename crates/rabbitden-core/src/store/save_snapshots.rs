@@ -6,7 +6,7 @@ use crate::{
     paths::{open_no_follow, require_private_save_workspace, workspace_files},
 };
 use serde::{Deserialize, Serialize};
-use sqlx::types::Json;
+use sqlx::{SqliteConnection, types::Json};
 use std::{fs, io::Seek, path::Path};
 
 pub(crate) const MAX_SAVE_BYTES: u64 = 8 * 1024 * 1024;
@@ -93,6 +93,38 @@ pub struct SaveComparison {
     pub bytes_match: bool,
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveSnapshotComparison {
+    pub first: SaveSnapshot,
+    pub second: SaveSnapshot,
+    pub bytes_match: bool,
+    pub same_copy_version: bool,
+}
+
+struct StoredSaveSnapshot {
+    summary: SaveSnapshot,
+    content: Vec<u8>,
+}
+
+impl StoredSaveSnapshot {
+    fn verify(&self) -> Result<LocalFingerprint> {
+        let saved = &self.summary;
+        let size = u64::try_from(saved.size_bytes)
+            .ok()
+            .filter(|size| *size <= MAX_SAVE_BYTES)
+            .ok_or_else(|| invalid("The snapshot has an invalid file size"))?;
+        let fingerprint = fingerprint_reader(self.content.as_slice(), Some(size), || Ok(()))
+            .map_err(|_| invalid("The saved bytes do not match the snapshot size"))?;
+        if fingerprint.sha256 != saved.sha256 {
+            return Err(invalid(
+                "The saved bytes do not match the snapshot fingerprint",
+            ));
+        }
+        Ok(fingerprint)
+    }
+}
+
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -125,25 +157,25 @@ impl LibraryLocation {
             .await
     }
 
-    /// Compare a selected file with a saved snapshot by byte count and SHA-256.
+    /// Compare a selected file with verified saved bytes.
     /// Call this before opening any workspace connection in the process.
     pub async fn compare_save_snapshot(&self, id: &str, path: &Path) -> Result<SaveComparison> {
         let observed = self.read_save(path).await?.fingerprint;
         let library = self.open().await?;
-        let saved = sqlx::query!(
-            "SELECT size_bytes, sha256 FROM save_snapshots WHERE id = ?",
-            id
-        )
-        .fetch_optional(&library.pool)
-        .await?
-        .ok_or_else(missing_snapshot)?;
-        Ok(SaveComparison {
-            snapshot_id: id.into(),
-            bytes_match: observed.size_bytes == saved.size_bytes as u64
-                && observed.sha256 == saved.sha256,
-            size_bytes: observed.size_bytes,
-            sha256: observed.sha256,
+        let mut read = library.pool.acquire().await?;
+        let saved = stored_snapshot(&mut read, id).await?;
+        drop(read);
+        tokio::task::spawn_blocking(move || {
+            let verified = saved.verify()?;
+            Ok(SaveComparison {
+                snapshot_id: saved.summary.id,
+                bytes_match: observed.size_bytes == verified.size_bytes
+                    && observed.sha256 == verified.sha256,
+                size_bytes: observed.size_bytes,
+                sha256: observed.sha256,
+            })
         })
+        .await?
     }
 
     async fn read_save(&self, path: &Path) -> Result<SaveBytes> {
@@ -162,6 +194,30 @@ impl LibraryLocation {
 }
 
 impl Library {
+    /// Compare two stored snapshots from one view of the workspace.
+    pub async fn compare_saved_snapshots(
+        &self,
+        first_id: &str,
+        second_id: &str,
+    ) -> Result<SaveSnapshotComparison> {
+        let mut read = self.pool.begin().await?;
+        let first = stored_snapshot(&mut read, first_id).await?;
+        let second = stored_snapshot(&mut read, second_id).await?;
+        read.commit().await?;
+        tokio::task::spawn_blocking(move || {
+            first.verify()?;
+            second.verify()?;
+            Ok(SaveSnapshotComparison {
+                bytes_match: first.content == second.content,
+                same_copy_version: first.summary.copy_id == second.summary.copy_id
+                    && first.summary.copy_sha256 == second.summary.copy_sha256,
+                first: first.summary,
+                second: second.summary,
+            })
+        })
+        .await?
+    }
+
     #[cfg(any(test, all(windows, target_arch = "x86_64")))]
     pub(crate) async fn stage_retroarch_snapshot(
         &self,
@@ -365,6 +421,40 @@ impl Library {
         .ok_or_else(missing_snapshot)?;
         publish_snapshot(id, requested, saved.content, saved.size_bytes, saved.sha256).await
     }
+}
+
+async fn stored_snapshot(
+    connection: &mut SqliteConnection,
+    id: &str,
+) -> Result<StoredSaveSnapshot> {
+    let max_bytes = MAX_SAVE_BYTES as i64;
+    let row = sqlx::query!(
+        r#"SELECT id, copy_id, copy_sha256, file_name, captured_at, size_bytes, sha256,
+                  context as "context: Json<RetroArchSaveContext>",
+                  CASE WHEN size_bytes BETWEEN 0 AND ? AND length(content) = size_bytes
+                       THEN content END AS "content?: Vec<u8>"
+           FROM save_snapshots WHERE id = ?"#,
+        max_bytes,
+        id
+    )
+    .fetch_optional(connection)
+    .await?
+    .ok_or_else(missing_snapshot)?;
+    Ok(StoredSaveSnapshot {
+        summary: SaveSnapshot {
+            id: row.id,
+            copy_id: row.copy_id,
+            copy_sha256: row.copy_sha256,
+            file_name: row.file_name,
+            captured_at: row.captured_at,
+            size_bytes: row.size_bytes,
+            sha256: row.sha256,
+            context: row.context,
+        },
+        content: row
+            .content
+            .ok_or_else(|| invalid("The saved bytes do not match the snapshot size"))?,
+    })
 }
 
 #[cfg(any(test, all(windows, target_arch = "x86_64")))]
@@ -595,6 +685,14 @@ mod tests {
             .publish_save_snapshot(&copy.id, None, "cartridge.srm", &save, Some(expected))
             .await
             .unwrap();
+        let reviewed = library
+            .compare_saved_snapshots(&snapshot.id, &snapshot.id)
+            .await
+            .unwrap();
+        assert_eq!(
+            reviewed.first.context.unwrap().0.listing_capture_sha256,
+            "initial listing"
+        );
         expected = snapshot.context.unwrap().0;
         expected.listing_capture_sha256 = "new listing".into();
         expected.input_snapshot_id = Some(snapshot.id.clone());
@@ -668,6 +766,21 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(failure, Error::InvalidSaveSnapshot(_)));
+        let comparison = library
+            .compare_saved_snapshots(&snapshot.id, &snapshot.id)
+            .await
+            .unwrap_err();
+        assert!(matches!(
+            comparison,
+            Error::InvalidSaveSnapshot("The saved bytes do not match the snapshot fingerprint")
+        ));
+        library.pool.close().await;
+        assert!(matches!(
+            location.compare_save_snapshot(&snapshot.id, &save).await,
+            Err(Error::InvalidSaveSnapshot(
+                "The saved bytes do not match the snapshot fingerprint"
+            ))
+        ));
         assert!(!output.exists());
         assert_eq!(tokio::fs::read(save).await.unwrap(), b"earlier save");
     }
