@@ -108,6 +108,8 @@ Review state ownership, effect necessity/cleanup, truthful errors, runtime bound
 
 The [dialog guide](https://developer.chrome.com/docs/modern-web-guidance/guides/ui-components/dialog) recommends native `dialog` semantics instead of rebuilding modal behavior by hand. RAbbitDen already selected a maintained Base UI primitive through its shadcn foundation. Keeping that single owner satisfies the intent to avoid duplicated focus/dismissal machinery while preserving the agreed component architecture. Do not layer a second manual trap, Escape listener, or native modal lifecycle around it. Evaluate native `dialog` for future controls deliberately, with engine support and interaction tests, rather than silently replacing the chosen foundation.
 
+When navigation opens a different page, focus its heading, bring it into view, and update the document title. A page change from Back or Forward also closes the compact drawer. Escape and dismissal on the same page return focus to the menu button. Base UI makes that choice when the drawer closes. A search or filter change keeps focus in the current interaction.
+
 ## Palette integration — 2026-12-03
 
 The current [design system](../DESIGN.md#final-palette--2026-12-03) applies the reviewed palette through the existing `tokens.css` owner. The pinned CLI's `color` and `dark-mode` guides informed paired text/fill tokens, system appearance, early HTML color-scheme metadata, actual control borders, blue focus with a surface gap, and system-color fallbacks in forced colors. Impeccable's colorize/craft guidance informed restrained semantic color and the treatment of selected, warning, empty and error states.

@@ -34,7 +34,7 @@ export function RouteError({ reset }: ErrorComponentProps) {
   return (
     <section className="no-results route-error" role="alert">
       <AlertCircle size={32} />
-      <h1>Couldn’t open this page</h1>
+      <h1 tabIndex={-1}>Couldn’t open this page</h1>
       <p>
         {retryState === 'failed'
           ? 'The page still could not be opened. Try again or return to your library.'

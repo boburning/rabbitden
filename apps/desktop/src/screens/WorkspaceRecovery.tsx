@@ -38,7 +38,7 @@ export function WorkspaceRecovery() {
   return (
     <div className="recovery-workspace">
       <header className="page-heading">
-        <h1>Workspace recovery</h1>
+        <h1 tabIndex={-1}>Workspace recovery</h1>
       </header>
       {client.recovery && (
         <>

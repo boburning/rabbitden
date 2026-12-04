@@ -1,6 +1,6 @@
 import { Outlet, useRouterState } from '@tanstack/react-router';
 import { ChevronRight, Info, Menu, Monitor, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 
@@ -16,11 +16,21 @@ import {
 } from './components/ui/sheet';
 import { ApplicationContext, useApplicationController } from './lib/application-context';
 
+function pageFocusTarget(main: HTMLElement | null) {
+  return main?.querySelector<HTMLElement>('h1[tabindex="-1"]') ?? main;
+}
+
 export function App() {
   const [navigationOpen, setNavigationOpen] = useState(false);
   const navigationTriggerRef = useRef<HTMLButtonElement>(null);
   const navigationCloseRef = useRef<HTMLButtonElement>(null);
   const mainRef = useRef<HTMLElement>(null);
+  const pathname = useRouterState({
+    select: ({ location, resolvedLocation }) => (resolvedLocation ?? location).pathname,
+  });
+  const previousPathname = useRef(pathname);
+  const drawerPathname = useRef(pathname);
+  const drawerOwnsFocus = useRef(false);
   const pageTitle = useRouterState({
     select: ({ matches, location }) => {
       const match = matches.at(-1);
@@ -37,6 +47,33 @@ export function App() {
   const native = client.environment === 'native';
   const preview = client.environment === 'preview';
 
+  useLayoutEffect(() => {
+    if (previousPathname.current === pathname) return;
+    previousPathname.current = pathname;
+    if (navigationOpen) {
+      setNavigationOpen(false);
+      return;
+    }
+    if (!drawerOwnsFocus.current) {
+      pageFocusTarget(mainRef.current)?.focus({ preventScroll: true });
+    }
+  }, [navigationOpen, pathname]);
+
+  useEffect(() => {
+    document.title = `${pageTitle} | RAbbitDen`;
+  }, [pageTitle]);
+
+  useEffect(() => {
+    const main = mainRef.current;
+    const revealHeading = ({ target }: FocusEvent) => {
+      if (target instanceof HTMLElement && target.matches('h1[tabindex="-1"]')) {
+        target.scrollIntoView({ block: 'nearest' });
+      }
+    };
+    main?.addEventListener('focusin', revealHeading);
+    return () => main?.removeEventListener('focusin', revealHeading);
+  }, []);
+
   useEffect(() => {
     const desktopQuery = window.matchMedia('(min-width: 761px)');
     const closeOnDesktop = () => {
@@ -48,7 +85,19 @@ export function App() {
 
   return (
     <ApplicationContext.Provider value={application}>
-      <Sheet open={navigationOpen} onOpenChange={setNavigationOpen}>
+      <Sheet
+        open={navigationOpen}
+        onOpenChange={(open) => {
+          if (open) {
+            drawerPathname.current = pathname;
+            drawerOwnsFocus.current = true;
+          }
+          setNavigationOpen(open);
+        }}
+        onOpenChangeComplete={(open) => {
+          if (!open) drawerOwnsFocus.current = false;
+        }}
+      >
         <div className="app-shell">
           <a
             className="skip-link"
@@ -137,7 +186,13 @@ export function App() {
           overlayClassName="navigation-scrim"
           showCloseButton={false}
           initialFocus={navigationCloseRef}
-          finalFocus={navigationTriggerRef}
+          finalFocus={() => {
+            const trigger = navigationTriggerRef.current;
+            if (drawerPathname.current === pathname && trigger?.getClientRects().length) {
+              return trigger;
+            }
+            return pageFocusTarget(mainRef.current);
+          }}
         >
           <SheetTitle className="sr-only">Application navigation</SheetTitle>
           <SheetDescription className="sr-only">
