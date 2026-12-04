@@ -1,9 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-package io.github.boburning.rabbitden.storagesmoke
+package io.github.boburning.rabbitden.androidlibrary
 
 import android.content.ContentResolver
 import android.database.Cursor
-import android.database.MatrixCursor
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
@@ -102,23 +101,8 @@ internal class ProviderInventoryCursor(
     }
 }
 
-private fun advanceInventoryCursor(entries: Cursor): Boolean {
+internal fun advanceInventoryCursor(entries: Cursor): Boolean {
     if (entries.moveToNext()) return true
     if (!entries.isAfterLast) throw IOException("The provider skipped a row in the folder listing")
     return false
-}
-
-internal fun checkInventoryCursorEnd() {
-    MatrixCursor(arrayOf("name")).use { entries ->
-        check(!advanceInventoryCursor(entries))
-    }
-    val interrupted = object : MatrixCursor(arrayOf("name")) {
-        override fun onMove(oldPosition: Int, newPosition: Int): Boolean = newPosition != 1
-    }
-    interrupted.use { entries ->
-        entries.addRow(arrayOf("first"))
-        entries.addRow(arrayOf("second"))
-        check(advanceInventoryCursor(entries))
-        check(runCatching { advanceInventoryCursor(entries) }.exceptionOrNull() is IOException)
-    }
 }

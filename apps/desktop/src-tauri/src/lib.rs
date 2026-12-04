@@ -14,13 +14,13 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::path::Path;
 use std::sync::Arc;
-#[cfg(any(feature = "desktop-runtime", all(test, feature = "bindings")))]
-use tauri::Manager;
-#[cfg(any(feature = "desktop-runtime", all(test, feature = "bindings")))]
-use tauri::Runtime;
 use tauri::State;
+#[cfg(any(feature = "desktop-runtime", all(test, feature = "bindings")))]
+use tauri::{Manager, Runtime};
 use tauri_specta::Event;
 use tokio::sync::{Mutex, OnceCell, broadcast};
+
+mod android_library;
 
 #[derive(Clone, Debug, Deserialize, Serialize, Type)]
 struct ScanProgressChanged(Option<ScanUpdate>);
@@ -60,6 +60,8 @@ impl CommandError {
 
 struct AppState {
     location: LibraryLocation,
+    #[cfg(all(target_os = "android", feature = "desktop-runtime"))]
+    android_library: tauri_plugin_android_library::AndroidLibrary<tauri::Wry>,
     library: OnceCell<Library>,
     retroarch_play: Mutex<()>,
     emit_scan_update: Arc<dyn Fn(Option<ScanUpdate>) + Send + Sync>,
@@ -96,6 +98,11 @@ fn manage_library<R: Runtime>(app: &tauri::App<R>, location: LibraryLocation) {
     let handle = app.handle().clone();
     app.manage(AppState {
         location,
+        #[cfg(all(target_os = "android", feature = "desktop-runtime"))]
+        android_library: app
+            .state::<tauri_plugin_android_library::AndroidLibrary<tauri::Wry>>()
+            .inner()
+            .clone(),
         library: OnceCell::new(),
         retroarch_play: Mutex::new(()),
         emit_scan_update: Arc::new(move |update| {
@@ -268,7 +275,10 @@ async fn retry_scan(
 #[tauri::command]
 #[specta::specta]
 fn get_capabilities() -> Capabilities {
-    capabilities()
+    Capabilities {
+        android_library: cfg!(all(target_os = "android", feature = "desktop-runtime")),
+        ..capabilities()
+    }
 }
 
 #[derive(Debug, Deserialize, Type)]
@@ -572,6 +582,10 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
         .commands(tauri_specta::collect_commands![
             get_library_overview,
             get_library_page,
+            android_library::get_android_folders,
+            android_library::check_android_folder_access,
+            android_library::get_android_files,
+            android_library::pick_android_folder,
             get_ra_game_ownership,
             get_ra_saved_game_progress,
             identify_ra_copy,
@@ -605,6 +619,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
 }
 
 #[cfg(feature = "desktop-runtime")]
+#[cfg_attr(target_os = "android", tauri::mobile_entry_point)]
 #[expect(
     clippy::expect_used,
     reason = "An invalid application identity or failed native initialization prevents startup"
@@ -613,16 +628,26 @@ pub fn run() {
     let context = tauri::generate_context!();
     let channel = Channel::from_application_id(&context.config().identifier)
         .expect("The package identifier does not select a RAbbitDen channel");
-    channel
-        .validate_namespace()
-        .expect("RAbbitDen could not validate the default channel namespace");
+    if !cfg!(target_os = "android") {
+        channel
+            .validate_namespace()
+            .expect("RAbbitDen could not validate the default channel namespace");
+    }
     let commands = command_builder::<tauri::Wry>();
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(commands.invoke_handler())
+        .invoke_handler(commands.invoke_handler());
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(tauri_plugin_android_library::init());
+    builder
         .setup(move |app| {
             commands.mount_events(app);
-            manage_library(app, LibraryLocation::Channel(channel));
+            let location = if cfg!(target_os = "android") {
+                LibraryLocation::Explicit(app.path().app_local_data_dir()?.join("library.sqlite3"))
+            } else {
+                LibraryLocation::Channel(channel)
+            };
+            manage_library(app, location);
             Ok(())
         })
         .run(context)

@@ -19,6 +19,7 @@ desktop-runtime = [
   "tauri/x11",
   "tauri/dbus",
   "dep:tauri-plugin-dialog",
+  "dep:tauri-plugin-android-library",
 ]
 bindings = ["tauri/test", "dep:specta-typescript", "tauri-specta/typescript"]
 
@@ -43,6 +44,9 @@ tauri-plugin-dialog = { version = "2", optional = true }
 specta = { workspace = true, features = ["function"] }
 specta-typescript = { workspace = true, optional = true }
 tauri-specta.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+tauri-plugin-android-library = { path = "android-library", features = ["shell"], optional = true }
 
 [dev-dependencies]
 serde_json.workspace = true

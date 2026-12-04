@@ -37,7 +37,9 @@ mod ra_subset_preferences;
 mod ra_supported_files;
 mod save_snapshots;
 mod watch_root;
-pub use android_inventory::{AndroidInventoryFile, AndroidInventoryPage};
+pub use android_inventory::{
+    AndroidInventoryFile, AndroidInventoryFolder, AndroidInventoryPage, AndroidTreeAddress,
+};
 pub use disc_playlists::{
     DiscCueFile, DiscCueReview, DiscGdiReview, DiscGdiTrack, DiscMemberVerification,
     DiscPlaylistMember, DiscPlaylistReview, DiscReference,
@@ -161,17 +163,23 @@ impl Library {
 
     /// Persist a provider tree's logical root without persisting Android's grant.
     /// The platform must check access before registering or using the tree.
-    pub async fn register_android_tree(&self, tree: &DocumentTree<'_>) -> Result<String> {
+    pub async fn register_android_tree(
+        &self,
+        tree: &DocumentTree<'_>,
+        display_name: Option<&str>,
+    ) -> Result<String> {
         let locator = serde_json::to_string(tree)?;
         let added_at = jobs::now();
         Ok(sqlx::query_scalar!(
-            r#"INSERT INTO library_roots (id, locator, added_at, storage_kind)
-               VALUES (lower(hex(randomblob(16))), ?, ?, 'android_document_tree')
-               ON CONFLICT(locator) DO UPDATE SET locator = excluded.locator
+            r#"INSERT INTO library_roots (id, locator, added_at, storage_kind, android_display_name)
+               VALUES (lower(hex(randomblob(16))), ?, ?, 'android_document_tree', ?)
+               ON CONFLICT(locator) DO UPDATE
+                 SET android_display_name = coalesce(excluded.android_display_name, android_display_name)
                WHERE storage_kind = 'android_document_tree'
                RETURNING id AS "id!: String""#,
             locator,
             added_at,
+            display_name,
         )
         .fetch_one(&self.pool)
         .await?)

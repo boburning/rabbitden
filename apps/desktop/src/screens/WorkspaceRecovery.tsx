@@ -32,25 +32,28 @@ const restoreStatus = {
 } satisfies Record<WorkspaceRestoreStatus, string>;
 
 export function WorkspaceRecovery() {
-  const { client } = useApplication();
+  const { client, data } = useApplication();
   const queryClient = useQueryClient();
+  const available = !data.androidLibrary && (client.environment !== 'native' || data.canScan);
+  const recovery = available ? client.recovery : null;
+  const portable = available ? client.portable : null;
 
   return (
     <div className="recovery-workspace">
       <header className="page-heading">
         <h1 tabIndex={-1}>Workspace recovery</h1>
       </header>
-      {client.recovery && (
+      {recovery && (
         <>
-          <BackUpWorkspace client={client.recovery} />
+          <BackUpWorkspace client={recovery} />
           <RestoreWorkspace
-            client={client.recovery}
+            client={recovery}
             onWorkspaceChanged={() => refreshWorkspaceEvidence(queryClient, client)}
           />
         </>
       )}
-      {client.portable && <PortableFolderTransfer client={client.portable} clientId={client.id} />}
-      {client.recovery || client.portable ? (
+      {portable && <PortableFolderTransfer client={portable} clientId={client.id} />}
+      {recovery || portable ? (
         <ScanHistory />
       ) : (
         <p>Open the desktop application to back up or restore a workspace.</p>

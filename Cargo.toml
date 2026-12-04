@@ -5,6 +5,7 @@ members = [
   "crates/rabbitden-windows-process",
   "crates/raden-cli",
   "apps/desktop/src-tauri",
+  "apps/desktop/src-tauri/android-library",
   "tooling/android-storage-smoke/native",
 ]
 default-members = ["crates/rabbitden-core", "crates/rabbitden-rcheevos", "crates/raden-cli"]

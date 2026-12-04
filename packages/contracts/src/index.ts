@@ -11,6 +11,7 @@ export type Availability = "present" | "missing";
 
 export type Capabilities = {
 	localInventory: boolean,
+	androidLibrary: boolean,
 	raIdentification: boolean,
 	accountSync: boolean,
 	retroarchSetup: boolean,

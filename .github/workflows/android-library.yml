@@ -1,0 +1,67 @@
+name: Android Library
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/android-library.yml
+      - apps/desktop/src-tauri/**
+      - apps/desktop/src/components/AndroidLibrary.tsx
+      - apps/desktop/src/screens/LibraryScreen.tsx
+      - apps/desktop/src/lib/native.ts
+      - tooling/android-storage-smoke/app-library.sh
+      - tooling/android-storage-smoke/boot.sh
+      - tooling/android-storage-smoke/controls.sh
+      - crates/rabbitden-core/src/store/android_inventory.rs
+      - crates/rabbitden-core/migrations/**
+      - Cargo.lock
+      - pnpm-lock.yaml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-library-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android-library:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      SQLX_OFFLINE: 'true'
+      SQLX_OFFLINE_DIR: ${{ github.workspace }}/.sqlx
+      VP_GIT_HOOKS: '0'
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned Vite+ environment and locked frontend dependencies
+        uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
+        with:
+          version-file: package.json
+          node-version-file: .node-version
+          cache: true
+          cache-dependency-path: pnpm-lock.yaml
+          run-install: |
+            args: [--frozen-lockfile]
+      - name: Install the repository Rust target
+        run: rustup target add x86_64-linux-android
+      - name: Boot the Android 15 emulator with 16 KB pages
+        run: bash tooling/android-storage-smoke/boot.sh
+      - name: Build the Android application APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          export NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'platforms;android-37.0' 'build-tools;36.0.0' 'build-tools;37.0.0'
+          vp -C apps/desktop exec tauri android init --ci --skip-targets-install
+          vp -C apps/desktop exec tauri android build --debug --target x86_64 --apk --ci -- --locked
+      - name: Open a retained folder in the Android Library
+        run: |
+          apk=apps/desktop/src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
+          ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358" bash tooling/android-storage-smoke/app-library.sh "$apk"
+      - name: Stop the emulator
+        if: always()
+        run: adb emu kill || true

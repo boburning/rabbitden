@@ -1,0 +1,83 @@
+use rabbitden_core::AndroidTreeAddress;
+use serde::{Deserialize, Serialize};
+use tauri::{
+    AppHandle, Manager, Runtime,
+    plugin::{Builder, PluginHandle, TauriPlugin, mobile::PluginInvokeError},
+};
+
+pub struct AndroidLibrary<R: Runtime> {
+    plugin: PluginHandle<R>,
+    app: AppHandle<R>,
+}
+
+impl<R: Runtime> Clone for AndroidLibrary<R> {
+    fn clone(&self) -> Self {
+        Self {
+            plugin: self.plugin.clone(),
+            app: self.app.clone(),
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PickRequest<'a> {
+    database_path: &'a str,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PickedFolder {
+    pub root_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct FolderAccess {
+    available: bool,
+}
+
+impl<R: Runtime> AndroidLibrary<R> {
+    pub async fn pick_folder(
+        &self,
+        database_path: &str,
+    ) -> Result<PickedFolder, PluginInvokeError> {
+        let webview = self
+            .app
+            .get_webview_window("main")
+            .ok_or(PluginInvokeError::UnreachableWebview)?;
+        self.plugin
+            .run_mobile_plugin_with_webview_async(
+                webview.as_ref(),
+                "pickFolder",
+                PickRequest { database_path },
+            )
+            .await
+    }
+
+    pub async fn folder_access(
+        &self,
+        address: &AndroidTreeAddress,
+    ) -> Result<bool, PluginInvokeError> {
+        let result: FolderAccess = self
+            .plugin
+            .run_mobile_plugin_async("folderAccess", address)
+            .await?;
+        Ok(result.available)
+    }
+}
+
+pub fn init<R: Runtime>() -> TauriPlugin<R> {
+    Builder::new("android-library")
+        .setup(|app, api| {
+            let handle = api.register_android_plugin(
+                "io.github.boburning.rabbitden.androidlibrary",
+                "AndroidLibraryPlugin",
+            )?;
+            app.manage(AndroidLibrary {
+                plugin: handle,
+                app: app.clone(),
+            });
+            Ok(())
+        })
+        .build()
+}

@@ -353,6 +353,7 @@ pub struct InventoryDifferenceCounts {
 #[serde(rename_all = "camelCase")]
 pub struct Capabilities {
     pub local_inventory: bool,
+    pub android_library: bool,
     pub ra_identification: bool,
     pub account_sync: bool,
     pub retroarch_setup: bool,

@@ -1,0 +1,151 @@
+use super::{AppState, CommandError};
+use rabbitden_core::ErrorCode;
+use serde::Serialize;
+use specta::Type;
+use tauri::State;
+
+#[derive(Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct AndroidFolder {
+    id: String,
+    display_name: Option<String>,
+    completed_at: Option<String>,
+}
+
+#[derive(Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+struct AndroidFile {
+    document_id: Vec<u16>,
+    display_name: String,
+    declared_size: Option<String>,
+}
+
+#[derive(Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct AndroidFiles {
+    files: Vec<AndroidFile>,
+    next_cursor: Option<String>,
+}
+
+fn android_error(message: &str) -> CommandError {
+    CommandError::Application {
+        code: ErrorCode::FilesystemError,
+        message: message.into(),
+        recording_code: None,
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(super) async fn get_android_folders(
+    state: State<'_, AppState>,
+) -> Result<Vec<AndroidFolder>, CommandError> {
+    #[cfg(all(target_os = "android", feature = "desktop-runtime"))]
+    {
+        Ok(state
+            .library()
+            .await?
+            .android_inventory_folders()
+            .await
+            .map_err(CommandError::inventory)?
+            .into_iter()
+            .map(|root| AndroidFolder {
+                id: root.id,
+                display_name: root.display_name,
+                completed_at: root.completed_at,
+            })
+            .collect())
+    }
+    #[cfg(not(all(target_os = "android", feature = "desktop-runtime")))]
+    {
+        let _ = state;
+        Err(android_error(
+            "This device does not support Android folders.",
+        ))
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(super) async fn check_android_folder_access(
+    root_id: String,
+    state: State<'_, AppState>,
+) -> Result<bool, CommandError> {
+    #[cfg(all(target_os = "android", feature = "desktop-runtime"))]
+    {
+        let address = state
+            .library()
+            .await?
+            .android_tree_address(&root_id)
+            .await
+            .map_err(CommandError::inventory)?;
+        state
+            .android_library
+            .folder_access(&address)
+            .await
+            .map_err(|_| android_error("Could not check Android folder access."))
+    }
+    #[cfg(not(all(target_os = "android", feature = "desktop-runtime")))]
+    {
+        let _ = (root_id, state);
+        Err(android_error(
+            "This device does not support Android folders.",
+        ))
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(super) async fn get_android_files(
+    root_id: String,
+    cursor: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<AndroidFiles, CommandError> {
+    let page = state
+        .library()
+        .await?
+        .android_inventory_page(&root_id, 50, cursor.as_deref())
+        .await
+        .map_err(CommandError::inventory)?;
+    Ok(AndroidFiles {
+        files: page
+            .files
+            .into_iter()
+            .map(|file| AndroidFile {
+                document_id: file.document_id,
+                display_name: file.display_name,
+                declared_size: file.declared_size.map(|size| size.to_string()),
+            })
+            .collect(),
+        next_cursor: page.next_cursor,
+    })
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(super) async fn pick_android_folder(
+    state: State<'_, AppState>,
+) -> Result<Option<String>, CommandError> {
+    #[cfg(all(target_os = "android", feature = "desktop-runtime"))]
+    {
+        let path = state
+            .library()
+            .await?
+            .database_path()
+            .to_str()
+            .ok_or_else(|| android_error("Could not open the Android Library."))?;
+        state
+            .android_library
+            .pick_folder(path)
+            .await
+            .map(|folder| folder.root_id)
+            .map_err(|_| android_error("Could not read the Android folder."))
+    }
+    #[cfg(not(all(target_os = "android", feature = "desktop-runtime")))]
+    {
+        let _ = state;
+        Err(android_error(
+            "This device does not support Android folders.",
+        ))
+    }
+}

@@ -1,0 +1,2 @@
+-keep class io.github.boburning.rabbitden.androidlibrary.AndroidLibraryPlugin { *; }
+-keep class io.github.boburning.rabbitden.androidlibrary.ProviderInventoryCursor { *; }
