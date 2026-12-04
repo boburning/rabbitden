@@ -55,6 +55,42 @@ fn atari2600_hashes_conventional_cartridge_sizes_verbatim() {
 }
 
 #[test]
+fn master_system_requires_a_console_header_and_hashes_copier_bytes() {
+    for (size, offset, expected) in [
+        (0x2000, 0x1ff0, "7388be95e44f72dc3732f7c532af6fa4"),
+        (0x4000, 0x3ff0, "afa075014d884eb667a933d7b434d519"),
+        (0x8000, 0x7ff0, "db5403050c176b2fdd42bd3e866a5d3f"),
+    ] {
+        let mut image = vec![0; size];
+        image[0] = 0x37;
+        image[offset..offset + 8].copy_from_slice(b"TMR SEGA");
+        image[offset + 15] = 0x4c;
+        assert_eq!(hash_master_system(&image).as_deref(), Ok(expected));
+
+        image[offset + 15] = 0x6c;
+        assert_eq!(
+            hash_master_system(&image),
+            Err(CartridgeHashError::UnsupportedFormat)
+        );
+    }
+
+    let mut headed = vec![0x5a; 512];
+    let mut image = vec![0; 0x8000];
+    image[0] = 0x37;
+    image[0x7ff0..0x7ff8].copy_from_slice(b"TMR SEGA");
+    image[0x7fff] = 0x4c;
+    headed.extend_from_slice(&image);
+    assert_eq!(
+        hash_master_system(&headed).as_deref(),
+        Ok("d585ab26bf6870e8be94b64b194cd78d")
+    );
+    assert_eq!(
+        hash_master_system(&headed[..headed.len() - 1]),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
+}
+
+#[test]
 fn nes2_hashes_extended_lengths_trainer_and_miscellaneous_roms_unchanged() {
     let prg = 257 * PRG_BANK_BYTES;
     let chr = 257 * CHR_BANK_BYTES;

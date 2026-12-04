@@ -1011,6 +1011,10 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
     *pce.last_mut().unwrap() = 0x37;
     let mut atari2600 = vec![0; 8192];
     *atari2600.last_mut().unwrap() = 0x37;
+    let mut sms = vec![0; 0x8000];
+    sms[0] = 0x37;
+    sms[0x7ff0..0x7ff8].copy_from_slice(b"TMR SEGA");
+    sms[0x7fff] = 0x4c;
     let cases = [
         (
             1,
@@ -1059,6 +1063,12 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
             "nested/fixture.PCE",
             pce,
             "2d1097ba543b867831ec3f5d27e77082",
+        ),
+        (
+            11,
+            "nested/fixture.SMS",
+            sms,
+            "db5403050c176b2fdd42bd3e866a5d3f",
         ),
         (
             25,
