@@ -1,4 +1,4 @@
-use super::{PpssppBuildProfile, RELEASE_URL, VERSION};
+use super::{PpssppBuildProfile, appimage_profile};
 use crate::{
     Error, Library, PspHomebrewInspection, Result,
     backup::{StagedOutput, file_error},
@@ -13,7 +13,6 @@ use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
 mod sandbox;
 
-const APPIMAGE_SHA256: &str = "661c098e6b7f7610171a57b7c533ce8bba6f2312b71e76d61e850461973eba21";
 const CONTENT: &str = "/run/raden-game.pbp";
 const PROGRAM: &str = "/run/raden-ppsspp.AppImage";
 const BOOT_REPORT: &str = " N[BOOT]: UI/EmuScreen.cpp:391 Booted ";
@@ -67,19 +66,14 @@ pub async fn play_ppsspp_homebrew(
     let appimage = appimage.to_owned();
     let expected_size = content.size_bytes;
     let expected_sha256 = content.sha256.clone();
-    let (workspace, checked_binary) = tokio::task::spawn_blocking(move || {
+    let (workspace, build) = tokio::task::spawn_blocking(move || {
         let workspace = tempfile::Builder::new()
             .prefix("raden-ppsspp-")
             .permissions(fs::Permissions::from_mode(0o700))
             .tempdir()
             .map_err(|error| file_error(&env::temp_dir(), error))?;
         let program = workspace.path().join("PPSSPP.AppImage");
-        let binary = stage_emulator_binary(&appimage, &program)?;
-        if binary != APPIMAGE_SHA256 {
-            return Err(Error::InvalidEmulatorInstallation(
-                "Choose the official PPSSPP 1.20.4 Linux x64 AppImage",
-            ));
-        }
+        let build = appimage_profile(stage_emulator_binary(&appimage, &program)?)?;
         stage_content(workspace.path(), &bytes, expected_size, &expected_sha256)?;
         let state = workspace.path().join("state");
         let config = state.join("config/ppsspp/PSP/SYSTEM");
@@ -93,7 +87,7 @@ pub async fn play_ppsspp_homebrew(
         }
         let settings = config.join("ppsspp.ini");
         fs::write(&settings, SETTINGS).map_err(|error| file_error(&settings, error))?;
-        Ok::<_, Error>((workspace, binary))
+        Ok::<_, Error>((workspace, build))
     })
     .await??;
     tokio::pin!(cancelled);
@@ -149,15 +143,7 @@ pub async fn play_ppsspp_homebrew(
     let cleanup_warning = workspace.close().err().map(|error| error.to_string());
     Ok(PpssppSessionResult::ProcessExited {
         receipt: Box::new(PpssppPlayReceipt {
-            build: PpssppBuildProfile {
-                version: VERSION,
-                channel: "stable_portable",
-                platform: "linux",
-                architecture: "x86_64",
-                release_url: RELEASE_URL,
-                bundle_sha256: APPIMAGE_SHA256,
-                executable_sha256: checked_binary,
-            },
+            build,
             content,
             exit_code: exit.code(),
             exit_success: exit.success(),

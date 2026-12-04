@@ -363,12 +363,19 @@ enum Command {
         /// ID of the library copy whose play record to read.
         copy_id: String,
     },
-    /// Inspect a scanned PSP homebrew and a verified Windows PPSSPP portable release.
+    /// Inspect a scanned PSP homebrew and a verified PPSSPP release without running either.
     InspectPpsspp {
         copy_id: String,
         /// The official PPSSPP 1.20.4 Windows x64 portable ZIP.
+        #[arg(
+            long,
+            required_unless_present = "appimage",
+            conflicts_with = "appimage"
+        )]
+        portable: Option<PathBuf>,
+        /// The official PPSSPP 1.20.4 Linux x64 AppImage.
         #[arg(long)]
-        portable: PathBuf,
+        appimage: Option<PathBuf>,
     },
     /// Play a verified PSP homebrew copy in a temporary Linux session.
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -1446,8 +1453,12 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             }
             Ok(0)
         }
-        Command::InspectPpsspp { copy_id, portable } => {
-            let result = ppsspp::inspect(&library, &copy_id, portable).await?;
+        Command::InspectPpsspp {
+            copy_id,
+            portable,
+            appimage,
+        } => {
+            let result = ppsspp::inspect(&library, &copy_id, portable, appimage).await?;
             if args.json {
                 emit_json(&result)?;
             } else {
