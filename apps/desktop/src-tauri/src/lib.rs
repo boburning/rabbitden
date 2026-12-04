@@ -1,3 +1,5 @@
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+use rabbitden_core::RaWebApi;
 use rabbitden_core::{
     ActiveRetroArchPlay, Capabilities, Channel, ErrorCode, Library, LibraryLocation,
     LibraryOverview, LibraryPage, LibraryPageRequest, PortableBinding, PortableCopyPage,
@@ -82,6 +84,8 @@ impl CommandError {
 
 struct AppState {
     location: LibraryLocation,
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+    ra_web_api: RaWebApi,
     #[cfg(all(target_os = "android", feature = "desktop-runtime"))]
     android_library: tauri_plugin_android_library::AndroidLibrary<tauri::Wry>,
     library: OnceCell<Library>,
@@ -120,6 +124,8 @@ fn manage_library<R: Runtime>(app: &tauri::App<R>, location: LibraryLocation) {
     let handle = app.handle().clone();
     app.manage(AppState {
         location,
+        #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+        ra_web_api: RaWebApi::default(),
         #[cfg(all(target_os = "android", feature = "desktop-runtime"))]
         android_library: app
             .state::<tauri_plugin_android_library::AndroidLibrary<tauri::Wry>>()
@@ -211,7 +217,7 @@ async fn refresh_ra_game_progress(
         }
         state
             .location
-            .refresh_ra_account_game_progress(&account_ulid, game_id)
+            .refresh_ra_account_game_progress(&state.ra_web_api, &account_ulid, game_id)
             .await
             .map(|_| ())
             .map_err(|error| CommandError::progress_refresh(error, &state.location))

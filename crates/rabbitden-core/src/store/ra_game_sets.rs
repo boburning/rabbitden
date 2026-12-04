@@ -210,7 +210,7 @@ struct GameSetType {
 #[cfg(feature = "ra-web-api")]
 impl LibraryLocation {
     /// Refresh one game's set catalog with the workspace's device-local Web API key.
-    pub async fn refresh_ra_game_sets(&self, game_id: u32) -> Result<RaGameSets> {
+    pub async fn refresh_ra_game_sets(&self, api: &RaWebApi, game_id: u32) -> Result<RaGameSets> {
         validate_game_id(game_id)?;
         let key = RaCredentialStore::for_workspace(self)?
             .load_web_api_key()
@@ -219,7 +219,7 @@ impl LibraryLocation {
             .map_err(|_| Error::InvalidCredentialInput("Replace the locally stored Web API key"))?;
         self.open()
             .await?
-            .request_game_sets(game_id, &RaWebApi::new()?, &source_url(game_id), key)
+            .request_game_sets(game_id, api, &source_url(game_id), key)
             .await
     }
 }

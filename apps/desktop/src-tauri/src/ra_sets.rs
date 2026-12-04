@@ -27,7 +27,7 @@ pub(crate) async fn refresh_ra_game_sets(
     {
         state
             .location
-            .refresh_ra_game_sets(game_id)
+            .refresh_ra_game_sets(&state.ra_web_api, game_id)
             .await
             .map_err(CommandError::inventory)
     }
