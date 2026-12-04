@@ -12,6 +12,13 @@ const STABLE_ID: &str = "io.github.boburning.rabbitden";
 const PREVIEW_ID: &str = "io.github.boburning.rabbitden.preview";
 pub(crate) const DATABASE: &str = "library.sqlite3";
 
+#[cfg(windows)]
+pub(crate) struct WindowsChannelCache {
+    pub(crate) path: PathBuf,
+    _cache: fs::File,
+    _namespace: fs::File,
+}
+
 pub(crate) fn is_default_workspace_directory(selected: &same_file::Handle) -> Result<bool> {
     for paths in [Channel::Stable, Channel::Preview]
         .into_iter()
@@ -83,20 +90,28 @@ impl Channel {
             .validate_namespaces()
     }
 
-    /// Create the Windows cache under the channel's per-user local data root.
+    /// Create the cache and pin its directories while using their paths.
     #[cfg(windows)]
-    pub fn create_local_cache(self) -> Result<PathBuf> {
+    pub(crate) fn hold_local_cache(self) -> Result<WindowsChannelCache> {
+        use crate::paths::hold_existing_directory;
+
         let cache = self
             .directories()
             .ok_or(Error::DataDirectoryUnavailable)?
             .cache;
         let namespace = cache.parent().ok_or(Error::DataDirectoryUnavailable)?;
-        reject_link(namespace)?;
-        reject_link(&cache)?;
+        fs::create_dir_all(namespace).map_err(|error| path_error(namespace, error))?;
+        let namespace_guard =
+            hold_existing_directory(namespace).map_err(|error| path_error(namespace, error))?;
         fs::create_dir_all(&cache).map_err(|error| path_error(&cache, error))?;
-        reject_link(namespace)?;
-        reject_link(&cache)?;
-        fs::canonicalize(&cache).map_err(|error| path_error(&cache, error))
+        let cache_guard =
+            hold_existing_directory(&cache).map_err(|error| path_error(&cache, error))?;
+        let path = fs::canonicalize(&cache).map_err(|error| path_error(&cache, error))?;
+        Ok(WindowsChannelCache {
+            path,
+            _cache: cache_guard,
+            _namespace: namespace_guard,
+        })
     }
 
     /// Reject links on application-owned default paths before opening storage.

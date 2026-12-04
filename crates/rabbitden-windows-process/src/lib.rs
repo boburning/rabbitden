@@ -1,6 +1,11 @@
-//! Starts a Windows child inside a job that closes with its owner.
+//! Owns the Windows process and scratch handles used by emulator sessions.
 
 #![cfg(windows)]
+
+mod directory;
+pub use directory::{
+    STAGE_GUARD_FILE, create_stage_directory, hold_stage_for_cleanup, hold_stage_guard,
+};
 
 use std::{
     collections::BTreeMap,

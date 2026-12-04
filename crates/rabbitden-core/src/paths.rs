@@ -139,6 +139,15 @@ pub(crate) fn open_scan_directory(path: &Path) -> io::Result<File> {
     open_checked(&mut options, path)
 }
 
+#[cfg(windows)]
+pub(crate) fn hold_existing_directory(path: &Path) -> io::Result<File> {
+    let directory = open_scan_directory(path)?;
+    if !directory.metadata()?.is_dir() {
+        return Err(io::Error::other("Choose a regular directory"));
+    }
+    Ok(directory)
+}
+
 fn open_workspace_lock(path: &Path) -> io::Result<File> {
     let mut options = OpenOptions::new();
     options.read(true).write(true).create(true).truncate(false);
