@@ -40,6 +40,53 @@ fn msx_linear_cartridge_preserves_unpadded_bytes_and_checks_the_init_pointer() {
 }
 
 #[test]
+fn msx_binary_cassette_validates_one_complete_program_and_hashes_every_byte() {
+    let mut image = b"\x1f\xa6\xde\xba\xcc\x13\x7d\x74".to_vec();
+    image.extend_from_slice(&[0xd0; 10]);
+    image.extend_from_slice(b"GAME  \x1f\xa6\xde\xba\xcc\x13\x7d\x74\x00\xc0\x02\xc0\x00\xc0cas");
+    assert_eq!(
+        hash_msx_binary_cassette(&image).as_deref(),
+        Ok("8b1841adc8ec4935c28a80e773884cf5")
+    );
+    assert_eq!(
+        hash_msx_binary_cassette(&image[..image.len() - 1]),
+        Err(CartridgeHashError::MalformedImage)
+    );
+
+    let two_programs = [image.as_slice(), image.as_slice()].concat();
+    assert_eq!(
+        hash_msx_binary_cassette(&two_programs),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
+    let trailing_bytes = [image.as_slice(), b"extra"].concat();
+    assert_eq!(
+        hash_msx_binary_cassette(&trailing_bytes),
+        Err(CartridgeHashError::MalformedImage)
+    );
+
+    let mut invalid_run = image.clone();
+    invalid_run[36] = 3;
+    assert_eq!(
+        hash_msx_binary_cassette(&invalid_run),
+        Err(CartridgeHashError::MalformedImage)
+    );
+
+    let mut multi_block = image.clone();
+    multi_block[34] += MSX_CAS_MARKER.len() as u8;
+    multi_block.extend_from_slice(MSX_CAS_MARKER);
+    assert_eq!(
+        hash_msx_binary_cassette(&multi_block),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
+
+    image[8..18].fill(0xd3);
+    assert_eq!(
+        hash_msx_binary_cassette(&image),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
+}
+
+#[test]
 fn neo_geo_cartridge_hashes_rom_regions_and_requires_the_complete_layout() {
     let payload = b"Neo Geo program, tiles and sound";
     let mut image = vec![0; NEO_GEO_HEADER_BYTES];

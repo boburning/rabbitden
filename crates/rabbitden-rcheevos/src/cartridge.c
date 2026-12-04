@@ -267,7 +267,7 @@ int rabbitden_hash_pokemon_mini(const uint8_t* bytes, size_t length, uint8_t has
     return hash_rom(bytes, length, hash, RC_CONSOLE_POKEMON_MINI);
 }
 
-int rabbitden_hash_msx_cartridge(const uint8_t* bytes, size_t length, uint8_t hash[33])
+int rabbitden_hash_msx_media(const uint8_t* bytes, size_t length, uint8_t hash[33])
 {
     return hash_rom(bytes, length, hash, RC_CONSOLE_MSX);
 }
