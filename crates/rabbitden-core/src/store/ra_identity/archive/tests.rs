@@ -1073,6 +1073,9 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
     uzebox.extend_from_slice(&[0, 0xc0, 0xff, 0xcf]);
     uzebox.resize(512 + 60 * 1024, 0xff);
     uzebox.extend_from_slice(b"abc");
+    let mut arcadia = vec![0; 3907];
+    arcadia[..3].copy_from_slice(&[0x1f, 0, 4]);
+    *arcadia.last_mut().unwrap() = 0x73;
     let mut sg1000 = vec![0; 48 * 1024];
     sg1000[0] = 0x53;
     *sg1000.last_mut().unwrap() = 0x37;
@@ -1255,6 +1258,12 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
             "nested/fixture.UZE",
             uzebox,
             "82d2c8e243b1ac396b27336285419bc1",
+        ),
+        (
+            73,
+            "nested/fixture.BIN",
+            arcadia,
+            "1fab51ce1c0cf6a6934c8dfacff60004",
         ),
     ];
     for (system, name, image, _) in &cases {

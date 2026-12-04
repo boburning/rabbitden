@@ -26,12 +26,12 @@ pub(super) const MAX_BPS_PATCH_BYTES: usize = 16 * 1024 * 1024;
 use super::ra_catalog::{self, RaListingMatch};
 use crate::{Error, Library, Result, jobs, scanner::read_verified_copy};
 use rabbitden_rcheevos::{
-    CartridgeHashError, VALIDATOR_REVISION, VERSION, hash_atari2600, hash_atari7800,
-    hash_channel_f, hash_colecovision, hash_game_boy, hash_game_boy_advance, hash_game_boy_color,
-    hash_game_gear, hash_ines, hash_intellivision, hash_lynx, hash_master_system, hash_mega_drive,
-    hash_mega_duck, hash_neo_geo_pocket, hash_nintendo64, hash_odyssey2, hash_pc_engine,
-    hash_pokemon_mini, hash_sega32x, hash_sg1000, hash_snes, hash_supervision, hash_uzebox,
-    hash_vectrex, hash_virtual_boy, hash_wasm4, hash_wonderswan,
+    CartridgeHashError, VALIDATOR_REVISION, VERSION, hash_arcadia_2001, hash_atari2600,
+    hash_atari7800, hash_channel_f, hash_colecovision, hash_game_boy, hash_game_boy_advance,
+    hash_game_boy_color, hash_game_gear, hash_ines, hash_intellivision, hash_lynx,
+    hash_master_system, hash_mega_drive, hash_mega_duck, hash_neo_geo_pocket, hash_nintendo64,
+    hash_odyssey2, hash_pc_engine, hash_pokemon_mini, hash_sega32x, hash_sg1000, hash_snes,
+    hash_supervision, hash_uzebox, hash_vectrex, hash_virtual_boy, hash_wasm4, hash_wonderswan,
     neo_geo_pocket_cartridge_extension, nintendo64_cartridge_extension,
     wonderswan_cartridge_extension,
 };
@@ -66,10 +66,12 @@ const CHANNEL_F_SYSTEM_ID: u32 = 57;
 const SUPERVISION_SYSTEM_ID: u32 = 63;
 const MEGA_DUCK_SYSTEM_ID: u32 = 69;
 const WASM4_SYSTEM_ID: u32 = 72;
+const ARCADIA_2001_SYSTEM_ID: u32 = 73;
 const UZEBOX_SYSTEM_ID: u32 = 80;
 
 #[derive(Clone, Copy)]
 pub(super) enum CartridgeSystem {
+    Arcadia2001,
     Atari2600,
     Atari7800,
     AtariLynx,
@@ -130,6 +132,7 @@ impl CartridgeSystem {
             SUPERVISION_SYSTEM_ID => Some(Self::Supervision),
             MEGA_DUCK_SYSTEM_ID => Some(Self::MegaDuck),
             WASM4_SYSTEM_ID => Some(Self::Wasm4),
+            ARCADIA_2001_SYSTEM_ID => Some(Self::Arcadia2001),
             UZEBOX_SYSTEM_ID => Some(Self::Uzebox),
             _ => None,
         }
@@ -175,6 +178,7 @@ impl CartridgeSystem {
 
     fn extensions(self) -> &'static [&'static str] {
         match self {
+            Self::Arcadia2001 => &["bin"],
             Self::Atari2600 => &["a26", "bin"],
             Self::Atari7800 => &["a78"],
             Self::AtariLynx => &["lnx"],
@@ -208,6 +212,7 @@ impl CartridgeSystem {
 
     fn hash(self, bytes: &[u8]) -> std::result::Result<String, CartridgeHashError> {
         match self {
+            Self::Arcadia2001 => hash_arcadia_2001(bytes),
             Self::Atari2600 => hash_atari2600(bytes),
             Self::Atari7800 => hash_atari7800(bytes),
             Self::AtariLynx => hash_lynx(bytes),

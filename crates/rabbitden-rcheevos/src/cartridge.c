@@ -108,6 +108,11 @@ int rabbitden_hash_uzebox(const uint8_t* bytes, size_t length, uint8_t hash[33])
     return hash_rom(bytes, length, hash, RC_CONSOLE_UZEBOX);
 }
 
+int rabbitden_hash_arcadia_2001(const uint8_t* bytes, size_t length, uint8_t hash[33])
+{
+    return hash_rom(bytes, length, hash, RC_CONSOLE_ARCADIA_2001);
+}
+
 int rabbitden_hash_supervision(const uint8_t* bytes, size_t length, uint8_t hash[33])
 {
     return hash_rom(bytes, length, hash, RC_CONSOLE_SUPERVISION);
