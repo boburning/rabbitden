@@ -473,6 +473,8 @@ The stable and preview channels have separate credential slots. An explicit work
 
 ### Read a RetroAchievements account profile
 
+In desktop **RetroAchievements**, enter a username or account ULID and choose **Find profile**. A saved ULID works offline. Other lookups use the Web API key for this app channel. Review the name and saved points, then choose **Use for Library progress**. **Clear selected profile** clears the choice and keeps saved profiles and progress. The selected profile controls the progress shown in Library.
+
 `raden refresh-ra-account-profile <username-or-ulid>` uses the locally stored Web API key to request one account profile. The response supplies the stable account ULID and current display name. RADen validates a named lookup against the returned display name or login username. The cache groups updates by ULID, so a name change updates the same record. A failed or older refresh leaves the cached profile usable. [User Profile API](https://api-docs.retroachievements.org/v1/get-user-profile.html)
 
 `raden ra-account-profile <account-ulid>` reads the saved name, separate Hardcore and Casual point totals, rank tracking status, and response provenance without a network or key. A profile fetched with a Web API key does not establish that the key belongs to the requested account, that the user is signed in to an emulator, or that earning is available. The saved profile includes the local request time. Full workspace backups retain profile data. The OS credential stays outside the backup.

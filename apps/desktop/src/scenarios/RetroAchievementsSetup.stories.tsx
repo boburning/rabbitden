@@ -1,3 +1,4 @@
+import type { RaAccountProfile } from '@rabbitden/contracts/native';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn } from 'storybook/test';
 
@@ -67,5 +68,80 @@ export const RejectedReplacementPreservesStoredKey: Story = {
     await expect(canvas.getByText('No key is stored on this device.')).toBeVisible();
     await expect(remove).toHaveBeenCalledTimes(1);
     await expect(removeButton).toHaveFocus();
+  },
+};
+
+type Profiles = NonNullable<ApplicationClient['retroAchievementsProfiles']>;
+const profile: RaAccountProfile = {
+  accountUlid: '00000000000000000000000ABC',
+  displayName: 'Synthetic progress player',
+  hardcorePoints: 190,
+  casualPoints: 80,
+  rankTracking: 'tracked',
+  sourceUrl:
+    'https://retroachievements.org/API/API_GetUserProfile.php?u=00000000000000000000000ABC',
+  fetchedAt: '2026-12-03T12:00:00Z',
+  responseSha256: 'a'.repeat(64),
+};
+let selectedProfile: RaAccountProfile | null = null;
+const selectProfile = fn<Profiles['select']>(async (accountUlid) => {
+  selectedProfile = accountUlid === profile.accountUlid ? profile : null;
+  return selectedProfile;
+});
+
+export const ChooseLibraryProgressProfile: Story = {
+  args: {
+    client: {
+      ...client,
+      retroAchievementsProfiles: {
+        selected: async () => selectedProfile,
+        find: async (identifier) => {
+          if (identifier === profile.accountUlid) return profile;
+          throw new ApplicationError({
+            code: 'ra_web_api_key_missing',
+            message: 'No Web API key is stored.',
+          });
+        },
+        select: selectProfile,
+      },
+    },
+  },
+  beforeEach: () => {
+    selectedProfile = null;
+    selectProfile.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    const username = await canvas.findByRole('textbox', {
+      name: 'RetroAchievements username or account ULID',
+    });
+    await userEvent.type(username, profile.accountUlid);
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText('Synthetic progress player')).toBeVisible();
+    await expect(canvas.getByText('No profile is selected.')).toBeVisible();
+    await expect(selectProfile).not.toHaveBeenCalled();
+    const useProfile = canvas.getByRole('button', { name: 'Use for Library progress' });
+    useProfile.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText('Library progress profile selected.')).toBeVisible();
+    await expect(selectProfile).toHaveBeenCalledWith(profile.accountUlid);
+    await expect(useProfile).toHaveFocus();
+
+    await userEvent.clear(username);
+    await userEvent.type(username, 'UnknownFixturePlayer');
+    await userEvent.keyboard('{Enter}');
+    await expect(
+      await canvas.findByText(
+        'Save a Web API key below to look up a profile on RetroAchievements.',
+      ),
+    ).toBeVisible();
+    await expect(canvas.getByText('Synthetic progress player')).toBeVisible();
+    await expect(selectProfile).toHaveBeenCalledTimes(1);
+
+    const clear = canvas.getByRole('button', { name: 'Clear selected profile' });
+    clear.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText('No profile is selected.')).toBeVisible();
+    await expect(selectProfile).toHaveBeenLastCalledWith(null);
+    await expect(clear).toHaveFocus();
   },
 };

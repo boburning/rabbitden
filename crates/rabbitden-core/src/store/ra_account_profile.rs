@@ -15,6 +15,7 @@ const PROFILE_URL: &str = "https://retroachievements.org/API/API_GetUserProfile.
 #[cfg(feature = "ra-web-api")]
 const MAX_PROFILE_BYTES: usize = 32 * 1024;
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RaRankTracking {
@@ -22,6 +23,7 @@ pub enum RaRankTracking {
     Untracked,
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RaAccountProfile {
@@ -54,6 +56,17 @@ struct WebProfile {
 
 #[cfg(feature = "ra-web-api")]
 impl LibraryLocation {
+    /// Find a profile without changing the workspace selection.
+    pub async fn find_ra_account_profile(&self, identifier: &str) -> Result<RaAccountProfile> {
+        let lookup = account_lookup(identifier)?;
+        if normalize_ulid(&lookup).is_some()
+            && let Some(profile) = self.open().await?.ra_account_profile(&lookup).await?
+        {
+            return Ok(profile);
+        }
+        self.refresh_ra_account_profile(&lookup).await
+    }
+
     /// Fetch a named or stable account profile with this workspace's Web API key.
     pub async fn refresh_ra_account_profile(&self, identifier: &str) -> Result<RaAccountProfile> {
         let lookup = account_lookup(identifier)?;

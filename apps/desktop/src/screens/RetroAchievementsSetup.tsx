@@ -8,6 +8,7 @@ import type { ApplicationClient } from '../lib/application-client';
 import { useApplication } from '../lib/application-context';
 import { ApplicationError, errorMessage } from '../lib/errors';
 import { capabilitiesQueryOptions } from '../lib/library-queries';
+import { RetroAchievementsProfile } from './RetroAchievementsProfile';
 
 type Credentials = NonNullable<ApplicationClient['retroAchievementsCredentials']>;
 
@@ -28,9 +29,17 @@ export function RetroAchievementsSetup() {
         </div>
       </header>
       {!client.retroAchievementsCredentials || capabilities.data?.raWebApiCredentials === false ? (
-        <p>Manage the Web API key in the desktop app.</p>
+        <p>Manage RetroAchievements progress settings in the desktop app.</p>
       ) : capabilities.data ? (
-        <WebApiKeyForm clientId={client.id} service={client.retroAchievementsCredentials} />
+        <div className="ra-setup-sections">
+          {client.retroAchievementsProfiles && (
+            <RetroAchievementsProfile
+              clientId={client.id}
+              service={client.retroAchievementsProfiles}
+            />
+          )}
+          <WebApiKeyForm clientId={client.id} service={client.retroAchievementsCredentials} />
+        </div>
       ) : capabilities.error ? (
         <p role="status">{errorMessage(capabilities.error)}</p>
       ) : (
@@ -81,7 +90,7 @@ function WebApiKeyForm({ clientId, service }: { clientId: string; service: Crede
 
   return (
     <form
-      className="ra-key-form"
+      className="ra-setup-form"
       aria-labelledby={`${id}-heading`}
       method="post"
       onSubmit={(event) => {
@@ -114,7 +123,7 @@ function WebApiKeyForm({ clientId, service }: { clientId: string; service: Crede
           Check key status again
         </Button>
       )}
-      <div className="ra-key-field">
+      <div className="ra-setup-field">
         <label htmlFor={`${id}-key`}>
           {status === 'stored' ? 'New Web API key' : 'Web API key'}
         </label>
@@ -136,7 +145,7 @@ function WebApiKeyForm({ clientId, service }: { clientId: string; service: Crede
           Copy the Web API key from Keys in your RetroAchievements account settings.
         </p>
       </div>
-      <div className="ra-key-actions">
+      <div className="ra-setup-actions">
         <Button ref={saveButton} type="submit" disabled={busy} focusableWhenDisabled>
           Save key
         </Button>
