@@ -14,7 +14,8 @@
     "test": "vp test run --project unit",
     "test:stories": "vp test run --project storybook",
     "storybook": "storybook dev --port 6006 --no-open --disable-telemetry",
-    "build:storybook": "storybook build --disable-telemetry"
+    "build:storybook": "storybook build --disable-telemetry",
+    "measure:android-paging": "node measure-android-paging.ts"
   },
   "dependencies": {
     "@base-ui/react": "1.9.0",
