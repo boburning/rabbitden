@@ -194,7 +194,7 @@ export const SavedSetsRemainVisibleWithoutAProfile: Story = {
     await expect(readSavedSets).not.toHaveBeenCalledWith(compatible.listing.pageGameId);
     await expect(canvas.getByText(/Imported capture/)).toBeVisible();
     await expect(
-      await canvas.findByRole('link', { name: 'Choose a profile for Library progress' }),
+      await canvas.findByRole('link', { name: 'Choose a progress profile' }),
     ).toBeVisible();
 
     const button = canvas.getByRole('button', { name: 'Refresh sets' });
@@ -783,6 +783,7 @@ export const HomeStartsARecentCopyWithoutACheckpoint: Story = {
     initialEntry: '/home',
     client: {
       ...temporaryPlayClient,
+      retroAchievements: { ...temporaryPlayClient.retroAchievements, readProgress },
       retroArchSetup: {
         ...temporaryPlayClient.retroArchSetup,
         readRecentPlay: async () => homeTarget,
@@ -791,6 +792,7 @@ export const HomeStartsARecentCopyWithoutACheckpoint: Story = {
   },
   beforeEach: () => {
     temporaryPlay.mockClear();
+    readProgress.mockClear();
   },
   play: async ({ canvas, userEvent }) => {
     const play = await canvas.findByRole('button', { name: /^Play$/ });
@@ -803,6 +805,55 @@ export const HomeStartsARecentCopyWithoutACheckpoint: Story = {
       'temporary_play',
       null,
     );
+    await expect(canvas.queryByText('Saved achievement progress')).not.toBeInTheDocument();
+    await expect(readProgress).not.toHaveBeenCalled();
+  },
+};
+
+export const HomeRefreshesProgressForTheOwningGame: Story = {
+  args: {
+    initialEntry: '/home',
+    client: {
+      ...temporaryPlayClient,
+      readCapabilities: async () => ({
+        ...(await temporaryPlayClient.readCapabilities()),
+        raWebApiCredentials: true,
+      }),
+      retroAchievements: progressClient.retroAchievements,
+      retroArchSetup: {
+        ...temporaryPlayClient.retroArchSetup,
+        readRecentPlay: async () => homeTarget,
+      },
+    },
+  },
+  beforeEach: () => {
+    resetProgressScenario();
+    refreshProgress.mockRejectedValueOnce(
+      new ApplicationError({
+        code: 'ra_web_api_key_missing',
+        message: 'Save a Web API key.',
+      }),
+    );
+  },
+  play: async ({ canvas, userEvent }) => {
+    const summary = await canvas.findByText('Saved achievement progress');
+    await userEvent.click(summary);
+    await expect(summary.closest('details')).toHaveAttribute('open');
+    await expect(summary).toHaveFocus();
+    const panel = within(await canvas.findByRole('region', { name: 'Saved achievement progress' }));
+    await expect(await panel.findByText('Synthetic player')).toBeVisible();
+    await expect(panel.getByText('3 of 3')).toBeVisible();
+    await expect(readProgress).toHaveBeenCalledWith(owningGameId);
+    await expect(readProgress).not.toHaveBeenCalledWith(homeTarget.pageGameId);
+
+    const refresh = panel.getByRole('button', { name: 'Refresh progress' });
+    refresh.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await panel.findByRole('link', { name: 'Manage Web API key' })).toBeVisible();
+    await expect(panel.getByText('3 of 3')).toBeVisible();
+    await expect(refresh).toHaveFocus();
+    await expect(refreshProgress).toHaveBeenCalledTimes(1);
+    await expect(refreshProgress).toHaveBeenCalledWith(owningGameId, accountUlid);
   },
 };
 
