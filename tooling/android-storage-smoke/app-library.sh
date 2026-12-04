@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-set -euo pipefail
+set -Eeuo pipefail
 
 : "${ANDROID_HOME:?Android SDK is required}"
 : "${ANDROID_NDK_HOME:?Android NDK r28c is required}"
@@ -11,7 +11,8 @@ trap 'rm -rf -- "$scratch"' EXIT
 cd "$scratch"
 source "$source_dir/controls.sh"
 
-show_test_labels() {
+report_failure() {
+  adb logcat -b crash -d -t 100 || true
   if [[ -s ui.xml ]]; then
     python3 - <<'PY'
 import xml.etree.ElementTree as ET
@@ -23,7 +24,7 @@ for node in ET.parse("ui.xml").iter("node"):
 PY
   fi
 }
-trap show_test_labels ERR
+trap report_failure ERR
 
 package=io.github.boburning.rabbitden
 test "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" = 1
@@ -38,6 +39,7 @@ if not sections or any(int(section[-1], 0) < 16384 for section in sections):
     sys.exit("The packaged app library does not have 16 KB ELF alignment")
 '
 adb install "$apk"
+adb shell svc power stayon true
 adb shell mkdir -p /sdcard/Documents/RAbbitDenAppProof/Reviewed
 printf 'Synthetic metadata fixture\n' > fixture.txt
 adb push fixture.txt /sdcard/Documents/RAbbitDenAppProof/Reviewed/Evening.nes
@@ -49,6 +51,7 @@ adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 start
 find_control 'No folders added.'
+echo 'Canceling the system tree picker'
 tap 'Add folder'
 find_control 'Use this folder'
 cancel_folder_picker 'No folders added.'
@@ -80,10 +83,12 @@ show_fixture_parent() {
   fi
 }
 
+echo 'Indexing the synthetic folder'
 pick_fixture
 # Android WebView may combine a file name and its reported size in one node.
 find_control 'Evening.nes' 15 contains
 adb shell am force-stop "$package"
+echo 'Verifying the retained folder after restart'
 start
 find_control 'Evening.nes' 15 contains
 adb shell dumpsys uri_grants | python3 -c '
@@ -95,6 +100,7 @@ if "com.android.externalstorage.documents/tree/primary%3ADocuments%2FRAbbitDenAp
 '
 adb shell am force-stop "$package"
 adb shell mv /sdcard/Documents/RAbbitDenAppProof /sdcard/Documents/RAbbitDenAppMoved
+echo 'Checking saved metadata while the source folder is unavailable'
 start
 find_control 'Evening.nes' 15 contains
 find_control 'Folder access unavailable.' 15 contains
