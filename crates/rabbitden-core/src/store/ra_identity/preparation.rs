@@ -527,14 +527,16 @@ fn verified_image(
     cartridge: CartridgeSystem,
     limits: ArchiveReadLimits,
 ) -> Result<std::result::Result<VerifiedImage, RaPreparation>> {
-    if !cartridge.accepts_source_name(&source.relative_path) {
-        return Ok(Err(rejected(RaHashStatus::UnsupportedFormat)));
-    }
     let bytes = match read_cartridge_source(source, limits)? {
         Ok(bytes) => bytes,
         Err(reason) => return Ok(Err(rejected(reason))),
     };
-    let (bytes, ra_hash) = match decode_verified_cartridge(cartridge, bytes, limits) {
+    let (bytes, ra_hash) = match decode_verified_cartridge(
+        cartridge,
+        bytes,
+        limits,
+        cartridge.requires_arduboy_package(&source.relative_path),
+    ) {
         Ok(image) => image,
         Err(reason) => return Ok(Err(rejected(reason))),
     };
@@ -552,6 +554,11 @@ fn apply_patch(
     patch: PatchInput,
     limits: ArchiveReadLimits,
 ) -> Result<std::result::Result<VerifiedImage, RaPreparation>> {
+    if input.extension == "arduboy" {
+        return Ok(Err(RaPreparation::PatchRejected {
+            reason: "BPS preparation requires a raw cartridge image".into(),
+        }));
+    }
     let VerifiedImage {
         bytes: image,
         ra_hash: input_ra_hash,

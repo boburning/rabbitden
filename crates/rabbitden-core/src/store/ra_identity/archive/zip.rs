@@ -1,6 +1,6 @@
 use super::{
-    ArchiveReadError, ArchiveReadLimits, ArchiveResource, MemberSelection, check_limit,
-    copy_bounded, read_at, read_error, safe_member_name,
+    ArchiveReadError, ArchiveReadLimits, ArchiveResource, DecodedMember, MemberSelection,
+    check_limit, copy_bounded, read_at, read_error, safe_member_name,
 };
 use ::zip::{
     CompressionMethod, ZipArchive,
@@ -21,12 +21,122 @@ use ::zip::{
 use std::io::{Read, Seek, SeekFrom, Write};
 
 pub(super) fn member(
-    mut source: impl Read + Seek,
+    source: impl Read + Seek,
     length: u64,
     selection: MemberSelection<'_>,
     limits: ArchiveReadLimits,
     output: &mut impl Write,
-) -> Result<u64, ArchiveReadError> {
+) -> Result<DecodedMember, ArchiveReadError> {
+    let mut archive = checked_archive(source, length, Some(selection), limits)?;
+    if selection.arduboy && has_arduboy_manifest(&archive) {
+        let mut package = archive.into_inner();
+        package.rewind().map_err(read_error)?;
+        return copy_bounded(package, selection.max_bytes as u64, output)
+            .map(DecodedMember::unnamed);
+    }
+    let mut selected = None;
+    for index in 0..archive.len() {
+        let entry = archive.by_index_raw(index).map_err(zip_error)?;
+        if entry.is_dir() {
+            continue;
+        }
+        let name = entry.name().map_err(zip_error)?;
+        selection.check_companion(&name)?;
+        if selection.accepts(&name) {
+            check_regular_member(&entry, &name)?;
+            check_limit(
+                entry.size(),
+                selection.max_bytes as u64,
+                ArchiveResource::DecodedBytes,
+            )?;
+            selected = Some((index, selection.requires_package(&name)));
+        }
+    }
+    let (index, package_required) = selected.ok_or(ArchiveReadError::NoMatchingMember)?;
+    let entry = archive.by_index(index).map_err(zip_error)?;
+    let declared = entry.size();
+    let written = copy_bounded(entry, selection.max_bytes as u64, output)?;
+    if written != declared {
+        return Err(ArchiveReadError::Corrupt);
+    }
+    Ok(DecodedMember {
+        length: written,
+        package_required,
+    })
+}
+
+pub(super) fn has_arduboy_manifest<R: Read + Seek>(archive: &ZipArchive<R>) -> bool {
+    archive
+        .file_names_raw()
+        .any(|name| name.eq_ignore_ascii_case(b"info.json"))
+}
+
+/// Qualify a native package's directory against the pinned engine's footer
+/// selection before reconstructing the verified records for hashing.
+pub(super) fn check_arduboy_directory(
+    bytes: &[u8],
+    archive: &ZipArchive<impl Read + Seek>,
+) -> Result<(), ArchiveReadError> {
+    const FOOTER_SIGNATURE: &[u8; 4] = b"PK\x05\x06";
+    let unsupported = ArchiveReadError::UnsupportedLayout;
+    let offset = bytes
+        .len()
+        .checked_sub(22 + archive.comment().len())
+        .ok_or(unsupported.clone())?;
+    let tail = &bytes[offset..];
+    // rcheevos uses the last signature, even when that candidate is incomplete.
+    if !tail.starts_with(FOOTER_SIGNATURE)
+        || tail[4..]
+            .windows(4)
+            .any(|window| window == FOOTER_SIGNATURE)
+    {
+        return Err(unsupported);
+    }
+    let declared_comment = u16::from_le_bytes([tail[20], tail[21]]);
+    if usize::from(declared_comment) != archive.comment().len() {
+        return Err(unsupported);
+    }
+    let footer = Zip32CentralDirectoryEnd::parse(&mut &tail[..]).map_err(zip_error)?;
+    let start = u64::from(footer.central_directory_offset);
+    let size = u64::from(footer.central_directory_size);
+    if footer.may_be_zip64()
+        || footer.disk_number != 0
+        || footer.disk_with_central_directory != 0
+        || footer.number_of_files_on_this_disk != footer.number_of_files
+        || usize::from(footer.number_of_files) != archive.len()
+        || footer.zip_file_comment.as_ref() != archive.comment()
+        || start != archive.central_directory_start()
+        || size >= 0x1000_0000
+        || start + size != offset as u64
+    {
+        return Err(unsupported);
+    }
+    Ok(())
+}
+
+pub(super) fn check_arduboy_entry(
+    bytes: &[u8],
+    entry: &::zip::read::ZipFile<'_, impl Read>,
+) -> Result<(), ArchiveReadError> {
+    let mut entry_header = bytes
+        .get(entry.central_header_start() as usize..)
+        .ok_or(ArchiveReadError::Corrupt)?;
+    let header = ZipCentralEntryBlock::parse(&mut entry_header).map_err(zip_error)?;
+    if header.uncompressed_size == u32::MAX
+        || header.compressed_size == u32::MAX
+        || header.offset == u32::MAX
+    {
+        return Err(ArchiveReadError::UnsupportedLayout);
+    }
+    Ok(())
+}
+
+pub(super) fn checked_archive<R: Read + Seek>(
+    mut source: R,
+    length: u64,
+    selection: Option<MemberSelection<'_>>,
+    limits: ArchiveReadLimits,
+) -> Result<ZipArchive<R>, ArchiveReadError> {
     let config = Config {
         archive_offset: ArchiveOffset::Known(0),
     };
@@ -42,6 +152,7 @@ pub(super) fn member(
     )?;
     let count = inventory.len();
     let mut matching = 0;
+    let mut package = false;
     let mut ranges = Vec::new();
     let files = inventory.files().map_err(zip_error)?;
     let mut central_offset = files.reader_mut().stream_position().map_err(read_error)?;
@@ -96,13 +207,17 @@ pub(super) fn member(
             data_end
         };
         ranges.push((start, end));
-        if !entry.is_dir() && selection.accepts(&entry.name().map_err(zip_error)?) {
-            matching += 1;
+        if let Some(selection) = selection
+            && !entry.is_dir()
+        {
+            let name = entry.name().map_err(zip_error)?;
+            package |= selection.arduboy && name.eq_ignore_ascii_case("info.json");
+            matching += usize::from(selection.accepts(&name));
         }
     }
     // Count duplicate names too: ZipArchive indexes names and cannot preserve
     // duplicate entries in the way the iterable inventory does.
-    if matching > 1 {
+    if matching > 1 && !package {
         return Err(ArchiveReadError::AmbiguousMembers);
     }
 
@@ -119,55 +234,37 @@ pub(super) fn member(
     {
         return Err(ArchiveReadError::Corrupt);
     }
-    let mut selected = None;
-    for index in 0..archive.len() {
-        let entry = archive.by_index_raw(index).map_err(zip_error)?;
-        if entry.is_dir() {
-            continue;
-        }
-        let name = entry.name().map_err(zip_error)?;
-        selection.check_companion(&name)?;
-        if selection.accepts(&name) {
-            let unix_type = entry.unix_mode().unwrap_or(0) & 0o170000;
-            if !entry.is_file() || !matches!(unix_type, 0 | 0o100000) || !safe_member_name(&name) {
-                return Err(ArchiveReadError::UnsafeMember);
-            }
-            if entry.encrypted()
-                || entry.flags().matching(ZipFlags::StrongEncryption)
-                || entry.flags().matching(ZipFlags::Masked)
-            {
-                return Err(ArchiveReadError::Encrypted);
-            }
-            if !matches!(
-                entry.compression(),
-                CompressionMethod::Stored | CompressionMethod::Deflated
-            ) {
-                return Err(ArchiveReadError::UnsupportedCodec);
-            }
-            let supported = u16::from(ZipFlags::CompressionSetting)
-                | u16::from(ZipFlags::CompressionSetting2)
-                | u16::from(ZipFlags::UsingDataDescriptor)
-                | u16::from(ZipFlags::LanguageEncoding);
-            if entry.flags().as_u16() & !supported != 0 {
-                return Err(ArchiveReadError::UnsupportedLayout);
-            }
-            check_limit(
-                entry.size(),
-                selection.max_bytes as u64,
-                ArchiveResource::DecodedBytes,
-            )?;
-            selected = Some(index);
-        }
+    Ok(archive)
+}
+
+pub(super) fn check_regular_member<R: Read>(
+    entry: &::zip::read::ZipFile<'_, R>,
+    name: &str,
+) -> Result<(), ArchiveReadError> {
+    let unix_type = entry.unix_mode().unwrap_or(0) & 0o170000;
+    if !entry.is_file() || !matches!(unix_type, 0 | 0o100000) || !safe_member_name(name) {
+        return Err(ArchiveReadError::UnsafeMember);
     }
-    let entry = archive
-        .by_index(selected.ok_or(ArchiveReadError::NoMatchingMember)?)
-        .map_err(zip_error)?;
-    let declared = entry.size();
-    let written = copy_bounded(entry, selection.max_bytes as u64, output)?;
-    if written != declared {
-        return Err(ArchiveReadError::Corrupt);
+    if entry.encrypted()
+        || entry.flags().matching(ZipFlags::StrongEncryption)
+        || entry.flags().matching(ZipFlags::Masked)
+    {
+        return Err(ArchiveReadError::Encrypted);
     }
-    Ok(written)
+    if !matches!(
+        entry.compression(),
+        CompressionMethod::Stored | CompressionMethod::Deflated
+    ) {
+        return Err(ArchiveReadError::UnsupportedCodec);
+    }
+    let supported = u16::from(ZipFlags::CompressionSetting)
+        | u16::from(ZipFlags::CompressionSetting2)
+        | u16::from(ZipFlags::UsingDataDescriptor)
+        | u16::from(ZipFlags::LanguageEncoding);
+    if entry.flags().as_u16() & !supported != 0 {
+        return Err(ArchiveReadError::UnsupportedLayout);
+    }
+    Ok(())
 }
 
 /// Bounds the footer allocations performed by zip 9.9 before it exposes any
@@ -380,7 +477,7 @@ fn descriptor_end(
     Err(ArchiveReadError::Corrupt)
 }
 
-fn zip_error(error: ZipError) -> ArchiveReadError {
+pub(super) fn zip_error(error: ZipError) -> ArchiveReadError {
     match error {
         ZipError::InvalidPassword => ArchiveReadError::Encrypted,
         ZipError::UnsupportedArchive(message)

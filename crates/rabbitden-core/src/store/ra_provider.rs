@@ -214,7 +214,7 @@ fn analyze_provider_cartridge(
     limits: ArchiveReadLimits,
 ) -> Result<RaHashStatus> {
     Ok(match read_provider_cartridge(reader, source, limits)? {
-        Ok(bytes) => hash_verified_cartridge(cartridge, &bytes, &source.sha256, limits),
+        Ok(bytes) => hash_verified_cartridge(cartridge, &bytes, &source.sha256, limits, false),
         Err(reason) => reason,
     })
 }

@@ -1,13 +1,82 @@
-use crate::{CartridgeHashError, hash_cartridge, rabbitden_hash_arduboy_hex};
+use crate::{
+    CartridgeHashError, hash_cartridge, rabbitden_hash_arduboy_hex, rabbitden_hash_arduboy_package,
+};
+use std::io::{Cursor, Write};
+use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
 
 const FLASH_BYTES: u64 = 32 * 1024;
 const MAX_RECORD_BYTES: usize = 255 + 5;
 // The pinned filename route only buffers the first 64 MiB.
 const MAX_HEX_BYTES: usize = 64 * 1024 * 1024;
 
+/// Classify a regular package entry using the pinned ZIP hasher's name filter.
+pub fn arduboy_package_member_extension(name: &[u8]) -> Option<&'static str> {
+    if name.len() <= 4 {
+        return None;
+    }
+    let suffix = &name[name.len() - 4..];
+    if suffix.eq_ignore_ascii_case(b".hex") {
+        Some("hex")
+    } else if suffix.eq_ignore_ascii_case(b".bin") {
+        Some("bin")
+    } else {
+        None
+    }
+}
+
+/// Hash the verified program, FX data and optional save records with the pinned
+/// package algorithm. Feed the C reader a stored ZIP written from these records.
+pub fn hash_arduboy_package(members: &[(&str, &[u8])]) -> Result<String, CartridgeHashError> {
+    use CartridgeHashError::{EngineRejected, MalformedImage, UnsupportedFormat};
+
+    if !(1..=3).contains(&members.len()) {
+        return Err(UnsupportedFormat);
+    }
+    let mut programs = 0;
+    let total = members.iter().try_fold(22_usize, |size, (name, data)| {
+        let extension = arduboy_package_member_extension(name.as_bytes());
+        if name.is_empty()
+            || name.len() > u16::MAX as usize
+            || name.chars().any(char::is_control)
+            || name.contains(['\\', ':'])
+            || name.split('/').any(|part| matches!(part, "" | "." | ".."))
+            || data.is_empty()
+            || extension.is_none()
+        {
+            return Err(MalformedImage);
+        }
+        if extension == Some("hex") {
+            validate_arduboy_hex(data)?;
+            programs += 1;
+        }
+        size.checked_add(data.len())
+            .and_then(|size| size.checked_add(2 * name.len() + 128))
+            .filter(|size| *size <= MAX_HEX_BYTES)
+            .ok_or(UnsupportedFormat)
+    })?;
+    if programs != 1 {
+        return Err(MalformedImage);
+    }
+    let mut archive = ZipWriter::new(Cursor::new(Vec::with_capacity(total)));
+    let options = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+    for (name, data) in members {
+        archive
+            .start_file(*name, options)
+            .map_err(|_| EngineRejected)?;
+        archive.write_all(data).map_err(|_| EngineRejected)?;
+    }
+    let package = archive.finish().map_err(|_| EngineRejected)?.into_inner();
+    hash_cartridge(&package, rabbitden_hash_arduboy_package)
+}
+
 /// Hash a standalone Arduboy Intel HEX program. Preserve the original text for
 /// the pinned algorithm, which owns line-ending normalization.
 pub fn hash_arduboy_hex(image: &[u8]) -> Result<String, CartridgeHashError> {
+    validate_arduboy_hex(image)?;
+    hash_cartridge(image, rabbitden_hash_arduboy_hex)
+}
+
+fn validate_arduboy_hex(image: &[u8]) -> Result<(), CartridgeHashError> {
     use CartridgeHashError::{MalformedImage, UnsupportedFormat};
 
     if image.len() > MAX_HEX_BYTES || !image.starts_with(b":") {
@@ -34,7 +103,7 @@ pub fn hash_arduboy_hex(image: &[u8]) -> Result<String, CartridgeHashError> {
                 has_data |= !data.is_empty();
             }
             1 if address == 0 && data.is_empty() && has_data && remaining.is_empty() => {
-                return hash_cartridge(image, rabbitden_hash_arduboy_hex);
+                return Ok(());
             }
             2 | 4 if address == 0 => {
                 let extended: &[u8; 2] = data.try_into().map_err(|_| MalformedImage)?;

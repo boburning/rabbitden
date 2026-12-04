@@ -4,7 +4,7 @@ use std::{ffi::c_int, ops::RangeInclusive, sync::Mutex};
 
 mod arduboy;
 mod nintendo_ds;
-pub use arduboy::hash_arduboy_hex;
+pub use arduboy::{arduboy_package_member_extension, hash_arduboy_hex, hash_arduboy_package};
 pub use nintendo_ds::{NintendoDsHashError, hash_nintendo_ds};
 
 pub const VERSION: &str = "12.5.0";
@@ -101,6 +101,7 @@ unsafe extern "C" {
     fn rabbitden_hash_intellivision(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_wasm4(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_arduboy_hex(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
+    fn rabbitden_hash_arduboy_package(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_uzebox(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_arcadia_2001(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_interton_vc4000(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;

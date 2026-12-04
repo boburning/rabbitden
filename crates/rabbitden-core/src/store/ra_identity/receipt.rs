@@ -1,6 +1,6 @@
 use super::{
     ArchiveReadError, ArchiveReadLimitOverrides, ArchiveReadLimits, ArchiveResource,
-    CartridgeSystem, RaHashStatus, hash_seekable_cartridge, rejected_cartridge,
+    CartridgeSystem, RaHashStatus, hash_decoded_cartridge, hash_seekable_cartridge,
 };
 use crate::{
     Error, Result,
@@ -228,7 +228,9 @@ fn verify_candidate(
         Err(state) => return Ok(state),
     }
     let hash = match snapshot {
-        VerifiedCopyInput::Buffered(bytes) => cartridge.hash(&bytes).map_err(rejected_cartridge),
+        VerifiedCopyInput::Buffered(bytes) => {
+            hash_decoded_cartridge(cartridge, &bytes, limits, false)
+        }
         VerifiedCopyInput::Seekable(mut file) => {
             hash_seekable_cartridge(&mut file, matches!(cartridge, CartridgeSystem::NintendoDsi))?
         }
