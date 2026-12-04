@@ -192,10 +192,9 @@ fn verify_candidate(
             io::Error::new(io::ErrorKind::InvalidInput, "Choose a cartridge file"),
         ));
     };
-    let root = match fs::canonicalize(parent) {
+    let root = match candidate_root(parent, candidate)? {
         Ok(root) => root,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(OutputMissing),
-        Err(error) => return Err(file_error(candidate, error)),
+        Err(state) => return Ok(state),
     };
     let snapshot = if cartridge.nintendo_ds_mode().is_some() {
         snapshot_verified_copy(
@@ -223,8 +222,10 @@ fn verify_candidate(
         }
         Err(error) => return Err(error),
     };
-    if fs::canonicalize(parent).map_err(|error| file_error(candidate, error))? != root {
-        return Ok(OutputChanged);
+    match candidate_root(parent, candidate)? {
+        Ok(current) if current == root => {}
+        Ok(_) => return Ok(OutputChanged),
+        Err(state) => return Ok(state),
     }
     let hash = match snapshot {
         VerifiedCopyInput::Buffered(bytes) => cartridge.hash(&bytes).map_err(rejected_cartridge),
@@ -240,6 +241,19 @@ fn verify_candidate(
         },
         Err(reason) => UnsupportedCartridge { reason },
     })
+}
+
+fn candidate_root(
+    parent: &Path,
+    candidate: &Path,
+) -> Result<std::result::Result<std::path::PathBuf, RaPreparedVerificationState>> {
+    use RaPreparedVerificationState::{OutputChanged, OutputMissing};
+    match fs::canonicalize(parent) {
+        Ok(root) => Ok(Ok(root)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Err(OutputMissing)),
+        Err(error) if error.kind() == io::ErrorKind::NotADirectory => Ok(Err(OutputChanged)),
+        Err(error) => Err(file_error(candidate, error)),
+    }
 }
 
 fn read_receipt(path: &Path) -> Result<SavedReceipt> {
@@ -277,6 +291,26 @@ fn invalid(message: &str) -> Error {
 mod tests {
     use super::*;
     use sha2::{Digest, Sha256};
+
+    #[cfg(unix)]
+    #[test]
+    fn removed_parent_alias_reports_missing_even_while_original_output_remains() {
+        let temp = tempfile::tempdir().unwrap();
+        let parent = temp.path().join("real");
+        let alias = temp.path().join("alias");
+        let selected = alias.join("prepared.nds");
+        fs::create_dir(&parent).unwrap();
+        fs::write(parent.join("prepared.nds"), b"output").unwrap();
+        std::os::unix::fs::symlink(&parent, &alias).unwrap();
+        assert!(candidate_root(&alias, &selected).unwrap().is_ok());
+
+        fs::remove_file(&alias).unwrap();
+        assert!(matches!(
+            candidate_root(&alias, &selected).unwrap(),
+            Err(RaPreparedVerificationState::OutputMissing)
+        ));
+        assert!(parent.join("prepared.nds").is_file());
+    }
 
     #[tokio::test]
     async fn receipt_output_budget_can_be_raised_without_changing_the_recorded_evidence() {
