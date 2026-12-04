@@ -32,7 +32,6 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     if std::env::args().any(|arg| arg == "--check") {
         let output = exporter.export(&types, specta_serde::Format)?;
         if fs::read_to_string(&target)? != output {
-            println!("RABBITDEN_GENERATED_BEGIN\n{output}RABBITDEN_GENERATED_END");
             return Err(
                 "Generated contracts differ; rerun the exporter and commit the result".into(),
             );
