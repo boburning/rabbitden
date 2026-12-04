@@ -345,7 +345,7 @@ enum Command {
     },
     /// Prepare selected cartridges and report the result of each item.
     PrepareRaBatch {
-        /// JSON file with copy IDs, listings, outputs and optional local or catalog BPS patches.
+        /// JSON file with copy IDs, listings, outputs and optional local IPS, local BPS or catalog BPS patches.
         request: PathBuf,
         /// Recheck a saved JSON result and retry only unfinished items.
         #[arg(long, value_name = "REPORT")]

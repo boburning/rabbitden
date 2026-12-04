@@ -20,6 +20,10 @@ mod ips;
 mod patch;
 mod reviewed_nes_patch;
 
+pub(super) fn valid_ips_source_sha256(digest: &str) -> bool {
+    digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
 pub use reviewed_nes_patch::{RaNesPatchResult, RaNesPatchReview};
 
 #[cfg(feature = "ra-web-api")]

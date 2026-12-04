@@ -1,5 +1,6 @@
 use super::{
-    ArchiveReadLimitOverrides, RaPreparation, RaPreparedVerification, RaPreparedVerificationState,
+    ArchiveReadLimitOverrides, NES_SYSTEM_ID, RaPreparation, RaPreparedVerification,
+    RaPreparedVerificationState, preparation::valid_ips_source_sha256,
     receipt::verify_batch_receipt,
 };
 use crate::{
@@ -31,8 +32,16 @@ pub struct RaPreparationBatchRequest {
     pub page_game_id: NonZeroU32,
     pub output: PathBuf,
     pub bps_patch: Option<PathBuf>,
+    pub ips_patch: Option<RaBatchIpsPatch>,
     #[cfg(feature = "ra-web-api")]
     pub catalog_patch: Option<RaBatchCatalogPatch>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RaBatchIpsPatch {
+    pub path: PathBuf,
+    pub source_sha256: String,
 }
 
 pub enum RaPreparationBatchResume {
@@ -385,6 +394,20 @@ impl Library {
                 self.prepare_ra_copy_with_bps(&request.copy_id, system, page, output, patch)
                     .await
             }
+            RaPreparationBatchRequest {
+                ips_patch: Some(patch),
+                ..
+            } => {
+                self.prepare_ra_copy_with_ips(
+                    &request.copy_id,
+                    system,
+                    page,
+                    output,
+                    &patch.path,
+                    &patch.source_sha256,
+                )
+                .await
+            }
             _ => {
                 self.prepare_ra_copy(&request.copy_id, system, page, output)
                     .await
@@ -402,13 +425,15 @@ fn validate_requests(requests: &[RaPreparationBatchRequest]) -> Result<()> {
     if let Some(request) = requests.iter().find(|item| item.output.to_str().is_none()) {
         return Err(Error::UnsupportedPath(request.output.clone()));
     }
-    #[cfg(feature = "ra-web-api")]
-    if let Some(index) = requests
-        .iter()
-        .position(|item| item.bps_patch.is_some() && item.catalog_patch.is_some())
-    {
+    if let Some(index) = requests.iter().position(|item| {
+        let selected =
+            usize::from(item.bps_patch.is_some()) + usize::from(item.ips_patch.is_some());
+        #[cfg(feature = "ra-web-api")]
+        let selected = selected + usize::from(item.catalog_patch.is_some());
+        selected > 1
+    }) {
         return Err(Error::InvalidStoredValue(format!(
-            "Choose either bpsPatch or catalogPatch for batch item {}",
+            "Choose at most one patch for batch item {}",
             index + 1
         )));
     }
@@ -543,7 +568,20 @@ fn validate_prior_item(
         return Ok(None);
     };
     let copy = &preparation["copy"];
+    let patch = &copy["patch"];
+    let ips_evidence_matches = match &request.ips_patch {
+        Some(requested) => {
+            request.system_id.get() == NES_SYSTEM_ID
+                && patch["format"] == "ips"
+                && valid_ips_source_sha256(&requested.source_sha256)
+                && patch["inputSha256"]
+                    .as_str()
+                    .is_some_and(|digest| digest.eq_ignore_ascii_case(&requested.source_sha256))
+        }
+        None => patch["format"] != "ips",
+    };
     if preparation["state"] != "prepared"
+        || !ips_evidence_matches
         || copy["copyId"] != request.copy_id
         || copy["systemId"] != request.system_id.get()
         || copy["listing"]["pageGameId"] != request.page_game_id.get()
@@ -594,6 +632,14 @@ fn read_request(path: &Path) -> Result<(Vec<RaPreparationBatchRequest>, String)>
     if !request.iter().all(Value::is_object) {
         return Err(Error::InvalidStoredValue(
             "Each batch item must be a JSON object".into(),
+        ));
+    }
+    if request.iter().any(|item| {
+        item.get("ipsPatch")
+            .is_some_and(|patch| !patch.is_null() && !patch.is_object())
+    }) {
+        return Err(Error::InvalidStoredValue(
+            "A batch IPS patch must use named path and sourceSha256 fields".into(),
         ));
     }
     // Decode the original bytes to retain strict duplicate and unknown field checks.

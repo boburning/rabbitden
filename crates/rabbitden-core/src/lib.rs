@@ -57,6 +57,7 @@ pub use restore::{
     undo_workspace_replacement,
 };
 pub use store::LastRetroArchPlay;
+pub use store::RaBatchIpsPatch;
 pub use store::{
     AndroidInventoryFile, AndroidInventoryFolder, AndroidInventoryPage, AndroidPreparedCartridge,
     AndroidRaPreparation, AndroidTreeAddress, ArchiveReadError, ArchiveReadLimitOverrides,
