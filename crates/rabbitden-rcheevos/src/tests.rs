@@ -14,6 +14,32 @@ fn nes_image(prg: usize, chr: usize) -> Vec<u8> {
 }
 
 #[test]
+fn msx_linear_cartridge_preserves_unpadded_bytes_and_checks_the_init_pointer() {
+    let mut image = vec![0; MSX_HEADER_BYTES];
+    image[..4].copy_from_slice(b"AB\x10\x40");
+    image.extend_from_slice(b"MSX synthetic ROM");
+
+    assert_eq!(
+        hash_msx_cartridge(&image).as_deref(),
+        Ok("2450b0046e2c3717764a00735fe49e5f")
+    );
+    assert_eq!(
+        hash_msx_cartridge(&image[..MSX_HEADER_BYTES]),
+        Err(CartridgeHashError::MalformedImage)
+    );
+    image[2..4].copy_from_slice(&0x4100_u16.to_le_bytes());
+    assert_eq!(
+        hash_msx_cartridge(&image),
+        Err(CartridgeHashError::MalformedImage)
+    );
+    image[2..4].copy_from_slice(&0_u16.to_le_bytes());
+    assert_eq!(
+        hash_msx_cartridge(&image),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
+}
+
+#[test]
 fn neo_geo_cartridge_hashes_rom_regions_and_requires_the_complete_layout() {
     let payload = b"Neo Geo program, tiles and sound";
     let mut image = vec![0; NEO_GEO_HEADER_BYTES];
