@@ -49,7 +49,8 @@ export const commands = {
 	getRetroarchRecoveryFiles: (copyId: string, sourceSha256: string, options?: InvokeOptions) => typedError<RetroArchRecoveryFiles, CommandError_Serialize>(__TAURI_INVOKE("get_retroarch_recovery_files", { copyId, sourceSha256 }, options)),
 	getRetroarchSaveHistory: (copyId: string, sourceSha256: string, pageGameId: number, raHash: string, before: string | null, options?: InvokeOptions) => typedError<SaveSnapshotPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_retroarch_save_history", { copyId, sourceSha256, pageGameId, raHash, before }, options)),
 	exportRetroarchSave: (copyId: string, sourceSha256: string, pageGameId: number, raHash: string, snapshotId: string, destination: string, options?: InvokeOptions) => typedError<SaveRestore_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("export_retroarch_save", { copyId, sourceSha256, pageGameId, raHash, snapshotId, destination }, options)),
-	playRetroarch: (copyId: string, sourceSha256: string, pageGameId: number, keepLocalSave: boolean, inputSnapshotId: string | null, options?: InvokeOptions) => typedError<RetroArchPlayResult_Serialize, CommandError_Serialize>(__TAURI_INVOKE("play_retroarch", { copyId, sourceSha256, pageGameId, keepLocalSave, inputSnapshotId }, options)),
+	playRetroarch: (copyId: string, sourceSha256: string, pageGameId: number, session: RetroArchSession, inputSnapshotId: string | null, options?: InvokeOptions) => typedError<RetroArchPlayResult_Serialize, CommandError_Serialize>(__TAURI_INVOKE("play_retroarch", { copyId, sourceSha256, pageGameId, session, inputSnapshotId }, options)),
+	getRetroarchCheckpoint: (copyId: string, sourceSha256: string, pageGameId: number, raHash: string, options?: InvokeOptions) => typedError<SaveSnapshot_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_retroarch_checkpoint", { copyId, sourceSha256, pageGameId, raHash }, options)),
 	getRetroarchActiveWindow: (copyId: string, sourceSha256: string, pageGameId: number, options?: InvokeOptions) => typedError<number | null, CommandError_Serialize>(__TAURI_INVOKE("get_retroarch_active_window", { copyId, sourceSha256, pageGameId }, options)),
 	returnToRetroarchWindow: (copyId: string, sourceSha256: string, pageGameId: number, sessionId: number, options?: InvokeOptions) => typedError<RetroArchWindowReturn, CommandError_Serialize>(__TAURI_INVOKE("return_to_retroarch_window", { copyId, sourceSha256, pageGameId, sessionId }, options)),
 	getCapabilities: (options?: InvokeOptions) => __TAURI_INVOKE<Capabilities>("get_capabilities", undefined, options),
@@ -594,7 +595,7 @@ export type RetroArchSaveContext_Serialize = {
 	inputSnapshotId?: string,
 };
 
-export type RetroArchSession = "headless_probe" | "temporary_play" | "record_local_save";
+export type RetroArchSession = "headless_probe" | "temporary_play" | "record_local_save" | "record_checkpoint";
 
 export type RetroArchSessionReceipt = RetroArchSessionReceipt_Serialize | RetroArchSessionReceipt_Deserialize;
 
@@ -614,6 +615,8 @@ export type RetroArchSessionReceipt_Deserialize = {
 	exitSuccess: boolean,
 	observation: RuntimeObservation_Deserialize,
 	saveCapture?: RetroArchSaveCapture_Deserialize | null,
+	checkpointCapture?: RetroArchSaveCapture_Deserialize | null,
+	checkpointLoadConfirmed?: boolean | null,
 	cleanupWarning?: string | null,
 	playRecordWarning?: string | null,
 };
@@ -634,6 +637,8 @@ export type RetroArchSessionReceipt_Serialize = {
 	exitSuccess: boolean,
 	observation: RuntimeObservation_Serialize,
 	saveCapture?: RetroArchSaveCapture_Serialize,
+	checkpointCapture?: RetroArchSaveCapture_Serialize,
+	checkpointLoadConfirmed?: boolean,
 	cleanupWarning?: string,
 	playRecordWarning?: string,
 };

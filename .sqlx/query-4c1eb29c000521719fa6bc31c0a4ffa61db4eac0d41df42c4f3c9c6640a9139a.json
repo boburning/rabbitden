@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS(\n                   SELECT 1 FROM library_entries WHERE id = ? AND sha256 = ?\n                     AND ? > (SELECT invalid_through_order FROM retroarch_play_order WHERE singleton = 1)\n               ) AS \"allowed!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "allowed!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "4c1eb29c000521719fa6bc31c0a4ffa61db4eac0d41df42c4f3c9c6640a9139a"
+}

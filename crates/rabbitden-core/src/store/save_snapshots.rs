@@ -56,7 +56,7 @@ pub struct RetroArchSaveContext {
 
 #[cfg(any(test, all(windows, target_arch = "x86_64")))]
 impl RetroArchSaveContext {
-    fn matches_cartridge_save(&self, expected: &Self) -> bool {
+    fn matches_session_save(&self, expected: &Self) -> bool {
         // A refreshed listing can independently confirm the same game and hash.
         self.system_id == expected.system_id
             && self.page_game_id == expected.page_game_id
@@ -137,14 +137,6 @@ pub struct SaveRestore {
     pub directory_sync_error: Option<String>,
 }
 
-#[cfg(any(test, all(windows, target_arch = "x86_64")))]
-struct StoredCartridgeSave {
-    size_bytes: i64,
-    sha256: String,
-    content: Vec<u8>,
-    context: RetroArchSaveContext,
-}
-
 impl LibraryLocation {
     /// Save one explicitly selected file with its tracked desktop copy.
     /// Call this before opening any workspace connection in the process.
@@ -153,7 +145,7 @@ impl LibraryLocation {
         let save = self.read_save(path).await?;
         self.open()
             .await?
-            .publish_save_snapshot(copy_id, None, file_name, &save, None)
+            .publish_save_snapshot(copy_id, None, file_name, &save, None, None)
             .await
     }
 
@@ -227,44 +219,49 @@ impl Library {
         expected: &RetroArchSaveContext,
         destination: &Path,
     ) -> Result<()> {
-        let saved = self.stored_cartridge_save(id, copy_id, copy_sha256).await?;
-        if !saved.context.matches_cartridge_save(expected) {
-            return Err(cartridge_save_mismatch());
+        let saved = self.retroarch_snapshot(id, copy_id, copy_sha256).await?;
+        if !saved
+            .summary
+            .context
+            .as_ref()
+            .is_some_and(|context| context.0.matches_session_save(expected))
+        {
+            return Err(invalid(
+                "Choose a saved snapshot for this copy and RetroArch setup",
+            ));
         }
         let destination = destination.to_owned();
         tokio::task::spawn_blocking(move || {
             let output = available_destination(&destination)?;
-            let (staged, _) =
-                stage_snapshot_bytes(&saved.content, saved.size_bytes, &saved.sha256, &output)?;
+            let (staged, _) = stage_snapshot_bytes(
+                &saved.content,
+                saved.summary.size_bytes,
+                &saved.summary.sha256,
+                &output,
+            )?;
             staged.publish(&output)
         })
         .await?
     }
 
     #[cfg(any(test, all(windows, target_arch = "x86_64")))]
-    async fn stored_cartridge_save(
+    async fn retroarch_snapshot(
         &self,
         id: &str,
         copy_id: &str,
         copy_sha256: &str,
-    ) -> Result<StoredCartridgeSave> {
-        let saved = sqlx::query!(
-            r#"SELECT size_bytes, sha256, content, context as "context: Json<RetroArchSaveContext>"
-               FROM save_snapshots
-               WHERE id = ? AND copy_id = ? AND copy_sha256 = ? AND size_bytes > 0"#,
-            id,
-            copy_id,
-            copy_sha256,
-        )
-        .fetch_optional(&self.pool)
-        .await?
-        .ok_or_else(cartridge_save_mismatch)?;
-        Ok(StoredCartridgeSave {
-            size_bytes: saved.size_bytes,
-            sha256: saved.sha256,
-            content: saved.content,
-            context: saved.context.ok_or_else(cartridge_save_mismatch)?.0,
-        })
+    ) -> Result<StoredSaveSnapshot> {
+        let mut read = self.pool.acquire().await?;
+        let saved = stored_snapshot(&mut read, id).await?;
+        if saved.summary.copy_id != copy_id
+            || saved.summary.copy_sha256 != copy_sha256
+            || saved.summary.size_bytes == 0
+        {
+            return Err(invalid(
+                "Choose a saved snapshot for this copy and RetroArch setup",
+            ));
+        }
+        Ok(saved)
     }
 
     #[cfg(all(windows, target_arch = "x86_64"))]
@@ -276,16 +273,23 @@ impl Library {
         requested: &Path,
     ) -> Result<SaveRestore> {
         let saved = self
-            .stored_cartridge_save(id, &scope.copy_id, &scope.source_sha256)
+            .retroarch_snapshot(id, &scope.copy_id, &scope.source_sha256)
             .await?;
-        if !crate::emulators::retroarch::known_save_context(
-            &saved.context,
-            scope.page_game_id,
-            ra_hash,
-        ) {
-            return Err(cartridge_save_mismatch());
+        if !saved.summary.retroarch_context().is_some_and(|context| {
+            crate::emulators::retroarch::known_save_context(context, scope.page_game_id, ra_hash)
+        }) {
+            return Err(invalid(
+                "Choose a cartridge save for this copy and RetroArch setup",
+            ));
         }
-        publish_snapshot(id, requested, saved.content, saved.size_bytes, saved.sha256).await
+        publish_snapshot(
+            id,
+            requested,
+            saved.content,
+            saved.summary.size_bytes,
+            saved.summary.sha256,
+        )
+        .await
     }
 
     #[cfg(all(windows, target_arch = "x86_64"))]
@@ -296,6 +300,7 @@ impl Library {
         source_sha256: &str,
         path: &Path,
         context: RetroArchSaveContext,
+        launch_order: Option<i64>,
     ) -> Result<crate::RetroArchSaveCapture> {
         use crate::RetroArchSaveCapture;
 
@@ -306,6 +311,7 @@ impl Library {
         if save.content.is_empty() {
             return Err(invalid("RetroArch produced an empty save"));
         }
+        let checkpoint = context.format == crate::emulators::retroarch_session::CHECKPOINT_FORMAT;
         let publication = self
             .publish_save_snapshot(
                 copy_id,
@@ -313,6 +319,7 @@ impl Library {
                 file_name,
                 &save,
                 Some(context),
+                launch_order,
             )
             .await;
         Ok(match publication {
@@ -328,11 +335,61 @@ impl Library {
                     source_sha256.to_owned(),
                     save.content,
                     save.fingerprint,
+                    checkpoint,
                 )
                 .await
                 .ok(),
             },
         })
+    }
+
+    #[cfg(any(test, all(windows, target_arch = "x86_64")))]
+    pub(crate) async fn latest_retroarch_checkpoint(
+        &self,
+        scope: &crate::RetroArchPlayScope,
+        ra_hash: &str,
+    ) -> Result<Option<SaveSnapshot>> {
+        let mut read = self.pool.acquire().await?;
+        latest_retroarch_checkpoint(&mut read, scope, ra_hash).await
+    }
+
+    #[cfg(any(test, all(windows, target_arch = "x86_64")))]
+    pub(crate) async fn guard_retroarch_checkpoint_launch(
+        &self,
+        order: i64,
+        scope: &crate::RetroArchPlayScope,
+        ra_hash: &str,
+        expected_latest: Option<&str>,
+    ) -> Result<sqlx::Transaction<'_, sqlx::Sqlite>> {
+        // Launch holds the writer slot only until the child opens. Replacement
+        // and newer checkpoint publication cannot interleave with this check.
+        let mut launch = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let allowed = sqlx::query_scalar!(
+            r#"SELECT EXISTS(
+                   SELECT 1 FROM library_entries WHERE id = ? AND sha256 = ?
+                     AND ? > (SELECT invalid_through_order FROM retroarch_play_order WHERE singleton = 1)
+               ) AS "allowed!: bool""#,
+            scope.copy_id,
+            scope.source_sha256,
+            order,
+        )
+        .fetch_one(&mut *launch)
+        .await?;
+        if !allowed {
+            return Err(invalid(
+                "The workspace changed while preparing the checkpoint launch",
+            ));
+        }
+        if let Some(expected) = expected_latest
+            && latest_retroarch_checkpoint(&mut launch, scope, ra_hash)
+                .await?
+                .is_none_or(|latest| latest.id != expected)
+        {
+            return Err(invalid(
+                "The saved checkpoint changed. Open the latest checkpoint.",
+            ));
+        }
+        Ok(launch)
     }
 
     async fn publish_save_snapshot(
@@ -342,6 +399,7 @@ impl Library {
         file_name: &str,
         save: &SaveBytes,
         context: Option<RetroArchSaveContext>,
+        launch_order: Option<i64>,
     ) -> Result<SaveSnapshot> {
         let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         require_private_save_workspace(&self.database_path)?;
@@ -352,16 +410,29 @@ impl Library {
             SaveSnapshot,
             r#"INSERT INTO save_snapshots
                 (id, copy_id, copy_sha256, file_name, captured_at, size_bytes, sha256, content, context)
-               SELECT lower(hex(randomblob(16))), id, coalesce(?, sha256), ?, ?, ?, ?, ?, ?
-               FROM library_entries WHERE id = ?
+               SELECT lower(hex(randomblob(16))), id, coalesce(?, sha256), ?, ?, ?, ?, ?,
+                      CASE WHEN ? IS NULL THEN ? ELSE json_set(?, '$.launchOrder', ?) END
+               FROM library_entries WHERE id = ? AND (
+                   ? IS NULL OR (
+                       sha256 = ?
+                       AND ? > (SELECT invalid_through_order FROM retroarch_play_order WHERE singleton = 1)
+                   )
+               )
                RETURNING id, copy_id, copy_sha256, file_name, captured_at, size_bytes, sha256,
                          context as "context: Json<RetroArchSaveContext>""#,
             copy_sha256, file_name, captured_at, size_bytes, save.fingerprint.sha256, save.content,
-            context as _, copy_id
+            launch_order, context as _, context as _, launch_order, copy_id, launch_order,
+            copy_sha256, launch_order
         )
         .fetch_optional(&mut *write)
         .await?
-        .ok_or_else(|| invalid("Choose a desktop copy from the library"))?;
+        .ok_or_else(|| {
+            if launch_order.is_some() {
+                invalid("The workspace changed before it could store the checkpoint")
+            } else {
+                invalid("Choose a desktop copy from the library")
+            }
+        })?;
         write.commit().await?;
         Ok(snapshot)
     }
@@ -423,6 +494,34 @@ impl Library {
     }
 }
 
+#[cfg(any(test, all(windows, target_arch = "x86_64")))]
+async fn latest_retroarch_checkpoint(
+    connection: &mut SqliteConnection,
+    scope: &crate::RetroArchPlayScope,
+    ra_hash: &str,
+) -> Result<Option<SaveSnapshot>> {
+    let format = crate::emulators::retroarch_session::CHECKPOINT_FORMAT;
+    Ok(sqlx::query_as!(
+        SaveSnapshot,
+        r#"SELECT id, copy_id, copy_sha256, file_name, captured_at, size_bytes, sha256,
+                  context as "context: Json<RetroArchSaveContext>"
+           FROM save_snapshots
+           WHERE copy_id = ? AND copy_sha256 = ? AND size_bytes > 0
+             AND json_extract(context, '$.format') = ?
+             AND json_extract(context, '$.pageGameId') = ?
+             AND json_extract(context, '$.raHash') = ?
+           ORDER BY json_extract(context, '$.launchOrder') DESC, id DESC
+           LIMIT 1"#,
+        scope.copy_id,
+        scope.source_sha256,
+        format,
+        scope.page_game_id,
+        ra_hash,
+    )
+    .fetch_optional(connection)
+    .await?)
+}
+
 async fn stored_snapshot(
     connection: &mut SqliteConnection,
     id: &str,
@@ -455,11 +554,6 @@ async fn stored_snapshot(
             .content
             .ok_or_else(|| invalid("The saved bytes do not match the snapshot size"))?,
     })
-}
-
-#[cfg(any(test, all(windows, target_arch = "x86_64")))]
-fn cartridge_save_mismatch() -> Error {
-    invalid("Choose a cartridge save captured for this copy and RetroArch setup")
 }
 
 async fn publish_snapshot(
@@ -682,7 +776,7 @@ mod tests {
             input_snapshot_id: None,
         };
         let snapshot = library
-            .publish_save_snapshot(&copy.id, None, "cartridge.srm", &save, Some(expected))
+            .publish_save_snapshot(&copy.id, None, "cartridge.srm", &save, Some(expected), None)
             .await
             .unwrap();
         let reviewed = library
@@ -705,6 +799,7 @@ mod tests {
             Err(Error::InvalidSaveSnapshot(_))
         ));
         assert!(!output.exists());
+
         stage(&copy.sha256).await.unwrap();
         assert_eq!(tokio::fs::read(&output).await.unwrap(), save.content);
         tokio::fs::remove_file(&output).await.unwrap();
@@ -719,6 +814,112 @@ mod tests {
             Err(Error::InvalidSaveSnapshot(_))
         ));
         assert!(!output.exists());
+
+        let scope = crate::RetroArchPlayScope {
+            copy_id: copy.id.clone(),
+            source_sha256: copy.sha256.clone(),
+            page_game_id: 5,
+        };
+        assert!(
+            library
+                .latest_retroarch_checkpoint(&scope, "ra hash")
+                .await
+                .unwrap()
+                .is_none()
+        );
+        expected.format = crate::emulators::retroarch_session::CHECKPOINT_FORMAT.into();
+        let order = library.reserve_retroarch_play_order().await.unwrap();
+        let checkpoint = library
+            .publish_save_snapshot(
+                &copy.id,
+                Some(&copy.sha256),
+                "cartridge.state.auto",
+                &save,
+                Some(expected),
+                Some(order),
+            )
+            .await
+            .unwrap();
+        let latest = library
+            .latest_retroarch_checkpoint(&scope, "ra hash")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(latest.id, checkpoint.id);
+        assert!(
+            library
+                .latest_retroarch_checkpoint(&scope, "another hash")
+                .await
+                .unwrap()
+                .is_none()
+        );
+        let next_order = library.reserve_retroarch_play_order().await.unwrap();
+        let older_id = latest.id;
+        let matching_context = latest.context.unwrap().0;
+        let next = library
+            .publish_save_snapshot(
+                &copy.id,
+                Some(&copy.sha256),
+                "cartridge.state.auto",
+                &save,
+                Some(matching_context),
+                Some(next_order),
+            )
+            .await
+            .unwrap();
+        assert!(matches!(
+            library
+                .guard_retroarch_checkpoint_launch(next_order, &scope, "ra hash", Some(&older_id))
+                .await,
+            Err(Error::InvalidSaveSnapshot(
+                "The saved checkpoint changed. Open the latest checkpoint."
+            ))
+        ));
+        library
+            .guard_retroarch_checkpoint_launch(next_order, &scope, "ra hash", Some(&next.id))
+            .await
+            .unwrap()
+            .rollback()
+            .await
+            .unwrap();
+        let matching_context = next.context.unwrap().0;
+        sqlx::query(
+            "UPDATE retroarch_play_order SET invalid_through_order = ? WHERE singleton = 1",
+        )
+        .bind(next_order)
+        .execute(&library.pool)
+        .await
+        .unwrap();
+        assert!(matches!(
+            library
+                .guard_retroarch_checkpoint_launch(next_order, &scope, "ra hash", Some(&next.id))
+                .await,
+            Err(Error::InvalidSaveSnapshot(
+                "The workspace changed while preparing the checkpoint launch"
+            ))
+        ));
+        assert!(matches!(
+            library
+                .publish_save_snapshot(
+                    &copy.id,
+                    Some(&copy.sha256),
+                    "cartridge.state.auto",
+                    &save,
+                    Some(matching_context),
+                    Some(order),
+                )
+                .await,
+            Err(Error::InvalidSaveSnapshot(_))
+        ));
+        assert_eq!(
+            library
+                .latest_retroarch_checkpoint(&scope, "ra hash")
+                .await
+                .unwrap()
+                .unwrap()
+                .id,
+            next.id
+        );
     }
 
     #[tokio::test]

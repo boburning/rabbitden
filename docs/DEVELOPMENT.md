@@ -374,6 +374,10 @@ In Windows Library, open **Cartridge saves** in the verified copy's details. Cho
 
 Use `raden last-retroarch-play <copy-id> --json` to read the most recent verified play for the copy's current inventory fingerprint. The record gives the start time, session ID, public listing page, and verified hashes. The workspace orders launch attempts before it opens the emulator. A probe, failed start or late close from an earlier attempt does not replace the record. Achievement tracking is off in these temporary sessions, and an in-game checkpoint requires separate evidence.
 
+On Windows x64, expand **Checkpoint** in the Library play controls and select **Keep a checkpoint to continue later**. Close the verified RetroArch session normally. The app verifies that RetroArch reported saving the state and keeps the checkpoint with the exact copy, game, and emulator fingerprints. **Continue playing** rechecks the checkpoint and the emulator before opening RetroArch. **Play from start** keeps the previous checkpoint unless you choose to keep a new one. Checkpoints record emulator state separately from battery saves. These sessions keep achievement tracking off and leave the original game and battery save intact.
+
+Add `--keep-checkpoint` to the Windows RADen play command to capture a checkpoint through the same core path. Find the checkpoint ID with `raden save-snapshots <copy-id>` and add `--use-checkpoint <snapshot-id>` to continue from it. If RetroArch cannot confirm the load, the app keeps the earlier checkpoint and reports the failure. [Pinned RetroArch checkpoint settings](https://github.com/libretro/RetroArch/blob/v1.22.2/retroarch.cfg)
+
 #### Play from a RetroArch cartridge save snapshot
 
 In Library on Windows x64, open the verified copy and select **Keep a new cartridge save**. To use a save from this copy, choose a snapshot under **Start with** and select **Play from selected save**. Use **Show older saves** to find earlier snapshots. The app checks the selected save again before launch. **Session details** records the supplied snapshot and any new one.

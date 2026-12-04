@@ -376,6 +376,12 @@ enum Command {
         /// Start with a save from this copy's RetroArch snapshot history.
         #[arg(long, requires = "keep_local_save", value_name = "SNAPSHOT_ID")]
         use_snapshot: Option<String>,
+        /// Keep a new in-game checkpoint after a verified session.
+        #[arg(long, conflicts_with = "keep_local_save")]
+        keep_checkpoint: bool,
+        /// Continue from an exact checkpoint for this copy and emulator build.
+        #[arg(long, requires = "keep_checkpoint", value_name = "SNAPSHOT_ID")]
+        use_checkpoint: Option<String>,
     },
     /// Show the last verified RetroArch play for a copy's saved fingerprint.
     LastRetroarchPlay {
@@ -1387,8 +1393,12 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             selection,
             keep_local_save,
             use_snapshot,
+            keep_checkpoint,
+            use_checkpoint,
         } => {
-            let session = if keep_local_save {
+            let session = if keep_checkpoint {
+                rabbitden_core::RetroArchSession::RecordCheckpoint
+            } else if keep_local_save {
                 rabbitden_core::RetroArchSession::RecordLocalSave
             } else {
                 rabbitden_core::RetroArchSession::TemporaryPlay
@@ -1397,7 +1407,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                 &library,
                 channel.unwrap_or(Channel::Stable),
                 rabbitden_core::RetroArchSelection {
-                    input_snapshot_id: use_snapshot.as_deref(),
+                    input_snapshot_id: use_checkpoint.as_deref().or(use_snapshot.as_deref()),
                     ..selection.selection()
                 },
                 session,
