@@ -19,7 +19,8 @@ const GCR: [u8; 32] = [
 pub(super) fn validate(image: &[u8]) -> Result<(), CartridgeHashError> {
     // Each track is circular. Include its start when validating a sector that crosses the seam.
     let mut circular = [0; TRACK_BYTES * 2];
-    for (track, bytes) in image.chunks_exact(TRACK_BYTES).enumerate() {
+    let (tracks, _) = image.as_chunks::<TRACK_BYTES>();
+    for (track, bytes) in tracks.iter().enumerate() {
         // Some emulators pad a gap with zeroes. Encoded fields still require valid nibbles.
         if bytes.iter().any(|&byte| byte != 0 && byte & 0x80 == 0) {
             return Err(CartridgeHashError::MalformedImage);

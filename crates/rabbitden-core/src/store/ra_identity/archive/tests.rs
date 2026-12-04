@@ -257,18 +257,19 @@ const NIB_SECTOR_BYTES: usize = 480;
 
 fn apple2_nibble_disk() -> Vec<u8> {
     let mut disk = vec![0xff; 35 * NIB_TRACK_BYTES];
-    for (track_number, track) in disk.chunks_exact_mut(NIB_TRACK_BYTES).enumerate() {
+    let (tracks, _) = disk.as_chunks_mut::<NIB_TRACK_BYTES>();
+    for (track_number, track) in tracks.iter_mut().enumerate() {
         let track_number = track_number as u8;
         for sector in 0..13_u8 {
             let start = NIB_FIRST_SECTOR + usize::from(sector) * NIB_SECTOR_BYTES;
             let address = &mut track[start..start + 14];
             address[..3].copy_from_slice(b"\xd5\xaa\xb5");
-            for (pair, byte) in address[3..11].chunks_exact_mut(2).zip([
-                254,
-                track_number,
-                sector,
-                254 ^ track_number ^ sector,
-            ]) {
+            let (words, _) = address[3..11].as_chunks_mut::<2>();
+            for (pair, byte) in
+                words
+                    .iter_mut()
+                    .zip([254, track_number, sector, 254 ^ track_number ^ sector])
+            {
                 pair.copy_from_slice(&[((byte >> 1) | 0xaa), byte | 0xaa]);
             }
             address[11..].copy_from_slice(b"\xde\xaa\xeb");
