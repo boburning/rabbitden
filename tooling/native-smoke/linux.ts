@@ -27,6 +27,7 @@ import type {
   ScanJob,
   ScanJobState,
 } from '../../packages/contracts/src/index.ts';
+import { hasDirectChildListener } from './linux-listener.ts';
 
 type Session = Awaited<ReturnType<typeof remote>>;
 type SmokeLibrary = {
@@ -216,15 +217,14 @@ function listenerPids(portNumber: number): string[] {
 }
 
 async function ownsDriverListeners(driver: ChildProcess) {
-  if (!driver.pid || driver.exitCode !== null) return false;
-  if (!listenerPids(port).includes(String(driver.pid))) return false;
-  const children = await readFile(`/proc/${driver.pid}/task/${driver.pid}/children`, 'utf8').catch(
-    (error: unknown) => {
-      if (isRecord(error) && error.code === 'ENOENT') return '';
-      throw error;
-    },
+  const pid = driver.pid;
+  if (!pid || driver.exitCode !== null || driver.signalCode !== null) return false;
+  if (!listenerPids(port).includes(String(pid))) return false;
+  return (
+    (await hasDirectChildListener(listenerPids(port + 1), pid)) &&
+    driver.exitCode === null &&
+    driver.signalCode === null
   );
-  return listenerPids(port + 1).some((pid) => children.trim().split(/\s+/).includes(pid));
 }
 
 function startSession() {
@@ -243,7 +243,7 @@ function startSession() {
 
 async function startOwnedSession(driver: ChildProcess) {
   for (let attempt = 0; attempt < 100; attempt++) {
-    if (driver.exitCode !== null) break;
+    if (driver.exitCode !== null || driver.signalCode !== null) break;
     if (await ownsDriverListeners(driver)) {
       const status: unknown = await fetch(`${driverUrl}/status`, {
         signal: AbortSignal.timeout(1000),
@@ -999,12 +999,23 @@ with sqlite3.connect(database) as connection:
   );
   await activeSession.keys(['Enter']);
   await activeSession.waitUntil(drawerHasFocus);
-  await activeSession.keys(['Tab']);
-  await activeSession.keys(['Tab']);
-  assert.equal(
-    await activeSession.execute(() => document.activeElement?.textContent?.trim()),
-    'Recovery',
-  );
+  const recoveryLink = await drawer.$('nav.primary-navigation a[href="/#/recovery"]').getElement();
+  assert(recoveryLink.elementId, 'The compact drawer is missing its Recovery link');
+  const drawerFocusId = async () => {
+    const [focused] = await drawer.$$(':focus');
+    assert(focused?.elementId, 'Keyboard focus left the compact drawer before reaching Recovery');
+    return focused.elementId;
+  };
+  let focusedId = await drawerFocusId();
+  const visited = new Set([focusedId]);
+  const deadline = performance.now() + (activeSession.options.waitforTimeout ?? 5000);
+  while (focusedId !== recoveryLink.elementId) {
+    await activeSession.keys(['Tab']);
+    focusedId = await drawerFocusId();
+    assert(!visited.has(focusedId), 'Keyboard focus cycled in the compact drawer before Recovery');
+    assert(performance.now() < deadline, 'Keyboard focus did not reach Recovery in time');
+    visited.add(focusedId);
+  }
   await activeSession.keys(['Enter']);
   await activeSession.$('h1=Workspace recovery').waitForDisplayed();
   await drawer.waitForDisplayed({ reverse: true });

@@ -3,5 +3,5 @@
   "compilerOptions": {
     "lib": ["ES2023", "DOM"]
   },
-  "include": ["linux.ts"]
+  "include": ["*.ts"]
 }
