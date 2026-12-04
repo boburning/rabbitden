@@ -180,7 +180,7 @@ fn periodic_refresh_recovers_missed_events_and_refuses_a_different_directory_at_
     fs::write(folder.join("added.bin"), b"added without a notification").unwrap();
     let periodic = watch.wait_for_scan(Instant::now() + REPORT_TIMEOUT, "periodic", 2);
     let mut last_scan = periodic["scan"].clone();
-    let observed = read_json(raden(&workspace).arg("library"));
+    let mut observed = read_json(raden(&workspace).arg("library"));
     #[cfg(unix)]
     fs::remove_dir_all(&folder).unwrap();
     #[cfg(windows)]
@@ -199,27 +199,18 @@ fn periodic_refresh_recovers_missed_events_and_refuses_a_different_directory_at_
         assert_eq!(report["scan"]["filesUnchanged"], 2, "{report}");
         last_scan = report["scan"].clone();
     }
-    let after_refusal = read_json(raden(&workspace).arg("library"));
-    assert_eq!(after_refusal["lastScan"], last_scan);
-    if observed["lastScan"] == last_scan {
-        assert_eq!(after_refusal, observed);
-    } else {
-        // Reports identify the last valid scan. Ignore only the timestamps it advances.
-        let without_scan_metadata = |mut inventory: Value| {
-            inventory.as_object_mut().unwrap().remove("lastScan");
-            for root in inventory["roots"].as_array_mut().unwrap() {
-                root.as_object_mut().unwrap().remove("lastScannedAt");
-            }
-            for entry in inventory["entries"].as_array_mut().unwrap() {
-                entry.as_object_mut().unwrap().remove("scannedAt");
-            }
-            inventory
-        };
-        assert_eq!(
-            without_scan_metadata(after_refusal),
-            without_scan_metadata(observed)
-        );
+    if observed["lastScan"] != last_scan {
+        // A successful intervening report accounts for these scan timestamps.
+        let completed_at = last_scan["completedAt"].as_str().unwrap();
+        for root in observed["roots"].as_array_mut().unwrap() {
+            root["lastScannedAt"] = completed_at.into();
+        }
+        for entry in observed["entries"].as_array_mut().unwrap() {
+            entry["scannedAt"] = completed_at.into();
+        }
+        observed["lastScan"] = last_scan;
     }
+    assert_eq!(read_json(raden(&workspace).arg("library")), observed);
     assert_eq!(
         fs::read(folder.join("wrong.bin")).unwrap(),
         b"another directory"
