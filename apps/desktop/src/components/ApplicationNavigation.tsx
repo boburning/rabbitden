@@ -21,9 +21,10 @@ import { Brand } from './Brand';
 interface Props {
   onNavigate: () => void;
   closeButton?: ReactNode;
+  inputHint?: ReactNode;
 }
 
-export function ApplicationNavigation({ onNavigate, closeButton }: Props) {
+export function ApplicationNavigation({ onNavigate, closeButton, inputHint }: Props) {
   const { client, data, addFolder } = useApplication();
   const { library, overview, canScan, busy, loading } = data;
   return (
@@ -32,6 +33,7 @@ export function ApplicationNavigation({ onNavigate, closeButton }: Props) {
         <Brand />
         {closeButton}
       </div>
+      {inputHint}
       <nav className="primary-navigation" aria-label="Main">
         <Link
           to="/library"
