@@ -56,6 +56,7 @@ struct ApiFile {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RaSupportedFileSource {
     pub game_id: u32,

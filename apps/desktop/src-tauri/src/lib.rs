@@ -24,7 +24,7 @@ use tauri_specta::Event;
 use tokio::sync::{OnceCell, broadcast};
 
 mod android_library;
-mod nes_patch;
+mod cartridge_patch;
 mod ppsspp_play;
 mod ra_account;
 mod ra_credentials;
@@ -345,7 +345,7 @@ fn get_capabilities() -> Capabilities {
     Capabilities {
         android_library: cfg!(all(target_os = "android", feature = "desktop-runtime")),
         ppsspp_homebrew_play: cfg!(all(windows, target_arch = "x86_64")),
-        patching: nes_patch::supported(),
+        patching: cartridge_patch::supported(),
         ..capabilities()
     }
 }
@@ -774,8 +774,10 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             ra_credentials::store_ra_web_api_key,
             ra_credentials::remove_ra_web_api_key,
             identify_ra_copy,
-            nes_patch::review_nes_patch,
-            nes_patch::save_reviewed_nes_patch,
+            cartridge_patch::review_catalog_patch,
+            cartridge_patch::save_reviewed_catalog_patch,
+            cartridge_patch::review_nes_patch,
+            cartridge_patch::save_reviewed_nes_patch,
             ppsspp_play::play_psp_homebrew,
             scan_library,
             refresh_root,

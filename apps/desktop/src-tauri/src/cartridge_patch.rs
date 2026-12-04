@@ -1,4 +1,7 @@
-use rabbitden_core::{RaNesPatchResult, RaNesPatchReview};
+use rabbitden_core::{
+    RaCatalogPatchReview, RaCatalogPatchReviewResult, RaNesPatchResult, RaNesPatchReview,
+    RaPreparation,
+};
 use std::path::Path;
 use tauri::State;
 
@@ -6,6 +9,46 @@ use crate::{AppState, CommandError};
 
 pub(crate) fn supported() -> bool {
     cfg!(all(windows, target_arch = "x86_64"))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn review_catalog_patch(
+    state: State<'_, AppState>,
+    copy_id: String,
+    source_sha256: String,
+    system_id: u32,
+    page_game_id: u32,
+) -> Result<Option<RaCatalogPatchReviewResult>, CommandError> {
+    if !supported() {
+        return Ok(None);
+    }
+    state
+        .library()
+        .await?
+        .review_catalog_patch(&copy_id, &source_sha256, system_id, page_game_id)
+        .await
+        .map(Some)
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn save_reviewed_catalog_patch(
+    state: State<'_, AppState>,
+    review: RaCatalogPatchReview,
+    destination: String,
+) -> Result<Option<RaPreparation>, CommandError> {
+    if !supported() {
+        return Ok(None);
+    }
+    state
+        .library()
+        .await?
+        .prepare_reviewed_catalog_patch(review, Path::new(&destination))
+        .await
+        .map(Some)
+        .map_err(CommandError::inventory)
 }
 
 #[tauri::command]

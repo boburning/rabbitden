@@ -71,7 +71,9 @@ pub use ra_identity::{
     verify_ra_preparation_batch, verify_ra_preparation_batch_from,
 };
 #[cfg(feature = "ra-web-api")]
-pub use ra_identity::{RaBatchCatalogPatch, RaPreparedPatchCatalog};
+pub use ra_identity::{
+    RaBatchCatalogPatch, RaCatalogPatchReview, RaCatalogPatchReviewResult, RaPreparedPatchCatalog,
+};
 pub use ra_provider::{
     AndroidPreparedCartridge, AndroidRaPreparation, PreparedAndroidRaCheck, PreparedAndroidRaOutput,
 };

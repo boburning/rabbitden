@@ -26,6 +26,8 @@ export const commands = {
 	storeRaWebApiKey: (key: string, options?: InvokeOptions) => typedError<RaCredentialStatus, CommandError_Serialize>(__TAURI_INVOKE("store_ra_web_api_key", { key }, options)),
 	removeRaWebApiKey: (options?: InvokeOptions) => typedError<RaCredentialStatus, CommandError_Serialize>(__TAURI_INVOKE("remove_ra_web_api_key", undefined, options)),
 	identifyRaCopy: (copyId: string, systemId: number, options?: InvokeOptions) => typedError<RaIdentification_Serialize, CommandError_Serialize>(__TAURI_INVOKE("identify_ra_copy", { copyId, systemId }, options)),
+	reviewCatalogPatch: (copyId: string, sourceSha256: string, systemId: number, pageGameId: number, options?: InvokeOptions) => typedError<RaCatalogPatchReviewResult_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("review_catalog_patch", { copyId, sourceSha256, systemId, pageGameId }, options)),
+	saveReviewedCatalogPatch: (review: RaCatalogPatchReview, destination: string, options?: InvokeOptions) => typedError<RaPreparation_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("save_reviewed_catalog_patch", { review, destination }, options)),
 	reviewNesPatch: (copyId: string, sourceSha256: string, pageGameId: number, patch: string, options?: InvokeOptions) => typedError<RaNesPatchResult_Serialize, CommandError_Serialize>(__TAURI_INVOKE("review_nes_patch", { copyId, sourceSha256, pageGameId, patch }, options)),
 	saveReviewedNesPatch: (review: RaNesPatchReview, patch: string, destination: string, options?: InvokeOptions) => typedError<RaNesPatchResult_Serialize, CommandError_Serialize>(__TAURI_INVOKE("save_reviewed_nes_patch", { review, patch, destination }, options)),
 	playPspHomebrew: (copyId: string, sourceSha256: string, portableZip: string, options?: InvokeOptions) => typedError<PpssppDesktopReceipt | null, CommandError_Serialize>(__TAURI_INVOKE("play_psp_homebrew", { copyId, sourceSha256, portableZip }, options)),
@@ -375,6 +377,23 @@ export type RaAccountProfile = {
 	responseSha256: string,
 };
 
+export type RaCatalogPatchReview = {
+	copyId: string,
+	sourceSha256: string,
+	systemId: number,
+	pageGameId: number,
+	targetRaHash: string,
+	listingCaptureSha256: string,
+	patchCaptureSha256: string,
+	downloadUrl: string,
+};
+
+export type RaCatalogPatchReviewResult = RaCatalogPatchReviewResult_Serialize | RaCatalogPatchReviewResult_Deserialize;
+
+export type RaCatalogPatchReviewResult_Deserialize = { state: "copy_rejected"; reason: RaHashStatus_Deserialize } | { state: "patch_not_listed" } | { state: "patch_selection_required" } | { state: "listing_unverified" } | { state: "ready"; review: RaCatalogPatchReview; listing: RaListingMatch; patchSource: RaSupportedFileSource; outputExtensions: string[] };
+
+export type RaCatalogPatchReviewResult_Serialize = { state: "copy_rejected"; reason: RaHashStatus_Serialize } | { state: "patch_not_listed" } | { state: "patch_selection_required" } | { state: "listing_unverified" } | { state: "ready"; review: RaCatalogPatchReview; listing: RaListingMatch; patchSource: RaSupportedFileSource; outputExtensions: string[] };
+
 export type RaCatalogSourceKind = "offline_capture" | "web_api";
 
 /**  The local credential slot can hold a key before any server request uses it. */
@@ -557,6 +576,74 @@ export type RaOwnerState_Deserialize = { state: "hash_unavailable" } | { state: 
 
 export type RaOwnerState_Serialize = { state: "hash_unavailable" } | { state: "unknown" } | { state: "multiple_games" } | { state: "matched"; game: RaGameOwner_Serialize };
 
+export type RaPatchTransferFailure = "unavailable" | "access_denied" | "not_found" | "rate_limited" | "too_large";
+
+export type RaPreparation = RaPreparation_Serialize | RaPreparation_Deserialize;
+
+export type RaPreparation_Deserialize = { state: "copy_rejected"; reason: RaHashStatus_Deserialize } | { state: "patch_rejected"; reason: string } | { state: "patch_not_listed" } | { state: "patch_selection_required"; targetRaHashes: string[] } | { state: "patch_listings_unverified"; targetRaHashes: string[] } | { state: "patch_reference_changed" } | { state: "patch_download_failed"; reason: RaPatchTransferFailure } | { state: "patch_target_mismatch"; expected: string; actual: string } | { state: "listing_unverified"; raHash: string } | { state: "invalid_output_extension"; expected: string } | { state: "invalid_output_extensions"; allowed: string[] } | { state: "output_exists"; output: string } | { state: "prepared"; copy: RaPreparedCopy_Deserialize };
+
+export type RaPreparation_Serialize = { state: "copy_rejected"; reason: RaHashStatus_Serialize } | { state: "patch_rejected"; reason: string } | { state: "patch_not_listed" } | { state: "patch_selection_required"; targetRaHashes: string[] } | { state: "patch_listings_unverified"; targetRaHashes: string[] } | { state: "patch_reference_changed" } | { state: "patch_download_failed"; reason: RaPatchTransferFailure } | { state: "patch_target_mismatch"; expected: string; actual: string } | { state: "listing_unverified"; raHash: string } | { state: "invalid_output_extension"; expected: string } | { state: "invalid_output_extensions"; allowed: string[] } | { state: "output_exists"; output: string } | { state: "prepared"; copy: RaPreparedCopy_Serialize };
+
+export type RaPreparedCopy = RaPreparedCopy_Serialize | RaPreparedCopy_Deserialize;
+
+export type RaPreparedCopy_Deserialize = {
+	copyId: string,
+	systemId: number,
+	sourceSha256: string,
+	output: string,
+	outputSha256: string,
+	outputBytes: number | null,
+	directorySyncError?: string | null,
+	raHash: string,
+	engineVersion: string,
+	readerVersion: string,
+	validatorVersion: string,
+	listing: RaListingMatch,
+	patch?: RaPreparedPatch_Deserialize | null,
+};
+
+export type RaPreparedCopy_Serialize = {
+	copyId: string,
+	systemId: number,
+	sourceSha256: string,
+	output: string,
+	outputSha256: string,
+	outputBytes: number | null,
+	directorySyncError: string | null,
+	raHash: string,
+	engineVersion: string,
+	readerVersion: string,
+	validatorVersion: string,
+	listing: RaListingMatch,
+	patch?: RaPreparedPatch_Serialize,
+};
+
+export type RaPreparedPatch = RaPreparedPatch_Serialize | RaPreparedPatch_Deserialize;
+
+export type RaPreparedPatchCatalog = {
+	source: RaSupportedFileSource,
+	targetRaHash: string,
+	downloadUrl: string,
+};
+
+export type RaPreparedPatch_Deserialize = {
+	format: string,
+	patchSha256: string,
+	archiveSha256?: string | null,
+	inputRaHash: string,
+	inputSha256?: string | null,
+	catalog?: RaPreparedPatchCatalog | null,
+};
+
+export type RaPreparedPatch_Serialize = {
+	format: string,
+	patchSha256: string,
+	archiveSha256?: string,
+	inputRaHash: string,
+	inputSha256?: string,
+	catalog?: RaPreparedPatchCatalog,
+};
+
 export type RaRankTracking = "tracked" | "untracked";
 
 export type RaSelectedGameProgress = RaSelectedGameProgress_Serialize | RaSelectedGameProgress_Deserialize;
@@ -574,6 +661,14 @@ export type RaSelectedGameProgress_Serialize = {
 };
 
 export type RaSetKind = "base" | "bonus" | "challenge" | "specialty" | "exclusive" | "planned_bonus" | "planned_challenge" | "planned_specialty";
+
+export type RaSupportedFileSource = {
+	gameId: number,
+	sourceUrl: string,
+	capturedAt: string,
+	captureSha256: string,
+	sourceKind: RaCatalogSourceKind,
+};
 
 export type RestoreDestination = { kind: "directory"; path: string } | { kind: "channel"; channel: WorkspaceChannel };
 
