@@ -78,12 +78,12 @@ export function PpssppPlay({
       >
         Play PSP homebrew
       </Button>
-      <p className="ppsspp-play-status" role="status">
+      <div className="ppsspp-play-status" role="status">
         {status}
-      </p>
-      {!pending && receipt?.cleanupPending && (
-        <p>RAbbitDen kept a temporary session for cleanup.</p>
-      )}
+        {!pending && receipt?.cleanupPending && (
+          <p>RAbbitDen could not confirm cleanup of all temporary session files.</p>
+        )}
+      </div>
     </section>
   );
 }

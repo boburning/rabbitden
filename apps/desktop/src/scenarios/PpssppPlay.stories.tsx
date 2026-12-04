@@ -56,7 +56,7 @@ export const PlayPspHomebrewAfterChoosingAnotherZip: Story = {
   play: async ({ canvas, userEvent }) => {
     const openDetails = async () => {
       await userEvent.click(
-        await canvas.findByRole('button', { name: `View details for ${fileName}` }),
+        await canvas.findByRole('button', { name: (label) => label.startsWith(fileName) }),
       );
       return canvas.findByRole('button', { name: 'Play PSP homebrew' });
     };
@@ -77,7 +77,7 @@ export const PlayPspHomebrewAfterChoosingAnotherZip: Story = {
           returnFromPpsspp = () =>
             resolve({
               state: 'returned',
-              receipt: { completed: true, cleanupPending: false },
+              receipt: { completed: true, cleanupPending: true },
             });
         }),
     );
@@ -95,6 +95,9 @@ export const PlayPspHomebrewAfterChoosingAnotherZip: Story = {
       returnFromPpsspp();
     }
     await expect(await canvas.findByText('PPSSPP started this game and closed.')).toBeVisible();
+    await expect(
+      canvas.getByText('RAbbitDen could not confirm cleanup of all temporary session files.'),
+    ).toBeVisible();
     await expect(play).toHaveBeenLastCalledWith(copyId, sourceSha256);
     await expect(reopened).toHaveFocus();
   },
