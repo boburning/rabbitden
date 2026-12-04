@@ -54,6 +54,7 @@ unsafe extern "C" {
     fn rabbitden_hash_atari7800(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_lynx(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_virtual_boy(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
+    fn rabbitden_hash_sg1000(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_master_system(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_game_gear(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_sega32x(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
@@ -330,6 +331,14 @@ pub fn hash_virtual_boy(image: &[u8]) -> Result<String, CartridgeHashError> {
         return Err(CartridgeHashError::UnsupportedFormat);
     }
     hash_cartridge(image, rabbitden_hash_virtual_boy)
+}
+
+/// Hash a conventional linear SG-1000 cartridge image unchanged.
+pub fn hash_sg1000(image: &[u8]) -> Result<String, CartridgeHashError> {
+    if !(8 * 1024..=48 * 1024).contains(&image.len()) || !image.len().is_multiple_of(8 * 1024) {
+        return Err(CartridgeHashError::UnsupportedFormat);
+    }
+    hash_cartridge(image, rabbitden_hash_sg1000)
 }
 
 /// Hash a conventional linear Master System cartridge, including any copier prefix.

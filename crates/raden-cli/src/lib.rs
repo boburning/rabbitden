@@ -200,7 +200,7 @@ enum Command {
     /// Calculate an official RetroAchievements hash for a selected library copy.
     ProbeRaHash {
         copy_id: String,
-        /// RetroAchievements system ID. Use 1 for Mega Drive / Genesis, 2 for Nintendo 64, 3 for Super Nintendo, 4 for Game Boy, 5 for Game Boy Advance, 6 for Game Boy Color, 7 for NES/Famicom, 8 for PC Engine HuCard, 10 for Sega 32X, 11 for Master System, 13 for Atari Lynx, 15 for Game Gear, 25 for Atari 2600, 28 for Virtual Boy, or 51 for Atari 7800.
+        /// RetroAchievements system ID. Use 1 for Mega Drive / Genesis, 2 for Nintendo 64, 3 for Super Nintendo, 4 for Game Boy, 5 for Game Boy Advance, 6 for Game Boy Color, 7 for NES/Famicom, 8 for PC Engine HuCard, 10 for Sega 32X, 11 for Master System, 13 for Atari Lynx, 15 for Game Gear, 25 for Atari 2600, 28 for Virtual Boy, 33 for SG-1000, or 51 for Atari 7800.
         #[arg(long)]
         system_id: u32,
     },
@@ -297,21 +297,21 @@ enum Command {
     /// Show the game owner recorded for a saved RetroAchievements hash.
     RaGameOwnership {
         copy_id: String,
-        /// RetroAchievements system ID. Use 1 for Mega Drive / Genesis, 2 for Nintendo 64, 3 for Super Nintendo, 4 for Game Boy, 5 for Game Boy Advance, 6 for Game Boy Color, 7 for NES/Famicom, 8 for PC Engine HuCard, 10 for Sega 32X, 11 for Master System, 13 for Atari Lynx, 15 for Game Gear, 25 for Atari 2600, 28 for Virtual Boy, or 51 for Atari 7800.
+        /// RetroAchievements system ID. Use 1 for Mega Drive / Genesis, 2 for Nintendo 64, 3 for Super Nintendo, 4 for Game Boy, 5 for Game Boy Advance, 6 for Game Boy Color, 7 for NES/Famicom, 8 for PC Engine HuCard, 10 for Sega 32X, 11 for Master System, 13 for Atari Lynx, 15 for Game Gear, 25 for Atari 2600, 28 for Virtual Boy, 33 for SG-1000, or 51 for Atari 7800.
         #[arg(long)]
         system_id: u32,
     },
     /// Verify and save one local RetroAchievements hash, then check the imported catalog.
     IdentifyRaCopy {
         copy_id: String,
-        /// RetroAchievements system ID. Use 1 for Mega Drive / Genesis, 2 for Nintendo 64, 3 for Super Nintendo, 4 for Game Boy, 5 for Game Boy Advance, 6 for Game Boy Color, 7 for NES/Famicom, 8 for PC Engine HuCard, 10 for Sega 32X, 11 for Master System, 13 for Atari Lynx, 15 for Game Gear, 25 for Atari 2600, 28 for Virtual Boy, or 51 for Atari 7800.
+        /// RetroAchievements system ID. Use 1 for Mega Drive / Genesis, 2 for Nintendo 64, 3 for Super Nintendo, 4 for Game Boy, 5 for Game Boy Advance, 6 for Game Boy Color, 7 for NES/Famicom, 8 for PC Engine HuCard, 10 for Sega 32X, 11 for Master System, 13 for Atari Lynx, 15 for Game Gear, 25 for Atari 2600, 28 for Virtual Boy, 33 for SG-1000, or 51 for Atari 7800.
         #[arg(long)]
         system_id: u32,
     },
     /// Write a separate raw cartridge that matches a selected imported RA listing.
     PrepareRaCopy {
         copy_id: String,
-        /// RetroAchievements system ID. Use 1 for Mega Drive / Genesis, 2 for Nintendo 64, 3 for Super Nintendo, 4 for Game Boy, 5 for Game Boy Advance, 6 for Game Boy Color, 7 for NES/Famicom, 8 for PC Engine HuCard, 10 for Sega 32X, 11 for Master System, 13 for Atari Lynx, 15 for Game Gear, 25 for Atari 2600, 28 for Virtual Boy, or 51 for Atari 7800.
+        /// RetroAchievements system ID. Use 1 for Mega Drive / Genesis, 2 for Nintendo 64, 3 for Super Nintendo, 4 for Game Boy, 5 for Game Boy Advance, 6 for Game Boy Color, 7 for NES/Famicom, 8 for PC Engine HuCard, 10 for Sega 32X, 11 for Master System, 13 for Atari Lynx, 15 for Game Gear, 25 for Atari 2600, 28 for Virtual Boy, 33 for SG-1000, or 51 for Atari 7800.
         #[arg(long)]
         system_id: u32,
         /// Game ID from the imported public Supported Game Hashes listing.
@@ -412,7 +412,7 @@ enum Command {
     /// Match a saved RetroAchievements hash against the current imported catalog.
     RaIdentity {
         copy_id: String,
-        /// RetroAchievements system ID. Use 1 for Mega Drive / Genesis, 2 for Nintendo 64, 3 for Super Nintendo, 4 for Game Boy, 5 for Game Boy Advance, 6 for Game Boy Color, 7 for NES/Famicom, 8 for PC Engine HuCard, 10 for Sega 32X, 11 for Master System, 13 for Atari Lynx, 15 for Game Gear, 25 for Atari 2600, 28 for Virtual Boy, or 51 for Atari 7800.
+        /// RetroAchievements system ID. Use 1 for Mega Drive / Genesis, 2 for Nintendo 64, 3 for Super Nintendo, 4 for Game Boy, 5 for Game Boy Advance, 6 for Game Boy Color, 7 for NES/Famicom, 8 for PC Engine HuCard, 10 for Sega 32X, 11 for Master System, 13 for Atari Lynx, 15 for Game Gear, 25 for Atari 2600, 28 for Virtual Boy, 33 for SG-1000, or 51 for Atari 7800.
         #[arg(long)]
         system_id: u32,
     },
