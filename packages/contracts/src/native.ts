@@ -484,6 +484,7 @@ export type RetroArchSaveContext_Deserialize = {
 	format: string,
 	accountObserved?: string | null,
 	modeObserved?: PlayMode | null,
+	inputSnapshotId?: string | null,
 };
 
 export type RetroArchSaveContext_Serialize = {
@@ -498,6 +499,7 @@ export type RetroArchSaveContext_Serialize = {
 	format: string,
 	accountObserved: string | null,
 	modeObserved: PlayMode | null,
+	inputSnapshotId?: string,
 };
 
 export type RetroArchSession = "headless_probe" | "temporary_play" | "record_local_save";
@@ -514,6 +516,7 @@ export type RetroArchSessionReceipt_Deserialize = {
 	listingCaptureSha256: string,
 	executable: string,
 	core: string,
+	inputSnapshotId?: string | null,
 	stagedInstallation?: RetroArchBinaryFingerprints | null,
 	exitCode?: number | null,
 	exitSuccess: boolean,
@@ -532,6 +535,7 @@ export type RetroArchSessionReceipt_Serialize = {
 	listingCaptureSha256: string,
 	executable: string,
 	core: string,
+	inputSnapshotId?: string,
 	stagedInstallation?: RetroArchBinaryFingerprints,
 	exitCode: number | null,
 	exitSuccess: boolean,

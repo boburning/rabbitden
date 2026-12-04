@@ -38,6 +38,8 @@ const RETROARCH_SHA256: &str = "81c11b6f24932bf7918f05eee8928035bff3887335fd2a08
 const FCEUMM_SHA256: &str = "88daadbb6f277144b97f363d489c4a91337c674d1393e5ab0955591cc21f3750";
 
 const EXECUTABLE_NAME: &str = "retroarch.exe";
+#[cfg(target_arch = "x86_64")]
+pub(super) const CARTRIDGE_SAVE: &str = "cartridge.srm";
 
 impl RetroArchBinaryFingerprints {
     fn setup(&self) -> RetroArchSetup {
@@ -67,22 +69,41 @@ impl RetroArchBinaryFingerprints {
 }
 
 #[cfg(target_arch = "x86_64")]
+pub(super) fn save_context(
+    copy: &crate::RaPreparedCopy,
+    fingerprints: &RetroArchBinaryFingerprints,
+    input_snapshot_id: Option<&str>,
+) -> crate::RetroArchSaveContext {
+    crate::RetroArchSaveContext {
+        system_id: copy.system_id,
+        page_game_id: copy.listing.page_game_id,
+        ra_hash: copy.ra_hash.clone(),
+        listing_capture_sha256: copy.listing.capture_sha256.clone(),
+        content_sha256: copy.output_sha256.clone(),
+        retroarch_version: RETROARCH_VERSION.into(),
+        executable_sha256: fingerprints.executable_sha256.clone(),
+        core_sha256: fingerprints.core_sha256.clone(),
+        format: "srm".into(),
+        account_observed: None,
+        mode_observed: None,
+        input_snapshot_id: input_snapshot_id.map(str::to_owned),
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
 pub(super) async fn capture_save(
     library: &crate::Library,
     channel: crate::Channel,
     directory: &Path,
     receipt: &crate::RetroArchSessionReceipt,
     log: &[u8],
+    context: crate::RetroArchSaveContext,
 ) -> crate::RetroArchSaveCapture {
-    use crate::{RetroArchSaveCapture, RetroArchSaveContext};
+    use crate::RetroArchSaveCapture;
 
-    let Some(fingerprints) = receipt
-        .staged_installation
-        .as_ref()
-        .filter(|_| receipt.completed())
-    else {
+    if !receipt.completed() {
         return RetroArchSaveCapture::IncompleteSession;
-    };
+    }
     let save_reported = log.split(|byte| *byte == b'\n').any(|line| {
         line.strip_suffix(b"\r").unwrap_or(line)
             == br#"[INFO] [SRAM] Saved successfully to ".\cartridge.srm"."#
@@ -90,20 +111,7 @@ pub(super) async fn capture_save(
     if !save_reported {
         return RetroArchSaveCapture::NoSaveReported;
     }
-    let context = RetroArchSaveContext {
-        system_id: super::NES_FAMICOM_SYSTEM_ID,
-        page_game_id: receipt.page_game_id,
-        ra_hash: receipt.ra_hash.clone(),
-        listing_capture_sha256: receipt.listing_capture_sha256.clone(),
-        content_sha256: receipt.content_sha256.clone(),
-        retroarch_version: RETROARCH_VERSION.into(),
-        executable_sha256: fingerprints.executable_sha256.clone(),
-        core_sha256: fingerprints.core_sha256.clone(),
-        format: "srm".into(),
-        account_observed: None,
-        mode_observed: None,
-    };
-    let save = directory.join("cartridge.srm");
+    let save = directory.join(CARTRIDGE_SAVE);
     match library
         .snapshot_retroarch_save(
             channel,
@@ -196,13 +204,14 @@ pub(super) async fn start_session(
     directory: &Path,
     dll_search: &OsStr,
     session: RetroArchSession,
+    use_snapshot: bool,
 ) -> io::Result<(SessionChild, impl AsyncRead + Unpin + use<>)> {
     let (stderr, writer) = emulator_capture_pipe().await?;
     let executable = directory.join(EXECUTABLE_NAME);
     // The session passes only fixed ASCII filenames and arguments. Windows
     // receives the actual executable and directory as separate wide paths.
     let command_line = std::iter::once(EXECUTABLE_NAME)
-        .chain(emulator_arguments(session, CORE_NAME))
+        .chain(emulator_arguments(session, CORE_NAME, use_snapshot))
         .collect::<Vec<_>>()
         .join(" ");
     let child = SessionProcess::spawn(

@@ -21,8 +21,13 @@ pub(super) async fn run(
             RetroArchSession::TemporaryPlay => eprintln!(
                 "Temporary play discards progress. Close the RetroArch window to end the session."
             ),
+            RetroArchSession::RecordLocalSave if selection.input_snapshot_id.is_none() => {
+                eprintln!(
+                    "Starts a fresh game. Close RetroArch normally to keep the save it writes."
+                )
+            }
             RetroArchSession::RecordLocalSave => eprintln!(
-                "Starts a fresh game. Close RetroArch normally to keep the save it writes."
+                "RADen will check the selected snapshot before play. Close RetroArch normally to keep the save it writes."
             ),
         }
     }
@@ -52,6 +57,9 @@ fn print(result: &RetroArchSessionResult) {
             _ => eprintln!("RADen could not prepare the temporary cartridge."),
         },
         RetroArchSessionResult::ProcessExited { receipt } => {
+            if let Some(id) = &receipt.input_snapshot_id {
+                println!("Supplied snapshot {id} to this RetroArch session.");
+            }
             if let Some(code) = receipt.exit_code {
                 println!("RetroArch exited with code {code}.");
             } else {
