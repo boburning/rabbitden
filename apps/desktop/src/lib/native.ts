@@ -16,6 +16,7 @@ import {
   commands,
   events,
   type CommandError,
+  type RaNesPatchReview,
   type RestoreDestination,
   type RetroArchFiles,
 } from '@rabbitden/contracts/native';
@@ -199,6 +200,29 @@ export const retroArchSetup = {
         inputSnapshotId,
       ),
     ),
+};
+
+export const nesPatchPreparation = {
+  choosePatch: async () => {
+    const selected = await open({
+      title: 'Choose a BPS patch',
+      directory: false,
+      multiple: false,
+      filters: [{ name: 'BPS patch', extensions: ['bps'] }],
+    });
+    return typeof selected === 'string' ? selected : null;
+  },
+  review: async (copyId: string, sourceSha256: string, pageGameId: number, patch: string) =>
+    unwrapCommand(await commands.reviewNesPatch(copyId, sourceSha256, pageGameId, patch)),
+  save: async (review: RaNesPatchReview, patch: string) => {
+    const destination = await save({
+      title: 'Save prepared cartridge',
+      defaultPath: 'prepared.nes',
+      filters: [{ name: 'NES cartridge', extensions: ['nes'] }],
+    });
+    if (!destination) return null;
+    return unwrapCommand(await commands.saveReviewedNesPatch(review, patch, destination));
+  },
 };
 
 export const retroAchievements = {

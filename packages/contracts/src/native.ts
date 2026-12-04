@@ -24,6 +24,8 @@ export const commands = {
 	storeRaWebApiKey: (key: string, options?: InvokeOptions) => typedError<RaCredentialStatus, CommandError_Serialize>(__TAURI_INVOKE("store_ra_web_api_key", { key }, options)),
 	removeRaWebApiKey: (options?: InvokeOptions) => typedError<RaCredentialStatus, CommandError_Serialize>(__TAURI_INVOKE("remove_ra_web_api_key", undefined, options)),
 	identifyRaCopy: (copyId: string, systemId: number, options?: InvokeOptions) => typedError<RaIdentification_Serialize, CommandError_Serialize>(__TAURI_INVOKE("identify_ra_copy", { copyId, systemId }, options)),
+	reviewNesPatch: (copyId: string, sourceSha256: string, pageGameId: number, patch: string, options?: InvokeOptions) => typedError<RaNesPatchResult_Serialize, CommandError_Serialize>(__TAURI_INVOKE("review_nes_patch", { copyId, sourceSha256, pageGameId, patch }, options)),
+	saveReviewedNesPatch: (review: RaNesPatchReview, patch: string, destination: string, options?: InvokeOptions) => typedError<RaNesPatchResult_Serialize, CommandError_Serialize>(__TAURI_INVOKE("save_reviewed_nes_patch", { review, patch, destination }, options)),
 	scanLibrary: (rootPath: string, options?: InvokeOptions) => typedError<ScanReport, CommandError_Serialize>(__TAURI_INVOKE("scan_library", { rootPath }, options)),
 	refreshRoot: (rootId: string, options?: InvokeOptions) => typedError<ScanReport, CommandError_Serialize>(__TAURI_INVOKE("refresh_root", { rootId }, options)),
 	getScanActivity: (options?: InvokeOptions) => typedError<ScanActivity_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_scan_activity", undefined, options)),
@@ -465,6 +467,23 @@ export type RaListingMatch = {
 	capturedAt: string,
 	captureSha256: string,
 	labels: string[],
+};
+
+export type RaNesPatchResult = RaNesPatchResult_Serialize | RaNesPatchResult_Deserialize;
+
+export type RaNesPatchResult_Deserialize = { state: "unsupported_platform" } | { state: "ready"; review: RaNesPatchReview } | { state: "saved"; output: string; directorySyncError?: string | null } | { state: "copy_rejected"; reason: RaHashStatus_Deserialize } | { state: "patch_rejected"; reason: string } | { state: "listing_unverified"; raHash: string } | { state: "review_changed" } | { state: "output_exists" } | { state: "invalid_output_extension" };
+
+export type RaNesPatchResult_Serialize = { state: "unsupported_platform" } | { state: "ready"; review: RaNesPatchReview } | { state: "saved"; output: string; directorySyncError: string | null } | { state: "copy_rejected"; reason: RaHashStatus_Serialize } | { state: "patch_rejected"; reason: string } | { state: "listing_unverified"; raHash: string } | { state: "review_changed" } | { state: "output_exists" } | { state: "invalid_output_extension" };
+
+export type RaNesPatchReview = {
+	copyId: string,
+	pageGameId: number,
+	listingTitle: string,
+	listingCaptureSha256: string,
+	sourceSha256: string,
+	patchSha256: string,
+	outputSha256: string,
+	raHash: string,
 };
 
 export type RaObservation = {

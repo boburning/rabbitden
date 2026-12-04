@@ -16,6 +16,9 @@ use std::{
 };
 
 mod bps;
+mod reviewed_nes_patch;
+
+pub use reviewed_nes_patch::{RaNesPatchResult, RaNesPatchReview};
 
 #[cfg(feature = "ra-web-api")]
 use {
@@ -153,6 +156,28 @@ impl<T> VerifiedImage<T> {
 enum PreparedBytes {
     Buffered(Vec<u8>),
     Seekable(File),
+}
+
+struct ListingSelection {
+    system_id: u32,
+    page_game_id: u32,
+    capture_sha256: Option<String>,
+}
+
+impl ListingSelection {
+    fn current(system_id: u32, page_game_id: u32) -> Self {
+        Self {
+            system_id,
+            page_game_id,
+            capture_sha256: None,
+        }
+    }
+
+    fn accepts(&self, listing: &RaListingMatch) -> bool {
+        self.capture_sha256
+            .as_ref()
+            .is_none_or(|expected| *expected == listing.capture_sha256)
+    }
 }
 
 impl Library {
@@ -323,8 +348,7 @@ impl Library {
             library
                 .publish_prepared_image(
                     copy_id,
-                    system_id,
-                    page_game_id,
+                    ListingSelection::current(system_id, page_game_id),
                     output,
                     source,
                     patched.map_bytes(PreparedBytes::Buffered),
@@ -413,15 +437,20 @@ impl Library {
             Ok(verified) => verified,
             Err(refusal) => return Ok(refusal),
         };
-        self.publish_prepared_image(copy_id, system_id, page_game_id, output, source, verified)
-            .await
+        self.publish_prepared_image(
+            copy_id,
+            ListingSelection::current(system_id, page_game_id),
+            output,
+            source,
+            verified,
+        )
+        .await
     }
 
     async fn publish_prepared_image(
         &self,
         copy_id: String,
-        system_id: u32,
-        page_game_id: u32,
+        selection: ListingSelection,
         output: PathBuf,
         source: ProbeSource,
         verified: VerifiedImage<PreparedBytes>,
@@ -438,10 +467,15 @@ impl Library {
             });
         }
 
+        let ListingSelection {
+            system_id,
+            page_game_id,
+            ..
+        } = selection;
         let mut read = self.pool.acquire().await?;
         if selected_listing(&mut read, system_id, page_game_id, &ra_hash)
             .await?
-            .is_none()
+            .is_none_or(|listing| !selection.accepts(&listing))
         {
             return Ok(RaPreparation::ListingUnverified { ra_hash });
         }
@@ -460,7 +494,9 @@ impl Library {
         if probe_source(&mut guard, &copy_id).await?.as_ref() != Some(&source) {
             return Ok(rejected(RaHashStatus::CopyChanged));
         }
-        let Some(listing) = selected_listing(&mut guard, system_id, page_game_id, &ra_hash).await?
+        let Some(listing) = selected_listing(&mut guard, system_id, page_game_id, &ra_hash)
+            .await?
+            .filter(|listing| selection.accepts(listing))
         else {
             return Ok(RaPreparation::ListingUnverified { ra_hash });
         };
@@ -1119,6 +1155,40 @@ mod tests {
             RaPreparation::PatchRejected { .. }
         ));
         assert!(!refused_output.exists());
+
+        let reviewed_output = temp.path().join("reviewed.nes");
+        let source_sha256 = hex::encode(Sha256::digest(&archive));
+        let review_patch = || library.review_nes_patch(&copy_id, &source_sha256, 99, &patch_path);
+        let RaNesPatchResult::Ready { review } = review_patch().await.unwrap() else {
+            panic!("Expected a matching review before publishing");
+        };
+        assert_eq!(review.ra_hash, target_hash);
+        assert_eq!(review.output_sha256, hex::encode(Sha256::digest(&target)));
+        assert!(!reviewed_output.exists());
+
+        listing["capturedAt"] = "2026-01-03T00:00:00Z".into();
+        fs::write(&capture, serde_json::to_vec(&listing).unwrap()).unwrap();
+        library.import_ra_capture(&capture).await.unwrap();
+        assert!(matches!(
+            library
+                .save_reviewed_nes_patch(review, &patch_path, &reviewed_output)
+                .await
+                .unwrap(),
+            RaNesPatchResult::ReviewChanged
+        ));
+        assert!(!reviewed_output.exists());
+
+        let RaNesPatchResult::Ready { review } = review_patch().await.unwrap() else {
+            panic!("Expected a matching review for the refreshed listing");
+        };
+        assert!(matches!(
+            library
+                .save_reviewed_nes_patch(review, &patch_path, &reviewed_output)
+                .await
+                .unwrap(),
+            RaNesPatchResult::Saved { .. }
+        ));
+        assert_eq!(fs::read(reviewed_output).unwrap(), target);
         assert_eq!(fs::read(source).unwrap(), archive);
         assert_eq!(fs::read(patch_path).unwrap(), patch);
     }

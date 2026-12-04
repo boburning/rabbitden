@@ -1,0 +1,238 @@
+import {
+  skipToken,
+  useIsMutating,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
+import { useEffect, useId, useRef, useState } from 'react';
+
+import { Button } from '@/components/ui/button';
+import { IndeterminateProgress } from '@/components/ui/indeterminate-progress';
+import { Input } from '@/components/ui/input';
+
+import { errorMessage } from '../lib/errors';
+import { folderName } from '../lib/format';
+import type { NesPatchPreparationClient } from '../lib/library-queries';
+
+type RaNesPatchResult = Awaited<ReturnType<NesPatchPreparationClient['review']>>;
+type RaNesPatchReview = Parameters<NesPatchPreparationClient['save']>[0];
+type SaveOutcome = { result: RaNesPatchResult | null | undefined; error: Error | null };
+
+function preparationMessage(result: RaNesPatchResult) {
+  switch (result.state) {
+    case 'ready':
+      return null;
+    case 'saved':
+      return result.directorySyncError
+        ? 'Copy created. The app could not finish syncing the destination folder.'
+        : 'Cartridge copy saved. Scan its folder to add it to Library.';
+    case 'copy_rejected':
+      if (result.reason.state === 'copy_changed') {
+        return 'The source file changed. Scan its folder again before reviewing the patch.';
+      }
+      if (result.reason.state === 'copy_unavailable') {
+        return 'The source file is unavailable. Check its folder and scan again.';
+      }
+      return 'The app could not read a supported NES/Famicom cartridge from this file.';
+    case 'patch_rejected':
+      return result.reason;
+    case 'listing_unverified':
+      return 'The patched cartridge does not match a unique saved listing for that page.';
+    case 'review_changed':
+      return 'The patch or saved listing changed. Review the patch again.';
+    case 'output_exists':
+      return 'A file already exists at that destination. Choose a new filename.';
+    case 'invalid_output_extension':
+      return 'Choose a filename that ends in .nes.';
+    case 'unsupported_platform':
+      return 'This desktop build cannot prepare an NES patch.';
+  }
+}
+
+export function NesPatchPreparation({
+  clientId,
+  copyId,
+  sourceSha256,
+  service,
+}: {
+  clientId: string;
+  copyId: string;
+  sourceSha256: string;
+  service: NesPatchPreparationClient;
+}) {
+  const id = useId();
+  const queryClient = useQueryClient();
+  const mutationKey = ['prepare-nes-patch', clientId, copyId, sourceSha256] as const;
+  const saveKey = [...mutationKey, 'save'] as const;
+  const outcomeKey = [...mutationKey, 'outcome'] as const;
+  const busy = useIsMutating({ mutationKey }) > 0;
+  const saving = useIsMutating({ mutationKey: saveKey, exact: true }) > 0;
+  const outcome = useQuery<SaveOutcome | null>({ queryKey: outcomeKey, queryFn: skipToken });
+  const [open, setOpen] = useState(saving || !!outcome.data);
+  const [page, setPage] = useState('');
+  const [patch, setPatch] = useState<string | null>(null);
+  const reviewHeading = useRef<HTMLHeadingElement>(null);
+  const disclosure = useRef<HTMLDetailsElement>(null);
+  const clearOutcome = () => queryClient.setQueryData(outcomeKey, null);
+  const check = useMutation({
+    mutationKey,
+    mutationFn: ({ pageId, patchPath }: { pageId: number; patchPath: string }) =>
+      service.review(copyId, sourceSha256, pageId, patchPath),
+    networkMode: 'always',
+    retry: false,
+  });
+  const save = useMutation({
+    mutationKey: saveKey,
+    mutationFn: (selection: { review: RaNesPatchReview; patch: string }) =>
+      service.save(selection.review, selection.patch),
+    networkMode: 'always',
+    // The publication can finish after the selected file's details close.
+    onSettled: (result, error) => {
+      if (result || error) queryClient.setQueryData<SaveOutcome>(outcomeKey, { result, error });
+    },
+    retry: false,
+  });
+  const choose = useMutation({
+    mutationKey,
+    mutationFn: () => service.choosePatch(),
+    networkMode: 'always',
+    onSuccess: (result) => {
+      if (!result) return;
+      setPatch(result);
+      check.reset();
+      clearOutcome();
+    },
+    retry: false,
+  });
+  const review = check.data?.state === 'ready' ? check.data.review : null;
+  const saveResult = saving ? undefined : outcome.data?.result;
+  const saved = saveResult?.state === 'saved' ? saveResult : null;
+  const requiresReview =
+    saveResult?.state === 'review_changed' ||
+    saveResult?.state === 'copy_rejected' ||
+    saveResult?.state === 'patch_rejected';
+  const result = saveResult ?? check.data;
+  const error = choose.error ?? (saving ? null : outcome.data?.error) ?? check.error;
+  const message = error ? errorMessage(error) : result ? preparationMessage(result) : null;
+
+  useEffect(() => {
+    const heading = reviewHeading.current;
+    if (review && heading && disclosure.current?.open) {
+      heading.focus({ preventScroll: true });
+      heading.scrollIntoView({ block: 'center' });
+    }
+  }, [review]);
+
+  return (
+    <details
+      ref={disclosure}
+      className="nes-patch"
+      open={open}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <summary>Prepare a patched NES copy</summary>
+      <form
+        className="nes-patch-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!patch || queryClient.isMutating({ mutationKey })) return;
+          clearOutcome();
+          choose.reset();
+          check.mutate({ pageId: Number(page), patchPath: patch });
+        }}
+      >
+        <label htmlFor={id}>RetroAchievements game page ID</label>
+        <p id={`${id}-hint`}>
+          Use the number in the game page address. Its Supported Game Hashes listing must be
+          imported.
+        </p>
+        <Input
+          id={id}
+          type="number"
+          min={1}
+          max={4294967295}
+          required
+          aria-describedby={`${id}-hint`}
+          value={page}
+          readOnly={busy}
+          onChange={(event) => {
+            setPage(event.currentTarget.value);
+            check.reset();
+            choose.reset();
+            clearOutcome();
+          }}
+        />
+        <div className="ra-check-actions">
+          <Button
+            size="sm"
+            type="button"
+            variant="secondary"
+            disabled={busy}
+            focusableWhenDisabled
+            onClick={() => {
+              if (!queryClient.isMutating({ mutationKey })) choose.mutate();
+            }}
+          >
+            Choose BPS patch
+          </Button>
+          {patch && <span>{folderName(patch)}</span>}
+        </div>
+        <Button type="submit" size="sm" disabled={!patch || busy} focusableWhenDisabled>
+          Review patch
+        </Button>
+        {busy && (
+          <IndeterminateProgress
+            label={
+              choose.isPending
+                ? 'Choosing a patch'
+                : saving
+                  ? 'Saving cartridge copy'
+                  : 'Checking patch'
+            }
+          />
+        )}
+        {review && patch && (
+          <div className="nes-patch-review">
+            <h5 tabIndex={-1} ref={reviewHeading}>
+              Review patched copy
+            </h5>
+            <dl className="detail-facts">
+              <div>
+                <dt>Matches saved listing</dt>
+                <dd>
+                  {review.listingTitle} · page {review.pageGameId}
+                </dd>
+              </div>
+              <div>
+                <dt>Output RetroAchievements hash</dt>
+                <dd className="fingerprint">{review.raHash}</dd>
+              </div>
+              <div>
+                <dt>Output SHA-256 fingerprint</dt>
+                <dd className="fingerprint">{review.outputSha256}</dd>
+              </div>
+            </dl>
+            <Button
+              type="button"
+              size="sm"
+              disabled={busy || requiresReview || !!saved}
+              focusableWhenDisabled
+              onClick={() => {
+                if (!queryClient.isMutating({ mutationKey })) {
+                  save.mutate({ review, patch });
+                }
+              }}
+            >
+              Save prepared copy
+            </Button>
+          </div>
+        )}
+        <div className="nes-patch-status" role="status">
+          {message && <p>{message}</p>}
+          {saved && <p className="path-text">{saved.output}</p>}
+        </div>
+      </form>
+    </details>
+  );
+}

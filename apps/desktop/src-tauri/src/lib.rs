@@ -22,6 +22,7 @@ use tauri_specta::Event;
 use tokio::sync::{OnceCell, broadcast};
 
 mod android_library;
+mod nes_patch;
 mod ra_account;
 mod ra_credentials;
 
@@ -335,6 +336,7 @@ async fn retry_scan(
 fn get_capabilities() -> Capabilities {
     Capabilities {
         android_library: cfg!(all(target_os = "android", feature = "desktop-runtime")),
+        patching: nes_patch::supported(),
         ..capabilities()
     }
 }
@@ -723,6 +725,8 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             ra_credentials::store_ra_web_api_key,
             ra_credentials::remove_ra_web_api_key,
             identify_ra_copy,
+            nes_patch::review_nes_patch,
+            nes_patch::save_reviewed_nes_patch,
             scan_library,
             refresh_root,
             get_scan_activity,

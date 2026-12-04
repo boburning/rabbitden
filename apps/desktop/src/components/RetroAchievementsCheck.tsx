@@ -18,6 +18,7 @@ import {
   useRetroAchievementsCheck,
   type RetroAchievementsRequest,
 } from '../lib/library-queries';
+import { NesPatchPreparation } from './NesPatchPreparation';
 import { RetroAchievementsProgress } from './RetroAchievementsProgress';
 import { RetroArchPlay } from './RetroArchPlay';
 
@@ -218,6 +219,15 @@ export function RetroAchievementsCheck(request: RetroAchievementsRequest) {
           service={request.service}
           gameId={game.gameId}
           canManageKey={capabilities.data?.raWebApiCredentials === true}
+        />
+      )}
+      {request.available && client.nesPatchPreparation && capabilities.data?.patching && (
+        <NesPatchPreparation
+          key={`nes-patch:${request.copyId}:${request.sha256}`}
+          clientId={request.clientId}
+          copyId={request.copyId}
+          sourceSha256={request.sha256}
+          service={client.nesPatchPreparation}
         />
       )}
       {saved.isError && (
