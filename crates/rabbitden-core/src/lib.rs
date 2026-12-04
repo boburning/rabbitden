@@ -70,7 +70,10 @@ pub use store::{
     RaSupportedFiles, RetroArchSaveContext, SaveComparison, SaveRestore, SaveSnapshot,
     SaveSnapshotPage, verify_prepared_copy_with_limit_overrides,
 };
-pub use store::{DiscCueFile, DiscCueReview, DiscGdiReview, DiscGdiTrack, PspHomebrewInspection};
+pub use store::{
+    DiscCueFile, DiscCueReview, DiscGdiReview, DiscGdiTrack, DiscPlaylistTrackReview,
+    PspHomebrewInspection,
+};
 #[cfg(feature = "ra-web-api")]
 pub use store::{
     RaBatchCatalogPatch, RaPatchArchiveReceipt, RaPatchDownload, RaPatchTransferFailure,

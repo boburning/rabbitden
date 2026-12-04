@@ -14,7 +14,8 @@ use rabbitden_core::{
     restore_workspace_backup, undo_workspace_replacement,
 };
 use rabbitden_core::{
-    DiscMemberVerification, DiscReference, RaPatchDownload, RaPreparation, inspect_retroarch,
+    DiscMemberVerification, DiscPlaylistTrackReview, DiscReference, RaPatchDownload, RaPreparation,
+    inspect_retroarch,
 };
 use rabbitden_core::{RaSubsetChoice, RaSubsetChoiceSource, RaSubsetDefault, RaSubsetPreference};
 use serde::Serialize;
@@ -399,6 +400,9 @@ enum Command {
         /// Compare each indexed CUE, GDI, or CHD file with its saved fingerprint.
         #[arg(long)]
         verify_members: bool,
+        /// Also check the track files listed in verified CUE and GDI descriptors.
+        #[arg(long)]
+        verify_tracks: bool,
     },
     /// Review the files named in a scanned CUE sheet.
     InspectDiscCue {
@@ -1437,8 +1441,11 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Command::InspectDiscPlaylist {
             copy_id,
             verify_members,
+            verify_tracks,
         } => {
-            let review = if verify_members {
+            let review = if verify_tracks {
+                library.verify_disc_playlist_tracks(&copy_id).await?
+            } else if verify_members {
                 library.verify_disc_playlist_members(&copy_id).await?
             } else {
                 library.inspect_disc_playlist(&copy_id).await?
@@ -1450,7 +1457,14 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                     "M3U playlist {} (SHA-256 {})",
                     review.copy_id, review.sha256
                 );
+                let mut track_reviews = review.track_reviews.unwrap_or_default();
                 for member in review.members {
+                    let tracks = match &member.reference {
+                        DiscReference::RecordedPresent { copy_id, .. } => {
+                            track_reviews.remove(copy_id)
+                        }
+                        _ => None,
+                    };
                     let path = member
                         .relative_path
                         .map_or_else(|| "Unusable path".to_owned(), |path| format!("{path:?}"));
@@ -1464,6 +1478,19 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                         "Use a path inside the playlist folder.",
                         "This review accepts CUE, GDI, and CHD files.",
                     );
+                    match tracks {
+                        Some(DiscPlaylistTrackReview::Cue { review }) => print_disc_cue(review),
+                        Some(DiscPlaylistTrackReview::Gdi { review }) => print_disc_gdi(review),
+                        Some(DiscPlaylistTrackReview::DescriptorChanged) => {
+                            println!(
+                                "  The descriptor changed during the review. Rescan and review it again."
+                            );
+                        }
+                        Some(DiscPlaylistTrackReview::Failed { message, .. }) => {
+                            println!("  Track review failed. {message}");
+                        }
+                        None => {}
+                    }
                 }
             }
             Ok(0)
@@ -1476,22 +1503,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             if args.json {
                 emit_json(&review)?;
             } else {
-                println!("CUE sheet {} (SHA-256 {})", review.copy_id, review.sha256);
-                for file in review.files {
-                    let path = file
-                        .relative_path
-                        .map_or_else(|| "Unusable path".to_owned(), |path| format!("{path:?}"));
-                    println!(
-                        "File on line {} · {path} ({:?})",
-                        file.line_number, file.file_type
-                    );
-                    print_disc_reference(
-                        file.reference,
-                        file.verification,
-                        "Use a path inside the CUE folder.",
-                        "This CUE file type is unsupported.",
-                    );
-                }
+                print_disc_cue(review);
             }
             Ok(0)
         }
@@ -1503,27 +1515,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             if args.json {
                 emit_json(&review)?;
             } else {
-                println!("GDI file {} (SHA-256 {})", review.copy_id, review.sha256);
-                for track in review.tracks {
-                    let path = track
-                        .relative_path
-                        .map_or_else(|| "Unusable path".to_owned(), |path| format!("{path:?}"));
-                    println!(
-                        "Track {} (line {}) · {path} · sector {} · type {} · {} bytes per sector · file offset {}",
-                        track.track_number,
-                        track.line_number,
-                        track.start_sector,
-                        track.track_type,
-                        track.sector_size,
-                        track.file_offset
-                    );
-                    print_disc_reference(
-                        track.reference,
-                        track.verification,
-                        "Use a path inside the GDI folder.",
-                        "This GDI track type or sector size is unsupported.",
-                    );
-                }
+                print_disc_gdi(review);
             }
             Ok(0)
         }
@@ -1975,6 +1967,49 @@ fn print_ra_probe(result: &RaHashStatus) {
         RaHashStatus::EngineRejected => println!("rcheevos rejected this image."),
         RaHashStatus::CopyUnavailable => println!("The library copy is unavailable."),
         RaHashStatus::CopyChanged => println!("The copy changed. Rescan its folder and try again."),
+    }
+}
+
+fn print_disc_cue(review: rabbitden_core::DiscCueReview) {
+    println!("CUE sheet {} (SHA-256 {})", review.copy_id, review.sha256);
+    for file in review.files {
+        let path = file
+            .relative_path
+            .map_or_else(|| "Unusable path".to_owned(), |path| format!("{path:?}"));
+        println!(
+            "File on line {} · {path} ({:?})",
+            file.line_number, file.file_type
+        );
+        print_disc_reference(
+            file.reference,
+            file.verification,
+            "Use a path inside the CUE folder.",
+            "This CUE file type is unsupported.",
+        );
+    }
+}
+
+fn print_disc_gdi(review: rabbitden_core::DiscGdiReview) {
+    println!("GDI file {} (SHA-256 {})", review.copy_id, review.sha256);
+    for track in review.tracks {
+        let path = track
+            .relative_path
+            .map_or_else(|| "Unusable path".to_owned(), |path| format!("{path:?}"));
+        println!(
+            "Track {} (line {}) · {path} · sector {} · type {} · {} bytes per sector · file offset {}",
+            track.track_number,
+            track.line_number,
+            track.start_sector,
+            track.track_type,
+            track.sector_size,
+            track.file_offset
+        );
+        print_disc_reference(
+            track.reference,
+            track.verification,
+            "Use a path inside the GDI folder.",
+            "This GDI track type or sector size is unsupported.",
+        );
     }
 }
 
