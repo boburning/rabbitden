@@ -7,7 +7,7 @@ use crate::{
 use std::{
     fs::File,
     io::{self, Read, Seek, Write},
-    path::{Component, Path},
+    path::{Component, Path, PathBuf},
 };
 
 /// Read a single registered copy with a bounded buffer and the scanner's
@@ -38,6 +38,19 @@ pub(crate) enum VerifiedCopyInput {
     Seekable(File),
 }
 
+/// Snapshot the complete fingerprinted file while it is open under the saved root.
+pub(crate) fn snapshot_verified_copy(
+    root: &Path,
+    relative: &Path,
+    expected_bytes: u64,
+    expected_sha256: &str,
+) -> Result<Option<File>> {
+    observe_copy(root, relative, expected_bytes, |file| {
+        snapshot_open_copy(file, expected_bytes, expected_sha256)
+    })
+    .map_err(classify_scratch_error)
+}
+
 /// Capture only bytes that produce the saved fingerprint. The caller can
 /// select scratch storage for formats whose readers seek within the source.
 pub(crate) fn capture_verified_copy(
@@ -64,20 +77,29 @@ pub(crate) fn capture_verified_copy(
             return Ok((fingerprint.sha256 == expected_sha256)
                 .then_some(VerifiedCopyInput::Buffered(bytes)));
         }
-        let scratch_directory = std::env::temp_dir();
-        let mut snapshot = tempfile::tempfile_in(&scratch_directory)
-            .map_err(|error| scratch_error(&scratch_directory, "create", error))?;
-        let output = ScratchWriter {
-            file: &mut snapshot,
-            directory: &scratch_directory,
-        };
-        match fingerprint_copy(file, output, expected_bytes, || Ok(())) {
-            Ok(fingerprint) => Ok((fingerprint.sha256 == expected_sha256)
-                .then_some(VerifiedCopyInput::Seekable(snapshot))),
-            Err(FingerprintError::LengthChanged { .. }) => Ok(None),
-            Err(FingerprintError::Io(error) | FingerprintError::Cancelled(error)) => Err(error),
-        }
+        Ok(snapshot_open_copy(file, expected_bytes, expected_sha256)?
+            .map(VerifiedCopyInput::Seekable))
     })
+    .map_err(classify_scratch_error)
+}
+
+fn snapshot_open_copy(
+    file: &mut File,
+    expected_bytes: u64,
+    expected_sha256: &str,
+) -> io::Result<Option<File>> {
+    let scratch_directory = std::env::temp_dir();
+    let mut snapshot = tempfile::tempfile_in(&scratch_directory)
+        .map_err(|error| scratch_error(&scratch_directory, "create", error))?;
+    let output = ScratchWriter {
+        file: &mut snapshot,
+        directory: &scratch_directory,
+    };
+    match fingerprint_copy(file, output, expected_bytes, || Ok(())) {
+        Ok(fingerprint) => Ok((fingerprint.sha256 == expected_sha256).then_some(snapshot)),
+        Err(FingerprintError::LengthChanged { .. }) => Ok(None),
+        Err(FingerprintError::Io(error) | FingerprintError::Cancelled(error)) => Err(error),
+    }
 }
 
 struct ScratchWriter<'a> {
@@ -99,14 +121,39 @@ impl Write for ScratchWriter<'_> {
     }
 }
 
-fn scratch_error(directory: &Path, action: &str, error: io::Error) -> io::Error {
+#[derive(Debug, thiserror::Error)]
+#[error("Could not {action} a temporary cartridge snapshot in {directory:?} ({source})")]
+struct ScratchAccessError {
+    directory: PathBuf,
+    action: &'static str,
+    source: io::Error,
+}
+
+fn scratch_error(directory: &Path, action: &'static str, error: io::Error) -> io::Error {
     io::Error::new(
         error.kind(),
-        format!(
-            "Could not {action} a temporary archive snapshot in {} ({error})",
-            directory.display()
-        ),
+        ScratchAccessError {
+            directory: directory.into(),
+            action,
+            source: error,
+        },
     )
+}
+
+fn classify_scratch_error(error: Error) -> Error {
+    let Error::ScanSource { path, source } = error else {
+        return error;
+    };
+    match source
+        .get_ref()
+        .and_then(|cause| cause.downcast_ref::<ScratchAccessError>())
+    {
+        Some(cause) => Error::Io {
+            path: cause.directory.clone(),
+            source,
+        },
+        None => Error::ScanSource { path, source },
+    }
 }
 
 fn read_copy_bytes(

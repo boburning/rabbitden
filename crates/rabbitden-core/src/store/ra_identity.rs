@@ -6,7 +6,9 @@ mod provenance_tests;
 mod receipt;
 
 pub(super) use archive::READER_REVISION as READER_VERSION;
-pub use archive::{ArchiveReadError, ArchiveReadLimits, ArchiveResource};
+pub use archive::{
+    ArchiveReadError, ArchiveReadLimitOverrides, ArchiveReadLimits, ArchiveResource,
+};
 
 #[cfg(feature = "ra-web-api")]
 pub(super) use archive::contains_bps_archive;
@@ -19,14 +21,16 @@ pub use preparation::RaPreparedPatchCatalog;
 pub use preparation::{RaPreparation, RaPreparedCopy, RaPreparedPatch};
 pub use receipt::{
     RaPreparedVerification, RaPreparedVerificationState, verify_prepared_copy,
-    verify_prepared_copy_with_limits,
+    verify_prepared_copy_with_limit_overrides, verify_prepared_copy_with_limits,
 };
 pub(super) const MAX_BPS_PATCH_BYTES: usize = 16 * 1024 * 1024;
 
 use super::ra_catalog::{self, RaListingMatch};
 use crate::{
     Error, Library, Result, jobs,
-    scanner::{VerifiedCopyInput, capture_verified_copy, read_verified_copy},
+    scanner::{
+        VerifiedCopyInput, capture_verified_copy, read_verified_copy, snapshot_verified_copy,
+    },
 };
 use rabbitden_rcheevos::{
     CartridgeHashError, NintendoDsHashError, VALIDATOR_REVISION, VERSION, hash_arcadia_2001,
@@ -41,7 +45,7 @@ use rabbitden_rcheevos::{
 };
 use serde::Serialize;
 use sqlx::SqliteConnection;
-use std::{io::Cursor, path::Path};
+use std::{fs::File, io::Cursor, path::Path};
 
 const MEGA_DRIVE_SYSTEM_ID: u32 = 1;
 const NINTENDO64_SYSTEM_ID: u32 = 2;
@@ -421,7 +425,13 @@ impl Library {
     /// Set execution budgets for cartridge identification and preparation on this handle.
     /// These limits do not define which formats or cartridge sizes are valid.
     pub fn with_ra_read_limits(mut self, limits: ArchiveReadLimits) -> Self {
-        self.ra_read_limits = Some(limits);
+        self.ra_read_limits = limits.into();
+        self
+    }
+
+    /// Override selected execution budgets while keeping the operation's other defaults.
+    pub fn with_ra_read_limit_overrides(mut self, overrides: ArchiveReadLimitOverrides) -> Self {
+        self.ra_read_limits = overrides;
         self
     }
 
@@ -533,7 +543,7 @@ impl Library {
         }
         let limits = self
             .ra_read_limits
-            .unwrap_or_else(|| ArchiveReadLimits::for_desktop_probe(system_id));
+            .resolve(ArchiveReadLimits::for_seekable_desktop(system_id));
         tokio::task::spawn_blocking(move || {
             let result = analyze_cartridge(&source, cartridge, limits)?;
             Ok((Some(source), result))
@@ -653,6 +663,14 @@ fn analyze_cartridge(
     cartridge: CartridgeSystem,
     limits: ArchiveReadLimits,
 ) -> Result<RaHashStatus> {
+    if let Some(dsi) = cartridge.nintendo_ds_mode() {
+        return Ok(
+            match verified_seekable_cartridge(source, cartridge, dsi, limits)? {
+                Ok((_, hash)) => computed_cartridge_hash(cartridge, hash, &source.sha256),
+                Err(status) => status,
+            },
+        );
+    }
     let size = match cartridge_source_size(source, limits)? {
         Ok(size) => size,
         Err(status) => return Ok(status),
@@ -663,13 +681,7 @@ fn analyze_cartridge(
         size,
         &source.sha256,
         size as usize,
-        |file, length| {
-            if cartridge.nintendo_ds_mode().is_some() {
-                Ok(true)
-            } else {
-                archive::probe_archive_signature(file, length)
-            }
-        },
+        archive::probe_archive_signature,
     )?
     else {
         return Ok(RaHashStatus::CopyChanged);
@@ -684,20 +696,6 @@ fn analyze_cartridge(
             ));
         }
         VerifiedCopyInput::Seekable(file) => {
-            if let Some(dsi) = cartridge.nintendo_ds_mode() {
-                let image = match archive::seekable_cartridge_image(file, cartridge, limits)? {
-                    Ok(image) => image,
-                    Err(reason) => return Ok(RaHashStatus::ArchiveRejected { reason }),
-                };
-                return match hash_nintendo_ds(image, dsi) {
-                    Ok(hash) => Ok(computed_cartridge_hash(cartridge, hash, &source.sha256)),
-                    Err(NintendoDsHashError::Cartridge(error)) => Ok(rejected_cartridge(error)),
-                    Err(NintendoDsHashError::Read(source)) => Err(Error::Io {
-                        path: std::env::temp_dir(),
-                        source,
-                    }),
-                };
-            }
             match archive::read_cartridge_image(file, cartridge, limits) {
                 Ok(bytes) => bytes,
                 Err(reason) => return Ok(RaHashStatus::ArchiveRejected { reason }),
@@ -705,6 +703,46 @@ fn analyze_cartridge(
         }
     };
     Ok(hash_cartridge_image(cartridge, &bytes, &source.sha256))
+}
+
+fn verified_seekable_cartridge(
+    source: &ProbeSource,
+    cartridge: CartridgeSystem,
+    dsi: bool,
+    limits: ArchiveReadLimits,
+) -> Result<std::result::Result<(File, String), RaHashStatus>> {
+    let size = match cartridge_source_size(source, limits)? {
+        Ok(size) => size,
+        Err(status) => return Ok(Err(status)),
+    };
+    let Some(snapshot) = snapshot_verified_copy(
+        Path::new(&source.locator),
+        Path::new(&source.relative_path),
+        size,
+        &source.sha256,
+    )?
+    else {
+        return Ok(Err(RaHashStatus::CopyChanged));
+    };
+    let mut image = match archive::seekable_cartridge_image(snapshot, cartridge, limits)? {
+        Ok(image) => image,
+        Err(reason) => return Ok(Err(RaHashStatus::ArchiveRejected { reason })),
+    };
+    Ok(hash_seekable_cartridge(&mut image, dsi)?.map(|hash| (image, hash)))
+}
+
+fn hash_seekable_cartridge(
+    image: &mut File,
+    dsi: bool,
+) -> Result<std::result::Result<String, RaHashStatus>> {
+    match hash_nintendo_ds(image, dsi) {
+        Ok(hash) => Ok(Ok(hash)),
+        Err(NintendoDsHashError::Cartridge(error)) => Ok(Err(rejected_cartridge(error))),
+        Err(NintendoDsHashError::Read(source)) => Err(Error::Io {
+            path: std::env::temp_dir(),
+            source,
+        }),
+    }
 }
 
 fn cartridge_source_size(

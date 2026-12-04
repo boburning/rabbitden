@@ -51,8 +51,8 @@ impl Default for ArchiveReadLimits {
 }
 
 impl ArchiveReadLimits {
-    /// Defaults for desktop hash probes and identification under the selected system.
-    pub fn for_desktop_probe(system_id: u32) -> Self {
+    /// Defaults for desktop operations that can spool a cartridge to disk.
+    pub(super) fn for_seekable_desktop(system_id: u32) -> Self {
         if CartridgeSystem::for_system(system_id)
             .and_then(CartridgeSystem::nintendo_ds_mode)
             .is_none()
@@ -67,6 +67,47 @@ impl ArchiveReadLimits {
             decoded_bytes,
             expanded_block_bytes: decoded_bytes,
             ..Default::default()
+        }
+    }
+}
+
+/// Explicit choices applied on top of the selected operation's defaults.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ArchiveReadLimitOverrides {
+    pub source_bytes: Option<u64>,
+    pub decoded_bytes: Option<u64>,
+    pub metadata_bytes: Option<u64>,
+    pub entries: Option<u32>,
+    pub dictionary_memory_bytes: Option<u64>,
+    pub expanded_block_bytes: Option<u64>,
+}
+
+impl ArchiveReadLimitOverrides {
+    pub(in crate::store) fn resolve(self, defaults: ArchiveReadLimits) -> ArchiveReadLimits {
+        ArchiveReadLimits {
+            source_bytes: self.source_bytes.unwrap_or(defaults.source_bytes),
+            decoded_bytes: self.decoded_bytes.unwrap_or(defaults.decoded_bytes),
+            metadata_bytes: self.metadata_bytes.unwrap_or(defaults.metadata_bytes),
+            entries: self.entries.unwrap_or(defaults.entries),
+            dictionary_memory_bytes: self
+                .dictionary_memory_bytes
+                .unwrap_or(defaults.dictionary_memory_bytes),
+            expanded_block_bytes: self
+                .expanded_block_bytes
+                .unwrap_or(defaults.expanded_block_bytes),
+        }
+    }
+}
+
+impl From<ArchiveReadLimits> for ArchiveReadLimitOverrides {
+    fn from(limits: ArchiveReadLimits) -> Self {
+        Self {
+            source_bytes: Some(limits.source_bytes),
+            decoded_bytes: Some(limits.decoded_bytes),
+            metadata_bytes: Some(limits.metadata_bytes),
+            entries: Some(limits.entries),
+            dictionary_memory_bytes: Some(limits.dictionary_memory_bytes),
+            expanded_block_bytes: Some(limits.expanded_block_bytes),
         }
     }
 }
