@@ -26,12 +26,12 @@ pub(super) const MAX_BPS_PATCH_BYTES: usize = 16 * 1024 * 1024;
 use super::ra_catalog::{self, RaListingMatch};
 use crate::{Error, Library, Result, jobs, scanner::read_verified_copy};
 use rabbitden_rcheevos::{
-    CartridgeHashError, VALIDATOR_REVISION, VERSION, hash_atari2600, hash_atari7800, hash_game_boy,
-    hash_game_boy_advance, hash_game_boy_color, hash_game_gear, hash_ines, hash_lynx,
-    hash_master_system, hash_mega_drive, hash_neo_geo_pocket, hash_nintendo64, hash_pc_engine,
-    hash_sega32x, hash_sg1000, hash_snes, hash_vectrex, hash_virtual_boy, hash_wonderswan,
-    neo_geo_pocket_cartridge_extension, nintendo64_cartridge_extension,
-    wonderswan_cartridge_extension,
+    CartridgeHashError, VALIDATOR_REVISION, VERSION, hash_atari2600, hash_atari7800,
+    hash_colecovision, hash_game_boy, hash_game_boy_advance, hash_game_boy_color, hash_game_gear,
+    hash_ines, hash_lynx, hash_master_system, hash_mega_drive, hash_neo_geo_pocket,
+    hash_nintendo64, hash_pc_engine, hash_sega32x, hash_sg1000, hash_snes, hash_vectrex,
+    hash_virtual_boy, hash_wonderswan, neo_geo_pocket_cartridge_extension,
+    nintendo64_cartridge_extension, wonderswan_cartridge_extension,
 };
 use serde::Serialize;
 use sqlx::SqliteConnection;
@@ -53,6 +53,7 @@ const GAME_GEAR_SYSTEM_ID: u32 = 15;
 const ATARI2600_SYSTEM_ID: u32 = 25;
 const VIRTUAL_BOY_SYSTEM_ID: u32 = 28;
 const SG1000_SYSTEM_ID: u32 = 33;
+const COLECOVISION_SYSTEM_ID: u32 = 44;
 const VECTREX_SYSTEM_ID: u32 = 46;
 const ATARI7800_SYSTEM_ID: u32 = 51;
 const WONDERSWAN_SYSTEM_ID: u32 = 53;
@@ -62,6 +63,7 @@ pub(super) enum CartridgeSystem {
     Atari2600,
     Atari7800,
     AtariLynx,
+    ColecoVision,
     GameBoy,
     GameBoyAdvance,
     GameBoyColor,
@@ -100,6 +102,7 @@ impl CartridgeSystem {
             GAME_GEAR_SYSTEM_ID => Some(Self::GameGear),
             VIRTUAL_BOY_SYSTEM_ID => Some(Self::VirtualBoy),
             SG1000_SYSTEM_ID => Some(Self::Sg1000),
+            COLECOVISION_SYSTEM_ID => Some(Self::ColecoVision),
             VECTREX_SYSTEM_ID => Some(Self::Vectrex),
             WONDERSWAN_SYSTEM_ID => Some(Self::WonderSwan),
             _ => None,
@@ -149,6 +152,7 @@ impl CartridgeSystem {
             Self::Atari2600 => &["a26", "bin"],
             Self::Atari7800 => &["a78"],
             Self::AtariLynx => &["lnx"],
+            Self::ColecoVision => &["col", "cv", "bin", "rom"],
             Self::GameBoy => &["gb", "gbc"],
             Self::GameBoyAdvance => &["gba"],
             Self::GameBoyColor => &["gbc", "gb"],
@@ -173,6 +177,7 @@ impl CartridgeSystem {
             Self::Atari2600 => hash_atari2600(bytes),
             Self::Atari7800 => hash_atari7800(bytes),
             Self::AtariLynx => hash_lynx(bytes),
+            Self::ColecoVision => hash_colecovision(bytes),
             Self::GameBoy => hash_game_boy(bytes),
             Self::GameBoyAdvance => hash_game_boy_advance(bytes),
             Self::GameBoyColor => hash_game_boy_color(bytes),

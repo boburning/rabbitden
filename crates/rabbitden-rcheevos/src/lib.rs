@@ -28,6 +28,9 @@ const LYNX_PAGES_PER_BANK: usize = 256;
 const NEO_GEO_POCKET_HEADER_BYTES: usize = 64;
 const MAX_NEO_GEO_POCKET_BYTES: usize = 4 * 1024 * 1024;
 const MAX_VECTREX_BYTES: usize = 64 * 1024;
+const COLECOVISION_HEADER_BYTES: usize = 0x24;
+const COLECOVISION_ROM_START: usize = 0x8000;
+const MAX_COLECOVISION_LINEAR_BYTES: usize = 32 * 1024;
 const WONDERSWAN_FOOTER_BYTES: usize = 16;
 const WONDERSWAN_ROM_BANK_BYTES: usize = 64 * 1024;
 const WONDERSWAN_ROM_BANKS_BY_SIZE_CODE: [usize; 10] = [2, 4, 8, 16, 32, 48, 64, 96, 128, 256];
@@ -64,6 +67,7 @@ unsafe extern "C" {
     fn rabbitden_hash_neo_geo_pocket(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_vectrex(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_wonderswan(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
+    fn rabbitden_hash_colecovision(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_master_system(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_game_gear(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_sega32x(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
@@ -440,6 +444,23 @@ pub fn wonderswan_cartridge_extension(image: &[u8]) -> Option<&'static str> {
         1 => Some("wsc"),
         _ => None,
     }
+}
+
+/// Hash all stored bytes of a conventional linear ColecoVision cartridge.
+pub fn hash_colecovision(image: &[u8]) -> Result<String, CartridgeHashError> {
+    if !matches!(image.get(..2), Some([0xaa, 0x55] | [0x55, 0xaa]))
+        || image.len() > MAX_COLECOVISION_LINEAR_BYTES
+    {
+        return Err(CartridgeHashError::UnsupportedFormat);
+    }
+    let header = image
+        .get(..COLECOVISION_HEADER_BYTES)
+        .ok_or(CartridgeHashError::MalformedImage)?;
+    let entry = usize::from(u16::from_le_bytes([header[10], header[11]]));
+    if !(COLECOVISION_ROM_START..COLECOVISION_ROM_START + image.len()).contains(&entry) {
+        return Err(CartridgeHashError::MalformedImage);
+    }
+    hash_cartridge(image, rabbitden_hash_colecovision)
 }
 
 /// Hash a conventional linear Master System cartridge, including any copier prefix.
