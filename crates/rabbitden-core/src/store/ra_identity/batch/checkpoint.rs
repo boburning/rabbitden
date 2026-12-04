@@ -6,7 +6,7 @@ use crate::{
     Error, Result,
     backup::{StagedOutput, available_destination, file_error, resolve_destination_path},
 };
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use std::{
     io::Write as _,
@@ -39,7 +39,7 @@ impl BatchCheckpoint {
         let path = available_destination(requested)?;
         if requests
             .iter()
-            .any(|item| resolve_destination_path(&item.output).is_ok_and(|output| output == path))
+            .any(|item| same_destination(&item.output, &path))
         {
             return Err(invalid(
                 "Choose a checkpoint path separate from the batch outputs",
@@ -81,6 +81,12 @@ impl BatchCheckpoint {
             .write_all(&line)
             .await
             .map_err(|error| file_error(&self.path, error))?;
+        // Tokio can finish a queued write during flush. Surface that write error
+        // before relying on the separate filesystem sync result.
+        self.file
+            .flush()
+            .await
+            .map_err(|error| file_error(&self.path, error))?;
         self.file
             .sync_data()
             .await
@@ -104,9 +110,7 @@ pub(super) fn read_checkpoint(
     let header = lines
         .next()
         .ok_or_else(|| invalid("The batch checkpoint has no complete header"))?;
-    let header: Header = serde_json::from_slice(header).map_err(|error| {
-        Error::InvalidStoredValue(format!("Invalid batch checkpoint header. {error}"))
-    })?;
+    let header: Header = decode_object(header, "checkpoint header")?;
     if header.format_version != FORMAT_VERSION
         || header.request_sha256 != request_sha256
         || header.item_count != requests.len()
@@ -121,12 +125,39 @@ pub(super) fn read_checkpoint(
             let request = requests
                 .get(index)
                 .ok_or_else(|| invalid("The batch checkpoint contains excess items"))?;
-            let item: PriorItem = serde_json::from_slice(line).map_err(|error| {
-                Error::InvalidStoredValue(format!("Invalid batch checkpoint item. {error}"))
-            })?;
+            let item: PriorItem = decode_object(line, "checkpoint item")?;
             validate_prior_item(item, request)
         })
         .collect()
+}
+
+fn same_destination(requested: &Path, checkpoint: &Path) -> bool {
+    let Ok(output) = resolve_destination_path(requested) else {
+        return false;
+    };
+    if output == checkpoint {
+        return true;
+    }
+    // A volume can alias the same directory entry under different filename case.
+    let Some((output_name, checkpoint_name)) = output.file_name().zip(checkpoint.file_name())
+    else {
+        return false;
+    };
+    output_name.to_string_lossy().to_uppercase() == checkpoint_name.to_string_lossy().to_uppercase()
+        && output
+            .parent()
+            .zip(checkpoint.parent())
+            .is_some_and(|(a, b)| same_file::is_same_file(a, b).unwrap_or(false))
+}
+
+fn decode_object<T: DeserializeOwned>(line: &[u8], description: &str) -> Result<T> {
+    if line.iter().find(|byte| !byte.is_ascii_whitespace()) != Some(&b'{') {
+        return Err(Error::InvalidStoredValue(format!(
+            "Expected a JSON object for the {description}"
+        )));
+    }
+    serde_json::from_slice(line)
+        .map_err(|error| Error::InvalidStoredValue(format!("Invalid batch {description}. {error}")))
 }
 
 fn encode_line(value: &impl Serialize) -> Result<Vec<u8>> {

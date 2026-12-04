@@ -48,12 +48,20 @@ fn resumes_a_partial_checkpoint_without_replacing_an_unrecorded_output() {
     let request = serde_json::to_string(&request).unwrap();
     let request_path = root.join("request.json");
     fs::write(&request_path, &request).unwrap();
-    let conflicting = run(
-        root,
-        &["prepare-ra-batch", "request.json", "--checkpoint", paths[0]],
-        1,
-    );
-    assert_eq!(conflicting["error"]["code"], "invalid_stored_data");
+    for candidate in [paths[0], "output/KEPT.NES"] {
+        let conflicting = run(
+            root,
+            &[
+                "prepare-ra-batch",
+                "request.json",
+                "--checkpoint",
+                candidate,
+            ],
+            1,
+        );
+        assert_eq!(conflicting["error"]["code"], "invalid_stored_data");
+        assert!(!root.join(candidate).exists());
+    }
     assert!(paths.iter().all(|path| !root.join(path).exists()));
 
     let full = run(
@@ -69,10 +77,25 @@ fn resumes_a_partial_checkpoint_without_replacing_an_unrecorded_output() {
     let recorded = fs::read_to_string(root.join("first.jsonl")).unwrap();
     let lines = recorded.lines().collect::<Vec<_>>();
     assert_eq!(lines.len(), 4);
+    let header: Value = serde_json::from_str(lines[0]).unwrap();
+    let positional_header = json!([1, header["requestSha256"], header["itemCount"]]);
+    let positional_item = json!([
+        copy["id"], paths[0], "failed", null, null, null, "code", "message"
+    ]);
     let torn = format!("{}\n{}\n{{\"copyId\":", lines[0], lines[1]);
     let torn_path = root.join("torn.jsonl");
     fs::write(&torn_path, &torn).unwrap();
     fs::write(root.join("malformed.jsonl"), format!("{torn}\n")).unwrap();
+    fs::write(
+        root.join("positional-header.jsonl"),
+        format!("{positional_header}\n{}\n", lines[1]),
+    )
+    .unwrap();
+    fs::write(
+        root.join("positional-item.jsonl"),
+        format!("{}\n{positional_item}\n", lines[0]),
+    )
+    .unwrap();
     fs::remove_file(root.join(paths[2])).unwrap();
     let newer = b"An unrecorded output must be kept";
     fs::write(root.join(paths[1]), newer).unwrap();
@@ -90,12 +113,18 @@ fn resumes_a_partial_checkpoint_without_replacing_an_unrecorded_output() {
         "invalid_stored_data"
     );
     fs::write(&request_path, &request).unwrap();
-    let mut malformed_resume = resume;
-    malformed_resume[3] = "malformed.jsonl";
-    assert_eq!(
-        run(root, &malformed_resume, 1)["error"]["code"],
-        "invalid_stored_data"
-    );
+    for invalid in [
+        "malformed.jsonl",
+        "positional-header.jsonl",
+        "positional-item.jsonl",
+    ] {
+        let mut malformed_resume = resume;
+        malformed_resume[3] = invalid;
+        assert_eq!(
+            run(root, &malformed_resume, 1)["error"]["code"],
+            "invalid_stored_data"
+        );
+    }
     let absolute_resume = [
         resume[0],
         request_path.to_str().unwrap(),
