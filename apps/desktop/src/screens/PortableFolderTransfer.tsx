@@ -58,7 +58,8 @@ export function PortableFolderTransfer({
       <div className="workspace-recovery-actions">
         <Button
           variant="secondary"
-          aria-disabled={pending}
+          disabled={pending}
+          focusableWhenDisabled
           onClick={() => {
             if (queryClient.isMutating({ mutationKey })) return;
             picker.reset();
@@ -69,7 +70,8 @@ export function PortableFolderTransfer({
         </Button>
         <Button
           variant="secondary"
-          aria-disabled={pending}
+          disabled={pending}
+          focusableWhenDisabled
           onClick={() => {
             if (queryClient.isMutating({ mutationKey })) return;
             exportFile.reset();
@@ -152,10 +154,9 @@ function FolderBinding({
           </p>
           <Button
             variant="secondary"
-            aria-disabled={paging}
-            onClick={() => {
-              if (!paging) void folders.refetch();
-            }}
+            disabled={paging}
+            focusableWhenDisabled
+            onClick={() => void folders.refetch()}
           >
             Retry folder review
           </Button>
@@ -196,16 +197,16 @@ function FolderBinding({
         <div className="recovery-field">
           <Button
             variant="secondary"
-            aria-disabled={paging || after === null}
-            onClick={() => {
-              if (after !== null) showPage(null);
-            }}
+            disabled={paging || after === null}
+            focusableWhenDisabled
+            onClick={() => showPage(null)}
           >
             First folders
           </Button>
           <Button
             variant="secondary"
-            aria-disabled={paging || !next}
+            disabled={paging || !next}
+            focusableWhenDisabled
             onClick={() => {
               if (next) showPage(next);
             }}
@@ -279,7 +280,8 @@ function LocalFolder({
   const retryPaths = (
     <Button
       variant="secondary"
-      aria-disabled={busy}
+      disabled={busy}
+      focusableWhenDisabled
       onClick={() => {
         if (!isBusy()) void copies.refetch();
       }}
@@ -310,7 +312,8 @@ function LocalFolder({
             <div className="recovery-field">
               <Button
                 variant="secondary"
-                aria-disabled={busy || after === null}
+                disabled={busy || after === null}
+                focusableWhenDisabled
                 onClick={() => {
                   if (!isBusy() && after !== null) setAfter(null);
                 }}
@@ -319,7 +322,8 @@ function LocalFolder({
               </Button>
               <Button
                 variant="secondary"
-                aria-disabled={busy || !next}
+                disabled={busy || !next}
+                focusableWhenDisabled
                 onClick={() => {
                   if (!isBusy() && next) {
                     setDidPage(true);
@@ -342,7 +346,8 @@ function LocalFolder({
       <div className="recovery-field">
         <Button
           variant="secondary"
-          aria-disabled={busy || binding.isSuccess}
+          disabled={busy || binding.isSuccess}
+          focusableWhenDisabled
           onClick={() => {
             if (!isBusy() && !submitted.current) picker.mutate();
           }}
@@ -351,8 +356,8 @@ function LocalFolder({
         </Button>
         {directory && <code>{directory}</code>}
         <Button
-          disabled={!directory}
-          aria-disabled={busy || !copies.data || !!copies.error || binding.isSuccess}
+          disabled={!directory || busy || !copies.data || !!copies.error || binding.isSuccess}
+          focusableWhenDisabled={!!directory}
           onClick={() => {
             if (!directory || !copies.data || copies.error || isBusy() || submitted.current) return;
             submitted.current = true;

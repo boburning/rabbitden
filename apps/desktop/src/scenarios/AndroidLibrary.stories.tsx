@@ -3,6 +3,7 @@ import { onlineManager } from '@tanstack/react-query';
 import { expect, fn } from 'storybook/test';
 
 import { createFixtureClient, type ApplicationClient } from '../lib/application-client';
+import { ApplicationError } from '../lib/errors';
 import { emptyLibrary } from '../lib/library-state';
 import { ApplicationScenario } from './ApplicationScenario';
 
@@ -15,9 +16,13 @@ type Story = StoryObj<typeof meta>;
 
 const base = createFixtureClient('scenario-android-library', emptyLibrary);
 const rootId = 'fixture-android-folder';
+const secondRootId = 'fixture-android-archive';
 let retained = false;
+let revision = 0;
+let firstPageRead: Promise<void> | undefined;
 const pickFolder = fn(async () => {
   retained = true;
+  revision += 1;
   return rootId;
 });
 const client = {
@@ -33,20 +38,45 @@ const client = {
       {
         id: rootId,
         displayName: 'Games',
-        completedAt: '2026-12-04T12:00:00Z',
+        completedAt: `2026-12-04T12:0${revision}:00Z`,
+      },
+      {
+        id: secondRootId,
+        displayName: 'Archive',
+        completedAt: '2026-12-04T11:00:00Z',
       },
     ],
     folderAccess: async () => retained,
-    files: async (_rootId: string, cursor: string | null) =>
-      cursor
-        ? {
-            files: [{ documentId: [66], displayName: 'Weekend Game.nes', declaredSize: null }],
-            nextCursor: null,
-          }
-        : {
-            files: [{ documentId: [65], displayName: 'Evening Game.nes', declaredSize: '16384' }],
-            nextCursor: 'next',
-          },
+    files: async (folderId: string, cursor: string | null) => {
+      if (cursor === 'expired')
+        throw new ApplicationError({ code: 'library_changed', message: 'Inventory changed.' });
+      if (folderId === secondRootId) {
+        if (cursor)
+          throw new ApplicationError({
+            code: 'invalid_library_page',
+            message: 'This page belongs to another folder.',
+          });
+        return {
+          files: [{ documentId: [68], displayName: 'Archived Game.nes', declaredSize: null }],
+          nextCursor: null,
+        };
+      }
+      if (cursor === 'last')
+        return {
+          files: [{ documentId: [67], displayName: 'Rainy Day Game.nes', declaredSize: null }],
+          nextCursor: null,
+        };
+      if (cursor === 'middle')
+        return {
+          files: [{ documentId: [66], displayName: 'Weekend Game.nes', declaredSize: null }],
+          nextCursor: 'last',
+        };
+      await firstPageRead;
+      return {
+        files: [{ documentId: [65], displayName: 'Evening Game.nes', declaredSize: '16384' }],
+        nextCursor: 'middle',
+      };
+    },
     pickFolder,
   },
 } satisfies ApplicationClient;
@@ -55,6 +85,8 @@ export const BrowseSavedFilesAndReconnect: Story = {
   args: { client },
   beforeEach: () => {
     retained = false;
+    revision = 0;
+    firstPageRead = undefined;
     pickFolder.mockClear();
     const online = onlineManager.isOnline();
     onlineManager.setOnline(false);
@@ -63,14 +95,87 @@ export const BrowseSavedFilesAndReconnect: Story = {
   play: async ({ canvas, userEvent }) => {
     await expect(await canvas.findByText('Evening Game.nes')).toBeVisible();
     await expect(await canvas.findByText(/Folder access unavailable/)).toBeVisible();
-    canvas.getByRole('button', { name: 'Show more files' }).focus();
+    const next = canvas.getByRole('button', { name: 'Next page' });
+    next.focus();
     await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText('Weekend Game.nes')).toBeVisible();
+    await expect(canvas.queryByText('Evening Game.nes')).not.toBeInTheDocument();
+    await expect(next).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText('Rainy Day Game.nes')).toBeVisible();
+    await expect(canvas.queryByText('Weekend Game.nes')).not.toBeInTheDocument();
+    await expect(next).toHaveAttribute('aria-disabled', 'true');
+    await expect(next).toHaveFocus();
+    const previous = canvas.getByRole('button', { name: 'Previous page' });
+    previous.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText('Weekend Game.nes')).toBeVisible();
+    await expect(canvas.queryByText('Rainy Day Game.nes')).not.toBeInTheDocument();
+    let releaseFirstPage: (() => void) | undefined;
+    firstPageRead = new Promise<void>((resolve) => {
+      releaseFirstPage = resolve;
+    });
+    try {
+      await userEvent.keyboard('{Enter}');
+      await expect(
+        await canvas.findByRole('progressbar', { name: 'Opening the file list' }),
+      ).toBeVisible();
+      await expect(previous).toHaveFocus();
+      await expect(previous).toHaveAttribute('aria-disabled', 'true');
+      await expect(canvas.queryByText('Weekend Game.nes')).not.toBeInTheDocument();
+    } finally {
+      firstPageRead = undefined;
+      releaseFirstPage?.();
+    }
+    await expect(await canvas.findByText('Evening Game.nes')).toBeVisible();
+    await expect(previous).toHaveFocus();
+    await expect(canvas.queryByText('Weekend Game.nes')).not.toBeInTheDocument();
+    await userEvent.click(canvas.getByRole('button', { name: 'Next page' }));
     await expect(await canvas.findByText('Weekend Game.nes')).toBeVisible();
     canvas.getByRole('button', { name: 'Add folder' }).focus();
     await userEvent.keyboard('{Enter}');
     await expect(await canvas.findByText('Folder ready.')).toBeVisible();
     await expect(canvas.queryByText(/Folder access unavailable/)).not.toBeInTheDocument();
     await expect(canvas.getByRole('combobox', { name: 'Folder' })).toHaveValue(rootId);
+    await expect(await canvas.findByText('Evening Game.nes')).toBeVisible();
+    await expect(canvas.queryByText('Weekend Game.nes')).not.toBeInTheDocument();
+    await expect(canvas.getByRole('button', { name: 'Previous page' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
     await expect(pickFolder).toHaveBeenCalledTimes(1);
+    await userEvent.click(canvas.getByRole('button', { name: 'Next page' }));
+    await expect(await canvas.findByText('Weekend Game.nes')).toBeVisible();
+    await userEvent.selectOptions(canvas.getByRole('combobox', { name: 'Folder' }), secondRootId);
+    await expect(await canvas.findByText('Archived Game.nes')).toBeVisible();
+    await expect(canvas.queryByText('Weekend Game.nes')).not.toBeInTheDocument();
+    await expect(
+      canvas.queryByRole('navigation', { name: 'Library pages' }),
+    ).not.toBeInTheDocument();
+    await userEvent.selectOptions(canvas.getByRole('combobox', { name: 'Folder' }), rootId);
+    await expect(await canvas.findByText('Evening Game.nes')).toBeVisible();
+  },
+};
+
+export const ChangedInventoryReturnsToFirstPage: Story = {
+  args: { client, initialEntry: `/library?folder=${rootId}&cursor=expired` },
+  beforeEach: () => {
+    retained = true;
+    revision = 0;
+    firstPageRead = undefined;
+  },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByText('Evening Game.nes')).toBeVisible();
+    await expect(
+      canvas.getByText('The folder changed. Returned to the first page of the current inventory.'),
+    ).toBeVisible();
+    await expect(canvas.getByRole('button', { name: 'Previous page' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    await expect(canvas.getByRole('button', { name: 'Next page' })).not.toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
   },
 };

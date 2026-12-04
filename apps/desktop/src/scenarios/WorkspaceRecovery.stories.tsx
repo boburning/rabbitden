@@ -198,7 +198,7 @@ export const DestinationInUse: Story = {
     const saveDestination = canvas.getByRole('button', { name: 'Back up destination' });
     saveDestination.focus();
     await userEvent.keyboard('{Enter}');
-    await waitFor(() => expect(saveDestination).toHaveAttribute('aria-disabled', 'false'));
+    await waitFor(() => expect(saveDestination).not.toHaveAttribute('aria-disabled', 'true'));
     await expect(saveDestinationBackup).not.toHaveBeenCalled();
     await expect(saveDestination).toHaveFocus();
     await userEvent.keyboard('{Enter}');

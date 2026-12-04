@@ -17,6 +17,9 @@ export const commands = {
 	getRaGameOwnership: (copyId: string, systemId: number, options?: InvokeOptions) => typedError<RaGameOwnership_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_ra_game_ownership", { copyId, systemId }, options)),
 	getRaSavedGameProgress: (gameId: number, options?: InvokeOptions) => typedError<RaSelectedGameProgress_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_saved_game_progress", { gameId }, options)),
 	refreshRaGameProgress: (gameId: number, accountUlid: string, options?: InvokeOptions) => typedError<null, CommandError_Serialize>(__TAURI_INVOKE("refresh_ra_game_progress", { gameId, accountUlid }, options)),
+	getSelectedRaProfile: (options?: InvokeOptions) => typedError<RaAccountProfile | null, CommandError_Serialize>(__TAURI_INVOKE("get_selected_ra_profile", undefined, options)),
+	findRaProfile: (identifier: string, options?: InvokeOptions) => typedError<RaAccountProfile, CommandError_Serialize>(__TAURI_INVOKE("find_ra_profile", { identifier }, options)),
+	selectRaProfile: (accountUlid: string | null, options?: InvokeOptions) => typedError<RaAccountProfile | null, CommandError_Serialize>(__TAURI_INVOKE("select_ra_profile", { accountUlid }, options)),
 	getRaCredentialStatus: (options?: InvokeOptions) => typedError<RaCredentialStatus, CommandError_Serialize>(__TAURI_INVOKE("get_ra_credential_status", undefined, options)),
 	storeRaWebApiKey: (key: string, options?: InvokeOptions) => typedError<RaCredentialStatus, CommandError_Serialize>(__TAURI_INVOKE("store_ra_web_api_key", { key }, options)),
 	removeRaWebApiKey: (options?: InvokeOptions) => typedError<RaCredentialStatus, CommandError_Serialize>(__TAURI_INVOKE("remove_ra_web_api_key", undefined, options)),
@@ -350,6 +353,17 @@ export type RaAccountGameProgress_Serialize = {
 	responseSha256: string,
 };
 
+export type RaAccountProfile = {
+	accountUlid: string,
+	displayName: string,
+	hardcorePoints: number,
+	casualPoints: number,
+	rankTracking: RaRankTracking,
+	sourceUrl: string,
+	fetchedAt: string,
+	responseSha256: string,
+};
+
 export type RaCatalogSourceKind = "offline_capture" | "web_api";
 
 /**  The local credential slot can hold a key before any server request uses it. */
@@ -493,6 +507,8 @@ export type RaOwnerState = RaOwnerState_Serialize | RaOwnerState_Deserialize;
 export type RaOwnerState_Deserialize = { state: "hash_unavailable" } | { state: "unknown" } | { state: "multiple_games" } | { state: "matched"; game: RaGameOwner_Deserialize };
 
 export type RaOwnerState_Serialize = { state: "hash_unavailable" } | { state: "unknown" } | { state: "multiple_games" } | { state: "matched"; game: RaGameOwner_Serialize };
+
+export type RaRankTracking = "tracked" | "untracked";
 
 export type RaSelectedGameProgress = RaSelectedGameProgress_Serialize | RaSelectedGameProgress_Deserialize;
 

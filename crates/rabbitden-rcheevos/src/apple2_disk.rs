@@ -29,11 +29,7 @@ pub fn apple2_disk_extension(image: &[u8]) -> Result<&'static str, CartridgeHash
         validate_two_img(image)?;
         return Ok("2mg");
     }
-    if image.len() == nibble::IMAGE_BYTES {
-        nibble::validate(image)?;
-        return Ok("nib");
-    }
-    Err(CartridgeHashError::UnsupportedFormat)
+    nibble::extension(image)
 }
 
 fn validate_two_img(image: &[u8]) -> Result<(), CartridgeHashError> {

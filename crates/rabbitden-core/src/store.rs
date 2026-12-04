@@ -42,8 +42,9 @@ pub use android_inventory::{
     AndroidInventoryFile, AndroidInventoryFolder, AndroidInventoryPage, AndroidTreeAddress,
 };
 pub use disc_playlists::{
-    DiscCueFile, DiscCueReview, DiscGdiReview, DiscGdiTrack, DiscMemberVerification,
-    DiscPlaylistMember, DiscPlaylistReview, DiscPlaylistTrackReview, DiscReference,
+    DiscChdHeader, DiscChdReview, DiscCueFile, DiscCueReview, DiscGdiReview, DiscGdiTrack,
+    DiscMemberVerification, DiscPlaylistMember, DiscPlaylistReview, DiscPlaylistTrackReview,
+    DiscReference,
 };
 pub use last_retroarch_play::LastRetroArchPlay;
 pub use launch_mode::{LaunchModePreference, PlayMode};
