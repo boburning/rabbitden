@@ -27,7 +27,7 @@ use super::ra_catalog::{self, RaListingMatch};
 use crate::{Error, Library, Result, jobs, scanner::read_verified_copy};
 use rabbitden_rcheevos::{
     CartridgeHashError, VALIDATOR_REVISION, VERSION, hash_game_boy, hash_game_boy_advance,
-    hash_game_boy_color, hash_ines, hash_mega_drive, hash_nintendo64, hash_snes,
+    hash_game_boy_color, hash_ines, hash_mega_drive, hash_nintendo64, hash_pc_engine, hash_snes,
     nintendo64_cartridge_extension,
 };
 use serde::Serialize;
@@ -41,6 +41,7 @@ const GAME_BOY_SYSTEM_ID: u32 = 4;
 const GAME_BOY_ADVANCE_SYSTEM_ID: u32 = 5;
 const GAME_BOY_COLOR_SYSTEM_ID: u32 = 6;
 const NES_SYSTEM_ID: u32 = 7;
+const PC_ENGINE_SYSTEM_ID: u32 = 8;
 
 #[derive(Clone, Copy)]
 pub(super) enum CartridgeSystem {
@@ -50,6 +51,7 @@ pub(super) enum CartridgeSystem {
     MegaDrive,
     Nes,
     Nintendo64,
+    PcEngine,
     Snes,
 }
 
@@ -63,6 +65,7 @@ impl CartridgeSystem {
             GAME_BOY_ADVANCE_SYSTEM_ID => Some(Self::GameBoyAdvance),
             GAME_BOY_COLOR_SYSTEM_ID => Some(Self::GameBoyColor),
             NES_SYSTEM_ID => Some(Self::Nes),
+            PC_ENGINE_SYSTEM_ID => Some(Self::PcEngine),
             _ => None,
         }
     }
@@ -106,6 +109,7 @@ impl CartridgeSystem {
             Self::MegaDrive => &["md", "gen", "bin"],
             Self::Nes => &["nes"],
             Self::Nintendo64 => &["z64", "v64", "n64"],
+            Self::PcEngine => &["pce"],
             Self::Snes => &["sfc", "smc"],
         }
     }
@@ -118,6 +122,7 @@ impl CartridgeSystem {
             Self::MegaDrive => hash_mega_drive(bytes),
             Self::Nes => hash_ines(bytes),
             Self::Nintendo64 => hash_nintendo64(bytes),
+            Self::PcEngine => hash_pc_engine(bytes),
             Self::Snes => hash_snes(bytes),
         }
     }

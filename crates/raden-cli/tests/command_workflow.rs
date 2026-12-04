@@ -2642,7 +2642,7 @@ fn probes_one_scanned_ines_copy_with_official_hashing_and_tracks_changed_bytes()
     );
     assert_ne!(first_probe["copyId"], variant["copyId"]);
     assert_eq!(
-        probe("fixture.bin", "8")["result"]["state"],
+        probe("fixture.bin", "9")["result"]["state"],
         "unsupported_system"
     );
     assert_eq!(

@@ -17,6 +17,8 @@ const SNES_HASH_ALIGNMENT_BYTES: usize = 8192;
 // the core's configurable source and decoder resource budgets.
 const MAX_NINTENDO64_BYTES: usize = 64 * 1024 * 1024;
 const NINTENDO64_BOOT_END: usize = 0x1000;
+const PC_ENGINE_BANK_BYTES: usize = 8 * 1024;
+const PC_ENGINE_COPIER_HEADER_BYTES: usize = 512;
 const SGDK_ROM_ALIGNMENT_BYTES: usize = 128 * 1024;
 const SGDK_STANDARD_ROM_END: u32 = 0x000f_ffff;
 
@@ -39,6 +41,7 @@ unsafe extern "C" {
     fn rabbitden_hash_snes(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_mega_drive(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_nintendo64(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
+    fn rabbitden_hash_pc_engine(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
 }
 
 /// Calculate the official hash for an iNES or NES 2.0 image.
@@ -211,6 +214,20 @@ pub fn nintendo64_cartridge_extension(image: &[u8]) -> Option<&'static str> {
         [0x40, 0x12, 0x37, 0x80] => Some("n64"),
         _ => None,
     }
+}
+
+/// Hash a conventional HuCard dump, leaving copier-header handling to rcheevos.
+pub fn hash_pc_engine(image: &[u8]) -> Result<String, CartridgeHashError> {
+    if image.len() < PC_ENGINE_BANK_BYTES {
+        return Err(CartridgeHashError::MalformedImage);
+    }
+    if !matches!(
+        image.len() % PC_ENGINE_BANK_BYTES,
+        0 | PC_ENGINE_COPIER_HEADER_BYTES
+    ) {
+        return Err(CartridgeHashError::UnsupportedFormat);
+    }
+    hash_cartridge(image, rabbitden_hash_pc_engine)
 }
 
 /// Hash a conventional Nintendo 64 cartridge using the upstream byte-order handling.

@@ -3,13 +3,36 @@ use super::*;
 // All images below are synthetic, with no game or BIOS data. Expected digests
 // were calculated independently with Python hashlib.md5 over the bytes that
 // pinned rcheevos hashes: NES after its 16-byte header, SNES after any copier
-// header, and the unchanged GB/GBC/GBA/Genesis image. No result is a catalog or
+// header, PCE after any copier header, and the unchanged GB/GBC/GBA/Genesis image.
+// No result is a catalog or
 // emulator-readiness claim.
 
 fn nes_image(prg: usize, chr: usize) -> Vec<u8> {
     let mut image = vec![0; HEADER_BYTES + prg + chr];
     image[..4].copy_from_slice(b"NES\x1a");
     image
+}
+
+#[test]
+fn pc_engine_header_normalization_matches_the_known_digest() {
+    let mut image = vec![0; 2 * PC_ENGINE_BANK_BYTES];
+    *image.last_mut().unwrap() = 0x37;
+    let mut headed = vec![0xa5; PC_ENGINE_COPIER_HEADER_BYTES];
+    headed.extend_from_slice(&image);
+    for cartridge in [&image, &headed] {
+        assert_eq!(
+            hash_pc_engine(cartridge).as_deref(),
+            Ok("2d1097ba543b867831ec3f5d27e77082")
+        );
+    }
+    assert_eq!(
+        hash_pc_engine(&headed[..PC_ENGINE_COPIER_HEADER_BYTES]),
+        Err(CartridgeHashError::MalformedImage)
+    );
+    assert_eq!(
+        hash_pc_engine(&image[..image.len() - 1]),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
 }
 
 #[test]
