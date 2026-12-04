@@ -356,7 +356,7 @@ enum Command {
     /// Review the ordered disc references in a scanned M3U playlist.
     InspectDiscPlaylist {
         copy_id: String,
-        /// Compare each indexed CUE or CHD file with its saved fingerprint.
+        /// Compare each indexed CUE, GDI, or CHD file with its saved fingerprint.
         #[arg(long)]
         verify_members: bool,
     },
@@ -364,6 +364,13 @@ enum Command {
     InspectDiscCue {
         copy_id: String,
         /// Compare each indexed file with its saved fingerprint.
+        #[arg(long)]
+        verify_files: bool,
+    },
+    /// Review the tracks named in a scanned Dreamcast GDI file.
+    InspectDiscGdi {
+        copy_id: String,
+        /// Compare each indexed track file with its saved fingerprint.
         #[arg(long)]
         verify_files: bool,
     },
@@ -1391,7 +1398,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                         member.reference,
                         member.verification,
                         "Use a path inside the playlist folder.",
-                        "This review accepts CUE and CHD files.",
+                        "This review accepts CUE, GDI, and CHD files.",
                     );
                 }
             }
@@ -1419,6 +1426,38 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                         file.verification,
                         "Use a path inside the CUE folder.",
                         "This CUE file type is unsupported.",
+                    );
+                }
+            }
+            Ok(0)
+        }
+        Command::InspectDiscGdi {
+            copy_id,
+            verify_files,
+        } => {
+            let review = library.inspect_disc_gdi(&copy_id, verify_files).await?;
+            if args.json {
+                emit_json(&review)?;
+            } else {
+                println!("GDI file {} (SHA-256 {})", review.copy_id, review.sha256);
+                for track in review.tracks {
+                    let path = track
+                        .relative_path
+                        .map_or_else(|| "Unusable path".to_owned(), |path| format!("{path:?}"));
+                    println!(
+                        "Track {} (line {}) · {path} · sector {} · type {} · {} bytes per sector · file offset {}",
+                        track.track_number,
+                        track.line_number,
+                        track.start_sector,
+                        track.track_type,
+                        track.sector_size,
+                        track.file_offset
+                    );
+                    print_disc_reference(
+                        track.reference,
+                        track.verification,
+                        "Use a path inside the GDI folder.",
+                        "This GDI track type or sector size is unsupported.",
                     );
                 }
             }

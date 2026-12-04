@@ -10,7 +10,9 @@ use std::{
 };
 
 mod cue;
+mod gdi;
 pub use cue::{DiscCueFile, DiscCueReview};
+pub use gdi::{DiscGdiReview, DiscGdiTrack};
 
 const MAX_MANIFEST_BYTES: usize = 64 * 1024;
 const MAX_MEMBERS: usize = 64;
@@ -74,13 +76,14 @@ struct IndexedMember {
 enum DiscManifestKind {
     Playlist,
     Cue,
+    Gdi,
 }
 
 impl DiscManifestKind {
     fn error(self, message: &'static str) -> Error {
         match self {
             Self::Playlist => Error::InvalidDiscPlaylist(message),
-            Self::Cue => Error::InvalidEmulatorContent(message),
+            Self::Cue | Self::Gdi => Error::InvalidEmulatorContent(message),
         }
     }
 
@@ -90,6 +93,7 @@ impl DiscManifestKind {
                 "The playlist changed. Rescan its folder and review the playlist again"
             }
             Self::Cue => "The CUE sheet changed. Rescan its folder and review the sheet again",
+            Self::Gdi => "The GDI file changed. Rescan its folder and review the file again",
         })
     }
 
@@ -100,6 +104,7 @@ impl DiscManifestKind {
                 "Choose a present M3U playlist from the desktop library",
             ),
             Self::Cue => ("cue", "Choose a present CUE sheet from the desktop library"),
+            Self::Gdi => ("gdi", "Choose a present GDI file from the desktop library"),
         }
     }
 }
@@ -216,6 +221,7 @@ impl Library {
             return Err(kind.error(match kind {
                 DiscManifestKind::Playlist => "Choose an M3U playlist",
                 DiscManifestKind::Cue => "Choose a CUE sheet",
+                DiscManifestKind::Gdi => "Choose a GDI file",
             }));
         }
         let size = u64::try_from(source.size_bytes)
@@ -224,6 +230,7 @@ impl Library {
             return Err(kind.error(match kind {
                 DiscManifestKind::Playlist => "Choose an M3U playlist of 64 KiB or less",
                 DiscManifestKind::Cue => "Choose a CUE sheet of 64 KiB or less",
+                DiscManifestKind::Gdi => "Choose a GDI file of 64 KiB or less",
             }));
         }
 
@@ -294,6 +301,9 @@ impl Library {
                     }
                     DiscManifestKind::Cue => {
                         "The disc inventory changed. Review the CUE sheet again"
+                    }
+                    DiscManifestKind::Gdi => {
+                        "The disc inventory changed. Review the GDI file again"
                     }
                 }));
             }
@@ -389,7 +399,7 @@ fn has_extension(path: &Path, extension: &str) -> bool {
 
 fn disc_format(target: &str) -> bool {
     let path = Path::new(target);
-    has_extension(path, "cue") || has_extension(path, "chd")
+    has_extension(path, "cue") || has_extension(path, "gdi") || has_extension(path, "chd")
 }
 
 fn invalid(message: &'static str) -> Error {
