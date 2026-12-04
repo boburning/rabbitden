@@ -83,7 +83,17 @@ const profile: RaAccountProfile = {
   fetchedAt: '2026-12-03T12:00:00Z',
   responseSha256: 'a'.repeat(64),
 };
+const alternateProfile: RaAccountProfile = {
+  ...profile,
+  accountUlid: '00000000000000000000000ABD',
+  displayName: 'Synthetic alternate player',
+  hardcorePoints: 90,
+  casualPoints: 110,
+  sourceUrl:
+    'https://retroachievements.org/API/API_GetUserProfile.php?u=00000000000000000000000ABD',
+};
 let selectedProfile: RaAccountProfile | null = null;
+const readSelectedProfile = fn<Profiles['selected']>(async () => selectedProfile);
 const selectProfile = fn<Profiles['select']>(async (accountUlid) => {
   selectedProfile = accountUlid === profile.accountUlid ? profile : null;
   return selectedProfile;
@@ -93,10 +103,12 @@ export const ChooseLibraryProgressProfile: Story = {
   args: {
     client: {
       ...client,
+      retroAchievementsCredentials: { status: async () => 'absent', store, remove },
       retroAchievementsProfiles: {
-        selected: async () => selectedProfile,
+        selected: readSelectedProfile,
         find: async (identifier) => {
           if (identifier === profile.accountUlid) return profile;
+          if (identifier === alternateProfile.accountUlid) return alternateProfile;
           throw new ApplicationError({
             code: 'ra_web_api_key_missing',
             message: 'No Web API key is stored.',
@@ -108,12 +120,15 @@ export const ChooseLibraryProgressProfile: Story = {
   },
   beforeEach: () => {
     selectedProfile = null;
+    readSelectedProfile.mockReset();
+    readSelectedProfile.mockImplementation(async () => selectedProfile);
     selectProfile.mockClear();
   },
   play: async ({ canvas, userEvent }) => {
     const username = await canvas.findByRole('textbox', {
       name: 'RetroAchievements username or account ULID',
     });
+    await expect(await canvas.findByText('No key is stored on this device.')).toBeVisible();
     await userEvent.type(username, profile.accountUlid);
     await userEvent.keyboard('{Enter}');
     await expect(await canvas.findByText('Synthetic progress player')).toBeVisible();
@@ -125,6 +140,20 @@ export const ChooseLibraryProgressProfile: Story = {
     await expect(await canvas.findByText('Library progress profile selected.')).toBeVisible();
     await expect(selectProfile).toHaveBeenCalledWith(profile.accountUlid);
     await expect(useProfile).toHaveFocus();
+
+    readSelectedProfile.mockRejectedValueOnce(new Error('The workspace could not be read.'));
+    await userEvent.clear(username);
+    await userEvent.type(username, alternateProfile.accountUlid);
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText('Synthetic alternate player')).toBeVisible();
+    await expect(await canvas.findByText(/Showing the last saved result/)).toBeVisible();
+    await expect(canvas.getByText('Synthetic progress player')).toBeVisible();
+    await expect(canvas.queryByText('Library progress profile selected.')).not.toBeInTheDocument();
+    await expect(selectProfile).toHaveBeenCalledTimes(1);
+    const reload = canvas.getByRole('button', { name: 'Reload profile' });
+    reload.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(canvas.getByRole('heading', { name: 'Library progress profile' })).toHaveFocus();
 
     await userEvent.clear(username);
     await userEvent.type(username, 'UnknownFixturePlayer');

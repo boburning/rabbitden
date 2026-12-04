@@ -1,6 +1,6 @@
 import type { RaAccountProfile } from '@rabbitden/contracts/native';
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useId } from 'react';
+import { useId, useRef } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -20,6 +20,7 @@ export function RetroAchievementsProfile({
   service: Profiles;
 }) {
   const id = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
   const cache = useQueryClient();
   const selectedKey = [...applicationKeys.raChecks(clientId), 'selected-profile'] as const;
   const selectionKey = [...selectedKey, 'select'] as const;
@@ -31,7 +32,7 @@ export function RetroAchievementsProfile({
   });
   const select = useMutation({
     mutationKey: selectionKey,
-    mutationFn: service.select,
+    mutationFn: (accountUlid: string | null) => service.select(accountUlid),
     networkMode: 'always',
     retry: false,
     onSuccess: async (profile) => {
@@ -41,7 +42,7 @@ export function RetroAchievementsProfile({
     },
   });
   const find = useMutation({
-    mutationFn: service.find,
+    mutationFn: (identifier: string) => service.find(identifier),
     networkMode: 'always',
     retry: false,
     onSuccess: () => cache.invalidateQueries({ queryKey: selectedKey, exact: true }),
@@ -67,22 +68,38 @@ export function RetroAchievementsProfile({
         event.preventDefault();
         if (busy) return;
         const identifier = new FormData(event.currentTarget).get('profile');
-        if (typeof identifier === 'string') find.mutate(identifier);
+        if (typeof identifier === 'string') {
+          select.reset();
+          find.mutate(identifier);
+        }
       }}
     >
-      <h2 id={`${id}-heading`}>Library progress profile</h2>
+      <h2 id={`${id}-heading`} tabIndex={-1} ref={heading}>
+        Library progress profile
+      </h2>
+      {selected.data && <ProfileCard profile={selected.data} />}
       {selected.isError ? (
         <div role="status">
-          <p>Could not read the selected profile. {errorMessage(selected.error)}</p>
-          <Button type="button" variant="link" onClick={() => void selected.refetch()}>
+          <p>
+            {selected.data
+              ? 'Could not reload the selected profile. Showing the last saved result. '
+              : 'Could not read the selected profile. '}
+            {errorMessage(selected.error)}
+          </p>
+          <Button
+            type="button"
+            variant="link"
+            onClick={() => {
+              heading.current?.focus();
+              void selected.refetch();
+            }}
+          >
             Reload profile
           </Button>
         </div>
-      ) : selected.data ? (
-        <ProfileCard profile={selected.data} />
-      ) : (
+      ) : !selected.data ? (
         <p>{selected.isPending ? 'Opening the saved profile…' : 'No profile is selected.'}</p>
-      )}
+      ) : null}
 
       <div className="ra-setup-field">
         <label htmlFor={`${id}-profile`}>RetroAchievements username or account ULID</label>
