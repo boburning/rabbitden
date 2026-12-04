@@ -87,7 +87,7 @@ const FAMICOM_DISK_SYSTEM_ID: u32 = 81;
 #[derive(Clone, Copy)]
 pub(super) enum CartridgeSystem {
     Arcadia2001,
-    ArduboyHex,
+    Arduboy,
     Atari2600,
     Atari7800,
     AtariJaguar,
@@ -156,7 +156,7 @@ impl CartridgeSystem {
             CHANNEL_F_SYSTEM_ID => Some(Self::ChannelF),
             SUPERVISION_SYSTEM_ID => Some(Self::Supervision),
             MEGA_DUCK_SYSTEM_ID => Some(Self::MegaDuck),
-            ARDUBOY_SYSTEM_ID => Some(Self::ArduboyHex),
+            ARDUBOY_SYSTEM_ID => Some(Self::Arduboy),
             WASM4_SYSTEM_ID => Some(Self::Wasm4),
             ARCADIA_2001_SYSTEM_ID => Some(Self::Arcadia2001),
             INTERTON_VC4000_SYSTEM_ID => Some(Self::IntertonVc4000),
@@ -174,13 +174,14 @@ impl CartridgeSystem {
     pub(super) fn output_extensions(self) -> &'static [&'static str] {
         match self {
             Self::NeoGeoPocket => &self.extensions()[..2],
-            Self::Nintendo64 | Self::WonderSwan => self.extensions(),
+            Self::Arduboy | Self::Nintendo64 | Self::WonderSwan => self.extensions(),
             _ => &self.extensions()[..1],
         }
     }
 
     pub(super) fn prepared_extension(self, verified_bytes: &[u8]) -> &'static str {
         match self {
+            Self::Arduboy if archive::zip_signature(verified_bytes) => "arduboy",
             Self::NeoGeoPocket => {
                 neo_geo_pocket_cartridge_extension(verified_bytes).unwrap_or(self.extension())
             }
@@ -213,9 +214,9 @@ impl CartridgeSystem {
         }
     }
 
-    fn accepts_source_name(self, name: &str) -> bool {
-        !matches!(self, Self::ArduboyHex)
-            || !Path::new(name)
+    fn requires_arduboy_package(self, name: &str) -> bool {
+        matches!(self, Self::Arduboy)
+            && Path::new(name)
                 .extension()
                 .is_some_and(|extension| extension.eq_ignore_ascii_case("arduboy"))
     }
@@ -223,7 +224,7 @@ impl CartridgeSystem {
     fn extensions(self) -> &'static [&'static str] {
         match self {
             Self::Arcadia2001 => &["bin"],
-            Self::ArduboyHex => &["hex"],
+            Self::Arduboy => &["hex", "arduboy"],
             Self::Atari2600 => &["a26", "bin"],
             Self::Atari7800 => &["a78"],
             Self::AtariJaguar => &["jag", "j64", "rom"],
@@ -264,7 +265,7 @@ impl CartridgeSystem {
     fn hash(self, bytes: &[u8]) -> std::result::Result<String, CartridgeHashError> {
         match self {
             Self::Arcadia2001 => hash_arcadia_2001(bytes),
-            Self::ArduboyHex => hash_arduboy_hex(bytes),
+            Self::Arduboy => hash_arduboy_hex(bytes),
             Self::Atari2600 => hash_atari2600(bytes),
             Self::Atari7800 => hash_atari7800(bytes),
             Self::AtariJaguar => hash_atari_jaguar(bytes),
@@ -317,10 +318,11 @@ pub(super) fn decode_verified_cartridge(
     cartridge: CartridgeSystem,
     bytes: Vec<u8>,
     limits: ArchiveReadLimits,
+    package_required: bool,
 ) -> std::result::Result<(Vec<u8>, String), RaHashStatus> {
     let image = archive::image_with_limits(cartridge, &bytes, limits)
         .map_err(|reason| RaHashStatus::ArchiveRejected { reason })?;
-    let hash = cartridge.hash(&image).map_err(rejected_cartridge)?;
+    let hash = hash_decoded_cartridge(cartridge, &image, limits, package_required)?;
     let bytes = match image {
         std::borrow::Cow::Borrowed(_) => bytes,
         std::borrow::Cow::Owned(image) => image,
@@ -675,9 +677,6 @@ fn analyze_cartridge(
     cartridge: CartridgeSystem,
     limits: ArchiveReadLimits,
 ) -> Result<RaHashStatus> {
-    if !cartridge.accepts_source_name(&source.relative_path) {
-        return Ok(RaHashStatus::UnsupportedFormat);
-    }
     if let Some(dsi) = cartridge.nintendo_ds_mode() {
         return Ok(
             match verified_seekable_cartridge(source, cartridge, dsi, limits)? {
@@ -701,6 +700,7 @@ fn analyze_cartridge(
     else {
         return Ok(RaHashStatus::CopyChanged);
     };
+    let package_required = cartridge.requires_arduboy_package(&source.relative_path);
     let bytes = match snapshot {
         VerifiedCopyInput::Buffered(bytes) => {
             return Ok(hash_verified_cartridge(
@@ -708,6 +708,7 @@ fn analyze_cartridge(
                 &bytes,
                 &source.sha256,
                 limits,
+                package_required,
             ));
         }
         VerifiedCopyInput::Seekable(file) => {
@@ -717,7 +718,13 @@ fn analyze_cartridge(
             }
         }
     };
-    Ok(hash_cartridge_image(cartridge, &bytes, &source.sha256))
+    Ok(hash_cartridge_image(
+        cartridge,
+        &bytes,
+        &source.sha256,
+        limits,
+        package_required,
+    ))
 }
 
 fn verified_seekable_cartridge(
@@ -805,23 +812,41 @@ pub(super) fn hash_verified_cartridge(
     bytes: &[u8],
     file_sha256: &str,
     limits: ArchiveReadLimits,
+    package_required: bool,
 ) -> RaHashStatus {
     let image = match archive::image_with_limits(cartridge, bytes, limits) {
         Ok(image) => image,
         Err(reason) => return RaHashStatus::ArchiveRejected { reason },
     };
-    hash_cartridge_image(cartridge, &image, file_sha256)
+    hash_cartridge_image(cartridge, &image, file_sha256, limits, package_required)
 }
 
 fn hash_cartridge_image(
     cartridge: CartridgeSystem,
     image: &[u8],
     file_sha256: &str,
+    limits: ArchiveReadLimits,
+    package_required: bool,
 ) -> RaHashStatus {
-    match cartridge.hash(image) {
+    match hash_decoded_cartridge(cartridge, image, limits, package_required) {
         Ok(ra_hash) => computed_cartridge_hash(cartridge, ra_hash, file_sha256),
-        Err(error) => rejected_cartridge(error),
+        Err(status) => status,
     }
+}
+
+fn hash_decoded_cartridge(
+    cartridge: CartridgeSystem,
+    image: &[u8],
+    limits: ArchiveReadLimits,
+    package_required: bool,
+) -> std::result::Result<String, RaHashStatus> {
+    if matches!(cartridge, CartridgeSystem::Arduboy) && archive::zip_signature(image) {
+        return archive::arduboy::hash_package(image, limits);
+    }
+    if package_required {
+        return Err(RaHashStatus::UnsupportedFormat);
+    }
+    cartridge.hash(image).map_err(rejected_cartridge)
 }
 
 fn computed_cartridge_hash(

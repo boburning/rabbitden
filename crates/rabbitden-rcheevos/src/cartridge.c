@@ -175,6 +175,63 @@ int rabbitden_hash_arduboy_hex(const uint8_t* bytes, size_t length, uint8_t hash
     return hash_rom(bytes, length, hash, RC_CONSOLE_ARDUBOY);
 }
 
+typedef struct {
+    char path[sizeof("verified.arduboy")];
+    const uint8_t* bytes;
+    size_t length;
+    size_t position;
+    int failed;
+} rabbitden_arduboy_package;
+
+static void RC_CCONV seek_arduboy_package(void* handle, int64_t offset, int origin)
+{
+    rabbitden_arduboy_package* package = (rabbitden_arduboy_package*)handle;
+    if (origin == SEEK_END && offset == 0)
+        package->position = package->length;
+    else if (origin == SEEK_SET && offset >= 0 && (uint64_t)offset <= package->length)
+        package->position = (size_t)offset;
+    else
+        package->failed = 1;
+}
+
+static int64_t RC_CCONV tell_arduboy_package(void* handle)
+{
+    const rabbitden_arduboy_package* package = (const rabbitden_arduboy_package*)handle;
+    return package->failed ? -1 : (int64_t)package->position;
+}
+
+static size_t RC_CCONV read_arduboy_package(void* handle, void* buffer, size_t requested)
+{
+    rabbitden_arduboy_package* package = (rabbitden_arduboy_package*)handle;
+    size_t available = package->length - package->position;
+    if (package->failed)
+        return 0;
+    if (requested > available)
+        requested = available;
+    memcpy(buffer, package->bytes + package->position, requested);
+    package->position += requested;
+    return requested;
+}
+
+int rabbitden_hash_arduboy_package(const uint8_t* bytes, size_t length, uint8_t hash[33])
+{
+    rabbitden_arduboy_package package = { "verified.arduboy", bytes, length, 0, 0 };
+    rc_hash_iterator_t iterator;
+    int result;
+
+    rc_hash_initialize_iterator(&iterator, NULL, NULL, 0);
+    iterator.path = package.path;
+    iterator.callbacks.filereader.open = open_seekable_input;
+    iterator.callbacks.filereader.seek = seek_arduboy_package;
+    iterator.callbacks.filereader.tell = tell_arduboy_package;
+    iterator.callbacks.filereader.read = read_arduboy_package;
+    iterator.callbacks.filereader.close = close_seekable_input;
+    result = rc_hash_generate((char*)hash, RC_CONSOLE_ARDUBOY, &iterator);
+    iterator.path = NULL;
+    rc_hash_destroy_iterator(&iterator);
+    return result && !package.failed;
+}
+
 int rabbitden_hash_uzebox(const uint8_t* bytes, size_t length, uint8_t hash[33])
 {
     return hash_rom(bytes, length, hash, RC_CONSOLE_UZEBOX);

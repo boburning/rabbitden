@@ -1,6 +1,6 @@
 use super::{
-    ArchiveReadError, ArchiveReadLimits, ArchiveResource, MemberSelection, check_limit,
-    safe_member_name,
+    ArchiveReadError, ArchiveReadLimits, ArchiveResource, DecodedMember, MemberSelection,
+    check_limit, safe_member_name,
 };
 use sevenz_rust2::{Archive, BlockDecoder, EncoderMethod, Error, Password};
 use std::io::{self, Read, Seek, SeekFrom, Write};
@@ -13,7 +13,7 @@ pub(super) fn member(
     selection: MemberSelection<'_>,
     limits: ArchiveReadLimits,
     output: &mut impl Write,
-) -> Result<u64, ArchiveReadError> {
+) -> Result<DecodedMember, ArchiveReadError> {
     // sevenz 0.27 applies one limit to header buffers AND decoder dictionaries.
     // The vendored entry-limit API checks counts before allocating the file
     // table; upstream ExtractLimits only checks them after Archive construction.
@@ -47,6 +47,7 @@ pub(super) fn member(
     }
     let index = selected.ok_or(ArchiveReadError::NoMatchingMember)?;
     let member = &archive.files[index];
+    let package_required = selection.requires_package(&member.name);
     let attributes = member.windows_attributes;
     let unix_type = (attributes >> 16) & 0o170000;
     if member.is_anti_item
@@ -66,7 +67,10 @@ pub(super) fn member(
     )?;
     if !member.has_stream {
         return if member.size == 0 {
-            Ok(0)
+            Ok(DecodedMember {
+                length: 0,
+                package_required,
+            })
         } else {
             Err(ArchiveReadError::Corrupt)
         };
@@ -127,7 +131,10 @@ pub(super) fn member(
     if written != member.size {
         return Err(ArchiveReadError::Corrupt);
     }
-    Ok(written)
+    Ok(DecodedMember {
+        length: written,
+        package_required,
+    })
 }
 
 fn seven_zip_error(error: Error) -> ArchiveReadError {

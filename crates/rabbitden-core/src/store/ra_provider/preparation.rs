@@ -87,7 +87,7 @@ impl Library {
         let (source, image) = if let Some(cartridge) = CartridgeSystem::for_system(system_id) {
             tokio::task::spawn_blocking(move || {
                 let image = read_provider_cartridge(reader, &source, limits)?
-                    .and_then(|bytes| decode_verified_cartridge(cartridge, bytes, limits))
+                    .and_then(|bytes| decode_verified_cartridge(cartridge, bytes, limits, false))
                     .map(|(bytes, ra_hash)| ProviderCartridge {
                         sha256: hex::encode(Sha256::digest(&bytes)),
                         extension: cartridge.prepared_extension(&bytes),

@@ -1,3 +1,4 @@
+pub(super) mod arduboy;
 mod seven_zip;
 mod zip;
 
@@ -217,7 +218,7 @@ pub(super) fn member_with_limits<'a>(
     let selection = MemberSelection {
         extensions,
         max_bytes: max_bytes.min(usize::try_from(limits.decoded_bytes).unwrap_or(usize::MAX)),
-        standalone_arduboy_hex: false,
+        arduboy: false,
     };
     member_with_selection(bytes, selection, limits)
 }
@@ -262,9 +263,9 @@ fn read_image(
 ) -> Result<Vec<u8>, ArchiveReadError> {
     let input = inspect_input(&mut source, limits)?;
     let mut output = Cursor::new(Vec::new());
-    let written = decode_into(source, input, selection, limits, &mut output)?;
+    let decoded = decode_into(source, input, selection, limits, &mut output)?;
     if input.kind != ImageKind::Raw {
-        reject_nested_archive(&mut output, written)?;
+        reject_nested_archive(&mut output, decoded, selection.arduboy, limits)?;
     }
     Ok(output.into_inner())
 }
@@ -306,17 +307,32 @@ fn inspect_input(
     Ok(InspectedInput { length, kind })
 }
 
+struct DecodedMember {
+    length: u64,
+    package_required: bool,
+}
+
+impl DecodedMember {
+    fn unnamed(length: u64) -> Self {
+        Self {
+            length,
+            package_required: false,
+        }
+    }
+}
+
 fn decode_into(
     mut source: impl Read + Seek,
     input: InspectedInput,
     selection: MemberSelection<'_>,
     limits: ArchiveReadLimits,
     output: &mut impl Write,
-) -> Result<u64, ArchiveReadError> {
+) -> Result<DecodedMember, ArchiveReadError> {
     match input.kind {
         ImageKind::Zip => zip::member(source, input.length, selection, limits, output),
         ImageKind::SevenZip => seven_zip::member(source, input.length, selection, limits, output),
-        ImageKind::Gzip => gzip_image(source, input.length, selection.max_bytes, limits, output),
+        ImageKind::Gzip => gzip_image(source, input.length, selection.max_bytes, limits, output)
+            .map(DecodedMember::unnamed),
         ImageKind::Raw => {
             check_limit(
                 input.length,
@@ -324,6 +340,7 @@ fn decode_into(
                 ArchiveResource::DecodedBytes,
             )?;
             copy_bounded(&mut source, selection.max_bytes as u64, output)
+                .map(DecodedMember::unnamed)
         }
     }
 }
@@ -360,7 +377,7 @@ pub(super) fn seekable_cartridge_image(
     let mut output = ScratchFile::new(tempfile::tempfile_in(&directory).map_err(access_error)?, 0);
     let selection = MemberSelection::cartridge(cartridge, limits);
     let result = decode_into(&mut source, input, selection, limits, &mut output)
-        .and_then(|written| reject_nested_archive(&mut output, written));
+        .and_then(|decoded| reject_nested_archive(&mut output, decoded, selection.arduboy, limits));
     if let Some(error) = source.error.or(output.error) {
         return Err(access_error(error));
     }
@@ -442,13 +459,28 @@ impl<F: Write> Write for ScratchFile<F> {
 
 fn reject_nested_archive(
     source: &mut (impl Read + Seek),
-    length: u64,
+    decoded: DecodedMember,
+    arduboy: bool,
+    limits: ArchiveReadLimits,
 ) -> Result<(), ArchiveReadError> {
+    let DecodedMember {
+        length,
+        package_required,
+    } = decoded;
     let mut signature = [0; 6];
     let prefix = &mut signature[..length.min(6) as usize];
     source.rewind().map_err(read_error)?;
     source.read_exact(prefix).map_err(read_error)?;
+    if package_required && !zip_signature(prefix) {
+        return Err(ArchiveReadError::UnsupportedLayout);
+    }
     if archive_signature(prefix) {
+        if arduboy && zip_signature(prefix) {
+            let archive = zip::checked_archive(source, length, None, limits)?;
+            if zip::has_arduboy_manifest(&archive) {
+                return Ok(());
+            }
+        }
         return Err(ArchiveReadError::NestedArchive);
     }
     Ok(())
@@ -475,7 +507,7 @@ fn read_at<const N: usize>(
     Ok(bytes)
 }
 
-fn zip_signature(bytes: &[u8]) -> bool {
+pub(super) fn zip_signature(bytes: &[u8]) -> bool {
     bytes.starts_with(b"PK\x03\x04")
         || bytes.starts_with(b"PK\x05\x06")
         || bytes.starts_with(b"PK\x06\x06")
@@ -627,7 +659,7 @@ fn skip_gzip_header_bytes(
 struct MemberSelection<'a> {
     extensions: &'a [&'a str],
     max_bytes: usize,
-    standalone_arduboy_hex: bool,
+    arduboy: bool,
 }
 
 impl MemberSelection<'_> {
@@ -635,25 +667,27 @@ impl MemberSelection<'_> {
         Self {
             extensions: cartridge.extensions(),
             max_bytes: usize::try_from(limits.decoded_bytes).unwrap_or(usize::MAX),
-            standalone_arduboy_hex: matches!(cartridge, CartridgeSystem::ArduboyHex),
+            arduboy: matches!(cartridge, CartridgeSystem::Arduboy),
         }
     }
 
     fn check_companion(self, name: &str) -> Result<(), ArchiveReadError> {
-        if self.standalone_arduboy_hex {
+        if self.arduboy {
             let file = name.rsplit(['/', '\\']).next().unwrap_or(name);
             let extension = Path::new(file)
                 .extension()
                 .and_then(|extension| extension.to_str());
             if file.eq_ignore_ascii_case("info.json")
-                || extension.is_some_and(|ext| {
-                    ext.eq_ignore_ascii_case("bin") || ext.eq_ignore_ascii_case("arduboy")
-                })
+                || extension.is_some_and(|ext| ext.eq_ignore_ascii_case("bin"))
             {
                 return Err(ArchiveReadError::UnsupportedLayout);
             }
         }
         Ok(())
+    }
+
+    fn requires_package(self, name: &str) -> bool {
+        self.arduboy && CartridgeSystem::Arduboy.requires_arduboy_package(name)
     }
 
     fn accepts(self, name: &str) -> bool {

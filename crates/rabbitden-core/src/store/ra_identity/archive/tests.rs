@@ -91,32 +91,142 @@ fn wrappers_preserve_the_known_cartridge_hash() {
     }
 }
 
+const ARDUBOY_HEX: &[u8] = b":040000000C9400005C\r\n:00000001FF";
+const ARDUBOY_MANIFEST: &[u8] =
+    br#"{"binaries":[{"filename":"game.hex","flashdata":"fx.bin","flashsave":"save.bin"}]}"#;
+const ARDUBOY_HASH: &str = "a63391a1de5e67aac71f655146559774";
+
+fn arduboy_package() -> Vec<u8> {
+    zip(&[
+        ("game.hex", ARDUBOY_HEX),
+        ("fx.bin", b"data"),
+        ("save.bin", b"save"),
+        ("info.json", ARDUBOY_MANIFEST),
+        ("title.png", b"metadata"),
+    ])
+}
+
 #[test]
-fn arduboy_archives_keep_package_contents_out_of_the_hex_route() {
-    let image = b":040000000C9400005C\r\n:00000001FF";
-    let cartridge = CartridgeSystem::ArduboyHex;
-    for marker in [
-        "info.json",
-        "nested/INFO.JSON",
-        "fxdata.BIN",
-        "game.arduboy",
+fn arduboy_packages_keep_the_original_zip_and_hash_verified_payloads() {
+    let cartridge = CartridgeSystem::Arduboy;
+    let limits = ArchiveReadLimits::default();
+    let package = arduboy_package();
+    let entries = [
+        ("nested/game.ARDUBOY", package.as_slice()),
+        ("readme.txt", b"notes"),
+    ];
+    for source in [
+        package.clone(),
+        zip(&entries),
+        seven_zip(&entries, EncoderMethod::LZMA2, true),
+        gzip(&package),
     ] {
-        let entries = [("game.hex", image.as_slice()), (marker, b"companion")];
+        let (decoded, ra_hash) =
+            crate::store::ra_identity::decode_verified_cartridge(cartridge, source, limits, false)
+                .unwrap();
+        assert_eq!(decoded, package);
+        assert_eq!(ra_hash, ARDUBOY_HASH);
+        assert_eq!(cartridge.prepared_extension(&decoded), "arduboy");
+    }
+
+    let reordered = zip_with_method(
+        &[
+            ("info.json", ARDUBOY_MANIFEST),
+            ("save.bin", b"save"),
+            ("title.png", b"different metadata"),
+            ("fx.bin", b"data"),
+            ("game.hex", ARDUBOY_HEX),
+        ],
+        CompressionMethod::Stored,
+    );
+    assert_ne!(reordered, package);
+    assert_eq!(
+        arduboy::hash_package(&reordered, limits)
+            .as_deref()
+            .unwrap(),
+        ARDUBOY_HASH
+    );
+
+    let different_save = zip(&[
+        ("game.hex", ARDUBOY_HEX),
+        ("fx.bin", b"data"),
+        ("save.bin", b"changed"),
+        ("info.json", ARDUBOY_MANIFEST),
+    ]);
+    assert_ne!(
+        arduboy::hash_package(&different_save, limits).unwrap(),
+        ARDUBOY_HASH
+    );
+}
+
+#[test]
+fn arduboy_archive_rejects_incomplete_packages_and_ambiguous_wrappers() {
+    let cartridge = CartridgeSystem::Arduboy;
+    let limits = ArchiveReadLimits::default();
+    for marker in ["nested/INFO.JSON", "fxdata.BIN"] {
+        let entries = [("game.hex", ARDUBOY_HEX), (marker, b"companion")];
         for wrapped in [
             zip(&entries),
             seven_zip(&entries, EncoderMethod::LZMA2, false),
         ] {
             assert_eq!(
-                image_with_limits(cartridge, &wrapped, ArchiveReadLimits::default()),
+                image(cartridge, &wrapped),
                 Err(ArchiveReadError::UnsupportedLayout)
             );
         }
     }
-    let package = zip(&[("game.hex", image), ("info.json", b"{}")]);
+    let package = arduboy_package();
+    let mixed = [("game.hex", ARDUBOY_HEX), ("game.arduboy", &package)];
+    for wrapped in [zip(&mixed), seven_zip(&mixed, EncoderMethod::LZMA2, false)] {
+        assert_eq!(
+            image(cartridge, &wrapped),
+            Err(ArchiveReadError::AmbiguousMembers)
+        );
+    }
+    let disguised = [("game.arduboy", ARDUBOY_HEX)];
+    for wrapped in [
+        zip(&disguised),
+        seven_zip(&disguised, EncoderMethod::LZMA2, false),
+    ] {
+        assert_eq!(
+            image(cartridge, &wrapped),
+            Err(ArchiveReadError::UnsupportedLayout)
+        );
+    }
+    let unrelated = zip(&[("game.hex", ARDUBOY_HEX)]);
     assert_eq!(
-        image_with_limits(cartridge, &gzip(&package), ArchiveReadLimits::default()),
+        image(cartridge, &gzip(&unrelated)),
         Err(ArchiveReadError::NestedArchive)
     );
+
+    let incomplete = zip(&[("game.hex", ARDUBOY_HEX), ("info.json", ARDUBOY_MANIFEST)]);
+    assert!(matches!(
+        arduboy::hash_package(&incomplete, limits),
+        Err(RaHashStatus::ArchiveRejected {
+            reason: ArchiveReadError::NoMatchingMember
+        })
+    ));
+
+    let mut damaged = zip_with_method(
+        &[
+            ("game.hex", ARDUBOY_HEX),
+            ("fx.bin", b"test flash data"),
+            ("save.bin", b"save"),
+            ("info.json", ARDUBOY_MANIFEST),
+        ],
+        CompressionMethod::Stored,
+    );
+    let data_offset = damaged
+        .windows(b"test flash data".len())
+        .position(|bytes| bytes == b"test flash data")
+        .unwrap();
+    damaged[data_offset] ^= 1;
+    assert!(matches!(
+        arduboy::hash_package(&damaged, limits),
+        Err(RaHashStatus::ArchiveRejected {
+            reason: ArchiveReadError::Corrupt
+        })
+    ));
 }
 
 #[test]
