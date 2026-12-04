@@ -4,7 +4,7 @@
   "license": "GPL-3.0-or-later",
   "type": "module",
   "scripts": {
-    "test": "dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' node linux.ts"
+    "test": "dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' node --test --test-concurrency=1 linux.ts"
   },
   "devDependencies": {
     "webdriverio": "10.2.0"

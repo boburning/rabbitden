@@ -5,17 +5,61 @@ on:
   pull_request:
     paths:
       - .github/workflows/android-library.yml
-      - apps/desktop/src-tauri/**
+      # Android adapter and shared application entry points; desktop-only
+      # command modules, binding generators and native unit tests use CI.
+      - apps/desktop/src-tauri/android-library/**
+      - apps/desktop/src-tauri/src/android_library.rs
+      - apps/desktop/src-tauri/src/lib.rs
+      - apps/desktop/src-tauri/Cargo.toml
+      - apps/desktop/src-tauri/build.rs
+      - apps/desktop/src-tauri/tauri.conf.json
+      - apps/desktop/src-tauri/tauri.android.conf.json
+      - apps/desktop/src-tauri/capabilities/**
+      - apps/desktop/src/main.tsx
+      - apps/desktop/src/App.tsx
+      - apps/desktop/src/router.tsx
+      - apps/desktop/src/routes/__root.tsx
+      - apps/desktop/src/routes/index.tsx
+      - apps/desktop/src/routes/library.tsx
       - apps/desktop/src/components/AndroidLibrary.tsx
+      - apps/desktop/src/components/LibraryPageNavigation.tsx
+      - apps/desktop/src/components/ui/button.tsx
+      - apps/desktop/src/components/ui/native-select.tsx
       - apps/desktop/src/screens/LibraryScreen.tsx
+      - apps/desktop/src/lib/application-client.ts
+      - apps/desktop/src/lib/application-context.tsx
+      - apps/desktop/src/lib/library-queries.ts
+      - apps/desktop/src/lib/library-search.ts
+      - apps/desktop/src/lib/library-state.ts
       - apps/desktop/src/lib/native.ts
+      - apps/desktop/package.json
+      - apps/desktop/vite.config.ts
+      - packages/contracts/**
       - tooling/android-storage-smoke/app-library.sh
       - tooling/android-storage-smoke/boot.sh
       - tooling/android-storage-smoke/controls.sh
+      - tooling/android-storage-smoke/driver/**
+      - tooling/android-storage-smoke/*.gradle.kts
+      - tooling/android-storage-smoke/**/build.gradle.kts
+      - tooling/android-storage-smoke/gradle/**
+      - tooling/android-storage-smoke/gradle.properties
+      - tooling/android-storage-smoke/gradlew*
+      - crates/rabbitden-core/src/lib.rs
+      - crates/rabbitden-core/src/inventory.rs
+      - crates/rabbitden-core/src/schema.rs
+      - crates/rabbitden-core/src/storage.rs
+      - crates/rabbitden-core/src/store.rs
       - crates/rabbitden-core/src/store/android_inventory.rs
       - crates/rabbitden-core/migrations/**
+      - crates/rabbitden-core/Cargo.toml
+      - .sqlx/**
+      - Cargo.toml
       - Cargo.lock
+      - rust-toolchain.toml
+      - .node-version
+      - package.json
       - pnpm-lock.yaml
+      - pnpm-workspace.yaml
 
 permissions:
   contents: read

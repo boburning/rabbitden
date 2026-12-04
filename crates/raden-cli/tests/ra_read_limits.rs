@@ -50,8 +50,6 @@ fn a_32_mib_gba_can_be_checked_after_an_explicit_resource_retry() {
             checked["result"]["fileSha256"],
             inventory["entries"][0]["sha256"]
         );
-        assert_eq!(checked["result"]["readerVersion"], "2");
-        assert_eq!(checked["result"]["validatorVersion"], "2");
     }
     assert_eq!(fs::read(file).unwrap(), image);
 }

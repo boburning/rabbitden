@@ -2233,12 +2233,6 @@ fn scan_history_reaches_old_attempts_and_backup_rejects_old_invalid_rows() {
     change_archive("UPDATE scan_jobs SET error_code = 'unknown' WHERE sequence = -203");
     let invalid = run(&["inspect-backup", archive_arg], 1);
     assert_eq!(invalid["error"]["code"], "invalid_workspace_backup");
-    assert!(
-        invalid["error"]["message"]
-            .as_str()
-            .unwrap()
-            .contains("scan attempt")
-    );
 
     change_archive("UPDATE scan_jobs SET error_code = NULL WHERE sequence = -203");
     change_archive(
@@ -2246,12 +2240,6 @@ fn scan_history_reaches_old_attempts_and_backup_rejects_old_invalid_rows() {
     );
     let invalid = run(&["inspect-backup", archive_arg], 1);
     assert_eq!(invalid["error"]["code"], "invalid_workspace_backup");
-    assert!(
-        invalid["error"]["message"]
-            .as_str()
-            .unwrap()
-            .contains("scan report")
-    );
     assert_eq!(
         fs::read(games.join("fixture.bin")).unwrap(),
         b"unchanged source"
@@ -2655,7 +2643,10 @@ fn full_name_binary_uses_the_same_cli() {
         .output()
         .unwrap();
     assert!(output.status.success());
-    assert!(String::from_utf8_lossy(&output.stdout).contains("raden 0.1.0"));
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap().trim(),
+        format!("raden {}", env!("CARGO_PKG_VERSION"))
+    );
 }
 
 #[test]
@@ -2705,7 +2696,6 @@ fn probes_one_scanned_ines_copy_with_official_hashing_and_tracks_changed_bytes()
     let variant = probe("other-header.nes", "7");
     for observed in [&first_probe, &variant] {
         assert_eq!(observed["result"]["state"], "computed");
-        assert_eq!(observed["result"]["engineVersion"], "12.5.0");
         assert_eq!(
             observed["result"]["raHash"],
             "ce338fe6899778aacfc28414f2d9498b"

@@ -1,6 +1,11 @@
 use super::*;
 use serde_json::{Value, json};
-use std::{fs, path::PathBuf, sync::mpsc, time::Duration};
+use std::{
+    fs,
+    path::PathBuf,
+    sync::mpsc,
+    time::{Duration, Instant},
+};
 use tauri::{
     WebviewWindow, WebviewWindowBuilder,
     ipc::{CallbackFn, InvokeBody},
@@ -67,17 +72,34 @@ fn registered_commands_scan_and_read_through_the_tauri_boundary() {
     let report =
         invoke(&window, "scan_library", json!({"rootPath": root})).expect("camelCase scan command");
     assert_eq!(report["filesScanned"], 1);
+    let deadline = Instant::now() + Duration::from_secs(5);
     let receive_update = || {
+        let remaining = deadline
+            .checked_duration_since(Instant::now())
+            .expect("scan progress must complete before the deadline");
         receive
-            .recv_timeout(Duration::from_secs(5))
-            .unwrap()
-            .unwrap()
+            .recv_timeout(remaining)
+            .expect("scan progress before the deadline")
+            .expect("scan progress must retain its job details")
     };
     let started = receive_update();
-    let completed = receive_update();
     assert_eq!(started.state, rabbitden_core::ScanJobState::Running);
-    assert_eq!(completed.state, rabbitden_core::ScanJobState::Completed);
-    assert_eq!(started.job_id, completed.job_id);
+    assert_eq!(report["jobId"], started.job_id);
+    let mut examined = started.files_examined;
+    let completed = loop {
+        let update = receive_update();
+        assert_eq!(update.job_id, started.job_id);
+        assert_eq!(update.root_path, started.root_path);
+        assert!(
+            update.files_examined >= examined,
+            "scan progress must not move backwards: {update:?} after {examined} files"
+        );
+        match update.state {
+            rabbitden_core::ScanJobState::Running => examined = update.files_examined,
+            rabbitden_core::ScanJobState::Completed => break update,
+            other => panic!("successful scan ended with {other:?}"),
+        }
+    };
     assert_eq!(completed.files_examined, 1);
     let activity = invoke(&window, "get_scan_activity", json!({})).expect("scan activity");
     assert_eq!(activity["latest"]["id"], completed.job_id);
@@ -210,11 +232,7 @@ fn portable_folder_commands_bind_without_observing_and_scan_locally() {
     let bind_request =
         json!({ "path": archive, "root": root, "directory": local, "fingerprint": fingerprint });
     let refusal = invoke(&importer, "bind_portable_folder", bind_request.clone()).unwrap_err();
-    assert!(
-        refusal
-            .to_string()
-            .contains("The export changed after review")
-    );
+    assert_eq!(refusal["code"], "invalid_stored_data");
     let untouched = invoke(&importer, "get_library_overview", json!({})).unwrap();
     assert_eq!(untouched["roots"], json!([]));
     fs::write(&archive, original).unwrap();

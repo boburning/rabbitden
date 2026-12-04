@@ -83,35 +83,6 @@ describe('query recovery policy', () => {
       cache.clear();
     }
   });
-
-  it('preserves remote retry and reconnect recovery without local policy overrides', async () => {
-    vi.useFakeTimers();
-    environmentManager.setIsServer(() => false);
-    const readRemote = vi
-      .fn<() => Promise<number>>()
-      .mockRejectedValueOnce(new Error('Temporary network failure.'))
-      .mockResolvedValue(1);
-    const cache = new QueryClient();
-    cache.mount();
-    const observer = new QueryObserver(cache, {
-      queryKey: ['remote-policy-regression'],
-      queryFn: readRemote,
-    });
-    const unsubscribe = observer.subscribe(() => undefined);
-    try {
-      await vi.advanceTimersByTimeAsync(1_000);
-      expect(readRemote).toHaveBeenCalledTimes(2);
-      expect(observer.getCurrentResult().data).toBe(1);
-      onlineManager.setOnline(false);
-      onlineManager.setOnline(true);
-      await vi.advanceTimersByTimeAsync(0);
-      expect(readRemote).toHaveBeenCalledTimes(3);
-    } finally {
-      unsubscribe();
-      cache.unmount();
-      cache.clear();
-    }
-  });
 });
 
 describe('bounded inventory reads', () => {

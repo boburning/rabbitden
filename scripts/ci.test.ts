@@ -191,7 +191,7 @@ await test('real Git merge selection covers renames and runs all checks when sel
   const git = (...args: string[]) => execFileSync('git', args, { cwd, stdio: 'pipe' });
   const script = fileURLToPath(new URL('ci.ts', import.meta.url));
   const output = join(cwd, 'output');
-  const run = () => {
+  const expectSelection = (expected: typeof all) => {
     writeFileSync(output, '');
     execFileSync(process.execPath, [script, 'select'], {
       cwd,
@@ -202,7 +202,15 @@ await test('real Git merge selection covers renames and runs all checks when sel
         GITHUB_STEP_SUMMARY: '',
       },
     });
-    return readFileSync(output, 'utf8');
+    assert.deepEqual(
+      readFileSync(output, 'utf8')
+        .replace(/\r?\n$/, '')
+        .split(/\r?\n/)
+        .sort(),
+      Object.entries(expected)
+        .map(([key, selected]) => `${key}=${selected}`)
+        .sort(),
+    );
   };
   try {
     git('init', '-b', 'main');
@@ -211,20 +219,20 @@ await test('real Git merge selection covers renames and runs all checks when sel
     writeFileSync(join(cwd, 'script.ts'), "console.log('fixture');\n");
     git('add', 'script.ts');
     git('commit', '-m', 'base');
-    assert.equal(run(), 'core=true\nfrontend=true\nnative=true\ntooling=true\n');
+    expectSelection(all);
     git('switch', '-c', 'docs');
     writeFileSync(join(cwd, 'README.md'), 'Docs fixture\n');
     git('add', 'README.md');
     git('commit', '-m', 'docs');
     git('switch', 'main');
     git('merge', '--no-ff', 'docs', '-m', 'test docs merge');
-    assert.equal(run(), 'core=false\nfrontend=false\nnative=false\ntooling=false\n');
+    expectSelection(none);
     git('switch', '-c', 'rename');
     git('mv', 'script.ts', 'script.md');
     git('commit', '-m', 'rename code');
     git('switch', 'main');
     git('merge', '--no-ff', 'rename', '-m', 'test rename merge');
-    assert.equal(run(), 'core=true\nfrontend=true\nnative=true\ntooling=true\n');
+    expectSelection(all);
 
     // Build a large docs-only diff without checking thousands of files out.
     const blob = git('hash-object', '-w', 'README.md').toString().trim();
@@ -243,7 +251,7 @@ await test('real Git merge selection covers renames and runs all checks when sel
       .toString()
       .trim();
     git('update-ref', 'HEAD', merge);
-    assert.equal(run(), 'core=true\nfrontend=true\nnative=true\ntooling=true\n');
+    expectSelection(all);
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }

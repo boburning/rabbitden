@@ -65,7 +65,7 @@ function DesktopLibrary() {
           </div>
           <div className="folder-activity-list">
             {overview.roots.map(({ root }) => (
-              <div className="folder-activity" key={root.id}>
+              <div className="folder-activity" key={root.id} role="group" aria-label={root.path}>
                 <Folder size={18} />
                 <div>
                   <strong>{folderName(root.path)}</strong>

@@ -18,7 +18,7 @@ Use the root [domain glossary](../GLOSSARY.md) for shared vocabulary. It follows
 4. [Product scope and traceability](PRODUCT-SCOPE.md): the complete feature inventory carried forward from the prototype.
 5. [Architecture](architecture/README.md): shared core, application boundaries, persistence, and platform adapters.
 6. [Roadmap](ROADMAP.md): dependency-ordered delivery with observable exit criteria.
-7. [Development](DEVELOPMENT.md): how a person or coding agent changes and verifies the repository.
+7. [Development](DEVELOPMENT.md): how a person or coding agent changes and verifies the repository, including the [testing standard](DEVELOPMENT.md#testing-standard).
 8. [Integrations and evidence](INTEGRATIONS.md): source contracts, authority limits, and update strategy.
 9. [Dependency decisions and adherence audit](DEPENDENCIES.md): the recovered tool choices, actual adoption, deferred gates, and dynamic/scaling evidence matrix.
 10. [Authoritative planning adherence](PLANNING-ADHERENCE.md): original statements mapped to evidence, corrected interpretations, missed early acceptance, and the incomplete F1 milestone.

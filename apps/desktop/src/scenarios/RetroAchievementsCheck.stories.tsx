@@ -1,7 +1,7 @@
 import type { RaIdentity } from '@rabbitden/contracts';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { focusManager } from '@tanstack/react-query';
-import { expect, fn } from 'storybook/test';
+import { expect, fn, within } from 'storybook/test';
 
 import type { ApplicationClient } from '../lib/application-client';
 import { ApplicationScenario } from './ApplicationScenario';
@@ -91,10 +91,10 @@ const check = fn<RetroAchievementsClient['check']>(async (copy, system) => {
 
 const progressClient = {
   ...createLibraryScenario('offline'),
-  refreshRoot: async () => {
+  refreshRoot: fn<ApplicationClient['refreshRoot']>(async () => {
     readUnavailable = true;
     throw new Error('The registered folder could not be rescanned.');
-  },
+  }),
   retroAchievements: {
     read: async (copy, system) => {
       if (copy !== copyId || system !== systemId) {
@@ -134,6 +134,7 @@ function resetProgressScenario() {
   check.mockClear();
   readProgress.mockClear();
   refreshProgress.mockClear();
+  progressClient.refreshRoot.mockClear();
 }
 
 export const SavedResultAndChangedFile: Story = {
@@ -192,9 +193,9 @@ export const SavedResultAndChangedFile: Story = {
     });
     await userEvent.click(reload);
     await expect(await canvas.findByText(/No saved progress for this game/)).toBeVisible();
-    const [rescan] = await canvas.findAllByRole('button', { name: 'Rescan' });
-    if (!rescan) throw new Error('The registered fixture folder is missing');
-    await userEvent.click(rescan);
+    const folder = await canvas.findByRole('group', { name: '/example/Games/Console' });
+    await userEvent.click(within(folder).getByRole('button', { name: 'Rescan' }));
+    await expect(progressClient.refreshRoot).toHaveBeenCalledWith('console');
     await expect(await canvas.findByText(/Couldn’t read the saved check/)).toBeVisible();
     await expect(
       canvas.queryByText('Indexed RetroAchievements game 910000002'),

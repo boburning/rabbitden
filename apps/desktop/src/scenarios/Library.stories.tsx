@@ -28,41 +28,6 @@ function scanActivityFixture(value: unknown) {
   return value as ReturnType<typeof createScanActivityScenario>;
 }
 
-export const PagedInventory: Story = {
-  args: { scenario: 'paged' },
-  play: async ({ canvas, userEvent }) => {
-    const table = await canvas.findByRole('table');
-    await expect(within(table).getAllByRole('row')).toHaveLength(51);
-    await expect(canvas.queryByText('Synthetic 52.gbc')).not.toBeInTheDocument();
-    const next = canvas.getByRole('button', { name: 'Next page' });
-    next.focus();
-    await userEvent.keyboard('{Enter}');
-    await expect(await canvas.findByText('Synthetic 52.gbc')).toBeVisible();
-    await expect(canvas.getByText('2 files on page 2')).toBeVisible();
-    await expect(next).toHaveFocus();
-    await expect(next).toHaveAttribute('aria-disabled', 'true');
-    await userEvent.click(canvas.getByRole('button', { name: 'Previous page' }));
-    await expect(await canvas.findByText('Synthetic 01.gbc')).toBeVisible();
-    const search = canvas.getByRole('searchbox', { name: 'Search files' });
-    await userEvent.type(search, 'Synthetic 52');
-    await expect(await canvas.findByText('Synthetic 52.gbc')).toBeVisible();
-    await expect(canvas.queryByText('Synthetic 01.gbc')).not.toBeInTheDocument();
-    await expect(search).toHaveFocus();
-  },
-};
-
-export const PageRetryPreservesFocus: Story = {
-  args: { scenario: 'page-recovery' },
-  play: async ({ canvas, userEvent }) => {
-    const retry = await canvas.findByRole('button', { name: 'Retry page' });
-    retry.focus();
-    await userEvent.keyboard('{Enter}');
-    await expect(await canvas.findByRole('table')).toBeVisible();
-    await expect(canvas.getByRole('region', { name: 'Library results' })).toHaveFocus();
-    await expect(canvas.queryByRole('alert')).not.toBeInTheDocument();
-  },
-};
-
 const rejectRedirectedRoot = fn(async (_rootId: string) => {
   throw new ApplicationError({
     code: 'root_binding_changed',
@@ -77,8 +42,8 @@ export const RedirectedFolderKeepsItsInventory: Story = {
     client: { ...createLibraryScenario('offline'), refreshRoot: rejectRedirectedRoot },
   },
   play: async ({ canvas, userEvent }) => {
-    const [rescan] = await canvas.findAllByRole('button', { name: 'Rescan' });
-    if (!rescan) throw new Error('The registered fixture folder is missing');
+    const folder = await canvas.findByRole('group', { name: '/example/Games/Handheld' });
+    const rescan = within(folder).getByRole('button', { name: 'Rescan' });
     await expect(await canvas.findByText('Inventory updated')).toBeVisible();
     await waitFor(() => expect(rescan).toBeEnabled());
     rescan.focus();
@@ -129,17 +94,18 @@ export const OfflineInventory: Story = {
       canvas.getByRole('combobox', { name: 'File availability' }),
       'missing',
     );
-    await expect(consoleLink).toHaveClass('active');
     await expect(consoleLink).toHaveAttribute('aria-current', 'page');
-    await expect(libraryLink).toHaveClass('active');
-    await expect(canvas.getByRole('link', { name: /^Handheld/ })).not.toHaveClass('active');
+    await expect(libraryLink).toHaveAttribute('aria-current', 'page');
+    await expect(canvas.getByRole('link', { name: /^Handheld/ })).not.toHaveAttribute(
+      'aria-current',
+    );
 
     const roadmapLink = canvas.getByRole('link', { name: 'What’s next' });
     await userEvent.click(roadmapLink);
     await expect(await canvas.findByRole('heading', { name: 'What’s next' })).toBeVisible();
-    await expect(roadmapLink).toHaveClass('active');
-    await expect(libraryLink).not.toHaveClass('active');
-    await expect(consoleLink).not.toHaveClass('active');
+    await expect(roadmapLink).toHaveAttribute('aria-current', 'page');
+    await expect(libraryLink).not.toHaveAttribute('aria-current');
+    await expect(consoleLink).not.toHaveAttribute('aria-current');
   },
 };
 

@@ -22,8 +22,6 @@ export type LibraryScenario =
   | 'scan-read-error'
   | 'persisted-scan-recovery'
   | 'partial'
-  | 'paged'
-  | 'page-recovery'
   | 'cancel-recording-error'
   | 'scan-recovery';
 
@@ -40,9 +38,14 @@ const fixtureCapabilities: Capabilities = {
   offlineProxy: false,
 };
 
+function handheldFixtureRoot(snapshot: LibrarySnapshot) {
+  const root = snapshot.roots.find(({ id }) => id === 'handheld');
+  if (!root) throw new Error('The library scenario requires its Handheld folder.');
+  return root;
+}
+
 export function fixtureScanReport(snapshot: LibrarySnapshot, complete = true): ScanReport {
-  const root = snapshot.roots[0];
-  if (!root) throw new Error('The library scenario requires a synthetic folder.');
+  const root = handheldFixtureRoot(snapshot);
   return {
     jobId: 'fixture-scan',
     rootId: root.id,
@@ -63,28 +66,13 @@ export function fixtureScanReport(snapshot: LibrarySnapshot, complete = true): S
 /** Used only by stories and tests. Scans change an in-memory fixture, never native storage. */
 export function createLibraryScenario(scenario: LibraryScenario): ApplicationClient {
   const snapshot = sampleLibrary();
-  if (scenario === 'paged') {
-    const template = snapshot.entries[0];
-    if (!template) throw new Error('The paged fixture needs a file template.');
-    snapshot.entries = Array.from({ length: 52 }, (_, index) => {
-      const name = `Synthetic ${String(index + 1).padStart(2, '0')}.gbc`;
-      return {
-        ...template,
-        id: `paged-${index + 1}`,
-        relativePath: name,
-        fileName: name,
-        path: `/example/Games/Handheld/${name}`,
-      };
-    });
-  }
   let reads = 0;
-  let pageReads = 0;
   let scans = 0;
   let scanFailed = false;
   if (scenario === 'partial') snapshot.lastScan = fixtureScanReport(snapshot, false);
   const source = createFixtureClient(`scenario-${scenario}`, snapshot, true, [
     {
-      path: `${snapshot.roots[0]?.path}/Pocket Circuit.gb`,
+      path: `${handheldFixtureRoot(snapshot).path}/Pocket Circuit.gb`,
       code: 'file_unreadable',
       message: 'The file could not be read. Its previous observation has been retained.',
     },
@@ -117,17 +105,8 @@ export function createLibraryScenario(scenario: LibraryScenario): ApplicationCli
         });
       return { latest: null, lastCompletedAt: snapshot.lastScan?.completedAt ?? null };
     },
-    readLibraryPage: async (request) => {
-      pageReads += 1;
-      if (scenario === 'page-recovery' && pageReads === 1)
-        throw new ApplicationError({
-          code: 'database_error',
-          message: 'The first page is temporarily unavailable.',
-        });
-      return source.readLibraryPage(request);
-    },
     readCapabilities: async () => ({ ...fixtureCapabilities }),
-    selectFolder: async () => snapshot.roots[0]?.path ?? null,
+    selectFolder: async () => handheldFixtureRoot(snapshot).path,
     refreshRoot: async (rootId) => {
       const root = snapshot.roots.find(({ id }) => id === rootId);
       if (!root) throw new Error('Unexpected fixture root');
@@ -163,7 +142,7 @@ export function createScanActivityScenario(resumed = false) {
       ...createFixtureClient('scenario-managed-scan', snapshot, true),
       environment: 'fixture',
       readCapabilities: async () => ({ ...fixtureCapabilities }),
-      selectFolder: async () => snapshot.roots[0]?.path ?? null,
+      selectFolder: async () => handheldFixtureRoot(snapshot).path,
     },
     snapshot,
     resumed ? 'running' : undefined,
