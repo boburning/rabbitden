@@ -31,10 +31,10 @@ export function EmulatorSetup() {
       </header>
       {!client.retroArchSetup || capabilities.data?.retroarchSetup === false ? (
         <p>To check your RetroArch files, open RAbbitDen on Windows x64.</p>
-      ) : capabilities.error ? (
-        <p role="status">{errorMessage(capabilities.error)}</p>
       ) : capabilities.data ? (
         <RetroArchForm client={client.retroArchSetup} />
+      ) : capabilities.error ? (
+        <p role="status">{errorMessage(capabilities.error)}</p>
       ) : (
         <p>Checking desktop capabilities…</p>
       )}
