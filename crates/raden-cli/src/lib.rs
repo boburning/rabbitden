@@ -440,6 +440,8 @@ enum Command {
     CompareSaveSnapshot { snapshot_id: String, path: PathBuf },
     /// Verify and compare two saved snapshots.
     CompareSaveSnapshots { first_id: String, second_id: String },
+    /// Verify a received save against the receipt from `restore-save-snapshot --json`.
+    VerifyRestoredSave { receipt: PathBuf, save: PathBuf },
     /// Restore a saved snapshot to an unused path.
     RestoreSaveSnapshot {
         snapshot_id: String,
@@ -749,6 +751,9 @@ pub fn main_entry() -> ExitCode {
 async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
     let ra_read_limits = args.ra_read_limits.overrides();
     match &args.command {
+        Command::VerifyRestoredSave { receipt, save } => {
+            return saves::verify_restored(receipt, save, args.json).await;
+        }
         Command::VerifyPreparedBatch { request, report } => {
             return cartridge_batch::verify(request, report, ra_read_limits, args.json).await;
         }
@@ -1742,7 +1747,9 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             Ok(0)
         }
         Command::Doctor => unreachable!("doctor returns before database initialization"),
-        Command::VerifyPreparedCopy { .. } | Command::VerifyPreparedBatch { .. } => {
+        Command::VerifyPreparedCopy { .. }
+        | Command::VerifyPreparedBatch { .. }
+        | Command::VerifyRestoredSave { .. } => {
             unreachable!("receipt verification uses explicit paths")
         }
         Command::InspectRetroarch { .. } => {

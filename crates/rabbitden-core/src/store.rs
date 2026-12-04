@@ -85,7 +85,7 @@ pub use ra_supported_files::{
 pub(crate) use save_snapshots::MAX_SAVE_BYTES;
 pub use save_snapshots::{
     RetroArchSaveContext, SaveComparison, SaveRestore, SaveSnapshot, SaveSnapshotComparison,
-    SaveSnapshotPage,
+    SaveSnapshotPage, verify_restored_save,
 };
 pub use watch_root::DesktopWatchRoot;
 

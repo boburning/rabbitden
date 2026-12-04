@@ -604,6 +604,8 @@ Run `raden save-snapshots <copy-id>` to list the newest 50 snapshots. If the res
 
 Run `raden restore-save-snapshot <snapshot-id> <new-file>` to write a separate file. Choose an existing folder and an unused name. RADen checks the saved and staged bytes before it publishes the file. If another file already uses that path, RADen leaves it intact. A matching fingerprint establishes byte integrity. An emulator must load the file to establish that the save works.
 
+Save the JSON from `raden restore-save-snapshot <snapshot-id> <new-file> --json` with the exported file. On another device, run `raden verify-restored-save <receipt.json> <save-file>`. This checks the received size and SHA-256 without opening a workspace. The received file can have a different name or path. A mismatch exits nonzero and leaves both files in place. Use a receipt from a source you trust. Verify playability in the intended emulator.
+
 The live workspace and its backups contain the saved file bytes. Use a workspace and backup folder that other users cannot read. On Unix, RADen refuses to store snapshots in a shared workspace. If the workspace is shared, restore a backup into your private directory before saving snapshots.
 
 Restoring a workspace also restores its snapshots. Use `restore-save-snapshot` to write a file from a restored record.

@@ -7,9 +7,14 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use sqlx::{SqliteConnection, types::Json};
-use std::{fs, io::Seek, path::Path};
+use std::{
+    fs,
+    io::{Read, Seek},
+    path::{Path, PathBuf},
+};
 
 pub(crate) const MAX_SAVE_BYTES: u64 = 8 * 1024 * 1024;
+const MAX_SAVE_RECEIPT_BYTES: u64 = 64 * 1024;
 
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
@@ -126,7 +131,7 @@ impl StoredSaveSnapshot {
 }
 
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
-#[derive(Debug, Serialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SaveRestore {
     pub snapshot_id: String,
@@ -135,6 +140,62 @@ pub struct SaveRestore {
     pub size_bytes: u64,
     pub sha256: String,
     pub directory_sync_error: Option<String>,
+}
+
+/// Compare the selected save bytes with a saved restore receipt without opening a workspace.
+pub async fn verify_restored_save(receipt: &Path, save: &Path) -> Result<SaveComparison> {
+    let receipt = receipt.to_owned();
+    let save = save.to_owned();
+    tokio::task::spawn_blocking(move || {
+        let receipt = read_restore_receipt(&receipt)?;
+        let observed = capture_file(&save, &[])?.fingerprint;
+        Ok(SaveComparison {
+            snapshot_id: receipt.snapshot_id,
+            bytes_match: observed.size_bytes == receipt.size_bytes
+                && observed.sha256.eq_ignore_ascii_case(&receipt.sha256),
+            size_bytes: observed.size_bytes,
+            sha256: observed.sha256,
+        })
+    })
+    .await?
+}
+
+fn read_restore_receipt(path: &Path) -> Result<SaveRestore> {
+    let input = open_no_follow(path).map_err(|error| file_error(path, error))?;
+    let metadata = input.metadata().map_err(|error| file_error(path, error))?;
+    if !metadata.is_file() || metadata.len() > MAX_SAVE_RECEIPT_BYTES {
+        return Err(invalid(
+            "Choose a regular save restore receipt of 64 KiB or less",
+        ));
+    }
+    let mut bytes = Vec::new();
+    input
+        .take(MAX_SAVE_RECEIPT_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| file_error(path, error))?;
+    if bytes.len() as u64 > MAX_SAVE_RECEIPT_BYTES {
+        return Err(invalid(
+            "Choose a regular save restore receipt of 64 KiB or less",
+        ));
+    }
+    if bytes.iter().find(|byte| !byte.is_ascii_whitespace()) != Some(&b'{') {
+        return Err(invalid("Expected a JSON result from restore-save-snapshot"));
+    }
+    let receipt: SaveRestore = serde_json::from_slice(&bytes)
+        .map_err(|_| invalid("Expected a JSON result from restore-save-snapshot"))?;
+    if receipt.snapshot_id.len() != 32
+        || !receipt
+            .snapshot_id
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit())
+        || receipt.size_bytes > MAX_SAVE_BYTES
+        || receipt.sha256.len() != 64
+        || !receipt.sha256.bytes().all(|byte| byte.is_ascii_hexdigit())
+        || receipt.output.is_empty()
+    {
+        return Err(invalid("The save restore receipt has invalid fields"));
+    }
+    Ok(receipt)
 }
 
 impl LibraryLocation {
@@ -181,7 +242,8 @@ impl LibraryLocation {
             },
         };
         // Finish the external file read before this operation opens SQLite.
-        tokio::task::spawn_blocking(move || capture_file(&path, &database)).await?
+        tokio::task::spawn_blocking(move || capture_file(&path, &workspace_files(&database)))
+            .await?
     }
 }
 
@@ -307,7 +369,9 @@ impl Library {
         let file_name = snapshot_file_name(path)?;
         let path = path.to_owned();
         let database = self.database_path.clone();
-        let save = tokio::task::spawn_blocking(move || capture_file(&path, &database)).await??;
+        let save =
+            tokio::task::spawn_blocking(move || capture_file(&path, &workspace_files(&database)))
+                .await??;
         if save.content.is_empty() {
             return Err(invalid("RetroArch produced an empty save"));
         }
@@ -626,12 +690,11 @@ fn snapshot_file_name(path: &Path) -> Result<&str> {
         .ok_or_else(|| invalid("Choose a save file with a readable name"))
 }
 
-fn capture_file(path: &Path, database: &Path) -> Result<SaveBytes> {
+fn capture_file(path: &Path, reserved: &[PathBuf]) -> Result<SaveBytes> {
     let selected = fs::symlink_metadata(path).map_err(|error| file_error(path, error))?;
     if !selected.is_file() {
         return Err(invalid("Choose a regular save file"));
     }
-    let reserved = workspace_files(database);
     #[cfg(unix)]
     if reserved
         .iter()

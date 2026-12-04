@@ -331,6 +331,43 @@ fn save_snapshot_commands_preserve_the_original_and_survive_workspace_restore() 
         b"earlier save"
     );
 
+    fs::rename(
+        temp.path().join("restored.srm"),
+        temp.path().join("received.srm"),
+    )
+    .unwrap();
+    let receipt = restored.to_string();
+    fs::write(temp.path().join("receipt.json"), &receipt).unwrap();
+    fs::write(temp.path().join("edited.srm"), b"Earlier save").unwrap();
+    let verify =
+        |name, save, expected| command("unopened", &["verify-restored-save", name, save], expected);
+    let checked = verify("receipt.json", "received.srm", 0);
+    assert_eq!(checked["bytesMatch"], true);
+    assert_eq!(checked["sha256"], saved["sha256"]);
+    assert_eq!(checked["snapshotId"], snapshot_id);
+    assert_eq!(verify("receipt.json", "edited.srm", 1)["bytesMatch"], false);
+    fs::write(temp.path().join("bad.json"), b"[]").unwrap();
+    fs::write(temp.path().join("oversize.json"), vec![b' '; 65_537]).unwrap();
+    for receipt in ["bad.json", "oversize.json"] {
+        assert_eq!(
+            verify(receipt, "received.srm", 1)["error"]["code"],
+            "invalid_save_snapshot"
+        );
+    }
+    assert!(!temp.path().join("unopened").exists());
+    assert_eq!(
+        fs::read_to_string(temp.path().join("receipt.json")).unwrap(),
+        receipt
+    );
+    assert_eq!(
+        fs::read(temp.path().join("received.srm")).unwrap(),
+        b"earlier save"
+    );
+    assert_eq!(
+        fs::read(temp.path().join("edited.srm")).unwrap(),
+        b"Earlier save"
+    );
+
     let latest = run(&["save-snapshot", copy_id, "save.srm"], 0);
     let latest_id = latest["id"].as_str().unwrap();
     run(&["backup-workspace", "preserved.sqlite3"], 0);
