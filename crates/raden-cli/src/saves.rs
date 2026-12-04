@@ -1,5 +1,5 @@
 use super::{Command, emit_json};
-use rabbitden_core::{LibraryLocation, Result};
+use rabbitden_core::{LibraryLocation, Result, SaveRestore};
 use std::path::Path;
 
 pub(super) async fn run(location: LibraryLocation, command: Command, json: bool) -> Result<u8> {
@@ -94,18 +94,7 @@ pub(super) async fn run(location: LibraryLocation, command: Command, json: bool)
                 .await?
                 .restore_save_snapshot(&snapshot_id, &output)
                 .await?;
-            if json {
-                emit_json(&restored)?;
-            } else {
-                println!("Restored {}", restored.output);
-                println!("SHA-256 {}", restored.sha256);
-                if let Some(error) = &restored.directory_sync_error {
-                    eprintln!(
-                        "The file was created. The operating system could not sync its folder. {error}"
-                    );
-                }
-            }
-            Ok(u8::from(restored.directory_sync_error.is_some()))
+            print_restore_result(restored, json, "Restored")
         }
         _ => unreachable!("only save commands reach this handler"),
     }
@@ -121,4 +110,29 @@ pub(super) async fn verify_restored(receipt: &Path, save: &Path, json: bool) -> 
         eprintln!("The save differs from the receipt.");
     }
     Ok(u8::from(!comparison.bytes_match))
+}
+
+pub(super) async fn copy_restored(
+    receipt: &Path,
+    save: &Path,
+    output: &Path,
+    json: bool,
+) -> Result<u8> {
+    let result = rabbitden_core::copy_restored_save(receipt, save, output).await?;
+    print_restore_result(result, json, "Copied to")
+}
+
+fn print_restore_result(result: SaveRestore, json: bool, action: &str) -> Result<u8> {
+    if json {
+        emit_json(&result)?;
+    } else {
+        println!("{action} {}", result.output);
+        println!("SHA-256 {}", result.sha256);
+        if let Some(error) = &result.directory_sync_error {
+            eprintln!(
+                "The file was created. The operating system could not sync its folder. {error}"
+            );
+        }
+    }
+    Ok(u8::from(result.directory_sync_error.is_some()))
 }

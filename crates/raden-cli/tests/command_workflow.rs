@@ -368,6 +368,45 @@ fn save_snapshot_commands_preserve_the_original_and_survive_workspace_restore() 
         b"Earlier save"
     );
 
+    let copy_received = |save, output, expected| {
+        command(
+            "receiver",
+            &["copy-restored-save", "receipt.json", save, output],
+            expected,
+        )
+    };
+    let copied = copy_received("received.srm", "kept-copy.srm", 0);
+    assert_eq!(copied["snapshotId"], snapshot_id);
+    assert_eq!(copied["sha256"], restored["sha256"]);
+    assert_eq!(copied["sizeBytes"], restored["sizeBytes"]);
+    assert_eq!(
+        copy_received("received.srm", "edited.srm", 1)["error"]["code"],
+        "backup_destination_in_use"
+    );
+    assert_eq!(
+        copy_received("edited.srm", "unused.srm", 1)["error"]["code"],
+        "invalid_save_snapshot"
+    );
+    assert!(!temp.path().join("receiver").exists());
+    assert!(!temp.path().join("unused.srm").exists());
+    fs::write(temp.path().join("copied.json"), copied.to_string()).unwrap();
+    assert_eq!(
+        verify("copied.json", "kept-copy.srm", 0)["bytesMatch"],
+        true
+    );
+    assert_eq!(
+        fs::read(temp.path().join("edited.srm")).unwrap(),
+        b"Earlier save"
+    );
+    assert_eq!(
+        fs::read(temp.path().join("received.srm")).unwrap(),
+        b"earlier save"
+    );
+    assert_eq!(
+        fs::read_to_string(temp.path().join("receipt.json")).unwrap(),
+        receipt
+    );
+
     let latest = run(&["save-snapshot", copy_id, "save.srm"], 0);
     let latest_id = latest["id"].as_str().unwrap();
     run(&["backup-workspace", "preserved.sqlite3"], 0);

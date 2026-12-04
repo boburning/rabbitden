@@ -619,6 +619,8 @@ Run `raden restore-save-snapshot <snapshot-id> <new-file>` to write a separate f
 
 Save the JSON from `raden restore-save-snapshot <snapshot-id> <new-file> --json` with the exported file. On another device, run `raden verify-restored-save <receipt.json> <save-file>`. This checks the received size and SHA-256 without opening a workspace. The received file can have a different name or path. A mismatch exits nonzero and leaves both files in place. Use a receipt from a source you trust. Verify playability in the intended emulator.
 
+Use `raden copy-restored-save <receipt.json> <received-save> <new-destination> --json` to publish a checked copy on the receiving device. Choose an unused filename in an existing folder. RADen verifies the received save and the staged copy, then publishes it in the chosen folder. The returned JSON receipt keeps the original snapshot ID and records the new destination. Verify that copy again with the new receipt if you move it. Existing saves and the received files stay intact. Automatic synchronization and emulator loading use separate checks.
+
 The live workspace and its backups contain the saved file bytes. Use a workspace and backup folder that other users cannot read. On Unix, RADen refuses to store snapshots in a shared workspace. If the workspace is shared, restore a backup into your private directory before saving snapshots.
 
 Restoring a workspace also restores its snapshots. Use `restore-save-snapshot` to write a file from a restored record.

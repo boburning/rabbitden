@@ -74,7 +74,7 @@ pub use store::{
     RaSubsetChoiceSource, RaSubsetDefault, RaSubsetPreference, RaSupportedFile,
     RaSupportedFileImport, RaSupportedFileSource, RaSupportedFiles, RetroArchSaveContext,
     SaveComparison, SaveRestore, SaveSnapshot, SaveSnapshotComparison, SaveSnapshotPage,
-    verify_prepared_copy_with_limit_overrides, verify_restored_save,
+    copy_restored_save, verify_prepared_copy_with_limit_overrides, verify_restored_save,
 };
 pub use store::{
     DiscChdHeader, DiscChdParentMatch, DiscChdParentReview, DiscChdReview, DiscCueFile,
