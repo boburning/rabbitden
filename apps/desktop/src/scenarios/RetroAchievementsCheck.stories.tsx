@@ -466,6 +466,7 @@ const temporaryPlayClient = {
   },
   retroArchSetup: {
     readActiveWindow: async () => null,
+    readRecentPlay: async () => null,
     returnToWindow: async () => 'unavailable',
     exportSave: async () => null,
     readSaved: async () => ({
@@ -669,6 +670,93 @@ export const ReturnToTheOpenRetroArchWindow: Story = {
     await expect(await canvas.findByText('RetroArch play was interrupted.')).toBeVisible();
     await expect(play).toHaveAccessibleName('Play temporarily');
     await expect(play).toHaveFocus();
+  },
+};
+
+export const HomeReturnsToTheLibrarySession: Story = {
+  args: {
+    client: {
+      ...temporaryPlayClient,
+      retroArchSetup: { ...temporaryPlayClient.retroArchSetup, readActiveWindow, returnToWindow },
+    },
+  },
+  beforeEach: () => {
+    windowOpen = false;
+    temporaryPlay.mockClear();
+    returnToWindow.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    const copy = await canvas.findByRole('button', { name: 'View details for Orbit Runner.nes' });
+    await userEvent.click(copy);
+    let finish: (() => void) | undefined;
+    temporaryPlay.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          windowOpen = true;
+          finish = () => resolve({ state: 'interrupted' });
+        }),
+    );
+    await userEvent.click(await canvas.findByRole('button', { name: 'Play temporarily' }));
+    try {
+      await userEvent.click(canvas.getByRole('link', { name: 'Home' }));
+      await expect(await canvas.findByRole('heading', { name: 'Home' })).toBeVisible();
+      await expect(
+        await canvas.findByRole('heading', { name: 'Orbit Runner.nes', level: 2 }),
+      ).toBeVisible();
+      const active = await canvas.findByRole('button', { name: 'Return to session' });
+      active.focus();
+      await userEvent.keyboard('{Enter}');
+      await expect(
+        await canvas.findByText('Select RetroArch on the Windows taskbar.'),
+      ).toBeVisible();
+      await expect(returnToWindow).toHaveBeenCalledWith(
+        copyId,
+        observation.fileSha256,
+        compatible.listing.pageGameId,
+        windowSessionId,
+      );
+      await expect(temporaryPlay).toHaveBeenCalledTimes(1);
+    } finally {
+      windowOpen = false;
+      finish?.();
+    }
+    await expect(
+      await canvas.findByText('Play a checked game from Library to find it here.'),
+    ).toBeVisible();
+  },
+};
+
+export const HomeStartsARecentCopyWithoutACheckpoint: Story = {
+  args: {
+    initialEntry: '/home',
+    client: {
+      ...temporaryPlayClient,
+      retroArchSetup: {
+        ...temporaryPlayClient.retroArchSetup,
+        readRecentPlay: async () => ({
+          copyId,
+          sourceSha256: observation.fileSha256,
+          fileName: 'Orbit Runner.nes',
+          pageGameId: compatible.listing.pageGameId,
+          raHash: observation.raHash,
+        }),
+      },
+    },
+  },
+  beforeEach: () => {
+    temporaryPlay.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    const play = await canvas.findByRole('button', { name: /^Play$/ });
+    play.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(temporaryPlay).toHaveBeenCalledWith(
+      copyId,
+      observation.fileSha256,
+      compatible.listing.pageGameId,
+      'temporary_play',
+      null,
+    );
   },
 };
 

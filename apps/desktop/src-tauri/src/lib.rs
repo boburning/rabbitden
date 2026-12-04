@@ -4,14 +4,14 @@ use rabbitden_core::{
     ActiveRetroArchPlay, Capabilities, Channel, ErrorCode, Library, LibraryLocation,
     LibraryOverview, LibraryPage, LibraryPageRequest, PortableBinding, PortableCopyPage,
     PortableLibrary, RaGameOwnership, RaIdentification, RaSelectedGameProgress, RetroArchFiles,
-    RetroArchPlayResult, RetroArchPlayScope, RetroArchRecoveryFiles, RetroArchSession,
-    RetroArchSetup, RetroArchWindowReturn, SaveRestore, SaveSnapshotPage, ScanActivity,
-    ScanIssuePage, ScanIssuePageRequest, ScanJob, ScanJobPage, ScanJobPageRequest, ScanReport,
-    ScanUpdate, WorkspaceBackup, WorkspaceReplacementReceipt, WorkspaceReplacementReview,
-    WorkspaceRestorePlan, WorkspaceRestoreTarget, backup_restore_destination, capabilities,
-    inspect_portable_copies, inspect_portable_library, preview_workspace_replacement,
-    preview_workspace_replacement_undo, preview_workspace_restore, replace_workspace,
-    restore_workspace_backup, undo_workspace_replacement,
+    RetroArchPlayResult, RetroArchPlayScope, RetroArchPlayTarget, RetroArchRecoveryFiles,
+    RetroArchSession, RetroArchSetup, RetroArchWindowReturn, SaveRestore, SaveSnapshotPage,
+    ScanActivity, ScanIssuePage, ScanIssuePageRequest, ScanJob, ScanJobPage, ScanJobPageRequest,
+    ScanReport, ScanUpdate, WorkspaceBackup, WorkspaceReplacementReceipt,
+    WorkspaceReplacementReview, WorkspaceRestorePlan, WorkspaceRestoreTarget,
+    backup_restore_destination, capabilities, inspect_portable_copies, inspect_portable_library,
+    preview_workspace_replacement, preview_workspace_replacement_undo, preview_workspace_restore,
+    replace_workspace, restore_workspace_backup, undo_workspace_replacement,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -544,6 +544,19 @@ async fn check_retroarch_setup(
 
 #[tauri::command]
 #[specta::specta]
+async fn get_recent_retroarch_play(
+    state: State<'_, AppState>,
+) -> Result<Option<RetroArchPlayTarget>, CommandError> {
+    state
+        .library()
+        .await?
+        .recent_retroarch_play()
+        .await
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
 async fn get_retroarch_files(
     state: State<'_, AppState>,
 ) -> Result<Option<RetroArchFiles>, CommandError> {
@@ -779,6 +792,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             review_portable_copies,
             bind_portable_folder,
             check_retroarch_setup,
+            get_recent_retroarch_play,
             get_retroarch_files,
             save_retroarch_files,
             get_retroarch_recovery_files,

@@ -5,6 +5,7 @@ import type {
   ScanJob,
   ScanJobPageRequest,
 } from '@rabbitden/contracts';
+import type { RetroArchPlayTarget } from '@rabbitden/contracts/native';
 import {
   mutationOptions,
   queryOptions,
@@ -25,6 +26,8 @@ import { emptyOverview } from './library-state';
 export const applicationKeys = {
   all: (clientId: string) => ['application', clientId] as const,
   library: (clientId: string) => [...applicationKeys.all(clientId), 'library'] as const,
+  recentRetroArchPlay: (clientId: string) =>
+    [...applicationKeys.library(clientId), 'recent-retroarch-play'] as const,
   overview: (clientId: string) => [...applicationKeys.library(clientId), 'overview'] as const,
   pages: (clientId: string) => [...applicationKeys.library(clientId), 'page'] as const,
   page: (clientId: string, request: LibraryPageRequest, revision: string) =>
@@ -230,6 +233,43 @@ export const capabilitiesQueryOptions = (client: ApplicationClient) =>
 export type RetroAchievementsSetsClient = NonNullable<ApplicationClient['retroAchievementsSets']>;
 export type RetroArchSetupClient = NonNullable<ApplicationClient['retroArchSetup']>;
 export type NesPatchPreparationClient = NonNullable<ApplicationClient['nesPatchPreparation']>;
+
+export const retroArchPlayKey = (clientId: string) => ['retroarch-play', clientId] as const;
+
+export function retroArchPlayTargetFromRequest(request: unknown): RetroArchPlayTarget | undefined {
+  if (!request || typeof request !== 'object' || !('playTarget' in request)) return undefined;
+  const target = request.playTarget;
+  if (!target || typeof target !== 'object') return undefined;
+  if (
+    'copyId' in target &&
+    typeof target.copyId === 'string' &&
+    'fileName' in target &&
+    typeof target.fileName === 'string' &&
+    'sourceSha256' in target &&
+    typeof target.sourceSha256 === 'string' &&
+    'pageGameId' in target &&
+    typeof target.pageGameId === 'number' &&
+    'raHash' in target &&
+    typeof target.raHash === 'string'
+  ) {
+    return {
+      copyId: target.copyId,
+      fileName: target.fileName,
+      sourceSha256: target.sourceSha256,
+      pageGameId: target.pageGameId,
+      raHash: target.raHash,
+    };
+  }
+  return undefined;
+}
+
+export const recentRetroArchPlayQueryOptions = (clientId: string, service: RetroArchSetupClient) =>
+  queryOptions({
+    queryKey: applicationKeys.recentRetroArchPlay(clientId),
+    queryFn: service.readRecentPlay,
+    networkMode: 'always',
+    retry: false,
+  });
 
 export const savedRetroArchQueryOptions = (clientId: string, service: RetroArchSetupClient) =>
   queryOptions({

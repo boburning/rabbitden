@@ -28,6 +28,7 @@ function setupFixture(): ApplicationClient {
     readCapabilities: async () => ({ ...(await fixture.readCapabilities()), retroarchSetup: true }),
     retroArchSetup: {
       readActiveWindow: async () => null,
+      readRecentPlay: async () => null,
       returnToWindow: async () => 'unavailable',
       exportSave: async () => null,
       selectFile: async (kind) => {

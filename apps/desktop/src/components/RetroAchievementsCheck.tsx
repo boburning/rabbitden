@@ -104,7 +104,7 @@ function probeStatus(result: RaHashStatus) {
   }
 }
 
-export function RetroAchievementsCheck(request: RetroAchievementsRequest) {
+export function RetroAchievementsCheck(request: RetroAchievementsRequest & { fileName: string }) {
   const { client, data: library } = useApplication();
   const capabilities = useQuery(capabilitiesQueryOptions(client));
   const checkButton = useRef<HTMLButtonElement>(null);
@@ -200,6 +200,7 @@ export function RetroAchievementsCheck(request: RetroAchievementsRequest) {
           clientId={request.clientId}
           service={client.retroArchSetup}
           copyId={request.copyId}
+          fileName={request.fileName}
           sourceSha256={request.sha256}
           pageGameId={request.available ? listing?.pageGameId : undefined}
           raHash={result?.observation?.raHash}

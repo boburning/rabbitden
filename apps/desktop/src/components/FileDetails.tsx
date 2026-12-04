@@ -54,6 +54,7 @@ export function FileDetails({
             clientId={client.id}
             service={client.retroAchievements}
             copyId={entry.id}
+            fileName={entry.fileName}
             sha256={entry.sha256}
             available={entry.availability === 'present'}
           />
