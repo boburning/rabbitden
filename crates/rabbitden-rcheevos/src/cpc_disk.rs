@@ -86,7 +86,9 @@ fn validate_track(track: &[u8], extended: bool) -> Result<(usize, usize), Cartri
         // Each extended descriptor stores the actual byte count, including
         // repeated copies of weak sectors when present.
         sector_table
-            .chunks_exact(8)
+            .as_chunks::<8>()
+            .0
+            .iter()
             .map(|sector| usize::from(u16::from_le_bytes([sector[6], sector[7]])))
             .sum()
     } else {
