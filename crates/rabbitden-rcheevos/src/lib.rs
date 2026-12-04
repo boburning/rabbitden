@@ -2,10 +2,12 @@
 
 use std::{ffi::c_int, ops::RangeInclusive};
 
+mod apple2_disk;
 mod arduboy;
 mod cpc_disk;
 mod nintendo_ds;
 mod pc88_disk;
+pub use apple2_disk::hash_apple2_dos_disk;
 pub use arduboy::{arduboy_package_member_extension, hash_arduboy_hex, hash_arduboy_package};
 pub use cpc_disk::hash_cpc_disk;
 pub use nintendo_ds::{NintendoDsHashError, hash_nintendo_ds};
@@ -91,6 +93,7 @@ pub enum CartridgeHashError {
 unsafe extern "C" {
     fn rabbitden_hash_nes(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_cpc_disk(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
+    fn rabbitden_hash_apple2_disk(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_pc88_disk(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_famicom_disk(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_game_boy(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;

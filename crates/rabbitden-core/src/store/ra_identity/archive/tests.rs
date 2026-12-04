@@ -92,6 +92,57 @@ fn wrappers_preserve_the_known_cartridge_hash() {
 }
 
 #[test]
+fn apple2_dos_wrappers_preserve_disk_order_and_reject_multiple_disk_formats() {
+    use crate::store::ra_identity::decode_verified_cartridge;
+
+    let mut disk = vec![0; 35 * 16 * 256];
+    let catalog_start = 17 * 16 * 256;
+    disk[catalog_start + 1..catalog_start + 4].copy_from_slice(&[17, 15, 3]);
+    disk[catalog_start + 0x27] = 122;
+    disk[catalog_start + 0x34..catalog_start + 0x38].copy_from_slice(&[35, 16, 0, 1]);
+    for sector in 2_u8..16 {
+        let start = catalog_start + usize::from(sector) * 256;
+        disk[start + 1..start + 3].copy_from_slice(&[17, sector - 1]);
+    }
+    *disk.last_mut().unwrap() = 0xa5;
+    let entries = [
+        ("nested/game.DO", disk.as_slice()),
+        ("readme.txt", b"fixture"),
+    ];
+    for wrapped in [
+        disk.clone(),
+        zip(&entries),
+        seven_zip(&entries, EncoderMethod::LZMA2, false),
+        gzip(&disk),
+    ] {
+        let (decoded, hash) = decode_verified_cartridge(
+            CartridgeSystem::Apple2,
+            wrapped,
+            ArchiveReadLimits::default(),
+            false,
+        )
+        .unwrap();
+        assert_eq!(hash, "0f0935e3b0db46154174037aea2034fb");
+        assert_eq!(decoded, disk);
+        assert_eq!(CartridgeSystem::Apple2.prepared_extension(&decoded), "dsk");
+    }
+
+    let mixed = [entries[0], ("game.WOZ", b"second candidate")];
+    for wrapped in [zip(&mixed), seven_zip(&mixed, EncoderMethod::LZMA2, false)] {
+        assert_eq!(
+            image(CartridgeSystem::Apple2, &wrapped),
+            Err(ArchiveReadError::AmbiguousMembers)
+        );
+    }
+
+    disk.swap(catalog_start + 2 * 256 + 2, catalog_start + 3 * 256 + 2);
+    assert_eq!(
+        CartridgeSystem::Apple2.hash(&disk),
+        Err(CartridgeHashError::MalformedImage)
+    );
+}
+
+#[test]
 fn msx_binary_cassette_wrappers_preserve_bytes_and_detect_mixed_media() {
     use crate::store::ra_identity::decode_verified_cartridge;
 
