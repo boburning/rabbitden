@@ -816,7 +816,9 @@ export const ReviewThenSaveANesPatch: Story = {
       readCapabilities: async () => ({
         ...(await progressClient.readCapabilities()),
         patching: true,
+        emulatorLaunch: true,
       }),
+      retroArchSetup: temporaryPlayClient.retroArchSetup,
       nesPatchPreparation: {
         choosePatch: async () => patchPath,
         review: reviewPatch,
@@ -868,5 +870,6 @@ export const ReviewThenSaveANesPatch: Story = {
     await userEvent.click(await canvas.findByRole('button', { name: 'Save prepared copy' }));
     await expect(await canvas.findByText(preparedCopyPath)).toBeVisible();
     await expect(savePreparedCopy).toHaveBeenLastCalledWith(patchReview, patchPath);
+    await expect(canvas.getAllByRole('button', { name: 'Play temporarily' })).toHaveLength(1);
   },
 };

@@ -223,7 +223,7 @@ export function RetroAchievementsCheck(request: RetroAchievementsRequest) {
       )}
       {request.available && client.nesPatchPreparation && capabilities.data?.patching && (
         <NesPatchPreparation
-          key={`${request.copyId}:${request.sha256}`}
+          key={`nes-patch:${request.copyId}:${request.sha256}`}
           clientId={request.clientId}
           copyId={request.copyId}
           sourceSha256={request.sha256}
