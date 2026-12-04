@@ -447,8 +447,30 @@ try {
   await raDetail.$('p=Indexed RetroAchievements game 910000002').waitForDisplayed();
   await raDetail.$('dt=Index source').waitForDisplayed();
   await raDetail.$('dd*=Offline capture').waitForDisplayed();
-  const savedProgress = raDetail.$('.ra-saved-progress');
-  await savedProgress.$('p=Choose a saved profile in RADen to view progress.').waitForDisplayed();
+  const profileSetupLink = 'a=Choose a profile for Library progress';
+  const profileSetup = raDetail.$('section.ra-saved-progress').$(profileSetupLink);
+  await profileSetup.waitForDisplayed();
+  assert.equal(
+    await activeSession.execute(
+      (link) => link.getAttribute('href'),
+      await profileSetup.getElement(),
+    ),
+    '/#/retroachievements',
+  );
+  await profileSetup.click();
+  const profileForm = activeSession.$(
+    '//form[.//h2[normalize-space(.) = "Library progress profile"]]',
+  );
+  await profileForm.waitForDisplayed();
+  await profileForm.$('input[name="profile"]').waitForDisplayed();
+  await profileForm.$('button=Find profile').waitForDisplayed();
+
+  await activeSession.$('.desktop-sidebar nav.primary-navigation a[href="/#/library"]').click();
+  const fixtureDetails = activeSession.$('button[aria-label="View details for fixture.nes"]');
+  await fixtureDetails.waitForDisplayed();
+  await fixtureDetails.click();
+  const savedProgress = activeSession.$('.compatibility-detail section.ra-saved-progress');
+  await savedProgress.$(profileSetupLink).waitForDisplayed();
   const accountUlid = '00000000000000000000000ABC';
   execFileSync('/usr/bin/python3', [
     '-c',
@@ -574,7 +596,9 @@ with sqlite3.connect(database) as connection:
   await activeSession.$('button=Review restore').click();
   const comparison = activeSession.$('table.recovery-comparison');
   await comparison.waitForDisplayed();
-  const comparedCells = await comparison.$$('tbody tr:nth-child(2) > *');
+  const comparedCells = await comparison.$$(
+    './/tbody/tr[th[normalize-space(.) = "Only in destination"]]/*',
+  );
   assert.deepEqual(await comparedCells.map((cell) => cell.getText()), [
     'Only in destination',
     '1',
@@ -999,11 +1023,19 @@ with sqlite3.connect(database) as connection:
   );
   await activeSession.keys(['Enter']);
   await activeSession.waitUntil(drawerHasFocus);
-  const recoveryLink = await drawer.$('nav.primary-navigation a[href="/#/recovery"]').getElement();
+  const drawerElement = await drawer.getElement();
+  const recoveryLink = await drawerElement
+    .$('nav.primary-navigation a[href="/#/recovery"]')
+    .getElement();
   assert(recoveryLink.elementId, 'The compact drawer is missing its Recovery link');
   const drawerFocusId = async () => {
-    const [focused] = await drawer.$$(':focus');
-    assert(focused?.elementId, 'Keyboard focus left the compact drawer before reaching Recovery');
+    const focused = await activeSession.$(await activeSession.getActiveElement()).getElement();
+    const inside = await activeSession.execute(
+      (panel, element) => panel.contains(element) && document.activeElement === element,
+      drawerElement,
+      focused,
+    );
+    assert(inside, 'Keyboard focus left the compact drawer before reaching Recovery');
     return focused.elementId;
   };
   let focusedId = await drawerFocusId();
