@@ -16,6 +16,8 @@ For dependency or reusable-infrastructure changes, identify the existing owner/A
 
 Record the commands or workflows actually exercised, their results, and meaningful failure/recovery evidence. Identify native versus browser/sample boundaries and any unavailable check.
 
+For visible UI or interaction changes, record the rendered flows, environment and findings under the [frontend review guidance](https://github.com/boburning/rabbitden/blob/main/docs/FRONTEND-GUIDANCE.md#performance-and-review). Include visual evidence when useful.
+
 ## Independent review
 
 Follow the [review contract](https://github.com/boburning/rabbitden/blob/main/docs/DEVELOPMENT.md#independent-agent-review). For substantive PRs authored or materially modified by an agent, record the fresh non-writing reviewer, requested model and **high** reasoning effort, any effective settings reported by the client (otherwise say unreported), reviewed commit, findings/repairs and final outcome. Confirm the reviewer did not help design/implement the candidate or change its head/worktree. Identify any later amendment and its reassessment. For an inert-prose/mechanical-formatting exception, explain why no consequential behavior or policy changed. An unavailable required reviewer/effort remains a blocker; a green CI result does not supply review evidence.
