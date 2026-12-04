@@ -83,7 +83,7 @@ show_fixture_parent() {
 
 inventory_identity() {
   # The app is stopped so the database and its WAL can be copied consistently.
-  local database
+  local database expected_reconnect=${1:-false}
   database=$(adb shell run-as "$package" find . -name library.sqlite3 | tr -d '\r')
   test -n "$database"
   adb exec-out run-as "$package" cat "$database" > workspace.sqlite3
@@ -91,8 +91,9 @@ inventory_identity() {
   if adb shell run-as "$package" test -f "$database-wal"; then
     adb exec-out run-as "$package" cat "$database-wal" > workspace.sqlite3-wal
   fi
-  python3 - <<'PYTHON'
+  python3 - "$expected_reconnect" <<'PYTHON'
 import sqlite3
+import sys
 from pathlib import Path
 
 expected_size = Path("fixture.txt").stat().st_size
@@ -107,9 +108,18 @@ with sqlite3.connect("file:workspace.sqlite3?mode=ro", uri=True) as db:
         "SELECT root_id, hex(document_id), display_name, declared_size "
         "FROM android_inventory_files ORDER BY display_name"
     ).fetchall()
-    assert [file[2] for file in files] == ["Anchor.nes", "Evening.nes"], files
+    expected_names = ["Anchor.nes", "Evening.nes"]
+    if sys.argv[1] == "true":
+        expected_names.append("Returned.nes")
+    assert [file[2] for file in files] == expected_names, files
     assert files[1][3] == expected_size, files
-    for root, file in zip(roots, files):
+    if sys.argv[1] == "true":
+        root_id, document_id, _, size = files[2]
+        assert root_id == roots[1][0] and document_id, files
+        assert size == Path("returned.txt").stat().st_size, files
+
+    # Compare the identities of the two original documents across reconnection.
+    for root, file in zip(roots, files[:2]):
         assert root[0] == file[0] and file[1], (root, file)
         print(file[0], file[1])
 PYTHON
@@ -164,14 +174,18 @@ start
 find_control 'Evening.nes' 15 contains
 find_control 'Folder access unavailable.' 15 contains
 adb shell mv /sdcard/Documents/RAbbitDenAppMoved /sdcard/Documents/RAbbitDenAppProof
+printf 'New metadata fixture after reconnect\n' > returned.txt
+adb push returned.txt /sdcard/Documents/RAbbitDenAppProof/Reviewed/Returned.nes
 open_fixture_picker
 allow_fixture
-find_control 'Folder ready.'
+# The new document must be published even if the original WebView disappeared again.
+find_control 'Returned.nes' 15 contains
 find_control 'Evening.nes' 15 contains
 adb shell am force-stop "$package"
-inventory_identity > reconnected-identity
+inventory_identity true > reconnected-identity
 cmp recovered-identity reconnected-identity
 assert_read_grant
 adb exec-out cat /sdcard/Documents/RAbbitDenAppProof/Reviewed/Evening.nes | cmp fixture.txt -
 adb exec-out cat /sdcard/Documents/LibraryBaseline/Existing/Anchor.nes | cmp baseline.txt -
+adb exec-out cat /sdcard/Documents/RAbbitDenAppProof/Reviewed/Returned.nes | cmp returned.txt -
 echo 'The Android application handled picker cancellation, process recreation, restart, unavailable access, and reconnect with stable folder and file identity. The source bytes match.'
