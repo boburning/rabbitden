@@ -4,9 +4,10 @@ import { useId } from 'react';
 import { Button } from '@/components/ui/button';
 import { IndeterminateProgress } from '@/components/ui/indeterminate-progress';
 
-import { errorMessage } from '../lib/errors';
+import { ApplicationError, errorMessage } from '../lib/errors';
 import { formatDate } from '../lib/format';
 import {
+  useRefreshRetroAchievementsProgress,
   useSavedRetroAchievementsProgress,
   type RetroAchievementsRequest,
 } from '../lib/library-queries';
@@ -25,27 +26,50 @@ export function RetroAchievementsProgress({
 }: Pick<RetroAchievementsRequest, 'clientId' | 'service'> & { gameId: number }) {
   const heading = useId();
   const result = useSavedRetroAchievementsProgress(clientId, service, gameId);
-  const saved = result.data?.progress;
+  const { refresh, refreshing } = useRefreshRetroAchievementsProgress(clientId, service, gameId);
+  const account = result.data;
+  const saved = account?.progress;
+  const refreshError = refresh.error;
+  const showRefreshResult = refresh.variables === account?.accountUlid && !refreshing;
   const award = saved?.highestAward;
-  const loadingLabel = result.isPending ? 'Opening saved progress' : 'Reloading saved progress';
+  const localLoadingLabel = result.isPending
+    ? 'Opening saved progress'
+    : 'Reloading saved progress';
+  const loadingLabel = refreshing
+    ? 'Refreshing progress from RetroAchievements'
+    : localLoadingLabel;
 
   return (
     <section className="ra-saved-progress" aria-labelledby={heading}>
       <div className="ra-progress-heading">
         <h5 id={heading}>Saved progress</h5>
-        <Button
-          type="button"
-          size="sm"
-          variant="link"
-          aria-label="Reload saved progress"
-          disabled={result.isFetching}
-          focusableWhenDisabled
-          onClick={() => void result.refetch()}
-        >
-          Reload
-        </Button>
+        <div className="ra-check-actions">
+          <Button
+            type="button"
+            size="sm"
+            variant="link"
+            aria-label="Reload saved progress"
+            disabled={result.isFetching || refreshing}
+            focusableWhenDisabled
+            onClick={() => void result.refetch()}
+          >
+            Reload saved
+          </Button>
+          {account && (
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              disabled={result.isFetching || refreshing}
+              focusableWhenDisabled
+              onClick={() => refresh.mutate(account.accountUlid)}
+            >
+              Refresh progress
+            </Button>
+          )}
+        </div>
       </div>
-      {result.isFetching && (
+      {(refreshing || result.isFetching) && (
         <div className="ra-check-progress">
           <IndeterminateProgress label={loadingLabel} />
           <span>{loadingLabel}…</span>
@@ -59,10 +83,26 @@ export function RetroAchievementsProgress({
           {errorMessage(result.error)}
         </p>
       )}
-      {result.data === null && <p>Choose a saved profile in RADen to view progress.</p>}
-      {result.data && (
+      <div className="ra-progress-status" role="status">
+        {showRefreshResult && refresh.isSuccess && <p>RetroAchievements progress saved.</p>}
+        {showRefreshResult && refreshError && (
+          <p>
+            Could not refresh progress.{' '}
+            {refreshError instanceof ApplicationError &&
+            refreshError.code === 'ra_web_api_key_missing' ? (
+              <>
+                Store a Web API key with <code>raden ra-credentials store-key</code>, then retry.
+              </>
+            ) : (
+              errorMessage(refreshError)
+            )}
+          </p>
+        )}
+      </div>
+      {account === null && <p>Choose a saved profile in RADen to view progress.</p>}
+      {account && (
         <>
-          <p className="ra-progress-account">{result.data.displayName}</p>
+          <p className="ra-progress-account">{account.displayName}</p>
           {saved ? (
             <>
               <dl className="detail-facts ra-progress-facts">
@@ -93,7 +133,7 @@ export function RetroAchievementsProgress({
               </p>
             </>
           ) : (
-            <p>No saved progress for this game. Fetch it in RADen.</p>
+            <p>No saved progress for this game.</p>
           )}
         </>
       )}

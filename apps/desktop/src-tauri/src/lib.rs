@@ -167,6 +167,44 @@ async fn get_ra_saved_game_progress(
 
 #[tauri::command]
 #[specta::specta]
+async fn refresh_ra_game_progress(
+    game_id: u32,
+    account_ulid: String,
+    state: State<'_, AppState>,
+) -> Result<(), CommandError> {
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+    {
+        let selected = state
+            .library()
+            .await?
+            .ra_saved_game_progress(game_id)
+            .await
+            .map_err(CommandError::inventory)?;
+        if !selected.is_some_and(|profile| profile.account_ulid == account_ulid) {
+            return Err(CommandError::inventory(
+                rabbitden_core::Error::InvalidRaAccountIdentifier(
+                    "The selected RetroAchievements profile changed. Reload saved progress.",
+                ),
+            ));
+        }
+        state
+            .location
+            .refresh_ra_account_game_progress(&account_ulid, game_id)
+            .await
+            .map(|_| ())
+            .map_err(CommandError::inventory)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+    {
+        let _ = (game_id, account_ulid, state);
+        Err(CommandError::inventory(
+            rabbitden_core::Error::CredentialStoreUnavailable,
+        ))
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
 async fn identify_ra_copy(
     copy_id: String,
     system_id: u32,
@@ -588,6 +626,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             android_library::pick_android_folder,
             get_ra_game_ownership,
             get_ra_saved_game_progress,
+            refresh_ra_game_progress,
             identify_ra_copy,
             scan_library,
             refresh_root,

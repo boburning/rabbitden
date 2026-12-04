@@ -44,7 +44,7 @@ const compatible = {
 } satisfies RaIdentity;
 let checked = false;
 let readUnavailable = false;
-const readProgress = fn<RetroAchievementsClient['readProgress']>(async () => ({
+const savedProgress = {
   accountUlid,
   displayName: 'Synthetic player',
   progress: {
@@ -60,7 +60,9 @@ const readProgress = fn<RetroAchievementsClient['readProgress']>(async () => ({
     fetchedAt: observedAt,
     responseSha256: 'c'.repeat(64),
   },
-}));
+} satisfies NonNullable<Awaited<ReturnType<RetroAchievementsClient['readProgress']>>>;
+const readProgress = fn<RetroAchievementsClient['readProgress']>(async () => savedProgress);
+const refreshProgress = fn<RetroAchievementsClient['refreshProgress']>(async () => {});
 const check = fn<RetroAchievementsClient['check']>(async (copy, system) => {
   if (checked) {
     return {
@@ -123,6 +125,7 @@ export const SavedResultAndChangedFile: Story = {
         },
         check,
         readProgress,
+        refreshProgress,
       },
     },
   },
@@ -131,6 +134,7 @@ export const SavedResultAndChangedFile: Story = {
     readUnavailable = false;
     check.mockClear();
     readProgress.mockClear();
+    refreshProgress.mockClear();
   },
   play: async ({ canvas, userEvent }) => {
     const file = await canvas.findByRole('button', { name: 'View details for Orbit Runner.nes' });
@@ -145,6 +149,45 @@ export const SavedResultAndChangedFile: Story = {
     await expect(canvas.getByText('2 of 3')).toBeVisible();
     await expect(readProgress).toHaveBeenCalledWith(owningGameId);
     await expect(readProgress).not.toHaveBeenCalledWith(compatible.listing.pageGameId);
+    const refresh = canvas.getByRole('button', { name: 'Refresh progress' });
+    let finishFailedRefresh: (() => void) | undefined;
+    refreshProgress.mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          finishFailedRefresh = () =>
+            reject(new Error('RetroAchievements did not complete the request.'));
+        }),
+    );
+    refresh.focus();
+    await userEvent.keyboard('{Enter}');
+    try {
+      await expect(
+        await canvas.findByRole('progressbar', {
+          name: 'Refreshing progress from RetroAchievements',
+        }),
+      ).toBeVisible();
+      await expect(refresh).toHaveAttribute('aria-disabled', 'true');
+      await userEvent.keyboard('{Enter}');
+      await expect(refreshProgress).toHaveBeenCalledTimes(1);
+      await expect(refreshProgress).toHaveBeenCalledWith(owningGameId, accountUlid);
+      await expect(canvas.getByText('Beaten (Casual)')).toBeVisible();
+    } finally {
+      finishFailedRefresh?.();
+    }
+    await expect(await canvas.findByText(/Could not refresh progress/)).toBeVisible();
+    await expect(canvas.getByText('Beaten (Casual)')).toBeVisible();
+    await expect(refresh).toHaveFocus();
+
+    readProgress.mockResolvedValueOnce({
+      ...savedProgress,
+      progress: { ...savedProgress.progress, hardcoreUnlocks: 3, highestAward: null },
+    });
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText('RetroAchievements progress saved.')).toBeVisible();
+    await expect(canvas.getByText('No award reported')).toBeVisible();
+    await expect(canvas.queryByText('Beaten (Casual)')).not.toBeInTheDocument();
+    await expect(refresh).toHaveFocus();
+
     const reload = canvas.getByRole('button', { name: 'Reload saved progress' });
     let failReload: (() => void) | undefined;
     readProgress.mockImplementationOnce(
@@ -159,17 +202,21 @@ export const SavedResultAndChangedFile: Story = {
         await canvas.findByRole('progressbar', { name: 'Reloading saved progress' }),
       ).toBeVisible();
       await expect(reload).toHaveAttribute('aria-disabled', 'true');
-      await expect(canvas.getByText('Beaten (Casual)')).toBeVisible();
+      await expect(canvas.getByText('No award reported')).toBeVisible();
     } finally {
       failReload?.();
     }
     await expect(await canvas.findByText(/Couldn’t reload saved progress/)).toBeVisible();
-    await expect(canvas.getByText('Beaten (Casual)')).toBeVisible();
+    await expect(canvas.getByText('No award reported')).toBeVisible();
     await expect(reload).toHaveFocus();
     readProgress.mockResolvedValueOnce(null);
     await userEvent.click(reload);
     await expect(await canvas.findByText(/Choose a saved profile in RADen/)).toBeVisible();
     await expect(canvas.queryByText('Beaten (Casual)')).not.toBeInTheDocument();
+    await expect(
+      canvas.queryByRole('button', { name: 'Refresh progress' }),
+    ).not.toBeInTheDocument();
+    await expect(canvas.queryByText('RetroAchievements progress saved.')).not.toBeInTheDocument();
     readProgress.mockRejectedValueOnce(new Error('Saved progress is unavailable.'));
     await userEvent.click(reload);
     await expect(await canvas.findByText(/Couldn’t reload saved progress/)).toBeVisible();
@@ -237,6 +284,7 @@ export const ReaderChangeAndReadLimit: Story = {
           identity: null,
         }),
         readProgress: async () => null,
+        refreshProgress: async () => {},
       },
     },
   },
@@ -281,6 +329,7 @@ const temporaryPlayClient = {
     read: async () => ({ identity: compatible, ownership: { state: 'hash_unavailable' } }),
     check,
     readProgress: async () => null,
+    refreshProgress: async () => {},
   },
   retroArchSetup: {
     readSaved: async () => ({

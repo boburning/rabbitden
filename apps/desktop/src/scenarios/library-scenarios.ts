@@ -369,6 +369,9 @@ export function createPagedLibraryScenario({ raChecks = false }: { raChecks?: bo
       };
     },
     readProgress: async () => null,
+    refreshProgress: async () => {
+      throw new Error('This fixture has no selected RetroAchievements profile.');
+    },
   } satisfies NonNullable<ApplicationClient['retroAchievements']>;
   const listeners = new Set<(update: ScanUpdate | null) => void>();
   function publishRevision(notify = false) {

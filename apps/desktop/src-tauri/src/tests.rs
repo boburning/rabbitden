@@ -427,3 +427,20 @@ fn selected_copy_ra_commands_use_the_same_persisted_observation() {
     assert!(progress.is_null());
     assert_eq!(fs::read(file).unwrap(), image);
 }
+
+#[cfg(any(target_os = "linux", target_os = "macos", windows))]
+#[test]
+fn progress_refresh_rejects_a_request_without_a_selected_profile() {
+    let directory = tempfile::tempdir().unwrap();
+    let app = application(directory.path().join("work/library.sqlite3"));
+    let window = WebviewWindowBuilder::new(&app, "main", Default::default())
+        .build()
+        .unwrap();
+    let error = invoke(
+        &window,
+        "refresh_ra_game_progress",
+        json!({"gameId": 101, "accountUlid": "00000000000000000000000ABC"}),
+    )
+    .unwrap_err();
+    assert_eq!(error["code"], "invalid_ra_account_identifier");
+}

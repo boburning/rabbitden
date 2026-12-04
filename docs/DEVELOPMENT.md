@@ -460,7 +460,9 @@ After you save a profile, use `raden ra-account select <account-ulid>` to choose
 
 `raden ra-game-progress <game-id>` shows the saved progress offline. Pass `--account <account-ulid>` to either command to use another account for that request. If a refresh fails, the previous record remains available. Emulator sign-in, loaded achievement sets, and earning eligibility require separate evidence. Full workspace backups include the saved progress. Credentials stay in the OS store. [User Game Progress API](https://api-docs.retroachievements.org/v1/get-game-info-and-user-progress.html)
 
-In desktop File details, a unique match in the saved game index shows **Saved progress** for the selected profile. The account, total and Hardcore unlocks, highest game award, and fetch time come from the local workspace. Use **Reload** in this group after changing the profile or fetching progress with RADen.
+In desktop File details, a unique match in the saved game index shows **Saved progress** for the selected profile. Choose **Refresh progress** to fetch the indexed game's current progress for that account. The action uses the Web API key stored for the same channel. If the request fails, the last saved result stays available. Choose **Reload saved** after changing the profile or fetching progress with RADen.
+
+This action is available after returning from temporary RetroArch play. It reads the current account record independently of the emulator session. Temporary play leaves achievement tracking off.
 
 ### Remember a launch mode
 

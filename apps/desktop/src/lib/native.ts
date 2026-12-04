@@ -172,6 +172,9 @@ export const retroAchievements = {
     unwrapCommand(await commands.identifyRaCopy(copyId, systemId)),
   readProgress: async (gameId: number) =>
     unwrapCommand(await commands.getRaSavedGameProgress(gameId)),
+  refreshProgress: async (gameId: number, accountUlid: string): Promise<void> => {
+    unwrapCommand(await commands.refreshRaGameProgress(gameId, accountUlid));
+  },
 };
 
 export const workspaceRecovery = {
