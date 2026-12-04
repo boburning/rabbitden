@@ -36,9 +36,7 @@ struct RecordedCartridge {
     output_bytes: u64,
     ra_hash: String,
     engine_version: String,
-    #[serde(default)]
     reader_version: String,
-    #[serde(default)]
     validator_version: String,
 }
 
@@ -92,29 +90,8 @@ pub enum RaPreparedVerificationState {
     UnsupportedCartridge { reason: RaHashStatus },
 }
 
-/// Compare a user-selected file with a saved preparation result. This reads no workspace.
-pub async fn verify_prepared_copy(
-    receipt: &Path,
-    candidate: &Path,
-) -> Result<RaPreparedVerification> {
-    verify_prepared_copy_with_limit_overrides(
-        receipt,
-        candidate,
-        ArchiveReadLimitOverrides::default(),
-    )
-    .await
-}
-
-/// Verify a preparation receipt with an explicit decoded-output read budget.
-pub async fn verify_prepared_copy_with_limits(
-    receipt: &Path,
-    candidate: &Path,
-    limits: ArchiveReadLimits,
-) -> Result<RaPreparedVerification> {
-    verify_prepared_copy_with_limit_overrides(receipt, candidate, limits.into()).await
-}
-
 /// Verify a receipt using its system's defaults and the supplied budget overrides.
+/// Compare the selected file with its saved preparation result without reading a workspace.
 pub async fn verify_prepared_copy_with_limit_overrides(
     receipt: &Path,
     candidate: &Path,
@@ -341,9 +318,10 @@ mod tests {
             decoded_bytes: image.len() as u64 - 1,
             ..ArchiveReadLimits::default()
         };
-        let limited = verify_prepared_copy_with_limits(&receipt, &candidate, limits)
-            .await
-            .unwrap();
+        let limited =
+            verify_prepared_copy_with_limit_overrides(&receipt, &candidate, limits.into())
+                .await
+                .unwrap();
         assert!(
             matches!(limited.state, RaPreparedVerificationState::UnsupportedCartridge {
             reason: RaHashStatus::ArchiveRejected {
@@ -355,9 +333,10 @@ mod tests {
         );
 
         limits.decoded_bytes = image.len() as u64;
-        let verified = verify_prepared_copy_with_limits(&receipt, &candidate, limits)
-            .await
-            .unwrap();
+        let verified =
+            verify_prepared_copy_with_limit_overrides(&receipt, &candidate, limits.into())
+                .await
+                .unwrap();
         assert!(
             matches!(verified.state, RaPreparedVerificationState::Verified { ra_hash }
             if ra_hash == hash)

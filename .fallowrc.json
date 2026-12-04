@@ -33,9 +33,7 @@
         "patterns": [
           "apps/desktop/src/lib/library-queries.ts",
           "apps/desktop/src/lib/application-context.tsx",
-          "apps/desktop/src/lib/client-context.ts",
-          "apps/desktop/src/lib/client-provider.tsx",
-          "apps/desktop/src/lib/query-client.ts"
+          "apps/desktop/src/lib/client-context.ts"
         ]
       },
       {

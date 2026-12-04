@@ -10,10 +10,7 @@ export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
 mkdir -p "$ANDROID_AVD_HOME"
 sudo chmod a+rw /dev/kvm # Disposable hosted runner
 image='system-images;android-35;google_apis_ps16k;x86_64'
-command_tools="$ANDROID_HOME/cmdline-tools/12.0/bin"
-if [[ ! -x "$command_tools/sdkmanager" ]]; then
-  command_tools="$ANDROID_HOME/cmdline-tools/latest/bin"
-fi
+command_tools="$ANDROID_HOME/cmdline-tools/latest/bin"
 "$command_tools/sdkmanager" --install emulator "$image" 'ndk;28.2.13676358'
 "$command_tools/avdmanager" create avd --name rabbitden-storage --package "$image" \
   --device pixel_2 --path "$ANDROID_AVD_HOME/rabbitden-storage.avd"

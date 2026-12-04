@@ -9,7 +9,7 @@ import { formatBytes } from '../lib/format';
 import { applicationKeys } from '../lib/library-queries';
 import { Button } from './ui/button';
 import { IndeterminateProgress } from './ui/indeterminate-progress';
-import { NativeSelect, NativeSelectOption } from './ui/native-select';
+import { NativeSelect } from './ui/native-select';
 
 type Inventory = NonNullable<ReturnType<typeof useApplication>['client']['androidInventory']>;
 type Folder = Awaited<ReturnType<Inventory['folders']>>[number];
@@ -106,9 +106,9 @@ export function AndroidLibrary({
               }}
             >
               {folders.data?.map(({ id, displayName }) => (
-                <NativeSelectOption key={id} value={id}>
+                <option key={id} value={id}>
                   {displayName ?? 'Android folder'}
-                </NativeSelectOption>
+                </option>
               ))}
             </NativeSelect>
           </div>

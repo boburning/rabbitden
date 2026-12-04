@@ -775,7 +775,6 @@ export type ScanReport = {
 	filesUnchanged: number,
 	filesMissing: number,
 	symlinksSkipped: number,
-	failedFiles: number,
 	issueCount: number,
 	complete: boolean,
 };

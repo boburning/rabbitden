@@ -192,8 +192,6 @@ pub struct ScanReport {
     #[cfg_attr(feature = "bindings", specta(type = u32))]
     pub symlinks_skipped: u64,
     #[cfg_attr(feature = "bindings", specta(type = u32))]
-    pub failed_files: u64,
-    #[cfg_attr(feature = "bindings", specta(type = u32))]
     pub issue_count: u64,
     pub complete: bool,
 }

@@ -80,6 +80,11 @@ int rabbitden_hash_nes(const uint8_t* bytes, size_t length, uint8_t hash[33])
     return hash_rom(bytes, length, hash, RC_CONSOLE_NINTENDO);
 }
 
+int rabbitden_hash_cpc_disk(const uint8_t* bytes, size_t length, uint8_t hash[33])
+{
+    return hash_rom(bytes, length, hash, RC_CONSOLE_AMSTRAD_PC);
+}
+
 int rabbitden_hash_famicom_disk(const uint8_t* bytes, size_t length, uint8_t hash[33])
 {
     return hash_rom(bytes, length, hash, RC_CONSOLE_FAMICOM_DISK_SYSTEM);
@@ -108,11 +113,6 @@ int rabbitden_hash_snes(const uint8_t* bytes, size_t length, uint8_t hash[33])
 int rabbitden_hash_mega_drive(const uint8_t* bytes, size_t length, uint8_t hash[33])
 {
     return hash_rom(bytes, length, hash, RC_CONSOLE_MEGA_DRIVE);
-}
-
-int rabbitden_hash_nintendo64(const uint8_t* bytes, size_t length, uint8_t hash[33])
-{
-    return hash_rom(bytes, length, hash, RC_CONSOLE_NINTENDO_64);
 }
 
 int rabbitden_hash_pc_engine(const uint8_t* bytes, size_t length, uint8_t hash[33])
@@ -181,55 +181,67 @@ typedef struct {
     size_t length;
     size_t position;
     int failed;
-} rabbitden_arduboy_package;
+} rabbitden_buffered_input;
 
-static void RC_CCONV seek_arduboy_package(void* handle, int64_t offset, int origin)
+static void RC_CCONV seek_buffered_input(void* handle, int64_t offset, int origin)
 {
-    rabbitden_arduboy_package* package = (rabbitden_arduboy_package*)handle;
+    rabbitden_buffered_input* input = (rabbitden_buffered_input*)handle;
     if (origin == SEEK_END && offset == 0)
-        package->position = package->length;
-    else if (origin == SEEK_SET && offset >= 0 && (uint64_t)offset <= package->length)
-        package->position = (size_t)offset;
+        input->position = input->length;
+    else if (origin == SEEK_SET && offset >= 0 && (uint64_t)offset <= input->length)
+        input->position = (size_t)offset;
     else
-        package->failed = 1;
+        input->failed = 1;
 }
 
-static int64_t RC_CCONV tell_arduboy_package(void* handle)
+static int64_t RC_CCONV tell_buffered_input(void* handle)
 {
-    const rabbitden_arduboy_package* package = (const rabbitden_arduboy_package*)handle;
-    return package->failed ? -1 : (int64_t)package->position;
+    const rabbitden_buffered_input* input = (const rabbitden_buffered_input*)handle;
+    return input->failed ? -1 : (int64_t)input->position;
 }
 
-static size_t RC_CCONV read_arduboy_package(void* handle, void* buffer, size_t requested)
+static size_t RC_CCONV read_buffered_input(void* handle, void* buffer, size_t requested)
 {
-    rabbitden_arduboy_package* package = (rabbitden_arduboy_package*)handle;
-    size_t available = package->length - package->position;
-    if (package->failed)
+    rabbitden_buffered_input* input = (rabbitden_buffered_input*)handle;
+    size_t available = input->length - input->position;
+    if (input->failed)
         return 0;
     if (requested > available)
         requested = available;
-    memcpy(buffer, package->bytes + package->position, requested);
-    package->position += requested;
+    memcpy(buffer, input->bytes + input->position, requested);
+    input->position += requested;
     return requested;
 }
 
-int rabbitden_hash_arduboy_package(const uint8_t* bytes, size_t length, uint8_t hash[33])
+static int hash_file_buffer(rabbitden_buffered_input* input, uint32_t console, uint8_t hash[33])
 {
-    rabbitden_arduboy_package package = { "verified.arduboy", bytes, length, 0, 0 };
     rc_hash_iterator_t iterator;
     int result;
 
     rc_hash_initialize_iterator(&iterator, NULL, NULL, 0);
-    iterator.path = package.path;
+    iterator.path = input->path;
     iterator.callbacks.filereader.open = open_seekable_input;
-    iterator.callbacks.filereader.seek = seek_arduboy_package;
-    iterator.callbacks.filereader.tell = tell_arduboy_package;
-    iterator.callbacks.filereader.read = read_arduboy_package;
+    iterator.callbacks.filereader.seek = seek_buffered_input;
+    iterator.callbacks.filereader.tell = tell_buffered_input;
+    iterator.callbacks.filereader.read = read_buffered_input;
     iterator.callbacks.filereader.close = close_seekable_input;
-    result = rc_hash_generate((char*)hash, RC_CONSOLE_ARDUBOY, &iterator);
+    result = rc_hash_generate((char*)hash, console, &iterator);
     iterator.path = NULL;
     rc_hash_destroy_iterator(&iterator);
-    return result && !package.failed;
+    return result && !input->failed;
+}
+
+int rabbitden_hash_nintendo64(const uint8_t* bytes, size_t length, uint8_t hash[33])
+{
+    /* Per-call callbacks bypass the upstream buffer-to-file adapter's global input. */
+    rabbitden_buffered_input input = { "cartridge.n64", bytes, length, 0, 0 };
+    return hash_file_buffer(&input, RC_CONSOLE_NINTENDO_64, hash);
+}
+
+int rabbitden_hash_arduboy_package(const uint8_t* bytes, size_t length, uint8_t hash[33])
+{
+    rabbitden_buffered_input input = { "verified.arduboy", bytes, length, 0, 0 };
+    return hash_file_buffer(&input, RC_CONSOLE_ARDUBOY, hash);
 }
 
 int rabbitden_hash_uzebox(const uint8_t* bytes, size_t length, uint8_t hash[33])

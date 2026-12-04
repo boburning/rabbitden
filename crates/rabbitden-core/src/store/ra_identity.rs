@@ -20,8 +20,7 @@ pub use batch::{
 pub use preparation::RaPreparedPatchCatalog;
 pub use preparation::{RaPreparation, RaPreparedCopy, RaPreparedPatch};
 pub use receipt::{
-    RaPreparedVerification, RaPreparedVerificationState, verify_prepared_copy,
-    verify_prepared_copy_with_limit_overrides, verify_prepared_copy_with_limits,
+    RaPreparedVerification, RaPreparedVerificationState, verify_prepared_copy_with_limit_overrides,
 };
 pub(super) const MAX_BPS_PATCH_BYTES: usize = 16 * 1024 * 1024;
 
@@ -35,14 +34,15 @@ use crate::{
 use rabbitden_rcheevos::{
     CartridgeHashError, NintendoDsHashError, VALIDATOR_REVISION, VERSION, hash_arcadia_2001,
     hash_arduboy_hex, hash_atari_jaguar, hash_atari2600, hash_atari7800, hash_channel_f,
-    hash_colecovision, hash_elektor_tvc, hash_famicom_disk, hash_game_boy, hash_game_boy_advance,
-    hash_game_boy_color, hash_game_gear, hash_ines, hash_intellivision, hash_interton_vc4000,
-    hash_lynx, hash_master_system, hash_mega_drive, hash_mega_duck, hash_msx_binary_cassette,
-    hash_msx_cartridge, hash_neo_geo_cartridge, hash_neo_geo_pocket, hash_nintendo_ds,
-    hash_nintendo64, hash_odyssey2, hash_pc_engine, hash_pokemon_mini, hash_sega32x, hash_sg1000,
-    hash_snes, hash_supervision, hash_uzebox, hash_vectrex, hash_virtual_boy, hash_wasm4,
-    hash_wonderswan, msx_cassette_signature, neo_geo_pocket_cartridge_extension,
-    nintendo64_cartridge_extension, wonderswan_cartridge_extension,
+    hash_colecovision, hash_cpc_disk, hash_elektor_tvc, hash_famicom_disk, hash_game_boy,
+    hash_game_boy_advance, hash_game_boy_color, hash_game_gear, hash_ines, hash_intellivision,
+    hash_interton_vc4000, hash_lynx, hash_master_system, hash_mega_drive, hash_mega_duck,
+    hash_msx_binary_cassette, hash_msx_cartridge, hash_neo_geo_cartridge, hash_neo_geo_pocket,
+    hash_nintendo_ds, hash_nintendo64, hash_odyssey2, hash_pc_engine, hash_pokemon_mini,
+    hash_sega32x, hash_sg1000, hash_snes, hash_supervision, hash_uzebox, hash_vectrex,
+    hash_virtual_boy, hash_wasm4, hash_wonderswan, msx_cassette_signature,
+    neo_geo_pocket_cartridge_extension, nintendo64_cartridge_extension,
+    wonderswan_cartridge_extension,
 };
 use serde::Serialize;
 use sqlx::SqliteConnection;
@@ -70,6 +70,7 @@ const ARCADE_SYSTEM_ID: u32 = 27;
 const VIRTUAL_BOY_SYSTEM_ID: u32 = 28;
 const MSX_SYSTEM_ID: u32 = 29;
 const SG1000_SYSTEM_ID: u32 = 33;
+const AMSTRAD_CPC_SYSTEM_ID: u32 = 37;
 const COLECOVISION_SYSTEM_ID: u32 = 44;
 const INTELLIVISION_SYSTEM_ID: u32 = 45;
 const VECTREX_SYSTEM_ID: u32 = 46;
@@ -89,6 +90,7 @@ const FAMICOM_DISK_SYSTEM_ID: u32 = 81;
 
 #[derive(Clone, Copy)]
 pub(super) enum CartridgeSystem {
+    AmstradCpc,
     Arcadia2001,
     Arduboy,
     Atari2600,
@@ -156,6 +158,7 @@ impl CartridgeSystem {
             VIRTUAL_BOY_SYSTEM_ID => Some(Self::VirtualBoy),
             MSX_SYSTEM_ID => Some(Self::Msx),
             SG1000_SYSTEM_ID => Some(Self::Sg1000),
+            AMSTRAD_CPC_SYSTEM_ID => Some(Self::AmstradCpc),
             COLECOVISION_SYSTEM_ID => Some(Self::ColecoVision),
             INTELLIVISION_SYSTEM_ID => Some(Self::Intellivision),
             VECTREX_SYSTEM_ID => Some(Self::Vectrex),
@@ -232,6 +235,7 @@ impl CartridgeSystem {
 
     fn extensions(self) -> &'static [&'static str] {
         match self {
+            Self::AmstradCpc => &["dsk"],
             Self::Arcadia2001 => &["bin"],
             Self::Arduboy => &["hex", "arduboy"],
             Self::Atari2600 => &["a26", "bin"],
@@ -275,6 +279,7 @@ impl CartridgeSystem {
 
     fn hash(self, bytes: &[u8]) -> std::result::Result<String, CartridgeHashError> {
         match self {
+            Self::AmstradCpc => hash_cpc_disk(bytes),
             Self::Arcadia2001 => hash_arcadia_2001(bytes),
             Self::Arduboy => hash_arduboy_hex(bytes),
             Self::Atari2600 => hash_atari2600(bytes),
@@ -450,13 +455,6 @@ pub(super) struct ProbeSource {
 }
 
 impl Library {
-    /// Set execution budgets for cartridge identification and preparation on this handle.
-    /// These limits do not define which formats or cartridge sizes are valid.
-    pub fn with_ra_read_limits(mut self, limits: ArchiveReadLimits) -> Self {
-        self.ra_read_limits = limits.into();
-        self
-    }
-
     /// Override selected execution budgets while keeping the operation's other defaults.
     pub fn with_ra_read_limit_overrides(mut self, overrides: ArchiveReadLimitOverrides) -> Self {
         self.ra_read_limits = overrides;

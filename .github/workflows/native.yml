@@ -51,24 +51,12 @@ jobs:
         # for the exporter, MockRuntime tests, or native compilation.
         # https://v2.tauri.app/start/prerequisites/#linux
         run: |
-          # The hosted runner’s Azure mirror has delayed package downloads.
-          # Keep the Ubuntu suites, signing keyring, and security source.
-          sources=/etc/apt/sources.list.d/ubuntu.sources
-          if [[ -f "$sources" ]]; then
-            sudo sed -i -E '/^URIs:/s@https?://azure\.archive\.ubuntu\.com/ubuntu/?([[:space:]]|$)@https://archive.ubuntu.com/ubuntu/\1@g' "$sources"
-          fi
-          # Recent runner images use mirror+file rather than a direct URI.
-          mirrors=/etc/apt/apt-mirrors.txt
-          if [[ -f "$mirrors" ]] && grep -Eq '^https://archive\.ubuntu\.com/ubuntu/?([[:space:]]|$)' "$mirrors"; then
-            sudo sed -i -E '\@^https?://azure\.archive\.ubuntu\.com/ubuntu/?([[:space:]]|$)@d' "$mirrors"
-          fi
-          options=(-o Acquire::Retries=2 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
-          sudo apt-get "${options[@]}" -o APT::Update::Error-Mode=any update
-          sudo apt-get "${options[@]}" install --no-install-recommends -y \
+          sudo apt-get -o APT::Update::Error-Mode=any update
+          sudo apt-get install --no-install-recommends -y \
             libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev \
             libssl-dev libayatana-appindicator3-dev librsvg2-dev
       - name: Install the repository Rust toolchain
-        run: rustup show active-toolchain
+        run: rustup install
       - name: Check generated native command contracts
         run: cargo run --locked -p rabbitden-desktop --no-default-features --features bindings --example export_bindings -- --check
       - name: Test native commands through MockRuntime IPC

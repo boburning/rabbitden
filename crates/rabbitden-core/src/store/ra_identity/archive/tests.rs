@@ -130,7 +130,9 @@ fn msx_binary_cassette_wrappers_preserve_bytes_and_detect_mixed_media() {
 
 #[tokio::test]
 async fn msx_reader_change_requires_rechecking_old_mixed_archive_observations_and_receipts() {
-    use crate::{RaIdentityState, RaPreparedVerificationState, verify_prepared_copy};
+    use crate::{
+        RaIdentityState, RaPreparedVerificationState, verify_prepared_copy_with_limit_overrides,
+    };
     use rabbitden_rcheevos::{VALIDATOR_REVISION, VERSION};
     use sha2::{Digest, Sha256};
 
@@ -199,7 +201,13 @@ async fn msx_reader_change_requires_rechecking_old_mixed_archive_observations_an
         .unwrap(),
     )
     .unwrap();
-    let verification = verify_prepared_copy(&receipt, &candidate).await.unwrap();
+    let verification = verify_prepared_copy_with_limit_overrides(
+        &receipt,
+        &candidate,
+        ArchiveReadLimitOverrides::default(),
+    )
+    .await
+    .unwrap();
     assert!(matches!(
         verification.state,
         RaPreparedVerificationState::ReaderChanged
@@ -1519,7 +1527,20 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
     let mut msx = vec![0; 16];
     msx[..4].copy_from_slice(b"AB\x10\x40");
     msx.extend_from_slice(b"MSX synthetic ROM");
+    let mut cpc_disk = vec![0; 768];
+    cpc_disk[..34].copy_from_slice(b"EXTENDED CPC DSK File\r\nDisk-Info\r\n");
+    cpc_disk[0x30..0x36].copy_from_slice(&[2, 1, 0, 0, 2, 0]);
+    cpc_disk[0x100..0x10c].copy_from_slice(b"Track-Info\r\n");
+    cpc_disk[0x115] = 1;
+    cpc_disk[0x11e] = 128;
+    cpc_disk[0x200] = 0xa5;
     let cases = [
+        (
+            37,
+            "nested/game.DSK",
+            cpc_disk,
+            "3d78e06bacfa8998daa51cf184471dbe",
+        ),
         (
             29,
             "nested/game.MX2",

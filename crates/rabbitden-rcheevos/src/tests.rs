@@ -3,7 +3,8 @@ use super::*;
 // All images below are synthetic, with no game or BIOS data. Expected digests
 // were calculated independently with Python hashlib.md5 over the bytes that
 // pinned rcheevos hashes: NES after its 16-byte header, SNES after any copier
-// header, PCE after any copier header, and the unchanged GB/GBC/GBA/Genesis image.
+// header, PCE after any copier header, N64 in big-endian order, and the
+// unchanged GB/GBC/GBA/Genesis image.
 // No result is a catalog or
 // emulator-readiness claim.
 
@@ -11,6 +12,37 @@ fn nes_image(prg: usize, chr: usize) -> Vec<u8> {
     let mut image = vec![0; HEADER_BYTES + prg + chr];
     image[..4].copy_from_slice(b"NES\x1a");
     image
+}
+
+#[test]
+fn concurrent_nintendo64_hashes_keep_each_byte_order_and_input_separate() {
+    let jobs = [
+        (0x19, "70a0f752b29bb5e15b42407d05a731a3"),
+        (0x37, "77cac07224b3095a66e55a3b23d44ac4"),
+    ];
+    let start = std::sync::Barrier::new(jobs.len() * 3);
+    std::thread::scope(|scope| {
+        for (last_byte, expected) in jobs {
+            for byte_order in [1, 2, 4] {
+                let start = &start;
+                scope.spawn(move || {
+                    // Cross the upstream reader's 64 KiB chunk boundary.
+                    let mut image = vec![0; 65_536 + 4];
+                    image[..4].copy_from_slice(&[0x80, 0x37, 0x12, 0x40]);
+                    *image.last_mut().unwrap() = last_byte;
+                    for chunk in image.chunks_exact_mut(byte_order) {
+                        chunk.reverse();
+                    }
+                    let original = image.clone();
+                    start.wait();
+                    for _ in 0..8 {
+                        assert_eq!(hash_nintendo64(&image).as_deref(), Ok(expected));
+                    }
+                    assert_eq!(image, original);
+                });
+            }
+        }
+    });
 }
 
 #[test]
@@ -83,6 +115,77 @@ fn msx_binary_cassette_validates_one_complete_program_and_hashes_every_byte() {
     assert_eq!(
         hash_msx_binary_cassette(&image),
         Err(CartridgeHashError::UnsupportedFormat)
+    );
+}
+
+#[test]
+fn cpc_disk_validates_track_boundaries_and_hashes_both_formats_in_place() {
+    let mut disk = vec![0; 768];
+    disk[..34].copy_from_slice(b"MV - CPCEMU Disk-File\r\nDisk-Info\r\n");
+    disk[0x30..0x34].copy_from_slice(&[1, 1, 0, 2]);
+    disk[0x100..0x10c].copy_from_slice(b"Track-Info\r\n");
+    disk[0x115] = 1;
+    disk[0x200] = 0xa5;
+
+    assert_eq!(
+        hash_cpc_disk(&disk).as_deref(),
+        Ok("941e4edd2091f65de7b2688b1a7ecbb1")
+    );
+
+    disk[..34].copy_from_slice(b"EXTENDED CPC DSK File\r\nDisk-Info\r\n");
+    disk[0x30..0x36].copy_from_slice(&[2, 1, 0, 0, 2, 0]);
+    disk[0x11e] = 128;
+    assert_eq!(
+        hash_cpc_disk(&disk).as_deref(),
+        Ok("3d78e06bacfa8998daa51cf184471dbe")
+    );
+    assert_eq!(
+        hash_cpc_disk(&disk[..disk.len() - 1]),
+        Err(CartridgeHashError::MalformedImage)
+    );
+
+    // The declared stored length of this sector exceeds the track body.
+    disk[0x11f] = 1;
+    assert_eq!(
+        hash_cpc_disk(&disk),
+        Err(CartridgeHashError::MalformedImage)
+    );
+    disk[0x11f] = 0;
+    disk[0x115] = 30;
+    assert_eq!(
+        hash_cpc_disk(&disk),
+        Err(CartridgeHashError::MalformedImage)
+    );
+    disk[0x115] = 1;
+    disk[0x35] = 2;
+    assert_eq!(
+        hash_cpc_disk(&disk),
+        Err(CartridgeHashError::MalformedImage)
+    );
+}
+
+#[test]
+fn cpc_extended_disk_keeps_rounded_sector_tables_and_complete_offsets() {
+    let mut disk = vec![0; 0x100 + 0x200 + 30 * 128];
+    disk[..34].copy_from_slice(b"EXTENDED CPC DSK File\r\nDisk-Info\r\n");
+    disk[0x30..0x35].copy_from_slice(&[1, 1, 0, 0, 17]);
+    disk[0x100..0x10c].copy_from_slice(b"Track-Info\r\n");
+    disk[0x115] = 30;
+    for sector in 0..30 {
+        disk[0x11e + sector * 8] = 128;
+    }
+    disk[0x300] = 0xa5;
+    disk.extend_from_slice(b"Offset-Info\r\n\0\0");
+    disk.extend_from_slice(&[0; 2 * 31]);
+
+    assert_eq!(
+        hash_cpc_disk(&disk).as_deref(),
+        Ok("dec59db27c3500741675a724e08a2b94")
+    );
+    disk.pop();
+    assert_eq!(
+        hash_cpc_disk(&disk),
+        Err(CartridgeHashError::MalformedImage)
     );
 }
 

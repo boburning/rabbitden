@@ -68,8 +68,7 @@ pub use store::{
     RaSelectedGameProgress, RaSetKind, RaSubsetChoice, RaSubsetChoiceSource, RaSubsetDefault,
     RaSubsetPreference, RaSupportedFile, RaSupportedFileImport, RaSupportedFileSource,
     RaSupportedFiles, RetroArchSaveContext, SaveComparison, SaveRestore, SaveSnapshot,
-    SaveSnapshotPage, verify_prepared_copy, verify_prepared_copy_with_limit_overrides,
-    verify_prepared_copy_with_limits,
+    SaveSnapshotPage, verify_prepared_copy_with_limit_overrides,
 };
 pub use store::{DiscCueFile, DiscCueReview, DiscGdiReview, DiscGdiTrack, PspHomebrewInspection};
 #[cfg(feature = "ra-web-api")]

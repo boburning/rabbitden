@@ -110,10 +110,8 @@ struct SpillFile {
 impl SpillFile {
     #[cfg(unix)]
     fn create(workspace: &Path) -> io::Result<Self> {
-        let (handle, path) = tempfile::Builder::new()
-            .prefix(SCAN_SCRATCH_PREFIX)
-            .tempfile_in(workspace)?
-            .into_parts();
+        let (handle, path) =
+            tempfile::NamedTempFile::with_prefix_in(SCAN_SCRATCH_PREFIX, workspace)?.into_parts();
         Ok(Self {
             handle: unlink_scratch(handle, path)?,
             visible_path: None,

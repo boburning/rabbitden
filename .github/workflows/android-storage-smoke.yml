@@ -43,7 +43,7 @@ jobs:
           persist-credentials: false
       - name: Install the repository Rust toolchain and Android target
         run: |
-          rustup show active-toolchain
+          rustup install
           rustup target add x86_64-linux-android
       - name: Boot an API 35 emulator with 16 KB pages
         shell: bash
