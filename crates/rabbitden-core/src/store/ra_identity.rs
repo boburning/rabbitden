@@ -37,11 +37,12 @@ use rabbitden_rcheevos::{
     hash_arduboy_hex, hash_atari_jaguar, hash_atari2600, hash_atari7800, hash_channel_f,
     hash_colecovision, hash_elektor_tvc, hash_famicom_disk, hash_game_boy, hash_game_boy_advance,
     hash_game_boy_color, hash_game_gear, hash_ines, hash_intellivision, hash_interton_vc4000,
-    hash_lynx, hash_master_system, hash_mega_drive, hash_mega_duck, hash_neo_geo_pocket,
-    hash_nintendo_ds, hash_nintendo64, hash_odyssey2, hash_pc_engine, hash_pokemon_mini,
-    hash_sega32x, hash_sg1000, hash_snes, hash_supervision, hash_uzebox, hash_vectrex,
-    hash_virtual_boy, hash_wasm4, hash_wonderswan, neo_geo_pocket_cartridge_extension,
-    nintendo64_cartridge_extension, wonderswan_cartridge_extension,
+    hash_lynx, hash_master_system, hash_mega_drive, hash_mega_duck, hash_neo_geo_cartridge,
+    hash_neo_geo_pocket, hash_nintendo_ds, hash_nintendo64, hash_odyssey2, hash_pc_engine,
+    hash_pokemon_mini, hash_sega32x, hash_sg1000, hash_snes, hash_supervision, hash_uzebox,
+    hash_vectrex, hash_virtual_boy, hash_wasm4, hash_wonderswan,
+    neo_geo_pocket_cartridge_extension, nintendo64_cartridge_extension,
+    wonderswan_cartridge_extension,
 };
 use serde::Serialize;
 use sqlx::SqliteConnection;
@@ -65,6 +66,7 @@ const NINTENDO_DS_SYSTEM_ID: u32 = 18;
 const ODYSSEY2_SYSTEM_ID: u32 = 23;
 const POKEMON_MINI_SYSTEM_ID: u32 = 24;
 const ATARI2600_SYSTEM_ID: u32 = 25;
+const ARCADE_SYSTEM_ID: u32 = 27;
 const VIRTUAL_BOY_SYSTEM_ID: u32 = 28;
 const SG1000_SYSTEM_ID: u32 = 33;
 const COLECOVISION_SYSTEM_ID: u32 = 44;
@@ -105,6 +107,7 @@ pub(super) enum CartridgeSystem {
     MasterSystem,
     MegaDrive,
     MegaDuck,
+    NeoGeoCartridge,
     NeoGeoPocket,
     Nes,
     Nintendo64,
@@ -131,6 +134,7 @@ impl CartridgeSystem {
             ATARI7800_SYSTEM_ID => Some(Self::Atari7800),
             ATARI_JAGUAR_SYSTEM_ID => Some(Self::AtariJaguar),
             ATARI_LYNX_SYSTEM_ID => Some(Self::AtariLynx),
+            ARCADE_SYSTEM_ID => Some(Self::NeoGeoCartridge),
             NEO_GEO_POCKET_SYSTEM_ID => Some(Self::NeoGeoPocket),
             MEGA_DRIVE_SYSTEM_ID => Some(Self::MegaDrive),
             NINTENDO64_SYSTEM_ID => Some(Self::Nintendo64),
@@ -242,6 +246,7 @@ impl CartridgeSystem {
             Self::MasterSystem => &["sms"],
             Self::MegaDrive => &["md", "gen", "bin"],
             Self::MegaDuck => &["duck", "bin"],
+            Self::NeoGeoCartridge => &["neo"],
             Self::NeoGeoPocket => &["ngp", "ngc", "ngpc", "npc"],
             Self::Nes => &["nes"],
             Self::Nintendo64 => &["z64", "v64", "n64"],
@@ -283,6 +288,7 @@ impl CartridgeSystem {
             Self::MasterSystem => hash_master_system(bytes),
             Self::MegaDrive => hash_mega_drive(bytes),
             Self::MegaDuck => hash_mega_duck(bytes),
+            Self::NeoGeoCartridge => hash_neo_geo_cartridge(bytes),
             Self::NeoGeoPocket => hash_neo_geo_pocket(bytes),
             Self::Nes => hash_ines(bytes),
             Self::Nintendo64 => hash_nintendo64(bytes),

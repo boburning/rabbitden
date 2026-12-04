@@ -1396,7 +1396,18 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
     sega32x[0x3d4..0x3d8].copy_from_slice(&0x800_u32.to_be_bytes());
     sega32x[0x3dc..0x3e0].copy_from_slice(&512_u32.to_be_bytes());
     *sega32x.last_mut().unwrap() = 0x37;
+    let mut neo_geo = vec![0; 4096];
+    neo_geo[..4].copy_from_slice(b"NEO\x01");
+    neo_geo[4..8].copy_from_slice(&16_u32.to_le_bytes());
+    neo_geo[24..28].copy_from_slice(&16_u32.to_le_bytes());
+    neo_geo.extend_from_slice(b"Neo Geo program, tiles and sound");
     let cases = [
+        (
+            27,
+            "nested/game.NEO",
+            neo_geo,
+            "b845fd32cf7d8c0e8fd012cf184215a8",
+        ),
         (
             71,
             "nested/game.HEX",
