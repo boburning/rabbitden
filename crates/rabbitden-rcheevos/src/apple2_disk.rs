@@ -13,6 +13,7 @@ const VOLUME_DIRECTORY: usize = 2;
 const SECTOR_IMAGE_BYTES: usize = TRACKS * TRACK_BYTES;
 const TWO_IMG_HEADER_BYTES: usize = 64;
 const MAX_TWO_IMG_BYTES: usize = 64 * 1024 * 1024;
+const TWO_IMG_NIBBLE_FORMAT: usize = 2;
 
 /// Hash the complete stored Apple II sector image, including any 2IMG metadata.
 pub fn hash_apple2_disk(image: &[u8]) -> Result<String, CartridgeHashError> {
@@ -43,17 +44,19 @@ fn validate_two_img(image: &[u8]) -> Result<(), CartridgeHashError> {
     {
         return Err(UnsupportedFormat);
     }
-    let expected_extension = match two_img_u32(header, 0x0c) {
-        0 => "dsk",
-        1 if two_img_u32(header, 0x14) == BLOCK_COUNT => "po",
+    let format = two_img_u32(header, 0x0c);
+    let (payload_bytes, expected_extension) = match format {
+        0 => (SECTOR_IMAGE_BYTES, "dsk"),
+        1 if two_img_u32(header, 0x14) == BLOCK_COUNT => (SECTOR_IMAGE_BYTES, "po"),
+        TWO_IMG_NIBBLE_FORMAT => (nibble::NIB_IMAGE_BYTES, "nib"),
         _ => return Err(UnsupportedFormat),
     };
-    if two_img_u32(header, 0x1c) != SECTOR_IMAGE_BYTES {
+    if two_img_u32(header, 0x1c) != payload_bytes {
         return Err(UnsupportedFormat);
     }
     let data_start = two_img_u32(header, 0x18);
     let mut previous_end = data_start
-        .checked_add(SECTOR_IMAGE_BYTES)
+        .checked_add(payload_bytes)
         .ok_or(MalformedImage)?;
     let disk = image.get(data_start..previous_end).ok_or(MalformedImage)?;
     if data_start < TWO_IMG_HEADER_BYTES || header[0x30..].iter().any(|&byte| byte != 0) {
@@ -71,7 +74,12 @@ fn validate_two_img(image: &[u8]) -> Result<(), CartridgeHashError> {
         }
         previous_end = end;
     }
-    if sector_disk_extension(disk)? != expected_extension {
+    let detected_extension = if format == TWO_IMG_NIBBLE_FORMAT {
+        nibble::extension(disk)?
+    } else {
+        sector_disk_extension(disk)?
+    };
+    if detected_extension != expected_extension {
         return Err(MalformedImage);
     }
     Ok(())

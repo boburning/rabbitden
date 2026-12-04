@@ -339,6 +339,55 @@ fn apple2_nibble_refuses_mixed_tracks_and_thirteen_sector_nb2() {
 }
 
 #[test]
+fn apple2_two_img_preserves_nibble_data_and_container_metadata() {
+    use crate::store::ra_identity::decode_verified_cartridge;
+
+    let system = CartridgeSystem::Apple2;
+    for (sectors, expected) in [
+        (13, "abca6d9fee1e3eaba522f6120a1db62c"),
+        (16, "ee8ed4060552ee9754949c55abc62068"),
+    ] {
+        let mut disk = apple2_nibble_image(NIB_TRACK_BYTES, sectors);
+        disk[..NIB_TRACK_BYTES].rotate_left(NIB_FIRST_SECTOR + 1);
+        let container = apple2_two_img(&disk, 2);
+        for source in [
+            container.clone(),
+            zip(&[("nested/floppy.2IMG", &container)]),
+            seven_zip(&[("floppy.2mg", &container)], EncoderMethod::LZMA2, false),
+            gzip(&container),
+        ] {
+            let (decoded, hash) =
+                decode_verified_cartridge(system, source, ArchiveReadLimits::default(), false)
+                    .unwrap();
+            assert_eq!(decoded, container);
+            assert_eq!(hash, expected);
+            assert_eq!(system.prepared_extension(&decoded), "2mg");
+        }
+        let mut changed = container;
+        changed[0x10] ^= 1;
+        assert_ne!(system.hash(&changed).unwrap(), expected);
+    }
+}
+
+#[test]
+fn apple2_two_img_refuses_packed_nibbles_and_corrupt_full_tracks() {
+    let system = CartridgeSystem::Apple2;
+    let packed = apple2_two_img(&apple2_nibble_image(NB2_TRACK_BYTES, 16), 2);
+    assert_eq!(
+        system.hash(&packed),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
+
+    let mut disk = apple2_nibble_image(NIB_TRACK_BYTES, 16);
+    disk[NIB_FIRST_SECTOR + 27] = 0x97;
+    let damaged = apple2_two_img(&disk, 2);
+    assert_eq!(
+        system.hash(&damaged),
+        Err(CartridgeHashError::MalformedImage)
+    );
+}
+
+#[test]
 fn apple2_nibble_wrappers_retain_circular_tracks_byte_for_byte() {
     use crate::store::ra_identity::decode_verified_cartridge;
 
