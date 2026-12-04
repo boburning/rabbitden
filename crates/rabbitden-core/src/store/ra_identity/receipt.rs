@@ -1,6 +1,6 @@
 use super::{
-    ArchiveReadError, ArchiveReadLimits, ArchiveResource, CartridgeSystem, READER_VERSION,
-    RaHashStatus, rejected_cartridge,
+    ArchiveReadError, ArchiveReadLimits, ArchiveResource, CartridgeSystem, RaHashStatus,
+    rejected_cartridge,
 };
 use crate::{
     Error, Result, backup::file_error, paths::open_no_follow, scanner::read_verified_copy,
@@ -118,7 +118,7 @@ pub async fn verify_prepared_copy_with_limits(
         }
         let state = if copy.engine_version != VERSION {
             RaPreparedVerificationState::EngineChanged
-        } else if copy.reader_version != READER_VERSION
+        } else if copy.reader_version != cartridge.reader_version()
             || copy.validator_version != VALIDATOR_REVISION
         {
             RaPreparedVerificationState::ReaderChanged
@@ -262,7 +262,7 @@ mod tests {
                 "outputBytes": image.len(),
                 "raHash": hash,
                 "engineVersion": VERSION,
-                "readerVersion": READER_VERSION,
+                "readerVersion": CartridgeSystem::Nes.reader_version(),
                 "validatorVersion": VALIDATOR_REVISION
             }
         });

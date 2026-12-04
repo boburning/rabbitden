@@ -28,6 +28,7 @@ use crate::{Error, Library, Result, jobs, scanner::read_verified_copy};
 use rabbitden_rcheevos::{
     CartridgeHashError, VALIDATOR_REVISION, VERSION, hash_game_boy, hash_game_boy_advance,
     hash_game_boy_color, hash_ines, hash_mega_drive, hash_nintendo64, hash_snes,
+    nintendo64_cartridge_extension,
 };
 use serde::Serialize;
 use sqlx::SqliteConnection;
@@ -70,6 +71,34 @@ impl CartridgeSystem {
         self.extensions()[0]
     }
 
+    pub(super) fn output_extensions(self) -> &'static [&'static str] {
+        match self {
+            Self::Nintendo64 => self.extensions(),
+            _ => &self.extensions()[..1],
+        }
+    }
+
+    pub(super) fn prepared_extension(self, verified_bytes: &[u8]) -> &'static str {
+        match self {
+            Self::Nintendo64 => {
+                nintendo64_cartridge_extension(verified_bytes).unwrap_or(self.extension())
+            }
+            _ => self.extension(),
+        }
+    }
+
+    pub(super) fn reader_version(self) -> &'static str {
+        match self {
+            // This route also has its own archive member selection revision.
+            Self::Nintendo64 => "2-n64-2",
+            _ => READER_VERSION,
+        }
+    }
+
+    pub(super) fn reader_version_for_system(system_id: u32) -> &'static str {
+        Self::for_system(system_id).map_or(READER_VERSION, Self::reader_version)
+    }
+
     fn extensions(self) -> &'static [&'static str] {
         match self {
             Self::GameBoy => &["gb", "gbc"],
@@ -77,7 +106,7 @@ impl CartridgeSystem {
             Self::GameBoyColor => &["gbc", "gb"],
             Self::MegaDrive => &["md", "gen", "bin"],
             Self::Nes => &["nes"],
-            Self::Nintendo64 => &["z64"],
+            Self::Nintendo64 => &["z64", "v64", "n64"],
             Self::Snes => &["sfc", "smc"],
         }
     }
@@ -433,7 +462,9 @@ pub(super) async fn match_ra_observation(
     if saved.engine_version != VERSION {
         return Ok(RaIdentityState::EngineChanged);
     }
-    if saved.reader_version != READER_VERSION || saved.validator_version != VALIDATOR_REVISION {
+    if saved.reader_version != CartridgeSystem::reader_version_for_system(system_id)
+        || saved.validator_version != VALIDATOR_REVISION
+    {
         return Ok(RaIdentityState::ReaderChanged);
     }
     let mut candidates = ra_catalog::matches(read, i64::from(system_id), &saved.ra_hash).await?;
@@ -506,7 +537,7 @@ pub(super) fn hash_verified_cartridge(
             ra_hash,
             file_sha256: file_sha256.into(),
             engine_version: VERSION,
-            reader_version: READER_VERSION,
+            reader_version: cartridge.reader_version(),
             validator_version: VALIDATOR_REVISION,
         },
         Err(error) => rejected_cartridge(error),

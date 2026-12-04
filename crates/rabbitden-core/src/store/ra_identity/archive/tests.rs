@@ -821,7 +821,7 @@ fn nintendo64(last_byte: u8) -> Vec<u8> {
 }
 
 #[test]
-fn nintendo64_requires_a_complete_big_endian_boot_region() {
+fn nintendo64_requires_a_complete_aligned_cartridge_boot_region() {
     let cartridge = CartridgeSystem::Nintendo64;
     let image = nintendo64(0x37);
     assert_eq!(
@@ -833,21 +833,126 @@ fn nintendo64_requires_a_complete_big_endian_boot_region() {
         Err(CartridgeHashError::UnsupportedFormat)
     );
     assert_eq!(
-        super::image(cartridge, &zip(&[("wrong-system.n64", &image)])),
+        super::image(cartridge, &zip(&[("wrong-system.ndd", &image)])),
         Err(ArchiveReadError::NoMatchingMember)
     );
-    for magic in [
-        [0x37, 0x80, 0x40, 0x12],
-        [0x40, 0x12, 0x37, 0x80],
-        [0xe8, 0, 0, 0],
-    ] {
-        let mut other = image.clone();
-        other[..4].copy_from_slice(&magic);
+    let mut disk = image;
+    disk[..4].copy_from_slice(&[0xe8, 0, 0, 0]);
+    assert_eq!(
+        cartridge.hash(&disk),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
+}
+
+#[tokio::test]
+async fn nintendo64_archives_hash_all_cartridge_orders_and_preserve_prepared_bytes() {
+    let temp = tempfile::tempdir().unwrap();
+    let games = temp.path().join("games");
+    fs::create_dir(&games).unwrap();
+    let n64 = CartridgeSystem::Nintendo64;
+    let original = nintendo64(0x37);
+    let expected = "8d598e04af6e3ae643c06316f4eb2be6";
+    let library = Library::open(temp.path().join("library.sqlite3"))
+        .await
+        .unwrap();
+    let capture = temp.path().join("capture.json");
+    let listing = serde_json::json!({
+        "formatVersion": 1, "systemId": 2, "pageGameId": 99,
+        "sourceUrl": "https://retroachievements.org/game/99/hashes",
+        "title": "Synthetic cartridge", "capturedAt": "2026-01-01T00:00:00Z",
+        "listedHashCount": 1, "hashes": [{"md5": expected, "labels": ["synthetic"]}]
+    });
+    fs::write(&capture, listing.to_string()).unwrap();
+    library.import_ra_capture(&capture).await.unwrap();
+
+    for (extension, group) in [("v64", 2), ("n64", 4)] {
+        let mut swapped = original.clone();
+        for chunk in swapped.chunks_exact_mut(group) {
+            chunk.reverse();
+        }
+        let member = format!("cartridge.{extension}");
+        let entries = [(member.as_str(), swapped.as_slice())];
+        let ambiguous = zip(&[("first.z64", &original), (member.as_str(), &swapped)]);
         assert_eq!(
-            cartridge.hash(&other),
-            Err(CartridgeHashError::UnsupportedFormat)
+            super::image(n64, &ambiguous),
+            Err(ArchiveReadError::AmbiguousMembers)
         );
+        let versions = [
+            (member.clone(), swapped.clone()),
+            (format!("{extension}.zip"), zip(&entries)),
+            (
+                format!("{extension}.7z"),
+                seven_zip(&entries, EncoderMethod::LZMA2, false),
+            ),
+            (format!("{extension}.gz"), gzip(&swapped)),
+        ];
+        for (name, bytes) in &versions {
+            fs::write(games.join(name), bytes).unwrap();
+        }
+        library.scan(&games).await.unwrap();
+        let inventory = library.snapshot().await.unwrap();
+        for (name, bytes) in versions {
+            let entry = inventory
+                .entries
+                .iter()
+                .find(|entry| entry.file_name == name)
+                .unwrap();
+            let proof = library.identify_ra_copy(&entry.id, 2).await.unwrap();
+            let RaHashStatus::Computed {
+                ra_hash,
+                file_sha256,
+                reader_version,
+                ..
+            } = proof.probe.result
+            else {
+                panic!("Expected a known cartridge for {name}");
+            };
+            assert_eq!(ra_hash, expected);
+            assert_eq!(file_sha256, entry.sha256);
+            assert_eq!(reader_version, n64.reader_version());
+            let wrong = temp.path().join("wrong.z64");
+            assert!(matches!(
+                library.prepare_ra_copy(&entry.id, 2, 99, &wrong).await.unwrap(),
+                crate::RaPreparation::InvalidOutputExtension { expected } if expected == extension
+            ));
+            assert!(!wrong.exists());
+            let output = temp.path().join(format!("{name}.prepared.{extension}"));
+            let prepared = library
+                .prepare_ra_copy(&entry.id, 2, 99, &output)
+                .await
+                .unwrap();
+            let crate::RaPreparation::Prepared { copy } = prepared else {
+                panic!("Expected a prepared cartridge for {name}");
+            };
+            assert_eq!(copy.reader_version, n64.reader_version());
+            assert_eq!(copy.source_sha256, file_sha256);
+            assert_eq!(fs::read(output).unwrap(), swapped);
+            assert_eq!(fs::read(games.join(name)).unwrap(), bytes);
+        }
     }
+
+    let entry = library
+        .snapshot()
+        .await
+        .unwrap()
+        .entries
+        .into_iter()
+        .find(|entry| entry.file_name == "v64.zip")
+        .unwrap();
+    sqlx::query("UPDATE ra_copy_hash_observations SET reader_version = ? WHERE copy_id = ?")
+        .bind(CartridgeSystem::Nes.reader_version())
+        .bind(&entry.id)
+        .execute(&library.pool)
+        .await
+        .unwrap();
+    let stale = library.ra_identity(&entry.id, 2).await.unwrap();
+    assert!(matches!(stale.state, crate::RaIdentityState::ReaderChanged));
+    assert_eq!(stale.observation.unwrap().ra_hash, expected);
+    let refreshed = library.identify_ra_copy(&entry.id, 2).await.unwrap();
+    assert!(matches!(
+        refreshed.identity.unwrap().state,
+        crate::RaIdentityState::ListedCompatible { .. }
+    ));
 }
 
 #[test]

@@ -1,6 +1,6 @@
 use super::{
-    ArchiveReadLimits, CartridgeSystem, ProbeSource, READER_VERSION, RaHashStatus,
-    decode_verified_cartridge, probe_source, read_cartridge_source, selected_listing,
+    ArchiveReadLimits, CartridgeSystem, ProbeSource, RaHashStatus, decode_verified_cartridge,
+    probe_source, read_cartridge_source, selected_listing,
 };
 use crate::{
     Error, Library, RaListingMatch, Result,
@@ -127,6 +127,7 @@ enum PatchInput {
 struct VerifiedImage {
     bytes: Vec<u8>,
     ra_hash: String,
+    extension: &'static str,
     patch: Option<RaPreparedPatch>,
 }
 
@@ -199,9 +200,10 @@ impl Library {
         let Some(cartridge) = CartridgeSystem::for_system(system_id) else {
             return Ok(rejected(RaHashStatus::UnsupportedSystem));
         };
-        let expected = cartridge.extension();
-        if !matches_output_extension(output, expected) {
-            return Ok(RaPreparation::InvalidOutputExtension { expected });
+        if !has_allowed_output_extension(output, cartridge) {
+            return Ok(RaPreparation::InvalidOutputExtension {
+                expected: cartridge.extension(),
+            });
         }
         require_serializable_path(output)?;
         let reference = match target_ra_hash {
@@ -333,9 +335,10 @@ impl Library {
         let Some(cartridge) = CartridgeSystem::for_system(system_id) else {
             return Ok(rejected(RaHashStatus::UnsupportedSystem));
         };
-        let expected = cartridge.extension();
-        if !matches_output_extension(&output, expected) {
-            return Ok(RaPreparation::InvalidOutputExtension { expected });
+        if !has_allowed_output_extension(&output, cartridge) {
+            return Ok(RaPreparation::InvalidOutputExtension {
+                expected: cartridge.extension(),
+            });
         }
         require_serializable_path(&output)?;
         drop(read);
@@ -369,8 +372,14 @@ impl Library {
         let VerifiedImage {
             bytes,
             ra_hash,
+            extension,
             patch,
         } = verified;
+        if !matches_output_extension(&output, extension) {
+            return Ok(RaPreparation::InvalidOutputExtension {
+                expected: extension,
+            });
+        }
 
         let mut read = self.pool.acquire().await?;
         if selected_listing(&mut read, system_id, page_game_id, &ra_hash)
@@ -431,7 +440,7 @@ impl Library {
                     directory_sync_error: directory_error.map(|error| error.to_string()),
                     ra_hash,
                     engine_version: VERSION,
-                    reader_version: READER_VERSION,
+                    reader_version: CartridgeSystem::reader_version_for_system(system_id),
                     validator_version: VALIDATOR_REVISION,
                     listing,
                     patch,
@@ -443,6 +452,13 @@ impl Library {
             Err(error) => Err(error),
         }
     }
+}
+
+fn has_allowed_output_extension(output: &Path, cartridge: CartridgeSystem) -> bool {
+    cartridge
+        .output_extensions()
+        .iter()
+        .any(|extension| matches_output_extension(output, extension))
 }
 
 fn matches_output_extension(output: &Path, expected: &str) -> bool {
@@ -469,6 +485,7 @@ fn verified_image(
         Err(reason) => return Ok(Err(rejected(reason))),
     };
     Ok(Ok(VerifiedImage {
+        extension: cartridge.prepared_extension(&bytes),
         bytes,
         ra_hash,
         patch: None,
@@ -525,6 +542,7 @@ fn apply_patch(
         None
     };
     Ok(Ok(VerifiedImage {
+        extension: cartridge.prepared_extension(&bytes),
         bytes,
         ra_hash,
         patch: Some(RaPreparedPatch {
@@ -1083,7 +1101,7 @@ mod tests {
         assert_eq!(copied.source_sha256, hex::encode(Sha256::digest(&archive)));
         assert_eq!(copied.output_sha256, hex::encode(Sha256::digest(&image)));
         assert_eq!(copied.ra_hash, RA_HASH);
-        assert_eq!(copied.reader_version, READER_VERSION);
+        assert_eq!(copied.reader_version, CartridgeSystem::Nes.reader_version());
         assert_eq!(copied.validator_version, VALIDATOR_REVISION);
         assert_eq!(fs::read(&output).unwrap(), image);
         assert_eq!(fs::read(&source).unwrap(), archive);

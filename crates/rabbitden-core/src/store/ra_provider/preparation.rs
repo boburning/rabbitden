@@ -3,9 +3,7 @@ use super::{
 };
 use crate::{
     Error, Library, RaHashStatus, RaListingMatch, Result,
-    store::ra_identity::{
-        CartridgeSystem, READER_VERSION, decode_verified_cartridge, selected_listing,
-    },
+    store::ra_identity::{CartridgeSystem, decode_verified_cartridge, selected_listing},
 };
 use rabbitden_rcheevos::{VALIDATOR_REVISION, VERSION};
 use serde::Serialize;
@@ -92,9 +90,9 @@ impl Library {
                     .and_then(|bytes| decode_verified_cartridge(cartridge, bytes, limits))
                     .map(|(bytes, ra_hash)| ProviderCartridge {
                         sha256: hex::encode(Sha256::digest(&bytes)),
+                        extension: cartridge.prepared_extension(&bytes),
                         bytes,
                         ra_hash,
-                        extension: cartridge.extension(),
                     });
                 Ok::<_, Error>((source, image))
             })
@@ -156,7 +154,7 @@ impl PreparedAndroidRaOutput<'_> {
                 extension: image.extension,
                 ra_hash: image.ra_hash,
                 engine_version: VERSION,
-                reader_version: READER_VERSION,
+                reader_version: CartridgeSystem::reader_version_for_system(system_id),
                 validator_version: VALIDATOR_REVISION,
                 listing,
                 bytes: image.bytes,
