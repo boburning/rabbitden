@@ -387,6 +387,26 @@ fn supervision_hashes_the_whole_rom_when_reset_points_to_a_cartridge_bank() {
 }
 
 #[test]
+fn mega_duck_hashes_stored_unpadded_rom_bytes() {
+    let mut image = vec![0; 10923];
+    image[..3].copy_from_slice(&[0xc3, 0, 1]);
+    image[0x100] = 0xc9;
+    *image.last_mut().unwrap() = 0x57;
+    assert_eq!(
+        hash_mega_duck(&image).as_deref(),
+        Ok("7f604ee6724b5006e3286d3563a1d144")
+    );
+    assert_eq!(hash_mega_duck(&[]), Err(CartridgeHashError::MalformedImage));
+    image.resize(MAX_MEGA_DUCK_CARTRIDGE_BYTES, 0xff);
+    assert!(hash_mega_duck(&image).is_ok());
+    image.push(0);
+    assert_eq!(
+        hash_mega_duck(&image),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
+}
+
+#[test]
 fn master_system_requires_a_console_header_and_hashes_copier_bytes() {
     for (size, offset, expected) in [
         (0x2000, 0x1ff0, "7388be95e44f72dc3732f7c532af6fa4"),

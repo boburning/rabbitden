@@ -78,6 +78,11 @@ int rabbitden_hash_sg1000(const uint8_t* bytes, size_t length, uint8_t hash[33])
     return hash_rom(bytes, length, hash, RC_CONSOLE_SG1000);
 }
 
+int rabbitden_hash_mega_duck(const uint8_t* bytes, size_t length, uint8_t hash[33])
+{
+    return hash_rom(bytes, length, hash, RC_CONSOLE_MEGADUCK);
+}
+
 int rabbitden_hash_supervision(const uint8_t* bytes, size_t length, uint8_t hash[33])
 {
     return hash_rom(bytes, length, hash, RC_CONSOLE_SUPERVISION);

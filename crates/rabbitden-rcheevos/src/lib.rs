@@ -30,6 +30,7 @@ const MAX_NEO_GEO_POCKET_BYTES: usize = 4 * 1024 * 1024;
 const MAX_VECTREX_BYTES: usize = 64 * 1024;
 const COLECOVISION_HEADER_BYTES: usize = 0x24;
 const COLECOVISION_ROM_START: usize = 0x8000;
+const MAX_MEGA_DUCK_CARTRIDGE_BYTES: usize = 128 * 1024;
 const SUPERVISION_ROM_BANK_BYTES: usize = 16 * 1024;
 const POKEMON_MINI_HEADER_END: usize = 0x21d0;
 const MAX_POKEMON_MINI_BYTES: usize = 2 * 1024 * 1024;
@@ -70,6 +71,7 @@ unsafe extern "C" {
     fn rabbitden_hash_neo_geo_pocket(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_vectrex(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_wonderswan(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
+    fn rabbitden_hash_mega_duck(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_supervision(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_pokemon_mini(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_colecovision(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
@@ -493,6 +495,17 @@ pub fn hash_supervision(image: &[u8]) -> Result<String, CartridgeHashError> {
         return Err(CartridgeHashError::MalformedImage);
     }
     hash_cartridge(image, rabbitden_hash_supervision)
+}
+
+/// Hash a handheld Mega Duck ROM without adding bank padding.
+pub fn hash_mega_duck(image: &[u8]) -> Result<String, CartridgeHashError> {
+    if image.is_empty() {
+        return Err(CartridgeHashError::MalformedImage);
+    }
+    if image.len() > MAX_MEGA_DUCK_CARTRIDGE_BYTES {
+        return Err(CartridgeHashError::UnsupportedFormat);
+    }
+    hash_cartridge(image, rabbitden_hash_mega_duck)
 }
 
 /// Hash a conventional linear Master System cartridge, including any copier prefix.
