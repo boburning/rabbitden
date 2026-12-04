@@ -2,6 +2,8 @@ use super::{CartridgeHashError, hash_cartridge, rabbitden_hash_cpc_disk};
 
 const HEADER_BYTES: usize = 0x100;
 const TRACK_HEADER: &[u8] = b"Track-Info\r\n";
+const SECTOR_TABLE_OFFSET: usize = 0x18;
+const OFFSET_HEADER: &[u8] = b"Offset-Info\r\n\0\0";
 
 /// Hash a CPCEMU DSK or extended DSK image with complete track and sector data.
 pub fn hash_cpc_disk(image: &[u8]) -> Result<String, CartridgeHashError> {
@@ -26,8 +28,10 @@ pub fn hash_cpc_disk(image: &[u8]) -> Result<String, CartridgeHashError> {
         return Err(MalformedImage);
     }
     let standard_track_bytes = usize::from(u16::from_le_bytes([header[0x32], header[0x33]]));
+    let track_count = tracks * sides;
+    let mut offset_count = track_count;
     let mut has_sector_data = false;
-    for index in 0..tracks * sides {
+    for index in 0..track_count {
         let track_bytes = if extended {
             usize::from(header[0x34 + index]) * HEADER_BYTES
         } else {
@@ -39,8 +43,18 @@ pub fn hash_cpc_disk(image: &[u8]) -> Result<String, CartridgeHashError> {
         let (track, tail) = remaining
             .split_at_checked(track_bytes)
             .ok_or(MalformedImage)?;
-        has_sector_data |= validate_track(track, extended)?;
+        let (sector_count, sector_bytes) = validate_track(track, extended)?;
+        has_sector_data |= sector_bytes != 0;
+        offset_count += sector_count;
         remaining = tail;
+    }
+    // Extended files can end with one position per track and sector,
+    // including a position for each unformatted track in the size table.
+    if extended && let Some(offsets) = remaining.strip_prefix(OFFSET_HEADER) {
+        if offsets.len() != 2 * offset_count {
+            return Err(MalformedImage);
+        }
+        remaining = &[];
     }
     if !has_sector_data || !remaining.is_empty() {
         return Err(MalformedImage);
@@ -49,16 +63,24 @@ pub fn hash_cpc_disk(image: &[u8]) -> Result<String, CartridgeHashError> {
     hash_cartridge(image, rabbitden_hash_cpc_disk)
 }
 
-fn validate_track(track: &[u8], extended: bool) -> Result<bool, CartridgeHashError> {
+fn validate_track(track: &[u8], extended: bool) -> Result<(usize, usize), CartridgeHashError> {
     use CartridgeHashError::MalformedImage;
 
-    let (header, data) = track.split_at_checked(HEADER_BYTES).ok_or(MalformedImage)?;
-    if !header.starts_with(TRACK_HEADER) {
+    let fixed_header = track.get(..SECTOR_TABLE_OFFSET).ok_or(MalformedImage)?;
+    if !fixed_header.starts_with(TRACK_HEADER) {
         return Err(MalformedImage);
     }
-    let sector_count = usize::from(header[0x15]);
+    let sector_count = usize::from(fixed_header[0x15]);
+    let table_end = SECTOR_TABLE_OFFSET + 8 * sector_count;
+    // SAMdisk extends the sector table past the first page when needed.
+    let header_bytes = if extended {
+        table_end.next_multiple_of(HEADER_BYTES)
+    } else {
+        HEADER_BYTES
+    };
+    let (header, data) = track.split_at_checked(header_bytes).ok_or(MalformedImage)?;
     let sector_table = header
-        .get(0x18..0x18 + 8 * sector_count)
+        .get(SECTOR_TABLE_OFFSET..table_end)
         .ok_or(MalformedImage)?;
     let sector_bytes = if extended {
         // Each extended descriptor stores the actual byte count, including
@@ -77,5 +99,5 @@ fn validate_track(track: &[u8], extended: bool) -> Result<bool, CartridgeHashErr
     if sector_bytes > data.len() {
         return Err(MalformedImage);
     }
-    Ok(sector_bytes != 0)
+    Ok((sector_count, sector_bytes))
 }

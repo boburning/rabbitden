@@ -133,6 +133,31 @@ fn cpc_disk_validates_track_boundaries_and_hashes_both_formats_in_place() {
 }
 
 #[test]
+fn cpc_extended_disk_keeps_rounded_sector_tables_and_complete_offsets() {
+    let mut disk = vec![0; 0x100 + 0x200 + 30 * 128];
+    disk[..34].copy_from_slice(b"EXTENDED CPC DSK File\r\nDisk-Info\r\n");
+    disk[0x30..0x35].copy_from_slice(&[1, 1, 0, 0, 17]);
+    disk[0x100..0x10c].copy_from_slice(b"Track-Info\r\n");
+    disk[0x115] = 30;
+    for sector in 0..30 {
+        disk[0x11e + sector * 8] = 128;
+    }
+    disk[0x300] = 0xa5;
+    disk.extend_from_slice(b"Offset-Info\r\n\0\0");
+    disk.extend_from_slice(&[0; 2 * 31]);
+
+    assert_eq!(
+        hash_cpc_disk(&disk).as_deref(),
+        Ok("dec59db27c3500741675a724e08a2b94")
+    );
+    disk.pop();
+    assert_eq!(
+        hash_cpc_disk(&disk),
+        Err(CartridgeHashError::MalformedImage)
+    );
+}
+
+#[test]
 fn neo_geo_cartridge_hashes_rom_regions_and_requires_the_complete_layout() {
     let payload = b"Neo Geo program, tiles and sound";
     let mut image = vec![0; NEO_GEO_HEADER_BYTES];
