@@ -1,0 +1,122 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+package io.github.boburning.rabbitden.smokedriver
+
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.view.KeyEvent
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.SearchCondition
+import androidx.test.uiautomator.Searchable
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiObject2
+import androidx.test.uiautomator.Until
+import java.util.regex.Pattern
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TestWatcher
+import org.junit.runner.Description
+import org.junit.runner.RunWith
+
+/** One standard instrumentation test per host action; product scenarios stay in the host scripts. */
+@RunWith(AndroidJUnit4::class)
+class SmokeControls {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val arguments = InstrumentationRegistry.getArguments()
+    private val device = UiDevice.getInstance(instrumentation)
+    private val appPackage = requireNotNull(arguments.getString("appPackage"))
+    private val label = requireNotNull(arguments.getString("label"))
+    private val timeoutMs = arguments.getString("timeoutMs", "15000").toLong()
+    private val pickerPackage by lazy {
+        val picker = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+        requireNotNull(
+            instrumentation.targetContext.packageManager.resolveActivity(picker, PackageManager.MATCH_DEFAULT_ONLY),
+        ) { "Android did not resolve the system folder picker" }.activityInfo.packageName
+    }
+
+    @get:Rule
+    val failureEvidence = object : TestWatcher() {
+        private val hierarchy = instrumentation.targetContext.getFileStreamPath("control-window.xml")
+
+        override fun starting(description: Description) {
+            hierarchy.delete()
+        }
+
+        override fun failed(error: Throwable, description: Description) {
+            try {
+                device.dumpWindowHierarchy(hierarchy)
+            } catch (diagnosticError: Exception) {
+                error.addSuppressed(diagnosticError)
+            }
+        }
+    }
+
+    @Test
+    fun findControl() {
+        awaitControl(selectedPackage())
+    }
+
+    @Test
+    fun tapControl() {
+        awaitControl(selectedPackage()).click()
+    }
+
+    @Test
+    fun activateWithKeyboard() {
+        // The fixture deliberately gives its Choose folder button initial keyboard focus.
+        assertTrue("Expected keyboard focus on $label", awaitControl(appPackage).isFocused)
+        assertTrue("Android did not accept Enter", device.pressKeyCode(KeyEvent.KEYCODE_ENTER))
+    }
+
+    @Test
+    fun cancelFolderPicker() {
+        assertTrue("The folder picker is not open", device.wait(Until.hasObject(By.pkg(pickerPackage)), timeoutMs))
+        repeat(5) {
+            // Back may move up one folder. Never send it to the app after the picker closes.
+            if (device.currentPackageName == pickerPackage) {
+                // UI Automator 2.4.1's boolean reports a 1 s accessibility-event wait.
+                // Verify cancellation below, including after activity recreation.
+                device.pressBack()
+            }
+            if (device.wait(Until.gone(By.pkg(pickerPackage)), 1000)) {
+                awaitControl(appPackage)
+                return
+            }
+        }
+        throw AssertionError("The system folder picker did not cancel")
+    }
+
+    private fun selectedPackage(): String = when (arguments.getString("scope", "app")) {
+        "app" -> appPackage
+        "picker" -> pickerPackage
+        else -> error("Unknown control scope")
+    }
+
+    private fun awaitControl(packageName: String): UiObject2 {
+        val literal = Pattern.quote(label)
+        val expression = when (arguments.getString("match", "exact")) {
+            "exact" -> literal
+            "contains" -> ".*$literal.*"
+            else -> error("Unknown label match mode")
+        }
+        val pattern = Pattern.compile(expression, Pattern.CASE_INSENSITIVE or Pattern.UNICODE_CASE or Pattern.DOTALL)
+        // UI Automator owns polling and visible object interaction. The condition only joins
+        // text/content-description selectors and restricts them to the expected foreground app.
+        val control = device.wait(object : SearchCondition<UiObject2>() {
+            override fun apply(searchable: Searchable): UiObject2? {
+                if (device.currentPackageName != packageName) return null
+                val matches = (
+                    searchable.findObjects(By.pkg(packageName).text(pattern)) +
+                        searchable.findObjects(By.pkg(packageName).desc(pattern))
+                    ).filter { !it.visibleBounds.isEmpty }.distinct()
+                check(matches.size <= 1) { "Ambiguous visible control '$label' in $packageName" }
+                return matches.singleOrNull()
+            }
+        }, timeoutMs)
+        return control ?: throw AssertionError(
+            "Expected '$label' in $packageName; foreground=${device.currentPackageName}",
+        )
+    }
+}

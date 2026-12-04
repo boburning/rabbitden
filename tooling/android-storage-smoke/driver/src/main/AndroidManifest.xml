@@ -1,0 +1,9 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.OPEN_DOCUMENT_TREE" />
+        </intent>
+    </queries>
+    <!-- Instrument this separate package so stopping either app under test is safe. -->
+    <application android:label="RAbbitDen smoke driver" android:allowBackup="false" />
+</manifest>
