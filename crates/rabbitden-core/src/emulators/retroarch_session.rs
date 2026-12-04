@@ -1,5 +1,7 @@
-use crate::SaveSnapshotPage;
-use crate::{Channel, ErrorCode, Library, RaHashStatus, RaPreparation, Result, SaveSnapshot};
+use crate::{ActiveRetroArchPlay, RetroArchPlayScope, SaveRestore, SaveSnapshotPage};
+use crate::{
+    Channel, ErrorCode, Library, RaHashStatus, RaPreparation, RaPreparedPatch, Result, SaveSnapshot,
+};
 use serde::Serialize;
 use std::path::Path;
 
@@ -24,6 +26,8 @@ pub enum RetroArchSessionResult {
     },
     ProcessExited {
         receipt: Box<RetroArchSessionReceipt>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        preparation_patch: Option<Box<RaPreparedPatch>>,
     },
     TimedOut,
     Interrupted,
@@ -53,6 +57,8 @@ pub struct RetroArchSessionReceipt {
     pub save_capture: Option<RetroArchSaveCapture>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cleanup_warning: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub play_record_warning: Option<String>,
 }
 
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
@@ -99,7 +105,7 @@ pub(super) struct RetroArchBinaryFingerprints {
 
 impl RetroArchSessionResult {
     pub fn completed(&self) -> bool {
-        matches!(self, Self::ProcessExited { receipt } if receipt.completed())
+        matches!(self, Self::ProcessExited { receipt, .. } if receipt.completed())
     }
 }
 
@@ -125,6 +131,15 @@ pub struct RetroArchSelection<'a> {
     pub executable: &'a Path,
     pub core: &'a Path,
     pub input_snapshot_id: Option<&'a str>,
+}
+
+/// A BPS source selected for an isolated NES headless probe.
+pub enum RetroArchProbePatch<'a> {
+    Local(&'a Path),
+    #[cfg(feature = "ra-web-api")]
+    Catalog {
+        target_ra_hash: Option<&'a str>,
+    },
 }
 
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
@@ -156,14 +171,16 @@ pub enum RetroArchPlayResult {
 pub async fn play_saved_retroarch(
     library: &Library,
     channel: Channel,
-    copy_id: &str,
-    source_sha256: &str,
-    page_game_id: u32,
+    active: &ActiveRetroArchPlay,
+    scope: &RetroArchPlayScope,
     keep_local_save: bool,
     input_snapshot_id: Option<&str>,
 ) -> Result<RetroArchPlayResult> {
     #[cfg(all(windows, target_arch = "x86_64"))]
     {
+        let Some(_reservation) = active.reserve(scope) else {
+            return Ok(RetroArchPlayResult::AlreadyRunning);
+        };
         let Some(files) = crate::read_retroarch_files(channel).await? else {
             return Ok(RetroArchPlayResult::SetupRequired);
         };
@@ -172,19 +189,21 @@ pub async fn play_saved_retroarch(
         } else {
             RetroArchSession::TemporaryPlay
         };
-        let result = super::retroarch::run_retroarch_session(
+        let result = super::retroarch::run_retroarch_session_tracked(
             library,
             channel,
             RetroArchSelection {
-                copy_id,
-                expected_source_sha256: Some(source_sha256),
-                page_game_id,
+                copy_id: &scope.copy_id,
+                expected_source_sha256: Some(&scope.source_sha256),
+                page_game_id: scope.page_game_id,
                 executable: Path::new(&files.executable),
                 core: Path::new(&files.core),
                 input_snapshot_id,
             },
             session,
             std::future::pending(),
+            Some(active),
+            None,
         )
         .await?;
         let completed = result.completed();
@@ -196,7 +215,7 @@ pub async fn play_saved_retroarch(
                 RaPreparation::ListingUnverified { .. } => RetroArchPlayResult::ListingUnverified,
                 _ => RetroArchPlayResult::StagingRefused,
             },
-            RetroArchSessionResult::ProcessExited { receipt } => {
+            RetroArchSessionResult::ProcessExited { receipt, .. } => {
                 RetroArchPlayResult::ProcessExited { receipt, completed }
             }
             RetroArchSessionResult::Interrupted => RetroArchPlayResult::Interrupted,
@@ -208,9 +227,8 @@ pub async fn play_saved_retroarch(
         let _ = (
             library,
             channel,
-            copy_id,
-            source_sha256,
-            page_game_id,
+            active,
+            scope,
             keep_local_save,
             input_snapshot_id,
         );
@@ -251,5 +269,27 @@ pub async fn read_retroarch_save_history(
             before,
         );
         Ok(SaveSnapshotPage::default())
+    }
+}
+
+/// Write a verified snapshot for the selected RetroArch copy to a new file.
+pub async fn export_retroarch_save(
+    library: &Library,
+    scope: &RetroArchPlayScope,
+    ra_hash: &str,
+    snapshot_id: &str,
+    destination: &Path,
+) -> Result<Option<SaveRestore>> {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        library
+            .export_retroarch_snapshot(snapshot_id, scope, ra_hash, destination)
+            .await
+            .map(Some)
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = (library, scope, ra_hash, snapshot_id, destination);
+        Ok(None)
     }
 }

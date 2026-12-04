@@ -1,11 +1,11 @@
 //! Isolated execution of a verified cartridge in desktop RetroArch.
 
 use super::retroarch_session::{
-    RetroArchSelection, RetroArchSession, RetroArchSessionReceipt, RetroArchSessionResult,
-    RuntimeObservation,
+    RetroArchProbePatch, RetroArchSelection, RetroArchSession, RetroArchSessionReceipt,
+    RetroArchSessionResult, RuntimeObservation,
 };
 use super::session_output::collect_exit;
-use crate::{Channel, Error, Library, RaHashStatus, RaPreparation, Result};
+use crate::{ActiveRetroArchPlay, Channel, Error, Library, RaHashStatus, RaPreparation, Result};
 use std::{
     fs,
     future::ready,
@@ -93,6 +93,40 @@ pub async fn run_retroarch_session(
     session: RetroArchSession,
     cancelled: impl Future<Output = ()>,
 ) -> Result<RetroArchSessionResult> {
+    run_retroarch_session_tracked(library, channel, selection, session, cancelled, None, None).await
+}
+
+/// Probe an isolated NES session after preparing a BPS-patched cartridge.
+pub async fn run_retroarch_patch_probe(
+    library: &Library,
+    channel: Channel,
+    selection: RetroArchSelection<'_>,
+    patch: RetroArchProbePatch<'_>,
+    cancelled: impl Future<Output = ()>,
+) -> Result<RetroArchSessionResult> {
+    run_retroarch_session_tracked(
+        library,
+        channel,
+        selection,
+        RetroArchSession::HeadlessProbe,
+        cancelled,
+        None,
+        Some(patch),
+    )
+    .await
+}
+
+pub(super) async fn run_retroarch_session_tracked(
+    library: &Library,
+    channel: Channel,
+    selection: RetroArchSelection<'_>,
+    session: RetroArchSession,
+    cancelled: impl Future<Output = ()>,
+    active: Option<&ActiveRetroArchPlay>,
+    patch: Option<RetroArchProbePatch<'_>>,
+) -> Result<RetroArchSessionResult> {
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    let _ = active;
     if matches!(session, RetroArchSession::RecordLocalSave)
         && !cfg!(all(windows, target_arch = "x86_64"))
     {
@@ -127,14 +161,37 @@ pub async fn run_retroarch_session(
     let directory =
         fs::canonicalize(workspace.path()).map_err(|error| file_error(workspace.path(), error))?;
     // The core owns the publication task. Let it settle before removing the workspace.
-    let preparation = library
-        .prepare_ra_copy(
-            copy_id,
-            NES_FAMICOM_SYSTEM_ID,
-            page_game_id,
-            &directory.join(CARTRIDGE),
-        )
-        .await;
+    let cartridge = directory.join(CARTRIDGE);
+    let preparation = match patch {
+        None => {
+            library
+                .prepare_ra_copy(copy_id, NES_FAMICOM_SYSTEM_ID, page_game_id, &cartridge)
+                .await
+        }
+        Some(RetroArchProbePatch::Local(patch)) => {
+            library
+                .prepare_ra_copy_with_bps(
+                    copy_id,
+                    NES_FAMICOM_SYSTEM_ID,
+                    page_game_id,
+                    &cartridge,
+                    patch,
+                )
+                .await
+        }
+        #[cfg(feature = "ra-web-api")]
+        Some(RetroArchProbePatch::Catalog { target_ra_hash }) => {
+            library
+                .prepare_ra_copy_with_catalog_patch(
+                    copy_id,
+                    NES_FAMICOM_SYSTEM_ID,
+                    page_game_id,
+                    &cartridge,
+                    target_ra_hash,
+                )
+                .await
+        }
+    };
     tokio::select! {
         biased;
         () = &mut cancelled => return Ok(RetroArchSessionResult::Interrupted),
@@ -177,7 +234,7 @@ pub async fn run_retroarch_session(
     #[cfg(all(windows, target_arch = "x86_64"))]
     let mut save_context = None;
     #[cfg(windows)]
-    let (mut child, stderr, staged_installation) = {
+    let (mut child, stderr, staged_installation, started_at, play_order) = {
         let (dll_search, staged) =
             windows::prepare_installation(&directory, &executable, &core).await?;
         tokio::select! {
@@ -201,14 +258,20 @@ pub async fn run_retroarch_session(
                         &directory.join(windows::CARTRIDGE_SAVE),
                     )
                     .await?;
-                tokio::select! {
-                    biased;
-                    () = &mut cancelled => return Ok(RetroArchSessionResult::Interrupted),
-                    () = ready(()) => {},
-                }
             }
             save_context = Some(context);
         }
+        let play_order = if matches!(session, RetroArchSession::HeadlessProbe) {
+            None
+        } else {
+            Some(library.reserve_retroarch_play_order().await)
+        };
+        tokio::select! {
+            biased;
+            () = &mut cancelled => return Ok(RetroArchSessionResult::Interrupted),
+            () = ready(()) => {},
+        }
+        let started_at = jiff::Timestamp::now();
         let (child, stderr) = windows::start_session(
             &directory,
             &dll_search,
@@ -217,7 +280,11 @@ pub async fn run_retroarch_session(
         )
         .await
         .map_err(|error| file_error(Path::new(&executable), error))?;
-        (child, stderr, staged)
+        #[cfg(target_arch = "x86_64")]
+        if let Some(active) = active {
+            active.attach_window(child.window());
+        }
+        (child, stderr, staged, started_at, play_order)
     };
     let mut log = Vec::new();
     let execution = async {
@@ -273,6 +340,7 @@ pub async fn run_retroarch_session(
         observation,
         save_capture: None,
         cleanup_warning: None,
+        play_record_warning: None,
     };
     #[cfg(all(windows, target_arch = "x86_64"))]
     if let Some(context) = save_context {
@@ -280,16 +348,39 @@ pub async fn run_retroarch_session(
             windows::capture_save(library, channel, &directory, &receipt, &log, context).await,
         );
     }
+    #[cfg(windows)]
+    if let Some(play_order) = play_order
+        && receipt.completed()
+    {
+        let record = match play_order {
+            Ok(order) => {
+                library
+                    .record_last_retroarch_play(
+                        &receipt.copy_id,
+                        &receipt.source_sha256,
+                        receipt.page_game_id,
+                        &receipt.ra_hash,
+                        started_at,
+                        order,
+                    )
+                    .await
+            }
+            Err(error) => Err(error),
+        };
+        receipt.play_record_warning = record.err().map(|error| error.to_string());
+    }
     if let Err(error) = workspace.close() {
         let error = file_error(&directory, error);
-        // Once save publication has been attempted, keep that outcome even if cleanup fails.
-        if receipt.save_capture.is_none() {
+        // A cleanup failure must preserve the outcome of recording play or a save.
+        let played = !matches!(session, RetroArchSession::HeadlessProbe) && receipt.completed();
+        if !played && receipt.save_capture.is_none() {
             return Err(error);
         }
         receipt.cleanup_warning = Some(error.to_string());
     }
     Ok(RetroArchSessionResult::ProcessExited {
         receipt: Box::new(receipt),
+        preparation_patch: copy.patch.map(Box::new),
     })
 }
 

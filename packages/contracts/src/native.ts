@@ -17,6 +17,9 @@ export const commands = {
 	getRaGameOwnership: (copyId: string, systemId: number, options?: InvokeOptions) => typedError<RaGameOwnership_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_ra_game_ownership", { copyId, systemId }, options)),
 	getRaSavedGameProgress: (gameId: number, options?: InvokeOptions) => typedError<RaSelectedGameProgress_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_saved_game_progress", { gameId }, options)),
 	refreshRaGameProgress: (gameId: number, accountUlid: string, options?: InvokeOptions) => typedError<null, CommandError_Serialize>(__TAURI_INVOKE("refresh_ra_game_progress", { gameId, accountUlid }, options)),
+	getRaCredentialStatus: (options?: InvokeOptions) => typedError<RaCredentialStatus, CommandError_Serialize>(__TAURI_INVOKE("get_ra_credential_status", undefined, options)),
+	storeRaWebApiKey: (key: string, options?: InvokeOptions) => typedError<RaCredentialStatus, CommandError_Serialize>(__TAURI_INVOKE("store_ra_web_api_key", { key }, options)),
+	removeRaWebApiKey: (options?: InvokeOptions) => typedError<RaCredentialStatus, CommandError_Serialize>(__TAURI_INVOKE("remove_ra_web_api_key", undefined, options)),
 	identifyRaCopy: (copyId: string, systemId: number, options?: InvokeOptions) => typedError<RaIdentification_Serialize, CommandError_Serialize>(__TAURI_INVOKE("identify_ra_copy", { copyId, systemId }, options)),
 	scanLibrary: (rootPath: string, options?: InvokeOptions) => typedError<ScanReport, CommandError_Serialize>(__TAURI_INVOKE("scan_library", { rootPath }, options)),
 	refreshRoot: (rootId: string, options?: InvokeOptions) => typedError<ScanReport, CommandError_Serialize>(__TAURI_INVOKE("refresh_root", { rootId }, options)),
@@ -40,7 +43,10 @@ export const commands = {
 	saveRetroarchFiles: (files: RetroArchFiles, options?: InvokeOptions) => typedError<RetroArchSetup, CommandError_Serialize>(__TAURI_INVOKE("save_retroarch_files", { files }, options)),
 	getRetroarchRecoveryFiles: (copyId: string, sourceSha256: string, options?: InvokeOptions) => typedError<RetroArchRecoveryFiles, CommandError_Serialize>(__TAURI_INVOKE("get_retroarch_recovery_files", { copyId, sourceSha256 }, options)),
 	getRetroarchSaveHistory: (copyId: string, sourceSha256: string, pageGameId: number, raHash: string, before: string | null, options?: InvokeOptions) => typedError<SaveSnapshotPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_retroarch_save_history", { copyId, sourceSha256, pageGameId, raHash, before }, options)),
+	exportRetroarchSave: (copyId: string, sourceSha256: string, pageGameId: number, raHash: string, snapshotId: string, destination: string, options?: InvokeOptions) => typedError<SaveRestore_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("export_retroarch_save", { copyId, sourceSha256, pageGameId, raHash, snapshotId, destination }, options)),
 	playRetroarch: (copyId: string, sourceSha256: string, pageGameId: number, keepLocalSave: boolean, inputSnapshotId: string | null, options?: InvokeOptions) => typedError<RetroArchPlayResult_Serialize, CommandError_Serialize>(__TAURI_INVOKE("play_retroarch", { copyId, sourceSha256, pageGameId, keepLocalSave, inputSnapshotId }, options)),
+	getRetroarchActiveWindow: (copyId: string, sourceSha256: string, pageGameId: number, options?: InvokeOptions) => typedError<number | null, CommandError_Serialize>(__TAURI_INVOKE("get_retroarch_active_window", { copyId, sourceSha256, pageGameId }, options)),
+	returnToRetroarchWindow: (copyId: string, sourceSha256: string, pageGameId: number, sessionId: number, options?: InvokeOptions) => typedError<RetroArchWindowReturn, CommandError_Serialize>(__TAURI_INVOKE("return_to_retroarch_window", { copyId, sourceSha256, pageGameId, sessionId }, options)),
 	getCapabilities: (options?: InvokeOptions) => __TAURI_INVOKE<Capabilities>("get_capabilities", undefined, options),
 };
 
@@ -108,6 +114,7 @@ export type Capabilities = {
 	androidLibrary: boolean,
 	raIdentification: boolean,
 	accountSync: boolean,
+	raWebApiCredentials: boolean,
 	retroarchSetup: boolean,
 	emulatorLaunch: boolean,
 	patching: boolean,
@@ -124,7 +131,7 @@ export type CommandError_Serialize = { kind: "application"; code: ErrorCode; mes
 export type Compatibility = "not_checked";
 
 /**  Stable machine-readable application failures shared by CLI and native IPC. */
-export type ErrorCode = "data_directory_unavailable" | "invalid_root" | "root_not_found" | "root_binding_changed" | "root_path_in_use" | "rebind_incomplete" | "unsupported_path" | "filesystem_error" | "database_error" | "migration_error" | "invalid_stored_data" | "invalid_library_page" | "invalid_scan_job_page" | "invalid_scan_issue_page" | "library_changed" | "backup_destination_in_use" | "invalid_save_snapshot" | "invalid_disc_playlist" | "invalid_emulator_installation" | "invalid_emulator_content" | "invalid_workspace_backup" | "workspace_is_backup" | "workspace_restore_unavailable" | "workspace_restore_changed" | "diagnostic_preview_changed" | "diagnostic_destination_in_use" | "scan_in_progress" | "scan_cancelled" | "scan_job_not_found" | "scan_job_not_retryable" | "scan_task_error" | "credential_store_unavailable" | "invalid_credential_input" | "invalid_ra_account_identifier" | "invalid_ra_index_page" | "invalid_ra_subset_choice" | "ra_web_api_key_missing" | "ra_web_api_access_denied" | "ra_web_api_rate_limited" | "ra_web_api_record_unavailable" | "ra_web_api_unavailable" | "ra_web_api_invalid_response";
+export type ErrorCode = "data_directory_unavailable" | "invalid_root" | "root_not_found" | "root_binding_changed" | "root_path_in_use" | "rebind_incomplete" | "unsupported_path" | "filesystem_error" | "database_error" | "migration_error" | "invalid_stored_data" | "invalid_library_page" | "invalid_scan_job_page" | "invalid_scan_issue_page" | "library_changed" | "backup_destination_in_use" | "invalid_save_snapshot" | "invalid_disc_playlist" | "invalid_emulator_installation" | "invalid_emulator_content" | "emulator_window_unavailable" | "invalid_workspace_backup" | "workspace_is_backup" | "workspace_restore_unavailable" | "workspace_restore_changed" | "diagnostic_preview_changed" | "diagnostic_destination_in_use" | "scan_in_progress" | "scan_cancelled" | "scan_job_not_found" | "scan_job_not_retryable" | "scan_task_error" | "credential_store_unavailable" | "invalid_credential_input" | "invalid_ra_account_identifier" | "invalid_ra_index_page" | "invalid_ra_subset_choice" | "ra_web_api_key_missing" | "ra_web_api_access_denied" | "ra_web_api_rate_limited" | "ra_web_api_record_unavailable" | "ra_web_api_unavailable" | "ra_web_api_invalid_response";
 
 export type InventoryDifferenceCounts = {
 	onlyInBackup: number,
@@ -342,6 +349,9 @@ export type RaAccountGameProgress_Serialize = {
 };
 
 export type RaCatalogSourceKind = "offline_capture" | "web_api";
+
+/**  The local credential slot can hold a key before any server request uses it. */
+export type RaCredentialStatus = "absent" | "stored";
 
 export type RaGameOwner = RaGameOwner_Serialize | RaGameOwner_Deserialize;
 
@@ -570,6 +580,7 @@ export type RetroArchSessionReceipt_Deserialize = {
 	observation: RuntimeObservation_Deserialize,
 	saveCapture?: RetroArchSaveCapture_Deserialize | null,
 	cleanupWarning?: string | null,
+	playRecordWarning?: string | null,
 };
 
 export type RetroArchSessionReceipt_Serialize = {
@@ -589,9 +600,12 @@ export type RetroArchSessionReceipt_Serialize = {
 	observation: RuntimeObservation_Serialize,
 	saveCapture?: RetroArchSaveCapture_Serialize,
 	cleanupWarning?: string,
+	playRecordWarning?: string,
 };
 
 export type RetroArchSetup = { state: "unsupported_platform" } | { state: "unqualified_build"; retroarchVersion: string; executableMatches: boolean; coreMatches: boolean } | { state: "qualified"; retroarchVersion: string };
+
+export type RetroArchWindowReturn = "unavailable" | "activated" | "denied";
 
 export type RuntimeObservation = RuntimeObservation_Serialize | RuntimeObservation_Deserialize;
 
@@ -613,6 +627,24 @@ export type RuntimeObservation_Serialize = {
 	windowsDisplayServerReported?: boolean,
 	contentRunReported: boolean,
 	logTruncated: boolean,
+};
+
+export type SaveRestore = SaveRestore_Serialize | SaveRestore_Deserialize;
+
+export type SaveRestore_Deserialize = {
+	snapshotId: string,
+	output: string,
+	sizeBytes: number,
+	sha256: string,
+	directorySyncError?: string | null,
+};
+
+export type SaveRestore_Serialize = {
+	snapshotId: string,
+	output: string,
+	sizeBytes: number,
+	sha256: string,
+	directorySyncError: string | null,
 };
 
 export type SaveSnapshot = SaveSnapshot_Serialize | SaveSnapshot_Deserialize;

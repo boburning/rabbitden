@@ -113,7 +113,7 @@ fn parse_files(bytes: &[u8], path: &Path) -> Result<Vec<CueFile>> {
             .ok_or_else(|| kind.error("Correct the FILE declaration in the CUE sheet"))?;
         files.push(CueFile {
             line_number: index + 1,
-            relative_path: relative_target(parent, &name.replace('\\', "/")),
+            relative_path: relative_target(parent, name),
             file_type: file_type.to_ascii_uppercase(),
         });
     }

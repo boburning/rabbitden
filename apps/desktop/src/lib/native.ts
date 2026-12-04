@@ -146,7 +146,43 @@ export const retroArchSetup = {
     unwrapCommand(
       await commands.getRetroarchSaveHistory(copyId, sourceSha256, pageGameId, raHash, before),
     ),
+  exportSave: async (
+    copyId: string,
+    sourceSha256: string,
+    pageGameId: number,
+    raHash: string,
+    snapshotId: string,
+    fileName: string,
+  ) => {
+    const destination = await save({
+      title: 'Export cartridge save',
+      defaultPath: fileName,
+      filters: [{ name: 'Cartridge save', extensions: ['srm'] }],
+    });
+    if (!destination) return null;
+    return unwrapCommand(
+      await commands.exportRetroarchSave(
+        copyId,
+        sourceSha256,
+        pageGameId,
+        raHash,
+        snapshotId,
+        destination,
+      ),
+    );
+  },
   save: async (files: RetroArchFiles) => unwrapCommand(await commands.saveRetroarchFiles(files)),
+  readActiveWindow: async (copyId: string, sourceSha256: string, pageGameId: number) =>
+    unwrapCommand(await commands.getRetroarchActiveWindow(copyId, sourceSha256, pageGameId)),
+  returnToWindow: async (
+    copyId: string,
+    sourceSha256: string,
+    pageGameId: number,
+    sessionId: number,
+  ) =>
+    unwrapCommand(
+      await commands.returnToRetroarchWindow(copyId, sourceSha256, pageGameId, sessionId),
+    ),
   play: async (
     copyId: string,
     sourceSha256: string,
@@ -175,6 +211,12 @@ export const retroAchievements = {
   refreshProgress: async (gameId: number, accountUlid: string): Promise<void> => {
     unwrapCommand(await commands.refreshRaGameProgress(gameId, accountUlid));
   },
+};
+
+export const retroAchievementsCredentials = {
+  status: async () => unwrapCommand(await commands.getRaCredentialStatus()),
+  store: async (key: string) => unwrapCommand(await commands.storeRaWebApiKey(key)),
+  remove: async () => unwrapCommand(await commands.removeRaWebApiKey()),
 };
 
 export const workspaceRecovery = {

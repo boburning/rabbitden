@@ -29,6 +29,7 @@ use std::{
 const CONTENT_TABLES: &[&str] = &[
     "library_roots",
     "library_entries",
+    "last_retroarch_play",
     "save_snapshots",
     "scan_history",
     "scan_jobs",
@@ -392,7 +393,8 @@ async fn attach_and_confirm(
     }
     let tables: Vec<String> = sqlx::query_scalar(
         "SELECT name FROM main.sqlite_schema WHERE type = 'table'
-         AND name NOT IN ('_sqlx_migrations', 'inventory_publication', 'workspace_replacement', 'sqlite_sequence')",
+         AND name NOT IN ('_sqlx_migrations', 'inventory_publication', 'workspace_replacement',
+                          'sqlite_sequence', 'retroarch_play_order')",
     )
     .fetch_all(&mut *connection)
     .await?;
@@ -566,6 +568,20 @@ async fn replace_state(connection: &mut SqliteConnection) -> Result<i64> {
     )
     .execute(&mut *connection)
     .await?;
+    // Keep launch order monotonic and fence sessions still open across the
+    // replacement. Their reservations belong to the outgoing workspace state.
+    sqlx::query(
+        "UPDATE main.retroarch_play_order
+         SET last_order = max(last_order, coalesce(
+             (SELECT last_order FROM incoming.retroarch_play_order WHERE singleton = 1), last_order
+         ))
+         WHERE singleton = 1",
+    )
+    .execute(&mut *connection)
+    .await?;
+    sqlx::query("UPDATE main.retroarch_play_order SET invalid_through_order = last_order WHERE singleton = 1")
+        .execute(&mut *connection)
+        .await?;
     Ok(sqlx::query_scalar(
         "UPDATE main.inventory_publication
          SET revision = max(revision, (SELECT revision FROM incoming.inventory_publication WHERE id = 1)) + 1

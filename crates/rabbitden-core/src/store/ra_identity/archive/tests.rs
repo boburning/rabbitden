@@ -91,20 +91,171 @@ fn wrappers_preserve_the_known_cartridge_hash() {
     }
 }
 
+const APPLE2_CATALOG_START: usize = 17 * 16 * 256;
+
+fn apple2_prodos_disk() -> Vec<u8> {
+    let mut disk = vec![0; 280 * 512];
+    let root = 2 * 512;
+    let header = root + 4;
+    disk[root + 2..root + 4].copy_from_slice(&[9, 0]);
+    disk[header..header + 7].copy_from_slice(b"\xf6PRODOS");
+    disk[header + 0x1f..header + 0x27].copy_from_slice(&[39, 13, 0, 0, 6, 0, 24, 1]);
+    disk[9 * 512..9 * 512 + 2].copy_from_slice(&[2, 0]);
+    *disk.last_mut().unwrap() = 0x31;
+    disk
+}
+
+#[test]
+fn apple2_prodos_wrappers_keep_the_original_sector_order() {
+    use crate::store::ra_identity::decode_verified_cartridge;
+
+    let disk = apple2_prodos_disk();
+    for wrapped in [
+        disk.clone(),
+        zip(&[("nested/game.PO", &disk)]),
+        seven_zip(&[("game.po", &disk)], EncoderMethod::LZMA2, false),
+        gzip(&disk),
+    ] {
+        let (decoded, hash) = decode_verified_cartridge(
+            CartridgeSystem::Apple2,
+            wrapped,
+            ArchiveReadLimits::default(),
+            false,
+        )
+        .unwrap();
+        assert_eq!(hash, "25912f470317f265efe951eb538cfcd6");
+        assert_eq!(decoded, disk);
+        assert_eq!(CartridgeSystem::Apple2.prepared_extension(&decoded), "po");
+    }
+
+    let mut malformed = disk.clone();
+    malformed[9 * 512 + 2] = 2;
+    assert!(matches!(
+        CartridgeSystem::Apple2.hash(&malformed),
+        Err(rabbitden_rcheevos::CartridgeHashError::MalformedImage)
+    ));
+    let mut free_directory = disk.clone();
+    free_directory[6 * 512 + 1] = 0x40;
+    assert!(matches!(
+        CartridgeSystem::Apple2.hash(&free_directory),
+        Err(rabbitden_rcheevos::CartridgeHashError::MalformedImage)
+    ));
+    let mut hybrid = disk;
+    let dos = apple2_dos_disk();
+    let catalog = APPLE2_CATALOG_START..APPLE2_CATALOG_START + 16 * 256;
+    hybrid[catalog.clone()].copy_from_slice(&dos[catalog]);
+    assert!(matches!(
+        CartridgeSystem::Apple2.hash(&hybrid),
+        Err(rabbitden_rcheevos::CartridgeHashError::UnsupportedFormat)
+    ));
+    let mut dos_with_marker = dos;
+    dos_with_marker[2 * 512 + 4] = 0xf0;
+    assert_eq!(
+        CartridgeSystem::Apple2.prepared_extension(&dos_with_marker),
+        "dsk"
+    );
+    assert!(CartridgeSystem::Apple2.hash(&dos_with_marker).is_ok());
+}
+
+fn apple2_dos_disk() -> Vec<u8> {
+    let mut disk = vec![0; 35 * 16 * 256];
+    disk[APPLE2_CATALOG_START + 1..APPLE2_CATALOG_START + 4].copy_from_slice(&[17, 15, 3]);
+    disk[APPLE2_CATALOG_START + 0x27] = 122;
+    disk[APPLE2_CATALOG_START + 0x34..APPLE2_CATALOG_START + 0x38].copy_from_slice(&[35, 16, 0, 1]);
+    for sector in 2_u8..16 {
+        let start = APPLE2_CATALOG_START + usize::from(sector) * 256;
+        disk[start + 1..start + 3].copy_from_slice(&[17, sector - 1]);
+    }
+    *disk.last_mut().unwrap() = 0xa5;
+    disk
+}
+
+fn apple2_two_img(disk: &[u8], format: u32) -> Vec<u8> {
+    let mut image = vec![0; 64];
+    image[..12].copy_from_slice(b"2IMGTEST\x40\x00\x01\x00");
+    image[0x0c..0x10].copy_from_slice(&format.to_le_bytes());
+    image[0x10..0x14].copy_from_slice(&0x8000_017au32.to_le_bytes());
+    image[0x14..0x18].copy_from_slice(&280u32.to_le_bytes());
+    image[0x18..0x1c].copy_from_slice(&64u32.to_le_bytes());
+    image[0x1c..0x20].copy_from_slice(&(disk.len() as u32).to_le_bytes());
+    let comment = 64 + disk.len() as u32;
+    image[0x20..0x24].copy_from_slice(&comment.to_le_bytes());
+    image[0x24..0x28].copy_from_slice(&4u32.to_le_bytes());
+    image[0x28..0x2c].copy_from_slice(&(comment + 4).to_le_bytes());
+    image[0x2c..0x30].copy_from_slice(&2u32.to_le_bytes());
+    image.extend(disk);
+    image.extend(b"note\x00\xff");
+    image
+}
+
+#[test]
+fn apple2_two_img_wrappers_hash_and_preserve_the_entire_container() {
+    use crate::store::ra_identity::decode_verified_cartridge;
+
+    let system = CartridgeSystem::Apple2;
+    for (disk, format, expected) in [
+        (apple2_dos_disk(), 0, "1547ea0a0b0a719ee429af110ecbae38"),
+        (apple2_prodos_disk(), 1, "722ef64d6615128d04bff452a88e9924"),
+    ] {
+        let image = apple2_two_img(&disk, format);
+        for source in [
+            image.clone(),
+            zip(&[("nested/disk.2IMG", &image)]),
+            seven_zip(&[("disk.2mg", &image)], EncoderMethod::LZMA2, false),
+            gzip(&image),
+        ] {
+            let (decoded, hash) =
+                decode_verified_cartridge(system, source, ArchiveReadLimits::default(), false)
+                    .unwrap();
+            assert_eq!(decoded, image);
+            assert_eq!(hash, expected);
+            assert_eq!(system.prepared_extension(&decoded), "2mg");
+        }
+        let mut changed = image;
+        *changed.last_mut().unwrap() = 0xff ^ 1;
+        assert_ne!(system.hash(&changed).unwrap(), expected);
+    }
+}
+
+#[test]
+fn apple2_two_img_refuses_unsupported_headers_and_invalid_chunks() {
+    let system = CartridgeSystem::Apple2;
+    let disk = apple2_dos_disk();
+    let image = apple2_two_img(&disk, 0);
+    let comment = (64 + disk.len()) as u32;
+    for (field, value, reason) in [
+        (8, 0x0001_0034, CartridgeHashError::UnsupportedFormat),
+        (8, 0x0002_0040, CartridgeHashError::UnsupportedFormat),
+        (0x0c, 1, CartridgeHashError::MalformedImage),
+        (0x0c, 2, CartridgeHashError::UnsupportedFormat),
+        (0x18, 63, CartridgeHashError::MalformedImage),
+        (0x18, u32::MAX, CartridgeHashError::MalformedImage),
+        (0x1c, 0, CartridgeHashError::UnsupportedFormat),
+        (0x20, comment - 1, CartridgeHashError::MalformedImage),
+        (0x24, u32::MAX, CartridgeHashError::MalformedImage),
+        (0x28, comment + 3, CartridgeHashError::MalformedImage),
+        (0x2c, 0, CartridgeHashError::MalformedImage),
+        (0x30, 1, CartridgeHashError::MalformedImage),
+    ] {
+        let mut malformed = image.clone();
+        malformed[field..field + 4].copy_from_slice(&value.to_le_bytes());
+        assert_eq!(system.hash(&malformed), Err(reason), "field {field:#x}");
+    }
+    assert_eq!(
+        system.hash(&image[..image.len() - 1]),
+        Err(CartridgeHashError::MalformedImage)
+    );
+    let mut raw = disk;
+    raw[..4].copy_from_slice(b"2IMG");
+    assert_eq!(system.prepared_extension(&raw), "dsk");
+    assert!(system.hash(&raw).is_ok());
+}
+
 #[test]
 fn apple2_dos_wrappers_preserve_disk_order_and_reject_multiple_disk_formats() {
     use crate::store::ra_identity::decode_verified_cartridge;
 
-    let mut disk = vec![0; 35 * 16 * 256];
-    let catalog_start = 17 * 16 * 256;
-    disk[catalog_start + 1..catalog_start + 4].copy_from_slice(&[17, 15, 3]);
-    disk[catalog_start + 0x27] = 122;
-    disk[catalog_start + 0x34..catalog_start + 0x38].copy_from_slice(&[35, 16, 0, 1]);
-    for sector in 2_u8..16 {
-        let start = catalog_start + usize::from(sector) * 256;
-        disk[start + 1..start + 3].copy_from_slice(&[17, sector - 1]);
-    }
-    *disk.last_mut().unwrap() = 0xa5;
+    let mut disk = apple2_dos_disk();
     let readme = gzip(b"fixture notes");
     let entries = [
         ("nested/game.DO", disk.as_slice()),
@@ -148,7 +299,10 @@ fn apple2_dos_wrappers_preserve_disk_order_and_reject_multiple_disk_formats() {
         Err(ArchiveReadError::NestedArchive)
     );
 
-    disk.swap(catalog_start + 2 * 256 + 2, catalog_start + 3 * 256 + 2);
+    disk.swap(
+        APPLE2_CATALOG_START + 2 * 256 + 2,
+        APPLE2_CATALOG_START + 3 * 256 + 2,
+    );
     assert_eq!(
         CartridgeSystem::Apple2.hash(&disk),
         Err(CartridgeHashError::MalformedImage)

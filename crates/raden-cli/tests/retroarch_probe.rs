@@ -14,6 +14,9 @@ fn launches_only_a_listed_copy_and_passes_isolated_verified_content() {
     fs::write(directory.join("games/game.bin"), &image).unwrap();
     fs::write(directory.join("games/game.srm"), b"Original save").unwrap();
     fs::write(directory.join("fceumm_libretro.so"), b"Fake core").unwrap();
+    // A BPS patch that replaces the first PRG byte with 0x37.
+    let patch = b"BPS1\x10\xff\x10\xff\x80\xbc\x81\x37\x78\x7e\x82\xf4\x8d\xaf\x63\x4f\x8c\x59\xb4\x22\x14\x50\xa7";
+    fs::write(directory.join("game.bps"), patch).unwrap();
     let executable = directory.join("fake retroarch");
     fs::write(
         &executable,
@@ -78,13 +81,23 @@ printf '%s\n' '[INFO] Version: 1.20.0' \
     assert_eq!(refused["preparation"]["state"], "listing_unverified");
 
     let ra_hash = "ce338fe6899778aacfc28414f2d9498b";
+    let patched_hash = "513b116530624b0304085d4c575f9b74";
+    let patched_command = [command.as_slice(), &["--bps-patch", "game.bps"]].concat();
+    let refused = run(&patched_command, 1);
+    assert_eq!(refused["state"], "preparation_refused");
+    assert_eq!(refused["preparation"]["state"], "listing_unverified");
+    assert_eq!(refused["preparation"]["raHash"], patched_hash);
+
     fs::write(
         directory.join("listing.json"),
         json!({
             "formatVersion": 1, "systemId": 7, "pageGameId": 100,
             "sourceUrl": "https://retroachievements.org/game/100/hashes",
             "title": "Synthetic fixture", "capturedAt": "2026-01-01T00:00:00Z",
-            "listedHashCount": 1, "hashes": [{"md5": ra_hash, "labels": ["synthetic"]}]
+            "listedHashCount": 2, "hashes": [
+                {"md5": ra_hash, "labels": ["synthetic"]},
+                {"md5": patched_hash, "labels": ["synthetic"]}
+            ]
         })
         .to_string(),
     )
@@ -95,10 +108,60 @@ printf '%s\n' '[INFO] Version: 1.20.0' \
     assert_eq!(launched["receipt"]["sourceSha256"], game["sha256"]);
     assert_eq!(launched["receipt"]["contentSha256"], game["sha256"]);
     assert_eq!(launched["receipt"]["raHash"], ra_hash);
+    assert!(launched.get("preparationPatch").is_none());
     assert_eq!(
         launched["receipt"]["observation"]["contentRunReported"],
         true
     );
+
+    let catalog_command = [command.as_slice(), &["--catalog-patch"]].concat();
+    assert_eq!(
+        run(&catalog_command, 1)["preparation"]["state"],
+        "patch_not_listed"
+    );
+    fs::write(
+        directory.join("supported.json"),
+        json!({
+            "formatVersion": 1, "gameId": 100,
+            "sourceUrl": "https://retroachievements.org/API/API_GetGameHashes.php?i=100",
+            "statusCode": 200, "receivedCount": 2, "capturedAt": "2026-01-01T00:00:00Z",
+            "response": {"Results": [
+                {"MD5": ra_hash, "Name": "First target", "Labels": [],
+                 "PatchUrl": "https://raw.githubusercontent.com/RetroAchievements/RAPatches/main/NES/first.zip"},
+                {"MD5": patched_hash, "Name": "Second target", "Labels": [],
+                 "PatchUrl": "https://raw.githubusercontent.com/RetroAchievements/RAPatches/main/NES/second.zip"}
+            ]}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    run(&["import-ra-supported-files", "supported.json"], 0);
+    let choices = run(&catalog_command, 1);
+    assert_eq!(choices["state"], "preparation_refused");
+    assert_eq!(choices["preparation"]["state"], "patch_selection_required");
+    assert_eq!(
+        choices["preparation"]["targetRaHashes"],
+        json!([patched_hash, ra_hash])
+    );
+
+    let patched_sha256 = "c6a87e6c05eabc7db662933613ab4fc06bf824fe1630f6988c077d0e9b22786d";
+    let require_patched_bytes = fs::read_to_string(&executable)
+        .unwrap()
+        .replace(game["sha256"].as_str().unwrap(), patched_sha256);
+    fs::write(&executable, require_patched_bytes).unwrap();
+    let launched = run(&patched_command, 0);
+    assert_eq!(launched["state"], "process_exited");
+    assert_eq!(launched["receipt"]["copyId"], game["id"]);
+    assert_eq!(launched["receipt"]["sourceSha256"], game["sha256"]);
+    assert_eq!(launched["receipt"]["contentSha256"], patched_sha256);
+    assert_eq!(launched["receipt"]["raHash"], patched_hash);
+    assert_eq!(launched["preparationPatch"]["inputRaHash"], ra_hash);
+    assert_eq!(
+        launched["preparationPatch"]["patchSha256"],
+        "ba0649840eefed382b1be1c7c6856092dda0cef46b7bf3f54a086f7302751b15"
+    );
+    assert_eq!(fs::read(directory.join("game.bps")).unwrap(), patch);
+
     fs::write(&executable, "#!/bin/sh\nexit 0\n").unwrap();
     let empty = run(&command, 1);
     assert_eq!(empty["receipt"]["exitSuccess"], true);

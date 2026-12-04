@@ -29,20 +29,21 @@ pub use backup::inspect_workspace_backup;
 pub use channel::{Channel, ChannelDirectories, LibraryLocation};
 pub use diagnostics::{DiagnosticPreview, DiagnosticSelection};
 #[cfg(any(target_os = "linux", windows))]
-pub use emulators::retroarch::run_retroarch_session;
+pub use emulators::retroarch::{run_retroarch_patch_probe, run_retroarch_session};
 pub use emulators::retroarch_recovery::{
     RetroArchRecoveryFile, RetroArchRecoveryFiles, read_retroarch_recovery_files,
 };
 pub use emulators::retroarch_session::{
-    RetroArchPlayResult, RetroArchSaveCapture, RetroArchSelection, RetroArchSession,
-    RetroArchSessionReceipt, RetroArchSessionResult, play_saved_retroarch,
-    read_retroarch_save_history,
+    RetroArchPlayResult, RetroArchProbePatch, RetroArchSaveCapture, RetroArchSelection,
+    RetroArchSession, RetroArchSessionReceipt, RetroArchSessionResult, export_retroarch_save,
+    play_saved_retroarch, read_retroarch_save_history,
 };
+pub use emulators::{ActiveRetroArchPlay, RetroArchPlayScope, RetroArchWindowReturn};
 pub use emulators::{
     LibretroCoreDeclaration, RetroArchBuild, RetroArchFiles, RetroArchInstallation, RetroArchSetup,
     check_retroarch_setup, inspect_retroarch, read_retroarch_files, save_retroarch_files,
 };
-pub use emulators::{PpssppBuildProfile, inspect_ppsspp_portable};
+pub use emulators::{PpssppBuildProfile, inspect_ppsspp_appimage, inspect_ppsspp_portable};
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub use emulators::{PpssppPlayReceipt, PpssppSessionResult, play_ppsspp_homebrew};
 pub use error::{Error, ErrorCode, RaWebApiFailure, Result};
@@ -53,6 +54,7 @@ pub use restore::{
     preview_workspace_restore, replace_workspace, restore_workspace_backup,
     undo_workspace_replacement,
 };
+pub use store::LastRetroArchPlay;
 pub use store::{
     AndroidInventoryFile, AndroidInventoryFolder, AndroidInventoryPage, AndroidPreparedCartridge,
     AndroidRaPreparation, AndroidTreeAddress, ArchiveReadError, ArchiveReadLimitOverrides,
@@ -95,6 +97,10 @@ pub fn capabilities() -> Capabilities {
         android_library: false,
         ra_identification: false,
         account_sync: false,
+        ra_web_api_credentials: cfg!(all(
+            feature = "native-credentials",
+            any(target_os = "linux", target_os = "macos", windows)
+        )),
         retroarch_setup: cfg!(all(windows, target_arch = "x86_64")),
         emulator_launch: cfg!(all(windows, target_arch = "x86_64")),
         patching: false,

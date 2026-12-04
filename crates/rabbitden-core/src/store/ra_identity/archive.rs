@@ -22,6 +22,7 @@ macro_rules! shared_reader_revision {
     };
 }
 pub const READER_REVISION: &str = shared_reader_revision!();
+pub(super) const APPLE2_READER_REVISION: &str = concat!(shared_reader_revision!(), "-apple2-2");
 pub(super) const MSX_READER_REVISION: &str = concat!(shared_reader_revision!(), "-msx-2");
 pub(super) const NINTENDO64_READER_REVISION: &str = concat!(shared_reader_revision!(), "-n64-2");
 

@@ -204,7 +204,7 @@ enum Command {
     /// Calculate an official RetroAchievements hash for a selected library copy.
     ProbeRaHash {
         copy_id: String,
-        /// RetroAchievements system ID. Use 1 for Mega Drive / Genesis, 2 for Nintendo 64, 3 for Super Nintendo, 4 for Game Boy, 5 for Game Boy Advance, 6 for Game Boy Color, 7 for NES/Famicom, 8 for PC Engine HuCard, 10 for Sega 32X, 11 for Master System, 13 for Atari Lynx, 14 for Neo Geo Pocket / Color, 15 for Game Gear, 17 for Atari Jaguar, 18 for Nintendo DS, 23 for Odyssey2 / Videopac+, 24 for Pokémon Mini, 25 for Atari 2600, 27 for Arcade (.neo Neo Geo cartridge), 28 for Virtual Boy, 29 for MSX cartridge or binary cassette, 33 for SG-1000, 37 for Amstrad CPC disk, 38 for Apple II DOS 3.3 disk, 44 for ColecoVision, 45 for Intellivision ROM, 46 for Vectrex, 47 for PC-8000 / PC-8800 D88 disk, 51 for Atari 7800, 53 for WonderSwan / Color, 57 for Fairchild Channel F, 63 for Watara Supervision, 69 for Mega Duck / Cougar Boy, 71 for Arduboy, 72 for WASM-4, 73 for Arcadia 2001, 74 for Interton VC 4000, 75 for Elektor TV Games Computer, 78 for Nintendo DSi, 80 for Uzebox, or 81 for Famicom Disk System.
+        /// RetroAchievements system ID. Use 1 for Mega Drive / Genesis, 2 for Nintendo 64, 3 for Super Nintendo, 4 for Game Boy, 5 for Game Boy Advance, 6 for Game Boy Color, 7 for NES/Famicom, 8 for PC Engine HuCard, 10 for Sega 32X, 11 for Master System, 13 for Atari Lynx, 14 for Neo Geo Pocket / Color, 15 for Game Gear, 17 for Atari Jaguar, 18 for Nintendo DS, 23 for Odyssey2 / Videopac+, 24 for Pokémon Mini, 25 for Atari 2600, 27 for Arcade (.neo Neo Geo cartridge), 28 for Virtual Boy, 29 for MSX cartridge or binary cassette, 33 for SG-1000, 37 for Amstrad CPC disk, 38 for Apple II DOS 3.3 or ProDOS floppy, 44 for ColecoVision, 45 for Intellivision ROM, 46 for Vectrex, 47 for PC-8000 / PC-8800 D88 disk, 51 for Atari 7800, 53 for WonderSwan / Color, 57 for Fairchild Channel F, 63 for Watara Supervision, 69 for Mega Duck / Cougar Boy, 71 for Arduboy, 72 for WASM-4, 73 for Arcadia 2001, 74 for Interton VC 4000, 75 for Elektor TV Games Computer, 78 for Nintendo DSi, 80 for Uzebox, or 81 for Famicom Disk System.
         #[arg(long)]
         system_id: u32,
     },
@@ -301,21 +301,21 @@ enum Command {
     /// Show the game owner recorded for a saved RetroAchievements hash.
     RaGameOwnership {
         copy_id: String,
-        /// RetroAchievements system ID. Use 1 for Mega Drive / Genesis, 2 for Nintendo 64, 3 for Super Nintendo, 4 for Game Boy, 5 for Game Boy Advance, 6 for Game Boy Color, 7 for NES/Famicom, 8 for PC Engine HuCard, 10 for Sega 32X, 11 for Master System, 13 for Atari Lynx, 14 for Neo Geo Pocket / Color, 15 for Game Gear, 17 for Atari Jaguar, 18 for Nintendo DS, 23 for Odyssey2 / Videopac+, 24 for Pokémon Mini, 25 for Atari 2600, 27 for Arcade (.neo Neo Geo cartridge), 28 for Virtual Boy, 29 for MSX cartridge or binary cassette, 33 for SG-1000, 37 for Amstrad CPC disk, 38 for Apple II DOS 3.3 disk, 44 for ColecoVision, 45 for Intellivision ROM, 46 for Vectrex, 47 for PC-8000 / PC-8800 D88 disk, 51 for Atari 7800, 53 for WonderSwan / Color, 57 for Fairchild Channel F, 63 for Watara Supervision, 69 for Mega Duck / Cougar Boy, 71 for Arduboy, 72 for WASM-4, 73 for Arcadia 2001, 74 for Interton VC 4000, 75 for Elektor TV Games Computer, 78 for Nintendo DSi, 80 for Uzebox, or 81 for Famicom Disk System.
+        /// RetroAchievements system ID. Use 1 for Mega Drive / Genesis, 2 for Nintendo 64, 3 for Super Nintendo, 4 for Game Boy, 5 for Game Boy Advance, 6 for Game Boy Color, 7 for NES/Famicom, 8 for PC Engine HuCard, 10 for Sega 32X, 11 for Master System, 13 for Atari Lynx, 14 for Neo Geo Pocket / Color, 15 for Game Gear, 17 for Atari Jaguar, 18 for Nintendo DS, 23 for Odyssey2 / Videopac+, 24 for Pokémon Mini, 25 for Atari 2600, 27 for Arcade (.neo Neo Geo cartridge), 28 for Virtual Boy, 29 for MSX cartridge or binary cassette, 33 for SG-1000, 37 for Amstrad CPC disk, 38 for Apple II DOS 3.3 or ProDOS floppy, 44 for ColecoVision, 45 for Intellivision ROM, 46 for Vectrex, 47 for PC-8000 / PC-8800 D88 disk, 51 for Atari 7800, 53 for WonderSwan / Color, 57 for Fairchild Channel F, 63 for Watara Supervision, 69 for Mega Duck / Cougar Boy, 71 for Arduboy, 72 for WASM-4, 73 for Arcadia 2001, 74 for Interton VC 4000, 75 for Elektor TV Games Computer, 78 for Nintendo DSi, 80 for Uzebox, or 81 for Famicom Disk System.
         #[arg(long)]
         system_id: u32,
     },
     /// Verify and save one local RetroAchievements hash, then check the imported catalog.
     IdentifyRaCopy {
         copy_id: String,
-        /// RetroAchievements system ID. Use 1 for Mega Drive / Genesis, 2 for Nintendo 64, 3 for Super Nintendo, 4 for Game Boy, 5 for Game Boy Advance, 6 for Game Boy Color, 7 for NES/Famicom, 8 for PC Engine HuCard, 10 for Sega 32X, 11 for Master System, 13 for Atari Lynx, 14 for Neo Geo Pocket / Color, 15 for Game Gear, 17 for Atari Jaguar, 18 for Nintendo DS, 23 for Odyssey2 / Videopac+, 24 for Pokémon Mini, 25 for Atari 2600, 27 for Arcade (.neo Neo Geo cartridge), 28 for Virtual Boy, 29 for MSX cartridge or binary cassette, 33 for SG-1000, 37 for Amstrad CPC disk, 38 for Apple II DOS 3.3 disk, 44 for ColecoVision, 45 for Intellivision ROM, 46 for Vectrex, 47 for PC-8000 / PC-8800 D88 disk, 51 for Atari 7800, 53 for WonderSwan / Color, 57 for Fairchild Channel F, 63 for Watara Supervision, 69 for Mega Duck / Cougar Boy, 71 for Arduboy, 72 for WASM-4, 73 for Arcadia 2001, 74 for Interton VC 4000, 75 for Elektor TV Games Computer, 78 for Nintendo DSi, 80 for Uzebox, or 81 for Famicom Disk System.
+        /// RetroAchievements system ID. Use 1 for Mega Drive / Genesis, 2 for Nintendo 64, 3 for Super Nintendo, 4 for Game Boy, 5 for Game Boy Advance, 6 for Game Boy Color, 7 for NES/Famicom, 8 for PC Engine HuCard, 10 for Sega 32X, 11 for Master System, 13 for Atari Lynx, 14 for Neo Geo Pocket / Color, 15 for Game Gear, 17 for Atari Jaguar, 18 for Nintendo DS, 23 for Odyssey2 / Videopac+, 24 for Pokémon Mini, 25 for Atari 2600, 27 for Arcade (.neo Neo Geo cartridge), 28 for Virtual Boy, 29 for MSX cartridge or binary cassette, 33 for SG-1000, 37 for Amstrad CPC disk, 38 for Apple II DOS 3.3 or ProDOS floppy, 44 for ColecoVision, 45 for Intellivision ROM, 46 for Vectrex, 47 for PC-8000 / PC-8800 D88 disk, 51 for Atari 7800, 53 for WonderSwan / Color, 57 for Fairchild Channel F, 63 for Watara Supervision, 69 for Mega Duck / Cougar Boy, 71 for Arduboy, 72 for WASM-4, 73 for Arcadia 2001, 74 for Interton VC 4000, 75 for Elektor TV Games Computer, 78 for Nintendo DSi, 80 for Uzebox, or 81 for Famicom Disk System.
         #[arg(long)]
         system_id: u32,
     },
     /// Write a separate image that matches a selected imported RA listing.
     PrepareRaCopy {
         copy_id: String,
-        /// RetroAchievements system ID. Use 1 for Mega Drive / Genesis, 2 for Nintendo 64, 3 for Super Nintendo, 4 for Game Boy, 5 for Game Boy Advance, 6 for Game Boy Color, 7 for NES/Famicom, 8 for PC Engine HuCard, 10 for Sega 32X, 11 for Master System, 13 for Atari Lynx, 14 for Neo Geo Pocket / Color, 15 for Game Gear, 17 for Atari Jaguar, 18 for Nintendo DS, 23 for Odyssey2 / Videopac+, 24 for Pokémon Mini, 25 for Atari 2600, 27 for Arcade (.neo Neo Geo cartridge), 28 for Virtual Boy, 29 for MSX cartridge or binary cassette, 33 for SG-1000, 37 for Amstrad CPC disk, 38 for Apple II DOS 3.3 disk, 44 for ColecoVision, 45 for Intellivision ROM, 46 for Vectrex, 47 for PC-8000 / PC-8800 D88 disk, 51 for Atari 7800, 53 for WonderSwan / Color, 57 for Fairchild Channel F, 63 for Watara Supervision, 69 for Mega Duck / Cougar Boy, 71 for Arduboy, 72 for WASM-4, 73 for Arcadia 2001, 74 for Interton VC 4000, 75 for Elektor TV Games Computer, 78 for Nintendo DSi, 80 for Uzebox, or 81 for Famicom Disk System.
+        /// RetroAchievements system ID. Use 1 for Mega Drive / Genesis, 2 for Nintendo 64, 3 for Super Nintendo, 4 for Game Boy, 5 for Game Boy Advance, 6 for Game Boy Color, 7 for NES/Famicom, 8 for PC Engine HuCard, 10 for Sega 32X, 11 for Master System, 13 for Atari Lynx, 14 for Neo Geo Pocket / Color, 15 for Game Gear, 17 for Atari Jaguar, 18 for Nintendo DS, 23 for Odyssey2 / Videopac+, 24 for Pokémon Mini, 25 for Atari 2600, 27 for Arcade (.neo Neo Geo cartridge), 28 for Virtual Boy, 29 for MSX cartridge or binary cassette, 33 for SG-1000, 37 for Amstrad CPC disk, 38 for Apple II DOS 3.3 or ProDOS floppy, 44 for ColecoVision, 45 for Intellivision ROM, 46 for Vectrex, 47 for PC-8000 / PC-8800 D88 disk, 51 for Atari 7800, 53 for WonderSwan / Color, 57 for Fairchild Channel F, 63 for Watara Supervision, 69 for Mega Duck / Cougar Boy, 71 for Arduboy, 72 for WASM-4, 73 for Arcadia 2001, 74 for Interton VC 4000, 75 for Elektor TV Games Computer, 78 for Nintendo DSi, 80 for Uzebox, or 81 for Famicom Disk System.
         #[arg(long)]
         system_id: u32,
         /// Game ID from the imported public Supported Game Hashes listing.
@@ -327,7 +327,7 @@ enum Command {
         /// Apply a local BPS file or a single patch in ZIP, 7z, or gzip.
         #[arg(long)]
         bps_patch: Option<PathBuf>,
-        /// Download and apply a catalog BPS archive. Give the target RA hash if several are listed.
+        /// Download and apply a catalog BPS archive. Give the target RA hash if several targets match the listing.
         #[arg(long, conflicts_with = "bps_patch", value_name = "TARGET_MD5")]
         catalog_patch: Option<Option<String>>,
     },
@@ -335,6 +335,9 @@ enum Command {
     PrepareRaBatch {
         /// JSON file with copy IDs, listings, outputs and optional local or catalog BPS patches.
         request: PathBuf,
+        /// Recheck a saved JSON result and retry only unfinished items.
+        #[arg(long, value_name = "REPORT")]
+        retry_from: Option<PathBuf>,
     },
     /// Compare a selected cartridge with the bytes and RA hash in a saved preparation receipt.
     VerifyPreparedCopy {
@@ -345,7 +348,16 @@ enum Command {
     },
     /// Check that a listed NES cartridge runs in a local RetroArch and FCEUmm installation.
     #[cfg(any(target_os = "linux", windows))]
-    ProbeRetroarch(RetroArchArguments),
+    ProbeRetroarch {
+        #[command(flatten)]
+        selection: RetroArchArguments,
+        /// Apply a local BPS file or a single patch in ZIP, 7z, or gzip.
+        #[arg(long)]
+        bps_patch: Option<PathBuf>,
+        /// Download and apply a catalog BPS archive. Give the target RA hash if several targets match the listing.
+        #[arg(long, conflicts_with = "bps_patch", value_name = "TARGET_MD5")]
+        catalog_patch: Option<Option<String>>,
+    },
     /// Play a listed NES cartridge in an isolated Windows session without achievements.
     #[cfg(windows)]
     PlayRetroarch {
@@ -358,12 +370,24 @@ enum Command {
         #[arg(long, requires = "keep_local_save", value_name = "SNAPSHOT_ID")]
         use_snapshot: Option<String>,
     },
-    /// Inspect a scanned PSP homebrew and a verified Windows PPSSPP portable release.
+    /// Show the last verified RetroArch play for a copy's saved fingerprint.
+    LastRetroarchPlay {
+        /// ID of the library copy whose play record to read.
+        copy_id: String,
+    },
+    /// Inspect a scanned PSP homebrew and a verified PPSSPP release without running either.
     InspectPpsspp {
         copy_id: String,
         /// The official PPSSPP 1.20.4 Windows x64 portable ZIP.
+        #[arg(
+            long,
+            required_unless_present = "appimage",
+            conflicts_with = "appimage"
+        )]
+        portable: Option<PathBuf>,
+        /// The official PPSSPP 1.20.4 Linux x64 AppImage.
         #[arg(long)]
-        portable: PathBuf,
+        appimage: Option<PathBuf>,
     },
     /// Play a verified PSP homebrew copy in a temporary Linux session.
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -430,7 +454,7 @@ enum Command {
     /// Match a saved RetroAchievements hash against the current imported catalog.
     RaIdentity {
         copy_id: String,
-        /// RetroAchievements system ID. Use 1 for Mega Drive / Genesis, 2 for Nintendo 64, 3 for Super Nintendo, 4 for Game Boy, 5 for Game Boy Advance, 6 for Game Boy Color, 7 for NES/Famicom, 8 for PC Engine HuCard, 10 for Sega 32X, 11 for Master System, 13 for Atari Lynx, 14 for Neo Geo Pocket / Color, 15 for Game Gear, 17 for Atari Jaguar, 18 for Nintendo DS, 23 for Odyssey2 / Videopac+, 24 for Pokémon Mini, 25 for Atari 2600, 27 for Arcade (.neo Neo Geo cartridge), 28 for Virtual Boy, 29 for MSX cartridge or binary cassette, 33 for SG-1000, 37 for Amstrad CPC disk, 38 for Apple II DOS 3.3 disk, 44 for ColecoVision, 45 for Intellivision ROM, 46 for Vectrex, 47 for PC-8000 / PC-8800 D88 disk, 51 for Atari 7800, 53 for WonderSwan / Color, 57 for Fairchild Channel F, 63 for Watara Supervision, 69 for Mega Duck / Cougar Boy, 71 for Arduboy, 72 for WASM-4, 73 for Arcadia 2001, 74 for Interton VC 4000, 75 for Elektor TV Games Computer, 78 for Nintendo DSi, 80 for Uzebox, or 81 for Famicom Disk System.
+        /// RetroAchievements system ID. Use 1 for Mega Drive / Genesis, 2 for Nintendo 64, 3 for Super Nintendo, 4 for Game Boy, 5 for Game Boy Advance, 6 for Game Boy Color, 7 for NES/Famicom, 8 for PC Engine HuCard, 10 for Sega 32X, 11 for Master System, 13 for Atari Lynx, 14 for Neo Geo Pocket / Color, 15 for Game Gear, 17 for Atari Jaguar, 18 for Nintendo DS, 23 for Odyssey2 / Videopac+, 24 for Pokémon Mini, 25 for Atari 2600, 27 for Arcade (.neo Neo Geo cartridge), 28 for Virtual Boy, 29 for MSX cartridge or binary cassette, 33 for SG-1000, 37 for Amstrad CPC disk, 38 for Apple II DOS 3.3 or ProDOS floppy, 44 for ColecoVision, 45 for Intellivision ROM, 46 for Vectrex, 47 for PC-8000 / PC-8800 D88 disk, 51 for Atari 7800, 53 for WonderSwan / Color, 57 for Fairchild Channel F, 63 for Watara Supervision, 69 for Mega Duck / Cougar Boy, 71 for Arduboy, 72 for WASM-4, 73 for Arcadia 2001, 74 for Interton VC 4000, 75 for Elektor TV Games Computer, 78 for Nintendo DSi, 80 for Uzebox, or 81 for Famicom Disk System.
         #[arg(long)]
         system_id: u32,
     },
@@ -1322,82 +1346,39 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             if args.json {
                 emit_json(&preparation)?;
             } else {
-                match &preparation {
-                    RaPreparation::CopyRejected { reason } => print_ra_probe(reason),
-                    RaPreparation::PatchRejected { reason } => {
-                        eprintln!("BPS patch rejected. {reason}")
-                    }
-                    RaPreparation::PatchNotListed => {
-                        eprintln!(
-                            "No qualified RAPatches archive is listed for the selected game and target hash."
-                        );
-                    }
-                    RaPreparation::PatchSelectionRequired { target_ra_hashes } => {
-                        eprintln!(
-                            "Several catalog patches are listed. Choose a target with --catalog-patch <target-md5>."
-                        );
-                        for hash in target_ra_hashes {
-                            eprintln!("{hash}");
-                        }
-                    }
-                    RaPreparation::PatchReferenceChanged => {
-                        eprintln!("The catalog patch reference changed during preparation.");
-                    }
-                    RaPreparation::PatchDownloadFailed { reason } => eprintln!("{reason}"),
-                    RaPreparation::PatchTargetMismatch { expected, actual } => {
-                        eprintln!(
-                            "The patched cartridge has RetroAchievements hash {actual}. Expected {expected}."
-                        );
-                    }
-                    RaPreparation::ListingUnverified { ra_hash } => {
-                        eprintln!("Hash {ra_hash} needs a unique match to the selected listing.");
-                    }
-                    RaPreparation::InvalidOutputExtension { expected } => {
-                        eprintln!("Choose an output file ending in .{expected}.");
-                    }
-                    RaPreparation::InvalidOutputExtensions { allowed } => {
-                        eprintln!(
-                            "Choose an output file ending in one of .{}.",
-                            allowed.join(", .")
-                        );
-                    }
-                    RaPreparation::OutputExists { output } => {
-                        eprintln!("The output already exists at {}.", output.display());
-                    }
-                    RaPreparation::Prepared { copy } => {
-                        println!("Prepared {}", copy.output.display());
-                        println!("RetroAchievements hash {}", copy.ra_hash);
-                        println!("Output SHA-256 {}", copy.output_sha256);
-                        if let Some(patch) = &copy.patch {
-                            println!("BPS patch SHA-256 {}", patch.patch_sha256);
-                            if let Some(archive_sha256) = &patch.archive_sha256 {
-                                println!("BPS archive SHA-256 {archive_sha256}");
-                            }
-                            if let Some(catalog) = &patch.catalog {
-                                println!("BPS archive source {}", catalog.download_url);
-                            }
-                        }
-                        if let Some(error) = &copy.directory_sync_error {
-                            eprintln!(
-                                "The output was created. The operating system could not sync its directory. {error}"
-                            );
-                        }
-                    }
-                }
+                print_ra_preparation(&preparation);
             }
             let completed = matches!(preparation, RaPreparation::Prepared { copy } if copy.directory_sync_error.is_none());
             Ok(u8::from(!completed))
         }
-        Command::PrepareRaBatch { request } => {
-            cartridge_batch::run(&library, &request, args.json).await
-        }
+        Command::PrepareRaBatch {
+            request,
+            retry_from,
+        } => cartridge_batch::run(&library, &request, retry_from.as_deref(), args.json).await,
         #[cfg(any(target_os = "linux", windows))]
-        Command::ProbeRetroarch(selection) => {
+        Command::ProbeRetroarch {
+            selection,
+            bps_patch,
+            catalog_patch,
+        } => {
+            use rabbitden_core::RetroArchProbePatch;
+
+            let patch = bps_patch
+                .as_deref()
+                .map(RetroArchProbePatch::Local)
+                .or_else(|| {
+                    catalog_patch
+                        .as_ref()
+                        .map(|target| RetroArchProbePatch::Catalog {
+                            target_ra_hash: target.as_deref(),
+                        })
+                });
             retroarch::run(
                 &library,
                 channel.unwrap_or(Channel::Stable),
                 selection.selection(),
                 rabbitden_core::RetroArchSession::HeadlessProbe,
+                patch,
                 args.json,
             )
             .await
@@ -1421,12 +1402,33 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                     ..selection.selection()
                 },
                 session,
+                None,
                 args.json,
             )
             .await
         }
-        Command::InspectPpsspp { copy_id, portable } => {
-            let result = ppsspp::inspect(&library, &copy_id, portable).await?;
+        Command::LastRetroarchPlay { copy_id } => {
+            let play = library.last_retroarch_play(&copy_id).await?;
+            if args.json {
+                emit_json(&play)?;
+            } else if let Some(play) = play {
+                println!(
+                    "Last verified RetroArch play started at {}.",
+                    play.started_at
+                );
+                println!("Session {}", play.session_id);
+                println!("Public listing page {}", play.page_game_id);
+            } else {
+                println!("No verified RetroArch play for the current copy.");
+            }
+            Ok(0)
+        }
+        Command::InspectPpsspp {
+            copy_id,
+            portable,
+            appimage,
+        } => {
+            let result = ppsspp::inspect(&library, &copy_id, portable, appimage).await?;
             if args.json {
                 emit_json(&result)?;
             } else {
@@ -1932,6 +1934,79 @@ fn supported_file_import_output(
         );
     }
     Ok(0)
+}
+
+fn print_ra_preparation(preparation: &RaPreparation) {
+    match preparation {
+        RaPreparation::CopyRejected { reason } => print_ra_probe(reason),
+        RaPreparation::PatchRejected { reason } => {
+            eprintln!("BPS patch rejected. {reason}")
+        }
+        RaPreparation::PatchNotListed => {
+            eprintln!(
+                "No qualified RAPatches archive is listed for the selected game and target hash."
+            );
+        }
+        RaPreparation::PatchSelectionRequired { target_ra_hashes } => {
+            eprintln!(
+                "Several catalog patches match the saved listing. Choose a target with --catalog-patch <target-md5>."
+            );
+            for hash in target_ra_hashes {
+                eprintln!("{hash}");
+            }
+        }
+        RaPreparation::PatchListingsUnverified { target_ra_hashes } => {
+            eprintln!(
+                "The saved listing does not uniquely match any of these catalog patch targets. Refresh the listing and try again."
+            );
+            for hash in target_ra_hashes {
+                eprintln!("{hash}");
+            }
+        }
+        RaPreparation::PatchReferenceChanged => {
+            eprintln!("The catalog patch reference changed during preparation.");
+        }
+        RaPreparation::PatchDownloadFailed { reason } => eprintln!("{reason}"),
+        RaPreparation::PatchTargetMismatch { expected, actual } => {
+            eprintln!(
+                "The patched cartridge has RetroAchievements hash {actual}. Expected {expected}."
+            );
+        }
+        RaPreparation::ListingUnverified { ra_hash } => {
+            eprintln!("Hash {ra_hash} needs a unique match to the selected listing.");
+        }
+        RaPreparation::InvalidOutputExtension { expected } => {
+            eprintln!("Choose an output file ending in .{expected}.");
+        }
+        RaPreparation::InvalidOutputExtensions { allowed } => {
+            eprintln!(
+                "Choose an output file ending in one of .{}.",
+                allowed.join(", .")
+            );
+        }
+        RaPreparation::OutputExists { output } => {
+            eprintln!("The output already exists at {}.", output.display());
+        }
+        RaPreparation::Prepared { copy } => {
+            println!("Prepared {}", copy.output.display());
+            println!("RetroAchievements hash {}", copy.ra_hash);
+            println!("Output SHA-256 {}", copy.output_sha256);
+            if let Some(patch) = &copy.patch {
+                println!("BPS patch SHA-256 {}", patch.patch_sha256);
+                if let Some(archive_sha256) = &patch.archive_sha256 {
+                    println!("BPS archive SHA-256 {archive_sha256}");
+                }
+                if let Some(catalog) = &patch.catalog {
+                    println!("BPS archive source {}", catalog.download_url);
+                }
+            }
+            if let Some(error) = &copy.directory_sync_error {
+                eprintln!(
+                    "The output was created. The operating system could not sync its directory. {error}"
+                );
+            }
+        }
+    }
 }
 
 fn print_ra_probe(result: &RaHashStatus) {

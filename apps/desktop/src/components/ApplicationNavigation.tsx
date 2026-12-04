@@ -5,6 +5,7 @@ import {
   FolderPlus,
   Gamepad2,
   HardDrive,
+  KeyRound,
   Library,
   Route,
   Terminal,
@@ -57,6 +58,18 @@ export function ApplicationNavigation({ onNavigate, closeButton, inputHint }: Pr
           <Gamepad2 size={20} />
           <span>Emulators</span>
         </Link>
+        {data.raWebApiCredentials && (
+          <Link
+            to="/retroachievements"
+            className="nav-item"
+            activeOptions={{ exact: true }}
+            activeProps={{ className: 'active' }}
+            onClick={onNavigate}
+          >
+            <KeyRound size={20} />
+            <span>RetroAchievements</span>
+          </Link>
+        )}
         <Link
           to="/recovery"
           className="nav-item"

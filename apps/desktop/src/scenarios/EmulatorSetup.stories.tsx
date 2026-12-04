@@ -27,6 +27,9 @@ function setupFixture(): ApplicationClient {
     environment: 'fixture',
     readCapabilities: async () => ({ ...(await fixture.readCapabilities()), retroarchSetup: true }),
     retroArchSetup: {
+      readActiveWindow: async () => null,
+      returnToWindow: async () => 'unavailable',
+      exportSave: async () => null,
       selectFile: async (kind) => {
         if (kind === 'executable') return program;
         corePicks += 1;

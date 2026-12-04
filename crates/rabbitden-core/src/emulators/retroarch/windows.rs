@@ -21,6 +21,11 @@ pub(super) use workspace::SessionWorkspace;
 pub(super) struct SessionChild(SessionProcess);
 
 impl SessionChild {
+    #[cfg(target_arch = "x86_64")]
+    pub(super) fn window(&self) -> rabbitden_windows_process::ProcessWindow {
+        self.0.window()
+    }
+
     pub(super) async fn wait(&mut self) -> io::Result<ExitStatus> {
         let process = self.0.waiter();
         tokio::task::spawn_blocking(move || process.wait()).await?

@@ -34,15 +34,15 @@ use crate::{
     },
 };
 use rabbitden_rcheevos::{
-    CartridgeHashError, NintendoDsHashError, VALIDATOR_REVISION, VERSION, hash_apple2_dos_disk,
-    hash_arcadia_2001, hash_arduboy_hex, hash_atari_jaguar, hash_atari2600, hash_atari7800,
-    hash_channel_f, hash_colecovision, hash_cpc_disk, hash_elektor_tvc, hash_famicom_disk,
-    hash_game_boy, hash_game_boy_advance, hash_game_boy_color, hash_game_gear, hash_ines,
-    hash_intellivision, hash_interton_vc4000, hash_lynx, hash_master_system, hash_mega_drive,
-    hash_mega_duck, hash_msx_binary_cassette, hash_msx_cartridge, hash_neo_geo_cartridge,
-    hash_neo_geo_pocket, hash_nintendo_ds, hash_nintendo64, hash_odyssey2, hash_pc_engine,
-    hash_pc88_disk, hash_pokemon_mini, hash_sega32x, hash_sg1000, hash_snes, hash_supervision,
-    hash_uzebox, hash_vectrex, hash_virtual_boy, hash_wasm4, hash_wonderswan,
+    CartridgeHashError, NintendoDsHashError, VALIDATOR_REVISION, VERSION, apple2_disk_extension,
+    hash_apple2_disk, hash_arcadia_2001, hash_arduboy_hex, hash_atari_jaguar, hash_atari2600,
+    hash_atari7800, hash_channel_f, hash_colecovision, hash_cpc_disk, hash_elektor_tvc,
+    hash_famicom_disk, hash_game_boy, hash_game_boy_advance, hash_game_boy_color, hash_game_gear,
+    hash_ines, hash_intellivision, hash_interton_vc4000, hash_lynx, hash_master_system,
+    hash_mega_drive, hash_mega_duck, hash_msx_binary_cassette, hash_msx_cartridge,
+    hash_neo_geo_cartridge, hash_neo_geo_pocket, hash_nintendo_ds, hash_nintendo64, hash_odyssey2,
+    hash_pc_engine, hash_pc88_disk, hash_pokemon_mini, hash_sega32x, hash_sg1000, hash_snes,
+    hash_supervision, hash_uzebox, hash_vectrex, hash_virtual_boy, hash_wasm4, hash_wonderswan,
     msx_cassette_signature, neo_geo_pocket_cartridge_extension, nintendo64_cartridge_extension,
     wonderswan_cartridge_extension,
 };
@@ -191,6 +191,7 @@ impl CartridgeSystem {
 
     pub(super) fn output_extensions(self) -> &'static [&'static str] {
         match self {
+            Self::Apple2 => &["dsk", "po", "2mg"],
             Self::Msx | Self::NeoGeoPocket => &self.extensions()[..2],
             Self::Arduboy | Self::Nintendo64 | Self::WonderSwan => self.extensions(),
             _ => &self.extensions()[..1],
@@ -199,6 +200,7 @@ impl CartridgeSystem {
 
     pub(super) fn prepared_extension(self, verified_bytes: &[u8]) -> &'static str {
         match self {
+            Self::Apple2 => apple2_disk_extension(verified_bytes).unwrap_or(self.extension()),
             Self::Arduboy if archive::zip_signature(verified_bytes) => "arduboy",
             Self::Msx if msx_cassette_signature(verified_bytes) => "cas",
             Self::NeoGeoPocket => {
@@ -216,6 +218,7 @@ impl CartridgeSystem {
 
     pub(super) fn reader_version(self) -> &'static str {
         match self {
+            Self::Apple2 => archive::APPLE2_READER_REVISION,
             Self::Msx => archive::MSX_READER_REVISION,
             Self::Nintendo64 => archive::NINTENDO64_READER_REVISION,
             _ => READER_VERSION,
@@ -294,7 +297,7 @@ impl CartridgeSystem {
     fn hash(self, bytes: &[u8]) -> std::result::Result<String, CartridgeHashError> {
         match self {
             Self::AmstradCpc => hash_cpc_disk(bytes),
-            Self::Apple2 => hash_apple2_dos_disk(bytes),
+            Self::Apple2 => hash_apple2_disk(bytes),
             Self::Arcadia2001 => hash_arcadia_2001(bytes),
             Self::Arduboy => hash_arduboy_hex(bytes),
             Self::Atari2600 => hash_atari2600(bytes),

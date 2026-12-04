@@ -1,6 +1,15 @@
-use super::RaPreparation;
-use crate::{Error, ErrorCode, Library, Result, backup::file_error, paths::open_no_follow};
+use super::{
+    RaPreparation, RaPreparedVerification, RaPreparedVerificationState,
+    receipt::verify_batch_receipt,
+};
+use crate::{
+    Error, ErrorCode, Library, Result,
+    backup::{file_error, resolve_destination_path},
+    paths::open_no_follow,
+};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
 use std::{
     io::{self, Read as _},
     num::NonZeroU32,
@@ -9,6 +18,7 @@ use std::{
 
 const MAX_BATCH_ITEMS: usize = 32;
 const MAX_REQUEST_BYTES: usize = 64 * 1024;
+const MAX_REPORT_BYTES: usize = 4 * 1024 * 1024;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -33,6 +43,8 @@ pub enum RaBatchCatalogPatch {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RaPreparationBatch {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub request_sha256: Option<String>,
     pub items: Vec<RaPreparationBatchItem>,
 }
 
@@ -46,32 +58,95 @@ pub struct RaPreparationBatchItem {
 }
 
 #[derive(Serialize)]
-#[serde(tag = "state", rename_all = "snake_case")]
+#[serde(
+    tag = "state",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
 pub enum RaPreparationBatchOutcome {
-    Reviewed { preparation: Box<RaPreparation> },
-    Failed { code: ErrorCode, message: String },
+    Reviewed {
+        preparation: Box<RaPreparation>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        prior_preparation: Option<Box<Value>>,
+    },
+    PriorOutput {
+        preparation: Box<Value>,
+        verification: Box<RaPreparedVerification>,
+    },
+    Failed {
+        code: ErrorCode,
+        message: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        prior_preparation: Option<Box<Value>>,
+    },
 }
 
 impl RaPreparationBatchItem {
     pub fn completed(&self) -> bool {
-        matches!(&self.outcome, RaPreparationBatchOutcome::Reviewed { preparation }
-            if matches!(preparation.as_ref(), RaPreparation::Prepared { copy }
-                if copy.directory_sync_error.is_none()))
+        match &self.outcome {
+            RaPreparationBatchOutcome::Reviewed { preparation, .. } => {
+                matches!(preparation.as_ref(), RaPreparation::Prepared { copy }
+                    if copy.directory_sync_error.is_none())
+            }
+            RaPreparationBatchOutcome::PriorOutput { verification, .. } => {
+                matches!(
+                    verification.state,
+                    RaPreparedVerificationState::Verified { .. }
+                )
+            }
+            RaPreparationBatchOutcome::Failed { .. } => false,
+        }
     }
 }
 
 impl Library {
     /// Read a bounded local request before starting any preparation work.
     pub async fn prepare_ra_batch_from_file(&self, path: &Path) -> Result<RaPreparationBatch> {
+        self.run_batch_from_files(path, None).await
+    }
+
+    /// Retry a saved report for the same request, rechecking its prior outputs.
+    pub async fn retry_ra_batch_from_files(
+        &self,
+        path: &Path,
+        report: &Path,
+    ) -> Result<RaPreparationBatch> {
+        self.run_batch_from_files(path, Some(report)).await
+    }
+
+    async fn run_batch_from_files(
+        &self,
+        path: &Path,
+        report: Option<&Path>,
+    ) -> Result<RaPreparationBatch> {
         let path = path.to_owned();
-        let requests = tokio::task::spawn_blocking(move || read_request(&path)).await??;
-        self.prepare_ra_batch(requests).await
+        let report = report.map(Path::to_owned);
+        let (requests, request_sha256, prior) = tokio::task::spawn_blocking(move || {
+            let (requests, request_sha256) = read_request(&path)?;
+            let prior = match report {
+                Some(report) => read_prior_report(&report, &requests, &request_sha256)?,
+                None => Vec::new(),
+            };
+            Ok::<_, Error>((requests, request_sha256, prior))
+        })
+        .await??;
+        let mut batch = self.prepare_ra_batch_items(requests, prior).await?;
+        batch.request_sha256 = Some(request_sha256);
+        Ok(batch)
     }
 
     /// Prepare selected cartridges in order using the single-copy publication engine.
     pub async fn prepare_ra_batch(
         &self,
         requests: Vec<RaPreparationBatchRequest>,
+    ) -> Result<RaPreparationBatch> {
+        self.prepare_ra_batch_items(requests, Vec::new()).await
+    }
+
+    async fn prepare_ra_batch_items(
+        &self,
+        requests: Vec<RaPreparationBatchRequest>,
+        prior: Vec<Option<Value>>,
     ) -> Result<RaPreparationBatch> {
         if requests.is_empty() || requests.len() > MAX_BATCH_ITEMS {
             return Err(Error::InvalidStoredValue(format!(
@@ -92,65 +167,301 @@ impl Library {
             )));
         }
         let mut items = Vec::with_capacity(requests.len());
+        let mut prior = prior.into_iter();
         for request in requests {
-            let system = request.system_id.get();
-            let page = request.page_game_id.get();
-            let result = match &request {
-                #[cfg(feature = "ra-web-api")]
-                RaPreparationBatchRequest {
-                    catalog_patch: Some(patch),
-                    ..
-                } => {
-                    let target = match patch {
-                        RaBatchCatalogPatch::Unique => None,
-                        RaBatchCatalogPatch::TargetRaHash(hash) => Some(hash.as_str()),
-                    };
-                    self.prepare_ra_copy_with_catalog_patch(
-                        &request.copy_id,
-                        system,
-                        page,
-                        &request.output,
-                        target,
-                    )
-                    .await
-                }
-                RaPreparationBatchRequest {
-                    bps_patch: Some(patch),
-                    ..
-                } => {
-                    self.prepare_ra_copy_with_bps(
-                        &request.copy_id,
-                        system,
-                        page,
-                        &request.output,
-                        patch,
-                    )
-                    .await
-                }
-                _ => {
-                    self.prepare_ra_copy(&request.copy_id, system, page, &request.output)
+            let outcome = match prior.next().flatten() {
+                Some(receipt) => self.retry_batch_item(&request, receipt).await,
+                None => {
+                    self.prepare_batch_outcome(&request, &request.output, None)
                         .await
                 }
             };
             items.push(RaPreparationBatchItem {
                 copy_id: request.copy_id,
                 output: request.output,
-                outcome: match result {
-                    Ok(preparation) => RaPreparationBatchOutcome::Reviewed {
-                        preparation: Box::new(preparation),
-                    },
-                    Err(error) => RaPreparationBatchOutcome::Failed {
-                        code: error.code(),
-                        message: error.to_string(),
-                    },
-                },
+                outcome,
             });
         }
-        Ok(RaPreparationBatch { items })
+        Ok(RaPreparationBatch {
+            request_sha256: None,
+            items,
+        })
+    }
+
+    async fn retry_batch_item(
+        &self,
+        request: &RaPreparationBatchRequest,
+        preparation: Value,
+    ) -> RaPreparationBatchOutcome {
+        let output = request.output.clone();
+        let checked = tokio::task::spawn_blocking(move || {
+            let result = check_prior_output(&preparation, &output);
+            (preparation, result)
+        })
+        .await;
+        match checked {
+            Ok((preparation, Ok((destination, verification))))
+                if matches!(
+                    verification.state,
+                    RaPreparedVerificationState::OutputMissing
+                ) =>
+            {
+                self.prepare_batch_outcome(request, &destination, Some(Box::new(preparation)))
+                    .await
+            }
+            Ok((preparation, Ok((_, verification)))) => RaPreparationBatchOutcome::PriorOutput {
+                preparation: Box::new(preparation),
+                verification: Box::new(verification),
+            },
+            Ok((preparation, Err(error))) => failed(error, Some(Box::new(preparation))),
+            Err(error) => failed(error.into(), None),
+        }
+    }
+
+    async fn prepare_batch_outcome(
+        &self,
+        request: &RaPreparationBatchRequest,
+        output: &Path,
+        prior_preparation: Option<Box<Value>>,
+    ) -> RaPreparationBatchOutcome {
+        match self.prepare_batch_item(request, output).await {
+            Ok(preparation) => {
+                let prior_preparation = if matches!(preparation, RaPreparation::Prepared { .. }) {
+                    None
+                } else {
+                    prior_preparation
+                };
+                RaPreparationBatchOutcome::Reviewed {
+                    preparation: Box::new(preparation),
+                    prior_preparation,
+                }
+            }
+            Err(error) => failed(error, prior_preparation),
+        }
+    }
+
+    async fn prepare_batch_item(
+        &self,
+        request: &RaPreparationBatchRequest,
+        output: &Path,
+    ) -> Result<RaPreparation> {
+        let system = request.system_id.get();
+        let page = request.page_game_id.get();
+        match request {
+            #[cfg(feature = "ra-web-api")]
+            RaPreparationBatchRequest {
+                catalog_patch: Some(patch),
+                ..
+            } => {
+                let target = match patch {
+                    RaBatchCatalogPatch::Unique => None,
+                    RaBatchCatalogPatch::TargetRaHash(hash) => Some(hash.as_str()),
+                };
+                self.prepare_ra_copy_with_catalog_patch(
+                    &request.copy_id,
+                    system,
+                    page,
+                    output,
+                    target,
+                )
+                .await
+            }
+            RaPreparationBatchRequest {
+                bps_patch: Some(patch),
+                ..
+            } => {
+                self.prepare_ra_copy_with_bps(&request.copy_id, system, page, output, patch)
+                    .await
+            }
+            _ => {
+                self.prepare_ra_copy(&request.copy_id, system, page, output)
+                    .await
+            }
+        }
     }
 }
 
-fn read_request(path: &Path) -> Result<Vec<RaPreparationBatchRequest>> {
+fn failed(error: Error, prior_preparation: Option<Box<Value>>) -> RaPreparationBatchOutcome {
+    RaPreparationBatchOutcome::Failed {
+        code: error.code(),
+        message: error.to_string(),
+        prior_preparation,
+    }
+}
+
+fn check_prior_output(
+    preparation: &Value,
+    output: &Path,
+) -> Result<(PathBuf, RaPreparedVerification)> {
+    let destination = resolve_destination_path(output)?;
+    if preparation["copy"]["output"].as_str().map(Path::new) != Some(destination.as_path()) {
+        return Err(Error::InvalidStoredValue(
+            "The prepared output no longer resolves to the path in its batch receipt".into(),
+        ));
+    }
+    let verification = verify_batch_receipt(preparation, &destination)?;
+    Ok((destination, verification))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PriorReport {
+    request_sha256: String,
+    items: Vec<PriorItem>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PriorItem {
+    copy_id: String,
+    output: PathBuf,
+    state: PriorOutcome,
+    preparation: Option<Value>,
+    prior_preparation: Option<Value>,
+    verification: Option<Value>,
+    code: Option<String>,
+    message: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum PriorOutcome {
+    Reviewed,
+    PriorOutput,
+    Failed,
+}
+
+impl PriorItem {
+    fn receipt(self) -> Result<Option<Value>> {
+        let Self {
+            state,
+            preparation,
+            prior_preparation,
+            verification,
+            code,
+            message,
+            ..
+        } = self;
+        match (
+            state,
+            preparation,
+            prior_preparation,
+            verification,
+            code,
+            message,
+        ) {
+            (PriorOutcome::Reviewed, Some(preparation), prior, None, None, None) => {
+                report_receipt(preparation, prior)
+            }
+            (
+                PriorOutcome::PriorOutput,
+                Some(preparation),
+                None,
+                Some(verification),
+                None,
+                None,
+            ) if verification.is_object() => Ok(Some(preparation)),
+            (PriorOutcome::Failed, None, prior, None, Some(code), Some(message))
+                if !code.is_empty() && !message.is_empty() =>
+            {
+                Ok(prior)
+            }
+            _ => Err(Error::InvalidStoredValue(
+                "A saved batch item contains fields that disagree with its outcome".into(),
+            )),
+        }
+    }
+}
+
+fn read_prior_report(
+    path: &Path,
+    requests: &[RaPreparationBatchRequest],
+    request_sha256: &str,
+) -> Result<Vec<Option<Value>>> {
+    let bytes = read_batch_file(path, MAX_REPORT_BYTES, "batch report")?;
+    let report: PriorReport = serde_json::from_slice(&bytes).map_err(|error| {
+        Error::InvalidStoredValue(format!("Invalid batch report JSON. {error}"))
+    })?;
+    if report.request_sha256 != request_sha256 || report.items.len() != requests.len() {
+        return Err(Error::InvalidStoredValue(
+            "The saved batch report must match the same request and working directory".into(),
+        ));
+    }
+    report
+        .items
+        .into_iter()
+        .zip(requests)
+        .map(|(item, request)| {
+            if item.copy_id != request.copy_id || item.output != request.output {
+                return Err(Error::InvalidStoredValue(
+                    "A saved batch result does not match its request item".into(),
+                ));
+            }
+            let Some(preparation) = item.receipt()? else {
+                return Ok(None);
+            };
+            let copy = &preparation["copy"];
+            if preparation["state"] != "prepared"
+                || copy["copyId"] != request.copy_id
+                || copy["systemId"] != request.system_id.get()
+                || copy["listing"]["pageGameId"] != request.page_game_id.get()
+                || !copy["output"]
+                    .as_str()
+                    .is_some_and(|path| Path::new(path).is_absolute())
+            {
+                return Err(Error::InvalidStoredValue(
+                    "A saved preparation receipt does not match its request item".into(),
+                ));
+            }
+            Ok(Some(preparation))
+        })
+        .collect()
+}
+
+fn report_receipt(preparation: Value, prior_preparation: Option<Value>) -> Result<Option<Value>> {
+    match preparation["state"].as_str() {
+        Some("prepared") if prior_preparation.is_none() => Ok(Some(preparation)),
+        Some(
+            "copy_rejected"
+            | "patch_rejected"
+            | "patch_not_listed"
+            | "patch_selection_required"
+            | "patch_listings_unverified"
+            | "patch_reference_changed"
+            | "patch_download_failed"
+            | "patch_target_mismatch"
+            | "listing_unverified"
+            | "invalid_output_extension"
+            | "invalid_output_extensions"
+            | "output_exists",
+        ) if preparation.get("copy").is_none() => Ok(prior_preparation),
+        _ => Err(Error::InvalidStoredValue(
+            "Invalid preparation state in the saved batch report".into(),
+        )),
+    }
+}
+
+fn read_request(path: &Path) -> Result<(Vec<RaPreparationBatchRequest>, String)> {
+    let bytes = read_batch_file(path, MAX_REQUEST_BYTES, "batch request")?;
+    let working_directory = std::env::current_dir().map_err(|error| file_error(path, error))?;
+    let digest = Sha256::new()
+        .chain_update(working_directory.as_os_str().as_encoded_bytes())
+        .chain_update([0])
+        .chain_update(&bytes);
+    let invalid = |error| Error::InvalidStoredValue(format!("Invalid batch request JSON. {error}"));
+    // Require named fields. The struct decoder also accepts positional arrays.
+    let request: Vec<Value> = serde_json::from_slice(&bytes).map_err(invalid)?;
+    if !request.iter().all(Value::is_object) {
+        return Err(Error::InvalidStoredValue(
+            "Each batch item must be a JSON object".into(),
+        ));
+    }
+    // Decode the original bytes to retain strict duplicate and unknown field checks.
+    let requests = serde_json::from_slice(&bytes).map_err(invalid)?;
+    Ok((requests, hex::encode(digest.finalize())))
+}
+
+fn read_batch_file(path: &Path, max_bytes: usize, description: &str) -> Result<Vec<u8>> {
     let file = open_no_follow(path).map_err(|error| file_error(path, error))?;
     if !file
         .metadata()
@@ -161,27 +472,19 @@ fn read_request(path: &Path) -> Result<Vec<RaPreparationBatchRequest>> {
             path,
             io::Error::new(
                 io::ErrorKind::InvalidInput,
-                "Choose a regular batch request file",
+                format!("Choose a regular {description} file"),
             ),
         ));
     }
     let mut bytes = Vec::new();
-    file.take((MAX_REQUEST_BYTES + 1) as u64)
+    file.take((max_bytes + 1) as u64)
         .read_to_end(&mut bytes)
         .map_err(|error| file_error(path, error))?;
-    if bytes.len() > MAX_REQUEST_BYTES {
-        return Err(Error::InvalidStoredValue(
-            "The batch request exceeds 64 KiB".into(),
-        ));
+    if bytes.len() > max_bytes {
+        return Err(Error::InvalidStoredValue(format!(
+            "The {description} exceeds {} KiB",
+            max_bytes / 1024
+        )));
     }
-    let invalid = |error| Error::InvalidStoredValue(format!("Invalid batch request JSON. {error}"));
-    // Require named fields. The struct decoder also accepts positional arrays.
-    let request: Vec<serde_json::Value> = serde_json::from_slice(&bytes).map_err(invalid)?;
-    if !request.iter().all(serde_json::Value::is_object) {
-        return Err(Error::InvalidStoredValue(
-            "Each batch item must be a JSON object".into(),
-        ));
-    }
-    // Decode the original bytes to retain strict duplicate and unknown field checks.
-    serde_json::from_slice(&bytes).map_err(invalid)
+    Ok(bytes)
 }

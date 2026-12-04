@@ -93,14 +93,24 @@ pub struct SaveComparison {
     pub bytes_match: bool,
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SaveRestore {
     pub snapshot_id: String,
     pub output: String,
+    #[cfg_attr(feature = "bindings", specta(type = u32))]
     pub size_bytes: u64,
     pub sha256: String,
     pub directory_sync_error: Option<String>,
+}
+
+#[cfg(any(test, all(windows, target_arch = "x86_64")))]
+struct StoredCartridgeSave {
+    size_bytes: i64,
+    sha256: String,
+    content: Vec<u8>,
+    context: RetroArchSaveContext,
 }
 
 impl LibraryLocation {
@@ -161,6 +171,27 @@ impl Library {
         expected: &RetroArchSaveContext,
         destination: &Path,
     ) -> Result<()> {
+        let saved = self.stored_cartridge_save(id, copy_id, copy_sha256).await?;
+        if !saved.context.matches_cartridge_save(expected) {
+            return Err(cartridge_save_mismatch());
+        }
+        let destination = destination.to_owned();
+        tokio::task::spawn_blocking(move || {
+            let output = available_destination(&destination)?;
+            let (staged, _) =
+                stage_snapshot_bytes(&saved.content, saved.size_bytes, &saved.sha256, &output)?;
+            staged.publish(&output)
+        })
+        .await?
+    }
+
+    #[cfg(any(test, all(windows, target_arch = "x86_64")))]
+    async fn stored_cartridge_save(
+        &self,
+        id: &str,
+        copy_id: &str,
+        copy_sha256: &str,
+    ) -> Result<StoredCartridgeSave> {
         let saved = sqlx::query!(
             r#"SELECT size_bytes, sha256, content, context as "context: Json<RetroArchSaveContext>"
                FROM save_snapshots
@@ -171,23 +202,34 @@ impl Library {
         )
         .fetch_optional(&self.pool)
         .await?
-        .filter(|saved| {
-            saved
-                .context
-                .as_ref()
-                .is_some_and(|context| context.matches_cartridge_save(expected))
+        .ok_or_else(cartridge_save_mismatch)?;
+        Ok(StoredCartridgeSave {
+            size_bytes: saved.size_bytes,
+            sha256: saved.sha256,
+            content: saved.content,
+            context: saved.context.ok_or_else(cartridge_save_mismatch)?.0,
         })
-        .ok_or_else(|| {
-            invalid("Choose a cartridge save captured for this copy and RetroArch setup")
-        })?;
-        let destination = destination.to_owned();
-        tokio::task::spawn_blocking(move || {
-            let output = available_destination(&destination)?;
-            let (staged, _) =
-                stage_snapshot_bytes(&saved.content, saved.size_bytes, &saved.sha256, &output)?;
-            staged.publish(&output)
-        })
-        .await?
+    }
+
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    pub(crate) async fn export_retroarch_snapshot(
+        &self,
+        id: &str,
+        scope: &crate::RetroArchPlayScope,
+        ra_hash: &str,
+        requested: &Path,
+    ) -> Result<SaveRestore> {
+        let saved = self
+            .stored_cartridge_save(id, &scope.copy_id, &scope.source_sha256)
+            .await?;
+        if !crate::emulators::retroarch::known_save_context(
+            &saved.context,
+            scope.page_game_id,
+            ra_hash,
+        ) {
+            return Err(cartridge_save_mismatch());
+        }
+        publish_snapshot(id, requested, saved.content, saved.size_bytes, saved.sha256).await
     }
 
     #[cfg(all(windows, target_arch = "x86_64"))]
@@ -321,29 +363,43 @@ impl Library {
         .fetch_optional(&self.pool)
         .await?
         .ok_or_else(missing_snapshot)?;
-        let snapshot_id = id.to_owned();
-        let requested = requested.to_owned();
-        tokio::task::spawn_blocking(move || {
-            let output = available_destination(&requested)?;
-            let output_name = output
-                .to_str()
-                .ok_or_else(|| Error::UnsupportedPath(output.clone()))?
-                .to_owned();
-            let (staged, verified) =
-                stage_snapshot_bytes(&saved.content, saved.size_bytes, &saved.sha256, &output)?;
-            let directory_sync_error = staged
-                .publish_with_directory_sync(&output)?
-                .map(|error| error.to_string());
-            Ok(SaveRestore {
-                snapshot_id,
-                output: output_name,
-                size_bytes: verified.size_bytes,
-                sha256: verified.sha256,
-                directory_sync_error,
-            })
-        })
-        .await?
+        publish_snapshot(id, requested, saved.content, saved.size_bytes, saved.sha256).await
     }
+}
+
+#[cfg(any(test, all(windows, target_arch = "x86_64")))]
+fn cartridge_save_mismatch() -> Error {
+    invalid("Choose a cartridge save captured for this copy and RetroArch setup")
+}
+
+async fn publish_snapshot(
+    id: &str,
+    requested: &Path,
+    content: Vec<u8>,
+    size_bytes: i64,
+    sha256: String,
+) -> Result<SaveRestore> {
+    let snapshot_id = id.to_owned();
+    let requested = requested.to_owned();
+    tokio::task::spawn_blocking(move || {
+        let output = available_destination(&requested)?;
+        let output_name = output
+            .to_str()
+            .ok_or_else(|| Error::UnsupportedPath(output.clone()))?
+            .to_owned();
+        let (staged, verified) = stage_snapshot_bytes(&content, size_bytes, &sha256, &output)?;
+        let directory_sync_error = staged
+            .publish_with_directory_sync(&output)?
+            .map(|error| error.to_string());
+        Ok(SaveRestore {
+            snapshot_id,
+            output: output_name,
+            size_bytes: verified.size_bytes,
+            sha256: verified.sha256,
+            directory_sync_error,
+        })
+    })
+    .await?
 }
 
 fn stage_snapshot_bytes(

@@ -1,5 +1,6 @@
 use rabbitden_core::{
-    Library, PpssppBuildProfile, PspHomebrewInspection, Result, inspect_ppsspp_portable,
+    Error, Library, PpssppBuildProfile, PspHomebrewInspection, Result, inspect_ppsspp_appimage,
+    inspect_ppsspp_portable,
 };
 use serde::Serialize;
 use std::path::PathBuf;
@@ -9,35 +10,52 @@ use std::path::PathBuf;
 pub(super) struct PpssppInspection {
     build: PpssppBuildProfile,
     content: PspHomebrewInspection,
-    windows_launch_qualification: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    windows_launch_qualification: Option<&'static str>,
 }
 
 impl PpssppInspection {
     pub(super) fn print(&self) {
-        println!("PPSSPP {} Windows x86-64 portable", self.build.version);
-        println!("Release archive SHA-256 {}", self.build.bundle_sha256);
-        println!("Executable SHA-256 {}", self.build.executable_sha256);
+        if self.windows_launch_qualification.is_some() {
+            println!("PPSSPP {} Windows x86-64 portable", self.build.version);
+            println!("Release archive SHA-256 {}", self.build.bundle_sha256);
+            println!("Executable SHA-256 {}", self.build.executable_sha256);
+        } else {
+            println!("PPSSPP {} Linux x86-64 AppImage", self.build.version);
+            println!("AppImage SHA-256 {}", self.build.bundle_sha256);
+        }
         println!(
             "PSP homebrew copy {} ({} bytes, SHA-256 {})",
             self.content.copy_id, self.content.size_bytes, self.content.sha256
         );
-        println!(
-            "Windows launch qualification requires isolated memory-stick routing and control of emulator restarts."
-        );
+        if self.windows_launch_qualification.is_some() {
+            println!(
+                "Windows launch qualification requires isolated memory-stick routing and control of emulator restarts."
+            );
+        }
     }
 }
 
 pub(super) async fn inspect(
     library: &Library,
     copy_id: &str,
-    portable: PathBuf,
+    portable: Option<PathBuf>,
+    appimage: Option<PathBuf>,
 ) -> Result<PpssppInspection> {
-    let build = tokio::task::spawn_blocking(move || inspect_ppsspp_portable(&portable)).await??;
+    let windows_launch_qualification = portable.is_some().then_some("pending");
+    let build = tokio::task::spawn_blocking(move || match (portable, appimage) {
+        (Some(path), None) => inspect_ppsspp_portable(&path),
+        (None, Some(path)) => inspect_ppsspp_appimage(&path),
+        _ => Err(Error::InvalidEmulatorInstallation(
+            "Choose one PPSSPP release file",
+        )),
+    })
+    .await??;
     let content = library.inspect_psp_homebrew(copy_id).await?;
     Ok(PpssppInspection {
         build,
         content,
-        windows_launch_qualification: "pending",
+        windows_launch_qualification,
     })
 }
 
@@ -48,7 +66,7 @@ pub(super) async fn play(
     appimage: &std::path::Path,
     json: bool,
 ) -> Result<u8> {
-    use rabbitden_core::{Error, PpssppSessionResult, play_ppsspp_homebrew};
+    use rabbitden_core::{PpssppSessionResult, play_ppsspp_homebrew};
 
     let cancelled = super::emulator_signals::interruptions().map_err(|source| Error::Io {
         path: appimage.to_owned(),

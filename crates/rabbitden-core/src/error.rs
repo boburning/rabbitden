@@ -27,6 +27,7 @@ pub enum ErrorCode {
     InvalidDiscPlaylist,
     InvalidEmulatorInstallation,
     InvalidEmulatorContent,
+    EmulatorWindowUnavailable,
     InvalidWorkspaceBackup,
     WorkspaceIsBackup,
     WorkspaceRestoreUnavailable,
@@ -74,6 +75,7 @@ impl std::fmt::Display for ErrorCode {
             Self::InvalidDiscPlaylist => "invalid_disc_playlist",
             Self::InvalidEmulatorInstallation => "invalid_emulator_installation",
             Self::InvalidEmulatorContent => "invalid_emulator_content",
+            Self::EmulatorWindowUnavailable => "emulator_window_unavailable",
             Self::InvalidWorkspaceBackup => "invalid_workspace_backup",
             Self::WorkspaceIsBackup => "workspace_is_backup",
             Self::WorkspaceRestoreUnavailable => "workspace_restore_unavailable",
@@ -190,6 +192,8 @@ pub enum Error {
     InvalidEmulatorInstallation(&'static str),
     #[error("{0}")]
     InvalidEmulatorContent(&'static str),
+    #[error("Could not access the RetroArch window: {0}")]
+    EmulatorWindowUnavailable(#[source] std::io::Error),
     #[error("Cannot inspect workspace backup: {0}")]
     InvalidWorkspaceBackup(&'static str),
     #[error("This file is a workspace backup. Use inspect-backup to verify it: {0}")]
@@ -261,6 +265,7 @@ impl Error {
             Self::InvalidDiscPlaylist(_) => ErrorCode::InvalidDiscPlaylist,
             Self::InvalidEmulatorInstallation(_) => ErrorCode::InvalidEmulatorInstallation,
             Self::InvalidEmulatorContent(_) => ErrorCode::InvalidEmulatorContent,
+            Self::EmulatorWindowUnavailable(_) => ErrorCode::EmulatorWindowUnavailable,
             Self::InvalidWorkspaceBackup(_) => ErrorCode::InvalidWorkspaceBackup,
             Self::WorkspaceIsBackup(_) => ErrorCode::WorkspaceIsBackup,
             Self::WorkspaceRestoreUnavailable(_) => ErrorCode::WorkspaceRestoreUnavailable,

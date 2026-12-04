@@ -1,4 +1,4 @@
-use super::{SelectedFile, invalid};
+use super::{MAX_BINARY_BYTES, SelectedFile, invalid};
 use crate::{Result, fingerprint::fingerprint_reader};
 use serde::Serialize;
 use std::{
@@ -18,6 +18,7 @@ const VERSION: &str = "v1.20.4";
 const BUNDLE_SHA256: &str = "fbc9cd2f5131b159a92424e5c458c35ce43ba603cdded64dfc98e4bd4f17ff93";
 const RELEASE_URL: &str = "https://github.com/hrydgard/ppsspp/releases/tag/v1.20.4";
 const EXECUTABLE: &str = "PPSSPPWindows64.exe";
+const APPIMAGE_SHA256: &str = "661c098e6b7f7610171a57b7c533ce8bba6f2312b71e76d61e850461973eba21";
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -71,4 +72,47 @@ pub fn inspect_ppsspp_portable(bundle: &Path) -> Result<PpssppBuildProfile> {
         bundle_sha256: BUNDLE_SHA256,
         executable_sha256,
     })
+}
+
+/// Verify the pinned Linux x86-64 AppImage without unpacking or running it.
+pub fn inspect_ppsspp_appimage(path: &Path) -> Result<PpssppBuildProfile> {
+    let selected = SelectedFile::open(path, MAX_BINARY_BYTES)?;
+    let build = appimage_profile(selected.fingerprint()?)?;
+    selected.confirm()?;
+    Ok(build)
+}
+
+fn appimage_profile(sha256: String) -> Result<PpssppBuildProfile> {
+    if sha256 != APPIMAGE_SHA256 {
+        return Err(invalid(
+            "Choose the official PPSSPP 1.20.4 Linux x64 AppImage",
+        ));
+    }
+    Ok(PpssppBuildProfile {
+        version: VERSION,
+        channel: "stable_portable",
+        platform: "linux",
+        architecture: "x86_64",
+        release_url: RELEASE_URL,
+        bundle_sha256: APPIMAGE_SHA256,
+        executable_sha256: sha256,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::inspect_ppsspp_appimage;
+    use crate::Error;
+    use std::fs;
+
+    #[test]
+    fn inspection_refuses_an_unqualified_appimage() {
+        let workspace = tempfile::tempdir().unwrap();
+        let path = workspace.path().join("PPSSPP.AppImage");
+        fs::write(&path, b"Unqualified AppImage fixture").unwrap();
+        assert!(matches!(
+            inspect_ppsspp_appimage(&path),
+            Err(Error::InvalidEmulatorInstallation(_))
+        ));
+    }
 }

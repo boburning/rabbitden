@@ -493,16 +493,17 @@ fn parse_members(bytes: &[u8], path: &Path) -> Result<Vec<Reference>> {
 }
 
 fn relative_target(parent: &Path, member: &str) -> Option<String> {
-    if member.starts_with(['/', '\\'])
-        || member.ends_with(['/', '\\'])
+    let member = member.replace('\\', "/");
+    if member.starts_with('/')
+        || member.ends_with('/')
         || member.contains(':')
         || member.chars().any(char::is_control)
-        || member.rsplit(['/', '\\']).next() == Some(".")
+        || member.rsplit('/').next() == Some(".")
     {
         return None;
     }
     let mut relative = PathBuf::from(parent);
-    for part in Path::new(member).components() {
+    for part in Path::new(&member).components() {
         match part {
             Component::CurDir => (),
             Component::Normal(name) => relative.push(name),

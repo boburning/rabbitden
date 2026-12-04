@@ -1,6 +1,6 @@
 use rabbitden_core::{
-    Error, LibraryLocation, Result,
-    ra_credentials::{RaCredentialStatus, RaCredentialStore, WEB_API_KEY_MAX_BYTES},
+    Error, LibraryLocation, RaCredentialStatus, Result,
+    ra_credentials::{RaCredentialStore, WEB_API_KEY_MAX_BYTES},
 };
 use std::io::{self, IsTerminal, Read};
 use zeroize::Zeroizing;

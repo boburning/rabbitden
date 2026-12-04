@@ -6,7 +6,7 @@ use crate::{
     Error, Library, Result,
     backup::{StagedOutput, available_destination, file_error},
     ra_web_api::RapatchesClient,
-    store::ra_identity::{MAX_BPS_PATCH_BYTES, contains_bps_archive},
+    store::ra_identity::{MAX_BPS_PATCH_BYTES, contains_bps_archive, selected_listing},
 };
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -57,6 +57,7 @@ pub(in crate::store) enum CatalogPatchSelection {
     None,
     Single(CatalogPatchReference),
     Multiple(Vec<String>),
+    Unverified(Vec<String>),
 }
 
 pub(in crate::store) async fn fetch_patch_archive(
@@ -94,12 +95,14 @@ impl Library {
 
     pub(in crate::store) async fn discover_catalog_patch(
         &self,
-        game_id: u32,
+        system_id: u32,
+        page_game_id: u32,
     ) -> Result<CatalogPatchSelection> {
-        let Some(catalog) = self.ra_supported_files(game_id).await? else {
+        let mut read = self.pool.begin().await?;
+        let Some(catalog) = supported_files_in(&mut read, page_game_id).await? else {
             return Ok(CatalogPatchSelection::None);
         };
-        let mut references = catalog.files.into_iter().filter_map(|file| {
+        let references = catalog.files.into_iter().filter_map(|file| {
             let RaPatchReference::Rapatches { archive_url } = file.patch else {
                 return None;
             };
@@ -110,12 +113,29 @@ impl Library {
             let (url, extension) = download_reference(&archive_url)?;
             Some((hash, url, extension))
         });
-        let Some((target_ra_hash, download_url, extension)) = references.next() else {
-            return Ok(CatalogPatchSelection::None);
+        let mut matched = Vec::new();
+        let mut unverified = Vec::new();
+        for (hash, url, extension) in references {
+            if selected_listing(&mut read, system_id, page_game_id, &hash)
+                .await?
+                .is_some()
+            {
+                matched.push((hash, url, extension));
+            } else {
+                unverified.push(hash);
+            }
+        }
+        read.commit().await?;
+        let Some((target_ra_hash, download_url, extension)) = matched.pop() else {
+            return Ok(if unverified.is_empty() {
+                CatalogPatchSelection::None
+            } else {
+                CatalogPatchSelection::Unverified(unverified)
+            });
         };
-        if let Some((second, _, _)) = references.next() {
-            let mut targets = vec![target_ra_hash, second];
-            targets.extend(references.map(|(hash, _, _)| hash));
+        if !matched.is_empty() {
+            let mut targets: Vec<_> = matched.into_iter().map(|(hash, _, _)| hash).collect();
+            targets.push(target_ra_hash);
             return Ok(CatalogPatchSelection::Multiple(targets));
         }
         Ok(CatalogPatchSelection::Single(CatalogPatchReference {
