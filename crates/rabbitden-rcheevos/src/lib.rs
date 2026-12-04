@@ -30,6 +30,7 @@ const MAX_SEGA32X_BYTES: usize = 64 * 1024 * 1024;
 const A78_HEADER_BYTES: usize = 128;
 const LYNX_HEADER_BYTES: usize = 64;
 const LYNX_PAGES_PER_BANK: usize = 256;
+const NEO_GEO_HEADER_BYTES: usize = 4096;
 const NEO_GEO_POCKET_HEADER_BYTES: usize = 64;
 const MAX_NEO_GEO_POCKET_BYTES: usize = 4 * 1024 * 1024;
 const MAX_VECTREX_BYTES: usize = 64 * 1024;
@@ -92,6 +93,7 @@ unsafe extern "C" {
     fn rabbitden_hash_lynx(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_virtual_boy(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_sg1000(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
+    fn rabbitden_hash_neo_geo_cartridge(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_neo_geo_pocket(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_vectrex(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_wonderswan(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
@@ -394,6 +396,25 @@ pub fn hash_sg1000(image: &[u8]) -> Result<String, CartridgeHashError> {
         return Err(CartridgeHashError::UnsupportedFormat);
     }
     hash_cartridge(image, rabbitden_hash_sg1000)
+}
+
+/// Hash a consolidated Neo Geo cartridge through the pinned Arcade content route.
+pub fn hash_neo_geo_cartridge(image: &[u8]) -> Result<String, CartridgeHashError> {
+    use CartridgeHashError::{MalformedImage, UnsupportedFormat};
+
+    if !image.starts_with(b"NEO\x01") {
+        return Err(UnsupportedFormat);
+    }
+    let payload = image.get(NEO_GEO_HEADER_BYTES..).ok_or(MalformedImage)?;
+    let (section_lengths, _) = image[4..28].as_chunks::<4>();
+    let mut lengths = section_lengths.iter().copied().map(u32::from_le_bytes);
+    let program_bytes = lengths.next().ok_or(MalformedImage)?;
+    let declared_bytes = u64::from(program_bytes) + lengths.map(u64::from).sum::<u64>();
+    if program_bytes == 0 || declared_bytes != payload.len() as u64 {
+        return Err(MalformedImage);
+    }
+
+    hash_cartridge(image, rabbitden_hash_neo_geo_cartridge)
 }
 
 /// Hash the complete stored Neo Geo Pocket or Pocket Color cartridge image.

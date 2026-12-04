@@ -14,6 +14,42 @@ fn nes_image(prg: usize, chr: usize) -> Vec<u8> {
 }
 
 #[test]
+fn neo_geo_cartridge_hashes_rom_regions_and_requires_the_complete_layout() {
+    let payload = b"Neo Geo program, tiles and sound";
+    let mut image = vec![0; NEO_GEO_HEADER_BYTES];
+    image[..4].copy_from_slice(b"NEO\x01");
+    image[4..8].copy_from_slice(&16_u32.to_le_bytes());
+    image[24..28].copy_from_slice(&16_u32.to_le_bytes());
+    image.extend_from_slice(payload);
+
+    let expected = "b845fd32cf7d8c0e8fd012cf184215a8";
+    assert_eq!(hash_neo_geo_cartridge(&image).as_deref(), Ok(expected));
+    image[44..48].copy_from_slice(b"Name");
+    assert_eq!(hash_neo_geo_cartridge(&image).as_deref(), Ok(expected));
+    assert_eq!(
+        hash_neo_geo_cartridge(&image[..image.len() - 1]),
+        Err(CartridgeHashError::MalformedImage)
+    );
+    image.push(0);
+    assert_eq!(
+        hash_neo_geo_cartridge(&image),
+        Err(CartridgeHashError::MalformedImage)
+    );
+    image.pop();
+    image[4..8].fill(0);
+    image[24..28].copy_from_slice(&32_u32.to_le_bytes());
+    assert_eq!(
+        hash_neo_geo_cartridge(&image),
+        Err(CartridgeHashError::MalformedImage)
+    );
+    image[3] = 2;
+    assert_eq!(
+        hash_neo_geo_cartridge(&image),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
+}
+
+#[test]
 fn pc_engine_header_normalization_matches_the_known_digest() {
     let mut image = vec![0; 2 * PC_ENGINE_BANK_BYTES];
     *image.last_mut().unwrap() = 0x37;
