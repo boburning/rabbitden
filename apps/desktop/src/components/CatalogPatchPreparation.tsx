@@ -35,8 +35,8 @@ function preparationMessage(result: ReviewResult | SaveResult) {
       return null;
     case 'prepared':
       return result.copy.directorySyncError
-        ? 'Copy created. The app could not finish syncing the destination folder.'
-        : 'Verified copy saved. Scan its folder to add it to Library.';
+        ? 'The app could not finish syncing the destination folder.'
+        : 'Scan its folder to add it to Library.';
     case 'copy_rejected':
       return copyRefusal(result.reason.state);
     case 'patch_not_listed':
@@ -62,7 +62,7 @@ function preparationMessage(result: ReviewResult | SaveResult) {
     case 'invalid_output_extension':
       return `Choose a filename that ends in .${result.expected}.`;
     case 'invalid_output_extensions':
-      return `Choose one of these filename extensions: ${result.allowed.map((extension) => `.${extension}`).join(', ')}.`;
+      return `Use one of these extensions for the output filename. ${result.allowed.map((extension) => `.${extension}`).join(', ')}.`;
   }
 }
 
@@ -91,6 +91,8 @@ export function CatalogPatchPreparation({
   const [page, setPage] = useState('');
   const disclosure = useRef<HTMLDetailsElement>(null);
   const reviewHeading = useRef<HTMLHeadingElement>(null);
+  const saveButton = useRef<HTMLButtonElement>(null);
+  const receiptHeading = useRef<HTMLHeadingElement>(null);
   const clearOutcome = () => cache.setQueryData(outcomeKey, null);
   const check = useMutation({
     mutationKey: key,
@@ -125,6 +127,13 @@ export function CatalogPatchPreparation({
       reviewHeading.current?.scrollIntoView({ block: 'nearest' });
     }
   }, [check.submittedAt, review]);
+
+  useEffect(() => {
+    if (saved && disclosure.current?.open && document.activeElement === saveButton.current) {
+      receiptHeading.current?.focus({ preventScroll: true });
+      receiptHeading.current?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [saved]);
 
   return (
     <details
@@ -188,7 +197,7 @@ export function CatalogPatchPreparation({
             <div>
               <dt>Patch source</dt>
               <dd>
-                {review.patchSource.sourceKind === 'web_api'
+                {review.patchListing === 'supported_game_files'
                   ? 'Supported Game Files'
                   : 'Supported Game Hashes'}{' '}
                 · {formatDate(review.patchSource.capturedAt)}
@@ -200,6 +209,7 @@ export function CatalogPatchPreparation({
             hash.
           </p>
           <Button
+            ref={saveButton}
             type="button"
             size="sm"
             disabled={busy || needsReview || !!saved}
@@ -212,7 +222,12 @@ export function CatalogPatchPreparation({
           </Button>
         </div>
       )}
-      <div role="status">
+      <div role="status" className="cartridge-patch-status">
+        {saved && (
+          <h5 ref={receiptHeading} tabIndex={-1}>
+            Verified copy saved
+          </h5>
+        )}
         {message && <p>{message}</p>}
         {saved && (
           <dl className="detail-facts">

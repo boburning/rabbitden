@@ -1354,10 +1354,11 @@ const findCatalogPatch = fn<CatalogPatch['review']>(async () => ({
   state: 'ready',
   review: catalogReview,
   listing: compatible.listing,
+  patchListing: 'supported_game_files',
   patchSource: {
     gameId: catalogReview.pageGameId,
     captureSha256: catalogReview.patchCaptureSha256,
-    sourceUrl: compatible.listing.sourceUrl,
+    sourceUrl: `https://retroachievements.org/API/API_GetGameHashes.php?i=${catalogReview.pageGameId}`,
     capturedAt: compatible.listing.capturedAt,
     sourceKind: 'offline_capture',
   },
@@ -1412,6 +1413,7 @@ export const ReviewAndSaveAListedPatch: Story = {
     await userEvent.click(find);
     const heading = await canvas.findByRole('heading', { name: 'Review listed patch' });
     await expect(heading).toHaveFocus();
+    await expect(await canvas.findByText(/^Supported Game Files ·/)).toBeVisible();
     await expect(findCatalogPatch).toHaveBeenCalledWith(
       copyId,
       catalogReview.sourceSha256,
@@ -1431,9 +1433,7 @@ export const ReviewAndSaveAListedPatch: Story = {
     await userEvent.click(find);
     await expect(heading).toHaveFocus();
     await userEvent.click(save());
-    await expect(
-      await canvas.findByText('Verified copy saved. Scan its folder to add it to Library.'),
-    ).toBeVisible();
+    await expect(await canvas.findByRole('heading', { name: 'Verified copy saved' })).toHaveFocus();
     await expect(publishCatalogCopy).toHaveBeenLastCalledWith(catalogReview, ['nes']);
   },
 };

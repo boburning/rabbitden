@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
+use crate::{RaPatchListing, store::ra_supported_files::discover_catalog_patch_in};
+
 use super::{
     CartridgeSystem, CatalogPatchSelection, CatalogPreparation, Library, ListingSelection,
     RaHashStatus, RaListingMatch, RaPreparation, RaSupportedFileSource, Result,
@@ -39,6 +41,7 @@ pub enum RaCatalogPatchReviewResult {
         review: Box<RaCatalogPatchReview>,
         listing: RaListingMatch,
         patch_source: RaSupportedFileSource,
+        patch_listing: RaPatchListing,
         output_extensions: &'static [&'static str],
     },
 }
@@ -59,13 +62,13 @@ impl Library {
                 reason: RaHashStatus::UnsupportedSystem,
             });
         };
-        let reference = match self.discover_catalog_patch(system_id, page_game_id).await? {
+        let mut read = self.pool.begin().await?;
+        let reference = match discover_catalog_patch_in(&mut read, system_id, page_game_id).await? {
             CatalogPatchSelection::None => return Ok(Review::PatchNotListed),
             CatalogPatchSelection::Multiple(_) => return Ok(Review::PatchSelectionRequired),
             CatalogPatchSelection::Unverified(_) => return Ok(Review::ListingUnverified),
             CatalogPatchSelection::Single(reference) => reference,
         };
-        let mut read = self.pool.begin().await?;
         let Some(source) = probe_source(&mut read, copy_id)
             .await?
             .filter(|source| source.availability == "present")
@@ -89,18 +92,6 @@ impl Library {
         else {
             return Ok(Review::ListingUnverified);
         };
-        if !super::catalog_patch_reference_is_current(
-            &mut read,
-            system_id,
-            page_game_id,
-            &reference.target_ra_hash,
-            &reference.source.capture_sha256,
-            &reference.download_url,
-        )
-        .await?
-        {
-            return Ok(Review::ListingUnverified);
-        }
         read.commit().await?;
         Ok(Review::Ready {
             review: Box::new(RaCatalogPatchReview {
@@ -115,6 +106,7 @@ impl Library {
             }),
             listing,
             patch_source: reference.source,
+            patch_listing: reference.listing,
             output_extensions: cartridge.output_extensions(),
         })
     }

@@ -22,9 +22,12 @@ mod download;
 #[cfg(feature = "ra-web-api")]
 pub(super) use download::{
     CatalogPatchReference, CatalogPatchSelection, catalog_patch_reference_is_current,
+    discover_catalog_patch_in,
 };
 #[cfg(feature = "ra-web-api")]
-pub use download::{RaPatchArchiveReceipt, RaPatchDownload, RaPatchTransferFailure};
+pub use download::{
+    RaPatchArchiveReceipt, RaPatchDownload, RaPatchListing, RaPatchTransferFailure,
+};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

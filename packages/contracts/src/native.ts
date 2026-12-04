@@ -390,9 +390,9 @@ export type RaCatalogPatchReview = {
 
 export type RaCatalogPatchReviewResult = RaCatalogPatchReviewResult_Serialize | RaCatalogPatchReviewResult_Deserialize;
 
-export type RaCatalogPatchReviewResult_Deserialize = { state: "copy_rejected"; reason: RaHashStatus_Deserialize } | { state: "patch_not_listed" } | { state: "patch_selection_required" } | { state: "listing_unverified" } | { state: "ready"; review: RaCatalogPatchReview; listing: RaListingMatch; patchSource: RaSupportedFileSource; outputExtensions: string[] };
+export type RaCatalogPatchReviewResult_Deserialize = { state: "copy_rejected"; reason: RaHashStatus_Deserialize } | { state: "patch_not_listed" } | { state: "patch_selection_required" } | { state: "listing_unverified" } | { state: "ready"; review: RaCatalogPatchReview; listing: RaListingMatch; patchSource: RaSupportedFileSource; patchListing: RaPatchListing; outputExtensions: string[] };
 
-export type RaCatalogPatchReviewResult_Serialize = { state: "copy_rejected"; reason: RaHashStatus_Serialize } | { state: "patch_not_listed" } | { state: "patch_selection_required" } | { state: "listing_unverified" } | { state: "ready"; review: RaCatalogPatchReview; listing: RaListingMatch; patchSource: RaSupportedFileSource; outputExtensions: string[] };
+export type RaCatalogPatchReviewResult_Serialize = { state: "copy_rejected"; reason: RaHashStatus_Serialize } | { state: "patch_not_listed" } | { state: "patch_selection_required" } | { state: "listing_unverified" } | { state: "ready"; review: RaCatalogPatchReview; listing: RaListingMatch; patchSource: RaSupportedFileSource; patchListing: RaPatchListing; outputExtensions: string[] };
 
 export type RaCatalogSourceKind = "offline_capture" | "web_api";
 
@@ -575,6 +575,8 @@ export type RaOwnerState = RaOwnerState_Serialize | RaOwnerState_Deserialize;
 export type RaOwnerState_Deserialize = { state: "hash_unavailable" } | { state: "unknown" } | { state: "multiple_games" } | { state: "matched"; game: RaGameOwner_Deserialize };
 
 export type RaOwnerState_Serialize = { state: "hash_unavailable" } | { state: "unknown" } | { state: "multiple_games" } | { state: "matched"; game: RaGameOwner_Serialize };
+
+export type RaPatchListing = "supported_game_files" | "supported_game_hashes";
 
 export type RaPatchTransferFailure = "unavailable" | "access_denied" | "not_found" | "rate_limited" | "too_large";
 

@@ -877,7 +877,11 @@ mod tests {
         fs::write(&listing_path, serde_json::to_vec(&listing).unwrap()).unwrap();
         let public_capture = library.import_ra_capture(&listing_path).await.unwrap();
         let source_sha256 = library.snapshot().await.unwrap().entries[0].sha256.clone();
-        let RaCatalogPatchReviewResult::Ready { review, .. } = library
+        let RaCatalogPatchReviewResult::Ready {
+            review,
+            patch_listing: crate::RaPatchListing::SupportedGameHashes,
+            ..
+        } = library
             .review_catalog_patch(&copy_id, &source_sha256, 7, 99)
             .await
             .unwrap()
@@ -977,6 +981,14 @@ mod tests {
             .import_ra_supported_files(&capture_path)
             .await
             .unwrap();
+        assert!(matches!(
+            library.review_catalog_patch(&copy_id, &source_sha256, 7, 99).await.unwrap(),
+            RaCatalogPatchReviewResult::Ready {
+                patch_listing: crate::RaPatchListing::SupportedGameFiles,
+                patch_source,
+                ..
+            } if patch_source.source_kind == crate::RaCatalogSourceKind::OfflineCapture
+        ));
         let output = work.path().join("patched.nes");
         assert!(matches!(
             library
@@ -1150,6 +1162,13 @@ mod tests {
             .unwrap();
         let mut expected_targets = vec![target_hash.clone(), another_hash];
         expected_targets.sort();
+        assert!(matches!(
+            library
+                .review_catalog_patch(&copy_id, &source_sha256, 7, 99)
+                .await
+                .unwrap(),
+            RaCatalogPatchReviewResult::PatchSelectionRequired
+        ));
         assert!(matches!(
             library.prepare_catalog_patch_with(&copy_id, 7, 99, &changed_output, None, |_| async {
                 panic!("An ambiguous patch started a request")
