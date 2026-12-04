@@ -257,6 +257,13 @@ export const ReaderChangeAndReadLimit: Story = {
 const temporaryPlay = fn<NonNullable<ApplicationClient['retroArchSetup']>['play']>(async () => ({
   state: 'listing_unverified',
 }));
+const recoveryPath = 'C:\\Example\\retroarch-save-example.srm';
+const readRecovery = fn<NonNullable<ApplicationClient['retroArchSetup']>['readRecovery']>(
+  async () => ({
+    files: [{ path: recoveryPath, savedSha256: 'b'.repeat(64), sizeBytes: 8192 }],
+    truncated: false,
+  }),
+);
 
 const temporaryPlayScenario = createLibraryScenario('offline');
 
@@ -279,6 +286,7 @@ export const TemporaryPlayRechecksListing: Story = {
           executable: 'C:\\Example\\retroarch.exe',
           core: 'C:\\Example\\fceumm_libretro.dll',
         }),
+        readRecovery,
         selectFile: async () => null,
         check: async () => ({ state: 'unsupported_platform' }),
         save: async () => ({ state: 'unsupported_platform' }),
@@ -288,10 +296,14 @@ export const TemporaryPlayRechecksListing: Story = {
   },
   beforeEach: () => {
     temporaryPlay.mockClear();
+    readRecovery.mockClear();
   },
   play: async ({ canvas, userEvent }) => {
     const file = await canvas.findByRole('button', { name: 'View details for Orbit Runner.nes' });
     await userEvent.click(file);
+    await userEvent.click(await canvas.findByText('Save recovery files'));
+    await expect(canvas.getByText(recoveryPath)).toBeVisible();
+    await expect(readRecovery).toHaveBeenCalledWith(copyId, observation.fileSha256);
     const play = await canvas.findByRole('button', { name: 'Play temporarily' });
     await expect(play).not.toHaveAttribute('aria-disabled', 'true');
     let finish: (() => void) | undefined;

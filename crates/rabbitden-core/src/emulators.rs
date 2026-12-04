@@ -27,6 +27,7 @@ const MAX_VERSION_BYTES: u64 = 4096;
 mod ppsspp;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod retroarch_preferences;
+pub(crate) mod retroarch_recovery;
 pub(crate) mod retroarch_session;
 
 pub use ppsspp::{PpssppBuildProfile, inspect_ppsspp_portable};

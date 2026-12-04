@@ -159,55 +159,17 @@ impl Library {
             Err(error) => RetroArchSaveCapture::Failed {
                 code: error.code(),
                 message: error.to_string(),
-                retained_file: Self::retain_retroarch_save(channel, save).await.ok(),
+                retained_file: crate::emulators::retroarch_recovery::retain(
+                    channel,
+                    copy_id.to_owned(),
+                    source_sha256.to_owned(),
+                    save.content,
+                    save.fingerprint,
+                )
+                .await
+                .ok(),
             },
         })
-    }
-
-    #[cfg(all(windows, target_arch = "x86_64"))]
-    async fn retain_retroarch_save(channel: crate::Channel, save: SaveBytes) -> Result<String> {
-        tokio::task::spawn_blocking(move || {
-            let cache = channel.hold_local_cache()?;
-            let mut output = tempfile::Builder::new()
-                .prefix("retroarch-save-")
-                .suffix(".srm")
-                .tempfile_in(&cache.path)
-                .map_err(|error| file_error(&cache.path, error))?;
-            let destination = output.path().to_owned();
-            let name = destination
-                .to_str()
-                .ok_or_else(|| Error::UnsupportedPath(destination.clone()))?
-                .to_owned();
-            fingerprint_copy(
-                save.content.as_slice(),
-                output.as_file_mut(),
-                save.fingerprint.size_bytes,
-                || Ok(()),
-            )
-            .map_err(|error| fingerprint_error(&destination, error))?;
-            output
-                .as_file()
-                .sync_all()
-                .map_err(|error| file_error(&destination, error))?;
-            let verified = fingerprint_reader(
-                output
-                    .reopen()
-                    .map_err(|error| file_error(&destination, error))?,
-                Some(save.fingerprint.size_bytes),
-                || Ok(()),
-            )
-            .map_err(|error| fingerprint_error(&destination, error))?;
-            if verified.sha256 != save.fingerprint.sha256 {
-                return Err(invalid(
-                    "The recovery copy does not match the observed save",
-                ));
-            }
-            output
-                .keep()
-                .map_err(|error| file_error(&destination, error.error))?;
-            Ok(name)
-        })
-        .await?
     }
 
     async fn publish_save_snapshot(

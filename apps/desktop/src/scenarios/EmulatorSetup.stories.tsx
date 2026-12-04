@@ -34,6 +34,7 @@ function setupFixture(): ApplicationClient {
       },
       check,
       readSaved: async () => null,
+      readRecovery: async () => ({ files: [], truncated: false }),
       save: ({ executable, core }) => check(executable, core),
       play: async () => ({ state: 'unsupported_platform' }),
     },
