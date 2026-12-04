@@ -498,6 +498,14 @@ enum Command {
         snapshot_id: String,
         output: PathBuf,
     },
+    /// Write a new M3U from verified scanned disc files in the supplied order.
+    ExportDiscPlaylist {
+        /// Unused .m3u path in a folder containing all selected discs.
+        output: PathBuf,
+        /// Copy IDs for the discs, in order.
+        #[arg(required = true, num_args = 1..=64)]
+        copy_ids: Vec<String>,
+    },
     /// Review the ordered disc references in a scanned M3U playlist.
     InspectDiscPlaylist {
         copy_id: String,
@@ -1656,6 +1664,23 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         #[cfg(all(any(target_os = "linux", windows), target_arch = "x86_64"))]
         Command::PlayPpsspp { copy_id, release } => {
             ppsspp::play(&library, &copy_id, &release, channel, args.json).await
+        }
+        Command::ExportDiscPlaylist { output, copy_ids } => {
+            let exported = library.export_disc_playlist(copy_ids, output).await?;
+            if args.json {
+                emit_json(&exported)?;
+            } else {
+                println!(
+                    "Wrote {} with {} discs (SHA-256 {}).",
+                    exported.output,
+                    exported.members.len(),
+                    exported.sha256
+                );
+                if let Some(error) = &exported.directory_sync_error {
+                    eprintln!("Could not sync the destination folder. {error}");
+                }
+            }
+            Ok(u8::from(exported.directory_sync_error.is_some()))
         }
         Command::InspectDiscPlaylist {
             copy_id,
