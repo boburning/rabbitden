@@ -474,7 +474,7 @@ enum Command {
         #[arg(long)]
         verify_tracks: bool,
     },
-    /// Review the files named in a scanned CUE sheet.
+    /// Review the files, tracks and indexes declared in a scanned CUE sheet.
     InspectDiscCue {
         copy_id: String,
         /// Compare each indexed file with its saved fingerprint.
@@ -2222,6 +2222,8 @@ fn print_ra_probe(result: &RaHashStatus) {
 }
 
 fn print_disc_cue(review: rabbitden_core::DiscCueReview) {
+    use rabbitden_core::DiscCueTrackIssue;
+
     println!("CUE sheet {} (SHA-256 {})", review.copy_id, review.sha256);
     for file in review.files {
         let path = file
@@ -2237,6 +2239,25 @@ fn print_disc_cue(review: rabbitden_core::DiscCueReview) {
             "Use a path inside the CUE folder.",
             "This CUE file type is unsupported.",
         );
+        for track in file.tracks {
+            println!(
+                "  Track {:02} ({:?}, line {})",
+                track.track_number, track.mode, track.line_number
+            );
+            for index in track.indexes {
+                println!(
+                    "    Index {:02} at {} (line {})",
+                    index.index_number, index.file_time, index.line_number
+                );
+            }
+        }
+    }
+    for issue in review.track_issues {
+        let (command, line_number) = match issue {
+            DiscCueTrackIssue::InvalidTrack { line_number } => ("TRACK", line_number),
+            DiscCueTrackIssue::InvalidIndex { line_number } => ("INDEX", line_number),
+        };
+        println!("Correct the {command} declaration on line {line_number}.");
     }
 }
 

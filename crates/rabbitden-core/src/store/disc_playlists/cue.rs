@@ -12,6 +12,7 @@ pub struct DiscCueReview {
     pub copy_id: String,
     pub sha256: String,
     pub files: Vec<DiscCueFile>,
+    pub track_issues: Vec<DiscCueTrackIssue>,
 }
 
 #[derive(Debug, Serialize)]
@@ -20,15 +21,45 @@ pub struct DiscCueFile {
     pub line_number: usize,
     pub relative_path: Option<String>,
     pub file_type: String,
+    pub tracks: Vec<DiscCueTrack>,
     pub reference: DiscReference,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub verification: Option<DiscMemberVerification>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiscCueTrack {
+    pub line_number: usize,
+    pub track_number: u8,
+    pub mode: String,
+    pub indexes: Vec<DiscCueIndex>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiscCueIndex {
+    pub line_number: usize,
+    pub index_number: u8,
+    pub file_time: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(
+    tag = "state",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+pub enum DiscCueTrackIssue {
+    InvalidTrack { line_number: usize },
+    InvalidIndex { line_number: usize },
 }
 
 struct CueFile {
     line_number: usize,
     relative_path: Option<String>,
     file_type: String,
+    tracks: Vec<DiscCueTrack>,
 }
 
 impl CueFile {
@@ -61,7 +92,7 @@ impl Library {
         bytes: &[u8],
         verify_files: bool,
     ) -> Result<DiscCueReview> {
-        let files = parse_files(bytes, Path::new(&manifest.source.relative_path))?;
+        let (files, track_issues) = parse_files(bytes, Path::new(&manifest.source.relative_path))?;
         let paths = files
             .iter()
             .filter(|file| file.supported())
@@ -80,6 +111,7 @@ impl Library {
                     reference: index.reference(target, supported),
                     verification: index.verification(target, supported),
                     file_type: file.file_type,
+                    tracks: file.tracks,
                     relative_path: file.relative_path,
                 }
             })
@@ -88,39 +120,102 @@ impl Library {
             copy_id: copy_id.into(),
             sha256: manifest.source.sha256.clone(),
             files,
+            track_issues,
         })
     }
 }
 
-fn parse_files(bytes: &[u8], path: &Path) -> Result<Vec<CueFile>> {
+fn parse_files(bytes: &[u8], path: &Path) -> Result<(Vec<CueFile>, Vec<DiscCueTrackIssue>)> {
     let kind = DiscManifestKind::Cue;
     let text =
         std::str::from_utf8(bytes).map_err(|_| kind.error("Save the CUE sheet as UTF-8 text"))?;
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let parent = path.parent().ok_or_else(|| kind.changed())?;
-    let mut files = Vec::new();
+    let mut files: Vec<CueFile> = Vec::new();
+    let mut track_issues = Vec::new();
+    let mut has_current_track = false;
     for (index, line) in text.lines().enumerate() {
+        let line_number = index + 1;
         let line = line.trim_start();
         let command_end = line.find(char::is_whitespace).unwrap_or(line.len());
         let (command, arguments) = line.split_at(command_end);
-        if !command.eq_ignore_ascii_case("FILE") {
-            continue;
+        if command.eq_ignore_ascii_case("FILE") {
+            if files.len() == MAX_MEMBERS {
+                return Err(kind.error("List at most 64 FILE declarations in the CUE sheet"));
+            }
+            let (name, file_type) = parse_file_arguments(arguments.trim_start())
+                .ok_or_else(|| kind.error("Correct the FILE declaration in the CUE sheet"))?;
+            files.push(CueFile {
+                line_number,
+                relative_path: relative_target(parent, name),
+                file_type: file_type.to_ascii_uppercase(),
+                tracks: Vec::new(),
+            });
+            has_current_track = false;
+        } else if command.eq_ignore_ascii_case("TRACK") {
+            has_current_track = false;
+            if let Some((file, track)) = files.last_mut().zip(parse_track(arguments, line_number)) {
+                file.tracks.push(track);
+                has_current_track = true;
+            } else {
+                track_issues.push(DiscCueTrackIssue::InvalidTrack { line_number });
+            }
+        } else if command.eq_ignore_ascii_case("INDEX") {
+            let track = files.last_mut().and_then(|file| file.tracks.last_mut());
+            match (
+                has_current_track,
+                track,
+                parse_index(arguments, line_number),
+            ) {
+                (true, Some(track), Some(index)) => track.indexes.push(index),
+                _ => track_issues.push(DiscCueTrackIssue::InvalidIndex { line_number }),
+            }
         }
-        if files.len() == MAX_MEMBERS {
-            return Err(kind.error("List at most 64 FILE declarations in the CUE sheet"));
-        }
-        let (name, file_type) = parse_file_arguments(arguments.trim_start())
-            .ok_or_else(|| kind.error("Correct the FILE declaration in the CUE sheet"))?;
-        files.push(CueFile {
-            line_number: index + 1,
-            relative_path: relative_target(parent, name),
-            file_type: file_type.to_ascii_uppercase(),
-        });
     }
     if files.is_empty() {
         return Err(kind.error("List at least one FILE declaration in the CUE sheet"));
     }
-    Ok(files)
+    Ok((files, track_issues))
+}
+
+fn parse_track(arguments: &str, line_number: usize) -> Option<DiscCueTrack> {
+    let mut fields = arguments.split_whitespace();
+    let track_number = parse_number(fields.next()?)?;
+    let mode = fields.next()?;
+    if track_number == 0 || fields.next().is_some() {
+        return None;
+    }
+    Some(DiscCueTrack {
+        line_number,
+        track_number,
+        mode: mode.to_ascii_uppercase(),
+        indexes: Vec::new(),
+    })
+}
+
+fn parse_index(arguments: &str, line_number: usize) -> Option<DiscCueIndex> {
+    let mut fields = arguments.split_whitespace();
+    let index_number = parse_number(fields.next()?)?;
+    let file_time = fields.next()?;
+    let mut time = file_time.split(':');
+    let minutes = parse_number(time.next()?)?;
+    let seconds = parse_number(time.next()?)?;
+    let frames = parse_number(time.next()?)?;
+    if seconds > 59 || frames > 74 || time.next().is_some() || fields.next().is_some() {
+        return None;
+    }
+    Some(DiscCueIndex {
+        line_number,
+        index_number,
+        file_time: format!("{minutes:02}:{seconds:02}:{frames:02}"),
+    })
+}
+
+fn parse_number(field: &str) -> Option<u8> {
+    if field.len() > 2 || !field.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    field.parse().ok()
 }
 
 fn parse_file_arguments(arguments: &str) -> Option<(&str, &str)> {

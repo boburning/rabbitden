@@ -14,7 +14,7 @@ mod cue;
 mod gdi;
 mod ps1_pbp;
 pub use chd::{DiscChdHeader, DiscChdParentMatch, DiscChdParentReview, DiscChdReview};
-pub use cue::{DiscCueFile, DiscCueReview};
+pub use cue::{DiscCueFile, DiscCueIndex, DiscCueReview, DiscCueTrack, DiscCueTrackIssue};
 pub use gdi::{DiscGdiReview, DiscGdiTrack, DiscGdiTrackExtent};
 pub use ps1_pbp::DiscPbpReview;
 
