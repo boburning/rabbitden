@@ -18,13 +18,15 @@ pub(super) const MAX_BPS_PATCH_BYTES: usize = 16 * 1024 * 1024;
 use super::ra_catalog::{self, RaListingMatch};
 use crate::{Error, Library, Result, jobs, scanner::read_verified_copy};
 use rabbitden_rcheevos::{
-    CartridgeHashError, MAX_GAME_BOY_ADVANCE_BYTES, MAX_GAME_BOY_BYTES, MAX_INES_BYTES, VERSION,
-    hash_game_boy, hash_game_boy_advance, hash_game_boy_color, hash_ines,
+    CartridgeHashError, MAX_GAME_BOY_ADVANCE_BYTES, MAX_GAME_BOY_BYTES, MAX_INES_BYTES,
+    MAX_SNES_BYTES, VERSION, hash_game_boy, hash_game_boy_advance, hash_game_boy_color, hash_ines,
+    hash_snes,
 };
 use serde::Serialize;
 use sqlx::SqliteConnection;
 use std::path::Path;
 
+const SNES_SYSTEM_ID: u32 = 3;
 const GAME_BOY_SYSTEM_ID: u32 = 4;
 const GAME_BOY_ADVANCE_SYSTEM_ID: u32 = 5;
 const GAME_BOY_COLOR_SYSTEM_ID: u32 = 6;
@@ -37,11 +39,13 @@ pub(super) enum CartridgeSystem {
     GameBoyAdvance,
     GameBoyColor,
     Nes,
+    Snes,
 }
 
 impl CartridgeSystem {
     pub(super) fn for_system(id: u32) -> Option<Self> {
         match id {
+            SNES_SYSTEM_ID => Some(Self::Snes),
             GAME_BOY_SYSTEM_ID => Some(Self::GameBoy),
             GAME_BOY_ADVANCE_SYSTEM_ID => Some(Self::GameBoyAdvance),
             GAME_BOY_COLOR_SYSTEM_ID => Some(Self::GameBoyColor),
@@ -55,15 +59,21 @@ impl CartridgeSystem {
             Self::GameBoy | Self::GameBoyColor => MAX_GAME_BOY_BYTES,
             Self::GameBoyAdvance => MAX_GAME_BOY_ADVANCE_BYTES,
             Self::Nes => MAX_INES_BYTES,
+            Self::Snes => MAX_SNES_BYTES,
         }
     }
 
     fn extension(self) -> &'static str {
+        self.extensions()[0]
+    }
+
+    fn extensions(self) -> &'static [&'static str] {
         match self {
-            Self::GameBoy => "gb",
-            Self::GameBoyAdvance => "gba",
-            Self::GameBoyColor => "gbc",
-            Self::Nes => "nes",
+            Self::GameBoy => &["gb"],
+            Self::GameBoyAdvance => &["gba"],
+            Self::GameBoyColor => &["gbc"],
+            Self::Nes => &["nes"],
+            Self::Snes => &["sfc", "smc"],
         }
     }
 
@@ -73,6 +83,7 @@ impl CartridgeSystem {
             Self::GameBoyAdvance => hash_game_boy_advance(bytes),
             Self::GameBoyColor => hash_game_boy_color(bytes),
             Self::Nes => hash_ines(bytes),
+            Self::Snes => hash_snes(bytes),
         }
     }
 }

@@ -38,17 +38,17 @@ pub(super) fn image(
     cartridge: CartridgeSystem,
     bytes: &[u8],
 ) -> Result<Cow<'_, [u8]>, CartridgeHashError> {
-    member(bytes, cartridge.extension(), cartridge.max_bytes())
+    member(bytes, cartridge.extensions(), cartridge.max_bytes())
         .ok_or(CartridgeHashError::UnsupportedFormat)
 }
 
 pub(super) fn member<'a>(
     bytes: &'a [u8],
-    extension: &str,
+    extensions: &[&str],
     max_bytes: usize,
 ) -> Option<Cow<'a, [u8]>> {
     let selection = MemberSelection {
-        extension,
+        extensions,
         max_bytes,
     };
     let unpacked = if zip_signature(bytes) {
@@ -79,7 +79,7 @@ fn gzip_signature(bytes: &[u8]) -> bool {
 #[cfg(feature = "ra-web-api")]
 pub(in crate::store) fn contains_bps_archive(bytes: &[u8], extension: &str) -> bool {
     matches_archive_format(bytes, extension)
-        && member(bytes, "bps", super::MAX_BPS_PATCH_BYTES)
+        && member(bytes, &["bps"], super::MAX_BPS_PATCH_BYTES)
             .is_some_and(|patch| patch.starts_with(b"BPS1"))
 }
 
@@ -107,7 +107,7 @@ fn gzip_image(bytes: &[u8], max_bytes: usize) -> Option<Vec<u8>> {
 
 #[derive(Clone, Copy)]
 struct MemberSelection<'a> {
-    extension: &'a str,
+    extensions: &'a [&'a str],
     max_bytes: usize,
 }
 
@@ -116,7 +116,11 @@ impl MemberSelection<'_> {
         Path::new(name)
             .extension()
             .and_then(|ext| ext.to_str())
-            .is_some_and(|ext| ext.eq_ignore_ascii_case(self.extension))
+            .is_some_and(|ext| {
+                self.extensions
+                    .iter()
+                    .any(|candidate| ext.eq_ignore_ascii_case(candidate))
+            })
     }
 }
 
@@ -409,6 +413,16 @@ mod tests {
         archive.finish().unwrap().into_inner()
     }
 
+    fn snes_lorom() -> Vec<u8> {
+        let mut image = vec![0; 0x8000];
+        image[..3].copy_from_slice(&[0x78, 0x80, 0xfe]);
+        image[0x7fd5] = 0x20;
+        image[0x7fd7] = 5;
+        image[0x7fdc..0x7fe0].copy_from_slice(&[0x66, 0xfb, 0x99, 0x04]);
+        image[0x7ffc..0x7ffe].copy_from_slice(&[0, 0x80]);
+        image
+    }
+
     #[tokio::test]
     async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy() {
         let temp = tempfile::tempdir().unwrap();
@@ -428,7 +442,15 @@ mod tests {
         let mut nes = vec![0; 16 + 16_384];
         nes[..4].copy_from_slice(b"NES\x1a");
         nes[4] = 1;
+        let mut snes = vec![0x5a; 512];
+        snes.extend(snes_lorom());
         let cases = [
+            (
+                3,
+                "nested/fixture.SMC",
+                snes,
+                "8015cacd1b4501b92bca1c66c6878e3b",
+            ),
             (
                 4,
                 "nested/fixture.GB",
@@ -498,6 +520,43 @@ mod tests {
             let changed = library.probe_ra_hash(&entry.id, *system).await.unwrap();
             assert!(matches!(changed.result, RaHashStatus::CopyChanged));
         }
+    }
+
+    #[test]
+    fn snes_checks_header_layout_and_counts_both_archive_extensions() {
+        let mut image = snes_lorom();
+        let snes = CartridgeSystem::Snes;
+        assert_eq!(
+            hash_image(snes, &image).as_deref(),
+            Ok("8015cacd1b4501b92bca1c66c6878e3b")
+        );
+        assert_eq!(
+            hash_image(snes, &zip(&[("fixture.sfc", &image)])),
+            hash_image(snes, &image)
+        );
+        let duplicate = [
+            ("fixture.sfc", image.as_slice()),
+            ("other.smc", image.as_slice()),
+        ];
+        for archive in [zip(&duplicate), seven_zip(&duplicate)] {
+            assert_eq!(
+                hash_image(snes, &archive),
+                Err(CartridgeHashError::UnsupportedFormat)
+            );
+        }
+        image[0x7fd5] = 0x21;
+        assert_eq!(
+            hash_image(snes, &image),
+            Err(CartridgeHashError::UnsupportedFormat)
+        );
+        let mut hirom = vec![0; 0x8000];
+        hirom.extend(image);
+        assert!(hash_image(snes, &hirom).is_ok());
+        hirom[0xffdc] ^= 1;
+        assert_eq!(
+            hash_image(snes, &hirom),
+            Err(CartridgeHashError::UnsupportedFormat)
+        );
     }
 
     #[test]
@@ -576,7 +635,7 @@ mod tests {
             streaming_zip_member(
                 &bytes,
                 MemberSelection {
-                    extension: "gb",
+                    extensions: &["gb"],
                     max_bytes: CartridgeSystem::GameBoy.max_bytes()
                 }
             )

@@ -14,6 +14,9 @@ pub const MAX_INES_BYTES: usize =
 const GAME_BOY_BASE_BYTES: usize = 32 * 1024;
 pub const MAX_GAME_BOY_BYTES: usize = GAME_BOY_BASE_BYTES << 8;
 pub const MAX_GAME_BOY_ADVANCE_BYTES: usize = 16 * 1024 * 1024;
+const SNES_COPIER_HEADER_BYTES: usize = 512;
+const SNES_HASH_ALIGNMENT_BYTES: usize = 8192;
+pub const MAX_SNES_BYTES: usize = 8 * 1024 * 1024 + SNES_COPIER_HEADER_BYTES;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum CartridgeHashError {
@@ -31,6 +34,7 @@ unsafe extern "C" {
     fn rabbitden_hash_game_boy(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_game_boy_color(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_game_boy_advance(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
+    fn rabbitden_hash_snes(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
 }
 
 /// Calculate the official hash for a conventional iNES image.
@@ -86,6 +90,36 @@ pub fn hash_game_boy_advance(image: &[u8]) -> Result<String, CartridgeHashError>
         return Err(CartridgeHashError::UnsupportedFormat);
     }
     hash_cartridge(image, rabbitden_hash_game_boy_advance)
+}
+
+/// Hash a conventional LoROM or HiROM image, with an optional 512-byte copier header.
+pub fn hash_snes(image: &[u8]) -> Result<String, CartridgeHashError> {
+    if image.len() > MAX_SNES_BYTES {
+        return Err(CartridgeHashError::UnsupportedFormat);
+    }
+    let payload = match image.len() % SNES_HASH_ALIGNMENT_BYTES {
+        0 => image,
+        SNES_COPIER_HEADER_BYTES => &image[SNES_COPIER_HEADER_BYTES..],
+        _ => return Err(CartridgeHashError::UnsupportedFormat),
+    };
+    if !has_snes_header(payload, 0x7fc0, [0x20, 0x30])
+        && !has_snes_header(payload, 0xffc0, [0x21, 0x31])
+    {
+        return Err(CartridgeHashError::UnsupportedFormat);
+    }
+    // rcheevos owns copier-header handling, so pass the original image buffer.
+    hash_cartridge(image, rabbitden_hash_snes)
+}
+
+fn has_snes_header(payload: &[u8], offset: usize, map_modes: [u8; 2]) -> bool {
+    payload.get(offset..offset + 0x40).is_some_and(|header| {
+        let complement = u16::from_le_bytes([header[0x1c], header[0x1d]]);
+        let checksum = u16::from_le_bytes([header[0x1e], header[0x1f]]);
+        let reset_vector = u16::from_le_bytes([header[0x3c], header[0x3d]]);
+        map_modes.contains(&header[0x15])
+            && complement ^ checksum == u16::MAX
+            && reset_vector >= 0x8000
+    })
 }
 
 fn validate_game_boy_image(image: &[u8], color: bool) -> Result<(), CartridgeHashError> {
