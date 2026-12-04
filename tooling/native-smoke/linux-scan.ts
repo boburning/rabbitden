@@ -3,7 +3,7 @@ import { open, opendir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 
-import { createNativeFixture, isRecord } from './linux-fixture.ts';
+import { createNativeFixture } from './linux-fixture.ts';
 
 export async function cancellationAndHistory(t: TestContext) {
   const { folder, source, bytes, runCli, readCli, start, restart } = await createNativeFixture(t);
@@ -73,18 +73,7 @@ export async function cancellationAndHistory(t: TestContext) {
       activeSession.execute(() => window.rabbitdenSmokeScanEvents),
       Promise.resolve().then(() => readCli('scan-jobs')),
     ]);
-    const [events, jobs] = diagnostics;
-    console.error(
-      'Observed events and persisted jobs:',
-      events.status === 'fulfilled'
-        ? events.value.map((update) =>
-            isRecord(update) ? [update.state, update.filesExamined] : update,
-          )
-        : events.reason,
-      jobs.status === 'fulfilled'
-        ? jobs.value.map((job) => [job.state, job.filesExamined])
-        : jobs.reason,
-    );
+    console.error('Observed events and persisted jobs:', diagnostics);
     throw error;
   }
   const progress = activeSession.$('progress[aria-label="Scanning local files"]');

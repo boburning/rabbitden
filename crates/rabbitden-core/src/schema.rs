@@ -551,7 +551,11 @@ mod tests {
         assert_eq!(fs::read(&path).unwrap(), original);
         let error = Library::open(&path).await.err().unwrap();
         assert_eq!(error.code(), ErrorCode::MigrationError);
-        assert!(matches!(error, Error::InvalidWorkspaceSchema(_)), "{error}");
+        assert!(
+            matches!(&error, Error::InvalidWorkspaceSchema(message)
+                if message.contains("build that last updated")),
+            "{error}"
+        );
         assert_eq!(fs::read(&path).unwrap(), original);
         writer.close().await.unwrap();
     }

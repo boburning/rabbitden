@@ -193,6 +193,13 @@ fn reviews_a_fingerprinted_chd_header_and_reports_its_parent() {
     fs::write(&standalone_path, &standalone).unwrap();
     let refusal = inspect("standalone.chd", 1);
     assert_eq!(refusal["error"]["code"], "invalid_emulator_content");
+    assert!(
+        refusal["error"]["message"]
+            .as_str()
+            .unwrap()
+            .to_ascii_lowercase()
+            .contains("rescan")
+    );
     assert_eq!(
         parent_check(child_id, parent_id, 1)["error"]["code"],
         "invalid_emulator_content"
