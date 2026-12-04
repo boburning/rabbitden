@@ -1,11 +1,13 @@
-import { Button } from '@/components/ui/button';
-import { useLayoutEffect, useRef, useState } from 'react';
+import type { ScanReport } from '@rabbitden/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { AlertCircle, CheckCircle2, X } from 'lucide-react';
-import type { ScanReport } from '@rabbitden/contracts';
-import { folderName, formatDate, plural } from '../lib/format';
-import { errorMessage } from '../lib/errors';
+import { useLayoutEffect, useRef, useState } from 'react';
+
+import { Button } from '@/components/ui/button';
+
 import { useApplication } from '../lib/application-context';
+import { errorMessage } from '../lib/errors';
+import { folderName, formatDate, plural } from '../lib/format';
 import { scanIssueQueryOptions } from '../lib/library-queries';
 import { IndeterminateProgress } from './ui/indeterminate-progress';
 

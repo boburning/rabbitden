@@ -1,20 +1,22 @@
-import { Button } from '@/components/ui/button';
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import type { LibraryEntry, LibraryRoot } from '@rabbitden/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigate } from '@tanstack/react-router';
 import { AlertCircle, ChevronLeft, ChevronRight, Info, Search, ShieldCheck, X } from 'lucide-react';
-import { Input } from './ui/input';
-import { IndeterminateProgress } from './ui/indeterminate-progress';
-import { NativeSelect, NativeSelectOption } from './ui/native-select';
-import type { LibraryEntry, LibraryRoot } from '@rabbitden/contracts';
-import { FileDetails } from './FileDetails';
-import { FileTable } from './FileTable';
-import { plural } from '../lib/format';
-import { ApplicationError, errorMessage } from '../lib/errors';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+
+import { Button } from '@/components/ui/button';
+
 import { useApplication } from '../lib/application-context';
+import { ApplicationError, errorMessage } from '../lib/errors';
+import { plural } from '../lib/format';
 import { applicationKeys, libraryPageQueryOptions } from '../lib/library-queries';
 import { libraryPageRequest, validateLibrarySearch } from '../lib/library-search';
 import type { LibrarySearch } from '../lib/library-search';
+import { FileDetails } from './FileDetails';
+import { FileTable } from './FileTable';
+import { IndeterminateProgress } from './ui/indeterminate-progress';
+import { Input } from './ui/input';
+import { NativeSelect, NativeSelectOption } from './ui/native-select';
 
 const SEARCH_DELAY_MS = 180;
 

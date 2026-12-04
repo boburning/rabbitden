@@ -4,6 +4,7 @@ import { copyFileSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+
 import { checkBackendBoundaries } from './check-backend-boundaries.ts';
 
 await test('portable boundaries distinguish default, build, platform, dev and optional dependencies', () => {

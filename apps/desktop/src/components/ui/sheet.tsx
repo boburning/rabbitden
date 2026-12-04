@@ -1,9 +1,11 @@
-// Adapted from shadcn/ui base-nova. Source and customization notes: provenance.json.
-import type { ComponentProps } from 'react';
 import { Dialog as SheetPrimitive } from '@base-ui/react/dialog';
 import { X } from 'lucide-react';
-import { Button } from './button';
+// Adapted from shadcn/ui base-nova. Source and customization notes: provenance.json.
+import type { ComponentProps } from 'react';
+
 import { cn } from '@/lib/utils';
+
+import { Button } from './button';
 
 function Sheet(props: SheetPrimitive.Root.Props) {
   return <SheetPrimitive.Root {...props} />;

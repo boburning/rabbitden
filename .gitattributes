@@ -1,3 +1,6 @@
+# Keep formatter and generated-file bytes consistent on every development host.
+* text=auto eol=lf
+
 # The SQLx provisioner verifies this reviewed lock's exact SHA-256 on every OS.
 tooling/sqlx-cli/Cargo.lock text eol=lf
 # Keep the reviewed upstream source bytes identical on every OS.

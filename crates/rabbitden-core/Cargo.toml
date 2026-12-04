@@ -11,11 +11,11 @@ description = "Framework-independent local library core for RAbbitDen"
 default = []
 bindings = ["dep:specta"]
 native-credentials = [
-    "dep:apple-native-keyring-store",
-    "dep:keyring-core",
-    "dep:windows-native-keyring-store",
-    "dep:dbus-secret-service-keyring-store",
-    "dep:zeroize",
+  "dep:apple-native-keyring-store",
+  "dep:keyring-core",
+  "dep:windows-native-keyring-store",
+  "dep:dbus-secret-service-keyring-store",
+  "dep:zeroize",
 ]
 
 ra-web-api = ["native-credentials", "dep:reqwest"]
@@ -49,7 +49,10 @@ xps-rs = { version = "=0.1.0", default-features = false }
 zip = { version = "=9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-dbus-secret-service-keyring-store = { version = "=1.1.0", features = ["crypto-rust", "vendored"], optional = true }
+dbus-secret-service-keyring-store = { version = "=1.1.0", features = [
+  "crypto-rust",
+  "vendored",
+], optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 apple-native-keyring-store = { version = "=1.0.3", features = ["keychain"], optional = true }

@@ -1,19 +1,11 @@
 import { createRootRoute, Link } from '@tanstack/react-router';
-import type { ErrorComponentProps } from '@tanstack/react-router';
-import { App } from '../App';
-import { RouteError } from '../components/RouteError';
 
-function RootError(props: ErrorComponentProps) {
-  return (
-    <main className="main-content">
-      <RouteError {...props} />
-    </main>
-  );
-}
+import { App } from '../App';
+import { RootRouteError } from '../components/RouteError';
 
 export const Route = createRootRoute({
   component: App,
-  errorComponent: RootError,
+  errorComponent: RootRouteError,
   notFoundComponent: () => (
     <section className="no-results">
       <h1>Page not found</h1>

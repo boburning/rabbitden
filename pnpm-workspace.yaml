@@ -1,0 +1,28 @@
+packages:
+  - apps/desktop
+  - packages/contracts
+
+# Vite+ selects the exact packageManager version before invoking pnpm.
+pmOnFail: ignore
+
+catalog:
+  '@types/node': 24.19.4
+  '@vitest/browser-playwright': 5.1.2
+  typescript: npm:@typescript/typescript6@6.0.2
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.0
+  vite-plus: 1.9.0
+  vitest: 5.1.2
+
+overrides:
+  'typescript@*': 'catalog:'
+  'vite@*': 'catalog:'
+  'vitest@*': 'catalog:'
+
+# esbuild selects and verifies its platform binary during installation.
+allowBuilds:
+  esbuild: true
+strictDepBuilds: true
+
+# Project agent guidance is maintained in AGENTS.md, not installed from dependencies.
+skills:
+  dirs: []

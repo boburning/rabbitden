@@ -6,6 +6,7 @@ import type {
   ScanReport,
   ScanUpdate,
 } from '@rabbitden/contracts';
+
 import type { ApplicationClient } from '../lib/application-client';
 import { createFixtureClient } from '../lib/application-client';
 import { ApplicationError } from '../lib/errors';

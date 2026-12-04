@@ -3,9 +3,7 @@
   "version": "0.9.1",
   "source": "https://static.crates.io/crates/sqlx-cli/sqlx-cli-0.9.1.crate",
   "sha256": "7e99f14841a9fe8e5650ccda3dd7607f1f22c33af86b17b4872488a2146bcdfe",
-  "features": [
-    "sqlite"
-  ],
+  "features": ["sqlite"],
   "default_features": false,
   "sqlite_override": "0.39.1",
   "source_changes": false,
@@ -13,12 +11,12 @@
   "lockfile": "Cargo.lock",
   "lockfile_sha256": "236578186d161ef5768d6821836e187bdf47197a712e15563899b403f7acb75e",
   "provisioning_steps": [
-    "Use npm run db:provision; the following verified steps are implemented in scripts/provision-sqlx-cli.ts.",
+    "Use vp run db:provision; the following verified steps are implemented in scripts/provision-sqlx-cli.ts.",
     "Download source and verify sha256 against this record.",
     "Extract the published crate without editing its source.",
     "Replace its Cargo.lock with the sibling committed Cargo.lock.",
     "Run cargo install --path <extracted-source> --root <repository>/target/sqlx-cli --locked --no-default-features --features sqlite --force.",
-    "Verify the installed CLI and retain this record beside the installation; npm run db:check requires the local executable and matching record."
+    "Verify the installed CLI and retain this record beside the installation; vp run db:check requires the local executable and matching record."
   ],
   "upstream_lock_sqlite_version": "0.37.0",
   "validated_lock_sqlite_version": "0.39.1",

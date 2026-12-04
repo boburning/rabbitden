@@ -1,15 +1,7 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": [
-    "group:vitePlus"
-  ],
-  "enabledManagers": [
-    "npm",
-    "cargo",
-    "rust-toolchain",
-    "nodenv",
-    "github-actions"
-  ],
+  "extends": ["group:vitePlus"],
+  "enabledManagers": ["npm", "cargo", "rust-toolchain", "nodenv", "github-actions"],
   "automerge": false,
   "rebaseWhen": "conflicted",
   "timezone": "America/New_York",
@@ -29,106 +21,57 @@
   "packageRules": [
     {
       "description": "Updates stay reviewable until real platform checks qualify automerge.",
-      "matchPackageNames": [
-        "*"
-      ],
+      "matchPackageNames": ["*"],
       "automerge": false
     },
     {
-      "matchManagers": [
-        "npm"
-      ],
+      "matchManagers": ["npm"],
       "rangeStrategy": "pin"
     },
     {
       "groupName": "GitHub Actions",
-      "matchManagers": [
-        "github-actions"
-      ],
+      "matchManagers": ["github-actions"],
       "pinDigests": true
     },
     {
       "groupName": "Specta command bindings",
-      "matchManagers": [
-        "cargo"
-      ],
-      "matchPackageNames": [
-        "specta",
-        "specta-typescript",
-        "specta-serde",
-        "tauri-specta"
-      ],
+      "matchManagers": ["cargo"],
+      "matchPackageNames": ["specta", "specta-typescript", "specta-serde", "tauri-specta"],
       "rangeStrategy": "pin"
     },
     {
       "groupName": "Tauri platform integration",
-      "matchPackageNames": [
-        "tauri",
-        "tauri-build",
-        "tauri-plugin-*",
-        "@tauri-apps/**"
-      ]
+      "matchPackageNames": ["tauri", "tauri-build", "tauri-plugin-*", "@tauri-apps/**"]
     },
     {
       "groupName": "Vite plugins",
-      "matchManagers": [
-        "npm"
-      ],
-      "matchPackageNames": [
-        "@vitejs/**"
-      ]
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["@vitejs/**"]
     },
     {
       "groupName": "TypeScript API compatibility",
-      "matchManagers": [
-        "npm"
-      ],
-      "matchPackageNames": [
-        "typescript",
-        "@typescript/typescript6"
-      ]
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["typescript", "@typescript/typescript6"]
     },
     {
       "groupName": "Storybook component environment",
-      "matchManagers": [
-        "npm"
-      ],
-      "matchPackageNames": [
-        "storybook",
-        "@storybook/**"
-      ]
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["storybook", "@storybook/**"]
     },
     {
       "groupName": "TanStack routing",
-      "matchManagers": [
-        "npm"
-      ],
-      "matchPackageNames": [
-        "@tanstack/react-router",
-        "@tanstack/router-*"
-      ]
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["@tanstack/react-router", "@tanstack/router-*"]
     },
     {
       "groupName": "React runtime and types",
-      "matchManagers": [
-        "npm"
-      ],
-      "matchPackageNames": [
-        "react",
-        "react-dom",
-        "@types/react",
-        "@types/react-dom"
-      ]
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["react", "react-dom", "@types/react", "@types/react-dom"]
     },
     {
       "groupName": "Tailwind CSS integration",
-      "matchManagers": [
-        "npm"
-      ],
-      "matchPackageNames": [
-        "tailwindcss",
-        "@tailwindcss/**"
-      ]
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["tailwindcss", "@tailwindcss/**"]
     }
   ]
 }

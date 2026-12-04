@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryHistory, RouterProvider } from '@tanstack/react-router';
-import { ApplicationClientProvider } from '../lib/client-context';
+import { useEffect, useState } from 'react';
+
 import type { ApplicationClient } from '../lib/application-client';
+import { ApplicationClientProvider } from '../lib/client-provider';
 import { createApplicationQueryClient } from '../lib/query-client';
 import { createApplicationRouter } from '../router';
 import { createLibraryScenario } from './library-scenarios';

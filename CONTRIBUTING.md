@@ -23,15 +23,15 @@ Do not maintain a second active backlog in Markdown. Keep durable product decisi
 
 ## Set up and verify
 
-Use the versions pinned in `.node-version`, `rust-toolchain.toml`, and the root `packageManager` declaration. [Development setup](docs/DEVELOPMENT.md) covers the SQLx tool, native prerequisites, and each supported command.
+Install the [Vite+ CLI](https://viteplus.dev/guide#install-vp-globally) and Rust through [rustup](https://rustup.rs/). Use the versions pinned in `.node-version`, `rust-toolchain.toml`, and the root `packageManager` declaration. Vite+ selects the pinned Node and pnpm versions. [Development setup](docs/DEVELOPMENT.md) covers the SQLx tool, native prerequisites, and each supported command.
 
 ```sh
-npm ci
-npm run db:provision
-npm run dev
+vp install --frozen-lockfile
+vp run db:provision
+vp run dev
 ```
 
-Use focused local checks for feedback. `npm run check` is available as the complete portable aggregate; running it locally is not a prerequisite for obtaining the same evidence from hosted CI. The [CI selection and verification contract](docs/DEVELOPMENT.md#github-actions-checks) defines which checks a change requires. Known inert documentation changes can use `npm run check:docs` without rerunning application suites; shared, executable or unknown inputs retain broader checks.
+Use focused local checks for feedback. `vp run check` is the complete portable task graph and needs the [separate native-smoke installation](docs/DEVELOPMENT.md#typescript-for-repository-tooling) for strict tooling types. Running it locally is not a prerequisite for obtaining the same evidence from hosted CI. Bare `vp check` runs Vite+'s format/lint/type checks. The [CI selection and verification contract](docs/DEVELOPMENT.md#github-actions-checks) defines which checks a change requires. Known inert documentation changes can use `vp run check:docs` without rerunning application suites; shared, executable or unknown inputs retain broader checks.
 
 Run relevant [native, Storybook browser, and dependency checks](docs/DEVELOPMENT.md) for the behavior being changed. A static Storybook build does not execute its browser stories; MockRuntime IPC does not exercise a real WebView or folder picker. The explicit native matrix provides compilation, binding and MockRuntime coverage on its named desktop targets. Real windows, devices, emulator handoff, installation and recovery remain feature/release acceptance, with evidence attached to their existing issues. Keep that unfinished acceptance visible without blocking unrelated merges.
 

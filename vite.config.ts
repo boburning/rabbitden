@@ -1,15 +1,50 @@
 import { defineConfig } from 'vite-plus';
 
 export default defineConfig({
+  run: {
+    tasks: {
+      check: {
+        // Cargo, SQLx, and generated-contract checks must run against current state.
+        cache: false,
+        command: [
+          'vp run check:format',
+          'vp run check:tooling',
+          'vp run test:tooling',
+          'vp run check:rust-format',
+          'vp run test:backend-boundaries',
+          'vp run check:backend-boundaries',
+          'vp run db:check',
+          'vp run test:core',
+          'vp run check:core',
+          'vp run check:contracts',
+          // The build depends on check:frontend; run that shared prerequisite once.
+          'vp run build',
+          'vp run test:frontend',
+          'vp run check:unused',
+          'vp run check:architecture',
+          'vp run check:docs',
+        ],
+      },
+    },
+  },
+  staged: {
+    '*': 'vp check --fix --deny-warnings',
+  },
   fmt: {
     singleQuote: true,
+    sortImports: true,
+    sortTailwindcss: {
+      stylesheet: './apps/desktop/src/styles.css',
+      functions: ['cn', 'clsx', 'cva'],
+    },
     ignorePatterns: [
       '**/routeTree.gen.ts',
-      '**/src-tauri/**',
+      '**/src-tauri/gen/**',
       '**/dist/**',
       '**/storybook-static/**',
       'packages/contracts/src/**',
-      'docs/**',
+      'docs/research/**',
+      'docs/verification/**',
       '.sqlx/**',
     ],
   },
@@ -28,6 +63,7 @@ export default defineConfig({
       'vite-plus/prefer-vite-plus-imports': 'error',
       'react/rules-of-hooks': 'error',
       'react/exhaustive-deps': 'error',
+      'react/only-export-components': ['error', { allowConstantExport: true }],
       // Keep Oxlint's experimental compiler-derived validation opt-in.
       'react/error-boundaries': 'off',
       'react/globals': 'off',
@@ -71,6 +107,16 @@ export default defineConfig({
       },
     },
     overrides: [
+      {
+        files: ['apps/desktop/src/routes/**/*.tsx'],
+        rules: {
+          // TanStack's Vite plugin owns hot updates for the generated route export.
+          'react/only-export-components': [
+            'error',
+            { allowConstantExport: true, allowExportNames: ['Route'] },
+          ],
+        },
+      },
       {
         files: ['apps/desktop/src/**/*.{ts,tsx}', 'apps/desktop/.storybook/preview.ts'],
         excludeFiles: ['**/*.test.ts'],

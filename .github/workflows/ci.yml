@@ -5,9 +5,21 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      tooling_runner:
+        description: Host for the tooling check; Windows validates the JavaScript bootstrap and tasks.
+        type: choice
+        required: true
+        default: ubuntu-24.04
+        options:
+          - ubuntu-24.04
+          - windows-2025
 
 permissions:
   contents: read
+
+env:
+  VP_GIT_HOOKS: '0'
 
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
@@ -53,45 +65,35 @@ jobs:
     name: Node tooling
     needs: select
     if: ${{ needs.select.outputs.tooling == 'true' }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ inputs.tooling_runner || 'ubuntu-24.04' }}
     timeout-minutes: 10
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install the repository Node version
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - name: Install the pinned Vite+ environment and locked tooling dependencies
+        uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
         with:
+          version-file: package.json
           node-version-file: .node-version
-          package-manager-cache: false
-      - name: Install the repository npm version
-        run: |
-          node --input-type=module <<'NODE'
-          import { readFileSync } from 'node:fs';
-          import { spawnSync } from 'node:child_process';
-          const { packageManager } = JSON.parse(readFileSync('package.json', 'utf8'));
-          if (!/^npm@\d+\.\d+\.\d+$/.test(packageManager)) {
-            throw new Error('package.json must pin an exact npm version');
-          }
-          const result = spawnSync('npm', ['install', '--global', packageManager, '--no-audit', '--no-fund'], { stdio: 'inherit' });
-          if (result.error) throw result.error;
-          process.exit(result.status ?? 1);
-          NODE
-      - name: Install locked tooling dependencies
-        run: |
-          npm ci --no-audit --no-fund
-          npm ci --prefix tooling/native-smoke --ignore-scripts --no-audit --no-fund
+          # Cache downloaded pnpm packages, not check results or native builds.
+          cache: true
+          cache-dependency-path: pnpm-lock.yaml
+          run-install: |
+            - args: [--frozen-lockfile]
+            - cwd: tooling/native-smoke
+              args: [--frozen-lockfile, --ignore-scripts]
       - name: Check tooling formatting, typed lint, and types
-        run: npm run check:tooling
-      - name: Test SQLx tool reuse and invalid-install recovery
-        run: node --test scripts/sqlx-tool.test.ts
+        run: vp run check:format && vp run check:tooling
+      - name: Test repository tooling and SQLx recovery
+        run: vp run test:tooling
       - name: Check architecture boundaries for tooling-only work
         if: ${{ needs.select.outputs.frontend != 'true' }}
-        run: npm run check:architecture
+        run: vp run check:architecture
       - name: Check unused code and dependency hygiene for tooling-only work
         if: ${{ needs.select.outputs.frontend != 'true' }}
-        run: npm run check:unused
+        run: vp run check:unused
 
   core:
     name: Portable core and contracts
@@ -176,48 +178,35 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install the repository Node version
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - name: Install the pinned Vite+ environment and locked frontend dependencies
+        uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
         with:
+          version-file: package.json
           node-version-file: .node-version
-          package-manager-cache: false
-      - name: Install the repository npm version
-        run: |
-          node --input-type=module <<'NODE'
-          import { readFileSync } from 'node:fs';
-          import { spawnSync } from 'node:child_process';
-          const { packageManager } = JSON.parse(readFileSync('package.json', 'utf8'));
-          if (!/^npm@\d+\.\d+\.\d+$/.test(packageManager)) {
-            throw new Error('package.json must pin an exact npm version');
-          }
-          const result = spawnSync('npm', ['install', '--global', packageManager, '--no-audit', '--no-fund'], { stdio: 'inherit' });
-          if (result.error) throw result.error;
-          process.exit(result.status ?? 1);
-          NODE
-      - name: Install locked frontend dependencies
-        run: npm ci --no-audit --no-fund
-      - name: Check production npm dependency advisories
-        run: npm audit --omit=dev --audit-level=high
-      - name: Check frontend formatting, typed lint, and types
-        run: npm run check:frontend
+          cache: true
+          cache-dependency-path: pnpm-lock.yaml
+          run-install: |
+            args: [--frozen-lockfile]
+      - name: Check production JavaScript dependency advisories
+        run: vp pm audit --production --level high
+      - name: Check and build the interface
+        run: vp run build
       - name: Test application contracts
-        run: npm run test:frontend
+        run: vp run test:frontend
       - name: Install the locked Playwright Chromium browser
-        run: npm exec --offline --no -- playwright install --with-deps chromium
+        run: vp -C apps/desktop exec playwright install --with-deps chromium
       - name: Test Storybook interactions in Chromium
-        run: npm run test:stories
+        run: vp run test:stories
       - name: Check architecture boundaries
-        run: npm run check:architecture
+        run: vp run check:architecture
       - name: Check unused code and dependency hygiene
-        run: npm run check:unused
-      - name: Build the interface
-        run: npm run build
+        run: vp run check:unused
       - name: Record verification boundary
         run: |
           cat >> "$GITHUB_STEP_SUMMARY" <<'SUMMARY'
           Frontend checks, application-contract tests, Storybook interactions in
-          Chromium, production npm dependency advisories, architecture boundaries,
-          unused code/dependency hygiene, and production build ran. The npm advisory gate
+          Chromium, production JavaScript dependency advisories, architecture boundaries,
+          unused code/dependency hygiene, and production build ran. The pnpm advisory gate
           fails on high or critical findings in the production graph; development
           dependency advisories remain a separate review. Native-window automation,
           other WebView engines, devices, and emulator qualification remain explicit

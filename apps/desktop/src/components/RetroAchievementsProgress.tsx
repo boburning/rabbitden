@@ -1,7 +1,9 @@
-import { Button } from '@/components/ui/button';
-import { IndeterminateProgress } from '@/components/ui/indeterminate-progress';
 import type { RaOfficialAwardKind } from '@rabbitden/contracts';
 import { useId } from 'react';
+
+import { Button } from '@/components/ui/button';
+import { IndeterminateProgress } from '@/components/ui/indeterminate-progress';
+
 import { errorMessage } from '../lib/errors';
 import { formatDate } from '../lib/format';
 import {

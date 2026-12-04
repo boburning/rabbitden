@@ -1,10 +1,11 @@
 import { AlertCircle, X } from 'lucide-react';
 import { useLayoutEffect, useRef } from 'react';
-import { Button } from './ui/button';
-import { IndeterminateProgress } from './ui/indeterminate-progress';
-import { ScanSummary } from './ScanSummary';
+
 import { useApplication } from '../lib/application-context';
 import { folderName, plural } from '../lib/format';
+import { ScanSummary } from './ScanSummary';
+import { Button } from './ui/button';
+import { IndeterminateProgress } from './ui/indeterminate-progress';
 
 const recoveryLabels = {
   running: undefined,

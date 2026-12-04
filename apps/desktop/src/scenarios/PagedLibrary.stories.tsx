@@ -1,8 +1,9 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, waitFor } from 'storybook/test';
+
+import { libraryPageRequest } from '../lib/library-search';
 import { ApplicationScenario } from './ApplicationScenario';
 import { createPagedLibraryScenario } from './library-scenarios';
-import { libraryPageRequest } from '../lib/library-search';
 
 const meta = {
   component: ApplicationScenario,

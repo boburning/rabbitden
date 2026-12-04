@@ -1,10 +1,12 @@
-import { Button } from '@/components/ui/button';
-import { useEffect, useRef, useState } from 'react';
-import { Check, Copy, File, Info, X } from 'lucide-react';
 import type { LibraryEntry } from '@rabbitden/contracts';
+import { Check, Copy, File, Info, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+
+import { Button } from '@/components/ui/button';
+
 import { useApplication } from '../lib/application-context';
-import { RetroAchievementsCheck } from './RetroAchievementsCheck';
 import { formatBytes, formatDate } from '../lib/format';
+import { RetroAchievementsCheck } from './RetroAchievementsCheck';
 
 function CopyText({ value, label }: { value: string; label: string }) {
   const [copied, setCopied] = useState(false);

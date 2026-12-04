@@ -1,6 +1,7 @@
+import type { ScanJob, WorkspaceBackup, WorkspaceRestorePlan } from '@rabbitden/contracts';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, waitFor } from 'storybook/test';
-import type { ScanJob, WorkspaceBackup, WorkspaceRestorePlan } from '@rabbitden/contracts';
+
 import { createFixtureClient, type ApplicationClient } from '../lib/application-client';
 import { ApplicationError } from '../lib/errors';
 import { emptyLibrary } from '../lib/library-state';

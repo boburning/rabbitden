@@ -1,12 +1,26 @@
 import { fileURLToPath } from 'node:url';
-import { defineConfig, lazyPlugins } from 'vite-plus';
-import react from '@vitejs/plugin-react';
+
+import { storybookTest } from '@storybook/addon-vitest/vitest-plugin';
 import tailwindcss from '@tailwindcss/vite';
 import { tanstackRouter } from '@tanstack/router-plugin/vite';
-import { storybookTest } from '@storybook/addon-vitest/vitest-plugin';
+import react from '@vitejs/plugin-react';
+import { defineConfig, lazyPlugins } from 'vite-plus';
 import { playwright } from 'vite-plus/test/browser-playwright';
 
 export default defineConfig({
+  run: {
+    tasks: {
+      build: {
+        command: 'vp build',
+        dependsOn: ['rabbitden#check:frontend'],
+        cache: {
+          // Route generation skips unchanged files; retain them on cache restoration.
+          output: ['dist/**', 'src/routeTree.gen.ts'],
+          remote: false,
+        },
+      },
+    },
+  },
   plugins:
     lazyPlugins(() => [
       tanstackRouter({ target: 'react', autoCodeSplitting: true }),
@@ -16,7 +30,6 @@ export default defineConfig({
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   clearScreen: false,
   server: { port: Number(process.env.PORT || 1420), strictPort: true },
-  build: { target: 'es2022' },
   test: {
     projects: [
       {
@@ -28,7 +41,7 @@ export default defineConfig({
         plugins: [
           storybookTest({
             configDir: fileURLToPath(new URL('./.storybook', import.meta.url)),
-            storybookScript: 'npm run storybook',
+            storybookScript: 'vp run storybook',
           }),
         ],
         test: {

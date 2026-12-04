@@ -2,77 +2,77 @@
 name: RAbbitDen
 description: A gold and blue interface with charcoal and warm neutral themes inherited from the approved RetroAchievements Hub prototype.
 colors:
-  bg: "light-dark(#f7f5ef, #1a1a1a)"
-  sidebar: "var(--bg)"
-  surface: "light-dark(#fffcf5, #232323)"
-  surface-raised: "light-dark(#edeae2, #2a2a2a)"
-  surface-hover: "var(--surface-raised)"
-  line: "light-dark(#d2cfc6, #414141)"
-  text: "light-dark(#242424, #eeeae2)"
-  muted: "light-dark(#62646b, #a7a9b0)"
-  gold: "light-dark(#806000, #f5c542)"
-  gold-dim: "light-dark(#fff0c2, #332b18)"
-  gold-line: "var(--gold)"
-  primary: "#f5c542"
-  primary-line: "light-dark(#806000, #f5c542)"
-  green: "light-dark(#236b45, #76c99a)"
-  green-dim: "var(--surface)"
-  blue: "light-dark(#1767b0, #2c97fa)"
-  focus: "var(--blue)"
-  blue-dim: "var(--selected)"
-  blue-line: "var(--selected-line)"
-  blue-text: "var(--selected-text)"
-  blue-muted: "var(--selected-text)"
-  red: "light-dark(#ab3438, #f17878)"
-  warning: "light-dark(#8a490d, #f0a35e)"
-  red-dim: "var(--surface)"
-  action-ink: "#1a1a1a"
-  action-hover: "#ffd66b"
-  action-pressed: "#cc9900"
-  input-bg: "var(--surface)"
-  input-line: "light-dark(#807d76, #7b7e86)"
-  selected: "light-dark(#dfedfc, #1b344b)"
-  scroll-thumb: "var(--input-line)"
-  scrim: "rgba(0, 0, 0, 0.65)"
+  bg: 'light-dark(#f7f5ef, #1a1a1a)'
+  sidebar: 'var(--bg)'
+  surface: 'light-dark(#fffcf5, #232323)'
+  surface-raised: 'light-dark(#edeae2, #2a2a2a)'
+  surface-hover: 'var(--surface-raised)'
+  line: 'light-dark(#d2cfc6, #414141)'
+  text: 'light-dark(#242424, #eeeae2)'
+  muted: 'light-dark(#62646b, #a7a9b0)'
+  gold: 'light-dark(#806000, #f5c542)'
+  gold-dim: 'light-dark(#fff0c2, #332b18)'
+  gold-line: 'var(--gold)'
+  primary: '#f5c542'
+  primary-line: 'light-dark(#806000, #f5c542)'
+  green: 'light-dark(#236b45, #76c99a)'
+  green-dim: 'var(--surface)'
+  blue: 'light-dark(#1767b0, #2c97fa)'
+  focus: 'var(--blue)'
+  blue-dim: 'var(--selected)'
+  blue-line: 'var(--selected-line)'
+  blue-text: 'var(--selected-text)'
+  blue-muted: 'var(--selected-text)'
+  red: 'light-dark(#ab3438, #f17878)'
+  warning: 'light-dark(#8a490d, #f0a35e)'
+  red-dim: 'var(--surface)'
+  action-ink: '#1a1a1a'
+  action-hover: '#ffd66b'
+  action-pressed: '#cc9900'
+  input-bg: 'var(--surface)'
+  input-line: 'light-dark(#807d76, #7b7e86)'
+  selected: 'light-dark(#dfedfc, #1b344b)'
+  scroll-thumb: 'var(--input-line)'
+  scrim: 'rgba(0, 0, 0, 0.65)'
 typography:
   ui:
     fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif'
-    fontSize: "16px"
+    fontSize: '16px'
     lineHeight: 1.5
   headline:
-    fontSize: "30px"
+    fontSize: '30px'
     fontWeight: 650
     lineHeight: 1.25
-    letterSpacing: "-0.025em"
+    letterSpacing: '-0.025em'
   section:
-    fontSize: "20px"
+    fontSize: '20px'
     fontWeight: 600
   compact-headline:
-    fontSize: "28px"
+    fontSize: '28px'
     fontWeight: 600
   compact-section:
-    fontSize: "18px"
+    fontSize: '18px'
     fontWeight: 550
   control:
-    fontSize: "14px"
+    fontSize: '14px'
     fontWeight: 600
   metadata:
-    fontSize: "12px"
+    fontSize: '12px'
     fontWeight: 400
   data:
-    fontFamily: "ui-monospace, SFMono-Regular, Consolas, monospace"
+    fontFamily: 'ui-monospace, SFMono-Regular, Consolas, monospace'
 rounded:
-  small: "4px"
-  compact: "6px"
-  control: "8px"
-  surface: "12px"
-  circular: "50%"
+  small: '4px'
+  compact: '6px'
+  control: '8px'
+  surface: '12px'
+  circular: '50%'
 layout:
-  sidebar: "232px"
-  utilityBar: "68px"
-  contentMax: "1680px"
-  pagePadding: "32px 34px 48px"
-  details: "310px"
+  sidebar: '232px'
+  utilityBar: '68px'
+  contentMax: '1680px'
+  pagePadding: '32px 34px 48px'
+  details: '310px'
 ---
 
 # RAbbitDen design system
@@ -97,18 +97,18 @@ The source of implemented tokens is `apps/desktop/src/tokens.css`. This file rec
 
 The reviewed palette is implemented in `apps/desktop/src/tokens.css`; shared controls, native form surfaces and browser chrome follow the system appearance preference through `color-scheme: light dark`. There is no separate JavaScript theme store or new settings control. The CSS color form of `light-dark()` is Baseline Widely Available; native-engine release qualification remains separate.
 
-| Role | Light | Dark |
-| --- | --- | --- |
-| Canvas | `#F7F5EF` | `#1A1A1A` |
-| Surface / raised surface | `#FFFCF5` / `#EDEAE2` | `#232323` / `#2A2A2A` |
-| Primary / secondary text | `#242424` / `#62646B` | `#EEEAE2` / `#A7A9B0` |
-| Decorative divider / necessary control boundary | `#D2CFC6` / `#807D76` | `#414141` / `#7B7E86` |
-| Primary fill / hover / pressed | `#F5C542` / `#FFD66B` / `#CC9900` | Same |
-| Text on every primary fill | `#1A1A1A` | Same |
-| Gold foreground / tinted surface | `#806000` / `#FFF0C2` | `#F5C542` / `#332B18` |
-| Link / focus | `#1767B0` | `#2C97FA` |
-| Selected surface | `#DFEDFC` | `#1B344B` |
-| Success / attention / error foreground | `#236B45` / `#8A490D` / `#AB3438` | `#76C99A` / `#F0A35E` / `#F17878` |
+| Role                                            | Light                             | Dark                              |
+| ----------------------------------------------- | --------------------------------- | --------------------------------- |
+| Canvas                                          | `#F7F5EF`                         | `#1A1A1A`                         |
+| Surface / raised surface                        | `#FFFCF5` / `#EDEAE2`             | `#232323` / `#2A2A2A`             |
+| Primary / secondary text                        | `#242424` / `#62646B`             | `#EEEAE2` / `#A7A9B0`             |
+| Decorative divider / necessary control boundary | `#D2CFC6` / `#807D76`             | `#414141` / `#7B7E86`             |
+| Primary fill / hover / pressed                  | `#F5C542` / `#FFD66B` / `#CC9900` | Same                              |
+| Text on every primary fill                      | `#1A1A1A`                         | Same                              |
+| Gold foreground / tinted surface                | `#806000` / `#FFF0C2`             | `#F5C542` / `#332B18`             |
+| Link / focus                                    | `#1767B0`                         | `#2C97FA`                         |
+| Selected surface                                | `#DFEDFC`                         | `#1B344B`                         |
+| Success / attention / error foreground          | `#236B45` / `#8A490D` / `#AB3438` | `#76C99A` / `#F0A35E` / `#F17878` |
 
 Bright gold is a fill, while `--gold` is a theme-specific foreground. Light-theme primary controls use the darker gold boundary. Keep the blue focus outline separated from a gold fill by the surrounding surface. Use strong control borders for inputs and secondary buttons; the quieter divider is only for structural separation.
 

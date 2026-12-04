@@ -1,8 +1,17 @@
-import { useState } from 'react';
 import { Link, useRouter } from '@tanstack/react-router';
 import type { ErrorComponentProps } from '@tanstack/react-router';
 import { AlertCircle } from 'lucide-react';
+import { useState } from 'react';
+
 import { Button } from './ui/button';
+
+export function RootRouteError(props: ErrorComponentProps) {
+  return (
+    <main className="main-content">
+      <RouteError {...props} />
+    </main>
+  );
+}
 
 /** This fallback also works when the application provider itself could not render. */
 export function RouteError({ reset }: ErrorComponentProps) {

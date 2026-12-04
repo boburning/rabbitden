@@ -17,6 +17,7 @@ Keep definitions short and consistent. Preserve qualifications when simplifying 
 Read `docs/README.md`, `docs/DECISIONS.md`, `docs/DEPENDENCIES.md`, `docs/PLANNING-ADHERENCE.md`, and `docs/IMPLEMENTATION-STATUS.md`. For prototype-derived work, also read `docs/PROTOTYPE-ALIGNMENT.md` and its current reference before using the older research archive. The broader continuity check is in `docs/CONVERSATION-AUDIT.md`; read the relevant clauses of `docs/WORKFLOW-CONTRACTS.md` when implementing a mapped feature. For frontend work, also read `docs/FRONTEND-GUIDANCE.md`. Read the relevant feature document rather than the entire research archive. Keep behavior and its documentation in the same change. Record unverified work honestly.
 
 ## Boundaries
+
 - Rust owns domain behavior, persistence, scanning, integration policy, and operations. Tauri is a thin native shell; the CLI calls the same core. React/TypeScript presents contracts and user interactions.
 - Keep the core independent of Tauri, React, and operating-system UI APIs. Android uses explicit capability adapters and native storage/background primitives; do not assume desktop process or path access exists there.
 - Preserve the selected dependency owners: Vite+ owns frontend tooling; Specta/Tauri Specta generate typed result/error contracts; TanStack Query owns frontend asynchronous state; file-based TanStack Router owns navigation; repository-owned shadcn/Base UI controls own shared interactions. Keep local queries available offline and translate expected command errors in the central client. Normal core/CLI builds must not depend on Tauri or Specta generation tooling.
@@ -27,7 +28,7 @@ Read `docs/README.md`, `docs/DECISIONS.md`, `docs/DEPENDENCIES.md`, `docs/PLANNI
 - Preserve the user's Impeccable design/review workflow for frontend work, alongside `PRODUCT.md`/`DESIGN.md` and Modern Web Guidance. It is a development aid, not a shipped runtime dependency or authority to replace the accepted component owners. Do not claim a skill review ran unless it did.
 - Apply [the writing guidance](docs/WRITING-GUIDANCE.md) to app-authored UI text, RADen help, and maintained documentation. Use the pinned STE80 Humanizer reference in Humanize mode. Keep actions concrete, terms consistent, and status claims within their evidence. Preserve commands, machine-readable values, raw diagnostics, credited text, legal notices, and historical archives. Use editorial judgment; do not add mechanical word limits, runtime AI, or a new style gate.
 - Preserve original tool/adoption timing. Missing early Storybook, native automation, Android, event, or workflow evidence remains incomplete acceptance; do not relabel it as an originally deferred feature. Feature-time tools retain their actual documented gates.
-- Before Storybook/component work, read the installed-version guidance with `npm exec --offline --no --workspace @rabbitden/desktop -- storybook skills component-docs` or `write-stories`/`test-stories`/`setup` as relevant. Reuse existing components and the typed application fixture client; retain this repository's Vite+ test commands and focused-test policy. No global skill or MCP installation is required.
+- Before Storybook/component work, read the installed-version guidance with `vp -C apps/desktop exec storybook skills component-docs` or `write-stories`/`test-stories`/`setup` as relevant. Reuse existing components and the typed application fixture client; retain this repository's Vite+ test commands and focused-test policy. No global skill or MCP installation is required.
 - Complete the relevant dynamic-data and scale gates in `docs/DEPENDENCIES.md` before broad imports or large-library claims. Separate upstream facts, local observations, user choices, and versioned rules; derive support from evidence. Normal browsing uses overview and indexed pages; full snapshots are explicit exports. New derived-state writers must publish a changed inventory revision and invalidate affected reads when implemented. Resumable traversal and measured scale qualification remain separate gates.
 - No in-app AI, mandatory hosted backend, telemetry, analytics, or paid services. Agentic development means coding agents working on the repository.
 - Never claim that a generic file digest proves RetroAchievements compatibility. Official identification requires the relevant rcheevos algorithm and authoritative matching data. Unknown is a first-class result.
@@ -38,6 +39,7 @@ Read `docs/README.md`, `docs/DECISIONS.md`, `docs/DEPENDENCIES.md`, `docs/PLANNI
 - User changes and authorization take precedence. Do not require repeated approvals for routine reversible implementation.
 
 ## Execution
+
 Use small cohesive modules and explicit public contracts. Parallelize independent work by file ownership. Tests should exercise meaningful behavior or failure boundaries; do not write tests that merely mirror implementation or expand checks without a concrete risk. Pin dependency resolutions and document supported commands. Public repository creation under `boburning/rabbitden` and the GPL-3.0-or-later project license are authorized. Preserve third-party notices. The owner approved stable identity `io.github.boburning.rabbitden`, preview identity `io.github.boburning.rabbitden.preview`, and isolated channel data/config/cache on 2026-12-02; D23 and ADR 0004 record the contract. Do not ask again for that choice or claim its implementation is complete. Signing custody and distribution qualification remain explicit release work; no additional spending, paid CI, or new recurring service is authorized.
 
 Maintain Node scripts in TypeScript with strict tooling coverage; JavaScript exceptions need a concrete loader/runtime or generated/third-party reason. Use direct Node execution with erasable syntax, explicit relative extensions and type-only imports. Follow [the tooling commands](docs/DEVELOPMENT.md#typescript-for-repository-tooling), preserve runtime input validation, and keep Node tooling types separate from application types. A successful script execution is not a type check.
@@ -51,4 +53,43 @@ The owner explicitly requires the cleanest practical starting point and no backw
 Public source excludes raw private conversation/attachment archives and internal account identifiers. Their accepted requirements and source hashes are retained in `docs/SOURCE-PROVENANCE.md` and the maintained contracts. Do not restore private archives from an earlier local bundle into public Git history.
 
 ## Evidence and current scope
+
 F0 names the original local-inventory baseline. Later shared core, RADen and desktop slices have their own evidence and availability. Use the dated source review in `docs/IMPLEMENTATION-STATUS.md`, current code and linked issues before calling a capability implemented or absent. F1 remains an integrated acceptance gate. `docs/PROTOTYPE-ALIGNMENT.md` reconciles version 24 with the existing 93 scope IDs and issue owners. Prototype samples, screenshots and review verdicts do not establish native or live-service capability.
+
+<!--VITE PLUS START-->
+
+# Using Vite+, the Unified Toolchain for the Web
+
+This project is using Vite+, a unified toolchain built on top of Vite, Rolldown, Vitest, tsdown, Oxlint, Oxfmt, and Vite Task. Vite+ wraps runtime management, package management, and frontend tooling in a single global CLI called `vp`. Vite+ is distinct from Vite, and it invokes Vite through `vp dev` and `vp build`. Run `vp help` to print a list of commands and `vp <command> --help` for information about a specific command.
+
+Docs are local at `node_modules/vite-plus/docs` or online at https://viteplus.dev/guide/.
+
+## Built-in Commands vs Scripts
+
+`vp <name>` runs a built-in command. `vp run <name>` runs a `package.json` script or a `vite.config.ts` task. Scripts cannot overwrite built-ins, so `vp dev` and `vp run dev` may do different things. Check `package.json` and `vite.config.ts` first, and run `vp run <name>` when the project defines a script or task with that name.
+
+## Running Scripts
+
+Run TypeScript and JavaScript files with `vpx <file>`, for example `vpx ./scripts/seed.ts --dry-run`. It handles enums, decorators, JSX, and tsconfig `paths`, so do not add `tsx` or `ts-node` to run scripts. `vpx --watch <file>` reruns the file when a file it uses changes, in place of `tsx watch`. `vp node <file>` runs plain Node.js.
+
+## Tool Versions
+
+Run `vp toolchain` to show versions and relationships in the active Vite+
+release. Add a tool name to select part of the graph. For example, run
+`vp toolchain vite`. Use `--global` to ignore the local `vite-plus` package. Use
+`vp why <package>` to show the package-manager dependency graph.
+
+## Review Checklist
+
+- [ ] Run `vp install` after pulling remote changes and before getting started.
+- [ ] Run `vp check` and `vp test` to format, lint, type check and test changes.
+- [ ] Check if there are `vite.config.ts` tasks or `package.json` scripts necessary for validation, run via `vp run <script>`.
+- [ ] If setup, runtime, or package-manager behavior looks wrong, run `vp env doctor` and include its output when asking for help.
+
+<!--VITE PLUS END-->
+
+## RAbbitDen workflow within Vite+
+
+Use the named repository tasks described above: `vp run check` is the portable aggregate; `vp run check:frontend`, `vp run test:frontend`, and `vp run test:stories` select the existing frontend checks. Bare `vp check` and `vp test` are built-ins, not replacements for the repository graph or its focused verification policy. Install with the frozen lockfile and install the isolated native-smoke dependencies only when their tooling checks or native execution are needed.
+
+Keep bootstrap and repository scripts on direct Node with erasable TypeScript as specified above. The generic `vpx` guidance does not authorize non-erasable syntax, another loader, or dependency installation for the lightweight CI selector. Use `vp exec` for an already-installed auxiliary binary when a command must stay within the locked toolchain.

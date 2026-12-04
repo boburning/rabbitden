@@ -4,31 +4,52 @@ Start with [AGENTS.md](../AGENTS.md), the [decision register](DECISIONS.md), and
 
 ## Toolchain
 
-The bootstrap environment uses Rust **1.100.1** (pinned in `rust-toolchain.toml`), Node **24.22.3** (pinned in `.node-version`), and npm **11.19.1**. The root manifest defines the supported Node engine range (`^24.11.0 || >=26.0.0`); not every intervening Node release is supported. Use the actual lockfiles for resolved dependencies. Future upgrades change the pin/lockfile and relevant compatibility checks together. These versions describe this bootstrap, not a permanently maintained list in app UI.
+Use the Rust version in `rust-toolchain.toml`, the Node version in `.node-version`, and the exact pnpm version in the root `packageManager` declaration. The root manifest defines the supported Node engine range; not every intervening Node release is supported. Vite+ manages the Node and pnpm selection. The local `vite-plus` declarations and committed lockfiles own the frontend toolchain versions. Upgrade the pins, lockfiles and relevant compatibility checks together.
 
-Install Rust through the official [rustup workflow](https://rustup.rs/) and the Node version required by the root manifest. `cargo` installs the pinned toolchain when needed. Desktop development additionally needs the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for the host OS. Core and CLI commands are deliberately usable without desktop GUI system libraries.
+Install Rust through the official [rustup workflow](https://rustup.rs/) and the global CLI through [Vite+'s installation guide](https://viteplus.dev/guide#install-vp-globally), then open a new terminal. `cargo` installs the pinned Rust toolchain when needed. Vite+'s global CLI manages the runtime and package manager; project commands use the repository's installed Vite+ toolchain. Desktop development additionally needs the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for the host OS. Core and CLI commands are usable without desktop GUI system libraries.
 
 The [dependency register](DEPENDENCIES.md) and [planning adherence audit](PLANNING-ADHERENCE.md) preserve the selected stack and original timing, including Vite+, Specta result contracts, offline-capable Query, file-based Router, shadcn/Base UI, SQLx offline checks, and early Storybook/native automation. The earlier plain-Vite tooling exception was a mistaken interpretation and is withdrawn. Use compatible published versions in the manifests/lockfiles; a documentation example is not evidence that its version is available in the registry.
+
+Vite+ selects the pinned package manager before installation; `pmOnFail: ignore` leaves that selection with Vite+. Dependency installation does not install agent skills (`skills.dirs: []`). The reviewed esbuild install script is allowed explicitly; new dependency build scripts require review.
 
 ## Commands
 
 Run from the repository root unless noted:
 
 ```sh
-npm ci
-npm ci --prefix tooling/native-smoke --ignore-scripts
-npm run db:provision
-npm run dev
-npm run check:frontend
-npm run test:frontend
-npm run typecheck
-npm run build
-npm run check
-npm run desktop:dev
-npm run desktop:build
+vp install --frozen-lockfile
+vp -C tooling/native-smoke install --frozen-lockfile --ignore-scripts
+vp run db:provision
+vp run dev
+vp run check:format
+vp run check:frontend
+vp run test:frontend
+vp run typecheck
+vp run build
+vp run check
+vp run desktop:dev
+vp run desktop:build
 ```
 
-`dev` serves a browser preview. It cannot access native folders through Tauri and must identify its samples explicitly. `desktop:dev` starts the native shell after the host prerequisites are available. `check:frontend` uses the selected Vite+ formatting, type-aware lint, and type checks; `test:frontend` covers application contracts. `check` also checks SQLx schema/offline metadata: run `db:provision` once after cloning and again when the reviewed tool record changes. The aggregate's implementation is in [scripts/check.ts](../scripts/check.ts); actual successful executions are recorded in current status. Use focused local commands for development feedback. A complete local aggregate is available when useful; it is not a required duplicate of the hosted merge checks.
+`dev` serves a browser preview. It cannot access native folders through Tauri and must identify its samples explicitly. `desktop:dev` starts the native shell after the host prerequisites are available. `check:frontend` uses Vite+ formatting, type-aware lint, and type checks; `test:frontend` covers application contracts. `check` also checks SQLx schema/offline metadata: run `db:provision` once after cloning and again when the reviewed tool record changes. The portable task graph is configured in [vite.config.ts](../vite.config.ts); actual successful executions belong in the implementing PR and dated evidence. Use focused local commands for development feedback. A complete local aggregate is available when useful; it is not a required duplicate of the hosted merge checks.
+
+### Vite+ workspace workflow
+
+Use `vp run <name>` for the repository's named tasks. Vite Task follows their declared dependencies. Bare `vp check` invokes Vite+'s formatter, linter and type checker; `vp run check` runs the full portable graph, including Rust, contracts, tests and the app build. The [Vite+ run guide](https://viteplus.dev/guide/run) explains this distinction and argument forwarding.
+
+The root pnpm workspace contains `apps/desktop` and `packages/contracts`. The desktop declares contracts with `workspace:*`, so the dependency must resolve to this checkout. Use `vp install --frozen-lockfile` for verification. Change dependencies through Vite+'s package commands, and review both manifest and lockfile changes. [pnpm-workspace.yaml](../pnpm-workspace.yaml) owns workspace membership, shared catalog pins, overrides and dependency build-script decisions.
+
+Select a package task with `vp run @rabbitden/desktop#<name>`. This names the required task directly. Arguments after the task name are passed to it, for example `vp run desktop:dev --config src-tauri/tauri.preview.conf.json`. Use `vp -C apps/desktop exec <binary> ...` for an installed desktop tool such as Storybook or Playwright. `vp exec` does not download a missing package; the [binary execution guide](https://viteplus.dev/guide/vpx) describes the distinction from global `vpx`.
+
+The app build uses local Vite Task caching, with its distribution directory and generated route tree recorded as outputs. Cache hits can restore the distribution files. Frontend checks run before the cache lookup, so the checked-in route tree must already exist: restore an accidentally deleted tree with `git restore -- apps/desktop/src/routeTree.gen.ts`, or use normal `vp run dev` route generation after deliberate route changes. Cargo, SQLx, native checks, dependency installation and formatting remain uncached: their external state, mutation or platform evidence needs an actual execution. Task configuration records these boundaries. A warm task cache is useful development feedback; the fresh hosted checks retain their own scope.
+
+The root `prepare` lifecycle runs `vp config` to maintain the [commit-hook integration](https://viteplus.dev/guide/commit-hooks). The tracked pre-commit hook runs `vp staged`, which applies `vp check --fix --deny-warnings` to staged files within the configured scope. `vp hooks status` reports whether this checkout enabled the hook. Existing hook ownership and an explicit local opt-out remain respected. The [VS Code settings](../.vscode/settings.json) and [extension recommendations](../.vscode/extensions.json) use Vite+'s Oxc integration; they do not replace Rust's formatter.
+
+`vp run check:format` checks repository formatting; `vp fmt` applies it. Import sorting and Tailwind class sorting use the app stylesheet and existing class helpers. Formatter exclusions preserve generated contracts/routes, SQLx metadata and archived research/verification records. Maintained documentation and configuration use the shared formatter.
+
+Vite+ owns frontend builds, checks, tests, package management and task orchestration. Cargo continues to own Rust compilation, formatting, linting and tests; Tauri and the native harnesses keep their platform prerequisites. Generated contracts are private source consumed directly by the desktop, so they need generation and drift checks rather than a library bundle from `vp pack`. React Compiler and its experimental lint diagnostics remain separate adoption decisions. Remote task caching is disabled; this workflow adds no hosted cache service.
+
+A sandboxed Linux container may deny Vite Task’s automatic filesystem tracking with `seccomp_unotify: Operation not permitted`. Use `vp run --no-cache build` in that environment; the frontend checks still run before the build. Standard hosts use the configured local build cache.
 
 ### TypeScript for repository tooling
 
@@ -37,23 +58,23 @@ Maintain first-party Node scripts as TypeScript and include them in strict check
 Install both existing dependency graphs before the comprehensive tooling commands:
 
 ```sh
-npm ci
-npm ci --prefix tooling/native-smoke --ignore-scripts
-npm run check:tooling
-npm run test:tooling
+vp install --frozen-lockfile
+vp -C tooling/native-smoke install --frozen-lockfile --ignore-scripts
+vp run check:tooling
+vp run test:tooling
 ```
 
-`check:tooling` uses the existing Vite+ formatter, typed linter and type checker. `typecheck:tooling` checks the same TypeScript files without formatting/lint; root `typecheck` runs both `typecheck:tooling` and `typecheck:frontend`. Desktop builds and the desktop workspace type-check command use `typecheck:frontend`, so they need only the root npm installation. `test:tooling` runs the Node CI/SQLx behavior tests and an offline Cargo dependency-boundary fixture using the pinned Rust toolchain. The portable `check` aggregate includes the tooling checks and tests. Type-checking the native smoke needs no GUI, native binary or platform matrix; executing it remains the explicit Linux-native check below.
+`check:tooling` uses the Vite+ formatter, typed linter and type checker. `typecheck:tooling` checks the same TypeScript files without formatting/lint; root `typecheck` runs both `typecheck:tooling` and `typecheck:frontend`. Desktop builds and the desktop workspace type-check command use `typecheck:frontend`, so they need only the root workspace installation. `test:tooling` runs the Node CI/SQLx behavior tests. `test:backend-boundaries` runs the offline Cargo dependency-boundary fixture using the pinned Rust toolchain. The portable `check` aggregate includes the tooling checks and tests. Type-checking the native smoke needs no GUI, native binary or platform matrix; executing it remains the explicit Linux-native check below.
 
-Scripts execute directly with the supported Node runtime, for example `node scripts/ci.ts select` and `node --test scripts/ci.test.ts`. Use erasable TypeScript syntax, explicit `.ts` relative imports and `import type`; keep JSON/environment inputs validated at runtime. Node [strips types without checking them](https://nodejs.org/api/typescript.html), so execution is separate from the strict check. No loader, emitted JavaScript or additional runtime dependency is required. Selection, documentation checks, SQLx provisioning and the final CI aggregate continue to work before npm dependencies are installed.
+Scripts execute directly with the supported Node runtime, for example `node scripts/ci.ts select` and `node --test scripts/ci.test.ts`. Use erasable TypeScript syntax, explicit `.ts` relative imports and `import type`; keep JSON/environment inputs validated at runtime. Node [strips types without checking them](https://nodejs.org/api/typescript.html), so execution is separate from the strict check. No loader, emitted JavaScript or additional runtime dependency is required. Direct Node entry points for selection, documentation links, SQLx provisioning and the final CI result remain usable before JavaScript dependencies are installed. Vite Task orchestrates the installed repository workflow without replacing these bootstrap entry points.
 
 Frontend checks run from the repository root, including when invoked through the desktop workspace scripts. The root [TypeScript solution](../tsconfig.json) selects separate projects for production WebView source, browser stories/preview annotations, and Node tooling/unit tests. `typecheck` and `check:frontend` cover all three projects and both Vite configuration files. Browser lint rules also reject Node globals and built-in imports, including in stories whose dependencies expose ambient Node declarations. Keep new files in their actual runtime scope and follow the [React and TypeScript conventions](FRONTEND-GUIDANCE.md#react-and-typescript-correctness).
 
 Desktop commands default to stable. To run or build the native preview channel, pass the preview configuration file. Its package identity selects a separate workspace in the Rust core.
 
 ```sh
-npm run desktop:dev -- --config src-tauri/tauri.preview.conf.json
-npm run desktop:build -- --config src-tauri/tauri.preview.conf.json
+vp run desktop:dev --config src-tauri/tauri.preview.conf.json
+vp run desktop:build --config src-tauri/tauri.preview.conf.json
 cargo run --locked -p raden-cli --bin raden -- --channel preview doctor --json
 ```
 
@@ -62,25 +83,25 @@ The native preview build uses real local files. It has its own data, configurati
 To build local Debian candidates on a Linux host with the Tauri prerequisites, enable bundling for the command. The preview config supplies a separate product and executable name so the package manager and desktop launcher can keep both channels installed.
 
 ```sh
-SQLX_OFFLINE=true npm run tauri --workspace @rabbitden/desktop -- build --bundles deb --ci --no-sign --config '{"bundle":{"active":true}}' -- --locked
-SQLX_OFFLINE=true npm run tauri --workspace @rabbitden/desktop -- build --bundles deb --ci --no-sign --config src-tauri/tauri.preview.conf.json --config '{"bundle":{"active":true}}' -- --locked
+SQLX_OFFLINE=true vp run @rabbitden/desktop#tauri build --bundles deb --ci --no-sign --config '{"bundle":{"active":true}}' -- --locked
+SQLX_OFFLINE=true vp run @rabbitden/desktop#tauri build --bundles deb --ci --no-sign --config src-tauri/tauri.preview.conf.json --config '{"bundle":{"active":true}}' -- --locked
 ```
 
 These commands build unsigned candidates. Review package bytes and platform behavior before promoting an artifact. Add `--debug` before the final `--` for local qualification of a debug package. To test the installed binary with the Linux smoke runner, set `RABBITDEN_NATIVE_BINARY` to its absolute path and select the matching channel with `RABBITDEN_NATIVE_CHANNEL`.
 
-TanStack's Vite plugin owns route generation during normal development and builds. After adding, renaming or removing a route, run `npm run dev` to regenerate `apps/desktop/src/routeTree.gen.ts`, then run strict checks and commit the generated tree with the route change. No separate Router CLI or generation command is required.
+TanStack's Vite plugin owns route generation during normal development and builds. After adding, renaming or removing a route, run `vp run dev` to regenerate `apps/desktop/src/routeTree.gen.ts`, then run strict checks and commit the generated tree with the route change. No separate Router CLI or generation command is required.
 
 ```sh
-npm run storybook
-npm run build:storybook
-npm run test:stories
-npm run check:architecture
-npm run check:unused
-npm run check:dependencies
-npm audit --omit=dev --audit-level=high
+vp run storybook
+vp run build:storybook
+vp run test:stories
+vp run check:architecture
+vp run check:unused
+vp run check:dependencies
+vp pm audit --production --level high
 ```
 
-Storybook uses the same typed application client through synthetic scenarios. Its static build and its browser-based Vitest play tests are separate checks; browser tests need a functioning supported browser installation. Fallow architecture checks enforce import/call/cycle boundaries; `check:unused` invokes native dead-code analysis with `--fail-on-issues` to reject enabled unused-code and dependency/resolution findings, including warnings. Both are part of the local aggregate and CI. This is not a complexity, estimated-coverage or duplication gate. `check:dependencies` requires cargo-deny **0.22.2** and evaluates the tracked policy. Its explicit unmaintained-warning policy is not a claim that every dependency is actively maintained; report unresolved advisories and their disposition with the result. The npm advisory command checks production dependencies and fails for high/critical findings; it does not certify development dependencies or licenses. Dependency-policy and Chromium-story checks remain explicit local commands outside `npm run check`, and are additionally enforced by CI.
+Storybook uses the same typed application client through synthetic scenarios. Its static build and its browser-based Vitest play tests are separate checks; browser tests need a functioning supported browser installation. Install the locked browser with `vp -C apps/desktop exec playwright install chromium`, adding `--with-deps` when the host needs Playwright's system prerequisites. Fallow architecture checks enforce import/call/cycle boundaries; `check:unused` invokes native dead-code analysis with `--fail-on-issues` to reject enabled unused-code and dependency/resolution findings, including warnings. Both are part of the local aggregate and CI. This is not a complexity, estimated-coverage or duplication gate. `check:dependencies` requires cargo-deny **0.22.2** and evaluates the tracked policy. Its explicit unmaintained-warning policy is not a claim that every dependency is actively maintained; report unresolved advisories and their disposition with the result. `vp pm audit` delegates the production advisory check to pnpm and fails for high/critical findings; it does not certify development dependencies or licenses. Dependency-policy and Chromium-story checks remain explicit local commands outside `vp run check`, and are additionally enforced by CI.
 
 ```sh
 cargo run -p raden-cli --bin raden -- --help
@@ -90,7 +111,7 @@ cargo run -p raden-cli --bin raden -- doctor --json
 cargo fmt --all -- --check
 cargo test --locked
 CARGO_BUILD_WARNINGS=deny cargo clippy --locked --all-targets
-npm run check:backend-boundaries
+vp run check:backend-boundaries
 ```
 
 Use disposable directories and synthetic files for examples/tests. Do not add game ROMs, BIOS files, account tokens, or personal saves to the repository. The first scan fingerprints bytes and inventories files; it does not establish RA compatibility. Exact argument placement and availability are defined by `--help` and the source. No account sign-in is needed for this first local slice.
@@ -101,12 +122,12 @@ RADen uses Clap to build a subcommand's argument rules when you select that comm
 
 Keep the three existing crates and the public `Library` facade. Extract a private module when it has a cohesive responsibility and a clear input/output contract. Do not split files solely to meet a line-count target or add a generic service, repository, or job framework before an actual second use establishes the shared behavior.
 
-| Responsibility | Owner and convention |
-| --- | --- |
-| Domain contracts and errors | Core models and error enums. Parse external/stored values at the boundary. Generate the TypeScript types and native calls from their Rust owners; do not duplicate policy in presentation code. |
-| Scan lifecycle and publication | The private scan coordinator owns the worker, workspace lock, cancellation, staging, and publication. `scanner` owns filesystem observations; `jobs` owns persisted attempt transitions. Keep the lock until the blocking worker has finished, including failure and cancellation. |
-| Persistence and reads | SQLx queries and migrations in the core. `inventory` owns revisioned overview/pages; `issues` owns persisted diagnostic pages. Write staged observations in bounded transactions, then publish inventory, report, and terminal job state atomically. |
-| Native and CLI integration | Thin adapters select a workspace, translate arguments/results, and deliver notifications. Events are hints; persisted job and inventory reads remain authoritative after missed events or restart. |
+| Responsibility                      | Owner and convention                                                                                                                                                                                                                                                                                  |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Domain contracts and errors         | Core models and error enums. Parse external/stored values at the boundary. Generate the TypeScript types and native calls from their Rust owners; do not duplicate policy in presentation code.                                                                                                       |
+| Scan lifecycle and publication      | The private scan coordinator owns the worker, workspace lock, cancellation, staging, and publication. `scanner` owns filesystem observations; `jobs` owns persisted attempt transitions. Keep the lock until the blocking worker has finished, including failure and cancellation.                    |
+| Persistence and reads               | SQLx queries and migrations in the core. `inventory` owns revisioned overview/pages; `issues` owns persisted diagnostic pages. Write staged observations in bounded transactions, then publish inventory, report, and terminal job state atomically.                                                  |
+| Native and CLI integration          | Thin adapters select a workspace, translate arguments/results, and deliver notifications. Events are hints; persisted job and inventory reads remain authoritative after missed events or restart.                                                                                                    |
 | Future provider and RA integrations | Add a concrete adapter with its real source/version/observation contract. Keep upstream facts, local observations, user choices, and versioned application rules distinct. Existing [dynamic-data gates](DEPENDENCIES.md#dynamic-and-scaling-adherence-audit) apply when that feature is implemented. |
 
 **Failure and recovery.** Return typed, actionable errors for expected failures. When recording an operation's failure also fails, keep both causes and retain the original machine-readable code. Native/CLI error payloads include a nullable `recordingCode` for that secondary failure; the desktop must keep it visible even when the original operation was cancelled. Never turn a failed read into empty data, silently drop evidence, reset a damaged workspace, or publish half an operation. Cancellation before publication leaves the previous inventory intact; an incomplete published scan does not mark unseen files missing. Recovery may claim abandoned work only while holding the workspace lock, or inside an isolated backup copy. Retry creates a linked attempt rather than rewriting history.
@@ -115,9 +136,9 @@ Keep the three existing crates and the public `Library` facade. Extract a privat
 
 **Revision and invalidation.** Inventory pages, totals, and the small last-scan summary refer to a published revision. A cursor is valid only within its recorded scope and revision. Scans and portable folder binding advance the same SQLite publication revision in their write transaction. A folder binding keeps the last completed scan report. Every future writer that changes visible inventory or derived compatibility/readiness must advance the published revision in the same transaction and invalidate affected reads.
 
-**Mechanical safeguards.** All three crates inherit `unsafe_code = "forbid"`, Clippy's default group, and selected `todo`, `unimplemented`, `dbg_macro`, `unwrap_used`, `expect_used`, and `panic` rules. Tests may fail loudly. Proven invariants and fatal startup conditions use a local lint expectation with a reason. Do not silence an entire production crate, enable every restriction/pedantic lint, or disguise an invariant as an impossible recoverable error. CI treats warnings as failures through `CARGO_BUILD_WARNINGS=deny`, the [recommended Cargo 1.97+ mechanism](https://doc.rust-lang.org/clippy/usage.html). On shells without POSIX environment assignments, set that variable using the shell's syntax or run the portable `npm run check` aggregate, which passes the environment directly to Cargo.
+**Mechanical safeguards.** All three crates inherit `unsafe_code = "forbid"`, Clippy's default group, and selected `todo`, `unimplemented`, `dbg_macro`, `unwrap_used`, `expect_used`, and `panic` rules. Tests may fail loudly. Proven invariants and fatal startup conditions use a local lint expectation with a reason. Do not silence an entire production crate, enable every restriction/pedantic lint, or disguise an invariant as an impossible recoverable error. CI treats warnings as failures through `CARGO_BUILD_WARNINGS=deny`, the [recommended Cargo 1.97+ mechanism](https://doc.rust-lang.org/clippy/usage.html). On shells without POSIX environment assignments, set that variable using the shell's syntax or run the portable `vp run check` aggregate, which passes the environment directly to Cargo.
 
-`npm run check:backend-boundaries` checks default-feature core/CLI normal and build dependencies on all target graphs. It rejects Tauri and Specta package families; dev-only and explicitly enabled binding exporters remain supported. This graph check does not compile every target. Native Clippy runs in the existing native CI lane with default runtime and binding targets: `cargo clippy --locked -p rabbitden-desktop --all-targets --features bindings`, under the same warnings policy. No additional OS matrix or hosted service is required.
+`vp run check:backend-boundaries` checks default-feature core/CLI normal and build dependencies on all target graphs. It rejects Tauri and Specta package families; dev-only and explicitly enabled binding exporters remain supported. This graph check does not compile every target. Native Clippy runs in the existing native CI lane with default runtime and binding targets: `cargo clippy --locked -p rabbitden-desktop --all-targets --features bindings`, under the same warnings policy. No additional OS matrix or hosted service is required.
 
 **Review and evidence.** Update schema/query metadata, generated contracts, adapters, and durable behavior documentation together. Prefer tests for consequential boundaries: atomic publication, malformed/stale cursors, incomplete observations, source preservation, double failure, and real process interruption/reopen/retry. Use existing harnesses and representative fixtures. Review domain ownership and data consequences as well as passing tools; follow the existing independent high-effort review and exact-head merge contract. A coverage percentage, complexity threshold, or green lint result cannot prove the design is sound.
 
@@ -196,9 +217,7 @@ To seed or refresh the offline catalog, transcribe the **complete supported sect
   "title": "Example game",
   "capturedAt": "2026-01-01T00:00:00Z",
   "listedHashCount": 1,
-  "hashes": [
-    { "md5": "00112233445566778899aabbccddeeff", "labels": [] }
-  ]
+  "hashes": [{ "md5": "00112233445566778899aabbccddeeff", "labels": [] }]
 }
 ```
 
@@ -295,12 +314,14 @@ A page can contain up to 50 game rows. A response or capture file can contain up
   "receivedCount": 1,
   "capturedAt": "2026-01-02T00:00:00Z",
   "response": {
-    "Results": [{
-      "MD5": "00112233445566778899aabbccddeeff",
-      "Name": "Synthetic cartridge",
-      "Labels": ["nointro"],
-      "PatchUrl": null
-    }]
+    "Results": [
+      {
+        "MD5": "00112233445566778899aabbccddeeff",
+        "Name": "Synthetic cartridge",
+        "Labels": ["nointro"],
+        "PatchUrl": null
+      }
+    ]
   }
 }
 ```
@@ -364,16 +385,18 @@ In desktop File details, a unique match in the saved game index shows **Saved pr
         "achievementSets": { "data": [{ "type": "achievement-sets", "id": "91" }] }
       }
     },
-    "included": [{
-      "type": "achievement-sets",
-      "id": "91",
-      "attributes": {
-        "title": null,
-        "achievementsPublished": 3,
-        "updatedAt": "2026-01-01T12:00:00Z",
-        "types": [{ "gameId": 101, "type": "core" }]
+    "included": [
+      {
+        "type": "achievement-sets",
+        "id": "91",
+        "attributes": {
+          "title": null,
+          "achievementsPublished": 3,
+          "updatedAt": "2026-01-01T12:00:00Z",
+          "types": [{ "gameId": 101, "type": "core" }]
+        }
       }
-    }]
+    ]
   }
 }
 ```
@@ -460,12 +483,12 @@ Open the new inventory with `raden --channel <same-channel> library` or the matc
 
 A workspace schema is the database layout recorded by its migrations. A migration updates that layout. Use these rules for the current pre-release builds.
 
-| Move | What the build supports |
-| --- | --- |
-| Open a live workspace with a recognized layout | The build checks its migration records and layout. If the layout matches an earlier schema it supports, it applies the remaining migrations in order. |
-| Open a live workspace with an unknown migration or mismatched layout | The build refuses to open the workspace and preserves the stored records. If another build applied the latest migration, use that build. |
-| Restore a whole-workspace backup | Use a build that matches the backup's schema and format. Run it on the operating system that created the backup. Stable and preview can exchange a reviewed backup under those conditions. If the destination is occupied, replacement also requires the same schema in that workspace. |
-| Transfer desktop folder identities between builds | Use a portable library export when both builds support its format. Bind the saved identity to a folder on the destination device. Rescan the folder. |
+| Move                                                                 | What the build supports                                                                                                                                                                                                                                                                 |
+| -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Open a live workspace with a recognized layout                       | The build checks its migration records and layout. If the layout matches an earlier schema it supports, it applies the remaining migrations in order.                                                                                                                                   |
+| Open a live workspace with an unknown migration or mismatched layout | The build refuses to open the workspace and preserves the stored records. If another build applied the latest migration, use that build.                                                                                                                                                |
+| Restore a whole-workspace backup                                     | Use a build that matches the backup's schema and format. Run it on the operating system that created the backup. Stable and preview can exchange a reviewed backup under those conditions. If the destination is occupied, replacement also requires the same schema in that workspace. |
+| Transfer desktop folder identities between builds                    | Use a portable library export when both builds support its format. Bind the saved identity to a folder on the destination device. Rescan the folder.                                                                                                                                    |
 
 Before an update, let active work finish. Close the application and any RADen processes that use that workspace. Save a backup with the outgoing build. Keep that backup and the outgoing build. In the newer build, open Library in the same channel or run `raden --channel <same-channel> library`.
 
@@ -516,11 +539,11 @@ If a custom database is absent, save the diagnostic file in a different folder. 
 ### Generated contracts
 
 ```sh
-npm run contracts:generate
+vp run contracts:generate
 cargo run --locked -p rabbitden-core --features bindings --example export_contracts -- --check
-npm run contracts:native
-npm run check:native-contracts
-npm run test:native
+vp run contracts:native
+vp run check:native-contracts
+vp run test:native
 ```
 
 Specta generates the core's shared types only when the optional `bindings` feature is selected. Normal core/CLI builds have no Specta or Tauri dependency. The standalone core exporter enables type derivation; Specta's `function` feature and its `paste` dependency are needed only by the desktop command registry. The native tauri-specta exporter uses the same `command_builder` registry as actual Tauri dispatch and generates command names, arguments, and typed result/error contracts. The desktop `bindings` feature enables `specta-typescript` and `tauri-specta/typescript`; normal desktop builds retain the command registry without the exporter dependency. The frontend translates expected errors centrally into `ApplicationError`, while keeping transport failures separate. Native binding generation opens no window, but still compiles native dependencies and needs the corresponding host prerequisites. The portable aggregate checks core contract drift; the native contract check and MockRuntime IPC tests are separate explicit commands. The dialog plugin is enabled only for the desktop runtime feature, not the headless bindings/test path. Do not hand-maintain generated IPC declarations. The registry also generates `scan-progress-changed` events for persisted-job refresh; actual WebView event and lifecycle behavior retains its own native qualification.
@@ -530,9 +553,9 @@ Specta generates the core's shared types only when the optional `bindings` featu
 The committed query metadata and migrations are checked together. Prepare/check commands create a disposable database, apply the tracked migrations, validate the installed CLI version against `Cargo.lock`, and isolate database environment variables to their child processes. They do not modify a personal library database.
 
 ```sh
-npm run db:provision
-npm run db:prepare
-npm run db:check
+vp run db:provision
+vp run db:prepare
+vp run db:check
 ```
 
 `prepare` regenerates the checked query metadata after an intentional schema/query change. Review the resulting diff. `check` detects drift without accepting it. Ordinary offline compilation uses the committed metadata; it does not need a running database service. Query macros supplement rather than replace behavior, migration, and recovery tests.
@@ -542,7 +565,7 @@ The selected SQLx CLI **0.9.1** needs the repository's reviewed tool lockfile. I
 To reuse an already-downloaded official crate archive, with the same checksum validation:
 
 ```sh
-npm run db:provision -- --archive /path/to/sqlx-cli-0.9.1.crate
+vp run db:provision --archive /path/to/sqlx-cli-0.9.1.crate
 ```
 
 Cargo still needs the selected toolchain and dependency downloads or a populated local cache. The checker requires the local executable and its matching provisioning receipt, verifies the current reviewed lock checksum and application SQLx version, and invokes that exact executable. A missing/stale installation fails with the `db:provision` command instead of falling back to an unverified global tool. Git attributes preserve LF bytes for the checksum-verified tool lock on Windows checkouts.
@@ -554,10 +577,10 @@ The CLI's upstream Chrono maintenance advisory is recorded as a development-tool
 Read the installed Storybook's project-specific instructions before adding component/stories or changing its configuration:
 
 ```sh
-npm exec --offline --no --workspace @rabbitden/desktop -- storybook skills component-docs
-npm exec --offline --no --workspace @rabbitden/desktop -- storybook skills write-stories
-npm exec --offline --no --workspace @rabbitden/desktop -- storybook skills test-stories
-npm exec --offline --no --workspace @rabbitden/desktop -- storybook skills setup
+vp -C apps/desktop exec storybook skills component-docs
+vp -C apps/desktop exec storybook skills write-stories
+vp -C apps/desktop exec storybook skills test-stories
+vp -C apps/desktop exec storybook skills setup
 ```
 
 The dependency-use audit executed `component-docs` and `write-stories` against locked Storybook 11.0.1 and received project-specific React/Vite guidance. These commands read guidance from the installed package and do not require global/repository skill installation, another MCP service, a paid account or a runtime dependency. Keep the repository's typed fixture client, Vite+ test owner and focused-test policy when applying upstream guidance. [Official agent guidance](https://storybook.js.org/docs/ai/connect) describes the supported CLI route.
@@ -569,54 +592,56 @@ Storybook 11's Vitest addon applies project and addon preview annotations automa
 Read [FRONTEND-GUIDANCE.md](FRONTEND-GUIDANCE.md) before changing an interaction or adopting a newer platform feature. Use the pinned local tools:
 
 ```sh
-npm run guidance:search -- "accessible responsive table"
-npm run guidance:read -- "responsive-table,spinner,dialog"
+vp run guidance:search "accessible responsive table"
+vp run guidance:read "responsive-table,spinner,dialog"
 ```
 
 These commands use the installed package's declared CLI and force `DISABLE_TELEMETRY=1`, even if the calling environment supplies another value. The [Node launcher](../scripts/guidance.ts) preserves arguments and failures across platforms without another package. Keep actual WebKit/WebView2/Android WebView targets in scope. Guidance retrieval does not install a global skill, start an updater, enable Origin Trials, or add an in-app agent.
 
 ## GitHub Actions checks
 
-The [CI workflow](../.github/workflows/ci.yml) runs on pull requests, pushes to `main`, and manual dispatch. It reads the Rust, Node, and npm versions from the repository's toolchain files and package metadata. A conservative selector examines the complete PR change, including both sides of renames. Known inert documentation takes the short path; frontend, core, native, tooling and shared inputs select their consumers. Unknown inputs select broad checks. Changes to the workflow select all groups; selector/helper changes retain their selection tests and tooling checks. `main` and manual integration runs execute the full portable baseline and Linux native checks; the wider desktop matrix remains explicit.
+The [CI workflow](../.github/workflows/ci.yml) runs on pull requests, pushes to `main`, and manual dispatch. It reads Rust, Node, pnpm and Vite+ versions from the repository's toolchain files and package metadata. Frontend and tooling jobs use the pinned [setup-vp action](https://viteplus.dev/guide/ci) for the JavaScript environment and frozen installs. Dependency-free selection, core bootstrap and final-result steps keep direct Node entry points. A conservative selector examines the complete PR change, including both sides of renames. Known inert documentation takes the short path; frontend, core, native, tooling and shared inputs select their consumers. Unknown inputs select broad checks. Changes to the workflow select all groups; selector/helper changes retain their selection tests and tooling checks. `main` and manual integration runs execute the full portable baseline and Linux native checks; the wider desktop matrix remains explicit.
 
 If the path list exceeds the process output buffer, the selector runs all checks. It discards the partial list. Other Git failures stop selection. Limits on batch size, page size, or output buffers must leave a way to process the full input, or report that the operation stopped.
 
-| Check group | Executed checks and boundary |
-| --- | --- |
-| Documentation and workflow selection | Maintained local links and the meaningful selection/result checks. No dependency install or application build is needed for a known inert documentation-only change. Normative or machine-consumed inputs retain their affected checks. |
-| Node tooling | Locked root and isolated native-smoke npm installations; Vite+ formatting, typed lint and strict types for scripts/configuration/native smoke; SQLx reuse and recovery tests; existing Fallow architecture/unused gates when the frontend group is not selected. Known helper-only changes select this group without frontend/browser/native builds; SQLx script/provenance changes also select core checks. Unknown scripts retain the broad fallback. Type checking does not execute the real native smoke. |
-| Portable core and contracts | Rust formatting; reviewed SQLx CLI provisioning; disposable-schema/offline-metadata drift and offline compilation; `cargo test --locked` for default core/CLI members; Clippy with warnings denied; default-feature core/CLI dependency boundaries and their regression test; generated domain-contract drift; configured cargo-deny policy. |
-| Frontend | Locked npm installation; high/critical production npm advisory gate; frontend formatting, typed lint and types; application-contract tests; Fallow architecture and unused-code gates; production build; existing Storybook/Vitest play tests in the lockfile's Playwright Chromium. Storybook telemetry is explicitly disabled. |
-| Native checks | The reusable native workflow checks generated native bindings, runs MockRuntime IPC tests, lints all native targets with default runtime and binding features, and compiles the default desktop runtime. Its ordinary call uses Linux; explicit full-platform execution also checks Windows and macOS ARM64. It does not launch a real window, exercise a device/emulator or create an installer. |
-| `Required` | Always-present aggregate for the selected work. Failure, cancellation, selection failure or an unexpectedly missing selected check cannot become success. Deliberately unnecessary jobs are accepted only according to the selector's result. |
+| Check group                          | Executed checks and boundary                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Documentation and workflow selection | Maintained local links and the meaningful selection/result checks. No dependency install or application build is needed for a known inert documentation-only change. Normative or machine-consumed inputs retain their affected checks.                                                                                                                                                                                                                                                                                |
+| Node tooling                         | Frozen root and isolated native-smoke pnpm installations through Vite+; formatting, typed lint and strict types for scripts/configuration/native smoke; SQLx reuse and recovery tests; existing Fallow architecture/unused gates when the frontend group is not selected. Known helper-only changes select this group without frontend/browser/native builds; SQLx script/provenance changes also select core checks. Unknown scripts retain the broad fallback. Type checking does not execute the real native smoke. |
+| Portable core and contracts          | Rust formatting; reviewed SQLx CLI provisioning; disposable-schema/offline-metadata drift and offline compilation; `cargo test --locked` for default core/CLI members; Clippy with warnings denied; default-feature core/CLI dependency boundaries and their regression test; generated domain-contract drift; configured cargo-deny policy.                                                                                                                                                                           |
+| Frontend                             | Frozen pnpm installation through Vite+; high/critical production advisory gate; frontend formatting, typed lint and types; application-contract tests; Fallow architecture and unused-code gates; production build; existing Storybook/Vitest play tests in the lockfile's Playwright Chromium. Storybook telemetry is explicitly disabled.                                                                                                                                                                            |
+| Native checks                        | The reusable native workflow checks generated native bindings, runs MockRuntime IPC tests, lints all native targets with default runtime and binding features, and compiles the default desktop runtime. Its ordinary call uses Linux; explicit full-platform execution also checks Windows and macOS ARM64. It does not launch a real window, exercise a device/emulator or create an installer.                                                                                                                      |
+| `Required`                           | Always-present aggregate for the selected work. Failure, cancellation, selection failure or an unexpectedly missing selected check cannot become success. Deliberately unnecessary jobs are accepted only according to the selector's result.                                                                                                                                                                                                                                                                          |
+
+Manual CI dispatch can choose `windows-2025` for the existing Node-tooling job through `tooling_runner`; ordinary PR and `main` runs use Ubuntu. This checks the portable tooling on Windows without adding a standing matrix. CI sets `VP_GIT_HOOKS=0`, so that run does not exercise a Windows Git commit hook. The SQLx fixtures that require POSIX subprocesses retain their Ubuntu coverage.
 
 Require the stable `Required` result in the `main` protection rule, rather than maintaining a separate protection entry for each conditional job. Preserve PR review and resolved discussion requirements, without forcing every branch to be up to date after unrelated merges. Workflow files define the checks; [GitHub's repository rules](https://github.com/boburning/rabbitden/rules) must actually enforce them. Do not infer active protection from this documentation alone.
 
-**CI and `npm run check` share the SQLx schema/metadata gate.** CI invokes the same reviewed provisioner and checker as local work; a schema/query change still requires intentional `db:prepare` and review of its metadata diff. Dependency policy and Chromium stories also run in their selected hosted groups. The cargo-deny action is pinned by commit and maintained through Renovate's Actions manager; its reviewed v2.1.5 image contains cargo-deny 0.22.2.
+**CI and `vp run check` share the SQLx schema/metadata gate.** CI invokes the same reviewed provisioner and checker as local work; a schema/query change still requires intentional `db:prepare` and review of its metadata diff. Dependency policy and Chromium stories also run in their selected hosted groups. The cargo-deny action is pinned by commit and maintained through Renovate's Actions manager; its reviewed v2.1.5 image contains cargo-deny 0.22.2.
 
 The [native workflow](../.github/workflows/native.yml) can also be dispatched with `full-platforms` to exercise the declared `ubuntu-24.04`, `windows-2025`, and `macos-15` ARM64 matrix. It uses the official Linux native prerequisites and the same locked native commands as local work. On the hosted Linux runner, APT uses Ubuntu’s primary archive in place of a direct Azure source. If the runner uses a mirror list, the workflow removes Azure only when the list already includes the primary HTTPS archive. The repository suites and signing keyring stay in place. An eight-minute timeout keeps slow prerequisite downloads from consuming the native job’s full time budget. Android storage/handoff, real WebView/window/dialog/permission tests, other target architectures, emulator sessions, and package installation/update remain separate acceptance with their actual evidence. A passing compile/MockRuntime matrix cannot complete those gates or F1. Expand or repeat native qualification for the changed platform contract, not every unrelated prose or presentation edit.
 
-The workflows use public-repository standard hosted runners, read-only repository permissions, nonpersistent checkout credentials and commit-pinned actions. GitHub's [Actions billing documentation](https://docs.github.com/en/billing/concepts/product-billing/github-actions), reviewed on 2026-12-02, distinguishes those included runners from larger-runner and storage charges. The reviewed SQLx tool cache stays within the repository's default **10 GB** cache allowance; do not raise that limit or enable paid capacity. Its key binds the tool's reviewed inputs and host, and a miss follows normal verified provisioning. Cache reuse never replaces schema, behavior or contract checks. [GitHub's cache limits](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#usage-limits-and-eviction-policy) document eviction and charges beyond the included allowance. No paid runner, artifact-upload storage, new service or publishing credential is needed for these checks.
+The workflows use public-repository standard hosted runners, read-only repository permissions, nonpersistent checkout credentials and commit-pinned actions. GitHub's [Actions billing documentation](https://docs.github.com/en/billing/concepts/product-billing/github-actions), reviewed on 2026-12-02, distinguishes those included runners from larger-runner and storage charges. The reviewed SQLx tool cache and pnpm download-store cache share the repository's default **10 GB** cache allowance; do not raise that limit or enable paid capacity. The SQLx key binds the tool's reviewed inputs and host, and a miss follows normal verified provisioning. setup-vp keys the pnpm cache from the root lockfile. It does not cache Vite Task results or native build outputs. Cache reuse preserves frozen installs and schema, behavior and contract checks. [GitHub's cache limits](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#usage-limits-and-eviction-policy) document eviction and charges beyond the included allowance. No paid runner, artifact-upload storage, new service or publishing credential is needed for these checks.
 
 ### Linux native inventory smoke test
 
 Run the standalone WebdriverIO smoke test with Node from `.node-version`, Tauri's Linux SDK prerequisites, official `tauri-driver` 2.0.6, and the host's matching `WebKitWebDriver`. It also needs Xvfb, xauth, a D-Bus session launcher, xdotool, `ss` from iproute2, and system Python 3 with PyGObject and the AT-SPI typelib. Ubuntu 26.04 calls the WebDriver package `webkitgtk-webdriver`. Some earlier Ubuntu releases call it `webkit2gtk-driver`.
 
 ```sh
-npm ci
-npm run build
+vp install --frozen-lockfile
+vp run build
 cargo build --locked --target-dir target -p rabbitden-desktop --bin rabbitden-desktop --features tauri/custom-protocol
 cargo build --locked --target-dir target -p raden-cli --bin raden
-npm ci --prefix tooling/native-smoke --ignore-scripts
-npm --prefix tooling/native-smoke test
+vp -C tooling/native-smoke install --frozen-lockfile --ignore-scripts
+vp -C tooling/native-smoke run test
 ```
 
-The test opens the real application with an isolated display, home, and XDG directories. It uses WebDriver for the WebView and AT-SPI/xdotool for the GTK picker. It exercises application data failure and reload, picker cancellation, scan, compiled RADen parity, original-byte preservation, and a fresh desktop process reading the retained SQLite inventory. It saves a backup through the GTK dialog, reviews and restores it through the desktop, and reopens the restored inventory with RADen. It waits for the generated progress event in the WebView, cancels with the keyboard, and verifies that Retry works in a new desktop process. The 53-file paged inventory fixture opens the next page with the keyboard, verifies focus at the last page, and searches for a file outside the first page. Set `RABBITDEN_WEBDRIVER_PORT` to change the first of the two consecutive localhost driver ports (default `4444`). The smoke test is an explicit local check with its own dev-only npm lockfile. See [#19](https://github.com/boburning/rabbitden/issues/19), [#10](https://github.com/boburning/rabbitden/issues/10), and [implementation status](IMPLEMENTATION-STATUS.md#bounded-backend-and-desktop-inventory--2026-12-02) for recorded results.
+The test opens the real application with an isolated display, home, and XDG directories. It uses WebDriver for the WebView and AT-SPI/xdotool for the GTK picker. It exercises application data failure and reload, picker cancellation, scan, compiled RADen parity, original-byte preservation, and a fresh desktop process reading the retained SQLite inventory. It saves a backup through the GTK dialog, reviews and restores it through the desktop, and reopens the restored inventory with RADen. It waits for the generated progress event in the WebView, cancels with the keyboard, and verifies that Retry works in a new desktop process. The 53-file paged inventory fixture opens the next page with the keyboard, verifies focus at the last page, and searches for a file outside the first page. Set `RABBITDEN_WEBDRIVER_PORT` to change the first of the two consecutive localhost driver ports (default `4444`). The smoke test is an explicit local check with its own pnpm workspace, exact package-manager pin and dev-only lockfile. The root install excludes it, and its separate install keeps lifecycle scripts disabled. See [#19](https://github.com/boburning/rabbitden/issues/19), [#10](https://github.com/boburning/rabbitden/issues/10), and [implementation status](IMPLEMENTATION-STATUS.md#bounded-backend-and-desktop-inventory--2026-12-02) for recorded results.
 
 For a debug preview built by Tauri, run the smoke test with the renamed binary and the preview channel. For an installed preview, use the installed binary's absolute path.
 
 ```sh
-RABBITDEN_NATIVE_BINARY="$PWD/target/debug/rabbitden-preview" RABBITDEN_NATIVE_CHANNEL=preview npm --prefix tooling/native-smoke test
+RABBITDEN_NATIVE_BINARY="$PWD/target/debug/rabbitden-preview" RABBITDEN_NATIVE_CHANNEL=preview vp -C tooling/native-smoke run test
 ```
 
 The dependency-policy and Chromium-story additions passed the earlier two-job workflow in [run 46955855385](https://github.com/boburning/rabbitden/actions/runs/46955855385) at `d0f89be9a24a98cfc07442753fd968f4f41a7900`, including all five stories and eight application-contract tests. [PR #41](https://github.com/boburning/rabbitden/pull/41) merged the identical source tree. This is historical evidence for that workflow; it does not certify later selection, cache or native changes. [Implementation status](IMPLEMENTATION-STATUS.md) and the implementing PR record each later hosted result against its own commit.
@@ -647,7 +672,7 @@ The native harness compares the persisted RetroAchievements hash and local finge
 
 The smoke uses a second system folder picker to grant write access to a separate fixture directory. Before it stages the input, Kotlin checks the write grant and Rust checks whether the provider advertises file creation for that directory. The provider still controls the create operation. Rust stages the input in private cache storage and compares its fingerprint with the earlier read. Android asks the provider to create a distinct document. The app reopens that document and compares its fingerprint. It retains read access to the output folder and saves the verification receipt in an atomic file. [Android directory creation flags](https://developer.android.com/reference/android/provider/DocumentsContract.Document#FLAG_DIR_SUPPORTS_CREATE)
 
-The smoke checks picker cancellation and process recreation while the picker is open. It also changes the synthetic input after review and checks that Android creates no output. It verifies the saved copy after process restart and compares the source and an existing empty destination with their original bytes. A provider file can remain incomplete if the process stops during its write. [Android document creation](https://developer.android.com/reference/android/provider/DocumentsContract#createDocument(android.content.ContentResolver,android.net.Uri,java.lang.String,java.lang.String))
+The smoke checks picker cancellation and process recreation while the picker is open. It also changes the synthetic input after review and checks that Android creates no output. It verifies the saved copy after process restart and compares the source and an existing empty destination with their original bytes. A provider file can remain incomplete if the process stops during its write. [Android document creation](<https://developer.android.com/reference/android/provider/DocumentsContract#createDocument(android.content.ContentResolver,android.net.Uri,java.lang.String,java.lang.String)>)
 
 ### Feedback, cost, and retries
 
@@ -659,9 +684,9 @@ Freeze the candidate head while final review/checks run. Retry a failed job on u
 
 ### Dependency maintenance ownership
 
-Renovate covers npm, Cargo, the Rust/Node toolchain files and digest-pinned GitHub Actions. Its configuration enables a Dependency Dashboard and separate compatibility groups for Specta, Tauri, Storybook, Router, React/types and Tailwind. The maintained `group:vitePlus` preset owns Vite+/Vitest membership; TypeScript API aliases and Vite plugins retain separate groups. Routine proposals remain available throughout the week, limited to three concurrent PRs and one new PR per hour. `rebaseWhen: "conflicted"` avoids resetting checks for unrelated base advances; the delivering reviewer still checks relevant interactions before merge. Lockfile maintenance runs in the Monday-before-6-a.m. `America/New_York` window. Automerge remains disabled.
+Renovate's `npm` manager covers JavaScript manifests, pnpm workspace settings, lockfiles and the package-manager pin. Renovate also covers Cargo, the Rust/Node toolchain files and digest-pinned GitHub Actions. Its configuration enables a Dependency Dashboard and separate compatibility groups for Specta, Tauri, Storybook, Router, React/types and Tailwind. The maintained `group:vitePlus` preset owns Vite+/Vitest membership; TypeScript API aliases and Vite plugins retain separate groups. Routine proposals remain available throughout the week, limited to three concurrent PRs and one new PR per hour. `rebaseWhen: "conflicted"` avoids resetting checks for unrelated base advances; the delivering reviewer still checks relevant interactions before merge. Lockfile maintenance runs in the Monday-before-6-a.m. `America/New_York` window. Automerge remains disabled.
 
-For Vite+ updates, use the target release's `vp migrate` through the package manager and check the Vite alias, Vitest/browser-provider pins and overrides against its bundled versions. The [official upgrade guide](https://viteplus.dev/guide/upgrade-project) explains why a grouped bot PR may still need alignment. The [dependency policy](DEPENDENCIES.md#dependency-policy) records the TypeScript 6 API alias's retirement condition.
+For Vite+ updates, run the target release's `vp migrate` from the workspace root and check the Vite alias, Vitest/browser-provider pins and pnpm overrides against its bundled versions. Use the target CLI, not the old project-local executable. Existing-project upgrades preserve workflow configuration; request full integration setup only when deliberately changing hooks, editor or agent guidance. Review dependency build-script permissions with lockfile changes. The [official upgrade guide](https://viteplus.dev/guide/upgrade-project) explains why a grouped bot PR may still need alignment. The [dependency policy](DEPENDENCIES.md#dependency-policy) records the TypeScript 6 API alias's retirement condition.
 
 Vulnerability-alert fixes remain enabled and use Renovate's built-in exemption from ordinary scheduling and rate limits; they still require review and applicable CI. This depends on GitHub's dependency graph/alerts and the bot's actual read access. [Renovate's official options](https://docs.renovatebot.com/configuration-options/#vulnerabilityalerts), reviewed on 2026-12-02, define those exceptions; config alone is not proof of an active security feed. Verify repository access and an observed run/dashboard/update before claiming the bot is operational; [#36](https://github.com/boburning/rabbitden/issues/36) owns activation and remaining maintenance acceptance. Routine limits control workload, not a mandatory delay before a ready fix can merge.
 
