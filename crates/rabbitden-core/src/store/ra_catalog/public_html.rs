@@ -146,6 +146,7 @@ enum Head {
 struct Fields {
     head: Head,
     templates: u32,
+    in_raw_text: bool,
     in_app_script: bool,
     ambiguous: bool,
     canonical: Option<String>,
@@ -163,18 +164,20 @@ impl TokenSink for Document {
         let mut fields = self.0.borrow_mut();
         match token {
             TagToken(tag) if tag.kind == StartTag => return fields.start_tag(&tag),
-            TagToken(tag) if tag.kind == EndTag => match &*tag.name {
-                "head" if fields.templates == 0 => fields.head = Head::Closed,
-                "template" => fields.templates = fields.templates.saturating_sub(1),
-                "script" => fields.in_app_script = false,
-                _ => (),
-            },
-            CharacterTokens(text) if fields.in_app_script => {
-                if let Some(app) = &mut fields.app {
-                    app.push_str(&text);
+            TagToken(tag) if tag.kind == EndTag => {
+                fields.in_raw_text = false;
+                match &*tag.name {
+                    "head" | "body" | "html" | "br" if fields.templates == 0 => {
+                        fields.head = Head::Closed;
+                    }
+                    "template" => fields.templates = fields.templates.saturating_sub(1),
+                    "script" => fields.in_app_script = false,
+                    _ => (),
                 }
             }
+            CharacterTokens(text) => fields.text(&text),
             NullCharacterToken if fields.in_app_script => fields.ambiguous = true,
+            NullCharacterToken => fields.text("\0"),
             _ => (),
         }
         TokenSinkResult::Continue
@@ -182,6 +185,28 @@ impl TokenSink for Document {
 }
 
 impl Fields {
+    fn text(&mut self, text: &str) {
+        if self.in_app_script {
+            if let Some(app) = &mut self.app {
+                app.push_str(text);
+            }
+        } else if !self.in_raw_text
+            && self.templates == 0
+            && self.head != Head::Closed
+            && text
+                .bytes()
+                .any(|byte| !matches!(byte, b' ' | b'\t' | b'\n' | b'\r' | 0x0c))
+        {
+            // Plain body content implicitly ends the HTML head.
+            self.head = Head::Closed;
+        }
+    }
+
+    fn raw_text(&mut self, kind: RawKind) -> TokenSinkResult<()> {
+        self.in_raw_text = true;
+        TokenSinkResult::RawData(kind)
+    }
+
     fn start_tag(&mut self, tag: &Tag) -> TokenSinkResult<()> {
         let live = self.templates == 0;
         let name = &*tag.name;
@@ -236,11 +261,11 @@ impl Fields {
                         || tag.had_duplicate_attributes;
                     self.app = Some(String::new());
                 }
-                return TokenSinkResult::RawData(RawKind::ScriptData);
+                return self.raw_text(RawKind::ScriptData);
             }
-            "title" | "textarea" => return TokenSinkResult::RawData(RawKind::Rcdata),
+            "title" | "textarea" => return self.raw_text(RawKind::Rcdata),
             "style" | "xmp" | "iframe" | "noembed" | "noframes" | "noscript" => {
-                return TokenSinkResult::RawData(RawKind::Rawtext);
+                return self.raw_text(RawKind::Rawtext);
             }
             "plaintext" => return TokenSinkResult::Plaintext,
             _ => (),
@@ -296,6 +321,7 @@ mod tests {
     const LATER: &str = "2026-01-02T00:00:00Z";
     const DESCRIPTION: &str = r#"<meta content="View the 1 supported game hash registered for Test &amp; Demo achievements." name=description>"#;
     const PAGE: &str = r#"<!doctype html><html><head>
+<title>Test &amp; Demo</title><style>body { margin: 0; }</style>
 <link href="https://retroachievements.org/game/73/hashes" rel=canonical>
 <meta content="View the 1 supported game hash registered for Test &amp; Demo achievements." name=description>
 <link rel="canonical" href="https://retroachievements.org/game/73/hashes" data-inertia>
@@ -357,6 +383,8 @@ mod tests {
                 "</head><body>",
                 &format!("</head><body><head>{DESCRIPTION}</head>"),
             ),
+            PAGE.replace("<head>", "<head>ordinary body text"),
+            PAGE.replace("<head>", "<head></br>"),
         ] {
             assert_ne!(invalid, PAGE);
             std::fs::write(&file, invalid).unwrap();
