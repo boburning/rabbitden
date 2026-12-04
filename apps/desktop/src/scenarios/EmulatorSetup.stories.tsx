@@ -33,6 +33,8 @@ function setupFixture(): ApplicationClient {
         return corePicks === 1 ? unqualifiedCore : qualifiedCore;
       },
       check,
+      readSaved: async () => null,
+      save: ({ executable, core }) => check(executable, core),
     },
   };
 }
@@ -69,6 +71,11 @@ export const CheckSelectedFiles: Story = {
         'RetroArch 1.22.2 and FCEUmm match the files qualified for temporary play.',
       ),
     ).toBeVisible();
+    const save = canvas.getByRole('button', { name: 'Save setup' });
+    save.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText('RetroArch setup saved on this device.')).toBeVisible();
+    await expect(save).toHaveFocus();
   },
 };
 
