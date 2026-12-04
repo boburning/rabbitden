@@ -68,6 +68,11 @@ int rabbitden_hash_lynx(const uint8_t* bytes, size_t length, uint8_t hash[33])
     return hash_rom(bytes, length, hash, RC_CONSOLE_ATARI_LYNX);
 }
 
+int rabbitden_hash_virtual_boy(const uint8_t* bytes, size_t length, uint8_t hash[33])
+{
+    return hash_rom(bytes, length, hash, RC_CONSOLE_VIRTUAL_BOY);
+}
+
 int rabbitden_hash_master_system(const uint8_t* bytes, size_t length, uint8_t hash[33])
 {
     return hash_rom(bytes, length, hash, RC_CONSOLE_MASTER_SYSTEM);
