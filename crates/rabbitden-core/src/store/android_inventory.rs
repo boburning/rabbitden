@@ -1,8 +1,12 @@
 use super::{Library, provider_document_key};
 use crate::{Error, Result, backup::file_error, inventory, jobs, paths::try_claim_scan};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use sqlx::{Connection, SqliteConnection};
-use std::path::Path;
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+};
 
 /// Metadata reported by a provider about a file under an Android tree grant.
 #[derive(Debug, Deserialize, PartialEq, Eq, Serialize)]
@@ -44,10 +48,10 @@ impl Library {
         files: impl IntoIterator<Item = Result<AndroidInventoryFile>>,
     ) -> Result<u64> {
         let _lock = try_claim_scan(&self.database_path)?.ok_or(Error::ScanInProgress)?;
-        let stage = tempfile::Builder::new()
-            .prefix("android-inventory-")
-            .tempfile_in(staging_directory)
-            .map_err(|error| file_error(staging_directory, error))?;
+        let cache = stage_path(&self.database_path, staging_directory);
+        clear_abandoned_stage(&cache)?;
+        let stage =
+            tempfile::NamedTempFile::new_in(&cache).map_err(|error| file_error(&cache, error))?;
         let stage_path = stage
             .path()
             .to_str()
@@ -63,6 +67,27 @@ impl Library {
         let _ = connection.close().await;
         published
     }
+}
+
+fn stage_path(database: &Path, cache: &Path) -> PathBuf {
+    let workspace = hex::encode(Sha256::digest(database.as_os_str().as_encoded_bytes()));
+    cache.join(format!("android-inventory-{workspace}"))
+}
+
+fn clear_abandoned_stage(cache: &Path) -> Result<()> {
+    match fs::symlink_metadata(cache) {
+        Ok(metadata) if metadata.is_dir() => {
+            fs::remove_dir_all(cache).map_err(|error| file_error(cache, error))?;
+        }
+        Ok(_) => {
+            return Err(Error::InvalidStoredValue(
+                "Android inventory staging is not a directory".into(),
+            ));
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => (),
+        Err(error) => return Err(file_error(cache, error)),
+    }
+    fs::create_dir(cache).map_err(|error| file_error(cache, error))
 }
 
 async fn publish_staged(
@@ -316,6 +341,11 @@ mod tests {
             .unwrap();
         assert_eq!(recovered.revision, first.revision);
         assert_eq!(recovered.files, first.files);
+        let staging = stage_path(library.database_path(), directory.path());
+        let abandoned = staging.join("interrupted.sqlite");
+        let journal = staging.join("interrupted.sqlite-journal");
+        fs::write(&abandoned, b"unpublished metadata").unwrap();
+        fs::write(&journal, b"unpublished journal").unwrap();
         let new = library
             .publish_android_inventory(
                 &root,
@@ -328,6 +358,8 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(new, 1);
+        assert!(!abandoned.exists());
+        assert!(!journal.exists());
         assert!(matches!(
             library.android_inventory_page(&root, 2, Some(cursor)).await,
             Err(Error::LibraryChanged),

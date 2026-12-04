@@ -140,6 +140,7 @@ class StorageSmokeActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        checkInventoryCursorEnd()
         raSystemId = intent.getIntExtra("ra-system-id", NES_FAMICOM_SYSTEM)
         raPageGameId = intent.getIntExtra("ra-page-game-id", 0)
         ppssppHandoff = raPageGameId <= 0 && intent.getBooleanExtra("ppsspp-handoff", false)

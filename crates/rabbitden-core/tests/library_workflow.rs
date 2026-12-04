@@ -1,9 +1,9 @@
 use rabbitden_core::{
-    Availability, Compatibility, ErrorCode, Library, LibraryLocation, LibraryPageRequest, PlayMode,
-    WorkspaceRestoreTarget, backup_restore_destination, fingerprint::fingerprint_reader,
-    inspect_portable_library, inspect_workspace_backup, preview_workspace_replacement,
-    preview_workspace_replacement_undo, preview_workspace_restore, replace_workspace,
-    restore_workspace_backup, storage::DocumentTree, undo_workspace_replacement,
+    AndroidInventoryFile, Availability, Compatibility, ErrorCode, Library, LibraryLocation,
+    LibraryPageRequest, PlayMode, WorkspaceRestoreTarget, backup_restore_destination,
+    fingerprint::fingerprint_reader, inspect_portable_library, inspect_workspace_backup,
+    preview_workspace_replacement, preview_workspace_replacement_undo, preview_workspace_restore,
+    replace_workspace, restore_workspace_backup, storage::DocumentTree, undo_workspace_replacement,
 };
 use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
 use std::{fs, num::NonZeroU32};
@@ -584,7 +584,7 @@ async fn provider_tree_identity_survives_reopen_and_stays_out_of_desktop_paths()
 }
 
 #[tokio::test]
-async fn provider_observations_use_scoped_document_ids_without_publishing_inventory() {
+async fn provider_observations_and_listings_keep_distinct_storage_contracts() {
     let (temp, games, library) = setup().await;
     let tree = DocumentTree::new("example.provider", &[1]).unwrap();
     let root = library.register_android_tree(&tree).await.unwrap();
@@ -657,6 +657,33 @@ async fn provider_observations_use_scoped_document_ids_without_publishing_invent
     );
     assert!(library.snapshot().await.unwrap().entries.is_empty());
     assert_eq!(library.library_overview().await.unwrap().counts.files, 0);
+    assert!(
+        library
+            .android_inventory_page(&root, 4, None)
+            .await
+            .unwrap()
+            .files
+            .is_empty()
+    );
+    assert_eq!(
+        library
+            .publish_android_inventory(
+                &root,
+                temp.path(),
+                [Ok(AndroidInventoryFile {
+                    document_id: first.to_vec(),
+                    display_name: "File reported by Android".into(),
+                    declared_size: None,
+                })],
+            )
+            .await
+            .unwrap(),
+        1
+    );
+    let published = library
+        .android_inventory_page(&root, 4, None)
+        .await
+        .unwrap();
 
     let archive = temp.path().join("provider-backup.sqlite3");
     LibraryLocation::Explicit(library.database_path().to_owned())
@@ -674,6 +701,12 @@ async fn provider_observations_use_scoped_document_ids_without_publishing_invent
         .await
         .unwrap();
     assert_eq!(restored.register_android_tree(&tree).await.unwrap(), root);
+    let recovered_listing = restored
+        .android_inventory_page(&root, 4, None)
+        .await
+        .unwrap();
+    assert_eq!(recovered_listing.files, published.files);
+    assert_eq!(recovered_listing.completed_at, published.completed_at);
     assert_eq!(
         restored
             .record_android_document(&root, &first, &revised)

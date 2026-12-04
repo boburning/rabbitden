@@ -3,6 +3,7 @@ package io.github.boburning.rabbitden.storagesmoke
 
 import android.content.ContentResolver
 import android.database.Cursor
+import android.database.MatrixCursor
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
@@ -48,8 +49,8 @@ internal class ProviderInventoryCursor(
     fun nextFile(): String? {
         while (folders.isNotEmpty()) {
             val entries = folders.last().children
-            checkComplete(entries)
-            if (!entries.moveToNext()) {
+            if (entries.isBeforeFirst) checkComplete(entries)
+            if (!advanceInventoryCursor(entries)) {
                 checkComplete(entries)
                 folders.removeLast().children.close()
                 continue
@@ -79,7 +80,16 @@ internal class ProviderInventoryCursor(
     }
 
     override fun close() {
-        while (folders.isNotEmpty()) folders.removeLast().children.close()
+        var failure: RuntimeException? = null
+        while (folders.isNotEmpty()) {
+            try {
+                folders.removeLast().children.close()
+            } catch (error: RuntimeException) {
+                val first = failure
+                if (first == null) failure = error else first.addSuppressed(error)
+            }
+        }
+        failure?.let { throw it }
     }
 
     private companion object {
@@ -89,5 +99,26 @@ internal class ProviderInventoryCursor(
             Document.COLUMN_MIME_TYPE,
             Document.COLUMN_SIZE,
         )
+    }
+}
+
+private fun advanceInventoryCursor(entries: Cursor): Boolean {
+    if (entries.moveToNext()) return true
+    if (!entries.isAfterLast) throw IOException("The provider skipped a row in the folder listing")
+    return false
+}
+
+internal fun checkInventoryCursorEnd() {
+    MatrixCursor(arrayOf("name")).use { entries ->
+        check(!advanceInventoryCursor(entries))
+    }
+    val interrupted = object : MatrixCursor(arrayOf("name")) {
+        override fun onMove(oldPosition: Int, newPosition: Int): Boolean = newPosition != 1
+    }
+    interrupted.use { entries ->
+        entries.addRow(arrayOf("first"))
+        entries.addRow(arrayOf("second"))
+        check(advanceInventoryCursor(entries))
+        check(runCatching { advanceInventoryCursor(entries) }.exceptionOrNull() is IOException)
     }
 }
