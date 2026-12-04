@@ -91,6 +91,43 @@ fn wrappers_preserve_the_known_cartridge_hash() {
     }
 }
 
+#[test]
+fn msx_binary_cassette_wrappers_preserve_bytes_and_detect_mixed_media() {
+    use crate::store::ra_identity::decode_verified_cartridge;
+
+    let mut cassette = b"\x1f\xa6\xde\xba\xcc\x13\x7d\x74".to_vec();
+    cassette.extend_from_slice(&[0xd0; 10]);
+    cassette
+        .extend_from_slice(b"GAME  \x1f\xa6\xde\xba\xcc\x13\x7d\x74\x00\xc0\x02\xc0\x00\xc0cas");
+    let entries = [
+        ("nested/game.CAS", cassette.as_slice()),
+        ("readme.txt", b"fixture"),
+    ];
+    for wrapped in [
+        cassette.clone(),
+        zip(&entries),
+        seven_zip(&entries, EncoderMethod::LZMA2, false),
+        gzip(&cassette),
+    ] {
+        let (decoded, hash) = decode_verified_cartridge(
+            CartridgeSystem::Msx,
+            wrapped,
+            ArchiveReadLimits::default(),
+            false,
+        )
+        .unwrap();
+        assert_eq!(hash, "8b1841adc8ec4935c28a80e773884cf5");
+        assert_eq!(decoded, cassette);
+        assert_eq!(CartridgeSystem::Msx.prepared_extension(&decoded), "cas");
+    }
+
+    let mixed = zip(&[entries[0], ("game.ROM", b"another candidate")]);
+    assert_eq!(
+        image(CartridgeSystem::Msx, &mixed),
+        Err(ArchiveReadError::AmbiguousMembers)
+    );
+}
+
 const ARDUBOY_HEX: &[u8] = b":040000000C9400005C\r\n:00000001FF";
 const ARDUBOY_MANIFEST: &[u8] =
     br#"{"binaries":[{"filename":"game.hex","flashdata":"fx.bin","flashsave":"save.bin"}]}"#;

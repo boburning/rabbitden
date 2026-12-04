@@ -30,6 +30,9 @@ const MAX_SEGA32X_BYTES: usize = 64 * 1024 * 1024;
 const A78_HEADER_BYTES: usize = 128;
 const LYNX_HEADER_BYTES: usize = 64;
 const LYNX_PAGES_PER_BANK: usize = 256;
+const MSX_CAS_MARKER: &[u8; 8] = b"\x1f\xa6\xde\xba\xcc\x13\x7d\x74";
+const MSX_CAS_BINARY_TYPE: &[u8; 10] = &[0xd0; 10];
+const MSX_CAS_FILE_HEADER_BYTES: usize = 16;
 const MSX_HEADER_BYTES: usize = 16;
 const MSX_CART_BASE: usize = 0x4000;
 const MAX_MSX_LINEAR_BYTES: usize = 32 * 1024;
@@ -96,7 +99,7 @@ unsafe extern "C" {
     fn rabbitden_hash_lynx(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_virtual_boy(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_sg1000(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
-    fn rabbitden_hash_msx_cartridge(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
+    fn rabbitden_hash_msx_media(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_neo_geo_cartridge(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_neo_geo_pocket(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_vectrex(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
@@ -418,7 +421,45 @@ pub fn hash_msx_cartridge(image: &[u8]) -> Result<String, CartridgeHashError> {
         return Err(MalformedImage);
     }
 
-    hash_cartridge(image, rabbitden_hash_msx_cartridge)
+    hash_cartridge(image, rabbitden_hash_msx_media)
+}
+
+/// Identify the MSX CAS block marker for format dispatch.
+pub fn msx_cassette_signature(image: &[u8]) -> bool {
+    image.starts_with(MSX_CAS_MARKER)
+}
+
+/// Hash an MSX CAS image containing one binary program and a valid load range.
+pub fn hash_msx_binary_cassette(image: &[u8]) -> Result<String, CartridgeHashError> {
+    use CartridgeHashError::{MalformedImage, UnsupportedFormat};
+
+    let body = image
+        .strip_prefix(MSX_CAS_MARKER)
+        .ok_or(UnsupportedFormat)?;
+    let (file_header, body) = body
+        .split_at_checked(MSX_CAS_FILE_HEADER_BYTES)
+        .ok_or(MalformedImage)?;
+    if !file_header.starts_with(MSX_CAS_BINARY_TYPE) {
+        return Err(UnsupportedFormat);
+    }
+    let binary = body.strip_prefix(MSX_CAS_MARKER).ok_or(MalformedImage)?;
+    let ([start_lo, start_hi, end_lo, end_hi, run_lo, run_hi], program) =
+        binary.split_first_chunk::<6>().ok_or(MalformedImage)?;
+    let start = u16::from_le_bytes([*start_lo, *start_hi]);
+    let end = u16::from_le_bytes([*end_lo, *end_hi]);
+    let run = u16::from_le_bytes([*run_lo, *run_hi]);
+    let expected_size = usize::from(end.checked_sub(start).ok_or(MalformedImage)?) + 1;
+    if program.len() != expected_size || !(start..=end).contains(&run) {
+        return Err(MalformedImage);
+    }
+    if binary
+        .windows(MSX_CAS_MARKER.len())
+        .any(|bytes| bytes == MSX_CAS_MARKER)
+    {
+        return Err(UnsupportedFormat);
+    }
+
+    hash_cartridge(image, rabbitden_hash_msx_media)
 }
 
 /// Hash a consolidated Neo Geo cartridge through the pinned Arcade content route.
