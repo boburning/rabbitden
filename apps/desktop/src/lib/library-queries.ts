@@ -26,7 +26,7 @@ export const applicationKeys = {
   all: (clientId: string) => ['application', clientId] as const,
   library: (clientId: string) => [...applicationKeys.all(clientId), 'library'] as const,
   recentRetroArchPlay: (clientId: string) =>
-    [...applicationKeys.library(clientId), 'recent-retroarch-play'] as const,
+    [...applicationKeys.all(clientId), 'recent-retroarch-play'] as const,
   overview: (clientId: string) => [...applicationKeys.library(clientId), 'overview'] as const,
   pages: (clientId: string) => [...applicationKeys.library(clientId), 'page'] as const,
   page: (clientId: string, request: LibraryPageRequest, revision: string) =>
@@ -273,6 +273,13 @@ export const recentRetroArchPlayQueryOptions = (clientId: string, service: Retro
     retry: false,
   });
 
+export async function refreshRecentRetroArchPlay(queryClient: QueryClient, clientId: string) {
+  const recentPlay = { queryKey: applicationKeys.recentRetroArchPlay(clientId), exact: true };
+  // The first read can be pending when play or a scan publishes fresh evidence.
+  await queryClient.cancelQueries(recentPlay);
+  await queryClient.invalidateQueries(recentPlay);
+}
+
 export const savedRetroArchQueryOptions = (clientId: string, service: RetroArchSetupClient) =>
   queryOptions({
     queryKey: [...applicationKeys.all(clientId), 'saved-retroarch-files'] as const,
@@ -314,13 +321,11 @@ const relatedScanEvidenceKeys = (clientId: string) => [
   applicationKeys.scanHistory(clientId),
 ];
 
-async function refreshScannedInventory(queryClient: QueryClient, clientId: string) {
-  // The scan can change which copy is eligible, even during the first Home read.
-  await queryClient.cancelQueries({
-    queryKey: applicationKeys.recentRetroArchPlay(clientId),
-    exact: true,
-  });
-  await queryClient.invalidateQueries({ queryKey: applicationKeys.library(clientId) });
+function refreshScannedInventory(queryClient: QueryClient, clientId: string) {
+  return Promise.all([
+    queryClient.invalidateQueries({ queryKey: applicationKeys.library(clientId) }),
+    refreshRecentRetroArchPlay(queryClient, clientId),
+  ]);
 }
 
 async function refreshScanEvidence(queryClient: QueryClient, client: ApplicationClient) {
@@ -338,6 +343,7 @@ export async function refreshWorkspaceEvidence(
 ) {
   const keys = [
     applicationKeys.library(client.id),
+    applicationKeys.recentRetroArchPlay(client.id),
     ...relatedScanEvidenceKeys(client.id),
     applicationKeys.allIssues(client.id),
   ];

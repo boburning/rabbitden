@@ -16,7 +16,7 @@ import { NativeSelect } from '@/components/ui/native-select';
 import { ApplicationError, errorMessage } from '../lib/errors';
 import { formatDate } from '../lib/format';
 import {
-  applicationKeys,
+  refreshRecentRetroArchPlay,
   retroArchPlayKey,
   savedRetroArchQueryOptions,
   type RetroArchPlayTarget,
@@ -173,9 +173,7 @@ export function RetroArchPlay({
         await queryClient.invalidateQueries(savedCheckpoint);
       }
       if (result?.state === 'process_exited') {
-        const recentPlay = { queryKey: applicationKeys.recentRetroArchPlay(clientId), exact: true };
-        await queryClient.cancelQueries(recentPlay);
-        await queryClient.invalidateQueries(recentPlay);
+        await refreshRecentRetroArchPlay(queryClient, clientId);
       }
     },
   });
