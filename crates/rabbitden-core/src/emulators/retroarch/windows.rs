@@ -1,4 +1,4 @@
-use super::{CORE_NAME, RetroArchSession, emulator_arguments, file_error};
+use super::{CORE_NAME, NES_CARTRIDGE, RetroArchSession, emulator_arguments, file_error};
 use crate::emulators::retroarch_session::RetroArchBinaryFingerprints;
 use crate::{
     Error, Result,
@@ -242,7 +242,12 @@ pub(super) async fn start_session(
     // The session passes only fixed ASCII filenames and arguments. Windows
     // receives the actual executable and directory as separate wide paths.
     let command_line = std::iter::once(EXECUTABLE_NAME)
-        .chain(emulator_arguments(session, CORE_NAME, use_snapshot))
+        .chain(emulator_arguments(
+            session,
+            CORE_NAME,
+            NES_CARTRIDGE,
+            use_snapshot,
+        ))
         .collect::<Vec<_>>()
         .join(" ");
     let child = SessionProcess::spawn(
