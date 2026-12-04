@@ -80,6 +80,11 @@ int rabbitden_hash_nes(const uint8_t* bytes, size_t length, uint8_t hash[33])
     return hash_rom(bytes, length, hash, RC_CONSOLE_NINTENDO);
 }
 
+int rabbitden_hash_cpc_disk(const uint8_t* bytes, size_t length, uint8_t hash[33])
+{
+    return hash_rom(bytes, length, hash, RC_CONSOLE_AMSTRAD_PC);
+}
+
 int rabbitden_hash_famicom_disk(const uint8_t* bytes, size_t length, uint8_t hash[33])
 {
     return hash_rom(bytes, length, hash, RC_CONSOLE_FAMICOM_DISK_SYSTEM);

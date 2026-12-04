@@ -87,6 +87,52 @@ fn msx_binary_cassette_validates_one_complete_program_and_hashes_every_byte() {
 }
 
 #[test]
+fn cpc_disk_validates_track_boundaries_and_hashes_both_formats_in_place() {
+    let mut disk = vec![0; 768];
+    disk[..34].copy_from_slice(b"MV - CPCEMU Disk-File\r\nDisk-Info\r\n");
+    disk[0x30..0x34].copy_from_slice(&[1, 1, 0, 2]);
+    disk[0x100..0x10c].copy_from_slice(b"Track-Info\r\n");
+    disk[0x115] = 1;
+    disk[0x200] = 0xa5;
+
+    assert_eq!(
+        hash_cpc_disk(&disk).as_deref(),
+        Ok("941e4edd2091f65de7b2688b1a7ecbb1")
+    );
+
+    disk[..34].copy_from_slice(b"EXTENDED CPC DSK File\r\nDisk-Info\r\n");
+    disk[0x30..0x36].copy_from_slice(&[2, 1, 0, 0, 2, 0]);
+    disk[0x11e] = 128;
+    assert_eq!(
+        hash_cpc_disk(&disk).as_deref(),
+        Ok("3d78e06bacfa8998daa51cf184471dbe")
+    );
+    assert_eq!(
+        hash_cpc_disk(&disk[..disk.len() - 1]),
+        Err(CartridgeHashError::MalformedImage)
+    );
+
+    // The declared stored length of this sector exceeds the track body.
+    disk[0x11f] = 1;
+    assert_eq!(
+        hash_cpc_disk(&disk),
+        Err(CartridgeHashError::MalformedImage)
+    );
+    disk[0x11f] = 0;
+    disk[0x115] = 30;
+    assert_eq!(
+        hash_cpc_disk(&disk),
+        Err(CartridgeHashError::MalformedImage)
+    );
+    disk[0x115] = 1;
+    disk[0x35] = 2;
+    assert_eq!(
+        hash_cpc_disk(&disk),
+        Err(CartridgeHashError::MalformedImage)
+    );
+}
+
+#[test]
 fn neo_geo_cartridge_hashes_rom_regions_and_requires_the_complete_layout() {
     let payload = b"Neo Geo program, tiles and sound";
     let mut image = vec![0; NEO_GEO_HEADER_BYTES];
