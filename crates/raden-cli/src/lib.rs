@@ -339,6 +339,13 @@ enum Command {
         #[arg(long, value_name = "REPORT")]
         retry_from: Option<PathBuf>,
     },
+    /// Check the saved outputs of a preparation batch without retrying it.
+    VerifyPreparedBatch {
+        /// The original JSON batch request.
+        request: PathBuf,
+        /// A full saved JSON result from that batch.
+        report: PathBuf,
+    },
     /// Compare a selected cartridge with the bytes and RA hash in a saved preparation receipt.
     VerifyPreparedCopy {
         /// JSON result from a successful `prepare-ra-copy` or one batch item's `preparation`.
@@ -724,6 +731,9 @@ pub fn main_entry() -> ExitCode {
 async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
     let ra_read_limits = args.ra_read_limits.overrides();
     match &args.command {
+        Command::VerifyPreparedBatch { request, report } => {
+            return cartridge_batch::verify(request, report, ra_read_limits, args.json).await;
+        }
         Command::VerifyPreparedCopy { receipt, output } => {
             use rabbitden_core::RaPreparedVerificationState as State;
 
@@ -736,29 +746,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             if args.json {
                 emit_json(&report)?;
             } else {
-                match &report.state {
-                    State::Verified { ra_hash } => {
-                        println!("The cartridge matches the saved output and RA hash {ra_hash}.");
-                    }
-                    State::OutputMissing => println!("The selected cartridge is missing."),
-                    State::OutputChanged => {
-                        println!("The selected cartridge differs from the saved output.")
-                    }
-                    State::EngineChanged => {
-                        println!("The receipt used a different rcheevos version.")
-                    }
-                    State::ReaderChanged => {
-                        println!(
-                            "The file reader or validation rules changed. Prepare this copy again."
-                        )
-                    }
-                    State::IdentityMismatch { expected, actual } => {
-                        println!(
-                            "The receipt gives RA hash {expected}. rcheevos returned {actual}."
-                        );
-                    }
-                    State::UnsupportedCartridge { reason } => print_ra_probe(reason),
-                }
+                print_prepared_verification(&report.state);
             }
             return Ok(u8::from(!matches!(report.state, State::Verified { .. })));
         }
@@ -1704,7 +1692,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             Ok(0)
         }
         Command::Doctor => unreachable!("doctor returns before database initialization"),
-        Command::VerifyPreparedCopy { .. } => {
+        Command::VerifyPreparedCopy { .. } | Command::VerifyPreparedBatch { .. } => {
             unreachable!("receipt verification uses explicit paths")
         }
         Command::InspectRetroarch { .. } => {
@@ -2041,6 +2029,30 @@ fn print_ra_preparation(preparation: &RaPreparation) {
                 );
             }
         }
+    }
+}
+
+fn print_prepared_verification(state: &rabbitden_core::RaPreparedVerificationState) {
+    use rabbitden_core::RaPreparedVerificationState as State;
+
+    match state {
+        State::Verified { ra_hash } => {
+            println!("The cartridge matches the saved output and RA hash {ra_hash}.");
+        }
+        State::OutputMissing => println!("The selected cartridge is missing."),
+        State::OutputChanged => {
+            println!("The selected cartridge differs from the saved output.")
+        }
+        State::EngineChanged => {
+            println!("The receipt used a different rcheevos version.")
+        }
+        State::ReaderChanged => {
+            println!("The file reader or validation rules changed. Prepare this copy again.")
+        }
+        State::IdentityMismatch { expected, actual } => {
+            println!("The receipt gives RA hash {expected}. rcheevos returned {actual}.");
+        }
+        State::UnsupportedCartridge { reason } => print_ra_probe(reason),
     }
 }
 

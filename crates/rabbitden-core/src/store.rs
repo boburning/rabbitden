@@ -60,8 +60,10 @@ pub use ra_identity::{
     ArchiveReadError, ArchiveReadLimitOverrides, ArchiveReadLimits, ArchiveResource, RaHashProbe,
     RaHashStatus, RaIdentification, RaIdentity, RaIdentityState, RaNesPatchResult,
     RaNesPatchReview, RaObservation, RaPreparation, RaPreparationBatch, RaPreparationBatchItem,
-    RaPreparationBatchOutcome, RaPreparationBatchRequest, RaPreparedCopy, RaPreparedPatch,
-    RaPreparedVerification, RaPreparedVerificationState, verify_prepared_copy_with_limit_overrides,
+    RaPreparationBatchItemVerification, RaPreparationBatchOutcome, RaPreparationBatchRequest,
+    RaPreparationBatchVerification, RaPreparationBatchVerificationOutcome, RaPreparedCopy,
+    RaPreparedPatch, RaPreparedVerification, RaPreparedVerificationState,
+    verify_prepared_copy_with_limit_overrides, verify_ra_preparation_batch,
 };
 #[cfg(feature = "ra-web-api")]
 pub use ra_identity::{RaBatchCatalogPatch, RaPreparedPatchCatalog};

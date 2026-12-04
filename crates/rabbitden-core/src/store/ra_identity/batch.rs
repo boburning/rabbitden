@@ -1,5 +1,5 @@
 use super::{
-    RaPreparation, RaPreparedVerification, RaPreparedVerificationState,
+    ArchiveReadLimitOverrides, RaPreparation, RaPreparedVerification, RaPreparedVerificationState,
     receipt::verify_batch_receipt,
 };
 use crate::{
@@ -99,6 +99,78 @@ impl RaPreparationBatchItem {
     }
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RaPreparationBatchVerification {
+    pub request_sha256: String,
+    pub items: Vec<RaPreparationBatchItemVerification>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RaPreparationBatchItemVerification {
+    pub copy_id: String,
+    pub output: PathBuf,
+    #[serde(flatten)]
+    pub outcome: RaPreparationBatchVerificationOutcome,
+}
+
+#[derive(Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum RaPreparationBatchVerificationOutcome {
+    ReceiptChecked {
+        verification: Box<RaPreparedVerification>,
+    },
+    NoReceipt,
+    Failed {
+        code: ErrorCode,
+        message: String,
+    },
+}
+
+/// Verify only saved batch output receipts. This operation uses no workspace or network.
+pub async fn verify_ra_preparation_batch(
+    request: &Path,
+    report: &Path,
+    overrides: ArchiveReadLimitOverrides,
+) -> Result<RaPreparationBatchVerification> {
+    let request = request.to_owned();
+    let report = report.to_owned();
+    tokio::task::spawn_blocking(move || {
+        let (requests, request_sha256) = read_request(&request)?;
+        validate_requests(&requests)?;
+        let prior = read_prior_report(&report, &requests, &request_sha256)?;
+        let items = requests
+            .into_iter()
+            .zip(prior)
+            .map(|(request, receipt)| RaPreparationBatchItemVerification {
+                outcome: match receipt {
+                    Some(receipt) => match check_prior_output(&receipt, &request.output, overrides)
+                    {
+                        Ok((_, verification)) => {
+                            RaPreparationBatchVerificationOutcome::ReceiptChecked {
+                                verification: Box::new(verification),
+                            }
+                        }
+                        Err(error) => RaPreparationBatchVerificationOutcome::Failed {
+                            code: error.code(),
+                            message: error.to_string(),
+                        },
+                    },
+                    None => RaPreparationBatchVerificationOutcome::NoReceipt,
+                },
+                copy_id: request.copy_id,
+                output: request.output,
+            })
+            .collect();
+        Ok(RaPreparationBatchVerification {
+            request_sha256,
+            items,
+        })
+    })
+    .await?
+}
+
 impl Library {
     /// Read a bounded local request before starting any preparation work.
     pub async fn prepare_ra_batch_from_file(&self, path: &Path) -> Result<RaPreparationBatch> {
@@ -148,24 +220,7 @@ impl Library {
         requests: Vec<RaPreparationBatchRequest>,
         prior: Vec<Option<Value>>,
     ) -> Result<RaPreparationBatch> {
-        if requests.is_empty() || requests.len() > MAX_BATCH_ITEMS {
-            return Err(Error::InvalidStoredValue(format!(
-                "A preparation batch must contain between 1 and {MAX_BATCH_ITEMS} items"
-            )));
-        }
-        if let Some(request) = requests.iter().find(|item| item.output.to_str().is_none()) {
-            return Err(Error::UnsupportedPath(request.output.clone()));
-        }
-        #[cfg(feature = "ra-web-api")]
-        if let Some(index) = requests
-            .iter()
-            .position(|item| item.bps_patch.is_some() && item.catalog_patch.is_some())
-        {
-            return Err(Error::InvalidStoredValue(format!(
-                "Choose either bpsPatch or catalogPatch for batch item {}",
-                index + 1
-            )));
-        }
+        validate_requests(&requests)?;
         let mut items = Vec::with_capacity(requests.len());
         let mut prior = prior.into_iter();
         for request in requests {
@@ -195,7 +250,8 @@ impl Library {
     ) -> RaPreparationBatchOutcome {
         let output = request.output.clone();
         let checked = tokio::task::spawn_blocking(move || {
-            let result = check_prior_output(&preparation, &output);
+            let result =
+                check_prior_output(&preparation, &output, ArchiveReadLimitOverrides::default());
             (preparation, result)
         })
         .await;
@@ -281,6 +337,28 @@ impl Library {
     }
 }
 
+fn validate_requests(requests: &[RaPreparationBatchRequest]) -> Result<()> {
+    if requests.is_empty() || requests.len() > MAX_BATCH_ITEMS {
+        return Err(Error::InvalidStoredValue(format!(
+            "A preparation batch must contain between 1 and {MAX_BATCH_ITEMS} items"
+        )));
+    }
+    if let Some(request) = requests.iter().find(|item| item.output.to_str().is_none()) {
+        return Err(Error::UnsupportedPath(request.output.clone()));
+    }
+    #[cfg(feature = "ra-web-api")]
+    if let Some(index) = requests
+        .iter()
+        .position(|item| item.bps_patch.is_some() && item.catalog_patch.is_some())
+    {
+        return Err(Error::InvalidStoredValue(format!(
+            "Choose either bpsPatch or catalogPatch for batch item {}",
+            index + 1
+        )));
+    }
+    Ok(())
+}
+
 fn failed(error: Error, prior_preparation: Option<Box<Value>>) -> RaPreparationBatchOutcome {
     RaPreparationBatchOutcome::Failed {
         code: error.code(),
@@ -292,6 +370,7 @@ fn failed(error: Error, prior_preparation: Option<Box<Value>>) -> RaPreparationB
 fn check_prior_output(
     preparation: &Value,
     output: &Path,
+    overrides: ArchiveReadLimitOverrides,
 ) -> Result<(PathBuf, RaPreparedVerification)> {
     let destination = resolve_destination_path(output)?;
     if preparation["copy"]["output"].as_str().map(Path::new) != Some(destination.as_path()) {
@@ -299,7 +378,7 @@ fn check_prior_output(
             "The prepared output no longer resolves to the path in its batch receipt".into(),
         ));
     }
-    let verification = verify_batch_receipt(preparation, &destination)?;
+    let verification = verify_batch_receipt(preparation, &destination, overrides)?;
     Ok((destination, verification))
 }
 

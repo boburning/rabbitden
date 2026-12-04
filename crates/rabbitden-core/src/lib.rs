@@ -82,6 +82,10 @@ pub use store::{
     RaBatchCatalogPatch, RaPatchArchiveReceipt, RaPatchDownload, RaPatchTransferFailure,
     RaPreparedPatchCatalog,
 };
+pub use store::{
+    RaPreparationBatchItemVerification, RaPreparationBatchVerification,
+    RaPreparationBatchVerificationOutcome, verify_ra_preparation_batch,
+};
 pub use transfer::{
     PortableBinding, PortableCopy, PortableCopyPage, PortableLibrary, PortableRoot,
     inspect_portable_copies, inspect_portable_library,

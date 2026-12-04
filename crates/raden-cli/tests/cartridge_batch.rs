@@ -13,8 +13,8 @@ fn retries_a_saved_batch_and_preserves_verified_and_changed_outputs() {
     let changed_path = "alias/changed.nes";
     #[cfg(not(unix))]
     let changed_path = "output/changed.nes";
-    let mut cartridge = vec![0_u8; 16 + 16_384];
-    cartridge[..5].copy_from_slice(b"NES\x1a\x01");
+    let mut cartridge = vec![0_u8; 16 + 2 * 1024 * 1024];
+    cartridge[..5].copy_from_slice(b"NES\x1a\x80");
     fs::write(directory.join("games/game.nes"), &cartridge).unwrap();
     let run = |args: &[&str], expected| {
         let output = Command::new(env!("CARGO_BIN_EXE_raden"))
@@ -26,6 +26,18 @@ fn retries_a_saved_batch_and_preserves_verified_and_changed_outputs() {
         assert_eq!(output.status.code(), Some(expected), "{args:?} {output:?}");
         serde_json::from_slice::<Value>(&output.stdout).unwrap()
     };
+    let verify = |report: &str, flags: &[&str], expected| {
+        let output = Command::new(env!("CARGO_BIN_EXE_raden"))
+            .current_dir(directory)
+            .args(["--data-dir", "unused", "--json", "verify-prepared-batch"])
+            .args(["request.json", report])
+            .args(flags)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(expected), "{report} {output:?}");
+        assert!(!directory.join("unused").exists());
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
     run(&["scan", "games"], 0);
     let library = run(&["library"], 0);
     let copy = &library["entries"][0];
@@ -34,7 +46,7 @@ fn retries_a_saved_batch_and_preserves_verified_and_changed_outputs() {
         "sourceUrl": "https://retroachievements.org/game/100/hashes",
         "title": "Synthetic cartridge", "capturedAt": "2026-01-01T00:00:00Z",
         "listedHashCount": 1,
-        "hashes": [{"md5": "ce338fe6899778aacfc28414f2d9498b", "labels": ["synthetic"]}]
+        "hashes": [{"md5": "b2d1236c286a3c0704224fe4105eca49", "labels": ["synthetic"]}]
     });
     fs::write(directory.join("hashes.json"), listing.to_string()).unwrap();
     run(&["import-ra-capture", "hashes.json"], 0);
@@ -59,6 +71,29 @@ fn retries_a_saved_batch_and_preserves_verified_and_changed_outputs() {
     fs::write(directory.join("output/changed.nes"), b"Newer user file").unwrap();
     fs::remove_file(directory.join("output/deleted.nes")).unwrap();
     fs::create_dir(directory.join("later")).unwrap();
+    let reviewed = verify("prior.json", &[], 1);
+    assert_eq!(reviewed["requestSha256"], prior["requestSha256"]);
+    assert_eq!(reviewed["items"][0]["state"], "receipt_checked");
+    assert_eq!(reviewed["items"][0]["verification"]["state"], "verified");
+    assert_eq!(
+        reviewed["items"][1]["verification"]["state"],
+        "output_changed"
+    );
+    assert_eq!(reviewed["items"][2]["state"], "no_receipt");
+    assert_eq!(
+        reviewed["items"][3]["verification"]["state"],
+        "output_missing"
+    );
+    assert_eq!(
+        fs::read(directory.join("output/changed.nes")).unwrap(),
+        b"Newer user file"
+    );
+    assert!(!directory.join("later/unfinished.nes").exists());
+    assert!(!directory.join("output/deleted.nes").exists());
+    assert_eq!(
+        fs::read_to_string(directory.join("prior.json")).unwrap(),
+        prior.to_string()
+    );
     let retry = [
         "prepare-ra-batch",
         "request.json",
@@ -67,12 +102,20 @@ fn retries_a_saved_batch_and_preserves_verified_and_changed_outputs() {
     ];
     fs::write(&request_path, format!("{request}\n")).unwrap();
     assert_eq!(run(&retry, 1)["error"]["code"], "invalid_stored_data");
+    assert_eq!(
+        verify("prior.json", &[], 1)["error"]["code"],
+        "invalid_stored_data"
+    );
     assert!(!directory.join("later/unfinished.nes").exists());
     fs::write(&request_path, &request).unwrap();
 
     let mut unrelated = prior.clone();
     unrelated["items"][2]["output"] = json!("different.nes");
     fs::write(directory.join("incorrect.json"), unrelated.to_string()).unwrap();
+    assert_eq!(
+        verify("incorrect.json", &[], 1)["error"]["code"],
+        "invalid_stored_data"
+    );
     let unrelated = [
         "prepare-ra-batch",
         "request.json",
@@ -91,6 +134,10 @@ fn retries_a_saved_batch_and_preserves_verified_and_changed_outputs() {
         "--retry-from",
         "malformed.json",
     ];
+    assert_eq!(
+        verify("malformed.json", &[], 1)["error"]["code"],
+        "invalid_stored_data"
+    );
     assert_eq!(run(&malformed, 1)["error"]["code"], "invalid_stored_data");
     assert!(!directory.join("later/unfinished.nes").exists());
     assert!(!directory.join("output/deleted.nes").exists());
@@ -142,6 +189,19 @@ fn retries_a_saved_batch_and_preserves_verified_and_changed_outputs() {
     }
 
     fs::write(directory.join("complete.json"), retried.to_string()).unwrap();
+    let reviewed = verify("complete.json", &[], 0);
+    assert!(reviewed["items"].as_array().unwrap().iter().all(|item| {
+        item["state"] == "receipt_checked" && item["verification"]["state"] == "verified"
+    }));
+    let limited = verify("complete.json", &["--ra-decoded-mib", "1"], 1);
+    assert_eq!(
+        limited["items"][0]["verification"]["state"],
+        "unsupported_cartridge"
+    );
+    assert_eq!(
+        limited["items"][0]["verification"]["reason"]["reason"],
+        json!({"kind": "resourceLimit", "resource": "decodedBytes", "limit": "1048576"})
+    );
     fs::remove_file(directory.join("output/deleted.nes")).unwrap();
     let mut withdrawn = listing;
     withdrawn["capturedAt"] = json!("2026-01-02T00:00:00Z");
@@ -184,6 +244,10 @@ fn retries_a_saved_batch_and_preserves_verified_and_changed_outputs() {
         fs::create_dir(directory.join("different")).unwrap();
         fs::remove_file(directory.join("alias")).unwrap();
         std::os::unix::fs::symlink("different", directory.join("alias")).unwrap();
+        let reviewed = verify("complete.json", &[], 1);
+        assert_eq!(reviewed["items"][1]["state"], "failed");
+        assert_eq!(reviewed["items"][1]["code"], "invalid_stored_data");
+        assert_eq!(reviewed["items"][0]["verification"]["state"], "verified");
         let redirected = run(
             &[
                 "prepare-ra-batch",
@@ -214,6 +278,10 @@ fn retries_a_saved_batch_and_preserves_verified_and_changed_outputs() {
         invalid_receipt.to_string(),
     )
     .unwrap();
+    let reviewed = verify("invalid-receipt.json", &[], 1);
+    assert_eq!(reviewed["items"][0]["state"], "failed");
+    assert_eq!(reviewed["items"][0]["code"], "invalid_stored_data");
+    assert_eq!(reviewed["items"][1]["verification"]["state"], "verified");
     let flagged = run(
         &[
             "prepare-ra-batch",
