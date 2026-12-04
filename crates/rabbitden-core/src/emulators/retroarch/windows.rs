@@ -91,9 +91,10 @@ pub(super) async fn capture_save(
         return RetroArchSaveCapture::NoSaveReported;
     }
     let context = RetroArchSaveContext {
-        system_id: 7,
+        system_id: super::NES_FAMICOM_SYSTEM_ID,
         page_game_id: receipt.page_game_id,
         ra_hash: receipt.ra_hash.clone(),
+        listing_capture_sha256: receipt.listing_capture_sha256.clone(),
         content_sha256: receipt.content_sha256.clone(),
         retroarch_version: RETROARCH_VERSION.into(),
         executable_sha256: fingerprints.executable_sha256.clone(),
@@ -104,14 +105,20 @@ pub(super) async fn capture_save(
     };
     let save = directory.join("cartridge.srm");
     match library
-        .snapshot_retroarch_save(&receipt.copy_id, &receipt.source_sha256, &save, context)
+        .snapshot_retroarch_save(
+            channel,
+            &receipt.copy_id,
+            &receipt.source_sha256,
+            &save,
+            context,
+        )
         .await
     {
-        Ok(snapshot) => RetroArchSaveCapture::Stored { snapshot },
+        Ok(outcome) => outcome,
         Err(error) => RetroArchSaveCapture::Failed {
             code: error.code(),
             message: error.to_string(),
-            retained_file: library.retain_retroarch_save(channel, &save).await.ok(),
+            retained_file: None,
         },
     }
 }

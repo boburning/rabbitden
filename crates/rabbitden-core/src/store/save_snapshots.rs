@@ -35,6 +35,7 @@ pub struct RetroArchSaveContext {
     pub system_id: u32,
     pub page_game_id: u32,
     pub ra_hash: String,
+    pub listing_capture_sha256: String,
     pub content_sha256: String,
     pub retroarch_version: String,
     pub executable_sha256: String,
@@ -45,7 +46,6 @@ pub struct RetroArchSaveContext {
 }
 
 struct SaveBytes {
-    file_name: String,
     fingerprint: LocalFingerprint,
     content: Vec<u8>,
 }
@@ -80,10 +80,11 @@ impl LibraryLocation {
     /// Save one explicitly selected file with its tracked desktop copy.
     /// Call this before opening any workspace connection in the process.
     pub async fn snapshot_save(&self, copy_id: &str, path: &Path) -> Result<SaveSnapshot> {
+        let file_name = snapshot_file_name(path)?;
         let save = self.read_save(path).await?;
         self.open()
             .await?
-            .publish_save_snapshot(copy_id, None, save, None)
+            .publish_save_snapshot(copy_id, None, file_name, &save, None)
             .await
     }
 
@@ -127,34 +128,43 @@ impl Library {
     #[cfg(all(windows, target_arch = "x86_64"))]
     pub(crate) async fn snapshot_retroarch_save(
         &self,
+        channel: crate::Channel,
         copy_id: &str,
         source_sha256: &str,
         path: &Path,
         context: RetroArchSaveContext,
-    ) -> Result<SaveSnapshot> {
+    ) -> Result<crate::RetroArchSaveCapture> {
+        use crate::RetroArchSaveCapture;
+
+        let file_name = snapshot_file_name(path)?;
         let path = path.to_owned();
         let database = self.database_path.clone();
         let save = tokio::task::spawn_blocking(move || capture_file(&path, &database)).await??;
         if save.content.is_empty() {
             return Err(invalid("RetroArch produced an empty save"));
         }
-        self.publish_save_snapshot(copy_id, Some(source_sha256), save, Some(context))
-            .await
+        let publication = self
+            .publish_save_snapshot(
+                copy_id,
+                Some(source_sha256),
+                file_name,
+                &save,
+                Some(context),
+            )
+            .await;
+        Ok(match publication {
+            Ok(snapshot) => RetroArchSaveCapture::Stored { snapshot },
+            Err(error) => RetroArchSaveCapture::Failed {
+                code: error.code(),
+                message: error.to_string(),
+                retained_file: Self::retain_retroarch_save(channel, save).await.ok(),
+            },
+        })
     }
 
     #[cfg(all(windows, target_arch = "x86_64"))]
-    pub(crate) async fn retain_retroarch_save(
-        &self,
-        channel: crate::Channel,
-        path: &Path,
-    ) -> Result<String> {
-        let path = path.to_owned();
-        let database = self.database_path.clone();
+    async fn retain_retroarch_save(channel: crate::Channel, save: SaveBytes) -> Result<String> {
         tokio::task::spawn_blocking(move || {
-            let save = capture_file(&path, &database)?;
-            if save.content.is_empty() {
-                return Err(invalid("RetroArch produced an empty save"));
-            }
             let cache = channel.hold_local_cache()?;
             let mut output = tempfile::Builder::new()
                 .prefix("retroarch-save-")
@@ -202,7 +212,8 @@ impl Library {
         &self,
         copy_id: &str,
         copy_sha256: Option<&str>,
-        save: SaveBytes,
+        file_name: &str,
+        save: &SaveBytes,
         context: Option<RetroArchSaveContext>,
     ) -> Result<SaveSnapshot> {
         let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
@@ -218,7 +229,7 @@ impl Library {
                FROM library_entries WHERE id = ?
                RETURNING id, copy_id, copy_sha256, file_name, captured_at, size_bytes, sha256,
                          context as "context: Json<RetroArchSaveContext>""#,
-            copy_sha256, save.file_name, captured_at, size_bytes, save.fingerprint.sha256, save.content,
+            copy_sha256, file_name, captured_at, size_bytes, save.fingerprint.sha256, save.content,
             context as _, copy_id
         )
         .fetch_optional(&mut *write)
@@ -332,13 +343,14 @@ impl Library {
     }
 }
 
-fn capture_file(path: &Path, database: &Path) -> Result<SaveBytes> {
-    let file_name = path
-        .file_name()
+fn snapshot_file_name(path: &Path) -> Result<&str> {
+    path.file_name()
         .and_then(|name| name.to_str())
         .filter(|name| !name.chars().any(char::is_control))
-        .ok_or_else(|| invalid("Choose a save file with a readable name"))?
-        .to_owned();
+        .ok_or_else(|| invalid("Choose a save file with a readable name"))
+}
+
+fn capture_file(path: &Path, database: &Path) -> Result<SaveBytes> {
     let selected = fs::symlink_metadata(path).map_err(|error| file_error(path, error))?;
     if !selected.is_file() {
         return Err(invalid("Choose a regular save file"));
@@ -383,7 +395,6 @@ fn capture_file(path: &Path, database: &Path) -> Result<SaveBytes> {
         return Err(source_changed());
     }
     Ok(SaveBytes {
-        file_name,
         fingerprint: observed,
         content,
     })

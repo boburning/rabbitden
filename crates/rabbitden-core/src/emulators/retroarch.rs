@@ -34,6 +34,7 @@ const CORE_NAME: &str = "fceumm_libretro.dll";
 
 const CARTRIDGE: &str = "cartridge.nes";
 const CONFIG: &str = "retroarch.cfg";
+const NES_FAMICOM_SYSTEM_ID: u32 = 7;
 const MAX_LOG_BYTES: usize = 128 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(15);
 const LOG_CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
@@ -122,7 +123,12 @@ pub async fn run_retroarch_session(
         fs::canonicalize(workspace.path()).map_err(|error| file_error(workspace.path(), error))?;
     // The core owns the publication task. Let it settle before removing the workspace.
     let preparation = library
-        .prepare_ra_copy(copy_id, 7, page_game_id, &directory.join(CARTRIDGE))
+        .prepare_ra_copy(
+            copy_id,
+            NES_FAMICOM_SYSTEM_ID,
+            page_game_id,
+            &directory.join(CARTRIDGE),
+        )
         .await;
     tokio::select! {
         biased;
