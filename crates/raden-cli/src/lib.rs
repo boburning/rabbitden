@@ -34,6 +34,33 @@ mod retroarch;
 mod saves;
 mod watch;
 
+#[cfg(any(target_os = "linux", windows))]
+#[derive(Args)]
+struct RetroArchArguments {
+    copy_id: String,
+    /// Game ID from an imported NES/Famicom Supported Game Hashes listing.
+    #[arg(long)]
+    page_game_id: NonZeroU32,
+    /// Path to the executable in a complete RetroArch installation you trust.
+    #[arg(long)]
+    executable: PathBuf,
+    /// Path to the installed FCEUmm core.
+    #[arg(long)]
+    core: PathBuf,
+}
+
+#[cfg(any(target_os = "linux", windows))]
+impl RetroArchArguments {
+    fn selection(&self) -> rabbitden_core::RetroArchSelection<'_> {
+        rabbitden_core::RetroArchSelection {
+            copy_id: &self.copy_id,
+            page_game_id: self.page_game_id.get(),
+            executable: &self.executable,
+            core: &self.core,
+        }
+    }
+}
+
 #[derive(Parser)]
 #[command(
     name = "raden",
@@ -313,18 +340,10 @@ enum Command {
     },
     /// Check that a listed NES cartridge runs in a local RetroArch and FCEUmm installation.
     #[cfg(any(target_os = "linux", windows))]
-    ProbeRetroarch {
-        copy_id: String,
-        /// Game ID from an imported NES/Famicom Supported Game Hashes listing.
-        #[arg(long)]
-        page_game_id: NonZeroU32,
-        /// Path to an installed RetroArch executable you trust.
-        #[arg(long)]
-        executable: PathBuf,
-        /// Path to the installed FCEUmm core (fceumm_libretro.so).
-        #[arg(long)]
-        core: PathBuf,
-    },
+    ProbeRetroarch(RetroArchArguments),
+    /// Play a listed NES cartridge in a temporary Windows session without saves or achievements.
+    #[cfg(windows)]
+    PlayRetroarch(RetroArchArguments),
     /// Inspect a scanned PSP homebrew and a verified Windows PPSSPP portable release.
     InspectPpsspp {
         copy_id: String,
@@ -1332,27 +1351,26 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             cartridge_batch::run(&library, &request, args.json).await
         }
         #[cfg(any(target_os = "linux", windows))]
-        Command::ProbeRetroarch {
-            copy_id,
-            page_game_id,
-            executable,
-            core,
-        } => {
-            let result = retroarch::probe(
+        Command::ProbeRetroarch(selection) => {
+            retroarch::run(
                 &library,
                 channel.unwrap_or(Channel::Stable),
-                &copy_id,
-                page_game_id.get(),
-                &executable,
-                &core,
+                selection.selection(),
+                rabbitden_core::RetroArchSession::HeadlessProbe,
+                args.json,
             )
-            .await?;
-            if args.json {
-                emit_json(&result)?;
-            } else {
-                result.print();
-            }
-            Ok(u8::from(!result.completed()))
+            .await
+        }
+        #[cfg(windows)]
+        Command::PlayRetroarch(selection) => {
+            retroarch::run(
+                &library,
+                channel.unwrap_or(Channel::Stable),
+                selection.selection(),
+                rabbitden_core::RetroArchSession::TemporaryPlay,
+                args.json,
+            )
+            .await
         }
         Command::InspectPpsspp { copy_id, portable } => {
             let result = ppsspp::inspect(&library, &copy_id, portable).await?;

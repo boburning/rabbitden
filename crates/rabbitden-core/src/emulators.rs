@@ -1,3 +1,6 @@
+#[cfg(any(target_os = "linux", windows))]
+pub(crate) mod retroarch;
+
 use crate::{
     Error, Result, fingerprint::fingerprint_reader, paths::open_no_follow,
     scanner::verify_unchanged,
@@ -232,13 +235,13 @@ async fn start_version_probe(command: Command) -> io::Result<(Child, impl AsyncR
 }
 
 #[cfg(windows)]
-pub enum EmulatorStream {
+enum EmulatorStream {
     Stdout,
     Stderr,
 }
 
 #[cfg(windows)]
-pub async fn start_emulator_capture(
+async fn start_emulator_capture(
     mut command: Command,
     stream: EmulatorStream,
 ) -> io::Result<(Child, impl AsyncRead + Unpin)> {
@@ -273,7 +276,7 @@ pub async fn start_emulator_capture(
 
 /// Stage one selected native binary inside a caller-owned temporary directory.
 #[cfg(windows)]
-pub fn stage_emulator_binary(source: &Path, destination: &Path) -> Result<String> {
+fn stage_emulator_binary(source: &Path, destination: &Path) -> Result<String> {
     let source = SelectedFile::open(source, MAX_BINARY_BYTES)?;
     let destination_error = |source| Error::Io {
         path: destination.to_owned(),
