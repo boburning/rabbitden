@@ -200,7 +200,7 @@ enum Command {
     /// Calculate an official RetroAchievements hash for a selected library copy.
     ProbeRaHash {
         copy_id: String,
-        /// RetroAchievements system ID. Use 1 for Mega Drive / Genesis, 2 for Nintendo 64, 3 for Super Nintendo, 4 for Game Boy, 5 for Game Boy Advance, 6 for Game Boy Color, 7 for NES/Famicom, 8 for PC Engine HuCard, 10 for Sega 32X, 11 for Master System, 13 for Atari Lynx, 14 for Neo Geo Pocket / Color, 15 for Game Gear, 23 for Odyssey2 / Videopac+, 24 for Pokémon Mini, 25 for Atari 2600, 28 for Virtual Boy, 33 for SG-1000, 44 for ColecoVision, 45 for Intellivision ROM, 46 for Vectrex, 51 for Atari 7800, 53 for WonderSwan / Color, 57 for Fairchild Channel F, 63 for Watara Supervision, 69 for Mega Duck / Cougar Boy, or 72 for WASM-4.
+        /// RetroAchievements system ID. Use 1 for Mega Drive / Genesis, 2 for Nintendo 64, 3 for Super Nintendo, 4 for Game Boy, 5 for Game Boy Advance, 6 for Game Boy Color, 7 for NES/Famicom, 8 for PC Engine HuCard, 10 for Sega 32X, 11 for Master System, 13 for Atari Lynx, 14 for Neo Geo Pocket / Color, 15 for Game Gear, 23 for Odyssey2 / Videopac+, 24 for Pokémon Mini, 25 for Atari 2600, 28 for Virtual Boy, 33 for SG-1000, 44 for ColecoVision, 45 for Intellivision ROM, 46 for Vectrex, 51 for Atari 7800, 53 for WonderSwan / Color, 57 for Fairchild Channel F, 63 for Watara Supervision, 69 for Mega Duck / Cougar Boy, 72 for WASM-4, or 80 for Uzebox.
         #[arg(long)]
         system_id: u32,
     },
@@ -297,21 +297,21 @@ enum Command {
     /// Show the game owner recorded for a saved RetroAchievements hash.
     RaGameOwnership {
         copy_id: String,
-        /// RetroAchievements system ID. Use 1 for Mega Drive / Genesis, 2 for Nintendo 64, 3 for Super Nintendo, 4 for Game Boy, 5 for Game Boy Advance, 6 for Game Boy Color, 7 for NES/Famicom, 8 for PC Engine HuCard, 10 for Sega 32X, 11 for Master System, 13 for Atari Lynx, 14 for Neo Geo Pocket / Color, 15 for Game Gear, 23 for Odyssey2 / Videopac+, 24 for Pokémon Mini, 25 for Atari 2600, 28 for Virtual Boy, 33 for SG-1000, 44 for ColecoVision, 45 for Intellivision ROM, 46 for Vectrex, 51 for Atari 7800, 53 for WonderSwan / Color, 57 for Fairchild Channel F, 63 for Watara Supervision, 69 for Mega Duck / Cougar Boy, or 72 for WASM-4.
+        /// RetroAchievements system ID. Use 1 for Mega Drive / Genesis, 2 for Nintendo 64, 3 for Super Nintendo, 4 for Game Boy, 5 for Game Boy Advance, 6 for Game Boy Color, 7 for NES/Famicom, 8 for PC Engine HuCard, 10 for Sega 32X, 11 for Master System, 13 for Atari Lynx, 14 for Neo Geo Pocket / Color, 15 for Game Gear, 23 for Odyssey2 / Videopac+, 24 for Pokémon Mini, 25 for Atari 2600, 28 for Virtual Boy, 33 for SG-1000, 44 for ColecoVision, 45 for Intellivision ROM, 46 for Vectrex, 51 for Atari 7800, 53 for WonderSwan / Color, 57 for Fairchild Channel F, 63 for Watara Supervision, 69 for Mega Duck / Cougar Boy, 72 for WASM-4, or 80 for Uzebox.
         #[arg(long)]
         system_id: u32,
     },
     /// Verify and save one local RetroAchievements hash, then check the imported catalog.
     IdentifyRaCopy {
         copy_id: String,
-        /// RetroAchievements system ID. Use 1 for Mega Drive / Genesis, 2 for Nintendo 64, 3 for Super Nintendo, 4 for Game Boy, 5 for Game Boy Advance, 6 for Game Boy Color, 7 for NES/Famicom, 8 for PC Engine HuCard, 10 for Sega 32X, 11 for Master System, 13 for Atari Lynx, 14 for Neo Geo Pocket / Color, 15 for Game Gear, 23 for Odyssey2 / Videopac+, 24 for Pokémon Mini, 25 for Atari 2600, 28 for Virtual Boy, 33 for SG-1000, 44 for ColecoVision, 45 for Intellivision ROM, 46 for Vectrex, 51 for Atari 7800, 53 for WonderSwan / Color, 57 for Fairchild Channel F, 63 for Watara Supervision, 69 for Mega Duck / Cougar Boy, or 72 for WASM-4.
+        /// RetroAchievements system ID. Use 1 for Mega Drive / Genesis, 2 for Nintendo 64, 3 for Super Nintendo, 4 for Game Boy, 5 for Game Boy Advance, 6 for Game Boy Color, 7 for NES/Famicom, 8 for PC Engine HuCard, 10 for Sega 32X, 11 for Master System, 13 for Atari Lynx, 14 for Neo Geo Pocket / Color, 15 for Game Gear, 23 for Odyssey2 / Videopac+, 24 for Pokémon Mini, 25 for Atari 2600, 28 for Virtual Boy, 33 for SG-1000, 44 for ColecoVision, 45 for Intellivision ROM, 46 for Vectrex, 51 for Atari 7800, 53 for WonderSwan / Color, 57 for Fairchild Channel F, 63 for Watara Supervision, 69 for Mega Duck / Cougar Boy, 72 for WASM-4, or 80 for Uzebox.
         #[arg(long)]
         system_id: u32,
     },
     /// Write a separate raw cartridge that matches a selected imported RA listing.
     PrepareRaCopy {
         copy_id: String,
-        /// RetroAchievements system ID. Use 1 for Mega Drive / Genesis, 2 for Nintendo 64, 3 for Super Nintendo, 4 for Game Boy, 5 for Game Boy Advance, 6 for Game Boy Color, 7 for NES/Famicom, 8 for PC Engine HuCard, 10 for Sega 32X, 11 for Master System, 13 for Atari Lynx, 14 for Neo Geo Pocket / Color, 15 for Game Gear, 23 for Odyssey2 / Videopac+, 24 for Pokémon Mini, 25 for Atari 2600, 28 for Virtual Boy, 33 for SG-1000, 44 for ColecoVision, 45 for Intellivision ROM, 46 for Vectrex, 51 for Atari 7800, 53 for WonderSwan / Color, 57 for Fairchild Channel F, 63 for Watara Supervision, 69 for Mega Duck / Cougar Boy, or 72 for WASM-4.
+        /// RetroAchievements system ID. Use 1 for Mega Drive / Genesis, 2 for Nintendo 64, 3 for Super Nintendo, 4 for Game Boy, 5 for Game Boy Advance, 6 for Game Boy Color, 7 for NES/Famicom, 8 for PC Engine HuCard, 10 for Sega 32X, 11 for Master System, 13 for Atari Lynx, 14 for Neo Geo Pocket / Color, 15 for Game Gear, 23 for Odyssey2 / Videopac+, 24 for Pokémon Mini, 25 for Atari 2600, 28 for Virtual Boy, 33 for SG-1000, 44 for ColecoVision, 45 for Intellivision ROM, 46 for Vectrex, 51 for Atari 7800, 53 for WonderSwan / Color, 57 for Fairchild Channel F, 63 for Watara Supervision, 69 for Mega Duck / Cougar Boy, 72 for WASM-4, or 80 for Uzebox.
         #[arg(long)]
         system_id: u32,
         /// Game ID from the imported public Supported Game Hashes listing.
@@ -412,7 +412,7 @@ enum Command {
     /// Match a saved RetroAchievements hash against the current imported catalog.
     RaIdentity {
         copy_id: String,
-        /// RetroAchievements system ID. Use 1 for Mega Drive / Genesis, 2 for Nintendo 64, 3 for Super Nintendo, 4 for Game Boy, 5 for Game Boy Advance, 6 for Game Boy Color, 7 for NES/Famicom, 8 for PC Engine HuCard, 10 for Sega 32X, 11 for Master System, 13 for Atari Lynx, 14 for Neo Geo Pocket / Color, 15 for Game Gear, 23 for Odyssey2 / Videopac+, 24 for Pokémon Mini, 25 for Atari 2600, 28 for Virtual Boy, 33 for SG-1000, 44 for ColecoVision, 45 for Intellivision ROM, 46 for Vectrex, 51 for Atari 7800, 53 for WonderSwan / Color, 57 for Fairchild Channel F, 63 for Watara Supervision, 69 for Mega Duck / Cougar Boy, or 72 for WASM-4.
+        /// RetroAchievements system ID. Use 1 for Mega Drive / Genesis, 2 for Nintendo 64, 3 for Super Nintendo, 4 for Game Boy, 5 for Game Boy Advance, 6 for Game Boy Color, 7 for NES/Famicom, 8 for PC Engine HuCard, 10 for Sega 32X, 11 for Master System, 13 for Atari Lynx, 14 for Neo Geo Pocket / Color, 15 for Game Gear, 23 for Odyssey2 / Videopac+, 24 for Pokémon Mini, 25 for Atari 2600, 28 for Virtual Boy, 33 for SG-1000, 44 for ColecoVision, 45 for Intellivision ROM, 46 for Vectrex, 51 for Atari 7800, 53 for WonderSwan / Color, 57 for Fairchild Channel F, 63 for Watara Supervision, 69 for Mega Duck / Cougar Boy, 72 for WASM-4, or 80 for Uzebox.
         #[arg(long)]
         system_id: u32,
     },

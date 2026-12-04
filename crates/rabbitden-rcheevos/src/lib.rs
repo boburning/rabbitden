@@ -34,6 +34,9 @@ const MAX_MEGA_DUCK_CARTRIDGE_BYTES: usize = 128 * 1024;
 const MAX_CHANNEL_F_LINEAR_BYTES: usize = 0x1_0000 - 0x0800;
 const MAX_INTELLIVISION_ROM_BYTES: usize = 64 * 1024 * 1024;
 const MAX_WASM4_RELEASE_CART_BYTES: usize = 64 * 1024;
+const UZE_HEADER_BYTES: usize = 512;
+const MAX_UZE_PROGRAM_BYTES: u32 = 60 * 1024;
+const MAX_UZE_FILE_BYTES: usize = 64 * 1024 * 1024;
 const SUPERVISION_ROM_BANK_BYTES: usize = 16 * 1024;
 const POKEMON_MINI_HEADER_END: usize = 0x21d0;
 const MAX_POKEMON_MINI_BYTES: usize = 2 * 1024 * 1024;
@@ -79,6 +82,7 @@ unsafe extern "C" {
     fn rabbitden_hash_channel_f(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_intellivision(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_wasm4(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
+    fn rabbitden_hash_uzebox(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_supervision(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_pokemon_mini(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_colecovision(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
@@ -611,6 +615,36 @@ fn wasm_section_size(mut bytes: &[u8]) -> Option<(usize, &[u8])> {
         bytes = rest;
     }
     None
+}
+
+/// Hash a complete version 1 ATmega644 Uzebox package.
+pub fn hash_uzebox(image: &[u8]) -> Result<String, CartridgeHashError> {
+    if !image.starts_with(b"UZEBOX") || image.len() > MAX_UZE_FILE_BYTES {
+        return Err(CartridgeHashError::UnsupportedFormat);
+    }
+    let header = image
+        .first_chunk::<UZE_HEADER_BYTES>()
+        .ok_or(CartridgeHashError::MalformedImage)?;
+    if header[6..8] != [1, 0] {
+        return Err(CartridgeHashError::UnsupportedFormat);
+    }
+    let program_bytes = u32::from_le_bytes([header[8], header[9], header[10], header[11]]);
+    if !(1..=MAX_UZE_PROGRAM_BYTES).contains(&program_bytes) {
+        return Err(CartridgeHashError::MalformedImage);
+    }
+    let dependency_bytes =
+        u32::from_le_bytes([header[0x195], header[0x196], header[0x197], header[0x198]]);
+    // packrom pads the program area to 60 KiB when it appends a dependency.
+    let stored_program_bytes = if dependency_bytes == 0 {
+        program_bytes
+    } else {
+        MAX_UZE_PROGRAM_BYTES
+    };
+    let body_bytes = u64::from(stored_program_bytes) + u64::from(dependency_bytes);
+    if usize::try_from(body_bytes).ok() != Some(image.len() - UZE_HEADER_BYTES) {
+        return Err(CartridgeHashError::MalformedImage);
+    }
+    hash_cartridge(image, rabbitden_hash_uzebox)
 }
 
 /// Hash a conventional linear Master System cartridge, including any copier prefix.

@@ -513,6 +513,30 @@ fn wasm4_hash_accepts_a_cart_that_draws_with_data_sections_alone() {
 }
 
 #[test]
+fn uzebox_requires_a_complete_program_and_preserves_appended_data() {
+    let mut image = vec![0; 512];
+    image[..12].copy_from_slice(b"UZEBOX\x01\0\x04\0\0\0");
+    image[0x14e..0x152].copy_from_slice(&[0x0f, 0x6b, 0x14, 0x28]);
+    image.extend_from_slice(&[0, 0xc0, 0xff, 0xcf]);
+    assert_eq!(
+        hash_uzebox(&image).as_deref(),
+        Ok("1d19ac8286563abf7688f6afb76f3a52")
+    );
+    image[0x195..0x199].copy_from_slice(&3_u32.to_le_bytes());
+    assert_eq!(hash_uzebox(&image), Err(CartridgeHashError::MalformedImage));
+    image.resize(512 + 60 * 1024, 0xff);
+    image.extend_from_slice(b"abc");
+    assert_eq!(
+        hash_uzebox(&image).as_deref(),
+        Ok("82d2c8e243b1ac396b27336285419bc1")
+    );
+    assert_eq!(
+        hash_uzebox(&image[..image.len() - 1]),
+        Err(CartridgeHashError::MalformedImage)
+    );
+}
+
+#[test]
 fn master_system_requires_a_console_header_and_hashes_copier_bytes() {
     for (size, offset, expected) in [
         (0x2000, 0x1ff0, "7388be95e44f72dc3732f7c532af6fa4"),
