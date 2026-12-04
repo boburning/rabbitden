@@ -1,4 +1,3 @@
-import type { RaAccountProfile } from '@rabbitden/contracts/native';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn } from 'storybook/test';
 
@@ -72,6 +71,7 @@ export const RejectedReplacementPreservesStoredKey: Story = {
 };
 
 type Profiles = NonNullable<ApplicationClient['retroAchievementsProfiles']>;
+type RaAccountProfile = Awaited<ReturnType<Profiles['find']>>;
 const profile: RaAccountProfile = {
   accountUlid: '00000000000000000000000ABC',
   displayName: 'Synthetic progress player',

@@ -1,4 +1,3 @@
-import type { RaAccountProfile } from '@rabbitden/contracts/native';
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useRef } from 'react';
 
@@ -11,6 +10,7 @@ import { formatDate } from '../lib/format';
 import { applicationKeys } from '../lib/library-queries';
 
 type Profiles = NonNullable<ApplicationClient['retroAchievementsProfiles']>;
+type RaAccountProfile = Awaited<ReturnType<Profiles['find']>>;
 
 export function RetroAchievementsProfile({
   clientId,
