@@ -226,6 +226,13 @@ enum Command {
     },
     /// Import a complete supported-hash listing for one supported cartridge game.
     ImportRaCapture { capture: PathBuf },
+    /// Import the supported hashes from a saved public RetroAchievements HTML page.
+    ImportRaHashPage {
+        page: PathBuf,
+        /// When you saved the page, including the time zone.
+        #[arg(long, value_name = "TIMESTAMP")]
+        captured_at: String,
+    },
     /// Import one captured game-index page for a RetroAchievements system, within the import limits.
     ImportRaGameIndex { capture: PathBuf },
     /// Refresh one page of a system's games and compatible hashes with the saved Web API key.
@@ -1171,26 +1178,12 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             Ok(0)
         }
         Command::ImportRaCapture { capture } => {
-            let imported = library.import_ra_capture(capture).await?;
-            if args.json {
-                emit_json(&imported)?;
-            } else {
-                let action = if imported.updated {
-                    "Imported"
-                } else {
-                    "Already saved"
-                };
-                println!(
-                    "{action} {} hashes from {}",
-                    imported.hash_count, imported.source_url
-                );
-                println!(
-                    "Captured {} (SHA-256 {})",
-                    imported.captured_at, imported.capture_sha256
-                );
-            }
-            Ok(0)
+            ra_capture_output(library.import_ra_capture(capture).await?, args.json)
         }
+        Command::ImportRaHashPage { page, captured_at } => ra_capture_output(
+            library.import_ra_hash_page(page, &captured_at).await?,
+            args.json,
+        ),
         Command::ImportRaGameIndex { capture } => {
             game_index_output(library.import_ra_game_index(capture).await?, args.json)
         }
@@ -1887,6 +1880,30 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         | Command::PreviewUndoReplacement { .. }
         | Command::UndoReplacement { .. } => unreachable!("recovery commands use explicit paths"),
     }
+}
+
+fn ra_capture_output(
+    imported: rabbitden_core::RaCaptureImport,
+    json: bool,
+) -> rabbitden_core::Result<u8> {
+    if json {
+        emit_json(&imported)?;
+    } else {
+        let action = if imported.updated {
+            "Imported"
+        } else {
+            "Already saved"
+        };
+        println!(
+            "{action} {} hashes from {}",
+            imported.hash_count, imported.source_url
+        );
+        println!(
+            "Captured {} (SHA-256 {})",
+            imported.captured_at, imported.capture_sha256
+        );
+    }
+    Ok(0)
 }
 
 fn game_index_output(result: RaGameIndexImport, json: bool) -> rabbitden_core::Result<u8> {

@@ -3264,6 +3264,7 @@ dependencies = [
  "directories",
  "flate2",
  "hex",
+ "html5ever",
  "jiff 1.1.0",
  "keyring-core",
  "libc",
