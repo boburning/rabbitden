@@ -29,7 +29,7 @@ export function LibraryView({ search, onSearchChange }: Props) {
     <>
       <header className="page-heading">
         <div>
-          <h1>{root ? folderName(root.path) : 'Your library'}</h1>
+          <h1 tabIndex={-1}>{root ? folderName(root.path) : 'Your library'}</h1>
           <p>
             {library.data === undefined
               ? loading

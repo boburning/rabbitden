@@ -513,6 +513,13 @@ with sqlite3.connect(database) as connection:
 
   await activeSession.$('a=Recovery').click();
   await activeSession.$('h1=Workspace recovery').waitForDisplayed();
+  await activeSession.waitUntil(() =>
+    activeSession.execute(
+      () =>
+        document.activeElement?.matches('main h1') &&
+        document.title === 'Workspace recovery | RAbbitDen',
+    ),
+  );
   const name = 'rabbitden-backup.sqlite3';
   const archive = join(scratch, name);
   const saveTitle = 'Save workspace backup';
@@ -1001,7 +1008,33 @@ with sqlite3.connect(database) as connection:
   await activeSession.keys(['Enter']);
   await activeSession.$('h1=Workspace recovery').waitForDisplayed();
   await drawer.waitForDisplayed({ reverse: true });
+  await activeSession.waitUntil(() =>
+    activeSession.execute(() => {
+      const heading = document.querySelector('main h1');
+      if (!heading || document.activeElement !== heading) return false;
+      const bounds = heading.getBoundingClientRect();
+      return bounds.top >= 0 && bounds.bottom <= window.innerHeight;
+    }),
+  );
   assert(await compactFits(), 'The compact Recovery window exceeded its viewport');
+
+  await menu.click();
+  await activeSession.waitUntil(drawerHasFocus);
+  await activeSession.execute(() => window.history.back());
+  await drawer.waitForDisplayed({ reverse: true });
+  await activeSession.waitUntil(() =>
+    activeSession.execute(
+      () => document.activeElement?.matches('main h1') && document.title === 'Library | RAbbitDen',
+    ),
+  );
+  await activeSession.execute(() => window.history.forward());
+  await activeSession.waitUntil(() =>
+    activeSession.execute(
+      () =>
+        document.activeElement?.matches('main h1') &&
+        document.title === 'Workspace recovery | RAbbitDen',
+    ),
+  );
   console.log('The compact native window reached Library and Recovery with keyboard drawer focus.');
 
   const transferSource = join(scratch, 'Transfer source');

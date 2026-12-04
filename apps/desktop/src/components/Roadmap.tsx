@@ -32,7 +32,7 @@ export function Roadmap() {
     <div className="roadmap-page">
       <header className="page-heading">
         <div>
-          <h1>What’s next</h1>
+          <h1 tabIndex={-1}>What’s next</h1>
           <p>Current features and planned work.</p>
         </div>
       </header>
