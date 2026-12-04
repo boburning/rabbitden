@@ -530,8 +530,8 @@ pub fn hash_channel_f(image: &[u8]) -> Result<String, CartridgeHashError> {
     if image.len() > MAX_CHANNEL_F_LINEAR_BYTES {
         return Err(CartridgeHashError::UnsupportedFormat);
     }
-    // The BIOS checks the first byte at cartridge address $0800.
-    if !matches!(image, [0x55, _, ..]) {
+    // The BIOS checks the marker at $0800 and starts executing at $0802.
+    if !matches!(image, [0x55, _, _, ..]) {
         return Err(CartridgeHashError::MalformedImage);
     }
     hash_cartridge(image, rabbitden_hash_channel_f)

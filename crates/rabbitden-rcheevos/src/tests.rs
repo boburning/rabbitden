@@ -448,7 +448,7 @@ fn channel_f_requires_a_cartridge_marker_and_hashes_unpadded_bytes() {
         Err(CartridgeHashError::MalformedImage)
     );
     assert_eq!(
-        hash_channel_f(&[0x55]),
+        hash_channel_f(&[0x55, 0x2b]),
         Err(CartridgeHashError::MalformedImage)
     );
     image[0] = 0x55;
