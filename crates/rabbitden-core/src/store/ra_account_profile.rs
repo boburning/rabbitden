@@ -57,18 +57,26 @@ struct WebProfile {
 #[cfg(feature = "ra-web-api")]
 impl LibraryLocation {
     /// Find a profile without changing the workspace selection.
-    pub async fn find_ra_account_profile(&self, identifier: &str) -> Result<RaAccountProfile> {
+    pub async fn find_ra_account_profile(
+        &self,
+        api: &RaWebApi,
+        identifier: &str,
+    ) -> Result<RaAccountProfile> {
         let lookup = account_lookup(identifier)?;
         if normalize_ulid(&lookup).is_some()
             && let Some(profile) = self.open().await?.ra_account_profile(&lookup).await?
         {
             return Ok(profile);
         }
-        self.refresh_ra_account_profile(&lookup).await
+        self.refresh_ra_account_profile(api, &lookup).await
     }
 
     /// Fetch a named or stable account profile with this workspace's Web API key.
-    pub async fn refresh_ra_account_profile(&self, identifier: &str) -> Result<RaAccountProfile> {
+    pub async fn refresh_ra_account_profile(
+        &self,
+        api: &RaWebApi,
+        identifier: &str,
+    ) -> Result<RaAccountProfile> {
         let lookup = account_lookup(identifier)?;
         let key = RaCredentialStore::for_workspace(self)?
             .load_web_api_key()
@@ -77,7 +85,7 @@ impl LibraryLocation {
             .map_err(|_| Error::InvalidCredentialInput("Replace the locally stored Web API key"))?;
         self.open()
             .await?
-            .request_account_profile(&lookup, &RaWebApi::new()?, PROFILE_URL, key)
+            .request_account_profile(&lookup, api, PROFILE_URL, key)
             .await
     }
 }

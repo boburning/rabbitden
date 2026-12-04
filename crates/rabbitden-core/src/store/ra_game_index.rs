@@ -111,6 +111,7 @@ impl LibraryLocation {
     /// Fetch one bounded RetroAchievements system-index page with the local API key.
     pub async fn refresh_ra_game_index(
         &self,
+        api: &RaWebApi,
         system_id: u32,
         offset: u32,
         count: u16,
@@ -128,7 +129,7 @@ impl LibraryLocation {
             .map_err(|_| Error::InvalidCredentialInput("Replace the locally stored Web API key"))?;
         self.open()
             .await?
-            .request_game_index(page, &RaWebApi::new()?, &page.source_url(), key)
+            .request_game_index(page, api, &page.source_url(), key)
             .await
     }
 }

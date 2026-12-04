@@ -26,7 +26,7 @@ pub(super) async fn find_ra_profile(
     {
         state
             .location
-            .find_ra_account_profile(&identifier)
+            .find_ra_account_profile(&state.ra_web_api, &identifier)
             .await
             .map_err(CommandError::inventory)
     }

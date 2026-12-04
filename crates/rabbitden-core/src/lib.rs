@@ -48,6 +48,8 @@ pub use emulators::{PpssppBuildProfile, inspect_ppsspp_appimage, inspect_ppsspp_
 pub use emulators::{PpssppPlayReceipt, PpssppSessionResult, play_ppsspp_homebrew};
 pub use error::{Error, ErrorCode, RaWebApiFailure, Result};
 pub use model::*;
+#[cfg(feature = "ra-web-api")]
+pub use ra_web_api::RaWebApi;
 pub use restore::{
     WorkspaceReplacementReceipt, WorkspaceReplacementReview, WorkspaceRestoreTarget,
     backup_restore_destination, preview_workspace_replacement, preview_workspace_replacement_undo,

@@ -1,14 +1,26 @@
 use crate::{Error, RaWebApiFailure, Result};
 use reqwest::{Client, ClientBuilder, RequestBuilder, StatusCode, header::HeaderValue};
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
+use tokio::sync::OnceCell;
 use zeroize::Zeroizing;
 
-pub(crate) struct RaWebApi {
-    client: Client,
+#[cfg(test)]
+mod tests;
+
+/// Reusable RetroAchievements transport for one application runtime.
+///
+/// Keep this owner across refreshes. Construction is lazy and a failed client
+/// initialization can be retried. Credentials remain inputs to each operation;
+/// they are never retained in the connection pool or its default headers.
+#[derive(Default)]
+pub struct RaWebApi {
+    client: OnceCell<Client>,
 }
 
+#[derive(Clone, Default)]
 pub(crate) struct RapatchesClient {
-    client: Client,
+    // Library clones share initialization as well as reqwest's connection pool.
+    client: Arc<OnceCell<Client>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
@@ -46,21 +58,24 @@ fn client_builder(https_only: bool) -> ClientBuilder {
 }
 
 impl RaWebApi {
-    pub(crate) fn new() -> Result<Self> {
-        Self::build(true)
+    async fn client(&self) -> Result<&Client> {
+        self.client
+            .get_or_try_init(|| async { Self::build(client_builder(true)) })
+            .await
     }
 
     #[cfg(test)]
     pub(crate) fn loopback_fixture_client() -> Result<Self> {
-        Self::build(false)
+        Ok(Self {
+            client: OnceCell::new_with(Some(Self::build(client_builder(false))?)),
+        })
     }
 
-    fn build(https_only: bool) -> Result<Self> {
-        let client = client_builder(https_only)
+    fn build(builder: ClientBuilder) -> Result<Client> {
+        builder
             .no_proxy()
             .build()
-            .map_err(|_| RaWebApiFailure::Unavailable)?;
-        Ok(Self { client })
+            .map_err(|_| RaWebApiFailure::Unavailable.into())
     }
 
     pub(crate) async fn get(
@@ -72,7 +87,8 @@ impl RaWebApi {
         // The API requires the key in the request query. Transport errors and
         // response URLs can contain it, so no underlying error is exposed.
         let request = self
-            .client
+            .client()
+            .await?
             .get(source_url)
             .query(&[("y", key)])
             .header(reqwest::header::ACCEPT, "application/json");
@@ -89,7 +105,8 @@ impl RaWebApi {
             .map_err(|_| Error::InvalidCredentialInput("Replace the locally stored Web API key"))?;
         key.set_sensitive(true);
         let request = self
-            .client
+            .client()
+            .await?
             .get(source_url)
             .header("X-API-Key", key)
             .header(reqwest::header::ACCEPT, "application/vnd.api+json");
@@ -135,22 +152,27 @@ impl RaWebApi {
 }
 
 impl RapatchesClient {
-    pub(crate) fn new() -> std::result::Result<Self, RaPatchTransferFailure> {
+    async fn client(&self) -> std::result::Result<&Client, RaPatchTransferFailure> {
+        self.client
+            .get_or_try_init(|| async { Self::build(client_builder(true)) })
+            .await
+    }
+
+    fn build(builder: ClientBuilder) -> std::result::Result<Client, RaPatchTransferFailure> {
         // Public archive traffic can use the environment's proxy. This client
         // never adds a RetroAchievements query key or authorization header.
-        let client = client_builder(true)
+        builder
             .build()
-            .map_err(|_| RaPatchTransferFailure::Unavailable)?;
-        Ok(Self { client })
+            .map_err(|_| RaPatchTransferFailure::Unavailable)
     }
 
     #[cfg(test)]
     pub(crate) fn loopback_fixture_client() -> Result<Self> {
-        let client = client_builder(false)
-            .no_proxy()
-            .build()
+        let client = Self::build(client_builder(false).no_proxy())
             .map_err(|_| RaWebApiFailure::Unavailable)?;
-        Ok(Self { client })
+        Ok(Self {
+            client: Arc::new(OnceCell::new_with(Some(client))),
+        })
     }
 
     pub(crate) async fn get(
@@ -159,7 +181,8 @@ impl RapatchesClient {
         max_bytes: usize,
     ) -> std::result::Result<Zeroizing<Vec<u8>>, RaPatchTransferFailure> {
         let request = self
-            .client
+            .client()
+            .await?
             .get(source_url)
             .header(reqwest::header::ACCEPT, "application/octet-stream");
         RaWebApi::read_response(request, max_bytes)

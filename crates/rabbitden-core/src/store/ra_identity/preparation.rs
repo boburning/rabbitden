@@ -29,7 +29,6 @@ use {
         RaPatchTransferFailure, RaSupportedFileSource,
         store::ra_supported_files::{
             CatalogPatchReference, CatalogPatchSelection, catalog_patch_reference_is_current,
-            fetch_patch_archive,
         },
     },
     std::future::Future,
@@ -265,7 +264,7 @@ impl Library {
             page_game_id,
             output,
             target_ra_hash,
-            fetch_patch_archive,
+            |url| self.fetch_patch_archive(url),
         )
         .await
     }

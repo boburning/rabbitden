@@ -22,7 +22,6 @@ mod download;
 #[cfg(feature = "ra-web-api")]
 pub(super) use download::{
     CatalogPatchReference, CatalogPatchSelection, catalog_patch_reference_is_current,
-    fetch_patch_archive,
 };
 #[cfg(feature = "ra-web-api")]
 pub use download::{RaPatchArchiveReceipt, RaPatchDownload, RaPatchTransferFailure};
@@ -105,7 +104,11 @@ pub enum RaPatchReference {
 #[cfg(feature = "ra-web-api")]
 impl LibraryLocation {
     /// Refresh one game's data with this workspace's device-local key.
-    pub async fn refresh_ra_supported_files(&self, game_id: u32) -> Result<RaSupportedFileImport> {
+    pub async fn refresh_ra_supported_files(
+        &self,
+        api: &RaWebApi,
+        game_id: u32,
+    ) -> Result<RaSupportedFileImport> {
         if game_id == 0 {
             return Err(invalid("Expected a positive RetroAchievements game ID"));
         }
@@ -116,7 +119,7 @@ impl LibraryLocation {
             .map_err(|_| Error::InvalidCredentialInput("Replace the locally stored Web API key"))?;
         self.open()
             .await?
-            .request_supported_files(game_id, &RaWebApi::new()?, &source_url(game_id), key_text)
+            .request_supported_files(game_id, api, &source_url(game_id), key_text)
             .await
     }
 }

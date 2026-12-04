@@ -102,13 +102,15 @@ fn provider_document_key(document_id: &[u16]) -> Result<Vec<u8>> {
         .collect())
 }
 
-/// One local inventory. Clones share a database pool.
+/// One local inventory. Clones share database and public archive connection pools.
 #[derive(Clone)]
 pub struct Library {
     pool: SqlitePool,
     database_path: PathBuf,
     scan_updates: broadcast::Sender<ScanUpdate>,
     ra_read_limits: ArchiveReadLimitOverrides,
+    #[cfg(feature = "ra-web-api")]
+    rapatches: crate::ra_web_api::RapatchesClient,
 }
 
 impl Library {
@@ -137,6 +139,8 @@ impl Library {
             database_path,
             scan_updates: broadcast::Sender::new(16),
             ra_read_limits: ArchiveReadLimitOverrides::default(),
+            #[cfg(feature = "ra-web-api")]
+            rapatches: crate::ra_web_api::RapatchesClient::default(),
         })
     }
 

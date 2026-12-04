@@ -5,7 +5,6 @@ use super::{
 use crate::{
     Error, Library, Result,
     backup::{StagedOutput, available_destination, file_error},
-    ra_web_api::RapatchesClient,
     store::ra_identity::{MAX_BPS_PATCH_BYTES, contains_bps_archive, selected_listing},
 };
 use serde::Serialize;
@@ -60,13 +59,14 @@ pub(in crate::store) enum CatalogPatchSelection {
     Unverified(Vec<String>),
 }
 
-pub(in crate::store) async fn fetch_patch_archive(
-    url: String,
-) -> std::result::Result<Zeroizing<Vec<u8>>, RaPatchTransferFailure> {
-    RapatchesClient::new()?.get(&url, MAX_BPS_PATCH_BYTES).await
-}
-
 impl Library {
+    pub(in crate::store) async fn fetch_patch_archive(
+        &self,
+        url: String,
+    ) -> std::result::Result<Zeroizing<Vec<u8>>, RaPatchTransferFailure> {
+        self.rapatches.get(&url, MAX_BPS_PATCH_BYTES).await
+    }
+
     /// Save a BPS archive named by one imported Supported Game Files record.
     pub async fn download_ra_patch(
         &self,
@@ -74,8 +74,10 @@ impl Library {
         target_ra_hash: &str,
         output: &Path,
     ) -> Result<RaPatchDownload> {
-        self.download_ra_patch_with(game_id, target_ra_hash, output, fetch_patch_archive)
-            .await
+        self.download_ra_patch_with(game_id, target_ra_hash, output, |url| {
+            self.fetch_patch_archive(url)
+        })
+        .await
     }
 
     pub(in crate::store) async fn catalog_patch_reference(
@@ -299,7 +301,7 @@ fn occupied(output: PathBuf) -> Result<RaPatchDownload> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ra_web_api::loopback_archive_exchange;
+    use crate::ra_web_api::{RapatchesClient, loopback_archive_exchange};
     use std::{fs, io::Cursor};
 
     const HASH: &str = "00112233445566778899aabbccddeeff";

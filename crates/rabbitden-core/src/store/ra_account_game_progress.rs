@@ -107,6 +107,7 @@ impl LibraryLocation {
     /// Refresh one account-game snapshot with the selected workspace's Web API key.
     pub async fn refresh_ra_account_game_progress(
         &self,
+        api: &RaWebApi,
         account_ulid: &str,
         game_id: u32,
     ) -> Result<RaAccountGameProgress> {
@@ -118,13 +119,7 @@ impl LibraryLocation {
             .map_err(|_| Error::InvalidCredentialInput("Replace the locally stored Web API key"))?;
         self.open()
             .await?
-            .request_account_game_progress(
-                &account_ulid,
-                game_id,
-                &RaWebApi::new()?,
-                PROGRESS_URL,
-                key,
-            )
+            .request_account_game_progress(&account_ulid, game_id, api, PROGRESS_URL, key)
             .await
     }
 }

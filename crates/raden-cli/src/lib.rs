@@ -5,13 +5,13 @@ use rabbitden_core::{
     PortableCopyPage, PortableLibrary, RaAccountGameProgress, RaAccountProfile,
     RaCatalogSourceKind, RaGameIndexImport, RaGameSets, RaHashStatus, RaIdentity, RaIdentityState,
     RaOfficialAwardKind, RaOwnerState, RaPatchReference, RaRankTracking, RaSetKind,
-    RaSupportedFileImport, ReconciliationProblem, ReconciliationReport, ScanIssuePageRequest,
-    ScanJob, ScanJobPageRequest, ScanReport, WorkspaceBackup, WorkspaceInventoryComparison,
-    WorkspaceReplacementReceipt, WorkspaceReplacementReview, WorkspaceRestorePlan,
-    WorkspaceRestoreStatus, WorkspaceRestoreTarget, capabilities, inspect_portable_copies,
-    inspect_portable_library, inspect_workspace_backup, preview_workspace_replacement,
-    preview_workspace_replacement_undo, preview_workspace_restore, replace_workspace,
-    restore_workspace_backup, undo_workspace_replacement,
+    RaSupportedFileImport, RaWebApi, ReconciliationProblem, ReconciliationReport,
+    ScanIssuePageRequest, ScanJob, ScanJobPageRequest, ScanReport, WorkspaceBackup,
+    WorkspaceInventoryComparison, WorkspaceReplacementReceipt, WorkspaceReplacementReview,
+    WorkspaceRestorePlan, WorkspaceRestoreStatus, WorkspaceRestoreTarget, capabilities,
+    inspect_portable_copies, inspect_portable_library, inspect_workspace_backup,
+    preview_workspace_replacement, preview_workspace_replacement_undo, preview_workspace_restore,
+    replace_workspace, restore_workspace_backup, undo_workspace_replacement,
 };
 use rabbitden_core::{
     DiscMemberVerification, DiscPlaylistTrackReview, DiscReference, RaPatchDownload, RaPreparation,
@@ -1028,6 +1028,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Some(channel) => LibraryLocation::Channel(channel),
         None => LibraryLocation::Explicit(database),
     };
+    let ra_web_api = RaWebApi::default();
     if let Command::RefreshRaGameIndex {
         system_id,
         offset,
@@ -1036,14 +1037,14 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
     {
         return game_index_output(
             location
-                .refresh_ra_game_index(system_id, offset, count)
+                .refresh_ra_game_index(&ra_web_api, system_id, offset, count)
                 .await?,
             args.json,
         );
     }
     if let Command::RefreshRaGameSets { game_id } = args.command {
         return game_sets_output(
-            Some(location.refresh_ra_game_sets(game_id).await?),
+            Some(location.refresh_ra_game_sets(&ra_web_api, game_id).await?),
             args.json,
         );
     }
@@ -1053,19 +1054,25 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             None => require_selected_account(&location.open().await?).await?,
         };
         let progress = location
-            .refresh_ra_account_game_progress(&account, *game_id)
+            .refresh_ra_account_game_progress(&ra_web_api, &account, *game_id)
             .await?;
         return game_progress_output(Some(progress), args.json);
     }
     if let Command::RefreshRaAccountProfile { identifier } = &args.command {
         return profile_output(
-            Some(location.refresh_ra_account_profile(identifier).await?),
+            Some(
+                location
+                    .refresh_ra_account_profile(&ra_web_api, identifier)
+                    .await?,
+            ),
             args.json,
         );
     }
     if let Command::RefreshRaSupportedFiles { game_id } = args.command {
         return supported_file_import_output(
-            location.refresh_ra_supported_files(game_id).await?,
+            location
+                .refresh_ra_supported_files(&ra_web_api, game_id)
+                .await?,
             args.json,
         );
     }
