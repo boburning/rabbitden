@@ -1,6 +1,7 @@
 mod archive;
 mod batch;
 mod preparation;
+mod receipt;
 
 #[cfg(feature = "ra-web-api")]
 pub(super) use archive::contains_bps_archive;
@@ -11,6 +12,7 @@ pub use batch::{
 #[cfg(feature = "ra-web-api")]
 pub use preparation::RaPreparedPatchCatalog;
 pub use preparation::{RaPreparation, RaPreparedCopy, RaPreparedPatch};
+pub use receipt::{RaPreparedVerification, RaPreparedVerificationState, verify_prepared_copy};
 pub(super) const MAX_BPS_PATCH_BYTES: usize = 16 * 1024 * 1024;
 
 use super::ra_catalog::{self, RaListingMatch};

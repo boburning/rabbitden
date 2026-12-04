@@ -49,7 +49,8 @@ pub use ra_identity::RaPreparedPatchCatalog;
 pub use ra_identity::{
     RaHashProbe, RaHashStatus, RaIdentification, RaIdentity, RaIdentityState, RaObservation,
     RaPreparation, RaPreparationBatch, RaPreparationBatchItem, RaPreparationBatchOutcome,
-    RaPreparationBatchRequest, RaPreparedCopy, RaPreparedPatch,
+    RaPreparationBatchRequest, RaPreparedCopy, RaPreparedPatch, RaPreparedVerification,
+    RaPreparedVerificationState, verify_prepared_copy,
 };
 pub use ra_provider::PreparedAndroidRaCheck;
 pub use ra_subset_preferences::{
