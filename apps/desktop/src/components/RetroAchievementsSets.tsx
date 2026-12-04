@@ -37,7 +37,8 @@ export function RetroAchievementsSets({
   const heading = useId();
   const headingElement = useRef<HTMLHeadingElement>(null);
   const cache = useQueryClient();
-  const queryKey = [...applicationKeys.raChecks(clientId), 'game-sets', gameId, revision] as const;
+  const gameKey = [...applicationKeys.raChecks(clientId), 'game-sets', gameId] as const;
+  const queryKey = [...gameKey, revision] as const;
   const mutationKey = [...queryKey, 'refresh'] as const;
   const sets = useQuery({
     queryKey,
@@ -51,15 +52,15 @@ export function RetroAchievementsSets({
     networkMode: 'always',
     retry: false,
     onSuccess: async (snapshot) => {
-      await cache.cancelQueries({ queryKey, exact: true });
+      await cache.cancelQueries({ queryKey: gameKey });
       const latestOverview = cache.getQueryData<LibraryOverview>(
         applicationKeys.overview(clientId),
       );
       // A refresh that began before workspace replacement cannot reseed the retired view.
       if (latestOverview?.revision === revision) {
         cache.setQueryData(queryKey, snapshot);
-        await cache.invalidateQueries({ queryKey, exact: true });
       }
+      await cache.invalidateQueries({ queryKey: gameKey });
     },
   });
   const attempts = useMutationState({
