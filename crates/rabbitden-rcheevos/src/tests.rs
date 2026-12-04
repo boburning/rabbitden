@@ -77,29 +77,29 @@ fn msx_binary_cassette_validates_one_complete_program_and_hashes_every_byte() {
     image.extend_from_slice(&[0xd0; 10]);
     image.extend_from_slice(b"GAME  \x1f\xa6\xde\xba\xcc\x13\x7d\x74\x00\xc0\x02\xc0\x00\xc0cas");
     assert_eq!(
-        hash_msx_binary_cassette(&image).as_deref(),
+        hash_msx_cassette(&image).as_deref(),
         Ok("8b1841adc8ec4935c28a80e773884cf5")
     );
     assert_eq!(
-        hash_msx_binary_cassette(&image[..image.len() - 1]),
+        hash_msx_cassette(&image[..image.len() - 1]),
         Err(CartridgeHashError::MalformedImage)
     );
 
     let two_programs = [image.as_slice(), image.as_slice()].concat();
     assert_eq!(
-        hash_msx_binary_cassette(&two_programs),
+        hash_msx_cassette(&two_programs),
         Err(CartridgeHashError::UnsupportedFormat)
     );
     let trailing_bytes = [image.as_slice(), b"extra"].concat();
     assert_eq!(
-        hash_msx_binary_cassette(&trailing_bytes),
+        hash_msx_cassette(&trailing_bytes),
         Err(CartridgeHashError::MalformedImage)
     );
 
     let mut invalid_run = image.clone();
     invalid_run[36] = 3;
     assert_eq!(
-        hash_msx_binary_cassette(&invalid_run),
+        hash_msx_cassette(&invalid_run),
         Err(CartridgeHashError::MalformedImage)
     );
 
@@ -107,13 +107,58 @@ fn msx_binary_cassette_validates_one_complete_program_and_hashes_every_byte() {
     multi_block[34] += MSX_CAS_MARKER.len() as u8;
     multi_block.extend_from_slice(MSX_CAS_MARKER);
     assert_eq!(
-        hash_msx_binary_cassette(&multi_block),
+        hash_msx_cassette(&multi_block),
         Err(CartridgeHashError::UnsupportedFormat)
     );
 
     image[8..18].fill(0xd3);
     assert_eq!(
-        hash_msx_binary_cassette(&image),
+        hash_msx_cassette(&image),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
+}
+
+#[test]
+fn msx_ascii_cassette_preserves_all_files_and_checks_each_end_record() {
+    let mut first = MSX_CAS_MARKER.to_vec();
+    first.extend_from_slice(MSX_CAS_ASCII_TYPE);
+    first.extend_from_slice(b"FIRST ");
+    first.extend_from_slice(MSX_CAS_MARKER);
+    first.extend_from_slice(&[b'A'; MSX_CAS_ASCII_RECORD_BYTES]);
+    first.extend_from_slice(MSX_CAS_MARKER);
+    first.push(b'Z');
+    first.extend_from_slice(&[0x1a; MSX_CAS_ASCII_RECORD_BYTES - 1]);
+
+    let mut second = MSX_CAS_MARKER.to_vec();
+    second.extend_from_slice(MSX_CAS_ASCII_TYPE);
+    second.extend_from_slice(b"SECOND");
+    second.extend_from_slice(MSX_CAS_ASCII_TRAILER);
+    second.extend_from_slice(MSX_CAS_MARKER);
+    second.push(b'Z');
+    second.extend_from_slice(&[0x1a; MSX_CAS_ASCII_RECORD_BYTES - 1]);
+    second.extend_from_slice(MSX_CAS_ASCII_TRAILER);
+
+    let tape = [first.as_slice(), second.as_slice()].concat();
+    assert_eq!(
+        hash_msx_cassette(&tape).as_deref(),
+        Ok("50c8e04b3266a25440eecdd41ac6b784")
+    );
+    let data_end = tape.len() - MSX_CAS_ASCII_TRAILER.len();
+    assert_eq!(
+        hash_msx_cassette(&tape[..data_end - 1]),
+        Err(CartridgeHashError::MalformedImage)
+    );
+    let mut bad_padding = tape.clone();
+    bad_padding[data_end - 1] = b'X';
+    assert_eq!(
+        hash_msx_cassette(&bad_padding),
+        Err(CartridgeHashError::MalformedImage)
+    );
+
+    second[MSX_CAS_MARKER.len()..][..MSX_CAS_ASCII_TYPE.len()].fill(0xd0);
+    let mixed = [first.as_slice(), second.as_slice()].concat();
+    assert_eq!(
+        hash_msx_cassette(&mixed),
         Err(CartridgeHashError::UnsupportedFormat)
     );
 }

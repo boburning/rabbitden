@@ -38,6 +38,10 @@ const LYNX_HEADER_BYTES: usize = 64;
 const LYNX_PAGES_PER_BANK: usize = 256;
 const MSX_CAS_MARKER: &[u8; 8] = b"\x1f\xa6\xde\xba\xcc\x13\x7d\x74";
 const MSX_CAS_BINARY_TYPE: &[u8; 10] = &[0xd0; 10];
+const MSX_CAS_ASCII_TYPE: &[u8; 10] = &[0xea; 10];
+const MSX_CAS_ASCII_RECORD_BYTES: usize = 256;
+const MSX_CAS_ASCII_TRAILER: &[u8; 8] = b"\xfe\0\0\0\0\0\0\0";
+const MAX_MSX_CAS_BYTES: usize = 64 * 1024 * 1024;
 const MSX_CAS_FILE_HEADER_BYTES: usize = 16;
 const MSX_HEADER_BYTES: usize = 16;
 const MSX_CART_BASE: usize = 0x4000;
@@ -438,19 +442,35 @@ pub fn msx_cassette_signature(image: &[u8]) -> bool {
     image.starts_with(MSX_CAS_MARKER)
 }
 
-/// Hash an MSX CAS image containing one binary program and a valid load range.
-pub fn hash_msx_binary_cassette(image: &[u8]) -> Result<String, CartridgeHashError> {
-    use CartridgeHashError::{MalformedImage, UnsupportedFormat};
+/// Hash an MSX CAS image containing a complete binary program or complete ASCII files.
+pub fn hash_msx_cassette(image: &[u8]) -> Result<String, CartridgeHashError> {
+    use CartridgeHashError::UnsupportedFormat;
 
-    let body = image
-        .strip_prefix(MSX_CAS_MARKER)
-        .ok_or(UnsupportedFormat)?;
-    let (file_header, body) = body
-        .split_at_checked(MSX_CAS_FILE_HEADER_BYTES)
-        .ok_or(MalformedImage)?;
-    if !file_header.starts_with(MSX_CAS_BINARY_TYPE) {
+    if !msx_cassette_signature(image) || image.len() > MAX_MSX_CAS_BYTES {
         return Err(UnsupportedFormat);
     }
+    let (file_header, body) = msx_cassette_file(image)?;
+    if file_header.starts_with(MSX_CAS_BINARY_TYPE) {
+        validate_msx_binary_cassette(body)?;
+    } else if file_header.starts_with(MSX_CAS_ASCII_TYPE) {
+        validate_msx_ascii_cassette(body)?;
+    } else {
+        return Err(UnsupportedFormat);
+    }
+    hash_cartridge(image, rabbitden_hash_msx_media)
+}
+
+fn msx_cassette_file(image: &[u8]) -> Result<(&[u8], &[u8]), CartridgeHashError> {
+    let malformed = CartridgeHashError::MalformedImage;
+    image
+        .strip_prefix(MSX_CAS_MARKER)
+        .and_then(|file| file.split_at_checked(MSX_CAS_FILE_HEADER_BYTES))
+        .ok_or(malformed)
+}
+
+fn validate_msx_binary_cassette(body: &[u8]) -> Result<(), CartridgeHashError> {
+    use CartridgeHashError::{MalformedImage, UnsupportedFormat};
+
     let binary = body.strip_prefix(MSX_CAS_MARKER).ok_or(MalformedImage)?;
     let ([start_lo, start_hi, end_lo, end_hi, run_lo, run_hi], program) =
         binary.split_first_chunk::<6>().ok_or(MalformedImage)?;
@@ -477,7 +497,48 @@ pub fn hash_msx_binary_cassette(image: &[u8]) -> Result<String, CartridgeHashErr
         return Err(UnsupportedFormat);
     }
 
-    hash_cartridge(image, rabbitden_hash_msx_media)
+    Ok(())
+}
+
+fn validate_msx_ascii_cassette(mut body: &[u8]) -> Result<(), CartridgeHashError> {
+    loop {
+        let remaining = msx_ascii_file_records(body)?;
+        if remaining.is_empty() {
+            return Ok(());
+        }
+        let (file_header, rest) = msx_cassette_file(remaining)?;
+        if !file_header.starts_with(MSX_CAS_ASCII_TYPE) {
+            return Err(CartridgeHashError::UnsupportedFormat);
+        }
+        body = rest;
+    }
+}
+
+fn msx_ascii_file_records(mut body: &[u8]) -> Result<&[u8], CartridgeHashError> {
+    use CartridgeHashError::MalformedImage;
+
+    // openMSX's published kanji test tape has this trailer on file headers
+    // and final records. Keep it as part of the original CAS bytes.
+    body = body.strip_prefix(MSX_CAS_ASCII_TRAILER).unwrap_or(body);
+    loop {
+        let (record, rest) = body
+            .strip_prefix(MSX_CAS_MARKER)
+            .and_then(|block| block.split_at_checked(MSX_CAS_ASCII_RECORD_BYTES))
+            .ok_or(MalformedImage)?;
+        if record
+            .windows(MSX_CAS_MARKER.len())
+            .any(|window| window == MSX_CAS_MARKER)
+        {
+            return Err(MalformedImage);
+        }
+        if let Some(eof) = record.iter().position(|byte| *byte == 0x1a) {
+            if !record[eof..].iter().all(|byte| *byte == 0x1a) {
+                return Err(MalformedImage);
+            }
+            return Ok(rest.strip_prefix(MSX_CAS_ASCII_TRAILER).unwrap_or(rest));
+        }
+        body = rest;
+    }
 }
 
 /// Hash a consolidated Neo Geo cartridge through the pinned Arcade content route.
