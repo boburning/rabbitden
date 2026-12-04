@@ -4,7 +4,7 @@ import { useId } from 'react';
 import { Button } from '@/components/ui/button';
 import { IndeterminateProgress } from '@/components/ui/indeterminate-progress';
 
-import { ApplicationError, errorMessage } from '../lib/errors';
+import { errorMessage } from '../lib/errors';
 import { formatDate } from '../lib/format';
 import {
   useRefreshRetroAchievementsProgress,
@@ -26,11 +26,14 @@ export function RetroAchievementsProgress({
 }: Pick<RetroAchievementsRequest, 'clientId' | 'service'> & { gameId: number }) {
   const heading = useId();
   const result = useSavedRetroAchievementsProgress(clientId, service, gameId);
-  const { refresh, refreshing } = useRefreshRetroAchievementsProgress(clientId, service, gameId);
   const account = result.data;
+  const { refresh, refreshing, latest } = useRefreshRetroAchievementsProgress(
+    clientId,
+    service,
+    gameId,
+    account?.accountUlid,
+  );
   const saved = account?.progress;
-  const refreshError = refresh.error;
-  const showRefreshResult = refresh.variables === account?.accountUlid && !refreshing;
   const award = saved?.highestAward;
   const localLoadingLabel = result.isPending
     ? 'Opening saved progress'
@@ -62,7 +65,7 @@ export function RetroAchievementsProgress({
               variant="secondary"
               disabled={result.isFetching || refreshing}
               focusableWhenDisabled
-              onClick={() => refresh.mutate(account.accountUlid)}
+              onClick={() => refresh(account.accountUlid)}
             >
               Refresh progress
             </Button>
@@ -84,19 +87,9 @@ export function RetroAchievementsProgress({
         </p>
       )}
       <div className="ra-progress-status" role="status">
-        {showRefreshResult && refresh.isSuccess && <p>RetroAchievements progress saved.</p>}
-        {showRefreshResult && refreshError && (
-          <p>
-            Could not refresh progress.{' '}
-            {refreshError instanceof ApplicationError &&
-            refreshError.code === 'ra_web_api_key_missing' ? (
-              <>
-                Store a Web API key with <code>raden ra-credentials store-key</code>, then retry.
-              </>
-            ) : (
-              errorMessage(refreshError)
-            )}
-          </p>
+        {!refreshing && latest?.status === 'success' && <p>RetroAchievements progress saved.</p>}
+        {!refreshing && latest?.status === 'error' && (
+          <p>Could not refresh progress. {errorMessage(latest.error)}</p>
         )}
       </div>
       {account === null && <p>Choose a saved profile in RADen to view progress.</p>}

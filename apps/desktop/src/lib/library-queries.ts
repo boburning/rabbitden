@@ -11,6 +11,7 @@ import {
   useIsFetching,
   useIsMutating,
   useMutation,
+  useMutationState,
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
@@ -142,6 +143,7 @@ export function useRefreshRetroAchievementsProgress(
   clientId: string,
   service: RetroAchievementsRequest['service'],
   gameId: number,
+  accountUlid: string | undefined,
 ) {
   const cache = useQueryClient();
   const queryKey = savedRaProgressKey(clientId, gameId);
@@ -157,8 +159,15 @@ export function useRefreshRetroAchievementsProgress(
       await cache.invalidateQueries({ queryKey, exact: true });
     },
   });
-  const refreshing = useIsMutating({ mutationKey, exact: true }) > 0;
-  return { refresh, refreshing };
+  const attempts = useMutationState({
+    filters: { mutationKey, exact: true },
+    select: (mutation) => mutation.state,
+  });
+  return {
+    refresh: refresh.mutate,
+    refreshing: attempts.some(({ status }) => status === 'pending'),
+    latest: attempts.filter(({ variables }) => variables === accountUlid).at(-1),
+  };
 }
 
 export function useRetroAchievementsCheck(request: RetroAchievementsRequest) {

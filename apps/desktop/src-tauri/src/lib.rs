@@ -44,6 +44,23 @@ enum CommandError {
 }
 
 impl CommandError {
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+    fn progress_refresh(error: rabbitden_core::Error, location: &LibraryLocation) -> Self {
+        if let LibraryLocation::Channel(channel) = location
+            && error.code() == ErrorCode::RaWebApiKeyMissing
+        {
+            return Self::Application {
+                code: error.code(),
+                message: format!(
+                    "Store a Web API key with raden --channel {} ra-credentials store-key, then retry.",
+                    channel.name()
+                ),
+                recording_code: None,
+            };
+        }
+        Self::inventory(error)
+    }
+
     fn inventory(error: rabbitden_core::Error) -> Self {
         Self::Application {
             code: error.code(),
@@ -192,7 +209,7 @@ async fn refresh_ra_game_progress(
             .refresh_ra_account_game_progress(&account_ulid, game_id)
             .await
             .map(|_| ())
-            .map_err(CommandError::inventory)
+            .map_err(|error| CommandError::progress_refresh(error, &state.location))
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
     {

@@ -213,6 +213,7 @@ export function RetroAchievementsCheck(request: RetroAchievementsRequest) {
       )}
       {game && (
         <RetroAchievementsProgress
+          key={game.gameId}
           clientId={request.clientId}
           service={request.service}
           gameId={game.gameId}
