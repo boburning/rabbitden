@@ -3306,6 +3306,7 @@ dependencies = [
  "tauri-specta",
  "tempfile",
  "tokio",
+ "zeroize",
 ]
 
 [[package]]

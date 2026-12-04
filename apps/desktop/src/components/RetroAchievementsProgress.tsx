@@ -1,10 +1,11 @@
 import type { RaOfficialAwardKind } from '@rabbitden/contracts';
+import { Link } from '@tanstack/react-router';
 import { useId } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { IndeterminateProgress } from '@/components/ui/indeterminate-progress';
 
-import { errorMessage } from '../lib/errors';
+import { ApplicationError, errorMessage } from '../lib/errors';
 import { formatDate } from '../lib/format';
 import {
   useRefreshRetroAchievementsProgress,
@@ -23,7 +24,11 @@ export function RetroAchievementsProgress({
   clientId,
   service,
   gameId,
-}: Pick<RetroAchievementsRequest, 'clientId' | 'service'> & { gameId: number }) {
+  canManageKey,
+}: Pick<RetroAchievementsRequest, 'clientId' | 'service'> & {
+  gameId: number;
+  canManageKey: boolean;
+}) {
   const heading = useId();
   const result = useSavedRetroAchievementsProgress(clientId, service, gameId);
   const account = result.data;
@@ -35,6 +40,15 @@ export function RetroAchievementsProgress({
   );
   const saved = account?.progress;
   const award = saved?.highestAward;
+  const refreshError = latest?.status === 'error' ? latest.error : null;
+  const missingKey =
+    refreshError instanceof ApplicationError && refreshError.code === 'ra_web_api_key_missing';
+  const showKeySettings =
+    canManageKey &&
+    !refreshing &&
+    (missingKey ||
+      (refreshError instanceof ApplicationError &&
+        refreshError.code === 'ra_web_api_access_denied'));
   const localLoadingLabel = result.isPending
     ? 'Opening saved progress'
     : 'Reloading saved progress';
@@ -88,10 +102,20 @@ export function RetroAchievementsProgress({
       )}
       <div className="ra-progress-status" role="status">
         {!refreshing && latest?.status === 'success' && <p>RetroAchievements progress saved.</p>}
-        {!refreshing && latest?.status === 'error' && (
-          <p>Could not refresh progress. {errorMessage(latest.error)}</p>
+        {!refreshing && refreshError && (
+          <p>
+            Could not refresh progress.{' '}
+            {showKeySettings && missingKey
+              ? 'Save a Web API key for this app.'
+              : errorMessage(refreshError)}
+          </p>
         )}
       </div>
+      {showKeySettings && (
+        <Link to="/retroachievements" className="text-button">
+          Manage Web API key
+        </Link>
+      )}
       {account === null && <p>Choose a saved profile in RADen to view progress.</p>}
       {account && (
         <>

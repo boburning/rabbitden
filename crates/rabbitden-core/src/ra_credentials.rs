@@ -1,4 +1,4 @@
-use crate::{Error, LibraryLocation, Result};
+use crate::{Error, LibraryLocation, RaCredentialStatus, Result};
 use sha2::{Digest, Sha256};
 use std::path::Path;
 use zeroize::Zeroizing;
@@ -6,14 +6,6 @@ use zeroize::Zeroizing;
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 const WEB_API_KEY_ACCOUNT: &str = "retroachievements-web-api-key";
 pub const WEB_API_KEY_MAX_BYTES: usize = 512;
-
-/// Local credential storage state. It does not express server authentication.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RaCredentialStatus {
-    Absent,
-    Stored,
-}
 
 /// One device-local credential slot for a desktop channel or explicit workspace.
 pub struct RaCredentialStore {

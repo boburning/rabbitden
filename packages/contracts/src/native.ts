@@ -17,6 +17,9 @@ export const commands = {
 	getRaGameOwnership: (copyId: string, systemId: number, options?: InvokeOptions) => typedError<RaGameOwnership_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_ra_game_ownership", { copyId, systemId }, options)),
 	getRaSavedGameProgress: (gameId: number, options?: InvokeOptions) => typedError<RaSelectedGameProgress_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_saved_game_progress", { gameId }, options)),
 	refreshRaGameProgress: (gameId: number, accountUlid: string, options?: InvokeOptions) => typedError<null, CommandError_Serialize>(__TAURI_INVOKE("refresh_ra_game_progress", { gameId, accountUlid }, options)),
+	getRaCredentialStatus: (options?: InvokeOptions) => typedError<RaCredentialStatus, CommandError_Serialize>(__TAURI_INVOKE("get_ra_credential_status", undefined, options)),
+	storeRaWebApiKey: (key: string, options?: InvokeOptions) => typedError<RaCredentialStatus, CommandError_Serialize>(__TAURI_INVOKE("store_ra_web_api_key", { key }, options)),
+	removeRaWebApiKey: (options?: InvokeOptions) => typedError<RaCredentialStatus, CommandError_Serialize>(__TAURI_INVOKE("remove_ra_web_api_key", undefined, options)),
 	identifyRaCopy: (copyId: string, systemId: number, options?: InvokeOptions) => typedError<RaIdentification_Serialize, CommandError_Serialize>(__TAURI_INVOKE("identify_ra_copy", { copyId, systemId }, options)),
 	scanLibrary: (rootPath: string, options?: InvokeOptions) => typedError<ScanReport, CommandError_Serialize>(__TAURI_INVOKE("scan_library", { rootPath }, options)),
 	refreshRoot: (rootId: string, options?: InvokeOptions) => typedError<ScanReport, CommandError_Serialize>(__TAURI_INVOKE("refresh_root", { rootId }, options)),
@@ -110,6 +113,7 @@ export type Capabilities = {
 	androidLibrary: boolean,
 	raIdentification: boolean,
 	accountSync: boolean,
+	raWebApiCredentials: boolean,
 	retroarchSetup: boolean,
 	emulatorLaunch: boolean,
 	patching: boolean,
@@ -344,6 +348,9 @@ export type RaAccountGameProgress_Serialize = {
 };
 
 export type RaCatalogSourceKind = "offline_capture" | "web_api";
+
+/**  The local credential slot can hold a key before any server request uses it. */
+export type RaCredentialStatus = "absent" | "stored";
 
 export type RaGameOwner = RaGameOwner_Serialize | RaGameOwner_Deserialize;
 

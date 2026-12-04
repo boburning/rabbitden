@@ -459,6 +459,8 @@ The read command identifies the source as an offline capture or a Web API respon
 
 ### Store a RetroAchievements Web API key locally
 
+In the desktop app, open **RetroAchievements**. Copy the Web API key from **Keys** in your RetroAchievements account settings. Paste it into **Web API key** and choose **Save key**. **Remove stored key** clears that credential from the current app channel. Both actions use the same system store as RADen. Saving makes no request to RetroAchievements. [RetroAchievements Web API setup](https://api-docs.retroachievements.org/getting-started.html#get-your-web-api-key)
+
 Use `raden ra-credentials store-key` and paste the key at the hidden prompt. `raden ra-credentials status` reports whether a key is stored, and `raden ra-credentials remove-key` removes it. For automation, pass one key through a private pipe to `store-key --stdin`. The command takes no key argument and prints only storage state. It makes no request to RetroAchievements.
 
 The stable and preview channels have separate credential slots. An explicit workspace uses its own slot. Create the workspace directory before selecting it with `--data-dir`. The credential lives in the OS store, outside SQLite, workspace archives, and portable exports. Enter it again on a new device. If the store is unavailable, the signed-out library and recovery commands remain usable. Store status alone does not establish that a key is valid or that an account is signed in.

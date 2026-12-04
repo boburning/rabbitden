@@ -217,6 +217,7 @@ export function RetroAchievementsCheck(request: RetroAchievementsRequest) {
           clientId={request.clientId}
           service={request.service}
           gameId={game.gameId}
+          canManageKey={capabilities.data?.raWebApiCredentials === true}
         />
       )}
       {saved.isError && (

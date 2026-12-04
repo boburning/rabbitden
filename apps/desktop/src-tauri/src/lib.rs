@@ -22,6 +22,7 @@ use tauri_specta::Event;
 use tokio::sync::{OnceCell, broadcast};
 
 mod android_library;
+mod ra_credentials;
 
 #[derive(Clone, Debug, Deserialize, Serialize, Type)]
 struct ScanProgressChanged(Option<ScanUpdate>);
@@ -685,6 +686,9 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             get_ra_game_ownership,
             get_ra_saved_game_progress,
             refresh_ra_game_progress,
+            ra_credentials::get_ra_credential_status,
+            ra_credentials::store_ra_web_api_key,
+            ra_credentials::remove_ra_web_api_key,
             identify_ra_copy,
             scan_library,
             refresh_root,

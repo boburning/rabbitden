@@ -48,7 +48,10 @@ export function App() {
     },
   });
   const showScanReport = useRouterState({
-    select: ({ matches }) => !matches.some((match) => match.routeId === '/recovery'),
+    select: ({ matches }) =>
+      !matches.some(
+        (match) => match.routeId === '/recovery' || match.routeId === '/retroachievements',
+      ),
   });
   const application = useApplicationController();
   const { client, exploreSamples, leaveSamples } = application;
