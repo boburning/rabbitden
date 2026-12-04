@@ -92,6 +92,50 @@ fn wrappers_preserve_the_known_cartridge_hash() {
 }
 
 #[test]
+fn apple2_prodos_wrappers_keep_the_original_sector_order() {
+    use crate::store::ra_identity::decode_verified_cartridge;
+
+    let mut disk = vec![0; 280 * 512];
+    let root = 2 * 512;
+    let header = root + 4;
+    disk[root + 2..root + 4].copy_from_slice(&[9, 0]);
+    disk[header..header + 7].copy_from_slice(b"\xf6PRODOS");
+    disk[header + 0x1f..header + 0x27].copy_from_slice(&[39, 13, 0, 0, 6, 0, 24, 1]);
+    disk[9 * 512..9 * 512 + 2].copy_from_slice(&[2, 0]);
+    *disk.last_mut().unwrap() = 0x31;
+    for wrapped in [
+        disk.clone(),
+        zip(&[("nested/game.PO", &disk)]),
+        seven_zip(&[("game.po", &disk)], EncoderMethod::LZMA2, false),
+        gzip(&disk),
+    ] {
+        let (decoded, hash) = decode_verified_cartridge(
+            CartridgeSystem::Apple2,
+            wrapped,
+            ArchiveReadLimits::default(),
+            false,
+        )
+        .unwrap();
+        assert_eq!(hash, "25912f470317f265efe951eb538cfcd6");
+        assert_eq!(decoded, disk);
+        assert_eq!(CartridgeSystem::Apple2.prepared_extension(&decoded), "po");
+    }
+
+    let mut malformed = disk.clone();
+    malformed[9 * 512 + 2] = 2;
+    assert!(matches!(
+        CartridgeSystem::Apple2.hash(&malformed),
+        Err(rabbitden_rcheevos::CartridgeHashError::MalformedImage)
+    ));
+    let mut free_directory = disk;
+    free_directory[6 * 512 + 1] = 0x40;
+    assert!(matches!(
+        CartridgeSystem::Apple2.hash(&free_directory),
+        Err(rabbitden_rcheevos::CartridgeHashError::MalformedImage)
+    ));
+}
+
+#[test]
 fn apple2_dos_wrappers_preserve_disk_order_and_reject_multiple_disk_formats() {
     use crate::store::ra_identity::decode_verified_cartridge;
 

@@ -7,7 +7,7 @@ mod arduboy;
 mod cpc_disk;
 mod nintendo_ds;
 mod pc88_disk;
-pub use apple2_disk::hash_apple2_dos_disk;
+pub use apple2_disk::{apple2_disk_extension, hash_apple2_disk};
 pub use arduboy::{arduboy_package_member_extension, hash_arduboy_hex, hash_arduboy_package};
 pub use cpc_disk::hash_cpc_disk;
 pub use nintendo_ds::{NintendoDsHashError, hash_nintendo_ds};
