@@ -1017,6 +1017,11 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
     sms[0x7fff] = 0x4c;
     let mut game_gear = sms.clone();
     game_gear[0x7fff] = 0x6c;
+    let mut sega32x = vec![0; 8192];
+    sega32x[0x100..0x109].copy_from_slice(b"SEGA 32X ");
+    sega32x[0x3d4..0x3d8].copy_from_slice(&0x800_u32.to_be_bytes());
+    sega32x[0x3dc..0x3e0].copy_from_slice(&512_u32.to_be_bytes());
+    *sega32x.last_mut().unwrap() = 0x37;
     let cases = [
         (
             1,
@@ -1065,6 +1070,12 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
             "nested/fixture.PCE",
             pce,
             "2d1097ba543b867831ec3f5d27e77082",
+        ),
+        (
+            10,
+            "nested/fixture.32X",
+            sega32x,
+            "d5818f4a56dca8adf5db6c7e0f0c892e",
         ),
         (
             11,

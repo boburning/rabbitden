@@ -21,6 +21,8 @@ const PC_ENGINE_BANK_BYTES: usize = 8 * 1024;
 const PC_ENGINE_COPIER_HEADER_BYTES: usize = 512;
 const SEGA_8_BIT_BANK_BYTES: usize = 8 * 1024;
 const SEGA_8_BIT_COPIER_PREFIX_BYTES: usize = 512;
+const MAX_SEGA32X_BYTES: usize = 64 * 1024 * 1024;
+const MARS_HEADER_END: u64 = 0x3f0;
 const SGDK_ROM_ALIGNMENT_BYTES: usize = 128 * 1024;
 const SGDK_STANDARD_ROM_END: u32 = 0x000f_ffff;
 
@@ -47,6 +49,7 @@ unsafe extern "C" {
     fn rabbitden_hash_atari2600(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_master_system(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_game_gear(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
+    fn rabbitden_hash_sega32x(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
 }
 
 /// Calculate the official hash for an iNES or NES 2.0 image.
@@ -179,6 +182,30 @@ pub fn hash_mega_drive(image: &[u8]) -> Result<String, CartridgeHashError> {
         return Err(CartridgeHashError::UnsupportedFormat);
     }
     hash_cartridge(image, rabbitden_hash_mega_drive)
+}
+
+/// Hash a linear 32X cartridge with a complete ROM-backed MARS program.
+pub fn hash_sega32x(image: &[u8]) -> Result<String, CartridgeHashError> {
+    if !image.len().is_multiple_of(2)
+        || image.len() > MAX_SEGA32X_BYTES
+        || !image
+            .get(0x100..0x109)
+            .is_some_and(|name| matches!(name, b"SEGA 32X " | b"SEGA SSF "))
+    {
+        return Err(CartridgeHashError::UnsupportedFormat);
+    }
+    let Some(&[a, b, c, d, _, _, _, _, e, f, g, h]) = image.get(0x3d4..0x3e0) else {
+        return Err(CartridgeHashError::MalformedImage);
+    };
+    let program_start = u64::from(u32::from_be_bytes([a, b, c, d]));
+    let program_bytes = u64::from(u32::from_be_bytes([e, f, g, h]));
+    if program_start < MARS_HEADER_END
+        || program_bytes == 0
+        || program_start + program_bytes > image.len() as u64
+    {
+        return Err(CartridgeHashError::MalformedImage);
+    }
+    hash_cartridge(image, rabbitden_hash_sega32x)
 }
 
 fn validate_game_boy_image(image: &[u8], color: bool) -> Result<(), CartridgeHashError> {

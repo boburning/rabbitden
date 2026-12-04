@@ -122,6 +122,35 @@ fn game_gear_accepts_handheld_regions_and_hashes_the_original_bytes() {
 }
 
 #[test]
+fn sega32x_requires_a_rom_backed_mars_program_and_hashes_original_bytes() {
+    let mut image = vec![0; 8192];
+    image[0x3d4..0x3d8].copy_from_slice(&0x800_u32.to_be_bytes());
+    image[0x3dc..0x3e0].copy_from_slice(&512_u32.to_be_bytes());
+    *image.last_mut().unwrap() = 0x37;
+    for (header, expected) in [
+        (b"SEGA 32X ", "d5818f4a56dca8adf5db6c7e0f0c892e"),
+        (b"SEGA SSF ", "8363d1503fac02110e36e965d2241cfc"),
+    ] {
+        image[0x100..0x109].copy_from_slice(header);
+        assert_eq!(hash_sega32x(&image).as_deref(), Ok(expected));
+    }
+    assert_eq!(
+        hash_sega32x(&image[..0x9fe]),
+        Err(CartridgeHashError::MalformedImage)
+    );
+    image[0x3dc..0x3e0].copy_from_slice(&u32::MAX.to_be_bytes());
+    assert_eq!(
+        hash_sega32x(&image),
+        Err(CartridgeHashError::MalformedImage)
+    );
+    image[0x100..0x110].copy_from_slice(b"SEGA GENESIS    ");
+    assert_eq!(
+        hash_sega32x(&image),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
+}
+
+#[test]
 fn nes2_hashes_extended_lengths_trainer_and_miscellaneous_roms_unchanged() {
     let prg = 257 * PRG_BANK_BYTES;
     let chr = 257 * CHR_BANK_BYTES;
