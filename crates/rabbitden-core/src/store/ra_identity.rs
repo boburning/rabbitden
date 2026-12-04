@@ -27,13 +27,14 @@ use super::ra_catalog::{self, RaListingMatch};
 use crate::{Error, Library, Result, jobs, scanner::read_verified_copy};
 use rabbitden_rcheevos::{
     CartridgeHashError, VALIDATOR_REVISION, VERSION, hash_arcadia_2001, hash_atari2600,
-    hash_atari7800, hash_channel_f, hash_colecovision, hash_elektor_tvc, hash_game_boy,
-    hash_game_boy_advance, hash_game_boy_color, hash_game_gear, hash_ines, hash_intellivision,
-    hash_interton_vc4000, hash_lynx, hash_master_system, hash_mega_drive, hash_mega_duck,
-    hash_neo_geo_pocket, hash_nintendo64, hash_odyssey2, hash_pc_engine, hash_pokemon_mini,
-    hash_sega32x, hash_sg1000, hash_snes, hash_supervision, hash_uzebox, hash_vectrex,
-    hash_virtual_boy, hash_wasm4, hash_wonderswan, neo_geo_pocket_cartridge_extension,
-    nintendo64_cartridge_extension, wonderswan_cartridge_extension,
+    hash_atari7800, hash_channel_f, hash_colecovision, hash_elektor_tvc, hash_famicom_disk,
+    hash_game_boy, hash_game_boy_advance, hash_game_boy_color, hash_game_gear, hash_ines,
+    hash_intellivision, hash_interton_vc4000, hash_lynx, hash_master_system, hash_mega_drive,
+    hash_mega_duck, hash_neo_geo_pocket, hash_nintendo64, hash_odyssey2, hash_pc_engine,
+    hash_pokemon_mini, hash_sega32x, hash_sg1000, hash_snes, hash_supervision, hash_uzebox,
+    hash_vectrex, hash_virtual_boy, hash_wasm4, hash_wonderswan,
+    neo_geo_pocket_cartridge_extension, nintendo64_cartridge_extension,
+    wonderswan_cartridge_extension,
 };
 use serde::Serialize;
 use sqlx::SqliteConnection;
@@ -70,6 +71,7 @@ const ARCADIA_2001_SYSTEM_ID: u32 = 73;
 const INTERTON_VC4000_SYSTEM_ID: u32 = 74;
 const ELEKTOR_TV_GAMES_COMPUTER_SYSTEM_ID: u32 = 75;
 const UZEBOX_SYSTEM_ID: u32 = 80;
+const FAMICOM_DISK_SYSTEM_ID: u32 = 81;
 
 #[derive(Clone, Copy)]
 pub(super) enum CartridgeSystem {
@@ -80,6 +82,7 @@ pub(super) enum CartridgeSystem {
     ChannelF,
     ColecoVision,
     ElektorTvc,
+    FamicomDisk,
     GameBoy,
     GameBoyAdvance,
     GameBoyColor,
@@ -140,6 +143,7 @@ impl CartridgeSystem {
             INTERTON_VC4000_SYSTEM_ID => Some(Self::IntertonVc4000),
             ELEKTOR_TV_GAMES_COMPUTER_SYSTEM_ID => Some(Self::ElektorTvc),
             UZEBOX_SYSTEM_ID => Some(Self::Uzebox),
+            FAMICOM_DISK_SYSTEM_ID => Some(Self::FamicomDisk),
             _ => None,
         }
     }
@@ -191,6 +195,7 @@ impl CartridgeSystem {
             Self::ChannelF => &["chf", "bin"],
             Self::ColecoVision => &["col", "cv", "bin", "rom"],
             Self::ElektorTvc => &["tvc"],
+            Self::FamicomDisk => &["fds"],
             Self::GameBoy => &["gb", "gbc"],
             Self::GameBoyAdvance => &["gba"],
             Self::GameBoyColor => &["gbc", "gb"],
@@ -227,6 +232,7 @@ impl CartridgeSystem {
             Self::ChannelF => hash_channel_f(bytes),
             Self::ColecoVision => hash_colecovision(bytes),
             Self::ElektorTvc => hash_elektor_tvc(bytes),
+            Self::FamicomDisk => hash_famicom_disk(bytes),
             Self::GameBoy => hash_game_boy(bytes),
             Self::GameBoyAdvance => hash_game_boy_advance(bytes),
             Self::GameBoyColor => hash_game_boy_color(bytes),

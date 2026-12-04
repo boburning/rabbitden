@@ -601,6 +601,39 @@ fn elektor_tvc_hashes_its_header_and_bounds_the_load_range() {
 }
 
 #[test]
+fn famicom_disk_hash_omits_the_header_and_preserves_side_order() {
+    let mut first = vec![0; FDS_SIDE_BYTES];
+    first[..15].copy_from_slice(b"\x01*NINTENDO-HVC*");
+    *first.last_mut().unwrap() = 0x81;
+    let mut second = first.clone();
+    *second.last_mut().unwrap() = 0x42;
+    let mut image = b"FDS\x1a\x02\0\0\0\0\0\0\0\0\0\0\0".to_vec();
+    image.extend_from_slice(&first);
+    image.extend_from_slice(&second);
+    for form in [image.as_slice(), &image[FDS_HEADER_BYTES..]] {
+        assert_eq!(
+            hash_famicom_disk(form).as_deref(),
+            Ok("883ab3c7dfcc02d19d0e428dd43f098e")
+        );
+    }
+    assert_eq!(
+        hash_famicom_disk(&[second, first].concat()).as_deref(),
+        Ok("429993bfa27ac2bb2a683130d289c6e4")
+    );
+    image[4] = 1;
+    assert_eq!(
+        hash_famicom_disk(&image),
+        Err(CartridgeHashError::MalformedImage)
+    );
+    image[4] = 2;
+    image[FDS_HEADER_BYTES + FDS_SIDE_BYTES] = 0;
+    assert_eq!(
+        hash_famicom_disk(&image),
+        Err(CartridgeHashError::MalformedImage)
+    );
+}
+
+#[test]
 fn master_system_requires_a_console_header_and_hashes_copier_bytes() {
     for (size, offset, expected) in [
         (0x2000, 0x1ff0, "7388be95e44f72dc3732f7c532af6fa4"),

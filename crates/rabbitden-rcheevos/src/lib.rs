@@ -37,6 +37,9 @@ const MAX_WASM4_RELEASE_CART_BYTES: usize = 64 * 1024;
 const MAX_ARCADIA_2001_ROM_BYTES: usize = 31 * 1024;
 const MAX_INTERTON_VC4000_ROM_BYTES: usize = 6 * 1024;
 const ELEKTOR_ADDRESS_SPACE_BYTES: usize = 32 * 1024;
+const FDS_HEADER_BYTES: usize = 16;
+const FDS_SIDE_BYTES: usize = 65_500;
+const MAX_FDS_IMAGE_BYTES: usize = 64 * 1024 * 1024;
 const UZE_HEADER_BYTES: usize = 512;
 const MAX_UZE_PROGRAM_BYTES: u32 = 60 * 1024;
 const MAX_UZE_FILE_BYTES: usize = 64 * 1024 * 1024;
@@ -65,6 +68,7 @@ pub enum CartridgeHashError {
 )]
 unsafe extern "C" {
     fn rabbitden_hash_nes(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
+    fn rabbitden_hash_famicom_disk(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_game_boy(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_game_boy_color(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_game_boy_advance(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
@@ -692,6 +696,34 @@ pub fn hash_elektor_tvc(image: &[u8]) -> Result<String, CartridgeHashError> {
         return Err(CartridgeHashError::MalformedImage);
     }
     hash_cartridge(image, rabbitden_hash_elektor_tvc)
+}
+
+/// Hash standard FDS sides in their stored order. rcheevos omits the optional header.
+pub fn hash_famicom_disk(image: &[u8]) -> Result<String, CartridgeHashError> {
+    if image.len() > MAX_FDS_IMAGE_BYTES {
+        return Err(CartridgeHashError::UnsupportedFormat);
+    }
+    let sides = if image.starts_with(b"FDS\x1a") {
+        let sides = image
+            .get(FDS_HEADER_BYTES..)
+            .ok_or(CartridgeHashError::MalformedImage)?;
+        if sides.len() != usize::from(image[4]) * FDS_SIDE_BYTES {
+            return Err(CartridgeHashError::MalformedImage);
+        }
+        sides
+    } else {
+        image
+    };
+    let (sides, remainder) = sides.as_chunks::<FDS_SIDE_BYTES>();
+    if sides.is_empty()
+        || !remainder.is_empty()
+        || sides
+            .iter()
+            .any(|side| !side.starts_with(b"\x01*NINTENDO-HVC*"))
+    {
+        return Err(CartridgeHashError::MalformedImage);
+    }
+    hash_cartridge(image, rabbitden_hash_famicom_disk)
 }
 
 /// Hash a conventional linear Master System cartridge, including any copier prefix.
