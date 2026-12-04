@@ -26,7 +26,7 @@ Primary format references: [NES 2.0](https://www.nesdev.org/wiki/NES_2.0), [iNES
 
 ## Resource and hash boundaries
 
-The core owns the configurable source and decoded-image budgets. It reports resource failures separately from unsupported or malformed representations. Nintendo 64 retains its existing 64 MiB qualification boundary; raising the core budgets does not broaden that route. The other Rust preflight functions do not impose an upper image-size budget.
+The core owns the configurable source and decoded-image budgets. It reports resource failures separately from unsupported or malformed representations. Nintendo 64 and Sega 32X retain their 64 MiB cartridge boundaries regardless of the configured budgets. The remaining Rust preflight functions do not impose an upper image-size budget.
 
 Pinned rcheevos limits its generic buffer hash to the first 64 MiB of the algorithm's selected bytes. Its NES and SNES functions first apply their header rules. Preserve those upstream length semantics when recording an RA hash. The source SHA-256 fingerprint covers the complete encoded file independently. [Pinned buffer hash](https://github.com/RetroAchievements/rcheevos/blob/v12.5.0/src/rhash/hash.c) · [Pinned cartridge algorithms](https://github.com/RetroAchievements/rcheevos/blob/v12.5.0/src/rhash/hash_rom.c)
 
