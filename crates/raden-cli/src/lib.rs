@@ -725,7 +725,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
     let ra_read_limits = args.ra_read_limits.overrides();
     match &args.command {
         Command::VerifyPreparedBatch { request, report } => {
-            return cartridge_batch::verify(request, report, args.json).await;
+            return cartridge_batch::verify(request, report, ra_read_limits, args.json).await;
         }
         Command::VerifyPreparedCopy { receipt, output } => {
             use rabbitden_core::RaPreparedVerificationState as State;

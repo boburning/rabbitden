@@ -1,5 +1,5 @@
 use super::{
-    RaPreparation, RaPreparedVerification, RaPreparedVerificationState,
+    ArchiveReadLimitOverrides, RaPreparation, RaPreparedVerification, RaPreparedVerificationState,
     receipt::verify_batch_receipt,
 };
 use crate::{
@@ -132,6 +132,7 @@ pub enum RaPreparationBatchVerificationOutcome {
 pub async fn verify_ra_preparation_batch(
     request: &Path,
     report: &Path,
+    overrides: ArchiveReadLimitOverrides,
 ) -> Result<RaPreparationBatchVerification> {
     let request = request.to_owned();
     let report = report.to_owned();
@@ -144,7 +145,8 @@ pub async fn verify_ra_preparation_batch(
             .zip(prior)
             .map(|(request, receipt)| RaPreparationBatchItemVerification {
                 outcome: match receipt {
-                    Some(receipt) => match check_prior_output(&receipt, &request.output) {
+                    Some(receipt) => match check_prior_output(&receipt, &request.output, overrides)
+                    {
                         Ok((_, verification)) => {
                             RaPreparationBatchVerificationOutcome::ReceiptChecked {
                                 verification: Box::new(verification),
@@ -248,7 +250,8 @@ impl Library {
     ) -> RaPreparationBatchOutcome {
         let output = request.output.clone();
         let checked = tokio::task::spawn_blocking(move || {
-            let result = check_prior_output(&preparation, &output);
+            let result =
+                check_prior_output(&preparation, &output, ArchiveReadLimitOverrides::default());
             (preparation, result)
         })
         .await;
@@ -367,6 +370,7 @@ fn failed(error: Error, prior_preparation: Option<Box<Value>>) -> RaPreparationB
 fn check_prior_output(
     preparation: &Value,
     output: &Path,
+    overrides: ArchiveReadLimitOverrides,
 ) -> Result<(PathBuf, RaPreparedVerification)> {
     let destination = resolve_destination_path(output)?;
     if preparation["copy"]["output"].as_str().map(Path::new) != Some(destination.as_path()) {
@@ -374,7 +378,7 @@ fn check_prior_output(
             "The prepared output no longer resolves to the path in its batch receipt".into(),
         ));
     }
-    let verification = verify_batch_receipt(preparation, &destination)?;
+    let verification = verify_batch_receipt(preparation, &destination, overrides)?;
     Ok((destination, verification))
 }
 

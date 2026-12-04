@@ -1,13 +1,19 @@
 use rabbitden_core::{
-    Library, RaPreparation, RaPreparationBatchOutcome, RaPreparationBatchVerificationOutcome,
-    RaPreparedVerificationState, Result, verify_ra_preparation_batch,
+    ArchiveReadLimitOverrides, Library, RaPreparation, RaPreparationBatchOutcome,
+    RaPreparationBatchVerificationOutcome, RaPreparedVerificationState, Result,
+    verify_ra_preparation_batch,
 };
 use std::path::Path;
 
-pub(super) async fn verify(request: &Path, report: &Path, json: bool) -> Result<u8> {
+pub(super) async fn verify(
+    request: &Path,
+    report: &Path,
+    overrides: ArchiveReadLimitOverrides,
+    json: bool,
+) -> Result<u8> {
     use RaPreparationBatchVerificationOutcome as Outcome;
 
-    let reviewed = verify_ra_preparation_batch(request, report).await?;
+    let reviewed = verify_ra_preparation_batch(request, report, overrides).await?;
     if json {
         super::emit_json(&reviewed)?;
     } else {
@@ -18,7 +24,7 @@ pub(super) async fn verify(request: &Path, report: &Path, json: bool) -> Result<
                     super::print_prepared_verification(&verification.state);
                 }
                 Outcome::NoReceipt => println!("The saved report has no receipt for this item."),
-                Outcome::Failed { message, .. } => println!("{message}"),
+                Outcome::Failed { message, .. } => println!("{}", message.escape_debug()),
             }
         }
     }
