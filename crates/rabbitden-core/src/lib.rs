@@ -42,7 +42,7 @@ pub use emulators::{
     LibretroCoreDeclaration, RetroArchBuild, RetroArchFiles, RetroArchInstallation, RetroArchSetup,
     check_retroarch_setup, inspect_retroarch, read_retroarch_files, save_retroarch_files,
 };
-pub use emulators::{PpssppBuildProfile, inspect_ppsspp_portable};
+pub use emulators::{PpssppBuildProfile, inspect_ppsspp_appimage, inspect_ppsspp_portable};
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub use emulators::{PpssppPlayReceipt, PpssppSessionResult, play_ppsspp_homebrew};
 pub use error::{Error, ErrorCode, RaWebApiFailure, Result};
