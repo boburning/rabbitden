@@ -447,9 +447,8 @@ try {
   await raDetail.$('p=Indexed RetroAchievements game 910000002').waitForDisplayed();
   await raDetail.$('dt=Index source').waitForDisplayed();
   await raDetail.$('dd*=Offline capture').waitForDisplayed();
-  const profileSetup = raDetail
-    .$('section.ra-saved-progress')
-    .$('a=Choose a profile for Library progress');
+  const profileSetupLink = 'a=Choose a profile for Library progress';
+  const profileSetup = raDetail.$('section.ra-saved-progress').$(profileSetupLink);
   await profileSetup.waitForDisplayed();
   assert.equal(
     await activeSession.execute(
@@ -471,7 +470,7 @@ try {
   await fixtureDetails.waitForDisplayed();
   await fixtureDetails.click();
   const savedProgress = activeSession.$('.compatibility-detail section.ra-saved-progress');
-  await savedProgress.waitForDisplayed();
+  await savedProgress.$(profileSetupLink).waitForDisplayed();
   const accountUlid = '00000000000000000000000ABC';
   execFileSync('/usr/bin/python3', [
     '-c',
@@ -1024,12 +1023,31 @@ with sqlite3.connect(database) as connection:
   );
   await activeSession.keys(['Enter']);
   await activeSession.waitUntil(drawerHasFocus);
-  await activeSession.keys(['Tab']);
-  await activeSession.keys(['Tab']);
-  assert.equal(
-    await activeSession.execute(() => document.activeElement?.textContent?.trim()),
-    'Recovery',
-  );
+  const drawerElement = await drawer.getElement();
+  const recoveryLink = await drawerElement
+    .$('nav.primary-navigation a[href="/#/recovery"]')
+    .getElement();
+  assert(recoveryLink.elementId, 'The compact drawer is missing its Recovery link');
+  const drawerFocusId = async () => {
+    const focused = await activeSession.$(await activeSession.getActiveElement()).getElement();
+    const inside = await activeSession.execute(
+      (panel, element) => panel.contains(element) && document.activeElement === element,
+      drawerElement,
+      focused,
+    );
+    assert(inside, 'Keyboard focus left the compact drawer before reaching Recovery');
+    return focused.elementId;
+  };
+  let focusedId = await drawerFocusId();
+  const visited = new Set([focusedId]);
+  const deadline = performance.now() + (activeSession.options.waitforTimeout ?? 5000);
+  while (focusedId !== recoveryLink.elementId) {
+    await activeSession.keys(['Tab']);
+    focusedId = await drawerFocusId();
+    assert(!visited.has(focusedId), 'Keyboard focus cycled in the compact drawer before Recovery');
+    assert(performance.now() < deadline, 'Keyboard focus did not reach Recovery in time');
+    visited.add(focusedId);
+  }
   await activeSession.keys(['Enter']);
   await activeSession.$('h1=Workspace recovery').waitForDisplayed();
   await drawer.waitForDisplayed({ reverse: true });
