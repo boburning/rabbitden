@@ -23,8 +23,10 @@ use zip::{
 
 const MAX_ARCHIVE_ENTRIES: usize = 128;
 const MAX_7Z_HEADER_KIB: usize = 128;
-const MAX_7Z_DICTIONARY_KIB: usize = 32 * 1024;
-const MAX_7Z_TOTAL_BYTES: u64 = 16 * 1024 * 1024;
+const MAX_7Z_DECODER_KIB: usize = 32 * 1024;
+// lzma-rust2 counts 40 KiB of decoder state and a 64 KiB range buffer
+// in addition to the LZMA2 dictionary. The next dictionary size is 48 MiB.
+const LZMA2_DECODER_OVERHEAD_KIB: usize = 104;
 
 /// Identify a cartridge inside a verified archive without extracting files to disk.
 pub(super) fn hash_image(
@@ -38,14 +40,20 @@ pub(super) fn image(
     cartridge: CartridgeSystem,
     bytes: &[u8],
 ) -> Result<Cow<'_, [u8]>, CartridgeHashError> {
-    member(bytes, cartridge.extensions(), cartridge.max_bytes())
-        .ok_or(CartridgeHashError::UnsupportedFormat)
+    member(
+        bytes,
+        cartridge.extensions(),
+        cartridge.max_bytes(),
+        cartridge.source_limit(),
+    )
+    .ok_or(CartridgeHashError::UnsupportedFormat)
 }
 
 pub(super) fn member<'a>(
     bytes: &'a [u8],
     extensions: &[&str],
     max_bytes: usize,
+    max_7z_total_bytes: usize,
 ) -> Option<Cow<'a, [u8]>> {
     let selection = MemberSelection {
         extensions,
@@ -54,7 +62,7 @@ pub(super) fn member<'a>(
     let unpacked = if zip_signature(bytes) {
         zip_member(bytes, selection)?
     } else if seven_zip_signature(bytes) {
-        seven_zip_member(bytes, selection)?
+        seven_zip_member(bytes, selection, max_7z_total_bytes as u64)?
     } else if gzip_signature(bytes) {
         gzip_image(bytes, max_bytes)?
     } else {
@@ -79,8 +87,13 @@ fn gzip_signature(bytes: &[u8]) -> bool {
 #[cfg(feature = "ra-web-api")]
 pub(in crate::store) fn contains_bps_archive(bytes: &[u8], extension: &str) -> bool {
     matches_archive_format(bytes, extension)
-        && member(bytes, &["bps"], super::MAX_BPS_PATCH_BYTES)
-            .is_some_and(|patch| patch.starts_with(b"BPS1"))
+        && member(
+            bytes,
+            &["bps"],
+            super::MAX_BPS_PATCH_BYTES,
+            super::MAX_BPS_PATCH_BYTES,
+        )
+        .is_some_and(|patch| patch.starts_with(b"BPS1"))
 }
 
 #[cfg(feature = "ra-web-api")]
@@ -305,7 +318,11 @@ fn bounded_zip32_directory(bytes: &[u8]) -> Option<u64> {
         .then_some(u64::from(end.central_directory_offset))
 }
 
-fn seven_zip_member(bytes: &[u8], selection: MemberSelection<'_>) -> Option<Vec<u8>> {
+fn seven_zip_member(
+    bytes: &[u8],
+    selection: MemberSelection<'_>,
+    max_total_bytes: u64,
+) -> Option<Vec<u8>> {
     let mut source = Cursor::new(bytes);
     let password = Password::empty();
     // The crate also uses this limit for decoded header buffers. Use a separate,
@@ -319,7 +336,7 @@ fn seven_zip_member(bytes: &[u8], selection: MemberSelection<'_>) -> Option<Vec<
         .files
         .iter()
         .try_fold(0_u64, |total, entry| total.checked_add(entry.size))?;
-    if total > MAX_7Z_TOTAL_BYTES {
+    if total > max_total_bytes {
         return None;
     }
     let mut selected = None;
@@ -348,17 +365,23 @@ fn seven_zip_member(bytes: &[u8], selection: MemberSelection<'_>) -> Option<Vec<
     let [coder] = block.coders.as_slice() else {
         return None;
     };
+    let method = coder.encoder_method_id();
     if !matches!(
-        coder.encoder_method_id(),
+        method,
         EncoderMethod::ID_COPY | EncoderMethod::ID_LZMA | EncoderMethod::ID_LZMA2
-    ) || block.get_unpack_size() > MAX_7Z_TOTAL_BYTES
+    ) || block.get_unpack_size() > max_total_bytes
     {
         return None;
     }
 
+    let memory_limit = if method == EncoderMethod::ID_LZMA2 {
+        MAX_7Z_DECODER_KIB + LZMA2_DECODER_OVERHEAD_KIB
+    } else {
+        MAX_7Z_DECODER_KIB
+    };
     let decoder = BlockDecoder::new_with_memory_limit(
         1,
-        MAX_7Z_DICTIONARY_KIB,
+        memory_limit,
         block_index,
         &archive,
         &password,
@@ -383,7 +406,7 @@ mod tests {
     use super::*;
     use crate::{Library, RaHashStatus};
     use flate2::{Compression, write::GzEncoder};
-    use sevenz_rust2::{ArchiveEntry, ArchiveWriter};
+    use sevenz_rust2::{ArchiveEntry, ArchiveWriter, encoder_options::Lzma2Options};
     use std::{fs, io::Write};
     use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
 
@@ -394,8 +417,12 @@ mod tests {
     }
 
     fn zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
+        zip_with_method(entries, CompressionMethod::Deflated)
+    }
+
+    fn zip_with_method(entries: &[(&str, &[u8])], method: CompressionMethod) -> Vec<u8> {
         let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
-        let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+        let options = SimpleFileOptions::default().compression_method(method);
         for (name, bytes) in entries {
             archive.start_file(*name, options).unwrap();
             archive.write_all(bytes).unwrap();
@@ -404,7 +431,12 @@ mod tests {
     }
 
     fn seven_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
+        seven_zip_with_options(entries, Lzma2Options::from_level(1))
+    }
+
+    fn seven_zip_with_options(entries: &[(&str, &[u8])], options: Lzma2Options) -> Vec<u8> {
         let mut archive = ArchiveWriter::new(Cursor::new(Vec::new())).unwrap();
+        archive.set_content_methods(vec![options.into()]);
         for (name, bytes) in entries {
             archive
                 .push_archive_entry(ArchiveEntry::new_file(name), Some(*bytes))
@@ -443,10 +475,10 @@ mod tests {
         let mut gbc = gb.clone();
         gbc[0x143] = 0xc0;
         gbc[0x14d] = 0x27;
-        let mut gba = vec![0; 32_768];
+        let mut gba = vec![0; 32 * 1024 * 1024];
         gba[0xb2] = 0x96;
         gba[0xbd] = 0x51;
-        gba[32_767] = 0x37;
+        *gba.last_mut().unwrap() = 0x37;
         let mut nes = vec![0; 16 + 16_384];
         nes[..4].copy_from_slice(b"NES\x1a");
         nes[4] = 1;
@@ -475,7 +507,7 @@ mod tests {
                 5,
                 "nested/fixture.GBA",
                 gba,
-                "9885e5e72c2c56fb7eee11515adab17f",
+                "2b723a6399c5e22f858b3f55d0d2f2cd",
             ),
             (
                 6,
@@ -495,8 +527,18 @@ mod tests {
                 (*name, image.as_slice()),
                 ("readme.txt", b"Synthetic fixture"),
             ];
-            fs::write(games.join(format!("{system}.zip")), zip(&entries)).unwrap();
-            fs::write(games.join(format!("{system}.7z")), seven_zip(&entries[..1])).unwrap();
+            let (zip_archive, seven_zip_archive) = if *system == 5 {
+                // Exercise the source limit as well as the decoded cartridge limit.
+                let stored = zip_with_method(&entries, CompressionMethod::Stored);
+                assert!(stored.len() > image.len());
+                let mut options = Lzma2Options::from_level(1);
+                options.set_dictionary_size(32 * 1024 * 1024);
+                (stored, seven_zip_with_options(&entries, options))
+            } else {
+                (zip(&entries), seven_zip(&entries[..1]))
+            };
+            fs::write(games.join(format!("{system}.zip")), zip_archive).unwrap();
+            fs::write(games.join(format!("{system}.7z")), seven_zip_archive).unwrap();
             fs::write(games.join(format!("{system}.gz")), gzip(image)).unwrap();
         }
 

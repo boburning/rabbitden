@@ -32,7 +32,8 @@ const GAME_BOY_SYSTEM_ID: u32 = 4;
 const GAME_BOY_ADVANCE_SYSTEM_ID: u32 = 5;
 const GAME_BOY_COLOR_SYSTEM_ID: u32 = 6;
 const NES_SYSTEM_ID: u32 = 7;
-pub(super) const MAX_CARTRIDGE_SOURCE_BYTES: usize = 16 * 1024 * 1024;
+const MAX_STANDARD_CARTRIDGE_SOURCE_BYTES: usize = 16 * 1024 * 1024;
+const GBA_CONTAINER_ALLOWANCE_BYTES: usize = 1024 * 1024;
 
 #[derive(Clone, Copy)]
 pub(super) enum CartridgeSystem {
@@ -64,6 +65,13 @@ impl CartridgeSystem {
             Self::MegaDrive => MAX_MEGA_DRIVE_BYTES,
             Self::Nes => MAX_INES_BYTES,
             Self::Snes => MAX_SNES_BYTES,
+        }
+    }
+
+    pub(super) fn source_limit(self) -> usize {
+        match self {
+            Self::GameBoyAdvance => MAX_GAME_BOY_ADVANCE_BYTES + GBA_CONTAINER_ALLOWANCE_BYTES,
+            _ => MAX_STANDARD_CARTRIDGE_SOURCE_BYTES,
         }
     }
 
@@ -418,7 +426,7 @@ pub(super) async fn match_ra_observation(
 }
 
 fn analyze_cartridge(source: &ProbeSource, cartridge: CartridgeSystem) -> Result<RaHashStatus> {
-    let bytes = match read_cartridge_source(source)? {
+    let bytes = match read_cartridge_source(source, cartridge)? {
         Ok(bytes) => bytes,
         Err(status) => return Ok(status),
     };
@@ -427,10 +435,12 @@ fn analyze_cartridge(source: &ProbeSource, cartridge: CartridgeSystem) -> Result
 
 fn read_cartridge_source(
     source: &ProbeSource,
+    cartridge: CartridgeSystem,
 ) -> Result<std::result::Result<Vec<u8>, RaHashStatus>> {
     let size = u64::try_from(source.size_bytes)
         .map_err(|_| Error::InvalidStoredValue("Negative library copy size".into()))?;
-    if size > MAX_CARTRIDGE_SOURCE_BYTES as u64 {
+    let limit = cartridge.source_limit();
+    if size > limit as u64 {
         return Ok(Err(RaHashStatus::UnsupportedFormat));
     }
     let Some(bytes) = read_verified_copy(
@@ -438,7 +448,7 @@ fn read_cartridge_source(
         Path::new(&source.relative_path),
         size,
         &source.sha256,
-        MAX_CARTRIDGE_SOURCE_BYTES,
+        limit,
     )?
     else {
         return Ok(Err(RaHashStatus::CopyChanged));

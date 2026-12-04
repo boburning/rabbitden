@@ -1,8 +1,8 @@
 use super::{
     provider_document_key,
     ra_identity::{
-        CartridgeSystem, MAX_CARTRIDGE_SOURCE_BYTES, hash_verified_cartridge, match_ra_observation,
-        probe, supports_cartridge_system, unmatched,
+        CartridgeSystem, hash_verified_cartridge, match_ra_observation, probe,
+        supports_cartridge_system, unmatched,
     },
 };
 use crate::{
@@ -204,7 +204,7 @@ fn analyze_provider_cartridge(
     source: &ProviderProbeSource,
     cartridge: CartridgeSystem,
 ) -> Result<RaHashStatus> {
-    Ok(match read_provider_cartridge(reader, source)? {
+    Ok(match read_provider_cartridge(reader, source, cartridge)? {
         Ok(bytes) => hash_verified_cartridge(cartridge, &bytes, &source.sha256),
         Err(reason) => reason,
     })
@@ -213,10 +213,11 @@ fn analyze_provider_cartridge(
 fn read_provider_cartridge(
     reader: impl Read,
     source: &ProviderProbeSource,
+    cartridge: CartridgeSystem,
 ) -> Result<std::result::Result<Vec<u8>, RaHashStatus>> {
     let size = u64::try_from(source.size_bytes)
         .map_err(|_| Error::InvalidStoredValue("Invalid provider copy size".into()))?;
-    if size > MAX_CARTRIDGE_SOURCE_BYTES as u64 {
+    if size > cartridge.source_limit() as u64 {
         return Ok(Err(RaHashStatus::UnsupportedFormat));
     }
     let mut bytes = Vec::with_capacity(size as usize + 1);
