@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT size_bytes, sha256, content, context as \"context: Json<RetroArchSaveContext>\"\n               FROM save_snapshots\n               WHERE id = ? AND copy_id = ? AND copy_sha256 = ? AND size_bytes > 0",
+  "describe": {
+    "columns": [
+      {
+        "name": "size_bytes",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "save_snapshots",
+            "name": "size_bytes"
+          }
+        }
+      },
+      {
+        "name": "sha256",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "save_snapshots",
+            "name": "sha256"
+          }
+        }
+      },
+      {
+        "name": "content",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "save_snapshots",
+            "name": "content"
+          }
+        }
+      },
+      {
+        "name": "context: Json<RetroArchSaveContext>",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "save_snapshots",
+            "name": "context"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "44513bd07556996e3741c8a78a57c41bf8f568016073519fa8cf9e5e17d8421f"
+}

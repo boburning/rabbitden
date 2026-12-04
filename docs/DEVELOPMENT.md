@@ -338,6 +338,12 @@ The window starts a fresh game with keyboard input. Close the window to end the 
 
 Add `--keep-local-save` in RADen on Windows x64 to start a fresh game and keep the cartridge battery save that the pinned FCEUmm build writes during a normal close. The session uses its own save directory. RADen adds a verified snapshot to the workspace after it observes the verified cartridge run and the save write. The snapshot records the exact copy fingerprint, public listing, cartridge hash, emulator and core fingerprints, and SRAM format. Account and mode observations are unknown. Use `save-snapshots <copy-id> --json` to read the snapshot and `restore-save-snapshot <snapshot-id> <new-file>` to export a separate SRAM file. If the snapshot write fails and RADen can keep a verified recovery copy, the receipt includes that file's path. Games without a reported cartridge save, interrupted sessions, and incomplete observations do not create snapshots. Loading a snapshot in play remains separate work. [RetroArch SRAM controls](https://github.com/libretro/RetroArch/blob/v1.22.2/docs/retroarch.6) · [FCEUmm save directories](https://docs.libretro.com/library/fceumm/#directories)
 
+#### Play from a RetroArch cartridge save snapshot
+
+On Windows x64, run `raden save-snapshots <copy-id>` to find a snapshot ID. Add `--keep-local-save --use-snapshot <snapshot-id>` to the play command. Choose a snapshot from a managed RetroArch session for that exact copy and emulator build. RADen checks the snapshot fingerprint and the prepared cartridge before it opens RetroArch.
+
+RetroArch receives a separate copy of the cartridge save in its session directory. If RetroArch reports a save write during a normal close, RADen stores the output as a new snapshot. The play receipt and the new snapshot context record the input snapshot ID. The input record and original game files stay intact. The receipt confirms which save RADen supplied. A verified in-game checkpoint requires separate evidence.
+
 #### Inspect a PSP homebrew and PPSSPP release
 
 Scan the folder with a trusted PSP homebrew PBP of 16 MiB or less. Find its copy ID with `raden library-page --query <filename> --json`. Run `raden inspect-ppsspp <copy-id> --portable <path-to-zip>` with the official PPSSPP 1.20.4 Windows x64 portable ZIP. [Official PPSSPP 1.20.4 release](https://github.com/hrydgard/ppsspp/releases/tag/v1.20.4)

@@ -58,6 +58,7 @@ impl RetroArchArguments {
             page_game_id: self.page_game_id.get(),
             executable: &self.executable,
             core: &self.core,
+            input_snapshot_id: None,
         }
     }
 }
@@ -347,9 +348,12 @@ enum Command {
     PlayRetroarch {
         #[command(flatten)]
         selection: RetroArchArguments,
-        /// Start fresh and keep a new SRAM snapshot in the workspace if RetroArch writes one.
+        /// Keep a new SRAM snapshot in the workspace if RetroArch writes a save.
         #[arg(long)]
         keep_local_save: bool,
+        /// Start with a save from this copy's RetroArch snapshot history.
+        #[arg(long, requires = "keep_local_save", value_name = "SNAPSHOT_ID")]
+        use_snapshot: Option<String>,
     },
     /// Inspect a scanned PSP homebrew and a verified Windows PPSSPP portable release.
     InspectPpsspp {
@@ -1379,6 +1383,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Command::PlayRetroarch {
             selection,
             keep_local_save,
+            use_snapshot,
         } => {
             let session = if keep_local_save {
                 rabbitden_core::RetroArchSession::RecordLocalSave
@@ -1388,7 +1393,10 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             retroarch::run(
                 &library,
                 channel.unwrap_or(Channel::Stable),
-                selection.selection(),
+                rabbitden_core::RetroArchSelection {
+                    input_snapshot_id: use_snapshot.as_deref(),
+                    ..selection.selection()
+                },
                 session,
                 args.json,
             )

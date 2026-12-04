@@ -42,6 +42,8 @@ pub struct RetroArchSessionReceipt {
     pub(super) executable: String,
     pub(super) core: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub input_snapshot_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) staged_installation: Option<RetroArchBinaryFingerprints>,
     pub exit_code: Option<i32>,
     pub(super) exit_success: bool,
@@ -121,6 +123,7 @@ pub struct RetroArchSelection<'a> {
     pub page_game_id: u32,
     pub executable: &'a Path,
     pub core: &'a Path,
+    pub input_snapshot_id: Option<&'a str>,
 }
 
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
@@ -176,6 +179,7 @@ pub async fn play_saved_retroarch(
                 page_game_id,
                 executable: Path::new(&files.executable),
                 core: Path::new(&files.core),
+                input_snapshot_id: None,
             },
             session,
             std::future::pending(),
