@@ -272,6 +272,9 @@ export function RetroArchPlay({
       {receipt && (
         <details className="ra-session-receipt">
           <summary>Session details</summary>
+          {receipt.playRecordWarning && (
+            <p>Could not save the local play record. {receipt.playRecordWarning}</p>
+          )}
           <dl className="detail-facts">
             <div>
               <dt>Public listing page</dt>

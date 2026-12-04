@@ -42,8 +42,17 @@ pub(super) async fn run(
         RetroArchSessionResult::ProcessExited { receipt }
             if matches!(receipt.save_capture, Some(RetroArchSaveCapture::Stored { .. }))
     );
+    let history_failed = matches!(
+        &result,
+        RetroArchSessionResult::ProcessExited { receipt }
+            if receipt.play_record_warning.is_some()
+                || matches!(session, RetroArchSession::TemporaryPlay)
+                    && receipt.cleanup_warning.is_some()
+    );
     Ok(u8::from(
-        !result.completed() || matches!(session, RetroArchSession::RecordLocalSave) && !saved,
+        !result.completed()
+            || history_failed
+            || matches!(session, RetroArchSession::RecordLocalSave) && !saved,
     ))
 }
 
@@ -91,6 +100,9 @@ fn print(result: &RetroArchSessionResult) {
                     }
                 }
                 None => {}
+            }
+            if let Some(message) = &receipt.play_record_warning {
+                eprintln!("Could not save the local play record. {message}");
             }
             if let Some(message) = &receipt.cleanup_warning {
                 eprintln!("Could not finish cleaning the session files. {message}");

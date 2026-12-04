@@ -177,7 +177,7 @@ pub async fn run_retroarch_session(
     #[cfg(all(windows, target_arch = "x86_64"))]
     let mut save_context = None;
     #[cfg(windows)]
-    let (mut child, stderr, staged_installation) = {
+    let (mut child, stderr, staged_installation, started_at) = {
         let (dll_search, staged) =
             windows::prepare_installation(&directory, &executable, &core).await?;
         tokio::select! {
@@ -209,6 +209,7 @@ pub async fn run_retroarch_session(
             }
             save_context = Some(context);
         }
+        let started_at = jiff::Timestamp::now();
         let (child, stderr) = windows::start_session(
             &directory,
             &dll_search,
@@ -217,7 +218,7 @@ pub async fn run_retroarch_session(
         )
         .await
         .map_err(|error| file_error(Path::new(&executable), error))?;
-        (child, stderr, staged)
+        (child, stderr, staged, started_at)
     };
     let mut log = Vec::new();
     let execution = async {
@@ -273,6 +274,7 @@ pub async fn run_retroarch_session(
         observation,
         save_capture: None,
         cleanup_warning: None,
+        play_record_warning: None,
     };
     #[cfg(all(windows, target_arch = "x86_64"))]
     if let Some(context) = save_context {
@@ -280,10 +282,25 @@ pub async fn run_retroarch_session(
             windows::capture_save(library, channel, &directory, &receipt, &log, context).await,
         );
     }
+    #[cfg(windows)]
+    if !matches!(session, RetroArchSession::HeadlessProbe) && receipt.completed() {
+        receipt.play_record_warning = library
+            .record_last_retroarch_play(
+                &receipt.copy_id,
+                &receipt.source_sha256,
+                receipt.page_game_id,
+                &receipt.ra_hash,
+                started_at,
+            )
+            .await
+            .err()
+            .map(|error| error.to_string());
+    }
     if let Err(error) = workspace.close() {
         let error = file_error(&directory, error);
-        // Once save publication has been attempted, keep that outcome even if cleanup fails.
-        if receipt.save_capture.is_none() {
+        // A cleanup failure must preserve the outcome of recording play or a save.
+        let played = !matches!(session, RetroArchSession::HeadlessProbe) && receipt.completed();
+        if !played && receipt.save_capture.is_none() {
             return Err(error);
         }
         receipt.cleanup_warning = Some(error.to_string());

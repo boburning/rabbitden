@@ -1,0 +1,145 @@
+use crate::{Error, Library, Result};
+use serde::Serialize;
+
+#[cfg(any(windows, test))]
+use jiff::Timestamp;
+
+/// The last verified local RetroArch play of the currently inventoried copy.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LastRetroArchPlay {
+    pub copy_id: String,
+    pub session_id: String,
+    pub source_sha256: String,
+    pub page_game_id: u32,
+    pub ra_hash: String,
+    pub started_at: String,
+}
+
+impl Library {
+    /// Read the last verified play for the same inventory bytes. No emulator
+    /// observation, save state, or network access takes place during this read.
+    pub async fn last_retroarch_play(&self, copy_id: &str) -> Result<Option<LastRetroArchPlay>> {
+        let row = sqlx::query!(
+            "SELECT play.copy_id, play.session_id, play.source_sha256,
+                    play.page_game_id, play.ra_hash, play.started_at
+             FROM last_retroarch_play AS play
+             JOIN library_entries AS entry
+               ON entry.id = play.copy_id AND entry.sha256 = play.source_sha256
+             WHERE play.copy_id = ?",
+            copy_id,
+        )
+        .fetch_optional(&self.pool)
+        .await?;
+        row.map(|play| {
+            Ok(LastRetroArchPlay {
+                copy_id: play.copy_id,
+                session_id: play.session_id,
+                source_sha256: play.source_sha256,
+                page_game_id: u32::try_from(play.page_game_id).map_err(|_| {
+                    Error::InvalidStoredValue("Invalid RetroArch listing ID".into())
+                })?,
+                ra_hash: play.ra_hash,
+                started_at: play.started_at,
+            })
+        })
+        .transpose()
+    }
+
+    #[cfg(any(windows, test))]
+    pub(crate) async fn record_last_retroarch_play(
+        &self,
+        copy_id: &str,
+        source_sha256: &str,
+        page_game_id: u32,
+        ra_hash: &str,
+        started_at: Timestamp,
+    ) -> Result<()> {
+        let page_game_id = i64::from(page_game_id);
+        let started_at_micros = started_at.as_microsecond();
+        let started_at = started_at.to_string();
+        // An older session can close after a newer session. Only the current
+        // source bytes and most recent start can replace the saved evidence.
+        sqlx::query!(
+            "INSERT INTO last_retroarch_play
+                (copy_id, session_id, source_sha256, page_game_id, ra_hash, started_at, started_at_micros)
+             SELECT id, lower(hex(randomblob(16))), sha256, ?, ?, ?, ?
+             FROM library_entries WHERE id = ? AND sha256 = ?
+             ON CONFLICT(copy_id) DO UPDATE SET
+                session_id = excluded.session_id,
+                source_sha256 = excluded.source_sha256,
+                page_game_id = excluded.page_game_id,
+                ra_hash = excluded.ra_hash,
+                started_at = excluded.started_at,
+                started_at_micros = excluded.started_at_micros
+             WHERE excluded.started_at_micros >= last_retroarch_play.started_at_micros",
+            page_game_id,
+            ra_hash,
+            started_at,
+            started_at_micros,
+            copy_id,
+            source_sha256,
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[tokio::test]
+    async fn reopening_keeps_the_latest_play_bound_to_the_inventoried_bytes() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("games");
+        let database = directory.path().join("workspace/library.sqlite3");
+        let file = root.join("game.nes");
+        fs::create_dir(&root).unwrap();
+        fs::write(&file, b"first-party synthetic bytes").unwrap();
+
+        let library = Library::open(&database).await.unwrap();
+        library.scan(&root).await.unwrap();
+        let copy = library.snapshot().await.unwrap().entries.remove(0);
+        let earlier = "2026-01-01T00:00:00Z".parse().unwrap();
+        let later = "2026-01-01T00:00:01Z".parse().unwrap();
+        let hash = "a".repeat(32);
+        library
+            .record_last_retroarch_play(&copy.id, &copy.sha256, 91, &hash, later)
+            .await
+            .unwrap();
+        let first_record = library
+            .last_retroarch_play(&copy.id)
+            .await
+            .unwrap()
+            .unwrap();
+        library
+            .record_last_retroarch_play(&copy.id, &copy.sha256, 90, &hash, earlier)
+            .await
+            .unwrap();
+        drop(library);
+
+        let library = Library::open(&database).await.unwrap();
+        let saved = library
+            .last_retroarch_play(&copy.id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(saved.session_id, first_record.session_id);
+        assert_eq!(saved.source_sha256, copy.sha256);
+        assert_eq!(saved.page_game_id, 91);
+        assert_eq!(saved.started_at, later.to_string());
+
+        fs::write(&file, b"other first-party synthetic bytes").unwrap();
+        library.scan(&root).await.unwrap();
+        assert!(
+            library
+                .last_retroarch_play(&copy.id)
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+}
