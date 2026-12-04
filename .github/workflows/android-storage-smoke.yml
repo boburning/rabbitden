@@ -11,6 +11,7 @@ on:
     paths:
       - .github/workflows/android-storage-smoke.yml
       - tooling/android-storage-smoke/**
+      - apps/desktop/src-tauri/android-library/android/src/main/java/ProviderInventoryCursor.kt
       - crates/rabbitden-core/src/fingerprint.rs
       - crates/rabbitden-core/src/schema.rs
       - crates/rabbitden-core/src/storage.rs
@@ -47,38 +48,7 @@ jobs:
       - name: Boot an API 35 emulator with 16 KB pages
         shell: bash
         run: |
-          set -euo pipefail
-          export PATH="$ANDROID_HOME/platform-tools:$PATH"
-          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
-          export ANDROID_SDK_HOME="$RUNNER_TEMP"
-          export ANDROID_USER_HOME="$RUNNER_TEMP/.android"
-          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
-          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
-          mkdir -p "$ANDROID_AVD_HOME"
-          sudo chmod a+rw /dev/kvm # Disposable hosted runner
-          image='system-images;android-35;google_apis_ps16k;x86_64'
-          command_tools="$ANDROID_HOME/cmdline-tools/latest/bin"
-          "$command_tools/sdkmanager" --install emulator "$image" 'ndk;28.2.13676358'
-          "$command_tools/avdmanager" create avd --name rabbitden-storage --package "$image" \
-            --device pixel_2 --path "$ANDROID_AVD_HOME/rabbitden-storage.avd"
-          emulator="$ANDROID_HOME/emulator/emulator"
-          "$emulator" -list-avds | grep -Fx rabbitden-storage
-          adb start-server
-          "$emulator" -avd rabbitden-storage -no-window -no-audio \
-            -no-snapshot -gpu swiftshader -accel on > "$RUNNER_TEMP/emulator.log" 2>&1 &
-          emulator_pid=$!
-          trap 'tail -80 "$RUNNER_TEMP/emulator.log"' ERR
-          for attempt in {1..90}; do
-            kill -0 "$emulator_pid"
-            if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then
-              test "$(adb shell getconf PAGE_SIZE | tr -d '\r')" = 16384
-              adb shell wm dismiss-keyguard
-              exit 0
-            fi
-            sleep 2
-          done
-          tail -80 "$RUNNER_TEMP/emulator.log"
-          exit 1
+          bash tooling/android-storage-smoke/boot.sh
       - name: Verify retained Android access and the shared Rust read and copy
         env:
           RABBITDEN_SMOKE_PPSSPP: ${{ inputs.ppsspp_handoff }}

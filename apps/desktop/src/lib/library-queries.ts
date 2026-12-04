@@ -380,6 +380,7 @@ export function useLibraryData(client: ApplicationClient) {
     reload,
     reloadRead: () => refreshScanEvidence(queryClient, client),
     canScan: client.environment !== 'preview' && capabilities.data?.localInventory === true,
+    androidLibrary: capabilities.data?.androidLibrary === true,
     loading: library.isPending,
     refreshing: inventoryFetching || capabilities.isFetching || jobs.isFetching,
     busy,

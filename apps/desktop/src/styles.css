@@ -1548,6 +1548,27 @@ input[type='search']::-webkit-search-cancel-button {
 .folder-activity-list {
   border-top: 1px solid var(--line);
 }
+.android-folder-selection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-block: 16px;
+}
+.android-file-list {
+  list-style: none;
+  margin-block: 16px;
+  padding: 0;
+}
+.android-file-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.android-file-size {
+  color: var(--muted);
+  font-size: 12px;
+}
 .folder-activity {
   display: flex;
   align-items: center;

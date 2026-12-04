@@ -18,6 +18,7 @@ import type {
 import { fixtureLibraryReads } from './fixture-library';
 import { emptyLibrary } from './library-state';
 import {
+  androidInventory,
   cancelScan,
   chooseFolder,
   getCapabilities,
@@ -26,7 +27,7 @@ import {
   getScanActivity,
   getScanIssues,
   getScanJobPage,
-  isDesktop,
+  isNative,
   portableFolders,
   refreshRoot,
   retroAchievements,
@@ -47,6 +48,7 @@ export interface ApplicationClient {
   readonly retroAchievements: typeof retroAchievements | null;
   readonly retroArchSetup: typeof retroArchSetup | null;
   readonly portable: typeof portableFolders | null;
+  readonly androidInventory: typeof androidInventory | null;
   readLibraryOverview(): Promise<LibraryOverview>;
   readLibraryPage(request: LibraryPageRequest): Promise<LibraryPage>;
   readScanIssues(request: ScanIssuePageRequest): Promise<ScanIssuePage>;
@@ -69,6 +71,7 @@ const nativeClient: ApplicationClient = {
   portable: portableFolders,
   retroAchievements,
   retroArchSetup,
+  androidInventory,
   readLibraryOverview: getLibraryOverview,
   readLibraryPage: getLibraryPage,
   readScanIssues: getScanIssues,
@@ -85,6 +88,7 @@ const nativeClient: ApplicationClient = {
 
 const previewCapabilities: Capabilities = {
   localInventory: false,
+  androidLibrary: false,
   raIdentification: false,
   accountSync: false,
   retroarchSetup: false,
@@ -109,6 +113,7 @@ export function createFixtureClient(
     portable: null,
     retroAchievements: null,
     retroArchSetup: null,
+    androidInventory: null,
     ...fixtureLibraryReads(snapshot, issues),
     readCapabilities: async () => ({ ...previewCapabilities }),
     selectFolder: async () => {
@@ -136,4 +141,4 @@ export function createFixtureClient(
 
 const emptyPreviewClient = createFixtureClient('preview-empty', emptyLibrary);
 export const samplePreviewClient = createFixtureClient('preview-samples', sampleLibrary(), true);
-export const defaultClient = isDesktop ? nativeClient : emptyPreviewClient;
+export const defaultClient = isNative ? nativeClient : emptyPreviewClient;

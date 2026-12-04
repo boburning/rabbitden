@@ -447,6 +447,7 @@ export const RetryAnOlderAttempt: Story = {
       readCapabilities: async () => ({
         ...(await fixture().readCapabilities()),
         localInventory: true,
+        androidLibrary: false,
       }),
       readScanActivity: async () => ({ latest: latestAttempt, lastCompletedAt: null }),
       readScanJobPage: async ({ cursor }) =>

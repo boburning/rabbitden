@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT locator FROM library_roots WHERE id = ? AND storage_kind = 'android_document_tree'",
+  "describe": {
+    "columns": [
+      {
+        "name": "locator",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "library_roots",
+            "name": "locator"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "a9a9393cedca780feb4de6bf9ee565819bfe51a9e43e71a6276f5fe5d4143e6f"
+}

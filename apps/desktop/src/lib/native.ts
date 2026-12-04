@@ -24,7 +24,7 @@ import { open, save } from '@tauri-apps/plugin-dialog';
 
 import { ApplicationError } from './errors';
 
-export const isDesktop = isTauri();
+export const isNative = isTauri();
 
 type CommandOutcome<T> = { status: 'ok'; data: T } | { status: 'error'; error: CommandError };
 
@@ -65,6 +65,15 @@ export async function getScanIssues(request: ScanIssuePageRequest): Promise<Scan
 export function getCapabilities(): Promise<Capabilities> {
   return commands.getCapabilities();
 }
+
+export const androidInventory = {
+  folders: async () => unwrapCommand(await commands.getAndroidFolders()),
+  folderAccess: async (rootId: string) =>
+    unwrapCommand(await commands.checkAndroidFolderAccess(rootId)),
+  files: async (rootId: string, cursor: string | null) =>
+    unwrapCommand(await commands.getAndroidFiles(rootId, cursor)),
+  pickFolder: async () => unwrapCommand(await commands.pickAndroidFolder()),
+};
 
 export async function scanLibrary(rootPath: string): Promise<ScanReport> {
   return unwrapCommand(await commands.scanLibrary(rootPath));

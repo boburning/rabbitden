@@ -19,6 +19,7 @@ import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import io.github.boburning.rabbitden.androidlibrary.ProviderInventoryCursor
 import java.io.File
 import java.io.FileNotFoundException
 import java.util.concurrent.Executors
