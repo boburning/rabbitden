@@ -38,6 +38,7 @@ pub use emulators::retroarch_session::{
     RetroArchSessionReceipt, RetroArchSessionResult, play_saved_retroarch,
     read_retroarch_save_history,
 };
+pub use emulators::{ActiveRetroArchPlay, RetroArchPlayScope, RetroArchWindowReturn};
 pub use emulators::{
     LibretroCoreDeclaration, RetroArchBuild, RetroArchFiles, RetroArchInstallation, RetroArchSetup,
     check_retroarch_setup, inspect_retroarch, read_retroarch_files, save_retroarch_files,

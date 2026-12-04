@@ -352,6 +352,8 @@ const temporaryPlayClient = {
     refreshProgress: async () => {},
   },
   retroArchSetup: {
+    readActiveWindow: async () => null,
+    returnToWindow: async () => 'unavailable',
     readSaved: async () => ({
       executable: 'C:\\Example\\retroarch.exe',
       core: 'C:\\Example\\fceumm_libretro.dll',
@@ -477,6 +479,81 @@ export const ControllerSelectsCopyAndPlays: Story = {
       window.requestAnimationFrame = requestFrame;
       window.cancelAnimationFrame = cancelFrame;
     }
+  },
+};
+
+const windowSessionId = 17;
+let windowOpen = false;
+const readActiveWindow = fn<NonNullable<ApplicationClient['retroArchSetup']>['readActiveWindow']>(
+  async () => (windowOpen ? windowSessionId : null),
+);
+const returnToWindow = fn<NonNullable<ApplicationClient['retroArchSetup']>['returnToWindow']>(
+  async () => 'denied',
+);
+
+export const ReturnToTheOpenRetroArchWindow: Story = {
+  args: {
+    client: {
+      ...temporaryPlayClient,
+      retroArchSetup: { ...temporaryPlayClient.retroArchSetup, readActiveWindow, returnToWindow },
+    },
+  },
+  beforeEach: () => {
+    windowOpen = false;
+    temporaryPlay.mockClear();
+    readActiveWindow.mockClear();
+    returnToWindow.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    const file = await canvas.findByRole('button', { name: 'View details for Orbit Runner.nes' });
+    file.focus();
+    await userEvent.keyboard('{Enter}');
+    let finish: (() => void) | undefined;
+    temporaryPlay.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          windowOpen = true;
+          finish = () => resolve({ state: 'interrupted' });
+        }),
+    );
+    const play = await canvas.findByRole('button', { name: 'Play temporarily' });
+    play.focus();
+    await userEvent.keyboard('{Enter}');
+    try {
+      const active = await canvas.findByRole('button', { name: 'Return to session' });
+      await expect(active).toBe(play);
+      await expect(active).toHaveFocus();
+      await expect(readActiveWindow).toHaveBeenCalledWith(
+        copyId,
+        observation.fileSha256,
+        compatible.listing.pageGameId,
+      );
+      await userEvent.keyboard('{Enter}');
+      await expect(
+        await canvas.findByText('Select RetroArch on the Windows taskbar.'),
+      ).toBeVisible();
+      await expect(returnToWindow).toHaveBeenCalledTimes(1);
+      await expect(returnToWindow).toHaveBeenCalledWith(
+        copyId,
+        observation.fileSha256,
+        compatible.listing.pageGameId,
+        windowSessionId,
+      );
+      await expect(temporaryPlay).toHaveBeenCalledTimes(1);
+      await expect(active).toHaveFocus();
+      windowOpen = false;
+      await expect(await canvas.findByText('Waiting for RetroArch.')).toBeVisible();
+      await expect(canvas.queryByText('Select RetroArch on the Windows taskbar.')).toBeNull();
+      await expect(play).toHaveAccessibleName('Play temporarily');
+      await expect(play).toHaveAttribute('aria-disabled', 'true');
+      await expect(play).toHaveFocus();
+    } finally {
+      windowOpen = false;
+      finish?.();
+    }
+    await expect(await canvas.findByText('RetroArch play was interrupted.')).toBeVisible();
+    await expect(play).toHaveAccessibleName('Play temporarily');
+    await expect(play).toHaveFocus();
   },
 };
 

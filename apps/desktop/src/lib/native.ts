@@ -147,6 +147,17 @@ export const retroArchSetup = {
       await commands.getRetroarchSaveHistory(copyId, sourceSha256, pageGameId, raHash, before),
     ),
   save: async (files: RetroArchFiles) => unwrapCommand(await commands.saveRetroarchFiles(files)),
+  readActiveWindow: async (copyId: string, sourceSha256: string, pageGameId: number) =>
+    unwrapCommand(await commands.getRetroarchActiveWindow(copyId, sourceSha256, pageGameId)),
+  returnToWindow: async (
+    copyId: string,
+    sourceSha256: string,
+    pageGameId: number,
+    sessionId: number,
+  ) =>
+    unwrapCommand(
+      await commands.returnToRetroarchWindow(copyId, sourceSha256, pageGameId, sessionId),
+    ),
   play: async (
     copyId: string,
     sourceSha256: string,

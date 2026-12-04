@@ -3,10 +3,13 @@
 #![cfg(windows)]
 
 mod directory;
+mod window;
 pub use directory::{
     STAGE_GUARD_FILE, create_stage_directory, hold_recovery_directory, hold_stage_for_cleanup,
     hold_stage_guard,
 };
+
+pub use window::{ProcessWindow, WindowActivation};
 
 use std::{
     collections::BTreeMap,
@@ -105,6 +108,11 @@ impl SessionProcess {
             let process = Arc::new(OwnedHandle::from_raw_handle(child.hProcess));
             Ok(Self { job, process })
         }
+    }
+
+    /// A window reference keeps the process identity but does not keep its job alive.
+    pub fn window(&self) -> ProcessWindow {
+        ProcessWindow::new(Arc::clone(&self.process))
     }
 
     /// A waiter keeps the process handle but does not keep its job alive.
