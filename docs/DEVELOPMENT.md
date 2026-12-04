@@ -297,7 +297,11 @@ A hash on one imported page returns `listed_compatible` with the page ID and the
 
 #### Prepare a selected batch
 
-Use `raden prepare-ra-batch <request.json> --json` to prepare up to 32 selected cartridges in order. The request is a JSON array up to 64 KiB. Give each item a scanned `copyId`, a `systemId`, the selected listing's `pageGameId` and an unused `output` path. Add `bpsPatch` for a local BPS file or a ZIP, 7z or gzip patch archive. Relative paths resolve from the shell's working directory.
+Use `raden prepare-ra-batch <request.json> --json` to prepare up to 32 selected cartridges in order. The request is a JSON array up to 64 KiB. Give each item a scanned `copyId`, a `systemId`, the selected listing's `pageGameId` and an unused `output` path. Relative paths resolve from the shell's working directory.
+
+- Set `bpsPatch` to the path of a local BPS file or a ZIP, 7z or gzip patch archive.
+- Set `catalogPatch` to `"unique"` to use the only qualified RAPatches archive listed in the saved Supported Game Files response for that game. To choose a specific target, set it to an object with a `targetRaHash` field.
+- Omit both fields to prepare the selected copy without a patch. Use at most one patch field per item.
 
 ```json
 [
@@ -307,11 +311,18 @@ Use `raden prepare-ra-batch <request.json> --json` to prepare up to 32 selected 
     "pageGameId": 100,
     "output": "prepared/game.nes",
     "bpsPatch": "patches/translation.zip"
+  },
+  {
+    "copyId": "fedcba9876543210fedcba9876543210",
+    "systemId": 7,
+    "pageGameId": 101,
+    "output": "prepared/other-game.nes",
+    "catalogPatch": { "targetRaHash": "1234567890abcdef1234567890abcdef" }
   }
 ]
 ```
 
-The batch uses the same raw and archive verification and no-overwrite publication as `prepare-ra-copy`. It returns one outcome per item, including the individual receipt for each published copy. A failed item leaves earlier outputs in place and later items continue. The command exits nonzero if any item was refused, failed or could not confirm the directory sync. Batch requests select local work. Downloaded catalog patches still use the single-copy command. Batch history and restart recovery remain [#14](https://github.com/boburning/rabbitden/issues/14) work.
+The batch uses the same raw and archive verification and no-overwrite publication as `prepare-ra-copy`. It returns one outcome per item, including the individual receipt for each published copy. A failed item leaves earlier outputs in place and later items continue. The command exits nonzero if any item was refused, failed or could not confirm the directory sync. If several catalog patches qualify, the result lists their target hashes without starting a download. To retry that item, use an explicit target hash in a new request containing the items you still want to prepare. Batch history and restart recovery remain [#14](https://github.com/boburning/rabbitden/issues/14) work.
 
 #### Check a prepared cartridge against its receipt
 

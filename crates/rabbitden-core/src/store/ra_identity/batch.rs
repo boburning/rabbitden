@@ -18,6 +18,16 @@ pub struct RaPreparationBatchRequest {
     pub page_game_id: NonZeroU32,
     pub output: PathBuf,
     pub bps_patch: Option<PathBuf>,
+    #[cfg(feature = "ra-web-api")]
+    pub catalog_patch: Option<RaBatchCatalogPatch>,
+}
+
+#[cfg(feature = "ra-web-api")]
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RaBatchCatalogPatch {
+    Unique,
+    TargetRaHash(String),
 }
 
 #[derive(Serialize)]
@@ -71,12 +81,43 @@ impl Library {
         if let Some(request) = requests.iter().find(|item| item.output.to_str().is_none()) {
             return Err(Error::UnsupportedPath(request.output.clone()));
         }
+        #[cfg(feature = "ra-web-api")]
+        if let Some(index) = requests
+            .iter()
+            .position(|item| item.bps_patch.is_some() && item.catalog_patch.is_some())
+        {
+            return Err(Error::InvalidStoredValue(format!(
+                "Choose either bpsPatch or catalogPatch for batch item {}",
+                index + 1
+            )));
+        }
         let mut items = Vec::with_capacity(requests.len());
         for request in requests {
             let system = request.system_id.get();
             let page = request.page_game_id.get();
-            let result = match &request.bps_patch {
-                Some(patch) => {
+            let result = match &request {
+                #[cfg(feature = "ra-web-api")]
+                RaPreparationBatchRequest {
+                    catalog_patch: Some(patch),
+                    ..
+                } => {
+                    let target = match patch {
+                        RaBatchCatalogPatch::Unique => None,
+                        RaBatchCatalogPatch::TargetRaHash(hash) => Some(hash.as_str()),
+                    };
+                    self.prepare_ra_copy_with_catalog_patch(
+                        &request.copy_id,
+                        system,
+                        page,
+                        &request.output,
+                        target,
+                    )
+                    .await
+                }
+                RaPreparationBatchRequest {
+                    bps_patch: Some(patch),
+                    ..
+                } => {
                     self.prepare_ra_copy_with_bps(
                         &request.copy_id,
                         system,
@@ -86,7 +127,7 @@ impl Library {
                     )
                     .await
                 }
-                None => {
+                _ => {
                     self.prepare_ra_copy(&request.copy_id, system, page, &request.output)
                         .await
                 }

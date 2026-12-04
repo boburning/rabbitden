@@ -53,8 +53,6 @@ pub use ra_account_profile::{RaAccountProfile, RaRankTracking};
 pub use ra_catalog::{RaCaptureImport, RaCatalogSourceKind, RaListingMatch};
 pub use ra_game_index::{RaGameIndexImport, RaGameOwner, RaGameOwnership, RaOwnerState};
 pub use ra_game_sets::{RaGameSet, RaGameSets, RaSetKind};
-#[cfg(feature = "ra-web-api")]
-pub use ra_identity::RaPreparedPatchCatalog;
 pub use ra_identity::{
     ArchiveReadError, ArchiveReadLimitOverrides, ArchiveReadLimits, ArchiveResource, RaHashProbe,
     RaHashStatus, RaIdentification, RaIdentity, RaIdentityState, RaObservation, RaPreparation,
@@ -62,6 +60,8 @@ pub use ra_identity::{
     RaPreparationBatchRequest, RaPreparedCopy, RaPreparedPatch, RaPreparedVerification,
     RaPreparedVerificationState, verify_prepared_copy_with_limit_overrides,
 };
+#[cfg(feature = "ra-web-api")]
+pub use ra_identity::{RaBatchCatalogPatch, RaPreparedPatchCatalog};
 pub use ra_provider::{
     AndroidPreparedCartridge, AndroidRaPreparation, PreparedAndroidRaCheck, PreparedAndroidRaOutput,
 };

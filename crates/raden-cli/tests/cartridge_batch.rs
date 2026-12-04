@@ -11,12 +11,14 @@ fn prepares_selected_items_in_order_and_preserves_files_when_some_items_fail() {
     cartridge[..5].copy_from_slice(b"NES\x1a\x01");
     fs::write(workspace.join("games/game.nes"), &cartridge).unwrap();
     fs::write(workspace.join("games/bad.zip"), b"PK\x03\x04bad archive").unwrap();
+    let listed_hash = "ce338fe6899778aacfc28414f2d9498b";
+    let other_hash = "c1f9bc122cb53b332a56cef79d4fd494";
     let listing = json!({
         "formatVersion": 1, "systemId": 7, "pageGameId": 100,
         "sourceUrl": "https://retroachievements.org/game/100/hashes",
         "title": "Synthetic cartridge", "capturedAt": "2026-01-01T00:00:00Z",
         "listedHashCount": 1, "hashes": [{
-            "md5": "ce338fe6899778aacfc28414f2d9498b", "labels": ["synthetic"]
+            "md5": listed_hash, "labels": ["synthetic"]
         }]
     });
     fs::write(workspace.join("hashes.json"), listing.to_string()).unwrap();
@@ -51,8 +53,13 @@ fn prepares_selected_items_in_order_and_preserves_files_when_some_items_fail() {
     fs::write(&request, Value::Array(vec![first.clone(); 33]).to_string()).unwrap();
     assert_eq!(run(&command, 1)["error"]["code"], "invalid_stored_data");
     let mut invalid = first.clone();
-    invalid["catalogPatch"] = json!("unknown field");
+    invalid["catalogPatch"] = json!("unknown route");
     fs::write(&request, json!([first, invalid]).to_string()).unwrap();
+    assert_eq!(run(&command, 1)["error"]["code"], "invalid_stored_data");
+    let mut conflicting = first.clone();
+    conflicting["catalogPatch"] = json!("unique");
+    conflicting["bpsPatch"] = json!("translation.bps");
+    fs::write(&request, json!([first, conflicting]).to_string()).unwrap();
     assert_eq!(run(&command, 1)["error"]["code"], "invalid_stored_data");
     let tuple = json!(["missing", 7, 100, "outputs/tuple.nes", null]);
     fs::write(&request, json!([first, tuple]).to_string()).unwrap();
@@ -66,6 +73,33 @@ fn prepares_selected_items_in_order_and_preserves_files_when_some_items_fail() {
     assert_eq!(run(&command, 1)["error"]["code"], "invalid_stored_data");
     assert!(!workspace.join("outputs/first.nes").exists());
 
+    let supported_files = json!({
+        "formatVersion": 1, "gameId": 100,
+        "sourceUrl": "https://retroachievements.org/API/API_GetGameHashes.php?i=100",
+        "statusCode": 200, "receivedCount": 2, "capturedAt": "2026-01-01T00:00:00Z",
+        "response": {"Results": [
+            {
+                "MD5": listed_hash, "Name": "Listed", "Labels": [],
+                "PatchUrl": "https://raw.githubusercontent.com/RetroAchievements/RAPatches/main/NES/fixture.zip"
+            },
+            {
+                "MD5": other_hash, "Name": "Other", "Labels": [],
+                "PatchUrl": "https://raw.githubusercontent.com/RetroAchievements/RAPatches/main/NES/other.zip"
+            }
+        ]}
+    });
+    fs::write(
+        workspace.join("supported.json"),
+        supported_files.to_string(),
+    )
+    .unwrap();
+    run(&["import-ra-supported-files", "supported.json"], 0);
+    let mut catalog = item(copy_id("game.nes"), "outputs/catalog.nes");
+    catalog["catalogPatch"] = json!("unique");
+    let mut selected = first.clone();
+    selected["catalogPatch"] = json!({"targetRaHash": listed_hash});
+    let mut unverified = item(copy_id("game.nes"), "outputs/unverified.nes");
+    unverified["catalogPatch"] = json!({"targetRaHash": other_hash});
     fs::write(
         &request,
         json!([
@@ -73,6 +107,9 @@ fn prepares_selected_items_in_order_and_preserves_files_when_some_items_fail() {
             item(copy_id("bad.zip"), "outputs/bad.nes"),
             item(copy_id("game.nes"), "outputs/first.nes"),
             item(copy_id("game.nes"), "missing/child.nes"),
+            catalog,
+            selected,
+            unverified,
             item(copy_id("game.nes"), "outputs/last.nes"),
         ])
         .to_string(),
@@ -80,7 +117,7 @@ fn prepares_selected_items_in_order_and_preserves_files_when_some_items_fail() {
     .unwrap();
     let result = run(&command, 1);
     let items = result["items"].as_array().unwrap();
-    assert_eq!(items.len(), 5);
+    assert_eq!(items.len(), 8);
     assert_eq!(items[0]["preparation"]["state"], "prepared");
     assert_eq!(items[1]["preparation"]["state"], "copy_rejected");
     assert_eq!(
@@ -94,11 +131,34 @@ fn prepares_selected_items_in_order_and_preserves_files_when_some_items_fail() {
     assert_eq!(items[2]["preparation"]["state"], "output_exists");
     assert_eq!(items[3]["state"], "failed");
     assert_eq!(items[3]["code"], "filesystem_error");
-    assert_eq!(items[4]["preparation"]["state"], "prepared");
+    assert_eq!(items[4]["preparation"]["state"], "patch_selection_required");
+    assert_eq!(
+        items[4]["preparation"]["targetRaHashes"],
+        json!([other_hash, listed_hash])
+    );
+    assert_eq!(items[5]["preparation"]["state"], "output_exists");
+    assert_eq!(items[6]["preparation"]["state"], "listing_unverified");
+    assert_eq!(items[6]["preparation"]["raHash"], other_hash);
+    assert_eq!(items[7]["preparation"]["state"], "prepared");
+    fs::write(
+        workspace.join("receipt.json"),
+        items[7]["preparation"].to_string(),
+    )
+    .unwrap();
+    run(
+        &["verify-prepared-copy", "receipt.json", "outputs/last.nes"],
+        0,
+    );
     for path in ["games/game.nes", "outputs/first.nes", "outputs/last.nes"] {
         assert_eq!(fs::read(workspace.join(path)).unwrap(), cartridge);
     }
-    assert!(!workspace.join("outputs/bad.nes").exists());
+    for path in [
+        "outputs/bad.nes",
+        "outputs/catalog.nes",
+        "outputs/unverified.nes",
+    ] {
+        assert!(!workspace.join(path).exists(), "{path}");
+    }
     assert_eq!(
         fs::read(workspace.join("games/bad.zip")).unwrap(),
         b"PK\x03\x04bad archive"

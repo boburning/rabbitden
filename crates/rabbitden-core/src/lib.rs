@@ -73,7 +73,8 @@ pub use store::{
 pub use store::{DiscCueFile, DiscCueReview, DiscGdiReview, DiscGdiTrack, PspHomebrewInspection};
 #[cfg(feature = "ra-web-api")]
 pub use store::{
-    RaPatchArchiveReceipt, RaPatchDownload, RaPatchTransferFailure, RaPreparedPatchCatalog,
+    RaBatchCatalogPatch, RaPatchArchiveReceipt, RaPatchDownload, RaPatchTransferFailure,
+    RaPreparedPatchCatalog,
 };
 pub use transfer::{
     PortableBinding, PortableCopy, PortableCopyPage, PortableLibrary, PortableRoot,

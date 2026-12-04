@@ -34,7 +34,23 @@ pub(super) async fn run(library: &Library, request: &Path, json: bool) -> Result
                         );
                     }
                     RaPreparation::OutputExists { .. } => println!("output already exists."),
-                    _ => println!("preparation refused. Use --json to read the full result."),
+                    RaPreparation::PatchNotListed => {
+                        println!("no qualified RAPatches archive is listed for this choice.");
+                    }
+                    RaPreparation::PatchSelectionRequired { target_ra_hashes } => {
+                        println!("several catalog patches are listed.");
+                        println!("  Set catalogPatch.targetRaHash to one of these hashes.");
+                        for hash in target_ra_hashes {
+                            println!("  {hash}");
+                        }
+                    }
+                    RaPreparation::PatchReferenceChanged => {
+                        println!("the catalog patch reference changed during preparation.");
+                    }
+                    RaPreparation::PatchDownloadFailed { reason } => println!("{reason}"),
+                    RaPreparation::PatchTargetMismatch { expected, actual } => {
+                        println!("the patched copy has RA hash {actual}. Expected {expected}.");
+                    }
                 },
                 RaPreparationBatchOutcome::Failed { message, .. } => println!("{message}"),
             }
