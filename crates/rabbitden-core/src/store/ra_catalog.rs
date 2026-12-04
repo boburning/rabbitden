@@ -6,7 +6,7 @@ use sqlx::SqliteConnection;
 use std::{collections::HashSet, path::Path};
 use tokio::io::AsyncReadExt;
 
-use super::ra_identity::supports_cartridge_system;
+use super::{ra_identity::supports_cartridge_system, ra_supported_files::is_rapatches_archive};
 
 pub(super) const MAX_CAPTURE_BYTES: usize = 256 * 1024;
 
@@ -56,6 +56,7 @@ struct Capture {
 struct CapturedHash {
     md5: String,
     labels: Vec<String>,
+    patch_url: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -130,12 +131,12 @@ impl Library {
 
 impl Capture {
     fn validate(&mut self) -> Result<()> {
-        if self.format_version != 1
+        if !matches!(self.format_version, 1 | 2)
             || !supports_cartridge_system(self.system_id)
             || self.page_game_id == 0
         {
             return Err(invalid(
-                "Expected format 1, a supported system, and a positive game ID",
+                "Expected format 1 or 2, a supported system, and a positive game ID",
             ));
         }
         if self.source_url != source_url(i64::from(self.page_game_id)) {
@@ -156,6 +157,15 @@ impl Capture {
                 || !valid_labels(&hash.labels)
             {
                 return Err(invalid("Invalid or duplicate hash, or invalid label"));
+            }
+            if hash
+                .patch_url
+                .as_deref()
+                .is_some_and(|url| self.format_version == 1 || !is_rapatches_archive(url))
+            {
+                return Err(invalid(
+                    "Use a format 2 capture with a RAPatches archive URL",
+                ));
             }
         }
         Ok(())
@@ -186,8 +196,9 @@ impl Capture {
         for hash in &self.hashes {
             let labels = serde_json::to_string(&hash.labels)?;
             sqlx::query!(
-                "INSERT INTO ra_catalog_hashes (system_id, page_game_id, ra_hash, labels) VALUES (?, ?, ?, ?)",
-                system_id, page_game_id, hash.md5, labels,
+                "INSERT INTO ra_catalog_hashes (system_id, page_game_id, ra_hash, labels, patch_url)
+                 VALUES (?, ?, ?, ?, ?)",
+                system_id, page_game_id, hash.md5, labels, hash.patch_url,
             )
             .execute(&mut *write)
             .await?;
@@ -225,7 +236,7 @@ pub(super) async fn matches(
     .collect()
 }
 
-fn source_url(page_game_id: i64) -> String {
+pub(super) fn source_url(page_game_id: i64) -> String {
     format!("https://retroachievements.org/game/{page_game_id}/hashes")
 }
 

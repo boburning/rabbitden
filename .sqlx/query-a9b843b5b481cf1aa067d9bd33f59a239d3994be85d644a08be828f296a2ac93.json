@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT c.captured_at, c.capture_sha256, h.ra_hash, h.patch_url AS \"patch_url!\"\n         FROM ra_catalog_hashes h JOIN ra_catalog_captures c USING (system_id, page_game_id)\n         WHERE h.system_id = ? AND h.page_game_id = ? AND h.patch_url IS NOT NULL\n         ORDER BY h.ra_hash LIMIT 1025",
+  "describe": {
+    "columns": [
+      {
+        "name": "captured_at",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_catalog_captures",
+            "name": "captured_at"
+          }
+        }
+      },
+      {
+        "name": "capture_sha256",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_catalog_captures",
+            "name": "capture_sha256"
+          }
+        }
+      },
+      {
+        "name": "ra_hash",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_catalog_hashes",
+            "name": "ra_hash"
+          }
+        }
+      },
+      {
+        "name": "patch_url!",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_catalog_hashes",
+            "name": "patch_url"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "a9b843b5b481cf1aa067d9bd33f59a239d3994be85d644a08be828f296a2ac93"
+}

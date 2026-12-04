@@ -281,20 +281,28 @@ Add `--bps-patch <local-file>` to apply a local BPS patch to the verified raw ca
 
 For NES/Famicom, use `--ips-patch <local-file> --ips-source-sha256 <expected-sha256>` with `prepare-ra-copy`. Use the expected SHA-256 of the original NES image the patch was made for, including its iNES header. If your game came in an archive, supply the hash of the decoded image. IPS carries no source checksum. RADen requires that exact input and a unique RetroAchievements match to the selected listing for the output. The supplied patch can be raw IPS, a ZIP or 7z with one regular `.ips` member, or gzip containing IPS. The same 16 MiB patch and archive limits apply, and both target size and total record writes must fit the decoded-byte budget. The receipt records the decoded input SHA-256 and the patch format and hashes.
 
-Use `--catalog-patch` to select a qualified RAPatches link from the saved Supported Game Files response. RADen considers only targets with a unique match to the imported Supported Game Hashes listing for the selected system and page. If several targets match, RADen lists their hashes without downloading. Choose one with `--catalog-patch <target-md5>`. If no target matches, refresh the saved listing before you try again. RADen verifies the scanned input before using the same credential-free bounded download as `download-ra-patch`, verifies the patch, and requires the resulting cartridge to match the exact selected target hash. It rechecks the selected catalog reference before publishing. The receipt adds the downloaded archive's URL and catalog capture. Emulator launch remains a separate operation.
+Use `--catalog-patch` to select a qualified RAPatches link. RADen uses the saved Supported Game Files response when one exists for that game, even if it lists no qualifying patches. Without that response, RADen can use the links captured from the public Supported Game Hashes listing. RADen considers only targets with a unique match to the imported Supported Game Hashes listing for the selected system and page. If several targets match, RADen lists their hashes without downloading. Choose one with `--catalog-patch <target-md5>`. If no target matches, refresh the saved listing before you try again. RADen verifies the scanned input before using the same credential-free bounded download as `download-ra-patch`, verifies the patch, and requires the resulting cartridge to match the exact selected target hash. It rechecks the selected catalog reference before publishing. The receipt records the downloaded archive's URL and the capture that supplied it. Emulator launch remains a separate operation.
 
-To seed or refresh the offline catalog, transcribe the **complete supported section of one Mega Drive / Genesis, Game Boy, Game Boy Advance, Game Boy Color, NES/Famicom, Nintendo 64, PC Engine, Super Nintendo, Sega 32X, Master System, Game Gear, Atari 2600, Atari 7800, Atari Lynx, Atari Jaguar, Nintendo DS, Nintendo DSi, Odyssey2 / Videopac+, Virtual Boy, SG-1000, Neo Geo Pocket / Color, Arcade, MSX, Amstrad CPC, Apple II, PC-8000 / PC-8800, Vectrex, WonderSwan / Color, ColecoVision, Intellivision, Pokémon Mini, Fairchild Channel F, Watara Supervision, Mega Duck / Cougar Boy, Arduboy, WASM-4, Arcadia 2001, Interton VC 4000, Elektor TV Games Computer, Uzebox, or Famicom Disk System listing** from its RetroAchievements Supported Game Hashes page. Leave out any separate **Other Known Hashes** section. Record the listed count independently of the hash rows. Save it as JSON and run `raden import-ra-capture <file>`. Use the default, unfiltered URL and its page game ID, the corresponding system ID, the capture time with its time zone, and the labels shown for each hash. This example uses synthetic values. [RetroAchievements Supported Game Files](https://api-docs.retroachievements.org/v1/get-game-hashes.html)
+To seed or refresh the offline catalog, transcribe the **complete supported section of one Mega Drive / Genesis, Game Boy, Game Boy Advance, Game Boy Color, NES/Famicom, Nintendo 64, PC Engine, Super Nintendo, Sega 32X, Master System, Game Gear, Atari 2600, Atari 7800, Atari Lynx, Atari Jaguar, Nintendo DS, Nintendo DSi, Odyssey2 / Videopac+, Virtual Boy, SG-1000, Neo Geo Pocket / Color, Arcade, MSX, Amstrad CPC, Apple II, PC-8000 / PC-8800, Vectrex, WonderSwan / Color, ColecoVision, Intellivision, Pokémon Mini, Fairchild Channel F, Watara Supervision, Mega Duck / Cougar Boy, Arduboy, WASM-4, Arcadia 2001, Interton VC 4000, Elektor TV Games Computer, Uzebox, or Famicom Disk System listing** from its RetroAchievements Supported Game Hashes page. Leave out any separate **Other Known Hashes** section. Record the listed count independently of the hash rows. Save it as JSON and run `raden import-ra-capture <file>`. Use the default, unfiltered URL and its page game ID, the corresponding system ID, the capture time with its time zone, and the labels shown for each hash.
+
+Use `formatVersion` 2 to include any **Download Compatibility Patch** link from the page. Put a link in the corresponding hash row as `patchUrl` or omit the field when there is no qualified link. The importer accepts only RAPatches main-branch ZIP or 7z links and checks them again before preparation. Earlier format 1 captures still work for hash matching. This example uses synthetic values. [RetroAchievements hash labels](https://docs.retroachievements.org/guidelines/content/hash-labels.html)
 
 ```json
 {
-  "formatVersion": 1,
+  "formatVersion": 2,
   "systemId": 7,
   "pageGameId": 1,
   "sourceUrl": "https://retroachievements.org/game/1/hashes",
   "title": "Example game",
   "capturedAt": "2026-01-01T00:00:00Z",
   "listedHashCount": 1,
-  "hashes": [{ "md5": "00112233445566778899aabbccddeeff", "labels": [] }]
+  "hashes": [
+    {
+      "md5": "00112233445566778899aabbccddeeff",
+      "labels": ["rapatches"],
+      "patchUrl": "https://raw.githubusercontent.com/RetroAchievements/RAPatches/main/NES/example.zip"
+    }
+  ]
 }
 ```
 
@@ -354,7 +362,7 @@ The probe uses temporary configuration, home and save directories. It disables S
 
 On Windows, RADen stages and verifies `retroarch.exe` and the selected core in the channel's per-user cache. The temporary executable directory supplies RetroArch's default data paths. The installed executable's directory supplies trusted DLLs needed by the portable build. The JSON receipt includes the fingerprints of both staged binaries. [RetroArch for Windows](https://docs.libretro.com/guides/install-windows/)
 
-Use one of `--bps-patch <local-file>`, `--catalog-patch [<target-md5>]`, or `--ips-patch <local-file> --ips-source-sha256 <expected-sha256>` to check a patched NES cartridge in the same probe. For IPS, use the expected SHA-256 of the full decoded source NES image, including its iNES header. RADen prepares the exact output in the private session directory and verifies its hash against the selected listing before it starts RetroArch. With `--catalog-patch`, the saved Supported Game Files response supplies the route. If several target hashes match the current listing, run the command with the chosen target. The JSON result includes `preparationPatch` beside the runtime receipt. The receipt records the original copy's fingerprint and the patched cartridge's fingerprint and RA hash. The probe discards the temporary output after the session.
+Use one of `--bps-patch <local-file>`, `--catalog-patch [<target-md5>]`, or `--ips-patch <local-file> --ips-source-sha256 <expected-sha256>` to check a patched NES cartridge in the same probe. For IPS, use the expected SHA-256 of the full decoded source NES image, including its iNES header. RADen prepares the exact output in the private session directory and verifies its hash against the selected listing before it starts RetroArch. With `--catalog-patch`, RADen selects a route with the same rules as `prepare-ra-copy`. If several target hashes match the current listing, run the command with the chosen target. The JSON result includes `preparationPatch` beside the runtime receipt. The receipt records the original copy's fingerprint and the patched cartridge's fingerprint and RA hash. The probe discards the temporary output after the session.
 
 #### Check RetroArch setup in the desktop app
 
