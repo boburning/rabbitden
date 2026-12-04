@@ -36,6 +36,7 @@ const MAX_INTELLIVISION_ROM_BYTES: usize = 64 * 1024 * 1024;
 const MAX_WASM4_RELEASE_CART_BYTES: usize = 64 * 1024;
 const MAX_ARCADIA_2001_ROM_BYTES: usize = 31 * 1024;
 const MAX_INTERTON_VC4000_ROM_BYTES: usize = 6 * 1024;
+const ELEKTOR_ADDRESS_SPACE_BYTES: usize = 32 * 1024;
 const UZE_HEADER_BYTES: usize = 512;
 const MAX_UZE_PROGRAM_BYTES: u32 = 60 * 1024;
 const MAX_UZE_FILE_BYTES: usize = 64 * 1024 * 1024;
@@ -87,6 +88,7 @@ unsafe extern "C" {
     fn rabbitden_hash_uzebox(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_arcadia_2001(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_interton_vc4000(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
+    fn rabbitden_hash_elektor_tvc(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_supervision(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_pokemon_mini(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_colecovision(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
@@ -671,6 +673,25 @@ pub fn hash_interton_vc4000(image: &[u8]) -> Result<String, CartridgeHashError> 
         return Err(CartridgeHashError::UnsupportedFormat);
     }
     hash_cartridge(image, rabbitden_hash_interton_vc4000)
+}
+
+/// Hash an Elektor TVC program, including its original load and entry addresses.
+pub fn hash_elektor_tvc(image: &[u8]) -> Result<String, CartridgeHashError> {
+    let [0x02, header @ ..] = image else {
+        return Err(CartridgeHashError::UnsupportedFormat);
+    };
+    let [load_hi, load_lo, entry_hi, entry_lo, program @ ..] = header else {
+        return Err(CartridgeHashError::MalformedImage);
+    };
+    let load = usize::from(u16::from_be_bytes([*load_hi, *load_lo]));
+    let entry = usize::from(u16::from_be_bytes([*entry_hi, *entry_lo]));
+    if program.is_empty()
+        || program.len() > ELEKTOR_ADDRESS_SPACE_BYTES.saturating_sub(load)
+        || entry >= ELEKTOR_ADDRESS_SPACE_BYTES
+    {
+        return Err(CartridgeHashError::MalformedImage);
+    }
+    hash_cartridge(image, rabbitden_hash_elektor_tvc)
 }
 
 /// Hash a conventional linear Master System cartridge, including any copier prefix.

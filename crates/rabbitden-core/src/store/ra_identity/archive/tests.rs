@@ -1274,6 +1274,12 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
             interton,
             "dabe7831fed469b74b76ea5d7ddc0cde",
         ),
+        (
+            75,
+            "nested/fixture.TVC",
+            vec![2, 9, 0, 9, 1, 0x1f, 9, 3],
+            "af4f001b629c269e447d20610a3952f9",
+        ),
     ];
     for (system, name, image, _) in &cases {
         let entries = [

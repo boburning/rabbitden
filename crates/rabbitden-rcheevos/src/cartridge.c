@@ -118,6 +118,11 @@ int rabbitden_hash_interton_vc4000(const uint8_t* bytes, size_t length, uint8_t 
     return hash_rom(bytes, length, hash, RC_CONSOLE_INTERTON_VC_4000);
 }
 
+int rabbitden_hash_elektor_tvc(const uint8_t* bytes, size_t length, uint8_t hash[33])
+{
+    return hash_rom(bytes, length, hash, RC_CONSOLE_ELEKTOR_TV_GAMES_COMPUTER);
+}
+
 int rabbitden_hash_supervision(const uint8_t* bytes, size_t length, uint8_t hash[33])
 {
     return hash_rom(bytes, length, hash, RC_CONSOLE_SUPERVISION);
