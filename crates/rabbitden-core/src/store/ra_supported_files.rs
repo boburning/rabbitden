@@ -25,9 +25,7 @@ pub(super) use download::{
     discover_catalog_patch_in,
 };
 #[cfg(feature = "ra-web-api")]
-pub use download::{
-    RaPatchArchiveReceipt, RaPatchDownload, RaPatchListing, RaPatchTransferFailure,
-};
+pub use download::{RaPatchArchiveReceipt, RaPatchDownload, RaPatchTransferFailure};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -67,6 +65,14 @@ pub struct RaSupportedFileSource {
     pub captured_at: String,
     pub capture_sha256: String,
     pub source_kind: RaCatalogSourceKind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[serde(rename_all = "snake_case")]
+pub enum RaPatchListing {
+    SupportedGameFiles,
+    SupportedGameHashes,
 }
 
 #[derive(Debug, Serialize)]

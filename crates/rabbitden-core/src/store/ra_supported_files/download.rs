@@ -1,6 +1,6 @@
 use super::{
-    RaPatchReference, RaSupportedFileSource, RaSupportedFiles, invalid, is_rapatches_archive,
-    normalize_ra_hash, rapatches_archive_path, supported_files_in,
+    RaPatchListing, RaPatchReference, RaSupportedFileSource, RaSupportedFiles, invalid,
+    is_rapatches_archive, normalize_ra_hash, rapatches_archive_path, supported_files_in,
 };
 use crate::{
     Error, Library, Result,
@@ -48,14 +48,6 @@ pub struct RaPatchArchiveReceipt {
     pub archive_sha256: String,
     pub archive_bytes: usize,
     pub directory_sync_error: Option<String>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "bindings", derive(specta::Type))]
-#[serde(rename_all = "snake_case")]
-pub enum RaPatchListing {
-    SupportedGameFiles,
-    SupportedGameHashes,
 }
 
 pub(in crate::store) struct CatalogPatchReference {
