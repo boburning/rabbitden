@@ -40,6 +40,12 @@ const ELEKTOR_ADDRESS_SPACE_BYTES: usize = 32 * 1024;
 const FDS_HEADER_BYTES: usize = 16;
 const FDS_SIDE_BYTES: usize = 65_500;
 const MAX_FDS_IMAGE_BYTES: usize = 64 * 1024 * 1024;
+const JAGUAR_CART_VECTOR_OFFSET: usize = 0x400;
+const JAGUAR_CART_MARKER: [u8; 4] = [4; 4];
+const JAGUAR_CART_BASE: usize = 0x80_0000;
+const JAGUAR_CART_WINDOW_BYTES: usize = 0x5f_ff00;
+const JAGUAR_COPIER_HEADER_BYTES: usize = 512;
+const MAX_JAGUAR_CART_BYTES: usize = 16 * 1024 * 1024;
 const UZE_HEADER_BYTES: usize = 512;
 const MAX_UZE_PROGRAM_BYTES: u32 = 60 * 1024;
 const MAX_UZE_FILE_BYTES: usize = 64 * 1024 * 1024;
@@ -93,6 +99,7 @@ unsafe extern "C" {
     fn rabbitden_hash_arcadia_2001(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_interton_vc4000(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_elektor_tvc(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
+    fn rabbitden_hash_atari_jaguar(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_supervision(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_pokemon_mini(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_colecovision(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
@@ -696,6 +703,41 @@ pub fn hash_elektor_tvc(image: &[u8]) -> Result<String, CartridgeHashError> {
         return Err(CartridgeHashError::MalformedImage);
     }
     hash_cartridge(image, rabbitden_hash_elektor_tvc)
+}
+
+/// Hash a native Jaguar cartridge with a universal header and an entry in its ROM.
+pub fn hash_atari_jaguar(image: &[u8]) -> Result<String, CartridgeHashError> {
+    if image.len() > MAX_JAGUAR_CART_BYTES
+        || matches!(image, [0x60, 0x1a | 0x1b, ..] | [0x01, 0x50, ..])
+    {
+        return Err(CartridgeHashError::UnsupportedFormat);
+    }
+    let Some(entry) = image
+        .get(JAGUAR_CART_VECTOR_OFFSET..)
+        .and_then(|vector| vector.strip_prefix(&JAGUAR_CART_MARKER))
+    else {
+        return Err(CartridgeHashError::UnsupportedFormat);
+    };
+    // In a whole-MiB copier dump the shifted marker takes precedence, even
+    // when unrelated bytes at the native offset resemble a second marker.
+    let shifted_marker = JAGUAR_COPIER_HEADER_BYTES + JAGUAR_CART_VECTOR_OFFSET;
+    if image.len() % (1024 * 1024) == JAGUAR_COPIER_HEADER_BYTES
+        && image
+            .get(shifted_marker..)
+            .is_some_and(|prefix| prefix.starts_with(&JAGUAR_CART_MARKER))
+    {
+        return Err(CartridgeHashError::UnsupportedFormat);
+    }
+    let entry = entry
+        .first_chunk::<4>()
+        .ok_or(CartridgeHashError::MalformedImage)?;
+    // The 68000 fetches an aligned instruction through the 24-bit cart window.
+    let address = (u32::from_be_bytes(*entry) & 0x00ff_ffff) as usize;
+    let last_byte = JAGUAR_CART_BASE + image.len().min(JAGUAR_CART_WINDOW_BYTES) - 1;
+    if !address.is_multiple_of(2) || !(JAGUAR_CART_BASE..last_byte).contains(&address) {
+        return Err(CartridgeHashError::MalformedImage);
+    }
+    hash_cartridge(image, rabbitden_hash_atari_jaguar)
 }
 
 /// Hash standard FDS sides in their stored order. rcheevos omits the optional header.

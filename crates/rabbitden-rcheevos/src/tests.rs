@@ -581,6 +581,53 @@ fn interton_vc4000_hashes_the_unpadded_cartridge_bytes() {
 }
 
 #[test]
+fn atari_jaguar_hashes_the_native_cartridge_with_its_header() {
+    let mut cart = vec![0; 0x2002];
+    cart[0x400..0x408].copy_from_slice(&[4, 4, 4, 4, 0, 0x80, 0x20, 0]);
+    cart[0x2000..].copy_from_slice(&[0x60, 0xfe]);
+    assert_eq!(
+        hash_atari_jaguar(&cart).as_deref(),
+        Ok("6c40ea77621e4d8910adcc8befd754a0")
+    );
+    assert_eq!(
+        hash_atari_jaguar(&cart[..0x2001]),
+        Err(CartridgeHashError::MalformedImage)
+    );
+    cart[0x407] = 1;
+    assert_eq!(
+        hash_atari_jaguar(&cart),
+        Err(CartridgeHashError::MalformedImage)
+    );
+    cart[0x407] = 0;
+    cart[..2].copy_from_slice(&[0x60, 0x1b]);
+    assert_eq!(
+        hash_atari_jaguar(&cart),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
+    assert_eq!(
+        hash_atari_jaguar(&vec![0; 1024 * 1024]),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
+}
+
+#[test]
+fn atari_jaguar_accepts_low_cart_entries_and_rejects_copier_prefixes() {
+    let mut cart = vec![0; 1024 * 1024];
+    let vectors = [4, 4, 4, 4, 0, 0x80, 1, 0];
+    cart[0x100..0x102].copy_from_slice(&[0x60, 0xfe]);
+    cart[0x200..0x208].copy_from_slice(&vectors);
+    cart[0x400..0x408].copy_from_slice(&vectors);
+    assert!(hash_atari_jaguar(&cart).is_ok());
+
+    let mut prefixed = vec![0; 512];
+    prefixed.extend_from_slice(&cart);
+    assert_eq!(
+        hash_atari_jaguar(&prefixed),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
+}
+
+#[test]
 fn elektor_tvc_hashes_its_header_and_bounds_the_load_range() {
     let image = [2, 9, 0, 9, 1, 0x1f, 9, 3];
     assert_eq!(

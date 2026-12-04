@@ -26,13 +26,13 @@ pub(super) const MAX_BPS_PATCH_BYTES: usize = 16 * 1024 * 1024;
 use super::ra_catalog::{self, RaListingMatch};
 use crate::{Error, Library, Result, jobs, scanner::read_verified_copy};
 use rabbitden_rcheevos::{
-    CartridgeHashError, VALIDATOR_REVISION, VERSION, hash_arcadia_2001, hash_atari2600,
-    hash_atari7800, hash_channel_f, hash_colecovision, hash_elektor_tvc, hash_famicom_disk,
-    hash_game_boy, hash_game_boy_advance, hash_game_boy_color, hash_game_gear, hash_ines,
-    hash_intellivision, hash_interton_vc4000, hash_lynx, hash_master_system, hash_mega_drive,
-    hash_mega_duck, hash_neo_geo_pocket, hash_nintendo64, hash_odyssey2, hash_pc_engine,
-    hash_pokemon_mini, hash_sega32x, hash_sg1000, hash_snes, hash_supervision, hash_uzebox,
-    hash_vectrex, hash_virtual_boy, hash_wasm4, hash_wonderswan,
+    CartridgeHashError, VALIDATOR_REVISION, VERSION, hash_arcadia_2001, hash_atari_jaguar,
+    hash_atari2600, hash_atari7800, hash_channel_f, hash_colecovision, hash_elektor_tvc,
+    hash_famicom_disk, hash_game_boy, hash_game_boy_advance, hash_game_boy_color, hash_game_gear,
+    hash_ines, hash_intellivision, hash_interton_vc4000, hash_lynx, hash_master_system,
+    hash_mega_drive, hash_mega_duck, hash_neo_geo_pocket, hash_nintendo64, hash_odyssey2,
+    hash_pc_engine, hash_pokemon_mini, hash_sega32x, hash_sg1000, hash_snes, hash_supervision,
+    hash_uzebox, hash_vectrex, hash_virtual_boy, hash_wasm4, hash_wonderswan,
     neo_geo_pocket_cartridge_extension, nintendo64_cartridge_extension,
     wonderswan_cartridge_extension,
 };
@@ -53,6 +53,7 @@ const MASTER_SYSTEM_ID: u32 = 11;
 const ATARI_LYNX_SYSTEM_ID: u32 = 13;
 const NEO_GEO_POCKET_SYSTEM_ID: u32 = 14;
 const GAME_GEAR_SYSTEM_ID: u32 = 15;
+const ATARI_JAGUAR_SYSTEM_ID: u32 = 17;
 const ODYSSEY2_SYSTEM_ID: u32 = 23;
 const POKEMON_MINI_SYSTEM_ID: u32 = 24;
 const ATARI2600_SYSTEM_ID: u32 = 25;
@@ -78,6 +79,7 @@ pub(super) enum CartridgeSystem {
     Arcadia2001,
     Atari2600,
     Atari7800,
+    AtariJaguar,
     AtariLynx,
     ChannelF,
     ColecoVision,
@@ -114,6 +116,7 @@ impl CartridgeSystem {
         match id {
             ATARI2600_SYSTEM_ID => Some(Self::Atari2600),
             ATARI7800_SYSTEM_ID => Some(Self::Atari7800),
+            ATARI_JAGUAR_SYSTEM_ID => Some(Self::AtariJaguar),
             ATARI_LYNX_SYSTEM_ID => Some(Self::AtariLynx),
             NEO_GEO_POCKET_SYSTEM_ID => Some(Self::NeoGeoPocket),
             MEGA_DRIVE_SYSTEM_ID => Some(Self::MegaDrive),
@@ -191,6 +194,7 @@ impl CartridgeSystem {
             Self::Arcadia2001 => &["bin"],
             Self::Atari2600 => &["a26", "bin"],
             Self::Atari7800 => &["a78"],
+            Self::AtariJaguar => &["jag", "j64", "rom"],
             Self::AtariLynx => &["lnx"],
             Self::ChannelF => &["chf", "bin"],
             Self::ColecoVision => &["col", "cv", "bin", "rom"],
@@ -228,6 +232,7 @@ impl CartridgeSystem {
             Self::Arcadia2001 => hash_arcadia_2001(bytes),
             Self::Atari2600 => hash_atari2600(bytes),
             Self::Atari7800 => hash_atari7800(bytes),
+            Self::AtariJaguar => hash_atari_jaguar(bytes),
             Self::AtariLynx => hash_lynx(bytes),
             Self::ChannelF => hash_channel_f(bytes),
             Self::ColecoVision => hash_colecovision(bytes),
