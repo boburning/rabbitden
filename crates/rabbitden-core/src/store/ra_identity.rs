@@ -30,8 +30,9 @@ use rabbitden_rcheevos::{
     hash_colecovision, hash_game_boy, hash_game_boy_advance, hash_game_boy_color, hash_game_gear,
     hash_ines, hash_lynx, hash_master_system, hash_mega_drive, hash_neo_geo_pocket,
     hash_nintendo64, hash_pc_engine, hash_pokemon_mini, hash_sega32x, hash_sg1000, hash_snes,
-    hash_vectrex, hash_virtual_boy, hash_wonderswan, neo_geo_pocket_cartridge_extension,
-    nintendo64_cartridge_extension, wonderswan_cartridge_extension,
+    hash_supervision, hash_vectrex, hash_virtual_boy, hash_wonderswan,
+    neo_geo_pocket_cartridge_extension, nintendo64_cartridge_extension,
+    wonderswan_cartridge_extension,
 };
 use serde::Serialize;
 use sqlx::SqliteConnection;
@@ -58,6 +59,7 @@ const COLECOVISION_SYSTEM_ID: u32 = 44;
 const VECTREX_SYSTEM_ID: u32 = 46;
 const ATARI7800_SYSTEM_ID: u32 = 51;
 const WONDERSWAN_SYSTEM_ID: u32 = 53;
+const SUPERVISION_SYSTEM_ID: u32 = 63;
 
 #[derive(Clone, Copy)]
 pub(super) enum CartridgeSystem {
@@ -79,6 +81,7 @@ pub(super) enum CartridgeSystem {
     Sega32x,
     Sg1000,
     Snes,
+    Supervision,
     Vectrex,
     VirtualBoy,
     WonderSwan,
@@ -108,6 +111,7 @@ impl CartridgeSystem {
             COLECOVISION_SYSTEM_ID => Some(Self::ColecoVision),
             VECTREX_SYSTEM_ID => Some(Self::Vectrex),
             WONDERSWAN_SYSTEM_ID => Some(Self::WonderSwan),
+            SUPERVISION_SYSTEM_ID => Some(Self::Supervision),
             _ => None,
         }
     }
@@ -170,6 +174,7 @@ impl CartridgeSystem {
             Self::Sega32x => &["32x", "bin"],
             Self::Sg1000 => &["sg"],
             Self::Snes => &["sfc", "smc"],
+            Self::Supervision => &["sv"],
             Self::Vectrex => &["vec", "bin"],
             Self::VirtualBoy => &["vb", "vboy"],
             Self::WonderSwan => &["ws", "wsc"],
@@ -196,6 +201,7 @@ impl CartridgeSystem {
             Self::Sega32x => hash_sega32x(bytes),
             Self::Sg1000 => hash_sg1000(bytes),
             Self::Snes => hash_snes(bytes),
+            Self::Supervision => hash_supervision(bytes),
             Self::Vectrex => hash_vectrex(bytes),
             Self::VirtualBoy => hash_virtual_boy(bytes),
             Self::WonderSwan => hash_wonderswan(bytes),

@@ -1047,6 +1047,9 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
     pokemon_mini[0x2100..0x2102].copy_from_slice(b"MN");
     pokemon_mini[0x21a4..0x21ac].copy_from_slice(b"NINTENDO");
     *pokemon_mini.last_mut().unwrap() = 0x37;
+    let mut supervision = vec![0; 512 * 1024];
+    supervision[..2].copy_from_slice(&[0xea, 0x37]);
+    supervision[0x7ffc..0x7ffe].copy_from_slice(&0x8000_u16.to_le_bytes());
     let mut sg1000 = vec![0; 48 * 1024];
     sg1000[0] = 0x53;
     *sg1000.last_mut().unwrap() = 0x37;
@@ -1187,6 +1190,12 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
             "nested/fixture.WSC",
             wonderswan,
             "3af6f40e02941216cef3e5f220df4e92",
+        ),
+        (
+            63,
+            "nested/fixture.SV",
+            supervision,
+            "d122009fd45aa4cd672a5c2a66cec48a",
         ),
     ];
     for (system, name, image, _) in &cases {
