@@ -541,6 +541,12 @@ export const ReturnToTheOpenRetroArchWindow: Story = {
       );
       await expect(temporaryPlay).toHaveBeenCalledTimes(1);
       await expect(active).toHaveFocus();
+      windowOpen = false;
+      await expect(await canvas.findByText('Waiting for RetroArch.')).toBeVisible();
+      await expect(canvas.queryByText('Select RetroArch on the Windows taskbar.')).toBeNull();
+      await expect(play).toHaveAccessibleName('Play temporarily');
+      await expect(play).toHaveAttribute('aria-disabled', 'true');
+      await expect(play).toHaveFocus();
     } finally {
       windowOpen = false;
       finish?.();

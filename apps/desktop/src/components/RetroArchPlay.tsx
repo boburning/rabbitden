@@ -20,7 +20,6 @@ import { RetroArchRecoveryFiles } from './RetroArchRecoveryFiles';
 
 type PlayResult = Awaited<ReturnType<RetroArchSetupClient['play']>>;
 type PlayOutcome = { result: PlayResult | undefined; error: Error | null };
-type ReturnResult = Awaited<ReturnType<RetroArchSetupClient['returnToWindow']>>;
 
 export function RetroArchPlay({
   clientId,
@@ -152,12 +151,20 @@ export function RetroArchPlay({
   const selectionNeedsOlderPage = unavailableSelection && history.hasNextPage;
   const showHistory =
     keepLocalSave && saved.data && pageGameId !== undefined && raHash !== undefined;
-  const returnMessage =
-    returnToWindow.variables?.launch === localLaunchId
-      ? returnToWindow.error
-        ? errorMessage(returnToWindow.error)
-        : windowReturnFeedback(returnToWindow.data)
-      : null;
+  const lastReturn = returnToWindow.variables;
+  const sameWindow =
+    canReturn &&
+    lastReturn !== undefined &&
+    lastReturn.launch === localLaunchId &&
+    lastReturn.page === pageGameId &&
+    lastReturn.session === activeSessionId;
+  const returnMessage = sameWindow
+    ? returnToWindow.error
+      ? errorMessage(returnToWindow.error)
+      : returnToWindow.data === 'denied'
+        ? 'Select RetroArch on the Windows taskbar.'
+        : null
+    : null;
   const windowMessage = activeWindow.isError
     ? 'Could not check the RetroArch window. Select RetroArch on the Windows taskbar.'
     : canReturn
@@ -252,7 +259,7 @@ export function RetroArchPlay({
         size="sm"
         disabled={
           canReturn
-            ? returnToWindow.isPending
+            ? sameWindow && returnToWindow.isPending
             : pending ||
               !saved.data ||
               pageGameId === undefined ||
@@ -362,18 +369,6 @@ export function RetroArchPlay({
       />
     </section>
   );
-}
-
-function windowReturnFeedback(result: ReturnResult | undefined): string | null {
-  switch (result) {
-    case 'denied':
-      return 'Select RetroArch on the Windows taskbar.';
-    case 'unavailable':
-      return 'The RetroArch window is no longer available.';
-    case 'activated':
-    case undefined:
-      return null;
-  }
 }
 
 function playFeedback(result: PlayResult): string | null {
