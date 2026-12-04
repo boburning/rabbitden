@@ -41,13 +41,13 @@ mod watch;
 #[derive(Args)]
 struct RetroArchArguments {
     copy_id: String,
-    /// Game ID from an imported NES/Famicom Supported Game Hashes listing.
+    /// Game ID from the selected system’s imported Supported Game Hashes listing.
     #[arg(long)]
     page_game_id: NonZeroU32,
     /// Path to the executable in a complete RetroArch installation you trust.
     #[arg(long)]
     executable: PathBuf,
-    /// Path to the installed FCEUmm core.
+    /// Path to the installed core.
     #[arg(long)]
     core: PathBuf,
 }
@@ -374,9 +374,12 @@ enum Command {
         /// Path to the prepared file to check.
         output: PathBuf,
     },
-    /// Check that a listed NES cartridge runs in a local RetroArch and FCEUmm installation.
+    /// Check that a listed cartridge runs in a local RetroArch installation.
     #[cfg(any(target_os = "linux", windows))]
     ProbeRetroarch {
+        /// Use Game Boy and Gambatte on Linux. The default is NES/Famicom and FCEUmm.
+        #[arg(long)]
+        game_boy: bool,
         #[command(flatten)]
         selection: RetroArchArguments,
         #[command(flatten)]
@@ -1459,6 +1462,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         }
         #[cfg(any(target_os = "linux", windows))]
         Command::ProbeRetroarch {
+            game_boy,
             selection,
             patch:
                 CartridgePatchArguments {
@@ -1468,7 +1472,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                     ips_source_sha256,
                 },
         } => {
-            use rabbitden_core::RetroArchProbePatch;
+            use rabbitden_core::{RetroArchProbe, RetroArchProbePatch, RetroArchProbeSystem};
 
             let patch = bps_patch
                 .as_deref()
@@ -1493,7 +1497,14 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                 channel.unwrap_or(Channel::Stable),
                 selection.selection(),
                 rabbitden_core::RetroArchSession::HeadlessProbe,
-                patch,
+                Some(RetroArchProbe {
+                    system: if game_boy {
+                        RetroArchProbeSystem::GameBoy
+                    } else {
+                        RetroArchProbeSystem::NesFamicom
+                    },
+                    patch,
+                }),
                 args.json,
             )
             .await
