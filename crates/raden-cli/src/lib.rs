@@ -23,6 +23,7 @@ use std::{
     process::ExitCode,
 };
 
+mod cartridge_batch;
 mod credentials;
 #[cfg(target_os = "linux")]
 mod retroarch;
@@ -291,6 +292,11 @@ enum Command {
         /// Download and apply a catalog BPS archive. Give the target RA hash if several are listed.
         #[arg(long, conflicts_with = "bps_patch", value_name = "TARGET_MD5")]
         catalog_patch: Option<Option<String>>,
+    },
+    /// Prepare selected cartridges and report the result of each item.
+    PrepareRaBatch {
+        /// JSON file containing the selected copy IDs, listings, outputs and optional local patches.
+        request: PathBuf,
     },
     /// Check that a listed NES cartridge runs in a local RetroArch and FCEUmm installation.
     #[cfg(target_os = "linux")]
@@ -1247,6 +1253,9 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             }
             let completed = matches!(preparation, RaPreparation::Prepared { copy } if copy.directory_sync_error.is_none());
             Ok(u8::from(!completed))
+        }
+        Command::PrepareRaBatch { request } => {
+            cartridge_batch::run(&library, &request, args.json).await
         }
         #[cfg(target_os = "linux")]
         Command::ProbeRetroarch {

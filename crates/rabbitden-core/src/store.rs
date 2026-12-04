@@ -48,7 +48,8 @@ pub use ra_game_sets::{RaGameSet, RaGameSets, RaSetKind};
 pub use ra_identity::RaPreparedPatchCatalog;
 pub use ra_identity::{
     RaHashProbe, RaHashStatus, RaIdentification, RaIdentity, RaIdentityState, RaObservation,
-    RaPreparation, RaPreparedCopy, RaPreparedPatch,
+    RaPreparation, RaPreparationBatch, RaPreparationBatchItem, RaPreparationBatchOutcome,
+    RaPreparationBatchRequest, RaPreparedCopy, RaPreparedPatch,
 };
 pub use ra_provider::PreparedAndroidRaCheck;
 pub use ra_subset_preferences::{
