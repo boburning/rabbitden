@@ -45,6 +45,7 @@ sqlx = { version = "0.9.1", default-features = false, features = [
   "sqlite",
   "macros",
   "migrate",
+  "json",
 ] }
 tempfile = "3"
 thiserror = "2"

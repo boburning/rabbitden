@@ -71,7 +71,9 @@ pub use ra_supported_files::{
     RaPatchReference, RaSupportedFile, RaSupportedFileImport, RaSupportedFileSource,
     RaSupportedFiles,
 };
-pub use save_snapshots::{SaveComparison, SaveRestore, SaveSnapshot, SaveSnapshotPage};
+pub use save_snapshots::{
+    RetroArchSaveContext, SaveComparison, SaveRestore, SaveSnapshot, SaveSnapshotPage,
+};
 pub use watch_root::DesktopWatchRoot;
 
 fn provider_document_key(document_id: &[u16]) -> Result<Vec<u8>> {

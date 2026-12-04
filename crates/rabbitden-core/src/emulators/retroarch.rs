@@ -34,6 +34,7 @@ const CORE_NAME: &str = "fceumm_libretro.dll";
 
 const CARTRIDGE: &str = "cartridge.nes";
 const CONFIG: &str = "retroarch.cfg";
+const NES_FAMICOM_SYSTEM_ID: u32 = 7;
 const MAX_LOG_BYTES: usize = 128 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(15);
 const LOG_CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
@@ -70,12 +71,18 @@ savestate_auto_save = "false"
 apply_cheats_after_load = "false"
 cheevos_enable = "false"
 "#;
+const SRAM_SETTINGS: &str = r#"
+sort_savefiles_enable = "false"
+sort_savefiles_by_content_enable = "false"
+savefiles_in_content_dir = "false"
+save_file_compression = "false"
+"#;
 
 impl RetroArchSession {
     fn settings(self) -> &'static str {
         match self {
             Self::HeadlessProbe => HEADLESS_SETTINGS,
-            Self::TemporaryPlay => WINDOWED_SETTINGS,
+            Self::TemporaryPlay | Self::RecordLocalSave => WINDOWED_SETTINGS,
         }
     }
 }
@@ -87,8 +94,15 @@ pub async fn run_retroarch_session(
     session: RetroArchSession,
     cancelled: impl Future<Output = ()>,
 ) -> Result<RetroArchSessionResult> {
+    if matches!(session, RetroArchSession::RecordLocalSave)
+        && !cfg!(all(windows, target_arch = "x86_64"))
+    {
+        return Err(Error::InvalidEmulatorInstallation(
+            "Recording a local RetroArch save requires Windows x64",
+        ));
+    }
     #[cfg(not(windows))]
-    if matches!(session, RetroArchSession::TemporaryPlay) {
+    if !matches!(session, RetroArchSession::HeadlessProbe) {
         return Err(Error::InvalidEmulatorInstallation(
             "Temporary RetroArch play is available on Windows x64",
         ));
@@ -109,7 +123,12 @@ pub async fn run_retroarch_session(
         fs::canonicalize(workspace.path()).map_err(|error| file_error(workspace.path(), error))?;
     // The core owns the publication task. Let it settle before removing the workspace.
     let preparation = library
-        .prepare_ra_copy(copy_id, 7, page_game_id, &directory.join(CARTRIDGE))
+        .prepare_ra_copy(
+            copy_id,
+            NES_FAMICOM_SYSTEM_ID,
+            page_game_id,
+            &directory.join(CARTRIDGE),
+        )
         .await;
     tokio::select! {
         biased;
@@ -131,14 +150,21 @@ pub async fn run_retroarch_session(
     }
     let config = directory.join(CONFIG);
     #[cfg(windows)]
-    if matches!(session, RetroArchSession::TemporaryPlay) {
+    if !matches!(session, RetroArchSession::HeadlessProbe) {
         // Win32 drag-and-drop selects from this directory. The single core
         // supplied by -L is staged beside the executable, outside the list.
         let cores = directory.join("cores");
         fs::create_dir(&cores).map_err(|error| file_error(&cores, error))?;
     }
-    fs::write(&config, [session.settings(), ISOLATION_SETTINGS].concat())
-        .map_err(|error| file_error(&config, error))?;
+    let supplemental = match session {
+        RetroArchSession::RecordLocalSave => SRAM_SETTINGS,
+        _ => "",
+    };
+    fs::write(
+        &config,
+        [session.settings(), ISOLATION_SETTINGS, supplemental].concat(),
+    )
+    .map_err(|error| file_error(&config, error))?;
 
     #[cfg(target_os = "linux")]
     let (mut child, stderr) = start_linux_session(&directory, &executable, &core, session)
@@ -152,7 +178,7 @@ pub async fn run_retroarch_session(
             () = &mut cancelled => return Ok(RetroArchSessionResult::Interrupted),
             () = ready(()) => {},
         }
-        if matches!(session, RetroArchSession::TemporaryPlay) {
+        if !matches!(session, RetroArchSession::HeadlessProbe) {
             staged.require_temporary_play_profile()?;
         }
         let (child, stderr) = windows::start_session(&directory, &dll_search, session)
@@ -165,7 +191,9 @@ pub async fn run_retroarch_session(
         let result = collect_exit(&mut child, stderr, &mut log);
         match session {
             RetroArchSession::HeadlessProbe => timeout(TIMEOUT, result).await.ok(),
-            RetroArchSession::TemporaryPlay => Some(result.await),
+            RetroArchSession::TemporaryPlay | RetroArchSession::RecordLocalSave => {
+                Some(result.await)
+            }
         }
     };
     let completed = tokio::select! {
@@ -191,40 +219,57 @@ pub async fn run_retroarch_session(
         }
     };
     drop(child);
-    workspace
-        .close()
-        .map_err(|error| file_error(&directory, error))?;
     let observation = observe(&log, log_complete, session);
+    let mut receipt = RetroArchSessionReceipt {
+        session,
+        copy_id: copy.copy_id,
+        page_game_id,
+        source_sha256: copy.source_sha256,
+        content_sha256: copy.output_sha256,
+        ra_hash: copy.ra_hash,
+        listing_capture_sha256: copy.listing.capture_sha256,
+        executable,
+        core,
+        #[cfg(windows)]
+        staged_installation: Some(staged_installation),
+        #[cfg(not(windows))]
+        staged_installation: None,
+        exit_code: exit.code(),
+        exit_success: exit.success(),
+        observation,
+        save_capture: None,
+        cleanup_warning: None,
+    };
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    if matches!(session, RetroArchSession::RecordLocalSave) {
+        receipt.save_capture =
+            Some(windows::capture_save(library, channel, &directory, &receipt, &log).await);
+    }
+    if let Err(error) = workspace.close() {
+        let error = file_error(&directory, error);
+        // Once save publication has been attempted, keep that outcome even if cleanup fails.
+        if receipt.save_capture.is_none() {
+            return Err(error);
+        }
+        receipt.cleanup_warning = Some(error.to_string());
+    }
     Ok(RetroArchSessionResult::ProcessExited {
-        receipt: Box::new(RetroArchSessionReceipt {
-            session,
-            copy_id: copy.copy_id,
-            page_game_id,
-            source_sha256: copy.source_sha256,
-            content_sha256: copy.output_sha256,
-            ra_hash: copy.ra_hash,
-            listing_capture_sha256: copy.listing.capture_sha256,
-            executable,
-            core,
-            #[cfg(windows)]
-            staged_installation: Some(staged_installation),
-            #[cfg(not(windows))]
-            staged_installation: None,
-            exit_code: exit.code(),
-            exit_success: exit.success(),
-            observation,
-        }),
+        receipt: Box::new(receipt),
     })
 }
 
 fn emulator_arguments(session: RetroArchSession, core: &str) -> Vec<&str> {
+    let sram = match session {
+        RetroArchSession::RecordLocalSave => "noload-save",
+        _ => "noload-nosave",
+    };
     let mut arguments = vec![
         "--config",
         CONFIG,
         "-L",
         core,
         "--sram-mode",
-        "noload-nosave",
+        sram,
         "--no-patch",
     ];
     if matches!(session, RetroArchSession::HeadlessProbe) {
@@ -312,7 +357,7 @@ fn observe(log: &[u8], log_complete: bool, session: RetroArchSession) -> Runtime
     let log_truncated = !log_complete || log.len() > MAX_LOG_BYTES;
     let windows_display_server_reported = match session {
         RetroArchSession::HeadlessProbe => None,
-        RetroArchSession::TemporaryPlay => Some(false),
+        RetroArchSession::TemporaryPlay | RetroArchSession::RecordLocalSave => Some(false),
     };
     let log = String::from_utf8_lossy(&log[..log.len().min(MAX_LOG_BYTES)]);
     let mut observation = RuntimeObservation {

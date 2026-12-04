@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id, copy_id, copy_sha256, file_name, captured_at, size_bytes, sha256\n             FROM save_snapshots WHERE copy_id = ? AND (? IS NULL OR sequence < ?)\n             ORDER BY sequence DESC LIMIT 51",
+  "query": "SELECT id, copy_id, copy_sha256, file_name, captured_at, size_bytes, sha256,\n                      context as \"context: Json<RetroArchSaveContext>\"\n             FROM save_snapshots WHERE copy_id = ? AND (? IS NULL OR sequence < ?)\n             ORDER BY sequence DESC LIMIT 51",
   "describe": {
     "columns": [
       {
@@ -79,6 +79,17 @@
             "name": "sha256"
           }
         }
+      },
+      {
+        "name": "context: Json<RetroArchSaveContext>",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "save_snapshots",
+            "name": "context"
+          }
+        }
       }
     ],
     "parameters": {
@@ -91,8 +102,9 @@
       false,
       false,
       false,
-      false
+      false,
+      true
     ]
   },
-  "hash": "15c5b96cc45ca7c3d5a3f0d912f9c13d5498db419e64457f1bb0cb74a2bdb82b"
+  "hash": "667b71115e8555ab170a0084411a81ac916fd56a25e2df40ba1c038feaf1c65f"
 }
