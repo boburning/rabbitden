@@ -4,8 +4,11 @@ use html5ever::tokenizer::{
     BufferQueue, CharacterTokens, EndTag, NullCharacterToken, StartTag, Tag, TagToken, Token,
     TokenSink, TokenSinkResult, Tokenizer, states::RawKind,
 };
-use serde::Deserialize;
-use std::cell::RefCell;
+use serde::{
+    Deserialize, Deserializer,
+    de::{IgnoredAny, MapAccess, Visitor, value::MapAccessDeserializer},
+};
+use std::{cell::RefCell, fmt, marker::PhantomData};
 
 pub(super) fn read(bytes: &[u8], captured_at: String) -> Result<Capture> {
     let html = str::from_utf8(bytes).map_err(|_| invalid("The saved hash page must use UTF-8"))?;
@@ -23,13 +26,15 @@ pub(super) fn read(bytes: &[u8], captured_at: String) -> Result<Capture> {
     let app = fields
         .app
         .ok_or_else(|| invalid("The saved hash page is missing its supported hash data"))?;
-    let page: Page = serde_json::from_str(&app)
+    let Object(page): Object<Page> = serde_json::from_str(&app)
         .map_err(|_| invalid("Invalid supported hash data in the saved page"))?;
-    let game = page.props.game;
+    let Object(props) = page.props;
+    let Object(game) = props.game;
     let canonical = source_url(i64::from(game.id));
     if page.component != "game/[game]/hashes"
         || page.url != format!("/game/{}/hashes", game.id)
         || fields.canonical.as_deref() != Some(canonical.as_str())
+        || props.target_achievement_set.is_some()
     {
         return Err(invalid(
             "Save the default, unfiltered Supported Game Hashes page",
@@ -38,25 +43,26 @@ pub(super) fn read(bytes: &[u8], captured_at: String) -> Result<Capture> {
     let listed_hash_count = fields
         .description
         .as_deref()
-        .and_then(supported_count)
-        .ok_or_else(|| {
-            invalid("The saved hash page is missing its declared supported hash count")
-        })?;
+        .and_then(|description| supported_count(description, &game.title))
+        .ok_or_else(|| invalid("The saved page has no matching supported hash description"))?;
     Ok(Capture {
         format_version: 2,
-        system_id: game.system.id,
+        system_id: game.system.0.id,
         page_game_id: game.id,
         source_url: canonical,
         title: game.title,
         captured_at,
         listed_hash_count,
-        hashes: page
-            .props
+        hashes: props
             .hashes
             .into_iter()
-            .map(|hash| CapturedHash {
+            .map(|Object(hash)| CapturedHash {
                 md5: hash.md5,
-                labels: hash.labels.into_iter().map(|label| label.label).collect(),
+                labels: hash
+                    .labels
+                    .into_iter()
+                    .map(|Object(label)| label.label)
+                    .collect(),
                 patch_url: hash.patch_url.filter(|url| is_rapatches_archive(url)),
             })
             .collect(),
@@ -67,20 +73,22 @@ pub(super) fn read(bytes: &[u8], captured_at: String) -> Result<Capture> {
 struct Page {
     component: String,
     url: String,
-    props: Props,
+    props: Object<Props>,
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Props {
-    game: Game,
-    hashes: Vec<SupportedHash>,
+    game: Object<Game>,
+    hashes: Vec<Object<SupportedHash>>,
+    target_achievement_set: Option<IgnoredAny>,
 }
 
 #[derive(Deserialize)]
 struct Game {
     id: u32,
     title: String,
-    system: System,
+    system: Object<System>,
 }
 
 #[derive(Deserialize)]
@@ -92,7 +100,7 @@ struct System {
 #[serde(rename_all = "camelCase")]
 struct SupportedHash {
     md5: String,
-    labels: Vec<Label>,
+    labels: Vec<Object<Label>>,
     patch_url: Option<String>,
 }
 
@@ -101,9 +109,42 @@ struct Label {
     label: String,
 }
 
+struct Object<T>(T);
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for Object<T> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+        struct ObjectVisitor<T>(PhantomData<T>);
+
+        impl<'de, T: Deserialize<'de>> Visitor<'de> for ObjectVisitor<T> {
+            type Value = Object<T>;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("a JSON object")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(
+                self,
+                map: A,
+            ) -> std::result::Result<Self::Value, A::Error> {
+                T::deserialize(MapAccessDeserializer::new(map)).map(Object)
+            }
+        }
+
+        deserializer.deserialize_map(ObjectVisitor(PhantomData))
+    }
+}
+
+#[derive(Default, PartialEq, Eq)]
+enum Head {
+    #[default]
+    Before,
+    Open,
+    Closed,
+}
+
 #[derive(Default)]
 struct Fields {
-    in_head: bool,
+    head: Head,
     templates: u32,
     in_app_script: bool,
     ambiguous: bool,
@@ -123,7 +164,7 @@ impl TokenSink for Document {
         match token {
             TagToken(tag) if tag.kind == StartTag => return fields.start_tag(&tag),
             TagToken(tag) if tag.kind == EndTag => match &*tag.name {
-                "head" if fields.templates == 0 => fields.in_head = false,
+                "head" if fields.templates == 0 => fields.head = Head::Closed,
                 "template" => fields.templates = fields.templates.saturating_sub(1),
                 "script" => fields.in_app_script = false,
                 _ => (),
@@ -143,14 +184,48 @@ impl TokenSink for Document {
 impl Fields {
     fn start_tag(&mut self, tag: &Tag) -> TokenSinkResult<()> {
         let live = self.templates == 0;
-        match &*tag.name {
-            "head" if live => self.in_head = true,
-            "body" if live => self.in_head = false,
+        let name = &*tag.name;
+        if live
+            && match self.head {
+                Head::Before => !matches!(name, "html" | "head"),
+                Head::Open => !matches!(
+                    name,
+                    "html"
+                        | "head"
+                        | "base"
+                        | "basefont"
+                        | "bgsound"
+                        | "link"
+                        | "meta"
+                        | "title"
+                        | "style"
+                        | "script"
+                        | "noscript"
+                        | "noframes"
+                        | "template"
+                ),
+                Head::Closed => false,
+            }
+        {
+            self.head = Head::Closed;
+        }
+        match name {
+            "head" if live && self.head == Head::Before => self.head = Head::Open,
+            "head" if live => self.ambiguous = true,
+            "body" if live => self.head = Head::Closed,
             "template" => self.templates += 1,
-            "link" if live && self.in_head && attribute(tag, "rel") == Some("canonical") => {
+            "link"
+                if live
+                    && self.head == Head::Open
+                    && attribute(tag, "rel") == Some("canonical") =>
+            {
                 self.ambiguous |= !remember(&mut self.canonical, tag, "href");
             }
-            "meta" if live && self.in_head && attribute(tag, "name") == Some("description") => {
+            "meta"
+                if live
+                    && self.head == Head::Open
+                    && attribute(tag, "name") == Some("description") =>
+            {
                 self.ambiguous |= !remember(&mut self.description, tag, "content");
             }
             "script" => {
@@ -194,7 +269,7 @@ fn remember(slot: &mut Option<String>, tag: &Tag, key: &str) -> bool {
     }
 }
 
-fn supported_count(description: &str) -> Option<usize> {
+fn supported_count(description: &str, title: &str) -> Option<usize> {
     let (count, label) = description.strip_prefix("View the ")?.split_once(' ')?;
     if !count.bytes().all(|byte| byte.is_ascii_digit()) {
         return None;
@@ -205,7 +280,8 @@ fn supported_count(description: &str) -> Option<usize> {
     } else {
         "supported game hashes registered for "
     };
-    label.starts_with(prefix).then_some(count)
+    let described_title = label.strip_prefix(prefix)?.strip_suffix(" achievements.")?;
+    (described_title == title).then_some(count)
 }
 
 #[cfg(test)]
@@ -218,6 +294,7 @@ mod tests {
     const URL: &str = "https://retroachievements.org/game/73/hashes";
     const CAPTURED: &str = "2026-01-01T00:00:00Z";
     const LATER: &str = "2026-01-02T00:00:00Z";
+    const DESCRIPTION: &str = r#"<meta content="View the 1 supported game hash registered for Test &amp; Demo achievements." name=description>"#;
     const PAGE: &str = r#"<!doctype html><html><head>
 <link href="https://retroachievements.org/game/73/hashes" rel=canonical>
 <meta content="View the 1 supported game hash registered for Test &amp; Demo achievements." name=description>
@@ -265,7 +342,23 @@ mod tests {
                 "<script data-page=app type=application/json>{}</script></body>",
             ),
             PAGE.replace("name=description", "name=unrelated"),
+            PAGE.replace("Test &amp; Demo achievements.", "Another game achievements."),
+            PAGE.replace("Test &amp; Demo achievements.", ""),
+            PAGE.replace(
+                r#""csrfToken":"not-catalog-data""#,
+                r#""targetAchievementSet":{"id":10}"#,
+            ),
+            PAGE.replace(
+                r#""hashes":[{"md5":"00112233445566778899aabbccddeeff","labels":[{"label":"official"}],
+"patchUrl":"https://raw.githubusercontent.com/RetroAchievements/RAPatches/main/NES/demo.zip"}]"#,
+                r#""hashes":[["00112233445566778899aabbccddeeff", [], null]]"#,
+            ),
+            PAGE.replace(DESCRIPTION, "").replace(
+                "</head><body>",
+                &format!("</head><body><head>{DESCRIPTION}</head>"),
+            ),
         ] {
+            assert_ne!(invalid, PAGE);
             std::fs::write(&file, invalid).unwrap();
             let error = library.import_ra_hash_page(&file, LATER).await.unwrap_err();
             assert!(matches!(error, Error::InvalidRaCapture(_)), "{error}");
