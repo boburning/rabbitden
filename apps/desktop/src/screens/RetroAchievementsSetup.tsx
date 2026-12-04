@@ -20,7 +20,9 @@ function isInvalidKey(error: unknown) {
 export function RetroAchievementsSetup() {
   const { client } = useApplication();
   const capabilities = useQuery(capabilitiesQueryOptions(client));
-  const focusKey = useRouterState({ select: ({ location }) => location.hash === 'web-api-key' });
+  const focusKey = useRouterState({
+    select: ({ resolvedLocation }) => resolvedLocation?.hash === 'web-api-key',
+  });
 
   return (
     <div className="ra-setup-workspace">
