@@ -29,6 +29,7 @@ use std::{
 const CONTENT_TABLES: &[&str] = &[
     "library_roots",
     "library_entries",
+    "last_retroarch_play",
     "save_snapshots",
     "scan_history",
     "scan_jobs",
@@ -392,7 +393,8 @@ async fn attach_and_confirm(
     }
     let tables: Vec<String> = sqlx::query_scalar(
         "SELECT name FROM main.sqlite_schema WHERE type = 'table'
-         AND name NOT IN ('_sqlx_migrations', 'inventory_publication', 'workspace_replacement', 'sqlite_sequence')",
+         AND name NOT IN ('_sqlx_migrations', 'inventory_publication', 'workspace_replacement',
+                          'sqlite_sequence', 'retroarch_play_order')",
     )
     .fetch_all(&mut *connection)
     .await?;
@@ -563,6 +565,17 @@ async fn replace_state(connection: &mut SqliteConnection) -> Result<i64> {
          SELECT name, seq FROM incoming.sqlite_sequence src
          WHERE src.name IN ('scan_history', 'scan_issues', 'save_snapshots')
            AND NOT EXISTS (SELECT 1 FROM main.sqlite_sequence saved WHERE saved.name = src.name)",
+    )
+    .execute(&mut *connection)
+    .await?;
+    // A play can still be running when the archive is installed. An older
+    // archive must not rewind the destination's launch order.
+    sqlx::query(
+        "UPDATE main.retroarch_play_order
+         SET last_order = max(last_order, coalesce(
+             (SELECT last_order FROM incoming.retroarch_play_order WHERE singleton = 1), last_order
+         ))
+         WHERE singleton = 1",
     )
     .execute(&mut *connection)
     .await?;

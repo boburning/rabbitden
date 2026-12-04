@@ -158,4 +158,70 @@ mod tests {
                 .is_none()
         );
     }
+
+    #[tokio::test]
+    async fn occupied_replacement_and_undo_keep_records_without_rewinding_launch_order() {
+        use crate::{
+            LibraryLocation, WorkspaceRestoreTarget, preview_workspace_replacement,
+            preview_workspace_replacement_undo, replace_workspace, undo_workspace_replacement,
+        };
+
+        let temporary = tempfile::tempdir().unwrap();
+        let workspace = temporary.path().join("workspace");
+        let root = temporary.path().join("games");
+        let location = LibraryLocation::Explicit(workspace.join("library.sqlite3"));
+        let incoming = temporary.path().join("incoming.sqlite3");
+        let previous = temporary.path().join("previous.sqlite3");
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join("game.nes"), b"synthetic cartridge").unwrap();
+        let library = location.open().await.unwrap();
+        library.scan(&root).await.unwrap();
+        let copy = library.snapshot().await.unwrap().entries.remove(0);
+        let hash = "a".repeat(32);
+        let time = "2026-01-01T00:00:00Z".parse().unwrap();
+
+        let first_order = library.reserve_retroarch_play_order().await.unwrap();
+        library
+            .record_last_retroarch_play(&copy.id, &copy.sha256, 91, &hash, time, first_order)
+            .await
+            .unwrap();
+        location.backup_workspace(&incoming).await.unwrap();
+
+        let second_order = library.reserve_retroarch_play_order().await.unwrap();
+        library
+            .record_last_retroarch_play(&copy.id, &copy.sha256, 92, &hash, time, second_order)
+            .await
+            .unwrap();
+        location.backup_workspace(&previous).await.unwrap();
+
+        let target = WorkspaceRestoreTarget::Directory(&workspace);
+        let review = preview_workspace_replacement(&incoming, &previous, target)
+            .await
+            .unwrap();
+        replace_workspace(&incoming, &previous, target, &review.fingerprint)
+            .await
+            .unwrap();
+        let installed = library
+            .last_retroarch_play(&copy.id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(installed.page_game_id, 91);
+
+        let next_order = library.reserve_retroarch_play_order().await.unwrap();
+        assert!(next_order > second_order);
+        let review = preview_workspace_replacement_undo(&previous, &incoming, target)
+            .await
+            .unwrap();
+        undo_workspace_replacement(&previous, &incoming, target, &review.fingerprint)
+            .await
+            .unwrap();
+        let restored = library
+            .last_retroarch_play(&copy.id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(restored.page_game_id, 92);
+        assert!(library.reserve_retroarch_play_order().await.unwrap() > next_order);
+    }
 }
