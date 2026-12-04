@@ -2,13 +2,15 @@ use crate::{CartridgeHashError, hash_cartridge, rabbitden_hash_arduboy_hex};
 
 const FLASH_BYTES: u64 = 32 * 1024;
 const MAX_RECORD_BYTES: usize = 255 + 5;
+// The pinned filename route only buffers the first 64 MiB.
+const MAX_HEX_BYTES: usize = 64 * 1024 * 1024;
 
 /// Hash a standalone Arduboy Intel HEX program. Preserve the original text for
 /// the pinned algorithm, which owns line-ending normalization.
 pub fn hash_arduboy_hex(image: &[u8]) -> Result<String, CartridgeHashError> {
     use CartridgeHashError::{MalformedImage, UnsupportedFormat};
 
-    if !image.starts_with(b":") {
+    if image.len() > MAX_HEX_BYTES || !image.starts_with(b":") {
         return Err(UnsupportedFormat);
     }
 
@@ -114,6 +116,15 @@ mod tests {
         assert_eq!(
             hash_arduboy_hex(b":020000040001F9\n:040000000C9400005C\n:00000001FF"),
             Err(UnsupportedFormat)
+        );
+    }
+
+    #[test]
+    fn arduboy_refuses_text_beyond_the_pinned_file_hash_limit() {
+        let oversized = vec![b':'; MAX_HEX_BYTES + 1];
+        assert_eq!(
+            hash_arduboy_hex(&oversized),
+            Err(CartridgeHashError::UnsupportedFormat)
         );
     }
 }
