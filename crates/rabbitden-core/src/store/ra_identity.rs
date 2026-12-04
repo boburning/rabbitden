@@ -30,9 +30,10 @@ use rabbitden_rcheevos::{
     hash_channel_f, hash_colecovision, hash_game_boy, hash_game_boy_advance, hash_game_boy_color,
     hash_game_gear, hash_ines, hash_intellivision, hash_lynx, hash_master_system, hash_mega_drive,
     hash_mega_duck, hash_neo_geo_pocket, hash_nintendo64, hash_odyssey2, hash_pc_engine,
-    hash_pokemon_mini, hash_sega32x, hash_sg1000, hash_snes, hash_supervision, hash_vectrex,
-    hash_virtual_boy, hash_wasm4, hash_wonderswan, neo_geo_pocket_cartridge_extension,
-    nintendo64_cartridge_extension, wonderswan_cartridge_extension,
+    hash_pokemon_mini, hash_sega32x, hash_sg1000, hash_snes, hash_supervision, hash_uzebox,
+    hash_vectrex, hash_virtual_boy, hash_wasm4, hash_wonderswan,
+    neo_geo_pocket_cartridge_extension, nintendo64_cartridge_extension,
+    wonderswan_cartridge_extension,
 };
 use serde::Serialize;
 use sqlx::SqliteConnection;
@@ -65,6 +66,7 @@ const CHANNEL_F_SYSTEM_ID: u32 = 57;
 const SUPERVISION_SYSTEM_ID: u32 = 63;
 const MEGA_DUCK_SYSTEM_ID: u32 = 69;
 const WASM4_SYSTEM_ID: u32 = 72;
+const UZEBOX_SYSTEM_ID: u32 = 80;
 
 #[derive(Clone, Copy)]
 pub(super) enum CartridgeSystem {
@@ -91,6 +93,7 @@ pub(super) enum CartridgeSystem {
     Sg1000,
     Snes,
     Supervision,
+    Uzebox,
     Vectrex,
     VirtualBoy,
     Wasm4,
@@ -127,6 +130,7 @@ impl CartridgeSystem {
             SUPERVISION_SYSTEM_ID => Some(Self::Supervision),
             MEGA_DUCK_SYSTEM_ID => Some(Self::MegaDuck),
             WASM4_SYSTEM_ID => Some(Self::Wasm4),
+            UZEBOX_SYSTEM_ID => Some(Self::Uzebox),
             _ => None,
         }
     }
@@ -194,6 +198,7 @@ impl CartridgeSystem {
             Self::Sg1000 => &["sg"],
             Self::Snes => &["sfc", "smc"],
             Self::Supervision => &["sv"],
+            Self::Uzebox => &["uze"],
             Self::Vectrex => &["vec", "bin"],
             Self::VirtualBoy => &["vb", "vboy"],
             Self::Wasm4 => &["wasm"],
@@ -226,6 +231,7 @@ impl CartridgeSystem {
             Self::Sg1000 => hash_sg1000(bytes),
             Self::Snes => hash_snes(bytes),
             Self::Supervision => hash_supervision(bytes),
+            Self::Uzebox => hash_uzebox(bytes),
             Self::Vectrex => hash_vectrex(bytes),
             Self::VirtualBoy => hash_virtual_boy(bytes),
             Self::Wasm4 => hash_wasm4(bytes),

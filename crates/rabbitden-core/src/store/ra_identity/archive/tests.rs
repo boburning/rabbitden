@@ -1066,6 +1066,13 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
     intellivision[517..519].copy_from_slice(&[0xb1, 0x94]);
     intellivision[567..].copy_from_slice(&[0xdf, 0x9d]);
     let wasm4 = b"\0asm\x01\0\0\0\x01\x04\x01\x60\0\0\x03\x02\x01\0\x07\x0a\x01\x06update\0\0\x0a\x04\x01\x02\0\x0b\0\x04\x01xYZ".to_vec();
+    let mut uzebox = vec![0; 512];
+    uzebox[..12].copy_from_slice(b"UZEBOX\x01\0\x04\0\0\0");
+    uzebox[0x14e..0x152].copy_from_slice(&[0x0f, 0x6b, 0x14, 0x28]);
+    uzebox[0x195..0x199].copy_from_slice(&3_u32.to_le_bytes());
+    uzebox.extend_from_slice(&[0, 0xc0, 0xff, 0xcf]);
+    uzebox.resize(512 + 60 * 1024, 0xff);
+    uzebox.extend_from_slice(b"abc");
     let mut sg1000 = vec![0; 48 * 1024];
     sg1000[0] = 0x53;
     *sg1000.last_mut().unwrap() = 0x37;
@@ -1242,6 +1249,12 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
             "nested/fixture.WASM",
             wasm4,
             "17514d293ab59af5f552cce3619d3569",
+        ),
+        (
+            80,
+            "nested/fixture.UZE",
+            uzebox,
+            "82d2c8e243b1ac396b27336285419bc1",
         ),
     ];
     for (system, name, image, _) in &cases {
