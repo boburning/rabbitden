@@ -23,6 +23,8 @@ const SEGA_8_BIT_BANK_BYTES: usize = 8 * 1024;
 const SEGA_8_BIT_COPIER_PREFIX_BYTES: usize = 512;
 const MAX_SEGA32X_BYTES: usize = 64 * 1024 * 1024;
 const A78_HEADER_BYTES: usize = 128;
+const LYNX_HEADER_BYTES: usize = 64;
+const LYNX_PAGES_PER_BANK: usize = 256;
 const MAX_A78_PAYLOAD_BYTES: usize = 64 * 1024 * 1024;
 const MARS_HEADER_END: u64 = 0x3f0;
 const SGDK_ROM_ALIGNMENT_BYTES: usize = 128 * 1024;
@@ -50,6 +52,7 @@ unsafe extern "C" {
     fn rabbitden_hash_pc_engine(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_atari2600(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_atari7800(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
+    fn rabbitden_hash_lynx(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_master_system(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_game_gear(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_sega32x(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
@@ -290,6 +293,34 @@ pub fn hash_atari7800(image: &[u8]) -> Result<String, CartridgeHashError> {
         return Err(CartridgeHashError::UnsupportedFormat);
     }
     hash_cartridge(image, rabbitden_hash_atari7800)
+}
+
+/// Hash the stored payload of a version 1, single-bank LNX cartridge.
+pub fn hash_lynx(image: &[u8]) -> Result<String, CartridgeHashError> {
+    if !image.starts_with(b"LYNX") {
+        return Err(CartridgeHashError::UnsupportedFormat);
+    }
+    let Some(header) = image.get(..LYNX_HEADER_BYTES) else {
+        return Err(CartridgeHashError::MalformedImage);
+    };
+    let page_bytes = u16::from_le_bytes([header[4], header[5]]);
+    let second_bank = u16::from_le_bytes([header[6], header[7]]);
+    let version = u16::from_le_bytes([header[8], header[9]]);
+    let audin_banking = header[59] & 1 != 0;
+    // These page sizes also keep the fifth byte zero for rcheevos's LYNX signature check.
+    if version != 1
+        || second_bank != 0
+        || audin_banking
+        || !matches!(page_bytes, 0x100 | 0x200 | 0x400 | 0x800)
+    {
+        return Err(CartridgeHashError::UnsupportedFormat);
+    }
+    let payload_bytes = image.len() - LYNX_HEADER_BYTES;
+    let capacity = usize::from(page_bytes) * LYNX_PAGES_PER_BANK;
+    if payload_bytes == 0 || payload_bytes > capacity {
+        return Err(CartridgeHashError::MalformedImage);
+    }
+    hash_cartridge(image, rabbitden_hash_lynx)
 }
 
 /// Hash a conventional linear Master System cartridge, including any copier prefix.
