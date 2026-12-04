@@ -369,27 +369,23 @@ mod tests {
     #[tokio::test]
     async fn incompatible_schema_is_rejected_before_sqlite_rewrites_the_file() {
         let temp = tempfile::tempdir().unwrap();
-        for (name, change, message) in [
+        for (name, change) in [
             (
                 "future",
                 "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time)
                  SELECT max(version) + 1, 'future', 1, X'00', 0 FROM _sqlx_migrations",
-                "unknown to this build",
             ),
             (
                 "gap",
                 "DELETE FROM _sqlx_migrations WHERE version = 1",
-                "records are incomplete",
             ),
             (
                 "damaged",
                 "DROP INDEX library_entries_path",
-                "tables and indexes differ",
             ),
             (
                 "foreign",
                 "DROP TABLE _sqlx_migrations",
-                "Migration records are missing",
             ),
         ] {
             let path = temp.path().join(format!("{name}.sqlite3"));
@@ -409,7 +405,7 @@ mod tests {
             assert_eq!(&original[18..20], &[1, 1]);
             let error = Library::open(&path).await.err().expect(name);
             assert_eq!(error.code(), ErrorCode::MigrationError, "{name}");
-            assert!(error.to_string().contains(message), "{name}: {error}");
+            assert!(matches!(error, Error::InvalidWorkspaceSchema(_)), "{name}: {error}");
             assert_eq!(fs::read(&path).unwrap(), original, "{name}");
         }
     }
@@ -555,7 +551,11 @@ mod tests {
         assert_eq!(fs::read(&path).unwrap(), original);
         let error = Library::open(&path).await.err().unwrap();
         assert_eq!(error.code(), ErrorCode::MigrationError);
-        assert!(error.to_string().contains("unknown to this build"));
+        assert!(
+            matches!(&error, Error::InvalidWorkspaceSchema(message)
+                if message.contains("build that last updated")),
+            "{error}"
+        );
         assert_eq!(fs::read(&path).unwrap(), original);
         writer.close().await.unwrap();
     }

@@ -519,10 +519,10 @@ export const ControllerSelectsCopyAndPlays: Story = {
     try {
       await mount();
       const file = await canvas.findByRole('button', { name: 'View details for Orbit Runner.nes' });
-      const neighbour = file
-        .closest('tr')
-        ?.nextElementSibling?.querySelector<HTMLButtonElement>('button.row-detail');
-      if (!neighbour) throw new Error('The controller fixture needs a row after the target.');
+      const nextRow = file.closest('tr')?.nextElementSibling;
+      if (!(nextRow instanceof HTMLElement))
+        throw new Error('The controller fixture needs a row after the target.');
+      const neighbour = within(nextRow).getByRole('button', { name: /^View details for / });
       const scrollport = canvas.getByRole('region', {
         name: 'Indexed files and their last observed availability',
       });
