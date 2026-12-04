@@ -42,10 +42,10 @@ pub use restore::{
     preview_workspace_restore, replace_workspace, restore_workspace_backup,
     undo_workspace_replacement,
 };
-pub use store::PspHomebrewInspection;
 pub use store::{
-    AndroidPreparedCartridge, AndroidRaPreparation, DesktopWatchRoot, DiscMemberVerification,
-    DiscPlaylistMember, DiscPlaylistReview, DiscReference, LaunchModePreference, Library, PlayMode,
+    AndroidPreparedCartridge, AndroidRaPreparation, ArchiveReadError, ArchiveReadLimits,
+    ArchiveResource, DesktopWatchRoot, DiscMemberVerification, DiscPlaylistMember,
+    DiscPlaylistReview, DiscReference, LaunchModePreference, Library, PlayMode,
     PreparedAndroidRaCheck, PreparedAndroidRaOutput, RaAccountGameProgress, RaAccountProfile,
     RaCaptureImport, RaCatalogSourceKind, RaEffectiveSubsetChoice, RaGameIndexImport, RaGameOwner,
     RaGameOwnership, RaGameSet, RaGameSets, RaHashProbe, RaHashStatus, RaIdentification,
@@ -56,8 +56,9 @@ pub use store::{
     RaSelectedGameProgress, RaSetKind, RaSubsetChoice, RaSubsetChoiceSource, RaSubsetDefault,
     RaSubsetPreference, RaSupportedFile, RaSupportedFileImport, RaSupportedFileSource,
     RaSupportedFiles, SaveComparison, SaveRestore, SaveSnapshot, SaveSnapshotPage,
-    verify_prepared_copy,
+    verify_prepared_copy, verify_prepared_copy_with_limits,
 };
+pub use store::{DiscCueFile, DiscCueReview, PspHomebrewInspection};
 #[cfg(feature = "ra-web-api")]
 pub use store::{
     RaPatchArchiveReceipt, RaPatchDownload, RaPatchTransferFailure, RaPreparedPatchCatalog,

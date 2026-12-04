@@ -85,7 +85,11 @@ fn prepares_selected_items_in_order_and_preserves_files_when_some_items_fail() {
     assert_eq!(items[1]["preparation"]["state"], "copy_rejected");
     assert_eq!(
         items[1]["preparation"]["reason"]["state"],
-        "unsupported_format"
+        "archive_rejected"
+    );
+    assert_eq!(
+        items[1]["preparation"]["reason"]["reason"]["kind"],
+        "corrupt"
     );
     assert_eq!(items[2]["preparation"]["state"], "output_exists");
     assert_eq!(items[3]["state"], "failed");

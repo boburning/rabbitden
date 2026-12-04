@@ -45,6 +45,7 @@ export default defineConfig({
       'packages/contracts/src/**',
       'docs/research/**',
       'docs/verification/**',
+      '**/vendor/**',
       '.sqlx/**',
     ],
   },

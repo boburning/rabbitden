@@ -28,6 +28,7 @@ use std::{
 mod cartridge_batch;
 mod credentials;
 mod ppsspp;
+mod ra_read_limits;
 #[cfg(any(target_os = "linux", windows))]
 mod retroarch;
 mod saves;
@@ -50,6 +51,8 @@ struct Arguments {
     /// Write JSON to stdout. watch-root writes one value per line.
     #[arg(long, global = true)]
     json: bool,
+    #[command(flatten)]
+    ra_read_limits: ra_read_limits::RaReadLimitArguments,
     #[command(subcommand)]
     command: Command,
 }
@@ -169,7 +172,7 @@ enum Command {
     /// Calculate an official RetroAchievements hash for a selected library copy.
     ProbeRaHash {
         copy_id: String,
-        /// RetroAchievements system ID. Use 1 for Mega Drive / Genesis, 3 for Super Nintendo, 4 for Game Boy, 5 for Game Boy Advance, 6 for Game Boy Color, or 7 for NES/Famicom.
+        /// RetroAchievements system ID. Use 1 for Mega Drive / Genesis, 2 for Nintendo 64, 3 for Super Nintendo, 4 for Game Boy, 5 for Game Boy Advance, 6 for Game Boy Color, or 7 for NES/Famicom.
         #[arg(long)]
         system_id: u32,
     },
@@ -266,21 +269,21 @@ enum Command {
     /// Show the game owner recorded for a saved RetroAchievements hash.
     RaGameOwnership {
         copy_id: String,
-        /// RetroAchievements system ID. Use 1 for Mega Drive / Genesis, 3 for Super Nintendo, 4 for Game Boy, 5 for Game Boy Advance, 6 for Game Boy Color, or 7 for NES/Famicom.
+        /// RetroAchievements system ID. Use 1 for Mega Drive / Genesis, 2 for Nintendo 64, 3 for Super Nintendo, 4 for Game Boy, 5 for Game Boy Advance, 6 for Game Boy Color, or 7 for NES/Famicom.
         #[arg(long)]
         system_id: u32,
     },
     /// Verify and save one local RetroAchievements hash, then check the imported catalog.
     IdentifyRaCopy {
         copy_id: String,
-        /// RetroAchievements system ID. Use 1 for Mega Drive / Genesis, 3 for Super Nintendo, 4 for Game Boy, 5 for Game Boy Advance, 6 for Game Boy Color, or 7 for NES/Famicom.
+        /// RetroAchievements system ID. Use 1 for Mega Drive / Genesis, 2 for Nintendo 64, 3 for Super Nintendo, 4 for Game Boy, 5 for Game Boy Advance, 6 for Game Boy Color, or 7 for NES/Famicom.
         #[arg(long)]
         system_id: u32,
     },
     /// Write a separate raw cartridge that matches a selected imported RA listing.
     PrepareRaCopy {
         copy_id: String,
-        /// RetroAchievements system ID. Use 1 for Mega Drive / Genesis, 3 for Super Nintendo, 4 for Game Boy, 5 for Game Boy Advance, 6 for Game Boy Color, or 7 for NES/Famicom.
+        /// RetroAchievements system ID. Use 1 for Mega Drive / Genesis, 2 for Nintendo 64, 3 for Super Nintendo, 4 for Game Boy, 5 for Game Boy Advance, 6 for Game Boy Color, or 7 for NES/Famicom.
         #[arg(long)]
         system_id: u32,
         /// Game ID from the imported public Supported Game Hashes listing.
@@ -357,6 +360,13 @@ enum Command {
         #[arg(long)]
         verify_members: bool,
     },
+    /// Review the files named in a scanned CUE sheet.
+    InspectDiscCue {
+        copy_id: String,
+        /// Compare each indexed file with its saved fingerprint.
+        #[arg(long)]
+        verify_files: bool,
+    },
     /// Read the version of a trusted RetroArch executable and inspect the selected core files.
     InspectRetroarch {
         #[arg(long)]
@@ -369,7 +379,7 @@ enum Command {
     /// Match a saved RetroAchievements hash against the current imported catalog.
     RaIdentity {
         copy_id: String,
-        /// RetroAchievements system ID. Use 1 for Mega Drive / Genesis, 3 for Super Nintendo, 4 for Game Boy, 5 for Game Boy Advance, 6 for Game Boy Color, or 7 for NES/Famicom.
+        /// RetroAchievements system ID. Use 1 for Mega Drive / Genesis, 2 for Nintendo 64, 3 for Super Nintendo, 4 for Game Boy, 5 for Game Boy Advance, 6 for Game Boy Color, or 7 for NES/Famicom.
         #[arg(long)]
         system_id: u32,
     },
@@ -628,11 +638,14 @@ pub fn main_entry() -> ExitCode {
 }
 
 async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
+    let ra_read_limits = args.ra_read_limits.limits();
     match &args.command {
         Command::VerifyPreparedCopy { receipt, output } => {
             use rabbitden_core::RaPreparedVerificationState as State;
 
-            let report = rabbitden_core::verify_prepared_copy(receipt, output).await?;
+            let report =
+                rabbitden_core::verify_prepared_copy_with_limits(receipt, output, ra_read_limits)
+                    .await?;
             if args.json {
                 emit_json(&report)?;
             } else {
@@ -646,6 +659,11 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                     }
                     State::EngineChanged => {
                         println!("The receipt used a different rcheevos version.")
+                    }
+                    State::ReaderChanged => {
+                        println!(
+                            "The file reader or validation rules changed. Prepare this copy again."
+                        )
                     }
                     State::IdentityMismatch { expected, actual } => {
                         println!(
@@ -867,7 +885,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             println!("Database: {}", report.database_path);
             println!("Local file inventory: available");
             println!(
-                "RA identification: check selected Mega Drive / Genesis, Game Boy, Game Boy Advance, Game Boy Color, NES/Famicom, and Super Nintendo copies against imported captures"
+                "RA identification: check selected Mega Drive / Genesis, Game Boy, Game Boy Advance, Game Boy Color, NES/Famicom, Nintendo 64, and Super Nintendo copies against imported captures"
             );
             println!(
                 "Account sync, emulator launch, patches, Studio, offline proxy: not implemented"
@@ -940,7 +958,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
     ) {
         return Box::pin(saves::run(location, args.command, args.json)).await;
     }
-    let library = location.open().await?;
+    let library = location.open().await?.with_ra_read_limits(ra_read_limits);
     match args.command {
         Command::SaveSnapshot { .. }
         | Command::SaveSnapshots { .. }
@@ -1363,34 +1381,39 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                         "Disc {} (line {}) · {path}",
                         member.disc_number, member.line_number
                     );
-                    match member.reference {
-                        DiscReference::UnusablePath => {
-                            println!("  Use a path inside the playlist folder.")
-                        }
-                        DiscReference::UnsupportedFormat => {
-                            println!("  This review accepts CUE and CHD files.")
-                        }
-                        DiscReference::Unindexed => println!("  No copy in the saved inventory."),
-                        DiscReference::RecordedMissing { copy_id, sha256 } => {
-                            println!("  Recorded missing (copy {copy_id}, SHA-256 {sha256}).")
-                        }
-                        DiscReference::RecordedPresent { copy_id, sha256 } => {
-                            println!("  Recorded present (copy {copy_id}, SHA-256 {sha256}).")
-                        }
-                    }
-                    if let Some(verification) = member.verification {
-                        match verification {
-                            DiscMemberVerification::Verified => {
-                                println!("  Current file matches the saved fingerprint.")
-                            }
-                            DiscMemberVerification::Changed => {
-                                println!("  Current file differs from the saved fingerprint.")
-                            }
-                            DiscMemberVerification::Unavailable => {
-                                println!("  Current file could not be verified.")
-                            }
-                        }
-                    }
+                    print_disc_reference(
+                        member.reference,
+                        member.verification,
+                        "Use a path inside the playlist folder.",
+                        "This review accepts CUE and CHD files.",
+                    );
+                }
+            }
+            Ok(0)
+        }
+        Command::InspectDiscCue {
+            copy_id,
+            verify_files,
+        } => {
+            let review = library.inspect_disc_cue(&copy_id, verify_files).await?;
+            if args.json {
+                emit_json(&review)?;
+            } else {
+                println!("CUE sheet {} (SHA-256 {})", review.copy_id, review.sha256);
+                for file in review.files {
+                    let path = file
+                        .relative_path
+                        .map_or_else(|| "Unusable path".to_owned(), |path| format!("{path:?}"));
+                    println!(
+                        "File on line {} · {path} ({:?})",
+                        file.line_number, file.file_type
+                    );
+                    print_disc_reference(
+                        file.reference,
+                        file.verification,
+                        "Use a path inside the CUE folder.",
+                        "This CUE file type is unsupported.",
+                    );
                 }
             }
             Ok(0)
@@ -1821,11 +1844,60 @@ fn print_ra_probe(result: &RaHashStatus) {
             println!("Run identify-ra-copy to check imported captures.");
         }
         RaHashStatus::UnsupportedSystem => println!("This system's hash is unavailable."),
+        RaHashStatus::ArchiveRejected { reason } => {
+            println!("Could not read this file: {reason}.");
+            if let rabbitden_core::ArchiveReadError::ResourceLimit { resource, .. } = reason {
+                use rabbitden_core::ArchiveResource;
+                let option = match resource {
+                    ArchiveResource::SourceBytes => "--ra-source-mib",
+                    ArchiveResource::DecodedBytes => "--ra-decoded-mib",
+                    ArchiveResource::MetadataBytes => "--ra-metadata-kib",
+                    ArchiveResource::Entries => "--ra-archive-entries",
+                    ArchiveResource::DictionaryMemory => "--ra-dictionary-mib",
+                    ArchiveResource::ExpandedBlockBytes => "--ra-block-mib",
+                };
+                println!(
+                    "Retry with a larger {option} budget, or select an extracted cartridge copy."
+                );
+            }
+        }
         RaHashStatus::UnsupportedFormat => println!("This image format is unsupported."),
         RaHashStatus::RejectedImage => println!("The cartridge image is incomplete."),
         RaHashStatus::EngineRejected => println!("rcheevos rejected this image."),
         RaHashStatus::CopyUnavailable => println!("The library copy is unavailable."),
         RaHashStatus::CopyChanged => println!("The copy changed. Rescan its folder and try again."),
+    }
+}
+
+fn print_disc_reference(
+    reference: DiscReference,
+    verification: Option<DiscMemberVerification>,
+    path_requirement: &str,
+    unsupported_format: &str,
+) {
+    match reference {
+        DiscReference::UnusablePath => println!("  {path_requirement}"),
+        DiscReference::UnsupportedFormat => println!("  {unsupported_format}"),
+        DiscReference::Unindexed => println!("  No copy in the saved inventory."),
+        DiscReference::RecordedMissing { copy_id, sha256 } => {
+            println!("  Recorded missing (copy {copy_id}, SHA-256 {sha256}).")
+        }
+        DiscReference::RecordedPresent { copy_id, sha256 } => {
+            println!("  Recorded present (copy {copy_id}, SHA-256 {sha256}).")
+        }
+    }
+    if let Some(verification) = verification {
+        match verification {
+            DiscMemberVerification::Verified => {
+                println!("  Current file matches the saved fingerprint.")
+            }
+            DiscMemberVerification::Changed => {
+                println!("  Current file differs from the saved fingerprint.")
+            }
+            DiscMemberVerification::Unavailable => {
+                println!("  Current file could not be verified.")
+            }
+        }
     }
 }
 
@@ -1844,6 +1916,9 @@ fn print_ra_identity(identity: &RaIdentity) {
         }
         RaIdentityState::EngineChanged => {
             println!("The hashing engine changed. Identify this copy again.")
+        }
+        RaIdentityState::ReaderChanged => {
+            println!("The file reader or validation rules changed. Identify this copy again.")
         }
         RaIdentityState::UnsupportedSystem => println!("This system's hash is unavailable."),
         RaIdentityState::Unknown => println!("No imported public listing includes this hash."),

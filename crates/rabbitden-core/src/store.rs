@@ -37,7 +37,8 @@ mod ra_supported_files;
 mod save_snapshots;
 mod watch_root;
 pub use disc_playlists::{
-    DiscMemberVerification, DiscPlaylistMember, DiscPlaylistReview, DiscReference,
+    DiscCueFile, DiscCueReview, DiscMemberVerification, DiscPlaylistMember, DiscPlaylistReview,
+    DiscReference,
 };
 pub use launch_mode::{LaunchModePreference, PlayMode};
 pub use psp_homebrew::PspHomebrewInspection;
@@ -51,10 +52,11 @@ pub use ra_game_sets::{RaGameSet, RaGameSets, RaSetKind};
 #[cfg(feature = "ra-web-api")]
 pub use ra_identity::RaPreparedPatchCatalog;
 pub use ra_identity::{
-    RaHashProbe, RaHashStatus, RaIdentification, RaIdentity, RaIdentityState, RaObservation,
-    RaPreparation, RaPreparationBatch, RaPreparationBatchItem, RaPreparationBatchOutcome,
+    ArchiveReadError, ArchiveReadLimits, ArchiveResource, RaHashProbe, RaHashStatus,
+    RaIdentification, RaIdentity, RaIdentityState, RaObservation, RaPreparation,
+    RaPreparationBatch, RaPreparationBatchItem, RaPreparationBatchOutcome,
     RaPreparationBatchRequest, RaPreparedCopy, RaPreparedPatch, RaPreparedVerification,
-    RaPreparedVerificationState, verify_prepared_copy,
+    RaPreparedVerificationState, verify_prepared_copy, verify_prepared_copy_with_limits,
 };
 pub use ra_provider::{
     AndroidPreparedCartridge, AndroidRaPreparation, PreparedAndroidRaCheck, PreparedAndroidRaOutput,
@@ -90,6 +92,7 @@ pub struct Library {
     pool: SqlitePool,
     database_path: PathBuf,
     scan_updates: broadcast::Sender<ScanUpdate>,
+    ra_read_limits: ArchiveReadLimits,
 }
 
 impl Library {
@@ -117,6 +120,7 @@ impl Library {
             pool,
             database_path,
             scan_updates: broadcast::Sender::new(16),
+            ra_read_limits: ArchiveReadLimits::default(),
         })
     }
 

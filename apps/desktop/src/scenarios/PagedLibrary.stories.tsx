@@ -173,6 +173,61 @@ export const RevisionReconciliation: Story = {
   },
 };
 
+export const IdentityPublicationKeepsDetailsAndPaging: Story = {
+  loaders: [async () => ({ fixture: createPagedLibraryScenario({ raChecks: true }) })],
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Synthetic file 002.bin' }),
+    );
+    await expect(await canvas.findByText('No saved file check')).toBeVisible();
+    const firstCheck = canvas.getByRole('button', { name: 'Check file' });
+    firstCheck.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText('No match in imported public listings')).toBeVisible();
+    await expect(canvas.getByText('e'.repeat(32))).toBeVisible();
+    await expect(firstCheck).toHaveFocus();
+    await expect(await canvas.findByText('50 files on page 1')).toBeVisible();
+    await expect(canvas.getAllByRole('row')).toHaveLength(51);
+
+    await userEvent.click(canvas.getByRole('button', { name: 'Next page' }));
+    await expect(await canvas.findByText('Synthetic file 051.bin')).toBeVisible();
+    await expect(
+      canvas.queryByRole('complementary', { name: 'Selected file details' }),
+    ).not.toBeInTheDocument();
+    await userEvent.click(canvas.getByRole('button', { name: 'Next page' }));
+    await expect(await canvas.findByText('Synthetic file 101.bin')).toBeVisible();
+    await expect(canvas.getByText('23 files on page 3')).toBeVisible();
+
+    await userEvent.click(canvas.getByRole('button', { name: 'Previous page' }));
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Synthetic file 051.bin' }),
+    );
+    await expect(await canvas.findByText('No saved file check')).toBeVisible();
+    const laterCheck = canvas.getByRole('button', { name: 'Check file' });
+    laterCheck.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText('No match in imported public listings')).toBeVisible();
+    await expect(
+      await canvas.findByRole('button', { name: 'View details for Synthetic file 001.bin' }),
+    ).toBeVisible();
+    await expect(canvas.getByText('50 files on page 1')).toBeVisible();
+    await expect(canvas.getByRole('heading', { name: 'Synthetic file 051.bin' })).toBeVisible();
+    await expect(canvas.getByText('e'.repeat(32))).toBeVisible();
+    await expect(laterCheck).toHaveFocus();
+    await expect(canvas.getAllByRole('row')).toHaveLength(51);
+
+    await userEvent.click(canvas.getByRole('button', { name: 'Next page' }));
+    await expect(await canvas.findByText('Synthetic file 051.bin')).toBeVisible();
+    await expect(
+      canvas.queryByRole('complementary', { name: 'Selected file details' }),
+    ).not.toBeInTheDocument();
+    await userEvent.click(canvas.getByRole('button', { name: 'Next page' }));
+    await expect(await canvas.findByText('Synthetic file 101.bin')).toBeVisible();
+    await expect(canvas.getByText('23 files on page 3')).toBeVisible();
+    await expect(canvas.queryByRole('alert')).not.toBeInTheDocument();
+  },
+};
+
 export const DiagnosticPages: Story = {
   play: async ({ canvas, userEvent, loaded }) => {
     const fixture = pagedFixture(loaded.fixture);

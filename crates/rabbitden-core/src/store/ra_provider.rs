@@ -1,8 +1,8 @@
 use super::{
     provider_document_key,
     ra_identity::{
-        CartridgeSystem, hash_verified_cartridge, match_ra_observation, probe,
-        supports_cartridge_system, unmatched,
+        ArchiveReadError, ArchiveReadLimits, ArchiveResource, CartridgeSystem,
+        hash_verified_cartridge, match_ra_observation, probe, supports_cartridge_system, unmatched,
     },
 };
 use crate::{
@@ -60,9 +60,10 @@ impl Library {
         let Some(source) = source else {
             return Ok(None);
         };
+        let limits = self.ra_read_limits;
         let (source, result) = if let Some(cartridge) = CartridgeSystem::for_system(system_id) {
             tokio::task::spawn_blocking(move || {
-                let result = analyze_provider_cartridge(reader, &source, cartridge)?;
+                let result = analyze_provider_cartridge(reader, &source, cartridge, limits)?;
                 Ok::<_, Error>((source, result))
             })
             .await??
@@ -123,6 +124,8 @@ impl PreparedAndroidRaCheck<'_> {
             ra_hash,
             file_sha256,
             engine_version,
+            reader_version,
+            validator_version,
         } = &result
         else {
             return Ok(unmatched(copy_id, system_id, result));
@@ -131,20 +134,25 @@ impl PreparedAndroidRaCheck<'_> {
         let observed_at = jobs::now();
         sqlx::query!(
             "INSERT INTO ra_provider_hash_observations
-             (copy_id, system_id, file_sha256, ra_hash, engine_version, observed_at)
-             VALUES (?, ?, ?, ?, ?, ?)
+             (copy_id, system_id, file_sha256, ra_hash, engine_version, reader_version, validator_version, observed_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT (copy_id, system_id) DO UPDATE SET
                file_sha256 = excluded.file_sha256, ra_hash = excluded.ra_hash,
-               engine_version = excluded.engine_version, observed_at = excluded.observed_at",
+               engine_version = excluded.engine_version,
+               reader_version = excluded.reader_version, validator_version = excluded.validator_version,
+               observed_at = excluded.observed_at",
             copy_id,
             system,
             file_sha256,
             ra_hash,
             engine_version,
+            reader_version,
+            validator_version,
             observed_at,
         )
         .execute(&mut *transaction)
         .await?;
+        crate::inventory::advance_revision(&mut transaction).await?;
         let identity = interpret_provider(&mut transaction, &source, system_id).await?;
         transaction.commit().await?;
         Ok(RaIdentification {
@@ -179,7 +187,7 @@ async fn interpret_provider(
     let system = i64::from(system_id);
     let observation = sqlx::query_as!(
         RaObservation,
-        "SELECT ra_hash, file_sha256, engine_version, observed_at
+        "SELECT ra_hash, file_sha256, engine_version, reader_version, validator_version, observed_at
          FROM ra_provider_hash_observations WHERE copy_id = ? AND system_id = ?",
         source.copy_id,
         system,
@@ -203,9 +211,10 @@ fn analyze_provider_cartridge(
     reader: impl Read,
     source: &ProviderProbeSource,
     cartridge: CartridgeSystem,
+    limits: ArchiveReadLimits,
 ) -> Result<RaHashStatus> {
-    Ok(match read_provider_cartridge(reader, source, cartridge)? {
-        Ok(bytes) => hash_verified_cartridge(cartridge, &bytes, &source.sha256),
+    Ok(match read_provider_cartridge(reader, source, limits)? {
+        Ok(bytes) => hash_verified_cartridge(cartridge, &bytes, &source.sha256, limits),
         Err(reason) => reason,
     })
 }
@@ -213,12 +222,18 @@ fn analyze_provider_cartridge(
 fn read_provider_cartridge(
     reader: impl Read,
     source: &ProviderProbeSource,
-    cartridge: CartridgeSystem,
+    limits: ArchiveReadLimits,
 ) -> Result<std::result::Result<Vec<u8>, RaHashStatus>> {
     let size = u64::try_from(source.size_bytes)
         .map_err(|_| Error::InvalidStoredValue("Invalid provider copy size".into()))?;
-    if size > cartridge.source_limit() as u64 {
-        return Ok(Err(RaHashStatus::UnsupportedFormat));
+    let source_limit = limits.source_bytes.min(isize::MAX as u64 - 1);
+    if size > source_limit {
+        return Ok(Err(RaHashStatus::ArchiveRejected {
+            reason: ArchiveReadError::ResourceLimit {
+                resource: ArchiveResource::SourceBytes,
+                limit: source_limit,
+            },
+        }));
     }
     let mut bytes = Vec::with_capacity(size as usize + 1);
     reader

@@ -23,6 +23,8 @@ const observation = {
   raHash: 'e'.repeat(32),
   fileSha256: '2'.repeat(64),
   engineVersion: 'fixture',
+  readerVersion: 'fixture',
+  validatorVersion: 'fixture',
   observedAt,
 };
 const compatible = {
@@ -75,6 +77,8 @@ const check = fn<RetroAchievementsClient['check']>(async (copy, system) => {
         raHash: observation.raHash,
         fileSha256: observation.fileSha256,
         engineVersion: observation.engineVersion,
+        readerVersion: observation.readerVersion,
+        validatorVersion: observation.validatorVersion,
       },
     },
     identity: compatible,
@@ -202,6 +206,49 @@ export const SavedResultAndChangedFile: Story = {
     await expect(
       await canvas.findByText('File changed. Rescan its folder before checking again.'),
     ).toBeVisible();
+    await expect(canvas.queryByText('Listed as compatible')).not.toBeInTheDocument();
+    await expect(action).toHaveFocus();
+  },
+};
+
+export const ReaderChangeAndReadLimit: Story = {
+  args: {
+    client: {
+      ...createLibraryScenario('offline'),
+      retroAchievements: {
+        read: async (copy, system) => ({
+          identity: { copyId: copy, systemId: system, observation, state: 'reader_changed' },
+          ownership: { state: 'hash_unavailable' },
+        }),
+        check: async (copy, system) => ({
+          probe: {
+            copyId: copy,
+            systemId: system,
+            result: {
+              state: 'archive_rejected',
+              reason: {
+                kind: 'resourceLimit',
+                resource: 'decodedBytes',
+                limit: String(64 * 1024 * 1024),
+              },
+            },
+          },
+          identity: null,
+        }),
+        readProgress: async () => null,
+      },
+    },
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Orbit Runner.nes' }),
+    );
+    await expect(
+      await canvas.findByText('File reader or validation rules changed. Check the file again.'),
+    ).toBeVisible();
+    const action = canvas.getByRole('button', { name: 'Check file' });
+    await userEvent.click(action);
+    await expect(await canvas.findByText(/This file exceeds the current read limit/)).toBeVisible();
     await expect(canvas.queryByText('Listed as compatible')).not.toBeInTheDocument();
     await expect(action).toHaveFocus();
   },

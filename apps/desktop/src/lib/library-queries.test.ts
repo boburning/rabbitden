@@ -18,6 +18,7 @@ import {
   capabilitiesQueryOptions,
   libraryOverviewQueryOptions,
   libraryPageQueryOptions,
+  retroAchievementsCheckMutationOptions,
   scanIssueQueryOptions,
   scanMutationOptions,
   selectFolderMutationOptions,
@@ -218,6 +219,58 @@ describe('bounded inventory reads', () => {
 });
 
 describe('local application operations', () => {
+  it.each([false, true])(
+    'refreshes the inventory revision after an identity publication (different SHA: %s)',
+    async (differentSha) => {
+      const client = createPagedLibraryScenario({ raChecks: true });
+      const service = client.retroAchievements;
+      const cache = createApplicationQueryClient();
+      const overview = new QueryObserver(cache, libraryOverviewQueryOptions(client));
+      const unsubscribe = overview.subscribe(() => undefined);
+      try {
+        const before = await cache.fetchQuery(libraryOverviewQueryOptions(client));
+        const request = libraryPageRequest({});
+        const first = await client.readLibraryPage(request);
+        const copy = first.entries.find((entry) => entry.availability === 'present');
+        if (!service || !copy) throw new Error('The fixture needs a checkable copy.');
+        const check = new MutationObserver(
+          cache,
+          retroAchievementsCheckMutationOptions(
+            {
+              clientId: client.id,
+              service,
+              copyId: copy.id,
+              sha256: differentSha ? 'f'.repeat(64) : copy.sha256,
+              available: true,
+            },
+            cache,
+          ),
+        );
+        await check.mutate();
+        const current = cache.getQueryData<LibraryOverview>(applicationKeys.overview(client.id));
+        if (!current) throw new Error('The published inventory must remain available.');
+        expect(current.revision).not.toBe(before.revision);
+        expect(current.lastScan).toEqual(before.lastScan);
+        const page = await cache.fetchQuery(
+          libraryPageQueryOptions(client, request, current.revision),
+        );
+        expect(page.entries).toHaveLength(50);
+        if (!page.nextCursor) throw new Error('The fixture needs a second page.');
+        const next = await cache.fetchQuery(
+          libraryPageQueryOptions(
+            client,
+            { ...request, cursor: page.nextCursor },
+            current.revision,
+          ),
+        );
+        expect(next.entries[0]?.fileName).toBe('Synthetic file 051.bin');
+      } finally {
+        unsubscribe();
+        cache.clear();
+      }
+    },
+  );
+
   it('completes offline operations and refreshes data before success callbacks', async () => {
     onlineManager.setOnline(false);
     const client = createLibraryScenario('offline');

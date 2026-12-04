@@ -2,6 +2,8 @@
 package io.github.boburning.rabbitden.storagesmoke
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.content.ContentResolver
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -12,6 +14,7 @@ import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import android.util.AtomicFile
+import android.util.Log
 import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
@@ -29,6 +32,11 @@ private const val WRITE = Intent.FLAG_GRANT_WRITE_URI_PERMISSION
 private const val FIXTURE_NAME = "fixture.txt"
 private const val FIXTURE_FOLDER = "Reviewed"
 private const val COPY_NAME = "rabbitden-verified-copy.txt"
+private const val PSP_COPY_NAME = "rabbitden-verified-copy.pbp"
+private const val PSP_FIXTURE_FINGERPRINT =
+    "152664 7d83a5e28740699623a4e37feb118699e9e117e8c0277e5b4b50becc6154ddd6"
+private const val PPSSPP_PACKAGE = "org.ppsspp.ppsspp"
+private const val PPSSPP_ACTIVITY = "org.ppsspp.ppsspp.PpssppActivity"
 private const val FIXTURE_AUTHORITY = "com.android.externalstorage.documents"
 private const val FIXTURE_TREE = "primary:Documents/RabbitDenFeasibility"
 private const val OUTPUT_TREE = "primary:Documents/RabbitDenOutputFeasibility"
@@ -40,11 +48,15 @@ class StorageSmokeActivity : Activity() {
     private lateinit var choose: Button
     private lateinit var saveCopy: Button
     private lateinit var release: Button
+    private lateinit var openPpsspp: Button
     private val app by lazy { applicationContext }
     private val resolver: ContentResolver get() = app.contentResolver
     private val databasePath: String get() = app.getDatabasePath("storage-smoke.sqlite3").path
     private val state by lazy { app.getSharedPreferences("storage_smoke", MODE_PRIVATE) }
-    private val copyReceipt by lazy { AtomicFile(File(app.filesDir, "verified-copy.json")) }
+    private val copyReceipt by lazy {
+        val name = if (ppssppHandoff) "verified-ppsspp-copy.json" else "verified-copy.json"
+        AtomicFile(File(app.filesDir, name))
+    }
     private val identityReceipt by lazy { AtomicFile(File(app.filesDir, "ra-check.json")) }
     private var readGeneration = 0
     private var raSystemId = NES_FAMICOM_SYSTEM
@@ -52,6 +64,11 @@ class StorageSmokeActivity : Activity() {
     private var source: ReviewedSource? = null
     private var pendingCopy: ReviewedSource? = null
     private var copying = false
+    private var ppssppHandoff = false
+    private var checkingHandoff = false
+    private var openingPpsspp = false
+    private var recheckAfterHandoff = false
+    private var launchableCopy: SavedCopy? = null
 
     private external fun fingerprint(descriptor: Int, declaredSize: Long): String?
     private external fun copyBytes(source: Int, output: Int, reviewedSize: Long): String?
@@ -119,6 +136,8 @@ class StorageSmokeActivity : Activity() {
         super.onCreate(savedInstanceState)
         raSystemId = intent.getIntExtra("ra-system-id", NES_FAMICOM_SYSTEM)
         raPageGameId = intent.getIntExtra("ra-page-game-id", 0)
+        ppssppHandoff = raPageGameId <= 0 && intent.getBooleanExtra("ppsspp-handoff", false)
+        recheckAfterHandoff = ppssppHandoff && savedInstanceState?.getBoolean("recheckAfterHandoff") == true
         val pendingUri = savedInstanceState?.getString("pendingCopyUri")
         val pendingFingerprint = savedInstanceState?.getString("pendingCopyFingerprint")
         if (pendingUri != null && pendingFingerprint != null) {
@@ -144,24 +163,40 @@ class StorageSmokeActivity : Activity() {
             isAllCaps = false
             setOnClickListener { releaseAccess() }
         }
+        openPpsspp = Button(this).apply {
+            text = "Open verified copy in PPSSPP"
+            isAllCaps = false
+            isEnabled = false
+            setOnClickListener { openVerifiedPspCopy() }
+        }
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, 96, 0, 0)
             addView(choose)
             addView(saveCopy)
+            if (ppssppHandoff) addView(openPpsspp)
             addView(release)
             addView(status)
         })
         choose.requestFocus()
-        showStoredAccess()
+        if (!recheckAfterHandoff) showStoredAccess()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("recheckAfterHandoff", recheckAfterHandoff)
         pendingCopy?.let {
             outState.putString("pendingCopyUri", it.uri.toString())
             outState.putString("pendingCopyFingerprint", it.fingerprint)
         }
         super.onSaveInstanceState(outState)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (recheckAfterHandoff && !copying) {
+            openingPpsspp = false
+            showStoredAccess(returned = true)
+        }
     }
 
     @Suppress("DEPRECATION")
@@ -237,9 +272,10 @@ class StorageSmokeActivity : Activity() {
         }
     }
 
-    private fun showStoredAccess() {
+    private fun showStoredAccess(returned: Boolean = false) {
         val generation = ++readGeneration
         source = null
+        launchableCopy = null
         updateControls()
         val tree = state.getString("tree", null)?.let(Uri::parse)
         if (tree == null) {
@@ -260,8 +296,14 @@ class StorageSmokeActivity : Activity() {
             runOnUiThread {
                 if (!isDestroyed && generation == readGeneration) {
                     source = result
+                    launchableCopy = saved?.takeIf { ppssppHandoff && copyFingerprint == PSP_FIXTURE_FINGERPRINT }
                     updateControls()
                     status.text = when {
+                        returned && launchableCopy != null -> {
+                            Log.i("RabbitDenSmoke", "Reopened PPSSPP fixture copy after resume")
+                            "Copy verified after return"
+                        }
+                        returned -> "Could not verify the copy after return"
                         !hasSource -> "Retained read access unavailable"
                         result == null -> "Fixture could not be read"
                         copyFingerprint != null -> "Reopened verified copy: $copyFingerprint"
@@ -274,9 +316,65 @@ class StorageSmokeActivity : Activity() {
     }
 
     private fun updateControls() {
-        choose.isEnabled = !copying
-        release.isEnabled = !copying
-        saveCopy.isEnabled = source != null && !copying
+        val available = !copying && !checkingHandoff && !openingPpsspp
+        choose.isEnabled = available
+        release.isEnabled = available
+        saveCopy.isEnabled = available && source != null
+        openPpsspp.isEnabled = available && launchableCopy != null
+    }
+
+    private fun openVerifiedPspCopy() {
+        val saved = launchableCopy ?: return
+        checkingHandoff = true
+        updateControls()
+        storage.execute {
+            val verified = runCatching {
+                hasReadGrant(saved.tree) && fingerprintDocument(saved.document) == PSP_FIXTURE_FINGERPRINT
+            }.getOrDefault(false)
+            runOnUiThread {
+                if (isDestroyed || isFinishing) return@runOnUiThread
+                checkingHandoff = false
+                if (!verified) {
+                    launchableCopy = null
+                    status.text = "The saved copy changed or could not be read"
+                } else {
+                    launchPpsspp(saved.document)
+                }
+                updateControls()
+            }
+        }
+    }
+
+    private fun launchPpsspp(document: Uri) {
+        // PPSSPP rebuilds the URI when it opens a loose PBP. Match that
+        // spelling so Android's exact URI grant covers the later open.
+        val encodedPath = document.pathSegments.joinToString("/", prefix = "/") { segment ->
+            buildString {
+                val hex = "0123456789ABCDEF"
+                for (byte in segment.encodeToByteArray()) {
+                    val value = byte.toInt() and 0xff
+                    val character = value.toChar()
+                    if (character in 'A'..'Z' || character in 'a'..'z' || character in '0'..'9' || character == '_') {
+                        append(character)
+                    } else {
+                        append('%').append(hex[value shr 4]).append(hex[value and 0xf])
+                    }
+                }
+            }
+        }
+        val emulatorDocument = document.buildUpon().encodedPath(encodedPath).build()
+        val launch = Intent(Intent.ACTION_VIEW, emulatorDocument)
+            .setComponent(ComponentName(PPSSPP_PACKAGE, PPSSPP_ACTIVITY))
+            .addFlags(READ)
+        try {
+            startActivity(launch)
+            openingPpsspp = true
+            recheckAfterHandoff = true
+        } catch (_: ActivityNotFoundException) {
+            status.text = "PPSSPP could not be opened"
+        } catch (_: SecurityException) {
+            status.text = "PPSSPP could not read the saved copy"
+        }
     }
 
     private fun saveResult(selected: ReviewedSource?, tree: Uri, flags: Int) {
@@ -290,6 +388,8 @@ class StorageSmokeActivity : Activity() {
         }
         readGeneration += 1
         copying = true
+        recheckAfterHandoff = false
+        launchableCopy = null
         updateControls()
         storage.execute {
             val copied = runCatching { copyVerified(selected, tree) }.getOrNull()
@@ -297,6 +397,10 @@ class StorageSmokeActivity : Activity() {
                 if (!isDestroyed) {
                     copying = false
                     source = selected
+                    if (copied != null && ppssppHandoff) {
+                        showStoredAccess()
+                        return@runOnUiThread
+                    }
                     updateControls()
                     status.text = if (copied != null) "Verified copy: $copied"
                         else "Copy could not be verified. Check the destination."
@@ -351,6 +455,7 @@ class StorageSmokeActivity : Activity() {
     }
 
     private fun stageCopy(source: ReviewedSource, staged: File): StagedCopy? {
+        if (ppssppHandoff && source.fingerprint != PSP_FIXTURE_FINGERPRINT) return null
         val size = source.fingerprint.substringBefore(' ').toLongOrNull() ?: return null
         return resolver.openFileDescriptor(source.uri, "r")?.use { input ->
             ParcelFileDescriptor.open(staged, ParcelFileDescriptor.MODE_READ_WRITE).use stage@{ output ->
@@ -358,7 +463,11 @@ class StorageSmokeActivity : Activity() {
                     val copied = copyBytes(input.fd, output.fd, size) ?: return@stage null
                     input.checkError()
                     if (copied != source.fingerprint) return@stage null
-                    return@stage StagedCopy(COPY_NAME, "text/plain", copied)
+                    return@stage if (ppssppHandoff) {
+                        StagedCopy(PSP_COPY_NAME, "application/octet-stream", copied)
+                    } else {
+                        StagedCopy(COPY_NAME, "text/plain", copied)
+                    }
                 }
                 val tree = state.getString("tree", null)?.let(Uri::parse) ?: return@stage null
                 if (!hasReadGrant(tree)) return@stage null

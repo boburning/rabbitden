@@ -1,0 +1,266 @@
+use super::*;
+
+// All images below are synthetic, with no game or BIOS data. Expected digests
+// were calculated independently with Python hashlib.md5 over the bytes that
+// pinned rcheevos hashes: NES after its 16-byte header, SNES after any copier
+// header, and the unchanged GB/GBC/GBA/Genesis image. No result is a catalog or
+// emulator-readiness claim.
+
+fn nes_image(prg: usize, chr: usize) -> Vec<u8> {
+    let mut image = vec![0; HEADER_BYTES + prg + chr];
+    image[..4].copy_from_slice(b"NES\x1a");
+    image
+}
+
+#[test]
+fn nes2_hashes_extended_lengths_trainer_and_miscellaneous_roms_unchanged() {
+    let prg = 257 * PRG_BANK_BYTES;
+    let chr = 257 * CHR_BANK_BYTES;
+    let mut image = vec![0x5a; HEADER_BYTES + TRAINER_BYTES + prg + chr + 37];
+    image[..HEADER_BYTES].fill(0);
+    image[..4].copy_from_slice(b"NES\x1a");
+    image[4] = 1;
+    image[5] = 1;
+    image[6] = 4; // Trainer.
+    image[7] = 0x0b; // NES 2.0 with extended console metadata.
+    image[8] = 0x10; // Submapper metadata does not change area lengths.
+    image[9] = 0x11; // High PRG and CHR size nibbles.
+    image[10] = 7;
+    image[12] = 2;
+    image[13] = 4;
+    image[14] = 1; // One miscellaneous ROM occupies the remainder.
+    image[15] = 1;
+    image[HEADER_BYTES] = 0xa5;
+    *image.last_mut().unwrap() = 0x31;
+    assert_eq!(
+        hash_ines(&image).as_deref(),
+        Ok("64f4c460316b7c9aac6f574b0816bfd5")
+    );
+
+    image[10..14].fill(0); // Non-length header metadata is excluded upstream.
+    assert_eq!(
+        hash_ines(&image).as_deref(),
+        Ok("64f4c460316b7c9aac6f574b0816bfd5")
+    );
+}
+
+#[test]
+fn nes2_exponent_multiplier_sizes_are_bytes_not_banks() {
+    let mut image = nes_image(3 * (1 << 13), 3 * (1 << 12));
+    image[4] = (13 << 2) | 1;
+    image[5] = (12 << 2) | 1;
+    image[7] = 8;
+    image[9] = 0xff;
+    image[HEADER_BYTES..].fill(0x6b);
+    assert_eq!(
+        hash_ines(&image).as_deref(),
+        Ok("a20981c13b7ef918d78c5847302b9ac6")
+    );
+    assert_eq!(
+        hash_ines(&image[..image.len() - 1]),
+        Err(CartridgeHashError::MalformedImage)
+    );
+}
+
+#[test]
+fn nes_area_bounds_reject_truncation_undeclared_data_and_overflow() {
+    let mut image = nes_image(PRG_BANK_BYTES, 0);
+    image[4] = 1;
+    assert_eq!(
+        hash_ines(&image).as_deref(),
+        Ok("ce338fe6899778aacfc28414f2d9498b")
+    );
+    image[6] = 4;
+    assert_eq!(hash_ines(&image), Err(CartridgeHashError::MalformedImage));
+    image[6] = 0;
+    image[7] = 8;
+    image[14] = 1;
+    assert_eq!(hash_ines(&image), Err(CartridgeHashError::MalformedImage));
+    image[14] = 0;
+    image.push(0);
+    assert_eq!(
+        hash_ines(&image),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
+    image[4] = 0xff; // 2^63 * 7 cannot describe this buffer on any supported host.
+    image[9] = 0x0f;
+    assert_eq!(hash_ines(&image), Err(CartridgeHashError::MalformedImage));
+    assert_eq!(
+        hash_ines(b"NES\x1a"),
+        Err(CartridgeHashError::MalformedImage)
+    );
+    assert_eq!(
+        hash_ines(b"UNIF unrelated representation"),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
+}
+
+fn game_boy(length: usize, color_flag: u8, size_code: u8) -> Vec<u8> {
+    let mut image = vec![0; length];
+    image[0x143] = color_flag;
+    image[0x148] = size_code;
+    *image.last_mut().unwrap() = 0x37;
+    // Deliberately leave the header checksum stale. It remains hashed input.
+    image
+}
+
+#[test]
+fn game_boy_dual_mode_is_valid_for_both_explicit_systems_without_a_boot_checksum() {
+    let image = game_boy(32 * 1024, 0x80, 0);
+    assert_eq!(
+        hash_game_boy(&image).as_deref(),
+        Ok("5d8a818d6af000ade81422c8d98ede66")
+    );
+    assert_eq!(
+        hash_game_boy_color(&image).as_deref(),
+        Ok("5d8a818d6af000ade81422c8d98ede66")
+    );
+
+    let color_only = game_boy(32 * 1024, 0xc0, 0);
+    assert_eq!(
+        hash_game_boy(&color_only),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
+    assert_eq!(
+        hash_game_boy_color(&color_only).as_deref(),
+        Ok("7bb9d225a8d767aa5f4a1c77a08fc160")
+    );
+    let monochrome = game_boy(32 * 1024, 0, 0);
+    assert_eq!(
+        hash_game_boy(&monochrome).as_deref(),
+        Ok("7687aee1168a488ffb2fc0e55ff062c7")
+    );
+    assert_eq!(
+        hash_game_boy_color(&monochrome),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
+}
+
+#[test]
+fn game_boy_legacy_size_codes_have_explicit_lengths_and_still_reject_truncation() {
+    for (code, banks, expected) in [
+        (0x52, 72, "97d06668cad13d9efdb00962327180f6"),
+        (0x53, 80, "aeb60301dc3c03affe7d3e71b28fc8d2"),
+        (0x54, 96, "4006e052067902307741094d29580d72"),
+    ] {
+        let image = game_boy(banks * 16 * 1024, 0x80, code);
+        assert_eq!(hash_game_boy(&image).as_deref(), Ok(expected));
+        assert_eq!(hash_game_boy_color(&image).as_deref(), Ok(expected));
+        assert_eq!(
+            hash_game_boy(&image[..image.len() - 1]),
+            Err(CartridgeHashError::MalformedImage)
+        );
+    }
+    let mut image = game_boy(32 * 1024, 0x80, 0);
+    image.push(0);
+    assert_eq!(
+        hash_game_boy(&image),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
+    image[0x148] = 0xff;
+    assert_eq!(
+        hash_game_boy_color(&image),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
+}
+
+#[test]
+fn gba_hashes_a_complete_32_mib_image_with_unchanged_checksum_metadata() {
+    let mut image = vec![0; 32 * 1024 * 1024];
+    image[0xb2] = 0x96;
+    *image.last_mut().unwrap() = 0x37;
+    assert_eq!(
+        hash_game_boy_advance(&image).as_deref(),
+        Ok("f4100c4d4b16641d534537c74c9cae52")
+    );
+    assert_eq!(
+        hash_game_boy_advance(&image[..0xbd]),
+        Err(CartridgeHashError::MalformedImage)
+    );
+    image[0xb2] = 0;
+    assert_eq!(
+        hash_game_boy_advance(&image),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
+}
+
+fn snes(length: usize, offset: usize, map_mode: u8) -> Vec<u8> {
+    let mut image = vec![0; length];
+    image[..3].copy_from_slice(&[0x78, 0x80, 0xfe]);
+    image[offset + 0x15] = map_mode;
+    image[offset + 0x3c..offset + 0x3e].copy_from_slice(&[0, 0x80]);
+    // Zero checksum/complement deliberately does not form a complement pair.
+    image
+}
+
+#[test]
+fn snes_mapped_variants_and_copier_headers_keep_upstream_identity() {
+    for (length, offset, mode, expected) in [
+        (0x8000, 0x7fc0, 0x23, "7137fb6d36f19669542f25a1ba8860a9"), // SA-1
+        (0x10000, 0x7fc0, 0x32, "ae41cf04a040cd83de3de5b0dd696abb"), // S-DD1
+        (0x10000, 0xffc0, 0x3a, "3ae357dcd36c7a6389e91a4010c172a1"), // SPC7110
+        (
+            6 * 1024 * 1024,
+            0x40ffc0,
+            0x35,
+            "728f2b9a260c68a01ee0bdc9025c4a94",
+        ), // ExHiROM
+        (
+            6 * 1024 * 1024,
+            0x407fc0,
+            0x30,
+            "2cc34c5b31833845f9fbd1d956a0414b",
+        ), // ExLoROM
+    ] {
+        let image = snes(length, offset, mode);
+        assert_eq!(hash_snes(&image).as_deref(), Ok(expected));
+        let mut headered = vec![0xa5; SNES_COPIER_HEADER_BYTES];
+        headered.extend_from_slice(&image);
+        assert_eq!(hash_snes(&headered).as_deref(), Ok(expected));
+    }
+}
+
+#[test]
+fn snes_rejects_unrecognized_or_incomplete_linear_layouts() {
+    let mut image = snes(0x8000, 0x7fc0, 0x21); // HiROM header at a LoROM location.
+    assert_eq!(
+        hash_snes(&image),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
+    image[0x7fd5] = 0x20;
+    image[0x7ffd] = 0;
+    assert_eq!(
+        hash_snes(&image),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
+    image[0x7ffd] = 0x80;
+    image.push(0);
+    assert_eq!(
+        hash_snes(&image),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
+}
+
+#[test]
+fn genesis_accepts_a_five_mib_linear_image_without_normalizing_other_formats() {
+    let mut image = vec![0; 5 * 1024 * 1024];
+    image[0x100..0x110].copy_from_slice(b"SEGA MEGA DRIVE ");
+    let end = u32::try_from(image.len() - 1).unwrap();
+    image[0x1a4..0x1a8].copy_from_slice(&end.to_be_bytes());
+    *image.last_mut().unwrap() = 0x37;
+    assert_eq!(
+        hash_mega_drive(&image).as_deref(),
+        Ok("0582ebd2d14490b8bfb78d2bd7c63b77")
+    );
+    let mut copier_image = vec![0; 512];
+    copier_image.extend_from_slice(&image);
+    assert_eq!(
+        hash_mega_drive(&copier_image),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
+    image[0x100..0x110].copy_from_slice(b"SEGA 32X        ");
+    assert_eq!(
+        hash_mega_drive(&image),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
+}
