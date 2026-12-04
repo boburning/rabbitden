@@ -67,3 +67,8 @@ int rabbitden_hash_game_gear(const uint8_t* bytes, size_t length, uint8_t hash[3
 {
     return hash_rom(bytes, length, hash, RC_CONSOLE_GAME_GEAR);
 }
+
+int rabbitden_hash_sega32x(const uint8_t* bytes, size_t length, uint8_t hash[33])
+{
+    return hash_rom(bytes, length, hash, RC_CONSOLE_SEGA_32X);
+}
