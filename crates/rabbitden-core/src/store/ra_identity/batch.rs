@@ -164,7 +164,7 @@ pub async fn verify_ra_preparation_batch(
     .await
 }
 
-/// Verify saved report or checkpoint receipts without opening a workspace or writing files.
+/// Verify saved receipts without opening a workspace or changing the report, checkpoint, or outputs.
 pub async fn verify_ra_preparation_batch_from(
     request: &Path,
     previous: RaPreparationBatchResume,
