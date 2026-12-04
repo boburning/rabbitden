@@ -31,7 +31,7 @@ use rabbitden_rcheevos::{
     hash_game_gear, hash_ines, hash_intellivision, hash_lynx, hash_master_system, hash_mega_drive,
     hash_mega_duck, hash_neo_geo_pocket, hash_nintendo64, hash_odyssey2, hash_pc_engine,
     hash_pokemon_mini, hash_sega32x, hash_sg1000, hash_snes, hash_supervision, hash_vectrex,
-    hash_virtual_boy, hash_wonderswan, neo_geo_pocket_cartridge_extension,
+    hash_virtual_boy, hash_wasm4, hash_wonderswan, neo_geo_pocket_cartridge_extension,
     nintendo64_cartridge_extension, wonderswan_cartridge_extension,
 };
 use serde::Serialize;
@@ -64,6 +64,7 @@ const WONDERSWAN_SYSTEM_ID: u32 = 53;
 const CHANNEL_F_SYSTEM_ID: u32 = 57;
 const SUPERVISION_SYSTEM_ID: u32 = 63;
 const MEGA_DUCK_SYSTEM_ID: u32 = 69;
+const WASM4_SYSTEM_ID: u32 = 72;
 
 #[derive(Clone, Copy)]
 pub(super) enum CartridgeSystem {
@@ -92,6 +93,7 @@ pub(super) enum CartridgeSystem {
     Supervision,
     Vectrex,
     VirtualBoy,
+    Wasm4,
     WonderSwan,
 }
 
@@ -124,6 +126,7 @@ impl CartridgeSystem {
             CHANNEL_F_SYSTEM_ID => Some(Self::ChannelF),
             SUPERVISION_SYSTEM_ID => Some(Self::Supervision),
             MEGA_DUCK_SYSTEM_ID => Some(Self::MegaDuck),
+            WASM4_SYSTEM_ID => Some(Self::Wasm4),
             _ => None,
         }
     }
@@ -193,6 +196,7 @@ impl CartridgeSystem {
             Self::Supervision => &["sv"],
             Self::Vectrex => &["vec", "bin"],
             Self::VirtualBoy => &["vb", "vboy"],
+            Self::Wasm4 => &["wasm"],
             Self::WonderSwan => &["ws", "wsc"],
         }
     }
@@ -224,6 +228,7 @@ impl CartridgeSystem {
             Self::Supervision => hash_supervision(bytes),
             Self::Vectrex => hash_vectrex(bytes),
             Self::VirtualBoy => hash_virtual_boy(bytes),
+            Self::Wasm4 => hash_wasm4(bytes),
             Self::WonderSwan => hash_wonderswan(bytes),
         }
     }
