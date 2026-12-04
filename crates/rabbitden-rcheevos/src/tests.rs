@@ -323,6 +323,42 @@ fn colecovision_hashes_unpadded_linear_cartridges_with_either_signature() {
 }
 
 #[test]
+fn pokemon_mini_hashes_the_original_image_without_requiring_an_optional_marker() {
+    let mut image = vec![0; POKEMON_MINI_HEADER_END + 17];
+    image[0x2100..0x2102].copy_from_slice(b"MN");
+    image[0x21a4..0x21ac].copy_from_slice(b"NINTENDO");
+    *image.last_mut().unwrap() = 0x37;
+    assert_eq!(
+        hash_pokemon_mini(&image).as_deref(),
+        Ok("dd199f2ef9317cf96dead84dcd5ccb15")
+    );
+    image[0x2100..0x2102].fill(0);
+    assert_eq!(
+        hash_pokemon_mini(&image).as_deref(),
+        Ok("fd81fbc416f5635a4650f4d935e78f62")
+    );
+    for length in [POKEMON_MINI_HEADER_END - 1, POKEMON_MINI_HEADER_END] {
+        assert_eq!(
+            hash_pokemon_mini(&image[..length]),
+            Err(CartridgeHashError::MalformedImage)
+        );
+    }
+    image.resize(MAX_POKEMON_MINI_BYTES, 0);
+    assert!(hash_pokemon_mini(&image).is_ok());
+    image.push(0);
+    assert_eq!(
+        hash_pokemon_mini(&image),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
+    image.pop();
+    image[0x21a4] = 0;
+    assert_eq!(
+        hash_pokemon_mini(&image),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
+}
+
+#[test]
 fn master_system_requires_a_console_header_and_hashes_copier_bytes() {
     for (size, offset, expected) in [
         (0x2000, 0x1ff0, "7388be95e44f72dc3732f7c532af6fa4"),
