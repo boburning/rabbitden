@@ -174,12 +174,10 @@ export function useRefreshRetroAchievementsProgress(
   };
 }
 
-export function useRetroAchievementsCheck(request: RetroAchievementsRequest) {
+export function useSavedRetroAchievementsCheck(request: RetroAchievementsRequest) {
   const { service, copyId, sha256, available } = request;
-  const cache = useQueryClient();
-  const queryKey = retroAchievementsCheckKey(request);
-  const saved = useQuery({
-    queryKey,
+  return useQuery({
+    queryKey: retroAchievementsCheckKey(request),
     queryFn: async (): Promise<SavedRaCheck> => {
       const result = await service.read(copyId, NES_FAMICOM);
       if (
@@ -197,6 +195,11 @@ export function useRetroAchievementsCheck(request: RetroAchievementsRequest) {
     networkMode: 'always',
     retry: false,
   });
+}
+
+export function useRetroAchievementsCheck(request: RetroAchievementsRequest) {
+  const cache = useQueryClient();
+  const saved = useSavedRetroAchievementsCheck(request);
   const options = retroAchievementsCheckMutationOptions(request, cache);
   const check = useMutation(options);
   const checking = useIsMutating({ mutationKey: options.mutationKey, exact: true }) > 0;

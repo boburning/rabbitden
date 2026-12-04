@@ -1,9 +1,10 @@
 import { useMutationState, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { useRef } from 'react';
+import { useId, useRef } from 'react';
 
 import { Button } from '@/components/ui/button';
 
+import { RetroAchievementsProgress } from '../components/RetroAchievementsProgress';
 import { RetroArchPlay } from '../components/RetroArchPlay';
 import { useApplication } from '../lib/application-context';
 import { errorMessage } from '../lib/errors';
@@ -12,6 +13,9 @@ import {
   recentRetroArchPlayQueryOptions,
   retroArchPlayKey,
   retroArchPlayTargetFromRequest,
+  useSavedRetroAchievementsCheck,
+  type RetroAchievementsRequest,
+  type RetroArchPlayTarget,
   type RetroArchSetupClient,
 } from '../lib/library-queries';
 
@@ -49,6 +53,7 @@ function HomeRetroArchPlay({
   service: RetroArchSetupClient;
   focusHeading: () => void;
 }) {
+  const { client, data } = useApplication();
   const recent = useQuery(recentRetroArchPlayQueryOptions(clientId, service));
   const launch = useMutationState({
     filters: { mutationKey: retroArchPlayKey(clientId), status: 'pending' },
@@ -89,6 +94,15 @@ function HomeRetroArchPlay({
             raHash={target.raHash}
             surface="home"
           />
+          {client.retroAchievements && (
+            <HomeGameProgress
+              key={[target.copyId, target.sourceSha256, target.raHash].join(':')}
+              clientId={clientId}
+              service={client.retroAchievements}
+              target={target}
+              canManageKey={data.raWebApiCredentials}
+            />
+          )}
         </article>
       ) : recent.isPending ? (
         <p>Loading recent play…</p>
@@ -97,6 +111,47 @@ function HomeRetroArchPlay({
       ) : null}
       <LibraryLink />
     </>
+  );
+}
+
+function HomeGameProgress({
+  clientId,
+  service,
+  target,
+  canManageKey,
+}: Pick<RetroAchievementsRequest, 'clientId' | 'service'> & {
+  target: RetroArchPlayTarget;
+  canManageKey: boolean;
+}) {
+  const label = useId();
+  const saved = useSavedRetroAchievementsCheck({
+    clientId,
+    service,
+    copyId: target.copyId,
+    sha256: target.sourceSha256,
+    available: true,
+  });
+  const ownership = saved.data?.ownership;
+  if (
+    !saved.isSuccess ||
+    ownership?.state !== 'matched' ||
+    saved.data.identity.observation?.raHash !== target.raHash
+  ) {
+    return null;
+  }
+  const gameId = ownership.game.gameId;
+
+  return (
+    <details className="home-play-progress" key={gameId}>
+      <summary id={label}>Saved achievement progress</summary>
+      <RetroAchievementsProgress
+        clientId={clientId}
+        service={service}
+        gameId={gameId}
+        canManageKey={canManageKey}
+        labelledBy={label}
+      />
+    </details>
   );
 }
 

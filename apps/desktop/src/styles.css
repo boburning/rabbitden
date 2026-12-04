@@ -1451,6 +1451,23 @@ input[type='search']::-webkit-search-cancel-button {
   font-size: 20px;
   line-height: 1.35;
 }
+.home-play-progress {
+  border-block-start: 1px solid var(--line);
+  padding-block-start: 10px;
+}
+.home-play-progress > summary {
+  inline-size: fit-content;
+  padding-block: 4px;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+}
+.home-play-progress .ra-saved-progress {
+  border-block-start: 0;
+  padding-block-start: 4px;
+  color: var(--muted);
+  font-size: 13px;
+}
 .home-play-recovery {
   display: grid;
   justify-items: start;

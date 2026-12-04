@@ -25,9 +25,11 @@ export function RetroAchievementsProgress({
   service,
   gameId,
   canManageKey,
+  labelledBy,
 }: Pick<RetroAchievementsRequest, 'clientId' | 'service'> & {
   gameId: number;
   canManageKey: boolean;
+  labelledBy?: string;
 }) {
   const heading = useId();
   const result = useSavedRetroAchievementsProgress(clientId, service, gameId);
@@ -57,9 +59,9 @@ export function RetroAchievementsProgress({
     : localLoadingLabel;
 
   return (
-    <section className="ra-saved-progress" aria-labelledby={heading}>
+    <section className="ra-saved-progress" aria-labelledby={labelledBy ?? heading}>
       <div className="ra-progress-heading">
-        <h5 id={heading}>Saved progress</h5>
+        {!labelledBy && <h5 id={heading}>Saved progress</h5>}
         <div className="ra-check-actions">
           <Button
             type="button"
