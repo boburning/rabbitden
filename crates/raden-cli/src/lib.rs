@@ -345,7 +345,16 @@ enum Command {
     },
     /// Check that a listed NES cartridge runs in a local RetroArch and FCEUmm installation.
     #[cfg(any(target_os = "linux", windows))]
-    ProbeRetroarch(RetroArchArguments),
+    ProbeRetroarch {
+        #[command(flatten)]
+        selection: RetroArchArguments,
+        /// Apply a local BPS file or a single patch in ZIP, 7z, or gzip.
+        #[arg(long)]
+        bps_patch: Option<PathBuf>,
+        /// Download and apply a catalog BPS archive. Give the target RA hash if several targets match the listing.
+        #[arg(long, conflicts_with = "bps_patch", value_name = "TARGET_MD5")]
+        catalog_patch: Option<Option<String>>,
+    },
     /// Play a listed NES cartridge in an isolated Windows session without achievements.
     #[cfg(windows)]
     PlayRetroarch {
@@ -1334,76 +1343,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             if args.json {
                 emit_json(&preparation)?;
             } else {
-                match &preparation {
-                    RaPreparation::CopyRejected { reason } => print_ra_probe(reason),
-                    RaPreparation::PatchRejected { reason } => {
-                        eprintln!("BPS patch rejected. {reason}")
-                    }
-                    RaPreparation::PatchNotListed => {
-                        eprintln!(
-                            "No qualified RAPatches archive is listed for the selected game and target hash."
-                        );
-                    }
-                    RaPreparation::PatchSelectionRequired { target_ra_hashes } => {
-                        eprintln!(
-                            "Several catalog patches match the saved listing. Choose a target with --catalog-patch <target-md5>."
-                        );
-                        for hash in target_ra_hashes {
-                            eprintln!("{hash}");
-                        }
-                    }
-                    RaPreparation::PatchListingsUnverified { target_ra_hashes } => {
-                        eprintln!(
-                            "The saved listing does not uniquely match any of these catalog patch targets. Refresh the listing and try again."
-                        );
-                        for hash in target_ra_hashes {
-                            eprintln!("{hash}");
-                        }
-                    }
-                    RaPreparation::PatchReferenceChanged => {
-                        eprintln!("The catalog patch reference changed during preparation.");
-                    }
-                    RaPreparation::PatchDownloadFailed { reason } => eprintln!("{reason}"),
-                    RaPreparation::PatchTargetMismatch { expected, actual } => {
-                        eprintln!(
-                            "The patched cartridge has RetroAchievements hash {actual}. Expected {expected}."
-                        );
-                    }
-                    RaPreparation::ListingUnverified { ra_hash } => {
-                        eprintln!("Hash {ra_hash} needs a unique match to the selected listing.");
-                    }
-                    RaPreparation::InvalidOutputExtension { expected } => {
-                        eprintln!("Choose an output file ending in .{expected}.");
-                    }
-                    RaPreparation::InvalidOutputExtensions { allowed } => {
-                        eprintln!(
-                            "Choose an output file ending in one of .{}.",
-                            allowed.join(", .")
-                        );
-                    }
-                    RaPreparation::OutputExists { output } => {
-                        eprintln!("The output already exists at {}.", output.display());
-                    }
-                    RaPreparation::Prepared { copy } => {
-                        println!("Prepared {}", copy.output.display());
-                        println!("RetroAchievements hash {}", copy.ra_hash);
-                        println!("Output SHA-256 {}", copy.output_sha256);
-                        if let Some(patch) = &copy.patch {
-                            println!("BPS patch SHA-256 {}", patch.patch_sha256);
-                            if let Some(archive_sha256) = &patch.archive_sha256 {
-                                println!("BPS archive SHA-256 {archive_sha256}");
-                            }
-                            if let Some(catalog) = &patch.catalog {
-                                println!("BPS archive source {}", catalog.download_url);
-                            }
-                        }
-                        if let Some(error) = &copy.directory_sync_error {
-                            eprintln!(
-                                "The output was created. The operating system could not sync its directory. {error}"
-                            );
-                        }
-                    }
-                }
+                print_ra_preparation(&preparation);
             }
             let completed = matches!(preparation, RaPreparation::Prepared { copy } if copy.directory_sync_error.is_none());
             Ok(u8::from(!completed))
@@ -1412,12 +1352,29 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             cartridge_batch::run(&library, &request, args.json).await
         }
         #[cfg(any(target_os = "linux", windows))]
-        Command::ProbeRetroarch(selection) => {
+        Command::ProbeRetroarch {
+            selection,
+            bps_patch,
+            catalog_patch,
+        } => {
+            use rabbitden_core::RetroArchProbePatch;
+
+            let patch = bps_patch
+                .as_deref()
+                .map(RetroArchProbePatch::Local)
+                .or_else(|| {
+                    catalog_patch
+                        .as_ref()
+                        .map(|target| RetroArchProbePatch::Catalog {
+                            target_ra_hash: target.as_deref(),
+                        })
+                });
             retroarch::run(
                 &library,
                 channel.unwrap_or(Channel::Stable),
                 selection.selection(),
                 rabbitden_core::RetroArchSession::HeadlessProbe,
+                patch,
                 args.json,
             )
             .await
@@ -1441,6 +1398,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                     ..selection.selection()
                 },
                 session,
+                None,
                 args.json,
             )
             .await
@@ -1972,6 +1930,79 @@ fn supported_file_import_output(
         );
     }
     Ok(0)
+}
+
+fn print_ra_preparation(preparation: &RaPreparation) {
+    match preparation {
+        RaPreparation::CopyRejected { reason } => print_ra_probe(reason),
+        RaPreparation::PatchRejected { reason } => {
+            eprintln!("BPS patch rejected. {reason}")
+        }
+        RaPreparation::PatchNotListed => {
+            eprintln!(
+                "No qualified RAPatches archive is listed for the selected game and target hash."
+            );
+        }
+        RaPreparation::PatchSelectionRequired { target_ra_hashes } => {
+            eprintln!(
+                "Several catalog patches match the saved listing. Choose a target with --catalog-patch <target-md5>."
+            );
+            for hash in target_ra_hashes {
+                eprintln!("{hash}");
+            }
+        }
+        RaPreparation::PatchListingsUnverified { target_ra_hashes } => {
+            eprintln!(
+                "The saved listing does not uniquely match any of these catalog patch targets. Refresh the listing and try again."
+            );
+            for hash in target_ra_hashes {
+                eprintln!("{hash}");
+            }
+        }
+        RaPreparation::PatchReferenceChanged => {
+            eprintln!("The catalog patch reference changed during preparation.");
+        }
+        RaPreparation::PatchDownloadFailed { reason } => eprintln!("{reason}"),
+        RaPreparation::PatchTargetMismatch { expected, actual } => {
+            eprintln!(
+                "The patched cartridge has RetroAchievements hash {actual}. Expected {expected}."
+            );
+        }
+        RaPreparation::ListingUnverified { ra_hash } => {
+            eprintln!("Hash {ra_hash} needs a unique match to the selected listing.");
+        }
+        RaPreparation::InvalidOutputExtension { expected } => {
+            eprintln!("Choose an output file ending in .{expected}.");
+        }
+        RaPreparation::InvalidOutputExtensions { allowed } => {
+            eprintln!(
+                "Choose an output file ending in one of .{}.",
+                allowed.join(", .")
+            );
+        }
+        RaPreparation::OutputExists { output } => {
+            eprintln!("The output already exists at {}.", output.display());
+        }
+        RaPreparation::Prepared { copy } => {
+            println!("Prepared {}", copy.output.display());
+            println!("RetroAchievements hash {}", copy.ra_hash);
+            println!("Output SHA-256 {}", copy.output_sha256);
+            if let Some(patch) = &copy.patch {
+                println!("BPS patch SHA-256 {}", patch.patch_sha256);
+                if let Some(archive_sha256) = &patch.archive_sha256 {
+                    println!("BPS archive SHA-256 {archive_sha256}");
+                }
+                if let Some(catalog) = &patch.catalog {
+                    println!("BPS archive source {}", catalog.download_url);
+                }
+            }
+            if let Some(error) = &copy.directory_sync_error {
+                eprintln!(
+                    "The output was created. The operating system could not sync its directory. {error}"
+                );
+            }
+        }
+    }
 }
 
 fn print_ra_probe(result: &RaHashStatus) {

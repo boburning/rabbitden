@@ -29,13 +29,13 @@ pub use backup::inspect_workspace_backup;
 pub use channel::{Channel, ChannelDirectories, LibraryLocation};
 pub use diagnostics::{DiagnosticPreview, DiagnosticSelection};
 #[cfg(any(target_os = "linux", windows))]
-pub use emulators::retroarch::run_retroarch_session;
+pub use emulators::retroarch::{run_retroarch_patch_probe, run_retroarch_session};
 pub use emulators::retroarch_recovery::{
     RetroArchRecoveryFile, RetroArchRecoveryFiles, read_retroarch_recovery_files,
 };
 pub use emulators::retroarch_session::{
-    RetroArchPlayResult, RetroArchSaveCapture, RetroArchSelection, RetroArchSession,
-    RetroArchSessionReceipt, RetroArchSessionResult, play_saved_retroarch,
+    RetroArchPlayResult, RetroArchProbePatch, RetroArchSaveCapture, RetroArchSelection,
+    RetroArchSession, RetroArchSessionReceipt, RetroArchSessionResult, play_saved_retroarch,
     read_retroarch_save_history,
 };
 pub use emulators::{ActiveRetroArchPlay, RetroArchPlayScope, RetroArchWindowReturn};
