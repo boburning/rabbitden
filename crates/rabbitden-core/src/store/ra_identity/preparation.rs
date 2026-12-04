@@ -16,6 +16,8 @@ use std::{
 };
 
 mod bps;
+mod ips;
+mod patch;
 mod reviewed_nes_patch;
 
 pub use reviewed_nes_patch::{RaNesPatchResult, RaNesPatchReview};
@@ -112,6 +114,8 @@ pub struct RaPreparedPatch {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub archive_sha256: Option<String>,
     pub input_ra_hash: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub input_sha256: Option<String>,
     #[cfg(feature = "ra-web-api")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub catalog: Option<RaPreparedPatchCatalog>,
@@ -127,7 +131,11 @@ pub struct RaPreparedPatchCatalog {
 }
 
 enum PatchInput {
-    Local(PathBuf),
+    LocalBps(PathBuf),
+    LocalIps {
+        path: PathBuf,
+        source_sha256: String,
+    },
     #[cfg(feature = "ra-web-api")]
     Catalog {
         reference: CatalogPatchReference,
@@ -207,7 +215,36 @@ impl Library {
             system_id,
             page_game_id,
             output,
-            Some(PatchInput::Local(patch.to_owned())),
+            Some(PatchInput::LocalBps(patch.to_owned())),
+        )
+        .await
+    }
+
+    /// Apply a local IPS patch to an exact NES image and verify the result against a listing.
+    pub async fn prepare_ra_copy_with_ips(
+        &self,
+        copy_id: &str,
+        system_id: u32,
+        page_game_id: u32,
+        output: &Path,
+        patch: &Path,
+        source_sha256: &str,
+    ) -> Result<RaPreparation> {
+        if !matches!(
+            CartridgeSystem::for_system(system_id),
+            Some(CartridgeSystem::Nes)
+        ) {
+            return Ok(rejected(RaHashStatus::UnsupportedSystem));
+        }
+        self.start_cartridge_preparation(
+            copy_id,
+            system_id,
+            page_game_id,
+            output,
+            Some(PatchInput::LocalIps {
+                path: patch.to_owned(),
+                source_sha256: source_sha256.to_ascii_lowercase(),
+            }),
         )
         .await
     }
@@ -612,12 +649,22 @@ fn apply_patch(
         ra_hash: input_ra_hash,
         ..
     } = input;
-    let applied = match &patch {
-        PatchInput::Local(path) => bps::apply(path, &image, limits),
+    let (format, input_sha256, applied) = match &patch {
+        PatchInput::LocalBps(path) => ("bps", None, bps::apply(path, &image, limits)?),
+        PatchInput::LocalIps {
+            path,
+            source_sha256,
+        } => (
+            "ips",
+            Some(source_sha256.clone()),
+            ips::apply(path, &image, source_sha256, limits)?,
+        ),
         #[cfg(feature = "ra-web-api")]
-        PatchInput::Catalog { bytes, .. } => bps::apply_bytes(bytes, &image, limits),
-    }?;
-    let bps::AppliedPatch {
+        PatchInput::Catalog { bytes, .. } => {
+            ("bps", None, bps::apply_bytes(bytes, &image, limits)?)
+        }
+    };
+    let patch::AppliedPatch {
         bytes,
         sha256,
         archive_sha256,
@@ -655,10 +702,11 @@ fn apply_patch(
         bytes,
         ra_hash,
         patch: Some(RaPreparedPatch {
-            format: "bps",
+            format,
             patch_sha256: sha256,
             archive_sha256,
             input_ra_hash,
+            input_sha256,
             #[cfg(feature = "ra-web-api")]
             catalog,
         }),

@@ -158,7 +158,7 @@ impl Library {
         drop(read);
 
         let limits = self.ra_read_limits.resolve(ArchiveReadLimits::default());
-        let patch = PatchInput::Local(patch.to_owned());
+        let patch = PatchInput::LocalBps(patch.to_owned());
         let cartridge = CartridgeSystem::Nes;
         let (source, image) = tokio::task::spawn_blocking(move || {
             let image = match verified_image(&source, cartridge, limits)? {
