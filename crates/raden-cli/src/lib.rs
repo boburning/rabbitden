@@ -751,9 +751,6 @@ pub fn main_entry() -> ExitCode {
 async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
     let ra_read_limits = args.ra_read_limits.overrides();
     match &args.command {
-        Command::VerifyRestoredSave { receipt, save } => {
-            return saves::verify_restored(receipt, save, args.json).await;
-        }
         Command::VerifyPreparedBatch { request, report } => {
             return cartridge_batch::verify(request, report, ra_read_limits, args.json).await;
         }
@@ -772,6 +769,9 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                 print_prepared_verification(&report.state);
             }
             return Ok(u8::from(!matches!(report.state, State::Verified { .. })));
+        }
+        Command::VerifyRestoredSave { receipt, save } => {
+            return saves::verify_restored(receipt, save, args.json).await;
         }
         Command::InspectRetroarch {
             executable,
