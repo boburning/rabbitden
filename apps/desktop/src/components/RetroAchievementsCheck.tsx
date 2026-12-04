@@ -19,7 +19,7 @@ import {
   type RetroAchievementsRequest,
 } from '../lib/library-queries';
 import { RetroAchievementsProgress } from './RetroAchievementsProgress';
-import { RetroArchTemporaryPlay } from './RetroArchTemporaryPlay';
+import { RetroArchPlay } from './RetroArchPlay';
 
 function savedStatus(identity: RaIdentity) {
   switch (identity.state) {
@@ -193,7 +193,7 @@ export function RetroAchievementsCheck(request: RetroAchievementsRequest) {
         )}
       </div>
       {client.retroArchSetup && capabilities.data?.emulatorLaunch && (
-        <RetroArchTemporaryPlay
+        <RetroArchPlay
           key={`${request.copyId}:${request.sha256}`}
           clientId={request.clientId}
           service={client.retroArchSetup}
