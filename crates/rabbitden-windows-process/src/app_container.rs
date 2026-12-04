@@ -10,9 +10,9 @@ use windows_sys::{
         Foundation::{ERROR_FILE_NOT_FOUND, ERROR_NOT_FOUND, LocalFree},
         Security::{
             Authorization::{
-                ConvertStringSecurityDescriptorToSecurityDescriptorW, EXPLICIT_ACCESS_W,
-                GRANT_ACCESS, GetSecurityInfo, SDDL_REVISION_1, SE_FILE_OBJECT, SetEntriesInAclW,
-                SetSecurityInfo, TRUSTEE_IS_SID, TRUSTEE_W,
+                ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
+                EXPLICIT_ACCESS_W, GRANT_ACCESS, GetSecurityInfo, SDDL_REVISION_1, SE_FILE_OBJECT,
+                SetEntriesInAclW, SetSecurityInfo, TRUSTEE_IS_SID, TRUSTEE_W,
             },
             CONTAINER_INHERIT_ACE, DACL_SECURITY_INFORMATION, FreeSid, GetSecurityDescriptorSacl,
             LABEL_SECURITY_INFORMATION, OBJECT_INHERIT_ACE, PSID, SECURITY_CAPABILITIES,
@@ -25,8 +25,11 @@ use windows_sys::{
 };
 
 use windows_sys::Win32::Security::Isolation::{
-    CreateAppContainerProfile, DeleteAppContainerProfile, DeriveAppContainerSidFromAppContainerName,
+    CreateAppContainerProfile, DeleteAppContainerProfile,
+    DeriveAppContainerSidFromAppContainerName, GetAppContainerFolderPath,
 };
+
+use windows_sys::Win32::System::Com::CoTaskMemFree;
 
 use crate::{check, wide_terminated};
 
@@ -67,6 +70,31 @@ impl AppContainer {
         Ok(Self(sid))
     }
 
+    /// Check whether Windows can resolve the folder for a reserved profile.
+    #[expect(
+        unsafe_code,
+        reason = "Windows resolves the AppContainer SID and folder"
+    )]
+    pub fn profile_exists(name: &OsStr) -> io::Result<bool> {
+        let profile = Self::open(name)?;
+        let mut sid_string = null_mut();
+        let mut path = null_mut();
+        // SAFETY: The owned SID is valid, and the string and path outputs use
+        // their documented allocators. Windows only borrows the SID string.
+        let result = unsafe {
+            check(ConvertSidToStringSidW(profile.0, &mut sid_string))?;
+            let _sid_string = LocalBuffer(sid_string.cast());
+            let result = GetAppContainerFolderPath(sid_string, &mut path);
+            CoTaskMemFree(path.cast());
+            result
+        };
+        match hresult(result) {
+            Ok(()) => Ok(true),
+            Err(error) if missing(&error) => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
     /// Remove a profile owned by a recovered or completed session.
     #[expect(
         unsafe_code,
@@ -78,12 +106,7 @@ impl AppContainer {
         // The name storage is NUL-terminated and lives across the call.
         let result = unsafe { DeleteAppContainerProfile(name.as_ptr()) };
         match hresult(result) {
-            Err(error)
-                if matches!(error.raw_os_error(), Some(code)
-                    if code == ERROR_FILE_NOT_FOUND as i32 || code == ERROR_NOT_FOUND as i32) =>
-            {
-                Ok(())
-            }
+            Err(error) if missing(&error) => Ok(()),
             other => other,
         }
     }
@@ -194,6 +217,11 @@ impl Drop for LocalBuffer {
         // SAFETY: These APIs use LocalAlloc for successful results. LocalFree accepts NULL.
         unsafe { LocalFree(self.0) };
     }
+}
+
+fn missing(error: &io::Error) -> bool {
+    matches!(error.raw_os_error(), Some(code)
+        if code == ERROR_FILE_NOT_FOUND as i32 || code == ERROR_NOT_FOUND as i32)
 }
 
 fn os_code(code: u32) -> io::Result<()> {

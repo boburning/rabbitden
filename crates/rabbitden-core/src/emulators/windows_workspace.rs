@@ -28,7 +28,7 @@ const RECOVERY_BUDGET: usize = 64;
 const LEASE_HEADER: &[u8] = b"RAbbitDen RetroArch scratch lease v1\n";
 #[cfg(target_arch = "x86_64")]
 const PPSSPP_LEASE_HEADER: &[u8; LEASE_HEADER.len()] = b"RAbbitDen PPSSPPWin scratch lease v1\n";
-const PROFILE_COLLISION: u8 = b'C';
+const PROFILE_CREATED: u8 = b'P';
 type LeaseRecord = [u8; LEASE_HEADER.len() + 24];
 
 #[derive(Clone, Copy)]
@@ -88,6 +88,7 @@ pub(super) struct SessionWorkspace {
     stage: PathBuf,
     stage_guard: Option<(File, File)>,
     lease: Option<SessionLease>,
+    recovery_warning: Option<io::Error>,
     _root: File,
     _cache: WindowsChannelDirectory,
 }
@@ -96,6 +97,7 @@ struct SessionLease {
     path: PathBuf,
     owner: File,
     profile: Option<OsString>,
+    profile_created: bool,
 }
 
 impl SessionWorkspace {
@@ -103,7 +105,7 @@ impl SessionWorkspace {
         let directory = cache.path.join(kind.root());
         fs::create_dir_all(&directory)?;
         let root = hold_existing_directory(&directory)?;
-        reclaim(&directory, &root, kind);
+        let recovery_warning = reclaim(&directory, &root, kind);
 
         // FILE_CREATE returns the handle for the same object it allocates. A
         // collision makes tempfile choose another name without touching it.
@@ -122,6 +124,7 @@ impl SessionWorkspace {
             stage: path,
             stage_guard: Some((directory_guard, sentinel_guard)),
             lease: None,
+            recovery_warning,
             _root: root,
             _cache: cache,
         };
@@ -146,7 +149,8 @@ impl SessionWorkspace {
     }
 
     pub(super) fn close(mut self) -> io::Result<()> {
-        self.clean()
+        self.clean()?;
+        self.recovery_warning.take().map_or(Ok(()), Err)
     }
 
     #[cfg(target_arch = "x86_64")]
@@ -160,18 +164,12 @@ impl SessionWorkspace {
             .as_mut()
             .ok_or_else(|| io::Error::other("The PPSSPP stage needs a recovery lease"))?;
         let name = lease.profile.as_deref().ok_or_else(missing_profile)?;
-        let profile = match AppContainer::create(name) {
-            Ok(profile) => profile,
-            Err(error) => {
-                if error.kind() == io::ErrorKind::AlreadyExists {
-                    // Keep a preexisting profile out of normal and interrupted cleanup.
-                    lease.profile = None;
-                    let _ = lease.owner.write_all(&[PROFILE_COLLISION]);
-                    let _ = lease.owner.sync_all();
-                }
-                return Err(error);
-            }
-        };
+        let profile = AppContainer::create(name)?;
+        // A recovery process needs positive evidence that Windows registered the
+        // profile for this session. A name or a setup intent cannot prove that.
+        lease.profile_created = true;
+        lease.owner.write_all(&[PROFILE_CREATED])?;
+        lease.owner.sync_all()?;
         profile.allow_private_stage(directory)
     }
 
@@ -190,7 +188,7 @@ impl SessionWorkspace {
             // Removing the profile first leaves the pinned stage available to
             // verify ownership again if cleanup fails or gets interrupted.
             if let Some(lease) = &self.lease {
-                remove_profile(lease.profile.as_deref())?;
+                settle_profile(lease.profile.as_deref(), lease.profile_created)?;
             }
             remove_stage(&self.stage, directory, sentinel)?;
             if let Some(lease) = self.lease.take() {
@@ -230,20 +228,25 @@ impl SessionLease {
             path,
             owner,
             profile,
+            profile_created: false,
         })
     }
 }
 
-fn reclaim(directory: &Path, root: &File, kind: WorkspaceKind) {
-    let Ok(entries) = fs::read_dir(directory) else {
-        return;
-    };
+fn reclaim(directory: &Path, root: &File, kind: WorkspaceKind) -> Option<io::Error> {
+    let entries = fs::read_dir(directory).ok()?;
+    let mut warning = None;
     for entry in entries.take(RECOVERY_BUDGET).flatten() {
         let path = entry.path();
-        if is_lease(&path) {
-            let _ = reclaim_one(&path, root, kind);
+        if is_lease(&path)
+            && let Err(error) = reclaim_one(&path, root, kind)
+            && kind.has_profile()
+            && warning.is_none()
+        {
+            warning = Some(error);
         }
     }
+    warning
 }
 
 fn reclaim_one(path: &Path, root: &File, kind: WorkspaceKind) -> io::Result<()> {
@@ -256,8 +259,8 @@ fn reclaim_one(path: &Path, root: &File, kind: WorkspaceKind) -> io::Result<()> 
     let metadata = owner.metadata()?;
     let mut record = [0; LEASE_HEADER.len() + 24];
     let length = metadata.len();
-    let profile_collision = kind.has_profile() && length == record.len() as u64 + 1;
-    if !metadata.is_file() || (!profile_collision && length != record.len() as u64) {
+    let profile_created = kind.has_profile() && length == record.len() as u64 + 1;
+    if !metadata.is_file() || (!profile_created && length != record.len() as u64) {
         return Ok(());
     }
     owner.read_exact(&mut record)?;
@@ -265,10 +268,10 @@ fn reclaim_one(path: &Path, root: &File, kind: WorkspaceKind) -> io::Result<()> 
         return Ok(());
     }
 
-    if profile_collision {
+    if profile_created {
         let mut marker = [0];
         owner.read_exact(&mut marker)?;
-        if marker != [PROFILE_COLLISION] {
+        if marker != [PROFILE_CREATED] {
             return Ok(());
         }
     }
@@ -279,10 +282,8 @@ fn reclaim_one(path: &Path, root: &File, kind: WorkspaceKind) -> io::Result<()> 
             if lease_record(&handle, kind)?.as_ref() != Some(&record) {
                 return Ok(());
             }
-            if !profile_collision {
-                let profile = kind.profile_name(&stage, &record)?;
-                remove_profile(profile.as_deref())?;
-            }
+            let profile = kind.profile_name(&stage, &record)?;
+            settle_profile(profile.as_deref(), profile_created)?;
             match hold_stage_guard(&handle) {
                 Ok(sentinel) => remove_stage(&stage, handle, sentinel)?,
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -392,13 +393,20 @@ fn missing_profile() -> io::Error {
     io::Error::other("The PPSSPP stage has no reserved Windows profile")
 }
 
-fn remove_profile(profile: Option<&OsStr>) -> io::Result<()> {
+fn settle_profile(profile: Option<&OsStr>, profile_created: bool) -> io::Result<()> {
     #[cfg(target_arch = "x86_64")]
     if let Some(name) = profile {
-        return AppContainer::remove(name);
+        if profile_created {
+            return AppContainer::remove(name);
+        }
+        if AppContainer::profile_exists(name)? {
+            return Err(io::Error::other(
+                "Windows still has a PPSSPP profile whose owner could not be confirmed",
+            ));
+        }
     }
     #[cfg(not(target_arch = "x86_64"))]
-    let _ = profile;
+    let _ = (profile, profile_created);
     Ok(())
 }
 
@@ -412,9 +420,10 @@ fn remove_lease(path: &Path) -> io::Result<()> {
 #[cfg(all(test, target_arch = "x86_64"))]
 mod tests {
     use super::*;
+    use std::fs::OpenOptions;
 
     #[test]
-    fn recovers_profile_created_during_setup_only_with_the_owned_stage() {
+    fn recovers_only_a_proven_profile_and_its_owned_stage() {
         let cache = tempfile::tempdir().unwrap();
         let copied_cache = tempfile::tempdir().unwrap();
         let root = hold_existing_directory(cache.path()).unwrap();
@@ -433,26 +442,33 @@ mod tests {
         let (owned_directory, guard) = staged.into_file();
         let record = lease_record(&owned_directory, kind).unwrap().unwrap();
         let lease = SessionLease::publish(cache.path(), &stage, &record, kind).unwrap();
-        let profile = TestProfile(lease.profile.clone().unwrap());
-
-        // Model an interruption after Windows registers the profile and before
-        // RADen starts staging or assigns the AppContainer permissions.
-        drop(AppContainer::create(&profile.0).unwrap());
+        let name = lease.profile.clone().unwrap();
+        drop(AppContainer::create(&name).unwrap());
+        let profile = TestProfile(name);
         drop((lease.owner, owned_directory, guard));
+
+        // Recovery cannot distinguish an unrecorded registration from a
+        // preexisting profile. Keep both the profile and the lease in that case.
+        assert!(reclaim_one(&lease.path, &root, kind).is_err());
+        assert!(AppContainer::profile_exists(&profile.0).unwrap());
+        assert!(stage.is_dir());
+        OpenOptions::new()
+            .append(true)
+            .open(&lease.path)
+            .unwrap()
+            .write_all(&[PROFILE_CREATED])
+            .unwrap();
 
         let copied_lease = copied_cache.path().join(lease.path.file_name().unwrap());
         fs::copy(&lease.path, &copied_lease).unwrap();
         reclaim_one(&copied_lease, &copied_root, kind).unwrap();
-        assert_eq!(
-            AppContainer::create(&profile.0).err().unwrap().kind(),
-            io::ErrorKind::AlreadyExists
-        );
+        assert!(AppContainer::profile_exists(&profile.0).unwrap());
         assert!(stage.is_dir());
 
         reclaim_one(&lease.path, &root, kind).unwrap();
         assert!(!stage.exists());
         assert!(!lease.path.exists());
-        drop(AppContainer::create(&profile.0).unwrap());
+        assert!(!AppContainer::profile_exists(&profile.0).unwrap());
     }
 
     struct TestProfile(OsString);

@@ -406,7 +406,7 @@ On Windows x64, run `raden play-ppsspp <copy-id> --portable <path-to-zip>` with 
 
 RADen checks both inputs again and stages the release and a separate game copy. Windows gives PPSSPP access to a private memory stick through an AppContainer with no added capabilities. A Windows job owns the process, and Windows blocks replacement processes when an emulator setting asks for a restart. PPSSPP uses its software renderer for this session. The session keeps RetroAchievements tracking off and discards changes to the private memory stick. [Windows AppContainer](https://learn.microsoft.com/en-us/windows/win32/secauthz/implementing-an-appcontainer) · [PPSSPP memory stick startup](https://github.com/hrydgard/ppsspp/blob/v1.20.4/Windows/main.cpp) · [PPSSPP restart path](https://github.com/hrydgard/ppsspp/blob/v1.20.4/Windows/W32Util/Misc.cpp)
 
-Close the PPSSPP window or press Escape to return. Ctrl+C interrupts play. Use `--json` to read the build and copy fingerprints, the exit code, and whether the emulator log reports booting the exact staged game. The command exits with a failure status if it cannot confirm that boot and a normal return.
+Close the PPSSPP window or press Escape to return. Ctrl+C interrupts play. Use `--json` to read the build and copy fingerprints, the exit code, and whether the emulator log reports booting the exact staged game. The command exits with a failure status if it cannot confirm that boot and a normal return. Recovery keeps the session lease if Windows reports a profile whose ownership RADen cannot confirm.
 
 #### Play PSP homebrew in a temporary Linux session
 
