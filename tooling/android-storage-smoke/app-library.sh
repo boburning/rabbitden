@@ -47,8 +47,12 @@ find_picker_control 'Use this folder'
 cancel_folder_picker 'No folders added.'
 
 open_fixture_picker() {
-  local folder=${1:-RAbbitDenAppProof} child=${2:-Reviewed}
   tap 'Add folder'
+  show_fixture "$@"
+}
+
+show_fixture() {
+  local folder=${1:-RAbbitDenAppProof} child=${2:-Reviewed}
   if ! find_picker_control "$child" 2 >/dev/null 2>&1; then
     show_fixture_parent "$folder"
     tap_picker "$folder"
@@ -117,19 +121,12 @@ allow_fixture
 find_control 'Anchor.nes' 15 contains
 
 echo 'Stopping the background application while the system picker remains open'
-open_fixture_picker
 picker_pid=$(adb shell pidof "$package" | tr -d '\r')
 test -n "$picker_pid"
-# am kill stops a cached process while preserving its activity stack and result routing.
-adb shell am kill "$package"
-for attempt in {1..15}; do
-  if ! adb shell pidof "$package"; then
-    break
-  fi
-  sleep 0.5
-done
+instrument_control stopProductionPickerCaller 'Add folder'
+show_fixture
 if adb shell pidof "$package"; then
-  echo 'The application process did not stop while the picker stayed open' >&2
+  echo 'The application unexpectedly restarted before the picker returned a folder' >&2
   exit 1
 fi
 allow_fixture
