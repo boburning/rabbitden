@@ -836,9 +836,9 @@ export const ReviewThenSaveANesPatch: Story = {
     const disclosure = await canvas.findByText('Prepare a patched NES copy', {
       selector: 'summary',
     });
-    disclosure.focus();
-    await userEvent.keyboard('{Enter}');
+    await userEvent.click(disclosure);
     const page = await canvas.findByRole('spinbutton', { name: 'RetroAchievements game page ID' });
+    await expect(page).toBeVisible();
     await userEvent.type(page, String(patchReview.pageGameId));
     await userEvent.click(canvas.getByRole('button', { name: 'Choose BPS patch' }));
     await expect(await canvas.findByText('orbit.bps')).toBeVisible();
