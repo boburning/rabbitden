@@ -1,5 +1,6 @@
 use super::{Command, emit_json};
 use rabbitden_core::{LibraryLocation, Result};
+use std::path::Path;
 
 pub(super) async fn run(location: LibraryLocation, command: Command, json: bool) -> Result<u8> {
     match command {
@@ -108,4 +109,16 @@ pub(super) async fn run(location: LibraryLocation, command: Command, json: bool)
         }
         _ => unreachable!("only save commands reach this handler"),
     }
+}
+
+pub(super) async fn verify_restored(receipt: &Path, save: &Path, json: bool) -> Result<u8> {
+    let comparison = rabbitden_core::verify_restored_save(receipt, save).await?;
+    if json {
+        emit_json(&comparison)?;
+    } else if comparison.bytes_match {
+        println!("The save matches the receipt.");
+    } else {
+        eprintln!("The save differs from the receipt.");
+    }
+    Ok(u8::from(!comparison.bytes_match))
 }
