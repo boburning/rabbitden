@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button';
 
 import { errorMessage } from '../lib/errors';
 import { savedRetroArchQueryOptions, type RetroArchSetupClient } from '../lib/library-queries';
+import { RetroArchRecoveryFiles } from './RetroArchRecoveryFiles';
 
 type PlayResult = Awaited<ReturnType<RetroArchSetupClient['play']>>;
 type PlayOutcome = { result: PlayResult | undefined; error: Error | null };
@@ -36,10 +37,17 @@ export function RetroArchPlay({
   const playKey = ['retroarch-play', clientId] as const;
   const mutationKey = [...playKey, copyId, sourceSha256] as const;
   const outcomeKey = [...mutationKey, 'outcome'] as const;
+  const recoveryKey = [...mutationKey, 'recovery-files'] as const;
   const ownPending = useIsMutating({ mutationKey, exact: true }) > 0;
   const pending = useIsMutating({ mutationKey: playKey }) > 0;
   // The details keep the latest outcome alive after the launch observer unmounts.
   const outcome = useQuery<PlayOutcome>({ queryKey: outcomeKey, queryFn: skipToken });
+  const recovery = useQuery({
+    queryKey: recoveryKey,
+    queryFn: () => service.readRecovery(copyId, sourceSha256),
+    networkMode: 'always',
+    retry: false,
+  });
   const launch = useMutation({
     mutationKey,
     mutationFn: (request: { page: number; keepLocalSave: boolean }) =>
@@ -52,11 +60,24 @@ export function RetroArchPlay({
     },
     onSettled: (result, error) => {
       queryClient.setQueryData<PlayOutcome>(outcomeKey, { result, error });
+      if (result?.state === 'process_exited' && result.receipt.saveCapture?.state === 'failed') {
+        const retained = { queryKey: recoveryKey, exact: true };
+        void queryClient
+          .cancelQueries(retained)
+          .then(() => queryClient.invalidateQueries(retained));
+      }
     },
   });
   const play = ownPending ? undefined : outcome.data;
   const receipt = play?.result?.state === 'process_exited' ? play.result.receipt : null;
   const capture = receipt?.saveCapture;
+  const recoveryPaths = recovery.isError
+    ? []
+    : (recovery.data?.files.map((file) => file.path) ?? []);
+  const reportedPath = capture?.state === 'failed' ? capture.retainedFile : null;
+  const absentPath = reportedPath && !recoveryPaths.includes(reportedPath) ? reportedPath : null;
+  const completeRecoveryRead =
+    recovery.data && !recovery.isError && !recovery.isFetching && !recovery.data.truncated;
   const setupRequired = saved.data === null;
   const feedback = ownPending
     ? 'Waiting for RetroArch. Close its window when you finish playing.'
@@ -128,15 +149,18 @@ export function RetroArchPlay({
                 <dd className="fingerprint">{capture.snapshot.id}</dd>
               </div>
             )}
-            {capture?.state === 'failed' && capture.retainedFile && (
-              <div>
-                <dt>Recovery file</dt>
-                <dd className="path-text">{capture.retainedFile}</dd>
-              </div>
-            )}
           </dl>
         </details>
       )}
+      <RetroArchRecoveryFiles
+        paths={recoveryPaths}
+        reportedPath={completeRecoveryRead ? null : absentPath}
+        reportedFileUnavailable={Boolean(completeRecoveryRead && absentPath)}
+        truncated={recovery.data?.truncated ?? false}
+        changed={recovery.data?.changed ?? 0}
+        unreadable={recovery.data?.unreadable ?? 0}
+        failed={recovery.isError}
+      />
     </section>
   );
 }
@@ -163,7 +187,7 @@ function playFeedback(result: PlayResult): string | null {
         return 'RetroArch ran the cartridge. No save was reported.';
       if (capture?.state === 'failed') {
         return capture.retainedFile
-          ? 'Couldn’t store the save in the workspace. A recovery file is in Session details.'
+          ? 'Couldn’t store the save in the workspace. A recovery file was kept.'
           : 'Couldn’t store the save in the workspace.';
       }
       return 'RetroArch ran the selected cartridge and closed.';

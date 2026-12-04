@@ -1355,6 +1355,18 @@ input[type='search']::-webkit-search-cancel-button {
 .ra-session-receipt summary {
   cursor: pointer;
 }
+.ra-recovery-files {
+  margin-block: 8px;
+  padding-inline-start: 16px;
+}
+.ra-recovery-path {
+  display: flex;
+  align-items: start;
+  gap: 4px;
+}
+.ra-recovery-path > .path-text {
+  min-inline-size: 0;
+}
 .ra-progress-heading {
   display: flex;
   flex-wrap: wrap;

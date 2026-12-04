@@ -19,6 +19,13 @@ pub(crate) struct WindowsChannelDirectory {
     _namespace: fs::File,
 }
 
+#[cfg(all(windows, target_arch = "x86_64"))]
+impl WindowsChannelDirectory {
+    pub(crate) fn directory(&self) -> &fs::File {
+        &self._directory
+    }
+}
+
 pub(crate) fn is_default_workspace_directory(selected: &same_file::Handle) -> Result<bool> {
     for paths in [Channel::Stable, Channel::Preview]
         .into_iter()
@@ -95,6 +102,15 @@ impl Channel {
     pub(crate) fn hold_local_cache(self) -> Result<WindowsChannelDirectory> {
         let paths = self.directories().ok_or(Error::DataDirectoryUnavailable)?;
         hold_channel_directory(&paths.cache, true)
+    }
+
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    pub(crate) fn open_local_cache(self) -> Result<Option<WindowsChannelDirectory>> {
+        let paths = self.directories().ok_or(Error::DataDirectoryUnavailable)?;
+        match hold_channel_directory(&paths.cache, false) {
+            Err(Error::Io { source, .. }) if path_missing(&source) => Ok(None),
+            result => result.map(Some),
+        }
     }
 
     #[cfg(all(windows, target_arch = "x86_64"))]
