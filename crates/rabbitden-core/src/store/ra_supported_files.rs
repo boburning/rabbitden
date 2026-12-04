@@ -410,7 +410,7 @@ fn source_url(game_id: u32) -> String {
     format!("https://retroachievements.org/API/API_GetGameHashes.php?i={game_id}")
 }
 
-fn is_rapatches_archive(url: &str) -> bool {
+pub(super) fn is_rapatches_archive(url: &str) -> bool {
     rapatches_archive_path(url).is_some_and(|path| {
         path.split('/')
             .all(|segment| decode_archive_segment(segment).is_some())

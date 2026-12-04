@@ -294,7 +294,10 @@ impl Library {
         }
         require_serializable_path(output)?;
         let reference = match target_ra_hash {
-            Some(hash) => match self.catalog_patch_reference(page_game_id, hash).await? {
+            Some(hash) => match self
+                .preparation_patch_reference(system_id, page_game_id, hash)
+                .await?
+            {
                 Some(reference) => reference,
                 None => return Ok(RaPreparation::PatchNotListed),
             },
@@ -544,6 +547,7 @@ impl Library {
         if let Some(catalog) = patch.as_ref().and_then(|patch| patch.catalog.as_ref())
             && !catalog_patch_reference_is_current(
                 &mut guard,
+                system_id,
                 page_game_id,
                 &catalog.target_ra_hash,
                 &catalog.source.capture_sha256,
@@ -806,18 +810,86 @@ mod tests {
         library.scan(&games).await.unwrap();
         let copy_id = library.snapshot().await.unwrap().entries[0].id.clone();
         let listing_path = work.path().join("listing.json");
-        let listing = serde_json::json!({
-            "formatVersion": 1, "systemId": 7, "pageGameId": 99,
+        let public_url =
+            "https://raw.githubusercontent.com/RetroAchievements/RAPatches/main/NES/public.zip";
+        let mut listing = serde_json::json!({
+            "formatVersion": 2, "systemId": 7, "pageGameId": 99,
             "sourceUrl": "https://retroachievements.org/game/99/hashes",
             "title": "Synthetic cartridge", "capturedAt": "2026-01-01T00:00:00Z",
             "listedHashCount": 2,
             "hashes": [
-                {"md5": target_hash, "labels": ["selected"]},
+                {"md5": target_hash, "labels": ["selected"], "patchUrl": public_url},
                 {"md5": another_hash, "labels": ["another"]}
             ]
         });
         fs::write(&listing_path, serde_json::to_vec(&listing).unwrap()).unwrap();
-        library.import_ra_capture(&listing_path).await.unwrap();
+        let public_capture = library.import_ra_capture(&listing_path).await.unwrap();
+
+        let archive_for = |target: &[u8]| {
+            let mut writer = zip::ZipWriter::new_stream(Vec::new());
+            writer
+                .start_file(
+                    "nested/fixture.bps",
+                    zip::write::SimpleFileOptions::default(),
+                )
+                .unwrap();
+            writer.write_all(&literal_bps(&input, target)).unwrap();
+            writer.finish().unwrap().into_inner()
+        };
+        let mut invalid_listing = listing.clone();
+        invalid_listing["hashes"][0]["patchUrl"] = "https://example.invalid/patch.zip".into();
+        invalid_listing["capturedAt"] = "2026-01-02T00:00:00Z".into();
+        fs::write(&listing_path, serde_json::to_vec(&invalid_listing).unwrap()).unwrap();
+        assert!(library.import_ra_capture(&listing_path).await.is_err());
+
+        let public_output = work.path().join("public.nes");
+        let public_archive = archive_for(&target);
+        let prepared = library
+            .prepare_catalog_patch_with(&copy_id, 7, 99, &public_output, None, |selected_url| {
+                assert_eq!(selected_url, public_url);
+                async { Ok(Zeroizing::new(public_archive.clone())) }
+            })
+            .await
+            .unwrap();
+        let RaPreparation::Prepared { copy } = prepared else {
+            panic!("Expected a cartridge from the public listing");
+        };
+        let public_route = copy.patch.unwrap().catalog.unwrap();
+        assert_eq!(public_route.target_ra_hash, target_hash);
+        assert_eq!(public_route.source.source_url, public_capture.source_url);
+        assert_eq!(
+            public_route.source.capture_sha256,
+            public_capture.capture_sha256
+        );
+        assert_eq!(fs::read(&public_output).unwrap(), target);
+        assert_eq!(fs::read(&source).unwrap(), source_bytes);
+
+        listing["capturedAt"] = "2026-01-02T00:00:00Z".into();
+        listing["hashes"][0]["patchUrl"] =
+            "https://raw.githubusercontent.com/RetroAchievements/RAPatches/main/NES/new.zip".into();
+        fs::write(&listing_path, serde_json::to_vec(&listing).unwrap()).unwrap();
+        let stale_output = work.path().join("stale.nes");
+        assert!(matches!(
+            library
+                .prepare_catalog_patch_with(
+                    &copy_id,
+                    7,
+                    99,
+                    &stale_output,
+                    Some(&target_hash),
+                    |selected_url| {
+                        assert_eq!(selected_url, public_url);
+                        async {
+                            library.import_ra_capture(&listing_path).await.unwrap();
+                            Ok(Zeroizing::new(public_archive.clone()))
+                        }
+                    }
+                )
+                .await
+                .unwrap(),
+            RaPreparation::PatchReferenceChanged
+        ));
+        assert!(!stale_output.exists());
 
         let capture_path = work.path().join("files.json");
         let download_path = "/RetroAchievements/RAPatches/main/NES/fixture.zip";
@@ -835,17 +907,6 @@ mod tests {
             .import_ra_supported_files(&capture_path)
             .await
             .unwrap();
-        let archive_for = |target: &[u8]| {
-            let mut writer = zip::ZipWriter::new_stream(Vec::new());
-            writer
-                .start_file(
-                    "nested/fixture.bps",
-                    zip::write::SimpleFileOptions::default(),
-                )
-                .unwrap();
-            writer.write_all(&literal_bps(&input, target)).unwrap();
-            writer.finish().unwrap().into_inner()
-        };
         let output = work.path().join("patched.nes");
         assert!(matches!(
             library
