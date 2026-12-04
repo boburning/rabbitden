@@ -11,6 +11,7 @@ import {
   useIsFetching,
   useIsMutating,
   useMutation,
+  useMutationState,
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
@@ -121,18 +122,52 @@ export function retroAchievementsCheckMutationOptions(
   });
 }
 
+const savedRaProgressKey = (clientId: string, gameId: number) =>
+  [...applicationKeys.raChecks(clientId), 'selected-account-progress', gameId] as const;
+
 export function useSavedRetroAchievementsProgress(
   clientId: string,
   service: RetroAchievementsRequest['service'],
   gameId: number,
 ) {
   return useQuery({
-    queryKey: [...applicationKeys.raChecks(clientId), 'selected-account-progress', gameId],
+    queryKey: savedRaProgressKey(clientId, gameId),
     queryFn: () => service.readProgress(gameId),
     gcTime: 0,
     networkMode: 'always',
     retry: false,
   });
+}
+
+export function useRefreshRetroAchievementsProgress(
+  clientId: string,
+  service: RetroAchievementsRequest['service'],
+  gameId: number,
+  accountUlid: string | undefined,
+) {
+  const cache = useQueryClient();
+  const queryKey = savedRaProgressKey(clientId, gameId);
+  const mutationKey = [...queryKey, 'refresh'] as const;
+  const refresh = useMutation({
+    mutationKey,
+    mutationFn: (accountUlid: string) => service.refreshProgress(gameId, accountUlid),
+    // The native Web API client reports its own connection failure. Do not queue this click.
+    networkMode: 'always',
+    retry: false,
+    onSettled: async () => {
+      await cache.cancelQueries({ queryKey, exact: true });
+      await cache.invalidateQueries({ queryKey, exact: true });
+    },
+  });
+  const attempts = useMutationState({
+    filters: { mutationKey, exact: true },
+    select: (mutation) => mutation.state,
+  });
+  return {
+    refresh: refresh.mutate,
+    refreshing: attempts.some(({ status }) => status === 'pending'),
+    latest: attempts.filter(({ variables }) => variables === accountUlid).at(-1),
+  };
 }
 
 export function useRetroAchievementsCheck(request: RetroAchievementsRequest) {
