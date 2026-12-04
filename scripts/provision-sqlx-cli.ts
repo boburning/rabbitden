@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,13 +14,6 @@ import {
 
 const cwd = fileURLToPath(new URL('../', import.meta.url));
 let temporaryDirectory: string | undefined;
-
-function run(command: string, args: string[]) {
-  const result = spawnSync(command, args, { cwd, stdio: 'inherit', shell: false });
-  if (result.error) throw new Error(`${command} could not run: ${result.error.message}`);
-  if (result.status !== 0)
-    throw new Error(`${command} failed (${result.status ?? result.signal}).`);
-}
 
 async function provision() {
   const { values } = parseArgs({ options: { archive: { type: 'string' } } });
@@ -55,7 +48,7 @@ async function provision() {
   temporaryDirectory = mkdtempSync(join(tmpdir(), 'rabbitden-sqlx-cli-'));
   const archivePath = join(temporaryDirectory, 'source.crate');
   writeFileSync(archivePath, archive);
-  run('tar', ['-xzf', archivePath, '-C', temporaryDirectory]);
+  execFileSync('tar', ['-xzf', archivePath, '-C', temporaryDirectory], { cwd, stdio: 'inherit' });
   const sourceDirectory = join(temporaryDirectory, `${record.package}-${record.version}`);
   writeFileSync(join(sourceDirectory, 'Cargo.lock'), lockfile);
 
@@ -64,18 +57,22 @@ async function provision() {
   );
   // A failed/interrupted install must not leave an accepted old receipt behind.
   rmSync(tool.receiptPath, { force: true });
-  run(process.env.CARGO || 'cargo', [
-    'install',
-    '--path',
-    sourceDirectory,
-    '--root',
-    installRoot,
-    '--locked',
-    '--no-default-features',
-    '--features',
-    record.features.join(','),
-    '--force',
-  ]);
+  execFileSync(
+    process.env.CARGO || 'cargo',
+    [
+      'install',
+      '--path',
+      sourceDirectory,
+      '--root',
+      installRoot,
+      '--locked',
+      '--no-default-features',
+      '--features',
+      record.features.join(','),
+      '--force',
+    ],
+    { cwd, stdio: 'inherit' },
+  );
   verifySqlxExecutable(tool);
   writeFileSync(tool.receiptPath, tool.provenance);
   console.log('SQLx CLI provisioned. Run vp run db:check; no PATH changes are needed.');

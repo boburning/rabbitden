@@ -15,6 +15,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let output = format!("{}\n", fs::read_to_string(generated)?.trim_end());
     if std::env::args().any(|arg| arg == "--check") {
         if fs::read_to_string(&target)? != output {
+            println!("RABBITDEN_GENERATED_BEGIN\n{output}RABBITDEN_GENERATED_END");
             return Err(
                 "Native bindings differ; run vp run contracts:native and commit the result".into(),
             );

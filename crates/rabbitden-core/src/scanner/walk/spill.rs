@@ -110,12 +110,10 @@ struct SpillFile {
 impl SpillFile {
     #[cfg(unix)]
     fn create(workspace: &Path) -> io::Result<Self> {
-        let (handle, path) = tempfile::Builder::new()
-            .prefix(SCAN_SCRATCH_PREFIX)
-            .tempfile_in(workspace)?
-            .into_parts();
+        let handle = tempfile::NamedTempFile::with_prefix_in(SCAN_SCRATCH_PREFIX, workspace)?
+            .into_file();
         Ok(Self {
-            handle: unlink_scratch(handle, path)?,
+            handle: require_unlinked_scratch(handle)?,
             visible_path: None,
         })
     }
@@ -149,10 +147,9 @@ impl SpillFile {
 }
 
 #[cfg(unix)]
-fn unlink_scratch(file: File, path: tempfile::TempPath) -> io::Result<File> {
+fn require_unlinked_scratch(file: File) -> io::Result<File> {
     use std::os::unix::fs::MetadataExt;
 
-    path.close()?;
     if file.metadata()?.nlink() != 0 {
         return Err(io::Error::other("The scan scratch file is still linked"));
     }
@@ -205,8 +202,7 @@ mod tests {
         let scratch = tempfile::NamedTempFile::new_in(workspace.path()).unwrap();
         let alias = workspace.path().join("alias");
         std::fs::hard_link(scratch.path(), &alias).unwrap();
-        let (file, path) = scratch.into_parts();
-        assert!(unlink_scratch(file, path).is_err());
+        assert!(require_unlinked_scratch(scratch.into_file()).is_err());
         assert_eq!(std::fs::metadata(alias).unwrap().len(), 0);
     }
 

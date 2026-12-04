@@ -116,10 +116,13 @@ async fn changed_rules_stay_stale_until_a_successful_budgeted_recheck() {
             RaIdentityState::ReaderChanged
         ));
         assert!(matches!(stale.ownership, RaOwnerState::HashUnavailable));
-        let limited = library.clone().with_ra_read_limits(ArchiveReadLimits {
-            decoded_bytes: 1024,
-            ..ArchiveReadLimits::default()
-        });
+        let limited = library.clone().with_ra_read_limit_overrides(
+            ArchiveReadLimits {
+                decoded_bytes: 1024,
+                ..ArchiveReadLimits::default()
+            }
+            .into(),
+        );
         let failed = limited
             .identify_ra_copy(&copy, NES_SYSTEM_ID)
             .await

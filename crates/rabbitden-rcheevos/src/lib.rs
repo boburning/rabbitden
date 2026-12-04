@@ -1,6 +1,6 @@
 //! Safe entry point for the pinned rcheevos cartridge algorithms.
 
-use std::{ffi::c_int, ops::RangeInclusive, sync::Mutex};
+use std::{ffi::c_int, ops::RangeInclusive};
 
 mod arduboy;
 mod nintendo_ds;
@@ -911,12 +911,6 @@ pub fn hash_nintendo64(image: &[u8]) -> Result<String, CartridgeHashError> {
     if image.len() < NINTENDO64_BOOT_END {
         return Err(CartridgeHashError::MalformedImage);
     }
-    // rcheevos v12.5.0 uses a shared input slot when its file hasher reads
-    // from a buffer. Keep the slot exclusive until it no longer reads the image.
-    static BUFFER_LOCK: Mutex<()> = Mutex::new(());
-    let _guard = BUFFER_LOCK
-        .lock()
-        .map_err(|_| CartridgeHashError::EngineRejected)?;
     hash_cartridge(image, rabbitden_hash_nintendo64)
 }
 

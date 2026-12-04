@@ -57,7 +57,6 @@ export function sampleLibrary(): LibrarySnapshot {
       filesUnchanged: 2,
       filesMissing: 1,
       symlinksSkipped: 0,
-      failedFiles: 0,
       complete: true,
       issueCount: 0,
     },

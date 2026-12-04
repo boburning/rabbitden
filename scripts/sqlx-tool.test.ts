@@ -211,14 +211,23 @@ void test(
   },
 );
 
-void test('a failed installation leaves no reusable receipt', subprocessOptions, (t) => {
-  const f = fixture(t);
-  executable(f.localExecutable, 'process.exit(1);');
-  executable(f.cargo, 'process.exit(7);');
-  const result = provision(f, ['--archive', f.archive]);
-  assert.equal(result.status, 1);
-  assert.match(result.stderr, /failed \(7\)/);
-  assert.equal(existsSync(f.tool.receiptPath), false);
+void test('a failed installation leaves no reusable receipt', subprocessOptions, async (t) => {
+  const failures: Record<string, (fixture: Fixture) => void> = {
+    'nonzero exit': (f) => executable(f.cargo, 'process.exit(7);'),
+    'missing executable': (f) => rmSync(f.cargo),
+    'terminated process': (f) => executable(f.cargo, 'process.kill(process.pid, "SIGTERM");'),
+  };
+  for (const [name, breakInstallation] of Object.entries(failures)) {
+    await t.test(name, (t) => {
+      const f = fixture(t);
+      executable(f.localExecutable, 'process.exit(1);');
+      breakInstallation(f);
+      const result = provision(f, ['--archive', f.archive]);
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /Command failed:|ENOENT/);
+      assert.equal(existsSync(f.tool.receiptPath), false);
+    });
+  }
 });
 
 void test('successful Cargo exit cannot bless an incorrect CLI version', subprocessOptions, (t) => {

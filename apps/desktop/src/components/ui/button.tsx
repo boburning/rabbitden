@@ -4,13 +4,10 @@ import type { VariantProps } from 'class-variance-authority';
 // Adapted from shadcn/ui base-nova. Source and customization notes: provenance.json.
 import type { ComponentProps } from 'react';
 
-import { cn } from '@/lib/utils';
-
 const buttonVariants = cva('', {
   variants: {
     variant: {
       default: 'button primary',
-      outline: 'button secondary',
       secondary: 'button secondary',
       ghost: 'icon-button',
       link: 'text-button',
@@ -29,7 +26,7 @@ function Button({ className, variant = 'default', size = 'default', ...props }: 
     <ButtonPrimitive
       data-slot="button"
       type="button"
-      className={cn(buttonVariants({ variant, size, className }))}
+      className={buttonVariants({ variant, size, className })}
       {...props}
     />
   );

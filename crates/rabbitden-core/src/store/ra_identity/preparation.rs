@@ -1144,10 +1144,13 @@ mod tests {
         fs::write(&capture, serde_json::to_vec(&listing).unwrap()).unwrap();
         library.import_ra_capture(&capture).await.unwrap();
 
-        let limited = library.clone().with_ra_read_limits(ArchiveReadLimits {
-            decoded_bytes: image.len() as u64 - 1,
-            ..ArchiveReadLimits::default()
-        });
+        let limited = library.clone().with_ra_read_limit_overrides(
+            ArchiveReadLimits {
+                decoded_bytes: image.len() as u64 - 1,
+                ..ArchiveReadLimits::default()
+            }
+            .into(),
+        );
         assert!(matches!(
             limited
                 .prepare_ra_copy(&copy_id, 7, 99, &output)

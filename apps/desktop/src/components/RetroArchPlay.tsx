@@ -10,7 +10,7 @@ import { Link } from '@tanstack/react-router';
 import { useId, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import { NativeSelect } from '@/components/ui/native-select';
 
 import { ApplicationError, errorMessage } from '../lib/errors';
 import { formatDate } from '../lib/format';
@@ -160,27 +160,26 @@ export function RetroArchPlay({
           <NativeSelect
             ref={snapshotSelect}
             id={inputId}
-            size="sm"
             value={snapshotId}
             disabled={pending}
             aria-invalid={unavailableSelection || undefined}
             aria-describedby={unavailableSelection ? `${inputId}-error` : undefined}
             onChange={(event) => setSnapshotId(event.currentTarget.value)}
           >
-            <NativeSelectOption value="">A fresh game</NativeSelectOption>
+            <option value="">A fresh game</option>
             {unavailableSelection && (
-              <NativeSelectOption value={snapshotId} disabled>
+              <option value={snapshotId} disabled>
                 {selectionNeedsOlderPage
                   ? 'Check older saves for the selection'
                   : 'Selected save unavailable'}
-              </NativeSelectOption>
+              </option>
             )}
             {snapshots.length > 0 && (
               <optgroup label="Cartridge saves">
                 {snapshots.map((snapshot) => (
-                  <NativeSelectOption key={snapshot.id} value={snapshot.id}>
+                  <option key={snapshot.id} value={snapshot.id}>
                     {formatDate(snapshot.capturedAt, 'medium')}
-                  </NativeSelectOption>
+                  </option>
                 ))}
               </optgroup>
             )}
