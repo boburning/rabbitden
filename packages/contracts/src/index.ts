@@ -17,6 +17,7 @@ export type Capabilities = {
 	raWebApiCredentials: boolean,
 	retroarchSetup: boolean,
 	emulatorLaunch: boolean,
+	ppssppHomebrewPlay: boolean,
 	patching: boolean,
 	creatorStudio: boolean,
 	offlineProxy: boolean,
