@@ -32,16 +32,16 @@ use crate::{
     },
 };
 use rabbitden_rcheevos::{
-    CartridgeHashError, NintendoDsHashError, VALIDATOR_REVISION, VERSION, hash_arcadia_2001,
-    hash_arduboy_hex, hash_atari_jaguar, hash_atari2600, hash_atari7800, hash_channel_f,
-    hash_colecovision, hash_cpc_disk, hash_elektor_tvc, hash_famicom_disk, hash_game_boy,
-    hash_game_boy_advance, hash_game_boy_color, hash_game_gear, hash_ines, hash_intellivision,
-    hash_interton_vc4000, hash_lynx, hash_master_system, hash_mega_drive, hash_mega_duck,
-    hash_msx_binary_cassette, hash_msx_cartridge, hash_neo_geo_cartridge, hash_neo_geo_pocket,
-    hash_nintendo_ds, hash_nintendo64, hash_odyssey2, hash_pc_engine, hash_pc88_disk,
-    hash_pokemon_mini, hash_sega32x, hash_sg1000, hash_snes, hash_supervision, hash_uzebox,
-    hash_vectrex, hash_virtual_boy, hash_wasm4, hash_wonderswan, msx_cassette_signature,
-    neo_geo_pocket_cartridge_extension, nintendo64_cartridge_extension,
+    CartridgeHashError, NintendoDsHashError, VALIDATOR_REVISION, VERSION, hash_apple2_dos_disk,
+    hash_arcadia_2001, hash_arduboy_hex, hash_atari_jaguar, hash_atari2600, hash_atari7800,
+    hash_channel_f, hash_colecovision, hash_cpc_disk, hash_elektor_tvc, hash_famicom_disk,
+    hash_game_boy, hash_game_boy_advance, hash_game_boy_color, hash_game_gear, hash_ines,
+    hash_intellivision, hash_interton_vc4000, hash_lynx, hash_master_system, hash_mega_drive,
+    hash_mega_duck, hash_msx_binary_cassette, hash_msx_cartridge, hash_neo_geo_cartridge,
+    hash_neo_geo_pocket, hash_nintendo_ds, hash_nintendo64, hash_odyssey2, hash_pc_engine,
+    hash_pc88_disk, hash_pokemon_mini, hash_sega32x, hash_sg1000, hash_snes, hash_supervision,
+    hash_uzebox, hash_vectrex, hash_virtual_boy, hash_wasm4, hash_wonderswan,
+    msx_cassette_signature, neo_geo_pocket_cartridge_extension, nintendo64_cartridge_extension,
     wonderswan_cartridge_extension,
 };
 use serde::Serialize;
@@ -71,6 +71,7 @@ const VIRTUAL_BOY_SYSTEM_ID: u32 = 28;
 const MSX_SYSTEM_ID: u32 = 29;
 const SG1000_SYSTEM_ID: u32 = 33;
 const AMSTRAD_CPC_SYSTEM_ID: u32 = 37;
+const APPLE_II_SYSTEM_ID: u32 = 38;
 const COLECOVISION_SYSTEM_ID: u32 = 44;
 const INTELLIVISION_SYSTEM_ID: u32 = 45;
 const VECTREX_SYSTEM_ID: u32 = 46;
@@ -92,6 +93,7 @@ const FAMICOM_DISK_SYSTEM_ID: u32 = 81;
 #[derive(Clone, Copy)]
 pub(super) enum CartridgeSystem {
     AmstradCpc,
+    Apple2,
     Arcadia2001,
     Arduboy,
     Atari2600,
@@ -161,6 +163,7 @@ impl CartridgeSystem {
             MSX_SYSTEM_ID => Some(Self::Msx),
             SG1000_SYSTEM_ID => Some(Self::Sg1000),
             AMSTRAD_CPC_SYSTEM_ID => Some(Self::AmstradCpc),
+            APPLE_II_SYSTEM_ID => Some(Self::Apple2),
             COLECOVISION_SYSTEM_ID => Some(Self::ColecoVision),
             INTELLIVISION_SYSTEM_ID => Some(Self::Intellivision),
             VECTREX_SYSTEM_ID => Some(Self::Vectrex),
@@ -239,6 +242,11 @@ impl CartridgeSystem {
     fn extensions(self) -> &'static [&'static str] {
         match self {
             Self::AmstradCpc => &["dsk"],
+            Self::Apple2 => &[
+                "dsk", "do", "po", "nib", "nb2", "iie", "woz", "2mg", "2img", "hdv", "d13", "ddd",
+                "sdk", "shk", "bxy", "sea", "bse", "app", "co", "img", "raw", "dart", "dc", "dc42",
+                "dc6", "image",
+            ],
             Self::Arcadia2001 => &["bin"],
             Self::Arduboy => &["hex", "arduboy"],
             Self::Atari2600 => &["a26", "bin"],
@@ -284,6 +292,7 @@ impl CartridgeSystem {
     fn hash(self, bytes: &[u8]) -> std::result::Result<String, CartridgeHashError> {
         match self {
             Self::AmstradCpc => hash_cpc_disk(bytes),
+            Self::Apple2 => hash_apple2_dos_disk(bytes),
             Self::Arcadia2001 => hash_arcadia_2001(bytes),
             Self::Arduboy => hash_arduboy_hex(bytes),
             Self::Atari2600 => hash_atari2600(bytes),
