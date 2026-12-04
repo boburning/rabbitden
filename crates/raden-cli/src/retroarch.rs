@@ -42,7 +42,7 @@ pub(super) async fn run(
         RetroArchSessionResult::ProcessExited { receipt }
             if matches!(receipt.save_capture, Some(RetroArchSaveCapture::Stored { .. }))
     );
-    let history_failed = matches!(
+    let finalization_failed = matches!(
         &result,
         RetroArchSessionResult::ProcessExited { receipt }
             if receipt.play_record_warning.is_some()
@@ -51,7 +51,7 @@ pub(super) async fn run(
     );
     Ok(u8::from(
         !result.completed()
-            || history_failed
+            || finalization_failed
             || matches!(session, RetroArchSession::RecordLocalSave) && !saved,
     ))
 }

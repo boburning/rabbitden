@@ -177,7 +177,7 @@ pub async fn run_retroarch_session(
     #[cfg(all(windows, target_arch = "x86_64"))]
     let mut save_context = None;
     #[cfg(windows)]
-    let (mut child, stderr, staged_installation, started_at) = {
+    let (mut child, stderr, staged_installation, started_at, play_order) = {
         let (dll_search, staged) =
             windows::prepare_installation(&directory, &executable, &core).await?;
         tokio::select! {
@@ -201,13 +201,18 @@ pub async fn run_retroarch_session(
                         &directory.join(windows::CARTRIDGE_SAVE),
                     )
                     .await?;
-                tokio::select! {
-                    biased;
-                    () = &mut cancelled => return Ok(RetroArchSessionResult::Interrupted),
-                    () = ready(()) => {},
-                }
             }
             save_context = Some(context);
+        }
+        let play_order = if matches!(session, RetroArchSession::HeadlessProbe) {
+            None
+        } else {
+            Some(library.reserve_retroarch_play_order().await)
+        };
+        tokio::select! {
+            biased;
+            () = &mut cancelled => return Ok(RetroArchSessionResult::Interrupted),
+            () = ready(()) => {},
         }
         let started_at = jiff::Timestamp::now();
         let (child, stderr) = windows::start_session(
@@ -218,7 +223,7 @@ pub async fn run_retroarch_session(
         )
         .await
         .map_err(|error| file_error(Path::new(&executable), error))?;
-        (child, stderr, staged, started_at)
+        (child, stderr, staged, started_at, play_order)
     };
     let mut log = Vec::new();
     let execution = async {
@@ -283,18 +288,25 @@ pub async fn run_retroarch_session(
         );
     }
     #[cfg(windows)]
-    if !matches!(session, RetroArchSession::HeadlessProbe) && receipt.completed() {
-        receipt.play_record_warning = library
-            .record_last_retroarch_play(
-                &receipt.copy_id,
-                &receipt.source_sha256,
-                receipt.page_game_id,
-                &receipt.ra_hash,
-                started_at,
-            )
-            .await
-            .err()
-            .map(|error| error.to_string());
+    if let Some(play_order) = play_order
+        && receipt.completed()
+    {
+        let record = match play_order {
+            Ok(order) => {
+                library
+                    .record_last_retroarch_play(
+                        &receipt.copy_id,
+                        &receipt.source_sha256,
+                        receipt.page_game_id,
+                        &receipt.ra_hash,
+                        started_at,
+                        order,
+                    )
+                    .await
+            }
+            Err(error) => Err(error),
+        };
+        receipt.play_record_warning = record.err().map(|error| error.to_string());
     }
     if let Err(error) = workspace.close() {
         let error = file_error(&directory, error);

@@ -47,6 +47,19 @@ impl Library {
     }
 
     #[cfg(any(windows, test))]
+    pub(crate) async fn reserve_retroarch_play_order(&self) -> Result<i64> {
+        let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let order = sqlx::query_scalar!(
+            "UPDATE retroarch_play_order SET last_order = last_order + 1
+             WHERE singleton = 1 RETURNING last_order",
+        )
+        .fetch_one(&mut *write)
+        .await?;
+        write.commit().await?;
+        Ok(order)
+    }
+
+    #[cfg(any(windows, test))]
     pub(crate) async fn record_last_retroarch_play(
         &self,
         copy_id: &str,
@@ -54,15 +67,15 @@ impl Library {
         page_game_id: u32,
         ra_hash: &str,
         started_at: Timestamp,
+        launch_order: i64,
     ) -> Result<()> {
         let page_game_id = i64::from(page_game_id);
-        let started_at_micros = started_at.as_microsecond();
         let started_at = started_at.to_string();
         // An older session can close after a newer session. Only the current
         // source bytes and most recent start can replace the saved evidence.
         sqlx::query!(
             "INSERT INTO last_retroarch_play
-                (copy_id, session_id, source_sha256, page_game_id, ra_hash, started_at, started_at_micros)
+                (copy_id, session_id, source_sha256, page_game_id, ra_hash, started_at, launch_order)
              SELECT id, lower(hex(randomblob(16))), sha256, ?, ?, ?, ?
              FROM library_entries WHERE id = ? AND sha256 = ?
              ON CONFLICT(copy_id) DO UPDATE SET
@@ -71,12 +84,12 @@ impl Library {
                 page_game_id = excluded.page_game_id,
                 ra_hash = excluded.ra_hash,
                 started_at = excluded.started_at,
-                started_at_micros = excluded.started_at_micros
-             WHERE excluded.started_at_micros >= last_retroarch_play.started_at_micros",
+                launch_order = excluded.launch_order
+             WHERE excluded.launch_order > last_retroarch_play.launch_order",
             page_game_id,
             ra_hash,
             started_at,
-            started_at_micros,
+            launch_order,
             copy_id,
             source_sha256,
         )
@@ -103,11 +116,14 @@ mod tests {
         let library = Library::open(&database).await.unwrap();
         library.scan(&root).await.unwrap();
         let copy = library.snapshot().await.unwrap().entries.remove(0);
-        let earlier = "2026-01-01T00:00:00Z".parse().unwrap();
-        let later = "2026-01-01T00:00:01Z".parse().unwrap();
+        let earlier_order = library.reserve_retroarch_play_order().await.unwrap();
+        let later_order = library.reserve_retroarch_play_order().await.unwrap();
+        // A backward wall-clock adjustment must not reverse the actual launch order.
+        let earlier = "2026-01-01T00:00:00.0000009Z".parse().unwrap();
+        let later = "2026-01-01T00:00:00.0000001Z".parse().unwrap();
         let hash = "a".repeat(32);
         library
-            .record_last_retroarch_play(&copy.id, &copy.sha256, 91, &hash, later)
+            .record_last_retroarch_play(&copy.id, &copy.sha256, 91, &hash, later, later_order)
             .await
             .unwrap();
         let first_record = library
@@ -116,7 +132,7 @@ mod tests {
             .unwrap()
             .unwrap();
         library
-            .record_last_retroarch_play(&copy.id, &copy.sha256, 90, &hash, earlier)
+            .record_last_retroarch_play(&copy.id, &copy.sha256, 90, &hash, earlier, earlier_order)
             .await
             .unwrap();
         drop(library);

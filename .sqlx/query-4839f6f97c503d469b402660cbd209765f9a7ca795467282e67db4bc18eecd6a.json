@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO last_retroarch_play\n                (copy_id, session_id, source_sha256, page_game_id, ra_hash, started_at, launch_order)\n             SELECT id, lower(hex(randomblob(16))), sha256, ?, ?, ?, ?\n             FROM library_entries WHERE id = ? AND sha256 = ?\n             ON CONFLICT(copy_id) DO UPDATE SET\n                session_id = excluded.session_id,\n                source_sha256 = excluded.source_sha256,\n                page_game_id = excluded.page_game_id,\n                ra_hash = excluded.ra_hash,\n                started_at = excluded.started_at,\n                launch_order = excluded.launch_order\n             WHERE excluded.launch_order > last_retroarch_play.launch_order",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "4839f6f97c503d469b402660cbd209765f9a7ca795467282e67db4bc18eecd6a"
+}
