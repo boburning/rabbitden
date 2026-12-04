@@ -327,7 +327,7 @@ enum Command {
         /// Apply a local BPS file or a single patch in ZIP, 7z, or gzip.
         #[arg(long)]
         bps_patch: Option<PathBuf>,
-        /// Download and apply a catalog BPS archive. Give the target RA hash if several are listed.
+        /// Download and apply a catalog BPS archive. Give the target RA hash if several targets match the listing.
         #[arg(long, conflicts_with = "bps_patch", value_name = "TARGET_MD5")]
         catalog_patch: Option<Option<String>>,
     },
@@ -1346,7 +1346,15 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                     }
                     RaPreparation::PatchSelectionRequired { target_ra_hashes } => {
                         eprintln!(
-                            "Several catalog patches are listed. Choose a target with --catalog-patch <target-md5>."
+                            "Several catalog patches match the saved listing. Choose a target with --catalog-patch <target-md5>."
+                        );
+                        for hash in target_ra_hashes {
+                            eprintln!("{hash}");
+                        }
+                    }
+                    RaPreparation::PatchListingsUnverified { target_ra_hashes } => {
+                        eprintln!(
+                            "The saved listing does not uniquely match any of these catalog patch targets. Refresh the listing and try again."
                         );
                         for hash in target_ra_hashes {
                             eprintln!("{hash}");
