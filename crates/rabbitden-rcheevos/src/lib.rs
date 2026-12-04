@@ -714,10 +714,11 @@ pub fn hash_famicom_disk(image: &[u8]) -> Result<String, CartridgeHashError> {
     } else {
         image
     };
+    let (sides, remainder) = sides.as_chunks::<FDS_SIDE_BYTES>();
     if sides.is_empty()
-        || !sides.len().is_multiple_of(FDS_SIDE_BYTES)
+        || !remainder.is_empty()
         || sides
-            .chunks_exact(FDS_SIDE_BYTES)
+            .iter()
             .any(|side| !side.starts_with(b"\x01*NINTENDO-HVC*"))
     {
         return Err(CartridgeHashError::MalformedImage);
