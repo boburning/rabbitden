@@ -1,7 +1,7 @@
 import type { RaIdentity } from '@rabbitden/contracts';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { focusManager } from '@tanstack/react-query';
-import { expect, fn, waitFor, within } from 'storybook/test';
+import { expect, fn, within } from 'storybook/test';
 
 import type { ApplicationClient } from '../lib/application-client';
 import { ApplicationError } from '../lib/errors';
@@ -766,11 +766,10 @@ export const HomeReturnsToTheLibrarySession: Story = {
       await expect(readRecentPlay).toHaveBeenCalledTimes(1);
       windowOpen = false;
       finish?.();
-      await waitFor(() => expect(readRecentPlay).toHaveBeenCalledTimes(2));
-      resolveRecent();
       await expect(
         await canvas.findByText('RetroArch ran the selected cartridge and closed.'),
       ).toBeVisible();
+      await expect(readRecentPlay).toHaveBeenCalledTimes(2);
     } finally {
       windowOpen = false;
       finish?.();
