@@ -28,7 +28,9 @@ build_control_driver
 adb install "$apk"
 install_control_driver "$package"
 adb shell svc power stayon true
-adb shell mkdir -p /sdcard/Documents/RAbbitDenAppProof/Reviewed
+adb shell mkdir -p /sdcard/Documents/RAbbitDenAppProof/Reviewed /sdcard/Documents/LibraryBaseline/Existing
+printf 'Previously saved folder fixture\n' > baseline.txt
+adb push baseline.txt /sdcard/Documents/LibraryBaseline/Existing/Anchor.nes
 printf 'Synthetic metadata fixture\n' > fixture.txt
 adb push fixture.txt /sdcard/Documents/RAbbitDenAppProof/Reviewed/Evening.nes
 
@@ -45,10 +47,11 @@ find_picker_control 'Use this folder'
 cancel_folder_picker 'No folders added.'
 
 open_fixture_picker() {
+  local folder=${1:-RAbbitDenAppProof} child=${2:-Reviewed}
   tap 'Add folder'
-  if ! find_picker_control 'Reviewed' 2 >/dev/null 2>&1; then
-    show_fixture_parent
-    tap_picker 'RAbbitDenAppProof'
+  if ! find_picker_control "$child" 2 >/dev/null 2>&1; then
+    show_fixture_parent "$folder"
+    tap_picker "$folder"
   fi
   find_picker_control 'Use this folder'
 }
@@ -59,7 +62,7 @@ allow_fixture() {
 }
 
 show_fixture_parent() {
-  if ! find_picker_control 'RAbbitDenAppProof' 2 >/dev/null 2>&1; then
+  if ! find_picker_control "$1" 2 >/dev/null 2>&1; then
     if ! find_picker_control 'Documents' 2 >/dev/null 2>&1; then
       tap_picker 'Show roots'
       device=$(adb shell settings get global device_name | tr -d '\r')
@@ -92,17 +95,26 @@ expected_size = Path("fixture.txt").stat().st_size
 with sqlite3.connect("file:workspace.sqlite3?mode=ro", uri=True) as db:
     roots = db.execute(
         "SELECT id, android_display_name, last_scanned_at FROM library_roots "
-        "WHERE storage_kind = 'android_document_tree'"
+        "WHERE storage_kind = 'android_document_tree' ORDER BY android_display_name"
     ).fetchall()
-    assert len(roots) == 1 and roots[0][1] == "RAbbitDenAppProof" and roots[0][2], roots
+    assert [root[1] for root in roots] == ["LibraryBaseline", "RAbbitDenAppProof"], roots
+    assert all(root[2] for root in roots), roots
     files = db.execute(
-        "SELECT root_id, hex(document_id), display_name, declared_size FROM android_inventory_files"
+        "SELECT root_id, hex(document_id), display_name, declared_size "
+        "FROM android_inventory_files ORDER BY display_name"
     ).fetchall()
-    assert len(files) == 1 and files[0][2:] == ("Evening.nes", expected_size), files
-    assert files[0][0] == roots[0][0] and files[0][1], files
-    print(files[0][0], files[0][1])
+    assert [file[2] for file in files] == ["Anchor.nes", "Evening.nes"], files
+    assert files[1][3] == expected_size, files
+    for root, file in zip(roots, files):
+        assert root[0] == file[0] and file[1], (root, file)
+        print(file[0], file[1])
 PYTHON
 }
+
+echo 'Saving an existing folder before the process recreation scenario'
+open_fixture_picker 'LibraryBaseline' 'Existing'
+allow_fixture
+find_control 'Anchor.nes' 15 contains
 
 echo 'Stopping the background application while the system picker remains open'
 open_fixture_picker
@@ -131,7 +143,8 @@ inventory_identity > recovered-identity
 echo 'Verifying the retained folder after restart'
 start
 find_control 'Evening.nes' 15 contains
-adb shell dumpsys activity permissions | python3 -c '
+assert_read_grant() {
+  adb shell dumpsys activity permissions | python3 -c '
 import re
 import sys
 from urllib.parse import unquote
@@ -145,6 +158,8 @@ for grant in re.split(r"(?m)^\s*UriPermission\{", sys.stdin.read())[1:]:
         sys.exit(0)
 sys.exit("Android did not report a persisted read grant for the selected tree")
 ' "$package"
+}
+assert_read_grant
 adb shell am force-stop "$package"
 adb shell mv /sdcard/Documents/RAbbitDenAppProof /sdcard/Documents/RAbbitDenAppMoved
 echo 'Checking saved metadata while the source folder is unavailable'
@@ -159,5 +174,7 @@ find_control 'Evening.nes' 15 contains
 adb shell am force-stop "$package"
 inventory_identity > reconnected-identity
 cmp recovered-identity reconnected-identity
+assert_read_grant
 adb exec-out cat /sdcard/Documents/RAbbitDenAppProof/Reviewed/Evening.nes | cmp fixture.txt -
+adb exec-out cat /sdcard/Documents/LibraryBaseline/Existing/Anchor.nes | cmp baseline.txt -
 echo 'The Android application handled picker cancellation, process recreation, restart, unavailable access, and reconnect with stable folder and file identity. The source bytes match.'
