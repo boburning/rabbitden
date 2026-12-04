@@ -45,3 +45,26 @@ tap() {
   read -r x y <<< "$location"
   adb shell input tap "$x" "$y"
 }
+
+cancel_folder_picker() {
+  local label=$1
+  local picker_component picker_package focus retry
+  picker_component=$(adb shell cmd package resolve-activity --brief -a android.intent.action.OPEN_DOCUMENT_TREE | tr -d '\r' | tail -n 1)
+  if [[ $picker_component != */* ]]; then
+    echo 'Could not resolve the Android folder picker' >&2
+    return 1
+  fi
+  picker_package=${picker_component%%/*}
+  for retry in {1..5}; do
+    focus=$(adb shell dumpsys window | sed -n '/mCurrentFocus=/p')
+    # Back can navigate up inside the picker. Once it returns to the fixture,
+    # wait for the cancellation state without pressing Back in the fixture.
+    if [[ $focus == *" $picker_package/"* ]]; then
+      adb shell input keyevent KEYCODE_BACK
+    fi
+    if find_control "$label" 2 >/dev/null 2>&1; then
+      return 0
+    fi
+  done
+  find_control "$label"
+}

@@ -37,8 +37,7 @@ start
 find_control 'No folders added.'
 tap 'Add folder'
 find_control 'Use this folder'
-adb shell input keyevent KEYCODE_BACK
-find_control 'No folders added.'
+cancel_folder_picker 'No folders added.'
 
 pick_fixture() {
   tap 'Add folder'

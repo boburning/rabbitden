@@ -17,7 +17,7 @@ serde_json.workspace = true
 
 [target.'cfg(target_os = "android")'.dependencies]
 serde.workspace = true
-tauri = { version = "=2.13.0", default-features = false, optional = true }
+tauri = { version = "=2.13.0", default-features = false, features = ["wry"], optional = true }
 tokio = { workspace = true, features = ["time"], optional = true }
 
 [build-dependencies]

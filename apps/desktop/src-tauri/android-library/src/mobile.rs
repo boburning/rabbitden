@@ -43,11 +43,11 @@ impl<R: Runtime> AndroidLibrary<R> {
     ) -> Result<PickedFolder, PluginInvokeError> {
         let webview = self
             .app
-            .get_webview("main")
+            .get_webview_window("main")
             .ok_or(PluginInvokeError::UnreachableWebview)?;
         self.plugin
             .run_mobile_plugin_with_webview_async(
-                &webview,
+                webview.as_ref(),
                 "pickFolder",
                 PickRequest { database_path },
             )
