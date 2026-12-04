@@ -2,7 +2,7 @@
 pub(crate) mod retroarch;
 
 use crate::{
-    Error, Result, fingerprint::fingerprint_reader, paths::open_no_follow,
+    Channel, Error, Result, fingerprint::fingerprint_reader, paths::open_no_follow,
     scanner::verify_unchanged,
 };
 use serde::Serialize;
@@ -25,6 +25,8 @@ const MAX_CORE_INFO_BYTES: u64 = 64 * 1024;
 const MAX_VERSION_BYTES: u64 = 4096;
 
 mod ppsspp;
+#[cfg(all(windows, target_arch = "x86_64"))]
+mod retroarch_preferences;
 
 pub use ppsspp::{PpssppBuildProfile, inspect_ppsspp_portable};
 
@@ -73,6 +75,54 @@ pub enum RetroArchSetup {
     Qualified {
         retroarch_version: &'static str,
     },
+}
+
+/// Device choices. Current qualification is checked against the selected files.
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(serde::Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RetroArchFiles {
+    pub executable: String,
+    pub core: String,
+}
+
+/// Read the channel's last saved file choices without creating configuration.
+pub async fn read_retroarch_files(channel: Channel) -> Result<Option<RetroArchFiles>> {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        tokio::task::spawn_blocking(move || retroarch_preferences::read(channel)).await?
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = channel;
+        Ok(None)
+    }
+}
+
+/// Replace saved file choices only after current qualification succeeds.
+pub async fn save_retroarch_files(
+    channel: Channel,
+    files: RetroArchFiles,
+) -> Result<RetroArchSetup> {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        retroarch_preferences::validate_paths(&files).map_err(|_| {
+            Error::InvalidEmulatorInstallation("Choose full paths to the RetroArch files")
+        })?;
+        let result =
+            check_retroarch_setup(files.executable.as_str().into(), files.core.as_str().into())
+                .await?;
+        if matches!(result, RetroArchSetup::Qualified { .. }) {
+            tokio::task::spawn_blocking(move || retroarch_preferences::save(channel, &files))
+                .await??;
+        }
+        Ok(result)
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = (channel, files);
+        Ok(RetroArchSetup::UnsupportedPlatform)
+    }
 }
 
 /// Compare the selected files with the qualified temporary-play profile.

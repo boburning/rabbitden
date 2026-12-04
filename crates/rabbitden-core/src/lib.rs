@@ -34,8 +34,8 @@ pub use emulators::retroarch::{
     run_retroarch_session,
 };
 pub use emulators::{
-    LibretroCoreDeclaration, RetroArchBuild, RetroArchInstallation, RetroArchSetup,
-    check_retroarch_setup, inspect_retroarch,
+    LibretroCoreDeclaration, RetroArchBuild, RetroArchFiles, RetroArchInstallation, RetroArchSetup,
+    check_retroarch_setup, inspect_retroarch, read_retroarch_files, save_retroarch_files,
 };
 pub use emulators::{PpssppBuildProfile, inspect_ppsspp_portable};
 pub use error::{Error, ErrorCode, RaWebApiFailure, Result};

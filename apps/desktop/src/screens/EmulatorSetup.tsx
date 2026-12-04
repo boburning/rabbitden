@@ -9,8 +9,8 @@ import { errorMessage } from '../lib/errors';
 import { capabilitiesQueryOptions } from '../lib/library-queries';
 
 type SetupClient = NonNullable<ApplicationClient['retroArchSetup']>;
-type FileKind = Parameters<SetupClient['selectFile']>[0];
 type SetupResult = Awaited<ReturnType<SetupClient['check']>>;
+type FileSelection = Parameters<SetupClient['save']>[0];
 
 const files = [
   { kind: 'executable', title: 'Choose RetroArch', empty: 'No program selected' },
@@ -44,14 +44,39 @@ export function EmulatorSetup() {
 
 function RetroArchForm({ client }: { client: SetupClient }) {
   const id = useId();
+  const { client: application } = useApplication();
   const queryClient = useQueryClient();
   const mutationKey = ['check-retroarch-setup', id] as const;
-  const busy = useIsMutating({ mutationKey }) > 0;
-  const [selection, setSelection] = useState<Partial<Record<FileKind, string>>>({});
+  const savedKey = ['saved-retroarch-files', application.id] as const;
+  const working = useIsMutating({ mutationKey }) > 0;
+  const [draft, setDraft] = useState<Partial<FileSelection>>();
+  const saved = useQuery({
+    queryKey: savedKey,
+    queryFn: client.readSaved,
+    networkMode: 'always',
+    retry: false,
+  });
+  const busy = saved.isPending || working;
+  const selection = draft ?? saved.data;
+  const { executable, core } = selection ?? {};
+  const savedCheck = useQuery({
+    queryKey: ['check-saved-retroarch-files', application.id, executable, core],
+    queryFn: () => (executable && core ? client.check(executable, core) : null),
+    enabled: !draft && Boolean(executable && core),
+    networkMode: 'always',
+    retry: false,
+    gcTime: 0,
+  });
   const check = useMutation({
     mutationKey,
     networkMode: 'always',
-    mutationFn: ({ executable, core }: Record<FileKind, string>) => client.check(executable, core),
+    mutationFn: ({ files, save }: { files: FileSelection; save: boolean }) =>
+      save ? client.save(files) : client.check(files.executable, files.core),
+    onSuccess: async (result, { files, save }) => {
+      if (!save || result.state !== 'qualified') return;
+      await queryClient.cancelQueries({ queryKey: savedKey, exact: true });
+      queryClient.setQueryData(savedKey, files);
+    },
   });
   const picker = useMutation({
     mutationKey,
@@ -59,20 +84,28 @@ function RetroArchForm({ client }: { client: SetupClient }) {
     mutationFn: client.selectFile,
     onSuccess: (path, kind) => {
       if (!path) return;
-      setSelection((current) => ({ ...current, [kind]: path }));
+      setDraft((current) => ({ ...(current ?? saved.data), [kind]: path }));
       check.reset();
     },
   });
-  const { executable, core } = selection;
-  const failure = picker.error ?? check.error;
+  const result = check.data ?? (!draft && !check.isPending ? savedCheck.data : null);
+  const failure =
+    picker.error ??
+    check.error ??
+    (!draft && !check.data && !check.isPending ? (savedCheck.error ?? saved.error) : null);
+  const hasBothFiles = Boolean(executable && core);
+
+  function checkFiles(save: boolean) {
+    if (!executable || !core || queryClient.isMutating({ mutationKey })) return;
+    picker.reset();
+    check.mutate({ files: { executable, core }, save });
+  }
 
   return (
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        if (!executable || !core || queryClient.isMutating({ mutationKey })) return;
-        picker.reset();
-        check.mutate({ executable, core });
+        checkFiles(false);
       }}
     >
       <fieldset className="emulator-setup-files">
@@ -83,14 +116,15 @@ function RetroArchForm({ client }: { client: SetupClient }) {
         </p>
         {files.map(({ kind, title, empty }) => (
           <div key={kind} className="emulator-setup-file">
-            <p id={`${id}-${kind}`}>{selection[kind] ?? empty}</p>
+            <p id={`${id}-${kind}`}>{selection?.[kind] ?? empty}</p>
             <Button
               type="button"
               variant="secondary"
               aria-describedby={`${id}-${kind}`}
               aria-disabled={busy}
               onClick={() => {
-                if (!queryClient.isMutating({ mutationKey })) picker.mutate(kind);
+                if (!saved.isPending && !queryClient.isMutating({ mutationKey }))
+                  picker.mutate(kind);
               }}
             >
               {title}
@@ -98,19 +132,31 @@ function RetroArchForm({ client }: { client: SetupClient }) {
           </div>
         ))}
       </fieldset>
-      <Button
-        className="emulator-setup-submit"
-        type="submit"
-        disabled={!executable || !core}
-        aria-disabled={busy}
-      >
-        {check.isPending ? 'Checking setup…' : 'Check setup'}
-      </Button>
+      <div className="emulator-setup-actions">
+        <Button type="submit" disabled={!hasBothFiles} aria-disabled={busy}>
+          {check.isPending && !check.variables.save ? 'Checking setup…' : 'Check setup'}
+        </Button>
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={!hasBothFiles}
+          aria-disabled={busy}
+          onClick={() => checkFiles(true)}
+        >
+          {check.isPending && check.variables.save ? 'Saving setup…' : 'Save setup'}
+        </Button>
+      </div>
       <div className="emulator-setup-status" role="status">
         {failure ? (
           <p className="recovery-error">{errorMessage(failure)}</p>
-        ) : check.data ? (
-          <p>{describeSetup(check.data)}</p>
+        ) : result?.state === 'qualified' && check.variables?.save ? (
+          <p>RetroArch setup saved on this device.</p>
+        ) : result ? (
+          <p>{describeSetup(result)}</p>
+        ) : saved.isPending ? (
+          <p>Opening saved setup…</p>
+        ) : !draft && savedCheck.isFetching ? (
+          <p>Checking saved files…</p>
         ) : null}
       </div>
     </form>

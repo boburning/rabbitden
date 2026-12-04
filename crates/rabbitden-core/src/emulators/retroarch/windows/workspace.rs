@@ -1,5 +1,5 @@
 use crate::{
-    channel::WindowsChannelCache,
+    channel::WindowsChannelDirectory,
     paths::{hold_existing_directory, open_no_follow},
 };
 use rabbitden_windows_process::{
@@ -28,7 +28,7 @@ pub(in crate::emulators::retroarch) struct SessionWorkspace {
     stage_guard: Option<(File, File)>,
     lease: Option<SessionLease>,
     _root: File,
-    _cache: WindowsChannelCache,
+    _cache: WindowsChannelDirectory,
 }
 
 struct SessionLease {
@@ -37,7 +37,7 @@ struct SessionLease {
 }
 
 impl SessionWorkspace {
-    pub(in crate::emulators::retroarch) fn new(cache: WindowsChannelCache) -> io::Result<Self> {
+    pub(in crate::emulators::retroarch) fn new(cache: WindowsChannelDirectory) -> io::Result<Self> {
         let directory = cache.path.join(ROOT);
         fs::create_dir_all(&directory)?;
         let root = hold_existing_directory(&directory)?;

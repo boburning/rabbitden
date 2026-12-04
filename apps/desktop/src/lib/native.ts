@@ -17,6 +17,7 @@ import {
   events,
   type CommandError,
   type RestoreDestination,
+  type RetroArchFiles,
 } from '@rabbitden/contracts/native';
 import { isTauri } from '@tauri-apps/api/core';
 import { open, save } from '@tauri-apps/plugin-dialog';
@@ -123,6 +124,8 @@ export const retroArchSetup = {
   },
   check: async (executable: string, core: string) =>
     unwrapCommand(await commands.checkRetroarchSetup(executable, core)),
+  readSaved: async () => unwrapCommand(await commands.getRetroarchFiles()),
+  save: async (files: RetroArchFiles) => unwrapCommand(await commands.saveRetroarchFiles(files)),
 };
 
 export const retroAchievements = {

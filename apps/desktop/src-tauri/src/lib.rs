@@ -1,13 +1,13 @@
 use rabbitden_core::{
     Capabilities, Channel, ErrorCode, Library, LibraryLocation, LibraryOverview, LibraryPage,
     LibraryPageRequest, PortableBinding, PortableCopyPage, PortableLibrary, RaGameOwnership,
-    RaIdentification, RaSelectedGameProgress, RetroArchSetup, ScanActivity, ScanIssuePage,
-    ScanIssuePageRequest, ScanJob, ScanJobPage, ScanJobPageRequest, ScanReport, ScanUpdate,
-    WorkspaceBackup, WorkspaceReplacementReceipt, WorkspaceReplacementReview, WorkspaceRestorePlan,
-    WorkspaceRestoreTarget, backup_restore_destination, capabilities, inspect_portable_copies,
-    inspect_portable_library, preview_workspace_replacement, preview_workspace_replacement_undo,
-    preview_workspace_restore, replace_workspace, restore_workspace_backup,
-    undo_workspace_replacement,
+    RaIdentification, RaSelectedGameProgress, RetroArchFiles, RetroArchSetup, ScanActivity,
+    ScanIssuePage, ScanIssuePageRequest, ScanJob, ScanJobPage, ScanJobPageRequest, ScanReport,
+    ScanUpdate, WorkspaceBackup, WorkspaceReplacementReceipt, WorkspaceReplacementReview,
+    WorkspaceRestorePlan, WorkspaceRestoreTarget, backup_restore_destination, capabilities,
+    inspect_portable_copies, inspect_portable_library, preview_workspace_replacement,
+    preview_workspace_replacement_undo, preview_workspace_restore, replace_workspace,
+    restore_workspace_backup, undo_workspace_replacement,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -462,6 +462,33 @@ async fn check_retroarch_setup(
         .map_err(CommandError::inventory)
 }
 
+#[tauri::command]
+#[specta::specta]
+async fn get_retroarch_files(
+    state: State<'_, AppState>,
+) -> Result<Option<RetroArchFiles>, CommandError> {
+    match state.location {
+        LibraryLocation::Channel(channel) => rabbitden_core::read_retroarch_files(channel)
+            .await
+            .map_err(CommandError::inventory),
+        LibraryLocation::Explicit(_) => Ok(None),
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn save_retroarch_files(
+    state: State<'_, AppState>,
+    files: RetroArchFiles,
+) -> Result<RetroArchSetup, CommandError> {
+    match state.location {
+        LibraryLocation::Channel(channel) => rabbitden_core::save_retroarch_files(channel, files)
+            .await
+            .map_err(CommandError::inventory),
+        LibraryLocation::Explicit(_) => Ok(RetroArchSetup::UnsupportedPlatform),
+    }
+}
+
 /// One command registry owns both native dispatch and generated IPC bindings.
 pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
     tauri_specta::Builder::new()
@@ -489,6 +516,8 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             review_portable_copies,
             bind_portable_folder,
             check_retroarch_setup,
+            get_retroarch_files,
+            save_retroarch_files,
             get_capabilities
         ])
         .events(tauri_specta::collect_events![ScanProgressChanged])

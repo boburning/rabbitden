@@ -298,6 +298,8 @@ In the Windows x64 desktop app, open **Emulators**. Choose `retroarch.exe` and `
 
 Choose the program from the complete portable `RetroArch.7z` extraction and the core from `RetroArch_cores.7z` in the official 1.22.2 Windows x64 release directory. The setup check reads the selected files without executing them. Temporary play remains available through RADen. [Official release archives](https://buildbot.libretro.com/stable/1.22.2/windows/x86_64/)
 
+Select **Save setup** to check the selected files and remember the two paths under the current channel's Windows LocalAppData namespace. A failed check leaves the saved selection in place. Emulators opens the saved paths and checks their current bytes. The choices stay outside roaming configuration, the library, and library backups.
+
 #### Play a cartridge in a temporary RetroArch window
 
 On Windows x64, run `raden play-retroarch <copy-id> --page-game-id <id> --executable <path-to-retroarch.exe> --core <path-to-fceumm_libretro.dll>`. Extract the complete portable `RetroArch.7z` and use its `retroarch.exe`. Choose `fceumm_libretro.dll` from `RetroArch_cores.7z` in the same official 1.22.2 release directory. The command checks the two staged files against the verified build fingerprints. RetroArch loads companion DLLs from the trusted portable installation directory. It uses the same listing check and separate prepared cartridge as the headless probe. [Official Windows x64 release archives](https://buildbot.libretro.com/stable/1.22.2/windows/x86_64/)

@@ -13,9 +13,9 @@ const PREVIEW_ID: &str = "io.github.boburning.rabbitden.preview";
 pub(crate) const DATABASE: &str = "library.sqlite3";
 
 #[cfg(windows)]
-pub(crate) struct WindowsChannelCache {
+pub(crate) struct WindowsChannelDirectory {
     pub(crate) path: PathBuf,
-    _cache: fs::File,
+    _directory: fs::File,
     _namespace: fs::File,
 }
 
@@ -92,26 +92,21 @@ impl Channel {
 
     /// Create the cache and pin its directories while using their paths.
     #[cfg(windows)]
-    pub(crate) fn hold_local_cache(self) -> Result<WindowsChannelCache> {
-        use crate::paths::hold_existing_directory;
+    pub(crate) fn hold_local_cache(self) -> Result<WindowsChannelDirectory> {
+        let paths = self.directories().ok_or(Error::DataDirectoryUnavailable)?;
+        hold_channel_directory(&paths.cache, true)
+    }
 
-        let cache = self
-            .directories()
-            .ok_or(Error::DataDirectoryUnavailable)?
-            .cache;
-        let namespace = cache.parent().ok_or(Error::DataDirectoryUnavailable)?;
-        fs::create_dir_all(namespace).map_err(|error| path_error(namespace, error))?;
-        let namespace_guard =
-            hold_existing_directory(namespace).map_err(|error| path_error(namespace, error))?;
-        fs::create_dir_all(&cache).map_err(|error| path_error(&cache, error))?;
-        let cache_guard =
-            hold_existing_directory(&cache).map_err(|error| path_error(&cache, error))?;
-        let path = fs::canonicalize(&cache).map_err(|error| path_error(&cache, error))?;
-        Ok(WindowsChannelCache {
-            path,
-            _cache: cache_guard,
-            _namespace: namespace_guard,
-        })
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    pub(crate) fn hold_emulator_config(
+        self,
+        create: bool,
+    ) -> Result<Option<WindowsChannelDirectory>> {
+        let paths = self.directories().ok_or(Error::DataDirectoryUnavailable)?;
+        match hold_channel_directory(&paths.data.with_file_name("device-config"), create) {
+            Err(Error::Io { source, .. }) if !create && path_missing(&source) => Ok(None),
+            result => result.map(Some),
+        }
     }
 
     /// Reject links on application-owned default paths before opening storage.
@@ -155,6 +150,29 @@ impl Channel {
         }
         Ok(database)
     }
+}
+
+#[cfg(windows)]
+fn hold_channel_directory(directory: &Path, create: bool) -> Result<WindowsChannelDirectory> {
+    use crate::paths::hold_existing_directory;
+
+    let namespace = directory.parent().ok_or(Error::DataDirectoryUnavailable)?;
+    if create {
+        fs::create_dir_all(namespace).map_err(|error| path_error(namespace, error))?;
+    }
+    let namespace_guard =
+        hold_existing_directory(namespace).map_err(|error| path_error(namespace, error))?;
+    if create {
+        fs::create_dir_all(directory).map_err(|error| path_error(directory, error))?;
+    }
+    let directory_guard =
+        hold_existing_directory(directory).map_err(|error| path_error(directory, error))?;
+    let path = fs::canonicalize(directory).map_err(|error| path_error(directory, error))?;
+    Ok(WindowsChannelDirectory {
+        path,
+        _directory: directory_guard,
+        _namespace: namespace_guard,
+    })
 }
 
 fn reject_shared_path(
