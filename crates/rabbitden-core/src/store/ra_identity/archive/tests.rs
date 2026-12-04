@@ -251,6 +251,85 @@ fn apple2_two_img_refuses_unsupported_headers_and_invalid_chunks() {
     assert!(system.hash(&raw).is_ok());
 }
 
+const NIB_TRACK_BYTES: usize = 6656;
+const NIB_FIRST_SECTOR: usize = 40;
+const NIB_SECTOR_BYTES: usize = 480;
+
+fn apple2_nibble_disk() -> Vec<u8> {
+    let mut disk = vec![0xff; 35 * NIB_TRACK_BYTES];
+    for (track_number, track) in disk.chunks_exact_mut(NIB_TRACK_BYTES).enumerate() {
+        let track_number = track_number as u8;
+        for sector in 0..13_u8 {
+            let start = NIB_FIRST_SECTOR + usize::from(sector) * NIB_SECTOR_BYTES;
+            let address = &mut track[start..start + 14];
+            address[..3].copy_from_slice(b"\xd5\xaa\xb5");
+            for (pair, byte) in address[3..11].chunks_exact_mut(2).zip([
+                254,
+                track_number,
+                sector,
+                254 ^ track_number ^ sector,
+            ]) {
+                pair.copy_from_slice(&[((byte >> 1) | 0xaa), byte | 0xaa]);
+            }
+            address[11..].copy_from_slice(b"\xde\xaa\xeb");
+            let data = &mut track[start + 24..start + 24 + 417];
+            data[..3].copy_from_slice(b"\xd5\xaa\xad");
+            data[3..414].fill(0xab);
+            data[414..].copy_from_slice(b"\xde\xaa\xeb");
+        }
+    }
+    disk
+}
+
+#[test]
+fn apple2_nibble_wrappers_retain_circular_tracks_byte_for_byte() {
+    use crate::store::ra_identity::decode_verified_cartridge;
+
+    let mut disk = apple2_nibble_disk();
+    disk[..NIB_TRACK_BYTES].rotate_left(NIB_FIRST_SECTOR + 1);
+    disk[NIB_TRACK_BYTES..2 * NIB_TRACK_BYTES].rotate_left(NIB_FIRST_SECTOR + 80);
+    let system = CartridgeSystem::Apple2;
+    for source in [
+        disk.clone(),
+        zip(&[("nested/floppy.NIB", &disk)]),
+        seven_zip(&[("floppy.nib", &disk)], EncoderMethod::LZMA2, false),
+        gzip(&disk),
+    ] {
+        let (decoded, hash) =
+            decode_verified_cartridge(system, source, ArchiveReadLimits::default(), false).unwrap();
+        assert_eq!(decoded, disk);
+        assert_eq!(hash, "e0d1c054daf9f8647529d0111a4fad2d");
+        assert_eq!(system.prepared_extension(&decoded), "nib");
+    }
+}
+
+#[test]
+fn apple2_nibble_refuses_invalid_addresses_data_and_duplicate_sectors() {
+    let system = CartridgeSystem::Apple2;
+    let disk = apple2_nibble_disk();
+    for (index, invalid_byte) in [
+        (NIB_FIRST_SECTOR + 4, 0),
+        (NIB_FIRST_SECTOR + 27, 0x96),
+        (NIB_FIRST_SECTOR + 27, 0xad),
+    ] {
+        let mut damaged = disk.clone();
+        damaged[index] = invalid_byte;
+        assert_eq!(
+            system.hash(&damaged),
+            Err(CartridgeHashError::MalformedImage)
+        );
+    }
+    let mut duplicate = disk;
+    duplicate.copy_within(
+        NIB_FIRST_SECTOR..NIB_FIRST_SECTOR + 14,
+        NIB_FIRST_SECTOR + NIB_SECTOR_BYTES,
+    );
+    assert_eq!(
+        system.hash(&duplicate),
+        Err(CartridgeHashError::MalformedImage)
+    );
+}
+
 #[test]
 fn apple2_dos_wrappers_preserve_disk_order_and_reject_multiple_disk_formats() {
     use crate::store::ra_identity::decode_verified_cartridge;
