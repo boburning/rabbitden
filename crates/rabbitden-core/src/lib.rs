@@ -36,6 +36,7 @@ pub use emulators::retroarch_recovery::{
 pub use emulators::retroarch_session::{
     RetroArchPlayResult, RetroArchSaveCapture, RetroArchSelection, RetroArchSession,
     RetroArchSessionReceipt, RetroArchSessionResult, play_saved_retroarch,
+    read_retroarch_save_history,
 };
 pub use emulators::{
     LibretroCoreDeclaration, RetroArchBuild, RetroArchFiles, RetroArchInstallation, RetroArchSetup,

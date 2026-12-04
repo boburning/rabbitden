@@ -1,16 +1,19 @@
 import {
   skipToken,
+  useInfiniteQuery,
   useIsMutating,
   useMutation,
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { useState } from 'react';
+import { useId, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 
-import { errorMessage } from '../lib/errors';
+import { ApplicationError, errorMessage } from '../lib/errors';
+import { formatDate } from '../lib/format';
 import { savedRetroArchQueryOptions, type RetroArchSetupClient } from '../lib/library-queries';
 import { RetroArchRecoveryFiles } from './RetroArchRecoveryFiles';
 
@@ -23,14 +26,19 @@ export function RetroArchPlay({
   copyId,
   sourceSha256,
   pageGameId,
+  raHash,
 }: {
   clientId: string;
   service: RetroArchSetupClient;
   copyId: string;
   sourceSha256: string;
   pageGameId?: number | undefined;
+  raHash?: string | undefined;
 }) {
   const [keepLocalSave, setKeepLocalSave] = useState(false);
+  const [snapshotId, setSnapshotId] = useState('');
+  const inputId = useId();
+  const snapshotSelect = useRef<HTMLSelectElement>(null);
   const queryClient = useQueryClient();
   const savedOptions = savedRetroArchQueryOptions(clientId, service);
   const saved = useQuery(savedOptions);
@@ -38,6 +46,7 @@ export function RetroArchPlay({
   const mutationKey = [...playKey, copyId, sourceSha256] as const;
   const outcomeKey = [...mutationKey, 'outcome'] as const;
   const recoveryKey = [...mutationKey, 'recovery-files'] as const;
+  const historyKey = [...mutationKey, 'save-history', pageGameId, raHash] as const;
   const ownPending = useIsMutating({ mutationKey, exact: true }) > 0;
   const pending = useIsMutating({ mutationKey: playKey }) > 0;
   // The details keep the latest outcome alive after the launch observer unmounts.
@@ -48,10 +57,34 @@ export function RetroArchPlay({
     networkMode: 'always',
     retry: false,
   });
+  const history = useInfiniteQuery({
+    queryKey: historyKey,
+    queryFn:
+      pageGameId === undefined || raHash === undefined
+        ? skipToken
+        : ({ pageParam }) =>
+            service.readHistory(copyId, sourceSha256, pageGameId, raHash, pageParam),
+    initialPageParam: null as string | null,
+    getNextPageParam: (page) => page.nextBefore,
+    enabled:
+      keepLocalSave && Boolean(saved.data) && pageGameId !== undefined && raHash !== undefined,
+    networkMode: 'always',
+    retry: false,
+  });
   const launch = useMutation({
     mutationKey,
-    mutationFn: (request: { page: number; keepLocalSave: boolean }) =>
-      service.play(copyId, sourceSha256, request.page, request.keepLocalSave),
+    mutationFn: (request: {
+      page: number;
+      keepLocalSave: boolean;
+      inputSnapshotId: string | null;
+    }) =>
+      service.play(
+        copyId,
+        sourceSha256,
+        request.page,
+        request.keepLocalSave,
+        request.inputSnapshotId,
+      ),
     networkMode: 'always',
     onSuccess: async (result) => {
       if (result.state !== 'setup_required') return;
@@ -66,9 +99,17 @@ export function RetroArchPlay({
           .cancelQueries(retained)
           .then(() => queryClient.invalidateQueries(retained));
       }
+      if (result?.state === 'process_exited' && result.receipt.saveCapture?.state === 'stored') {
+        const savedHistory = { queryKey: historyKey, exact: true };
+        void queryClient
+          .cancelQueries(savedHistory)
+          .then(() => queryClient.invalidateQueries(savedHistory));
+      }
     },
   });
   const play = ownPending ? undefined : outcome.data;
+  const refusedSave =
+    play?.error instanceof ApplicationError && play.error.code === 'invalid_save_snapshot';
   const receipt = play?.result?.state === 'process_exited' ? play.result.receipt : null;
   const capture = receipt?.saveCapture;
   const recoveryPaths = recovery.isError
@@ -79,6 +120,12 @@ export function RetroArchPlay({
   const completeRecoveryRead =
     recovery.data && !recovery.isError && !recovery.isFetching && !recovery.data.truncated;
   const setupRequired = saved.data === null;
+  const snapshots = history.data?.pages.flatMap((page) => page.snapshots) ?? [];
+  const hasSelection = keepLocalSave && snapshotId !== '';
+  const unavailableSelection =
+    hasSelection && !snapshots.some((snapshot) => snapshot.id === snapshotId);
+  const showHistory =
+    keepLocalSave && saved.data && pageGameId !== undefined && raHash !== undefined;
   const feedback = ownPending
     ? 'Waiting for RetroArch. Close its window when you finish playing.'
     : pending
@@ -92,37 +139,126 @@ export function RetroArchPlay({
   return (
     <section className="ra-play">
       <h5>RetroArch play</h5>
-      <p>Starts a fresh game with RetroAchievements tracking turned off.</p>
+      <p>RetroAchievements tracking is turned off for this session.</p>
       <label className="ra-save-choice">
         <input
           type="checkbox"
           checked={keepLocalSave}
           disabled={pending}
-          onChange={(event) => setKeepLocalSave(event.currentTarget.checked)}
+          onChange={(event) => {
+            const keep = event.currentTarget.checked;
+            setKeepLocalSave(keep);
+            if (!keep) setSnapshotId('');
+          }}
         />
         Keep a new cartridge save
       </label>
+      {showHistory && (
+        <div className="ra-save-history">
+          <label htmlFor={inputId}>Start with</label>
+          <NativeSelect
+            ref={snapshotSelect}
+            id={inputId}
+            size="sm"
+            value={snapshotId}
+            disabled={pending}
+            aria-invalid={unavailableSelection || undefined}
+            aria-describedby={unavailableSelection ? `${inputId}-error` : undefined}
+            onChange={(event) => setSnapshotId(event.currentTarget.value)}
+          >
+            <NativeSelectOption value="">A fresh game</NativeSelectOption>
+            {unavailableSelection && (
+              <NativeSelectOption value={snapshotId} disabled>
+                Selected save unavailable
+              </NativeSelectOption>
+            )}
+            {snapshots.length > 0 && (
+              <optgroup label="Cartridge saves">
+                {snapshots.map((snapshot) => (
+                  <NativeSelectOption key={snapshot.id} value={snapshot.id}>
+                    {formatDate(snapshot.capturedAt, 'medium')}
+                  </NativeSelectOption>
+                ))}
+              </optgroup>
+            )}
+          </NativeSelect>
+          {(history.hasNextPage || (history.data?.pages.length ?? 0) > 1) && (
+            <Button
+              type="button"
+              variant="link"
+              size="sm"
+              disabled={pending || history.isFetching || !history.hasNextPage}
+              focusableWhenDisabled
+              onClick={() => void history.fetchNextPage()}
+            >
+              Show older saves
+            </Button>
+          )}
+          {history.isError && !history.isFetchNextPageError && (
+            <Button
+              type="button"
+              size="sm"
+              variant="link"
+              onClick={() => {
+                snapshotSelect.current?.focus();
+                void history.refetch();
+              }}
+            >
+              Reload saves
+            </Button>
+          )}
+        </div>
+      )}
       <Button
         type="button"
         size="sm"
-        disabled={pending || !saved.data || pageGameId === undefined}
+        disabled={
+          pending ||
+          !saved.data ||
+          pageGameId === undefined ||
+          unavailableSelection ||
+          (hasSelection && history.isRefetchError)
+        }
         focusableWhenDisabled
         onClick={() => {
           if (pageGameId !== undefined && !queryClient.isMutating({ mutationKey: playKey })) {
-            launch.mutate({ page: pageGameId, keepLocalSave });
+            launch.mutate({
+              page: pageGameId,
+              keepLocalSave,
+              inputSnapshotId: hasSelection ? snapshotId : null,
+            });
           }
         }}
       >
-        {keepLocalSave ? 'Play and keep a save' : 'Play temporarily'}
+        {hasSelection
+          ? 'Play from selected save'
+          : keepLocalSave
+            ? 'Play and keep a save'
+            : 'Play temporarily'}
       </Button>
       <div role="status">
         {feedback && <p>{feedback}</p>}
+        {refusedSave && <p>Choose another cartridge save or start a fresh game.</p>}
         {saved.isPending && <p>Opening saved emulator setup…</p>}
         {saved.isError && !saved.data && <p>{errorMessage(saved.error)}</p>}
         {pageGameId === undefined && <p>Check this file for a single matching public listing.</p>}
         {receipt?.cleanupWarning && <p>Some session files could not be cleaned up.</p>}
+        {showHistory && history.isPending && <p>Opening cartridge saves…</p>}
+        {showHistory && history.isError && (
+          <p>
+            {history.isFetchNextPageError
+              ? 'Couldn’t load older saves. Try again.'
+              : 'Couldn’t open cartridge saves.'}
+          </p>
+        )}
+        {showHistory && unavailableSelection && (
+          <p id={`${inputId}-error`}>Choose another save or start a fresh game.</p>
+        )}
+        {showHistory && history.isSuccess && !history.hasNextPage && snapshots.length === 0 && (
+          <p>No cartridge saves for this copy yet.</p>
+        )}
       </div>
-      {(setupRequired || (saved.isError && !saved.data) || play?.error) && (
+      {(setupRequired || (saved.isError && !saved.data) || (play?.error && !refusedSave)) && (
         <Link to="/emulators" className="text-button">
           {setupRequired ? 'Set up RetroArch' : 'Review RetroArch setup'}
         </Link>
@@ -147,6 +283,12 @@ export function RetroArchPlay({
               <div>
                 <dt>Save snapshot</dt>
                 <dd className="fingerprint">{capture.snapshot.id}</dd>
+              </div>
+            )}
+            {receipt.inputSnapshotId && (
+              <div>
+                <dt>Save supplied to RetroArch</dt>
+                <dd className="fingerprint">{receipt.inputSnapshotId}</dd>
               </div>
             )}
           </dl>

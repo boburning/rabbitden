@@ -28,6 +28,13 @@ pub struct SaveSnapshot {
     context: Option<Json<RetroArchSaveContext>>,
 }
 
+#[cfg(all(windows, target_arch = "x86_64"))]
+impl SaveSnapshot {
+    pub(crate) fn retroarch_context(&self) -> Option<&RetroArchSaveContext> {
+        self.context.as_ref().map(|context| &context.0)
+    }
+}
+
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -69,7 +76,8 @@ struct SaveBytes {
     content: Vec<u8>,
 }
 
-#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SaveSnapshotPage {
     pub snapshots: Vec<SaveSnapshot>,

@@ -26,6 +26,8 @@ use tokio::process::{Child, Command};
 mod windows;
 #[cfg(windows)]
 use windows::SessionChild as Child;
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub(crate) use windows::known_save_context;
 
 #[cfg(target_os = "linux")]
 const CORE_NAME: &str = "fceumm_libretro.so";

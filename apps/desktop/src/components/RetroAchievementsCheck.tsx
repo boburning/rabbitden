@@ -200,6 +200,7 @@ export function RetroAchievementsCheck(request: RetroAchievementsRequest) {
           copyId={request.copyId}
           sourceSha256={request.sha256}
           pageGameId={request.available ? listing?.pageGameId : undefined}
+          raHash={result?.observation?.raHash}
         />
       )}
       {result?.observation && (

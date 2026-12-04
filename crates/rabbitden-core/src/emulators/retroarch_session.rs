@@ -1,3 +1,4 @@
+use crate::SaveSnapshotPage;
 use crate::{Channel, ErrorCode, Library, RaHashStatus, RaPreparation, Result, SaveSnapshot};
 use serde::Serialize;
 use std::path::Path;
@@ -159,6 +160,7 @@ pub async fn play_saved_retroarch(
     source_sha256: &str,
     page_game_id: u32,
     keep_local_save: bool,
+    input_snapshot_id: Option<&str>,
 ) -> Result<RetroArchPlayResult> {
     #[cfg(all(windows, target_arch = "x86_64"))]
     {
@@ -179,7 +181,7 @@ pub async fn play_saved_retroarch(
                 page_game_id,
                 executable: Path::new(&files.executable),
                 core: Path::new(&files.core),
-                input_snapshot_id: None,
+                input_snapshot_id,
             },
             session,
             std::future::pending(),
@@ -210,7 +212,44 @@ pub async fn play_saved_retroarch(
             source_sha256,
             page_game_id,
             keep_local_save,
+            input_snapshot_id,
         );
         Ok(RetroArchPlayResult::UnsupportedPlatform)
+    }
+}
+
+/// List snapshots recorded for the selected source and pinned play profile.
+/// Actual save bytes and prepared content are rechecked before launch.
+pub async fn read_retroarch_save_history(
+    library: &Library,
+    copy_id: &str,
+    source_sha256: &str,
+    page_game_id: u32,
+    ra_hash: &str,
+    before: Option<&str>,
+) -> Result<SaveSnapshotPage> {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        let mut page = library.save_snapshots(copy_id, before).await?;
+        page.snapshots.retain(|snapshot| {
+            snapshot.copy_sha256 == source_sha256
+                && snapshot.size_bytes > 0
+                && snapshot.retroarch_context().is_some_and(|context| {
+                    super::retroarch::known_save_context(context, page_game_id, ra_hash)
+                })
+        });
+        Ok(page)
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = (
+            library,
+            copy_id,
+            source_sha256,
+            page_game_id,
+            ra_hash,
+            before,
+        );
+        Ok(SaveSnapshotPage::default())
     }
 }

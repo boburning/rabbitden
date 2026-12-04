@@ -340,6 +340,8 @@ Add `--keep-local-save` in RADen on Windows x64 to start a fresh game and keep t
 
 #### Play from a RetroArch cartridge save snapshot
 
+In Library on Windows x64, open the verified copy and select **Keep a new cartridge save**. To use a save from this copy, choose a snapshot under **Start with** and select **Play from selected save**. Use **Show older saves** to find earlier snapshots. The app checks the selected save again before launch. **Session details** records the supplied snapshot and any new one.
+
 On Windows x64, run `raden save-snapshots <copy-id>` to find a snapshot ID. Add `--keep-local-save --use-snapshot <snapshot-id>` to the play command. Choose a snapshot from a managed RetroArch session for that exact copy and emulator build. RADen checks the snapshot fingerprint and the prepared cartridge before it opens RetroArch.
 
 RetroArch receives a separate copy of the cartridge save in its session directory. If RetroArch reports a save write during a normal close, RADen stores the output as a new snapshot. The play receipt and the new snapshot context record the input snapshot ID. The input record and original game files stay intact. The receipt confirms which save RADen supplied. A verified in-game checkpoint requires separate evidence.

@@ -20,13 +20,11 @@ export function formatBytes(bytes: number): string {
   return `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(value)} ${units[unit]}`;
 }
 
-export function formatDate(value: string | null): string {
+export function formatDate(value: string | null, timeStyle: 'short' | 'medium' = 'short'): string {
   if (!value) return 'Not scanned yet';
   const date = new Date(value);
   if (Number.isNaN(date.valueOf())) return 'Date unavailable';
-  return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(
-    date,
-  );
+  return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle }).format(date);
 }
 
 export function plural(count: number, singular: string, pluralForm = `${singular}s`): string {

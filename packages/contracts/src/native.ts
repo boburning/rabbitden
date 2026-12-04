@@ -34,7 +34,8 @@ export const commands = {
 	getRetroarchFiles: (options?: InvokeOptions) => typedError<RetroArchFiles | null, CommandError_Serialize>(__TAURI_INVOKE("get_retroarch_files", undefined, options)),
 	saveRetroarchFiles: (files: RetroArchFiles, options?: InvokeOptions) => typedError<RetroArchSetup, CommandError_Serialize>(__TAURI_INVOKE("save_retroarch_files", { files }, options)),
 	getRetroarchRecoveryFiles: (copyId: string, sourceSha256: string, options?: InvokeOptions) => typedError<RetroArchRecoveryFiles, CommandError_Serialize>(__TAURI_INVOKE("get_retroarch_recovery_files", { copyId, sourceSha256 }, options)),
-	playRetroarch: (copyId: string, sourceSha256: string, pageGameId: number, keepLocalSave: boolean, options?: InvokeOptions) => typedError<RetroArchPlayResult_Serialize, CommandError_Serialize>(__TAURI_INVOKE("play_retroarch", { copyId, sourceSha256, pageGameId, keepLocalSave }, options)),
+	getRetroarchSaveHistory: (copyId: string, sourceSha256: string, pageGameId: number, raHash: string, before: string | null, options?: InvokeOptions) => typedError<SaveSnapshotPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_retroarch_save_history", { copyId, sourceSha256, pageGameId, raHash, before }, options)),
+	playRetroarch: (copyId: string, sourceSha256: string, pageGameId: number, keepLocalSave: boolean, inputSnapshotId: string | null, options?: InvokeOptions) => typedError<RetroArchPlayResult_Serialize, CommandError_Serialize>(__TAURI_INVOKE("play_retroarch", { copyId, sourceSha256, pageGameId, keepLocalSave, inputSnapshotId }, options)),
 	getCapabilities: (options?: InvokeOptions) => __TAURI_INVOKE<Capabilities>("get_capabilities", undefined, options),
 };
 
@@ -569,6 +570,18 @@ export type RuntimeObservation_Serialize = {
 };
 
 export type SaveSnapshot = SaveSnapshot_Serialize | SaveSnapshot_Deserialize;
+
+export type SaveSnapshotPage = SaveSnapshotPage_Serialize | SaveSnapshotPage_Deserialize;
+
+export type SaveSnapshotPage_Deserialize = {
+	snapshots: SaveSnapshot_Deserialize[],
+	nextBefore?: string | null,
+};
+
+export type SaveSnapshotPage_Serialize = {
+	snapshots: SaveSnapshot_Serialize[],
+	nextBefore: string | null,
+};
 
 export type SaveSnapshot_Deserialize = {
 	id: string,
