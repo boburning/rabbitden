@@ -42,6 +42,7 @@ const compatible = {
     labels: [],
   },
 } satisfies RaIdentity;
+
 let checked = false;
 let readUnavailable = false;
 const savedProgress = {
@@ -782,5 +783,90 @@ export const ExportSaveWithoutEmulatorSetup: Story = {
       cartridgeSave.fileName,
     );
     await expect(temporaryPlay).not.toHaveBeenCalled();
+  },
+};
+
+type PatchPreparation = NonNullable<ApplicationClient['nesPatchPreparation']>;
+const patchPath = 'C:\\Fixture\\orbit.bps';
+const preparedCopyPath = 'C:\\Fixture\\prepared.nes';
+const patchReview = {
+  copyId,
+  pageGameId: compatible.listing.pageGameId,
+  listingTitle: 'Synthetic patched Orbit Runner',
+  listingCaptureSha256: 'a'.repeat(64),
+  sourceSha256: observation.fileSha256,
+  patchSha256: 'b'.repeat(64),
+  outputSha256: 'c'.repeat(64),
+  raHash: 'd'.repeat(32),
+};
+const reviewPatch = fn<PatchPreparation['review']>(async () => ({
+  state: 'ready',
+  review: patchReview,
+}));
+const savePreparedCopy = fn<PatchPreparation['save']>(async () => ({
+  state: 'saved',
+  output: preparedCopyPath,
+  directorySyncError: null,
+}));
+
+export const ReviewThenSaveANesPatch: Story = {
+  args: {
+    client: {
+      ...progressClient,
+      readCapabilities: async () => ({
+        ...(await progressClient.readCapabilities()),
+        patching: true,
+      }),
+      nesPatchPreparation: {
+        choosePatch: async () => patchPath,
+        review: reviewPatch,
+        save: savePreparedCopy,
+      },
+    },
+  },
+  beforeEach: () => {
+    resetProgressScenario();
+    reviewPatch.mockClear();
+    savePreparedCopy.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Orbit Runner.nes' }),
+    );
+    const disclosure = await canvas.findByText('Prepare a patched NES copy', {
+      selector: 'summary',
+    });
+    disclosure.focus();
+    await userEvent.keyboard('{Enter}');
+    const page = await canvas.findByRole('spinbutton', { name: 'RetroAchievements game page ID' });
+    await userEvent.type(page, String(patchReview.pageGameId));
+    await userEvent.click(canvas.getByRole('button', { name: 'Choose BPS patch' }));
+    await expect(await canvas.findByText('orbit.bps')).toBeVisible();
+    await expect(
+      canvas.queryByRole('button', { name: 'Save prepared copy' }),
+    ).not.toBeInTheDocument();
+    const review = canvas.getByRole('button', { name: 'Review patch' });
+    await userEvent.click(review);
+    const heading = await canvas.findByRole('heading', { name: 'Review patched copy' });
+    await expect(heading).toHaveFocus();
+    await expect(reviewPatch).toHaveBeenCalledWith(
+      copyId,
+      observation.fileSha256,
+      patchReview.pageGameId,
+      patchPath,
+    );
+
+    const save = canvas.getByRole('button', { name: 'Save prepared copy' });
+    savePreparedCopy.mockResolvedValueOnce({ state: 'review_changed' });
+    await userEvent.click(save);
+    await expect(
+      await canvas.findByText('The patch or saved listing changed. Review the patch again.'),
+    ).toBeVisible();
+    await expect(save).toHaveAttribute('aria-disabled', 'true');
+    await expect(save).toHaveFocus();
+    await userEvent.click(review);
+    await userEvent.click(await canvas.findByRole('button', { name: 'Save prepared copy' }));
+    await expect(await canvas.findByText(preparedCopyPath)).toBeVisible();
+    await expect(savePreparedCopy).toHaveBeenLastCalledWith(patchReview, patchPath);
   },
 };

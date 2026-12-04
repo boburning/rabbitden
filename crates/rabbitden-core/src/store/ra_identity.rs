@@ -20,7 +20,9 @@ pub use batch::{
 };
 #[cfg(feature = "ra-web-api")]
 pub use preparation::RaPreparedPatchCatalog;
-pub use preparation::{RaPreparation, RaPreparedCopy, RaPreparedPatch};
+pub use preparation::{
+    RaNesPatchResult, RaNesPatchReview, RaPreparation, RaPreparedCopy, RaPreparedPatch,
+};
 pub use receipt::{
     RaPreparedVerification, RaPreparedVerificationState, verify_prepared_copy_with_limit_overrides,
 };

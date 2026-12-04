@@ -57,10 +57,10 @@ pub use ra_game_index::{RaGameIndexImport, RaGameOwner, RaGameOwnership, RaOwner
 pub use ra_game_sets::{RaGameSet, RaGameSets, RaSetKind};
 pub use ra_identity::{
     ArchiveReadError, ArchiveReadLimitOverrides, ArchiveReadLimits, ArchiveResource, RaHashProbe,
-    RaHashStatus, RaIdentification, RaIdentity, RaIdentityState, RaObservation, RaPreparation,
-    RaPreparationBatch, RaPreparationBatchItem, RaPreparationBatchOutcome,
-    RaPreparationBatchRequest, RaPreparedCopy, RaPreparedPatch, RaPreparedVerification,
-    RaPreparedVerificationState, verify_prepared_copy_with_limit_overrides,
+    RaHashStatus, RaIdentification, RaIdentity, RaIdentityState, RaNesPatchResult,
+    RaNesPatchReview, RaObservation, RaPreparation, RaPreparationBatch, RaPreparationBatchItem,
+    RaPreparationBatchOutcome, RaPreparationBatchRequest, RaPreparedCopy, RaPreparedPatch,
+    RaPreparedVerification, RaPreparedVerificationState, verify_prepared_copy_with_limit_overrides,
 };
 #[cfg(feature = "ra-web-api")]
 pub use ra_identity::{RaBatchCatalogPatch, RaPreparedPatchCatalog};
