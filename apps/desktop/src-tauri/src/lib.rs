@@ -2,9 +2,9 @@ use rabbitden_core::{
     Capabilities, Channel, ErrorCode, Library, LibraryLocation, LibraryOverview, LibraryPage,
     LibraryPageRequest, PortableBinding, PortableCopyPage, PortableLibrary, RaGameOwnership,
     RaIdentification, RaSelectedGameProgress, RetroArchFiles, RetroArchPlayResult,
-    RetroArchRecoveryFiles, RetroArchSetup, ScanActivity, ScanIssuePage, ScanIssuePageRequest,
-    ScanJob, ScanJobPage, ScanJobPageRequest, ScanReport, ScanUpdate, WorkspaceBackup,
-    WorkspaceReplacementReceipt, WorkspaceReplacementReview, WorkspaceRestorePlan,
+    RetroArchRecoveryFiles, RetroArchSetup, SaveSnapshotPage, ScanActivity, ScanIssuePage,
+    ScanIssuePageRequest, ScanJob, ScanJobPage, ScanJobPageRequest, ScanReport, ScanUpdate,
+    WorkspaceBackup, WorkspaceReplacementReceipt, WorkspaceReplacementReview, WorkspaceRestorePlan,
     WorkspaceRestoreTarget, backup_restore_destination, capabilities, inspect_portable_copies,
     inspect_portable_library, preview_workspace_replacement, preview_workspace_replacement_undo,
     preview_workspace_restore, replace_workspace, restore_workspace_backup,
@@ -511,12 +511,38 @@ async fn get_retroarch_recovery_files(
 
 #[tauri::command]
 #[specta::specta]
+async fn get_retroarch_save_history(
+    state: State<'_, AppState>,
+    copy_id: String,
+    source_sha256: String,
+    page_game_id: u32,
+    ra_hash: String,
+    before: Option<String>,
+) -> Result<SaveSnapshotPage, CommandError> {
+    if !capabilities().emulator_launch || !matches!(state.location, LibraryLocation::Channel(_)) {
+        return Ok(SaveSnapshotPage::default());
+    }
+    rabbitden_core::read_retroarch_save_history(
+        state.library().await?,
+        &copy_id,
+        &source_sha256,
+        page_game_id,
+        &ra_hash,
+        before.as_deref(),
+    )
+    .await
+    .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
 async fn play_retroarch(
     state: State<'_, AppState>,
     copy_id: String,
     source_sha256: String,
     page_game_id: u32,
     keep_local_save: bool,
+    input_snapshot_id: Option<String>,
 ) -> Result<RetroArchPlayResult, CommandError> {
     if !capabilities().emulator_launch {
         return Ok(RetroArchPlayResult::UnsupportedPlatform);
@@ -534,6 +560,7 @@ async fn play_retroarch(
         &source_sha256,
         page_game_id,
         keep_local_save,
+        input_snapshot_id.as_deref(),
     )
     .await
     .map_err(CommandError::inventory)
@@ -569,6 +596,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             get_retroarch_files,
             save_retroarch_files,
             get_retroarch_recovery_files,
+            get_retroarch_save_history,
             play_retroarch,
             get_capabilities
         ])

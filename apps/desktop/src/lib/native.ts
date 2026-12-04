@@ -127,9 +127,33 @@ export const retroArchSetup = {
   readSaved: async () => unwrapCommand(await commands.getRetroarchFiles()),
   readRecovery: async (copyId: string, sourceSha256: string) =>
     unwrapCommand(await commands.getRetroarchRecoveryFiles(copyId, sourceSha256)),
+  readHistory: async (
+    copyId: string,
+    sourceSha256: string,
+    pageGameId: number,
+    raHash: string,
+    before: string | null,
+  ) =>
+    unwrapCommand(
+      await commands.getRetroarchSaveHistory(copyId, sourceSha256, pageGameId, raHash, before),
+    ),
   save: async (files: RetroArchFiles) => unwrapCommand(await commands.saveRetroarchFiles(files)),
-  play: async (copyId: string, sourceSha256: string, pageGameId: number, keepLocalSave: boolean) =>
-    unwrapCommand(await commands.playRetroarch(copyId, sourceSha256, pageGameId, keepLocalSave)),
+  play: async (
+    copyId: string,
+    sourceSha256: string,
+    pageGameId: number,
+    keepLocalSave: boolean,
+    inputSnapshotId: string | null,
+  ) =>
+    unwrapCommand(
+      await commands.playRetroarch(
+        copyId,
+        sourceSha256,
+        pageGameId,
+        keepLocalSave,
+        inputSnapshotId,
+      ),
+    ),
 };
 
 export const retroAchievements = {

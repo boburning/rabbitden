@@ -41,6 +41,23 @@ const EXECUTABLE_NAME: &str = "retroarch.exe";
 #[cfg(target_arch = "x86_64")]
 pub(super) const CARTRIDGE_SAVE: &str = "cartridge.srm";
 
+#[cfg(target_arch = "x86_64")]
+pub(crate) fn known_save_context(
+    context: &crate::RetroArchSaveContext,
+    page_game_id: u32,
+    ra_hash: &str,
+) -> bool {
+    context.system_id == super::NES_FAMICOM_SYSTEM_ID
+        && context.page_game_id == page_game_id
+        && context.ra_hash == ra_hash
+        && context.retroarch_version == RETROARCH_VERSION
+        && context.executable_sha256 == RETROARCH_SHA256
+        && context.core_sha256 == FCEUMM_SHA256
+        && context.format == "srm"
+        && context.account_observed.is_none()
+        && context.mode_observed.is_none()
+}
+
 impl RetroArchBinaryFingerprints {
     fn setup(&self) -> RetroArchSetup {
         let executable_matches = self.executable_sha256 == RETROARCH_SHA256;

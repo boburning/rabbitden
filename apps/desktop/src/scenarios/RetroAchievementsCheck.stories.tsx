@@ -270,33 +270,34 @@ const readRecovery = fn<NonNullable<ApplicationClient['retroArchSetup']>['readRe
 
 const temporaryPlayScenario = createLibraryScenario('offline');
 
-export const TemporaryPlayRechecksListing: Story = {
-  args: {
-    client: {
-      ...temporaryPlayScenario,
-      readCapabilities: async () => ({
-        ...(await temporaryPlayScenario.readCapabilities()),
-        retroarchSetup: true,
-        emulatorLaunch: true,
-      }),
-      retroAchievements: {
-        read: async () => ({ identity: compatible, ownership: { state: 'hash_unavailable' } }),
-        check,
-        readProgress: async () => null,
-      },
-      retroArchSetup: {
-        readSaved: async () => ({
-          executable: 'C:\\Example\\retroarch.exe',
-          core: 'C:\\Example\\fceumm_libretro.dll',
-        }),
-        readRecovery,
-        selectFile: async () => null,
-        check: async () => ({ state: 'unsupported_platform' }),
-        save: async () => ({ state: 'unsupported_platform' }),
-        play: temporaryPlay,
-      },
-    },
+const temporaryPlayClient = {
+  ...temporaryPlayScenario,
+  readCapabilities: async () => ({
+    ...(await temporaryPlayScenario.readCapabilities()),
+    retroarchSetup: true,
+    emulatorLaunch: true,
+  }),
+  retroAchievements: {
+    read: async () => ({ identity: compatible, ownership: { state: 'hash_unavailable' } }),
+    check,
+    readProgress: async () => null,
   },
+  retroArchSetup: {
+    readSaved: async () => ({
+      executable: 'C:\\Example\\retroarch.exe',
+      core: 'C:\\Example\\fceumm_libretro.dll',
+    }),
+    readRecovery,
+    readHistory: async () => ({ snapshots: [], nextBefore: null }),
+    selectFile: async () => null,
+    check: async () => ({ state: 'unsupported_platform' }),
+    save: async () => ({ state: 'unsupported_platform' }),
+    play: temporaryPlay,
+  },
+} satisfies ApplicationClient;
+
+export const TemporaryPlayRechecksListing: Story = {
+  args: { client: temporaryPlayClient },
   beforeEach: () => {
     temporaryPlay.mockClear();
     readRecovery.mockClear();
@@ -356,6 +357,7 @@ export const TemporaryPlayRechecksListing: Story = {
       observation.fileSha256,
       compatible.listing.pageGameId,
       false,
+      null,
     );
     await expect(reopened).toHaveFocus();
     const save = canvas.getByRole('checkbox', { name: 'Keep a new cartridge save' });
@@ -370,6 +372,103 @@ export const TemporaryPlayRechecksListing: Story = {
       observation.fileSha256,
       compatible.listing.pageGameId,
       true,
+      null,
     );
+  },
+};
+
+const inputSaveId = 'b'.repeat(32);
+const snapshotHistory = fn<NonNullable<ApplicationClient['retroArchSetup']>['readHistory']>(
+  async (_copy, _source, _page, _hash, before) =>
+    before
+      ? {
+          snapshots: [
+            {
+              id: inputSaveId,
+              copyId,
+              copySha256: observation.fileSha256,
+              fileName: 'cartridge.srm',
+              capturedAt: observedAt,
+              sizeBytes: 8192,
+              sha256: 'f'.repeat(64),
+            },
+          ],
+          nextBefore: null,
+        }
+      : { snapshots: [], nextBefore: 'older-saves' },
+);
+
+export const RestoreAnEarlierCartridgeSave: Story = {
+  args: {
+    client: {
+      ...temporaryPlayClient,
+      retroArchSetup: { ...temporaryPlayClient.retroArchSetup, readHistory: snapshotHistory },
+    },
+  },
+  beforeEach: () => {
+    temporaryPlay.mockClear();
+    snapshotHistory.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Orbit Runner.nes' }),
+    );
+    await userEvent.click(
+      await canvas.findByRole('checkbox', { name: 'Keep a new cartridge save' }),
+    );
+    const select = await canvas.findByRole('combobox', { name: 'Start with' });
+    await expect(select).toHaveValue('');
+    const older = await canvas.findByRole('button', { name: 'Show older saves' });
+    older.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByRole('group', { name: 'Cartridge saves' })).toBeInTheDocument();
+    await expect(older).toHaveFocus();
+    await expect(snapshotHistory).toHaveBeenLastCalledWith(
+      copyId,
+      observation.fileSha256,
+      compatible.listing.pageGameId,
+      observation.raHash,
+      'older-saves',
+    );
+    await userEvent.selectOptions(select, inputSaveId);
+    const start = canvas.getByRole('button', { name: 'Play from selected save' });
+    await expect(temporaryPlay).not.toHaveBeenCalled();
+    start.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(temporaryPlay).toHaveBeenCalledWith(
+      copyId,
+      observation.fileSha256,
+      compatible.listing.pageGameId,
+      true,
+      inputSaveId,
+    );
+    await expect(start).toHaveFocus();
+    try {
+      snapshotHistory
+        .mockResolvedValueOnce({ snapshots: [], nextBefore: 'refreshed-page' })
+        .mockResolvedValueOnce({ snapshots: [], nextBefore: 'another-older-page' });
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      await expect(
+        await canvas.findByText('Show older saves to check for your selection.'),
+      ).toBeVisible();
+      await expect(start).toHaveAttribute('aria-disabled', 'true');
+      await expect(start).toHaveFocus();
+      await userEvent.click(older);
+      await expect(start).not.toHaveAttribute('aria-disabled', 'true');
+      await expect(select).toHaveValue(inputSaveId);
+
+      start.focus();
+      snapshotHistory.mockResolvedValueOnce({ snapshots: [], nextBefore: null });
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      await expect(
+        await canvas.findByText('Choose another save or start a fresh game.'),
+      ).toBeVisible();
+      await expect(start).toHaveAttribute('aria-disabled', 'true');
+      await expect(start).toHaveFocus();
+    } finally {
+      focusManager.setFocused(undefined);
+    }
   },
 };
