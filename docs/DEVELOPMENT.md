@@ -306,8 +306,9 @@ A hash on one imported page returns `listed_compatible` with the page ID and the
 Use `raden prepare-ra-batch <request.json> --json` to prepare up to 32 selected cartridges in order. The request is a JSON array up to 64 KiB. Give each item a scanned `copyId`, a `systemId`, the selected listing's `pageGameId` and an unused `output` path. Relative paths resolve from the shell's working directory.
 
 - Set `bpsPatch` to the path of a local BPS file or a ZIP, 7z or gzip patch archive.
+- For NES/Famicom, set `ipsPatch` to an object with a `path` and `sourceSha256`. Give the expected SHA-256 of the decoded original iNES image, including its header. RADen checks that digest before applying the local IPS file or archive and records it in the receipt.
 - Set `catalogPatch` to `"unique"` to use the only qualified RAPatches archive whose target has a unique match to the selected saved listing. To choose a specific target, set it to an object with a `targetRaHash` field.
-- Omit both fields to prepare the selected copy without a patch. Use at most one patch field per item.
+- Leave the patch fields out to prepare an unpatched copy. Use at most one patch field per item.
 
 ```json
 [

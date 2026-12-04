@@ -780,3 +780,115 @@ fn prepares_selected_items_in_order_and_preserves_files_when_some_items_fail() {
         b"PK\x03\x04bad archive"
     );
 }
+
+#[test]
+fn batches_and_resumes_local_ips_with_the_expected_source() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path();
+    fs::create_dir(root.join("games")).unwrap();
+    let mut source = vec![0_u8; 16 + 16_384];
+    source[..5].copy_from_slice(b"NES\x1a\x01");
+    let source_path = root.join("games/source.nes");
+    fs::write(&source_path, &source).unwrap();
+    let patch = b"PATCH\x00\x00\x10\x00\x01\x2aEOF";
+    fs::write(root.join("local.ips"), patch).unwrap();
+    let source_sha256 = "dc0d9711c5cbfa24c5fb8091cbbe4df8aeb732ecb57229999c9207fa2637f485";
+    let run = |args: &[&str], expected| {
+        let output = Command::new(env!("CARGO_BIN_EXE_raden"))
+            .current_dir(root)
+            .args(["--data-dir", "workspace", "--json"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(expected), "{args:?} {output:?}");
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+
+    run(&["scan", "games"], 0);
+    let library = run(&["library"], 0);
+    let copy = &library["entries"][0]["id"];
+    let listing = json!({
+        "formatVersion": 1,
+        "systemId": 7,
+        "pageGameId": 111,
+        "sourceUrl": "https://retroachievements.org/game/111/hashes",
+        "title": "Synthetic cartridge",
+        "capturedAt": "2026-01-01T00:00:00Z",
+        "listedHashCount": 1,
+        "hashes": [{"md5": "1fa1a68d91c777b236f25a4f5f5b6f8a", "labels": ["synthetic"]}]
+    });
+    fs::write(root.join("listing.json"), listing.to_string()).unwrap();
+    run(&["import-ra-capture", "listing.json"], 0);
+
+    let item = |output, source_sha256| {
+        json!({
+            "copyId": copy,
+            "systemId": 7,
+            "pageGameId": 111,
+            "output": output,
+            "ipsPatch": {"path": "local.ips", "sourceSha256": source_sha256}
+        })
+    };
+    let mut request = [
+        item("prepared.nes", source_sha256.to_ascii_uppercase()),
+        item("wrong.nes", "0".repeat(64)),
+    ];
+    fs::write(root.join("request.json"), json!(request).to_string()).unwrap();
+    let report = run(
+        &[
+            "prepare-ra-batch",
+            "request.json",
+            "--checkpoint",
+            "batch.jsonl",
+        ],
+        1,
+    );
+    let prepared = &report["items"][0]["preparation"]["copy"];
+    assert_eq!(prepared["patch"]["format"], "ips");
+    assert_eq!(prepared["patch"]["inputSha256"], source_sha256);
+    assert_eq!(report["items"][1]["preparation"]["state"], "patch_rejected");
+    let mut expected = source.clone();
+    expected[16] = 42;
+    assert_eq!(fs::read(root.join("prepared.nes")).unwrap(), expected);
+    assert!(!root.join("wrong.nes").exists());
+
+    let resumed = run(
+        &[
+            "prepare-ra-batch",
+            "request.json",
+            "--resume-checkpoint",
+            "batch.jsonl",
+        ],
+        1,
+    );
+    assert_eq!(resumed["items"][0]["verification"]["state"], "verified");
+    assert_eq!(resumed["items"][0]["preparation"]["copy"], prepared.clone());
+    assert_eq!(
+        resumed["items"][1]["preparation"]["state"],
+        "patch_rejected"
+    );
+
+    let mut altered = report;
+    altered["items"][0]["preparation"]["copy"]["patch"]["inputSha256"] = "0".repeat(64).into();
+    fs::write(root.join("altered.json"), altered.to_string()).unwrap();
+    assert_eq!(
+        run(
+            &["verify-prepared-batch", "request.json", "altered.json"],
+            1
+        )["error"]["code"],
+        "invalid_stored_data"
+    );
+
+    request[0]["output"] = "untouched.nes".into();
+    request[1]["bpsPatch"] = "conflict.bps".into();
+    fs::write(root.join("conflict.json"), json!(request).to_string()).unwrap();
+    assert_eq!(
+        run(&["prepare-ra-batch", "conflict.json"], 1)["error"]["code"],
+        "invalid_stored_data"
+    );
+    assert!(!root.join("untouched.nes").exists());
+    assert!(!root.join("wrong.nes").exists());
+    assert_eq!(fs::read(root.join("prepared.nes")).unwrap(), expected);
+    assert_eq!(fs::read(source_path).unwrap(), source);
+    assert_eq!(fs::read(root.join("local.ips")).unwrap(), patch);
+}

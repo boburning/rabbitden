@@ -14,6 +14,7 @@ pub use archive::{
 pub(super) use archive::contains_bps_archive;
 #[cfg(feature = "ra-web-api")]
 pub use batch::RaBatchCatalogPatch;
+pub use batch::RaBatchIpsPatch;
 pub use batch::{
     RaPreparationBatch, RaPreparationBatchItem, RaPreparationBatchItemVerification,
     RaPreparationBatchOutcome, RaPreparationBatchRequest, RaPreparationBatchResume,
