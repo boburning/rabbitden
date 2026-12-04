@@ -23,7 +23,10 @@ use zip::{
 
 const MAX_ARCHIVE_ENTRIES: usize = 128;
 const MAX_7Z_HEADER_KIB: usize = 128;
-const MAX_7Z_DICTIONARY_KIB: usize = 32 * 1024;
+const MAX_7Z_DECODER_KIB: usize = 32 * 1024;
+// lzma-rust2 counts 40 KiB of decoder state and a 64 KiB range buffer
+// in addition to the LZMA2 dictionary. The next dictionary size is 48 MiB.
+const LZMA2_DECODER_OVERHEAD_KIB: usize = 104;
 
 /// Identify a cartridge inside a verified archive without extracting files to disk.
 pub(super) fn hash_image(
@@ -362,17 +365,23 @@ fn seven_zip_member(
     let [coder] = block.coders.as_slice() else {
         return None;
     };
+    let method = coder.encoder_method_id();
     if !matches!(
-        coder.encoder_method_id(),
+        method,
         EncoderMethod::ID_COPY | EncoderMethod::ID_LZMA | EncoderMethod::ID_LZMA2
     ) || block.get_unpack_size() > max_total_bytes
     {
         return None;
     }
 
+    let memory_limit = if method == EncoderMethod::ID_LZMA2 {
+        MAX_7Z_DECODER_KIB + LZMA2_DECODER_OVERHEAD_KIB
+    } else {
+        MAX_7Z_DECODER_KIB
+    };
     let decoder = BlockDecoder::new_with_memory_limit(
         1,
-        MAX_7Z_DICTIONARY_KIB,
+        memory_limit,
         block_index,
         &archive,
         &password,
@@ -422,8 +431,12 @@ mod tests {
     }
 
     fn seven_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
+        seven_zip_with_options(entries, Lzma2Options::from_level(1))
+    }
+
+    fn seven_zip_with_options(entries: &[(&str, &[u8])], options: Lzma2Options) -> Vec<u8> {
         let mut archive = ArchiveWriter::new(Cursor::new(Vec::new())).unwrap();
-        archive.set_content_methods(vec![Lzma2Options::from_level(1).into()]);
+        archive.set_content_methods(vec![options.into()]);
         for (name, bytes) in entries {
             archive
                 .push_archive_entry(ArchiveEntry::new_file(name), Some(*bytes))
@@ -514,16 +527,18 @@ mod tests {
                 (*name, image.as_slice()),
                 ("readme.txt", b"Synthetic fixture"),
             ];
-            let archive = if *system == 5 {
+            let (zip_archive, seven_zip_archive) = if *system == 5 {
                 // Exercise the source limit as well as the decoded cartridge limit.
                 let stored = zip_with_method(&entries, CompressionMethod::Stored);
                 assert!(stored.len() > image.len());
-                stored
+                let mut options = Lzma2Options::from_level(1);
+                options.set_dictionary_size(32 * 1024 * 1024);
+                (stored, seven_zip_with_options(&entries, options))
             } else {
-                zip(&entries)
+                (zip(&entries), seven_zip(&entries[..1]))
             };
-            fs::write(games.join(format!("{system}.zip")), archive).unwrap();
-            fs::write(games.join(format!("{system}.7z")), seven_zip(&entries[..1])).unwrap();
+            fs::write(games.join(format!("{system}.zip")), zip_archive).unwrap();
+            fs::write(games.join(format!("{system}.7z")), seven_zip_archive).unwrap();
             fs::write(games.join(format!("{system}.gz")), gzip(image)).unwrap();
         }
 
