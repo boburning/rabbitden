@@ -2,16 +2,20 @@ use crate::{ActiveRetroArchPlay, RetroArchPlayScope, SaveRestore, SaveSnapshotPa
 use crate::{
     Channel, ErrorCode, Library, RaHashStatus, RaPreparation, RaPreparedPatch, Result, SaveSnapshot,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::path::Path;
 
+#[cfg(any(test, all(windows, target_arch = "x86_64")))]
+pub(crate) const CHECKPOINT_FORMAT: &str = "retroarch_state_auto";
+
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
-#[derive(Clone, Copy, Serialize)]
+#[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RetroArchSession {
     HeadlessProbe,
     TemporaryPlay,
     RecordLocalSave,
+    RecordCheckpoint,
 }
 
 #[derive(Serialize)]
@@ -55,6 +59,10 @@ pub struct RetroArchSessionReceipt {
     pub(super) observation: RuntimeObservation,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub save_capture: Option<RetroArchSaveCapture>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub checkpoint_capture: Option<RetroArchSaveCapture>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub checkpoint_load_confirmed: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cleanup_warning: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -173,21 +181,21 @@ pub async fn play_saved_retroarch(
     channel: Channel,
     active: &ActiveRetroArchPlay,
     scope: &RetroArchPlayScope,
-    keep_local_save: bool,
+    session: RetroArchSession,
     input_snapshot_id: Option<&str>,
 ) -> Result<RetroArchPlayResult> {
     #[cfg(all(windows, target_arch = "x86_64"))]
     {
+        if matches!(session, RetroArchSession::HeadlessProbe) {
+            return Err(crate::Error::InvalidEmulatorInstallation(
+                "Choose windowed RetroArch play",
+            ));
+        }
         let Some(_reservation) = active.reserve(scope) else {
             return Ok(RetroArchPlayResult::AlreadyRunning);
         };
         let Some(files) = crate::read_retroarch_files(channel).await? else {
             return Ok(RetroArchPlayResult::SetupRequired);
-        };
-        let session = if keep_local_save {
-            RetroArchSession::RecordLocalSave
-        } else {
-            RetroArchSession::TemporaryPlay
         };
         let result = super::retroarch::run_retroarch_session_tracked(
             library,
@@ -224,15 +232,38 @@ pub async fn play_saved_retroarch(
     }
     #[cfg(not(all(windows, target_arch = "x86_64")))]
     {
-        let _ = (
-            library,
-            channel,
-            active,
-            scope,
-            keep_local_save,
-            input_snapshot_id,
-        );
+        let _ = (library, channel, active, scope, session, input_snapshot_id);
         Ok(RetroArchPlayResult::UnsupportedPlatform)
+    }
+}
+
+/// Read the latest checkpoint for this exact game and library fingerprint.
+/// The pinned emulator files and checkpoint payload are checked again at launch.
+pub async fn read_retroarch_checkpoint(
+    library: &Library,
+    scope: &RetroArchPlayScope,
+    ra_hash: &str,
+) -> Result<Option<SaveSnapshot>> {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        Ok(library
+            .latest_retroarch_checkpoint(
+                &scope.copy_id,
+                &scope.source_sha256,
+                scope.page_game_id,
+                ra_hash,
+            )
+            .await?
+            .filter(|snapshot| {
+                snapshot.retroarch_context().is_some_and(|context| {
+                    super::retroarch::known_checkpoint_context(context, scope.page_game_id, ra_hash)
+                })
+            }))
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = (library, scope, ra_hash);
+        Ok(None)
     }
 }
 

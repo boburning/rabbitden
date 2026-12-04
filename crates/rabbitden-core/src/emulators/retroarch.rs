@@ -25,6 +25,8 @@ use tokio::{
 #[cfg(windows)]
 mod windows;
 #[cfg(all(windows, target_arch = "x86_64"))]
+pub(crate) use windows::checkpoint::known_checkpoint_context;
+#[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) use windows::known_save_context;
 
 #[cfg(target_os = "linux")]
@@ -65,8 +67,6 @@ system_directory = "."
 const ISOLATION_SETTINGS: &str = r#"
 config_save_on_exit = "false"
 content_history_enable = "false"
-savestate_auto_load = "false"
-savestate_auto_save = "false"
 apply_cheats_after_load = "false"
 cheevos_enable = "false"
 "#;
@@ -76,12 +76,21 @@ sort_savefiles_by_content_enable = "false"
 savefiles_in_content_dir = "false"
 save_file_compression = "false"
 "#;
+const CHECKPOINT_SETTINGS: &str = r#"
+savestate_file_compression = "false"
+sort_savestates_enable = "false"
+sort_savestates_by_content_enable = "false"
+savestates_in_content_dir = "false"
+block_sram_overwrite = "false"
+"#;
 
 impl RetroArchSession {
     fn settings(self) -> &'static str {
         match self {
             Self::HeadlessProbe => HEADLESS_SETTINGS,
-            Self::TemporaryPlay | Self::RecordLocalSave => WINDOWED_SETTINGS,
+            Self::TemporaryPlay | Self::RecordLocalSave | Self::RecordCheckpoint => {
+                WINDOWED_SETTINGS
+            }
         }
     }
 }
@@ -127,11 +136,13 @@ pub(super) async fn run_retroarch_session_tracked(
 ) -> Result<RetroArchSessionResult> {
     #[cfg(not(all(windows, target_arch = "x86_64")))]
     let _ = active;
-    if matches!(session, RetroArchSession::RecordLocalSave)
-        && !cfg!(all(windows, target_arch = "x86_64"))
+    if matches!(
+        session,
+        RetroArchSession::RecordLocalSave | RetroArchSession::RecordCheckpoint
+    ) && !cfg!(all(windows, target_arch = "x86_64"))
     {
         return Err(Error::InvalidEmulatorInstallation(
-            "Recording a local RetroArch save requires Windows x64",
+            "Recording a RetroArch save or checkpoint requires Windows x64",
         ));
     }
     #[cfg(not(windows))]
@@ -148,9 +159,14 @@ pub(super) async fn run_retroarch_session_tracked(
         core,
         input_snapshot_id,
     } = selection;
-    if input_snapshot_id.is_some() && !matches!(session, RetroArchSession::RecordLocalSave) {
+    if input_snapshot_id.is_some()
+        && !matches!(
+            session,
+            RetroArchSession::RecordLocalSave | RetroArchSession::RecordCheckpoint
+        )
+    {
         return Err(Error::InvalidSaveSnapshot(
-            "Select a snapshot only when keeping a local RetroArch save",
+            "Select a snapshot only when keeping a RetroArch save or checkpoint",
         ));
     }
     check_core_name(core)?;
@@ -220,11 +236,23 @@ pub(super) async fn run_retroarch_session_tracked(
     }
     let supplemental = match session {
         RetroArchSession::RecordLocalSave => SRAM_SETTINGS,
+        RetroArchSession::RecordCheckpoint => CHECKPOINT_SETTINGS,
         _ => "",
     };
+    let save_checkpoint = matches!(session, RetroArchSession::RecordCheckpoint);
+    let load_checkpoint = save_checkpoint && input_snapshot_id.is_some();
+    let checkpoint_settings = format!(
+        "\nsavestate_auto_load = \"{load_checkpoint}\"\nsavestate_auto_save = \"{save_checkpoint}\"\n"
+    );
     fs::write(
         &config,
-        [session.settings(), ISOLATION_SETTINGS, supplemental].concat(),
+        [
+            session.settings(),
+            ISOLATION_SETTINGS,
+            supplemental,
+            &checkpoint_settings,
+        ]
+        .concat(),
     )
     .map_err(|error| file_error(&config, error))?;
 
@@ -246,8 +274,15 @@ pub(super) async fn run_retroarch_session_tracked(
             staged.require_temporary_play_profile()?;
         }
         #[cfg(target_arch = "x86_64")]
-        if matches!(session, RetroArchSession::RecordLocalSave) {
-            let context = windows::save_context(&copy, &staged, input_snapshot_id);
+        if let Some((format, name)) = match session {
+            RetroArchSession::RecordLocalSave => Some(("srm", windows::CARTRIDGE_SAVE)),
+            RetroArchSession::RecordCheckpoint => Some((
+                super::retroarch_session::CHECKPOINT_FORMAT,
+                windows::checkpoint::FILE_NAME,
+            )),
+            _ => None,
+        } {
+            let context = windows::save_context(&copy, &staged, input_snapshot_id, format);
             if let Some(id) = input_snapshot_id {
                 library
                     .stage_retroarch_snapshot(
@@ -255,7 +290,7 @@ pub(super) async fn run_retroarch_session_tracked(
                         &copy.copy_id,
                         &copy.source_sha256,
                         &context,
-                        &directory.join(windows::CARTRIDGE_SAVE),
+                        &directory.join(name),
                     )
                     .await?;
             }
@@ -263,6 +298,8 @@ pub(super) async fn run_retroarch_session_tracked(
         }
         let play_order = if matches!(session, RetroArchSession::HeadlessProbe) {
             None
+        } else if save_checkpoint {
+            Some(Ok(library.reserve_retroarch_play_order().await?))
         } else {
             Some(library.reserve_retroarch_play_order().await)
         };
@@ -291,9 +328,7 @@ pub(super) async fn run_retroarch_session_tracked(
         let result = collect_exit(child.wait(), stderr, &mut log, MAX_LOG_BYTES);
         match session {
             RetroArchSession::HeadlessProbe => timeout(TIMEOUT, result).await.ok(),
-            RetroArchSession::TemporaryPlay | RetroArchSession::RecordLocalSave => {
-                Some(result.await)
-            }
+            _ => Some(result.await),
         }
     };
     let completed = tokio::select! {
@@ -339,14 +374,28 @@ pub(super) async fn run_retroarch_session_tracked(
         exit_success: exit.success(),
         observation,
         save_capture: None,
+        checkpoint_capture: None,
+        checkpoint_load_confirmed: None,
         cleanup_warning: None,
         play_record_warning: None,
     };
     #[cfg(all(windows, target_arch = "x86_64"))]
     if let Some(context) = save_context {
-        receipt.save_capture = Some(
-            windows::capture_save(library, channel, &directory, &receipt, &log, context).await,
-        );
+        if let Some(Ok(order)) = play_order.as_ref().filter(|_| save_checkpoint) {
+            receipt.checkpoint_load_confirmed = load_checkpoint.then(|| {
+                !receipt.observation.log_truncated && windows::checkpoint::load_confirmed(&log)
+            });
+            receipt.checkpoint_capture = Some(
+                windows::checkpoint::capture(
+                    library, channel, &directory, &receipt, &log, context, *order,
+                )
+                .await,
+            );
+        } else {
+            receipt.save_capture = Some(
+                windows::capture_save(library, channel, &directory, &receipt, &log, context).await,
+            );
+        }
     }
     #[cfg(windows)]
     if let Some(play_order) = play_order
@@ -373,7 +422,7 @@ pub(super) async fn run_retroarch_session_tracked(
         let error = file_error(&directory, error);
         // A cleanup failure must preserve the outcome of recording play or a save.
         let played = !matches!(session, RetroArchSession::HeadlessProbe) && receipt.completed();
-        if !played && receipt.save_capture.is_none() {
+        if !played && receipt.save_capture.is_none() && receipt.checkpoint_capture.is_none() {
             return Err(error);
         }
         receipt.cleanup_warning = Some(error.to_string());
@@ -449,7 +498,7 @@ fn observe(log: &[u8], log_complete: bool, session: RetroArchSession) -> Runtime
     let log_truncated = !log_complete || log.len() > MAX_LOG_BYTES;
     let windows_display_server_reported = match session {
         RetroArchSession::HeadlessProbe => None,
-        RetroArchSession::TemporaryPlay | RetroArchSession::RecordLocalSave => Some(false),
+        _ => Some(false),
     };
     let log = String::from_utf8_lossy(&log[..log.len().min(MAX_LOG_BYTES)]);
     let mut observation = RuntimeObservation {

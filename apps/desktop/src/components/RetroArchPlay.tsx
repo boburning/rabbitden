@@ -19,7 +19,8 @@ import { savedRetroArchQueryOptions, type RetroArchSetupClient } from '../lib/li
 import { RetroArchRecoveryFiles } from './RetroArchRecoveryFiles';
 
 type PlayResult = Awaited<ReturnType<RetroArchSetupClient['play']>>;
-type PlayOutcome = { result: PlayResult | undefined; error: Error | null };
+type PlaySession = Parameters<RetroArchSetupClient['play']>[3];
+type PlayOutcome = { result: PlayResult | undefined; error: Error | null; session: PlaySession };
 
 export function RetroArchPlay({
   clientId,
@@ -37,6 +38,7 @@ export function RetroArchPlay({
   raHash?: string | undefined;
 }) {
   const [keepLocalSave, setKeepLocalSave] = useState(false);
+  const [keepCheckpoint, setKeepCheckpoint] = useState(false);
   const [saveHistoryOpen, setSaveHistoryOpen] = useState(false);
   const [snapshotId, setSnapshotId] = useState('');
   const inputId = useId();
@@ -49,6 +51,7 @@ export function RetroArchPlay({
   const outcomeKey = [...mutationKey, 'outcome'] as const;
   const recoveryKey = [...mutationKey, 'recovery-files'] as const;
   const historyKey = [...mutationKey, 'save-history', pageGameId, raHash] as const;
+  const checkpointKey = [...mutationKey, 'checkpoint', pageGameId, raHash] as const;
   const exportKey = ['retroarch-save-export', clientId] as const;
   const exporting = useIsMutating({ mutationKey: exportKey, exact: true }) > 0;
   const exportSave = useMutation({
@@ -104,28 +107,31 @@ export function RetroArchPlay({
     networkMode: 'always',
     retry: false,
   });
+  const checkpoint = useQuery({
+    queryKey: checkpointKey,
+    queryFn:
+      pageGameId === undefined || raHash === undefined
+        ? skipToken
+        : () => service.readCheckpoint(copyId, sourceSha256, pageGameId, raHash),
+    networkMode: 'always',
+    retry: false,
+  });
   const launch = useMutation({
     mutationKey,
-    mutationFn: (request: {
-      page: number;
-      keepLocalSave: boolean;
-      inputSnapshotId: string | null;
-    }) =>
-      service.play(
-        copyId,
-        sourceSha256,
-        request.page,
-        request.keepLocalSave,
-        request.inputSnapshotId,
-      ),
+    mutationFn: (request: { page: number; session: PlaySession; inputSnapshotId: string | null }) =>
+      service.play(copyId, sourceSha256, request.page, request.session, request.inputSnapshotId),
     networkMode: 'always',
     onSuccess: async (result) => {
       if (result.state !== 'setup_required') return;
       await queryClient.cancelQueries({ queryKey: savedOptions.queryKey, exact: true });
       queryClient.setQueryData(savedOptions.queryKey, null);
     },
-    onSettled: (result, error) => {
-      queryClient.setQueryData<PlayOutcome>(outcomeKey, { result, error });
+    onSettled: (result, error, request) => {
+      queryClient.setQueryData<PlayOutcome>(outcomeKey, {
+        result,
+        error,
+        session: request.session,
+      });
       if (result?.state === 'process_exited' && result.receipt.saveCapture?.state === 'failed') {
         const retained = { queryKey: recoveryKey, exact: true };
         void queryClient
@@ -137,6 +143,16 @@ export function RetroArchPlay({
         void queryClient
           .cancelQueries(savedHistory)
           .then(() => queryClient.invalidateQueries(savedHistory));
+      }
+      if (
+        result?.state === 'process_exited' &&
+        result.receipt.checkpointCapture?.state === 'stored'
+      ) {
+        setKeepCheckpoint(false);
+        const retained = { queryKey: checkpointKey, exact: true };
+        void queryClient
+          .cancelQueries(retained)
+          .then(() => queryClient.invalidateQueries(retained));
       }
     },
   });
@@ -159,6 +175,8 @@ export function RetroArchPlay({
   const unavailableSelection = snapshotId !== '' && !selectedSave;
   const selectionNeedsOlderPage = unavailableSelection && history.hasNextPage;
   const canReadHistory = pageGameId !== undefined && raHash !== undefined;
+  const resumePoint = !keepLocalSave && !checkpoint.isError ? checkpoint.data : null;
+  const shouldKeepCheckpoint = !keepLocalSave && !resumePoint && keepCheckpoint;
   const showHistory = saveHistoryOpen && canReadHistory;
   const lastExport = exportSave.variables;
   const sameExport =
@@ -196,6 +214,21 @@ export function RetroArchPlay({
           ? playFeedback(play.result)
           : null;
 
+  function startPlay(fromCheckpoint: boolean) {
+    if (pageGameId === undefined || queryClient.isMutating({ mutationKey: playKey })) return;
+    const id = fromCheckpoint ? resumePoint?.id : null;
+    const session = keepLocalSave
+      ? 'record_local_save'
+      : id || keepCheckpoint
+        ? 'record_checkpoint'
+        : 'temporary_play';
+    launch.mutate({
+      page: pageGameId,
+      session,
+      inputSnapshotId: id ?? (hasSelection ? snapshotId : null),
+    });
+  }
+
   return (
     <section className="ra-play">
       <h5>RetroArch play</h5>
@@ -223,6 +256,7 @@ export function RetroArchPlay({
             : pending ||
               !saved.data ||
               pageGameId === undefined ||
+              (canReadHistory && !keepLocalSave && checkpoint.isPending) ||
               (hasSelection && (unavailableSelection || history.isRefetchError))
         }
         focusableWhenDisabled
@@ -235,13 +269,7 @@ export function RetroArchPlay({
             });
             return;
           }
-          if (pageGameId !== undefined && !queryClient.isMutating({ mutationKey: playKey })) {
-            launch.mutate({
-              page: pageGameId,
-              keepLocalSave,
-              inputSnapshotId: hasSelection ? snapshotId : null,
-            });
-          }
+          startPlay(true);
         }}
       >
         {canReturn
@@ -250,7 +278,13 @@ export function RetroArchPlay({
             ? 'Play from selected save'
             : keepLocalSave
               ? 'Play and keep a save'
-              : 'Play temporarily'}
+              : resumePoint
+                ? 'Continue playing'
+                : shouldKeepCheckpoint
+                  ? 'Play and keep a checkpoint'
+                  : canReadHistory && checkpoint.isPending
+                    ? 'Opening saved checkpoint…'
+                    : 'Play temporarily'}
       </Button>
       {canReadHistory && (
         <details
@@ -358,9 +392,51 @@ export function RetroArchPlay({
           )}
         </details>
       )}
+      {canReadHistory && !keepLocalSave && (
+        <details>
+          <summary>Checkpoint</summary>
+          <div className="ra-save-history">
+            {checkpoint.isError && (
+              <p role="status">Could not read the saved checkpoint. You can start a new game.</p>
+            )}
+            {resumePoint && (
+              <>
+                <p>Checkpoint saved {formatDate(resumePoint.capturedAt)}.</p>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={pending || !saved.data}
+                  focusableWhenDisabled
+                  onClick={() => startPlay(false)}
+                >
+                  Play from start
+                </Button>
+              </>
+            )}
+            <label className="ra-save-choice">
+              <input
+                type="checkbox"
+                checked={keepCheckpoint}
+                disabled={pending}
+                onChange={(event) => setKeepCheckpoint(event.currentTarget.checked)}
+              />
+              {resumePoint
+                ? 'Keep a new checkpoint when starting over'
+                : 'Keep a checkpoint to continue later'}
+            </label>
+          </div>
+        </details>
+      )}
       <div role="status">
         {feedback && <p>{feedback}</p>}
-        {refusedSave && <p>Choose another cartridge save or start a fresh game.</p>}
+        {refusedSave && (
+          <p>
+            {play?.session === 'record_checkpoint'
+              ? 'Open Checkpoint to play from the start.'
+              : 'Choose another cartridge save or start a fresh game.'}
+          </p>
+        )}
         {saved.isPending && <p>Opening saved emulator setup…</p>}
         {saved.isError && !saved.data && <p>{errorMessage(saved.error)}</p>}
         {pageGameId === undefined && <p>Check this file for a single matching public listing.</p>}
@@ -418,10 +494,27 @@ export function RetroArchPlay({
             )}
             {receipt.inputSnapshotId && (
               <div>
-                <dt>Save supplied to RetroArch</dt>
+                <dt>
+                  {receipt.session === 'record_checkpoint'
+                    ? 'Checkpoint supplied to RetroArch'
+                    : 'Save supplied to RetroArch'}
+                </dt>
                 <dd className="fingerprint">{receipt.inputSnapshotId}</dd>
               </div>
             )}
+            {receipt.checkpointCapture?.state === 'stored' && (
+              <div>
+                <dt>Saved checkpoint</dt>
+                <dd className="fingerprint">{receipt.checkpointCapture.snapshot.id}</dd>
+              </div>
+            )}
+            {receipt.checkpointCapture?.state === 'failed' &&
+              receipt.checkpointCapture.retainedFile && (
+                <div>
+                  <dt>Checkpoint recovery file</dt>
+                  <dd className="path-text">{receipt.checkpointCapture.retainedFile}</dd>
+                </div>
+              )}
           </dl>
         </details>
       )}
@@ -455,6 +548,18 @@ function playFeedback(result: PlayResult): string | null {
     case 'process_exited': {
       const capture = result.receipt.saveCapture;
       if (!result.completed) return 'RetroArch closed before RAbbitDen could confirm play.';
+      if (result.receipt.checkpointLoadConfirmed === false) {
+        return 'RetroArch did not confirm loading the checkpoint. The saved checkpoint is still available.';
+      }
+      const checkpoint = result.receipt.checkpointCapture;
+      if (checkpoint?.state === 'stored') return 'Saved a checkpoint for this game.';
+      if (checkpoint?.state === 'failed') {
+        return checkpoint.retainedFile
+          ? 'Could not store the checkpoint. The app kept a recovery file.'
+          : 'Could not store the checkpoint in the workspace.';
+      }
+      if (checkpoint)
+        return 'RetroArch played the game. The app could not verify a new checkpoint.';
       if (capture?.state === 'stored') return 'Saved a new cartridge snapshot.';
       if (capture?.state === 'no_save_reported')
         return 'RetroArch ran the cartridge. No save was reported.';

@@ -30,6 +30,9 @@ pub(super) async fn run(
             RetroArchSession::RecordLocalSave => eprintln!(
                 "RADen will check the selected snapshot before play. Close RetroArch normally to keep the save it writes."
             ),
+            RetroArchSession::RecordCheckpoint => {
+                eprintln!("Close RetroArch normally to keep a checkpoint of the current game.")
+            }
         }
     }
     let result = match patch {
@@ -47,6 +50,7 @@ pub(super) async fn run(
         &result,
         RetroArchSessionResult::ProcessExited { receipt, .. }
             if matches!(receipt.save_capture, Some(RetroArchSaveCapture::Stored { .. }))
+                || matches!(receipt.checkpoint_capture, Some(RetroArchSaveCapture::Stored { .. }))
     );
     let finalization_failed = matches!(
         &result,
@@ -58,7 +62,10 @@ pub(super) async fn run(
     Ok(u8::from(
         !result.completed()
             || finalization_failed
-            || matches!(session, RetroArchSession::RecordLocalSave) && !saved,
+            || matches!(
+                session,
+                RetroArchSession::RecordLocalSave | RetroArchSession::RecordCheckpoint
+            ) && !saved,
     ))
 }
 
@@ -110,6 +117,30 @@ fn print(result: &RetroArchSessionResult) {
                         eprintln!("Kept a recovery copy at {path}.");
                     }
                 }
+                None => {}
+            }
+            match receipt.checkpoint_load_confirmed {
+                Some(true) => println!("RetroArch loaded the verified checkpoint."),
+                Some(false) => {
+                    eprintln!("RADen could not confirm that RetroArch loaded the checkpoint.")
+                }
+                None => {}
+            }
+            match &receipt.checkpoint_capture {
+                Some(RetroArchSaveCapture::Stored { snapshot }) => {
+                    println!("Stored the checkpoint as snapshot {}.", snapshot.id);
+                }
+                Some(RetroArchSaveCapture::Failed {
+                    message,
+                    retained_file,
+                    ..
+                }) => {
+                    eprintln!("Could not store the checkpoint. {message}");
+                    if let Some(path) = retained_file {
+                        eprintln!("Kept a recovery copy at {path}.");
+                    }
+                }
+                Some(_) => eprintln!("RADen could not verify a new checkpoint."),
                 None => {}
             }
             if let Some(message) = &receipt.play_record_warning {
