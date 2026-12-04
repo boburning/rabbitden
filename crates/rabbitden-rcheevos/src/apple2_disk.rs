@@ -8,18 +8,78 @@ const CATALOG_TRACK: usize = 17;
 const BLOCK_BYTES: usize = 512;
 const BLOCK_COUNT: usize = TRACKS * TRACK_BYTES / BLOCK_BYTES;
 const VOLUME_DIRECTORY: usize = 2;
+const SECTOR_IMAGE_BYTES: usize = TRACKS * TRACK_BYTES;
+const TWO_IMG_HEADER_BYTES: usize = 64;
+const MAX_TWO_IMG_BYTES: usize = 64 * 1024 * 1024;
 
-/// Hash an Apple II floppy in its stored DOS or ProDOS sector order.
+/// Hash the complete stored Apple II sector image, including any 2IMG metadata.
 pub fn hash_apple2_disk(image: &[u8]) -> Result<String, CartridgeHashError> {
     apple2_disk_extension(image)?;
     hash_cartridge(image, rabbitden_hash_apple2_disk)
 }
 
-/// Choose the canonical extension from the actual sector layout.
+/// Choose the canonical extension from the verified container or sector layout.
 pub fn apple2_disk_extension(image: &[u8]) -> Result<&'static str, CartridgeHashError> {
-    if image.len() != TRACKS * TRACK_BYTES {
-        return Err(CartridgeHashError::UnsupportedFormat);
+    if image.len() == SECTOR_IMAGE_BYTES {
+        return sector_disk_extension(image);
     }
+    if image.starts_with(b"2IMG") {
+        validate_two_img(image)?;
+        return Ok("2mg");
+    }
+    Err(CartridgeHashError::UnsupportedFormat)
+}
+
+fn validate_two_img(image: &[u8]) -> Result<(), CartridgeHashError> {
+    use CartridgeHashError::{MalformedImage, UnsupportedFormat};
+
+    let header = image.get(..TWO_IMG_HEADER_BYTES).ok_or(MalformedImage)?;
+    // Pinned rcheevos hashes at most 64 MiB. Require the whole container to fit.
+    if image.len() > MAX_TWO_IMG_BYTES
+        || read_le_u16(header, 8) != TWO_IMG_HEADER_BYTES
+        || read_le_u16(header, 10) != 1
+    {
+        return Err(UnsupportedFormat);
+    }
+    let expected_extension = match two_img_u32(header, 0x0c) {
+        0 => "dsk",
+        1 if two_img_u32(header, 0x14) == BLOCK_COUNT => "po",
+        _ => return Err(UnsupportedFormat),
+    };
+    if two_img_u32(header, 0x1c) != SECTOR_IMAGE_BYTES {
+        return Err(UnsupportedFormat);
+    }
+    let data_start = two_img_u32(header, 0x18);
+    let mut previous_end = data_start
+        .checked_add(SECTOR_IMAGE_BYTES)
+        .ok_or(MalformedImage)?;
+    let disk = image.get(data_start..previous_end).ok_or(MalformedImage)?;
+    if data_start < TWO_IMG_HEADER_BYTES || header[0x30..].iter().any(|&byte| byte != 0) {
+        return Err(MalformedImage);
+    }
+    for field in [0x20, 0x28] {
+        let offset = two_img_u32(header, field);
+        let length = two_img_u32(header, field + 4);
+        if offset == 0 && length == 0 {
+            continue;
+        }
+        let end = offset.checked_add(length).ok_or(MalformedImage)?;
+        if offset < previous_end || length == 0 || end > image.len() {
+            return Err(MalformedImage);
+        }
+        previous_end = end;
+    }
+    if sector_disk_extension(disk)? != expected_extension {
+        return Err(MalformedImage);
+    }
+    Ok(())
+}
+
+fn two_img_u32(header: &[u8], offset: usize) -> usize {
+    u32::from_le_bytes(header[offset..offset + 4].try_into().unwrap()) as usize
+}
+
+fn sector_disk_extension(image: &[u8]) -> Result<&'static str, CartridgeHashError> {
     let dos = validate_dos_disk(image);
     let root = prodos_block(image, VOLUME_DIRECTORY);
     if root[4] >> 4 != 0x0f {
@@ -63,14 +123,14 @@ fn validate_prodos_disk(image: &[u8], root: &[u8]) -> Result<(), CartridgeHashEr
     let header = &root[4..];
     let name_size = usize::from(header[0] & 0x0f);
     let name = &header[1..1 + name_size];
-    let bitmap_block = prodos_u16(header, 0x23);
+    let bitmap_block = read_le_u16(header, 0x23);
     let entry_length = usize::from(header[0x1f]);
     let entries_per_block = usize::from(header[0x20]);
     if !name.first().is_some_and(u8::is_ascii_uppercase)
         || !name
             .iter()
             .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit() || *byte == b'.')
-        || prodos_u16(header, 0x25) != BLOCK_COUNT
+        || read_le_u16(header, 0x25) != BLOCK_COUNT
         || !(VOLUME_DIRECTORY + 1..BLOCK_COUNT).contains(&bitmap_block)
         || entry_length < 39
         || entries_per_block == 0
@@ -96,13 +156,13 @@ fn validate_prodos_disk(image: &[u8], root: &[u8]) -> Result<(), CartridgeHashEr
             return Err(MalformedImage);
         }
         let directory = prodos_block(image, block);
-        if prodos_u16(directory, 0) != previous {
+        if read_le_u16(directory, 0) != previous {
             return Err(MalformedImage);
         }
-        let next = prodos_u16(directory, 2);
+        let next = read_le_u16(directory, 2);
         if next == 0 {
             let capacity = directory_blocks * entries_per_block - 1;
-            return if prodos_u16(header, 0x21) <= capacity {
+            return if read_le_u16(header, 0x21) <= capacity {
                 Ok(())
             } else {
                 Err(MalformedImage)
@@ -118,7 +178,7 @@ fn prodos_block(image: &[u8], block: usize) -> &[u8] {
     &image[block * BLOCK_BYTES..(block + 1) * BLOCK_BYTES]
 }
 
-fn prodos_u16(bytes: &[u8], offset: usize) -> usize {
+fn read_le_u16(bytes: &[u8], offset: usize) -> usize {
     usize::from(u16::from_le_bytes([bytes[offset], bytes[offset + 1]]))
 }
 
