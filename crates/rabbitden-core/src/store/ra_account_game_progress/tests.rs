@@ -1,7 +1,8 @@
 use super::*;
 use crate::{
-    WorkspaceRestoreTarget, preview_workspace_restore, ra_web_api::loopback_exchange,
-    restore_workspace_backup,
+    WorkspaceRestoreTarget, preview_workspace_replacement, preview_workspace_replacement_undo,
+    preview_workspace_restore, ra_web_api::loopback_exchange, replace_workspace,
+    restore_workspace_backup, undo_workspace_replacement,
 };
 use serde_json::Value;
 
@@ -54,6 +55,68 @@ fn response(award_kind: Option<&str>, awarded_at: Option<&str>) -> Value {
             "102": {"ID": 102, "DateEarned": "2026-01-03 00:00:00"}
         }
     })
+}
+
+#[tokio::test]
+async fn workspace_replacement_and_undo_move_the_exact_achievement_snapshot() {
+    let scratch = tempfile::tempdir().unwrap();
+    let workspace = scratch.path().join("workspace");
+    std::fs::create_dir(&workspace).unwrap();
+    let location = LibraryLocation::Explicit(workspace.join("library.sqlite3"));
+    let library = location.open().await.unwrap();
+    let key = "synthetic-fixture-key-for-workspace-replacement";
+    let client = RaWebApi::loopback_fixture_client().unwrap();
+    let incoming = scratch.path().join("incoming.sqlite3");
+    let preserved = scratch.path().join("preserved.sqlite3");
+    let target = WorkspaceRestoreTarget::Directory(&workspace);
+    let read = async || {
+        serde_json::to_value(
+            library
+                .ra_achievement_progress(ACCOUNT, GAME, 100)
+                .await
+                .unwrap(),
+        )
+        .unwrap()
+    };
+
+    let mut locked = response(None, None);
+    locked["Achievements"]["100"] = serde_json::json!({"ID": 100});
+    locked["NumAwardedToUser"] = 2.into();
+    locked["NumAwardedToUserHardcore"] = 1.into();
+    respond(&library, &client, ACCOUNT, key, &locked.to_string())
+        .await
+        .unwrap();
+    let earlier = read().await;
+    location.backup_workspace(&incoming).await.unwrap();
+
+    respond(
+        &library,
+        &client,
+        ACCOUNT,
+        key,
+        &response(None, None).to_string(),
+    )
+    .await
+    .unwrap();
+    let later = read().await;
+    assert_ne!(earlier, later);
+    location.backup_workspace(&preserved).await.unwrap();
+
+    let review = preview_workspace_replacement(&incoming, &preserved, target)
+        .await
+        .unwrap();
+    replace_workspace(&incoming, &preserved, target, &review.fingerprint)
+        .await
+        .unwrap();
+    assert_eq!(read().await, earlier);
+
+    let review = preview_workspace_replacement_undo(&preserved, &incoming, target)
+        .await
+        .unwrap();
+    undo_workspace_replacement(&preserved, &incoming, target, &review.fingerprint)
+        .await
+        .unwrap();
+    assert_eq!(read().await, later);
 }
 
 #[tokio::test]
