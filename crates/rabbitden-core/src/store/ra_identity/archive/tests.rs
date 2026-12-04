@@ -1049,7 +1049,8 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
     *pokemon_mini.last_mut().unwrap() = 0x37;
     let mut supervision = vec![0; 512 * 1024];
     supervision[..2].copy_from_slice(&[0xea, 0x37]);
-    supervision[0x7ffc..0x7ffe].copy_from_slice(&0x8000_u16.to_le_bytes());
+    let supervision_vectors = supervision.last_chunk_mut::<4>().unwrap();
+    supervision_vectors[..2].copy_from_slice(&0x8000_u16.to_le_bytes());
     let mut sg1000 = vec![0; 48 * 1024];
     sg1000[0] = 0x53;
     *sg1000.last_mut().unwrap() = 0x37;
