@@ -71,6 +71,66 @@ pub(super) fn has_arduboy_manifest<R: Read + Seek>(archive: &ZipArchive<R>) -> b
         .any(|name| name.eq_ignore_ascii_case(b"info.json"))
 }
 
+/// Qualify a native package's directory against the pinned engine's footer
+/// selection before reconstructing the verified records for hashing.
+pub(super) fn check_arduboy_directory(
+    bytes: &[u8],
+    archive: &ZipArchive<impl Read + Seek>,
+) -> Result<(), ArchiveReadError> {
+    const FOOTER_SIGNATURE: &[u8; 4] = b"PK\x05\x06";
+    let unsupported = ArchiveReadError::UnsupportedLayout;
+    let offset = bytes
+        .len()
+        .checked_sub(22 + archive.comment().len())
+        .ok_or(unsupported.clone())?;
+    let tail = &bytes[offset..];
+    // rcheevos uses the last signature, even when that candidate is incomplete.
+    if !tail.starts_with(FOOTER_SIGNATURE)
+        || tail[4..]
+            .windows(4)
+            .any(|window| window == FOOTER_SIGNATURE)
+    {
+        return Err(unsupported);
+    }
+    let declared_comment = u16::from_le_bytes([tail[20], tail[21]]);
+    if usize::from(declared_comment) != archive.comment().len() {
+        return Err(unsupported);
+    }
+    let footer = Zip32CentralDirectoryEnd::parse(&mut &tail[..]).map_err(zip_error)?;
+    let start = u64::from(footer.central_directory_offset);
+    let size = u64::from(footer.central_directory_size);
+    if footer.may_be_zip64()
+        || footer.disk_number != 0
+        || footer.disk_with_central_directory != 0
+        || footer.number_of_files_on_this_disk != footer.number_of_files
+        || usize::from(footer.number_of_files) != archive.len()
+        || footer.zip_file_comment.as_ref() != archive.comment()
+        || start != archive.central_directory_start()
+        || size >= 0x1000_0000
+        || start + size != offset as u64
+    {
+        return Err(unsupported);
+    }
+    Ok(())
+}
+
+pub(super) fn check_arduboy_entry(
+    bytes: &[u8],
+    entry: &::zip::read::ZipFile<'_, impl Read>,
+) -> Result<(), ArchiveReadError> {
+    let mut entry_header = bytes
+        .get(entry.central_header_start() as usize..)
+        .ok_or(ArchiveReadError::Corrupt)?;
+    let header = ZipCentralEntryBlock::parse(&mut entry_header).map_err(zip_error)?;
+    if header.uncompressed_size == u32::MAX
+        || header.compressed_size == u32::MAX
+        || header.offset == u32::MAX
+    {
+        return Err(ArchiveReadError::UnsupportedLayout);
+    }
+    Ok(())
+}
+
 pub(super) fn checked_archive<R: Read + Seek>(
     mut source: R,
     length: u64,

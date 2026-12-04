@@ -147,6 +147,18 @@ fn arduboy_packages_keep_the_original_zip_and_hash_verified_payloads() {
         ARDUBOY_HASH
     );
 
+    let unicode_name = zip(&[
+        ("café.hex", ARDUBOY_HEX),
+        (
+            "info.json",
+            r#"{"binaries":[{"filename":"café.hex"}]}"#.as_bytes(),
+        ),
+    ]);
+    assert_eq!(
+        arduboy::hash_package(&unicode_name, limits).unwrap(),
+        "297b1798dcb71aa517c38bb88501ed53"
+    );
+
     let different_save = zip(&[
         ("game.hex", ARDUBOY_HEX),
         ("fx.bin", b"data"),
@@ -204,6 +216,29 @@ fn arduboy_archive_rejects_incomplete_packages_and_ambiguous_wrappers() {
         arduboy::hash_package(&incomplete, limits),
         Err(RaHashStatus::ArchiveRejected {
             reason: ArchiveReadError::NoMatchingMember
+        })
+    ));
+
+    let hidden_payload = zip(&[
+        ("game.hex", ARDUBOY_HEX),
+        ("info.json", br#"{"binaries":[{"filename":"game.hex"}]}"#),
+        ("assets/.BiN", b"extra FX data"),
+    ]);
+    assert!(matches!(
+        arduboy::hash_package(&hidden_payload, limits),
+        Err(RaHashStatus::ArchiveRejected {
+            reason: ArchiveReadError::AmbiguousMembers
+        })
+    ));
+
+    let mut ambiguous_footer = package.clone();
+    let end = ambiguous_footer.len();
+    ambiguous_footer[end - 2..].copy_from_slice(&4_u16.to_le_bytes());
+    ambiguous_footer.extend_from_slice(b"PK\x05\x06");
+    assert!(matches!(
+        arduboy::hash_package(&ambiguous_footer, limits),
+        Err(RaHashStatus::ArchiveRejected {
+            reason: ArchiveReadError::UnsupportedLayout
         })
     ));
 

@@ -4,7 +4,7 @@ use std::{ffi::c_int, ops::RangeInclusive, sync::Mutex};
 
 mod arduboy;
 mod nintendo_ds;
-pub use arduboy::{hash_arduboy_hex, hash_arduboy_package};
+pub use arduboy::{arduboy_package_member_extension, hash_arduboy_hex, hash_arduboy_package};
 pub use nintendo_ds::{NintendoDsHashError, hash_nintendo_ds};
 
 pub const VERSION: &str = "12.5.0";

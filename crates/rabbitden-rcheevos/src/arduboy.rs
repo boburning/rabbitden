@@ -1,16 +1,28 @@
 use crate::{
     CartridgeHashError, hash_cartridge, rabbitden_hash_arduboy_hex, rabbitden_hash_arduboy_package,
 };
-use std::{
-    io::{Cursor, Write},
-    path::Path,
-};
+use std::io::{Cursor, Write};
 use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
 
 const FLASH_BYTES: u64 = 32 * 1024;
 const MAX_RECORD_BYTES: usize = 255 + 5;
 // The pinned filename route only buffers the first 64 MiB.
 const MAX_HEX_BYTES: usize = 64 * 1024 * 1024;
+
+/// Classify a regular package entry using the pinned ZIP hasher's name filter.
+pub fn arduboy_package_member_extension(name: &[u8]) -> Option<&'static str> {
+    if name.len() <= 4 {
+        return None;
+    }
+    let suffix = &name[name.len() - 4..];
+    if suffix.eq_ignore_ascii_case(b".hex") {
+        Some("hex")
+    } else if suffix.eq_ignore_ascii_case(b".bin") {
+        Some("bin")
+    } else {
+        None
+    }
+}
 
 /// Hash the verified program, FX data and optional save records with the pinned
 /// package algorithm. Feed the C reader a stored ZIP written from these records.
@@ -22,24 +34,18 @@ pub fn hash_arduboy_package(members: &[(&str, &[u8])]) -> Result<String, Cartrid
     }
     let mut programs = 0;
     let total = members.iter().try_fold(22_usize, |size, (name, data)| {
+        let extension = arduboy_package_member_extension(name.as_bytes());
         if name.is_empty()
             || name.len() > u16::MAX as usize
-            || !name
-                .bytes()
-                .all(|byte| byte.is_ascii_graphic() || byte == b' ')
+            || name.chars().any(char::is_control)
             || name.contains(['\\', ':'])
             || name.split('/').any(|part| matches!(part, "" | "." | ".."))
             || data.is_empty()
-            || !Path::new(name).extension().is_some_and(|extension| {
-                extension.eq_ignore_ascii_case("hex") || extension.eq_ignore_ascii_case("bin")
-            })
+            || extension.is_none()
         {
             return Err(MalformedImage);
         }
-        if Path::new(name)
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("hex"))
-        {
+        if extension == Some("hex") {
             validate_arduboy_hex(data)?;
             programs += 1;
         }

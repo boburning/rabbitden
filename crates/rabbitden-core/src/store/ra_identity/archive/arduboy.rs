@@ -1,11 +1,10 @@
 use super::{ArchiveReadError, ArchiveReadLimits, ArchiveResource, check_limit, read_error, zip};
 use crate::store::ra_identity::{RaHashStatus, rejected_cartridge};
-use rabbitden_rcheevos::hash_arduboy_package;
+use rabbitden_rcheevos::{arduboy_package_member_extension, hash_arduboy_package};
 use serde::Deserialize;
 use std::{
     collections::HashSet,
     io::{self, Cursor, Read, Write},
-    path::Path,
 };
 
 #[derive(Deserialize)]
@@ -42,12 +41,14 @@ fn read_package(
     };
 
     let mut package = zip::checked_archive(Cursor::new(bytes), bytes.len() as u64, None, limits)?;
+    zip::check_arduboy_directory(bytes, &package)?;
     let mut names = HashSet::new();
     let mut files = Vec::new();
     let mut expanded = 0_u64;
     let mut manifest_index = None;
     for index in 0..package.len() {
         let entry = package.by_index_raw(index).map_err(zip::zip_error)?;
+        zip::check_arduboy_entry(bytes, &entry)?;
         let name = std::str::from_utf8(entry.name_raw()).map_err(|_| UnsafeMember)?;
         if !names.insert(name.trim_end_matches('/').to_ascii_lowercase()) {
             return Err(AmbiguousMembers);
@@ -110,7 +111,9 @@ fn read_package(
         (program.flashsave.as_ref(), "bin"),
     ] {
         if let Some(name) = name {
-            if !has_extension(name, expected) || !payloads.insert(name.as_str()) {
+            if arduboy_package_member_extension(name.as_bytes()) != Some(expected)
+                || !payloads.insert(name.as_str())
+            {
                 return Err(UnsupportedLayout);
             }
             if !files.iter().any(|(member, _)| member == name) {
@@ -136,19 +139,13 @@ fn read_package(
             copy_entry(entry, &mut data)?;
             records.push((name, data));
         } else {
-            if has_extension(&name, "hex") || has_extension(&name, "bin") {
+            if arduboy_package_member_extension(name.as_bytes()).is_some() {
                 return Err(AmbiguousMembers);
             }
             copy_entry(entry, &mut io::sink())?;
         }
     }
     Ok(records)
-}
-
-fn has_extension(name: &str, expected: &str) -> bool {
-    Path::new(name)
-        .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case(expected))
 }
 
 fn copy_entry<R: Read>(
