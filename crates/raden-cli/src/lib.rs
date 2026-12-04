@@ -494,6 +494,13 @@ enum Command {
         #[arg(long)]
         verify_files: bool,
     },
+    /// Review the tracks and file references in a scanned cdrdao TOC.
+    InspectDiscToc {
+        copy_id: String,
+        /// Compare each indexed file with its saved fingerprint.
+        #[arg(long)]
+        verify_files: bool,
+    },
     /// Review the declared disc order of a scanned PlayStation PBP.
     InspectDiscPbp { copy_id: String },
     /// Review the declared geometry and parent requirement of a scanned CHD v5 image.
@@ -1629,6 +1636,18 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             }
             Ok(0)
         }
+        Command::InspectDiscToc {
+            copy_id,
+            verify_files,
+        } => {
+            let review = library.inspect_disc_toc(&copy_id, verify_files).await?;
+            if args.json {
+                emit_json(&review)?;
+            } else {
+                print_disc_toc(review);
+            }
+            Ok(0)
+        }
         Command::InspectDiscChd {
             copy_id,
             parent_copy,
@@ -2272,6 +2291,49 @@ fn print_disc_cue(review: rabbitden_core::DiscCueReview) {
             DiscCueTrackIssue::InvalidIndex { line_number } => ("INDEX", line_number),
         };
         println!("Correct the {command} declaration on line {line_number}.");
+    }
+}
+
+fn print_disc_toc(review: rabbitden_core::DiscTocReview) {
+    use rabbitden_core::DiscTocSourceIssue;
+
+    println!("TOC file {} (SHA-256 {})", review.copy_id, review.sha256);
+    for track in review.tracks {
+        let subchannel = track
+            .subchannel_mode
+            .map_or_else(String::new, |mode| format!(" {mode:?}"));
+        println!(
+            "Track {} (line {}) · {:?}{subchannel}",
+            track.track_number, track.line_number, track.mode
+        );
+        for file in track.files {
+            let path = file
+                .relative_path
+                .map_or_else(|| "Unusable path".to_owned(), |path| format!("{path:?}"));
+            println!("  {} on line {} · {path}", file.directive, file.line_number);
+            print_disc_reference(
+                file.reference,
+                file.verification,
+                "Use a path inside the TOC folder.",
+                "This TOC file reference is unsupported.",
+            );
+        }
+    }
+    for issue in review.source_issues {
+        match issue {
+            DiscTocSourceIssue::InvalidFile { line_number } => {
+                println!("Use a quoted filename on line {line_number}.");
+            }
+            DiscTocSourceIssue::FileBeforeTrack { line_number } => {
+                println!("Place the file declaration on line {line_number} after its TRACK.");
+            }
+            DiscTocSourceIssue::UnsupportedInput {
+                line_number,
+                directive,
+            } => {
+                println!("The {directive} source on line {line_number} needs a regular file.");
+            }
+        }
     }
 }
 

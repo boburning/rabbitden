@@ -79,7 +79,8 @@ pub use store::{
 pub use store::{
     DiscChdHeader, DiscChdParentMatch, DiscChdParentReview, DiscChdReview, DiscCueFile,
     DiscCueIndex, DiscCueReview, DiscCueTrack, DiscCueTrackIssue, DiscGdiReview, DiscGdiTrack,
-    DiscGdiTrackExtent, DiscPbpReview, DiscPlaylistTrackReview, PspHomebrewInspection,
+    DiscGdiTrackExtent, DiscPbpReview, DiscPlaylistTrackReview, DiscTocFile, DiscTocReview,
+    DiscTocSourceIssue, DiscTocTrack, PspHomebrewInspection,
 };
 #[cfg(feature = "ra-web-api")]
 pub use store::{
