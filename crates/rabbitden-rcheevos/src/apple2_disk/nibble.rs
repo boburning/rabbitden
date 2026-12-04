@@ -4,6 +4,7 @@ const TRACK_BYTES: usize = 6656;
 pub(super) const IMAGE_BYTES: usize = TRACKS * TRACK_BYTES;
 const SECTORS: usize = 13;
 const ADDRESS_PROLOG: &[u8] = b"\xd5\xaa\xb5";
+const SIXTEEN_SECTOR_PROLOG: &[u8] = b"\xd5\xaa\x96";
 const DATA_PROLOG: &[u8] = b"\xd5\xaa\xad";
 const EPILOG: &[u8] = b"\xde\xaa";
 const ADDRESS_FIELD_BYTES: usize = 14;
@@ -16,18 +17,18 @@ const GCR: [u8; 32] = [
 ];
 
 pub(super) fn validate(image: &[u8]) -> Result<(), CartridgeHashError> {
-    if !image
-        .windows(ADDRESS_PROLOG.len())
-        .any(|window| window == ADDRESS_PROLOG)
-        || image.windows(3).any(|window| window == b"\xd5\xaa\x96")
-    {
-        return Err(CartridgeHashError::UnsupportedFormat);
-    }
     // Each track is circular. Include its start when validating a sector that crosses the seam.
     let mut circular = [0; TRACK_BYTES * 2];
     for (track, bytes) in image.chunks_exact(TRACK_BYTES).enumerate() {
+        // Some emulators pad a gap with zeroes. Encoded fields still require valid nibbles.
+        if bytes.iter().any(|&byte| byte != 0 && byte & 0x80 == 0) {
+            return Err(CartridgeHashError::MalformedImage);
+        }
         circular[..TRACK_BYTES].copy_from_slice(bytes);
         circular[TRACK_BYTES..].copy_from_slice(bytes);
+        if track_prologs(&circular).any(|bytes| bytes == SIXTEEN_SECTOR_PROLOG) {
+            return Err(CartridgeHashError::UnsupportedFormat);
+        }
         if !valid_track(&circular, track as u8) {
             return Err(CartridgeHashError::MalformedImage);
         }
@@ -35,9 +36,12 @@ pub(super) fn validate(image: &[u8]) -> Result<(), CartridgeHashError> {
     Ok(())
 }
 
+fn track_prologs(circular: &[u8]) -> impl Iterator<Item = &[u8]> {
+    circular[..TRACK_BYTES + ADDRESS_PROLOG.len() - 1].windows(ADDRESS_PROLOG.len())
+}
+
 fn valid_track(circular: &[u8], track: u8) -> bool {
-    let headers: Vec<_> = circular[..TRACK_BYTES + ADDRESS_PROLOG.len() - 1]
-        .windows(ADDRESS_PROLOG.len())
+    let headers: Vec<_> = track_prologs(circular)
         .enumerate()
         .filter_map(|(offset, bytes)| (bytes == ADDRESS_PROLOG).then_some(offset))
         .take(SECTORS + 1)

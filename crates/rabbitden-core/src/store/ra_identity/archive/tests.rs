@@ -308,6 +308,7 @@ fn apple2_nibble_refuses_invalid_addresses_data_and_duplicate_sectors() {
     let system = CartridgeSystem::Apple2;
     let disk = apple2_nibble_disk();
     for (index, invalid_byte) in [
+        (0, 0x01),
         (NIB_FIRST_SECTOR + 4, 0),
         (NIB_FIRST_SECTOR + 27, 0x96),
         (NIB_FIRST_SECTOR + 27, 0xad),
@@ -327,6 +328,27 @@ fn apple2_nibble_refuses_invalid_addresses_data_and_duplicate_sectors() {
     assert_eq!(
         system.hash(&duplicate),
         Err(CartridgeHashError::MalformedImage)
+    );
+}
+
+#[test]
+fn apple2_nibble_checks_mixed_framing_at_each_physical_track_seam() {
+    let system = CartridgeSystem::Apple2;
+    let mut disk = apple2_nibble_disk();
+    disk[NIB_TRACK_BYTES - 1] = 0xd5;
+    disk[NIB_TRACK_BYTES..NIB_TRACK_BYTES + 2].copy_from_slice(b"\xaa\x96");
+    disk[0] = 0;
+    assert!(system.hash(&disk).is_ok());
+
+    disk[..2].copy_from_slice(b"\xaa\x96");
+    assert_eq!(
+        system.hash(&disk),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
+    disk[..NIB_TRACK_BYTES].rotate_left(10);
+    assert_eq!(
+        system.hash(&disk),
+        Err(CartridgeHashError::UnsupportedFormat)
     );
 }
 
