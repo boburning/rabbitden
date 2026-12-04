@@ -1,5 +1,6 @@
 use super::{
-    ArchiveReadLimitOverrides, RaPreparation, RaPreparedVerification, RaPreparedVerificationState,
+    ArchiveReadLimitOverrides, NES_SYSTEM_ID, RaPreparation, RaPreparedVerification,
+    RaPreparedVerificationState, preparation::valid_ips_source_sha256,
     receipt::verify_batch_receipt,
 };
 use crate::{
@@ -570,7 +571,9 @@ fn validate_prior_item(
     let patch = &copy["patch"];
     let ips_evidence_matches = match &request.ips_patch {
         Some(requested) => {
-            patch["format"] == "ips"
+            request.system_id.get() == NES_SYSTEM_ID
+                && patch["format"] == "ips"
+                && valid_ips_source_sha256(&requested.source_sha256)
                 && patch["inputSha256"]
                     .as_str()
                     .is_some_and(|digest| digest.eq_ignore_ascii_case(&requested.source_sha256))
@@ -629,6 +632,14 @@ fn read_request(path: &Path) -> Result<(Vec<RaPreparationBatchRequest>, String)>
     if !request.iter().all(Value::is_object) {
         return Err(Error::InvalidStoredValue(
             "Each batch item must be a JSON object".into(),
+        ));
+    }
+    if request.iter().any(|item| {
+        item.get("ipsPatch")
+            .is_some_and(|patch| !patch.is_null() && !patch.is_object())
+    }) {
+        return Err(Error::InvalidStoredValue(
+            "A batch IPS patch must use named path and sourceSha256 fields".into(),
         ));
     }
     // Decode the original bytes to retain strict duplicate and unknown field checks.

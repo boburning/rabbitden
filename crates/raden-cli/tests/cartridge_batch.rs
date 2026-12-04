@@ -868,7 +868,7 @@ fn batches_and_resumes_local_ips_with_the_expected_source() {
         "patch_rejected"
     );
 
-    let mut altered = report;
+    let mut altered = report.clone();
     altered["items"][0]["preparation"]["copy"]["patch"]["inputSha256"] = "0".repeat(64).into();
     fs::write(root.join("altered.json"), altered.to_string()).unwrap();
     assert_eq!(
@@ -878,6 +878,47 @@ fn batches_and_resumes_local_ips_with_the_expected_source() {
         )["error"]["code"],
         "invalid_stored_data"
     );
+
+    for (system, digest) in [(7, "bad"), (4, source_sha256)] {
+        let mut invalid_request = request.clone();
+        invalid_request[0]["systemId"] = system.into();
+        invalid_request[0]["ipsPatch"]["sourceSha256"] = digest.into();
+        fs::write(
+            root.join("invalid.json"),
+            json!(invalid_request).to_string(),
+        )
+        .unwrap();
+        let mut invalid_report = run(&["prepare-ra-batch", "invalid.json"], 1);
+        assert_ne!(
+            invalid_report["items"][0]["preparation"]["state"],
+            "prepared"
+        );
+        invalid_report["items"][0] = report["items"][0].clone();
+        invalid_report["items"][0]["preparation"]["copy"]["systemId"] = system.into();
+        invalid_report["items"][0]["preparation"]["copy"]["patch"]["inputSha256"] = digest.into();
+        fs::write(root.join("invalid-result.json"), invalid_report.to_string()).unwrap();
+        assert_eq!(
+            run(
+                &[
+                    "verify-prepared-batch",
+                    "invalid.json",
+                    "invalid-result.json"
+                ],
+                1
+            )["error"]["code"],
+            "invalid_stored_data"
+        );
+    }
+
+    let mut positional = request.clone();
+    positional[0]["output"] = "positional.nes".into();
+    positional[0]["ipsPatch"] = json!(["local.ips", source_sha256]);
+    fs::write(root.join("positional.json"), json!(positional).to_string()).unwrap();
+    assert_eq!(
+        run(&["prepare-ra-batch", "positional.json"], 1)["error"]["code"],
+        "invalid_stored_data"
+    );
+    assert!(!root.join("positional.nes").exists());
 
     request[0]["output"] = "untouched.nes".into();
     request[1]["bpsPatch"] = "conflict.bps".into();

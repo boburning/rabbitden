@@ -4,6 +4,7 @@ use std::path::Path;
 
 use super::super::{ArchiveReadLimits, archive};
 use super::patch::{AppliedPatch, MAX_PATCH_BYTES, apply_xps, read_local_patch};
+use super::valid_ips_source_sha256;
 
 pub(super) fn apply(
     patch_path: &Path,
@@ -11,7 +12,7 @@ pub(super) fn apply(
     source_sha256: &str,
     limits: ArchiveReadLimits,
 ) -> Result<std::result::Result<AppliedPatch, String>> {
-    if source_sha256.len() != 64 || !source_sha256.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+    if !valid_ips_source_sha256(source_sha256) {
         return Ok(Err(
             "Enter the expected source SHA-256 as 64 hexadecimal digits".into(),
         ));
