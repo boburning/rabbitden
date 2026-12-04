@@ -25,7 +25,14 @@ fn reviews_gdi_tracks_and_playlist_fingerprints_without_writing_inventory() {
         "6 45300 4 2048 Pilot's.bin 0\r\n",
     );
     fs::write(&manifest, descriptor).unwrap();
-    fs::write(games.join("Discs.m3u"), "Disc/Game.GDI\nDisc/Game.chd\n").unwrap();
+    let cue = "FILE \"Tracks/Data Track.bin\" BINARY\n  TRACK 01 MODE1/2048\n";
+    fs::write(disc.join("Game.cue"), cue).unwrap();
+    fs::write(disc.join("Invalid.cue"), "FILE invalid\n").unwrap();
+    let playlist_text = concat!(
+        "Disc/Game.GDI\nDisc/Game.chd\nDisc/Invalid.cue\n",
+        "Disc/Game.cue\nDisc/Game.GDI\n",
+    );
+    fs::write(games.join("Discs.m3u"), playlist_text).unwrap();
     let run = |args: &[&str], expected| {
         let output = Command::new(env!("CARGO_BIN_EXE_raden"))
             .current_dir(temp.path())
@@ -47,6 +54,9 @@ fn reviews_gdi_tracks_and_playlist_fingerprints_without_writing_inventory() {
     };
     let id = entry("Game.GDI")["id"].as_str().unwrap();
     let m3u = entry("Discs.m3u")["id"].as_str().unwrap();
+    let cue_id = entry("Game.cue")["id"].as_str().unwrap();
+    let invalid_cue_id = entry("Invalid.cue")["id"].as_str().unwrap();
+    let chd_id = entry("Game.chd")["id"].as_str().unwrap();
 
     let review = run(&["inspect-disc-gdi", id], 0);
     let primary = &review["tracks"][0];
@@ -99,9 +109,48 @@ fn reviews_gdi_tracks_and_playlist_fingerprints_without_writing_inventory() {
     assert_eq!(playlist["members"][0]["reference"]["copyId"], id);
     assert_eq!(playlist["members"][0]["verification"], "verified");
     assert_eq!(playlist["members"][1]["verification"], "verified");
+    assert!(playlist.get("trackReviews").is_none());
+
+    let verify_tracks = ["inspect-disc-playlist", m3u, "--verify-tracks"];
+    let review = run(&verify_tracks, 0);
+    assert_eq!(review["members"], playlist["members"]);
+    let tracks = review["trackReviews"].as_object().unwrap();
+    assert_eq!(tracks.len(), 3);
+    assert!(!tracks.contains_key(chd_id));
+    assert_eq!(tracks[id]["state"], "gdi");
+    assert_eq!(tracks[id]["review"]["tracks"], changed["tracks"]);
+    assert_eq!(tracks[cue_id]["state"], "cue");
+    assert_eq!(
+        tracks[cue_id]["review"]["files"][0]["verification"],
+        "changed"
+    );
+    assert_eq!(tracks[invalid_cue_id]["state"], "failed");
+    assert_eq!(tracks[invalid_cue_id]["code"], "invalid_emulator_content");
+
+    fs::write(&data, vec![0x41; 2048]).unwrap();
+    fs::write(&audio, vec![0; 2352]).unwrap();
+    let restored = run(&verify_tracks, 0);
+    assert_eq!(
+        restored["trackReviews"][id]["review"]["tracks"],
+        initial["tracks"]
+    );
+    assert_eq!(
+        restored["trackReviews"][cue_id]["review"]["files"][0]["verification"],
+        "verified"
+    );
     assert_eq!(run(&["library"], 0), saved);
+    assert_eq!(
+        fs::read_to_string(games.join("Discs.m3u")).unwrap(),
+        playlist_text
+    );
+    assert_eq!(fs::read_to_string(disc.join("Game.cue")).unwrap(), cue);
+    assert_eq!(fs::read_to_string(&manifest).unwrap(), descriptor);
 
     fs::write(&manifest, "2\n1 0 4 2048 track.bin 0\n").unwrap();
+    let changed_playlist = run(&verify_tracks, 0);
+    assert_eq!(changed_playlist["members"][0]["verification"], "changed");
+    assert!(changed_playlist["trackReviews"].get(id).is_none());
+    assert_eq!(changed_playlist["trackReviews"][cue_id]["state"], "cue");
     assert_eq!(run(&verify, 1)["error"]["code"], "invalid_emulator_content");
     run(&["scan", "games"], 0);
     let count = run(&verify, 1);

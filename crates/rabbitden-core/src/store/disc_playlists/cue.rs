@@ -1,5 +1,6 @@
 use super::{
-    DiscManifestKind, DiscMemberVerification, DiscReference, MAX_MEMBERS, relative_target,
+    DiscManifest, DiscManifestKind, DiscMemberVerification, DiscReference, MAX_MEMBERS,
+    relative_target,
 };
 use crate::{Library, Result};
 use serde::Serialize;
@@ -49,14 +50,25 @@ impl Library {
         let (manifest, bytes) = self
             .read_disc_manifest(copy_id, DiscManifestKind::Cue)
             .await?;
-        let files = parse_files(&bytes, Path::new(&manifest.source.relative_path))?;
+        self.review_disc_cue(copy_id, &manifest, &bytes, verify_files)
+            .await
+    }
+
+    pub(super) async fn review_disc_cue(
+        &self,
+        copy_id: &str,
+        manifest: &DiscManifest,
+        bytes: &[u8],
+        verify_files: bool,
+    ) -> Result<DiscCueReview> {
+        let files = parse_files(bytes, Path::new(&manifest.source.relative_path))?;
         let paths = files
             .iter()
             .filter(|file| file.supported())
             .filter_map(|file| file.relative_path.as_deref())
             .collect::<Vec<_>>();
         let index = self
-            .disc_file_index(copy_id, &manifest, &paths, verify_files)
+            .disc_file_index(copy_id, manifest, &paths, verify_files)
             .await?;
         let files = files
             .into_iter()
@@ -74,7 +86,7 @@ impl Library {
             .collect();
         Ok(DiscCueReview {
             copy_id: copy_id.into(),
-            sha256: manifest.source.sha256,
+            sha256: manifest.source.sha256.clone(),
             files,
         })
     }

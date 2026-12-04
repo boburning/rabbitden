@@ -42,7 +42,7 @@ pub use android_inventory::{
 };
 pub use disc_playlists::{
     DiscCueFile, DiscCueReview, DiscGdiReview, DiscGdiTrack, DiscMemberVerification,
-    DiscPlaylistMember, DiscPlaylistReview, DiscReference,
+    DiscPlaylistMember, DiscPlaylistReview, DiscPlaylistTrackReview, DiscReference,
 };
 pub use launch_mode::{LaunchModePreference, PlayMode};
 pub use psp_homebrew::PspHomebrewInspection;

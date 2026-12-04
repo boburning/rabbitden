@@ -1,4 +1,6 @@
-use super::{DiscManifestKind, DiscMemberVerification, DiscReference, relative_target};
+use super::{
+    DiscManifest, DiscManifestKind, DiscMemberVerification, DiscReference, relative_target,
+};
 use crate::{Library, Result};
 use serde::Serialize;
 use std::path::Path;
@@ -57,14 +59,25 @@ impl Library {
         let (manifest, bytes) = self
             .read_disc_manifest(copy_id, DiscManifestKind::Gdi)
             .await?;
-        let tracks = parse_tracks(&bytes, Path::new(&manifest.source.relative_path))?;
+        self.review_disc_gdi(copy_id, &manifest, &bytes, verify_files)
+            .await
+    }
+
+    pub(super) async fn review_disc_gdi(
+        &self,
+        copy_id: &str,
+        manifest: &DiscManifest,
+        bytes: &[u8],
+        verify_files: bool,
+    ) -> Result<DiscGdiReview> {
+        let tracks = parse_tracks(bytes, Path::new(&manifest.source.relative_path))?;
         let paths = tracks
             .iter()
             .filter(|track| track.supported())
             .filter_map(|track| track.relative_path.as_deref())
             .collect::<Vec<_>>();
         let index = self
-            .disc_file_index(copy_id, &manifest, &paths, verify_files)
+            .disc_file_index(copy_id, manifest, &paths, verify_files)
             .await?;
         let tracks = tracks
             .into_iter()
@@ -86,7 +99,7 @@ impl Library {
             .collect();
         Ok(DiscGdiReview {
             copy_id: copy_id.into(),
-            sha256: manifest.source.sha256,
+            sha256: manifest.source.sha256.clone(),
             tracks,
         })
     }
