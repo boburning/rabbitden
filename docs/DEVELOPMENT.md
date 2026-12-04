@@ -847,6 +847,49 @@ Every substantive PR authored or materially modified by a coding agent must rece
 
 **PR evidence and final head.** Use the [PR template](../.github/PULL_REQUEST_TEMPLATE.md) to record the reviewer identity/model, requested effort and any reported effective settings, reviewed commit, findings and disposition, and final outcome. Confirm the candidate head and worktree were not changed by the reviewer. Material changes after review need reassessment of the delta and affected interactions on the new head; for a harmless amendment, record why the prior review still applies and identify the final head. Keep that head steady during final checks and merge against its exact SHA. This is a contributor requirement: GitHub's `Required` check does not attest that an agent review occurred or which reasoning setting ran. No separate receipt framework, fixed approval count or additional CI service is introduced.
 
+### Continuous runner lifecycle
+
+One implementation owner can deliver consecutive PRs in the same runner. Give each PR a separate branch and disposable worktree where the client supports them. Keep any persistent coordinator outside disposable worktrees. Use the agent client's lifecycle for its managed worktrees and Git for worktrees created directly. Worktrees share repository metadata and configuration, so separate paths alone do not establish exclusive ownership. [Git worktrees](https://git-scm.com/docs/git-worktree)
+
+#### Start or resume a task
+
+1. Read the current issue, PR state, relevant instructions and changed contracts. Inspect the repository, branch, local changes and `git worktree list --porcelain`. Confirm which worktree and processes belong to this task. If an earlier run stopped, follow the recovery procedure below before reusing its resources.
+2. Fetch the intended base from the correct remote. Start new independent work from refreshed `origin/main`. A dependent branch needs an explicit dependency. Update an idle, owned local `main` only by fast-forward. Preserve a divergent or shared checkout and create a separate worktree instead of resetting it. Refresh existing PRs for conflicts or relevant interactions under the merge contract.
+3. Keep temporary files, test databases and application profiles within the task's disposable paths. Identify background processes when starting them, using the client's process/session handles or the OS process group/job facility. Keep installed dependencies and generated outputs specific to their checkout. Use `vp install --frozen-lockfile` when dependencies are needed, and install the isolated native-smoke graph only for its checks.
+
+Keep useful pnpm/Cargo download stores, reviewed tools and the existing supported build caches. Do not share one mutable `node_modules` tree across worktrees or clear all caches after each PR. Cache pruning is separate maintenance prompted by disk pressure or a diagnosed problem. Never prune a cache while another task uses it. A continuing implementation conversation is supported, but its prior assumptions do not replace current source and issue state.
+
+#### Complete a merged PR
+
+1. Use the reviewed head constraint when merging, such as GitHub CLI's `--match-head-commit`, or the connector's expected-head argument. Then confirm GitHub reports the candidate as merged into the intended repository and base. An auto-merge or queue request is not a completed merge. Retain the reviewed head and resulting merge commit in the existing PR evidence. Fetch the target branch and confirm it contains that merge result. If the remote outcome is uncertain, preserve the branch and worktree. [GitHub CLI merge](https://cli.github.com/manual/gh_pr_merge)
+2. Record actual verification and remaining acceptance on the existing PR/issue. Preserve necessary logs or reproduction material before deleting their directory. Keep private diagnostics and credentials out of public evidence. Observe the existing `main` integration policy: a superseded run does not verify its commit, and failed integration blocks further dependent delivery until repaired. Cleanup does not require a duplicate full local suite.
+3. Finish delegated work and stop only this task's servers, watchers, browsers, native applications and test processes. Use their existing shutdown/session controls and confirm they exited. After a restart, verify process identity and start time before using a saved PID. Do not kill all processes with a common name, clear another task's locks, or remove files while a writer still uses them.
+4. Inspect tracked changes, untracked files and ignored content, including local configuration and databases. `git status --short --untracked-files=all` and `git status --short --ignored=matching` help locate these files without exposing their contents. A clean tracked diff does not prove the directory is disposable. Preserve unexpected changes and valuable files in an appropriate private location before removal. Original games, saves, normal application profiles and another contributor's files are never cleanup targets.
+5. Before removing the worktree, confirm its current `HEAD` still equals the captured merged candidate, including for a detached worktree. Preserve the worktree if that commit differs, cannot be established, or a merge/rebase remains in progress; a clean diff does not account for extra commits. Then leave the worktree and confirm its resolved path, owning repository and lack of active users. For a directly created worktree, use `git worktree remove <owned-path>` from a stable checkout. For a client-managed worktree, use that client's completion/archive flow after preserving required files. If removal refuses or a file remains open, retain the worktree and report the pending cleanup. Do not substitute a broad recursive delete, `git reset --hard`, `git clean -fdx`, or forced worktree removal.
+6. Remove only the completed task's branch after the checks below. Refresh stale remote-tracking refs with `git fetch --prune origin`. Under the normal fetch refspec this does not remove local branches. `git worktree prune` only removes stale worktree metadata, so use it after inspection when needed, not as a substitute for removing a live worktree. [Git fetch pruning](https://git-scm.com/docs/git-fetch#_pruning)
+7. Report cleanup as complete or identify the retained resource and reason in the existing task handoff. Keep merge outcome, integration evidence and feature acceptance explicit. Re-read current instructions and fetch the base before selecting the next task. No new conversation, approval stage, state database or full test run is required solely to cross this boundary.
+
+Before manually deleting any local or remote branch, confirm all of these conditions:
+
+- It is the task's exact repository/ref, and GitHub confirms the reviewed candidate merged.
+- Its current tip still matches the merged PR head. Preserve later commits or a reused branch name.
+- It is not the default branch, a protected branch or the base of this delivery.
+- No open PR uses it as its head or base, and no active worktree or contributor still needs it.
+
+Keep GitHub's [automatic deletion of merged head branches](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-the-automatic-deletion-of-branches) enabled. Resolve any shared use of the head branch before merging, and start later work on a new branch. If GitHub retains a branch, inspect the reason instead of bypassing protections.
+
+For manual remote deletion, use an expected-tip lease for the exact ref when available. The GitHub UI and some connectors do not offer atomic deletion against an expected SHA. If the client lacks that guard, recheck the exact tip, protections and all open PR head/base uses immediately before the scoped deletion. Preserve the branch if exclusive ownership or any of those checks is uncertain.
+
+Local `git branch -d` checks commit reachability, which can fail after a squash/rebase merge or succeed against the configured upstream. It does not establish GitHub merge status. Use `git branch -D` only for the exact owned branch after every condition above is satisfied and its tip is rechecked. Otherwise preserve the ref and explain why. [Git branch deletion](https://git-scm.com/docs/git-branch)
+
+Git and GitHub references in this procedure were reviewed on 2026-12-04.
+
+#### Recover an interrupted run
+
+Check GitHub and local ownership again before repeating a step. If the PR is still open, preserve its branch, worktree and evidence for continuation. If it merged, resume only the unfinished cleanup. A closed unmerged PR does not authorize discarding recoverable work. Stop owned processes after failures too, while retaining files needed to investigate or resume.
+
+Treat an already removed owned resource as a completed cleanup step, not evidence that the PR merged. If a path, process or ref has uncertain ownership, preserve it and record the blocker. Continue unrelated work in a separate clean worktree when the leftover cannot affect it. Retry cleanup after resolving the cause without re-merging the PR or changing issue acceptance. Use existing client task state and the PR/issue handoff for recovery. This workflow adds no cleanup daemon, general receipt system or paid service.
+
 ## Documentation and provenance
 
 - `DECISIONS.md` records accepted choices and unresolved decisions.
