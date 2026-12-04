@@ -19,6 +19,8 @@ The shared workflow is **Backlog → Ready → In progress → Review → Verifi
 5. Merge through the normal protected PR route after review and the `Required` CI result pass for that head. Refresh against `main` for conflicts or relevant interactions, not merely because an unrelated change merged. Move to Verification while any issue acceptance remains outstanding; attach the actual evidence and retain unresolved platform or recovery gaps. A merge alone is not completion.
 6. Close the issue and mark Done only when its acceptance criteria are met. Use `Refs #…` while follow-up verification remains; use an automatic closing keyword only when closure is justified by the same change.
 
+Before moving to another task, follow the [continuous runner lifecycle](docs/DEVELOPMENT.md#continuous-runner-lifecycle). Confirm the merged candidate, preserve evidence and valuable local files, stop owned processes, and remove only disposable task resources. A cleanup failure remains a separate follow-up and does not change the PR's merge result or satisfy unfinished feature acceptance. The same procedure covers startup after an interrupted run.
+
 Do not maintain a second active backlog in Markdown. Keep durable product decisions, architectural contracts, and contributor commands in the repository, with dated verification where useful. Preserve historical reports instead of editing them to imply that a later check ran.
 
 ## Set up and verify
