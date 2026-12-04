@@ -501,9 +501,14 @@ fn wasm4_hash_keeps_custom_sections_and_rejects_short_sections() {
         hash_wasm4(&invalid),
         Err(CartridgeHashError::MalformedImage)
     );
+}
+
+#[test]
+fn wasm4_hash_accepts_a_cart_that_draws_with_data_sections_alone() {
+    let image = b"\0asm\x01\0\0\0\x02\x10\x01\x03env\x06memory\x02\x01\x01\x01\x0b\x0e\x02\0\x41\x1f\x0b\x01\x01\0\x41\xa0\x01\x0b\x01\xff";
     assert_eq!(
-        hash_wasm4(&image[..8]),
-        Err(CartridgeHashError::MalformedImage)
+        hash_wasm4(image).as_deref(),
+        Ok("4a00c897407a33feaa23ba42d399749d")
     );
 }
 

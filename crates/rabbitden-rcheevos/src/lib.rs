@@ -587,18 +587,12 @@ pub fn hash_wasm4(image: &[u8]) -> Result<String, CartridgeHashError> {
     let mut remaining = image
         .strip_prefix(b"\0asm\x01\0\0\0")
         .ok_or(CartridgeHashError::UnsupportedFormat)?;
-    let mut has_code = false;
-    while let Some((&id, section)) = remaining.split_first() {
+    while let Some((_, section)) = remaining.split_first() {
         let (length, payload) =
             wasm_section_size(section).ok_or(CartridgeHashError::MalformedImage)?;
         remaining = payload
             .get(length..)
             .ok_or(CartridgeHashError::MalformedImage)?;
-        // A nonempty code section needs a count, a body size, a locals count and code.
-        has_code |= id == 10 && length >= 4;
-    }
-    if !has_code {
-        return Err(CartridgeHashError::MalformedImage);
     }
     hash_cartridge(image, rabbitden_hash_wasm4)
 }
