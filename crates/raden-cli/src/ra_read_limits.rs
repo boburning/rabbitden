@@ -2,7 +2,7 @@ use clap::Args;
 use rabbitden_core::ArchiveReadLimitOverrides;
 
 /// Per-command execution budgets. Omitted values use the core's defaults.
-#[derive(Args, Default)]
+#[derive(Args)]
 pub(crate) struct RaReadLimitArguments {
     /// Maximum encoded cartridge source size, in MiB.
     #[arg(long, global = true, value_name = "MIB", value_parser = clap::value_parser!(u32).range(1..))]

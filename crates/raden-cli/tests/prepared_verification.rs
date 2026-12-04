@@ -89,12 +89,16 @@ fn compares_current_cartridge_with_saved_preparation_without_a_workspace() {
         fs::write(&receipt_path, stale.to_string()).unwrap();
         assert_eq!(verify("moved.nes", 1)["state"], "reader_changed");
     }
-    let mut unversioned = receipt.clone();
-    let fields = unversioned["copy"].as_object_mut().unwrap();
-    fields.remove("readerVersion");
-    fields.remove("validatorVersion");
-    fs::write(&receipt_path, unversioned.to_string()).unwrap();
-    assert_eq!(verify("moved.nes", 1)["state"], "reader_changed");
+    for field in ["readerVersion", "validatorVersion"] {
+        let mut unversioned = receipt.clone();
+        unversioned["copy"].as_object_mut().unwrap().remove(field);
+        fs::write(&receipt_path, unversioned.to_string()).unwrap();
+        assert_eq!(
+            verify("moved.nes", 1)["error"]["code"],
+            "invalid_stored_data"
+        );
+        assert_eq!(fs::read(dir.join("moved.nes")).unwrap(), image);
+    }
     let mut too_large = receipt;
     let limit = rabbitden_core::ArchiveReadLimits::default().decoded_bytes;
     too_large["copy"]["outputBytes"] = json!(limit + 1);

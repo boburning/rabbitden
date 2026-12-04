@@ -53,7 +53,6 @@ export function fixtureScanReport(snapshot: LibrarySnapshot, complete = true): S
     filesUnchanged: complete ? 3 : 2,
     filesMissing: 0,
     symlinksSkipped: 0,
-    failedFiles: complete ? 0 : 1,
     complete,
     issueCount: complete ? 0 : 1,
   };

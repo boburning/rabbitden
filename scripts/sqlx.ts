@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
@@ -14,15 +14,6 @@ if (args.length !== 1 || (args[0] !== 'prepare' && args[0] !== '--check')) {
 }
 const check = args[0] === '--check';
 let temporaryDirectory: string | undefined;
-
-function run(command: string, commandArgs: string[], env: NodeJS.ProcessEnv) {
-  const result = spawnSync(command, commandArgs, { cwd, env, stdio: 'inherit', shell: false });
-  if (result.error) throw new Error(`${command} could not run: ${result.error.message}`);
-  if (result.status !== 0)
-    throw new Error(
-      `${command} ${commandArgs.join(' ')} failed (${result.status ?? result.signal}).`,
-    );
-}
 
 try {
   // SQLx prepare invokes Cargo through CARGO. Select the local CLI directly:
@@ -51,10 +42,10 @@ try {
   delete env.SQLX_OFFLINE_DIR;
 
   console.log('Creating a disposable database from the tracked migrations.');
-  run(
+  execFileSync(
     localExecutable,
     ['sqlx', 'database', 'setup', '--source', 'crates/rabbitden-core/migrations'],
-    env,
+    { cwd, env, stdio: 'inherit' },
   );
 
   console.log(
@@ -62,7 +53,7 @@ try {
       ? 'Checking committed SQLx metadata against the migrated schema.'
       : 'Preparing SQLx metadata from the migrated schema.',
   );
-  run(
+  execFileSync(
     localExecutable,
     [
       'sqlx',
@@ -76,16 +67,16 @@ try {
       '--all-targets',
       '--all-features',
     ],
-    env,
+    { cwd, env, stdio: 'inherit' },
   );
 
   const offlineEnv: NodeJS.ProcessEnv = { ...env, SQLX_OFFLINE: 'true' };
   delete offlineEnv.DATABASE_URL;
   console.log('Checking the core with offline query resolution enforced.');
-  run(
+  execFileSync(
     cargo,
     ['check', '--locked', '-p', 'rabbitden-core', '--all-targets', '--all-features'],
-    offlineEnv,
+    { cwd, env: offlineEnv, stdio: 'inherit' },
   );
   console.log(
     check
@@ -93,7 +84,7 @@ try {
       : 'SQLx metadata prepared and offline compilation passed. Commit the .sqlx directory with query or migration changes.',
   );
 } catch (error) {
-  console.error(error instanceof Error ? error.message : String(error));
+  console.error(error);
   process.exitCode = 1;
 } finally {
   if (temporaryDirectory) rmSync(temporaryDirectory, { recursive: true, force: true });

@@ -20,8 +20,7 @@ pub use batch::{
 pub use preparation::RaPreparedPatchCatalog;
 pub use preparation::{RaPreparation, RaPreparedCopy, RaPreparedPatch};
 pub use receipt::{
-    RaPreparedVerification, RaPreparedVerificationState, verify_prepared_copy,
-    verify_prepared_copy_with_limit_overrides, verify_prepared_copy_with_limits,
+    RaPreparedVerification, RaPreparedVerificationState, verify_prepared_copy_with_limit_overrides,
 };
 pub(super) const MAX_BPS_PATCH_BYTES: usize = 16 * 1024 * 1024;
 
@@ -456,13 +455,6 @@ pub(super) struct ProbeSource {
 }
 
 impl Library {
-    /// Set execution budgets for cartridge identification and preparation on this handle.
-    /// These limits do not define which formats or cartridge sizes are valid.
-    pub fn with_ra_read_limits(mut self, limits: ArchiveReadLimits) -> Self {
-        self.ra_read_limits = limits.into();
-        self
-    }
-
     /// Override selected execution budgets while keeping the operation's other defaults.
     pub fn with_ra_read_limit_overrides(mut self, overrides: ArchiveReadLimitOverrides) -> Self {
         self.ra_read_limits = overrides;

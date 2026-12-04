@@ -16,7 +16,7 @@ import { FileDetails } from './FileDetails';
 import { FileTable } from './FileTable';
 import { IndeterminateProgress } from './ui/indeterminate-progress';
 import { Input } from './ui/input';
-import { NativeSelect, NativeSelectOption } from './ui/native-select';
+import { NativeSelect } from './ui/native-select';
 
 const SEARCH_DELAY_MS = 180;
 
@@ -269,9 +269,9 @@ export function LibraryInventory({ rootIndex, search, onSearchChange, sample }: 
               changeFilters({ ...search, availability: value });
           }}
         >
-          <NativeSelectOption value="all">All files</NativeSelectOption>
-          <NativeSelectOption value="present">Present</NativeSelectOption>
-          <NativeSelectOption value="missing">Missing</NativeSelectOption>
+          <option value="all">All files</option>
+          <option value="present">Present</option>
+          <option value="missing">Missing</option>
         </NativeSelect>
         <div
           className={showPagination ? 'library-page-controls has-pages' : 'library-page-controls'}

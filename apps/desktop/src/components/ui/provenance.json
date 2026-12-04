@@ -4,7 +4,7 @@
   "retrievedAt": "2026-12-02",
   "licenseFile": "LICENSE.shadcn",
   "foundation": "@base-ui/react@1.9.0",
-  "customization": "Repository-owned adaptations preserve Base UI behavior and shadcn component/variant composition. Utility classes are mapped to the existing RAbbitDen token styles; imports and icons use the local utility and Lucide. Unused sheet header/footer and native-select optgroup exports are omitted; buttonVariants remains private to the Button module. Review registry changes instead of overwriting local source.",
+  "customization": "Repository-owned adaptations preserve Base UI behavior and shadcn component/variant composition. Utility classes are mapped to the existing RAbbitDen token styles; the configured cn export is a direct clsx alias, Button uses class-variance-authority directly, and icons use Lucide. Unused sheet header/footer, duplicate Button outline variant, and no-op NativeSelect size variant are omitted. Select options use native elements; buttonVariants remains private to the Button module. Review registry changes instead of overwriting local source.",
   "sources": [
     {
       "component": "button",

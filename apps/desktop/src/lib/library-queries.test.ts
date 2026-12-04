@@ -3,6 +3,7 @@ import {
   environmentManager,
   MutationObserver,
   onlineManager,
+  QueryClient,
   QueryObserver,
 } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
@@ -24,7 +25,6 @@ import {
   selectFolderMutationOptions,
 } from './library-queries';
 import { libraryPageRequest } from './library-search';
-import { createApplicationQueryClient } from './query-client';
 import { sampleLibrary } from './samples';
 
 const originalServerEnvironment = environmentManager.isServer();
@@ -54,7 +54,7 @@ describe('query recovery policy', () => {
         throw new Error('Local issues unavailable.');
       }),
     };
-    const cache = createApplicationQueryClient();
+    const cache = new QueryClient();
     const observers = [
       new QueryObserver(cache, libraryOverviewQueryOptions(client)),
       new QueryObserver(cache, capabilitiesQueryOptions(client)),
@@ -91,7 +91,7 @@ describe('query recovery policy', () => {
       .fn<() => Promise<number>>()
       .mockRejectedValueOnce(new Error('Temporary network failure.'))
       .mockResolvedValue(1);
-    const cache = createApplicationQueryClient();
+    const cache = new QueryClient();
     cache.mount();
     const observer = new QueryObserver(cache, {
       queryKey: ['remote-policy-regression'],
@@ -117,7 +117,7 @@ describe('query recovery policy', () => {
 describe('bounded inventory reads', () => {
   it('rejects a page from another revision and recovers with a matching overview', async () => {
     const client = createPagedLibraryScenario();
-    const cache = createApplicationQueryClient();
+    const cache = new QueryClient();
     const request = libraryPageRequest({});
     const overview = await client.readLibraryOverview();
     try {
@@ -144,7 +144,7 @@ describe('bounded inventory reads', () => {
     vi.useFakeTimers();
     environmentManager.setIsServer(() => false);
     const client = createPagedLibraryScenario();
-    const cache = createApplicationQueryClient();
+    const cache = new QueryClient();
     const request = libraryPageRequest({});
     const overview = await client.readLibraryOverview();
     const page = new QueryObserver(
@@ -224,7 +224,7 @@ describe('local application operations', () => {
     async (differentSha) => {
       const client = createPagedLibraryScenario({ raChecks: true });
       const service = client.retroAchievements;
-      const cache = createApplicationQueryClient();
+      const cache = new QueryClient();
       const overview = new QueryObserver(cache, libraryOverviewQueryOptions(client));
       const unsubscribe = overview.subscribe(() => undefined);
       try {
@@ -274,7 +274,7 @@ describe('local application operations', () => {
   it('completes offline operations and refreshes data before success callbacks', async () => {
     onlineManager.setOnline(false);
     const client = createLibraryScenario('offline');
-    const cache = createApplicationQueryClient();
+    const cache = new QueryClient();
     const observer = new QueryObserver(cache, libraryOverviewQueryOptions(client));
     const unsubscribe = observer.subscribe(() => undefined);
     const scanner = new MutationObserver(cache, scanMutationOptions(client, cache));
@@ -316,7 +316,7 @@ describe('local application operations', () => {
         throw new Error('Scan interrupted after evidence was saved.');
       },
     };
-    const cache = createApplicationQueryClient();
+    const cache = new QueryClient();
     const observer = new QueryObserver(cache, libraryOverviewQueryOptions(client));
     const unsubscribe = observer.subscribe(() => undefined);
     try {
