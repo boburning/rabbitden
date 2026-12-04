@@ -572,6 +572,8 @@ Run `raden inspect-disc-gdi <copy-id>` to review a scanned Dreamcast GDI file an
 
 Add `--verify-files` to compare each indexed track file's full SHA-256 with the saved fingerprint. The reported sector numbers and offsets come from the descriptor. Disc layout, track decoding, and equivalence with a compressed CHD require separate evidence.
 
+Run `raden inspect-disc-chd <copy-id>` to review a scanned CHD v5 image. RADen verifies the complete stored file against its saved SHA-256 in bounded chunks and checks the header's declared geometry and table offsets. The result reports logical size, hunk and unit sizes, compression tags and the declared overall and data SHA-1 values. It shows whether the header describes a standalone image or requires a parent CHD with a specific SHA-1. Decoded content and any required parent need separate verification before launch. [MAME CHD v5 format handling](https://github.com/mamedev/mame/blob/mame0251/src/lib/util/chd.cpp#L1891-L1921)
+
 You can use the playlist's copy ID when saving a manual snapshot for the game. The snapshot records the playlist fingerprint and the file that you select. Memory card format and emulator save directory remain unknown.
 
 ### Save a local snapshot

@@ -9,8 +9,10 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
+mod chd;
 mod cue;
 mod gdi;
+pub use chd::{DiscChdHeader, DiscChdReview};
 pub use cue::{DiscCueFile, DiscCueReview};
 pub use gdi::{DiscGdiReview, DiscGdiTrack};
 

@@ -190,6 +190,30 @@ pub(crate) fn verify_copy_fingerprint(
     .unwrap_or(false))
 }
 
+/// Keep only the prefix while fingerprinting the entire open registered file.
+pub(crate) fn read_verified_prefix<const N: usize>(
+    root: &Path,
+    relative: &Path,
+    expected_bytes: u64,
+    expected_sha256: &str,
+) -> Result<Option<Vec<u8>>> {
+    observe_copy(root, relative, expected_bytes, |file| {
+        let mut prefix = vec![0; expected_bytes.min(N as u64) as usize];
+        match file.read_exact(&mut prefix) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => return Ok(None),
+            Err(error) => return Err(error),
+        }
+        match fingerprint_reader(prefix.as_slice().chain(file), Some(expected_bytes), || {
+            Ok(())
+        }) {
+            Ok(fingerprint) => Ok((fingerprint.sha256 == expected_sha256).then_some(prefix)),
+            Err(FingerprintError::LengthChanged { .. }) => Ok(None),
+            Err(FingerprintError::Io(error) | FingerprintError::Cancelled(error)) => Err(error),
+        }
+    })
+}
+
 fn observe_copy<T>(
     root: &Path,
     relative: &Path,
