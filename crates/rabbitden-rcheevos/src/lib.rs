@@ -72,6 +72,7 @@ unsafe extern "C" {
     fn rabbitden_hash_vectrex(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_wonderswan(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_mega_duck(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
+    fn rabbitden_hash_odyssey2(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_supervision(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_pokemon_mini(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_colecovision(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
@@ -506,6 +507,20 @@ pub fn hash_mega_duck(image: &[u8]) -> Result<String, CartridgeHashError> {
         return Err(CartridgeHashError::UnsupportedFormat);
     }
     hash_cartridge(image, rabbitden_hash_mega_duck)
+}
+
+/// Hash an Odyssey2 / Videopac+ cartridge, including MegaCART ROMs.
+pub fn hash_odyssey2(image: &[u8]) -> Result<String, CartridgeHashError> {
+    let length_kib = image.len() / 1024;
+    if !image.len().is_multiple_of(1024)
+        || !matches!(
+            length_kib,
+            2 | 3 | 4 | 6 | 8 | 12 | 16 | 24 | 32 | 64 | 128 | 256 | 512 | 1024
+        )
+    {
+        return Err(CartridgeHashError::UnsupportedFormat);
+    }
+    hash_cartridge(image, rabbitden_hash_odyssey2)
 }
 
 /// Hash a conventional linear Master System cartridge, including any copier prefix.

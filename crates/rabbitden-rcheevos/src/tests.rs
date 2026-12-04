@@ -407,6 +407,33 @@ fn mega_duck_hashes_stored_unpadded_rom_bytes() {
 }
 
 #[test]
+fn odyssey2_hashes_bank_layouts_without_repacking() {
+    let mut image = vec![0; 3 * 1024];
+    image[..4].copy_from_slice(&[0x04, 0x20, 0x04, 0x22]);
+    *image.last_mut().unwrap() = 0xb9;
+    assert_eq!(
+        hash_odyssey2(&image).as_deref(),
+        Ok("27623c77ade3363387423bd99d9a2c5e")
+    );
+    image.push(0);
+    assert_eq!(
+        hash_odyssey2(&image),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
+    image.resize(1 << 20, 0xff);
+    assert!(hash_odyssey2(&image).is_ok());
+    image.truncate(48 * 1024);
+    assert_eq!(
+        hash_odyssey2(&image),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
+    assert_eq!(
+        hash_odyssey2(&[]),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
+}
+
+#[test]
 fn master_system_requires_a_console_header_and_hashes_copier_bytes() {
     for (size, offset, expected) in [
         (0x2000, 0x1ff0, "7388be95e44f72dc3732f7c532af6fa4"),
