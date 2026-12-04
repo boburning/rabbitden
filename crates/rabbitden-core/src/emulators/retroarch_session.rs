@@ -1,0 +1,163 @@
+use crate::{Channel, Library, RaHashStatus, RaPreparation, Result};
+use serde::Serialize;
+use std::path::Path;
+
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RetroArchSession {
+    HeadlessProbe,
+    TemporaryPlay,
+}
+
+#[derive(Serialize)]
+#[serde(
+    tag = "state",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+pub enum RetroArchSessionResult {
+    PreparationRefused {
+        preparation: Box<RaPreparation>,
+    },
+    ProcessExited {
+        receipt: Box<RetroArchSessionReceipt>,
+    },
+    TimedOut,
+    Interrupted,
+}
+
+#[derive(Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct RetroArchSessionReceipt {
+    pub(super) session: RetroArchSession,
+    pub(super) copy_id: String,
+    pub(super) page_game_id: u32,
+    pub(super) source_sha256: String,
+    pub(super) content_sha256: String,
+    pub(super) ra_hash: String,
+    pub(super) listing_capture_sha256: String,
+    pub(super) executable: String,
+    pub(super) core: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) staged_installation: Option<RetroArchBinaryFingerprints>,
+    pub exit_code: Option<i32>,
+    pub(super) exit_success: bool,
+    pub(super) observation: RuntimeObservation,
+}
+
+#[derive(Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub(super) struct RuntimeObservation {
+    pub(super) retroarch_version: Option<String>,
+    pub(super) content_load_reported: bool,
+    pub(super) different_content_load_reported: bool,
+    pub(super) core_initialization_reported: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) windows_display_server_reported: Option<bool>,
+    pub(super) content_run_reported: bool,
+    pub(super) log_truncated: bool,
+}
+
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct RetroArchBinaryFingerprints {
+    pub(super) executable_sha256: String,
+    pub(super) core_sha256: String,
+}
+
+impl RetroArchSessionResult {
+    pub fn completed(&self) -> bool {
+        matches!(self, Self::ProcessExited { receipt }
+            if receipt.exit_success
+                && receipt.observation.content_load_reported
+                && !receipt.observation.different_content_load_reported
+                && receipt.observation.core_initialization_reported
+                && receipt.observation.content_run_reported
+                && receipt.observation.windows_display_server_reported.unwrap_or(true)
+                && !receipt.observation.log_truncated)
+    }
+}
+
+pub struct RetroArchSelection<'a> {
+    pub copy_id: &'a str,
+    pub page_game_id: u32,
+    pub executable: &'a Path,
+    pub core: &'a Path,
+}
+
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Serialize)]
+#[serde(
+    tag = "state",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+pub enum RetroArchPlayResult {
+    UnsupportedPlatform,
+    SetupRequired,
+    AlreadyRunning,
+    CopyRejected {
+        reason: RaHashStatus,
+    },
+    ListingUnverified,
+    StagingRefused,
+    ProcessExited {
+        receipt: Box<RetroArchSessionReceipt>,
+        completed: bool,
+    },
+    Interrupted,
+    TimedOut,
+}
+
+/// Use the device's current file choices and the requested library copy for
+/// temporary play. The existing staging path checks both binaries again.
+pub async fn play_saved_retroarch(
+    library: &Library,
+    channel: Channel,
+    copy_id: &str,
+    page_game_id: u32,
+) -> Result<RetroArchPlayResult> {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        let Some(files) = crate::read_retroarch_files(channel).await? else {
+            return Ok(RetroArchPlayResult::SetupRequired);
+        };
+        let result = super::retroarch::run_retroarch_session(
+            library,
+            channel,
+            RetroArchSelection {
+                copy_id,
+                page_game_id,
+                executable: Path::new(&files.executable),
+                core: Path::new(&files.core),
+            },
+            RetroArchSession::TemporaryPlay,
+            std::future::pending(),
+        )
+        .await?;
+        let completed = result.completed();
+        Ok(match result {
+            RetroArchSessionResult::PreparationRefused { preparation } => match *preparation {
+                RaPreparation::CopyRejected { reason } => {
+                    RetroArchPlayResult::CopyRejected { reason }
+                }
+                RaPreparation::ListingUnverified { .. } => RetroArchPlayResult::ListingUnverified,
+                _ => RetroArchPlayResult::StagingRefused,
+            },
+            RetroArchSessionResult::ProcessExited { receipt } => {
+                RetroArchPlayResult::ProcessExited { receipt, completed }
+            }
+            RetroArchSessionResult::Interrupted => RetroArchPlayResult::Interrupted,
+            RetroArchSessionResult::TimedOut => RetroArchPlayResult::TimedOut,
+        })
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = (library, channel, copy_id, page_game_id);
+        Ok(RetroArchPlayResult::UnsupportedPlatform)
+    }
+}

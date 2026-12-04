@@ -33,6 +33,7 @@ export const commands = {
 	checkRetroarchSetup: (executable: string, core: string, options?: InvokeOptions) => typedError<RetroArchSetup, CommandError_Serialize>(__TAURI_INVOKE("check_retroarch_setup", { executable, core }, options)),
 	getRetroarchFiles: (options?: InvokeOptions) => typedError<RetroArchFiles | null, CommandError_Serialize>(__TAURI_INVOKE("get_retroarch_files", undefined, options)),
 	saveRetroarchFiles: (files: RetroArchFiles, options?: InvokeOptions) => typedError<RetroArchSetup, CommandError_Serialize>(__TAURI_INVOKE("save_retroarch_files", { files }, options)),
+	playRetroarchTemporarily: (copyId: string, pageGameId: number, options?: InvokeOptions) => typedError<RetroArchPlayResult_Serialize, CommandError_Serialize>(__TAURI_INVOKE("play_retroarch_temporarily", { copyId, pageGameId }, options)),
 	getCapabilities: (options?: InvokeOptions) => __TAURI_INVOKE<Capabilities>("get_capabilities", undefined, options),
 };
 
@@ -429,13 +430,82 @@ export type RaSelectedGameProgress_Serialize = {
 
 export type RestoreDestination = { kind: "directory"; path: string } | { kind: "channel"; channel: WorkspaceChannel };
 
+export type RetroArchBinaryFingerprints = {
+	executableSha256: string,
+	coreSha256: string,
+};
+
 /**  Device choices. Current qualification is checked against the selected files. */
 export type RetroArchFiles = {
 	executable: string,
 	core: string,
 };
 
+export type RetroArchPlayResult = RetroArchPlayResult_Serialize | RetroArchPlayResult_Deserialize;
+
+export type RetroArchPlayResult_Deserialize = { state: "unsupported_platform" } | { state: "setup_required" } | { state: "already_running" } | { state: "copy_rejected"; reason: RaHashStatus_Deserialize } | { state: "listing_unverified" } | { state: "staging_refused" } | { state: "process_exited"; receipt: RetroArchSessionReceipt_Deserialize; completed: boolean } | { state: "interrupted" } | { state: "timed_out" };
+
+export type RetroArchPlayResult_Serialize = { state: "unsupported_platform" } | { state: "setup_required" } | { state: "already_running" } | { state: "copy_rejected"; reason: RaHashStatus_Serialize } | { state: "listing_unverified" } | { state: "staging_refused" } | { state: "process_exited"; receipt: RetroArchSessionReceipt_Serialize; completed: boolean } | { state: "interrupted" } | { state: "timed_out" };
+
+export type RetroArchSession = "headless_probe" | "temporary_play";
+
+export type RetroArchSessionReceipt = RetroArchSessionReceipt_Serialize | RetroArchSessionReceipt_Deserialize;
+
+export type RetroArchSessionReceipt_Deserialize = {
+	session: RetroArchSession,
+	copyId: string,
+	pageGameId: number,
+	sourceSha256: string,
+	contentSha256: string,
+	raHash: string,
+	listingCaptureSha256: string,
+	executable: string,
+	core: string,
+	stagedInstallation?: RetroArchBinaryFingerprints | null,
+	exitCode?: number | null,
+	exitSuccess: boolean,
+	observation: RuntimeObservation_Deserialize,
+};
+
+export type RetroArchSessionReceipt_Serialize = {
+	session: RetroArchSession,
+	copyId: string,
+	pageGameId: number,
+	sourceSha256: string,
+	contentSha256: string,
+	raHash: string,
+	listingCaptureSha256: string,
+	executable: string,
+	core: string,
+	stagedInstallation?: RetroArchBinaryFingerprints,
+	exitCode: number | null,
+	exitSuccess: boolean,
+	observation: RuntimeObservation_Serialize,
+};
+
 export type RetroArchSetup = { state: "unsupported_platform" } | { state: "unqualified_build"; retroarchVersion: string; executableMatches: boolean; coreMatches: boolean } | { state: "qualified"; retroarchVersion: string };
+
+export type RuntimeObservation = RuntimeObservation_Serialize | RuntimeObservation_Deserialize;
+
+export type RuntimeObservation_Deserialize = {
+	retroarchVersion?: string | null,
+	contentLoadReported: boolean,
+	differentContentLoadReported: boolean,
+	coreInitializationReported: boolean,
+	windowsDisplayServerReported?: boolean | null,
+	contentRunReported: boolean,
+	logTruncated: boolean,
+};
+
+export type RuntimeObservation_Serialize = {
+	retroarchVersion: string | null,
+	contentLoadReported: boolean,
+	differentContentLoadReported: boolean,
+	coreInitializationReported: boolean,
+	windowsDisplayServerReported?: boolean,
+	contentRunReported: boolean,
+	logTruncated: boolean,
+};
 
 export type ScanActivity = ScanActivity_Serialize | ScanActivity_Deserialize;
 

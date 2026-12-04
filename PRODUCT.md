@@ -26,7 +26,7 @@ This first slice inventories local files, computes SHA-256 file fingerprints, pe
 
 Real data enters the interface only through native commands. A browser visitor may explicitly explore synthetic samples; those samples stay in memory, carry a visible label, and do not imply native filesystem access, compatibility, or progress.
 
-The Windows x64 Emulators page checks selected RetroArch and FCEUmm files against the qualified temporary-play profile. It can save the file choices on the device and checks them again when the page opens.
+The Windows x64 Emulators page checks selected RetroArch and FCEUmm files against the qualified temporary-play profile. It can save the file choices on the device and checks them again when the page opens. Library can start a temporary session for a verified NES/Famicom copy and show the session result.
 
 The shared core and RADen also provide bounded cartridge/archive identification, selected preparation and BPS patch routes, save snapshots, playlist checks, saved account data/preferences and emulator probes. Those capabilities are not all exposed by desktop controls. [The dated source review](docs/IMPLEMENTATION-STATUS.md#source-review-for-prototype-alignment--2026-12-03) identifies their owners and limits.
 

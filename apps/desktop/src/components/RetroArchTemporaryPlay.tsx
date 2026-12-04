@@ -1,0 +1,118 @@
+import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
+
+import { Button } from '@/components/ui/button';
+
+import type { ApplicationClient } from '../lib/application-client';
+import { errorMessage } from '../lib/errors';
+import { savedRetroArchQueryOptions } from '../lib/library-queries';
+
+type SetupService = NonNullable<ApplicationClient['retroArchSetup']>;
+type PlayResult = Awaited<ReturnType<SetupService['play']>>;
+
+export function RetroArchTemporaryPlay({
+  clientId,
+  service,
+  copyId,
+  pageGameId,
+}: {
+  clientId: string;
+  service: SetupService;
+  copyId: string;
+  pageGameId?: number | undefined;
+}) {
+  const queryClient = useQueryClient();
+  const saved = useQuery(savedRetroArchQueryOptions(clientId, service));
+  const mutationKey = ['retroarch-temporary-play', clientId] as const;
+  const pending = useIsMutating({ mutationKey }) > 0;
+  const play = useMutation({
+    mutationKey,
+    mutationFn: (page: number) => service.play(copyId, page),
+    networkMode: 'always',
+  });
+  const setupRequired = saved.data === null || play.data?.state === 'setup_required';
+  const feedback = play.isPending
+    ? 'Waiting for RetroArch. Close its window to end temporary play.'
+    : pending
+      ? 'Another RetroArch session is in progress.'
+      : play.error
+        ? errorMessage(play.error)
+        : play.data
+          ? playFeedback(play.data)
+          : null;
+
+  return (
+    <section className="ra-temporary-play">
+      <h5>Temporary play</h5>
+      <p>Starts a fresh game with saves and RetroAchievements tracking turned off.</p>
+      <Button
+        type="button"
+        size="sm"
+        disabled={pending || !saved.data || pageGameId === undefined}
+        focusableWhenDisabled
+        onClick={() => {
+          if (pageGameId !== undefined && !queryClient.isMutating({ mutationKey })) {
+            play.mutate(pageGameId);
+          }
+        }}
+      >
+        Play temporarily
+      </Button>
+      <div role="status">
+        {feedback && <p>{feedback}</p>}
+        {saved.isPending && <p>Opening saved emulator setup…</p>}
+        {saved.isError && !saved.data && <p>{errorMessage(saved.error)}</p>}
+        {pageGameId === undefined && <p>Check this file for a single matching public listing.</p>}
+      </div>
+      {(setupRequired || (saved.isError && !saved.data) || play.isError) && (
+        <Link to="/emulators" className="text-button">
+          {setupRequired ? 'Set up RetroArch' : 'Review RetroArch setup'}
+        </Link>
+      )}
+      {play.data?.state === 'process_exited' && (
+        <details className="ra-session-receipt">
+          <summary>Session details</summary>
+          <dl className="detail-facts">
+            <div>
+              <dt>Public listing page</dt>
+              <dd>{play.data.receipt.pageGameId}</dd>
+            </div>
+            <div>
+              <dt>RetroAchievements hash</dt>
+              <dd className="fingerprint">{play.data.receipt.raHash}</dd>
+            </div>
+            <div>
+              <dt>Prepared cartridge fingerprint</dt>
+              <dd className="fingerprint">{play.data.receipt.contentSha256}</dd>
+            </div>
+          </dl>
+        </details>
+      )}
+    </section>
+  );
+}
+
+function playFeedback(result: PlayResult): string | null {
+  switch (result.state) {
+    case 'unsupported_platform':
+      return 'Temporary RetroArch play is available on Windows x64.';
+    case 'setup_required':
+      return null;
+    case 'already_running':
+      return 'Another RetroArch session is in progress.';
+    case 'copy_rejected':
+      return 'The selected copy could not be verified. Check the file again before playing.';
+    case 'listing_unverified':
+      return 'The public listing could not be confirmed. Check the file again before playing.';
+    case 'staging_refused':
+      return 'Couldn’t prepare the temporary cartridge. Try again.';
+    case 'process_exited':
+      return result.completed
+        ? 'RetroArch ran the selected cartridge and closed.'
+        : 'RetroArch closed before RAbbitDen could confirm temporary play.';
+    case 'interrupted':
+      return 'Temporary play was interrupted.';
+    case 'timed_out':
+      return 'RetroArch did not finish initializing.';
+  }
+}

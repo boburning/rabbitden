@@ -190,6 +190,17 @@ export const capabilitiesQueryOptions = (client: ApplicationClient) =>
     retry: false,
   });
 
+export const savedRetroArchQueryOptions = (
+  clientId: string,
+  service: NonNullable<ApplicationClient['retroArchSetup']>,
+) =>
+  queryOptions({
+    queryKey: [...applicationKeys.all(clientId), 'saved-retroarch-files'] as const,
+    queryFn: service.readSaved,
+    networkMode: 'always',
+    retry: false,
+  });
+
 export const selectFolderMutationOptions = (client: ApplicationClient) =>
   mutationOptions({
     mutationKey: [...applicationKeys.all(client.id), 'select-folder'],

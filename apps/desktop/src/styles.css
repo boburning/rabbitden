@@ -1320,13 +1320,28 @@ input[type='search']::-webkit-search-cancel-button {
 .ra-file-check .detail-facts > div {
   margin: 0;
 }
-.ra-saved-progress {
+.ra-saved-progress,
+.ra-temporary-play {
   display: grid;
   gap: 6px;
   margin-top: 6px;
   padding-top: 12px;
   border-top: 1px solid var(--line);
   overflow-wrap: anywhere;
+}
+.ra-temporary-play {
+  align-items: start;
+  justify-items: start;
+}
+.ra-temporary-play h5 {
+  color: var(--text);
+  font-weight: 600;
+}
+.ra-session-receipt {
+  min-inline-size: 0;
+}
+.ra-session-receipt summary {
+  cursor: pointer;
 }
 .ra-progress-heading {
   display: flex;

@@ -253,3 +253,57 @@ export const ReaderChangeAndReadLimit: Story = {
     await expect(action).toHaveFocus();
   },
 };
+
+const temporaryPlay = fn<NonNullable<ApplicationClient['retroArchSetup']>['play']>(async () => ({
+  state: 'listing_unverified',
+}));
+
+const temporaryPlayScenario = createLibraryScenario('offline');
+
+export const TemporaryPlayRechecksListing: Story = {
+  args: {
+    client: {
+      ...temporaryPlayScenario,
+      readCapabilities: async () => ({
+        ...(await temporaryPlayScenario.readCapabilities()),
+        retroarchSetup: true,
+        emulatorLaunch: true,
+      }),
+      retroAchievements: {
+        read: async () => ({ identity: compatible, ownership: { state: 'hash_unavailable' } }),
+        check,
+        readProgress: async () => null,
+      },
+      retroArchSetup: {
+        readSaved: async () => ({
+          executable: 'C:\\Example\\retroarch.exe',
+          core: 'C:\\Example\\fceumm_libretro.dll',
+        }),
+        selectFile: async () => null,
+        check: async () => ({ state: 'unsupported_platform' }),
+        save: async () => ({ state: 'unsupported_platform' }),
+        play: temporaryPlay,
+      },
+    },
+  },
+  beforeEach: () => {
+    temporaryPlay.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Orbit Runner.nes' }),
+    );
+    const play = await canvas.findByRole('button', { name: 'Play temporarily' });
+    await expect(play).not.toHaveAttribute('aria-disabled', 'true');
+    play.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(
+      await canvas.findByText(
+        'The public listing could not be confirmed. Check the file again before playing.',
+      ),
+    ).toBeVisible();
+    await expect(temporaryPlay).toHaveBeenCalledTimes(1);
+    await expect(temporaryPlay).toHaveBeenCalledWith(copyId, compatible.listing.pageGameId);
+    await expect(play).toHaveFocus();
+  },
+};
