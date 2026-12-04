@@ -97,8 +97,8 @@ import sys
 from urllib.parse import unquote
 
 tree = "content://com.android.externalstorage.documents/tree/primary:Documents/RAbbitDenAppProof"
-for grant in re.split(r"(?m)^\s*UriPermission\{", unquote(sys.stdin.read()))[1:]:
-    uri = grant.splitlines()[0].split()[1]
+for grant in re.split(r"(?m)^\s*UriPermission\{", sys.stdin.read())[1:]:
+    uri = unquote(grant.splitlines()[0].split()[1])
     target = re.search(r"\btargetPkg=(\S+)", grant)
     persisted = re.search(r"\bpersisted=0x([0-9a-f]+)", grant)
     if uri == tree and target and target[1] == sys.argv[1] and persisted and int(persisted[1], 16) & 1:
