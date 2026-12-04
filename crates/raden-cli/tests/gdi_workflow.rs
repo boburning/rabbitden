@@ -12,15 +12,17 @@ fn reviews_gdi_tracks_and_playlist_fingerprints_without_writing_inventory() {
     let manifest = disc.join("Game.GDI");
     fs::write(&data, vec![0x41; 2048]).unwrap();
     fs::write(&audio, vec![0; 2352]).unwrap();
+    fs::write(disc.join("Pilot's.bin"), vec![0x43; 2048]).unwrap();
     fs::write(disc.join("Game.chd"), b"synthetic CHD placeholder").unwrap();
     let descriptor = concat!(
-        "\u{feff}5\r\n",
+        "\u{feff}6\r\n",
         "1 0 4 2048 \"Tracks\\Data Track.bin\" 0\r\n",
         "2 450 0 2352 'Sound Track.raw' 0\r\n",
         "\r\n",
         "3 45000 4 2352 ..\\outside.bin 0\r\n",
         "4 45100 4 2352 missing.bin 0\r\n",
         "5 45200 4 512 'Sound Track.raw' 42\r\n",
+        "6 45300 4 2048 Pilot's.bin 0\r\n",
     );
     fs::write(&manifest, descriptor).unwrap();
     fs::write(games.join("Discs.m3u"), "Disc/Game.GDI\nDisc/Game.chd\n").unwrap();
@@ -81,6 +83,11 @@ fn reviews_gdi_tracks_and_playlist_fingerprints_without_writing_inventory() {
     let initial = run(&verify, 0);
     assert_eq!(initial["tracks"][0]["verification"], "verified");
     assert_eq!(initial["tracks"][1]["verification"], "verified");
+    assert_eq!(initial["tracks"][5]["verification"], "verified");
+    assert_eq!(
+        initial["tracks"][5]["reference"]["copyId"],
+        entry("Pilot's.bin")["id"]
+    );
     fs::write(&data, vec![0x42; 2048]).unwrap();
     fs::remove_file(&audio).unwrap();
     let changed = run(&verify, 0);

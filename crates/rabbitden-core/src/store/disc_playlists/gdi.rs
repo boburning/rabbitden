@@ -138,7 +138,7 @@ fn parse_track(line: &str, line_number: usize, parent: &Path) -> Option<GdiTrack
             .then_some((name, offset.trim()))?
     } else {
         let (name, offset) = take_field(rest)?;
-        (!name.contains(['"', '\''])).then_some((name, offset))?
+        (!name.contains('"')).then_some((name, offset))?
     };
     if name.is_empty() {
         return None;
