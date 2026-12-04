@@ -36,6 +36,11 @@ fn reviews_a_fingerprinted_chd_header_and_reports_its_parent() {
     let mut old = standalone.clone();
     old[15] = 4;
     fs::write(discs.join("older.chd"), old).unwrap();
+    fs::write(
+        discs.join("set.m3u"),
+        "standalone.chd\nchild.CHD\nolder.chd\nstandalone.chd\n",
+    )
+    .unwrap();
 
     let cli = |args: &[&str], json: bool| {
         let mut command = Command::new(env!("CARGO_BIN_EXE_raden"));
@@ -64,6 +69,36 @@ fn reviews_a_fingerprinted_chd_header_and_reports_its_parent() {
     };
     let copy = |name| entry(name)["id"].as_str().unwrap();
     let inspect = |name, expected| run(&["inspect-disc-chd", copy(name)], expected);
+    let playlist = copy("set.m3u");
+    let verify_tracks = ["inspect-disc-playlist", playlist, "--verify-tracks"];
+    let member_review = run(&["inspect-disc-playlist", playlist, "--verify-members"], 0);
+    assert!(member_review.get("trackReviews").is_none());
+    let playlist_review = run(&verify_tracks, 0);
+    assert_eq!(playlist_review["members"], member_review["members"]);
+    let tracks = playlist_review["trackReviews"].as_object().unwrap();
+    assert_eq!(tracks.len(), 3);
+    for name in ["standalone.chd", "child.CHD"] {
+        assert_eq!(tracks[copy(name)]["state"], "chd");
+        assert_eq!(tracks[copy(name)]["review"], inspect(name, 0));
+    }
+    assert_eq!(tracks[copy("older.chd")]["state"], "failed");
+    assert_eq!(
+        tracks[copy("older.chd")]["code"],
+        "invalid_emulator_content"
+    );
+    let output = cli(&verify_tracks, false);
+    assert!(output.status.success(), "{output:?}");
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(
+        text.matches("The header declares a standalone CHD.")
+            .count(),
+        1
+    );
+    assert!(text.contains(&format!(
+        "Requires parent CHD with SHA-1 {}",
+        "22".repeat(20)
+    )));
+    assert!(text.contains("Disc review failed."));
     let review = inspect("standalone.chd", 0);
     assert_eq!(review["sha256"], entry("standalone.chd")["sha256"]);
     assert_eq!(review["storedBytes"], 256);
@@ -119,5 +154,27 @@ fn reviews_a_fingerprinted_chd_header_and_reports_its_parent() {
             .unwrap()
             .contains("Rescan")
     );
+    let playlist_review = run(&verify_tracks, 0);
+    for index in [0, 3] {
+        assert_eq!(playlist_review["members"][index]["verification"], "changed");
+    }
+    assert!(
+        playlist_review["trackReviews"]
+            .get(copy("standalone.chd"))
+            .is_none()
+    );
+    assert_eq!(
+        playlist_review["trackReviews"][copy("child.CHD")]["state"],
+        "chd"
+    );
+    assert_eq!(run(&["library"], 0), library);
     assert_eq!(fs::read(&standalone_path).unwrap(), standalone);
+
+    fs::remove_file(&standalone_path).unwrap();
+    run(&["scan", "discs"], 0);
+    standalone[255] = 0;
+    fs::write(&standalone_path, &standalone).unwrap();
+    let missing = run(&verify_tracks, 0);
+    assert_eq!(missing["members"][0]["reference"]["state"], "recorded_missing");
+    assert!(missing["trackReviews"].get(copy("standalone.chd")).is_none());
 }

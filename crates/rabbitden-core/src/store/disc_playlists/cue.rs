@@ -68,7 +68,7 @@ impl Library {
             .filter_map(|file| file.relative_path.as_deref())
             .collect::<Vec<_>>();
         let index = self
-            .disc_file_index(copy_id, manifest, &paths, verify_files)
+            .disc_file_index(copy_id, manifest, &paths, verify_files.into())
             .await?;
         let files = files
             .into_iter()

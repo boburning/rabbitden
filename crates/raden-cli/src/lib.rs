@@ -424,7 +424,7 @@ enum Command {
         /// Compare each indexed CUE, GDI, or CHD file with its saved fingerprint.
         #[arg(long)]
         verify_members: bool,
-        /// Also check the track files listed in verified CUE and GDI descriptors.
+        /// Also check CUE and GDI track files and report declared CHD headers.
         #[arg(long)]
         verify_tracks: bool,
     },
@@ -1485,13 +1485,14 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                     match tracks {
                         Some(DiscPlaylistTrackReview::Cue { review }) => print_disc_cue(review),
                         Some(DiscPlaylistTrackReview::Gdi { review }) => print_disc_gdi(review),
+                        Some(DiscPlaylistTrackReview::Chd { review }) => print_disc_chd(review),
                         Some(DiscPlaylistTrackReview::DescriptorChanged) => {
                             println!(
                                 "  The descriptor changed during the review. Rescan and review it again."
                             );
                         }
                         Some(DiscPlaylistTrackReview::Failed { message, .. }) => {
-                            println!("  Track review failed. {message}");
+                            println!("  Disc review failed. {message}");
                         }
                         None => {}
                     }
@@ -1516,39 +1517,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             if args.json {
                 emit_json(&review)?;
             } else {
-                println!(
-                    "CHD v{} file {} (SHA-256 {})",
-                    review.header.version, review.copy_id, review.sha256
-                );
-                println!(
-                    "{} stored bytes · {} logical bytes · {} bytes per hunk · {} bytes per unit",
-                    review.stored_bytes,
-                    review.header.logical_bytes,
-                    review.header.hunk_bytes,
-                    review.header.unit_bytes
-                );
-                if review.header.compression.is_empty() {
-                    println!("Uncompressed");
-                } else {
-                    println!(
-                        "Declared compression {}",
-                        review.header.compression.join(", ")
-                    );
-                }
-                println!(
-                    "Overall SHA-1 {}",
-                    review.header.sha1.as_deref().unwrap_or("unrecorded")
-                );
-                println!(
-                    "Data SHA-1 {}",
-                    review.header.data_sha1.as_deref().unwrap_or("unrecorded")
-                );
-                if let Some(parent) = review.header.parent_sha1 {
-                    println!("Requires parent CHD with SHA-1 {parent}");
-                } else {
-                    println!("The header declares a standalone CHD.");
-                }
-                println!("This review covers the stored bytes and declared header.");
+                print_disc_chd(review);
             }
             Ok(0)
         }
@@ -2129,6 +2098,42 @@ fn print_disc_gdi(review: rabbitden_core::DiscGdiReview) {
             "This GDI track type or sector size is unsupported.",
         );
     }
+}
+
+fn print_disc_chd(review: rabbitden_core::DiscChdReview) {
+    println!(
+        "CHD v{} file {} (SHA-256 {})",
+        review.header.version, review.copy_id, review.sha256
+    );
+    println!(
+        "{} stored bytes · {} logical bytes · {} bytes per hunk · {} bytes per unit",
+        review.stored_bytes,
+        review.header.logical_bytes,
+        review.header.hunk_bytes,
+        review.header.unit_bytes
+    );
+    if review.header.compression.is_empty() {
+        println!("Uncompressed");
+    } else {
+        println!(
+            "Declared compression {}",
+            review.header.compression.join(", ")
+        );
+    }
+    println!(
+        "Overall SHA-1 {}",
+        review.header.sha1.as_deref().unwrap_or("unrecorded")
+    );
+    println!(
+        "Data SHA-1 {}",
+        review.header.data_sha1.as_deref().unwrap_or("unrecorded")
+    );
+    if let Some(parent) = review.header.parent_sha1 {
+        println!("Requires parent CHD with SHA-1 {parent}");
+    } else {
+        println!("The header declares a standalone CHD.");
+    }
+    println!("This review covers the stored bytes and declared header.");
 }
 
 fn print_disc_reference(
