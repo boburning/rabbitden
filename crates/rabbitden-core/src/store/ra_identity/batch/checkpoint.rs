@@ -163,6 +163,14 @@ fn verify_checkpoint_destination(
                 ));
             }
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error)
+                if error.kind() == io::ErrorKind::InvalidFilename
+                    && fs::symlink_metadata(&output).is_err_and(|original| {
+                        original.kind() == io::ErrorKind::InvalidFilename
+                    }) =>
+            {
+                // Let the ordinary batch report a filename the output itself cannot use.
+            }
             Err(error) => return Err(file_error(&request.output, error)),
         }
     }

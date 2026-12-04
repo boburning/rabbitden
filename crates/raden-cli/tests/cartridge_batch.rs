@@ -179,6 +179,37 @@ fn resumes_a_partial_checkpoint_without_replacing_an_unrecorded_output() {
             assert!(root.join(variant_checkpoint).is_file());
         }
     }
+    let overlong = format!("output/{}.nes", "a".repeat(256));
+    let invalid_filename = fs::symlink_metadata(root.join(&overlong))
+        .is_err_and(|error| error.kind() == std::io::ErrorKind::InvalidFilename);
+    if invalid_filename {
+        let mixed = ["output/before.nes", &overlong, "output/after.nes"].map(
+            |output| json!({"copyId": copy["id"], "systemId": 7, "pageGameId": 100, "output": output}),
+        );
+        fs::write(root.join("mixed.json"), serde_json::to_vec(&mixed).unwrap()).unwrap();
+        let mixed = run(
+            root,
+            &[
+                "prepare-ra-batch",
+                "mixed.json",
+                "--checkpoint",
+                "mixed.jsonl",
+            ],
+            1,
+        );
+        assert_eq!(mixed["items"][0]["preparation"]["state"], "prepared");
+        assert_eq!(mixed["items"][2]["preparation"]["state"], "prepared");
+        assert_eq!(mixed["items"][1]["state"], "failed");
+        assert_eq!(
+            fs::read_to_string(root.join("mixed.jsonl"))
+                .unwrap()
+                .lines()
+                .count(),
+            4
+        );
+        assert_eq!(fs::read(root.join("output/before.nes")).unwrap(), cartridge);
+        assert_eq!(fs::read(root.join("output/after.nes")).unwrap(), cartridge);
+    }
     assert_eq!(fs::read(root.join("games/game.nes")).unwrap(), cartridge);
     assert_eq!(run(root, &["library"], 0), saved_inventory);
 }
