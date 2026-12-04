@@ -1055,6 +1055,9 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
     mega_duck[..3].copy_from_slice(&[0xc3, 0, 1]);
     mega_duck[0x100] = 0xc9;
     *mega_duck.last_mut().unwrap() = 0x57;
+    let mut odyssey2 = vec![0; 3 * 1024];
+    odyssey2[..4].copy_from_slice(&[0x04, 0x20, 0x04, 0x22]);
+    *odyssey2.last_mut().unwrap() = 0xb9;
     let mut sg1000 = vec![0; 48 * 1024];
     sg1000[0] = 0x53;
     *sg1000.last_mut().unwrap() = 0x37;
@@ -1207,6 +1210,12 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
             "nested/fixture.DUCK",
             mega_duck,
             "7f604ee6724b5006e3286d3563a1d144",
+        ),
+        (
+            23,
+            "nested/fixture.BIN",
+            odyssey2,
+            "27623c77ade3363387423bd99d9a2c5e",
         ),
     ];
     for (system, name, image, _) in &cases {

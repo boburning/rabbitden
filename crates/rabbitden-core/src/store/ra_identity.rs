@@ -29,8 +29,8 @@ use rabbitden_rcheevos::{
     CartridgeHashError, VALIDATOR_REVISION, VERSION, hash_atari2600, hash_atari7800,
     hash_colecovision, hash_game_boy, hash_game_boy_advance, hash_game_boy_color, hash_game_gear,
     hash_ines, hash_lynx, hash_master_system, hash_mega_drive, hash_mega_duck, hash_neo_geo_pocket,
-    hash_nintendo64, hash_pc_engine, hash_pokemon_mini, hash_sega32x, hash_sg1000, hash_snes,
-    hash_supervision, hash_vectrex, hash_virtual_boy, hash_wonderswan,
+    hash_nintendo64, hash_odyssey2, hash_pc_engine, hash_pokemon_mini, hash_sega32x, hash_sg1000,
+    hash_snes, hash_supervision, hash_vectrex, hash_virtual_boy, hash_wonderswan,
     neo_geo_pocket_cartridge_extension, nintendo64_cartridge_extension,
     wonderswan_cartridge_extension,
 };
@@ -51,6 +51,7 @@ const MASTER_SYSTEM_ID: u32 = 11;
 const ATARI_LYNX_SYSTEM_ID: u32 = 13;
 const NEO_GEO_POCKET_SYSTEM_ID: u32 = 14;
 const GAME_GEAR_SYSTEM_ID: u32 = 15;
+const ODYSSEY2_SYSTEM_ID: u32 = 23;
 const POKEMON_MINI_SYSTEM_ID: u32 = 24;
 const ATARI2600_SYSTEM_ID: u32 = 25;
 const VIRTUAL_BOY_SYSTEM_ID: u32 = 28;
@@ -78,6 +79,7 @@ pub(super) enum CartridgeSystem {
     NeoGeoPocket,
     Nes,
     Nintendo64,
+    Odyssey2,
     PcEngine,
     PokemonMini,
     Sega32x,
@@ -107,6 +109,7 @@ impl CartridgeSystem {
             SEGA32X_SYSTEM_ID => Some(Self::Sega32x),
             MASTER_SYSTEM_ID => Some(Self::MasterSystem),
             GAME_GEAR_SYSTEM_ID => Some(Self::GameGear),
+            ODYSSEY2_SYSTEM_ID => Some(Self::Odyssey2),
             POKEMON_MINI_SYSTEM_ID => Some(Self::PokemonMini),
             VIRTUAL_BOY_SYSTEM_ID => Some(Self::VirtualBoy),
             SG1000_SYSTEM_ID => Some(Self::Sg1000),
@@ -173,6 +176,7 @@ impl CartridgeSystem {
             Self::NeoGeoPocket => &["ngp", "ngc", "ngpc", "npc"],
             Self::Nes => &["nes"],
             Self::Nintendo64 => &["z64", "v64", "n64"],
+            Self::Odyssey2 => &["bin"],
             Self::PcEngine => &["pce"],
             Self::PokemonMini => &["min"],
             Self::Sega32x => &["32x", "bin"],
@@ -201,6 +205,7 @@ impl CartridgeSystem {
             Self::NeoGeoPocket => hash_neo_geo_pocket(bytes),
             Self::Nes => hash_ines(bytes),
             Self::Nintendo64 => hash_nintendo64(bytes),
+            Self::Odyssey2 => hash_odyssey2(bytes),
             Self::PcEngine => hash_pc_engine(bytes),
             Self::PokemonMini => hash_pokemon_mini(bytes),
             Self::Sega32x => hash_sega32x(bytes),
