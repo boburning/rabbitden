@@ -21,8 +21,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-library-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: android-library-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   android-library:

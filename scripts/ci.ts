@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url';
 
 const lanes = ['core', 'frontend', 'native', 'tooling'] as const;
 type Selection = Record<(typeof lanes)[number], boolean>;
+const rustInputs = new Set(['Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'deny.toml']);
 const toolingScripts = new Set(['scripts/check-docs.ts', 'scripts/ci.ts', 'scripts/ci.test.ts']);
 const frontendToolingConfig = new Set([
   '.vite-hooks/pre-commit',
@@ -34,20 +35,39 @@ export function selectChecks(paths: readonly string[]): Selection {
       /^\.github\/ISSUE_TEMPLATE\/.*\.(?:md|ya?ml)$/.test(path)
     )
       continue;
-    if (
+    if (path.startsWith('packages/contracts/')) {
+      // Both exporters verify these files; the frontend and native smoke consume them.
+      for (const lane of lanes) selected[lane] = true;
+    } else if (
+      rustInputs.has(path) ||
       path.startsWith('apps/desktop/src-tauri/') ||
-      path.startsWith('packages/contracts/') ||
       path.startsWith('crates/rabbitden-core/') ||
+      path.startsWith('crates/rabbitden-rcheevos/') ||
+      path.startsWith('crates/rabbitden-windows-process/') ||
+      path.startsWith('vendor/sevenz-rust2-0.27.0/') ||
       path.startsWith('.sqlx/')
     ) {
-      for (const lane of lanes) selected[lane] = true;
+      // Rust consumers and both contract drift checks still run. A changed
+      // generated TypeScript contract selects its JavaScript consumers above.
+      selected.core = true;
+      selected.native = true;
+      // Repository formatting also consumes manifests, Tauri configuration and
+      // fixtures. SQLx metadata and vendored source are explicitly ignored.
+      if (
+        !path.endsWith('.rs') &&
+        path !== 'Cargo.lock' &&
+        !path.startsWith('.sqlx/') &&
+        !path.startsWith('vendor/')
+      )
+        selected.tooling = true;
     } else if (
       path === 'apps/desktop/package.json' ||
       path === 'pnpm-lock.yaml' ||
       path === 'pnpm-workspace.yaml'
     ) {
-      // The desktop manifest and shared dependency graph also own Tauri tooling.
-      for (const lane of lanes) selected[lane] = true;
+      // Hosted Rust checks use Cargo directly, independently of the JS toolchain.
+      selected.frontend = true;
+      selected.tooling = true;
     } else if (frontendToolingConfig.has(path)) {
       selected.frontend = true;
       selected.tooling = true;
