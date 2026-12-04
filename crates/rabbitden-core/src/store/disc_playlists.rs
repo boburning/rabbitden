@@ -9,7 +9,10 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-const MAX_PLAYLIST_BYTES: usize = 64 * 1024;
+mod cue;
+pub use cue::{DiscCueFile, DiscCueReview};
+
+const MAX_MANIFEST_BYTES: usize = 64 * 1024;
 const MAX_MEMBERS: usize = 64;
 
 #[derive(Debug, Serialize)]
@@ -67,6 +70,85 @@ struct IndexedMember {
     size_bytes: i64,
 }
 
+#[derive(Clone, Copy)]
+enum DiscManifestKind {
+    Playlist,
+    Cue,
+}
+
+impl DiscManifestKind {
+    fn error(self, message: &'static str) -> Error {
+        match self {
+            Self::Playlist => Error::InvalidDiscPlaylist(message),
+            Self::Cue => Error::InvalidEmulatorContent(message),
+        }
+    }
+
+    fn changed(self) -> Error {
+        self.error(match self {
+            Self::Playlist => {
+                "The playlist changed. Rescan its folder and review the playlist again"
+            }
+            Self::Cue => "The CUE sheet changed. Rescan its folder and review the sheet again",
+        })
+    }
+
+    fn expected_file(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Playlist => (
+                "m3u",
+                "Choose a present M3U playlist from the desktop library",
+            ),
+            Self::Cue => ("cue", "Choose a present CUE sheet from the desktop library"),
+        }
+    }
+}
+
+#[derive(Clone)]
+struct DiscManifest {
+    source: ProbeSource,
+    size: u64,
+    kind: DiscManifestKind,
+}
+
+struct DiscFileIndex {
+    entries: HashMap<String, IndexedMember>,
+    verification: HashMap<String, DiscMemberVerification>,
+}
+
+impl DiscFileIndex {
+    fn reference(&self, target: Option<&str>, supported: bool) -> DiscReference {
+        let Some(target) = target else {
+            return DiscReference::UnusablePath;
+        };
+        if !supported {
+            return DiscReference::UnsupportedFormat;
+        }
+        match self.entries.get(target) {
+            None => DiscReference::Unindexed,
+            Some(member) if member.availability == "present" => DiscReference::RecordedPresent {
+                copy_id: member.id.clone(),
+                sha256: member.sha256.clone(),
+            },
+            Some(member) => DiscReference::RecordedMissing {
+                copy_id: member.id.clone(),
+                sha256: member.sha256.clone(),
+            },
+        }
+    }
+
+    fn verification(
+        &self,
+        target: Option<&str>,
+        supported: bool,
+    ) -> Option<DiscMemberVerification> {
+        if supported {
+            return self.verification.get(target?).copied();
+        }
+        None
+    }
+}
+
 impl Library {
     /// Read a scanned M3U and look up its local disc references in the same folder's inventory.
     pub async fn inspect_disc_playlist(&self, copy_id: &str) -> Result<DiscPlaylistReview> {
@@ -83,52 +165,102 @@ impl Library {
         copy_id: &str,
         verify_members: bool,
     ) -> Result<DiscPlaylistReview> {
-        let mut read = self.pool.acquire().await?;
-        let source = probe_source(&mut read, copy_id)
-            .await?
-            .filter(|source| source.availability == "present")
-            .ok_or_else(|| invalid("Choose a present playlist from the desktop library"))?;
-        drop(read);
-        let path = Path::new(&source.relative_path);
-        if !has_extension(path, "m3u") {
-            return Err(invalid("Choose an M3U playlist"));
-        }
-        let size = u64::try_from(source.size_bytes)
-            .map_err(|_| Error::InvalidStoredValue("Negative playlist size".into()))?;
-        if size > MAX_PLAYLIST_BYTES as u64 {
-            return Err(invalid("Choose an M3U playlist of 64 KiB or less"));
-        }
-        let (source, references) = tokio::task::spawn_blocking(move || {
-            let path = Path::new(&source.relative_path);
-            let bytes = read_verified_copy(
-                Path::new(&source.locator),
-                path,
-                size,
-                &source.sha256,
-                MAX_PLAYLIST_BYTES,
-            )?
-            .ok_or_else(changed)?;
-            let references = parse_members(&bytes, path)?;
-            Ok::<_, Error>((source, references))
-        })
-        .await??;
-
+        let (manifest, bytes) = self
+            .read_disc_manifest(copy_id, DiscManifestKind::Playlist)
+            .await?;
+        let references = parse_members(&bytes, Path::new(&manifest.source.relative_path))?;
         let paths = references
             .iter()
             .filter_map(|entry| entry.target.as_deref())
             .filter(|target| disc_format(target))
             .collect::<Vec<_>>();
-        let paths_json = serde_json::to_string(&paths)?;
-        let indexed = self.playlist_index(copy_id, &source, &paths_json).await?;
-        let (indexed, verification) = if verify_members {
-            let playlist = source.clone();
+        let index = self
+            .disc_file_index(copy_id, &manifest, &paths, verify_members)
+            .await?;
+        let members = references
+            .into_iter()
+            .enumerate()
+            .map(|(number, entry)| {
+                let target = entry.target.as_deref();
+                let supported = target.is_some_and(disc_format);
+                DiscPlaylistMember {
+                    disc_number: number + 1,
+                    line_number: entry.line,
+                    reference: index.reference(target, supported),
+                    verification: index.verification(target, supported),
+                    relative_path: entry.target,
+                }
+            })
+            .collect();
+        Ok(DiscPlaylistReview {
+            copy_id: copy_id.into(),
+            sha256: manifest.source.sha256,
+            members,
+        })
+    }
+
+    async fn read_disc_manifest(
+        &self,
+        copy_id: &str,
+        kind: DiscManifestKind,
+    ) -> Result<(DiscManifest, Vec<u8>)> {
+        let (extension, expected) = kind.expected_file();
+        let mut read = self.pool.acquire().await?;
+        let source = probe_source(&mut read, copy_id)
+            .await?
+            .filter(|source| source.availability == "present")
+            .ok_or_else(|| kind.error(expected))?;
+        drop(read);
+        let path = Path::new(&source.relative_path);
+        if !has_extension(path, extension) {
+            return Err(kind.error(match kind {
+                DiscManifestKind::Playlist => "Choose an M3U playlist",
+                DiscManifestKind::Cue => "Choose a CUE sheet",
+            }));
+        }
+        let size = u64::try_from(source.size_bytes)
+            .map_err(|_| Error::InvalidStoredValue("Negative disc manifest size".into()))?;
+        if size > MAX_MANIFEST_BYTES as u64 {
+            return Err(kind.error(match kind {
+                DiscManifestKind::Playlist => "Choose an M3U playlist of 64 KiB or less",
+                DiscManifestKind::Cue => "Choose a CUE sheet of 64 KiB or less",
+            }));
+        }
+
+        tokio::task::spawn_blocking(move || {
+            let bytes = read_verified_copy(
+                Path::new(&source.locator),
+                Path::new(&source.relative_path),
+                size,
+                &source.sha256,
+                MAX_MANIFEST_BYTES,
+            )?
+            .ok_or_else(|| kind.changed())?;
+            Ok((DiscManifest { source, size, kind }, bytes))
+        })
+        .await?
+    }
+
+    async fn disc_file_index(
+        &self,
+        copy_id: &str,
+        manifest: &DiscManifest,
+        paths: &[&str],
+        verify_files: bool,
+    ) -> Result<DiscFileIndex> {
+        let paths_json = serde_json::to_string(paths)?;
+        let indexed = self
+            .indexed_disc_files(copy_id, manifest, &paths_json)
+            .await?;
+        let (indexed, verification) = if verify_files {
+            let checked_manifest = manifest.clone();
             let (indexed, verification) = tokio::task::spawn_blocking(move || {
-                let root = Path::new(&playlist.locator);
+                let root = Path::new(&checked_manifest.source.locator);
                 let mut verification = HashMap::new();
                 for member in &indexed {
                     let size = u64::try_from(member.size_bytes)
                         .map_err(|_| Error::InvalidStoredValue("Negative disc size".into()))?;
-                    let result = match verify_copy_fingerprint(
+                    let status = match verify_copy_fingerprint(
                         root,
                         Path::new(&member.relative_path),
                         size,
@@ -138,88 +270,63 @@ impl Library {
                         Ok(false) => DiscMemberVerification::Changed,
                         Err(_) => DiscMemberVerification::Unavailable,
                     };
-                    verification.insert(member.relative_path.clone(), result);
+                    verification.insert(member.relative_path.clone(), status);
                 }
                 if !verify_copy_fingerprint(
                     root,
-                    Path::new(&playlist.relative_path),
-                    size,
-                    &playlist.sha256,
+                    Path::new(&checked_manifest.source.relative_path),
+                    checked_manifest.size,
+                    &checked_manifest.source.sha256,
                 )? {
-                    return Err(changed());
+                    return Err(checked_manifest.kind.changed());
                 }
                 Ok((indexed, verification))
             })
             .await??;
-            if self.playlist_index(copy_id, &source, &paths_json).await? != indexed {
-                return Err(invalid(
-                    "The disc inventory changed. Review the playlist again",
-                ));
+            if self
+                .indexed_disc_files(copy_id, manifest, &paths_json)
+                .await?
+                != indexed
+            {
+                return Err(manifest.kind.error(match manifest.kind {
+                    DiscManifestKind::Playlist => {
+                        "The disc inventory changed. Review the playlist again"
+                    }
+                    DiscManifestKind::Cue => {
+                        "The disc inventory changed. Review the CUE sheet again"
+                    }
+                }));
             }
             (indexed, verification)
         } else {
             (indexed, HashMap::new())
         };
-        let indexed = indexed
-            .iter()
-            .map(|member| (member.relative_path.as_str(), member))
-            .collect::<HashMap<_, _>>();
-        let members = references
+        let entries = indexed
             .into_iter()
-            .enumerate()
-            .map(|(index, entry)| {
-                let reference = match entry.target.as_deref() {
-                    None => DiscReference::UnusablePath,
-                    Some(target) if !disc_format(target) => DiscReference::UnsupportedFormat,
-                    Some(target) => match indexed.get(target) {
-                        None => DiscReference::Unindexed,
-                        Some(member) if member.availability == "present" => {
-                            DiscReference::RecordedPresent {
-                                copy_id: member.id.clone(),
-                                sha256: member.sha256.clone(),
-                            }
-                        }
-                        Some(member) => DiscReference::RecordedMissing {
-                            copy_id: member.id.clone(),
-                            sha256: member.sha256.clone(),
-                        },
-                    },
-                };
-                DiscPlaylistMember {
-                    disc_number: index + 1,
-                    line_number: entry.line,
-                    verification: entry
-                        .target
-                        .as_ref()
-                        .and_then(|target| verification.get(target).copied()),
-                    relative_path: entry.target,
-                    reference,
-                }
-            })
+            .map(|entry| (entry.relative_path.clone(), entry))
             .collect();
-        Ok(DiscPlaylistReview {
-            copy_id: copy_id.into(),
-            sha256: source.sha256,
-            members,
+        Ok(DiscFileIndex {
+            entries,
+            verification,
         })
     }
 
-    async fn playlist_index(
+    async fn indexed_disc_files(
         &self,
         copy_id: &str,
-        source: &ProbeSource,
+        manifest: &DiscManifest,
         paths_json: &str,
     ) -> Result<Vec<IndexedMember>> {
         let mut read = self.pool.begin().await?;
-        if probe_source(&mut read, copy_id).await?.as_ref() != Some(source) {
-            return Err(changed());
+        if probe_source(&mut read, copy_id).await?.as_ref() != Some(&manifest.source) {
+            return Err(manifest.kind.changed());
         }
         let rows = sqlx::query_as!(
             IndexedMember,
             "SELECT relative_path, id, sha256, availability, size_bytes FROM library_entries
              WHERE root_id = ? AND relative_path IN (SELECT value FROM json_each(?))
              ORDER BY relative_path",
-            source.root_id,
+            manifest.source.root_id,
             paths_json
         )
         .fetch_all(&mut *read)
@@ -233,7 +340,9 @@ fn parse_members(bytes: &[u8], path: &Path) -> Result<Vec<Reference>> {
     let text =
         std::str::from_utf8(bytes).map_err(|_| invalid("Save the playlist as UTF-8 text"))?;
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-    let parent = path.parent().ok_or_else(changed)?;
+    let parent = path
+        .parent()
+        .ok_or_else(|| DiscManifestKind::Playlist.changed())?;
     let members = text
         .lines()
         .enumerate()
@@ -285,8 +394,4 @@ fn disc_format(target: &str) -> bool {
 
 fn invalid(message: &'static str) -> Error {
     Error::InvalidDiscPlaylist(message)
-}
-
-fn changed() -> Error {
-    invalid("The playlist changed. Rescan its folder and review the playlist again")
 }

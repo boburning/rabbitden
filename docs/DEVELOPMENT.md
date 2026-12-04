@@ -435,6 +435,10 @@ The review shows the copy ID and stored fingerprint for each indexed member. It 
 
 By default, RADen verifies the playlist's bytes and reports the saved inventory. Add `--verify-members` to compare each indexed CUE or CHD file with its saved SHA-256. RADen reads each indexed path once in fixed-size chunks. The report adds a current result of `verified`, `changed`, or `unavailable` beside the saved status. Missing or unreadable files report `unavailable`. The check preserves the inventory. For CHD, it hashes the compressed file as stored. For CUE, it hashes the sheet itself. Track-file integrity, emulator loading, disc swaps, and RetroAchievements compatibility need separate evidence.
 
+Run `raden inspect-disc-cue <copy-id>` with a scanned CUE sheet's copy ID to review its `FILE` declarations in order. Use UTF-8 and list up to 64 files beside the sheet or in its subfolders. Quote filenames with spaces. The review recognizes `BINARY`, `MOTOROLA`, `WAVE`, `AIFF`, and `MP3` declarations and looks up the paths in the same registered folder's inventory.
+
+Add `--verify-files` to compare each indexed file's current bytes with its saved SHA-256, including compressed MP3 tracks. The report uses the same verification results as the playlist command and preserves the inventory. Audio decoding, track layout, and emulator loading require separate verification.
+
 You can use the playlist's copy ID when saving a manual snapshot for the game. The snapshot records the playlist fingerprint and the file that you select. Memory card format and emulator save directory remain unknown.
 
 ### Save a local snapshot
