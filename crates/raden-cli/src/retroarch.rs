@@ -1,7 +1,7 @@
 use super::emulator_signals::interruptions;
 use rabbitden_core::{
-    Channel, Error, Library, RaPreparation, RetroArchSaveCapture, RetroArchSelection,
-    RetroArchSession, RetroArchSessionResult, run_retroarch_session,
+    Channel, Error, Library, RetroArchProbePatch, RetroArchSaveCapture, RetroArchSelection,
+    RetroArchSession, RetroArchSessionResult, run_retroarch_patch_probe, run_retroarch_session,
 };
 
 pub(super) async fn run(
@@ -9,6 +9,7 @@ pub(super) async fn run(
     channel: Channel,
     selection: RetroArchSelection<'_>,
     session: RetroArchSession,
+    patch: Option<RetroArchProbePatch<'_>>,
     json: bool,
 ) -> Result<u8, Error> {
     let cancelled = interruptions().map_err(|source| Error::Io {
@@ -31,7 +32,12 @@ pub(super) async fn run(
             ),
         }
     }
-    let result = run_retroarch_session(library, channel, selection, session, cancelled).await?;
+    let result = match patch {
+        Some(patch) => {
+            run_retroarch_patch_probe(library, channel, selection, patch, cancelled).await
+        }
+        None => run_retroarch_session(library, channel, selection, session, cancelled).await,
+    }?;
     if json {
         super::emit_json(&result)?;
     } else {
@@ -39,12 +45,12 @@ pub(super) async fn run(
     }
     let saved = matches!(
         &result,
-        RetroArchSessionResult::ProcessExited { receipt }
+        RetroArchSessionResult::ProcessExited { receipt, .. }
             if matches!(receipt.save_capture, Some(RetroArchSaveCapture::Stored { .. }))
     );
     let finalization_failed = matches!(
         &result,
-        RetroArchSessionResult::ProcessExited { receipt }
+        RetroArchSessionResult::ProcessExited { receipt, .. }
             if receipt.play_record_warning.is_some()
                 || matches!(session, RetroArchSession::TemporaryPlay)
                     && receipt.cleanup_warning.is_some()
@@ -58,14 +64,19 @@ pub(super) async fn run(
 
 fn print(result: &RetroArchSessionResult) {
     match result {
-        RetroArchSessionResult::PreparationRefused { preparation } => match preparation.as_ref() {
-            RaPreparation::CopyRejected { reason } => super::print_ra_probe(reason),
-            RaPreparation::ListingUnverified { ra_hash } => {
-                eprintln!("Hash {ra_hash} needs a unique match to the selected listing.");
+        RetroArchSessionResult::PreparationRefused { preparation } => {
+            super::print_ra_preparation(preparation);
+        }
+        RetroArchSessionResult::ProcessExited {
+            receipt,
+            preparation_patch,
+        } => {
+            if let Some(patch) = preparation_patch {
+                println!(
+                    "Prepared the temporary cartridge with BPS patch {}.",
+                    patch.patch_sha256
+                );
             }
-            _ => eprintln!("RADen could not prepare the temporary cartridge."),
-        },
-        RetroArchSessionResult::ProcessExited { receipt } => {
             if let Some(id) = &receipt.input_snapshot_id {
                 println!("Supplied snapshot {id} to this RetroArch session.");
             }

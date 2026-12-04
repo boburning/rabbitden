@@ -1,5 +1,7 @@
 use crate::{ActiveRetroArchPlay, RetroArchPlayScope, SaveSnapshotPage};
-use crate::{Channel, ErrorCode, Library, RaHashStatus, RaPreparation, Result, SaveSnapshot};
+use crate::{
+    Channel, ErrorCode, Library, RaHashStatus, RaPreparation, RaPreparedPatch, Result, SaveSnapshot,
+};
 use serde::Serialize;
 use std::path::Path;
 
@@ -24,6 +26,8 @@ pub enum RetroArchSessionResult {
     },
     ProcessExited {
         receipt: Box<RetroArchSessionReceipt>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        preparation_patch: Option<Box<RaPreparedPatch>>,
     },
     TimedOut,
     Interrupted,
@@ -101,7 +105,7 @@ pub(super) struct RetroArchBinaryFingerprints {
 
 impl RetroArchSessionResult {
     pub fn completed(&self) -> bool {
-        matches!(self, Self::ProcessExited { receipt } if receipt.completed())
+        matches!(self, Self::ProcessExited { receipt, .. } if receipt.completed())
     }
 }
 
@@ -127,6 +131,15 @@ pub struct RetroArchSelection<'a> {
     pub executable: &'a Path,
     pub core: &'a Path,
     pub input_snapshot_id: Option<&'a str>,
+}
+
+/// A BPS source selected for an isolated NES headless probe.
+pub enum RetroArchProbePatch<'a> {
+    Local(&'a Path),
+    #[cfg(feature = "ra-web-api")]
+    Catalog {
+        target_ra_hash: Option<&'a str>,
+    },
 }
 
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
@@ -190,6 +203,7 @@ pub async fn play_saved_retroarch(
             session,
             std::future::pending(),
             Some(active),
+            None,
         )
         .await?;
         let completed = result.completed();
@@ -201,7 +215,7 @@ pub async fn play_saved_retroarch(
                 RaPreparation::ListingUnverified { .. } => RetroArchPlayResult::ListingUnverified,
                 _ => RetroArchPlayResult::StagingRefused,
             },
-            RetroArchSessionResult::ProcessExited { receipt } => {
+            RetroArchSessionResult::ProcessExited { receipt, .. } => {
                 RetroArchPlayResult::ProcessExited { receipt, completed }
             }
             RetroArchSessionResult::Interrupted => RetroArchPlayResult::Interrupted,

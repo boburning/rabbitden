@@ -340,6 +340,8 @@ The probe uses temporary configuration, home and save directories. It disables S
 
 On Windows, RADen stages and verifies `retroarch.exe` and the selected core in the channel's per-user cache. The temporary executable directory supplies RetroArch's default data paths. The installed executable's directory supplies trusted DLLs needed by the portable build. The JSON receipt includes the fingerprints of both staged binaries. [RetroArch for Windows](https://docs.libretro.com/guides/install-windows/)
 
+Add `--bps-patch <local-file>` or `--catalog-patch [<target-md5>]` to check a patched NES cartridge in the same probe. RADen prepares the exact output in the private session directory and verifies its hash against the selected listing before it starts RetroArch. With `--catalog-patch`, the saved Supported Game Files response supplies the route. If several target hashes match the current listing, run the command with the chosen target. The JSON result includes `preparationPatch` beside the runtime receipt. The receipt records the original copy's fingerprint and the patched cartridge's fingerprint and RA hash. The probe discards the temporary output after the session.
+
 #### Check RetroArch setup in the desktop app
 
 In the Windows x64 desktop app, open **Emulators**. Choose `retroarch.exe` and `fceumm_libretro.dll`, then select **Check setup**. RADen reads the two files and uses the same qualified Windows profile that the temporary-play command checks after staging. A result describes the bytes selected for that check. The page can show which file to replace. The browser preview and other desktop targets explain where to run the check.

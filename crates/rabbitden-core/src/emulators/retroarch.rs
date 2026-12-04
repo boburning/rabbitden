@@ -1,8 +1,8 @@
 //! Isolated execution of a verified cartridge in desktop RetroArch.
 
 use super::retroarch_session::{
-    RetroArchSelection, RetroArchSession, RetroArchSessionReceipt, RetroArchSessionResult,
-    RuntimeObservation,
+    RetroArchProbePatch, RetroArchSelection, RetroArchSession, RetroArchSessionReceipt,
+    RetroArchSessionResult, RuntimeObservation,
 };
 use super::session_output::collect_exit;
 use crate::{ActiveRetroArchPlay, Channel, Error, Library, RaHashStatus, RaPreparation, Result};
@@ -93,7 +93,27 @@ pub async fn run_retroarch_session(
     session: RetroArchSession,
     cancelled: impl Future<Output = ()>,
 ) -> Result<RetroArchSessionResult> {
-    run_retroarch_session_tracked(library, channel, selection, session, cancelled, None).await
+    run_retroarch_session_tracked(library, channel, selection, session, cancelled, None, None).await
+}
+
+/// Probe an isolated NES session after preparing a BPS-patched cartridge.
+pub async fn run_retroarch_patch_probe(
+    library: &Library,
+    channel: Channel,
+    selection: RetroArchSelection<'_>,
+    patch: RetroArchProbePatch<'_>,
+    cancelled: impl Future<Output = ()>,
+) -> Result<RetroArchSessionResult> {
+    run_retroarch_session_tracked(
+        library,
+        channel,
+        selection,
+        RetroArchSession::HeadlessProbe,
+        cancelled,
+        None,
+        Some(patch),
+    )
+    .await
 }
 
 pub(super) async fn run_retroarch_session_tracked(
@@ -103,6 +123,7 @@ pub(super) async fn run_retroarch_session_tracked(
     session: RetroArchSession,
     cancelled: impl Future<Output = ()>,
     active: Option<&ActiveRetroArchPlay>,
+    patch: Option<RetroArchProbePatch<'_>>,
 ) -> Result<RetroArchSessionResult> {
     #[cfg(not(all(windows, target_arch = "x86_64")))]
     let _ = active;
@@ -140,14 +161,37 @@ pub(super) async fn run_retroarch_session_tracked(
     let directory =
         fs::canonicalize(workspace.path()).map_err(|error| file_error(workspace.path(), error))?;
     // The core owns the publication task. Let it settle before removing the workspace.
-    let preparation = library
-        .prepare_ra_copy(
-            copy_id,
-            NES_FAMICOM_SYSTEM_ID,
-            page_game_id,
-            &directory.join(CARTRIDGE),
-        )
-        .await;
+    let cartridge = directory.join(CARTRIDGE);
+    let preparation = match patch {
+        None => {
+            library
+                .prepare_ra_copy(copy_id, NES_FAMICOM_SYSTEM_ID, page_game_id, &cartridge)
+                .await
+        }
+        Some(RetroArchProbePatch::Local(patch)) => {
+            library
+                .prepare_ra_copy_with_bps(
+                    copy_id,
+                    NES_FAMICOM_SYSTEM_ID,
+                    page_game_id,
+                    &cartridge,
+                    patch,
+                )
+                .await
+        }
+        #[cfg(feature = "ra-web-api")]
+        Some(RetroArchProbePatch::Catalog { target_ra_hash }) => {
+            library
+                .prepare_ra_copy_with_catalog_patch(
+                    copy_id,
+                    NES_FAMICOM_SYSTEM_ID,
+                    page_game_id,
+                    &cartridge,
+                    target_ra_hash,
+                )
+                .await
+        }
+    };
     tokio::select! {
         biased;
         () = &mut cancelled => return Ok(RetroArchSessionResult::Interrupted),
@@ -336,6 +380,7 @@ pub(super) async fn run_retroarch_session_tracked(
     }
     Ok(RetroArchSessionResult::ProcessExited {
         receipt: Box::new(receipt),
+        preparation_patch: copy.patch.map(Box::new),
     })
 }
 
