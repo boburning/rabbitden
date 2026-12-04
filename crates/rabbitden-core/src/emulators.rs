@@ -230,21 +230,14 @@ async fn start_version_probe(mut command: Command) -> io::Result<(Child, impl As
 }
 
 #[cfg(windows)]
-async fn start_version_probe(command: Command) -> io::Result<(Child, impl AsyncRead + Unpin)> {
-    start_emulator_capture(command, EmulatorStream::Stdout).await
+async fn start_version_probe(mut command: Command) -> io::Result<(Child, impl AsyncRead + Unpin)> {
+    let (server, writer) = emulator_capture_pipe().await?;
+    let child = command.stdout(writer).spawn()?;
+    Ok((child, server))
 }
 
 #[cfg(windows)]
-enum EmulatorStream {
-    Stdout,
-    Stderr,
-}
-
-#[cfg(windows)]
-async fn start_emulator_capture(
-    mut command: Command,
-    stream: EmulatorStream,
-) -> io::Result<(Child, impl AsyncRead + Unpin)> {
+async fn emulator_capture_pipe() -> io::Result<(impl AsyncRead + Unpin, fs::File)> {
     use tokio::net::windows::named_pipe::ServerOptions;
 
     // The Windows child pipe adapter reads on the blocking pool. Use an
@@ -266,12 +259,7 @@ async fn start_emulator_capture(
         .create(&name)?;
     let writer = fs::OpenOptions::new().write(true).open(&name)?;
     server.connect().await?;
-    match stream {
-        EmulatorStream::Stdout => command.stdout(writer),
-        EmulatorStream::Stderr => command.stderr(writer),
-    };
-    let child = command.spawn()?;
-    Ok((child, server))
+    Ok((server, writer))
 }
 
 /// Stage one selected native binary inside a caller-owned temporary directory.

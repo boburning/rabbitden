@@ -7,21 +7,22 @@ use std::{
     future::ready,
     io,
     path::{Path, PathBuf},
-    process::{ExitStatus, Stdio},
+    process::ExitStatus,
     time::Duration,
 };
 use tokio::{
     io::{AsyncRead, AsyncReadExt as _},
-    process::Child,
     time::timeout,
 };
 
 #[cfg(target_os = "linux")]
-use std::os::unix::fs::PermissionsExt as _;
+use std::{os::unix::fs::PermissionsExt as _, process::Stdio};
 #[cfg(target_os = "linux")]
-use tokio::process::Command;
+use tokio::process::{Child, Command};
 #[cfg(windows)]
 mod windows;
+#[cfg(windows)]
+use windows::SessionChild as Child;
 
 #[cfg(target_os = "linux")]
 const CORE_NAME: &str = "fceumm_libretro.so";
@@ -213,10 +214,12 @@ pub async fn run_retroarch_session(
         .map_err(|error| file_error(&config, error))?;
 
     #[cfg(target_os = "linux")]
-    let (mut command, core_argument) = (Command::new(&executable), core.as_str());
+    let (mut child, stderr) = start_linux_session(&directory, &executable, &core, session)
+        .map_err(|error| file_error(Path::new(&executable), error))?;
     #[cfg(windows)]
-    let (mut command, core_argument, staged_installation) = {
-        let (command, staged) = windows::prepare_command(&directory, &executable, &core).await?;
+    let (mut child, stderr, staged_installation) = {
+        let (dll_search, staged) =
+            windows::prepare_installation(&directory, &executable, &core).await?;
         tokio::select! {
             biased;
             () = &mut cancelled => return Ok(RetroArchSessionResult::Interrupted),
@@ -225,52 +228,11 @@ pub async fn run_retroarch_session(
         if matches!(session, RetroArchSession::TemporaryPlay) {
             staged.require_temporary_play_profile()?;
         }
-        (command, CORE_NAME, staged)
-    };
-    command
-        .current_dir(&directory)
-        .args(["--config", CONFIG, "-L", core_argument])
-        .args(["--sram-mode", "noload-nosave", "--no-patch"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .kill_on_drop(true);
-    if matches!(session, RetroArchSession::HeadlessProbe) {
-        command.arg("--max-frames=4");
-    }
-    command.arg("--verbose");
-    #[cfg(target_os = "linux")]
-    command.env_clear().env("LC_ALL", "C").arg("--");
-    command.arg(CARTRIDGE);
-    #[cfg(target_os = "linux")]
-    for key in [
-        "HOME",
-        "XDG_CONFIG_HOME",
-        "XDG_DATA_HOME",
-        "XDG_STATE_HOME",
-        "XDG_CACHE_HOME",
-        "XDG_RUNTIME_DIR",
-        "TMPDIR",
-    ] {
-        command.env(key, &directory);
-    }
-    #[cfg(target_os = "linux")]
-    let (mut child, stderr) = {
-        let mut child = command
-            .stderr(Stdio::piped())
-            .spawn()
+        let (child, stderr) = windows::start_session(&directory, &dll_search, session)
+            .await
             .map_err(|error| file_error(Path::new(&executable), error))?;
-        let stderr = child.stderr.take().ok_or_else(|| {
-            file_error(
-                Path::new(&executable),
-                io::Error::other("Could not read RetroArch's log"),
-            )
-        })?;
-        (child, stderr)
+        (child, stderr, staged)
     };
-    #[cfg(windows)]
-    let (mut child, stderr) = super::start_emulator_capture(command, super::EmulatorStream::Stderr)
-        .await
-        .map_err(|error| file_error(Path::new(&executable), error))?;
     let mut log = Vec::new();
     let execution = async {
         let result = collect_exit(&mut child, stderr, &mut log);
@@ -302,6 +264,7 @@ pub async fn run_retroarch_session(
             return Ok(RetroArchSessionResult::TimedOut);
         }
     };
+    drop(child);
     workspace
         .close()
         .map_err(|error| file_error(&directory, error))?;
@@ -324,6 +287,62 @@ pub async fn run_retroarch_session(
             observation,
         }),
     })
+}
+
+fn emulator_arguments(session: RetroArchSession, core: &str) -> Vec<&str> {
+    let mut arguments = vec![
+        "--config",
+        CONFIG,
+        "-L",
+        core,
+        "--sram-mode",
+        "noload-nosave",
+        "--no-patch",
+    ];
+    if matches!(session, RetroArchSession::HeadlessProbe) {
+        arguments.push("--max-frames=4");
+    }
+    arguments.push("--verbose");
+    #[cfg(target_os = "linux")]
+    arguments.push("--");
+    arguments.push(CARTRIDGE);
+    arguments
+}
+
+#[cfg(target_os = "linux")]
+fn start_linux_session(
+    directory: &Path,
+    executable: &str,
+    core: &str,
+    session: RetroArchSession,
+) -> io::Result<(Child, impl AsyncRead + Unpin)> {
+    let mut command = Command::new(executable);
+    command
+        .current_dir(directory)
+        .args(emulator_arguments(session, core))
+        .env_clear()
+        .env("LC_ALL", "C")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    for key in [
+        "HOME",
+        "XDG_CONFIG_HOME",
+        "XDG_DATA_HOME",
+        "XDG_STATE_HOME",
+        "XDG_CACHE_HOME",
+        "XDG_RUNTIME_DIR",
+        "TMPDIR",
+    ] {
+        command.env(key, directory);
+    }
+    let mut child = command.spawn()?;
+    let stderr = child
+        .stderr
+        .take()
+        .ok_or_else(|| io::Error::other("Could not read RetroArch's log"))?;
+    Ok((child, stderr))
 }
 
 // Keep reading after the retained prefix fills so a long session cannot block
