@@ -58,6 +58,11 @@ int rabbitden_hash_atari2600(const uint8_t* bytes, size_t length, uint8_t hash[3
     return hash_rom(bytes, length, hash, RC_CONSOLE_ATARI_2600);
 }
 
+int rabbitden_hash_atari7800(const uint8_t* bytes, size_t length, uint8_t hash[33])
+{
+    return hash_rom(bytes, length, hash, RC_CONSOLE_ATARI_7800);
+}
+
 int rabbitden_hash_master_system(const uint8_t* bytes, size_t length, uint8_t hash[33])
 {
     return hash_rom(bytes, length, hash, RC_CONSOLE_MASTER_SYSTEM);

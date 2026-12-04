@@ -22,6 +22,8 @@ const PC_ENGINE_COPIER_HEADER_BYTES: usize = 512;
 const SEGA_8_BIT_BANK_BYTES: usize = 8 * 1024;
 const SEGA_8_BIT_COPIER_PREFIX_BYTES: usize = 512;
 const MAX_SEGA32X_BYTES: usize = 64 * 1024 * 1024;
+const A78_HEADER_BYTES: usize = 128;
+const MAX_A78_PAYLOAD_BYTES: usize = 64 * 1024 * 1024;
 const MARS_HEADER_END: u64 = 0x3f0;
 const SGDK_ROM_ALIGNMENT_BYTES: usize = 128 * 1024;
 const SGDK_STANDARD_ROM_END: u32 = 0x000f_ffff;
@@ -47,6 +49,7 @@ unsafe extern "C" {
     fn rabbitden_hash_nintendo64(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_pc_engine(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_atari2600(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
+    fn rabbitden_hash_atari7800(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_master_system(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_game_gear(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_sega32x(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
@@ -268,6 +271,25 @@ pub fn hash_atari2600(image: &[u8]) -> Result<String, CartridgeHashError> {
         return Err(CartridgeHashError::UnsupportedFormat);
     }
     hash_cartridge(image, rabbitden_hash_atari2600)
+}
+
+/// Validate an A78 container and let pinned rcheevos skip its header.
+pub fn hash_atari7800(image: &[u8]) -> Result<String, CartridgeHashError> {
+    if image.get(1..10) != Some(b"ATARI7800") {
+        return Err(CartridgeHashError::UnsupportedFormat);
+    }
+    let Some(header) = image.get(..A78_HEADER_BYTES) else {
+        return Err(CartridgeHashError::MalformedImage);
+    };
+    let declared_bytes = u32::from_be_bytes([header[49], header[50], header[51], header[52]]);
+    let payload_bytes = image.len() - A78_HEADER_BYTES;
+    if payload_bytes == 0 || payload_bytes as u64 != u64::from(declared_bytes) {
+        return Err(CartridgeHashError::MalformedImage);
+    }
+    if payload_bytes > MAX_A78_PAYLOAD_BYTES {
+        return Err(CartridgeHashError::UnsupportedFormat);
+    }
+    hash_cartridge(image, rabbitden_hash_atari7800)
 }
 
 /// Hash a conventional linear Master System cartridge, including any copier prefix.

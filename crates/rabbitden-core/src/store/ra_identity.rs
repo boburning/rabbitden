@@ -26,7 +26,7 @@ pub(super) const MAX_BPS_PATCH_BYTES: usize = 16 * 1024 * 1024;
 use super::ra_catalog::{self, RaListingMatch};
 use crate::{Error, Library, Result, jobs, scanner::read_verified_copy};
 use rabbitden_rcheevos::{
-    CartridgeHashError, VALIDATOR_REVISION, VERSION, hash_atari2600, hash_game_boy,
+    CartridgeHashError, VALIDATOR_REVISION, VERSION, hash_atari2600, hash_atari7800, hash_game_boy,
     hash_game_boy_advance, hash_game_boy_color, hash_game_gear, hash_ines, hash_master_system,
     hash_mega_drive, hash_nintendo64, hash_pc_engine, hash_sega32x, hash_snes,
     nintendo64_cartridge_extension,
@@ -47,10 +47,12 @@ const SEGA32X_SYSTEM_ID: u32 = 10;
 const MASTER_SYSTEM_ID: u32 = 11;
 const GAME_GEAR_SYSTEM_ID: u32 = 15;
 const ATARI2600_SYSTEM_ID: u32 = 25;
+const ATARI7800_SYSTEM_ID: u32 = 51;
 
 #[derive(Clone, Copy)]
 pub(super) enum CartridgeSystem {
     Atari2600,
+    Atari7800,
     GameBoy,
     GameBoyAdvance,
     GameBoyColor,
@@ -68,6 +70,7 @@ impl CartridgeSystem {
     pub(super) fn for_system(id: u32) -> Option<Self> {
         match id {
             ATARI2600_SYSTEM_ID => Some(Self::Atari2600),
+            ATARI7800_SYSTEM_ID => Some(Self::Atari7800),
             MEGA_DRIVE_SYSTEM_ID => Some(Self::MegaDrive),
             NINTENDO64_SYSTEM_ID => Some(Self::Nintendo64),
             SNES_SYSTEM_ID => Some(Self::Snes),
@@ -117,6 +120,7 @@ impl CartridgeSystem {
     fn extensions(self) -> &'static [&'static str] {
         match self {
             Self::Atari2600 => &["a26", "bin"],
+            Self::Atari7800 => &["a78"],
             Self::GameBoy => &["gb", "gbc"],
             Self::GameBoyAdvance => &["gba"],
             Self::GameBoyColor => &["gbc", "gb"],
@@ -134,6 +138,7 @@ impl CartridgeSystem {
     fn hash(self, bytes: &[u8]) -> std::result::Result<String, CartridgeHashError> {
         match self {
             Self::Atari2600 => hash_atari2600(bytes),
+            Self::Atari7800 => hash_atari7800(bytes),
             Self::GameBoy => hash_game_boy(bytes),
             Self::GameBoyAdvance => hash_game_boy_advance(bytes),
             Self::GameBoyColor => hash_game_boy_color(bytes),

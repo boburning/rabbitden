@@ -55,6 +55,37 @@ fn atari2600_hashes_conventional_cartridge_sizes_verbatim() {
 }
 
 #[test]
+fn atari7800_hashes_declared_payload_and_refuses_invalid_lengths() {
+    let payload_bytes = 16_384_u32;
+    let mut image = vec![0; A78_HEADER_BYTES + payload_bytes as usize];
+    image[0] = 4;
+    image[1..10].copy_from_slice(b"ATARI7800");
+    image[49..53].copy_from_slice(&payload_bytes.to_be_bytes());
+    *image.last_mut().unwrap() = 0x37;
+    let expected = Ok("2d1097ba543b867831ec3f5d27e77082");
+    assert_eq!(hash_atari7800(&image).as_deref(), expected);
+    image[17..22].copy_from_slice(b"Title");
+    assert_eq!(hash_atari7800(&image).as_deref(), expected);
+    assert_eq!(
+        hash_atari7800(&image[..image.len() - 1]),
+        Err(CartridgeHashError::MalformedImage)
+    );
+    assert_eq!(
+        hash_atari7800(&image[..A78_HEADER_BYTES - 1]),
+        Err(CartridgeHashError::MalformedImage)
+    );
+    assert_eq!(
+        hash_atari7800(&image[A78_HEADER_BYTES..]),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
+    image.push(0);
+    assert_eq!(
+        hash_atari7800(&image),
+        Err(CartridgeHashError::MalformedImage)
+    );
+}
+
+#[test]
 fn master_system_requires_a_console_header_and_hashes_copier_bytes() {
     for (size, offset, expected) in [
         (0x2000, 0x1ff0, "7388be95e44f72dc3732f7c532af6fa4"),

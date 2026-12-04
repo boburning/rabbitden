@@ -1011,6 +1011,11 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
     *pce.last_mut().unwrap() = 0x37;
     let mut atari2600 = vec![0; 8192];
     *atari2600.last_mut().unwrap() = 0x37;
+    let mut atari7800 = vec![0; 128 + 16_384];
+    atari7800[0] = 4;
+    atari7800[1..10].copy_from_slice(b"ATARI7800");
+    atari7800[49..53].copy_from_slice(&16_384_u32.to_be_bytes());
+    *atari7800.last_mut().unwrap() = 0x37;
     let mut sms = vec![0; 0x8000];
     sms[0] = 0x37;
     sms[0x7ff0..0x7ff8].copy_from_slice(b"TMR SEGA");
@@ -1094,6 +1099,12 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
             "nested/fixture.BIN",
             atari2600,
             "fe3e7bed36541ddb0458a75a8e923063",
+        ),
+        (
+            51,
+            "nested/fixture.A78",
+            atari7800,
+            "2d1097ba543b867831ec3f5d27e77082",
         ),
     ];
     for (system, name, image, _) in &cases {
