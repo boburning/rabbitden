@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-set -euo pipefail
+set -Eeuo pipefail
 
 : "${ANDROID_HOME:?Android SDK is required}"
 : "${ANDROID_NDK_HOME:?Android NDK r28c is required}"
@@ -9,7 +9,6 @@ if ! command -v 7z >/dev/null; then
   exit 1
 fi
 sdk_bin="$ANDROID_HOME/build-tools/35.0.1"
-android_jar="$ANDROID_HOME/platforms/android-35/android.jar"
 ndk_bin="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
 android_clang="$ndk_bin/x86_64-linux-android35-clang"
 native_entry=lib/x86_64/librabbitden_storage_smoke.so
@@ -21,8 +20,10 @@ source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 cd "$scratch"
+source "$source_dir/controls.sh"
 test "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" = 1
 test "$(adb shell getconf PAGE_SIZE | tr -d '\r')" = 16384
+trap 'if (( BASH_SUBSHELL == 0 )); then report_android_failure "$fixture_package"; fi' ERR
 adb shell getprop ro.build.fingerprint
 adb shell svc power stayon true
 adb shell settings put system screen_off_timeout 1800000
@@ -35,37 +36,16 @@ adb shell settings put system screen_off_timeout 1800000
     SQLX_OFFLINE=true cargo build --locked --release --target x86_64-linux-android \
     --manifest-path native/Cargo.toml --target-dir "$scratch/target"
 )
-# Build the fixture Activity from the runner's Kotlin compiler and SDK tools.
-kotlinc -version
-cursor="$source_dir/../../apps/desktop/src-tauri/android-library/android/src/main/java/ProviderInventoryCursor.kt"
-kotlinc "$source_dir/StorageSmokeActivity.kt" "$source_dir/InventoryCursorSmoke.kt" "$cursor" \
-  -jvm-target 17 -include-runtime -no-reflect \
-  -classpath "$android_jar" -d smoke.jar
-# The SDK 35 D8 cannot read the hosted Kotlin 2.4 metadata.
-curl --fail --silent --show-error --location --output r8.jar \
-  https://dl.google.com/dl/android/maven2/com/android/tools/r8/9.5.34/r8-9.5.34.jar
-echo '4707833a0187bc2715a0f7da0193954a27e411bfdf2f4ebdd320d35fdb630a35  r8.jar' | sha256sum --check
-java -cp r8.jar com.android.tools.r8.D8 --lib "$android_jar" --min-api 35 --output . smoke.jar
-"$sdk_bin/aapt" package -f -M "$source_dir/AndroidManifest.xml" -I "$android_jar" -F unsigned.apk
-"$sdk_bin/aapt" add unsigned.apk classes.dex
-python3 - "$native_entry" <<'PY'
-import sys
-import zipfile
-
-entry = sys.argv[1]
-with zipfile.ZipFile("unsigned.apk", "a", compression=zipfile.ZIP_STORED) as apk:
-    apk.write("target/x86_64-linux-android/release/librabbitden_storage_smoke.so", entry)
-PY
-"$sdk_bin/zipalign" -f -P 16 4 unsigned.apk aligned.apk
-RABBITDEN_SMOKE_KEY_PASSWORD=$(openssl rand -hex 16)
-export RABBITDEN_SMOKE_KEY_PASSWORD
-keytool -genkeypair -noprompt -keystore smoke.jks -storepass:env RABBITDEN_SMOKE_KEY_PASSWORD \
-  -alias smoke -keyalg RSA -dname 'CN=RAbbitDen storage smoke' -validity 1
-"$sdk_bin/apksigner" sign --ks smoke.jks --ks-pass env:RABBITDEN_SMOKE_KEY_PASSWORD \
-  --out smoke.apk aligned.apk
-unset RABBITDEN_SMOKE_KEY_PASSWORD
-"$sdk_bin/zipalign" -c -P 16 -v 4 smoke.apk
-unzip -p smoke.apk "$native_entry" > packaged-reader.so
+# Gradle owns Kotlin, D8, APK packaging, alignment, and debug signing as one pinned cohort.
+mkdir -p "$scratch/jniLibs/x86_64"
+cp target/x86_64-linux-android/release/librabbitden_storage_smoke.so "$scratch/jniLibs/x86_64/"
+"$source_dir/gradlew" --no-daemon -p "$source_dir" \
+  --project-cache-dir "$scratch/gradle-project" -PsmokeBuildDir="$scratch/android-build" \
+  -PsmokeJniLibsDir="$scratch/jniLibs" \
+  :fixture:assembleDebug :driver:assembleDebug :driver:assembleDebugAndroidTest
+apk="$scratch/android-build/fixture/outputs/apk/debug/fixture-debug.apk"
+"$sdk_bin/zipalign" -c -P 16 -v 4 "$apk"
+unzip -p "$apk" "$native_entry" > packaged-reader.so
 cmp packaged-reader.so target/x86_64-linux-android/release/librabbitden_storage_smoke.so
 "$ndk_bin/llvm-readelf" -lW packaged-reader.so | python3 -c '
 import sys
@@ -75,7 +55,8 @@ if not loads or any(int(segment[-1], 0) < 16384 for segment in loads):
     sys.exit("The packaged Rust library does not have 16 KB ELF alignment")
 print("Packaged Rust library has 16 KB ELF alignment")
 '
-adb install smoke.apk
+adb install "$apk"
+install_control_driver "$fixture_package"
 adb shell mkdir -p "$fixture_directory/Reviewed" "$output_directory"
 python3 - <<'PY'
 from pathlib import Path
@@ -128,13 +109,17 @@ restart() {
 
 # Read a stopped fixture's private SQLite workspace without logging its locator.
 observed_identities() {
-  local capture
-  capture=$(mktemp -d "$scratch/root-snapshot.XXXXXX")
-  adb exec-out run-as "$fixture_package" cat databases/storage-smoke.sqlite3 > "$capture/registry.sqlite3"
-  if adb shell run-as "$fixture_package" test -f databases/storage-smoke.sqlite3-wal; then
-    adb exec-out run-as "$fixture_package" cat databases/storage-smoke.sqlite3-wal > "$capture/registry.sqlite3-wal"
+  local capture database_files
+  capture=$(mktemp -d "$scratch/root-snapshot.XXXXXX") || return
+  # This function is called in a command substitution, where Bash can disable errexit.
+  # A failed adb read must stop the snapshot before SQLite sees an empty capture.
+  # The non-PTY shell protocol preserves binary stdout, separate stderr, and remote exit status.
+  adb shell -T run-as "$fixture_package" cat databases/storage-smoke.sqlite3 > "$capture/registry.sqlite3" || return
+  database_files=$(adb shell run-as "$fixture_package" ls -1 databases | tr -d '\r') || return
+  if grep -Fx 'storage-smoke.sqlite3-wal' <<< "$database_files" >/dev/null; then
+    adb shell -T run-as "$fixture_package" cat databases/storage-smoke.sqlite3-wal > "$capture/registry.sqlite3-wal" || return
   fi
-  adb exec-out run-as "$fixture_package" cat files/ra-check.json > "$capture/ra-check.json"
+  adb shell -T run-as "$fixture_package" cat files/ra-check.json > "$capture/ra-check.json" || return
   python3 - "$capture/registry.sqlite3" "$fixture_size" "$fixture_digest" "$capture/ra-check.json" "$fixture_ra_hash" "$fixture_system" "$previous_nes_observation" <<'PY'
 import json
 import re
@@ -142,7 +127,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-with sqlite3.connect(sys.argv[1]) as store:
+with sqlite3.connect(Path(sys.argv[1]).resolve().as_uri() + "?mode=ro", uri=True) as store:
     rows = store.execute(
         "SELECT id, locator, last_scanned_at FROM library_roots WHERE storage_kind = 'android_document_tree'"
     ).fetchall()
@@ -229,20 +214,18 @@ print(root, copy)
 PY
 }
 
-source "$source_dir/controls.sh"
-
 start
 find_control 'No selected folder'
-adb shell input keyevent KEYCODE_ENTER
-find_control 'Use this folder'
+activate_control_with_keyboard 'Choose folder'
+find_picker_control 'Use this folder'
 cancel_folder_picker 'Picker canceled'
 restart
 find_control 'No selected folder'
 echo 'Android keyboard opened and canceled the picker without persisting a grant'
 
 tap 'Choose folder'
-tap 'Use this folder'
-tap 'Allow'
+tap_picker 'Use this folder'
+tap_picker 'Allow'
 find_control "$fixture_status"
 stop
 registered_observation=$(observed_identities)
@@ -250,25 +233,26 @@ adb shell run-as "$fixture_package" rm files/ra-check.json
 start
 find_control "$fixture_status"
 stop
-test "$(observed_identities)" = "$registered_observation"
+current_observation=$(observed_identities)
+test "$current_observation" = "$registered_observation"
 start
 find_control "$fixture_status"
 echo 'Rust verified the official NES hash of the nested provider document before and after process restart'
 
 tap 'Save a copy'
-find_control 'Use this folder'
+find_picker_control 'Use this folder'
 cancel_folder_picker 'Copy picker canceled'
 list_output > canceled-copy
 cmp before-copy canceled-copy
 
 # A changed synthetic input must fail before the provider creates a document.
 tap 'Save a copy'
-find_control 'Use this folder'
+find_picker_control 'Use this folder'
 cp fixture.txt oversized.txt
 printf x >> oversized.txt
 adb push oversized.txt "$fixture_document"
-tap 'Use this folder'
-tap 'Allow'
+tap_picker 'Use this folder'
+tap_picker 'Allow'
 find_control 'Copy could not be verified. Check the destination.'
 list_output > changed-source-copy
 cmp before-copy changed-source-copy
@@ -278,7 +262,7 @@ find_control "$fixture_status"
 echo 'Android refused to create output when the fixture exceeded its reviewed size'
 
 tap 'Save a copy'
-find_control 'Use this folder'
+find_picker_control 'Use this folder'
 copy_picker_pid=$(adb shell pidof "$fixture_package")
 adb shell am kill "$fixture_package"
 for attempt in {1..15}; do
@@ -291,8 +275,8 @@ if adb shell pidof "$fixture_package"; then
   echo 'The background Activity process did not stop while the output picker stayed open' >&2
   exit 1
 fi
-tap 'Use this folder'
-tap 'Allow'
+tap_picker 'Use this folder'
+tap_picker 'Allow'
 find_control "Verified copy: $fixture_fingerprint"
 test "$(adb shell pidof "$fixture_package")" != "$copy_picker_pid"
 list_output > after-copy
@@ -319,7 +303,8 @@ echo 'Android recovered the pending picker after process death and reopened its 
 tap 'Release access'
 find_control 'Retained read access unavailable'
 stop
-test "$(observed_identities)" = "$registered_observation"
+current_observation=$(observed_identities)
+test "$current_observation" = "$registered_observation"
 adb shell run-as "$fixture_package" rm files/ra-check.json
 start
 find_control 'Retained read access unavailable'
@@ -328,11 +313,12 @@ if adb shell run-as "$fixture_package" test -e files/ra-check.json; then
   exit 1
 fi
 tap 'Choose folder'
-tap 'Use this folder'
-tap 'Allow'
+tap_picker 'Use this folder'
+tap_picker 'Allow'
 find_control "Reopened verified copy: $fixture_fingerprint"
 stop
-test "$(observed_identities)" = "$registered_observation"
+current_observation=$(observed_identities)
+test "$current_observation" = "$registered_observation"
 test "$(adb exec-out cat "$fixture_document" | sha256sum | cut -d' ' -f1)" = "$fixture_digest"
 adb exec-out cat "$fixture_directory/fixture.txt" | cmp shadow.txt -
 echo 'Android retained the logical root and copy IDs and the selected byte observation through restart, revocation and regrant'
@@ -369,7 +355,7 @@ PYFIXTURE
 
 raw_fixture_fingerprint=$fixture_fingerprint
 verify_compressed_cartridge() {
-  local fixture=$1 compressed
+  local fixture=$1 compressed current_observation
   7z a -t7z -m0=LZMA2 -md=16m "$fixture.7z" "fixture.$fixture"
   for compressed in "$fixture.zip" "$fixture.7z" "$fixture.gz"; do
     adb push "$compressed" "$fixture_document"
@@ -379,7 +365,8 @@ verify_compressed_cartridge() {
     start
     find_control "Reopened verified copy: $raw_fixture_fingerprint"
     stop
-    test "$(observed_identities)" = "$registered_observation"
+    current_observation=$(observed_identities) || return
+    test "$current_observation" = "$registered_observation"
     adb exec-out cat "$fixture_document" | cmp "$compressed" -
     list_output > compressed-outputs
     cmp after-copy compressed-outputs
@@ -396,8 +383,8 @@ fixture_page_game=105
 adb push gba.7z "$fixture_document"
 select_prepared_output_folder() {
   tap 'Prepare cartridge'
-  tap 'Use this folder'
-  tap 'Allow'
+  tap_picker 'Use this folder'
+  tap_picker 'Allow'
 }
 start
 find_control "Reopened verified copy: $raw_fixture_fingerprint"
@@ -534,8 +521,8 @@ verify_ppsspp_handoff() (
   start
   find_control "Read through Rust: $psp_fingerprint"
   tap 'Save a copy'
-  tap 'Use this folder'
-  tap 'Allow'
+  tap_picker 'Use this folder'
+  tap_picker 'Allow'
   find_control "Reopened verified copy: $psp_fingerprint"
   adb exec-out cat "$reviewed_output" | cmp EBOOT.PBP -
 

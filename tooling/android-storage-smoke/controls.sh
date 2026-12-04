@@ -1,77 +1,113 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Poll the real accessibility tree and return the center of a visible node.
-find_control() {
-  local label=$1
-  local max_attempts=${2:-15}
-  local match=${3:-exact}
-  for ((attempt=1; attempt<=max_attempts; attempt++)); do
-    if adb shell rm -f /sdcard/rabbitden-smoke-ui.xml &&
-        adb shell uiautomator dump /sdcard/rabbitden-smoke-ui.xml >/dev/null &&
-        adb shell test -s /sdcard/rabbitden-smoke-ui.xml &&
-        adb exec-out cat /sdcard/rabbitden-smoke-ui.xml > ui.xml &&
-        python3 - "$label" "$match" <<'PY'
-import re
-import sys
-import xml.etree.ElementTree as ET
+# Shared by the fixture and the real application. AndroidX owns UI lookup and waiting.
+build_control_driver() {
+  "$source_dir/gradlew" --no-daemon -p "$source_dir" \
+    --project-cache-dir "$scratch/gradle-project" -PsmokeBuildDir="$scratch/android-build" \
+    :driver:assembleDebug :driver:assembleDebugAndroidTest
+}
 
-label = sys.argv[1].casefold()
-match = sys.argv[2]
-try:
-    root = ET.parse("ui.xml").getroot()
-except ET.ParseError:
-    sys.exit(1)
-for node in root.iter("node"):
-    names = [node.get(attribute, "").casefold() for attribute in ("text", "content-desc")]
-    if label not in names and (match != "contains" or not any(label in name for name in names)):
-        continue
-    x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.attrib["bounds"]))
-    if x2 > x1 and y2 > y1:
-        print((x1 + x2) // 2, (y1 + y2) // 2)
-        sys.exit(0)
-sys.exit(1)
-PY
-    then
-      return 0
+install_control_driver() {
+  control_app_package=$1
+  adb install "$scratch/android-build/driver/outputs/apk/debug/driver-debug.apk"
+  adb install "$scratch/android-build/driver/outputs/apk/androidTest/debug/driver-debug-androidTest.apk"
+}
+
+report_android_state() {
+  local app_package=$1 phase=$2 observed_package
+  {
+    printf 'Android smoke state: %s\n' "$phase"
+    for observed_package in "$app_package" io.github.boburning.rabbitden.smokedriver; do
+      printf 'Process IDs for %s:\n' "$observed_package"
+      adb shell pidof "$observed_package" || true
+    done
+    adb shell dumpsys activity activities | sed -n '/topResumedActivity=/p' || true
+    adb shell dumpsys window | sed -n '/mCurrentFocus=/p; /mFocusedApp=/p' || true
+  } >&2
+}
+
+report_android_failure() {
+  local app_package=$1 observed_package
+  {
+    report_android_state "$app_package" 'failure'
+    adb get-state || true
+    adb shell pm list instrumentation io.github.boburning.rabbitden.smokedriver || true
+    adb shell pm list packages -U "$app_package" || true
+    for observed_package in "$app_package" io.github.boburning.rabbitden.smokedriver; do
+      printf 'Recent process exits for %s:\n' "$observed_package"
+      adb shell dumpsys activity exit-info "$observed_package" | sed -n '1,80p' || true
+    done
+    # Keep native stacks separate so lifecycle traffic cannot crowd out the crash evidence.
+    printf 'Recent Android crash buffer:\n'
+    adb logcat -b crash -d -t 200 -v threadtime || true
+    printf 'Android image fingerprint:\n'
+    adb shell getprop ro.build.fingerprint || true
+    printf 'Android WebView provider and version:\n'
+    adb shell dumpsys webviewupdate | sed -n '1,80p' || true
+    # Lifecycle/kill events can explain an app returning Home without a crash-buffer entry.
+    adb logcat -b main -b system -b events -b crash -d -t 400 -v threadtime || true
+    # These remain available when the emulator has disconnected from adb.
+    printf 'Host memory and largest resident processes:\n'
+    free -m || true
+    ps -eo pid,ppid,rss,comm --sort=-rss | sed -n '1,16p' || true
+    if [[ -n ${RUNNER_TEMP:-} && -f "${RUNNER_TEMP:-}/emulator.log" ]]; then
+      printf 'Recent emulator output:\n'
+      tail -100 "$RUNNER_TEMP/emulator.log" || true
     fi
-    sleep 0.5
-  done
-  echo "Expected Android control or state: $label" >&2
-  adb shell dumpsys window | sed -n '/mCurrentFocus=/p' >&2
-  return 1
+  } >&2
+}
+
+report_control_failure() {
+  cat "$scratch/control-result.txt" >&2
+  # UI Automator captures the tree only after failure; it never drives actions from this XML.
+  adb exec-out run-as io.github.boburning.rabbitden.smokedriver cat files/control-window.xml >&2 || true
+}
+
+instrument_control() {
+  local method=$1 label=$2 seconds=${3:-15} match=${4:-exact} scope=${5:-app}
+  local output="$scratch/control-result.txt" quoted_label
+  printf 'Android control: %s; scope=%s; label=%s\n' "$method" "$scope" "$label" >&2
+  report_android_state "${control_app_package:?Install the control driver first}" 'before instrumentation'
+  # adb shell joins its arguments for the device shell. Preserve labels as one literal argument.
+  printf -v quoted_label "'%s'" "${label//\'/\'\\\'\'}"
+  if ! adb shell am instrument -w -r \
+      -e disableAnalytics true \
+      -e class "io.github.boburning.rabbitden.smokedriver.SmokeControls#$method" \
+      -e appPackage "${control_app_package:?Install the control driver first}" \
+      -e label "$quoted_label" -e timeoutMs "$((seconds * 1000))" -e match "$match" -e scope "$scope" \
+      io.github.boburning.rabbitden.smokedriver.test/androidx.test.runner.AndroidJUnitRunner \
+      > "$output" 2>&1; then
+    report_control_failure
+    return 1
+  fi
+  # am instrument can exit zero for a failed or missing test. Require the runner's one-test success.
+  if ! tr -d '\r' < "$output" | grep -Fx 'OK (1 test)' >/dev/null ||
+      ! tr -d '\r' < "$output" | grep -Fx 'INSTRUMENTATION_CODE: -1' >/dev/null; then
+    report_control_failure
+    return 1
+  fi
+}
+
+find_control() {
+  instrument_control findControl "$1" "${2:-15}" "${3:-exact}"
+}
+
+find_picker_control() {
+  instrument_control findControl "$1" "${2:-15}" "${3:-exact}" picker
 }
 
 tap() {
-  local location x y
-  location=$(find_control "$1")
-  read -r x y <<< "$location"
-  adb shell input tap "$x" "$y"
+  instrument_control tapControl "$1"
+}
+
+tap_picker() {
+  instrument_control tapControl "$1" 15 exact picker
+}
+
+activate_control_with_keyboard() {
+  instrument_control activateWithKeyboard "$1"
 }
 
 cancel_folder_picker() {
-  local label=$1
-  local picker_component='' picker_package focus resumed retry
-  for retry in {1..3}; do
-    picker_component=$(adb shell cmd package resolve-activity --brief -a android.intent.action.OPEN_DOCUMENT_TREE | tr -d '\r' | tail -n 1) || true
-    if [[ $picker_component == */* ]]; then break; fi
-    sleep 1
-  done
-  if [[ $picker_component != */* ]]; then
-    echo 'Could not resolve the Android folder picker' >&2
-    return 1
-  fi
-  picker_package=${picker_component%%/*}
-  for retry in {1..5}; do
-    focus=$(adb shell dumpsys window | sed -n '/mCurrentFocus=/p') || true
-    resumed=$(adb shell dumpsys activity activities | sed -n '/topResumedActivity=/p') || true
-    # Back can navigate up inside the picker. Once it returns to the fixture,
-    # wait for the cancellation state without pressing Back in the fixture.
-    if [[ $focus == *" $picker_package/"* && $resumed == *" $picker_package/"* ]]; then
-      adb shell input keyevent KEYCODE_BACK
-    fi
-    if find_control "$label" 2 >/dev/null 2>&1; then
-      return 0
-    fi
-  done
-  find_control "$label"
+  instrument_control cancelFolderPicker "$1"
 }
