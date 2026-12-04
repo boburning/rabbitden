@@ -93,6 +93,11 @@ int rabbitden_hash_channel_f(const uint8_t* bytes, size_t length, uint8_t hash[3
     return hash_rom(bytes, length, hash, RC_CONSOLE_FAIRCHILD_CHANNEL_F);
 }
 
+int rabbitden_hash_intellivision(const uint8_t* bytes, size_t length, uint8_t hash[33])
+{
+    return hash_rom(bytes, length, hash, RC_CONSOLE_INTELLIVISION);
+}
+
 int rabbitden_hash_supervision(const uint8_t* bytes, size_t length, uint8_t hash[33])
 {
     return hash_rom(bytes, length, hash, RC_CONSOLE_SUPERVISION);

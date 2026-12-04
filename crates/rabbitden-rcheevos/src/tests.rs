@@ -462,6 +462,29 @@ fn channel_f_requires_a_cartridge_marker_and_hashes_unpadded_bytes() {
 }
 
 #[test]
+fn intellivision_hash_keeps_container_data_and_rejects_incomplete_segments() {
+    let mut image = vec![0; 571];
+    image[..7].copy_from_slice(&[0xa8, 1, 0xfe, 0x50, 0x50, 0, 0x51]);
+    image[517..519].copy_from_slice(&[0xb1, 0x94]);
+    image[567..].copy_from_slice(&[0xdf, 0x9d, 0, 0x80]);
+    assert_eq!(
+        hash_intellivision(&image).as_deref(),
+        Ok("797c0c20dffdfb8ba1520b976021054b")
+    );
+    for length in [516, 568] {
+        assert_eq!(
+            hash_intellivision(&image[..length]),
+            Err(CartridgeHashError::MalformedImage)
+        );
+    }
+    image[3] = 0x51;
+    assert_eq!(
+        hash_intellivision(&image),
+        Err(CartridgeHashError::MalformedImage)
+    );
+}
+
+#[test]
 fn master_system_requires_a_console_header_and_hashes_copier_bytes() {
     for (size, offset, expected) in [
         (0x2000, 0x1ff0, "7388be95e44f72dc3732f7c532af6fa4"),

@@ -1061,6 +1061,10 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
     let mut channel_f = vec![0; 2305];
     channel_f[..3].copy_from_slice(&[0x55, 0x2b, 0x1a]);
     *channel_f.last_mut().unwrap() = 0xcf;
+    let mut intellivision = vec![0; 569];
+    intellivision[..7].copy_from_slice(&[0xa8, 1, 0xfe, 0x50, 0x50, 0, 0x51]);
+    intellivision[517..519].copy_from_slice(&[0xb1, 0x94]);
+    intellivision[567..].copy_from_slice(&[0xdf, 0x9d]);
     let mut sg1000 = vec![0; 48 * 1024];
     sg1000[0] = 0x53;
     *sg1000.last_mut().unwrap() = 0x37;
@@ -1225,6 +1229,12 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
             "nested/fixture.CHF",
             channel_f,
             "8ed1c9e58a6a3437c3ee0fa300c6bafa",
+        ),
+        (
+            45,
+            "nested/fixture.ROM",
+            intellivision,
+            "03f625cadf5083d97e03ff3cf9ad8212",
         ),
     ];
     for (system, name, image, _) in &cases {
