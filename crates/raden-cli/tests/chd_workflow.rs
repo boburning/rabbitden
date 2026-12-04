@@ -175,6 +175,13 @@ fn reviews_a_fingerprinted_chd_header_and_reports_its_parent() {
     standalone[255] = 0;
     fs::write(&standalone_path, &standalone).unwrap();
     let missing = run(&verify_tracks, 0);
-    assert_eq!(missing["members"][0]["reference"]["state"], "recorded_missing");
-    assert!(missing["trackReviews"].get(copy("standalone.chd")).is_none());
+    assert_eq!(
+        missing["members"][0]["reference"]["state"],
+        "recorded_missing"
+    );
+    assert!(
+        missing["trackReviews"]
+            .get(copy("standalone.chd"))
+            .is_none()
+    );
 }
