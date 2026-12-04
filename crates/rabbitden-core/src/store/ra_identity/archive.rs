@@ -10,7 +10,7 @@ use super::CartridgeSystem;
 use flate2::bufread::GzDecoder;
 use std::{
     borrow::Cow,
-    io::{self, Read},
+    io::{self, BufRead, BufReader, Cursor, Read, Seek, SeekFrom},
     path::Path,
 };
 
@@ -151,34 +151,88 @@ pub(super) fn member_with_limits<'a>(
     max_bytes: usize,
     limits: ArchiveReadLimits,
 ) -> Result<Cow<'a, [u8]>, ArchiveReadError> {
-    check_limit(
-        bytes.len() as u64,
-        limits.source_bytes,
-        ArchiveResource::SourceBytes,
-    )?;
     let max_bytes = max_bytes.min(usize::try_from(limits.decoded_bytes).unwrap_or(usize::MAX));
-    let selection = MemberSelection {
-        extensions,
-        max_bytes,
-    };
-    let unpacked = if zip_signature(bytes) {
-        zip::member(bytes, selection, limits)?
-    } else if seven_zip_signature(bytes) {
-        seven_zip::member(bytes, selection, limits)?
-    } else if gzip_signature(bytes) {
-        gzip_image(bytes, max_bytes, limits)?
-    } else {
+    if !archive_signature(bytes) {
+        check_limit(
+            bytes.len() as u64,
+            limits.source_bytes,
+            ArchiveResource::SourceBytes,
+        )?;
         check_limit(
             bytes.len() as u64,
             max_bytes as u64,
             ArchiveResource::DecodedBytes,
         )?;
         return Ok(Cow::Borrowed(bytes));
+    }
+    read_image(Cursor::new(bytes), extensions, max_bytes, limits).map(Cow::Owned)
+}
+
+pub(super) fn read_cartridge_image(
+    source: impl Read + Seek,
+    cartridge: CartridgeSystem,
+    limits: ArchiveReadLimits,
+) -> Result<Vec<u8>, ArchiveReadError> {
+    read_image(
+        source,
+        cartridge.extensions(),
+        usize::try_from(limits.decoded_bytes).unwrap_or(usize::MAX),
+        limits,
+    )
+}
+
+fn read_image(
+    mut source: impl Read + Seek,
+    extensions: &[&str],
+    max_bytes: usize,
+    limits: ArchiveReadLimits,
+) -> Result<Vec<u8>, ArchiveReadError> {
+    let length = source.seek(SeekFrom::End(0)).map_err(read_error)?;
+    check_limit(length, limits.source_bytes, ArchiveResource::SourceBytes)?;
+    let mut signature = [0; 6];
+    let prefix = &mut signature[..length.min(6) as usize];
+    source.seek(SeekFrom::Start(0)).map_err(read_error)?;
+    source.read_exact(prefix).map_err(read_error)?;
+    source.seek(SeekFrom::Start(0)).map_err(read_error)?;
+    let selection = MemberSelection {
+        extensions,
+        max_bytes,
     };
-    if zip_signature(&unpacked) || seven_zip_signature(&unpacked) || gzip_signature(&unpacked) {
+    let unpacked = if zip_signature(prefix) {
+        zip::member(source, length, selection, limits)?
+    } else if seven_zip_signature(prefix) {
+        seven_zip::member(source, length, selection, limits)?
+    } else if gzip_signature(prefix) {
+        gzip_image(source, length, max_bytes, limits)?
+    } else {
+        check_limit(length, max_bytes as u64, ArchiveResource::DecodedBytes)?;
+        return read_bounded(&mut source, max_bytes);
+    };
+    if archive_signature(&unpacked) {
         return Err(ArchiveReadError::NestedArchive);
     }
-    Ok(Cow::Owned(unpacked))
+    Ok(unpacked)
+}
+
+fn archive_signature(bytes: &[u8]) -> bool {
+    zip_signature(bytes) || seven_zip_signature(bytes) || gzip_signature(bytes)
+}
+
+pub(super) fn probe_archive_signature(source: &mut std::fs::File, length: u64) -> io::Result<bool> {
+    let mut signature = [0; 6];
+    let prefix = &mut signature[..length.min(6) as usize];
+    source.read_exact(prefix)?;
+    Ok(archive_signature(prefix))
+}
+
+fn read_at<const N: usize>(
+    source: &mut (impl Read + Seek),
+    offset: u64,
+) -> Result<[u8; N], ArchiveReadError> {
+    source.seek(SeekFrom::Start(offset)).map_err(read_error)?;
+    let mut bytes = [0; N];
+    source.read_exact(&mut bytes).map_err(read_error)?;
+    Ok(bytes)
 }
 
 fn zip_signature(bytes: &[u8]) -> bool {
@@ -212,22 +266,34 @@ pub(super) fn matches_archive_format(bytes: &[u8], extension: &str) -> bool {
 }
 
 fn gzip_image(
-    mut bytes: &[u8],
+    source: impl Read + Seek,
+    length: u64,
     max_bytes: usize,
     limits: ArchiveReadLimits,
 ) -> Result<Vec<u8>, ArchiveReadError> {
     let mut image = Vec::new();
     let mut members = 0;
     let mut metadata_left = limits.metadata_bytes;
-    while !bytes.is_empty() {
+    let mut source = BufReader::new(source);
+    loop {
+        let offset = source.stream_position().map_err(read_error)?;
+        if offset == length {
+            return Ok(image);
+        }
         members += 1;
         check_limit(members, u64::from(limits.entries), ArchiveResource::Entries)?;
-        let header_bytes = gzip_header_bytes(bytes, metadata_left, limits.metadata_bytes)?;
-        metadata_left -= header_bytes as u64 + 8;
+        let header_bytes = gzip_header_bytes(
+            &mut source,
+            length - offset,
+            metadata_left,
+            limits.metadata_bytes,
+        )?;
+        metadata_left -= header_bytes + 8;
+        source.seek(SeekFrom::Start(offset)).map_err(read_error)?;
 
         // A member decoder preserves unread input. Read through EOF to validate
         // its CRC and length, including empty members after a full output buffer.
-        let mut decoder = GzDecoder::new(bytes);
+        let mut decoder = GzDecoder::new(&mut source);
         decoder
             .by_ref()
             .take(((max_bytes - image.len()) as u64).saturating_add(1))
@@ -238,20 +304,20 @@ fn gzip_image(
             max_bytes as u64,
             ArchiveResource::DecodedBytes,
         )?;
-        bytes = decoder.into_inner();
     }
-    Ok(image)
 }
 
 /// Bound optional-header scanning and allocation before GzDecoder::new parses
 /// the unchanged member. flate2 still owns decompression and all CRC checks.
 fn gzip_header_bytes(
-    bytes: &[u8],
+    source: &mut impl BufRead,
+    available: u64,
     metadata_left: u64,
     metadata_limit: u64,
-) -> Result<usize, ArchiveReadError> {
-    let fixed = bytes.get(..10).ok_or(ArchiveReadError::Corrupt)?;
-    if !gzip_signature(fixed) || fixed[3] & 0xe0 != 0 {
+) -> Result<u64, ArchiveReadError> {
+    let mut fixed = [0; 10];
+    source.read_exact(&mut fixed).map_err(read_error)?;
+    if !gzip_signature(&fixed) || fixed[3] & 0xe0 != 0 {
         return Err(ArchiveReadError::Corrupt);
     }
     if fixed[2] != 8 {
@@ -263,36 +329,57 @@ fn gzip_header_bytes(
     };
     // Each member also has an eight-byte trailer, even when it emits no data.
     let header_limit = metadata_left.checked_sub(8).ok_or_else(exhausted)?;
-    let bounded_len = bytes
-        .len()
-        .min(usize::try_from(header_limit).unwrap_or(usize::MAX));
+    let bounded_len = available.min(header_limit);
     let incomplete = || {
-        if bounded_len < bytes.len() {
+        if bounded_len < available {
             exhausted()
         } else {
             ArchiveReadError::Corrupt
         }
     };
-    let mut remaining = bytes[..bounded_len].get(10..).ok_or_else(incomplete)?;
+    let mut remaining = source.take(bounded_len.checked_sub(10).ok_or_else(incomplete)?);
     let flags = fixed[3];
     if flags & 0x04 != 0 {
-        let length = remaining.get(..2).ok_or_else(incomplete)?;
-        let length = usize::from(u16::from_le_bytes([length[0], length[1]]));
-        remaining = remaining.get(2 + length..).ok_or_else(incomplete)?;
+        let mut length = [0; 2];
+        remaining
+            .read_exact(&mut length)
+            .map_err(|_| incomplete())?;
+        let length = u64::from(u16::from_le_bytes(length));
+        skip_gzip_header_bytes(&mut remaining, length, incomplete)?;
     }
     for flag in [0x08, 0x10] {
         if flags & flag != 0 {
-            let nul = remaining
-                .iter()
-                .position(|byte| *byte == 0)
-                .ok_or_else(incomplete)?;
-            remaining = &remaining[nul + 1..];
+            loop {
+                let chunk = remaining.fill_buf().map_err(read_error)?;
+                if chunk.is_empty() {
+                    return Err(incomplete());
+                }
+                if let Some(nul) = chunk.iter().position(|byte| *byte == 0) {
+                    remaining.consume(nul + 1);
+                    break;
+                }
+                let consumed = chunk.len();
+                remaining.consume(consumed);
+            }
         }
     }
     if flags & 0x02 != 0 {
-        remaining = remaining.get(2..).ok_or_else(incomplete)?;
+        skip_gzip_header_bytes(&mut remaining, 2, incomplete)?;
     }
-    Ok(bounded_len - remaining.len())
+    Ok(bounded_len - remaining.limit())
+}
+
+fn skip_gzip_header_bytes(
+    mut source: impl Read,
+    length: u64,
+    incomplete: impl FnOnce() -> ArchiveReadError,
+) -> Result<(), ArchiveReadError> {
+    let skipped =
+        io::copy(&mut source.by_ref().take(length), &mut io::sink()).map_err(read_error)?;
+    if skipped != length {
+        return Err(incomplete());
+    }
+    Ok(())
 }
 
 #[derive(Clone, Copy)]

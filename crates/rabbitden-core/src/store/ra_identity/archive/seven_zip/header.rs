@@ -8,12 +8,18 @@
 //! Qualified encoded headers have one packed stream/block with a simple
 //! single-input/single-output coder chain. Other layouts remain explicit.
 
+use super::super::{read_at, read_error};
 use super::{ArchiveReadError, ArchiveResource, check_limit};
 use flate2::Crc;
 use sevenz_rust2::EncoderMethod;
+use std::io::{Read, Seek, SeekFrom};
 
-pub(super) fn check(bytes: &[u8], max_header: u64) -> Result<(), ArchiveReadError> {
-    let start = bytes.get(..32).ok_or(ArchiveReadError::Corrupt)?;
+pub(super) fn check(
+    source: &mut (impl Read + Seek),
+    length: u64,
+    max_header: u64,
+) -> Result<(), ArchiveReadError> {
+    let start = read_at::<32>(source, 0)?;
     if start[6] != 0 {
         return Err(ArchiveReadError::UnsupportedLayout);
     }
@@ -40,16 +46,25 @@ pub(super) fn check(bytes: &[u8], max_header: u64) -> Result<(), ArchiveReadErro
         .checked_add(offset)
         .ok_or(ArchiveReadError::Corrupt)?;
     let end = offset.checked_add(size).ok_or(ArchiveReadError::Corrupt)?;
-    let range = usize::try_from(offset).map_err(|_| ArchiveReadError::Corrupt)?
-        ..usize::try_from(end).map_err(|_| ArchiveReadError::Corrupt)?;
-    let header = bytes.get(range).ok_or(ArchiveReadError::Corrupt)?;
+    if end > length {
+        return Err(ArchiveReadError::Corrupt);
+    }
+    source.seek(SeekFrom::Start(offset)).map_err(read_error)?;
+    let mut header = Vec::new();
+    source
+        .take(size)
+        .read_to_end(&mut header)
+        .map_err(read_error)?;
+    if header.len() as u64 != size {
+        return Err(ArchiveReadError::Corrupt);
+    }
     let expected_header = u32::from_le_bytes(
         start[28..32]
             .try_into()
             .map_err(|_| ArchiveReadError::Corrupt)?,
     );
-    check_crc(header, expected_header)?;
-    let mut input = Header(header);
+    check_crc(&header, expected_header)?;
+    let mut input = Header(&header);
     match input.byte()? {
         0x01 => return Ok(()), // Raw header is already bounded by its physical size.
         0x17 => {}

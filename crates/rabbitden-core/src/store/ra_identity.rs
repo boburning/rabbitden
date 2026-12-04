@@ -24,7 +24,10 @@ pub use receipt::{
 pub(super) const MAX_BPS_PATCH_BYTES: usize = 16 * 1024 * 1024;
 
 use super::ra_catalog::{self, RaListingMatch};
-use crate::{Error, Library, Result, jobs, scanner::read_verified_copy};
+use crate::{
+    Error, Library, Result, jobs,
+    scanner::{VerifiedCopyInput, capture_verified_copy, read_verified_copy},
+};
 use rabbitden_rcheevos::{
     CartridgeHashError, VALIDATOR_REVISION, VERSION, hash_arcadia_2001, hash_atari_jaguar,
     hash_atari2600, hash_atari7800, hash_channel_f, hash_colecovision, hash_elektor_tvc,
@@ -624,22 +627,44 @@ fn analyze_cartridge(
     cartridge: CartridgeSystem,
     limits: ArchiveReadLimits,
 ) -> Result<RaHashStatus> {
-    let bytes = match read_cartridge_source(source, limits)? {
-        Ok(bytes) => bytes,
+    let size = match cartridge_source_size(source, limits)? {
+        Ok(size) => size,
         Err(status) => return Ok(status),
     };
-    Ok(hash_verified_cartridge(
-        cartridge,
-        &bytes,
+    let Some(snapshot) = capture_verified_copy(
+        Path::new(&source.locator),
+        Path::new(&source.relative_path),
+        size,
         &source.sha256,
-        limits,
-    ))
+        size as usize,
+        archive::probe_archive_signature,
+    )?
+    else {
+        return Ok(RaHashStatus::CopyChanged);
+    };
+    let bytes = match snapshot {
+        VerifiedCopyInput::Buffered(bytes) => {
+            return Ok(hash_verified_cartridge(
+                cartridge,
+                &bytes,
+                &source.sha256,
+                limits,
+            ));
+        }
+        VerifiedCopyInput::Seekable(file) => {
+            match archive::read_cartridge_image(file, cartridge, limits) {
+                Ok(bytes) => bytes,
+                Err(reason) => return Ok(RaHashStatus::ArchiveRejected { reason }),
+            }
+        }
+    };
+    Ok(hash_cartridge_image(cartridge, &bytes, &source.sha256))
 }
 
-fn read_cartridge_source(
+fn cartridge_source_size(
     source: &ProbeSource,
     limits: ArchiveReadLimits,
-) -> Result<std::result::Result<Vec<u8>, RaHashStatus>> {
+) -> Result<std::result::Result<u64, RaHashStatus>> {
     let size = u64::try_from(source.size_bytes)
         .map_err(|_| Error::InvalidStoredValue("Negative library copy size".into()))?;
     let source_limit = limits.source_bytes.min(isize::MAX as u64 - 1);
@@ -651,6 +676,18 @@ fn read_cartridge_source(
             },
         }));
     }
+    Ok(Ok(size))
+}
+
+fn read_cartridge_source(
+    source: &ProbeSource,
+    limits: ArchiveReadLimits,
+) -> Result<std::result::Result<Vec<u8>, RaHashStatus>> {
+    let size = match cartridge_source_size(source, limits)? {
+        Ok(size) => size,
+        Err(status) => return Ok(Err(status)),
+    };
+    let source_limit = limits.source_bytes.min(isize::MAX as u64 - 1);
     let Some(bytes) = read_verified_copy(
         Path::new(&source.locator),
         Path::new(&source.relative_path),
@@ -674,7 +711,15 @@ pub(super) fn hash_verified_cartridge(
         Ok(image) => image,
         Err(reason) => return RaHashStatus::ArchiveRejected { reason },
     };
-    match cartridge.hash(&image) {
+    hash_cartridge_image(cartridge, &image, file_sha256)
+}
+
+fn hash_cartridge_image(
+    cartridge: CartridgeSystem,
+    image: &[u8],
+    file_sha256: &str,
+) -> RaHashStatus {
+    match cartridge.hash(image) {
         Ok(ra_hash) => RaHashStatus::Computed {
             ra_hash,
             file_sha256: file_sha256.into(),

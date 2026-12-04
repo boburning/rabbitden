@@ -92,6 +92,50 @@ fn wrappers_preserve_the_known_cartridge_hash() {
 }
 
 #[test]
+fn seekable_zip_can_skip_a_large_unselected_member() {
+    use std::cell::Cell;
+
+    struct CountedSource<'a> {
+        source: Cursor<Vec<u8>>,
+        bytes_read: &'a Cell<usize>,
+    }
+
+    impl Read for CountedSource<'_> {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            let count = self.source.read(buffer)?;
+            self.bytes_read.set(self.bytes_read.get() + count);
+            Ok(count)
+        }
+    }
+
+    impl Seek for CountedSource<'_> {
+        fn seek(&mut self, position: SeekFrom) -> io::Result<u64> {
+            self.source.seek(position)
+        }
+    }
+
+    let unrelated = vec![0xac; 2 * 1024 * 1024];
+    let cart = gb();
+    let zip = zip_with_method(
+        &[("unrelated.bin", &unrelated), ("fixture.gb", &cart)],
+        CompressionMethod::Stored,
+    );
+    let bytes_read = Cell::new(0);
+    let source = CountedSource {
+        source: Cursor::new(zip),
+        bytes_read: &bytes_read,
+    };
+    let image = read_cartridge_image(
+        source,
+        CartridgeSystem::GameBoy,
+        ArchiveReadLimits::default(),
+    )
+    .unwrap();
+    assert_eq!(image, cart);
+    assert!(bytes_read.get() < unrelated.len());
+}
+
+#[test]
 fn resource_limits_preserve_all_u64_bits_on_the_json_boundary() {
     let error = ArchiveReadError::ResourceLimit {
         resource: ArchiveResource::DecodedBytes,
