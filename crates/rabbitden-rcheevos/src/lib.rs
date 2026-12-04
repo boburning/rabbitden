@@ -17,6 +17,9 @@ pub const MAX_GAME_BOY_ADVANCE_BYTES: usize = 16 * 1024 * 1024;
 const SNES_COPIER_HEADER_BYTES: usize = 512;
 const SNES_HASH_ALIGNMENT_BYTES: usize = 8192;
 pub const MAX_SNES_BYTES: usize = 8 * 1024 * 1024 + SNES_COPIER_HEADER_BYTES;
+pub const MAX_MEGA_DRIVE_BYTES: usize = 4 * 1024 * 1024;
+const SGDK_ROM_ALIGNMENT_BYTES: usize = 128 * 1024;
+const SGDK_STANDARD_ROM_END: u32 = 0x000f_ffff;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum CartridgeHashError {
@@ -35,6 +38,7 @@ unsafe extern "C" {
     fn rabbitden_hash_game_boy_color(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_game_boy_advance(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_snes(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
+    fn rabbitden_hash_mega_drive(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
 }
 
 /// Calculate the official hash for a conventional iNES image.
@@ -120,6 +124,32 @@ fn has_snes_header(payload: &[u8], offset: usize, map_modes: [u8; 2]) -> bool {
             && complement ^ checksum == u16::MAX
             && reset_vector >= 0x8000
     })
+}
+
+/// Hash an unheadered, linear Mega Drive or Genesis cartridge image.
+pub fn hash_mega_drive(image: &[u8]) -> Result<String, CartridgeHashError> {
+    if image.len() > MAX_MEGA_DRIVE_BYTES || !image.len().is_multiple_of(2) {
+        return Err(CartridgeHashError::UnsupportedFormat);
+    }
+    let Some(header) = image.get(0x100..0x200) else {
+        return Err(CartridgeHashError::UnsupportedFormat);
+    };
+    if !matches!(&header[..16], b"SEGA MEGA DRIVE " | b"SEGA GENESIS    ") {
+        return Err(CartridgeHashError::UnsupportedFormat);
+    }
+    let [0, 0, 0, 0, end_a, end_b, end_c, end_d] = header[0xa0..0xa8] else {
+        return Err(CartridgeHashError::UnsupportedFormat);
+    };
+    let declared_end = u32::from_be_bytes([end_a, end_b, end_c, end_d]);
+    let actual_end = (image.len() - 1) as u32;
+    // SGDK can retain a template address range while padding the file to 128 KiB.
+    let sgdk_range = declared_end == SGDK_STANDARD_ROM_END
+        && declared_end > actual_end
+        && image.len().is_multiple_of(SGDK_ROM_ALIGNMENT_BYTES);
+    if declared_end != actual_end && !sgdk_range {
+        return Err(CartridgeHashError::UnsupportedFormat);
+    }
+    hash_cartridge(image, rabbitden_hash_mega_drive)
 }
 
 fn validate_game_boy_image(image: &[u8], color: bool) -> Result<(), CartridgeHashError> {
