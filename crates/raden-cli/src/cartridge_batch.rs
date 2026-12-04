@@ -1,8 +1,18 @@
-use rabbitden_core::{Library, RaPreparation, RaPreparationBatchOutcome, Result};
+use rabbitden_core::{
+    Library, RaPreparation, RaPreparationBatchOutcome, RaPreparedVerificationState, Result,
+};
 use std::path::Path;
 
-pub(super) async fn run(library: &Library, request: &Path, json: bool) -> Result<u8> {
-    let batch = library.prepare_ra_batch_from_file(request).await?;
+pub(super) async fn run(
+    library: &Library,
+    request: &Path,
+    retry_from: Option<&Path>,
+    json: bool,
+) -> Result<u8> {
+    let batch = match retry_from {
+        Some(report) => library.retry_ra_batch_from_files(request, report).await?,
+        None => library.prepare_ra_batch_from_file(request).await?,
+    };
     if json {
         super::emit_json(&batch)?;
     } else {
@@ -10,7 +20,9 @@ pub(super) async fn run(library: &Library, request: &Path, json: bool) -> Result
             let output = item.output.display();
             print!("Item {} ({output}) ", index + 1);
             match &item.outcome {
-                RaPreparationBatchOutcome::Reviewed { preparation } => match preparation.as_ref() {
+                RaPreparationBatchOutcome::Reviewed { preparation, .. } => match preparation
+                    .as_ref()
+                {
                     RaPreparation::Prepared { copy } => {
                         println!("prepared with RA hash {}", copy.ra_hash);
                         if let Some(error) = &copy.directory_sync_error {
@@ -62,6 +74,21 @@ pub(super) async fn run(library: &Library, request: &Path, json: bool) -> Result
                     }
                 },
                 RaPreparationBatchOutcome::Failed { message, .. } => println!("{message}"),
+                RaPreparationBatchOutcome::PriorOutput { verification, .. } => {
+                    match &verification.state {
+                        RaPreparedVerificationState::Verified { ra_hash } => {
+                            println!("kept the verified output with RA hash {ra_hash}.");
+                        }
+                        RaPreparedVerificationState::OutputChanged => {
+                            println!("the previous output changed. RADen left it in place.");
+                        }
+                        RaPreparedVerificationState::EngineChanged
+                        | RaPreparedVerificationState::ReaderChanged => {
+                            println!("the previous receipt needs a fresh preparation.");
+                        }
+                        _ => println!("could not verify the previous output."),
+                    }
+                }
             }
         }
     }
