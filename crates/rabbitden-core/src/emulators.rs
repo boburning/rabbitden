@@ -1,0 +1,347 @@
+use crate::{
+    Error, Result, fingerprint::fingerprint_reader, paths::open_no_follow,
+    scanner::verify_unchanged,
+};
+use serde::Serialize;
+use std::{
+    env::consts::{ARCH, OS},
+    fs::{self, File, Metadata},
+    io::{self, Read},
+    path::{Path, PathBuf},
+    process::Stdio,
+    time::Duration,
+};
+use tokio::{
+    io::{AsyncRead, AsyncReadExt},
+    process::{Child, Command},
+    time::timeout,
+};
+
+const MAX_BINARY_BYTES: u64 = 128 * 1024 * 1024;
+const MAX_CORE_INFO_BYTES: u64 = 64 * 1024;
+const MAX_VERSION_BYTES: u64 = 4096;
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RetroArchInstallation {
+    pub host_os: &'static str,
+    pub host_architecture: &'static str,
+    pub build: RetroArchBuild,
+    pub executable_sha256: String,
+    pub core_sha256: String,
+    pub core_info_sha256: String,
+    pub core_declaration: LibretroCoreDeclaration,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RetroArchBuild {
+    pub version: String,
+    pub git_revision: Option<String>,
+    pub word_size: Option<u8>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LibretroCoreDeclaration {
+    pub core_name: String,
+    pub system_id: String,
+    pub supported_extensions: Vec<String>,
+}
+
+/// Inspect explicitly selected files from a trusted RetroArch installation.
+/// The version probe runs the executable. It reads declarations without loading the core.
+pub async fn inspect_retroarch(
+    executable: PathBuf,
+    core: PathBuf,
+    core_info: PathBuf,
+) -> Result<RetroArchInstallation> {
+    let (executable, core, core_info, declaration, info_sha256) =
+        tokio::task::spawn_blocking(move || {
+            let executable = SelectedFile::open(&executable, MAX_BINARY_BYTES)?;
+            let core = SelectedFile::open(&core, MAX_BINARY_BYTES)?;
+            let core_info = SelectedFile::open(&core_info, MAX_CORE_INFO_BYTES)?;
+            check_selection(&executable.path, &core.path, &core_info.path)?;
+            let mut bytes = Vec::new();
+            (&core_info.file)
+                .take(MAX_CORE_INFO_BYTES + 1)
+                .read_to_end(&mut bytes)
+                .map_err(|source| core_info.io_error(source))?;
+            if bytes.len() as u64 != core_info.metadata.len() {
+                return Err(changed());
+            }
+            let info_sha256 =
+                fingerprint_reader(bytes.as_slice(), Some(bytes.len() as u64), || Ok(()))
+                    .map_err(|error| core_info.io_error(io::Error::other(error)))?
+                    .sha256;
+            let declaration = parse_core_info(&bytes)?;
+            executable.confirm()?;
+            core_info.confirm()?;
+            Ok::<_, Error>((executable, core, core_info, declaration, info_sha256))
+        })
+        .await??;
+
+    let build = probe_version(&executable.path).await?;
+    tokio::task::spawn_blocking(move || {
+        let executable_sha256 = executable.fingerprint()?;
+        let core_sha256 = core.fingerprint()?;
+        executable.confirm()?;
+        core.confirm()?;
+        core_info.confirm()?;
+        Ok(RetroArchInstallation {
+            host_os: OS,
+            host_architecture: ARCH,
+            build,
+            executable_sha256,
+            core_sha256,
+            core_info_sha256: info_sha256,
+            core_declaration: declaration,
+        })
+    })
+    .await?
+}
+
+struct SelectedFile {
+    path: PathBuf,
+    file: File,
+    metadata: Metadata,
+}
+
+impl SelectedFile {
+    fn open(path: &Path, max_bytes: u64) -> Result<Self> {
+        let io_error = |source| Error::Io {
+            path: path.to_owned(),
+            source,
+        };
+        let path = fs::canonicalize(path).map_err(io_error)?;
+        let file = open_no_follow(&path).map_err(io_error)?;
+        let metadata = file.metadata().map_err(io_error)?;
+        if !metadata.is_file() || metadata.len() == 0 || metadata.len() > max_bytes {
+            return Err(invalid(
+                "Choose nonempty installation files within the size limit",
+            ));
+        }
+        Ok(Self {
+            path,
+            file,
+            metadata,
+        })
+    }
+
+    fn fingerprint(&self) -> Result<String> {
+        let fingerprint = fingerprint_reader(&self.file, Some(self.metadata.len()), || Ok(()))
+            .map_err(|error| self.io_error(io::Error::other(error)))?;
+        Ok(fingerprint.sha256)
+    }
+
+    fn confirm(&self) -> Result<()> {
+        verify_unchanged(|| open_no_follow(&self.path), &self.file, &self.metadata)
+            .map_err(|_| changed())
+    }
+
+    fn io_error(&self, source: io::Error) -> Error {
+        Error::Io {
+            path: self.path.clone(),
+            source,
+        }
+    }
+}
+
+fn check_selection(executable: &Path, core: &Path, core_info: &Path) -> Result<()> {
+    let (basename, core_extension) = match OS {
+        "windows" => ("retroarch.exe", "dll"),
+        "linux" => ("retroarch", "so"),
+        "macos" => ("RetroArch", "dylib"),
+        _ => {
+            return Err(invalid(
+                "Inspect this installation on a desktop operating system",
+            ));
+        }
+    };
+    if !executable
+        .file_name()
+        .is_some_and(|name| name.eq_ignore_ascii_case(basename))
+    {
+        return Err(invalid("Select the RetroArch executable"));
+    }
+    if !core
+        .extension()
+        .is_some_and(|value| value.eq_ignore_ascii_case(core_extension))
+        || !core_info
+            .extension()
+            .is_some_and(|value| value.eq_ignore_ascii_case("info"))
+        || core.file_stem() != core_info.file_stem()
+    {
+        return Err(invalid(
+            "Select a Libretro core and its matching .info file",
+        ));
+    }
+    Ok(())
+}
+
+async fn probe_version(path: &Path) -> Result<RetroArchBuild> {
+    let directory = path
+        .parent()
+        .ok_or_else(|| invalid("Select the RetroArch executable"))?;
+    let mut command = Command::new(path);
+    command
+        .arg("--version")
+        .current_dir(directory)
+        .env_clear()
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    timeout(Duration::from_secs(5), async {
+        let (mut child, stdout) = start_version_probe(command)
+            .await
+            .map_err(|_| invalid("Could not start the selected RetroArch executable"))?;
+        let mut bytes = Vec::new();
+        stdout
+            .take(MAX_VERSION_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .await
+            .map_err(|_| version_error())?;
+        if bytes.len() as u64 > MAX_VERSION_BYTES
+            || !child.wait().await.map_err(|_| version_error())?.success()
+        {
+            return Err(version_error());
+        }
+        parse_version(&bytes)
+    })
+    .await
+    .map_err(|_| invalid("RetroArch did not report its version within 5 seconds"))?
+}
+
+#[cfg(not(windows))]
+async fn start_version_probe(mut command: Command) -> io::Result<(Child, impl AsyncRead + Unpin)> {
+    let mut child = command.stdout(Stdio::piped()).spawn()?;
+    let stdout = child
+        .stdout
+        .take()
+        .ok_or_else(|| io::Error::other("Missing version output pipe"))?;
+    Ok((child, stdout))
+}
+
+#[cfg(windows)]
+async fn start_version_probe(mut command: Command) -> io::Result<(Child, impl AsyncRead + Unpin)> {
+    use tokio::net::windows::named_pipe::ServerOptions;
+
+    // The Windows child-stdout adapter reads on the blocking pool. Use an
+    // overlapped receiver so dropping the probe still cancels an inherited pipe.
+    let nonce = tempfile::Builder::new().rand_bytes(16).tempdir()?;
+    let suffix = nonce
+        .path()
+        .file_name()
+        .ok_or_else(|| io::Error::other("Missing pipe identifier"))?;
+    let name = format!(
+        r"\\.\pipe\rabbitden-version-{}-{}",
+        std::process::id(),
+        suffix.to_string_lossy()
+    );
+    let server = ServerOptions::new()
+        .first_pipe_instance(true)
+        .reject_remote_clients(true)
+        .access_outbound(false)
+        .create(&name)?;
+    let writer = fs::OpenOptions::new().write(true).open(&name)?;
+    server.connect().await?;
+    let child = command.stdout(writer).spawn()?;
+    Ok((child, server))
+}
+
+fn parse_version(bytes: &[u8]) -> Result<RetroArchBuild> {
+    let text = std::str::from_utf8(bytes).map_err(|_| version_error())?;
+    let mut lines = text.lines();
+    if lines.next() != Some("RetroArch - Frontend for libretro") {
+        return Err(version_error());
+    }
+    let mut version_line = lines
+        .next()
+        .and_then(|line| line.strip_prefix("Version: "))
+        .ok_or_else(version_error)?
+        .split_ascii_whitespace();
+    let version = version_line
+        .next()
+        .filter(|value| {
+            value.len() <= 32
+                && value
+                    .split('.')
+                    .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
+        })
+        .ok_or_else(version_error)?;
+    let git_revision = (version_line.next() == Some("(Git"))
+        .then(|| version_line.next().and_then(|part| part.strip_suffix(')')))
+        .flatten()
+        .filter(|value| {
+            (7..=40).contains(&value.len()) && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+        })
+        .map(str::to_owned);
+    let word_size = match lines
+        .find_map(|line| line.strip_prefix("Compiler: "))
+        .and_then(|line| line.split_ascii_whitespace().last())
+    {
+        Some("32-bit") => Some(32),
+        Some("64-bit") => Some(64),
+        _ => None,
+    };
+    Ok(RetroArchBuild {
+        version: version.into(),
+        git_revision,
+        word_size,
+    })
+}
+
+fn parse_core_info(bytes: &[u8]) -> Result<LibretroCoreDeclaration> {
+    let text = std::str::from_utf8(bytes).map_err(|_| core_info_error())?;
+    let core_name = core_info_value(text, "corename")?;
+    let system_id = core_info_value(text, "systemid")?;
+    let supported_extensions = core_info_value(text, "supported_extensions")?
+        .split('|')
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    if supported_extensions
+        .iter()
+        .any(|value| value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_alphanumeric()))
+    {
+        return Err(core_info_error());
+    }
+    Ok(LibretroCoreDeclaration {
+        core_name: core_name.into(),
+        system_id: system_id.into(),
+        supported_extensions,
+    })
+}
+
+fn core_info_value<'a>(text: &'a str, field: &str) -> Result<&'a str> {
+    let mut values = text.lines().filter_map(|line| {
+        let (key, value) = line.split_once('=')?;
+        (key.trim() == field).then_some(value.trim())
+    });
+    let value = values
+        .next()
+        .and_then(|value| value.strip_prefix('"')?.strip_suffix('"'))
+        .filter(|value| {
+            !value.is_empty() && value.len() <= 256 && !value.chars().any(char::is_control)
+        })
+        .ok_or_else(core_info_error)?;
+    if values.next().is_some() {
+        return Err(core_info_error());
+    }
+    Ok(value)
+}
+
+fn invalid(message: &'static str) -> Error {
+    Error::InvalidEmulatorInstallation(message)
+}
+
+fn changed() -> Error {
+    invalid("Installation files changed. Inspect the installation again")
+}
+
+fn version_error() -> Error {
+    invalid("The selected executable did not report a recognized RetroArch version")
+}
+
+fn core_info_error() -> Error {
+    invalid("The selected .info file did not contain readable Libretro core details")
+}

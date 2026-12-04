@@ -25,6 +25,7 @@ pub enum ErrorCode {
     BackupDestinationInUse,
     InvalidSaveSnapshot,
     InvalidDiscPlaylist,
+    InvalidEmulatorInstallation,
     InvalidWorkspaceBackup,
     WorkspaceIsBackup,
     WorkspaceRestoreUnavailable,
@@ -70,6 +71,7 @@ impl std::fmt::Display for ErrorCode {
             Self::BackupDestinationInUse => "backup_destination_in_use",
             Self::InvalidSaveSnapshot => "invalid_save_snapshot",
             Self::InvalidDiscPlaylist => "invalid_disc_playlist",
+            Self::InvalidEmulatorInstallation => "invalid_emulator_installation",
             Self::InvalidWorkspaceBackup => "invalid_workspace_backup",
             Self::WorkspaceIsBackup => "workspace_is_backup",
             Self::WorkspaceRestoreUnavailable => "workspace_restore_unavailable",
@@ -182,6 +184,8 @@ pub enum Error {
     InvalidSaveSnapshot(&'static str),
     #[error("{0}")]
     InvalidDiscPlaylist(&'static str),
+    #[error("{0}")]
+    InvalidEmulatorInstallation(&'static str),
     #[error("Cannot inspect workspace backup: {0}")]
     InvalidWorkspaceBackup(&'static str),
     #[error("This file is a workspace backup. Use inspect-backup to verify it: {0}")]
@@ -251,6 +255,7 @@ impl Error {
             Self::BackupDestinationInUse(_) => ErrorCode::BackupDestinationInUse,
             Self::InvalidSaveSnapshot(_) => ErrorCode::InvalidSaveSnapshot,
             Self::InvalidDiscPlaylist(_) => ErrorCode::InvalidDiscPlaylist,
+            Self::InvalidEmulatorInstallation(_) => ErrorCode::InvalidEmulatorInstallation,
             Self::InvalidWorkspaceBackup(_) => ErrorCode::InvalidWorkspaceBackup,
             Self::WorkspaceIsBackup(_) => ErrorCode::WorkspaceIsBackup,
             Self::WorkspaceRestoreUnavailable(_) => ErrorCode::WorkspaceRestoreUnavailable,

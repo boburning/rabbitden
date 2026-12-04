@@ -13,7 +13,7 @@ use rabbitden_core::{
     preview_workspace_replacement_undo, preview_workspace_restore, replace_workspace,
     restore_workspace_backup, undo_workspace_replacement,
 };
-use rabbitden_core::{DiscReference, RaPatchDownload, RaPreparation};
+use rabbitden_core::{DiscReference, RaPatchDownload, RaPreparation, inspect_retroarch};
 use rabbitden_core::{RaSubsetChoice, RaSubsetChoiceSource, RaSubsetDefault, RaSubsetPreference};
 use serde::Serialize;
 use std::{
@@ -329,6 +329,15 @@ enum Command {
     },
     /// Review the ordered disc references in a scanned M3U playlist.
     InspectDiscPlaylist { copy_id: String },
+    /// Read the version of a trusted RetroArch executable and inspect the selected core files.
+    InspectRetroarch {
+        #[arg(long)]
+        executable: PathBuf,
+        #[arg(long)]
+        core: PathBuf,
+        #[arg(long)]
+        core_info: PathBuf,
+    },
     /// Match a saved RetroAchievements hash against the current imported catalog.
     RaIdentity {
         copy_id: String,
@@ -592,6 +601,37 @@ pub fn main_entry() -> ExitCode {
 
 async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
     match &args.command {
+        Command::InspectRetroarch {
+            executable,
+            core,
+            core_info,
+        } => {
+            let evidence =
+                inspect_retroarch(executable.clone(), core.clone(), core_info.clone()).await?;
+            if args.json {
+                emit_json(&evidence)?;
+            } else {
+                println!(
+                    "RetroArch {} on {} {}",
+                    evidence.build.version, evidence.host_os, evidence.host_architecture
+                );
+                if let Some(revision) = evidence.build.git_revision {
+                    println!("Reported Git revision {revision}");
+                }
+                println!("Executable SHA-256 {}", evidence.executable_sha256);
+                println!("Core SHA-256 {}", evidence.core_sha256);
+                println!("Core metadata SHA-256 {}", evidence.core_info_sha256);
+                println!(
+                    "Core metadata declares {:?} for {:?}",
+                    evidence.core_declaration.core_name, evidence.core_declaration.system_id
+                );
+                println!(
+                    "Declared extensions {}",
+                    evidence.core_declaration.supported_extensions.join(", ")
+                );
+            }
+            return Ok(0);
+        }
         Command::RaCredentials { command } => {
             let location = match (&args.data_dir, args.channel) {
                 (Some(path), _) => LibraryLocation::Explicit(path.join("library.sqlite3")),
@@ -1409,6 +1449,9 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             Ok(0)
         }
         Command::Doctor => unreachable!("doctor returns before database initialization"),
+        Command::InspectRetroarch { .. } => {
+            unreachable!("installation inspection uses explicit paths")
+        }
         Command::Diagnostics { .. } => unreachable!(
             "diagnostics can read an existing workspace without opening it for updates"
         ),

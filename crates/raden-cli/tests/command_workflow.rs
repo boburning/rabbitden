@@ -5,6 +5,61 @@ use std::{
 };
 use tempfile::TempDir;
 
+#[cfg(target_os = "linux")]
+#[test]
+fn retroarch_inspection_separates_runtime_build_from_core_declaration() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let temp = TempDir::new().unwrap();
+    let executable = temp.path().join("retroarch");
+    let core = temp.path().join("fixture_libretro.so");
+    let info = temp.path().join("fixture_libretro.info");
+    fs::write(
+        &executable,
+        b"#!/bin/sh\n[ \"$#\" -eq 1 ] && [ \"$1\" = --version ] || exit 2\nprintf '%s\\n' 'RetroArch - Frontend for libretro' 'Version: 1.22.2 (Git 69a4f0e) Nov 20 2025' 'Compiler: GCC 64-bit'\n",
+    )
+    .unwrap();
+    fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::write(&core, b"synthetic core bytes, never loaded").unwrap();
+    let declaration =
+        "corename = \"Test Core\"\nsystemid = \"test\"\nsupported_extensions = \"a|b\"\n";
+    fs::write(&info, declaration).unwrap();
+
+    let run = || {
+        Command::new(env!("CARGO_BIN_EXE_raden"))
+            .current_dir(temp.path())
+            .args(["--data-dir", "unused", "--json", "inspect-retroarch"])
+            .arg("--executable")
+            .arg(&executable)
+            .arg("--core")
+            .arg(&core)
+            .arg("--core-info")
+            .arg(&info)
+            .output()
+            .unwrap()
+    };
+    let output = run();
+    assert!(output.status.success(), "{output:?}");
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["build"]["version"], "1.22.2");
+    assert_eq!(report["build"]["gitRevision"], "69a4f0e");
+    assert_eq!(report["build"]["wordSize"], 64);
+    assert_eq!(report["coreDeclaration"]["coreName"], "Test Core");
+    assert_eq!(
+        report["coreDeclaration"]["supportedExtensions"],
+        serde_json::json!(["a", "b"])
+    );
+    assert_eq!(report["coreSha256"].as_str().unwrap().len(), 64);
+    assert!(!temp.path().join("unused").exists());
+
+    fs::write(&info, format!("{declaration}systemid = \"conflict\"\n")).unwrap();
+    let output = run();
+    assert_eq!(output.status.code(), Some(1));
+    let failure: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(failure["error"]["code"], "invalid_emulator_installation");
+    assert!(!temp.path().join("unused").exists());
+}
+
 #[test]
 fn disc_playlist_reviews_ordered_members_in_the_saved_folder_scope() {
     let temp = TempDir::new().unwrap();

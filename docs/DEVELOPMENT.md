@@ -354,6 +354,14 @@ Use `raden ra-subset-choice <account-ulid> <game-id> <set-id> include` or `exclu
 
 If a later capture removes the set or changes its type, RADen keeps the saved choice. RADen applies the saved choice to the local preference again when the game catalog lists the set as Bonus or Challenge. Specialty and Exclusive sets depend on the selected game copy and its hash. Full workspace backups include the defaults and game overrides. These preferences apply within RAbbitDen. The emulator reports which sets it loads.
 
+### Inspect a RetroArch installation
+
+Select the RetroArch executable, a Libretro core file, and its matching `.info` file. Use files from an installation you trust. Run `raden inspect-retroarch --executable <path> --core <path> --core-info <path>`. The command runs the selected executable with `--version`. [RetroArch downloads](https://www.retroarch.com/platforms.html) · [Libretro command-line guide](https://docs.libretro.com/guides/cli-intro/)
+
+RADen reports the host platform, the version the executable gives, and the SHA-256 of each selected file. Core name, system, and extensions come from the `.info` declaration. The command reads up to 128 MiB per binary and 64 KiB of metadata. It allows up to 5 seconds for the version check. Inspection runs without a library workspace.
+
+The report includes the Git revision when the executable provides it. Use `--json` to see the executable's reported word size as well. Core loading, game initialization, and RetroAchievements tracking need observations from a launch of the selected game.
+
 ### Review a multi-disc playlist
 
 An M3U playlist lists a game's disc files in order. Scan the folder with `raden scan`. Find the playlist's copy ID with `raden library-page --query <playlist-name> --json`. Run `raden inspect-disc-playlist <copy-id>` to review the references. [Libretro disc images guide](https://docs.libretro.com/guides/disc-images/#multi-disc-games-and-m3u)
