@@ -27,13 +27,14 @@ use super::ra_catalog::{self, RaListingMatch};
 use crate::{Error, Library, Result, jobs, scanner::read_verified_copy};
 use rabbitden_rcheevos::{
     CartridgeHashError, VALIDATOR_REVISION, VERSION, hash_game_boy, hash_game_boy_advance,
-    hash_game_boy_color, hash_ines, hash_mega_drive, hash_snes,
+    hash_game_boy_color, hash_ines, hash_mega_drive, hash_nintendo64, hash_snes,
 };
 use serde::Serialize;
 use sqlx::SqliteConnection;
 use std::path::Path;
 
 const MEGA_DRIVE_SYSTEM_ID: u32 = 1;
+const NINTENDO64_SYSTEM_ID: u32 = 2;
 const SNES_SYSTEM_ID: u32 = 3;
 const GAME_BOY_SYSTEM_ID: u32 = 4;
 const GAME_BOY_ADVANCE_SYSTEM_ID: u32 = 5;
@@ -47,6 +48,7 @@ pub(super) enum CartridgeSystem {
     GameBoyColor,
     MegaDrive,
     Nes,
+    Nintendo64,
     Snes,
 }
 
@@ -54,6 +56,7 @@ impl CartridgeSystem {
     pub(super) fn for_system(id: u32) -> Option<Self> {
         match id {
             MEGA_DRIVE_SYSTEM_ID => Some(Self::MegaDrive),
+            NINTENDO64_SYSTEM_ID => Some(Self::Nintendo64),
             SNES_SYSTEM_ID => Some(Self::Snes),
             GAME_BOY_SYSTEM_ID => Some(Self::GameBoy),
             GAME_BOY_ADVANCE_SYSTEM_ID => Some(Self::GameBoyAdvance),
@@ -74,6 +77,7 @@ impl CartridgeSystem {
             Self::GameBoyColor => &["gbc", "gb"],
             Self::MegaDrive => &["md", "gen", "bin"],
             Self::Nes => &["nes"],
+            Self::Nintendo64 => &["z64"],
             Self::Snes => &["sfc", "smc"],
         }
     }
@@ -85,6 +89,7 @@ impl CartridgeSystem {
             Self::GameBoyColor => hash_game_boy_color(bytes),
             Self::MegaDrive => hash_mega_drive(bytes),
             Self::Nes => hash_ines(bytes),
+            Self::Nintendo64 => hash_nintendo64(bytes),
             Self::Snes => hash_snes(bytes),
         }
     }

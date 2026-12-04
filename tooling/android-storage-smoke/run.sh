@@ -147,7 +147,8 @@ with sqlite3.connect(sys.argv[1]) as store:
         "SELECT root_id, document_id, copy_id, size_bytes, sha256 FROM provider_document_observations"
     ).fetchall()
     hashes = store.execute(
-        "SELECT copy_id, system_id, file_sha256, ra_hash, engine_version, observed_at "
+        "SELECT copy_id, system_id, file_sha256, ra_hash, engine_version, observed_at, "
+        "reader_version, validator_version "
         "FROM ra_provider_hash_observations"
     ).fetchall()
 if len(rows) != 1 or not re.fullmatch(r"[a-f0-9]{32}", rows[0][0]):
@@ -173,13 +174,19 @@ expected_result = {
     "raHash": sys.argv[5],
     "fileSha256": digest,
     "engineVersion": "12.5.0",
+    "readerVersion": "2",
+    "validatorVersion": "2",
 }
 expected_probe = {"copyId": copy, "systemId": system, "result": expected_result}
 if not isinstance(check, dict) or check.get("probe") != expected_probe:
     sys.exit("Smoke check did not match the selected copy and independent cartridge hash")
 current = [row for row in hashes if row[1] == system]
-if len(current) != 1 or current[0][:5] != (copy, system, digest, sys.argv[5], "12.5.0"):
-    sys.exit("The workspace did not retain the checked provider hash")
+if (
+    len(current) != 1
+    or current[0][:5] != (copy, system, digest, sys.argv[5], "12.5.0")
+    or current[0][6:] != ("2", "2")
+):
+    sys.exit("The workspace did not retain the checked provider hash and reader provenance")
 previous = [row for row in hashes if row[1] != system]
 previous_nes = Path(sys.argv[7])
 if system == 7:
@@ -195,6 +202,8 @@ expected_identity = {
         "raHash": sys.argv[5],
         "fileSha256": digest,
         "engineVersion": "12.5.0",
+        "readerVersion": "2",
+        "validatorVersion": "2",
         "observedAt": current[0][5],
     },
 }
@@ -506,6 +515,7 @@ copy = receipt["preparation"]
 assert copy["copyId"] == sys.argv[3]
 assert copy["systemId"] == 5 and copy["extension"] == "gba"
 assert copy["raHash"] == sys.argv[2] and copy["engineVersion"] == "12.5.0"
+assert (copy["readerVersion"], copy["validatorVersion"]) == ("2", "2")
 assert copy["sourceSha256"] == hashlib.sha256(Path("gba.7z").read_bytes()).hexdigest()
 raw = Path("fixture.gba").read_bytes()
 assert (copy["outputBytes"], copy["outputSha256"]) == (len(raw), hashlib.sha256(raw).hexdigest())
