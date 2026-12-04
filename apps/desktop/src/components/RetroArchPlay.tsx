@@ -126,7 +126,7 @@ export function RetroArchPlay({
       await queryClient.cancelQueries({ queryKey: savedOptions.queryKey, exact: true });
       queryClient.setQueryData(savedOptions.queryKey, null);
     },
-    onSettled: (result, error, request) => {
+    onSettled: async (result, error, request) => {
       queryClient.setQueryData<PlayOutcome>(outcomeKey, {
         result,
         error,
@@ -144,15 +144,18 @@ export function RetroArchPlay({
           .cancelQueries(savedHistory)
           .then(() => queryClient.invalidateQueries(savedHistory));
       }
+      const checkpointStored =
+        result?.state === 'process_exited' && result.receipt.checkpointCapture?.state === 'stored';
+      if (checkpointStored) setKeepCheckpoint(false);
       if (
-        result?.state === 'process_exited' &&
-        result.receipt.checkpointCapture?.state === 'stored'
+        checkpointStored ||
+        (request.session === 'record_checkpoint' &&
+          error instanceof ApplicationError &&
+          error.code === 'invalid_save_snapshot')
       ) {
-        setKeepCheckpoint(false);
-        const retained = { queryKey: checkpointKey, exact: true };
-        void queryClient
-          .cancelQueries(retained)
-          .then(() => queryClient.invalidateQueries(retained));
+        const savedCheckpoint = { queryKey: checkpointKey, exact: true };
+        await queryClient.cancelQueries(savedCheckpoint);
+        await queryClient.invalidateQueries(savedCheckpoint);
       }
     },
   });
@@ -256,7 +259,7 @@ export function RetroArchPlay({
             : pending ||
               !saved.data ||
               pageGameId === undefined ||
-              (canReadHistory && !keepLocalSave && checkpoint.isPending) ||
+              (canReadHistory && !keepLocalSave && checkpoint.isFetching) ||
               (hasSelection && (unavailableSelection || history.isRefetchError))
         }
         focusableWhenDisabled
@@ -396,9 +399,6 @@ export function RetroArchPlay({
         <details>
           <summary>Checkpoint</summary>
           <div className="ra-save-history">
-            {checkpoint.isError && (
-              <p role="status">Could not read the saved checkpoint. You can start a new game.</p>
-            )}
             {resumePoint && (
               <>
                 <p>Checkpoint saved {formatDate(resumePoint.capturedAt)}.</p>
@@ -430,6 +430,9 @@ export function RetroArchPlay({
       )}
       <div role="status">
         {feedback && <p>{feedback}</p>}
+        {!keepLocalSave && checkpoint.isError && (
+          <p>Could not read the saved checkpoint. You can start a new game.</p>
+        )}
         {refusedSave && (
           <p>
             {play?.session === 'record_checkpoint'

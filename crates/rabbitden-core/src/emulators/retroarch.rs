@@ -176,6 +176,15 @@ pub(super) async fn run_retroarch_session_tracked(
     let workspace = temporary_session(channel)?;
     let directory =
         fs::canonicalize(workspace.path()).map_err(|error| file_error(workspace.path(), error))?;
+    let save_checkpoint = matches!(session, RetroArchSession::RecordCheckpoint);
+    // Reservation precedes every workspace-dependent preparation read. A
+    // replacement can then fence this launch regardless of when it finishes.
+    #[cfg(windows)]
+    let checkpoint_order = if save_checkpoint {
+        Some(library.reserve_retroarch_play_order().await?)
+    } else {
+        None
+    };
     // The core owns the publication task. Let it settle before removing the workspace.
     let cartridge = directory.join(CARTRIDGE);
     let preparation = match patch {
@@ -239,7 +248,6 @@ pub(super) async fn run_retroarch_session_tracked(
         RetroArchSession::RecordCheckpoint => CHECKPOINT_SETTINGS,
         _ => "",
     };
-    let save_checkpoint = matches!(session, RetroArchSession::RecordCheckpoint);
     let load_checkpoint = save_checkpoint && input_snapshot_id.is_some();
     let checkpoint_settings = format!(
         "\nsavestate_auto_load = \"{load_checkpoint}\"\nsavestate_auto_save = \"{save_checkpoint}\"\n"
@@ -298,10 +306,34 @@ pub(super) async fn run_retroarch_session_tracked(
         }
         let play_order = if matches!(session, RetroArchSession::HeadlessProbe) {
             None
-        } else if save_checkpoint {
-            Some(Ok(library.reserve_retroarch_play_order().await?))
+        } else if let Some(order) = checkpoint_order {
+            Some(Ok(order))
         } else {
             Some(library.reserve_retroarch_play_order().await)
+        };
+        #[cfg(target_arch = "x86_64")]
+        let checkpoint_launch_guard = if let Some(order) = checkpoint_order {
+            let scope = crate::RetroArchPlayScope {
+                copy_id: copy.copy_id.clone(),
+                source_sha256: copy.source_sha256.clone(),
+                page_game_id: copy.page_game_id,
+            };
+            Some(
+                library
+                    .guard_retroarch_checkpoint_launch(
+                        order,
+                        &scope,
+                        &copy.ra_hash,
+                        if active.is_some() {
+                            input_snapshot_id
+                        } else {
+                            None
+                        },
+                    )
+                    .await?,
+            )
+        } else {
+            None
         };
         tokio::select! {
             biased;
@@ -317,6 +349,8 @@ pub(super) async fn run_retroarch_session_tracked(
         )
         .await
         .map_err(|error| file_error(Path::new(&executable), error))?;
+        #[cfg(target_arch = "x86_64")]
+        drop(checkpoint_launch_guard);
         #[cfg(target_arch = "x86_64")]
         if let Some(active) = active {
             active.attach_window(child.window());

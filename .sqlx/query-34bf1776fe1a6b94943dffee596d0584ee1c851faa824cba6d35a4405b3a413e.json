@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id, copy_id, copy_sha256, file_name, captured_at, size_bytes, sha256,\n                      context as \"context: Json<RetroArchSaveContext>\"\n               FROM save_snapshots\n               WHERE copy_id = ? AND copy_sha256 = ? AND size_bytes > 0\n                 AND json_extract(context, '$.format') = ?\n                 AND json_extract(context, '$.pageGameId') = ?\n                 AND json_extract(context, '$.raHash') = ?\n               ORDER BY json_extract(context, '$.launchOrder') DESC, id DESC\n               LIMIT 1",
+  "query": "SELECT id, copy_id, copy_sha256, file_name, captured_at, size_bytes, sha256,\n                  context as \"context: Json<RetroArchSaveContext>\"\n           FROM save_snapshots\n           WHERE copy_id = ? AND copy_sha256 = ? AND size_bytes > 0\n             AND json_extract(context, '$.format') = ?\n             AND json_extract(context, '$.pageGameId') = ?\n             AND json_extract(context, '$.raHash') = ?\n           ORDER BY json_extract(context, '$.launchOrder') DESC, id DESC\n           LIMIT 1",
   "describe": {
     "columns": [
       {
@@ -106,5 +106,5 @@
       true
     ]
   },
-  "hash": "f3b99f53bc8fb21ee36aa81ec09d094122e17823e8fc0a1c3366c7c36f1a97fe"
+  "hash": "34bf1776fe1a6b94943dffee596d0584ee1c851faa824cba6d35a4405b3a413e"
 }

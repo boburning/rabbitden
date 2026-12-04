@@ -346,31 +346,50 @@ impl Library {
     #[cfg(any(test, all(windows, target_arch = "x86_64")))]
     pub(crate) async fn latest_retroarch_checkpoint(
         &self,
-        copy_id: &str,
-        source_sha256: &str,
-        page_game_id: u32,
+        scope: &crate::RetroArchPlayScope,
         ra_hash: &str,
     ) -> Result<Option<SaveSnapshot>> {
-        let format = crate::emulators::retroarch_session::CHECKPOINT_FORMAT;
-        Ok(sqlx::query_as!(
-            SaveSnapshot,
-            r#"SELECT id, copy_id, copy_sha256, file_name, captured_at, size_bytes, sha256,
-                      context as "context: Json<RetroArchSaveContext>"
-               FROM save_snapshots
-               WHERE copy_id = ? AND copy_sha256 = ? AND size_bytes > 0
-                 AND json_extract(context, '$.format') = ?
-                 AND json_extract(context, '$.pageGameId') = ?
-                 AND json_extract(context, '$.raHash') = ?
-               ORDER BY json_extract(context, '$.launchOrder') DESC, id DESC
-               LIMIT 1"#,
-            copy_id,
-            source_sha256,
-            format,
-            page_game_id,
-            ra_hash,
+        let mut read = self.pool.acquire().await?;
+        latest_retroarch_checkpoint(&mut read, scope, ra_hash).await
+    }
+
+    #[cfg(any(test, all(windows, target_arch = "x86_64")))]
+    pub(crate) async fn guard_retroarch_checkpoint_launch(
+        &self,
+        order: i64,
+        scope: &crate::RetroArchPlayScope,
+        ra_hash: &str,
+        expected_latest: Option<&str>,
+    ) -> Result<sqlx::Transaction<'_, sqlx::Sqlite>> {
+        // Launch holds the writer slot only until the child opens. Replacement
+        // and newer checkpoint publication cannot interleave with this check.
+        let mut launch = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let allowed = sqlx::query_scalar!(
+            r#"SELECT EXISTS(
+                   SELECT 1 FROM library_entries WHERE id = ? AND sha256 = ?
+                     AND ? > (SELECT invalid_through_order FROM retroarch_play_order WHERE singleton = 1)
+               ) AS "allowed!: bool""#,
+            scope.copy_id,
+            scope.source_sha256,
+            order,
         )
-        .fetch_optional(&self.pool)
-        .await?)
+        .fetch_one(&mut *launch)
+        .await?;
+        if !allowed {
+            return Err(invalid(
+                "The workspace changed while preparing the checkpoint launch",
+            ));
+        }
+        if let Some(expected) = expected_latest
+            && latest_retroarch_checkpoint(&mut launch, scope, ra_hash)
+                .await?
+                .is_none_or(|latest| latest.id != expected)
+        {
+            return Err(invalid(
+                "The saved checkpoint changed. Open the latest checkpoint.",
+            ));
+        }
+        Ok(launch)
     }
 
     async fn publish_save_snapshot(
@@ -473,6 +492,34 @@ impl Library {
         .ok_or_else(missing_snapshot)?;
         publish_snapshot(id, requested, saved.content, saved.size_bytes, saved.sha256).await
     }
+}
+
+#[cfg(any(test, all(windows, target_arch = "x86_64")))]
+async fn latest_retroarch_checkpoint(
+    connection: &mut SqliteConnection,
+    scope: &crate::RetroArchPlayScope,
+    ra_hash: &str,
+) -> Result<Option<SaveSnapshot>> {
+    let format = crate::emulators::retroarch_session::CHECKPOINT_FORMAT;
+    Ok(sqlx::query_as!(
+        SaveSnapshot,
+        r#"SELECT id, copy_id, copy_sha256, file_name, captured_at, size_bytes, sha256,
+                  context as "context: Json<RetroArchSaveContext>"
+           FROM save_snapshots
+           WHERE copy_id = ? AND copy_sha256 = ? AND size_bytes > 0
+             AND json_extract(context, '$.format') = ?
+             AND json_extract(context, '$.pageGameId') = ?
+             AND json_extract(context, '$.raHash') = ?
+           ORDER BY json_extract(context, '$.launchOrder') DESC, id DESC
+           LIMIT 1"#,
+        scope.copy_id,
+        scope.source_sha256,
+        format,
+        scope.page_game_id,
+        ra_hash,
+    )
+    .fetch_optional(connection)
+    .await?)
 }
 
 async fn stored_snapshot(
@@ -768,9 +815,14 @@ mod tests {
         ));
         assert!(!output.exists());
 
+        let scope = crate::RetroArchPlayScope {
+            copy_id: copy.id.clone(),
+            source_sha256: copy.sha256.clone(),
+            page_game_id: 5,
+        };
         assert!(
             library
-                .latest_retroarch_checkpoint(&copy.id, &copy.sha256, 5, "ra hash")
+                .latest_retroarch_checkpoint(&scope, "ra hash")
                 .await
                 .unwrap()
                 .is_none()
@@ -789,25 +841,63 @@ mod tests {
             .await
             .unwrap();
         let latest = library
-            .latest_retroarch_checkpoint(&copy.id, &copy.sha256, 5, "ra hash")
+            .latest_retroarch_checkpoint(&scope, "ra hash")
             .await
             .unwrap()
             .unwrap();
         assert_eq!(latest.id, checkpoint.id);
         assert!(
             library
-                .latest_retroarch_checkpoint(&copy.id, &copy.sha256, 6, "ra hash")
+                .latest_retroarch_checkpoint(&scope, "another hash")
                 .await
                 .unwrap()
                 .is_none()
         );
+        let next_order = library.reserve_retroarch_play_order().await.unwrap();
+        let older_id = latest.id;
+        let matching_context = latest.context.unwrap().0;
+        let next = library
+            .publish_save_snapshot(
+                &copy.id,
+                Some(&copy.sha256),
+                "cartridge.state.auto",
+                &save,
+                Some(matching_context),
+                Some(next_order),
+            )
+            .await
+            .unwrap();
+        assert!(matches!(
+            library
+                .guard_retroarch_checkpoint_launch(next_order, &scope, "ra hash", Some(&older_id))
+                .await,
+            Err(Error::InvalidSaveSnapshot(
+                "The saved checkpoint changed. Open the latest checkpoint."
+            ))
+        ));
+        library
+            .guard_retroarch_checkpoint_launch(next_order, &scope, "ra hash", Some(&next.id))
+            .await
+            .unwrap()
+            .rollback()
+            .await
+            .unwrap();
+        let matching_context = next.context.unwrap().0;
         sqlx::query(
             "UPDATE retroarch_play_order SET invalid_through_order = ? WHERE singleton = 1",
         )
-        .bind(order)
+        .bind(next_order)
         .execute(&library.pool)
         .await
         .unwrap();
+        assert!(matches!(
+            library
+                .guard_retroarch_checkpoint_launch(next_order, &scope, "ra hash", Some(&next.id))
+                .await,
+            Err(Error::InvalidSaveSnapshot(
+                "The workspace changed while preparing the checkpoint launch"
+            ))
+        ));
         assert!(matches!(
             library
                 .publish_save_snapshot(
@@ -815,7 +905,7 @@ mod tests {
                     Some(&copy.sha256),
                     "cartridge.state.auto",
                     &save,
-                    Some(latest.context.unwrap().0),
+                    Some(matching_context),
                     Some(order),
                 )
                 .await,
@@ -823,12 +913,12 @@ mod tests {
         ));
         assert_eq!(
             library
-                .latest_retroarch_checkpoint(&copy.id, &copy.sha256, 5, "ra hash")
+                .latest_retroarch_checkpoint(&scope, "ra hash")
                 .await
                 .unwrap()
                 .unwrap()
                 .id,
-            checkpoint.id
+            next.id
         );
     }
 

@@ -247,12 +247,7 @@ pub async fn read_retroarch_checkpoint(
     #[cfg(all(windows, target_arch = "x86_64"))]
     {
         Ok(library
-            .latest_retroarch_checkpoint(
-                &scope.copy_id,
-                &scope.source_sha256,
-                scope.page_game_id,
-                ra_hash,
-            )
+            .latest_retroarch_checkpoint(scope, ra_hash)
             .await?
             .filter(|snapshot| {
                 snapshot.retroarch_context().is_some_and(|context| {
