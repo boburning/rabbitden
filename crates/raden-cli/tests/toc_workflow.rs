@@ -16,17 +16,17 @@ fn reviews_cdrdao_track_files_and_preserves_unresolved_sources() {
     let toc = disc.join("Disc.TOC");
     let original = concat!(
         "\u{feff}// Edit history\n",
-        "CD_ROM\n",
+        "CD_ROM FIRST_TRACK_NO 7\n",
         "DATAFILE \"Data Track.bin\"\n",
-        "TRACK MODE1\n",
+        "TRACK MODE1 RW_RAW\n",
         "  DATAFILE \"Data Track.bin\" 00:04:00\n",
         "  DATAFILE \"../outside.bin\"\n",
         "  DATAFILE \"missing.bin\"\n",
         "  DATAFILE \"unterminated\n",
-        "TRACK AUDIO RW_RAW // Declared subchannel type\n",
-        "  AUDIOFILE \"Audio\\Track.wav\" 00:00:00 00:04:00\n",
-        "  FILE \"Audio\\Track.wav\" 0\n",
-        "  AUDIOFILE \"-\" 0\n",
+        "  DATAFILE \"Data Track.bin\" \"other.bin\"\n",
+        "TRACK AUDIO AUDIOFILE \"Audio/Track.wav\" 00:00:00 00:04:00\n",
+        "  FILE\n    \"Audio/Tr\\141ck.wav\" 0\n",
+        "  AUDIOFILE \"\\055\" 0\n",
         "  FIFO \"external-input\" 2352\n",
         "  SILENCE 00:04:00\n",
     );
@@ -55,7 +55,7 @@ fn reviews_cdrdao_track_files_and_preserves_unresolved_sources() {
     assert_eq!(reviewed["sha256"], descriptor["sha256"]);
     let tracks = reviewed["tracks"].as_array().unwrap();
     assert_eq!(tracks.len(), 2);
-    assert_eq!(tracks[0]["trackNumber"], 1);
+    assert_eq!(tracks[0]["trackNumber"], 7);
     assert_eq!(tracks[0]["lineNumber"], 4);
     assert_eq!(tracks[0]["mode"], "MODE1");
     assert_eq!(
@@ -64,9 +64,9 @@ fn reviews_cdrdao_track_files_and_preserves_unresolved_sources() {
     );
     assert_eq!(tracks[0]["files"][1]["reference"]["state"], "unusable_path");
     assert_eq!(tracks[0]["files"][2]["reference"]["state"], "unindexed");
-    assert_eq!(tracks[1]["trackNumber"], 2);
+    assert_eq!(tracks[1]["trackNumber"], 8);
     assert_eq!(tracks[1]["mode"], "AUDIO");
-    assert_eq!(tracks[1]["subchannelMode"], "RW_RAW");
+    assert_eq!(tracks[0]["subchannelMode"], "RW_RAW");
     assert_eq!(tracks[1]["files"][0]["directive"], "AUDIOFILE");
     assert_eq!(tracks[1]["files"][1]["directive"], "FILE");
     assert_eq!(
@@ -88,8 +88,9 @@ fn reviews_cdrdao_track_files_and_preserves_unresolved_sources() {
         json!([
             {"state": "file_before_track", "lineNumber": 3},
             {"state": "invalid_file", "lineNumber": 8},
-            {"state": "unsupported_input", "lineNumber": 12, "directive": "AUDIOFILE"},
-            {"state": "unsupported_input", "lineNumber": 13, "directive": "FIFO"}
+            {"state": "invalid_file", "lineNumber": 9},
+            {"state": "unsupported_input", "lineNumber": 13, "directive": "AUDIOFILE"},
+            {"state": "unsupported_input", "lineNumber": 14, "directive": "FIFO"}
         ])
     );
 

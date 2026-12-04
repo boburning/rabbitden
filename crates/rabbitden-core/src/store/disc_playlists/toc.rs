@@ -57,6 +57,7 @@ pub enum DiscTocSourceIssue {
 }
 
 struct TocTrack {
+    track_number: usize,
     line_number: usize,
     mode: String,
     subchannel_mode: Option<String>,
@@ -91,9 +92,8 @@ impl Library {
             .await?;
         let tracks = tracks
             .into_iter()
-            .enumerate()
-            .map(|(index_in_disc, track)| DiscTocTrack {
-                track_number: index_in_disc + 1,
+            .map(|track| DiscTocTrack {
+                track_number: track.track_number,
                 line_number: track.line_number,
                 mode: track.mode,
                 subchannel_mode: track.subchannel_mode,
@@ -131,56 +131,88 @@ fn parse_tracks(bytes: &[u8], path: &Path) -> Result<(Vec<TocTrack>, Vec<DiscToc
     let mut tracks: Vec<TocTrack> = Vec::new();
     let mut source_issues = Vec::new();
     let mut file_count = 0;
-    for (index, line) in text.lines().enumerate() {
-        let line_number = index + 1;
-        let line = line.trim_start();
-        let end = line.find(char::is_whitespace).unwrap_or(line.len());
-        let (command, arguments) = line.split_at(end);
-        let directive = match command {
-            "TRACK" => {
-                if tracks.len() == MAX_TRACKS {
-                    return Err(kind.error("List at most 99 TRACK declarations in the TOC file"));
-                }
-                let fields = arguments
-                    .split_once("//")
-                    .map_or(arguments, |(fields, _)| fields);
-                let mut fields = fields.split_whitespace();
-                let mode = fields
+    let mut first_track = 1;
+    let mut tokens = toc_tokens(text).peekable();
+    while let Some((line_number, token)) = tokens.next() {
+        let directive = match token {
+            TocToken::Word("FIRST_TRACK_NO") if tracks.is_empty() => {
+                first_track = tokens
                     .next()
-                    .ok_or_else(|| kind.error("Specify a TOC track mode"))?;
-                let subchannel_mode = fields.next().map(str::to_owned);
-                if fields.next().is_some() {
-                    return Err(kind.error("Correct the TRACK declaration in the TOC file"));
+                    .and_then(|(_, token)| match token {
+                        TocToken::Word(number) => number.parse().ok(),
+                        _ => None,
+                    })
+                    .filter(|number| (1..=MAX_TRACKS).contains(number))
+                    .ok_or_else(|| kind.error("Use a FIRST_TRACK_NO from 1 to 99"))?;
+                continue;
+            }
+            TocToken::Word("TRACK") => {
+                let track_number = first_track + tracks.len();
+                if track_number > MAX_TRACKS {
+                    return Err(kind.error("Track numbers in the TOC file must be from 1 to 99"));
                 }
+                let mode = match tokens.next() {
+                    Some((
+                        _,
+                        TocToken::Word(
+                            mode @ ("AUDIO" | "MODE1" | "MODE1_RAW" | "MODE2" | "MODE2_FORM1"
+                            | "MODE2_FORM2" | "MODE2_FORM_MIX" | "MODE2_RAW"),
+                        ),
+                    )) => mode.to_owned(),
+                    _ => return Err(kind.error("Specify a cdrdao track mode")),
+                };
+                let subchannel_mode = match tokens.peek() {
+                    Some((_, TocToken::Word(mode @ ("RW" | "RW_RAW")))) => {
+                        let mode = (*mode).to_owned();
+                        tokens.next();
+                        Some(mode)
+                    }
+                    _ => None,
+                };
                 tracks.push(TocTrack {
+                    track_number,
                     line_number,
-                    mode: mode.to_owned(),
+                    mode,
                     subchannel_mode,
                     files: Vec::new(),
                 });
                 continue;
             }
-            "FIFO" => {
+            TocToken::Word("FIFO") => {
                 source_issues.push(DiscTocSourceIssue::UnsupportedInput {
                     line_number,
                     directive: "FIFO",
                 });
                 continue;
             }
-            "DATAFILE" => "DATAFILE",
-            "AUDIOFILE" => "AUDIOFILE",
-            "FILE" => "FILE",
+            TocToken::Word("DATAFILE") => "DATAFILE",
+            TocToken::Word("AUDIOFILE") => "AUDIOFILE",
+            TocToken::Word("FILE") => "FILE",
             _ => continue,
         };
         file_count += 1;
         if file_count > MAX_MEMBERS {
             return Err(kind.error("List at most 64 file declarations in the TOC file"));
         }
+        let mut name = match tokens.next_if(|(_, token)| matches!(token, TocToken::Filename(_))) {
+            Some((_, TocToken::Filename(name))) => name,
+            _ => None,
+        };
+        while tokens
+            .next_if(|(_, token)| matches!(token, TocToken::Word(word) if is_file_position(word)))
+            .is_some()
+        {}
+        if tokens
+            .next_if(|(_, token)| matches!(token, TocToken::Filename(_)))
+            .is_some()
+        {
+            name = None;
+        }
         let Some(track) = tracks.last_mut() else {
             source_issues.push(DiscTocSourceIssue::FileBeforeTrack { line_number });
             continue;
         };
-        match quoted_file(arguments.trim_start()) {
+        match name.as_deref() {
             None => source_issues.push(DiscTocSourceIssue::InvalidFile { line_number }),
             Some("-") => source_issues.push(DiscTocSourceIssue::UnsupportedInput {
                 line_number,
@@ -189,7 +221,7 @@ fn parse_tracks(bytes: &[u8], path: &Path) -> Result<(Vec<TocTrack>, Vec<DiscToc
             Some(name) => track.files.push(TocFile {
                 line_number,
                 directive,
-                relative_path: relative_target(parent, name),
+                relative_path: toc_relative_target(parent, name),
             }),
         }
     }
@@ -199,11 +231,112 @@ fn parse_tracks(bytes: &[u8], path: &Path) -> Result<(Vec<TocTrack>, Vec<DiscToc
     Ok((tracks, source_issues))
 }
 
-fn quoted_file(arguments: &str) -> Option<&str> {
-    let (name, remainder) = arguments.strip_prefix('"')?.split_once('"')?;
-    (!name.is_empty()
-        && (remainder.is_empty()
-            || remainder.starts_with(char::is_whitespace)
-            || remainder.starts_with("//")))
-    .then_some(name)
+fn is_file_position(word: &str) -> bool {
+    word == "SWAP"
+        || word
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || matches!(byte, b':' | b'#'))
+}
+
+fn toc_relative_target(parent: &Path, name: &str) -> Option<String> {
+    // cdrdao decodes an escaped backslash to a literal byte. On Unix it
+    // identifies a different path from the portable separator used by CUE.
+    if cfg!(unix) && name.contains('\\') {
+        return None;
+    }
+    relative_target(parent, name)
+}
+
+enum TocToken<'a> {
+    Word(&'a str),
+    Filename(Option<String>),
+}
+
+fn toc_tokens(text: &str) -> impl Iterator<Item = (usize, TocToken<'_>)> {
+    text.lines().enumerate().flat_map(|(index, mut line)| {
+        std::iter::from_fn(move || {
+            line = line.trim_start();
+            if line.is_empty() || line.starts_with("//") {
+                return None;
+            }
+            let token = if let Some(quoted) = line.strip_prefix('"') {
+                let (name, remainder) = quoted_filename(quoted);
+                line = remainder;
+                TocToken::Filename(name)
+            } else {
+                let end = [
+                    line.find(char::is_whitespace),
+                    line.find('"'),
+                    line.find("//"),
+                ]
+                .into_iter()
+                .flatten()
+                .min()
+                .unwrap_or(line.len());
+                let (word, remainder) = line.split_at(end);
+                line = remainder;
+                TocToken::Word(word)
+            };
+            Some((index + 1, token))
+        })
+    })
+}
+
+fn quoted_filename(quoted: &str) -> (Option<String>, &str) {
+    let mut name = Vec::new();
+    let mut bytes = quoted.bytes().enumerate();
+    while let Some((index, byte)) = bytes.next() {
+        match byte {
+            b'"' => {
+                let name = String::from_utf8(name).ok().filter(|name| !name.is_empty());
+                return (name, &quoted[index + 1..]);
+            }
+            b'\\' => {
+                let Some((_, escaped)) = bytes.next() else {
+                    return (None, "");
+                };
+                match escaped {
+                    b'"' | b'\\' => name.push(escaped),
+                    b'0'..=b'3' => {
+                        let (Some((_, b @ b'0'..=b'7')), Some((_, c @ b'0'..=b'7'))) =
+                            (bytes.next(), bytes.next())
+                        else {
+                            return (None, "");
+                        };
+                        name.push((escaped - b'0') * 64 + (b - b'0') * 8 + (c - b'0'));
+                    }
+                    _ => return (None, ""),
+                }
+            }
+            byte => name.push(byte),
+        }
+    }
+    (None, "")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decodes_quoted_names_before_applying_path_rules() {
+        assert_eq!(
+            quoted_filename(r#"Track \"A\".bin" 0"#),
+            (Some("Track \"A\".bin".into()), " 0")
+        );
+        assert_eq!(
+            quoted_filename(r#"Track\040A.bin" 0"#),
+            (Some("Track A.bin".into()), " 0")
+        );
+        assert_eq!(quoted_filename(r#"bad\q.bin""#).0, None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn does_not_map_a_literal_backslash_to_a_different_unix_file() {
+        assert_eq!(
+            toc_relative_target(Path::new("disc"), r"Audio\Track.wav"),
+            None
+        );
+    }
 }
