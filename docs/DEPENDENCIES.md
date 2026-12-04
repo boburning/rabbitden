@@ -1,5 +1,7 @@
 # Dependency decisions and architecture adherence
 
+Implementation statements in the original audit sections are dated evidence. For the December 3 source comparison and current prototype requirements, use [implementation evidence](IMPLEMENTATION-STATUS.md#source-review-for-prototype-alignment--2026-12-03) and [version 24 alignment](PROTOTYPE-ALIGNMENT.md). Linked GitHub issues own subsequent delivery status. The original requirements and recorded results remain intact.
+
 Recorded **2026-12-02**. The reviewed private planning attachment established the selected dependencies and their timing; [source provenance](SOURCE-PROVENANCE.md#private-planning-sources) records its identity. The [planning adherence audit](PLANNING-ADHERENCE.md) states the public requirements and discrepancies. The first scaffold and an earlier documentation pass missed several foundation requirements. Selected-tool corrections are now implemented and the recorded portable aggregate passes; the table preserves incomplete original acceptance and the exact scope of every check. GitHub Issues own subsequent work and current status.
 
 The [implementation status](IMPLEMENTATION-STATUS.md) and [verification record](verification/2026-12-02-bootstrap.json) own executed results. Package manifests and lockfiles own the exact resolved versions. Distinguish **originally deferred feature dependencies** from **missed foundation acceptance criteria**. Do not invent a later adoption gate to make an omission appear consistent with the original plan.

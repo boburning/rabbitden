@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "capturedOn": "2026-12-03",
+  "timeZone": "America/New_York",
+  "siteVersion": 24,
+  "sourceCommit": "1164c4cea10243fad17705b0a86f094281538fa3",
+  "sourceUrl": "https://retroachievements-hub-concept.boburning.chatgpt.site",
+  "previousReferenceCommit": "32cffdea331302570df415fc1fb95d39a089d797",
+  "scope": "Selected text reports only, copied byte for byte. No application source, artwork, screenshots, binaries, credentials, private conversations or runtime data. Relative artifact links resolve in the source prototype. Prototype reports are historical evidence, not current native qualification.",
+  "files": [
+    {
+      "path": "docs/ACHIEVEMENT-FRONTENDS-ITERATION-15.md",
+      "bytes": 5462,
+      "sha256": "0e2695f49f3b90baae929a57a95a0b1624d1e3857275f08b424ca1e6ec473834"
+    },
+    {
+      "path": "docs/HUMANIZER-COPY-PASS.md",
+      "bytes": 5736,
+      "sha256": "f4f6c8459e8fb160c565e621c7b2437f35b1e1b8cfc838076a74fb1e04905ecd"
+    },
+    {
+      "path": "docs/UI-UX-DOCUMENTATION-AUDIT.md",
+      "bytes": 25372,
+      "sha256": "832f2bd8067e3d4ff1011b520a219c981186b595c9370756163cd074ce264c34"
+    },
+    {
+      "path": "docs/WHOLE-PROTOTYPE-VISUAL-REVIEW.md",
+      "bytes": 17996,
+      "sha256": "5e4eba826ac639c21add1d9450f0929103280cd64d6dccff1ffdf842c335b1ee"
+    },
+    {
+      "path": "docs/UI-UX-CONTINUATION-2026-12-03.md",
+      "bytes": 19151,
+      "sha256": "add90c2568a5558c9125543a8bf6070bb81ae34b63d0a7e730da3478ea590dff"
+    },
+    {
+      "path": ".impeccable/review/achievement-identity/finish-review.md",
+      "bytes": 5386,
+      "sha256": "f12573bc0f0af826b9e070e62002f7fa17e860b382d3e1767e6799bbea652c48"
+    },
+    {
+      "path": ".impeccable/review/achievement-identity/verification.md",
+      "bytes": 4675,
+      "sha256": "6e5625df08f510fd36e1178b36b83f05273ac003fa15d232ee509a5e403a8cfb"
+    },
+    {
+      "path": ".impeccable/review/achievement-identity/integration-review.md",
+      "bytes": 2143,
+      "sha256": "5d2181b0d6746f572dd82fe47c721b516f206252f95b268b2e9b2586339bf642"
+    }
+  ]
+}

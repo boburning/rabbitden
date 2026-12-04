@@ -1,6 +1,22 @@
-# Implementation status — bootstrap 0.1.0
+# Implementation evidence
 
-Recorded 2026-12-02. Product: **RAbbitDen**. CLI: **RADen**, invoked as **`raden`**. The earlier `rden` name is superseded; no old alias ships. Current inventory is **F0 preparatory implementation**, not a complete launcher release or completion of the original F1 production-foundation milestone.
+Original bootstrap recorded 2026-12-02. Product: **RAbbitDen**. CLI: **RADen**, invoked as **`raden`**. The earlier `rden` name is superseded; no old alias ships. F0 is the original preparatory baseline. Later slices are summarized below and in their linked issues. The original F1 production-foundation milestone requires its own integrated acceptance evidence.
+
+## Source review for prototype alignment — 2026-12-03
+
+Reviewed repository source at **`7efe4329e56220f4dee4191c3b40a71f3972ab7f`** against prototype **version 24**, source **`1164c4cea10243fad17705b0a86f094281538fa3`**, on December 3, 2026 (America/New_York). This is a dated source/requirements audit. It does not rerun or extend the original implementation checks. [GitHub Issues](https://github.com/boburning/rabbitden/issues) own later changes, current status and acceptance evidence.
+
+| Area | Present in the audited source | Remaining product boundary |
+| --- | --- | --- |
+| Inventory and Recovery | Shared core/RADen and desktop support durable scan jobs, revisioned pages/search, saved diagnostics, workspace backup, reviewed restore/replacement/undo and portable desktop folder identity transfer. See [#9](https://github.com/boburning/rabbitden/issues/9), [#10](https://github.com/boburning/rabbitden/issues/10) and [Recovery](../apps/desktop/src/screens/WorkspaceRecovery.tsx). | Representative scale, later derived-state invalidation and each issue's remaining recovery/platform acceptance are separate. |
+| Identity and media | Selected cartridge identification and bounded archive handling exist, with captured/refreshable official indexes, supported-file records and set catalogs. See [#11](https://github.com/boburning/rabbitden/issues/11) and [the identification owner](../crates/rabbitden-core/src/store/ra_identity.rs). | System-specific reader/hash coverage, broader formats and changed-upstream reprocessing remain explicit acceptance. A container reader does not qualify every system inside it. |
+| Accounts and progress | RADen/core store native-protected Web API credentials, stable account profiles with separate Hardcore/Casual totals, selected-account progress, highest reported awards, and local mode/set preferences. Desktop File details renders saved per-game progress. See [#12](https://github.com/boburning/rabbitden/issues/12), [profile owner](../crates/rabbitden-core/src/store/ra_account_profile.rs) and [desktop progress](../apps/desktop/src/components/RetroAchievementsProgress.tsx). | The persistent account score, full award history/rail, overlapping Library filters and richer achievement workspace are not present. The audited profile model does not expose RetroPoints. Saved profile selection does not sign into an emulator. |
+| Preparation, saves and emulators | Core/RADen provide selected-copy preparation, catalog-backed BPS routes, receipt re-verification, local save snapshots and separate-file restoration, playlist review/verification, RetroArch inspection/probes and PPSSPP artifact inspection. See [#14](https://github.com/boburning/rabbitden/issues/14), [#15](https://github.com/boburning/rabbitden/issues/15), [#16](https://github.com/boburning/rabbitden/issues/16), [#17](https://github.com/boburning/rabbitden/issues/17). | These are bounded capabilities. They do not establish the complete desktop launch/setup flow, authenticated achievement tracking, all-media support or the full F1 loop. |
+| Android | Native retained-storage, selected identification and verified-output slices exist. See [#20](https://github.com/boburning/rabbitden/issues/20) and its dated evidence. | An open handoff PR or a browser view does not qualify the final Android path. Preserve actual platform and lifecycle limits. |
+| Appearance, copy and terminology | Palette [#119](https://github.com/boburning/rabbitden/pull/119), writing guidance [#124](https://github.com/boburning/rabbitden/pull/124), and glossary refinements [#135](https://github.com/boburning/rabbitden/pull/135) are in the audited source. | Apply these existing owners to new screens. The latest custom mascot/wordmark has no verified integration in this prototype or application baseline. |
+| Full player, community and Studio experience | [Version 24 alignment](PROTOTYPE-ALIGNMENT.md) retains the approved behavior and maps it to existing issues. | Home/Play continuation, shared Working on, richer achievements, companion/proxy, travel, guides, play-alongs, social/history features and Studio still require their native/persistent owners. Prototype demonstrations do not complete them. |
+
+The implementation roadmap now uses this source review as its entry point. The sections below retain historical verification and original limits. Their test counts, pending results and “next” recommendations apply to their recorded candidates, not automatically to the current tree. Resolve current completion in the linked issue and implementing PR.
 
 ## Public source and live backlog
 
@@ -227,7 +243,7 @@ The SQLx CLI is provisioned from unchanged official source using the repository'
 
 The [final dependency-policy evidence](verification/dependency-policy-2026-12-02.json) records cargo-deny 0.22.2 exiting zero with **18 warnings**: unmaintained paste from the published Specta binding cohort and 17 duplicate-version groups. No advisory is ignored; maintenance findings remain warnings while vulnerabilities, unsoundness, source, and license errors remain blocking. No yanked-package or security/license/source error was reported by the final configured check. This is a configured policy pass, not a warning-free dependency graph or redistribution approval. The project license was pending during that run and was subsequently approved as GPL-3.0-or-later during public setup; this does not relabel the old dependency check as a new execution.
 
-## Current limits
+## Original bootstrap limits (historical)
 
 - No official RA hashing/game matching, account authentication, progress refresh, award submission, emulator install/login/launch, patch application, save mutation, native observer migration, proxy process, or Creator Studio backend has shipped.
 - The core collects file metadata in memory and returns complete snapshots. Pagination, streamed results, cancellable jobs, progress events, and measured large-library throughput are next foundation work. The 64 KiB read buffer is an I/O chunk, not a file-size cap.
@@ -239,13 +255,13 @@ The [final dependency-policy evidence](verification/dependency-policy-2026-12-02
 - The original bootstrap was local. Public setup subsequently added the repository, GitHub backlog, and portable CI; the exact first successful hosted run is recorded above. Signed installers, public release packages, and paid services remain outside the evidence recorded here.
 - The GPL-3.0-or-later project grant is settled in [ADR 0006](architecture/decisions/0006-project-license.md); actual bundled-artifact, signing, and distribution qualification remains open.
 
-## Next implementation slice
+## Original next-slice plan (historical)
 
 1. Complete the original early native/event proofs: real desktop window/WebView and automation, dialogs/permissions, data-directory parity, failure/retry/restart, a meaningful generated event, and the Android storage/Rust/handoff/re-entry path. Linux compile success does not qualify the other operating systems.
 2. Introduce paginated SQL inventory and a core-owned durable scan job with bounded/checkpointed work, progress/cancellation/retry, and restart recovery, retaining atomic and incomplete-scan semantics.
 3. Add the official system index and bounded rcheevos identification with authoritative matching data, system-aware fixtures, and source/freshness records. Do not relabel generic SHA-256 as an RA hash. Connect automatic patch discovery and the first verified RetroArch route rather than treating inventory as a finished launcher.
 4. Prove the original dynamic/player milestone: change an upstream fixture and reprocess affected records without per-game edits; account for the entire requested collection; preserve user choices and recovery evidence; complete actual content handoff, observation, and progress. Portable Studio can advance in parallel within its permitted-source contract.
 
-The [full roadmap](ROADMAP.md) retains all player, creator, offline, guide, collection, save, and platform work beyond this first slice.
+The [current roadmap](ROADMAP.md) and [prototype alignment](PROTOTYPE-ALIGNMENT.md) supersede the historical next-slice sequence while retaining its acceptance requirements.
 
 The [dynamic/scaling adherence matrix](DEPENDENCIES.md#dynamic-and-scaling-adherence-audit) is a required adoption checklist before broader integrations. Current full snapshots and synchronous scans are not the final scaling architecture; remote manifests, signed snapshot activation, dependency invalidation, cache/import jobs, and download/event coordination remain unimplemented.

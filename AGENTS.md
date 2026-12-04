@@ -14,7 +14,7 @@ Read [GLOSSARY.md](GLOSSARY.md) for shared domain terms. Prefer current official
 
 Keep definitions short and consistent. Preserve qualifications when simplifying prose. Decisions, behavior contracts, and delivery status belong in their existing documents.
 
-Read `docs/README.md`, `docs/DECISIONS.md`, `docs/DEPENDENCIES.md`, `docs/PLANNING-ADHERENCE.md`, and `docs/IMPLEMENTATION-STATUS.md`. The broader continuity check is in `docs/CONVERSATION-AUDIT.md`; read the relevant clauses of `docs/WORKFLOW-CONTRACTS.md` when implementing a mapped feature. For frontend work, also read `docs/FRONTEND-GUIDANCE.md`. Read the relevant feature document rather than the entire research archive. Keep behavior and its documentation in the same change. Record unverified work honestly.
+Read `docs/README.md`, `docs/DECISIONS.md`, `docs/DEPENDENCIES.md`, `docs/PLANNING-ADHERENCE.md`, and `docs/IMPLEMENTATION-STATUS.md`. For prototype-derived work, also read `docs/PROTOTYPE-ALIGNMENT.md` and its current reference before using the older research archive. The broader continuity check is in `docs/CONVERSATION-AUDIT.md`; read the relevant clauses of `docs/WORKFLOW-CONTRACTS.md` when implementing a mapped feature. For frontend work, also read `docs/FRONTEND-GUIDANCE.md`. Read the relevant feature document rather than the entire research archive. Keep behavior and its documentation in the same change. Record unverified work honestly.
 
 ## Boundaries
 - Rust owns domain behavior, persistence, scanning, integration policy, and operations. Tauri is a thin native shell; the CLI calls the same core. React/TypeScript presents contracts and user interactions.
@@ -50,5 +50,5 @@ The owner explicitly requires the cleanest practical starting point and no backw
 
 Public source excludes raw private conversation/attachment archives and internal account identifiers. Their accepted requirements and source hashes are retained in `docs/SOURCE-PROVENANCE.md` and the maintained contracts. Do not restore private archives from an earlier local bundle into public Git history.
 
-## Current bootstrap
-F0 is read-only local file inventory persisted in SQLite, shared with the desktop UI and CLI. It does not complete the original F1 production foundation or its dynamic reprocessing milestone. Compatibility, account sync, emulator setup, patches, native observations, offline synchronization, and Studio integration remain explicitly pending until implemented and verified. Keep the polished prototype as design/reference material, not evidence of native capability.
+## Evidence and current scope
+F0 names the original local-inventory baseline. Later shared core, RADen and desktop slices have their own evidence and availability. Use the dated source review in `docs/IMPLEMENTATION-STATUS.md`, current code and linked issues before calling a capability implemented or absent. F1 remains an integrated acceptance gate. `docs/PROTOTYPE-ALIGNMENT.md` reconciles version 24 with the existing 93 scope IDs and issue owners. Prototype samples, screenshots and review verdicts do not establish native or live-service capability.

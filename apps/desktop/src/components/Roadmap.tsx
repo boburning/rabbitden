@@ -6,12 +6,16 @@ const planned = [
     'Broader official game identification and supported-hash matching, with guidance when a different copy is needed.',
   ],
   [
-    'Prepare games and emulators',
-    'Apply verified patches to separate copies, protect saves, and set up supported emulators.',
+    'Prepare and launch from the desktop',
+    'Bring the existing preparation and save tools into the desktop app, then connect supported emulator setup and checked Play or Continue actions.',
   ],
   [
-    'Track progress and play modes',
-    'Account progress, explicit Casual and Hardcore modes, and observations from supported emulators.',
+    'Put achievements at the center',
+    'Show account points, distinct Beaten, Completed and Mastered milestones, and shared Working on goals across Home, Library and game pages.',
+  ],
+  [
+    'Follow each play session',
+    'Connect supported emulator observations to requested play modes, session return and progress refresh, with clear recovery when checks fail.',
   ],
   [
     'Use travel packs and play guides',
@@ -35,13 +39,14 @@ export function Roadmap() {
       <section className="current-release">
         <div className="release-title">
           <FolderOpen size={24} />
-          <h2>Local file inventory</h2>
+          <h2>Library, recovery and saved progress</h2>
           <span className="current-label">This build</span>
         </div>
         <p>
           Scan your folders, save a local inventory, and review which files are present or missing.
-          The desktop app and RADen CLI share the same library. In the desktop app, check selected
-          NES/Famicom files in iNES format against imported RetroAchievements data.
+          The desktop app and RADen CLI share the same library. Check selected NES/Famicom files
+          against saved RetroAchievements data, view saved progress for your selected account, and
+          review workspace backups and restores in Recovery.
         </p>
         <ul className="delivered-list">
           <li>
@@ -54,11 +59,11 @@ export function Roadmap() {
           </li>
           <li>
             <Check size={17} />
-            SHA-256 file fingerprints
+            Reviewed workspace backup and restore
           </li>
           <li>
             <Check size={17} />
-            Search and file inspection
+            File checks and saved account progress
           </li>
         </ul>
         <div className="command-example">
@@ -67,9 +72,10 @@ export function Roadmap() {
         </div>
       </section>
       <section className="planned-features">
-        <h2>Planned features</h2>
+        <h2>Next in the desktop app</h2>
         <p className="section-intro">
-          These features are planned and are not enabled in this build.
+          RADen already provides some preparation, save and emulator tools. These plans bring them
+          into complete desktop workflows and add the experience shown in the prototype.
         </p>
         <ol>
           {planned.map(([name, detail]) => (

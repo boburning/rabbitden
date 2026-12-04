@@ -1,5 +1,7 @@
 # Adherence to the authoritative implementation plan
 
+Implementation statements in the original audit sections are dated evidence. For the December 3 source comparison and current prototype requirements, use [implementation evidence](IMPLEMENTATION-STATUS.md#source-review-for-prototype-alignment--2026-12-03) and [version 24 alignment](PROTOTYPE-ALIGNMENT.md). Linked GitHub issues own subsequent delivery status. The original requirements and recorded results remain intact.
+
 Audited **2026-12-02** against the private planning attachment: **1,352 lines, 92,091 bytes**, SHA-256 `8d9cd1e1ef2bb671a6e7d655dcb76c8b18513636516b727ccaf810d3b34aad4b`. The raw dialogue stays private; [source provenance](SOURCE-PROVENANCE.md#private-planning-sources) identifies the reviewed evidence. `L…` below is a historical line locator in that privately retained original. Each row states the requirement directly so the public contract does not depend on access to the conversation.
 
 The later [conversation continuity audit](CONVERSATION-AUDIT.md) extends this review to the complete visible user-request sequence, recovered early excerpts and prototype research. It restores detailed workflow contracts and corrects roadmap/contributor wording; it does not supersede or mark the original foundation acceptance complete.

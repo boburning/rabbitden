@@ -1,5 +1,7 @@
 # RAbbitDen conversation continuity audit
 
+Implementation statements in the original audit sections are dated evidence. For the December 3 source comparison and current prototype requirements, use [implementation evidence](IMPLEMENTATION-STATUS.md#source-review-for-prototype-alignment--2026-12-03) and [version 24 alignment](PROTOTYPE-ALIGNMENT.md). Linked GitHub issues own subsequent delivery status. The original requirements and recorded results remain intact.
+
 **Audit date: 2026-12-02. Baseline: `489eab628dfc32532ce7a76a280b18f1e4f1d10d`.**
 
 **Public export note:** this report describes the earlier planning audit, not a fresh application qualification. The raw conversations and planning attachment remain private; [source provenance](SOURCE-PROVENANCE.md) preserves their hashes and the public requirement owners. The public repository and GitHub backlog were subsequently authorized, and the owner approved GPL-3.0-or-later on 2026-12-02; [ADR 0006](architecture/decisions/0006-project-license.md) resolves the license question below. Original implementation limits and historical test results remain unchanged.
