@@ -53,6 +53,7 @@ const CONTENT_TABLES: &[&str] = &[
     "ra_account_subset_defaults",
     "ra_game_subset_choices",
     "ra_account_game_progress",
+    "ra_account_achievement_progress",
     "workspace_launch_mode",
     "game_launch_modes",
 ];

@@ -65,6 +65,7 @@ pub use store::{
     ArchiveReadLimits, ArchiveResource, DesktopWatchRoot, DiscMemberVerification,
     DiscPlaylistMember, DiscPlaylistReview, DiscReference, LaunchModePreference, Library, PlayMode,
     PreparedAndroidRaCheck, PreparedAndroidRaOutput, RaAccountGameProgress, RaAccountProfile,
+    RaAchievementProgress, RaAchievementProgressSource, RaAchievementProgressState,
     RaCaptureImport, RaCatalogSourceKind, RaEffectiveSubsetChoice, RaGameIndexImport, RaGameOwner,
     RaGameOwnership, RaGameSet, RaGameSets, RaHashProbe, RaHashStatus, RaIdentification,
     RaIdentity, RaIdentityState, RaListingMatch, RaNesPatchResult, RaNesPatchReview, RaObservation,

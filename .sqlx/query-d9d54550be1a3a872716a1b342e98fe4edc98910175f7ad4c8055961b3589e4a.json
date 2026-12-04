@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO ra_account_game_progress (\n                account_ulid, game_id, system_id, title, published_achievements,\n                unlocked_achievements, hardcore_unlocks, award_kind, awarded_at,\n                source_url, fetched_at, response_sha256, has_achievement_details\n            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)\n            ON CONFLICT(account_ulid, game_id) DO UPDATE SET\n                system_id = excluded.system_id,\n                title = excluded.title,\n                published_achievements = excluded.published_achievements,\n                unlocked_achievements = excluded.unlocked_achievements,\n                hardcore_unlocks = excluded.hardcore_unlocks,\n                award_kind = excluded.award_kind,\n                awarded_at = excluded.awarded_at,\n                source_url = excluded.source_url,\n                fetched_at = excluded.fetched_at,\n                response_sha256 = excluded.response_sha256,\n                has_achievement_details = excluded.has_achievement_details",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 12
+    },
+    "nullable": []
+  },
+  "hash": "d9d54550be1a3a872716a1b342e98fe4edc98910175f7ad4c8055961b3589e4a"
+}

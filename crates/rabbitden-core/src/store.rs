@@ -53,7 +53,8 @@ pub use last_retroarch_play::{LastRetroArchPlay, RetroArchPlayTarget};
 pub use launch_mode::{LaunchModePreference, PlayMode};
 pub use psp_homebrew::PspHomebrewInspection;
 pub use ra_account_game_progress::{
-    RaAccountGameProgress, RaOfficialAward, RaOfficialAwardKind, RaSelectedGameProgress,
+    RaAccountGameProgress, RaAchievementProgress, RaAchievementProgressSource,
+    RaAchievementProgressState, RaOfficialAward, RaOfficialAwardKind, RaSelectedGameProgress,
 };
 pub use ra_account_profile::{RaAccountProfile, RaRankTracking};
 pub use ra_catalog::{RaCaptureImport, RaCatalogSourceKind, RaListingMatch};
