@@ -357,8 +357,11 @@ export const ControllerSelectsCopyAndPlays: Story = {
       await press(13);
       await expect(play).toHaveFocus();
 
+      held = undefined;
+      await nextFrame();
+      // A WebView frame can see lost focus before it receives a blur event.
       focused = false;
-      window.dispatchEvent(new Event('blur'));
+      await nextFrame();
       held = 0;
       focused = true;
       window.dispatchEvent(new Event('focus'));

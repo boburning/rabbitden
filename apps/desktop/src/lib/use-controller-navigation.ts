@@ -131,7 +131,10 @@ export function useControllerNavigation(
     };
     const poll = () => {
       frame = 0;
-      if (document.hidden || !document.hasFocus()) return;
+      if (document.hidden || !document.hasFocus()) {
+        armed = false;
+        return;
+      }
       let gamepads: (Gamepad | null)[];
       try {
         gamepads = navigator.getGamepads();
