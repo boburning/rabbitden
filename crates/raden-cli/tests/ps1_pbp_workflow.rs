@@ -17,8 +17,16 @@ fn inspects_every_pbp_disc_header_and_refuses_changed_or_incomplete_copies() {
     bytes[psar..][..16].copy_from_slice(b"PSTITLEIMG000000");
     bytes[psar + 0x200..][..4].copy_from_slice(&0x1000_u32.to_le_bytes());
     bytes[psar + 0x204..][..4].copy_from_slice(&0x2000_u32.to_le_bytes());
-    bytes[0x2000..][..12].copy_from_slice(signature);
-    bytes[0x3000..][..12].copy_from_slice(signature);
+    for offset in [0x2000, 0x3000] {
+        bytes[offset..][..12].copy_from_slice(signature);
+        let toc = offset + 0x800;
+        bytes[toc + 2] = 0xa0;
+        bytes[toc + 7] = 1;
+        bytes[toc + 12] = 0xa1;
+        bytes[toc + 17] = 1;
+        bytes[toc + 22] = 0xa2;
+        bytes[toc + 32] = 1;
+    }
     let source = games.join("collection.pbp");
     fs::write(&source, &bytes).unwrap();
 
@@ -51,6 +59,17 @@ fn inspects_every_pbp_disc_header_and_refuses_changed_or_incomplete_copies() {
     bytes[0x3000] = b'X';
     fs::write(&source, &bytes).unwrap();
     assert_eq!(run(&command, 1)["error"]["code"], "library_changed");
+    run(&["scan", "games"], 0);
+    assert_eq!(
+        run(&command, 1)["error"]["code"],
+        "invalid_emulator_content"
+    );
+    assert_eq!(fs::read(&source).unwrap(), bytes);
+
+    bytes[0x3000..][..12].copy_from_slice(signature);
+    bytes[0x3811] = 2;
+    bytes.truncate(0x3828);
+    fs::write(&source, &bytes).unwrap();
     run(&["scan", "games"], 0);
     assert_eq!(
         run(&command, 1)["error"]["code"],

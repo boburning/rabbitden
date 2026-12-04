@@ -20,8 +20,9 @@ const DISC_HEADER: &[u8; 12] = b"PSISOIMG0000";
 const TITLE_HEADER: &[u8; 16] = b"PSTITLEIMG000000";
 const DISC_TABLE_OFFSET: u64 = 0x200;
 const DISC_TABLE_BYTES: usize = 5 * size_of::<u32>();
-// A disc header includes the TOC lead-in and at least one 10-byte track record.
-const MIN_DISC_HEADER_BYTES: u64 = 0x800 + 4 * 10;
+const TOC_OFFSET: u64 = 0x800;
+const TOC_ENTRY_BYTES: usize = 10;
+const TOC_LEAD_IN_BYTES: usize = 3 * TOC_ENTRY_BYTES;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -81,13 +82,7 @@ fn review_copy(copy_id: String, source: &ProbeSource) -> Result<DiscPbpReview> {
 
     let ends = offsets.iter().copied().skip(1).chain([stored_bytes]);
     for (disc, end) in offsets.iter().copied().zip(ends) {
-        if end - disc < MIN_DISC_HEADER_BYTES {
-            return Err(invalid());
-        }
-        let signature = read_at::<12>(&mut snapshot, &path, disc, end)?;
-        if &signature != DISC_HEADER {
-            return Err(invalid());
-        }
+        verify_disc_header(&mut snapshot, &path, disc, end)?;
     }
     Ok(DiscPbpReview {
         copy_id,
@@ -96,6 +91,40 @@ fn review_copy(copy_id: String, source: &ProbeSource) -> Result<DiscPbpReview> {
         data_psar_offset,
         disc_header_offsets: offsets,
     })
+}
+
+fn verify_disc_header(file: &mut File, path: &Path, offset: u64, end: u64) -> Result<()> {
+    let signature = read_at::<12>(file, path, offset, end)?;
+    if &signature != DISC_HEADER {
+        return Err(invalid());
+    }
+    let toc = offset + TOC_OFFSET;
+    let lead_in = read_at::<TOC_LEAD_IN_BYTES>(file, path, toc, end)?;
+    let (lead_in, _) = lead_in.as_chunks::<TOC_ENTRY_BYTES>();
+    let [first, last, lead_out] = lead_in else {
+        return Err(invalid());
+    };
+    if [first[2], last[2], lead_out[2]] != [0xa0, 0xa1, 0xa2] {
+        return Err(invalid());
+    }
+    let first_track = track_number(first[7]).ok_or_else(invalid)?;
+    let last_track = track_number(last[7])
+        .filter(|number| *number >= first_track)
+        .ok_or_else(invalid)?;
+    for (index, expected) in (first_track..=last_track).enumerate() {
+        let position = toc + (TOC_LEAD_IN_BYTES + index * TOC_ENTRY_BYTES) as u64;
+        let track = read_at::<TOC_ENTRY_BYTES>(file, path, position, end)?;
+        if track_number(track[2]) != Some(expected) {
+            return Err(invalid());
+        }
+    }
+    Ok(())
+}
+
+fn track_number(encoded: u8) -> Option<u8> {
+    let tens = encoded >> 4;
+    let ones = encoded & 0x0f;
+    (tens <= 9 && ones <= 9 && encoded != 0).then_some(tens * 10 + ones)
 }
 
 fn disc_table(file: &mut File, path: &Path, psar: u64, file_bytes: u64) -> Result<Vec<u64>> {
