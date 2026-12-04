@@ -36,6 +36,25 @@ fn pc_engine_header_normalization_matches_the_known_digest() {
 }
 
 #[test]
+fn atari2600_hashes_conventional_cartridge_sizes_verbatim() {
+    for (size, expected) in [
+        (2048, "2beb5fe27ab9d9a46c780205cd9e0ed5"),
+        (4096, "4171791eebab26190c45cb79cc2b790a"),
+        (8192, "fe3e7bed36541ddb0458a75a8e923063"),
+        (16_384, "2d1097ba543b867831ec3f5d27e77082"),
+        (32_768, "7687aee1168a488ffb2fc0e55ff062c7"),
+    ] {
+        let mut image = vec![0; size];
+        image[size - 1] = 0x37;
+        assert_eq!(hash_atari2600(&image).as_deref(), Ok(expected));
+    }
+    assert_eq!(
+        hash_atari2600(&vec![0; 8193]),
+        Err(CartridgeHashError::UnsupportedFormat)
+    );
+}
+
+#[test]
 fn nes2_hashes_extended_lengths_trainer_and_miscellaneous_roms_unchanged() {
     let prg = 257 * PRG_BANK_BYTES;
     let chr = 257 * CHR_BANK_BYTES;

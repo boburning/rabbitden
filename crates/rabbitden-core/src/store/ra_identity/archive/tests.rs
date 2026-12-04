@@ -1009,6 +1009,8 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
     let mut pce = vec![0x5a; 512];
     pce.resize(512 + 16_384, 0);
     *pce.last_mut().unwrap() = 0x37;
+    let mut atari2600 = vec![0; 8192];
+    *atari2600.last_mut().unwrap() = 0x37;
     let cases = [
         (
             1,
@@ -1057,6 +1059,12 @@ async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy
             "nested/fixture.PCE",
             pce,
             "2d1097ba543b867831ec3f5d27e77082",
+        ),
+        (
+            25,
+            "nested/fixture.BIN",
+            atari2600,
+            "fe3e7bed36541ddb0458a75a8e923063",
         ),
     ];
     for (system, name, image, _) in &cases {

@@ -42,6 +42,7 @@ unsafe extern "C" {
     fn rabbitden_hash_mega_drive(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_nintendo64(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
     fn rabbitden_hash_pc_engine(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
+    fn rabbitden_hash_atari2600(bytes: *const u8, length: usize, hash: *mut u8) -> c_int;
 }
 
 /// Calculate the official hash for an iNES or NES 2.0 image.
@@ -228,6 +229,14 @@ pub fn hash_pc_engine(image: &[u8]) -> Result<String, CartridgeHashError> {
         return Err(CartridgeHashError::UnsupportedFormat);
     }
     hash_cartridge(image, rabbitden_hash_pc_engine)
+}
+
+/// Hash a conventional 2, 4, 8, 16, or 32 KiB Atari 2600 cartridge dump.
+pub fn hash_atari2600(image: &[u8]) -> Result<String, CartridgeHashError> {
+    if !matches!(image.len(), 2048 | 4096 | 8192 | 16_384 | 32_768) {
+        return Err(CartridgeHashError::UnsupportedFormat);
+    }
+    hash_cartridge(image, rabbitden_hash_atari2600)
 }
 
 /// Hash a conventional Nintendo 64 cartridge using the upstream byte-order handling.
