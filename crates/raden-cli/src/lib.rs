@@ -54,6 +54,7 @@ impl RetroArchArguments {
     fn selection(&self) -> rabbitden_core::RetroArchSelection<'_> {
         rabbitden_core::RetroArchSelection {
             copy_id: &self.copy_id,
+            expected_source_sha256: None,
             page_game_id: self.page_game_id.get(),
             executable: &self.executable,
             core: &self.core,

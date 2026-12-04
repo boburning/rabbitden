@@ -1,10 +1,10 @@
 use super::{CORE_NAME, RetroArchSession, emulator_arguments, file_error};
+use crate::emulators::retroarch_session::RetroArchBinaryFingerprints;
 use crate::{
     Error, Result,
     emulators::{RetroArchSetup, emulator_capture_pipe, stage_emulator_binary},
 };
 use rabbitden_windows_process::SessionProcess;
-use serde::Serialize;
 use std::{
     collections::BTreeMap,
     env,
@@ -39,14 +39,7 @@ const FCEUMM_SHA256: &str = "88daadbb6f277144b97f363d489c4a91337c674d1393e5ab095
 
 const EXECUTABLE_NAME: &str = "retroarch.exe";
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct StagedInstallation {
-    executable_sha256: String,
-    core_sha256: String,
-}
-
-impl StagedInstallation {
+impl RetroArchBinaryFingerprints {
     fn setup(&self) -> RetroArchSetup {
         let executable_matches = self.executable_sha256 == RETROARCH_SHA256;
         let core_matches = self.core_sha256 == FCEUMM_SHA256;
@@ -100,7 +93,7 @@ pub(in crate::emulators::retroarch) async fn check_setup(
         let executable = SelectedFile::open(&executable, MAX_BINARY_BYTES)?;
         selected_install_directory(&executable.path)?;
         let core = SelectedFile::open(&core, MAX_BINARY_BYTES)?;
-        let observed = StagedInstallation {
+        let observed = RetroArchBinaryFingerprints {
             executable_sha256: executable.fingerprint()?,
             core_sha256: core.fingerprint()?,
         };
@@ -115,7 +108,7 @@ pub(super) async fn prepare_installation(
     directory: &Path,
     executable: &str,
     core: &str,
-) -> Result<(OsString, StagedInstallation)> {
+) -> Result<(OsString, RetroArchBinaryFingerprints)> {
     let original = Path::new(executable);
     let install_directory = selected_install_directory(original)?;
     let dll_search = env::join_paths([install_directory]).map_err(|error| {
@@ -132,7 +125,7 @@ pub(super) async fn prepare_installation(
     let original = original.to_owned();
     let core = Path::new(core).to_owned();
     let staged = tokio::task::spawn_blocking(move || {
-        Ok::<_, Error>(StagedInstallation {
+        Ok::<_, Error>(RetroArchBinaryFingerprints {
             executable_sha256: stage_emulator_binary(&original, &staged_executable)?,
             core_sha256: stage_emulator_binary(&core, &staged_core)?,
         })

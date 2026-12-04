@@ -4,15 +4,22 @@ import type {
   RaIdentity,
   RaOwnerState,
 } from '@rabbitden/contracts';
+import { useQuery } from '@tanstack/react-query';
 import { useRef } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { IndeterminateProgress } from '@/components/ui/indeterminate-progress';
 
+import { useApplication } from '../lib/application-context';
 import { errorMessage } from '../lib/errors';
 import { formatDate } from '../lib/format';
-import { useRetroAchievementsCheck, type RetroAchievementsRequest } from '../lib/library-queries';
+import {
+  capabilitiesQueryOptions,
+  useRetroAchievementsCheck,
+  type RetroAchievementsRequest,
+} from '../lib/library-queries';
 import { RetroAchievementsProgress } from './RetroAchievementsProgress';
+import { RetroArchTemporaryPlay } from './RetroArchTemporaryPlay';
 
 function savedStatus(identity: RaIdentity) {
   switch (identity.state) {
@@ -96,6 +103,8 @@ function probeStatus(result: RaHashStatus) {
 }
 
 export function RetroAchievementsCheck(request: RetroAchievementsRequest) {
+  const { client } = useApplication();
+  const capabilities = useQuery(capabilitiesQueryOptions(client));
   const checkButton = useRef<HTMLButtonElement>(null);
   const { saved, check, checking } = useRetroAchievementsCheck(request);
   const probeFailure =
@@ -183,6 +192,16 @@ export function RetroAchievementsCheck(request: RetroAchievementsRequest) {
           </div>
         )}
       </div>
+      {client.retroArchSetup && capabilities.data?.emulatorLaunch && (
+        <RetroArchTemporaryPlay
+          key={`${request.copyId}:${request.sha256}`}
+          clientId={request.clientId}
+          service={client.retroArchSetup}
+          copyId={request.copyId}
+          sourceSha256={request.sha256}
+          pageGameId={request.available ? listing?.pageGameId : undefined}
+        />
+      )}
       {result?.observation && (
         <dl className="detail-facts">
           <div>

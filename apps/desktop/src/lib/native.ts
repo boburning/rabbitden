@@ -126,6 +126,8 @@ export const retroArchSetup = {
     unwrapCommand(await commands.checkRetroarchSetup(executable, core)),
   readSaved: async () => unwrapCommand(await commands.getRetroarchFiles()),
   save: async (files: RetroArchFiles) => unwrapCommand(await commands.saveRetroarchFiles(files)),
+  play: async (copyId: string, sourceSha256: string, pageGameId: number) =>
+    unwrapCommand(await commands.playRetroarchTemporarily(copyId, sourceSha256, pageGameId)),
 };
 
 export const retroAchievements = {

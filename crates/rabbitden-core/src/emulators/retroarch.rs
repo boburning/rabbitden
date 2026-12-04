@@ -1,7 +1,10 @@
 //! Isolated execution of a verified cartridge in desktop RetroArch.
 
-use crate::{Channel, Error, Library, RaPreparation, Result};
-use serde::Serialize;
+use super::retroarch_session::{
+    RetroArchSelection, RetroArchSession, RetroArchSessionReceipt, RetroArchSessionResult,
+    RuntimeObservation,
+};
+use crate::{Channel, Error, Library, RaHashStatus, RaPreparation, Result};
 use std::{
     fs,
     future::ready,
@@ -40,7 +43,6 @@ audio_driver = "null"
 input_driver = "null"
 menu_driver = "rgui"
 "#;
-#[cfg(windows)]
 const WINDOWED_SETTINGS: &str = r#"
 video_driver = "gdi"
 video_fullscreen = "false"
@@ -69,91 +71,13 @@ apply_cheats_after_load = "false"
 cheevos_enable = "false"
 "#;
 
-#[derive(Clone, Copy, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RetroArchSession {
-    HeadlessProbe,
-    #[cfg(windows)]
-    TemporaryPlay,
-}
-
 impl RetroArchSession {
     fn settings(self) -> &'static str {
         match self {
             Self::HeadlessProbe => HEADLESS_SETTINGS,
-            #[cfg(windows)]
             Self::TemporaryPlay => WINDOWED_SETTINGS,
         }
     }
-}
-
-#[derive(Serialize)]
-#[serde(
-    tag = "state",
-    rename_all = "snake_case",
-    rename_all_fields = "camelCase"
-)]
-pub enum RetroArchSessionResult {
-    PreparationRefused {
-        preparation: Box<RaPreparation>,
-    },
-    ProcessExited {
-        receipt: Box<RetroArchSessionReceipt>,
-    },
-    TimedOut,
-    Interrupted,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RetroArchSessionReceipt {
-    session: RetroArchSession,
-    copy_id: String,
-    page_game_id: u32,
-    source_sha256: String,
-    content_sha256: String,
-    ra_hash: String,
-    listing_capture_sha256: String,
-    executable: String,
-    core: String,
-    #[cfg(windows)]
-    staged_installation: windows::StagedInstallation,
-    pub exit_code: Option<i32>,
-    exit_success: bool,
-    observation: RuntimeObservation,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct RuntimeObservation {
-    retroarch_version: Option<String>,
-    content_load_reported: bool,
-    different_content_load_reported: bool,
-    core_initialization_reported: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    windows_display_server_reported: Option<bool>,
-    content_run_reported: bool,
-    log_truncated: bool,
-}
-
-impl RetroArchSessionResult {
-    pub fn completed(&self) -> bool {
-        matches!(self, Self::ProcessExited { receipt }
-            if receipt.exit_success
-                && receipt.observation.content_load_reported
-                && !receipt.observation.different_content_load_reported
-                && receipt.observation.core_initialization_reported
-                && receipt.observation.content_run_reported
-                && receipt.observation.windows_display_server_reported.unwrap_or(true)
-                && !receipt.observation.log_truncated)
-    }
-}
-
-pub struct RetroArchSelection<'a> {
-    pub copy_id: &'a str,
-    pub page_game_id: u32,
-    pub executable: &'a Path,
-    pub core: &'a Path,
 }
 
 pub async fn run_retroarch_session(
@@ -163,8 +87,15 @@ pub async fn run_retroarch_session(
     session: RetroArchSession,
     cancelled: impl Future<Output = ()>,
 ) -> Result<RetroArchSessionResult> {
+    #[cfg(not(windows))]
+    if matches!(session, RetroArchSession::TemporaryPlay) {
+        return Err(Error::InvalidEmulatorInstallation(
+            "Temporary RetroArch play is available on Windows x64",
+        ));
+    }
     let RetroArchSelection {
         copy_id,
+        expected_source_sha256,
         page_game_id,
         executable,
         core,
@@ -191,6 +122,13 @@ pub async fn run_retroarch_session(
             preparation: Box::new(preparation),
         });
     };
+    if expected_source_sha256.is_some_and(|expected| expected != copy.source_sha256) {
+        return Ok(RetroArchSessionResult::PreparationRefused {
+            preparation: Box::new(RaPreparation::CopyRejected {
+                reason: RaHashStatus::CopyChanged,
+            }),
+        });
+    }
     let config = directory.join(CONFIG);
     #[cfg(windows)]
     if matches!(session, RetroArchSession::TemporaryPlay) {
@@ -227,7 +165,6 @@ pub async fn run_retroarch_session(
         let result = collect_exit(&mut child, stderr, &mut log);
         match session {
             RetroArchSession::HeadlessProbe => timeout(TIMEOUT, result).await.ok(),
-            #[cfg(windows)]
             RetroArchSession::TemporaryPlay => Some(result.await),
         }
     };
@@ -270,7 +207,9 @@ pub async fn run_retroarch_session(
             executable,
             core,
             #[cfg(windows)]
-            staged_installation,
+            staged_installation: Some(staged_installation),
+            #[cfg(not(windows))]
+            staged_installation: None,
             exit_code: exit.code(),
             exit_success: exit.success(),
             observation,
@@ -373,7 +312,6 @@ fn observe(log: &[u8], log_complete: bool, session: RetroArchSession) -> Runtime
     let log_truncated = !log_complete || log.len() > MAX_LOG_BYTES;
     let windows_display_server_reported = match session {
         RetroArchSession::HeadlessProbe => None,
-        #[cfg(windows)]
         RetroArchSession::TemporaryPlay => Some(false),
     };
     let log = String::from_utf8_lossy(&log[..log.len().min(MAX_LOG_BYTES)]);

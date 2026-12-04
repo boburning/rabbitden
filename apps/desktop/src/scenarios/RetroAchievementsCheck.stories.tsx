@@ -253,3 +253,79 @@ export const ReaderChangeAndReadLimit: Story = {
     await expect(action).toHaveFocus();
   },
 };
+
+const temporaryPlay = fn<NonNullable<ApplicationClient['retroArchSetup']>['play']>(async () => ({
+  state: 'listing_unverified',
+}));
+
+const temporaryPlayScenario = createLibraryScenario('offline');
+
+export const TemporaryPlayRechecksListing: Story = {
+  args: {
+    client: {
+      ...temporaryPlayScenario,
+      readCapabilities: async () => ({
+        ...(await temporaryPlayScenario.readCapabilities()),
+        retroarchSetup: true,
+        emulatorLaunch: true,
+      }),
+      retroAchievements: {
+        read: async () => ({ identity: compatible, ownership: { state: 'hash_unavailable' } }),
+        check,
+        readProgress: async () => null,
+      },
+      retroArchSetup: {
+        readSaved: async () => ({
+          executable: 'C:\\Example\\retroarch.exe',
+          core: 'C:\\Example\\fceumm_libretro.dll',
+        }),
+        selectFile: async () => null,
+        check: async () => ({ state: 'unsupported_platform' }),
+        save: async () => ({ state: 'unsupported_platform' }),
+        play: temporaryPlay,
+      },
+    },
+  },
+  beforeEach: () => {
+    temporaryPlay.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    const file = await canvas.findByRole('button', { name: 'View details for Orbit Runner.nes' });
+    await userEvent.click(file);
+    const play = await canvas.findByRole('button', { name: 'Play temporarily' });
+    await expect(play).not.toHaveAttribute('aria-disabled', 'true');
+    let finish: (() => void) | undefined;
+    temporaryPlay.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve({ state: 'listing_unverified' });
+        }),
+    );
+    play.focus();
+    await userEvent.keyboard('{Enter}');
+    let reopened: HTMLElement;
+    try {
+      await expect(await canvas.findByText(/Waiting for RetroArch/)).toBeVisible();
+      await expect(play).toHaveFocus();
+      await userEvent.click(canvas.getByRole('button', { name: 'Close file details' }));
+      await userEvent.click(file);
+      reopened = await canvas.findByRole('button', { name: 'Play temporarily' });
+      await expect(await canvas.findByText(/Waiting for RetroArch/)).toBeVisible();
+      reopened.focus();
+    } finally {
+      finish?.();
+    }
+    await expect(
+      await canvas.findByText(
+        'The public listing could not be confirmed. Check the file again before playing.',
+      ),
+    ).toBeVisible();
+    await expect(temporaryPlay).toHaveBeenCalledTimes(1);
+    await expect(temporaryPlay).toHaveBeenCalledWith(
+      copyId,
+      observation.fileSha256,
+      compatible.listing.pageGameId,
+    );
+    await expect(reopened).toHaveFocus();
+  },
+};

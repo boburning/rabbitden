@@ -29,9 +29,10 @@ pub use backup::inspect_workspace_backup;
 pub use channel::{Channel, ChannelDirectories, LibraryLocation};
 pub use diagnostics::{DiagnosticPreview, DiagnosticSelection};
 #[cfg(any(target_os = "linux", windows))]
-pub use emulators::retroarch::{
-    RetroArchSelection, RetroArchSession, RetroArchSessionReceipt, RetroArchSessionResult,
-    run_retroarch_session,
+pub use emulators::retroarch::run_retroarch_session;
+pub use emulators::retroarch_session::{
+    RetroArchPlayResult, RetroArchSelection, RetroArchSession, RetroArchSessionReceipt,
+    RetroArchSessionResult, play_saved_retroarch,
 };
 pub use emulators::{
     LibretroCoreDeclaration, RetroArchBuild, RetroArchFiles, RetroArchInstallation, RetroArchSetup,
@@ -83,7 +84,7 @@ pub fn capabilities() -> Capabilities {
         ra_identification: false,
         account_sync: false,
         retroarch_setup: cfg!(all(windows, target_arch = "x86_64")),
-        emulator_launch: false,
+        emulator_launch: cfg!(all(windows, target_arch = "x86_64")),
         patching: false,
         creator_studio: false,
         offline_proxy: false,
