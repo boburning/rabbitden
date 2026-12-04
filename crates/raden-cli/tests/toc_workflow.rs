@@ -16,15 +16,15 @@ fn reviews_cdrdao_track_files_and_preserves_unresolved_sources() {
     let toc = disc.join("Disc.TOC");
     let original = concat!(
         "\u{feff}// Edit history\n",
-        "CD_ROM FIRST_TRACK_NO 7\n",
+        "CD_ROM FIRST_TRACK_NO7\n",
         "DATAFILE \"Data Track.bin\"\n",
-        "TRACK MODE1 RW_RAW\n",
+        "TRACKMODE1RW_RAW\n",
         "  DATAFILE \"Data Track.bin\" 00:04:00\n",
         "  DATAFILE \"../outside.bin\"\n",
         "  DATAFILE \"missing.bin\"\n",
         "  DATAFILE \"unterminated\n",
         "  DATAFILE \"Data Track.bin\" \"other.bin\"\n",
-        "TRACK AUDIO AUDIOFILE \"Audio/Track.wav\" 00:00:00 00:04:00\n",
+        "  DATAFILE \"bad\\q.bin\" TRACKAUDIO AUDIOFILE \"Audio/Track.wav\" 00:00:00 00:04:00\n",
         "  FILE\n    \"Audio/Tr\\141ck.wav\" 0\n",
         "  AUDIOFILE \"\\055\" 0\n",
         "  FIFO \"external-input\" 2352\n",
@@ -89,6 +89,7 @@ fn reviews_cdrdao_track_files_and_preserves_unresolved_sources() {
             {"state": "file_before_track", "lineNumber": 3},
             {"state": "invalid_file", "lineNumber": 8},
             {"state": "invalid_file", "lineNumber": 9},
+            {"state": "invalid_file", "lineNumber": 10},
             {"state": "unsupported_input", "lineNumber": 13, "directive": "AUDIOFILE"},
             {"state": "unsupported_input", "lineNumber": 14, "directive": "FIFO"}
         ])

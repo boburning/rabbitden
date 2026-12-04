@@ -155,8 +155,9 @@ fn parse_tracks(bytes: &[u8], path: &Path) -> Result<(Vec<TocTrack>, Vec<DiscToc
                     Some((
                         _,
                         TocToken::Word(
-                            mode @ ("AUDIO" | "MODE1" | "MODE1_RAW" | "MODE2" | "MODE2_FORM1"
-                            | "MODE2_FORM2" | "MODE2_FORM_MIX" | "MODE2_RAW"),
+                            mode @ ("AUDIO" | "MODE0" | "MODE1" | "MODE1_RAW" | "MODE2"
+                            | "MODE2_FORM1" | "MODE2_FORM2" | "MODE2_FORM_MIX"
+                            | "MODE2_RAW"),
                         ),
                     )) => mode.to_owned(),
                     _ => return Err(kind.error("Specify a cdrdao track mode")),
@@ -232,10 +233,11 @@ fn parse_tracks(bytes: &[u8], path: &Path) -> Result<(Vec<TocTrack>, Vec<DiscToc
 }
 
 fn is_file_position(word: &str) -> bool {
-    word == "SWAP"
-        || word
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || matches!(byte, b':' | b'#'))
+    word == "SWAP" || word.bytes().all(is_position_byte)
+}
+
+fn is_position_byte(byte: u8) -> bool {
+    byte.is_ascii_digit() || matches!(byte, b':' | b'#')
 }
 
 fn toc_relative_target(parent: &Path, name: &str) -> Option<String> {
@@ -264,15 +266,7 @@ fn toc_tokens(text: &str) -> impl Iterator<Item = (usize, TocToken<'_>)> {
                 line = remainder;
                 TocToken::Filename(name)
             } else {
-                let end = [
-                    line.find(char::is_whitespace),
-                    line.find('"'),
-                    line.find("//"),
-                ]
-                .into_iter()
-                .flatten()
-                .min()
-                .unwrap_or(line.len());
+                let end = toc_word_end(line);
                 let (word, remainder) = line.split_at(end);
                 line = remainder;
                 TocToken::Word(word)
@@ -282,36 +276,131 @@ fn toc_tokens(text: &str) -> impl Iterator<Item = (usize, TocToken<'_>)> {
     })
 }
 
+fn toc_word_end(line: &str) -> usize {
+    // cdrdao lexes the longest keyword prefix. For example, TRACKAUDIO
+    // and FIRST_TRACK_NO7 are equivalent to their whitespace-separated forms.
+    const KEYWORDS: &[&str] = &[
+        "TRACK",
+        "FIRST_TRACK_NO",
+        "AUDIO",
+        "MODE0",
+        "MODE1",
+        "MODE1_RAW",
+        "MODE2",
+        "MODE2_RAW",
+        "MODE2_FORM1",
+        "MODE2_FORM2",
+        "MODE2_FORM_MIX",
+        "RW",
+        "RW_RAW",
+        "AUDIOFILE",
+        "FILE",
+        "DATAFILE",
+        "FIFO",
+        "SILENCE",
+        "ZERO",
+        "PREGAP",
+        "START",
+        "END",
+        "INDEX",
+        "SWAP",
+        "CD_DA",
+        "CD_ROM",
+        "CD_ROM_XA",
+        "CD_I",
+        "CATALOG",
+        "ISRC",
+        "NO",
+        "COPY",
+        "PRE_EMPHASIS",
+        "TWO_CHANNEL_AUDIO",
+        "FOUR_CHANNEL_AUDIO",
+        "CD_TEXT",
+    ];
+    let first = line.as_bytes()[0];
+    if first.is_ascii_digit() || matches!(first, b'#' | b':') {
+        return line
+            .bytes()
+            .take_while(|byte| is_position_byte(*byte))
+            .count();
+    }
+    if matches!(first, b'{' | b'}' | b',') {
+        return 1;
+    }
+    KEYWORDS
+        .iter()
+        .filter(|keyword| line.starts_with(**keyword))
+        .map(|keyword| keyword.len())
+        .max()
+        .unwrap_or_else(|| {
+            [
+                line.find(char::is_whitespace),
+                line.find('"'),
+                line.find("//"),
+                line.find(['{', '}', ',']),
+            ]
+            .into_iter()
+            .flatten()
+            .min()
+            .unwrap_or(line.len())
+        })
+}
+
 fn quoted_filename(quoted: &str) -> (Option<String>, &str) {
     let mut name = Vec::new();
-    let mut bytes = quoted.bytes().enumerate();
-    while let Some((index, byte)) = bytes.next() {
+    let mut valid = true;
+    let mut offset = 0;
+    let bytes = quoted.as_bytes();
+    while let Some(&byte) = bytes.get(offset) {
+        offset += 1;
         match byte {
             b'"' => {
-                let name = String::from_utf8(name).ok().filter(|name| !name.is_empty());
-                return (name, &quoted[index + 1..]);
+                let name = valid.then(|| decode_octal_filename(&name)).flatten();
+                return (name, &quoted[offset..]);
             }
-            b'\\' => {
-                let Some((_, escaped)) = bytes.next() else {
-                    return (None, "");
-                };
-                match escaped {
-                    b'"' | b'\\' => name.push(escaped),
-                    b'0'..=b'3' => {
-                        let (Some((_, b @ b'0'..=b'7')), Some((_, c @ b'0'..=b'7'))) =
-                            (bytes.next(), bytes.next())
-                        else {
-                            return (None, "");
-                        };
-                        name.push((escaped - b'0') * 64 + (b - b'0') * 8 + (c - b'0'));
-                    }
-                    _ => return (None, ""),
+            b'\\' => match bytes.get(offset) {
+                Some(escaped @ (b'"' | b'\\')) => {
+                    name.push(*escaped);
+                    offset += 1;
                 }
-            }
+                _ if octal_sequence(&bytes[offset..]) => {
+                    name.push(b'\\');
+                    name.extend_from_slice(&bytes[offset..offset + 3]);
+                    offset += 3;
+                }
+                _ => valid = false,
+            },
             byte => name.push(byte),
         }
     }
     (None, "")
+}
+
+fn octal_sequence(bytes: &[u8]) -> bool {
+    bytes
+        .get(..3)
+        .is_some_and(|digits| digits.iter().all(u8::is_ascii_digit))
+}
+
+fn decode_octal_filename(mut encoded: &[u8]) -> Option<String> {
+    let literal_unicode = !encoded.is_ascii();
+    let mut name = Vec::new();
+    while let Some((&byte, tail)) = encoded.split_first() {
+        encoded = tail;
+        if byte == b'\\' && octal_sequence(tail) {
+            if literal_unicode {
+                return None;
+            }
+            let [a @ b'0'..=b'3', b @ b'0'..=b'7', c @ b'0'..=b'7'] = tail[..3] else {
+                return None;
+            };
+            name.push((a - b'0') * 64 + (b - b'0') * 8 + (c - b'0'));
+            encoded = &tail[3..];
+        } else {
+            name.push(byte);
+        }
+    }
+    String::from_utf8(name).ok().filter(|name| !name.is_empty())
 }
 
 #[cfg(test)]
@@ -328,7 +417,11 @@ mod tests {
             quoted_filename(r#"Track\040A.bin" 0"#),
             (Some("Track A.bin".into()), " 0")
         );
-        assert_eq!(quoted_filename(r#"bad\q.bin""#).0, None);
+        assert_eq!(
+            quoted_filename(r#"bad\q.bin" TRACKAUDIO"#),
+            (None, " TRACKAUDIO")
+        );
+        assert_eq!(quoted_filename(r#"café\040track.bin""#).0, None);
     }
 
     #[cfg(unix)]
