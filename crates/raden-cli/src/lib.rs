@@ -265,7 +265,7 @@ enum Command {
     ImportRaSupportedFiles { capture: PathBuf },
     /// Fetch one game's supported-file metadata using the stored Web API key.
     RefreshRaSupportedFiles { game_id: u32 },
-    /// Download the listed RAPatches archive containing a BPS patch for one target hash.
+    /// Download the listed BPS or IPS archive for one target hash.
     DownloadRaPatch {
         game_id: NonZeroU32,
         /// Target RetroAchievements hash from the imported Supported Game Files record.
@@ -1283,12 +1283,13 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                     }
                     RaPatchDownload::UnsupportedArchive => {
                         eprintln!(
-                            "The downloaded archive did not contain exactly one supported BPS member."
+                            "The downloaded archive needs one BPS or IPS file with the matching extension and signature."
                         );
                     }
                     RaPatchDownload::DownloadFailed { reason } => eprintln!("{reason}"),
                     RaPatchDownload::Downloaded { archive } => {
                         println!("Downloaded {}", archive.output.display());
+                        println!("Patch format {}", archive.patch_format.to_ascii_uppercase());
                         println!("Archive SHA-256 {}", archive.archive_sha256);
                         if let Some(error) = &archive.directory_sync_error {
                             eprintln!(

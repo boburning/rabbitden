@@ -11,7 +11,7 @@ pub use archive::{
 };
 
 #[cfg(feature = "ra-web-api")]
-pub(super) use archive::contains_bps_archive;
+pub(super) use archive::patch_archive_format;
 #[cfg(feature = "ra-web-api")]
 pub use batch::RaBatchCatalogPatch;
 pub use batch::RaBatchIpsPatch;

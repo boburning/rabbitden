@@ -5,7 +5,7 @@ use super::{
 use crate::{
     Error, Library, Result,
     backup::{StagedOutput, available_destination, file_error},
-    store::ra_identity::{MAX_BPS_PATCH_BYTES, contains_bps_archive, selected_listing},
+    store::ra_identity::{MAX_BPS_PATCH_BYTES, patch_archive_format, selected_listing},
 };
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -36,6 +36,7 @@ pub enum RaPatchDownload {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RaPatchArchiveReceipt {
+    pub patch_format: &'static str,
     pub source: RaSupportedFileSource,
     pub target_ra_hash: String,
     pub download_url: String,
@@ -67,7 +68,7 @@ impl Library {
         self.rapatches.get(&url, MAX_BPS_PATCH_BYTES).await
     }
 
-    /// Save a BPS archive named by one imported Supported Game Files record.
+    /// Save a BPS or IPS archive named by one imported Supported Game Files record.
     pub async fn download_ra_patch(
         &self,
         game_id: u32,
@@ -196,9 +197,9 @@ impl Library {
             Err(reason) => return Ok(RaPatchDownload::DownloadFailed { reason }),
         };
         tokio::task::spawn_blocking(move || {
-            if !contains_bps_archive(&bytes, extension) {
+            let Some(patch_format) = patch_archive_format(&bytes, extension) else {
                 return Ok(RaPatchDownload::UnsupportedArchive);
-            }
+            };
             let parent = output.parent().ok_or_else(|| {
                 file_error(
                     &output,
@@ -217,6 +218,7 @@ impl Library {
             };
             Ok(RaPatchDownload::Downloaded {
                 archive: Box::new(RaPatchArchiveReceipt {
+                    patch_format,
                     source,
                     target_ra_hash,
                     download_url,
@@ -311,8 +313,21 @@ mod tests {
     // One-byte BPS target-read patch from A to B, with all three CRCs.
     const BPS: &[u8] = b"BPS1\x81\x81\x80\x81B\x8b\x9e\xd9\xd3\x31\xcf\xd0\x4a\xf4\xbb\xba\xa6";
 
+    const IPS: &[u8] = b"PATCH\x00\x00\x01\x00\x01BEOF";
+
+    fn zip_patches(entries: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        for (name, bytes) in entries {
+            writer
+                .start_file(*name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            writer.write_all(bytes).unwrap();
+        }
+        writer.finish().unwrap().into_inner()
+    }
+
     #[tokio::test]
-    async fn downloads_only_a_listed_bps_archive_and_preserves_existing_output() {
+    async fn downloads_only_a_listed_patch_archive_and_preserves_existing_output() {
         let work = tempfile::tempdir().unwrap();
         let library = Library::open(work.path().join("library.sqlite3"))
             .await
@@ -365,15 +380,7 @@ mod tests {
         ));
         assert!(!output.exists());
 
-        let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
-        writer
-            .start_file(
-                "nested/fixture.bps",
-                zip::write::SimpleFileOptions::default(),
-            )
-            .unwrap();
-        writer.write_all(BPS).unwrap();
-        let bytes = writer.finish().unwrap().into_inner();
+        let bytes = zip_patches(&[("nested/fixture.bps", BPS)]);
         let headers = format!("Content-Length: {}\r\n", bytes.len());
         let client = RapatchesClient::loopback_fixture_client().unwrap();
         let downloaded = library
@@ -395,6 +402,7 @@ mod tests {
             imported.source.capture_sha256
         );
         assert_eq!(archive.target_ra_hash, HASH);
+        assert_eq!(archive.patch_format, "bps");
         assert_eq!(archive.archive_sha256, hex::encode(Sha256::digest(&bytes)));
         assert_eq!(fs::read(&output).unwrap(), bytes);
         assert!(matches!(
@@ -407,6 +415,36 @@ mod tests {
             RaPatchDownload::OutputExists { .. }
         ));
         assert_eq!(fs::read(&output).unwrap(), bytes);
+
+        let ips_output = work.path().join("ips.zip");
+        for rejected in [
+            zip_patches(&[("mislabelled.bps", IPS)]),
+            zip_patches(&[("valid.IPS", IPS), ("other.bps", BPS)]),
+        ] {
+            assert!(matches!(
+                library
+                    .download_ra_patch_with(99, HASH, &ips_output, |_| async {
+                        Ok(Zeroizing::new(rejected))
+                    })
+                    .await
+                    .unwrap(),
+                RaPatchDownload::UnsupportedArchive
+            ));
+            assert!(!ips_output.exists());
+        }
+
+        let ips_bytes = zip_patches(&[("nested/valid.IPS", IPS), ("README.txt", b"fixture")]);
+        let downloaded = library
+            .download_ra_patch_with(99, HASH, &ips_output, |_| async {
+                Ok(Zeroizing::new(ips_bytes.clone()))
+            })
+            .await
+            .unwrap();
+        let RaPatchDownload::Downloaded { archive } = downloaded else {
+            panic!("Expected a downloaded IPS archive");
+        };
+        assert_eq!(archive.patch_format, "ips");
+        assert_eq!(fs::read(&ips_output).unwrap(), ips_bytes);
     }
 
     #[test]
@@ -418,8 +456,8 @@ mod tests {
             .push_archive_entry(ArchiveEntry::new_file("fixture.bps"), Some(BPS))
             .unwrap();
         let bytes = archive.finish().unwrap().into_inner();
-        assert!(contains_bps_archive(&bytes, "7z"));
-        assert!(!contains_bps_archive(&bytes, "zip"));
+        assert_eq!(patch_archive_format(&bytes, "7z"), Some("bps"));
+        assert_eq!(patch_archive_format(&bytes, "zip"), None);
     }
 
     #[tokio::test]

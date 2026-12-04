@@ -202,7 +202,7 @@ pub(super) fn image_with_limits(
     member_with_selection(bytes, MemberSelection::cartridge(cartridge, limits), limits)
 }
 
-#[cfg(any(test, feature = "ra-web-api"))]
+#[cfg(test)]
 pub(super) fn member<'a>(
     bytes: &'a [u8],
     extensions: &[&str],
@@ -260,17 +260,26 @@ pub(super) fn read_cartridge_image(
 }
 
 fn read_image(
-    mut source: impl Read + Seek,
+    source: impl Read + Seek,
     selection: MemberSelection<'_>,
     limits: ArchiveReadLimits,
 ) -> Result<Vec<u8>, ArchiveReadError> {
+    read_member_image(source, selection, limits).map(|(bytes, _)| bytes)
+}
+
+fn read_member_image(
+    mut source: impl Read + Seek,
+    selection: MemberSelection<'_>,
+    limits: ArchiveReadLimits,
+) -> Result<(Vec<u8>, Option<usize>), ArchiveReadError> {
     let input = inspect_input(&mut source, limits)?;
     let mut output = Cursor::new(Vec::new());
     let decoded = decode_into(source, input, selection, limits, &mut output)?;
+    let matching_extension = decoded.matching_extension;
     if input.kind != ImageKind::Raw {
         reject_nested_archive(&mut output, decoded, selection.arduboy, limits)?;
     }
-    Ok(output.into_inner())
+    Ok((output.into_inner(), matching_extension))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -313,6 +322,7 @@ fn inspect_input(
 struct DecodedMember {
     length: u64,
     package_required: bool,
+    matching_extension: Option<usize>,
 }
 
 impl DecodedMember {
@@ -320,6 +330,7 @@ impl DecodedMember {
         Self {
             length,
             package_required: false,
+            matching_extension: None,
         }
     }
 }
@@ -469,6 +480,7 @@ fn reject_nested_archive(
     let DecodedMember {
         length,
         package_required,
+        ..
     } = decoded;
     let mut signature = [0; 6];
     let prefix = &mut signature[..length.min(6) as usize];
@@ -525,10 +537,26 @@ fn gzip_signature(bytes: &[u8]) -> bool {
 }
 
 #[cfg(feature = "ra-web-api")]
-pub(in crate::store) fn contains_bps_archive(bytes: &[u8], extension: &str) -> bool {
-    matches_archive_format(bytes, extension)
-        && member(bytes, &["bps"], super::MAX_BPS_PATCH_BYTES)
-            .is_ok_and(|patch| patch.starts_with(b"BPS1"))
+pub(in crate::store) fn patch_archive_format(
+    bytes: &[u8],
+    extension: &str,
+) -> Option<&'static str> {
+    const FORMATS: [(&str, &[u8]); 2] = [("bps", b"BPS1"), ("ips", b"PATCH")];
+    const EXTENSIONS: [&str; 2] = [FORMATS[0].0, FORMATS[1].0];
+
+    if !matches_archive_format(bytes, extension) {
+        return None;
+    }
+    let selection = MemberSelection {
+        extensions: &EXTENSIONS,
+        max_bytes: super::MAX_BPS_PATCH_BYTES,
+        arduboy: false,
+        wrapped_disk_names: false,
+    };
+    let (patch, matching_extension) =
+        read_member_image(Cursor::new(bytes), selection, ArchiveReadLimits::default()).ok()?;
+    let (format, signature) = FORMATS[matching_extension?];
+    patch.starts_with(signature).then_some(format)
 }
 
 #[cfg(feature = "ra-web-api")]
@@ -696,6 +724,10 @@ impl MemberSelection<'_> {
     }
 
     fn accepts(self, name: &str) -> bool {
+        self.matching_extension(name).is_some()
+    }
+
+    fn matching_extension(self, name: &str) -> Option<usize> {
         let path = Path::new(name);
         let path = match path.extension().and_then(|extension| extension.to_str()) {
             Some(extension)
@@ -711,10 +743,10 @@ impl MemberSelection<'_> {
         };
         path.extension()
             .and_then(|ext| ext.to_str())
-            .is_some_and(|ext| {
+            .and_then(|ext| {
                 self.extensions
                     .iter()
-                    .any(|candidate| ext.eq_ignore_ascii_case(candidate))
+                    .position(|candidate| ext.eq_ignore_ascii_case(candidate))
             })
     }
 }
