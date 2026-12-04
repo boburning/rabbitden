@@ -83,7 +83,7 @@ pub use store::{
     RaPreparedPatchCatalog,
 };
 pub use store::{
-    RaPreparationBatchItemVerification, RaPreparationBatchVerification,
+    RaPreparationBatchItemVerification, RaPreparationBatchResume, RaPreparationBatchVerification,
     RaPreparationBatchVerificationOutcome, verify_ra_preparation_batch,
 };
 pub use transfer::{

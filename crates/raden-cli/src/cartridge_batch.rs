@@ -1,7 +1,7 @@
 use rabbitden_core::{
     ArchiveReadLimitOverrides, Library, RaPreparation, RaPreparationBatchOutcome,
-    RaPreparationBatchVerificationOutcome, RaPreparedVerificationState, Result,
-    verify_ra_preparation_batch,
+    RaPreparationBatchResume, RaPreparationBatchVerificationOutcome, RaPreparedVerificationState,
+    Result, verify_ra_preparation_batch,
 };
 use std::path::Path;
 
@@ -40,13 +40,13 @@ pub(super) async fn verify(
 pub(super) async fn run(
     library: &Library,
     request: &Path,
-    retry_from: Option<&Path>,
+    previous: Option<RaPreparationBatchResume>,
+    checkpoint: Option<&Path>,
     json: bool,
 ) -> Result<u8> {
-    let batch = match retry_from {
-        Some(report) => library.retry_ra_batch_from_files(request, report).await?,
-        None => library.prepare_ra_batch_from_file(request).await?,
-    };
+    let batch = library
+        .prepare_ra_batch_from_files(request, previous, checkpoint)
+        .await?;
     if json {
         super::emit_json(&batch)?;
     } else {
