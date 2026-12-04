@@ -1,12 +1,12 @@
 use super::{open_at_current_path, open_root_directory, verify_root, verify_unchanged};
 use crate::{
     Error, Result,
-    fingerprint::{FingerprintError, fingerprint_reader},
+    fingerprint::{FingerprintError, fingerprint_copy, fingerprint_reader},
     paths::verify_saved_root_path,
 };
 use std::{
     fs::File,
-    io::{self, Read},
+    io::{self, Read, Seek},
     path::{Component, Path},
 };
 
@@ -20,12 +20,7 @@ pub(crate) fn read_verified_copy(
     limit: usize,
 ) -> Result<Option<Vec<u8>>> {
     let bytes = observe_copy(root, relative, expected_bytes, |file| {
-        if expected_bytes > limit as u64 {
-            return Ok(None);
-        }
-        let mut bytes = Vec::with_capacity(expected_bytes as usize);
-        file.take(limit as u64 + 1).read_to_end(&mut bytes)?;
-        Ok((bytes.len() as u64 == expected_bytes).then_some(bytes))
+        read_copy_bytes(file, expected_bytes, limit)
     })?;
     let Some(bytes) = bytes else {
         return Ok(None);
@@ -36,6 +31,57 @@ pub(crate) fn read_verified_copy(
             source: io::Error::other(source),
         })?;
     Ok((fingerprint.sha256 == expected_sha256).then_some(bytes))
+}
+
+pub(crate) enum VerifiedCopyInput {
+    Buffered(Vec<u8>),
+    Seekable(File),
+}
+
+/// Capture only bytes that produce the saved fingerprint. The caller can
+/// select scratch storage for formats whose readers seek within the source.
+pub(crate) fn capture_verified_copy(
+    root: &Path,
+    relative: &Path,
+    expected_bytes: u64,
+    expected_sha256: &str,
+    buffer_limit: usize,
+    should_spool: impl FnOnce(&mut File, u64) -> io::Result<bool>,
+) -> Result<Option<VerifiedCopyInput>> {
+    observe_copy(root, relative, expected_bytes, |file| {
+        let spool = should_spool(file, expected_bytes)?;
+        file.rewind()?;
+        if !spool {
+            let Some(bytes) = read_copy_bytes(file, expected_bytes, buffer_limit)? else {
+                return Ok(None);
+            };
+            let fingerprint = fingerprint_reader(bytes.as_slice(), Some(expected_bytes), || Ok(()))
+                .map_err(io::Error::other)?;
+            return Ok((fingerprint.sha256 == expected_sha256)
+                .then_some(VerifiedCopyInput::Buffered(bytes)));
+        }
+        let mut snapshot = tempfile::tempfile()?;
+        match fingerprint_copy(file, &mut snapshot, expected_bytes, || Ok(())) {
+            Ok(fingerprint) => Ok((fingerprint.sha256 == expected_sha256)
+                .then_some(VerifiedCopyInput::Seekable(snapshot))),
+            Err(FingerprintError::LengthChanged { .. }) => Ok(None),
+            Err(FingerprintError::Io(error) | FingerprintError::Cancelled(error)) => Err(error),
+        }
+    })
+}
+
+fn read_copy_bytes(
+    file: &mut File,
+    expected_bytes: u64,
+    limit: usize,
+) -> io::Result<Option<Vec<u8>>> {
+    if expected_bytes > limit as u64 {
+        return Ok(None);
+    }
+    let mut bytes = Vec::with_capacity(expected_bytes as usize);
+    file.take((limit as u64).saturating_add(1))
+        .read_to_end(&mut bytes)?;
+    Ok((bytes.len() as u64 == expected_bytes).then_some(bytes))
 }
 
 /// Verify a scanned copy in fixed-size chunks without buffering its contents.
@@ -124,5 +170,42 @@ mod tests {
         .unwrap();
 
         assert_eq!(result, None);
+    }
+
+    #[test]
+    fn verified_scratch_input_keeps_the_exact_observed_bytes() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        let relative = Path::new("cartridge.zip");
+        let path = root.join(relative);
+        let original = b"verified archive content";
+        let length = original.len() as u64;
+        let sha = fingerprint_reader(original.as_slice(), Some(length), || Ok(()))
+            .unwrap()
+            .sha256;
+        fs::write(&path, original).unwrap();
+
+        let Some(VerifiedCopyInput::Seekable(mut snapshot)) =
+            capture_verified_copy(&root, relative, length, &sha, 0, |file, _| {
+                let mut prefix = [0; 3];
+                file.read_exact(&mut prefix)?;
+                Ok(&prefix == b"ver")
+            })
+            .unwrap()
+        else {
+            panic!("expected a private scratch input");
+        };
+        let mut changed = *original;
+        changed[0] = b'!';
+        fs::write(&path, changed).unwrap();
+        snapshot.rewind().unwrap();
+        let mut verified = Vec::new();
+        snapshot.read_to_end(&mut verified).unwrap();
+        assert_eq!(verified, original);
+        assert!(
+            capture_verified_copy(&root, relative, length, &sha, 0, |_, _| Ok(true))
+                .unwrap()
+                .is_none()
+        );
     }
 }

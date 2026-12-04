@@ -1,6 +1,6 @@
 use super::{
-    ArchiveReadError, ArchiveReadLimits, ArchiveResource, MemberSelection, check_limit,
-    read_bounded, safe_member_name,
+    ArchiveReadError, ArchiveReadLimits, ArchiveResource, MemberSelection, check_limit, read_at,
+    read_bounded, read_error, safe_member_name,
 };
 use ::zip::{
     CompressionMethod, ZipArchive,
@@ -18,10 +18,11 @@ use ::zip::{
         read::ZipIterable,
     },
 };
-use std::io::Cursor;
+use std::io::{Read, Seek, SeekFrom};
 
 pub(super) fn member(
-    bytes: &[u8],
+    mut source: impl Read + Seek,
+    length: u64,
     selection: MemberSelection<'_>,
     limits: ArchiveReadLimits,
 ) -> Result<Vec<u8>, ArchiveReadError> {
@@ -31,8 +32,8 @@ pub(super) fn member(
     // Even the iterable reader eagerly allocates footer comments and ZIP64
     // extensions. Bound those first, then every central/local header before
     // allowing the indexed reader to retain the complete directory.
-    let mut metadata_bytes = footer_metadata(bytes, limits.metadata_bytes)?;
-    let mut inventory = ZipIterable::try_new(Cursor::new(bytes), config).map_err(zip_error)?;
+    let mut metadata_bytes = footer_metadata(&mut source, length, limits.metadata_bytes)?;
+    let mut inventory = ZipIterable::try_new(&mut source, config).map_err(zip_error)?;
     check_limit(
         inventory.len() as u64,
         u64::from(limits.entries),
@@ -42,11 +43,15 @@ pub(super) fn member(
     let mut matching = 0;
     let mut ranges = Vec::new();
     let files = inventory.files().map_err(zip_error)?;
-    let mut central_offset = files.reader_mut().position();
+    let mut central_offset = files.reader_mut().stream_position().map_err(read_error)?;
     for _ in 0..count {
         // Read only the fixed header before the library allocates its variable
         // name, extra fields, and comment for this entry.
-        let header = central_header(bytes, central_offset)?;
+        let reader = files.reader_mut();
+        reader
+            .seek(SeekFrom::Start(central_offset))
+            .map_err(read_error)?;
+        let header = ZipCentralEntryBlock::parse(reader).map_err(zip_error)?;
         let size = 46
             + u64::from(header.file_name_length)
             + u64::from(header.extra_field_length)
@@ -60,7 +65,9 @@ pub(super) fn member(
             .ok_or(ArchiveReadError::Corrupt)?
             .map_err(zip_error)?;
         let start = entry.header_start();
-        let local = local_header(bytes, start)?;
+        let reader = files.reader_mut();
+        reader.seek(SeekFrom::Start(start)).map_err(read_error)?;
+        let local = ZipLocalEntryBlock::parse(reader).map_err(zip_error)?;
         let local_size =
             30 + u64::from(local.file_name_length) + u64::from(local.extra_field_length);
         charge_metadata(&mut metadata_bytes, local_size, limits.metadata_bytes)?;
@@ -74,7 +81,8 @@ pub(super) fn member(
                 || local.compressed_size == u32::MAX
                 || local.uncompressed_size == u32::MAX;
             let end = descriptor_end(
-                bytes,
+                reader,
+                length,
                 data_end,
                 zip64,
                 entry.crc32(),
@@ -97,7 +105,7 @@ pub(super) fn member(
         return Err(ArchiveReadError::AmbiguousMembers);
     }
 
-    let mut archive = ZipArchive::with_config(config, Cursor::new(bytes)).map_err(zip_error)?;
+    let mut archive = ZipArchive::with_config(config, source).map_err(zip_error)?;
     if archive.has_duplicate_names() || archive.len() != count {
         return Err(ArchiveReadError::Corrupt);
     }
@@ -171,19 +179,27 @@ pub(super) fn member(
 /// directory error, before earlier signatures in payloads. The indexed reader
 /// is only constructed after that directory's complete inventory has succeeded.
 /// The largest visited candidate is charged once, not once per parser pass.
-fn footer_metadata(bytes: &[u8], limit: u64) -> Result<u64, ArchiveReadError> {
+fn footer_metadata(
+    source: &mut (impl Read + Seek),
+    length: u64,
+    limit: u64,
+) -> Result<u64, ArchiveReadError> {
     // Match the pinned reader's search window, including its in-memory EOCD
     // struct allowance rather than only the 22-byte on-disk fixed header.
-    let search_start = bytes
-        .len()
-        .saturating_sub(size_of::<Zip32CentralDirectoryEnd>() + 4 + (1 << 16));
+    let search_bytes = length.min((size_of::<Zip32CentralDirectoryEnd>() + 4 + (1 << 16)) as u64);
+    let search_start = length - search_bytes;
+    source
+        .seek(SeekFrom::Start(search_start))
+        .map_err(read_error)?;
+    let mut tail = vec![0; search_bytes as usize];
+    source.read_exact(&mut tail).map_err(read_error)?;
     let mut metadata = 0;
-    for (relative, signature) in bytes[search_start..].windows(4).enumerate().rev() {
+    for (relative, signature) in tail.windows(4).enumerate().rev() {
         if signature != b"PK\x05\x06" {
             continue;
         }
-        let offset = search_start + relative;
-        let input = &bytes[offset..];
+        let offset = search_start + relative as u64;
+        let input = &tail[relative..];
         let Some(fixed) = input.get(..22) else {
             continue;
         };
@@ -194,26 +210,26 @@ fn footer_metadata(bytes: &[u8], limit: u64) -> Result<u64, ArchiveReadError> {
         let Ok(footer) = Zip32CentralDirectoryEnd::parse(&mut &input[..]) else {
             continue;
         };
-        let locator = footer
-            .may_be_zip64()
-            .then(|| offset.checked_sub(20))
-            .flatten()
-            .and_then(|start| {
-                Zip64CentralDirectoryEndLocator::parse(&mut &bytes[start..])
-                    .ok()
-                    .map(|locator| (start, locator))
-            });
+        let locator = if footer.may_be_zip64() && offset >= 20 {
+            let start = offset - 20;
+            let bytes = read_at::<20>(source, start)?;
+            Zip64CentralDirectoryEndLocator::parse(&mut bytes.as_slice())
+                .ok()
+                .map(|locator| (start, locator))
+        } else {
+            None
+        };
         let Some((locator_offset, locator)) = locator else {
             if footer.disk_number == 0
                 && footer.disk_with_central_directory == 0
                 && footer.number_of_files_on_this_disk == footer.number_of_files
                 && directory_is_selected(
-                    bytes,
+                    source,
                     u64::from(footer.central_directory_offset),
                     u64::from(footer.central_directory_size),
-                    offset as u64,
+                    offset,
                     u64::from(footer.number_of_files),
-                )
+                )?
             {
                 break;
             }
@@ -222,15 +238,14 @@ fn footer_metadata(bytes: &[u8], limit: u64) -> Result<u64, ArchiveReadError> {
         if locator.number_of_disks > 1 {
             continue;
         }
-        let Ok(record_offset) = usize::try_from(locator.end_of_central_directory_offset) else {
+        let record_offset = locator.end_of_central_directory_offset;
+        let Some(record_length) = locator_offset.checked_sub(record_offset) else {
             continue;
         };
-        let Some(record) = bytes.get(record_offset..locator_offset) else {
+        if record_length < 56 {
             continue;
-        };
-        let Some(fixed) = record.get(..56) else {
-            continue;
-        };
+        }
+        let fixed = read_at::<56>(source, record_offset)?;
         if !fixed.starts_with(b"PK\x06\x06") {
             continue;
         }
@@ -239,7 +254,7 @@ fn footer_metadata(bytes: &[u8], limit: u64) -> Result<u64, ArchiveReadError> {
                 .try_into()
                 .map_err(|_| ArchiveReadError::Corrupt)?,
         );
-        if declared.checked_add(12) != Some(record.len() as u64) {
+        if declared.checked_add(12) != Some(record_length) {
             continue;
         }
         let field64 =
@@ -252,44 +267,44 @@ fn footer_metadata(bytes: &[u8], limit: u64) -> Result<u64, ArchiveReadError> {
         if disk != 0
             || directory_disk != locator.disk_with_central_directory
             || field64(24) != count
-            || count.saturating_mul(46).saturating_add(directory_offset) > record_offset as u64
+            || count.saturating_mul(46).saturating_add(directory_offset) > record_offset
         {
             continue;
         }
         // Known(0) makes this the only ZIP64 record the reader can consider
         // for this locator. Only an accepted fixed record allocates its sector.
-        charge_metadata(&mut size, 20 + record.len() as u64, limit)?;
+        charge_metadata(&mut size, 20 + record_length, limit)?;
         metadata = metadata.max(size);
         if directory_is_selected(
-            bytes,
+            source,
             directory_offset,
             directory_size,
-            record_offset as u64,
+            record_offset,
             count,
-        ) {
+        )? {
             break;
         }
     }
     Ok(metadata)
 }
 
-fn directory_is_selected(bytes: &[u8], offset: u64, size: u64, footer: u64, count: u64) -> bool {
+fn directory_is_selected(
+    source: &mut (impl Read + Seek),
+    offset: u64,
+    size: u64,
+    footer: u64,
+    count: u64,
+) -> Result<bool, ArchiveReadError> {
     let Some(available) = footer.checked_sub(offset) else {
-        return false;
+        return Ok(false);
     };
-    if count != 0
-        && (available < 4
-            || !usize::try_from(offset)
-                .ok()
-                .and_then(|offset| bytes.get(offset..))
-                .is_some_and(|data| data.starts_with(b"PK\x01\x02")))
-    {
-        return false;
+    if count != 0 && (available < 4 || &read_at::<4>(source, offset)? != b"PK\x01\x02") {
+        return Ok(false);
     }
     // Match ZipIterable's count/physical-size qualification. A contiguous
     // candidate is terminal even when that check fails; otherwise it selects
     // any fitting directory, including archives with padding before the footer.
-    offset.checked_add(size) == Some(footer) || count <= size.min(available) / 46
+    Ok(offset.checked_add(size) == Some(footer) || count <= size.min(available) / 46)
 }
 
 fn charge_metadata(total: &mut u64, size: u64, limit: u64) -> Result<(), ArchiveReadError> {
@@ -297,31 +312,22 @@ fn charge_metadata(total: &mut u64, size: u64, limit: u64) -> Result<(), Archive
     check_limit(*total, limit, ArchiveResource::MetadataBytes)
 }
 
-fn central_header(bytes: &[u8], offset: u64) -> Result<ZipCentralEntryBlock, ArchiveReadError> {
-    let mut input = bytes
-        .get(usize::try_from(offset).map_err(|_| ArchiveReadError::Corrupt)?..)
-        .ok_or(ArchiveReadError::Corrupt)?;
-    ZipCentralEntryBlock::parse(&mut input).map_err(zip_error)
-}
-
-fn local_header(bytes: &[u8], offset: u64) -> Result<ZipLocalEntryBlock, ArchiveReadError> {
-    let mut input = bytes
-        .get(usize::try_from(offset).map_err(|_| ArchiveReadError::Corrupt)?..)
-        .ok_or(ArchiveReadError::Corrupt)?;
-    ZipLocalEntryBlock::parse(&mut input).map_err(zip_error)
-}
-
 fn descriptor_end(
-    bytes: &[u8],
+    source: &mut (impl Read + Seek),
+    length: u64,
     offset: u64,
     zip64: bool,
     crc: u32,
     compressed: u64,
     decoded: u64,
 ) -> Result<u64, ArchiveReadError> {
-    let input = bytes
-        .get(usize::try_from(offset).map_err(|_| ArchiveReadError::Corrupt)?..)
+    let mut input = [0; Zip64DataDescriptorBlock::SIZE];
+    let available = length
+        .checked_sub(offset)
         .ok_or(ArchiveReadError::Corrupt)?;
+    let input = &mut input[..available.min(Zip64DataDescriptorBlock::SIZE as u64) as usize];
+    source.seek(SeekFrom::Start(offset)).map_err(read_error)?;
+    source.read_exact(input).map_err(read_error)?;
     // zip 9.9's descriptor API requires a signature. APPNOTE also permits
     // unsigned descriptors: prepend only that fixed marker for the upstream
     // field parser, then compare every field with the central directory.

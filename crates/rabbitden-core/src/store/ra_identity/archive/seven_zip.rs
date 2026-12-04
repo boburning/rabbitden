@@ -3,12 +3,13 @@ use super::{
     safe_member_name,
 };
 use sevenz_rust2::{Archive, BlockDecoder, EncoderMethod, Error, Password};
-use std::io::{Cursor, Read};
+use std::io::{Read, Seek, SeekFrom};
 
 mod header;
 
 pub(super) fn member(
-    bytes: &[u8],
+    mut source: impl Read + Seek,
+    length: u64,
     selection: MemberSelection<'_>,
     limits: ArchiveReadLimits,
 ) -> Result<Vec<u8>, ArchiveReadError> {
@@ -16,10 +17,10 @@ pub(super) fn member(
     // The vendored entry-limit API checks counts before allocating the file
     // table; upstream ExtractLimits only checks them after Archive construction.
     // Bound the header's declared output first; CRC/parsing/decoding stay upstream.
-    header::check(bytes, limits.metadata_bytes)?;
+    header::check(&mut source, length, limits.metadata_bytes)?;
     let dictionary_kib =
         usize::try_from(limits.dictionary_memory_bytes / 1024).unwrap_or(usize::MAX);
-    let mut source = Cursor::new(bytes);
+    source.seek(SeekFrom::Start(0)).map_err(super::read_error)?;
     let password = Password::empty();
     let archive = Archive::read_with_memory_and_entry_limit(
         &mut source,
