@@ -463,6 +463,13 @@ mod tests {
         image
     }
 
+    fn nintendo64(last_byte: u8) -> Vec<u8> {
+        let mut image = vec![0; 32_768];
+        image[..4].copy_from_slice(&[0x80, 0x37, 0x12, 0x40]);
+        image[32_767] = last_byte;
+        image
+    }
+
     #[tokio::test]
     async fn archive_identification_matches_inner_cartridges_and_verifies_outer_copy() {
         let temp = tempfile::tempdir().unwrap();
@@ -490,6 +497,12 @@ mod tests {
                 "nested/fixture.GEN",
                 mega_drive(),
                 "7f51582123b3a7766b99d24193d7f5c1",
+            ),
+            (
+                2,
+                "nested/fixture.Z64",
+                nintendo64(0x37),
+                "8d598e04af6e3ae643c06316f4eb2be6",
             ),
             (
                 3,
@@ -576,6 +589,60 @@ mod tests {
             let changed = library.probe_ra_hash(&entry.id, *system).await.unwrap();
             assert!(matches!(changed.result, RaHashStatus::CopyChanged));
         }
+    }
+
+    #[test]
+    fn nintendo64_requires_a_complete_big_endian_boot_region() {
+        let cartridge = CartridgeSystem::Nintendo64;
+        let image = nintendo64(0x37);
+        assert_eq!(
+            hash_image(cartridge, &image[..0xffc]),
+            Err(CartridgeHashError::MalformedImage)
+        );
+        assert_eq!(
+            hash_image(cartridge, &image[..image.len() - 1]),
+            Err(CartridgeHashError::UnsupportedFormat)
+        );
+        assert_eq!(
+            hash_image(cartridge, &zip(&[("wrong-system.n64", &image)])),
+            Err(CartridgeHashError::UnsupportedFormat)
+        );
+        for magic in [
+            [0x37, 0x80, 0x40, 0x12],
+            [0x40, 0x12, 0x37, 0x80],
+            [0xe8, 0, 0, 0],
+        ] {
+            let mut other = image.clone();
+            other[..4].copy_from_slice(&magic);
+            assert_eq!(
+                hash_image(cartridge, &other),
+                Err(CartridgeHashError::UnsupportedFormat)
+            );
+        }
+    }
+
+    #[test]
+    fn simultaneous_nintendo64_hashes_read_their_own_images() {
+        let jobs = [
+            (0x19, "cebd6ec9625a7256fd8c78b2dcd4bf12"),
+            (0x37, "8d598e04af6e3ae643c06316f4eb2be6"),
+        ];
+        let start = std::sync::Barrier::new(jobs.len());
+        std::thread::scope(|scope| {
+            for (last_byte, expected) in jobs {
+                let start = &start;
+                scope.spawn(move || {
+                    let image = nintendo64(last_byte);
+                    start.wait();
+                    for _ in 0..8 {
+                        assert_eq!(
+                            CartridgeSystem::Nintendo64.hash(&image).as_deref(),
+                            Ok(expected)
+                        );
+                    }
+                });
+            }
+        });
     }
 
     #[test]

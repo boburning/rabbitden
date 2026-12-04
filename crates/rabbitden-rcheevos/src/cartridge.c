@@ -42,3 +42,8 @@ int rabbitden_hash_mega_drive(const uint8_t* bytes, size_t length, uint8_t hash[
 {
     return hash_rom(bytes, length, hash, RC_CONSOLE_MEGA_DRIVE);
 }
+
+int rabbitden_hash_nintendo64(const uint8_t* bytes, size_t length, uint8_t hash[33])
+{
+    return hash_rom(bytes, length, hash, RC_CONSOLE_NINTENDO_64);
+}
