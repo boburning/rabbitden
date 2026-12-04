@@ -2,6 +2,8 @@ use crate::{
     channel::WindowsChannelDirectory,
     paths::{hold_existing_directory, open_no_follow},
 };
+#[cfg(target_arch = "x86_64")]
+use rabbitden_windows_process::{AppContainer, create_isolated_stage_directory};
 use rabbitden_windows_process::{
     STAGE_GUARD_FILE, create_stage_directory, hold_stage_for_cleanup, hold_stage_guard,
 };
@@ -14,17 +16,72 @@ use std::{
 };
 use windows_namespace_request_sys::file_id::QueryFileIdInfo;
 
-const ROOT: &str = "retroarch-sessions";
 const PREFIX: &str = "session-";
 const LEASE_EXTENSION: &str = "lease";
 const STAGE_EXTENSION: &str = "stage";
 const NONCE_LENGTH: usize = 16;
 const RECOVERY_BUDGET: usize = 64;
 const LEASE_HEADER: &[u8] = b"RAbbitDen RetroArch scratch lease v1\n";
+#[cfg(target_arch = "x86_64")]
+const PPSSPP_LEASE_HEADER: &[u8; LEASE_HEADER.len()] = b"RAbbitDen PPSSPPWin scratch lease v1\n";
+const PROFILE_CREATED: u8 = b'P';
 type LeaseRecord = [u8; LEASE_HEADER.len() + 24];
 
-pub(in crate::emulators::retroarch) struct SessionWorkspace {
+#[derive(Clone, Copy)]
+pub(super) enum WorkspaceKind {
+    RetroArch,
+    #[cfg(target_arch = "x86_64")]
+    Ppsspp,
+}
+
+impl WorkspaceKind {
+    fn root(self) -> &'static str {
+        match self {
+            Self::RetroArch => "retroarch-sessions",
+            #[cfg(target_arch = "x86_64")]
+            Self::Ppsspp => "ppsspp-sessions",
+        }
+    }
+
+    fn header(self) -> &'static [u8] {
+        match self {
+            Self::RetroArch => LEASE_HEADER,
+            #[cfg(target_arch = "x86_64")]
+            Self::Ppsspp => PPSSPP_LEASE_HEADER,
+        }
+    }
+
+    fn create_stage(self, parent: &File, name: &OsStr) -> io::Result<(File, File)> {
+        match self {
+            Self::RetroArch => create_stage_directory(parent, name),
+            #[cfg(target_arch = "x86_64")]
+            Self::Ppsspp => create_isolated_stage_directory(parent, name),
+        }
+    }
+
+    fn has_profile(self) -> bool {
+        match self {
+            Self::RetroArch => false,
+            #[cfg(target_arch = "x86_64")]
+            Self::Ppsspp => true,
+        }
+    }
+
+    fn remove_profile(
+        self,
+        #[cfg_attr(not(target_arch = "x86_64"), allow(unused_variables))] stage: &Path,
+    ) -> io::Result<()> {
+        match self {
+            Self::RetroArch => Ok(()),
+            #[cfg(target_arch = "x86_64")]
+            Self::Ppsspp => AppContainer::remove(&ppsspp_profile_name(stage)?),
+        }
+    }
+}
+
+pub(super) struct SessionWorkspace {
     stage: PathBuf,
+    kind: WorkspaceKind,
     stage_guard: Option<(File, File)>,
     lease: Option<SessionLease>,
     _root: File,
@@ -34,14 +91,15 @@ pub(in crate::emulators::retroarch) struct SessionWorkspace {
 struct SessionLease {
     path: PathBuf,
     owner: File,
+    profile_created: bool,
 }
 
 impl SessionWorkspace {
-    pub(in crate::emulators::retroarch) fn new(cache: WindowsChannelDirectory) -> io::Result<Self> {
-        let directory = cache.path.join(ROOT);
+    pub(super) fn new(cache: WindowsChannelDirectory, kind: WorkspaceKind) -> io::Result<Self> {
+        let directory = cache.path.join(kind.root());
         fs::create_dir_all(&directory)?;
         let root = hold_existing_directory(&directory)?;
-        reclaim(&directory, &root);
+        reclaim(&directory, &root, kind);
 
         // FILE_CREATE returns the handle for the same object it allocates. A
         // collision makes tempfile choose another name without touching it.
@@ -51,13 +109,14 @@ impl SessionWorkspace {
             .rand_bytes(NONCE_LENGTH)
             .disable_cleanup(true)
             .make_in(&directory, |path| {
-                create_stage_directory(&root, component(path)?)
+                kind.create_stage(&root, component(path)?)
             })?;
         let path = stage.path().to_owned();
         let (directory_guard, sentinel_guard) = stage.into_file();
-        let identity = lease_record(&directory_guard);
+        let identity = lease_record(&directory_guard, kind);
         let mut workspace = Self {
             stage: path,
+            kind,
             stage_guard: Some((directory_guard, sentinel_guard)),
             lease: None,
             _root: root,
@@ -70,15 +129,46 @@ impl SessionWorkspace {
                 &record,
             )?);
         }
+        #[cfg(target_arch = "x86_64")]
+        if matches!(kind, WorkspaceKind::Ppsspp) && workspace.lease.is_none() {
+            return Err(io::Error::other(
+                "Windows could not identify the private PPSSPP directory",
+            ));
+        }
         Ok(workspace)
     }
 
-    pub(in crate::emulators::retroarch) fn path(&self) -> &Path {
+    pub(super) fn path(&self) -> &Path {
         &self.stage
     }
 
-    pub(in crate::emulators::retroarch) fn close(mut self) -> io::Result<()> {
+    pub(super) fn close(mut self) -> io::Result<()> {
         self.clean()
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    pub(super) fn initialize_ppsspp_profile(&mut self) -> io::Result<()> {
+        let (directory, _) = self
+            .stage_guard
+            .as_ref()
+            .expect("An open stage has both handles");
+        let name = ppsspp_profile_name(&self.stage)?;
+        let lease = self
+            .lease
+            .as_mut()
+            .ok_or_else(|| io::Error::other("The PPSSPP stage needs a recovery lease"))?;
+        let profile = AppContainer::create(&name)?;
+        // Record ownership before the emulator can use the profile. A collision
+        // with an existing profile must leave that profile out of cleanup.
+        lease.profile_created = true;
+        lease.owner.write_all(&[PROFILE_CREATED])?;
+        lease.owner.sync_data()?;
+        profile.allow_private_stage(directory)
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    pub(super) fn ppsspp_profile(&self) -> io::Result<AppContainer> {
+        AppContainer::open(&ppsspp_profile_name(&self.stage)?)
     }
 
     fn clean(&mut self) -> io::Result<()> {
@@ -86,6 +176,9 @@ impl SessionWorkspace {
             // A failed removal retains the marker for the next recovery.
             remove_stage(&self.stage, directory, sentinel)?;
             if let Some(lease) = self.lease.take() {
+                if lease.profile_created {
+                    self.kind.remove_profile(&self.stage)?;
+                }
                 drop(lease.owner);
                 remove_lease(&lease.path)?;
             }
@@ -109,43 +202,57 @@ impl SessionLease {
         candidate.as_file_mut().write_all(record)?;
         let path = stage.with_extension(LEASE_EXTENSION);
         let owner = candidate.persist_noclobber(&path)?;
-        Ok(Self { path, owner })
+        Ok(Self {
+            path,
+            owner,
+            profile_created: false,
+        })
     }
 }
 
-fn reclaim(directory: &Path, root: &File) {
+fn reclaim(directory: &Path, root: &File, kind: WorkspaceKind) {
     let Ok(entries) = fs::read_dir(directory) else {
         return;
     };
     for entry in entries.take(RECOVERY_BUDGET).flatten() {
         let path = entry.path();
         if is_lease(&path) {
-            let _ = reclaim_one(&path, root);
+            let _ = reclaim_one(&path, root, kind);
         }
     }
 }
 
-fn reclaim_one(path: &Path, root: &File) -> io::Result<()> {
+fn reclaim_one(path: &Path, root: &File, kind: WorkspaceKind) -> io::Result<()> {
     let mut owner = open_no_follow(path)?;
-    let metadata = owner.metadata()?;
-    let mut record = [0; LEASE_HEADER.len() + 24];
-    if !metadata.is_file() || metadata.len() != record.len() as u64 {
-        return Ok(());
-    }
     match owner.try_lock() {
         Ok(()) => {}
         Err(TryLockError::WouldBlock) => return Ok(()),
         Err(TryLockError::Error(error)) => return Err(error),
     }
-    owner.read_exact(&mut record)?;
-    if !record.starts_with(LEASE_HEADER) || record[LEASE_HEADER.len() + 8..] == [0; 16] {
+    let metadata = owner.metadata()?;
+    let mut record = [0; LEASE_HEADER.len() + 24];
+    let length = metadata.len();
+    let profile_created = kind.has_profile() && length == record.len() as u64 + 1;
+    if !metadata.is_file() || (!profile_created && length != record.len() as u64) {
         return Ok(());
+    }
+    owner.read_exact(&mut record)?;
+    if !record.starts_with(kind.header()) || record[LEASE_HEADER.len() + 8..] == [0; 16] {
+        return Ok(());
+    }
+
+    if profile_created {
+        let mut marker = [0];
+        owner.read_exact(&mut marker)?;
+        if marker != [PROFILE_CREATED] {
+            return Ok(());
+        }
     }
 
     let stage = path.with_extension(STAGE_EXTENSION);
     match hold_stage_for_cleanup(root, component(&stage)?) {
         Ok(handle) => {
-            if lease_record(&handle)?.as_ref() != Some(&record) {
+            if lease_record(&handle, kind)?.as_ref() != Some(&record) {
                 return Ok(());
             }
             match hold_stage_guard(&handle) {
@@ -159,11 +266,14 @@ fn reclaim_one(path: &Path, root: &File) -> io::Result<()> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
         Err(error) => return Err(error),
     }
+    if profile_created {
+        kind.remove_profile(&stage)?;
+    }
     drop(owner);
     remove_lease(path)
 }
 
-fn lease_record(directory: &File) -> io::Result<Option<LeaseRecord>> {
+fn lease_record(directory: &File, kind: WorkspaceKind) -> io::Result<Option<LeaseRecord>> {
     let request = QueryFileIdInfo::new(directory.try_clone()?);
     let Ok(id) = request.perform() else {
         // Without a usable identity, the stage can be cleaned on normal
@@ -177,7 +287,7 @@ fn lease_record(directory: &File) -> io::Result<Option<LeaseRecord>> {
 
     let mut record = [0; LEASE_HEADER.len() + 24];
     let (header, identity) = record.split_at_mut(LEASE_HEADER.len());
-    header.copy_from_slice(LEASE_HEADER);
+    header.copy_from_slice(kind.header());
     identity[..8].copy_from_slice(&id.volume_serial_number().to_le_bytes());
     identity[8..].copy_from_slice(&file_id);
     Ok(Some(record))
@@ -229,6 +339,19 @@ fn remove_empty_stage(path: &Path, directory: File) -> io::Result<()> {
 fn component(path: &Path) -> io::Result<&OsStr> {
     path.file_name()
         .ok_or_else(|| io::Error::other("The Windows session path has no filename"))
+}
+
+#[cfg(target_arch = "x86_64")]
+fn ppsspp_profile_name(stage: &Path) -> io::Result<std::ffi::OsString> {
+    let nonce = stage
+        .file_stem()
+        .and_then(|name| name.to_str())
+        .and_then(|name| name.strip_prefix(PREFIX))
+        .filter(|nonce| {
+            nonce.len() == NONCE_LENGTH && nonce.bytes().all(|byte| byte.is_ascii_alphanumeric())
+        })
+        .ok_or_else(|| io::Error::other("The PPSSPP stage has an invalid profile name"))?;
+    Ok(format!("io.github.boburning.rabbitden.ppsspp-{nonce}").into())
 }
 
 fn remove_lease(path: &Path) -> io::Result<()> {

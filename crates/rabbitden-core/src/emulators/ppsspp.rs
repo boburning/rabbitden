@@ -10,7 +10,15 @@ use zip::ZipArchive;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod linux;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub use linux::{PpssppPlayReceipt, PpssppSessionResult, play_ppsspp_homebrew};
+pub use linux::play_ppsspp_homebrew;
+#[cfg(all(windows, target_arch = "x86_64"))]
+mod windows;
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub use windows::play_ppsspp_homebrew;
+#[cfg(all(any(target_os = "linux", windows), target_arch = "x86_64"))]
+mod temporary;
+#[cfg(all(any(target_os = "linux", windows), target_arch = "x86_64"))]
+pub use temporary::{PpssppPlayReceipt, PpssppSessionResult};
 
 const BUNDLE_LIMIT: u64 = 24 * 1024 * 1024;
 const EXECUTABLE_LIMIT: u64 = 64 * 1024 * 1024;
@@ -34,6 +42,12 @@ pub struct PpssppBuildProfile {
 
 /// Verify the Windows portable release and fingerprint its executable in memory.
 pub fn inspect_ppsspp_portable(bundle: &Path) -> Result<PpssppBuildProfile> {
+    Ok(verified_portable(bundle)?.1)
+}
+
+type PortableArchive = ZipArchive<Cursor<Vec<u8>>>;
+
+fn verified_portable(bundle: &Path) -> Result<(PortableArchive, PpssppBuildProfile)> {
     let selected = SelectedFile::open(bundle, BUNDLE_LIMIT)?;
     let mut bytes = Vec::new();
     (&selected.file)
@@ -63,15 +77,18 @@ pub fn inspect_ppsspp_portable(bundle: &Path) -> Result<PpssppBuildProfile> {
         .map_err(|error| selected.io_error(io::Error::other(error)))?
         .sha256;
     selected.confirm()?;
-    Ok(PpssppBuildProfile {
-        version: VERSION,
-        channel: "stable_portable",
-        platform: "windows",
-        architecture: "x86_64",
-        release_url: RELEASE_URL,
-        bundle_sha256: BUNDLE_SHA256,
-        executable_sha256,
-    })
+    Ok((
+        archive,
+        PpssppBuildProfile {
+            version: VERSION,
+            channel: "stable_portable",
+            platform: "windows",
+            architecture: "x86_64",
+            release_url: RELEASE_URL,
+            bundle_sha256: BUNDLE_SHA256,
+            executable_sha256,
+        },
+    ))
 }
 
 /// Verify the pinned Linux x86-64 AppImage without unpacking or running it.

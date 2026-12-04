@@ -25,7 +25,7 @@ use windows_sys::{
         Storage::FileSystem::{
             DELETE, FILE_ATTRIBUTE_NORMAL, FILE_ATTRIBUTE_REPARSE_POINT, FILE_LIST_DIRECTORY,
             FILE_READ_ATTRIBUTES, FILE_READ_DATA, FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_TRAVERSE,
-            SYNCHRONIZE,
+            READ_CONTROL, SYNCHRONIZE, WRITE_DAC, WRITE_OWNER,
         },
         System::IO::IO_STATUS_BLOCK,
     },
@@ -36,13 +36,20 @@ pub const STAGE_GUARD_FILE: &str = ".raden-stage";
 
 /// Reserve a new directory and return the handle from that same operation.
 pub fn create_stage_directory(parent: &File, name: &OsStr) -> io::Result<(File, File)> {
-    let stage = open_relative(
+    create_stage(parent, name, DIRECTORY_READ)
+}
+
+/// Return the same pinned stage with the rights needed to set its isolation rules.
+pub fn create_isolated_stage_directory(parent: &File, name: &OsStr) -> io::Result<(File, File)> {
+    create_stage(
         parent,
         name,
-        FILE_CREATE,
-        FILE_DIRECTORY_FILE,
-        DIRECTORY_READ,
-    )?;
+        DIRECTORY_READ | READ_CONTROL | WRITE_DAC | WRITE_OWNER,
+    )
+}
+
+fn create_stage(parent: &File, name: &OsStr, access: u32) -> io::Result<(File, File)> {
+    let stage = open_relative(parent, name, FILE_CREATE, FILE_DIRECTORY_FILE, access)?;
     // Create a file relative to the directory object before any named-path
     // writes. The directory then stays nonempty during staging and play.
     let guard = open_stage_guard(&stage, FILE_CREATE)?;

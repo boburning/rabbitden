@@ -30,7 +30,7 @@ impl PpssppInspection {
         );
         if self.windows_launch_qualification.is_some() {
             println!(
-                "Windows launch qualification requires isolated memory-stick routing and control of emulator restarts."
+                "This release supports temporary Windows x64 play with an isolated memory stick."
             );
         }
     }
@@ -42,7 +42,7 @@ pub(super) async fn inspect(
     portable: Option<PathBuf>,
     appimage: Option<PathBuf>,
 ) -> Result<PpssppInspection> {
-    let windows_launch_qualification = portable.is_some().then_some("pending");
+    let windows_launch_qualification = portable.is_some().then_some("temporary_isolated");
     let build = tokio::task::spawn_blocking(move || match (portable, appimage) {
         (Some(path), None) => inspect_ppsspp_portable(&path),
         (None, Some(path)) => inspect_ppsspp_appimage(&path),
@@ -59,20 +59,35 @@ pub(super) async fn inspect(
     })
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", windows), target_arch = "x86_64"))]
 pub(super) async fn play(
     library: &Library,
     copy_id: &str,
-    appimage: &std::path::Path,
+    release: &std::path::Path,
+    #[cfg_attr(target_os = "linux", allow(unused_variables))] channel: Option<
+        rabbitden_core::Channel,
+    >,
     json: bool,
 ) -> Result<u8> {
     use rabbitden_core::{PpssppSessionResult, play_ppsspp_homebrew};
 
     let cancelled = super::emulator_signals::interruptions().map_err(|source| Error::Io {
-        path: appimage.to_owned(),
+        path: release.to_owned(),
         source,
     })?;
-    let result = play_ppsspp_homebrew(library, copy_id, appimage, cancelled).await?;
+    #[cfg(target_os = "linux")]
+    let result = play_ppsspp_homebrew(library, copy_id, release, cancelled).await?;
+    #[cfg(windows)]
+    let result = play_ppsspp_homebrew(
+        library,
+        copy_id,
+        release,
+        channel.ok_or(Error::InvalidEmulatorInstallation(
+            "Choose the Stable or Preview workspace for temporary Windows PPSSPP play",
+        ))?,
+        cancelled,
+    )
+    .await?;
     if json {
         super::emit_json(&result)?;
     } else {

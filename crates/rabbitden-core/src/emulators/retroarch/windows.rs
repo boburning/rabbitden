@@ -15,9 +15,6 @@ use std::{
 };
 use tokio::io::AsyncRead;
 
-mod workspace;
-pub(super) use workspace::SessionWorkspace;
-
 #[cfg(target_arch = "x86_64")]
 pub(super) mod checkpoint;
 pub(super) struct SessionChild(SessionProcess);

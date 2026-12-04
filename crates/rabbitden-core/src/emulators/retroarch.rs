@@ -589,10 +589,14 @@ fn temporary_session(_channel: Channel) -> Result<tempfile::TempDir> {
 }
 
 #[cfg(windows)]
-fn temporary_session(channel: Channel) -> Result<windows::SessionWorkspace> {
+fn temporary_session(channel: Channel) -> Result<super::windows_workspace::SessionWorkspace> {
     let cache = channel.hold_local_cache()?;
     let path = cache.path.clone();
-    windows::SessionWorkspace::new(cache).map_err(|error| file_error(&path, error))
+    super::windows_workspace::SessionWorkspace::new(
+        cache,
+        super::windows_workspace::WorkspaceKind::RetroArch,
+    )
+    .map_err(|error| file_error(&path, error))
 }
 
 fn check_core_name(core: &Path) -> Result<()> {

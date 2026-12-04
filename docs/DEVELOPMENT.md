@@ -400,7 +400,13 @@ Scan the folder with a trusted PSP homebrew PBP of 16 MiB or less. Find its copy
 
 RADen checks the Windows ZIP and fingerprints its executable in memory. It verifies the complete Linux AppImage against the same pinned release fingerprint used for temporary play. It reopens the scanned PBP, checks it against the saved fingerprint, and checks its little-endian MIPS ELF32 header and empty `DATA.PSAR` section. These facts describe the selected files. Running the game and supporting RetroAchievements each require separate evidence. [PPSSPP PBP loader](https://github.com/hrydgard/ppsspp/blob/v1.20.4/Core/Loaders.cpp)
 
-Windows launch qualification is pending. PPSSPP 1.20.4 can fall back to the real Documents memory stick when a portable directory fails its startup check. A settings change can also restart the application. A launch adapter needs to preserve the user's memory stick and manage the lifetime of a replacement process before RADen can offer this route. [Memory stick startup](https://github.com/hrydgard/ppsspp/blob/v1.20.4/Windows/main.cpp) · [Process restart](https://github.com/hrydgard/ppsspp/blob/v1.20.4/Windows/W32Util/Misc.cpp)
+#### Play PSP homebrew in a temporary Windows session
+
+On Windows x64, run `raden play-ppsspp <copy-id> --portable <path-to-zip>` with the inspected release and a scanned PSP homebrew PBP. If you scanned the copy with `--channel preview`, use the same flag for play. This command uses the selected channel's temporary cache.
+
+RADen checks both inputs again and stages the release and a separate game copy. Windows gives PPSSPP access to a private memory stick through an AppContainer with no added capabilities. A Windows job owns the process, and Windows blocks replacement processes when an emulator setting asks for a restart. PPSSPP uses its software renderer for this session. The session keeps RetroAchievements tracking off and discards changes to the private memory stick. [Windows AppContainer](https://learn.microsoft.com/en-us/windows/win32/secauthz/implementing-an-appcontainer) · [PPSSPP memory stick startup](https://github.com/hrydgard/ppsspp/blob/v1.20.4/Windows/main.cpp) · [PPSSPP restart path](https://github.com/hrydgard/ppsspp/blob/v1.20.4/Windows/W32Util/Misc.cpp)
+
+Close the PPSSPP window or press Escape to return. Ctrl+C interrupts play. Use `--json` to read the build and copy fingerprints, the exit code, and whether the emulator log reports booting the exact staged game. The command exits with a failure status if it cannot confirm that boot and a normal return.
 
 #### Play PSP homebrew in a temporary Linux session
 

@@ -28,6 +28,8 @@ const MAX_VERSION_BYTES: u64 = 4096;
 
 mod active_retroarch;
 mod ppsspp;
+#[cfg(windows)]
+mod windows_workspace;
 pub use active_retroarch::{ActiveRetroArchPlay, RetroArchPlayScope, RetroArchWindowReturn};
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod retroarch_preferences;
@@ -35,7 +37,7 @@ pub(crate) mod retroarch_recovery;
 pub(crate) mod retroarch_session;
 
 pub use ppsspp::{PpssppBuildProfile, inspect_ppsspp_appimage, inspect_ppsspp_portable};
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", windows), target_arch = "x86_64"))]
 pub use ppsspp::{PpssppPlayReceipt, PpssppSessionResult, play_ppsspp_homebrew};
 
 #[derive(Serialize)]

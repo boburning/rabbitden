@@ -1,13 +1,15 @@
-use super::{PpssppBuildProfile, appimage_profile};
+use super::{
+    appimage_profile,
+    temporary::{
+        BootEvidence, MAX_LOG_BYTES, PpssppSessionResult, SETTINGS, exited, stage_content,
+    },
+};
 use crate::{
-    Error, Library, PspHomebrewInspection, Result,
-    backup::{StagedOutput, file_error},
+    Error, Library, Result,
+    backup::file_error,
     emulators::{session_output::collect_exit, stage_emulator_binary},
-    fingerprint::{fingerprint_copy, fingerprint_reader},
-    paths::open_no_follow,
 };
 use sandbox::{LocalDisplay, SANDBOX, start};
-use serde::Serialize;
 use std::{env, fs, os::unix::fs::PermissionsExt as _, path::Path};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
@@ -15,40 +17,6 @@ mod sandbox;
 
 const CONTENT: &str = "/run/raden-game.pbp";
 const PROGRAM: &str = "/run/raden-ppsspp.AppImage";
-const BOOT_REPORT: &str = " N[BOOT]: UI/EmuScreen.cpp:391 Booted ";
-const MAX_LOG_BYTES: usize = 128 * 1024;
-const SETTINGS: &str = "[General]\nCheckForNewVersion = False\n[Achievements]\nAchievementsEnable = False\nAchievementsEnableRAIntegration = False\n";
-
-#[derive(Serialize)]
-#[serde(tag = "state", rename_all = "snake_case")]
-pub enum PpssppSessionResult {
-    ProcessExited { receipt: Box<PpssppPlayReceipt> },
-    Interrupted,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PpssppPlayReceipt {
-    pub build: PpssppBuildProfile,
-    pub content: PspHomebrewInspection,
-    pub exit_code: Option<i32>,
-    exit_success: bool,
-    pub selected_content_boot_reported: bool,
-    different_content_boot_reported: bool,
-    log_complete: bool,
-    pub cleanup_warning: Option<String>,
-}
-
-impl PpssppSessionResult {
-    pub fn completed(&self) -> bool {
-        matches!(self, Self::ProcessExited { receipt }
-            if receipt.exit_success
-                && receipt.selected_content_boot_reported
-                && !receipt.different_content_boot_reported
-                && receipt.log_complete)
-    }
-}
-
 /// Run the verified homebrew and pinned AppImage in a temporary Linux X11 session.
 pub async fn play_ppsspp_homebrew(
     library: &Library,
@@ -64,9 +32,7 @@ pub async fn play_ppsspp_homebrew(
     }
     let (content, bytes) = library.read_psp_homebrew(copy_id).await?;
     let appimage = appimage.to_owned();
-    let expected_size = content.size_bytes;
-    let expected_sha256 = content.sha256.clone();
-    let (workspace, build) = tokio::task::spawn_blocking(move || {
+    let (workspace, build, content) = tokio::task::spawn_blocking(move || {
         let workspace = tempfile::Builder::new()
             .prefix("raden-ppsspp-")
             .permissions(fs::Permissions::from_mode(0o700))
@@ -74,7 +40,7 @@ pub async fn play_ppsspp_homebrew(
             .map_err(|error| file_error(&env::temp_dir(), error))?;
         let program = workspace.path().join("PPSSPP.AppImage");
         let build = appimage_profile(stage_emulator_binary(&appimage, &program)?)?;
-        stage_content(workspace.path(), &bytes, expected_size, &expected_sha256)?;
+        stage_content(&workspace.path().join("game.pbp"), &bytes, &content)?;
         let state = workspace.path().join("state");
         let config = state.join("config/ppsspp/PSP/SYSTEM");
         for directory in [
@@ -87,7 +53,7 @@ pub async fn play_ppsspp_homebrew(
         }
         let settings = config.join("ppsspp.ini");
         fs::write(&settings, SETTINGS).map_err(|error| file_error(&settings, error))?;
-        Ok::<_, Error>((workspace, build))
+        Ok::<_, Error>((workspace, build, content))
     })
     .await??;
     tokio::pin!(cancelled);
@@ -139,98 +105,17 @@ pub async fn play_ppsspp_homebrew(
             outcome.map_err(|error| file_error(Path::new(SANDBOX), error))?
         }
     };
-    let (selected_content_boot_reported, different_content_boot_reported) = read_boot_reports(&log);
     let cleanup_warning = workspace.close().err().map(|error| error.to_string());
-    Ok(PpssppSessionResult::ProcessExited {
-        receipt: Box::new(PpssppPlayReceipt {
-            build,
-            content,
-            exit_code: exit.code(),
-            exit_success: exit.success(),
-            selected_content_boot_reported,
-            different_content_boot_reported,
-            log_complete: output_complete && log.len() <= MAX_LOG_BYTES,
-            cleanup_warning,
-        }),
-    })
-}
-
-fn stage_content(directory: &Path, bytes: &[u8], length: u64, sha256: &str) -> Result<()> {
-    let staging = StagedOutput::new(directory)?;
-    fingerprint_copy(bytes, staging.file(), length, || Ok(()))
-        .map_err(|error| file_error(staging.path(), std::io::Error::other(error)))?;
-    let staged =
-        open_no_follow(staging.path()).map_err(|error| file_error(staging.path(), error))?;
-    let verified = fingerprint_reader(staged, Some(length), || Ok(()))
-        .map_err(|error| file_error(staging.path(), std::io::Error::other(error)))?;
-    if verified.sha256 != sha256 {
-        return Err(Error::LibraryChanged);
-    }
-    staging.publish(&directory.join("game.pbp"))
-}
-
-fn read_boot_reports(log: &[u8]) -> (bool, bool) {
-    let mut selected = false;
-    let mut different = false;
-    for line in log.split(|byte| *byte == b'\n') {
-        let Ok(line) = str::from_utf8(line) else {
-            continue;
-        };
-        let Some((prefix, report)) = line.split_once(BOOT_REPORT) else {
-            continue;
-        };
-        if !is_native_log_prefix(prefix) {
-            continue;
-        }
-        if report.strip_suffix("...") == Some(CONTENT) {
-            selected = true;
-        } else {
-            different = true;
-        }
-    }
-    (selected, different)
-}
-
-fn is_native_log_prefix(prefix: &str) -> bool {
-    let Some((time, thread)) = prefix.split_once(' ') else {
-        return false;
-    };
-    let time = time.as_bytes();
-    if time.len() != 9
-        || !time.iter().enumerate().all(|(index, byte)| match index {
-            2 | 5 => *byte == b':',
-            _ => byte.is_ascii_digit(),
-        })
-    {
-        return false;
-    }
-    let thread = thread.trim();
-    !thread.is_empty()
-        && thread.len() <= 32
-        && thread
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || b" _-.".contains(&byte))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::read_boot_reports;
-
-    #[test]
-    fn different_boot_report_remains_visible_after_a_matching_report() {
-        let startup_only = b"49:01:837 UI/NativeApp.cpp:728 I[SYSTEM]: Launching EmuScreen";
-        assert_eq!(read_boot_reports(startup_only), (false, false));
-        let non_boot_record = b"49:01:919 user_main    I[PRINTF]: text N[BOOT]: UI/EmuScreen.cpp:391 Booted /run/raden-game.pbp...\n";
-        assert_eq!(read_boot_reports(non_boot_record), (false, false));
-        let selected =
-            b"49:01:919 idle0        N[BOOT]: UI/EmuScreen.cpp:391 Booted /run/raden-game.pbp...
-";
-        assert_eq!(read_boot_reports(selected), (true, false));
-        let other = b"49:01:919 idle0        N[BOOT]: UI/EmuScreen.cpp:391 Booted /run/other.pbp...
-";
-        assert_eq!(
-            read_boot_reports(&[selected.as_slice(), other.as_slice()].concat()),
-            (true, true)
-        );
-    }
+    Ok(exited(
+        build,
+        content,
+        exit,
+        BootEvidence {
+            log: &log,
+            complete: output_complete,
+            expected_path: CONTENT,
+            source_file: "UI/EmuScreen.cpp",
+        },
+        cleanup_warning,
+    ))
 }
