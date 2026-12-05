@@ -1659,6 +1659,24 @@ export const GameSavesAFinishGoalForAnExactSet: Story = {
       await waitFor(() => expect(readGoal).toHaveBeenLastCalledWith(owningGameId, nextAccount));
       await expect(canvas.queryByText(/Beat · Hardcore · Set 70/)).not.toBeInTheDocument();
       await expect(writeGoal).toHaveBeenCalledTimes(2);
+
+      readGoal.mockRejectedValueOnce(
+        new ApplicationError({
+          code: 'invalid_ra_account_identifier',
+          message: 'The selected RetroAchievements profile changed. Reopen the goal.',
+        }),
+      );
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      const reloadGoal = await canvas.findByRole('button', { name: 'Reload finish goal' });
+      const finalAccount = '00000000000000000000000ABE';
+      goalProfileSelection.mockResolvedValue({
+        ...goalProfile,
+        accountUlid: finalAccount,
+        displayName: 'Third synthetic profile',
+      });
+      await userEvent.click(reloadGoal);
+      await waitFor(() => expect(readGoal).toHaveBeenLastCalledWith(owningGameId, finalAccount));
     } finally {
       focusManager.setFocused(undefined);
     }

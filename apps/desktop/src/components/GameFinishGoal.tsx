@@ -24,6 +24,10 @@ const goalLabels = { beat: 'Beat', complete: 'Complete', master: 'Master' } sati
 >;
 const modeLabels = { casual: 'Casual', hardcore: 'Hardcore' } satisfies Record<Mode, string>;
 
+function profileChanged(error: unknown) {
+  return error instanceof ApplicationError && error.code === 'invalid_ra_account_identifier';
+}
+
 type Props = {
   clientId: string;
   gameId: number;
@@ -62,7 +66,7 @@ export function GameFinishGoal({ profiles, ...props }: Props) {
           {...props}
           accountUlid={profile.data.accountUlid}
           displayName={profile.data.displayName}
-          profileUnavailable={profile.isError}
+          profileReady={profile.isSuccess && !profile.isFetching}
         />
       )}
     </>
@@ -77,14 +81,15 @@ function FinishGoalEditor({
   service,
   accountUlid,
   displayName,
-  profileUnavailable,
+  profileReady,
 }: Omit<Props, 'profiles'> & {
   accountUlid: string;
   displayName: string;
-  profileUnavailable: boolean;
+  profileReady: boolean;
 }) {
   const id = useId();
   const cache = useQueryClient();
+  const profileKey = applicationKeys.raSelectedProfile(clientId);
   const [draft, setDraft] = useState<GoalDraft | null>(null);
   const setsOptions = savedRetroAchievementsSetsQueryOptions(clientId, sets, gameId, revision);
   const catalog = useQuery(setsOptions);
@@ -112,11 +117,8 @@ function FinishGoalEditor({
     networkMode: 'always',
     retry: false,
     onError: (error) => {
-      if (error instanceof ApplicationError && error.code === 'invalid_ra_account_identifier') {
-        void cache.invalidateQueries({
-          queryKey: applicationKeys.raSelectedProfile(clientId),
-          exact: true,
-        });
+      if (profileChanged(error)) {
+        void cache.invalidateQueries({ queryKey: profileKey, exact: true });
       }
     },
     onSuccess: async (result) => {
@@ -139,7 +141,7 @@ function FinishGoalEditor({
   const changed =
     !goal || goal.setId !== choice.setId || goal.kind !== choice.kind || goal.mode !== mode;
   const canSave = Boolean(
-    target && choice.kind && changed && saved.isSuccess && !catalog.isError && !profileUnavailable,
+    target && choice.kind && changed && saved.isSuccess && !catalog.isError && profileReady,
   );
   const loading = saved.isPending || (sets !== null && catalog.isPending);
   const readError = saved.error ?? catalog.error;
@@ -148,6 +150,17 @@ function FinishGoalEditor({
     if (cache.isMutating({ mutationKey: goalScope, exact: true })) return;
     setDraft(next);
     write.reset();
+  }
+
+  async function reloadGoal() {
+    if (catalog.isError) void catalog.refetch();
+    if (profileChanged(saved.error)) {
+      await cache.invalidateQueries({ queryKey: profileKey, exact: true });
+      const selection =
+        cache.getQueryState<Awaited<ReturnType<RaProfileClient['selected']>>>(profileKey);
+      if (selection?.status !== 'success' || selection.data?.accountUlid !== accountUlid) return;
+    }
+    if (saved.isError) await saved.refetch();
   }
 
   return (
@@ -182,12 +195,9 @@ function FinishGoalEditor({
         <Button
           type="button"
           variant="secondary"
-          disabled={saved.isFetching || catalog.isFetching || busy}
+          disabled={saved.isFetching || catalog.isFetching || busy || !profileReady}
           focusableWhenDisabled
-          onClick={() => {
-            if (catalog.isError) void catalog.refetch();
-            if (saved.isError) void saved.refetch();
-          }}
+          onClick={() => void reloadGoal()}
         >
           Reload finish goal
         </Button>
