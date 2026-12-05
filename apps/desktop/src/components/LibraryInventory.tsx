@@ -318,12 +318,20 @@ function InventoryResults({
   onClearFilters: () => void;
   onRelinked: (fileName: string, focus: boolean) => void;
 }) {
+  const navigate = useNavigate({ from: '/library' });
+  const remembered = useLocation({ select: (location) => location.state.librarySelectedCopy });
   // A prepared copy can be opened directly even when it falls outside the current page.
   const [selection, setSelection] = useState<{
     entry: LibraryEntry;
     prepared: boolean;
     focus?: boolean;
-  } | null>(null);
+  } | null>();
+  if (selection === undefined && remembered && entries && !waiting && !error) {
+    const entry = entries.find(
+      ({ id, sha256 }) => id === remembered.id && sha256 === remembered.sha256,
+    );
+    setSelection(entry ? { entry, prepared: false, focus: true } : null);
+  }
   const current = entries?.find((entry) => entry.id === selection?.entry.id);
   const selected =
     current ??
@@ -338,6 +346,18 @@ function InventoryResults({
   const resultsRegion = useRef<HTMLDivElement>(null);
   const invoker = useRef<HTMLButtonElement | null>(null);
   const restoreFocus = useRef(false);
+
+  function rememberCopy(entry?: LibraryEntry) {
+    void navigate({
+      search: true,
+      replace: true,
+      resetScroll: false,
+      state: ({ librarySelectedCopy: _previous, ...current }) =>
+        entry
+          ? { ...current, librarySelectedCopy: { id: entry.id, sha256: entry.sha256 } }
+          : current,
+    });
+  }
   useLayoutEffect(() => {
     if (selected || !restoreFocus.current) return;
     restoreFocus.current = false;
@@ -392,6 +412,7 @@ function InventoryResults({
               onSelect={(entry, control) => {
                 invoker.current = control;
                 setSelection({ entry, prepared: false });
+                rememberCopy(entry);
               }}
             />
           )
@@ -411,13 +432,15 @@ function InventoryResults({
           entry={selected}
           sample={sample}
           onRelinked={onRelinked}
-          focusPrepared={selection?.focus}
+          focusHeading={selection?.focus}
           onPreparedOpened={(entry, focus) => {
             setSelection({ entry, prepared: true, focus });
+            rememberCopy();
           }}
           onClose={() => {
             restoreFocus.current = true;
             setSelection(null);
+            rememberCopy();
           }}
         />
       )}

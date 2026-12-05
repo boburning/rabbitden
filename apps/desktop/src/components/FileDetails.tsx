@@ -1,7 +1,7 @@
 import type { LibraryEntry, RaListingMatch } from '@rabbitden/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { File, Info, X } from 'lucide-react';
-import { useEffect, useId, useLayoutEffect, useRef } from 'react';
+import { useEffect, useId, useRef } from 'react';
 
 import { Button } from '@/components/ui/button';
 
@@ -27,14 +27,14 @@ export function FileDetails({
   onClose,
   onRelinked,
   onPreparedOpened,
-  focusPrepared,
+  focusHeading,
 }: {
   entry: LibraryEntry;
   sample: boolean;
   onClose: () => void;
   onRelinked: (fileName: string, focus: boolean) => void;
   onPreparedOpened: (entry: LibraryEntry, focus: boolean) => void;
-  focusPrepared: boolean | undefined;
+  focusHeading: boolean | undefined;
 }) {
   const { client, data } = useApplication();
   const ppsspp = client.ppssppPlay;
@@ -51,17 +51,15 @@ export function FileDetails({
   const catalogPatch = capabilities.data?.patching ? client.catalogPatchPreparation : null;
   const panel = useRef<HTMLElement>(null);
   const name = useRef<HTMLHeadingElement>(null);
-  useLayoutEffect(() => {
-    if (!focusPrepared) return;
-    name.current?.focus({ preventScroll: true });
-    name.current?.scrollIntoView({ block: 'nearest' });
-  }, [focusPrepared]);
   useEffect(() => {
-    if (focusPrepared === undefined && window.matchMedia('(max-width: 990px)').matches) {
+    if (focusHeading) {
+      name.current?.focus({ preventScroll: true });
+      name.current?.scrollIntoView({ block: 'nearest' });
+    } else if (focusHeading === undefined && window.matchMedia('(max-width: 990px)').matches) {
       panel.current?.scrollIntoView({ block: 'start' });
       panel.current?.focus({ preventScroll: true });
     }
-  }, [entry.id, focusPrepared]);
+  }, [entry.id, focusHeading]);
   const openPrepared = (prepared: LibraryEntry) =>
     onPreparedOpened(prepared, panel.current?.contains(document.activeElement) ?? false);
   const renderCatalogPatch = (suggestedListing?: RaListingMatch, refreshListing?: () => void) =>

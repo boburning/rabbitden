@@ -1,4 +1,4 @@
-import type { LibraryPageRequest } from '@rabbitden/contracts';
+import type { LibraryEntry, LibraryPageRequest } from '@rabbitden/contracts';
 
 type AvailabilityFilter = 'all' | 'present' | 'missing';
 
@@ -20,6 +20,7 @@ declare module '@tanstack/react-router' {
   interface HistoryState {
     libraryPages?: LibraryPageHistory;
     savedLibraryPages?: { cursor: number; previous: readonly (number | null)[] };
+    librarySelectedCopy?: Pick<LibraryEntry, 'id' | 'sha256'>;
   }
 }
 

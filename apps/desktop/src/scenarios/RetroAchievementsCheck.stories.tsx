@@ -1,6 +1,7 @@
 import type { LibraryEntry, RaGameOwner, RaIdentity } from '@rabbitden/contracts';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { focusManager } from '@tanstack/react-query';
+import { createMemoryHistory } from '@tanstack/react-router';
 import { expect, fn, waitFor, within } from 'storybook/test';
 
 import type { ApplicationClient } from '../lib/application-client';
@@ -1061,9 +1062,13 @@ const gamePageClient = {
   },
 } satisfies ApplicationClient;
 
+let gameHistory = createMemoryHistory({ initialEntries: ['/home'] });
+
 export const OpenTheSameGameFromHomeAndLibrary: Story = {
   args: { initialEntry: '/home', client: gamePageClient },
+  render: (args) => <ApplicationScenario {...args} history={gameHistory} />,
   beforeEach: () => {
+    gameHistory = createMemoryHistory({ initialEntries: ['/home'] });
     resetProgressScenario();
     readSavedGame.mockReset();
     readGamePageProgress.mockClear();
@@ -1082,6 +1087,8 @@ export const OpenTheSameGameFromHomeAndLibrary: Story = {
     await expect(readGamePageProgress).toHaveBeenLastCalledWith(owningGameId);
 
     await userEvent.click(canvas.getByRole('link', { name: 'Open Library' }));
+    const search = await canvas.findByRole('searchbox');
+    await userEvent.type(search, 'Orbit');
     await userEvent.click(await canvas.findByRole('button', { name: /^Orbit Runner\.nes/ }));
     const libraryLink = await canvas.findByRole('link', { name: 'View achievements' });
     await expect(libraryLink).toHaveAttribute('href', gamePath);
@@ -1089,6 +1096,15 @@ export const OpenTheSameGameFromHomeAndLibrary: Story = {
     await expect(await canvas.findByRole('rowheader', { name: /Lantern Gate/ })).toBeVisible();
     await expect(readSavedGame).not.toHaveBeenCalledWith(compatible.listing.pageGameId);
     await expect(readGamePageProgress).not.toHaveBeenCalledWith(compatible.listing.pageGameId);
+
+    gameHistory.back();
+    const file = await canvas.findByRole('heading', { name: 'Orbit Runner.nes', level: 3 });
+    await expect(file).toHaveFocus();
+    await expect(canvas.getByRole('searchbox')).toHaveValue('Orbit');
+    await expect(canvas.getByRole('link', { name: 'View achievements' })).toHaveAttribute(
+      'href',
+      gamePath,
+    );
   },
 };
 
