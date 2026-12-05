@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT play.copy_id, play.source_sha256, entry.file_name,\n                    play.system_id, play.page_game_id, play.ra_hash\n             FROM last_retroarch_play AS play\n             CROSS JOIN library_entries AS entry\n               ON entry.id = play.copy_id AND entry.sha256 = play.source_sha256\n             WHERE entry.availability = 'present'\n             ORDER BY play.launch_order DESC, play.copy_id\n             LIMIT 1",
+  "query": "SELECT play.copy_id, play.source_sha256, entry.file_name,\n                    play.system_id, play.page_game_id, play.ra_hash\n             FROM last_retroarch_play AS play\n             CROSS JOIN library_entries AS entry\n               ON entry.id = play.copy_id AND entry.sha256 = play.source_sha256\n             WHERE entry.availability = 'present' AND (? IS NULL OR play.system_id = ?)\n             ORDER BY play.launch_order DESC, play.copy_id\n             LIMIT 1",
   "describe": {
     "columns": [
       {
@@ -71,7 +71,7 @@
       }
     ],
     "parameters": {
-      "Right": 0
+      "Right": 2
     },
     "nullable": [
       false,
@@ -82,5 +82,5 @@
       false
     ]
   },
-  "hash": "f00ea05bac6dacf8e7d5039ba6fc6f759a802e1a91d7fd7194b99ba4b97ce37f"
+  "hash": "96cd2bd8011e49e9a3eae6e677a08890d74dbb4b114a77f940da74a03617191a"
 }

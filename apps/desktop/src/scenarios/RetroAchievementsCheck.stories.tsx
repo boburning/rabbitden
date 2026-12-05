@@ -2399,6 +2399,70 @@ export const LinuxGameBoyOpensAndExportsACartridgeSave: Story = {
   },
 };
 
+export const LinuxHomeContinuesTheVerifiedGameBoyCopy: Story = {
+  args: {
+    initialEntry: '/home',
+    client: {
+      ...linuxGameBoyPlayClient,
+      retroArchSetup: {
+        ...linuxGameBoyPlayClient.retroArchSetup,
+        readRecentPlay: async () => ({
+          copyId: gameBoyCopyId,
+          sourceSha256: gameBoyObservation.fileSha256,
+          fileName: 'Pocket Circuit.gb',
+          system: 'game_boy',
+          pageGameId: gameBoyListing.listing.pageGameId,
+          raHash: gameBoyObservation.raHash,
+        }),
+        readCheckpoint: async () => ({
+          ...checkpoint,
+          copyId: gameBoyCopyId,
+          copySha256: gameBoyObservation.fileSha256,
+        }),
+      },
+    },
+  },
+  beforeEach: () => {
+    gameBoyChecked = true;
+    temporaryPlay.mockReset();
+    readWindowsPlayOptions.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByRole('heading', { name: 'Pocket Circuit.gb' })).toBeVisible();
+    const resume = await canvas.findByRole('button', { name: 'Continue playing' });
+    await waitFor(() => expect(resume).not.toHaveAttribute('aria-disabled', 'true'));
+    let finish = () => {};
+    temporaryPlay.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = () => resolve({ state: 'interrupted' });
+      }),
+    );
+    try {
+      await userEvent.click(resume);
+      await expect(temporaryPlay).toHaveBeenLastCalledWith(
+        gameBoyCopyId,
+        gameBoyObservation.fileSha256,
+        gameBoyListing.listing.pageGameId,
+        'record_checkpoint',
+        checkpoint.id,
+        'game_boy',
+      );
+      await expect(
+        await canvas.findByText('Close the RetroArch window when you finish playing.'),
+      ).toBeVisible();
+      await expect(resume).toHaveAttribute('aria-disabled', 'true');
+      await expect(
+        canvas.queryByRole('button', { name: 'Return to session' }),
+      ).not.toBeInTheDocument();
+      await expect(readWindowsPlayOptions).not.toHaveBeenCalled();
+    } finally {
+      finish();
+    }
+    await expect(await canvas.findByText('RetroArch play was interrupted.')).toBeVisible();
+    await expect(canvas.getByRole('heading', { name: 'Pocket Circuit.gb' })).toBeVisible();
+  },
+};
+
 const readGameBoyCheckpoint = fn<
   NonNullable<ApplicationClient['retroArchSetup']>['readCheckpoint']
 >(async () => null);

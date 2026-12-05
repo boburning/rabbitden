@@ -99,6 +99,13 @@ pub enum RetroArchSystem {
 }
 
 impl RetroArchSystem {
+    pub(crate) fn system_id(self) -> u32 {
+        match self {
+            Self::NesFamicom => NES_FAMICOM_SYSTEM_ID,
+            Self::GameBoy => GAME_BOY_SYSTEM_ID,
+        }
+    }
+
     pub(crate) fn from_system_id(system_id: i64) -> Result<Self> {
         match u32::try_from(system_id).ok() {
             Some(NES_FAMICOM_SYSTEM_ID) => Ok(Self::NesFamicom),

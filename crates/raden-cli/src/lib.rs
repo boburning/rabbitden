@@ -2438,7 +2438,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             Ok(0)
         }
         Command::RecentRetroarchPlay => {
-            let play = library.recent_retroarch_play().await?;
+            let play = library.recent_retroarch_play(None).await?;
             if args.json {
                 emit_json(&play)?;
             } else if let Some(play) = play {
