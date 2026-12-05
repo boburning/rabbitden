@@ -1,6 +1,6 @@
 # RAbbitDen conversation continuity audit
 
-Implementation statements in the original audit sections are dated evidence. Use [implementation evidence](IMPLEMENTATION-STATUS.md#source-review-for-prototype-alignment--2026-12-03) for the December 3 source comparison and [version 26 alignment](PROTOTYPE-ALIGNMENT.md) for the current prototype requirements. Linked GitHub issues own subsequent delivery status. The original requirements and recorded results remain intact.
+Implementation statements in the original audit sections are dated evidence. Use [implementation evidence](IMPLEMENTATION-STATUS.md#source-review-for-prototype-alignment--2026-12-03) for the December 3 source comparison and [version 28 alignment](PROTOTYPE-ALIGNMENT.md) for the current prototype requirements. Linked GitHub issues own subsequent delivery status. The original requirements and recorded results remain intact.
 
 **Audit date: 2026-12-02. Baseline: `489eab628dfc32532ce7a76a280b18f1e4f1d10d`.**
 
