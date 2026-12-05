@@ -2056,6 +2056,19 @@ input[type='search']::-webkit-search-cancel-button {
 .android-file-action h2 {
   font-size: 16px;
 }
+.android-psp-check {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+.android-psp-check :is(h2, p) {
+  margin: 0;
+}
+.android-psp-check > .button,
+.android-psp-check > .text-button,
+.android-file-list .android-psp-check-trigger {
+  min-block-size: 44px;
+}
 .android-capture-time-help {
   color: var(--muted);
   font-weight: 400;

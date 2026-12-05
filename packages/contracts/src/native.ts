@@ -15,6 +15,7 @@ export const commands = {
 	checkAndroidFolderAccess: (rootId: string, options?: InvokeOptions) => typedError<boolean, CommandError_Serialize>(__TAURI_INVOKE("check_android_folder_access", { rootId }, options)),
 	getAndroidFiles: (rootId: string, cursor: string | null, options?: InvokeOptions) => typedError<AndroidFiles_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_android_files", { rootId, cursor }, options)),
 	checkAndroidNes: (rootId: string, documentId: number[], options?: InvokeOptions) => typedError<AndroidNesCheck, CommandError_Serialize>(__TAURI_INVOKE("check_android_nes", { rootId, documentId }, options)),
+	checkAndroidPspHomebrew: (rootId: string, documentId: number[], options?: InvokeOptions) => typedError<AndroidPspHomebrewCheck, CommandError_Serialize>(__TAURI_INVOKE("check_android_psp_homebrew", { rootId, documentId }, options)),
 	importAndroidRaHashPage: (rootId: string, documentId: number[], capturedAt: string, options?: InvokeOptions) => typedError<AndroidRaHashPageImport, CommandError_Serialize>(__TAURI_INVOKE("import_android_ra_hash_page", { rootId, documentId, capturedAt }, options)),
 	exportAndroidNesCopy: (request: AndroidNesExportRequest, options?: InvokeOptions) => typedError<AndroidNesExport, CommandError_Serialize>(__TAURI_INVOKE("export_android_nes_copy", { request }, options)),
 	getAndroidNesCheck: (rootId: string, documentId: number[], options?: InvokeOptions) => typedError<RaIdentity_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_android_nes_check", { rootId, documentId }, options)),
@@ -148,6 +149,8 @@ export type AndroidNesExportRequest = {
 	captureSha256: string,
 	pageGameId: number,
 };
+
+export type AndroidPspHomebrewCheck = { state: "copy_unavailable" } | { state: "copy_changed" } | { state: "read_limit_exceeded" } | { state: "unsupported_package" } | { state: "verified"; copyId: string; sha256: string; sizeBytes: number };
 
 export type AndroidRaHashPageImport = { state: "copy_unavailable" } | { state: "copy_changed" } | { state: "refused"; reason: string } | { state: "imported"; pageGameId: number; updated: boolean };
 

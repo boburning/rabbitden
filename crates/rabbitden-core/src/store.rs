@@ -60,7 +60,9 @@ pub use disc_playlists::{
 };
 pub use last_retroarch_play::{LastRetroArchPlay, RetroArchPlayTarget};
 pub use launch_mode::{LaunchModePreference, PlayMode};
-pub use psp_homebrew::PspHomebrewInspection;
+pub use psp_homebrew::{
+    AndroidPspHomebrewCheck, PreparedAndroidPspHomebrewCheck, PspHomebrewInspection,
+};
 pub use ra_account_game_progress::{
     RaAccountGameProgress, RaAchievementProgress, RaAchievementProgressEntry,
     RaAchievementProgressPage, RaAchievementProgressPageState, RaAchievementProgressSource,

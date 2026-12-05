@@ -3,6 +3,9 @@ use crate::{Error, Library, Result, scanner::read_verified_copy};
 use serde::Serialize;
 use std::path::Path;
 
+mod android;
+pub use android::{AndroidPspHomebrewCheck, PreparedAndroidPspHomebrewCheck};
+
 const MAX_PBP_BYTES: usize = 16 * 1024 * 1024;
 const ELF32_HEADER_BYTES: usize = 52;
 
@@ -101,9 +104,10 @@ fn validate_pbp(bytes: &[u8]) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::validate_pbp;
-    use crate::{Error, Library};
-    use std::fs;
+    use super::{AndroidPspHomebrewCheck, validate_pbp};
+    use crate::{AndroidInventoryFile, Error, Library, storage::DocumentTree};
+    use sha2::{Digest, Sha256};
+    use std::{fs, io::Cursor};
 
     fn homebrew_pbp() -> [u8; 92] {
         let mut bytes = [0_u8; 92];
@@ -164,5 +168,73 @@ mod tests {
             Err(Error::LibraryChanged)
         ));
         assert_eq!(fs::read(game).unwrap(), cartridge);
+    }
+
+    #[tokio::test]
+    async fn an_android_psp_check_records_only_the_completed_current_package() {
+        let temp = tempfile::tempdir().unwrap();
+        let library = Library::open(temp.path().join("library.sqlite3"))
+            .await
+            .unwrap();
+        let tree = DocumentTree::new("com.example.documents", &[1]).unwrap();
+        let id = [2];
+        let bytes = homebrew_pbp();
+        let inventory = || {
+            [AndroidInventoryFile {
+                document_id: id.to_vec(),
+                display_name: "Homebrew.PBP".into(),
+                declared_size: Some(bytes.len() as u64),
+            }]
+        };
+        let root = library
+            .publish_android_tree_inventory(&tree, None, temp.path(), inventory().map(Ok))
+            .await
+            .unwrap();
+        let verify =
+            |data| library.prepare_android_psp_homebrew_check(&root, &id, Cursor::new(data));
+        let stale = verify(bytes).await.unwrap();
+        let mut changed = inventory();
+        changed[0].display_name = "Renamed.PBP".into();
+        library
+            .publish_android_tree_inventory(&tree, None, temp.path(), changed.map(Ok))
+            .await
+            .unwrap();
+        assert!(matches!(
+            stale.complete().await.unwrap(),
+            AndroidPspHomebrewCheck::CopyChanged
+        ));
+
+        let mut invalid = bytes;
+        invalid[40] = 0;
+        let failed = verify(invalid).await.unwrap().complete().await.unwrap();
+        assert!(matches!(
+            failed,
+            AndroidPspHomebrewCheck::UnsupportedPackage
+        ));
+        drop(verify(bytes).await.unwrap());
+        let count =
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM provider_document_observations")
+                .fetch_one(&library.pool)
+                .await
+                .unwrap();
+        assert_eq!(count, 0);
+
+        let AndroidPspHomebrewCheck::Verified {
+            copy_id,
+            sha256,
+            size_bytes,
+        } = verify(bytes).await.unwrap().complete().await.unwrap()
+        else {
+            panic!("Expected a valid retained homebrew package");
+        };
+        assert_eq!(sha256, hex::encode(Sha256::digest(bytes)));
+        assert_eq!(size_bytes, 92);
+        let AndroidPspHomebrewCheck::Verified {
+            copy_id: repeated, ..
+        } = verify(bytes).await.unwrap().complete().await.unwrap()
+        else {
+            panic!("Expected the same retained homebrew package");
+        };
+        assert_eq!(copy_id, repeated);
     }
 }

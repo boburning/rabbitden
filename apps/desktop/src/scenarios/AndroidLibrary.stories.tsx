@@ -69,6 +69,12 @@ const importHashPage = fn<Inventory['importHashPage']>(async (_folder, document)
   return { state: 'imported', pageGameId: 73, updated };
 });
 const exportNes = fn<Inventory['exportNes']>(async () => ({ state: 'cancelled' }));
+const pspSha256 = '1'.repeat(64);
+const checkPspHomebrew = fn<Inventory['checkPspHomebrew']>(async (_folder, document) =>
+  document[0] === 72
+    ? { state: 'verified', copyId: 'psp-homebrew-copy', sha256: pspSha256, sizeBytes: 92 }
+    : { state: 'unsupported_package' },
+);
 const client = {
   ...base,
   environment: 'fixture',
@@ -138,6 +144,7 @@ const client = {
     reconnectFolder,
     rescanFolder,
     checkNes,
+    checkPspHomebrew,
     readNesCheck: async () =>
       importedHashPage && lastCheck
         ? {
@@ -157,6 +164,52 @@ const client = {
     exportNes,
   },
 } satisfies ApplicationClient;
+
+export const CheckARetainedPspHomebrewPackage: Story = {
+  args: {
+    client: {
+      ...client,
+      androidInventory: {
+        ...client.androidInventory,
+        files: async () => ({
+          files: [
+            { documentId: [72], displayName: 'Homebrew.PBP', declaredSize: '92' },
+            { documentId: [73], displayName: 'Unsupported.pbp', declaredSize: '92' },
+          ],
+          nextCursor: null,
+        }),
+      },
+    },
+  },
+  beforeEach: () => {
+    retained = true;
+    checkPspHomebrew.mockClear();
+    return () => {
+      retained = false;
+    };
+  },
+  play: async ({ canvas, userEvent }) => {
+    const unsupported = await canvas.findByRole('button', {
+      name: 'PSP package check for Unsupported.pbp',
+    });
+    await userEvent.click(unsupported);
+    await userEvent.click(canvas.getByRole('button', { name: 'Check PSP package' }));
+    await expect(await canvas.findByText(/Choose a PBP with a PSP ELF32 executable/)).toBeVisible();
+    await expect(checkPspHomebrew).toHaveBeenLastCalledWith(rootId, [73]);
+    await userEvent.click(canvas.getByRole('button', { name: 'Close package check' }));
+    await expect(unsupported).toHaveFocus();
+
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'PSP package check for Homebrew.PBP' }),
+    );
+    const check = canvas.getByRole('button', { name: 'Check PSP package' });
+    await userEvent.click(check);
+    await expect(await canvas.findByText('PSP homebrew package verified.')).toBeVisible();
+    await expect(canvas.getByText(pspSha256)).toBeVisible();
+    await expect(checkPspHomebrew).toHaveBeenLastCalledWith(rootId, [72]);
+    await expect(check).toHaveFocus();
+  },
+};
 
 export const RescanARetainedFolder: Story = {
   args: { client },

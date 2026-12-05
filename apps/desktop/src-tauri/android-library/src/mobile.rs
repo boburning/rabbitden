@@ -1,4 +1,6 @@
-use rabbitden_core::{AndroidNesCheck, AndroidRaHashPageImport, AndroidTreeAddress};
+use rabbitden_core::{
+    AndroidNesCheck, AndroidPspHomebrewCheck, AndroidRaHashPageImport, AndroidTreeAddress,
+};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tauri::{
     AppHandle, Manager, Runtime,
@@ -96,19 +98,33 @@ impl<R: Runtime> AndroidLibrary<R> {
         address: &AndroidTreeAddress,
         document_id: &[u16],
     ) -> Result<AndroidNesCheck, PluginInvokeError> {
-        self.plugin
-            .run_mobile_plugin_async(
-                "checkNes",
-                ReadDocumentRequest {
-                    database_path,
-                    root_id,
-                    authority: &address.authority,
-                    tree_document_id: &address.document_id,
-                    document_id,
-                    captured_at: None,
-                },
-            )
-            .await
+        self.read_document(
+            "checkNes",
+            database_path,
+            root_id,
+            address,
+            document_id,
+            None,
+        )
+        .await
+    }
+
+    pub async fn check_psp_homebrew(
+        &self,
+        database_path: &str,
+        root_id: &str,
+        address: &AndroidTreeAddress,
+        document_id: &[u16],
+    ) -> Result<AndroidPspHomebrewCheck, PluginInvokeError> {
+        self.read_document(
+            "checkPspHomebrew",
+            database_path,
+            root_id,
+            address,
+            document_id,
+            None,
+        )
+        .await
     }
 
     pub async fn scan_registered_folder(
@@ -145,16 +161,36 @@ impl<R: Runtime> AndroidLibrary<R> {
         document_id: &[u16],
         captured_at: &str,
     ) -> Result<AndroidRaHashPageImport, PluginInvokeError> {
+        self.read_document(
+            "importHashPage",
+            database_path,
+            root_id,
+            address,
+            document_id,
+            Some(captured_at),
+        )
+        .await
+    }
+
+    async fn read_document<T: DeserializeOwned>(
+        &self,
+        command: &str,
+        database_path: &str,
+        root_id: &str,
+        address: &AndroidTreeAddress,
+        document_id: &[u16],
+        captured_at: Option<&str>,
+    ) -> Result<T, PluginInvokeError> {
         self.plugin
             .run_mobile_plugin_async(
-                "importHashPage",
+                command,
                 ReadDocumentRequest {
                     database_path,
                     root_id,
                     authority: &address.authority,
                     tree_document_id: &address.document_id,
                     document_id,
-                    captured_at: Some(captured_at),
+                    captured_at,
                 },
             )
             .await

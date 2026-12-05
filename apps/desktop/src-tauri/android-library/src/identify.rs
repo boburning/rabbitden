@@ -38,6 +38,38 @@ pub unsafe extern "system" fn Java_io_github_boburning_rabbitden_androidlibrary_
     result.map_or(ptr::null_mut(), JString::into_raw)
 }
 
+/// Verify a retained PSP homebrew package before recording the completed read.
+///
+/// # Safety
+/// The Android worker supplies valid JNI arguments and owns the parcel throughout this call.
+#[allow(
+    unsafe_code,
+    reason = "JNI entry point for a retained Android PSP package"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_io_github_boburning_rabbitden_androidlibrary_AndroidLibraryPlugin_checkPspHomebrewDocument(
+    mut env: JNIEnv<'_>,
+    _plugin: JObject<'_>,
+    database_path: JString<'_>,
+    root_id: JString<'_>,
+    document_id: JCharArray<'_>,
+    parcel: JObject<'_>,
+) -> jstring {
+    let result = (|| {
+        let (path, root, id, reader) =
+            read_document_args(&mut env, &database_path, &root_id, &document_id, &parcel)?;
+        let runtime = runtime()?;
+        let library = runtime.block_on(Library::open(path)).ok()?;
+        let prepared = runtime
+            .block_on(library.prepare_android_psp_homebrew_check(&root, &id, reader))
+            .ok()?;
+        env.call_method(&parcel, "checkError", "()V", &[]).ok()?;
+        let checked = runtime.block_on(prepared.complete()).ok()?;
+        env.new_string(serde_json::to_string(&checked).ok()?).ok()
+    })();
+    result.map_or(ptr::null_mut(), JString::into_raw)
+}
+
 /// Import a saved Android document only after its provider has completed the read.
 ///
 /// # Safety

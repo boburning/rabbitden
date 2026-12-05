@@ -138,6 +138,8 @@ export const androidInventory = {
     unwrapCommand(await commands.reconnectAndroidFolder(rootId)),
   checkNes: async (rootId: string, documentId: number[]) =>
     unwrapCommand(await commands.checkAndroidNes(rootId, documentId)),
+  checkPspHomebrew: async (rootId: string, documentId: number[]) =>
+    unwrapCommand(await commands.checkAndroidPspHomebrew(rootId, documentId)),
   readNesCheck: async (rootId: string, documentId: number[]) =>
     unwrapCommand(await commands.getAndroidNesCheck(rootId, documentId)),
   importHashPage: async (rootId: string, documentId: number[], capturedAt: string) =>
