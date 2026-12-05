@@ -47,6 +47,27 @@ struct ReadDocumentRequest<'a> {
     document_id: &'a [u16],
     #[serde(skip_serializing_if = "Option::is_none")]
     captured_at: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    inventory_revision: Option<i64>,
+}
+
+impl<'a> ReadDocumentRequest<'a> {
+    fn new(
+        database_path: &'a str,
+        root_id: &'a str,
+        address: &'a AndroidTreeAddress,
+        document_id: &'a [u16],
+    ) -> Self {
+        Self {
+            database_path,
+            root_id,
+            authority: &address.authority,
+            tree_document_id: &address.document_id,
+            document_id,
+            captured_at: None,
+            inventory_revision: None,
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -100,11 +121,7 @@ impl<R: Runtime> AndroidLibrary<R> {
     ) -> Result<AndroidNesCheck, PluginInvokeError> {
         self.read_document(
             "checkNes",
-            database_path,
-            root_id,
-            address,
-            document_id,
-            None,
+            ReadDocumentRequest::new(database_path, root_id, address, document_id),
         )
         .await
     }
@@ -115,14 +132,14 @@ impl<R: Runtime> AndroidLibrary<R> {
         root_id: &str,
         address: &AndroidTreeAddress,
         document_id: &[u16],
+        revision: i64,
     ) -> Result<AndroidPspHomebrewCheck, PluginInvokeError> {
         self.read_document(
             "checkPspHomebrew",
-            database_path,
-            root_id,
-            address,
-            document_id,
-            None,
+            ReadDocumentRequest {
+                inventory_revision: Some(revision),
+                ..ReadDocumentRequest::new(database_path, root_id, address, document_id)
+            },
         )
         .await
     }
@@ -163,11 +180,10 @@ impl<R: Runtime> AndroidLibrary<R> {
     ) -> Result<AndroidRaHashPageImport, PluginInvokeError> {
         self.read_document(
             "importHashPage",
-            database_path,
-            root_id,
-            address,
-            document_id,
-            Some(captured_at),
+            ReadDocumentRequest {
+                captured_at: Some(captured_at),
+                ..ReadDocumentRequest::new(database_path, root_id, address, document_id)
+            },
         )
         .await
     }
@@ -175,25 +191,9 @@ impl<R: Runtime> AndroidLibrary<R> {
     async fn read_document<T: DeserializeOwned>(
         &self,
         command: &str,
-        database_path: &str,
-        root_id: &str,
-        address: &AndroidTreeAddress,
-        document_id: &[u16],
-        captured_at: Option<&str>,
+        request: ReadDocumentRequest<'_>,
     ) -> Result<T, PluginInvokeError> {
-        self.plugin
-            .run_mobile_plugin_async(
-                command,
-                ReadDocumentRequest {
-                    database_path,
-                    root_id,
-                    authority: &address.authority,
-                    tree_document_id: &address.document_id,
-                    document_id,
-                    captured_at,
-                },
-            )
-            .await
+        self.plugin.run_mobile_plugin_async(command, request).await
     }
 
     pub async fn folder_access(

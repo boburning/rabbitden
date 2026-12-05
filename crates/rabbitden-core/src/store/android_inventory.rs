@@ -41,6 +41,19 @@ pub(super) async fn inventory_document(
     .await?)
 }
 
+pub(super) async fn tree_address(
+    read: &mut SqliteConnection,
+    root_id: &str,
+) -> Result<AndroidTreeAddress> {
+    let address = sqlx::query_scalar!(
+        "SELECT locator FROM library_roots WHERE id = ? AND storage_kind = 'android_document_tree'",
+        root_id,
+    )
+    .fetch_one(read)
+    .await?;
+    Ok(serde_json::from_str(&address)?)
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AndroidInventoryPage {
@@ -101,13 +114,8 @@ impl Library {
 
     /// Resolve one Android folder for the platform's current access check.
     pub async fn android_tree_address(&self, root_id: &str) -> Result<AndroidTreeAddress> {
-        let address = sqlx::query_scalar!(
-            "SELECT locator FROM library_roots WHERE id = ? AND storage_kind = 'android_document_tree'",
-            root_id,
-        )
-        .fetch_one(&self.pool)
-        .await?;
-        Ok(serde_json::from_str(&address)?)
+        let mut read = self.pool.acquire().await?;
+        tree_address(&mut read, root_id).await
     }
 
     /// Publish files reported by a complete Android tree traversal.

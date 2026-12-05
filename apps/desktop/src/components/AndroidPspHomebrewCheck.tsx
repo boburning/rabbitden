@@ -13,7 +13,7 @@ function checkMessage(result: Result): string {
     case 'verified':
       return 'PSP homebrew package verified.';
     case 'copy_unavailable':
-      return 'File unavailable. Reconnect its folder before checking again.';
+      return 'File unavailable. Rescan its folder, or reconnect it if access was lost.';
     case 'copy_changed':
       return 'File or folder changed. Rescan its folder before checking again.';
     case 'read_limit_exceeded':
@@ -31,6 +31,7 @@ export function AndroidPspHomebrewCheck({
   fileName,
   inventory,
   available,
+  onChecked,
   onClose,
 }: {
   id: string;
@@ -40,6 +41,7 @@ export function AndroidPspHomebrewCheck({
   fileName: string;
   inventory: Inventory;
   available: boolean;
+  onChecked: () => Promise<void>;
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
@@ -54,6 +56,9 @@ export function AndroidPspHomebrewCheck({
     mutationFn: () => inventory.checkPspHomebrew(rootId, documentId),
     networkMode: 'always',
     retry: false,
+    onSuccess: async (result) => {
+      if (result.state === 'verified') await onChecked();
+    },
   });
   const result = available ? check.data : undefined;
 

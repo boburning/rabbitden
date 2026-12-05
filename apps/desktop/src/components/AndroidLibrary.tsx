@@ -379,6 +379,7 @@ function AndroidFolderFiles({
           fileName={selected.file.displayName}
           inventory={inventory}
           available={available}
+          onChecked={() => queryClient.invalidateQueries({ queryKey: filesKey(clientId) })}
           onClose={closeAction}
         />
       )}

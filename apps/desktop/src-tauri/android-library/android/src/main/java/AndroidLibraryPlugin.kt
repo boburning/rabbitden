@@ -48,6 +48,7 @@ class ReadDocumentArgs {
     lateinit var treeDocumentId: IntArray
     lateinit var documentId: IntArray
     var capturedAt: String? = null
+    var inventoryRevision: Long? = null
 }
 
 @InvokeArg
@@ -145,7 +146,13 @@ class AndroidLibraryPlugin(private val activity: Activity) : Plugin(activity) {
     fun checkPspHomebrew(invoke: Invoke) {
         readDocument(invoke, "Could not read this PSP package. Try checking it again.") {
             args, id, descriptor ->
-            checkPspHomebrewDocument(args.databasePath, args.rootId, id, descriptor)
+            checkPspHomebrewDocument(
+                args.databasePath,
+                args.rootId,
+                id,
+                requireNotNull(args.inventoryRevision),
+                descriptor,
+            )
         }
     }
 
@@ -225,6 +232,7 @@ class AndroidLibraryPlugin(private val activity: Activity) : Plugin(activity) {
         databasePath: String,
         rootId: String,
         documentId: CharArray,
+        inventoryRevision: Long,
         descriptor: ParcelFileDescriptor,
     ): String?
 

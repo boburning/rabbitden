@@ -207,7 +207,7 @@ pub(super) async fn check_android_psp_homebrew(
             .database_path()
             .to_str()
             .ok_or_else(|| android_error("Could not open the Android Library."))?;
-        let Some(address) = library
+        let Some((address, revision)) = library
             .android_psp_homebrew_address(&root_id, &document_id)
             .await
             .map_err(CommandError::inventory)?
@@ -216,7 +216,7 @@ pub(super) async fn check_android_psp_homebrew(
         };
         state
             .android_library
-            .check_psp_homebrew(path, &root_id, &address, &document_id)
+            .check_psp_homebrew(path, &root_id, &address, &document_id, revision)
             .await
             .map_err(|_| android_error("Could not read this PSP package. Try checking it again."))
     }

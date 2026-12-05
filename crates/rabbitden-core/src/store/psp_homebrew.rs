@@ -190,9 +190,19 @@ mod tests {
             .publish_android_tree_inventory(&tree, None, temp.path(), inventory().map(Ok))
             .await
             .unwrap();
-        let verify =
-            |data| library.prepare_android_psp_homebrew_check(&root, &id, Cursor::new(data));
-        let stale = verify(bytes).await.unwrap();
+        let current_revision = || async {
+            library
+                .android_psp_homebrew_address(&root, &id)
+                .await
+                .unwrap()
+                .unwrap()
+                .1
+        };
+        let verify = |revision, data| {
+            library.prepare_android_psp_homebrew_check(&root, &id, revision, Cursor::new(data))
+        };
+        let original_revision = current_revision().await;
+        let stale = verify(original_revision, bytes).await.unwrap();
         let mut changed = inventory();
         changed[0].display_name = "Renamed.PBP".into();
         library
@@ -204,14 +214,26 @@ mod tests {
             AndroidPspHomebrewCheck::CopyChanged
         ));
 
+        let held_descriptor = verify(original_revision, bytes).await.unwrap();
+        assert!(matches!(
+            held_descriptor.complete().await.unwrap(),
+            AndroidPspHomebrewCheck::CopyChanged
+        ));
+
+        let revision = current_revision().await;
         let mut invalid = bytes;
         invalid[40] = 0;
-        let failed = verify(invalid).await.unwrap().complete().await.unwrap();
+        let failed = verify(revision, invalid)
+            .await
+            .unwrap()
+            .complete()
+            .await
+            .unwrap();
         assert!(matches!(
             failed,
             AndroidPspHomebrewCheck::UnsupportedPackage
         ));
-        drop(verify(bytes).await.unwrap());
+        drop(verify(revision, bytes).await.unwrap());
         let count =
             sqlx::query_scalar::<_, i64>("SELECT count(*) FROM provider_document_observations")
                 .fetch_one(&library.pool)
@@ -219,19 +241,39 @@ mod tests {
                 .unwrap();
         assert_eq!(count, 0);
 
+        let older = verify(revision, bytes).await.unwrap();
+        let mut replacement = bytes;
+        replacement[51] = 1; // Change an unused ELF identification padding byte.
+        let latest = verify(revision, replacement).await.unwrap();
         let AndroidPspHomebrewCheck::Verified {
             copy_id,
             sha256,
             size_bytes,
-        } = verify(bytes).await.unwrap().complete().await.unwrap()
+        } = latest.complete().await.unwrap()
         else {
             panic!("Expected a valid retained homebrew package");
         };
-        assert_eq!(sha256, hex::encode(Sha256::digest(bytes)));
+        assert_eq!(sha256, hex::encode(Sha256::digest(replacement)));
         assert_eq!(size_bytes, 92);
+        assert!(matches!(
+            older.complete().await.unwrap(),
+            AndroidPspHomebrewCheck::CopyChanged
+        ));
+        let stored =
+            sqlx::query_scalar::<_, String>("SELECT sha256 FROM provider_document_observations")
+                .fetch_one(&library.pool)
+                .await
+                .unwrap();
+        assert_eq!(stored, sha256);
+
         let AndroidPspHomebrewCheck::Verified {
             copy_id: repeated, ..
-        } = verify(bytes).await.unwrap().complete().await.unwrap()
+        } = verify(current_revision().await, replacement)
+            .await
+            .unwrap()
+            .complete()
+            .await
+            .unwrap()
         else {
             panic!("Expected the same retained homebrew package");
         };

@@ -4,7 +4,7 @@ use crate::{
     fingerprint::LocalFingerprint,
     inventory,
     store::{
-        android_inventory::{InventoryDocument, inventory_document},
+        android_inventory::{InventoryDocument, inventory_document, tree_address},
         provider_document_key, record_provider_document,
     },
 };
@@ -45,17 +45,19 @@ impl Library {
         &self,
         root_id: &str,
         document_id: &[u16],
-    ) -> Result<Option<AndroidTreeAddress>> {
+    ) -> Result<Option<(AndroidTreeAddress, i64)>> {
         let key = provider_document_key(document_id)?;
-        let mut read = self.pool.acquire().await?;
+        let mut read = self.pool.begin().await?;
+        let revision = inventory::published_revision(&mut read).await?;
         if psp_homebrew_document(&mut read, root_id, &key)
             .await?
             .is_none()
         {
             return Ok(None);
         }
-        drop(read);
-        self.android_tree_address(root_id).await.map(Some)
+        let address = tree_address(&mut read, root_id).await?;
+        read.commit().await?;
+        Ok(Some((address, revision)))
     }
 
     /// Check the selected PBP from a retained descriptor. The platform validates the
@@ -64,17 +66,21 @@ impl Library {
         &self,
         root_id: &str,
         document_id: &[u16],
+        revision: i64,
         reader: impl Read + Send + 'static,
     ) -> Result<PreparedAndroidPspHomebrewCheck<'_>> {
         let key = provider_document_key(document_id)?;
         let mut read = self.pool.begin().await?;
-        let revision = inventory::published_revision(&mut read).await?;
-        let document = psp_homebrew_document(&mut read, root_id, &key).await?;
-        read.commit().await?;
-        let checked = if let Some(document) = document {
-            tokio::task::spawn_blocking(move || check_bytes(reader, document)).await??
+        let checked = if inventory::published_revision(&mut read).await? != revision {
+            Err(AndroidPspHomebrewCheck::CopyChanged)
         } else {
-            Err(AndroidPspHomebrewCheck::CopyUnavailable)
+            match psp_homebrew_document(&mut read, root_id, &key).await? {
+                Some(document) => {
+                    read.commit().await?;
+                    tokio::task::spawn_blocking(move || check_bytes(reader, document)).await??
+                }
+                None => Err(AndroidPspHomebrewCheck::CopyUnavailable),
+            }
         };
         Ok(PreparedAndroidPspHomebrewCheck {
             library: self,
@@ -100,6 +106,7 @@ impl PreparedAndroidPspHomebrewCheck<'_> {
         }
         let copy_id =
             record_provider_document(&mut write, &self.root_id, &self.key, &fingerprint).await?;
+        inventory::advance_revision(&mut write).await?;
         write.commit().await?;
         Ok(AndroidPspHomebrewCheck::Verified {
             copy_id,

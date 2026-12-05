@@ -53,6 +53,7 @@ pub unsafe extern "system" fn Java_io_github_boburning_rabbitden_androidlibrary_
     database_path: JString<'_>,
     root_id: JString<'_>,
     document_id: JCharArray<'_>,
+    inventory_revision: jlong,
     parcel: JObject<'_>,
 ) -> jstring {
     let result = (|| {
@@ -61,7 +62,12 @@ pub unsafe extern "system" fn Java_io_github_boburning_rabbitden_androidlibrary_
         let runtime = runtime()?;
         let library = runtime.block_on(Library::open(path)).ok()?;
         let prepared = runtime
-            .block_on(library.prepare_android_psp_homebrew_check(&root, &id, reader))
+            .block_on(library.prepare_android_psp_homebrew_check(
+                &root,
+                &id,
+                inventory_revision,
+                reader,
+            ))
             .ok()?;
         env.call_method(&parcel, "checkError", "()V", &[]).ok()?;
         let checked = runtime.block_on(prepared.complete()).ok()?;
