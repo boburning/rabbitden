@@ -30,7 +30,7 @@ function saveStatus(result: SaveResult, extension: string, system: string) {
       if (result.reason.state === 'unsupported_format' && extension === 'gba')
         return 'Choose a .gba cartridge or a ZIP containing one .gba cartridge.';
       if (result.reason.state === 'unsupported_format' && extension !== 'nes')
-        return `Choose a raw .${extension} cartridge to save a separate ${system} copy.`;
+        return `Choose a .${extension} cartridge or a ZIP with one compatible .gb or .gbc cartridge.`;
       return `Could not read a supported ${system} cartridge from this file.`;
     case 'listing_unverified':
       return 'The current listing no longer matches this check. Check the file again.';

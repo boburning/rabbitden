@@ -203,7 +203,7 @@ impl PreparationSourceFormat {
         };
         if matches_extension(path, extension) {
             Some(Self::Raw)
-        } else if system_id == GAME_BOY_ADVANCE_SYSTEM_ID && matches_extension(path, "zip") {
+        } else if matches_extension(path, "zip") {
             Some(Self::Zip)
         } else {
             None

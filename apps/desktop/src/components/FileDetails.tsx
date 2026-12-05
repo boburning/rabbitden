@@ -23,6 +23,13 @@ import { CopyText } from './CopyText';
 import { PpssppPlay } from './PpssppPlay';
 import { RetroAchievementsCheck } from './RetroAchievementsCheck';
 
+const zipCartridgeSystems = [
+  { id: NES_FAMICOM_SYSTEM_ID, name: 'NES/Famicom' },
+  { id: GAME_BOY_SYSTEM_ID, name: 'Game Boy' },
+  { id: GAME_BOY_COLOR_SYSTEM_ID, name: 'Game Boy Color' },
+  { id: GAME_BOY_ADVANCE_SYSTEM_ID, name: 'Game Boy Advance' },
+] as const;
+
 export function FileDetails({
   entry,
   sample,
@@ -45,9 +52,8 @@ export function FileDetails({
   const capabilities = useQuery(capabilitiesQueryOptions(client));
   const extension = entry.extension?.toLowerCase();
   const archiveSystemLabel = useId();
-  const [archiveSystem, setArchiveSystem] = useState<
-    typeof GAME_BOY_ADVANCE_SYSTEM_ID | typeof NES_FAMICOM_SYSTEM_ID
-  >(NES_FAMICOM_SYSTEM_ID);
+  const [archiveSystem, setArchiveSystem] =
+    useState<(typeof zipCartridgeSystems)[number]['id']>(NES_FAMICOM_SYSTEM_ID);
   const cartridgeSystem =
     extension === 'gb'
       ? GAME_BOY_SYSTEM_ID
@@ -149,16 +155,17 @@ export function FileDetails({
                 <NativeSelect
                   id={archiveSystemLabel}
                   value={archiveSystem}
-                  onChange={(event) =>
-                    setArchiveSystem(
-                      event.currentTarget.value === String(GAME_BOY_ADVANCE_SYSTEM_ID)
-                        ? GAME_BOY_ADVANCE_SYSTEM_ID
-                        : NES_FAMICOM_SYSTEM_ID,
-                    )
-                  }
+                  onChange={(event) => {
+                    const value = Number(event.currentTarget.value);
+                    const system = zipCartridgeSystems.find(({ id }) => id === value);
+                    if (system) setArchiveSystem(system.id);
+                  }}
                 >
-                  <option value={NES_FAMICOM_SYSTEM_ID}>NES/Famicom</option>
-                  <option value={GAME_BOY_ADVANCE_SYSTEM_ID}>Game Boy Advance</option>
+                  {zipCartridgeSystems.map(({ id, name }) => (
+                    <option key={id} value={id}>
+                      {name}
+                    </option>
+                  ))}
                 </NativeSelect>
               </div>
             )}
