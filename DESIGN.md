@@ -165,6 +165,8 @@ The desktop opens at 1360 × 900. The window can shrink past the compact breakpo
 
 ## Accessibility and motion
 
+**Larger text** in **Appearance** increases the app’s text size by 25 percent on this device. Shared text sizes use relative units, so the default follows the WebView’s base font size. Keep text containers flexible so labels and messages can wrap at larger sizes.
+
 All actions use semantic buttons or links. Every input has a programmatic label, focus is blue with a 3px surface gap, error/scan feedback has live semantics, and source paths/fingerprints wrap. User selection, scrollbar colors, caret, and tabular numerals inherit the palette. Open **Appearance** in navigation to save **Reduce motion** on this device. The app follows the system preference when the checkbox is off. When either setting reduces motion, the drawer, scrim, and busy indicator appear without movement or fading. Control color transitions still communicate state, and the busy indicator retains its label. No entrance motion hides content.
 
 ## Verification boundary
