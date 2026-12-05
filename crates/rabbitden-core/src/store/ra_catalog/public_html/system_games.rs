@@ -331,7 +331,7 @@ async fn read_page(path: &Path, captured_at: &str, scope: PageScope) -> Result<P
             title: game.title,
             published_achievements: game.achievements_published,
             hashes_page_url: super::super::source_url(i64::from(game.id)),
-            game_icon_path: game_icon_path(game.badge_url.as_ref()).map(str::to_owned),
+            game_icon_path: game_icon_path(game.badge_url.as_deref()).map(str::to_owned),
         });
     }
     Ok(ParsedPage {
@@ -472,13 +472,19 @@ struct Game {
     title: String,
     achievements_published: u32,
     system: Object<RowSystem>,
-    badge_url: Option<serde_json::Value>,
+    #[serde(default, deserialize_with = "optional_badge_url")]
+    badge_url: Option<String>,
 }
 
-fn game_icon_path(value: Option<&serde_json::Value>) -> Option<&str> {
-    let path = value?
-        .as_str()?
-        .strip_prefix("https://media.retroachievements.org")?;
+fn optional_badge_url<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<String>, D::Error> {
+    let value = Box::<serde_json::value::RawValue>::deserialize(deserializer)?;
+    Ok(serde_json::from_str(value.get()).ok())
+}
+
+fn game_icon_path(value: Option<&str>) -> Option<&str> {
+    let path = value?.strip_prefix("https://media.retroachievements.org")?;
     let asset = path.strip_prefix("/Images/")?.strip_suffix(".png")?;
     ((1..=12).contains(&asset.len()) && asset.bytes().all(|byte| byte.is_ascii_digit()))
         .then_some(path)
@@ -492,27 +498,49 @@ struct RowSystem {
 
 #[cfg(test)]
 mod tests {
-    use super::game_icon_path;
-    use serde_json::json;
+    use super::{Game, Object, game_icon_path};
 
     #[test]
     fn accepts_only_official_game_icon_paths() {
-        let valid = json!("https://media.retroachievements.org/Images/058804.png");
-        assert_eq!(game_icon_path(Some(&valid)), Some("/Images/058804.png"));
+        let valid = "https://media.retroachievements.org/Images/058804.png";
+        assert_eq!(game_icon_path(Some(valid)), Some("/Images/058804.png"));
         assert_eq!(game_icon_path(None), None);
         for invalid in [
-            json!(null),
-            json!({ "filename": "058804.png" }),
-            json!("http://media.retroachievements.org/Images/058804.png"),
-            json!("https://media.retroachievements.org.example.net/Images/058804.png"),
-            json!("https://media.retroachievements.org:443/Images/058804.png"),
-            json!("https://media.retroachievements.org/Badge/058804.png"),
-            json!("https://media.retroachievements.org/Images/%2e%2e/058804.png"),
-            json!("https://media.retroachievements.org/Images/058804.png?other=1"),
-            json!("https://media.retroachievements.org/Images/058804.png#other"),
-            json!("https://media.retroachievements.org/Images/058804.svg"),
+            "http://media.retroachievements.org/Images/058804.png",
+            "https://media.retroachievements.org.example.net/Images/058804.png",
+            "https://media.retroachievements.org:443/Images/058804.png",
+            "https://media.retroachievements.org/Badge/058804.png",
+            "https://media.retroachievements.org/Images/%2e%2e/058804.png",
+            "https://media.retroachievements.org/Images/058804.png?other=1",
+            "https://media.retroachievements.org/Images/058804.png#other",
+            "https://media.retroachievements.org/Images/058804.svg",
         ] {
-            assert_eq!(game_icon_path(Some(&invalid)), None, "{invalid}");
+            assert_eq!(game_icon_path(Some(invalid)), None, "{invalid}");
+        }
+    }
+
+    #[test]
+    fn ignores_non_string_badges_without_rejecting_the_game() {
+        for (badge, expected) in [
+            ("null", None),
+            ("1e400", None),
+            (r#"{"filename":1e400}"#, None),
+            (r#"[1e400]"#, None),
+            (
+                r#""https:\/\/media.retroachievements.org\/Images\/058804.png""#,
+                Some("/Images/058804.png"),
+            ),
+        ] {
+            let json = format!(
+                r#"{{"id":1,"title":"One","achievementsPublished":0,"system":{{"id":4}},"badgeUrl":{badge}}}"#
+            );
+            let Object(game): Object<Game> = serde_json::from_str(&json).unwrap();
+            assert_eq!(game.id, 1);
+            assert_eq!(
+                game_icon_path(game.badge_url.as_deref()),
+                expected,
+                "{badge}"
+            );
         }
     }
 }
