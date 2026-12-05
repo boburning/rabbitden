@@ -1,3 +1,4 @@
+import type { LibraryEntry } from '@rabbitden/contracts';
 import {
   skipToken,
   useIsMutating,
@@ -13,7 +14,7 @@ import { Input } from '@/components/ui/input';
 
 import { errorMessage } from '../lib/errors';
 import { folderName } from '../lib/format';
-import type { NesPatchPreparationClient } from '../lib/library-queries';
+import { type NesPatchPreparationClient, usePreparedCopyOpening } from '../lib/library-queries';
 
 type RaNesPatchResult = Awaited<ReturnType<NesPatchPreparationClient['review']>>;
 type RaNesPatchReview = Parameters<NesPatchPreparationClient['save']>[0];
@@ -26,7 +27,9 @@ function preparationMessage(result: RaNesPatchResult) {
     case 'saved':
       return result.directorySyncError
         ? 'Copy created. The app could not finish syncing the destination folder.'
-        : 'Cartridge copy saved. Scan its folder to add it to Library.';
+        : result.openRequest
+          ? 'Cartridge copy saved.'
+          : 'Cartridge copy saved. Scan its folder to add it to Library.';
     case 'copy_rejected':
       if (result.reason.state === 'copy_changed') {
         return 'The source file changed. Scan its folder again before reviewing the patch.';
@@ -55,11 +58,13 @@ export function NesPatchPreparation({
   copyId,
   sourceSha256,
   service,
+  onOpened,
 }: {
   clientId: string;
   copyId: string;
   sourceSha256: string;
   service: NesPatchPreparationClient;
+  onOpened: ((entry: LibraryEntry) => void) | undefined;
 }) {
   const id = useId();
   const queryClient = useQueryClient();
@@ -74,7 +79,13 @@ export function NesPatchPreparation({
   const [patch, setPatch] = useState<string | null>(null);
   const reviewHeading = useRef<HTMLHeadingElement>(null);
   const disclosure = useRef<HTMLDetailsElement>(null);
-  const clearOutcome = () => queryClient.setQueryData(outcomeKey, null);
+  const openCopy = usePreparedCopyOpening(clientId, mutationKey, service.open, (entry) => {
+    if (disclosure.current?.isConnected && disclosure.current.open) onOpened?.(entry);
+  });
+  const clearOutcome = () => {
+    openCopy.reset();
+    queryClient.setQueryData(outcomeKey, null);
+  };
   const check = useMutation({
     mutationKey,
     mutationFn: ({ pageId, patchPath }: { pageId: number; patchPath: string }) =>
@@ -186,9 +197,11 @@ export function NesPatchPreparation({
             label={
               choose.isPending
                 ? 'Choosing a patch'
-                : saving
-                  ? 'Saving cartridge copy'
-                  : 'Checking patch'
+                : openCopy.isPending
+                  ? 'Checking prepared copy'
+                  : saving
+                    ? 'Saving cartridge copy'
+                    : 'Checking patch'
             }
           />
         )}
@@ -231,7 +244,22 @@ export function NesPatchPreparation({
         <div className="cartridge-patch-status" role="status">
           {message && <p>{message}</p>}
           {saved && <p className="path-text">{saved.output}</p>}
+          {openCopy.status && <p>{openCopy.status}</p>}
         </div>
+        {saved?.openRequest && (
+          <Button
+            type="button"
+            size="sm"
+            disabled={busy}
+            focusableWhenDisabled
+            onClick={() => {
+              if (saved.openRequest && !queryClient.isMutating({ mutationKey }))
+                openCopy.mutate(saved.openRequest);
+            }}
+          >
+            Open prepared copy
+          </Button>
+        )}
       </form>
     </details>
   );

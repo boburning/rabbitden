@@ -1547,15 +1547,46 @@ const patchReview = {
   outputSha256: 'c'.repeat(64),
   raHash: 'd'.repeat(32),
 };
+const preparedEntry = {
+  id: 'fixture-prepared-orbit-runner',
+  rootId: 'console',
+  fileName: 'prepared.nes',
+  path: preparedCopyPath,
+  relativePath: 'prepared.nes',
+  extension: 'nes',
+  sizeBytes: 16400,
+  sha256: 'c'.repeat(64),
+  availability: 'present',
+  compatibility: 'not_checked',
+  firstSeenAt: observedAt,
+  scannedAt: observedAt,
+} satisfies LibraryEntry;
+const localOpenRequest = {
+  sourceCopyId: copyId,
+  sourceSha256: patchReview.sourceSha256,
+  output: preparedCopyPath,
+  outputSha256: patchReview.outputSha256,
+  outputBytes: preparedEntry.sizeBytes,
+  raHash: patchReview.raHash,
+  systemId: 7,
+  pageGameId: patchReview.pageGameId,
+  listingCaptureSha256: patchReview.listingCaptureSha256,
+};
+const openNesCopy = fn<PatchPreparation['open']>(async () => ({
+  state: 'opened',
+  entry: preparedEntry,
+}));
+const savedNesCopy = {
+  state: 'saved',
+  output: preparedCopyPath,
+  directorySyncError: null,
+  openRequest: localOpenRequest,
+} as const;
 const reviewPatch = fn<PatchPreparation['review']>(async () => ({
   state: 'ready',
   review: patchReview,
 }));
-const savePreparedCopy = fn<PatchPreparation['save']>(async () => ({
-  state: 'saved',
-  output: preparedCopyPath,
-  directorySyncError: null,
-}));
+const savePreparedCopy = fn<PatchPreparation['save']>(async () => savedNesCopy);
 
 export const ReviewThenSaveANesPatch: Story = {
   args: {
@@ -1569,6 +1600,7 @@ export const ReviewThenSaveANesPatch: Story = {
         choosePatch: async () => patchPath,
         review: reviewPatch,
         save: savePreparedCopy,
+        open: openNesCopy,
       },
     },
   },
@@ -1576,6 +1608,7 @@ export const ReviewThenSaveANesPatch: Story = {
     resetProgressScenario();
     reviewPatch.mockClear();
     savePreparedCopy.mockClear();
+    openNesCopy.mockReset();
   },
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(
@@ -1617,8 +1650,7 @@ export const ReviewThenSaveANesPatch: Story = {
     savePreparedCopy.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
-          finishPublication = () =>
-            resolve({ state: 'saved', output: preparedCopyPath, directorySyncError: null });
+          finishPublication = () => resolve(savedNesCopy);
         }),
     );
     await userEvent.click(await canvas.findByRole('button', { name: 'Save prepared copy' }));
@@ -1638,6 +1670,16 @@ export const ReviewThenSaveANesPatch: Story = {
     );
     await expect(await canvas.findByText(preparedCopyPath)).toBeVisible();
     await expect(savePreparedCopy).toHaveBeenLastCalledWith(patchReview, patchPath);
+    const openCopy = canvas.getByRole('button', { name: 'Open prepared copy' });
+    openNesCopy.mockResolvedValueOnce({ state: 'output_changed' });
+    await userEvent.click(openCopy);
+    await expect(await canvas.findByText(/^The prepared file has changed/)).toBeVisible();
+    await expect(openCopy).toHaveFocus();
+    await userEvent.click(openCopy);
+    await expect(
+      await canvas.findByRole('heading', { name: preparedEntry.fileName }),
+    ).toHaveFocus();
+    await expect(openNesCopy).toHaveBeenLastCalledWith(localOpenRequest);
   },
 };
 
@@ -1687,20 +1729,6 @@ const publishCatalogCopy = fn<CatalogPatch['save']>(async () => ({
   },
 }));
 
-const preparedEntry = {
-  id: 'fixture-prepared-orbit-runner',
-  rootId: 'console',
-  fileName: 'prepared.nes',
-  path: preparedCopyPath,
-  relativePath: 'prepared.nes',
-  extension: 'nes',
-  sizeBytes: 16400,
-  sha256: 'c'.repeat(64),
-  availability: 'present',
-  compatibility: 'not_checked',
-  firstSeenAt: observedAt,
-  scannedAt: observedAt,
-} satisfies LibraryEntry;
 const openCatalogCopy = fn<CatalogPatch['open']>(async () => ({
   state: 'opened',
   entry: preparedEntry,
@@ -2015,6 +2043,7 @@ export const CheckTheGameBoyCartridge: Story = {
         choosePatch: async () => patchPath,
         review: reviewPatch,
         save: savePreparedCopy,
+        open: openNesCopy,
       },
       catalogPatchPreparation: {
         review: findCatalogPatch,

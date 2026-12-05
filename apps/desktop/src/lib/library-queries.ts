@@ -1,4 +1,5 @@
 import type {
+  LibraryEntry,
   LibraryPageRequest,
   RaGameOwnership,
   ScanIssuePageRequest,
@@ -19,7 +20,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo } from 'react';
 
 import type { ApplicationClient } from './application-client';
-import { ApplicationError } from './errors';
+import { ApplicationError, errorMessage } from './errors';
 import { emptyOverview } from './library-state';
 
 export const applicationKeys = {
@@ -278,6 +279,55 @@ export type NesPatchPreparationClient = NonNullable<ApplicationClient['nesPatchP
 export type CatalogPatchPreparationClient = NonNullable<
   ApplicationClient['catalogPatchPreparation']
 >;
+
+type PreparedCopyResult = Awaited<ReturnType<CatalogPatchPreparationClient['open']>>;
+
+function openPreparedCopyMessage(result: PreparedCopyResult) {
+  switch (result?.state) {
+    case 'opened':
+      return null;
+    case 'outside_library_folder':
+      return 'This copy is outside the source’s Library folder. Add its folder to Library and check the file.';
+    case 'source_changed':
+      return 'The source copy changed in Library. Select it again and review the patch.';
+    case 'output_changed':
+      return 'The prepared file has changed. Check its location or prepare a new copy.';
+    case 'listing_changed':
+      return 'The saved listing changed. Review the patch again before opening the file.';
+    case 'read_limit_exceeded':
+      return 'The prepared file exceeds the read limit.';
+    case 'location_occupied':
+      return 'Library already tracks a different copy at this location. Check that copy in Library.';
+    case undefined:
+      return 'Opening a prepared copy is unavailable on this device.';
+  }
+}
+
+export function usePreparedCopyOpening<Copy>(
+  clientId: string,
+  mutationKey: readonly unknown[],
+  open: (copy: Copy) => Promise<PreparedCopyResult>,
+  onOpened: (entry: LibraryEntry) => void,
+) {
+  const cache = useQueryClient();
+  const mutation = useMutation({
+    mutationKey: [...mutationKey, 'open'],
+    mutationFn: (copy: Copy) => open(copy),
+    onSuccess: async (result) => {
+      if (result?.state !== 'opened') return;
+      onOpened(result.entry);
+      await refreshCopyEvidence(cache, clientId);
+    },
+    networkMode: 'always',
+    retry: false,
+  });
+  const status = mutation.isError
+    ? errorMessage(mutation.error)
+    : mutation.isSuccess
+      ? openPreparedCopyMessage(mutation.data)
+      : null;
+  return { ...mutation, status };
+}
 
 export type LocateCartridgeClient = NonNullable<ApplicationClient['locateCartridge']>;
 
