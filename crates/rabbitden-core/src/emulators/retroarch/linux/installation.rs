@@ -1,0 +1,161 @@
+use super::super::file_error;
+use crate::{
+    Error, Result, RetroArchSystem, emulators::retroarch_session::RetroArchBinaryFingerprints,
+    fingerprint::fingerprint_copy, paths::open_no_follow,
+};
+use std::{
+    fs::OpenOptions,
+    io,
+    os::unix::fs::OpenOptionsExt as _,
+    path::{Path, PathBuf},
+};
+
+pub(in crate::emulators::retroarch) const VERSION: &str = "1.20.0";
+// Debian amd64 retroarch 1.20.0+dfsg-2+b1.
+pub(super) const EXECUTABLE_SHA256: &str =
+    "dd5c711d9cbd4b3cbe5495d1d902d3b3bda2d91490a9f195c7be9000a5f6d8f9";
+const EXECUTABLE_SIZE: u64 = 21_956_304;
+
+// Debian amd64 libretro-gambatte 0.5.0+git20160522+dfsg1-3.
+pub(super) const GAME_BOY_CORE_SHA256: &str =
+    "8ac3c44125fc1fe44ec47a5521013af2a06532ae735bb57715981870102a6d26";
+
+struct Core {
+    file_name: &'static str,
+    size: u64,
+    sha256: &'static str,
+    unqualified_message: &'static str,
+}
+
+const GAME_BOY: Core = Core {
+    file_name: "gambatte_libretro.so",
+    size: 342_448,
+    sha256: GAME_BOY_CORE_SHA256,
+    unqualified_message: "This Linux Game Boy setup requires the verified Debian RetroArch and Gambatte builds",
+};
+
+// FCEUmm from the official Linux x64 RetroArch 1.20.0 cores archive.
+const NES: Core = Core {
+    file_name: "fceumm_libretro.so",
+    size: 4_012_552,
+    sha256: "74d5a6af56fcec31d03b3af86d46132d5f90ceece740152e1432e46af8e32425",
+    unqualified_message: "This Linux NES setup requires the verified Debian RetroArch and Libretro FCEUmm builds",
+};
+
+fn profile(system: RetroArchSystem) -> Core {
+    match system {
+        RetroArchSystem::GameBoy => GAME_BOY,
+        RetroArchSystem::NesFamicom => NES,
+    }
+}
+
+pub(in crate::emulators::retroarch) fn fingerprints(
+    system: RetroArchSystem,
+) -> RetroArchBinaryFingerprints {
+    RetroArchBinaryFingerprints {
+        executable_sha256: EXECUTABLE_SHA256.into(),
+        core_sha256: profile(system).sha256.into(),
+    }
+}
+
+pub(in crate::emulators::retroarch) struct StagedInstallation {
+    pub(in crate::emulators::retroarch) executable: PathBuf,
+    pub(in crate::emulators::retroarch) core: PathBuf,
+}
+
+pub(in crate::emulators::retroarch) async fn stage(
+    directory: &Path,
+    executable: &str,
+    core: &str,
+    system: RetroArchSystem,
+) -> Result<StagedInstallation> {
+    let profile = profile(system);
+    let executable = PathBuf::from(executable);
+    let core = PathBuf::from(core);
+    let staged = StagedInstallation {
+        executable: directory.join("retroarch"),
+        core: directory.join(profile.file_name),
+    };
+    tokio::task::spawn_blocking(move || {
+        stage_binary(
+            &executable,
+            &staged.executable,
+            EXECUTABLE_SIZE,
+            EXECUTABLE_SHA256,
+            0o700,
+            profile.unqualified_message,
+        )?;
+        stage_binary(
+            &core,
+            &staged.core,
+            profile.size,
+            profile.sha256,
+            0o600,
+            profile.unqualified_message,
+        )?;
+        Ok(staged)
+    })
+    .await?
+}
+
+pub(in crate::emulators::retroarch) fn check_game_boy_setup(
+    executable: &Path,
+    core: &Path,
+) -> Result<()> {
+    verify_binary(
+        executable,
+        io::sink(),
+        executable,
+        EXECUTABLE_SIZE,
+        EXECUTABLE_SHA256,
+        GAME_BOY.unqualified_message,
+    )?;
+    verify_binary(
+        core,
+        io::sink(),
+        core,
+        GAME_BOY.size,
+        GAME_BOY.sha256,
+        GAME_BOY.unqualified_message,
+    )
+}
+
+fn stage_binary(
+    source: &Path,
+    staged: &Path,
+    size: u64,
+    sha256: &str,
+    mode: u32,
+    unqualified_message: &'static str,
+) -> Result<()> {
+    let output = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(mode)
+        .open(staged)
+        .map_err(|error| file_error(staged, error))?;
+    verify_binary(source, output, staged, size, sha256, unqualified_message)
+}
+
+fn verify_binary(
+    source: &Path,
+    output: impl io::Write,
+    copy_error_path: &Path,
+    size: u64,
+    sha256: &str,
+    unqualified_message: &'static str,
+) -> Result<()> {
+    let input = open_no_follow(source).map_err(|error| file_error(source, error))?;
+    let metadata = input
+        .metadata()
+        .map_err(|error| file_error(source, error))?;
+    if !metadata.is_file() || metadata.len() != size {
+        return Err(Error::InvalidEmulatorInstallation(unqualified_message));
+    }
+    let fingerprint = fingerprint_copy(input, output, size, || Ok(()))
+        .map_err(|error| file_error(copy_error_path, io::Error::other(error)))?;
+    if fingerprint.sha256 != sha256 {
+        return Err(Error::InvalidEmulatorInstallation(unqualified_message));
+    }
+    Ok(())
+}

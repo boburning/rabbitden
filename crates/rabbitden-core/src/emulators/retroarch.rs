@@ -269,20 +269,6 @@ pub(super) async fn run_retroarch_session_tracked(
             "Keeping a RetroArch save requires a verified x64 setup",
         ));
     }
-    #[cfg(target_os = "linux")]
-    if matches!(
-        session,
-        RetroArchSession::TemporaryPlay
-            | RetroArchSession::RecordLocalSave
-            | RetroArchSession::RecordCheckpoint
-    ) && !probe
-        .as_ref()
-        .is_some_and(|probe| matches!(probe.system, RetroArchSystem::GameBoy))
-    {
-        return Err(Error::InvalidEmulatorInstallation(
-            "Choose the Linux Game Boy launch with Gambatte for windowed play",
-        ));
-    }
     let RetroArchSelection {
         copy_id,
         expected_source_sha256,
@@ -305,6 +291,19 @@ pub(super) async fn run_retroarch_session_tracked(
         system: RetroArchSystem::NesFamicom,
         patch: None,
     });
+    #[cfg(target_os = "linux")]
+    let linux_nes_temporary = cfg!(target_arch = "x86_64")
+        && matches!(system, RetroArchSystem::NesFamicom)
+        && matches!(session, RetroArchSession::TemporaryPlay);
+    #[cfg(target_os = "linux")]
+    if !matches!(session, RetroArchSession::HeadlessProbe)
+        && !matches!(system, RetroArchSystem::GameBoy)
+        && !linux_nes_temporary
+    {
+        return Err(Error::InvalidEmulatorInstallation(
+            "Choose the Linux Game Boy launch with Gambatte for windowed play",
+        ));
+    }
     if patch.is_some()
         && matches!(
             session,
@@ -348,6 +347,7 @@ pub(super) async fn run_retroarch_session_tracked(
         RetroArchSession::RecordLocalSave | RetroArchSession::RecordCheckpoint
     ) || (active.is_some()
         && matches!(session, RetroArchSession::TemporaryPlay))
+        || linux_nes_temporary
     {
         Some(library.reserve_retroarch_play_order().await?)
     } else {
@@ -479,12 +479,12 @@ pub(super) async fn run_retroarch_session_tracked(
             }
             _ => None,
         };
-        let staged = linux::battery_save::stage(&directory, &executable, &core).await?;
+        let staged = linux::installation::stage(&directory, &executable, &core, system).await?;
         let save = if let Some((format, file_name)) = save_file {
             let context = build_save_context(
                 &copy,
-                &linux::battery_save::fingerprints(),
-                linux::battery_save::VERSION,
+                &linux::installation::fingerprints(system),
+                linux::installation::VERSION,
                 input_snapshot_id,
                 format,
             );
@@ -717,7 +717,9 @@ pub(super) async fn run_retroarch_session_tracked(
         #[cfg(windows)]
         staged_installation: Some(staged_installation),
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-        staged_installation: linux_play.is_some().then(linux::battery_save::fingerprints),
+        staged_installation: linux_play
+            .is_some()
+            .then(|| linux::installation::fingerprints(system)),
         #[cfg(all(target_os = "linux", not(target_arch = "x86_64")))]
         staged_installation: None,
         exit_code: exit.code(),
@@ -1047,9 +1049,9 @@ pub(super) fn check_linux_game_boy_setup(
     check_core_name(core, RetroArchSystem::GameBoy.as_cartridge().2)?;
     let executable = canonical_file(executable)?;
     let core = canonical_file(core)?;
-    linux::battery_save::check_setup(Path::new(&executable), Path::new(&core))?;
+    linux::installation::check_game_boy_setup(Path::new(&executable), Path::new(&core))?;
     Ok(super::RetroArchSetup::Qualified {
-        retroarch_version: linux::battery_save::VERSION,
+        retroarch_version: linux::installation::VERSION,
     })
 }
 
