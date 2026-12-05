@@ -63,7 +63,7 @@ export function FileDetails({
   const canUseDesktopActions =
     client.environment !== 'native' || capabilities.data?.localInventory === true;
   const review = canUseDesktopActions && manifestKind ? discReview[manifestKind] : null;
-  const isSuperNintendo = canUseDesktopActions && (extension === 'sfc' || extension === 'smc');
+  const isSuperNintendo = extension === 'sfc' || extension === 'smc';
   const archiveSystemLabel = useId();
   const [archiveSystem, setArchiveSystem] =
     useState<(typeof zipCartridgeSystems)[number]['id']>(NES_FAMICOM_SYSTEM_ID);
@@ -171,7 +171,15 @@ export function FileDetails({
             <h4>RetroAchievements</h4>
             <Info size={16} />
           </div>
-          {client.retroAchievements ? (
+          {isSuperNintendo && !canUseDesktopActions ? (
+            <p className="status-text">
+              {capabilities.isPending
+                ? 'Opening file check…'
+                : capabilities.isError
+                  ? 'Could not read file-check availability.'
+                  : 'Super Nintendo checks require desktop file access.'}
+            </p>
+          ) : client.retroAchievements ? (
             <>
               {extension === 'zip' && (
                 <div className="ra-setup-field">

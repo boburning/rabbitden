@@ -1,6 +1,6 @@
 import type { RaIdentity } from '@rabbitden/contracts';
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, fn } from 'storybook/test';
+import { expect, fn, waitFor } from 'storybook/test';
 
 import { createFixtureClient, type ApplicationClient } from '../lib/application-client';
 import { SUPER_NINTENDO_SYSTEM_ID } from '../lib/library-queries';
@@ -67,6 +67,15 @@ const check = fn<RetroAchievementsClient['check']>(async (copyId, systemId) => {
   identities.set(copyId, identity);
   return { probe: { copyId, systemId, result: { state: 'computed', ...observation } }, identity };
 });
+const read = fn<RetroAchievementsClient['read']>(async (copyId, systemId) => {
+  const identity = identities.get(copyId);
+  return identity
+    ? { identity, ownership: { state: 'unknown' } }
+    : {
+        identity: { copyId, systemId, state: 'unobserved', observation: null },
+        ownership: { state: 'hash_unavailable' },
+      };
+});
 const client: ApplicationClient = {
   ...fixture,
   environment: 'fixture',
@@ -77,15 +86,7 @@ const client: ApplicationClient = {
   }),
   retroAchievements: {
     check,
-    read: async (copyId, systemId) => ({
-      identity: identities.get(copyId) ?? {
-        copyId,
-        systemId,
-        state: 'unobserved',
-        observation: null,
-      },
-      ownership: { state: 'unknown' },
-    }),
+    read,
     readSavedGame: async () => null,
     readProgress: async () => null,
     readAchievementDates: unavailableAchievementDates,
@@ -98,6 +99,7 @@ export const ChecksBothRawSuperNintendoExtensions: Story = {
   beforeEach: () => {
     identities.clear();
     check.mockClear();
+    read.mockClear();
   },
   play: async ({ canvas, userEvent }) => {
     for (const cartridge of cartridges) {
@@ -122,5 +124,51 @@ export const ChecksBothRawSuperNintendoExtensions: Story = {
       ).not.toBeInTheDocument();
       await userEvent.click(canvas.getByRole('button', { name: 'Close file details' }));
     }
+  },
+};
+
+let confirmCapabilities: () => void;
+const readNativeCapabilities = fn<ApplicationClient['readCapabilities']>();
+
+export const WaitsForNativeDesktopCapabilityBeforeReadingTheCheck: Story = {
+  args: {
+    client: {
+      ...client,
+      id: 'raw-super-nintendo-native-capabilities',
+      environment: 'native',
+      readCapabilities: readNativeCapabilities,
+    },
+  },
+  beforeEach: () => {
+    identities.clear();
+    check.mockClear();
+    read.mockClear();
+    readNativeCapabilities.mockReset();
+    readNativeCapabilities.mockImplementation(async () => {
+      await new Promise<void>((resolve) => {
+        confirmCapabilities = resolve;
+      });
+      return client.readCapabilities();
+    });
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Orchard World.SMC' }),
+    );
+    await expect(await canvas.findByText('Opening file check…')).toBeVisible();
+    await expect(readNativeCapabilities).toHaveBeenCalled();
+    await expect(read).not.toHaveBeenCalled();
+    await expect(check).not.toHaveBeenCalled();
+    await expect(canvas.queryByRole('button', { name: 'Check file' })).not.toBeInTheDocument();
+    confirmCapabilities();
+    const action = await canvas.findByRole('button', { name: 'Check file' });
+    await waitFor(() => expect(read).toHaveBeenCalledWith('snes-smc', SUPER_NINTENDO_SYSTEM_ID));
+    await waitFor(() => expect(action).not.toHaveAttribute('aria-disabled', 'true'));
+    await userEvent.click(action);
+    await expect(await canvas.findByText('Listed as compatible')).toBeVisible();
+    await expect(check).toHaveBeenCalledWith('snes-smc', SUPER_NINTENDO_SYSTEM_ID);
+    await expect(
+      read.mock.calls.every(([, systemId]) => systemId === SUPER_NINTENDO_SYSTEM_ID),
+    ).toBe(true);
   },
 };
