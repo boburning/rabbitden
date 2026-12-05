@@ -1590,6 +1590,22 @@ export const HomeReadsSelectedAchievementDatesOffline: Story = {
     );
     await expect(next).toHaveFocus();
 
+    readSavedAchievementDates.mockRejectedValueOnce(new Error('The saved page could not be read.'));
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByRole('button', { name: 'Retry achievements' })).toHaveFocus();
+    const previous = canvas.getByRole('button', { name: 'Previous page' });
+    previous.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByRole('rowheader', { name: /Lantern Gate/ })).toBeVisible();
+    await expect(previous).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByRole('rowheader', { name: /Achievement 501/ })).toBeVisible();
+    await expect(previous).toHaveFocus();
+    await expect(previous).toHaveAttribute('aria-disabled', 'true');
+
+    next.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByRole('rowheader', { name: /Lantern Gate/ })).toBeVisible();
     currentDateSource = emptyDateSource;
     await userEvent.keyboard('{Enter}');
     await expect(
@@ -1611,6 +1627,7 @@ export const HomeReadsSelectedAchievementDatesOffline: Story = {
     ).not.toBeInTheDocument();
     await userEvent.click(canvas.getByRole('button', { name: 'Reload saved achievements' }));
     await expect(await canvas.findByText('This capture lists no achievements.')).toBeVisible();
+    await expect(previous).toHaveAttribute('aria-disabled', 'true');
 
     await userEvent.click(disclosure);
     await waitFor(() =>
