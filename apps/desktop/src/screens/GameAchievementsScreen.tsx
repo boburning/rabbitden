@@ -5,6 +5,7 @@ import { useId, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 
 import { GameAchievementSets } from '../components/GameAchievementSets';
+import { GameFinishGoal } from '../components/GameFinishGoal';
 import { GameLibraryMembership } from '../components/GameLibraryMembership';
 import { GameRetroArchPlay } from '../components/GameRetroArchPlay';
 import { LaunchModeSetting } from '../components/LaunchModeSetting';
@@ -148,6 +149,18 @@ export function GameAchievementsScreen() {
               }}
             />
           </GameAchievementSets>
+          {capabilities.data?.localInventory &&
+            client.raPlayerGoal &&
+            client.retroAchievementsProfiles && (
+              <GameFinishGoal
+                gameId={game.gameId}
+                clientId={client.id}
+                revision={library.overview.revision}
+                profiles={client.retroAchievementsProfiles}
+                sets={client.retroAchievementsSets}
+                service={client.raPlayerGoal}
+              />
+            )}
           {result.isSuccess && capabilities.data?.localInventory && client.launchModePreference && (
             <LaunchModeSetting
               key={game.gameId}

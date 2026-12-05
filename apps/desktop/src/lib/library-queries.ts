@@ -47,6 +47,8 @@ export const applicationKeys = {
     [...applicationKeys.raChecks(clientId), 'saved-game', gameId] as const,
   raSelectedProgress: (clientId: string) =>
     [...applicationKeys.raChecks(clientId), 'selected-account-progress'] as const,
+  raSelectedProfile: (clientId: string) =>
+    [...applicationKeys.raChecks(clientId), 'selected-profile'] as const,
   raGameSets: (clientId: string, gameId: number) =>
     [...applicationKeys.raChecks(clientId), 'game-sets', gameId] as const,
   allIssues: (clientId: string) => [...applicationKeys.all(clientId), 'scan-issues'] as const,
@@ -306,6 +308,16 @@ export const capabilitiesQueryOptions = (client: ApplicationClient) =>
 
 export type RetroAchievementsSetsClient = NonNullable<ApplicationClient['retroAchievementsSets']>;
 export type LaunchModeClient = NonNullable<ApplicationClient['launchModePreference']>;
+export type RaPlayerGoalClient = NonNullable<ApplicationClient['raPlayerGoal']>;
+export type RaProfileClient = NonNullable<ApplicationClient['retroAchievementsProfiles']>;
+
+export const raSelectedProfileQueryOptions = (clientId: string, service: RaProfileClient) =>
+  queryOptions({
+    queryKey: applicationKeys.raSelectedProfile(clientId),
+    queryFn: service.selected,
+    networkMode: 'always',
+    retry: false,
+  });
 
 export function savedRetroAchievementsSetsQueryOptions(
   clientId: string,

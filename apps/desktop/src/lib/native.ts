@@ -23,6 +23,7 @@ import {
   type RaAchievementProgressFilter,
   type RaCatalogPatchReview,
   type RaNesPatchReview,
+  type RaPlayerGoalKind,
   type RaPreparedCopy,
   type RaPreparedCopyOpenRequest,
   type RestoreDestination,
@@ -634,6 +635,18 @@ export const retroAchievements = {
 export const retroAchievementsSets = {
   read: async (gameId: number) => unwrapCommand(await commands.getRaGameSets(gameId)),
   refresh: async (gameId: number) => unwrapCommand(await commands.refreshRaGameSets(gameId)),
+};
+
+export const raPlayerGoal = {
+  read: async (gameId: number, accountUlid: string) =>
+    unwrapCommand(await commands.getRaPlayerGoal(gameId, accountUlid)),
+  save: async (
+    gameId: number,
+    accountUlid: string,
+    setId: number,
+    kind: RaPlayerGoalKind,
+    mode: PlayMode,
+  ) => unwrapCommand(await commands.saveRaPlayerGoal(gameId, accountUlid, setId, kind, mode)),
 };
 
 export const retroAchievementsCredentials = {

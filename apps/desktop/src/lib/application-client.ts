@@ -37,6 +37,7 @@ import {
   portableFolders,
   ppssppPlay,
   publicCatalog,
+  raPlayerGoal,
   rebindRoot,
   reconcileFolders,
   refreshRoot,
@@ -86,6 +87,7 @@ export interface ApplicationClient {
   readonly launchModePreference: typeof launchModePreference | null;
   readonly retroAchievementsProfiles: typeof retroAchievementsProfiles | null;
   readonly retroAchievementsSets: typeof retroAchievementsSets | null;
+  readonly raPlayerGoal: typeof raPlayerGoal | null;
   readonly retroArchSetup: typeof retroArchSetup | null;
   readonly ppssppPlay: typeof ppssppPlay | null;
   readonly nesPatchPreparation: typeof nesPatchPreparation | null;
@@ -141,6 +143,7 @@ const nativeClient: ApplicationClient = {
   launchModePreference,
   retroAchievementsProfiles,
   retroAchievementsSets,
+  raPlayerGoal,
   retroArchSetup,
   ppssppPlay,
   nesPatchPreparation,
@@ -226,6 +229,7 @@ export function createFixtureClient(
     launchModePreference: null,
     retroAchievementsProfiles: null,
     retroAchievementsSets: null,
+    raPlayerGoal: null,
     retroArchSetup: null,
     ppssppPlay: null,
     nesPatchPreparation: null,

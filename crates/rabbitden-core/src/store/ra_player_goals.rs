@@ -3,11 +3,12 @@ use super::{
     ra_subset_preferences::{require_saved_account, validate_account},
 };
 use crate::{Error, Library, PlayMode, Result};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sqlx::SqliteConnection;
 use std::num::NonZeroU32;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RaPlayerGoalKind {
     Beat,
@@ -43,6 +44,7 @@ impl RaPlayerGoalKind {
     }
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RaPlayerGoal {
@@ -54,6 +56,7 @@ pub struct RaPlayerGoal {
     pub target_available: bool,
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum RaPlayerGoalSave {
