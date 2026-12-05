@@ -538,10 +538,6 @@ fn progress_refresh_rejects_a_request_without_a_selected_profile() {
 
 #[cfg(windows)]
 #[test]
-#[expect(
-    clippy::expect_used,
-    reason = "A failed Windows fixture or IPC call must fail the test"
-)]
 fn chd_parent_command_accepts_the_simplified_windows_picker_path() {
     let directory = tempfile::tempdir().expect("temporary directory");
     let root = directory.path().join("games");
