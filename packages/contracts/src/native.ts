@@ -14,6 +14,7 @@ export const commands = {
 	reviewLibraryCueSheet: (copyId: string, sourceSha256: string, verifyFiles: boolean, options?: InvokeOptions) => typedError<DiscCueReview_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("review_library_cue_sheet", { copyId, sourceSha256, verifyFiles }, options)),
 	reviewLibraryDiscGdi: (copyId: string, sourceSha256: string, verifyFiles: boolean, options?: InvokeOptions) => typedError<DiscGdiInventory_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("review_library_disc_gdi", { copyId, sourceSha256, verifyFiles }, options)),
 	reviewLibraryDiscChd: (copyId: string, sourceSha256: string, options?: InvokeOptions) => typedError<ChdHeaderDetails_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("review_library_disc_chd", { copyId, sourceSha256 }, options)),
+	compareLibraryDiscChdParent: (copyId: string, sourceSha256: string, candidatePath: string, options?: InvokeOptions) => typedError<ChdParentDetails_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("compare_library_disc_chd_parent", { copyId, sourceSha256, candidatePath }, options)),
 	reviewLibraryDiscToc: (copyId: string, sourceSha256: string, verifyFiles: boolean, options?: InvokeOptions) => typedError<DiscTocReview_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("review_library_disc_toc", { copyId, sourceSha256, verifyFiles }, options)),
 	relinkCartridge: (copyId: string, sourceSha256: string, path: string, options?: InvokeOptions) => typedError<CopyRelink, CommandError_Serialize>(__TAURI_INVOKE("relink_cartridge", { copyId, sourceSha256, path }, options)),
 	getAndroidFolders: (options?: InvokeOptions) => typedError<AndroidFolder_Serialize[], CommandError_Serialize>(__TAURI_INVOKE("get_android_folders", undefined, options)),
@@ -258,6 +259,20 @@ export type ChdHeaderDetails_Serialize = {
 	parentSha1: string | null,
 };
 
+export type ChdParentDetails = ChdParentDetails_Serialize | ChdParentDetails_Deserialize;
+
+export type ChdParentDetails_Deserialize = {
+	candidateFileName: string,
+	candidateSha1?: string | null,
+	parentMatch: DiscChdParentMatch,
+};
+
+export type ChdParentDetails_Serialize = {
+	candidateFileName: string,
+	candidateSha1: string | null,
+	parentMatch: DiscChdParentMatch,
+};
+
 export type CommandError = CommandError_Serialize | CommandError_Deserialize;
 
 export type CommandError_Deserialize = { kind: "application"; code: ErrorCode; message: string; recordingCode?: ErrorCode | null };
@@ -271,6 +286,8 @@ export type CopyRelink = {
 	fileName: string,
 	path: string,
 };
+
+export type DiscChdParentMatch = "matches_declared_sha1" | "different_declared_sha1" | "candidate_sha1_unrecorded" | "no_parent_required";
 
 export type DiscCueFile = DiscCueFile_Serialize | DiscCueFile_Deserialize;
 

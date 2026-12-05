@@ -791,6 +791,8 @@ Run `raden inspect-disc-chd <copy-id>` to review a scanned CHD v5 image. RADen v
 
 In desktop Library, open a scanned CHD and select **Review CHD header**. The app checks the file against the last scanned SHA-256 and displays its declared geometry, compression and parent SHA-1, if present. Rescan the folder before reviewing a changed file.
 
+If that header requires a parent, select **Compare parent CHD** and choose a scanned CHD in the same registered Library folder. The app rechecks both files and reports whether the candidate’s declared SHA-1 matches, differs, or is missing.
+
 Add `--parent-copy <copy-id>` to select a second scanned CHD v5 image. RADen verifies both stored files and compares the first header's required parent SHA-1 with the second header's declared overall SHA-1. The report includes both copies and reports whether the declarations match, differ, are missing from the candidate, or are unnecessary because the first image declares no parent. This comparison checks the direct header relationship. Decoding, any further parent dependencies, and launch need separate verification.
 
 You can use the playlist's copy ID when saving a manual snapshot for the game. The snapshot records the playlist fingerprint and the file that you select. Memory card format and emulator save directory remain unknown.

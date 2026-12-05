@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, fn, within } from 'storybook/test';
+import { expect, fn, waitFor, within } from 'storybook/test';
 
 import { createFixtureClient, type ApplicationClient } from '../lib/application-client';
 import { sampleLibrary } from '../lib/samples';
@@ -92,5 +92,75 @@ export const AndroidDoesNotReviewNativeChdHeaders: Story = {
       canvas.queryByRole('button', { name: 'Review CHD header' }),
     ).not.toBeInTheDocument();
     await expect(review).not.toHaveBeenCalled();
+  },
+};
+
+const compareParent = fn<NonNullable<ApplicationClient['compareDiscChdParent']>>();
+const knownCandidate = 'Base candidate.CHD';
+const otherCandidate = 'Other candidate.CHD';
+
+export const ComparesTheChosenParentDeclaration: Story = {
+  args: { client: { ...fixture, reviewDiscChd: review, compareDiscChdParent: compareParent } },
+  beforeEach: () => {
+    review.mockReset();
+    review.mockResolvedValue({
+      version: 5,
+      logicalBytes: '37632',
+      hunkBytes: 18816,
+      unitBytes: 2352,
+      compression: [],
+      sha1: null,
+      dataSha1: null,
+      parentSha1,
+    });
+    compareParent.mockReset();
+    compareParent
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({
+        candidateFileName: knownCandidate,
+        candidateSha1: parentSha1,
+        parentMatch: 'matches_declared_sha1',
+      })
+      .mockResolvedValueOnce({
+        candidateFileName: otherCandidate,
+        candidateSha1: null,
+        parentMatch: 'candidate_sha1_unrecorded',
+      })
+      .mockRejectedValueOnce(new Error(changed));
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Dream Child.CHD' }),
+    );
+    const header = within(canvas.getByRole('region', { name: 'CHD header' }));
+    await expect(
+      header.queryByRole('button', { name: 'Compare parent CHD' }),
+    ).not.toBeInTheDocument();
+    await userEvent.click(header.getByRole('button', { name: 'Review CHD header' }));
+    const action = await header.findByRole('button', { name: 'Compare parent CHD' });
+    action.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(compareParent).toHaveBeenCalledWith(child.id, child.sha256);
+    await expect(header.queryByText('Selected candidate')).not.toBeInTheDocument();
+    await waitFor(() => expect(action).not.toHaveAttribute('aria-disabled', 'true'));
+
+    await userEvent.keyboard('{Enter}');
+    await expect(
+      await header.findByText('Declared SHA-1 matches the required parent.'),
+    ).toBeVisible();
+    await expect(header.getByText(knownCandidate)).toBeVisible();
+    await expect(action).toHaveFocus();
+
+    await userEvent.keyboard('{Enter}');
+    await expect(
+      await header.findByText('The candidate header has no declared SHA-1.'),
+    ).toBeVisible();
+    await expect(header.getByText(otherCandidate)).toBeVisible();
+    await expect(header.queryByText(knownCandidate)).not.toBeInTheDocument();
+
+    await userEvent.keyboard('{Enter}');
+    await expect(await header.findByText(changed)).toBeVisible();
+    await expect(header.queryByText(otherCandidate)).not.toBeInTheDocument();
+    await expect(action).toHaveFocus();
   },
 };

@@ -10,12 +10,14 @@ import { Button } from '@/components/ui/button';
 
 import { errorMessage } from '../lib/errors';
 import type {
+  ChdParentComparisonClient,
   CueSheetReviewClient,
   DiscChdReviewClient,
   DiscGdiReviewClient,
   DiscPlaylistReviewClient,
   DiscTocReviewClient,
 } from '../lib/library-queries';
+import { ChdParentComparison } from './ChdParentComparison';
 
 const referenceStatus = {
   unusable_path: 'Use a relative path in this folder.',
@@ -244,11 +246,13 @@ export function DiscManifestDetails({
   clientId,
   entry,
   review,
+  compareChdParent,
   kind,
 }: {
   clientId: string;
   entry: LibraryEntry;
   review: ReviewClient;
+  compareChdParent: ChdParentComparisonClient | null;
   kind: keyof typeof manifestNames;
 }) {
   const { subject, title, verify } = manifestNames[kind];
@@ -261,6 +265,9 @@ export function DiscManifestDetails({
     predicate: (mutation) => mutation.state.variables === 'files',
   };
   const reviewing = useIsMutating(currentReview) > 0;
+  const comparisonKey = ['chd-parent-comparison', clientId, entry.id, entry.sha256] as const;
+  const parentComparison = { mutationKey: comparisonKey, exact: true };
+  const comparingParent = useIsMutating(parentComparison) > 0;
   const verifyingFiles = useIsMutating(fileVerification) > 0;
   const available = entry.availability === 'present';
   const inspection = useMutation<ReviewResult | null, Error, ReviewAction>({
@@ -271,7 +278,7 @@ export function DiscManifestDetails({
     retry: false,
   });
   const inspect = (action: ReviewAction) => {
-    if (queryClient.isMutating(currentReview)) return;
+    if (queryClient.isMutating(parentComparison) || queryClient.isMutating(currentReview)) return;
     if (action === 'files' && queryClient.isMutating(fileVerification)) return;
     inspection.mutate(action);
   };
@@ -307,7 +314,7 @@ export function DiscManifestDetails({
         <Button
           variant="secondary"
           size="sm"
-          disabled={!available || reviewing}
+          disabled={!available || reviewing || comparingParent}
           focusableWhenDisabled
           onClick={() => inspect('inventory')}
         >
@@ -342,7 +349,19 @@ export function DiscManifestDetails({
       {result && 'files' in result && <CueFiles result={result} />}
       {result && 'sourceIssues' in result && <TocTracks result={result} />}
       {result && 'tracks' in result && !('sourceIssues' in result) && <GdiTracks result={result} />}
-      {result && 'logicalBytes' in result && <ChdHeader result={result} />}
+      {result && 'logicalBytes' in result && (
+        <>
+          <ChdHeader result={result} />
+          {result.parentSha1 && compareChdParent && (
+            <ChdParentComparison
+              mutationKey={comparisonKey}
+              copyId={entry.id}
+              sourceSha256={entry.sha256}
+              compare={compareChdParent}
+            />
+          )}
+        </>
+      )}
     </section>
   );
 }

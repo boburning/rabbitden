@@ -49,6 +49,7 @@ import {
   reviewCueSheet,
   reviewDiscGdi,
   reviewDiscChd,
+  compareDiscChdParent,
   reviewDiscToc,
   reviewDiscPlaylist,
   retryScan,
@@ -96,6 +97,7 @@ export interface ApplicationClient {
   readonly reviewCueSheet: typeof reviewCueSheet | null;
   readonly reviewDiscGdi: typeof reviewDiscGdi | null;
   readonly reviewDiscChd: typeof reviewDiscChd | null;
+  readonly compareDiscChdParent: typeof compareDiscChdParent | null;
   readonly reviewDiscToc: typeof reviewDiscToc | null;
   readonly portable: typeof portableFolders | null;
   readonly androidInventory: typeof androidInventory | null;
@@ -146,6 +148,7 @@ const nativeClient: ApplicationClient = {
   reviewCueSheet,
   reviewDiscGdi,
   reviewDiscChd,
+  compareDiscChdParent,
   reviewDiscToc,
   androidInventory,
   reconcileFolders,
@@ -225,6 +228,7 @@ export function createFixtureClient(
     reviewCueSheet: null,
     reviewDiscGdi: null,
     reviewDiscChd: null,
+    compareDiscChdParent: null,
     reviewDiscToc: null,
     androidInventory: null,
     reconcileFolders: null,
