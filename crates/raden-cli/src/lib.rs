@@ -3,10 +3,10 @@ use rabbitden_core::{
     Availability, Channel, DiagnosticSelection, Error, InventoryDifferenceCounts,
     LaunchModePreference, LibraryEntry, LibraryLocation, LibraryPageRequest, PlayMode,
     PortableCopyPage, PortableLibrary, RaAccountGameProgress, RaAccountProfile,
-    RaAchievementProgressPageState, RaAchievementProgressState, RaCatalogSourceKind,
-    RaGameIndexImport, RaGameOwnership, RaGameSets, RaHashStatus, RaIdentity, RaIdentityState,
-    RaOfficialAwardKind, RaOwnerState, RaPatchReference, RaRankTracking, RaSetKind,
-    RaSupportedFileImport, RaWebApi, ReconciliationProblem, ReconciliationReport,
+    RaAchievementProgressPageState, RaAchievementProgressState, RaAchievementType,
+    RaCatalogSourceKind, RaGameIndexImport, RaGameOwnership, RaGameSets, RaHashStatus, RaIdentity,
+    RaIdentityState, RaOfficialAwardKind, RaOwnerState, RaPatchReference, RaRankTracking,
+    RaSetKind, RaSupportedFileImport, RaWebApi, ReconciliationProblem, ReconciliationReport,
     ScanIssuePageRequest, ScanJob, ScanJobPageRequest, ScanReport, WorkspaceBackup,
     WorkspaceInventoryComparison, WorkspaceReplacementReceipt, WorkspaceReplacementReview,
     WorkspaceRestorePlan, WorkspaceRestoreStatus, WorkspaceRestoreTarget, capabilities,
@@ -1429,7 +1429,21 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                     RaAchievementProgressState::Listed {
                         earned_at,
                         hardcore_earned_at,
+                        achievement_type,
                     } => {
+                        match achievement_type {
+                            Some(RaAchievementType::NoType) => {
+                                println!("The source lists no achievement type.");
+                            }
+                            Some(RaAchievementType::Progression) => {
+                                println!("Progression achievement.")
+                            }
+                            Some(RaAchievementType::WinCondition) => {
+                                println!("Win Condition achievement.")
+                            }
+                            Some(RaAchievementType::Missable) => println!("Missable achievement."),
+                            None => println!("Achievement type unavailable in the saved response."),
+                        }
                         if let Some(earned) = earned_at {
                             println!("Earned {earned}");
                         } else {

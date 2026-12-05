@@ -38,7 +38,46 @@ pub enum RaAchievementProgressState {
     Listed {
         earned_at: Option<String>,
         hardcore_earned_at: Option<String>,
+        achievement_type: Option<RaAchievementType>,
     },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RaAchievementType {
+    NoType,
+    Progression,
+    WinCondition,
+    Missable,
+}
+
+impl RaAchievementType {
+    fn from_source(value: &str) -> Option<Self> {
+        match value {
+            "progression" => Some(Self::Progression),
+            "win_condition" => Some(Self::WinCondition),
+            "missable" => Some(Self::Missable),
+            _ => None,
+        }
+    }
+
+    fn from_stored(value: &str) -> Result<Self> {
+        if value == "no_type" {
+            Ok(Self::NoType)
+        } else {
+            Self::from_source(value).ok_or_else(invalid_stored_progress)
+        }
+    }
+
+    #[cfg(feature = "ra-web-api")]
+    fn stored_name(self) -> &'static str {
+        match self {
+            Self::NoType => "no_type",
+            Self::Progression => "progression",
+            Self::WinCondition => "win_condition",
+            Self::Missable => "missable",
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -95,7 +134,8 @@ impl Library {
         let achievement = i64::from(achievement_id);
         let row = sqlx::query!(
             r#"SELECT p.has_achievement_details, p.source_url, p.fetched_at, p.response_sha256,
-                      a.achievement_id AS "matched_achievement?", a.earned_at, a.hardcore_earned_at
+                      a.achievement_id AS "matched_achievement?", a.earned_at, a.hardcore_earned_at,
+                      a.source_type
                FROM ra_account_game_progress p
                LEFT JOIN ra_account_achievement_progress a
                  ON p.account_ulid = a.account_ulid AND p.game_id = a.game_id AND a.achievement_id = ?
@@ -135,6 +175,11 @@ impl Library {
             Some(_) => RaAchievementProgressState::Listed {
                 earned_at: details.earned_at,
                 hardcore_earned_at: details.hardcore_earned_at,
+                achievement_type: details
+                    .source_type
+                    .as_deref()
+                    .map(RaAchievementType::from_stored)
+                    .transpose()?,
             },
             None => RaAchievementProgressState::Unlisted,
         };
@@ -304,7 +349,7 @@ fn valid_dates(earned_at: Option<&str>, hardcore_earned_at: Option<&str>) -> boo
 
 #[cfg(feature = "ra-web-api")]
 mod web {
-    use super::valid_dates;
+    use super::{RaAchievementType, valid_dates};
     use crate::{RaWebApiFailure, Result};
     use serde::{
         Deserialize, Deserializer,
@@ -327,12 +372,23 @@ mod web {
             deserialize_with = "present_date"
         )]
         hardcore_earned_at: Option<String>,
+        #[serde(rename = "Type", default, deserialize_with = "present_type")]
+        achievement_type: Option<RaAchievementType>,
     }
 
     fn present_date<'de, D: Deserializer<'de>>(
         deserializer: D,
     ) -> std::result::Result<Option<String>, D::Error> {
         String::deserialize(deserializer).map(Some)
+    }
+
+    fn present_type<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Option<RaAchievementType>, D::Error> {
+        Ok(match Option::<String>::deserialize(deserializer)? {
+            Some(value) => RaAchievementType::from_source(&value),
+            None => Some(RaAchievementType::NoType),
+        })
     }
 
     pub(in crate::store::ra_account_game_progress) struct WebAchievements(
@@ -413,15 +469,17 @@ mod web {
             .execute(&mut *write)
             .await?;
             for row in self.0.values() {
+                let source_type = row.achievement_type.map(RaAchievementType::stored_name);
                 sqlx::query!(
                     "INSERT INTO ra_account_achievement_progress
-                     (account_ulid, game_id, achievement_id, earned_at, hardcore_earned_at)
-                     VALUES (?, ?, ?, ?, ?)",
+                     (account_ulid, game_id, achievement_id, earned_at, hardcore_earned_at, source_type)
+                     VALUES (?, ?, ?, ?, ?, ?)",
                     account_ulid,
                     game_id,
                     row.achievement_id,
                     row.earned_at,
                     row.hardcore_earned_at,
+                    source_type,
                 )
                 .execute(&mut *write)
                 .await?;

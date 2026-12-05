@@ -58,7 +58,8 @@ pub use psp_homebrew::PspHomebrewInspection;
 pub use ra_account_game_progress::{
     RaAccountGameProgress, RaAchievementProgress, RaAchievementProgressEntry,
     RaAchievementProgressPage, RaAchievementProgressPageState, RaAchievementProgressSource,
-    RaAchievementProgressState, RaOfficialAward, RaOfficialAwardKind, RaSelectedGameProgress,
+    RaAchievementProgressState, RaAchievementType, RaOfficialAward, RaOfficialAwardKind,
+    RaSelectedGameProgress,
 };
 pub use ra_account_profile::{RaAccountProfile, RaRankTracking};
 pub use ra_catalog::{RaCaptureImport, RaCatalogSourceKind, RaListingMatch};
