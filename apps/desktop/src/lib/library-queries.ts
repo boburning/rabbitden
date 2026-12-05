@@ -249,12 +249,8 @@ export type CatalogPatchPreparationClient = NonNullable<
 
 export const retroArchPlayKey = (clientId: string) => ['retroarch-play', clientId] as const;
 
-export function retroArchPlayTargetFromRequest(
-  request: unknown,
-): (RetroArchPlayTarget & { system: RetroArchSystem }) | undefined {
+export function retroArchPlayTargetFromRequest(request: unknown): RetroArchPlayTarget | undefined {
   if (!request || typeof request !== 'object' || !('playTarget' in request)) return undefined;
-  if (!('system' in request) || (request.system !== 'game_boy' && request.system !== 'nes_famicom'))
-    return undefined;
   const target = request.playTarget;
   if (!target || typeof target !== 'object') return undefined;
   if (
@@ -264,6 +260,8 @@ export function retroArchPlayTargetFromRequest(
     typeof target.fileName === 'string' &&
     'sourceSha256' in target &&
     typeof target.sourceSha256 === 'string' &&
+    'system' in target &&
+    (target.system === 'game_boy' || target.system === 'nes_famicom') &&
     'pageGameId' in target &&
     typeof target.pageGameId === 'number' &&
     'raHash' in target &&
@@ -275,7 +273,7 @@ export function retroArchPlayTargetFromRequest(
       sourceSha256: target.sourceSha256,
       pageGameId: target.pageGameId,
       raHash: target.raHash,
-      system: request.system,
+      system: target.system,
     };
   }
   return undefined;

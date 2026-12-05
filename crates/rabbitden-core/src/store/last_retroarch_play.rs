@@ -1,6 +1,8 @@
-use crate::{Error, Library, Result};
+use crate::{Error, Library, Result, RetroArchSystem};
 use serde::Serialize;
 
+#[cfg(any(windows, test))]
+use crate::RetroArchPlayScope;
 #[cfg(any(windows, test))]
 use jiff::Timestamp;
 
@@ -11,6 +13,7 @@ pub struct LastRetroArchPlay {
     pub copy_id: String,
     pub session_id: String,
     pub source_sha256: String,
+    pub system_id: u32,
     pub page_game_id: u32,
     pub ra_hash: String,
     pub started_at: String,
@@ -24,6 +27,7 @@ pub struct RetroArchPlayTarget {
     pub copy_id: String,
     pub source_sha256: String,
     pub file_name: String,
+    pub system: RetroArchSystem,
     pub page_game_id: u32,
     pub ra_hash: String,
 }
@@ -34,7 +38,7 @@ impl Library {
     pub async fn last_retroarch_play(&self, copy_id: &str) -> Result<Option<LastRetroArchPlay>> {
         let row = sqlx::query!(
             "SELECT play.copy_id, play.session_id, play.source_sha256,
-                    play.page_game_id, play.ra_hash, play.started_at
+                    play.system_id, play.page_game_id, play.ra_hash, play.started_at
              FROM last_retroarch_play AS play
              JOIN library_entries AS entry
                ON entry.id = play.copy_id AND entry.sha256 = play.source_sha256
@@ -48,6 +52,8 @@ impl Library {
                 copy_id: play.copy_id,
                 session_id: play.session_id,
                 source_sha256: play.source_sha256,
+                system_id: u32::try_from(play.system_id)
+                    .map_err(|_| Error::InvalidStoredValue("Invalid RetroArch system ID".into()))?,
                 page_game_id: u32::try_from(play.page_game_id).map_err(|_| {
                     Error::InvalidStoredValue("Invalid RetroArch listing ID".into())
                 })?,
@@ -63,7 +69,7 @@ impl Library {
         // Home read can stop at the first current copy without sorting inventory.
         let row = sqlx::query!(
             "SELECT play.copy_id, play.source_sha256, entry.file_name,
-                    play.page_game_id, play.ra_hash
+                    play.system_id, play.page_game_id, play.ra_hash
              FROM last_retroarch_play AS play
              CROSS JOIN library_entries AS entry
                ON entry.id = play.copy_id AND entry.sha256 = play.source_sha256
@@ -78,6 +84,7 @@ impl Library {
                 copy_id: play.copy_id,
                 source_sha256: play.source_sha256,
                 file_name: play.file_name,
+                system: RetroArchSystem::from_system_id(play.system_id)?,
                 page_game_id: u32::try_from(play.page_game_id).map_err(|_| {
                     Error::InvalidStoredValue("Invalid RetroArch listing ID".into())
                 })?,
@@ -103,37 +110,39 @@ impl Library {
     #[cfg(any(windows, test))]
     pub(crate) async fn record_last_retroarch_play(
         &self,
-        copy_id: &str,
-        source_sha256: &str,
-        page_game_id: u32,
+        scope: &RetroArchPlayScope,
+        system_id: u32,
         ra_hash: &str,
         started_at: Timestamp,
         launch_order: i64,
     ) -> Result<()> {
-        let page_game_id = i64::from(page_game_id);
+        let system_id = i64::from(system_id);
+        let page_game_id = i64::from(scope.page_game_id);
         let started_at = started_at.to_string();
         // An older session can close after a newer session. Only the current
         // source bytes and most recent start can replace the saved evidence.
         sqlx::query!(
             "INSERT INTO last_retroarch_play
-                (copy_id, session_id, source_sha256, page_game_id, ra_hash, started_at, launch_order)
-             SELECT id, lower(hex(randomblob(16))), sha256, ?, ?, ?, ?
+                (copy_id, session_id, source_sha256, system_id, page_game_id, ra_hash, started_at, launch_order)
+             SELECT id, lower(hex(randomblob(16))), sha256, ?, ?, ?, ?, ?
              FROM library_entries WHERE id = ? AND sha256 = ?
                AND ? > (SELECT invalid_through_order FROM retroarch_play_order WHERE singleton = 1)
              ON CONFLICT(copy_id) DO UPDATE SET
                 session_id = excluded.session_id,
                 source_sha256 = excluded.source_sha256,
+                system_id = excluded.system_id,
                 page_game_id = excluded.page_game_id,
                 ra_hash = excluded.ra_hash,
                 started_at = excluded.started_at,
                 launch_order = excluded.launch_order
              WHERE excluded.launch_order > last_retroarch_play.launch_order",
+            system_id,
             page_game_id,
             ra_hash,
             started_at,
             launch_order,
-            copy_id,
-            source_sha256,
+            scope.copy_id,
+            scope.source_sha256,
             launch_order,
         )
         .execute(&self.pool)
@@ -147,12 +156,20 @@ mod tests {
     use super::*;
     use std::fs;
 
+    fn play_scope(copy_id: &str, source_sha256: &str, page_game_id: u32) -> RetroArchPlayScope {
+        RetroArchPlayScope {
+            copy_id: copy_id.into(),
+            source_sha256: source_sha256.into(),
+            page_game_id,
+        }
+    }
+
     #[tokio::test]
     async fn reopening_keeps_the_latest_play_bound_to_the_inventoried_bytes() {
         let directory = tempfile::tempdir().unwrap();
         let root = directory.path().join("games");
         let database = directory.path().join("workspace/library.sqlite3");
-        let file = root.join("game.nes");
+        let file = root.join("game.gb");
         fs::create_dir(&root).unwrap();
         fs::write(&file, b"first-party synthetic bytes").unwrap();
 
@@ -166,7 +183,13 @@ mod tests {
         let later = "2026-01-01T00:00:00.0000001Z".parse().unwrap();
         let hash = "a".repeat(32);
         library
-            .record_last_retroarch_play(&copy.id, &copy.sha256, 91, &hash, later, later_order)
+            .record_last_retroarch_play(
+                &play_scope(&copy.id, &copy.sha256, 91),
+                4,
+                &hash,
+                later,
+                later_order,
+            )
             .await
             .unwrap();
         let first_record = library
@@ -175,7 +198,13 @@ mod tests {
             .unwrap()
             .unwrap();
         library
-            .record_last_retroarch_play(&copy.id, &copy.sha256, 90, &hash, earlier, earlier_order)
+            .record_last_retroarch_play(
+                &play_scope(&copy.id, &copy.sha256, 90),
+                4,
+                &hash,
+                earlier,
+                earlier_order,
+            )
             .await
             .unwrap();
         drop(library);
@@ -188,6 +217,7 @@ mod tests {
             .unwrap();
         assert_eq!(saved.session_id, first_record.session_id);
         assert_eq!(saved.source_sha256, copy.sha256);
+        assert_eq!(saved.system_id, 4);
         assert_eq!(saved.page_game_id, 91);
         assert_eq!(saved.started_at, later.to_string());
 
@@ -207,7 +237,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let root = directory.path().join("games");
         let first = root.join("first.nes");
-        let second = root.join("second.nes");
+        let second = root.join("second.gb");
         fs::create_dir(&root).unwrap();
         fs::write(&first, b"first synthetic cartridge").unwrap();
         fs::write(&second, b"second synthetic cartridge").unwrap();
@@ -225,27 +255,35 @@ mod tests {
             .unwrap();
         let later = entries
             .iter()
-            .find(|row| row.file_name == "second.nes")
+            .find(|row| row.file_name == "second.gb")
             .unwrap();
         let time = "2026-01-01T00:00:00Z".parse().unwrap();
         let hash = "a".repeat(32);
-        for (copy, page) in [(earlier, 90), (later, 91)] {
+        for (copy, system, page) in [(earlier, 7, 90), (later, 4, 91)] {
             let order = library.reserve_retroarch_play_order().await.unwrap();
             library
-                .record_last_retroarch_play(&copy.id, &copy.sha256, page, &hash, time, order)
+                .record_last_retroarch_play(
+                    &play_scope(&copy.id, &copy.sha256, page),
+                    system,
+                    &hash,
+                    time,
+                    order,
+                )
                 .await
                 .unwrap();
         }
         let recent = library.recent_retroarch_play().await.unwrap().unwrap();
         assert_eq!(recent.copy_id, later.id);
         assert_eq!(recent.source_sha256, later.sha256);
-        assert_eq!(recent.file_name, "second.nes");
+        assert_eq!(recent.file_name, "second.gb");
+        assert!(matches!(recent.system, RetroArchSystem::GameBoy));
         assert_eq!(recent.page_game_id, 91);
 
         fs::write(&second, b"a newer cartridge revision").unwrap();
         library.scan(&root).await.unwrap();
         let recent = library.recent_retroarch_play().await.unwrap().unwrap();
         assert_eq!(recent.copy_id, earlier.id);
+        assert!(matches!(recent.system, RetroArchSystem::NesFamicom));
 
         fs::remove_file(&first).unwrap();
         library.scan(&root).await.unwrap();
@@ -275,14 +313,26 @@ mod tests {
 
         let first_order = library.reserve_retroarch_play_order().await.unwrap();
         library
-            .record_last_retroarch_play(&copy.id, &copy.sha256, 91, &hash, time, first_order)
+            .record_last_retroarch_play(
+                &play_scope(&copy.id, &copy.sha256, 91),
+                7,
+                &hash,
+                time,
+                first_order,
+            )
             .await
             .unwrap();
         location.backup_workspace(&incoming).await.unwrap();
 
         let second_order = library.reserve_retroarch_play_order().await.unwrap();
         library
-            .record_last_retroarch_play(&copy.id, &copy.sha256, 92, &hash, time, second_order)
+            .record_last_retroarch_play(
+                &play_scope(&copy.id, &copy.sha256, 92),
+                7,
+                &hash,
+                time,
+                second_order,
+            )
             .await
             .unwrap();
         location.backup_workspace(&previous).await.unwrap();
@@ -298,9 +348,8 @@ mod tests {
         // This session was still open when the earlier archive was installed.
         library
             .record_last_retroarch_play(
-                &copy.id,
-                &copy.sha256,
-                93,
+                &play_scope(&copy.id, &copy.sha256, 93),
+                7,
                 &hash,
                 time,
                 open_before_replacement,
@@ -323,7 +372,13 @@ mod tests {
             .await
             .unwrap();
         library
-            .record_last_retroarch_play(&copy.id, &copy.sha256, 94, &hash, time, next_order)
+            .record_last_retroarch_play(
+                &play_scope(&copy.id, &copy.sha256, 94),
+                7,
+                &hash,
+                time,
+                next_order,
+            )
             .await
             .unwrap();
         let restored = library

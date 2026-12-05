@@ -5,6 +5,7 @@ use super::retroarch_session::{
     RetroArchSessionResult, RuntimeObservation,
 };
 use super::session_output::collect_exit;
+use super::{GAME_BOY_SYSTEM_ID, NES_FAMICOM_SYSTEM_ID};
 use crate::{
     ActiveRetroArchPlay, Channel, Error, Library, RaHashStatus, RaPreparation, Result,
     RetroArchSystem,
@@ -46,8 +47,6 @@ const GAME_BOY_CORE: &str = "gambatte_libretro.dll";
 const NES_CARTRIDGE: &str = "cartridge.nes";
 const GAME_BOY_CARTRIDGE: &str = "cartridge.gb";
 const CONFIG: &str = "retroarch.cfg";
-const NES_FAMICOM_SYSTEM_ID: u32 = 7;
-const GAME_BOY_SYSTEM_ID: u32 = 4;
 const MAX_LOG_BYTES: usize = 128 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(15);
 const HEADLESS_SETTINGS: &str = r#"
@@ -399,16 +398,16 @@ pub(super) async fn run_retroarch_session_tracked(
             }
             save_context = Some(context);
         }
-        // The persisted desktop play target currently has the NES launch profile.
-        let play_order = if matches!(session, RetroArchSession::HeadlessProbe)
-            || matches!(system, RetroArchSystem::GameBoy)
-        {
-            None
-        } else if let Some(order) = checkpoint_order {
-            Some(Ok(order))
-        } else {
-            Some(library.reserve_retroarch_play_order().await)
-        };
+        // Home can reopen the scanned copy. An in-session patch has no separately
+        // scanned output to reopen as the played version.
+        let play_order =
+            if matches!(session, RetroArchSession::HeadlessProbe) || copy.patch.is_some() {
+                None
+            } else if let Some(order) = checkpoint_order {
+                Some(Ok(order))
+            } else {
+                Some(library.reserve_retroarch_play_order().await)
+            };
         #[cfg(target_arch = "x86_64")]
         let checkpoint_launch_guard = if let Some(order) = checkpoint_order {
             let scope = crate::RetroArchPlayScope {
@@ -538,9 +537,12 @@ pub(super) async fn run_retroarch_session_tracked(
             Ok(order) => {
                 library
                     .record_last_retroarch_play(
-                        &receipt.copy_id,
-                        &receipt.source_sha256,
-                        receipt.page_game_id,
+                        &crate::RetroArchPlayScope {
+                            copy_id: receipt.copy_id.clone(),
+                            source_sha256: receipt.source_sha256.clone(),
+                            page_game_id: receipt.page_game_id,
+                        },
+                        copy.system_id,
                         &receipt.ra_hash,
                         started_at,
                         order,

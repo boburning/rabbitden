@@ -11,12 +11,12 @@ import { errorMessage } from '../lib/errors';
 import {
   capabilitiesQueryOptions,
   GAME_BOY_SYSTEM_ID,
+  NES_FAMICOM_SYSTEM_ID,
   recentRetroArchPlayQueryOptions,
   retroArchPlayKey,
   retroArchPlayTargetFromRequest,
   useSavedRetroAchievementsCheck,
   type RetroAchievementsRequest,
-  NES_FAMICOM_SYSTEM_ID,
   type RetroArchPlayTarget,
   type RetroArchSetupClient,
 } from '../lib/library-queries';
@@ -62,7 +62,7 @@ function HomeRetroArchPlay({
     select: (mutation) => retroArchPlayTargetFromRequest(mutation.state.variables),
   }).at(-1);
   const target = launch ?? recent.data;
-  const system = launch?.system ?? 'nes_famicom';
+  const system = target?.system ?? 'nes_famicom';
 
   return (
     <>
@@ -106,7 +106,6 @@ function HomeRetroArchPlay({
               clientId={clientId}
               service={client.retroAchievements}
               target={target}
-              systemId={system === 'game_boy' ? GAME_BOY_SYSTEM_ID : NES_FAMICOM_SYSTEM_ID}
               canManageKey={data.raWebApiCredentials}
             />
           )}
@@ -147,11 +146,9 @@ function HomeGameProgress({
   clientId,
   service,
   target,
-  systemId,
   canManageKey,
 }: Pick<RetroAchievementsRequest, 'clientId' | 'service'> & {
   target: RetroArchPlayTarget;
-  systemId: RetroAchievementsRequest['systemId'];
   canManageKey: boolean;
 }) {
   const label = useId();
@@ -159,7 +156,7 @@ function HomeGameProgress({
     clientId,
     service,
     copyId: target.copyId,
-    systemId,
+    systemId: target.system === 'game_boy' ? GAME_BOY_SYSTEM_ID : NES_FAMICOM_SYSTEM_ID,
     sha256: target.sourceSha256,
     available: true,
   });

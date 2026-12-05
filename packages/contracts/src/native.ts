@@ -697,6 +697,7 @@ export type RetroArchPlayTarget = {
 	copyId: string,
 	sourceSha256: string,
 	fileName: string,
+	system: RetroArchSystem,
 	pageGameId: number,
 	raHash: string,
 };
