@@ -3415,8 +3415,27 @@ const readLinuxNesSaves = fn<NonNullable<ApplicationClient['retroArchSetup']>['r
 const readLinuxNesCheckpoint = fn<
   NonNullable<ApplicationClient['retroArchSetup']>['readCheckpoint']
 >(async () => null);
+const linuxNesRecoveryPath = '/tmp/rabbitden-retroarch-saves/cartridge.srm';
 const playLinuxNesSave = fn<NonNullable<ApplicationClient['retroArchSetup']>['play']>(async () => ({
-  state: 'interrupted',
+  state: 'process_exited',
+  completed: true,
+  receipt: {
+    ...linuxGameBoyReceipt,
+    copyId: homeTarget.copyId,
+    sourceSha256: homeTarget.sourceSha256,
+    contentSha256: homeTarget.sourceSha256,
+    pageGameId: homeTarget.pageGameId,
+    raHash: homeTarget.raHash,
+    core: '/usr/lib/fceumm_libretro.so',
+    session: 'record_local_save',
+    inputSnapshotId: cartridgeSave.id,
+    saveCapture: {
+      state: 'failed',
+      code: 'database_error',
+      message: 'Fixture save could not be stored',
+      retainedFile: linuxNesRecoveryPath,
+    },
+  },
 }));
 
 export const LinuxHomePlaysFromAnEarlierNesCartridgeSave: Story = {
@@ -3466,8 +3485,15 @@ export const LinuxHomePlaysFromAnEarlierNesCartridgeSave: Story = {
       cartridgeSave.id,
       'nes_famicom',
     );
-    await expect(await canvas.findByText('RetroArch play was interrupted.')).toBeVisible();
+    await expect(
+      await canvas.findByText(
+        'Couldn’t store the save in the workspace. A recovery file was kept.',
+      ),
+    ).toBeVisible();
     await expect(resume).toHaveFocus();
+    await userEvent.click(await canvas.findByText('Session details', { selector: 'summary' }));
+    await expect(canvas.getByText('Cartridge save recovery file')).toBeVisible();
+    await expect(canvas.getByText(linuxNesRecoveryPath)).toBeVisible();
     await expect(canvas.queryByText('Checkpoint', { selector: 'summary' })).not.toBeInTheDocument();
     await expect(readLinuxNesCheckpoint).not.toHaveBeenCalled();
   },

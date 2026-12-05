@@ -632,7 +632,7 @@ export function RetroArchPlay({
                 <dd className="fingerprint">{capture.snapshot.id}</dd>
               </div>
             )}
-            {profile === 'linux_game_boy' && reportedPath && (
+            {!windows && reportedPath && (
               <div>
                 <dt>Cartridge save recovery file</dt>
                 <dd className="path-text">{reportedPath}</dd>
