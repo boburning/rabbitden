@@ -85,6 +85,10 @@ export async function reviewDiscGdi(copyId: string, sourceSha256: string, verify
   return unwrapCommand(await commands.reviewLibraryDiscGdi(copyId, sourceSha256, verifyFiles));
 }
 
+export async function reviewDiscChd(copyId: string, sourceSha256: string) {
+  return unwrapCommand(await commands.reviewLibraryDiscChd(copyId, sourceSha256));
+}
+
 export async function getScanIssues(request: ScanIssuePageRequest): Promise<ScanIssuePage> {
   return unwrapCommand(await commands.getScanIssues(request));
 }

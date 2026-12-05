@@ -231,6 +231,49 @@ async fn review_library_disc_gdi(
         .map_err(CommandError::inventory)
 }
 
+#[derive(Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+struct ChdHeaderDetails {
+    version: u32,
+    logical_bytes: String,
+    hunk_bytes: u32,
+    unit_bytes: u32,
+    compression: Vec<String>,
+    sha1: Option<String>,
+    data_sha1: Option<String>,
+    parent_sha1: Option<String>,
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn review_library_disc_chd(
+    copy_id: String,
+    source_sha256: String,
+    state: State<'_, AppState>,
+) -> Result<Option<ChdHeaderDetails>, CommandError> {
+    if !cfg!(any(target_os = "linux", target_os = "macos", windows)) {
+        return Ok(None);
+    }
+    let review = state
+        .library()
+        .await?
+        .inspect_selected_disc_chd(&copy_id, &source_sha256)
+        .await
+        .map_err(CommandError::inventory)?;
+    let header = review.header;
+    Ok(Some(ChdHeaderDetails {
+        version: header.version,
+        // The declared size can exceed JavaScript's exact integer range.
+        logical_bytes: header.logical_bytes.to_string(),
+        hunk_bytes: header.hunk_bytes,
+        unit_bytes: header.unit_bytes,
+        compression: header.compression,
+        sha1: header.sha1,
+        data_sha1: header.data_sha1,
+        parent_sha1: header.parent_sha1,
+    }))
+}
+
 #[tauri::command]
 #[specta::specta]
 async fn relink_cartridge(
@@ -1061,6 +1104,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             review_library_disc_playlist,
             review_library_cue_sheet,
             review_library_disc_gdi,
+            review_library_disc_chd,
             relink_cartridge,
             android_library::get_android_folders,
             android_library::check_android_folder_access,

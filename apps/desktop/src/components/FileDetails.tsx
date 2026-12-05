@@ -58,9 +58,12 @@ export function FileDetails({
     m3u: client.reviewDiscPlaylist,
     cue: client.reviewCueSheet,
     gdi: client.reviewDiscGdi,
+    chd: client.reviewDiscChd,
   };
   const manifestKind =
-    extension === 'm3u' || extension === 'cue' || extension === 'gdi' ? extension : null;
+    extension === 'm3u' || extension === 'cue' || extension === 'gdi' || extension === 'chd'
+      ? extension
+      : null;
   const canUseDesktopActions =
     client.environment !== 'native' || capabilities.data?.localInventory === true;
   const review = canUseDesktopActions && manifestKind ? discReview[manifestKind] : null;

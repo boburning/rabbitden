@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { errorMessage } from '../lib/errors';
 import type {
   CueSheetReviewClient,
+  DiscChdReviewClient,
   DiscGdiReviewClient,
   DiscPlaylistReviewClient,
 } from '../lib/library-queries';
@@ -45,10 +46,15 @@ const manifestNames = {
     title: 'GDI file',
     verify: { action: 'Verify track files', pending: 'Verifying GDI track files…' },
   },
+  chd: { subject: 'CHD header', title: 'CHD header', verify: null },
 } as const;
 
 type ReviewResult = NonNullable<
-  Awaited<ReturnType<CueSheetReviewClient | DiscGdiReviewClient | DiscPlaylistReviewClient>>
+  Awaited<
+    ReturnType<
+      CueSheetReviewClient | DiscChdReviewClient | DiscGdiReviewClient | DiscPlaylistReviewClient
+    >
+  >
 >;
 type ReviewClient = (
   copyId: string,
@@ -134,6 +140,47 @@ function GdiTracks({ result }: { result: NonNullable<Awaited<ReturnType<DiscGdiR
   );
 }
 
+function ChdHeader({ result }: { result: NonNullable<Awaited<ReturnType<DiscChdReviewClient>>> }) {
+  return (
+    <dl className="detail-facts">
+      <div>
+        <dt>Logical size</dt>
+        <dd>{BigInt(result.logicalBytes).toLocaleString()} bytes</dd>
+      </div>
+      <div>
+        <dt>Hunk size</dt>
+        <dd>{result.hunkBytes.toLocaleString()} bytes</dd>
+      </div>
+      <div>
+        <dt>Unit size</dt>
+        <dd>{result.unitBytes.toLocaleString()} bytes</dd>
+      </div>
+      <div>
+        <dt>Compression</dt>
+        <dd>{result.compression.join(', ') || 'Uncompressed'}</dd>
+      </div>
+      <div>
+        <dt>{result.parentSha1 ? 'Required parent SHA-1' : 'Parent image'}</dt>
+        <dd className={result.parentSha1 ? 'fingerprint' : undefined}>
+          {result.parentSha1 ?? 'No parent required'}
+        </dd>
+      </div>
+      {result.sha1 && (
+        <div>
+          <dt>Declared image SHA-1</dt>
+          <dd className="fingerprint">{result.sha1}</dd>
+        </div>
+      )}
+      {result.dataSha1 && (
+        <div>
+          <dt>Declared data SHA-1</dt>
+          <dd className="fingerprint">{result.dataSha1}</dd>
+        </div>
+      )}
+    </dl>
+  );
+}
+
 export function DiscManifestDetails({
   clientId,
   entry,
@@ -173,7 +220,7 @@ export function DiscManifestDetails({
   const result = available && !reviewing && inspection.isSuccess ? inspection.data : null;
   let status = '';
   if (!available) status = `${title} missing at last scan.`;
-  else if (checkingFiles) status = verify.pending;
+  else if (checkingFiles && verify) status = verify.pending;
   else if (reviewing) status = `Reviewing ${subject}…`;
   else if (inspection.isError) status = errorMessage(inspection.error);
   else if (result) {
@@ -183,9 +230,11 @@ export function DiscManifestDetails({
     } else if ('files' in result) {
       const count = result.files.length;
       status = `${count} CUE file ${count === 1 ? 'reference' : 'references'}.`;
-    } else {
+    } else if ('tracks' in result) {
       const count = result.tracks.length;
       status = `${count} GDI ${count === 1 ? 'track' : 'tracks'}.`;
+    } else {
+      status = `CHD v${result.version} header from the verified file.`;
     }
   } else if (inspection.isSuccess) status = `${title} review is unavailable on this device.`;
 
@@ -204,15 +253,17 @@ export function DiscManifestDetails({
         >
           Review {subject}
         </Button>
-        <Button
-          variant="secondary"
-          size="sm"
-          disabled={!available || reviewing || verifyingFiles}
-          focusableWhenDisabled
-          onClick={() => inspect('files')}
-        >
-          {verify.action}
-        </Button>
+        {verify && (
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={!available || reviewing || verifyingFiles}
+            focusableWhenDisabled
+            onClick={() => inspect('files')}
+          >
+            {verify.action}
+          </Button>
+        )}
       </div>
       <p className="status-text disc-playlist-status" role="status">
         {status}
@@ -230,6 +281,7 @@ export function DiscManifestDetails({
       )}
       {result && 'files' in result && <CueFiles result={result} />}
       {result && 'tracks' in result && <GdiTracks result={result} />}
+      {result && 'logicalBytes' in result && <ChdHeader result={result} />}
     </section>
   );
 }

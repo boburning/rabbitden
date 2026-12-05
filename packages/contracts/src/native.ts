@@ -13,6 +13,7 @@ export const commands = {
 	reviewLibraryDiscPlaylist: (copyId: string, sourceSha256: string, verifyFiles: boolean, options?: InvokeOptions) => typedError<DiscPlaylistInventory_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("review_library_disc_playlist", { copyId, sourceSha256, verifyFiles }, options)),
 	reviewLibraryCueSheet: (copyId: string, sourceSha256: string, verifyFiles: boolean, options?: InvokeOptions) => typedError<DiscCueReview_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("review_library_cue_sheet", { copyId, sourceSha256, verifyFiles }, options)),
 	reviewLibraryDiscGdi: (copyId: string, sourceSha256: string, verifyFiles: boolean, options?: InvokeOptions) => typedError<DiscGdiInventory_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("review_library_disc_gdi", { copyId, sourceSha256, verifyFiles }, options)),
+	reviewLibraryDiscChd: (copyId: string, sourceSha256: string, options?: InvokeOptions) => typedError<ChdHeaderDetails_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("review_library_disc_chd", { copyId, sourceSha256 }, options)),
 	relinkCartridge: (copyId: string, sourceSha256: string, path: string, options?: InvokeOptions) => typedError<CopyRelink, CommandError_Serialize>(__TAURI_INVOKE("relink_cartridge", { copyId, sourceSha256, path }, options)),
 	getAndroidFolders: (options?: InvokeOptions) => typedError<AndroidFolder_Serialize[], CommandError_Serialize>(__TAURI_INVOKE("get_android_folders", undefined, options)),
 	checkAndroidFolderAccess: (rootId: string, options?: InvokeOptions) => typedError<boolean, CommandError_Serialize>(__TAURI_INVOKE("check_android_folder_access", { rootId }, options)),
@@ -227,6 +228,30 @@ export type Capabilities_Serialize = {
 	verifiedNintendo64Copy: boolean,
 	creatorStudio: boolean,
 	offlineProxy: boolean,
+};
+
+export type ChdHeaderDetails = ChdHeaderDetails_Serialize | ChdHeaderDetails_Deserialize;
+
+export type ChdHeaderDetails_Deserialize = {
+	version: number,
+	logicalBytes: string,
+	hunkBytes: number,
+	unitBytes: number,
+	compression: string[],
+	sha1?: string | null,
+	dataSha1?: string | null,
+	parentSha1?: string | null,
+};
+
+export type ChdHeaderDetails_Serialize = {
+	version: number,
+	logicalBytes: string,
+	hunkBytes: number,
+	unitBytes: number,
+	compression: string[],
+	sha1: string | null,
+	dataSha1: string | null,
+	parentSha1: string | null,
 };
 
 export type CommandError = CommandError_Serialize | CommandError_Deserialize;
