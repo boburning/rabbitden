@@ -11,12 +11,12 @@ import { useRef } from 'react';
 import { Button } from '@/components/ui/button';
 
 import { errorMessage } from '../lib/errors';
-import { type VerifiedNesCopyClient, usePreparedCopyOpening } from '../lib/library-queries';
+import { type VerifiedCartridgeCopyClient, usePreparedCopyOpening } from '../lib/library-queries';
 
-type SaveResult = NonNullable<Awaited<ReturnType<VerifiedNesCopyClient['save']>>>;
+type SaveResult = NonNullable<Awaited<ReturnType<VerifiedCartridgeCopyClient['save']>>>;
 type SaveOutcome = { result: SaveResult | null | undefined; error: Error | null };
 
-function saveStatus(result: SaveResult) {
+function saveStatus(result: SaveResult, extension: 'nes' | 'gb', system: string) {
   switch (result.state) {
     case 'prepared':
       return result.copy.directorySyncError
@@ -27,14 +27,14 @@ function saveStatus(result: SaveResult) {
         return 'The source file changed. Rescan its folder and check the file again.';
       if (result.reason.state === 'copy_unavailable')
         return 'The source file is unavailable. Check its folder and scan again.';
-      return 'Could not read a supported NES cartridge from this file.';
+      return `Could not read a supported ${system} cartridge from this file.`;
     case 'listing_unverified':
       return 'The current listing no longer matches this check. Check the file again.';
     case 'output_exists':
       return 'A file already exists at that destination. Choose a new filename.';
     case 'invalid_output_extension':
     case 'invalid_output_extensions':
-      return 'Choose a filename ending in .nes.';
+      return `Choose a filename ending in .${extension}.`;
     case 'patch_rejected':
     case 'patch_not_listed':
     case 'patch_selection_required':
@@ -46,11 +46,12 @@ function saveStatus(result: SaveResult) {
   }
 }
 
-export function VerifiedNesCopy({
+export function VerifiedCartridgeCopy({
   clientId,
   copyId,
   sourceSha256,
   listing,
+  extension,
   service,
   onOpened,
 }: {
@@ -58,13 +59,21 @@ export function VerifiedNesCopy({
   copyId: string;
   sourceSha256: string;
   listing: RaListingMatch;
-  service: VerifiedNesCopyClient;
+  extension: 'nes' | 'gb';
+  service: VerifiedCartridgeCopyClient;
   onOpened: (entry: LibraryEntry) => void;
 }) {
   const cache = useQueryClient();
+  const system = extension === 'gb' ? 'Game Boy' : 'NES';
   const actions = useRef<HTMLDivElement>(null);
-  const mutationKey = ['verified-nes-copy', clientId, copyId] as const;
-  const selectionKey = [...mutationKey, sourceSha256, listing.pageGameId, listing.captureSha256];
+  const mutationKey = ['verified-cartridge-copy', clientId, copyId] as const;
+  const selectionKey = [
+    ...mutationKey,
+    extension,
+    sourceSha256,
+    listing.pageGameId,
+    listing.captureSha256,
+  ];
   const saveKey = [...selectionKey, 'save'];
   const outcomeKey = [...selectionKey, 'outcome'];
   const { data: outcome } = useQuery<SaveOutcome>({ queryKey: outcomeKey, queryFn: skipToken });
@@ -85,7 +94,11 @@ export function VerifiedNesCopy({
   const result = saving ? null : outcome?.result;
   const error = saving ? null : outcome?.error;
   const copy = result?.state === 'prepared' ? result.copy : null;
-  const status = error ? errorMessage(error) : result ? saveStatus(result) : null;
+  const status = error
+    ? errorMessage(error)
+    : result
+      ? saveStatus(result, extension, system)
+      : null;
 
   return (
     <div className="ra-file-check">
@@ -102,7 +115,7 @@ export function VerifiedNesCopy({
             save.mutate();
           }}
         >
-          {saving ? 'Saving cartridge copy…' : 'Save separate NES copy'}
+          {saving ? 'Saving cartridge copy…' : `Save separate ${system} copy`}
         </Button>
         {copy && (
           <Button

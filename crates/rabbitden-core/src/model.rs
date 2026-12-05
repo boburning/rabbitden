@@ -389,6 +389,7 @@ pub struct Capabilities {
     pub ppsspp_package: Option<PpssppPackage>,
     pub patching: bool,
     pub verified_nes_copy: bool,
+    pub verified_game_boy_copy: bool,
     pub creator_studio: bool,
     pub offline_proxy: bool,
 }

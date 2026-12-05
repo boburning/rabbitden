@@ -51,6 +51,7 @@ export const commands = {
 	reviewNesPatch: (copyId: string, sourceSha256: string, pageGameId: number, patch: string, options?: InvokeOptions) => typedError<RaNesPatchResult_Serialize, CommandError_Serialize>(__TAURI_INVOKE("review_nes_patch", { copyId, sourceSha256, pageGameId, patch }, options)),
 	saveReviewedNesPatch: (review: RaNesPatchReview, patch: string, destination: string, options?: InvokeOptions) => typedError<RaNesPatchResult_Serialize, CommandError_Serialize>(__TAURI_INVOKE("save_reviewed_nes_patch", { review, patch, destination }, options)),
 	saveVerifiedNesCopy: (copyId: string, sourceSha256: string, pageGameId: number, listingCaptureSha256: string, destination: string, options?: InvokeOptions) => typedError<RaPreparation_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("save_verified_nes_copy", { copyId, sourceSha256, pageGameId, listingCaptureSha256, destination }, options)),
+	saveVerifiedGameBoyCopy: (copyId: string, sourceSha256: string, pageGameId: number, listingCaptureSha256: string, destination: string, options?: InvokeOptions) => typedError<RaPreparation_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("save_verified_game_boy_copy", { copyId, sourceSha256, pageGameId, listingCaptureSha256, destination }, options)),
 	getPpssppPackagePath: (options?: InvokeOptions) => typedError<string | null, CommandError_Serialize>(__TAURI_INVOKE("get_ppsspp_package_path", undefined, options)),
 	savePpssppPackagePath: (packagePath: string, options?: InvokeOptions) => typedError<string | null, CommandError_Serialize>(__TAURI_INVOKE("save_ppsspp_package_path", { packagePath }, options)),
 	playPspHomebrew: (copyId: string, sourceSha256: string, packagePath: string, options?: InvokeOptions) => typedError<PpssppDesktopReceipt | null, CommandError_Serialize>(__TAURI_INVOKE("play_psp_homebrew", { copyId, sourceSha256, packagePath }, options)),
@@ -179,6 +180,7 @@ export type Capabilities_Deserialize = {
 	ppssppPackage?: PpssppPackage | null,
 	patching: boolean,
 	verifiedNesCopy: boolean,
+	verifiedGameBoyCopy: boolean,
 	creatorStudio: boolean,
 	offlineProxy: boolean,
 };
@@ -198,6 +200,7 @@ export type Capabilities_Serialize = {
 	ppssppPackage: PpssppPackage | null,
 	patching: boolean,
 	verifiedNesCopy: boolean,
+	verifiedGameBoyCopy: boolean,
 	creatorStudio: boolean,
 	offlineProxy: boolean,
 };

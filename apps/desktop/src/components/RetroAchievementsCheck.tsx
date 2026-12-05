@@ -18,7 +18,6 @@ import { describeSavedRaIdentity, formatDate } from '../lib/format';
 import {
   GAME_BOY_SYSTEM_ID,
   capabilitiesQueryOptions,
-  NES_FAMICOM_SYSTEM_ID,
   retroArchPlayProfile,
   useRetroAchievementsCheck,
   type RetroAchievementsRequest,
@@ -27,7 +26,7 @@ import { NesPatchPreparation } from './NesPatchPreparation';
 import { RetroAchievementsProgress } from './RetroAchievementsProgress';
 import { RetroAchievementsSets } from './RetroAchievementsSets';
 import { RetroArchPlay } from './RetroArchPlay';
-import { VerifiedNesCopy } from './VerifiedNesCopy';
+import { VerifiedCartridgeCopy } from './VerifiedCartridgeCopy';
 
 function ownerStatus(ownership: RaOwnerState | undefined) {
   switch (ownership?.state) {
@@ -104,6 +103,9 @@ export function RetroAchievementsCheck(
   const capabilities = useQuery(capabilitiesQueryOptions(client));
   const checkButton = useRef<HTMLButtonElement>(null);
   const gameBoy = request.systemId === GAME_BOY_SYSTEM_ID;
+  const copyService = gameBoy
+    ? capabilities.data?.verifiedGameBoyCopy && client.verifiedGameBoyCopy
+    : capabilities.data?.verifiedNesCopy && client.verifiedNesCopy;
   const system = gameBoy ? 'game_boy' : 'nes_famicom';
   const playProfile = retroArchPlayProfile(capabilities.data, system);
   const { saved, check, checking } = useRetroAchievementsCheck(request);
@@ -206,21 +208,18 @@ export function RetroAchievementsCheck(
           View achievements
         </Link>
       )}
-      {confirmedListing &&
-        request.systemId === NES_FAMICOM_SYSTEM_ID &&
-        request.onPreparedOpened &&
-        client.verifiedNesCopy &&
-        capabilities.data?.verifiedNesCopy && (
-          <VerifiedNesCopy
-            key={`${request.copyId}:${request.sha256}:${confirmedListing.captureSha256}`}
-            clientId={request.clientId}
-            copyId={request.copyId}
-            sourceSha256={request.sha256}
-            listing={confirmedListing}
-            service={client.verifiedNesCopy}
-            onOpened={request.onPreparedOpened}
-          />
-        )}
+      {confirmedListing && request.onPreparedOpened && copyService && (
+        <VerifiedCartridgeCopy
+          key={`${request.copyId}:${request.sha256}:${confirmedListing.captureSha256}`}
+          clientId={request.clientId}
+          copyId={request.copyId}
+          sourceSha256={request.sha256}
+          listing={confirmedListing}
+          extension={gameBoy ? 'gb' : 'nes'}
+          service={copyService}
+          onOpened={request.onPreparedOpened}
+        />
+      )}
       {client.retroArchSetup && playProfile && (
         <RetroArchPlay
           key={`${request.copyId}:${request.sha256}`}

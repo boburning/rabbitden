@@ -24,6 +24,7 @@ export type Capabilities = {
 	ppssppPackage: PpssppPackage | null,
 	patching: boolean,
 	verifiedNesCopy: boolean,
+	verifiedGameBoyCopy: boolean,
 	creatorStudio: boolean,
 	offlineProxy: boolean,
 };

@@ -177,6 +177,7 @@ pub fn capabilities() -> Capabilities {
         ppsspp_package,
         patching: false,
         verified_nes_copy: false,
+        verified_game_boy_copy: false,
         creator_studio: false,
         offline_proxy: false,
     }
