@@ -94,9 +94,10 @@ export function RetroArchRecoveryFiles({
     unreadable ||
     recovery.isError;
   if (!paths.length && !hasNotice && !engaged) {
-    return checkpoint && recovery.isLoading ? (
-      <p role="status">Checking for recovery files…</p>
-    ) : null;
+    if (!checkpoint || !active) return null;
+    if (recovery.isLoading) return <p role="status">Checking for recovery files…</p>;
+    if (recovery.isSuccess) return <p role="status">No recovery files found for this copy.</p>;
+    return null;
   }
 
   return (

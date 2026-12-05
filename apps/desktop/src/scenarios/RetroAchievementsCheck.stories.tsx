@@ -2151,6 +2151,57 @@ export const ExportARetainedCheckpointFromGame: Story = {
   },
 };
 
+export const ExportACheckpointForAMissingLibraryCopy: Story = {
+  args: {
+    client: {
+      ...temporaryPlayClient,
+      readLibraryPage: async (request) => {
+        const page = await temporaryPlayClient.readLibraryPage(request);
+        return {
+          ...page,
+          entries: page.entries.map((entry) =>
+            entry.id === copyId ? { ...entry, availability: 'missing' } : entry,
+          ),
+        };
+      },
+      retroArchSetup: {
+        ...temporaryPlayClient.retroArchSetup,
+        readRecovery: readCheckpointRecovery,
+        exportRecovery: exportCheckpointRecovery,
+      },
+    },
+  },
+  beforeEach: () => {
+    readCheckpointRecovery.mockClear();
+    exportCheckpointRecovery.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Orbit Runner.nes' }),
+    );
+    await userEvent.click(await canvas.findByText('Checkpoint', { selector: 'summary' }));
+    await expect(
+      canvas.queryByRole('checkbox', { name: /Keep a checkpoint/ }),
+    ).not.toBeInTheDocument();
+    await expect(
+      canvas.queryByRole('button', { name: 'Continue playing' }),
+    ).not.toBeInTheDocument();
+    await userEvent.click(
+      await canvas.findByText('Checkpoint recovery files', { selector: 'summary' }),
+    );
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'Export recovery checkpoint' }),
+    );
+    await expect(exportCheckpointRecovery).toHaveBeenCalledWith(
+      copyId,
+      observation.fileSha256,
+      'checkpoint',
+      retainedCheckpoint,
+    );
+    await expect(await canvas.findByText(`Exported to ${exportedCheckpoint}.`)).toBeVisible();
+  },
+};
+
 const snapshotHistory = fn<NonNullable<ApplicationClient['retroArchSetup']>['readHistory']>(
   async (_copy, _source, _page, _hash, before) =>
     before

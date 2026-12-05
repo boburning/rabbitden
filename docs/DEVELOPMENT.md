@@ -488,7 +488,7 @@ In Windows Library, open **Cartridge saves** in the verified copy's details. Cho
 
 If RAbbitDen retains a cartridge save after a snapshot fails, reopen the same Library copy and expand **Save recovery files**. Select **Export recovery save** and choose a new `.srm` file. RAbbitDen checks the recovered file again and leaves it in place. If its bytes changed, the export stops. An emulator session is needed to check whether the save loads.
 
-If RAbbitDen retains a checkpoint after a workspace write fails on Windows x64, reopen the same copy from Game or Library. Open **Checkpoint**, then **Checkpoint recovery files**. Select **Export recovery checkpoint** and choose a new `.state.auto` file. The app checks the bytes again before export and keeps the retained checkpoint. The exported file stays separate from saved checkpoints used by **Continue playing**.
+If RAbbitDen retains a checkpoint after a workspace write fails on Windows x64, reopen the same copy from Game or Library. If the cartridge is missing, reopen its entry in Library. Open **Checkpoint**, then **Checkpoint recovery files**. Select **Export recovery checkpoint** and choose a new `.state.auto` file. The app checks the bytes again before export and keeps the retained checkpoint. The exported file stays separate from saved checkpoints used by **Continue playing**.
 
 On Windows x64 and in the Linux x64 Game Boy profile, select **Compare with a local save** in Library to choose an existing `.srm` file in the system picker. RAbbitDen checks the selected snapshot for this cartridge and RetroArch build. It reads both files and reports whether their bytes match. Both copies stay in place. Emulator playback supplies separate evidence about whether that save can be loaded.
 

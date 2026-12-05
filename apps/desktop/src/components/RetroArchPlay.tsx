@@ -86,8 +86,9 @@ export function RetroArchPlay({
   const playKey = retroArchPlayKey(clientId);
   const mutationKey = [...playKey, copyId, sourceSha256, system, pageGameId] as const;
   const outcomeKey = [...mutationKey, 'outcome'] as const;
-  const recoveryKey = [...mutationKey, 'recovery-files', 'cartridge_save'] as const;
-  const checkpointRecoveryKey = [...mutationKey, 'recovery-files', 'checkpoint'] as const;
+  const recoveryScope = ['retroarch-recovery-files', clientId, copyId, sourceSha256] as const;
+  const recoveryKey = [...recoveryScope, 'cartridge_save'] as const;
+  const checkpointRecoveryKey = [...recoveryScope, 'checkpoint'] as const;
   const historyKey = [...mutationKey, 'save-history', raHash] as const;
   const checkpointKey = [...mutationKey, 'checkpoint', raHash] as const;
   const saveFileKey = ['retroarch-save-file', clientId] as const;
@@ -236,7 +237,7 @@ export function RetroArchPlay({
   const checkpointCapture = receipt?.checkpointCapture;
   const reportedCheckpoint =
     checkpointCapture?.state === 'failed' ? checkpointCapture.retainedFile : null;
-  const canExportCheckpoint = windows && hasCheckpointScope && surface !== 'home';
+  const canExportCheckpoint = windows && surface !== 'home';
   const setupRequired = saved.data === null;
   const needsCopyCheck =
     expectedOwnerGameId !== undefined && gameCopyRefused(launch.data, launch.error);
@@ -527,7 +528,7 @@ export function RetroArchPlay({
           )}
         </details>
       )}
-      {hasCheckpointScope && !keepLocalSave && (
+      {(hasCheckpointScope || canExportCheckpoint) && !keepLocalSave && (
         <details
           ref={checkpointDetails}
           onToggle={(event) => setCheckpointOpen(event.currentTarget.open)}
@@ -547,17 +548,19 @@ export function RetroArchPlay({
                 Play from start
               </Button>
             )}
-            <label className="ra-save-choice">
-              <input
-                type="checkbox"
-                checked={keepCheckpoint}
-                disabled={pending}
-                onChange={(event) => setKeepCheckpoint(event.currentTarget.checked)}
-              />
-              {resumePoint || reviewCheckpoint
-                ? 'Keep a new checkpoint when starting over'
-                : 'Keep a checkpoint to continue later'}
-            </label>
+            {hasCheckpointScope && (
+              <label className="ra-save-choice">
+                <input
+                  type="checkbox"
+                  checked={keepCheckpoint}
+                  disabled={pending}
+                  onChange={(event) => setKeepCheckpoint(event.currentTarget.checked)}
+                />
+                {resumePoint || reviewCheckpoint
+                  ? 'Keep a new checkpoint when starting over'
+                  : 'Keep a checkpoint to continue later'}
+              </label>
+            )}
             {canExportCheckpoint && (
               <RetroArchRecoveryFiles
                 service={service}
