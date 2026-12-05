@@ -45,8 +45,9 @@ export function SavedAchievementDates(request: SavedAchievementDatesProps) {
 function AchievementDatesPage(request: SavedAchievementDatesProps) {
   const { capture, inline, reloadProgress, reloadingProgress } = request;
   const captureKey = JSON.stringify([capture.sourceUrl, capture.fetchedAt, capture.responseSha256]);
-  const [page, setPage] = useState<{ captureKey: string; cursor: string } | null>(null);
-  const cursor = page?.captureKey === captureKey ? page.cursor : null;
+  const [page, setPage] = useState<{ captureKey: string; cursors: readonly string[] } | null>(null);
+  const cursors = page?.captureKey === captureKey ? page.cursors : [];
+  const cursor = cursors.at(-1) ?? null;
   const result = useSavedAchievementDates(request, cursor);
   const record = result.data;
   const saved = record?.state === 'captured' ? record : null;
@@ -132,11 +133,21 @@ function AchievementDatesPage(request: SavedAchievementDatesProps) {
           type="button"
           size="sm"
           variant="secondary"
+          disabled={result.isFetching || reloadingProgress || changed || cursor === null}
+          focusableWhenDisabled
+          onClick={() => setPage({ captureKey, cursors: cursors.slice(0, -1) })}
+        >
+          Previous page
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
           disabled={result.isFetching || reloadingProgress || (!retry && next === null)}
           focusableWhenDisabled
           onClick={() => {
             if (retry) void result.refetch();
-            else if (next) setPage({ captureKey, cursor: next });
+            else if (next) setPage({ captureKey, cursors: [...cursors, next] });
           }}
         >
           {retry ? 'Retry achievements' : 'Next page'}
