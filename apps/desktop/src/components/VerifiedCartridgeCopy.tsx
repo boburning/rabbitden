@@ -27,6 +27,8 @@ function saveStatus(result: SaveResult, extension: string, system: string) {
         return 'The source file changed. Rescan its folder and check the file again.';
       if (result.reason.state === 'copy_unavailable')
         return 'The source file is unavailable. Check its folder and scan again.';
+      if (result.reason.state === 'unsupported_format' && extension === 'gba')
+        return 'Choose a .gba cartridge or a ZIP containing one .gba cartridge.';
       if (result.reason.state === 'unsupported_format' && extension !== 'nes')
         return `Choose a raw .${extension} cartridge to save a separate ${system} copy.`;
       return `Could not read a supported ${system} cartridge from this file.`;

@@ -202,7 +202,7 @@ export function LibraryInventory({ rootIndex, search, onSearchChange, sample }: 
           <strong>Inventory and compatibility are separate.</strong>
           <span>
             {client.retroAchievements
-              ? 'Select a Game Boy (.gb) or NES/Famicom cartridge, then use Check file in File details.'
+              ? 'Select a cartridge or ZIP, then use Check file in File details.'
               : 'Open the desktop app to check local files against RetroAchievements data.'}
           </span>
         </p>

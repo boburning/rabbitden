@@ -3,7 +3,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn } from 'storybook/test';
 
 import { createFixtureClient, type ApplicationClient } from '../lib/application-client';
-import { GAME_BOY_ADVANCE_SYSTEM_ID } from '../lib/library-queries';
+import { GAME_BOY_ADVANCE_SYSTEM_ID, NES_FAMICOM_SYSTEM_ID } from '../lib/library-queries';
 import { sampleLibrary } from '../lib/samples';
 import { ApplicationScenario } from './ApplicationScenario';
 import { unavailableAchievementDates } from './library-scenarios';
@@ -53,7 +53,7 @@ const check = fn<IdentityService['check']>(async (copyId, chosenSystem) => ({
   identity,
   probe: { copyId, systemId: chosenSystem, result: { state: 'computed', ...identity.observation } },
 }));
-const save = fn<VerifiedCopy['save']>(async () => ({
+const prepared = {
   state: 'prepared',
   copy: {
     copyId: identity.copyId,
@@ -69,7 +69,8 @@ const save = fn<VerifiedCopy['save']>(async () => ({
     validatorVersion: identity.observation.validatorVersion,
     listing: identity.listing,
   },
-}));
+} as const;
+const save = fn<VerifiedCopy['save']>(async () => prepared);
 const open = fn<VerifiedCopy['open']>(async () => ({ state: 'output_changed' }));
 
 async function unexpectedCartridgeAction(): Promise<never> {
@@ -159,5 +160,113 @@ export const CheckAndSaveASeparateGameBoyAdvanceCartridge: Story = {
     await expect(canvas.queryByText('Prepare a patched NES copy')).not.toBeInTheDocument();
     await userEvent.click(canvas.getByRole('button', { name: 'Open prepared copy' }));
     await expect(await canvas.findByText(/^The prepared file has changed/)).toBeVisible();
+  },
+};
+
+const archive = {
+  ...entry,
+  fileName: 'Pocket Circuit.zip',
+  relativePath: 'Pocket Circuit.zip',
+  path: '/example/Games/Handheld/Pocket Circuit.zip',
+  extension: 'zip',
+};
+const archiveSource = createFixtureClient(
+  'gba-verified-zip',
+  {
+    ...snapshot,
+    entries: snapshot.entries.map((item) => (item.id === archive.id ? archive : item)),
+  },
+  true,
+);
+const checkArchive = fn<IdentityService['check']>(async (copyId, requestedSystem) => {
+  if (requestedSystem === GAME_BOY_ADVANCE_SYSTEM_ID) {
+    return {
+      identity,
+      probe: {
+        copyId,
+        systemId: requestedSystem,
+        result: { state: 'computed', ...identity.observation },
+      },
+    };
+  }
+  return {
+    identity: null,
+    probe: {
+      copyId,
+      systemId: requestedSystem,
+      result: { state: 'archive_rejected', reason: { kind: 'noMatchingMember' } },
+    },
+  };
+});
+const saveArchive = fn<VerifiedCopy['save']>(async () => ({
+  ...prepared,
+  copy: { ...prepared.copy, outputSha256: 'b'.repeat(64) },
+}));
+
+export const ChooseGameBoyAdvanceForAZip: Story = {
+  args: {
+    client: {
+      ...archiveSource,
+      readCapabilities: async () => ({
+        ...(await archiveSource.readCapabilities()),
+        raIdentification: true,
+        verifiedGameBoyCopy: true,
+      }),
+      retroAchievements: {
+        check: checkArchive,
+        read: async (copyId, requestedSystem) => ({
+          identity:
+            checkArchive.mock.calls.some(([, checked]) => checked === requestedSystem) &&
+            requestedSystem === GAME_BOY_ADVANCE_SYSTEM_ID
+              ? identity
+              : { copyId, systemId: requestedSystem, observation: null, state: 'unobserved' },
+          ownership: { state: 'hash_unavailable' },
+        }),
+        readSavedGame: async () => null,
+        readProgress: async () => null,
+        readAchievementDates: unavailableAchievementDates,
+        refreshProgress: async () => {
+          throw new Error('No RetroAchievements profile is selected.');
+        },
+      },
+      verifiedGameBoyAdvanceCopy: { save: saveArchive, open },
+    },
+  },
+  beforeEach: () => {
+    checkArchive.mockClear();
+    saveArchive.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Pocket Circuit.zip' }),
+    );
+    const picker = await canvas.findByRole('combobox', { name: 'Cartridge system' });
+    await expect(picker).toHaveValue(String(NES_FAMICOM_SYSTEM_ID));
+    await userEvent.click(await canvas.findByRole('button', { name: 'Check file' }));
+    await expect(checkArchive).toHaveBeenCalledWith(archive.id, NES_FAMICOM_SYSTEM_ID);
+    await expect(
+      await canvas.findByText(/This archive has no NES\/Famicom cartridge file/),
+    ).toBeVisible();
+
+    picker.focus();
+    await userEvent.selectOptions(picker, String(GAME_BOY_ADVANCE_SYSTEM_ID));
+    await expect(picker).toHaveFocus();
+    const prepare = () =>
+      canvas.queryByRole('button', { name: 'Save separate Game Boy Advance copy' });
+    await expect(prepare()).not.toBeInTheDocument();
+    await userEvent.click(await canvas.findByRole('button', { name: 'Check file' }));
+    await expect(checkArchive).toHaveBeenLastCalledWith(archive.id, GAME_BOY_ADVANCE_SYSTEM_ID);
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'Save separate Game Boy Advance copy' }),
+    );
+    await expect(saveArchive).toHaveBeenCalledWith(
+      archive.id,
+      archive.sha256,
+      identity.listing.pageGameId,
+      identity.listing.captureSha256,
+    );
+    await expect(await canvas.findByText(output)).toBeVisible();
+    await userEvent.selectOptions(picker, String(NES_FAMICOM_SYSTEM_ID));
+    await expect(prepare()).not.toBeInTheDocument();
   },
 };
