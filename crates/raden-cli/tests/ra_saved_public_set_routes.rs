@@ -29,7 +29,7 @@ fn saves_distinct_parent_routes_and_preserves_them_through_workspace_replacement
                     "system": {"id": 4, "name": "Game Boy"},
                     "achievementsPublished": 4, "releases": []
                 },
-                "auth": {"user": if signed_in {json!({"id": 1})} else {Value::Null}},
+                "auth": if signed_in {json!({"user": {"id": 1}})} else {Value::Null},
                 "initialView": "achievements", "isViewingPublishedAchievements": true,
                 "targetAchievementSetId": 789, "backingGame": {"id": backing_game_id},
                 "selectableGameAchievementSets": [
