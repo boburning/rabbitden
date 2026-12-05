@@ -66,6 +66,53 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
+export const OpenAGameWithoutChangingMembership: Story = {
+  render: (args) => {
+    const service = createPagedLibraryScenario({ raChecks: true }).retroAchievements;
+    if (!service) throw new Error('The fixture needs the saved-game index.');
+    return (
+      <ApplicationScenario
+        {...args}
+        client={{
+          ...client,
+          retroAchievements: {
+            ...service,
+            readIndexedGame: async (gameId) =>
+              gameId === first.gameId
+                ? {
+                    gameId,
+                    title: first.title,
+                    publishedAchievements: 3,
+                    achievementsModifiedAt: null,
+                    iconPath: null,
+                    sourceUrl:
+                      'https://retroachievements.org/API/API_GetGameList.php?i=4&h=1&o=0&c=1',
+                    capturedAt: first.capturedAt,
+                    captureSha256: first.pageSha256,
+                    sourceKind: 'offline_capture',
+                  }
+                : null,
+          },
+        }}
+      />
+    );
+  },
+  beforeEach: () => {
+    active = [first, second];
+    save.mockClear();
+    remove.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    const title = await canvas.findByRole('link', { name: first.title });
+    title.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByRole('heading', { name: first.title })).toBeVisible();
+    await expect(canvas.getByText(`RetroAchievements game ${first.gameId}`)).toBeVisible();
+    await expect(save).not.toHaveBeenCalled();
+    await expect(remove).not.toHaveBeenCalled();
+  },
+};
+
 export const ManageSavedGamesWithNoLocalFiles: Story = {
   beforeEach: () => {
     active = [first, second];

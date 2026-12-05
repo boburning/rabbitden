@@ -6,6 +6,7 @@ import { createFixtureClient } from '../lib/application-client';
 import type { ApplicationClient } from '../lib/application-client';
 import { emptyLibrary } from '../lib/library-state';
 import { ApplicationScenario } from './ApplicationScenario';
+import { createPagedLibraryScenario } from './library-scenarios';
 
 const catalog: RaPublicCatalogSummary = {
   systemId: 4,
@@ -88,6 +89,30 @@ export const BrowseSavedResults: Story = {
     await expect(await canvas.findByText('Evening Colors')).toBeVisible();
     await userEvent.type(canvas.getByRole('searchbox', { name: 'Search' }), 'different');
     await expect(await canvas.findByRole('heading', { name: 'No matching games' })).toBeVisible();
+  },
+};
+
+export const OpenAnUnavailableGameByItsSavedCatalogId: Story = {
+  render: (args) => (
+    <ApplicationScenario
+      {...args}
+      client={{
+        ...catalogFixture(false),
+        retroAchievements: createPagedLibraryScenario({ raChecks: true }).retroAchievements,
+      }}
+    />
+  ),
+  play: async ({ canvas, userEvent }) => {
+    const search = await canvas.findByRole('searchbox', { name: 'Search' });
+    await userEvent.type(search, '82');
+    const link = await canvas.findByRole('link', { name: 'A Walk at Dawn' });
+    link.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText('RetroAchievements game 82')).toBeVisible();
+    await expect(
+      await canvas.findByText('This game is unavailable in the saved index.'),
+    ).toBeVisible();
+    await expect(canvas.getByRole('link', { name: 'Open Library' })).toBeVisible();
   },
 };
 
