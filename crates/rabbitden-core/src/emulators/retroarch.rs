@@ -5,7 +5,10 @@ use super::retroarch_session::{
     RetroArchSessionResult, RuntimeObservation,
 };
 use super::session_output::collect_exit;
-use crate::{ActiveRetroArchPlay, Channel, Error, Library, RaHashStatus, RaPreparation, Result};
+use crate::{
+    ActiveRetroArchPlay, Channel, Error, Library, RaHashStatus, RaPreparation, Result,
+    RetroArchSystem,
+};
 use std::{
     fs,
     future::ready,
@@ -92,13 +95,7 @@ savestates_in_content_dir = "false"
 block_sram_overwrite = "false"
 "#;
 
-#[derive(Clone, Copy)]
-pub enum RetroArchProbeSystem {
-    NesFamicom,
-    GameBoy,
-}
-
-impl RetroArchProbeSystem {
+impl RetroArchSystem {
     fn as_cartridge(self) -> (u32, &'static str, &'static str) {
         match self {
             Self::NesFamicom => (NES_FAMICOM_SYSTEM_ID, NES_CARTRIDGE, CORE_NAME),
@@ -108,7 +105,7 @@ impl RetroArchProbeSystem {
 }
 
 pub struct RetroArchProbe<'a> {
-    pub system: RetroArchProbeSystem,
+    pub system: RetroArchSystem,
     pub patch: Option<RetroArchProbePatch<'a>>,
 }
 
@@ -142,7 +139,7 @@ pub async fn play_retroarch_game_boy(
         cancelled,
         None,
         Some(RetroArchProbe {
-            system: RetroArchProbeSystem::GameBoy,
+            system: RetroArchSystem::GameBoy,
             patch,
         }),
     )
@@ -203,7 +200,7 @@ pub(super) async fn run_retroarch_session_tracked(
     if matches!(session, RetroArchSession::TemporaryPlay)
         && !probe
             .as_ref()
-            .is_some_and(|probe| matches!(probe.system, RetroArchProbeSystem::GameBoy))
+            .is_some_and(|probe| matches!(probe.system, RetroArchSystem::GameBoy))
     {
         return Err(Error::InvalidEmulatorInstallation(
             "Choose the Linux Game Boy launch with Gambatte for temporary play",
@@ -228,11 +225,11 @@ pub(super) async fn run_retroarch_session_tracked(
         ));
     }
     let RetroArchProbe { system, patch } = probe.unwrap_or(RetroArchProbe {
-        system: RetroArchProbeSystem::NesFamicom,
+        system: RetroArchSystem::NesFamicom,
         patch: None,
     });
     #[cfg(windows)]
-    if matches!(system, RetroArchProbeSystem::GameBoy)
+    if matches!(system, RetroArchSystem::GameBoy)
         && (!cfg!(target_arch = "x86_64") || !matches!(session, RetroArchSession::TemporaryPlay))
     {
         return Err(Error::InvalidEmulatorInstallation(
@@ -397,7 +394,7 @@ pub(super) async fn run_retroarch_session_tracked(
         }
         // The persisted desktop play target currently has the NES launch profile.
         let play_order = if matches!(session, RetroArchSession::HeadlessProbe)
-            || matches!(system, RetroArchProbeSystem::GameBoy)
+            || matches!(system, RetroArchSystem::GameBoy)
         {
             None
         } else if let Some(order) = checkpoint_order {
@@ -739,9 +736,11 @@ fn check_core_name(core: &Path, expected: &str) -> Result<()> {
 pub(super) async fn check_setup(
     executable: PathBuf,
     core: PathBuf,
+    system: RetroArchSystem,
 ) -> Result<super::RetroArchSetup> {
-    check_core_name(&core, CORE_NAME)?;
-    windows::check_setup(executable, core).await
+    let (_, _, expected_core) = system.as_cartridge();
+    check_core_name(&core, expected_core)?;
+    windows::check_setup(executable, core, system).await
 }
 
 fn canonical_file(path: &Path) -> Result<String> {

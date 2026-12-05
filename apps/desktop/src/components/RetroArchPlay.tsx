@@ -8,7 +8,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { useId, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { NativeSelect } from '@/components/ui/native-select';
@@ -21,6 +21,7 @@ import {
   savedRetroArchQueryOptions,
   type RetroArchPlayTarget,
   type RetroArchSetupClient,
+  type RetroArchSystem,
 } from '../lib/library-queries';
 import { RetroArchRecoveryFiles } from './RetroArchRecoveryFiles';
 
@@ -37,6 +38,8 @@ export function RetroArchPlay({
   pageGameId,
   raHash,
   surface = 'library',
+  system = 'nes_famicom',
+  focusFallback,
 }: {
   clientId: string;
   service: RetroArchSetupClient;
@@ -46,6 +49,8 @@ export function RetroArchPlay({
   pageGameId?: number | undefined;
   raHash?: string | undefined;
   surface?: 'home' | 'library';
+  system?: RetroArchSystem;
+  focusFallback?: RefObject<HTMLElement | null> | undefined;
 }) {
   const [keepLocalSave, setKeepLocalSave] = useState(false);
   const [keepCheckpoint, setKeepCheckpoint] = useState(false);
@@ -53,15 +58,24 @@ export function RetroArchPlay({
   const [snapshotId, setSnapshotId] = useState('');
   const inputId = useId();
   const snapshotSelect = useRef<HTMLSelectElement>(null);
+  const section = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const region = section.current;
+    const fallback = focusFallback?.current;
+    return () => {
+      if (fallback?.isConnected && region?.contains(document.activeElement)) fallback.focus();
+    };
+  }, [focusFallback]);
+  const canKeepSaves = system === 'nes_famicom';
   const queryClient = useQueryClient();
-  const savedOptions = savedRetroArchQueryOptions(clientId, service);
+  const savedOptions = savedRetroArchQueryOptions(clientId, service, system);
   const saved = useQuery(savedOptions);
   const playKey = retroArchPlayKey(clientId);
-  const mutationKey = [...playKey, copyId, sourceSha256] as const;
+  const mutationKey = [...playKey, copyId, sourceSha256, system, pageGameId] as const;
   const outcomeKey = [...mutationKey, 'outcome'] as const;
   const recoveryKey = [...mutationKey, 'recovery-files'] as const;
-  const historyKey = [...mutationKey, 'save-history', pageGameId, raHash] as const;
-  const checkpointKey = [...mutationKey, 'checkpoint', pageGameId, raHash] as const;
+  const historyKey = [...mutationKey, 'save-history', raHash] as const;
+  const checkpointKey = [...mutationKey, 'checkpoint', raHash] as const;
   const saveFileKey = ['retroarch-save-file', clientId] as const;
   const saveFileBusy = useIsMutating({ mutationKey: saveFileKey }) > 0;
   const exportSave = useMutation({
@@ -85,7 +99,7 @@ export function RetroArchPlay({
   const ownPending = localLaunchId !== undefined;
   const pending = useIsMutating({ mutationKey: playKey }) > 0;
   const activeWindow = useQuery({
-    queryKey: [...mutationKey, 'active-window', localLaunchId, pageGameId],
+    queryKey: [...mutationKey, 'active-window', localLaunchId],
     queryFn:
       ownPending && pageGameId !== undefined
         ? () => service.readActiveWindow(copyId, sourceSha256, pageGameId)
@@ -107,14 +121,14 @@ export function RetroArchPlay({
   const outcome = useQuery<PlayOutcome>({ queryKey: outcomeKey, queryFn: skipToken });
   const recovery = useQuery({
     queryKey: recoveryKey,
-    queryFn: () => service.readRecovery(copyId, sourceSha256),
+    queryFn: canKeepSaves ? () => service.readRecovery(copyId, sourceSha256) : skipToken,
     networkMode: 'always',
     retry: false,
   });
   const history = useInfiniteQuery({
     queryKey: historyKey,
     queryFn:
-      pageGameId === undefined || raHash === undefined
+      !canKeepSaves || pageGameId === undefined || raHash === undefined
         ? skipToken
         : ({ pageParam }) =>
             service.readHistory(copyId, sourceSha256, pageGameId, raHash, pageParam),
@@ -127,7 +141,7 @@ export function RetroArchPlay({
   const checkpoint = useQuery({
     queryKey: checkpointKey,
     queryFn:
-      pageGameId === undefined || raHash === undefined
+      !canKeepSaves || pageGameId === undefined || raHash === undefined
         ? skipToken
         : () => service.readCheckpoint(copyId, sourceSha256, pageGameId, raHash),
     networkMode: 'always',
@@ -137,11 +151,19 @@ export function RetroArchPlay({
     mutationKey,
     mutationFn: (request: {
       page: number;
+      system: RetroArchSystem;
       session: PlaySession;
       inputSnapshotId: string | null;
       playTarget: RetroArchPlayTarget | null;
     }) =>
-      service.play(copyId, sourceSha256, request.page, request.session, request.inputSnapshotId),
+      service.play(
+        copyId,
+        sourceSha256,
+        request.page,
+        request.session,
+        request.inputSnapshotId,
+        request.system,
+      ),
     networkMode: 'always',
     onSuccess: async (result) => {
       if (result.state !== 'setup_required') return;
@@ -179,7 +201,7 @@ export function RetroArchPlay({
         await queryClient.cancelQueries(savedCheckpoint);
         await queryClient.invalidateQueries(savedCheckpoint);
       }
-      if (result?.state === 'process_exited') {
+      if (canKeepSaves && result?.state === 'process_exited') {
         await refreshRecentRetroArchPlay(queryClient, clientId);
       }
     },
@@ -202,7 +224,7 @@ export function RetroArchPlay({
   const hasSelection = keepLocalSave && snapshotId !== '';
   const unavailableSelection = snapshotId !== '' && !selectedSave;
   const selectionNeedsOlderPage = unavailableSelection && history.hasNextPage;
-  const canReadHistory = pageGameId !== undefined && raHash !== undefined;
+  const canReadHistory = canKeepSaves && pageGameId !== undefined && raHash !== undefined;
   const resumePoint = !keepLocalSave && !checkpoint.isError ? checkpoint.data : null;
   const shouldKeepCheckpoint = !keepLocalSave && !resumePoint && keepCheckpoint;
   const showHistory = saveHistoryOpen && canReadHistory;
@@ -255,6 +277,7 @@ export function RetroArchPlay({
         : 'temporary_play';
     launch.mutate({
       page: pageGameId,
+      system,
       session,
       inputSnapshotId: id ?? (hasSelection ? snapshotId : null),
       playTarget:
@@ -263,23 +286,29 @@ export function RetroArchPlay({
   }
 
   return (
-    <section className="ra-play">
+    <section className="ra-play" ref={section}>
       {surface === 'library' && <h5>RetroArch play</h5>}
-      <p>RetroAchievements tracking is turned off for this session.</p>
-      <label className="ra-save-choice">
-        <input
-          type="checkbox"
-          checked={keepLocalSave}
-          disabled={pending}
-          onChange={(event) => {
-            const keep = event.currentTarget.checked;
-            setKeepLocalSave(keep);
-            setSnapshotId('');
-            if (keep) setSaveHistoryOpen(true);
-          }}
-        />
-        Keep a new cartridge save
-      </label>
+      <p>
+        {canKeepSaves
+          ? 'RetroAchievements tracking is turned off for this session.'
+          : 'Game Boy play runs without cartridge saves or RetroAchievements tracking.'}
+      </p>
+      {canKeepSaves && (
+        <label className="ra-save-choice">
+          <input
+            type="checkbox"
+            checked={keepLocalSave}
+            disabled={pending}
+            onChange={(event) => {
+              const keep = event.currentTarget.checked;
+              setKeepLocalSave(keep);
+              setSnapshotId('');
+              if (keep) setSaveHistoryOpen(true);
+            }}
+          />
+          Keep a new cartridge save
+        </label>
+      )}
       <Button
         type="button"
         size="sm"
@@ -317,7 +346,7 @@ export function RetroArchPlay({
                   ? 'Play and keep a checkpoint'
                   : canReadHistory && checkpoint.isPending
                     ? 'Opening saved checkpoint…'
-                    : surface === 'home'
+                    : surface === 'home' || !canKeepSaves
                       ? 'Play'
                       : 'Play temporarily'}
       </Button>
@@ -519,8 +548,16 @@ export function RetroArchPlay({
         )}
       </div>
       {(setupRequired || (saved.isError && !saved.data) || (play?.error && !refusedSave)) && (
-        <Link to="/emulators" className="text-button">
-          {setupRequired ? 'Set up RetroArch' : 'Review RetroArch setup'}
+        <Link
+          to="/emulators"
+          search={system === 'game_boy' ? { system } : {}}
+          className="text-button"
+        >
+          {setupRequired
+            ? system === 'game_boy'
+              ? 'Set up Gambatte'
+              : 'Set up RetroArch'
+            : 'Review RetroArch setup'}
         </Link>
       )}
       {receipt && (

@@ -583,6 +583,7 @@ export const ControllerSelectsCopyAndPlays: Story = {
         compatible.listing.pageGameId,
         'temporary_play',
         null,
+        'nes_famicom',
       );
       canvas.getByRole('button', { name: 'Close file details' }).focus();
       await press(0);
@@ -806,6 +807,7 @@ export const HomeStartsARecentCopyWithoutACheckpoint: Story = {
       compatible.listing.pageGameId,
       'temporary_play',
       null,
+      'nes_famicom',
     );
     await expect(canvas.queryByText('Saved achievement progress')).not.toBeInTheDocument();
     await expect(readProgress).not.toHaveBeenCalled();
@@ -954,6 +956,7 @@ export const TemporaryPlayRechecksListing: Story = {
       compatible.listing.pageGameId,
       'temporary_play',
       null,
+      'nes_famicom',
     );
     await expect(reopened).toHaveFocus();
     const save = canvas.getByRole('checkbox', { name: 'Keep a new cartridge save' });
@@ -969,6 +972,7 @@ export const TemporaryPlayRechecksListing: Story = {
       compatible.listing.pageGameId,
       'record_local_save',
       null,
+      'nes_famicom',
     );
   },
 };
@@ -1071,6 +1075,7 @@ export const ContinueFromVerifiedCheckpoint: Story = {
         compatible.listing.pageGameId,
         'record_checkpoint',
         checkpoint.id,
+        'nes_famicom',
       );
     } finally {
       completeRead();
@@ -1084,6 +1089,7 @@ export const ContinueFromVerifiedCheckpoint: Story = {
       compatible.listing.pageGameId,
       'record_checkpoint',
       next.id,
+      'nes_famicom',
     );
     await userEvent.click(await canvas.findByText('Checkpoint', { selector: 'summary' }));
     await userEvent.click(await canvas.findByRole('button', { name: 'Play from start' }));
@@ -1093,6 +1099,7 @@ export const ContinueFromVerifiedCheckpoint: Story = {
       compatible.listing.pageGameId,
       'temporary_play',
       null,
+      'nes_famicom',
     );
   },
 };
@@ -1147,6 +1154,7 @@ export const RestoreAnEarlierCartridgeSave: Story = {
       compatible.listing.pageGameId,
       'record_local_save',
       inputSaveId,
+      'nes_famicom',
     );
     await expect(start).toHaveFocus();
     try {
@@ -1529,6 +1537,18 @@ export const CheckTheGameBoyCartridge: Story = {
   args: {
     client: {
       ...temporaryPlayClient,
+      retroArchSetup: {
+        ...temporaryPlayClient.retroArchSetup,
+        readActiveWindow: async () => 42,
+        returnToWindow: async () => 'activated',
+        readSaved: async (system) =>
+          system === 'game_boy'
+            ? {
+                executable: 'C:\\Example\\retroarch.exe',
+                core: 'C:\\Example\\gambatte_libretro.dll',
+              }
+            : null,
+      },
       readCapabilities: async () => ({
         ...(await temporaryPlayClient.readCapabilities()),
         patching: true,
@@ -1550,6 +1570,7 @@ export const CheckTheGameBoyCartridge: Story = {
     gameBoyChecked = false;
     readGameBoy.mockClear();
     checkGameBoy.mockClear();
+    temporaryPlay.mockClear();
   },
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(
@@ -1561,6 +1582,8 @@ export const CheckTheGameBoyCartridge: Story = {
       ),
     ).toBeVisible();
     await expect(await canvas.findByText('No saved file check')).toBeVisible();
+    const play = canvas.getByRole('button', { name: /^Play$/ });
+    await expect(play).toHaveAttribute('aria-disabled', 'true');
     const check = canvas.getByRole('button', { name: 'Check file' });
     check.focus();
     await userEvent.keyboard('{Enter}');
@@ -1570,8 +1593,39 @@ export const CheckTheGameBoyCartridge: Story = {
     await expect(readGameBoy).toHaveBeenLastCalledWith(gameBoyCopyId, GAME_BOY_SYSTEM_ID);
     await expect(checkGameBoy).toHaveBeenCalledTimes(1);
     await expect(checkGameBoy).toHaveBeenCalledWith(gameBoyCopyId, GAME_BOY_SYSTEM_ID);
-    await expect(canvas.queryByRole('heading', { name: 'RetroArch play' })).not.toBeInTheDocument();
+    await expect(play).not.toHaveAttribute('aria-disabled', 'true');
+    await expect(canvas.queryByText('Keep a new cartridge save')).not.toBeInTheDocument();
     await expect(canvas.queryByText('Prepare a patched NES copy')).not.toBeInTheDocument();
     await expect(canvas.getByText('Prepare a listed patch')).toBeVisible();
+    let endSession = () => {};
+    const liveSession = new Promise<Awaited<ReturnType<typeof temporaryPlay>>>((resolve) => {
+      endSession = () => resolve({ state: 'interrupted' });
+    });
+    temporaryPlay.mockReturnValueOnce(liveSession);
+    try {
+      play.focus();
+      await userEvent.keyboard('{Enter}');
+      await expect(temporaryPlay).toHaveBeenCalledTimes(1);
+      await expect(temporaryPlay).toHaveBeenCalledWith(
+        gameBoyCopyId,
+        gameBoyObservation.fileSha256,
+        gameBoyListing.listing.pageGameId,
+        'temporary_play',
+        null,
+        'game_boy',
+      );
+      await expect(play).toHaveFocus();
+      await userEvent.click(canvas.getByRole('button', { name: 'Close file details' }));
+      await userEvent.click(canvas.getByRole('link', { name: /^Home$/ }));
+      const returnToSession = await canvas.findByRole('button', { name: 'Return to session' });
+      returnToSession.focus();
+      endSession();
+      await expect(
+        await canvas.findByText('Play a checked game from Library to find it here.'),
+      ).toBeVisible();
+      await expect(canvas.getByRole('heading', { name: 'Home' })).toHaveFocus();
+    } finally {
+      endSession();
+    }
   },
 };

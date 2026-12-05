@@ -48,15 +48,15 @@ export const commands = {
 	reviewPortableFolders: (path: string, after: string | null, fingerprint: string | null, options?: InvokeOptions) => typedError<PortableLibrary_Serialize, CommandError_Serialize>(__TAURI_INVOKE("review_portable_folders", { path, after, fingerprint }, options)),
 	reviewPortableCopies: (path: string, root: string, after: string | null, fingerprint: string, options?: InvokeOptions) => typedError<PortableCopyPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("review_portable_copies", { path, root, after, fingerprint }, options)),
 	bindPortableFolder: (path: string, root: string, directory: string, fingerprint: string, options?: InvokeOptions) => typedError<PortableBinding, CommandError_Serialize>(__TAURI_INVOKE("bind_portable_folder", { path, root, directory, fingerprint }, options)),
-	checkRetroarchSetup: (executable: string, core: string, options?: InvokeOptions) => typedError<RetroArchSetup, CommandError_Serialize>(__TAURI_INVOKE("check_retroarch_setup", { executable, core }, options)),
+	checkRetroarchSetup: (executable: string, core: string, system: RetroArchSystem, options?: InvokeOptions) => typedError<RetroArchSetup, CommandError_Serialize>(__TAURI_INVOKE("check_retroarch_setup", { executable, core, system }, options)),
 	getRecentRetroarchPlay: (options?: InvokeOptions) => typedError<RetroArchPlayTarget | null, CommandError_Serialize>(__TAURI_INVOKE("get_recent_retroarch_play", undefined, options)),
-	getRetroarchFiles: (options?: InvokeOptions) => typedError<RetroArchFiles | null, CommandError_Serialize>(__TAURI_INVOKE("get_retroarch_files", undefined, options)),
-	saveRetroarchFiles: (files: RetroArchFiles, options?: InvokeOptions) => typedError<RetroArchSetup, CommandError_Serialize>(__TAURI_INVOKE("save_retroarch_files", { files }, options)),
+	getRetroarchFiles: (system: RetroArchSystem, options?: InvokeOptions) => typedError<RetroArchFiles | null, CommandError_Serialize>(__TAURI_INVOKE("get_retroarch_files", { system }, options)),
+	saveRetroarchFiles: (files: RetroArchFiles, system: RetroArchSystem, options?: InvokeOptions) => typedError<RetroArchSetup, CommandError_Serialize>(__TAURI_INVOKE("save_retroarch_files", { files, system }, options)),
 	getRetroarchRecoveryFiles: (copyId: string, sourceSha256: string, options?: InvokeOptions) => typedError<RetroArchRecoveryFiles, CommandError_Serialize>(__TAURI_INVOKE("get_retroarch_recovery_files", { copyId, sourceSha256 }, options)),
 	getRetroarchSaveHistory: (copyId: string, sourceSha256: string, pageGameId: number, raHash: string, before: string | null, options?: InvokeOptions) => typedError<SaveSnapshotPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_retroarch_save_history", { copyId, sourceSha256, pageGameId, raHash, before }, options)),
 	compareRetroarchSave: (copyId: string, sourceSha256: string, pageGameId: number, raHash: string, snapshotId: string, path: string, options?: InvokeOptions) => typedError<SaveComparison | null, CommandError_Serialize>(__TAURI_INVOKE("compare_retroarch_save", { copyId, sourceSha256, pageGameId, raHash, snapshotId, path }, options)),
 	exportRetroarchSave: (copyId: string, sourceSha256: string, pageGameId: number, raHash: string, snapshotId: string, destination: string, options?: InvokeOptions) => typedError<SaveRestore_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("export_retroarch_save", { copyId, sourceSha256, pageGameId, raHash, snapshotId, destination }, options)),
-	playRetroarch: (copyId: string, sourceSha256: string, pageGameId: number, session: RetroArchSession, inputSnapshotId: string | null, options?: InvokeOptions) => typedError<RetroArchPlayResult_Serialize, CommandError_Serialize>(__TAURI_INVOKE("play_retroarch", { copyId, sourceSha256, pageGameId, session, inputSnapshotId }, options)),
+	playRetroarch: (copyId: string, sourceSha256: string, pageGameId: number, session: RetroArchSession, inputSnapshotId: string | null, system: RetroArchSystem, options?: InvokeOptions) => typedError<RetroArchPlayResult_Serialize, CommandError_Serialize>(__TAURI_INVOKE("play_retroarch", { copyId, sourceSha256, pageGameId, session, inputSnapshotId, system }, options)),
 	getRetroarchCheckpoint: (copyId: string, sourceSha256: string, pageGameId: number, raHash: string, options?: InvokeOptions) => typedError<SaveSnapshot_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_retroarch_checkpoint", { copyId, sourceSha256, pageGameId, raHash }, options)),
 	getRetroarchActiveWindow: (copyId: string, sourceSha256: string, pageGameId: number, options?: InvokeOptions) => typedError<number | null, CommandError_Serialize>(__TAURI_INVOKE("get_retroarch_active_window", { copyId, sourceSha256, pageGameId }, options)),
 	returnToRetroarchWindow: (copyId: string, sourceSha256: string, pageGameId: number, sessionId: number, options?: InvokeOptions) => typedError<RetroArchWindowReturn, CommandError_Serialize>(__TAURI_INVOKE("return_to_retroarch_window", { copyId, sourceSha256, pageGameId, sessionId }, options)),
@@ -801,6 +801,8 @@ export type RetroArchSessionReceipt_Serialize = {
 };
 
 export type RetroArchSetup = { state: "unsupported_platform" } | { state: "unqualified_build"; retroarchVersion: string; executableMatches: boolean; coreMatches: boolean } | { state: "qualified"; retroarchVersion: string };
+
+export type RetroArchSystem = "nes_famicom" | "game_boy";
 
 export type RetroArchWindowReturn = "unavailable" | "activated" | "denied";
 

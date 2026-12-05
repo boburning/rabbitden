@@ -203,11 +203,12 @@ export function RetroAchievementsCheck(request: RetroAchievementsRequest & { fil
           </div>
         )}
       </div>
-      {!gameBoy && client.retroArchSetup && capabilities.data?.emulatorLaunch && (
+      {client.retroArchSetup && capabilities.data?.emulatorLaunch && (
         <RetroArchPlay
           key={`${request.copyId}:${request.sha256}`}
           clientId={request.clientId}
           service={client.retroArchSetup}
+          system={gameBoy ? 'game_boy' : 'nes_famicom'}
           copyId={request.copyId}
           fileName={request.fileName}
           sourceSha256={request.sha256}

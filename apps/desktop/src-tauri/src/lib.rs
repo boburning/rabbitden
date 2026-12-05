@@ -5,13 +5,14 @@ use rabbitden_core::{
     LibraryOverview, LibraryPage, LibraryPageRequest, PortableBinding, PortableCopyPage,
     PortableLibrary, RaGameOwnership, RaIdentification, RaSelectedGameProgress, RetroArchFiles,
     RetroArchPlayResult, RetroArchPlayScope, RetroArchPlayTarget, RetroArchRecoveryFiles,
-    RetroArchSession, RetroArchSetup, RetroArchWindowReturn, SaveComparison, SaveRestore,
-    SaveSnapshotPage, ScanActivity, ScanIssuePage, ScanIssuePageRequest, ScanJob, ScanJobPage,
-    ScanJobPageRequest, ScanReport, ScanUpdate, WorkspaceBackup, WorkspaceReplacementReceipt,
-    WorkspaceReplacementReview, WorkspaceRestorePlan, WorkspaceRestoreTarget,
-    backup_restore_destination, capabilities, inspect_portable_copies, inspect_portable_library,
-    preview_workspace_replacement, preview_workspace_replacement_undo, preview_workspace_restore,
-    replace_workspace, restore_workspace_backup, undo_workspace_replacement,
+    RetroArchSession, RetroArchSetup, RetroArchSystem, RetroArchWindowReturn, SaveComparison,
+    SaveRestore, SaveSnapshotPage, ScanActivity, ScanIssuePage, ScanIssuePageRequest, ScanJob,
+    ScanJobPage, ScanJobPageRequest, ScanReport, ScanUpdate, WorkspaceBackup,
+    WorkspaceReplacementReceipt, WorkspaceReplacementReview, WorkspaceRestorePlan,
+    WorkspaceRestoreTarget, backup_restore_destination, capabilities, inspect_portable_copies,
+    inspect_portable_library, preview_workspace_replacement, preview_workspace_replacement_undo,
+    preview_workspace_restore, replace_workspace, restore_workspace_backup,
+    undo_workspace_replacement,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -538,8 +539,9 @@ async fn bind_portable_folder(
 async fn check_retroarch_setup(
     executable: String,
     core: String,
+    system: RetroArchSystem,
 ) -> Result<RetroArchSetup, CommandError> {
-    rabbitden_core::check_retroarch_setup(executable.into(), core.into())
+    rabbitden_core::check_retroarch_setup(executable.into(), core.into(), system)
         .await
         .map_err(CommandError::inventory)
 }
@@ -561,9 +563,10 @@ async fn get_recent_retroarch_play(
 #[specta::specta]
 async fn get_retroarch_files(
     state: State<'_, AppState>,
+    system: RetroArchSystem,
 ) -> Result<Option<RetroArchFiles>, CommandError> {
     match state.location {
-        LibraryLocation::Channel(channel) => rabbitden_core::read_retroarch_files(channel)
+        LibraryLocation::Channel(channel) => rabbitden_core::read_retroarch_files(channel, system)
             .await
             .map_err(CommandError::inventory),
         LibraryLocation::Explicit(_) => Ok(None),
@@ -575,11 +578,14 @@ async fn get_retroarch_files(
 async fn save_retroarch_files(
     state: State<'_, AppState>,
     files: RetroArchFiles,
+    system: RetroArchSystem,
 ) -> Result<RetroArchSetup, CommandError> {
     match state.location {
-        LibraryLocation::Channel(channel) => rabbitden_core::save_retroarch_files(channel, files)
-            .await
-            .map_err(CommandError::inventory),
+        LibraryLocation::Channel(channel) => {
+            rabbitden_core::save_retroarch_files(channel, files, system)
+                .await
+                .map_err(CommandError::inventory)
+        }
         LibraryLocation::Explicit(_) => Ok(RetroArchSetup::UnsupportedPlatform),
     }
 }
@@ -712,6 +718,7 @@ async fn play_retroarch(
     page_game_id: u32,
     session: RetroArchSession,
     input_snapshot_id: Option<String>,
+    system: RetroArchSystem,
 ) -> Result<RetroArchPlayResult, CommandError> {
     if !capabilities().emulator_launch {
         return Ok(RetroArchPlayResult::UnsupportedPlatform);
@@ -728,6 +735,7 @@ async fn play_retroarch(
             source_sha256,
             page_game_id,
         },
+        system,
         session,
         input_snapshot_id.as_deref(),
     )

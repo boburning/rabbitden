@@ -1,6 +1,6 @@
 import { useMutationState, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { useId, useRef } from 'react';
+import { useId, useRef, type RefObject } from 'react';
 
 import { Button } from '@/components/ui/button';
 
@@ -10,6 +10,7 @@ import { useApplication } from '../lib/application-context';
 import { errorMessage } from '../lib/errors';
 import {
   capabilitiesQueryOptions,
+  GAME_BOY_SYSTEM_ID,
   recentRetroArchPlayQueryOptions,
   retroArchPlayKey,
   retroArchPlayTargetFromRequest,
@@ -36,7 +37,7 @@ export function HomeScreen() {
           key={client.id}
           clientId={client.id}
           service={service}
-          focusHeading={() => heading.current?.focus()}
+          heading={heading}
         />
       ) : (
         <LibraryLink />
@@ -48,11 +49,11 @@ export function HomeScreen() {
 function HomeRetroArchPlay({
   clientId,
   service,
-  focusHeading,
+  heading,
 }: {
   clientId: string;
   service: RetroArchSetupClient;
-  focusHeading: () => void;
+  heading: RefObject<HTMLHeadingElement | null>;
 }) {
   const { client, data } = useApplication();
   const recent = useQuery(recentRetroArchPlayQueryOptions(clientId, service));
@@ -61,6 +62,7 @@ function HomeRetroArchPlay({
     select: (mutation) => retroArchPlayTargetFromRequest(mutation.state.variables),
   }).at(-1);
   const target = launch ?? recent.data;
+  const system = launch?.system ?? 'nes_famicom';
 
   return (
     <>
@@ -73,7 +75,7 @@ function HomeRetroArchPlay({
             disabled={recent.isFetching}
             focusableWhenDisabled
             onClick={() => {
-              focusHeading();
+              heading.current?.focus();
               void recent.refetch();
             }}
           >
@@ -85,7 +87,7 @@ function HomeRetroArchPlay({
         <article className="home-play-copy">
           <h2>{target.fileName}</h2>
           <RetroArchPlay
-            key={[target.copyId, target.sourceSha256, target.pageGameId].join(':')}
+            key={[target.copyId, target.sourceSha256, target.pageGameId, system].join(':')}
             clientId={clientId}
             service={service}
             copyId={target.copyId}
@@ -94,6 +96,8 @@ function HomeRetroArchPlay({
             pageGameId={target.pageGameId}
             raHash={target.raHash}
             surface="home"
+            system={system}
+            focusFallback={system === 'game_boy' ? heading : undefined}
           />
           {client.retroAchievements && (
             <HomeGameProgress
@@ -101,6 +105,7 @@ function HomeRetroArchPlay({
               clientId={clientId}
               service={client.retroAchievements}
               target={target}
+              systemId={system === 'game_boy' ? GAME_BOY_SYSTEM_ID : NES_FAMICOM_SYSTEM_ID}
               canManageKey={data.raWebApiCredentials}
             />
           )}
@@ -119,9 +124,11 @@ function HomeGameProgress({
   clientId,
   service,
   target,
+  systemId,
   canManageKey,
 }: Pick<RetroAchievementsRequest, 'clientId' | 'service'> & {
   target: RetroArchPlayTarget;
+  systemId: RetroAchievementsRequest['systemId'];
   canManageKey: boolean;
 }) {
   const label = useId();
@@ -129,7 +136,7 @@ function HomeGameProgress({
     clientId,
     service,
     copyId: target.copyId,
-    systemId: NES_FAMICOM_SYSTEM_ID,
+    systemId,
     sha256: target.sourceSha256,
     available: true,
   });

@@ -1,4 +1,6 @@
-use crate::{ActiveRetroArchPlay, RetroArchPlayScope, SaveRestore, SaveSnapshotPage};
+use crate::{
+    ActiveRetroArchPlay, RetroArchPlayScope, RetroArchSystem, SaveRestore, SaveSnapshotPage,
+};
 use crate::{
     Channel, ErrorCode, Library, RaHashStatus, RaPreparation, RaPreparedPatch, Result, SaveSnapshot,
 };
@@ -191,6 +193,7 @@ pub async fn play_saved_retroarch(
     channel: Channel,
     active: &ActiveRetroArchPlay,
     scope: &RetroArchPlayScope,
+    system: RetroArchSystem,
     session: RetroArchSession,
     input_snapshot_id: Option<&str>,
 ) -> Result<RetroArchPlayResult> {
@@ -204,7 +207,7 @@ pub async fn play_saved_retroarch(
         let Some(_reservation) = active.reserve(scope) else {
             return Ok(RetroArchPlayResult::AlreadyRunning);
         };
-        let Some(files) = crate::read_retroarch_files(channel).await? else {
+        let Some(files) = crate::read_retroarch_files(channel, system).await? else {
             return Ok(RetroArchPlayResult::SetupRequired);
         };
         let result = super::retroarch::run_retroarch_session_tracked(
@@ -221,7 +224,10 @@ pub async fn play_saved_retroarch(
             session,
             std::future::pending(),
             Some(active),
-            None,
+            Some(super::retroarch::RetroArchProbe {
+                system,
+                patch: None,
+            }),
         )
         .await?;
         let completed = result.completed();
@@ -242,7 +248,15 @@ pub async fn play_saved_retroarch(
     }
     #[cfg(not(all(windows, target_arch = "x86_64")))]
     {
-        let _ = (library, channel, active, scope, session, input_snapshot_id);
+        let _ = (
+            library,
+            channel,
+            active,
+            scope,
+            system,
+            session,
+            input_snapshot_id,
+        );
         Ok(RetroArchPlayResult::UnsupportedPlatform)
     }
 }

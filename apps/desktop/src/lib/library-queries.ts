@@ -237,6 +237,7 @@ export const capabilitiesQueryOptions = (client: ApplicationClient) =>
 
 export type RetroAchievementsSetsClient = NonNullable<ApplicationClient['retroAchievementsSets']>;
 export type RetroArchSetupClient = NonNullable<ApplicationClient['retroArchSetup']>;
+export type RetroArchSystem = Parameters<RetroArchSetupClient['readSaved']>[0];
 export type RetroArchPlayTarget = NonNullable<
   Awaited<ReturnType<RetroArchSetupClient['readRecentPlay']>>
 >;
@@ -248,8 +249,12 @@ export type CatalogPatchPreparationClient = NonNullable<
 
 export const retroArchPlayKey = (clientId: string) => ['retroarch-play', clientId] as const;
 
-export function retroArchPlayTargetFromRequest(request: unknown): RetroArchPlayTarget | undefined {
+export function retroArchPlayTargetFromRequest(
+  request: unknown,
+): (RetroArchPlayTarget & { system: RetroArchSystem }) | undefined {
   if (!request || typeof request !== 'object' || !('playTarget' in request)) return undefined;
+  if (!('system' in request) || (request.system !== 'game_boy' && request.system !== 'nes_famicom'))
+    return undefined;
   const target = request.playTarget;
   if (!target || typeof target !== 'object') return undefined;
   if (
@@ -270,6 +275,7 @@ export function retroArchPlayTargetFromRequest(request: unknown): RetroArchPlayT
       sourceSha256: target.sourceSha256,
       pageGameId: target.pageGameId,
       raHash: target.raHash,
+      system: request.system,
     };
   }
   return undefined;
@@ -290,10 +296,14 @@ export async function refreshRecentRetroArchPlay(queryClient: QueryClient, clien
   await queryClient.invalidateQueries(recentPlay);
 }
 
-export const savedRetroArchQueryOptions = (clientId: string, service: RetroArchSetupClient) =>
+export const savedRetroArchQueryOptions = (
+  clientId: string,
+  service: RetroArchSetupClient,
+  system: RetroArchSystem,
+) =>
   queryOptions({
-    queryKey: [...applicationKeys.all(clientId), 'saved-retroarch-files'] as const,
-    queryFn: service.readSaved,
+    queryKey: [...applicationKeys.all(clientId), 'saved-retroarch-files', system] as const,
+    queryFn: () => service.readSaved(system),
     networkMode: 'always',
     retry: false,
   });

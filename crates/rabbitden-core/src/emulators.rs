@@ -87,6 +87,14 @@ pub enum RetroArchSetup {
     },
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Clone, Copy, serde::Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RetroArchSystem {
+    NesFamicom,
+    GameBoy,
+}
+
 /// Device choices. Current qualification is checked against the selected files.
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(serde::Deserialize, Serialize)]
@@ -97,14 +105,17 @@ pub struct RetroArchFiles {
 }
 
 /// Read the channel's last saved file choices without creating configuration.
-pub async fn read_retroarch_files(channel: Channel) -> Result<Option<RetroArchFiles>> {
+pub async fn read_retroarch_files(
+    channel: Channel,
+    system: RetroArchSystem,
+) -> Result<Option<RetroArchFiles>> {
     #[cfg(all(windows, target_arch = "x86_64"))]
     {
-        tokio::task::spawn_blocking(move || retroarch_preferences::read(channel)).await?
+        tokio::task::spawn_blocking(move || retroarch_preferences::read(channel, system)).await?
     }
     #[cfg(not(all(windows, target_arch = "x86_64")))]
     {
-        let _ = channel;
+        let _ = (channel, system);
         Ok(None)
     }
 }
@@ -113,38 +124,48 @@ pub async fn read_retroarch_files(channel: Channel) -> Result<Option<RetroArchFi
 pub async fn save_retroarch_files(
     channel: Channel,
     files: RetroArchFiles,
+    system: RetroArchSystem,
 ) -> Result<RetroArchSetup> {
     #[cfg(all(windows, target_arch = "x86_64"))]
     {
         retroarch_preferences::validate_paths(&files).map_err(|_| {
             Error::InvalidEmulatorInstallation("Choose full paths to the RetroArch files")
         })?;
-        let result =
-            check_retroarch_setup(files.executable.as_str().into(), files.core.as_str().into())
-                .await?;
+        let result = check_retroarch_setup(
+            files.executable.as_str().into(),
+            files.core.as_str().into(),
+            system,
+        )
+        .await?;
         if matches!(result, RetroArchSetup::Qualified { .. }) {
-            tokio::task::spawn_blocking(move || retroarch_preferences::save(channel, &files))
-                .await??;
+            tokio::task::spawn_blocking(move || {
+                retroarch_preferences::save(channel, system, &files)
+            })
+            .await??;
         }
         Ok(result)
     }
     #[cfg(not(all(windows, target_arch = "x86_64")))]
     {
-        let _ = (channel, files);
+        let _ = (channel, files, system);
         Ok(RetroArchSetup::UnsupportedPlatform)
     }
 }
 
 /// Compare the selected files with the qualified temporary-play profile.
 /// This check only reads the two files.
-pub async fn check_retroarch_setup(executable: PathBuf, core: PathBuf) -> Result<RetroArchSetup> {
+pub async fn check_retroarch_setup(
+    executable: PathBuf,
+    core: PathBuf,
+    system: RetroArchSystem,
+) -> Result<RetroArchSetup> {
     #[cfg(all(windows, target_arch = "x86_64"))]
     {
-        retroarch::check_setup(executable, core).await
+        retroarch::check_setup(executable, core, system).await
     }
     #[cfg(not(all(windows, target_arch = "x86_64")))]
     {
-        let _ = (executable, core);
+        let _ = (executable, core, system);
         Ok(RetroArchSetup::UnsupportedPlatform)
     }
 }

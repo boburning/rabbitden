@@ -1544,7 +1544,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                     ips_source_sha256,
                 },
         } => {
-            use rabbitden_core::{RetroArchProbe, RetroArchProbePatch, RetroArchProbeSystem};
+            use rabbitden_core::{RetroArchProbe, RetroArchProbePatch, RetroArchSystem};
 
             let patch = bps_patch
                 .as_deref()
@@ -1571,9 +1571,9 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                 rabbitden_core::RetroArchSession::HeadlessProbe,
                 Some(RetroArchProbe {
                     system: if game_boy {
-                        RetroArchProbeSystem::GameBoy
+                        RetroArchSystem::GameBoy
                     } else {
-                        RetroArchProbeSystem::NesFamicom
+                        RetroArchSystem::NesFamicom
                     },
                     patch,
                 }),
@@ -1614,14 +1614,14 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             selection,
             catalog_patch,
         } => {
-            use rabbitden_core::{RetroArchProbe, RetroArchProbePatch, RetroArchProbeSystem};
+            use rabbitden_core::{RetroArchProbe, RetroArchProbePatch, RetroArchSystem};
             retroarch::run(
                 &library,
                 channel.unwrap_or(Channel::Stable),
                 selection.selection(),
                 rabbitden_core::RetroArchSession::TemporaryPlay,
                 Some(RetroArchProbe {
-                    system: RetroArchProbeSystem::GameBoy,
+                    system: RetroArchSystem::GameBoy,
                     patch: catalog_patch
                         .as_ref()
                         .map(|target| RetroArchProbePatch::Catalog {

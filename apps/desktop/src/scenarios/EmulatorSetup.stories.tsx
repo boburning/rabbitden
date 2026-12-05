@@ -13,6 +13,10 @@ const qualifiedCore = 'C:\\Example\\Release\\fceumm_libretro.dll';
 function setupFixture(): ApplicationClient {
   const fixture = createFixtureClient('emulator-setup', emptyLibrary);
   let corePicks = 0;
+  const saved = new Map<
+    Parameters<SetupClient['readSaved']>[0],
+    Parameters<SetupClient['save']>[0]
+  >();
   const check: SetupClient['check'] = async (_, core) =>
     core === qualifiedCore
       ? { state: 'qualified', retroarchVersion: '1.22.2' }
@@ -38,11 +42,15 @@ function setupFixture(): ApplicationClient {
         return corePicks === 1 ? unqualifiedCore : qualifiedCore;
       },
       check,
-      readSaved: async () => null,
+      readSaved: async (system) => saved.get(system) ?? null,
       readRecovery: async () => ({ files: [], truncated: false, changed: 0, unreadable: 0 }),
       readHistory: async () => ({ snapshots: [], nextBefore: null }),
       readCheckpoint: async () => null,
-      save: ({ executable, core }) => check(executable, core),
+      save: async (files, system) => {
+        const result = await check(files.executable, files.core, system);
+        if (result.state === 'qualified') saved.set(system, files);
+        return result;
+      },
       play: async () => ({ state: 'unsupported_platform' }),
     },
   };
@@ -85,6 +93,13 @@ export const CheckSelectedFiles: Story = {
     await userEvent.keyboard('{Enter}');
     await expect(await canvas.findByText('RetroArch setup saved on this device.')).toBeVisible();
     await expect(save).toHaveFocus();
+    const system = canvas.getByRole('combobox', { name: 'System' });
+    await userEvent.selectOptions(system, 'game_boy');
+    await expect(await canvas.findByRole('button', { name: 'Choose Gambatte' })).toBeVisible();
+    await expect(canvas.getByText('No core selected')).toBeVisible();
+    await expect(canvas.getByRole('button', { name: 'Save setup' })).toBeDisabled();
+    await userEvent.selectOptions(system, 'nes_famicom');
+    await expect(await canvas.findByText(qualifiedCore)).toBeVisible();
   },
 };
 

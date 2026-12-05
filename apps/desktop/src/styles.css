@@ -590,6 +590,13 @@ button {
   padding-inline-start: 12px;
   border-inline-start: 1px solid var(--line);
 }
+.emulator-setup-system {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-block-end: 20px;
+}
 .emulator-setup-files {
   display: grid;
   gap: 16px;
