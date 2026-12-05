@@ -4,7 +4,6 @@ package io.github.boburning.rabbitden.androidlibrary
 import android.app.Activity
 import android.content.ContentResolver
 import android.content.Intent
-import android.net.Uri
 import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
@@ -18,7 +17,6 @@ import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
-import java.io.FileNotFoundException
 import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONObject
 
@@ -41,6 +39,18 @@ class ReadDocumentArgs {
     lateinit var treeDocumentId: IntArray
     lateinit var documentId: IntArray
     var capturedAt: String? = null
+}
+
+@InvokeArg
+class ExportNesArgs {
+    lateinit var databasePath: String
+    lateinit var rootId: String
+    lateinit var authority: String
+    lateinit var treeDocumentId: IntArray
+    lateinit var documentId: IntArray
+    lateinit var sourceSha256: String
+    lateinit var captureSha256: String
+    var pageGameId: Long = 0
 }
 
 @TauriPlugin
@@ -119,6 +129,26 @@ class AndroidLibraryPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
+    @Command
+    fun exportNes(invoke: Invoke) {
+        try {
+            val args = invoke.parseArgs(ExportNesArgs::class.java)
+            startActivityForResult(invoke, PreparedNesActivity.intent(activity, args), "nesExported")
+        } catch (_: Exception) {
+            invoke.reject("The Android output folder picker could not open.")
+        }
+    }
+
+    @ActivityCallback
+    fun nesExported(invoke: Invoke, result: ActivityResult) {
+        val json = result.data?.getStringExtra(PreparedNesActivity.RESULT)
+        when {
+            result.resultCode == Activity.RESULT_CANCELED -> invoke.resolve(JSObject().put("state", "cancelled"))
+            result.resultCode == Activity.RESULT_OK && json != null -> invoke.resolve(JSObject(json))
+            else -> invoke.reject("Could not save a verified cartridge copy.")
+        }
+    }
+
     private fun readDocument(
         invoke: Invoke,
         failure: String,
@@ -133,7 +163,8 @@ class AndroidLibraryPlugin(private val activity: Activity) : Plugin(activity) {
             Thread({
                 val result = try {
                     val id = CharArray(args.documentId.size) { args.documentId[it].toChar() }
-                    openRetainedDocument(args, String(id))?.use { descriptor ->
+                    val treeId = String(CharArray(args.treeDocumentId.size) { args.treeDocumentId[it].toChar() })
+                    resolver.openRetainedDocument(args.authority, treeId, String(id))?.use { descriptor ->
                         JSObject(checkNotNull(run(args, id, descriptor)))
                     } ?: JSObject().put("state", "copy_unavailable")
                 } catch (_: Exception) {
@@ -146,30 +177,6 @@ class AndroidLibraryPlugin(private val activity: Activity) : Plugin(activity) {
         } catch (_: RuntimeException) {
             readingDocument.set(false)
             invoke.reject(failure)
-        }
-    }
-
-    private fun openRetainedDocument(
-        args: ReadDocumentArgs,
-        documentId: String,
-    ): ParcelFileDescriptor? {
-        val treeId = String(CharArray(args.treeDocumentId.size) { args.treeDocumentId[it].toChar() })
-        val tree = retainedTree(args.authority, treeId) ?: return null
-        val uri = DocumentsContract.buildDocumentUriUsingTree(tree, documentId)
-        // A document ID with malformed UTF-16 can change during URI encoding.
-        if (DocumentsContract.getDocumentId(uri) != documentId) return null
-        val signal = CancellationSignal()
-        val handler = Handler(Looper.getMainLooper())
-        val cancel = Runnable { signal.cancel() }
-        handler.postDelayed(cancel, 10000)
-        return try {
-            resolver.openFileDescriptor(uri, "r", signal)
-        } catch (_: FileNotFoundException) {
-            null
-        } catch (_: SecurityException) {
-            null
-        } finally {
-            handler.removeCallbacks(cancel)
         }
     }
 
@@ -188,16 +195,9 @@ class AndroidLibraryPlugin(private val activity: Activity) : Plugin(activity) {
         descriptor: ParcelFileDescriptor,
     ): String?
 
-    private fun retainedTree(authority: String, id: String): Uri? =
-        resolver.persistedUriPermissions.firstOrNull { permission ->
-            permission.isReadPermission && permission.uri.authority == authority &&
-                DocumentsContract.isTreeUri(permission.uri) &&
-                DocumentsContract.getTreeDocumentId(permission.uri) == id
-        }?.uri
-
     private fun canReadFolder(args: FolderAccessArgs): Boolean {
         val id = String(CharArray(args.document_id.size) { args.document_id[it].toChar() })
-        val tree = retainedTree(args.authority, id) ?: return false
+        val tree = resolver.retainedTree(args.authority, id) ?: return false
         val folder = DocumentsContract.buildDocumentUriUsingTree(tree, id)
         val signal = CancellationSignal()
         val handler = Handler(Looper.getMainLooper())

@@ -56,6 +56,7 @@ const importHashPage = fn<Inventory['importHashPage']>(async (_folder, document)
   importedHashPage = true;
   return { state: 'imported', pageGameId: 73, updated };
 });
+const exportNes = fn<Inventory['exportNes']>(async () => ({ state: 'cancelled' }));
 const client = {
   ...base,
   environment: 'fixture',
@@ -136,6 +137,7 @@ const client = {
           }
         : lastCheck,
     importHashPage,
+    exportNes,
   },
 } satisfies ApplicationClient;
 
@@ -228,6 +230,7 @@ export const ImportsRetainedHashPage: Story = {
     importedHashPage = false;
     checkNes.mockClear();
     importHashPage.mockClear();
+    exportNes.mockClear();
     return () => {
       showHashPages = false;
       importedHashPage = false;
@@ -263,6 +266,37 @@ export const ImportsRetainedHashPage: Story = {
     await userEvent.click(cartridge);
     await expect(await canvas.findByText('Synthetic Android cartridge')).toBeVisible();
     await expect(canvas.getByText('b'.repeat(32))).toBeVisible();
+    await expect(checkNes).toHaveBeenCalledTimes(1);
+
+    const save = canvas.getByRole('button', { name: 'Save separate copy' });
+    await userEvent.click(save);
+    await expect(canvas.queryByText(/Saved verified copy/)).not.toBeInTheDocument();
+    await expect(save).toHaveFocus();
+    exportNes.mockResolvedValueOnce({ state: 'copy_changed' });
+    await userEvent.click(save);
+    await expect(await canvas.findByText(/The cartridge changed/)).toBeVisible();
+    exportNes.mockResolvedValueOnce({ state: 'preparation_failed' });
+    await userEvent.click(save);
+    await expect(
+      await canvas.findByText('Could not prepare the cartridge. Try again.'),
+    ).toBeVisible();
+    exportNes.mockResolvedValueOnce({
+      state: 'exported',
+      displayName: 'RAbbitDen-deadbeef.nes',
+      sizeBytes: 16384,
+      sha256: 'a'.repeat(64),
+    });
+    await userEvent.click(save);
+    await expect(
+      await canvas.findByText(/Saved verified copy RAbbitDen-deadbeef\.nes/),
+    ).toBeVisible();
+    await expect(exportNes).toHaveBeenLastCalledWith({
+      rootId,
+      documentId: [65],
+      sourceSha256: 'a'.repeat(64),
+      captureSha256: 'c'.repeat(64),
+      pageGameId: 73,
+    });
     await expect(checkNes).toHaveBeenCalledTimes(1);
   },
 };
