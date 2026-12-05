@@ -1,9 +1,10 @@
 import { skipToken, useQuery } from '@tanstack/react-query';
-import { Link, useParams } from '@tanstack/react-router';
+import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { useId, useRef } from 'react';
 
 import { Button } from '@/components/ui/button';
 
+import { GameAchievementSets } from '../components/GameAchievementSets';
 import { RetroAchievementsProgress } from '../components/RetroAchievementsProgress';
 import { useApplication } from '../lib/application-context';
 import { errorMessage } from '../lib/errors';
@@ -12,9 +13,11 @@ import { applicationKeys, capabilitiesQueryOptions } from '../lib/library-querie
 
 export function GameAchievementsScreen() {
   const params = useParams({ from: '/game/$gameId' });
+  const { set } = useSearch({ from: '/game/$gameId' });
+  const navigate = useNavigate({ from: '/game/$gameId' });
   const id = /^[1-9]\d{0,9}$/.test(params.gameId) ? Number(params.gameId) : 0;
   const gameId = id > 0 && id <= 4294967295 ? id : null;
-  const { client } = useApplication();
+  const { client, data: library } = useApplication();
   const service = client.retroAchievements;
   const capabilities = useQuery(capabilitiesQueryOptions(client));
   const heading = useRef<HTMLHeadingElement>(null);
@@ -70,15 +73,29 @@ export function GameAchievementsScreen() {
       {game && service && (
         <>
           <h2 id={achievementsHeading}>Achievements</h2>
-          <RetroAchievementsProgress
+          <GameAchievementSets
             key={game.gameId}
             gameId={game.gameId}
             clientId={client.id}
-            service={service}
-            canManageKey={capabilities.data?.raWebApiCredentials === true}
-            labelledBy={achievementsHeading}
-            achievementsInline
-          />
+            service={client.retroAchievementsSets}
+            revision={library.overview.revision}
+            requestedSet={set}
+            onViewSet={(setId) =>
+              void navigate({
+                search: setId === undefined ? {} : { set: setId },
+                resetScroll: false,
+              })
+            }
+          >
+            <RetroAchievementsProgress
+              gameId={game.gameId}
+              clientId={client.id}
+              service={service}
+              canManageKey={capabilities.data?.raWebApiCredentials === true}
+              labelledBy={achievementsHeading}
+              achievementsInline
+            />
+          </GameAchievementSets>
           <details className="ra-game-index-details">
             <summary>Game index details</summary>
             <p>{game.publishedAchievements} published achievements in the saved index.</p>

@@ -1,4 +1,4 @@
-import type { LibraryOverview, RaSetKind } from '@rabbitden/contracts';
+import type { LibraryOverview } from '@rabbitden/contracts';
 import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useId, useRef } from 'react';
@@ -7,19 +7,12 @@ import { Button } from '@/components/ui/button';
 import { IndeterminateProgress } from '@/components/ui/indeterminate-progress';
 
 import { ApplicationError, errorMessage } from '../lib/errors';
-import { formatDate } from '../lib/format';
-import { applicationKeys, type RetroAchievementsSetsClient } from '../lib/library-queries';
-
-const setNames = {
-  base: 'Base',
-  bonus: 'Bonus',
-  challenge: 'Challenge',
-  specialty: 'Specialty',
-  exclusive: 'Exclusive',
-  planned_bonus: 'Planned Bonus',
-  planned_challenge: 'Planned Challenge',
-  planned_specialty: 'Planned Specialty',
-} satisfies Record<RaSetKind, string>;
+import { formatDate, raSetKindLabels } from '../lib/format';
+import {
+  applicationKeys,
+  savedRetroAchievementsSetsQueryOptions,
+  type RetroAchievementsSetsClient,
+} from '../lib/library-queries';
 
 export function RetroAchievementsSets({
   clientId,
@@ -37,15 +30,11 @@ export function RetroAchievementsSets({
   const heading = useId();
   const headingElement = useRef<HTMLHeadingElement>(null);
   const cache = useQueryClient();
-  const gameKey = [...applicationKeys.raChecks(clientId), 'game-sets', gameId] as const;
-  const queryKey = [...gameKey, revision] as const;
+  const gameKey = applicationKeys.raGameSets(clientId, gameId);
+  const options = savedRetroAchievementsSetsQueryOptions(clientId, service, gameId, revision);
+  const { queryKey } = options;
   const mutationKey = [...queryKey, 'refresh'] as const;
-  const sets = useQuery({
-    queryKey,
-    queryFn: () => service.read(gameId),
-    networkMode: 'always',
-    retry: false,
-  });
+  const sets = useQuery(options);
   const refresh = useMutation({
     mutationKey,
     mutationFn: () => service.refresh(gameId),
@@ -154,7 +143,7 @@ export function RetroAchievementsSets({
           ) : (
             <ul>
               {snapshot.sets.map((set) => {
-                const kind = setNames[set.kind];
+                const kind = raSetKindLabels[set.kind];
                 return (
                   <li key={set.setId}>
                     <strong>{set.title ?? kind}</strong>

@@ -1105,6 +1105,98 @@ export const AnUnavailableGameKeepsLibraryReachable: Story = {
   },
 };
 
+const readGameViewSets = fn<SetClient['read']>(async (gameId) => {
+  const capture = setCapture(gameId);
+  return {
+    ...capture,
+    sets: [
+      ...capture.sets,
+      {
+        setId: 72,
+        kind: 'challenge',
+        title: 'Synthetic time trial',
+        publishedAchievements: 2,
+        updatedAt: observedAt,
+      },
+    ],
+  };
+});
+
+export const BrowseTheSavedSetWithoutBorrowingBaseAchievements: Story = {
+  args: {
+    initialEntry: `/game/${owningGameId}?set=71`,
+    client: {
+      ...gamePageClient,
+      retroAchievementsSets: { read: readGameViewSets, refresh: refreshSets },
+    },
+  },
+  beforeEach: () => {
+    readIndexedGame.mockReset();
+    readGamePageProgress.mockClear();
+    readGameViewSets.mockReset();
+    refreshSets.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    const selector = await canvas.findByRole('combobox', { name: 'View set' });
+    await expect(
+      await canvas.findByRole('heading', { name: 'Synthetic time trial' }),
+    ).toBeVisible();
+    await expect(selector).toHaveValue('71');
+    await expect(canvas.getByText('Challenge · 1 published achievement')).toBeVisible();
+    await expect(
+      canvas.getByText('Saved achievements for this set are unavailable.'),
+    ).toBeVisible();
+    await expect(readGamePageProgress).not.toHaveBeenCalled();
+    await expect(canvas.getByRole('option', { name: 'Set 71 · Synthetic time trial' })).toHaveValue(
+      '71',
+    );
+    await expect(canvas.getByRole('option', { name: 'Set 72 · Synthetic time trial' })).toHaveValue(
+      '72',
+    );
+
+    selector.focus();
+    await userEvent.selectOptions(selector, '72');
+    await expect(await canvas.findByText('Challenge · 2 published achievements')).toBeVisible();
+    await userEvent.selectOptions(selector, '');
+    await expect(await canvas.findByRole('rowheader', { name: /Lantern Gate/ })).toBeVisible();
+    await expect(selector).toHaveFocus();
+
+    await userEvent.selectOptions(selector, '71');
+    await expect(
+      await canvas.findByRole('heading', { name: 'Synthetic time trial' }),
+    ).toBeVisible();
+    await expect(canvas.queryByRole('rowheader', { name: /Lantern Gate/ })).not.toBeInTheDocument();
+    const capture = setCapture(owningGameId);
+    readGameViewSets.mockResolvedValue({
+      ...capture,
+      sets: capture.sets.filter((set) => set.kind === 'base'),
+    });
+    try {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      await expect(
+        await canvas.findByText('This set is unavailable in the saved catalog. Showing Base.'),
+      ).toBeVisible();
+      await expect(selector).toHaveValue('');
+      await expect(selector).toHaveFocus();
+      await expect(await canvas.findByRole('rowheader', { name: /Lantern Gate/ })).toBeVisible();
+      await expect(refreshSets).not.toHaveBeenCalled();
+
+      const reload = canvas.getByRole('button', { name: 'Reload saved progress' });
+      reload.focus();
+      await expect(reload).toHaveFocus();
+      readGameViewSets.mockReset();
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      await expect(await canvas.findByText('Challenge · 1 published achievement')).toBeVisible();
+      await expect(reload).not.toBeInTheDocument();
+      await expect(selector).toHaveFocus();
+    } finally {
+      focusManager.setFocused(undefined);
+    }
+  },
+};
+
 const refreshedDateSource = {
   ...dateSource,
   fetchedAt: '2026-12-04T23:08:12Z',

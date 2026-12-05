@@ -10,6 +10,7 @@ import type {
 import {
   mutationOptions,
   queryOptions,
+  skipToken,
   useIsFetching,
   useIsMutating,
   useMutation,
@@ -38,6 +39,8 @@ export const applicationKeys = {
   raChecks: (clientId: string) => [...applicationKeys.all(clientId), 'retro-achievements'] as const,
   raSelectedProgress: (clientId: string) =>
     [...applicationKeys.raChecks(clientId), 'selected-account-progress'] as const,
+  raGameSets: (clientId: string, gameId: number) =>
+    [...applicationKeys.raChecks(clientId), 'game-sets', gameId] as const,
   allIssues: (clientId: string) => [...applicationKeys.all(clientId), 'scan-issues'] as const,
   issues: (clientId: string, request: ScanIssuePageRequest) =>
     [...applicationKeys.allIssues(clientId), request] as const,
@@ -270,6 +273,20 @@ export const capabilitiesQueryOptions = (client: ApplicationClient) =>
   });
 
 export type RetroAchievementsSetsClient = NonNullable<ApplicationClient['retroAchievementsSets']>;
+
+export function savedRetroAchievementsSetsQueryOptions(
+  clientId: string,
+  service: RetroAchievementsSetsClient | null,
+  gameId: number,
+  revision: string,
+) {
+  return queryOptions({
+    queryKey: [...applicationKeys.raGameSets(clientId, gameId), revision] as const,
+    queryFn: service ? () => service.read(gameId) : skipToken,
+    networkMode: 'always',
+    retry: false,
+  });
+}
 export type RetroArchSetupClient = NonNullable<ApplicationClient['retroArchSetup']>;
 export type RetroArchSystem = Parameters<RetroArchSetupClient['readSaved']>[0];
 

@@ -1548,6 +1548,24 @@ input[type='search']::-webkit-search-cancel-button {
   cursor: pointer;
   font-weight: 600;
 }
+.ra-game-set-choice {
+  display: grid;
+  gap: 4px;
+  max-inline-size: 22rem;
+  margin-block: 12px;
+}
+.ra-game-set-choice .select-field {
+  min-inline-size: 0;
+}
+.ra-game-set-choice select {
+  inline-size: 100%;
+  min-block-size: 44px;
+}
+.ra-game-set-summary {
+  display: grid;
+  gap: 6px;
+  margin-block: 16px;
+}
 .ra-achievement-sets,
 .ra-saved-progress,
 .ra-play {
