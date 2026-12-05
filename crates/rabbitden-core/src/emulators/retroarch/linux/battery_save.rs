@@ -4,9 +4,7 @@ use super::{
 };
 use crate::{
     Channel, Error, Library, Result, RetroArchSaveCapture, RetroArchSaveContext, RetroArchSystem,
-    emulators::retroarch_session::{
-        CHECKPOINT_FORMAT, LINUX_GAME_BOY_SAVE_SIZE, RetroArchSessionReceipt,
-    },
+    emulators::retroarch_session::{CHECKPOINT_FORMAT, RetroArchSaveFile, RetroArchSessionReceipt},
 };
 use std::path::Path;
 
@@ -42,13 +40,16 @@ fn known_session_context(context: &RetroArchSaveContext, page_game_id: u32, ra_h
         && context.mode_observed.is_none()
 }
 
-pub(in crate::emulators::retroarch) async fn check_length(path: &Path) -> Result<()> {
+pub(in crate::emulators::retroarch) async fn check_length(
+    path: &Path,
+    expected_bytes: u64,
+) -> Result<()> {
     let metadata = tokio::fs::symlink_metadata(path)
         .await
         .map_err(|error| file_error(path, error))?;
-    if !metadata.is_file() || metadata.len() != LINUX_GAME_BOY_SAVE_SIZE {
+    if !metadata.is_file() || metadata.len() != expected_bytes {
         return Err(Error::InvalidSaveSnapshot(
-            "Expected an 8 KiB Game Boy cartridge save",
+            "The save size does not match this Game Boy cartridge",
         ));
     }
     Ok(())
@@ -60,7 +61,7 @@ pub(in crate::emulators::retroarch) async fn capture(
     receipt: &RetroArchSessionReceipt,
     log: &[u8],
     context: RetroArchSaveContext,
-    path: &Path,
+    file: RetroArchSaveFile<'_>,
     order: i64,
 ) -> RetroArchSaveCapture {
     if !receipt.completed() {
@@ -74,7 +75,7 @@ pub(in crate::emulators::retroarch) async fn capture(
             channel,
             &receipt.copy_id,
             &receipt.source_sha256,
-            path,
+            file,
             context,
             Some(order),
         )
@@ -95,7 +96,19 @@ fn save_reported(log: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::save_reported;
+    use super::{check_length, save_reported};
+
+    #[tokio::test]
+    async fn staged_save_must_match_the_cartridge_ram_size() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("cartridge.srm");
+        tokio::fs::write(&path, vec![0_u8; 8192]).await.unwrap();
+        assert!(check_length(&path, 8192).await.is_ok());
+        assert!(check_length(&path, 32768).await.is_err());
+        tokio::fs::write(&path, vec![0_u8; 32768]).await.unwrap();
+        assert!(check_length(&path, 32768).await.is_ok());
+        assert!(check_length(&path, 8192).await.is_err());
+    }
 
     #[test]
     fn requires_a_completed_write_to_the_session_save() {

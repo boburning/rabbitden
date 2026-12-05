@@ -10,8 +10,11 @@ use std::path::Path;
 #[cfg(any(test, all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
 pub(crate) const CHECKPOINT_FORMAT: &str = "retroarch_state_auto";
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub(crate) const LINUX_GAME_BOY_SAVE_SIZE: u64 = 8192;
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+pub(crate) struct RetroArchSaveFile<'a> {
+    pub(crate) path: &'a Path,
+    pub(crate) expected_bytes: Option<u64>,
+}
 
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Clone, Copy, Deserialize, Serialize)]
