@@ -1,0 +1,123 @@
+import type { Meta, StoryObj } from '@storybook/react-vite';
+import { expect, fn, within } from 'storybook/test';
+
+import { createFixtureClient, type ApplicationClient } from '../lib/application-client';
+import { emptyLibrary } from '../lib/library-state';
+import { ApplicationScenario } from './ApplicationScenario';
+
+type SavedGames = NonNullable<ApplicationClient['savedLibraryGames']>;
+type SavedGame = Awaited<ReturnType<SavedGames['page']>>['games'][number];
+
+function game(gameId: number, title: string): SavedGame {
+  return {
+    gameId,
+    systemId: 4,
+    title,
+    inLibrary: true,
+    savedAt: '2026-12-04T15:00:00Z',
+    sourceUrl: `https://retroachievements.org/game/${gameId}`,
+    capturedAt: '2026-12-04T14:00:00Z',
+    pageSha256: 'a'.repeat(64),
+    removedAt: null,
+    removalId: null,
+  };
+}
+
+const first = game(228, 'Synthetic first game');
+const second = game(9172, 'Synthetic second game');
+const added = game(30164, 'Synthetic added game');
+let active = [first, second];
+const receipt = 'b'.repeat(32);
+const page = fn<SavedGames['page']>(async (after) => {
+  const remaining = active.filter((item) => item.gameId > (after ?? 0));
+  return {
+    games: remaining.slice(0, 1),
+    nextAfterGameId: remaining.length > 1 ? (remaining[0]?.gameId ?? null) : null,
+  };
+});
+const save = fn<SavedGames['save']>(async () => {
+  active = [...active, added];
+  return added;
+});
+const remove = fn<SavedGames['remove']>(async (gameId, savedAt) => {
+  const chosen = active.find((item) => item.gameId === gameId && item.savedAt === savedAt);
+  if (!chosen) return null;
+  active = active.filter((item) => item.gameId !== gameId);
+  return { ...chosen, inLibrary: false, removalId: receipt, removedAt: '2026-12-05T12:00:00Z' };
+});
+const undo = fn<SavedGames['undo']>(async (gameId, removalId) => {
+  if (gameId !== second.gameId || removalId !== receipt) return { state: 'unavailable' };
+  active = [...active, second].sort((left, right) => left.gameId - right.gameId);
+  return { state: 'restored', membership: second };
+});
+const fixture = createFixtureClient('saved-library-games', emptyLibrary);
+const client: ApplicationClient = {
+  ...fixture,
+  environment: 'fixture',
+  readCapabilities: async () => ({ ...(await fixture.readCapabilities()), localInventory: true }),
+  savedLibraryGames: { page, save, remove, undo },
+};
+
+const meta = {
+  component: ApplicationScenario,
+  args: { scenario: 'offline', initialEntry: '/library', client },
+} satisfies Meta<typeof ApplicationScenario>;
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+export const ManageSavedGamesWithNoLocalFiles: Story = {
+  beforeEach: () => {
+    active = [first, second];
+    page.mockClear();
+    page.mockRejectedValueOnce(new Error('The workspace could not be read.'));
+    save.mockClear();
+    remove.mockClear();
+    remove.mockRejectedValueOnce(new Error('The game could not be removed.'));
+    undo.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    const region = within(
+      await canvas.findByRole('region', { name: 'Saved RetroAchievements games' }),
+    );
+    await expect(await region.findByRole('alert')).toHaveTextContent(
+      'The workspace could not be read.',
+    );
+    await userEvent.click(region.getByRole('button', { name: 'Retry saved games' }));
+    await expect(await region.findByText(first.title)).toBeVisible();
+    const next = region.getByRole('button', { name: 'Next page' });
+    next.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await region.findByText(second.title)).toBeVisible();
+    await expect(next).toHaveFocus();
+    await expect(page).toHaveBeenCalledWith(first.gameId);
+
+    const removeGame = region.getByRole('button', { name: `Remove ${second.title} from Library` });
+    removeGame.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await region.findByRole('alert')).toHaveTextContent(
+      'The game could not be removed.',
+    );
+    await expect(region.getByText(second.title)).toBeVisible();
+    await expect(removeGame).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await region.findByText(`Removed ${second.title} from Library.`)).toBeVisible();
+    await expect(region.getByText('No saved games on this page.')).toBeVisible();
+    const restore = region.getByRole('button', { name: `Undo removal of ${second.title}` });
+    restore.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await region.findByText(`Restored ${second.title} to Library.`)).toBeVisible();
+    await expect(region.getByText(second.title)).toBeVisible();
+    await expect(remove).toHaveBeenLastCalledWith(second.gameId, second.savedAt);
+    await expect(undo).toHaveBeenCalledWith(second.gameId, receipt);
+    await expect(region.getByRole('heading')).toHaveFocus();
+
+    await userEvent.click(region.getByText('Save a game from a public page'));
+    const field = region.getByLabelText('Game page capture date and time (UTC)');
+    await userEvent.type(field, '2026-12-04T14:00');
+    await userEvent.click(region.getByRole('button', { name: 'Choose game page and save' }));
+    await expect(await region.findByText(`Saved ${added.title} to Library.`)).toBeVisible();
+    await expect(save).toHaveBeenCalledWith('2026-12-04T14:00:00Z');
+    await userEvent.click(region.getByRole('button', { name: 'Next page' }));
+    await expect(await region.findByText(added.title)).toBeVisible();
+  },
+};

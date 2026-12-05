@@ -1,0 +1,164 @@
+import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useId, useRef, useState } from 'react';
+
+import type { useApplication } from '../lib/application-context';
+import { errorMessage } from '../lib/errors';
+import { applicationKeys } from '../lib/library-queries';
+import { LibraryPageNavigation } from './LibraryPageNavigation';
+import { SavedPageImport } from './SavedPageImport';
+import { Button } from './ui/button';
+
+type SavedGames = NonNullable<ReturnType<typeof useApplication>['client']['savedLibraryGames']>;
+type SavedGame = Awaited<ReturnType<SavedGames['page']>>['games'][number];
+type Removal = { gameId: number; title: string; removalId: string };
+type MembershipAction = { kind: 'remove'; game: SavedGame } | { kind: 'undo'; removal: Removal };
+
+export function SavedLibraryGames({
+  clientId,
+  service,
+}: {
+  clientId: string;
+  service: SavedGames;
+}) {
+  const id = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const activated = useRef<HTMLButtonElement>(null);
+  const cache = useQueryClient();
+  const key = [...applicationKeys.all(clientId), 'saved-library-games'] as const;
+  const mutationKey = [...applicationKeys.all(clientId), 'saved-library-membership'] as const;
+  const [trail, setTrail] = useState<number[]>([]);
+  const [removal, setRemoval] = useState<Removal | null>(null);
+  const after = trail.at(-1) ?? null;
+  const page = useQuery({
+    queryKey: [...key, after],
+    queryFn: () => service.page(after),
+    gcTime: 0,
+    networkMode: 'always',
+    retry: false,
+  });
+  const busy = useIsMutating({ mutationKey, exact: true }) > 0;
+  const refresh = async () => {
+    await cache.cancelQueries({ queryKey: key });
+    await cache.invalidateQueries({ queryKey: key });
+  };
+  const update = useMutation({
+    mutationKey,
+    networkMode: 'always',
+    retry: false,
+    mutationFn: async (action: MembershipAction) => {
+      if (action.kind === 'remove') {
+        const game = await service.remove(action.game.gameId, action.game.savedAt);
+        return game?.removalId
+          ? {
+              message: `Removed ${game.title} from Library.`,
+              removal: { gameId: game.gameId, title: game.title, removalId: game.removalId },
+            }
+          : { message: 'This membership changed. The saved games were refreshed.' };
+      }
+      const { gameId, removalId } = action.removal;
+      const result = await service.undo(gameId, removalId);
+      return {
+        message:
+          result.state === 'restored'
+            ? `Restored ${result.membership.title} to Library.`
+            : 'This removal can no longer be undone.',
+        removal: null,
+      };
+    },
+    onSuccess: async (result) => {
+      if (document.activeElement === activated.current) heading.current?.focus();
+      if (result.removal !== undefined) setRemoval(result.removal);
+      await refresh();
+    },
+  });
+
+  function change(action: MembershipAction, button: HTMLButtonElement) {
+    if (cache.isMutating({ mutationKey, exact: true })) return;
+    activated.current = button;
+    update.mutate(action);
+  }
+
+  const next = page.data?.nextAfterGameId;
+  return (
+    <section className="saved-library-games" aria-labelledby={id}>
+      <h2 id={id} ref={heading} tabIndex={-1}>
+        Saved RetroAchievements games
+      </h2>
+      <SavedPageImport
+        clientId={clientId}
+        importPage={service.save}
+        summary="Save a game from a public page"
+        instructions="Choose the default RetroAchievements game HTML page saved while signed out. You can save a game before adding a local file."
+        captureLabel="Game page capture date and time (UTC)"
+        action="Choose game page and save"
+        waiting="Waiting for selection or checking the saved game page…"
+        report={(game) => `Saved ${game.title} to Library.`}
+        onImported={refresh}
+      />
+      <div role="status">
+        {busy && <p>Updating Library membership…</p>}
+        {!busy && update.data && <p>{update.data.message}</p>}
+      </div>
+      {!busy && update.isError && <p role="alert">{errorMessage(update.error)}</p>}
+      {removal && (
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={busy}
+          focusableWhenDisabled
+          aria-label={`Undo removal of ${removal.title}`}
+          onClick={(event) => change({ kind: 'undo', removal }, event.currentTarget)}
+        >
+          Undo removal
+        </Button>
+      )}
+      {page.isError && (
+        <div>
+          <p role="alert">Could not read saved games. {errorMessage(page.error)}</p>
+          <Button type="button" variant="secondary" onClick={() => void page.refetch()}>
+            Retry saved games
+          </Button>
+        </div>
+      )}
+      {page.isPending && <p role="status">Loading saved games…</p>}
+      {page.data &&
+        (page.data.games.length > 0 ? (
+          <ul className="catalog-game-list">
+            {page.data.games.map((game) => (
+              <li className="saved-library-game" key={game.gameId}>
+                <div>
+                  <strong>{game.title}</strong>
+                  <span>RA {game.gameId}</span>
+                </div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={busy || page.isError}
+                  focusableWhenDisabled
+                  aria-label={`Remove ${game.title} from Library`}
+                  onClick={(event) => change({ kind: 'remove', game }, event.currentTarget)}
+                >
+                  Remove
+                </Button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p>{after === null ? 'No saved games yet.' : 'No saved games on this page.'}</p>
+        ))}
+      {(after !== null || next != null) && (
+        <LibraryPageNavigation
+          label="Saved game pages"
+          first={after === null ? undefined : () => setTrail([])}
+          prev={after === null ? undefined : () => setTrail((current) => current.slice(0, -1))}
+          next={
+            next == null || page.isError
+              ? undefined
+              : () => setTrail((current) => [...current, next])
+          }
+        />
+      )}
+    </section>
+  );
+}

@@ -43,6 +43,7 @@ import {
   retroAchievements,
   retroAchievementsCredentials,
   retroAchievementsProfiles,
+  savedLibraryGames,
   retroAchievementsSets,
   retroArchSetup,
   retryScan,
@@ -59,6 +60,7 @@ export interface ApplicationClient {
   readonly environment: 'native' | 'preview' | 'fixture';
   readonly samples: boolean;
   readonly publicCatalog: typeof publicCatalog | null;
+  readonly savedLibraryGames: typeof savedLibraryGames | null;
   readonly importSavedPublicCatalog: typeof importSavedPublicCatalog | null;
   readonly importSavedPublicHashPage: typeof importSavedPublicHashPage | null;
   readonly recovery: typeof workspaceRecovery | null;
@@ -96,6 +98,7 @@ const nativeClient: ApplicationClient = {
   environment: 'native',
   samples: false,
   publicCatalog,
+  savedLibraryGames,
   importSavedPublicCatalog,
   importSavedPublicHashPage,
   recovery: workspaceRecovery,
@@ -159,6 +162,7 @@ export function createFixtureClient(
     environment: 'preview',
     samples,
     publicCatalog: null,
+    savedLibraryGames: null,
     importSavedPublicCatalog: null,
     importSavedPublicHashPage: null,
     recovery: null,

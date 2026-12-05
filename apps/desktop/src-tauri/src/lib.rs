@@ -31,6 +31,7 @@ mod ppsspp_play;
 mod ra_account;
 mod ra_credentials;
 mod ra_launch_mode;
+mod ra_library_games;
 mod ra_public_catalog;
 mod ra_sets;
 
@@ -974,6 +975,10 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             ra_public_catalog::get_ra_public_catalog_page,
             ra_public_catalog::import_saved_ra_public_catalog,
             ra_public_catalog::import_saved_ra_hash_page,
+            ra_library_games::get_saved_library_games,
+            ra_library_games::import_saved_library_game,
+            ra_library_games::remove_saved_library_game,
+            ra_library_games::undo_saved_library_game_removal,
             get_ra_game_ownership,
             get_ra_saved_game_progress,
             get_ra_saved_achievement_dates,
