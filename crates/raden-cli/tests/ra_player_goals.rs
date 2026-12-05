@@ -113,6 +113,14 @@ async fn retains_exact_goals_and_unavailable_targets_across_workspace_recovery()
     assert_eq!(withdrawn["setId"], 102);
     assert_eq!(withdrawn["targetAvailable"], false);
     assert_eq!(withdrawn["kind"], "complete");
+    import(
+        42,
+        "2026-01-04T00:00:00Z",
+        &[(101, "core", 2), (102, "challenge", 3)],
+    );
+    assert_eq!(run(&goal, 0), current);
+    import(42, "2026-01-05T00:00:00Z", &[(101, "core", 2)]);
+    assert_eq!(run(&goal, 0), withdrawn);
     run(&["backup-workspace", "preserved.sqlite3"], 0);
     let replacement = [
         "incoming.sqlite3",
