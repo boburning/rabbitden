@@ -157,7 +157,7 @@ fn assembles_exactly_one_of_every_page_before_reporting_the_displayed_catalog() 
     let first = page(1, route, vec![game(80), game(23)]);
     let second = page(2, &page_two, vec![game(31)]);
     let save = |name, data: &Value| {
-        let relative = data["url"].as_str().unwrap();
+        let relative = data["url"].as_str().unwrap().replace('&', "&amp;");
         let url = format!("https://retroachievements.org{relative}");
         let html = format!(
             r#"<!doctype html><html><head><link rel="canonical" href="{base}">
@@ -168,7 +168,7 @@ fn assembles_exactly_one_of_every_page_before_reporting_the_displayed_catalog() 
     };
     save("first.html", &first);
     save("second.html", &second);
-    let run = |paths: &[&str]| {
+    let run = |paths: &[&str], all_games: bool| {
         Command::new(env!("CARGO_BIN_EXE_raden"))
             .current_dir(temp.path())
             .args([
@@ -179,14 +179,16 @@ fn assembles_exactly_one_of_every_page_before_reporting_the_displayed_catalog() 
                 "--captured-at",
                 "2026-01-01T00:00:00Z",
             ])
+            .args(all_games.then_some("--all-games"))
             .args(paths)
             .output()
             .unwrap()
     };
-    let accepted = run(&["second.html", "first.html"]);
+    let accepted = run(&["second.html", "first.html"], false);
     assert!(accepted.status.success(), "{accepted:?}");
     let report: Value = serde_json::from_slice(&accepted.stdout).unwrap();
     assert_eq!(report["sourceUrl"], base);
+    assert_eq!(report["scope"], "published");
     assert_eq!(report["displayedTotal"], 3);
     assert_eq!(report["unfilteredTotal"], 5);
     assert_eq!(report["pages"][0]["page"], 1);
@@ -208,7 +210,7 @@ fn assembles_exactly_one_of_every_page_before_reporting_the_displayed_catalog() 
         vec!["first.html", "first.html"],
         vec!["first.html"; 33],
     ] {
-        let output = run(&invalid);
+        let output = run(&invalid, false);
         assert!(!output.status.success(), "{invalid:?} {output:?}");
     }
     for (path, value) in [
@@ -239,10 +241,50 @@ fn assembles_exactly_one_of_every_page_before_reporting_the_displayed_catalog() 
             *bad.pointer_mut(path).unwrap() = value;
         }
         save("second.html", &bad);
-        let output = run(&["first.html", "second.html"]);
+        let output = run(&["first.html", "second.html"], false);
         assert_eq!(output.status.code(), Some(1), "{path} {output:?}");
         let failure: Value = serde_json::from_slice(&output.stdout).unwrap();
         assert!(failure.get("error").is_some());
+    }
+    let filter = "filter%5BachievementsPublished%5D=either";
+    let mut all_first = first.clone();
+    all_first["url"] = format!("{route}?{filter}").into();
+    let mut all_second = second.clone();
+    all_second["url"] = format!("{page_two}&{filter}").into();
+    for page in [&mut all_first, &mut all_second] {
+        page["props"]["paginatedGameListEntries"]["unfilteredTotal"] = 3.into();
+    }
+    all_second["props"]["paginatedGameListEntries"]["items"][0]["game"]["achievementsPublished"] =
+        0.into();
+    save("all-first.html", &all_first);
+    save("all-second.html", &all_second);
+    let all_paths = ["all-second.html", "all-first.html"];
+    let output = run(&all_paths, true);
+    assert!(output.status.success(), "{output:?}");
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["scope"], "allGames");
+    assert_eq!(report["sourceUrl"], format!("{base}?{filter}"));
+    assert_eq!(report["displayedTotal"], report["unfilteredTotal"]);
+    assert_eq!(report["games"][2]["publishedAchievements"], 0);
+    assert!(!run(&all_paths, false).status.success());
+    assert!(
+        !run(&["first.html", "all-second.html"], true)
+            .status
+            .success()
+    );
+    assert!(!run(&["all-first.html"], true).status.success());
+    for (pointer, value) in [
+        ("/props/paginatedGameListEntries/unfilteredTotal", json!(4)),
+        (
+            "/props/paginatedGameListEntries/unfilteredTotal",
+            Value::Null,
+        ),
+        ("/url", json!(format!("{page_two}&{filter}&{filter}"))),
+    ] {
+        let mut bad = all_second.clone();
+        *bad.pointer_mut(pointer).unwrap() = value;
+        save("all-second.html", &bad);
+        assert!(!run(&all_paths, true).status.success(), "{pointer}");
     }
     assert!(!temp.path().join("unused").exists());
 }

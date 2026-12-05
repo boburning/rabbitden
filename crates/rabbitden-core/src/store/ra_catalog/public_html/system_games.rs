@@ -12,6 +12,7 @@ use std::{
 
 const GAME_PAGE_SIZE_LIMIT: u32 = 100;
 const CATALOG_PAGE_LIMIT: usize = 32;
+const ALL_GAMES_FILTER: &str = "filter%5BachievementsPublished%5D=either";
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -41,6 +42,7 @@ pub struct RaPublicSystemGame {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RaPublicSystemGameCatalog {
+    pub scope: RaPublicSystemCatalogScope,
     pub system_id: u32,
     pub system_name: String,
     pub source_url: String,
@@ -50,6 +52,13 @@ pub struct RaPublicSystemGameCatalog {
     pub unfiltered_total: Option<u32>,
     pub pages: Vec<RaPublicSystemCatalogPage>,
     pub games: Vec<RaPublicSystemGame>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RaPublicSystemCatalogScope {
+    Published,
+    AllGames,
 }
 
 #[derive(Debug, Serialize)]
@@ -83,15 +92,16 @@ pub async fn inspect_ra_public_system_game_page(
     captured_at: &str,
 ) -> Result<RaPublicSystemGamePage> {
     let time = format!("{:.9}", parse_capture_time(captured_at)?);
-    Ok(read_page(path.as_ref(), &time, PageScope::Default)
+    Ok(read_page(path.as_ref(), &time, PageScope::FirstPage)
         .await?
         .report)
 }
 
-/// Assemble every page in one displayed public system catalog.
+/// Assemble every saved page in the chosen public system catalog scope.
 pub async fn inspect_ra_public_system_game_catalog(
     paths: &[PathBuf],
     captured_at: &str,
+    scope: RaPublicSystemCatalogScope,
 ) -> Result<RaPublicSystemGameCatalog> {
     if !(1..=CATALOG_PAGE_LIMIT).contains(&paths.len()) {
         return Err(invalid(
@@ -101,7 +111,7 @@ pub async fn inspect_ra_public_system_game_catalog(
     let captured_at = format!("{:.9}", parse_capture_time(captured_at)?);
     let mut pages = Vec::with_capacity(paths.len());
     for path in paths {
-        pages.push(read_page(path, &captured_at, PageScope::Catalog).await?);
+        pages.push(read_page(path, &captured_at, PageScope::Catalog(scope)).await?);
     }
     pages.sort_unstable_by_key(|page| page.report.current_page);
     let first = &pages[0];
@@ -115,9 +125,15 @@ pub async fn inspect_ra_public_system_game_catalog(
         ));
     }
     let mut catalog = RaPublicSystemGameCatalog {
+        scope,
         system_id: first.report.system_id,
         system_name: first.report.system_name.clone(),
-        source_url: first.default_url.clone(),
+        source_url: match scope {
+            RaPublicSystemCatalogScope::Published => first.default_url.clone(),
+            RaPublicSystemCatalogScope::AllGames => {
+                format!("{}?{ALL_GAMES_FILTER}", first.default_url)
+            }
+        },
         captured_at,
         page_size: first.report.page_size,
         displayed_total: first.report.displayed_total,
@@ -149,9 +165,10 @@ pub async fn inspect_ra_public_system_game_catalog(
     Ok(catalog)
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum PageScope {
-    Default,
-    Catalog,
+    FirstPage,
+    Catalog(RaPublicSystemCatalogScope),
 }
 
 async fn read_page(path: &Path, captured_at: &str, scope: PageScope) -> Result<ParsedPage> {
@@ -189,20 +206,29 @@ async fn read_page(path: &Path, captured_at: &str, scope: PageScope) -> Result<P
         });
     let default_url = format!("https://retroachievements.org{route}");
     let source_url = format!("https://retroachievements.org{}", page.url);
-    let is_catalog = matches!(scope, PageScope::Catalog);
-    if is_catalog
+    let all_games = scope == PageScope::Catalog(RaPublicSystemCatalogScope::AllGames);
+    let published_catalog = scope == PageScope::Catalog(RaPublicSystemCatalogScope::Published);
+    if matches!(scope, PageScope::Catalog(_))
         && (persisted_view_preferences.is_some()
             || default_desktop_page_size.is_some_and(|size| size != listing.per_page))
     {
-        return Err(invalid("Use the system Games default view and page size"));
+        return Err(invalid(
+            "Use the default page size and no saved view preferences",
+        ));
     }
     let requested_page = match (scope, query) {
-        (_, None) if fields.matches_default_canonical(&default_url) => Some(1),
-        (PageScope::Catalog, Some(query))
+        (
+            PageScope::FirstPage | PageScope::Catalog(RaPublicSystemCatalogScope::Published),
+            None,
+        ) if fields.matches_default_canonical(&default_url) => Some(1),
+        (PageScope::Catalog(scope), Some(query))
             if fields.canonical.as_deref() == Some(default_url.as_str())
                 && fields.inertia_canonical.as_deref() == Some(source_url.as_str()) =>
         {
-            numbered_page(query)
+            match scope {
+                RaPublicSystemCatalogScope::Published => numbered_page(query),
+                RaPublicSystemCatalogScope::AllGames => all_games_page(query),
+            }
         }
         _ => None,
     };
@@ -220,6 +246,7 @@ async fn read_page(path: &Path, captured_at: &str, scope: PageScope) -> Result<P
         || listing
             .unfiltered_total
             .is_some_and(|total| listing.total > total)
+        || all_games && listing.unfiltered_total != Some(listing.total)
         || listing.last_page != listing.total.div_ceil(listing.per_page).max(1)
     {
         return Err(invalid(
@@ -247,7 +274,7 @@ async fn read_page(path: &Path, captured_at: &str, scope: PageScope) -> Result<P
         if game.id == 0
             || game.system.0.id != system.id
             || game.system.0.name.is_some_and(|name| name != system.name)
-            || is_catalog && game.achievements_published == 0
+            || published_catalog && game.achievements_published == 0
             || !valid_game_title(&game.title)
             || !ids.insert(game.id)
         {
@@ -278,6 +305,17 @@ async fn read_page(path: &Path, captured_at: &str, scope: PageScope) -> Result<P
             games,
         },
     })
+}
+
+fn all_games_page(query: &str) -> Option<u32> {
+    if query == ALL_GAMES_FILTER {
+        return Some(1);
+    }
+    let (first, second) = query.split_once('&')?;
+    match (first, second) {
+        (ALL_GAMES_FILTER, page) | (page, ALL_GAMES_FILTER) => numbered_page(page),
+        _ => None,
+    }
 }
 
 fn numbered_page(query: &str) -> Option<u32> {

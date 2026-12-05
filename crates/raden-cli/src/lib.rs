@@ -246,6 +246,9 @@ enum Command {
         /// Saved system Games HTML pages, in any order.
         #[arg(required = true, num_args = 1..=32)]
         pages: Vec<PathBuf>,
+        /// Read saved pages from the All Games view, including games without achievements.
+        #[arg(long)]
+        all_games: bool,
         /// When you collected these pages, including the time zone.
         #[arg(long, value_name = "TIMESTAMP")]
         captured_at: String,
@@ -945,9 +948,21 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             }
             return Ok(0);
         }
-        Command::InspectRaSystemGameCatalog { pages, captured_at } => {
+        Command::InspectRaSystemGameCatalog {
+            pages,
+            all_games,
+            captured_at,
+        } => {
+            use rabbitden_core::RaPublicSystemCatalogScope;
+
+            let scope = if *all_games {
+                RaPublicSystemCatalogScope::AllGames
+            } else {
+                RaPublicSystemCatalogScope::Published
+            };
             let catalog =
-                rabbitden_core::inspect_ra_public_system_game_catalog(pages, captured_at).await?;
+                rabbitden_core::inspect_ra_public_system_game_catalog(pages, captured_at, scope)
+                    .await?;
             if args.json {
                 emit_json(&catalog)?;
             } else {
@@ -955,12 +970,19 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                     "{} (RetroAchievements system {})",
                     catalog.system_name, catalog.system_id
                 );
+                let scope_description = match scope {
+                    RaPublicSystemCatalogScope::Published => "games with published achievements",
+                    RaPublicSystemCatalogScope::AllGames => "games in the All Games view",
+                };
                 println!(
-                    "{} displayed games across {} saved pages.",
+                    "{} {} across {} saved pages.",
                     catalog.displayed_total,
+                    scope_description,
                     catalog.pages.len()
                 );
-                if let Some(total) = catalog.unfiltered_total {
+                if scope == RaPublicSystemCatalogScope::Published
+                    && let Some(total) = catalog.unfiltered_total
+                {
                     println!("{total} games before filtering.");
                 }
                 println!(
