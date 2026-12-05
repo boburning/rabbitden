@@ -57,6 +57,7 @@ on:
       - crates/rabbitden-core/src/storage.rs
       - crates/rabbitden-core/src/store.rs
       - crates/rabbitden-core/src/store/android_inventory.rs
+      - crates/rabbitden-core/src/store/pbp.rs
       - crates/rabbitden-core/src/store/psp_homebrew.rs
       - crates/rabbitden-core/src/store/psp_homebrew/**
       - crates/rabbitden-core/src/store/ra_catalog.rs
