@@ -23,7 +23,7 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         .register::<RaIdentification>()
         .register::<RaGameOwnership>()
         .register::<RaPublicCatalogRequest>()
-        .register::<RaPublicCatalogPage>()
+        .register::<RaPublicCatalogBrowsePage>()
         .register::<RaPublicCatalogSystems>()
         .register::<RaSavedPublicCatalogGame>()
         .register::<RaGameSets>()

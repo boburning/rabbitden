@@ -108,8 +108,9 @@ pub use ra_public_set_routes::{
 #[cfg(feature = "ra-public-html")]
 pub use ra_public_system_catalog::RaPublicCatalogImport;
 pub use ra_public_system_catalog::{
-    RaCatalogAchievementFilter, RaPublicCatalogPage, RaPublicCatalogRequest, RaPublicCatalogSystem,
-    RaPublicCatalogSystems, RaSavedPublicCatalog, RaSavedPublicCatalogGame,
+    RaCatalogAchievementFilter, RaPublicCatalogBrowsePage, RaPublicCatalogPage,
+    RaPublicCatalogRequest, RaPublicCatalogSummary, RaPublicCatalogSystem, RaPublicCatalogSystems,
+    RaSavedPublicCatalog, RaSavedPublicCatalogGame,
 };
 pub use ra_subset_preferences::{
     RaEffectiveSubsetChoice, RaSubsetChoice, RaSubsetChoiceSource, RaSubsetDefault,

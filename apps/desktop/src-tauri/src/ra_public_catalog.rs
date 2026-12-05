@@ -1,6 +1,7 @@
 use crate::{AppState, CommandError};
 use rabbitden_core::{
-    RaPublicCatalogPage, RaPublicCatalogRequest, RaPublicCatalogSystems, RaSavedPublicCatalogGame,
+    RaPublicCatalogBrowsePage, RaPublicCatalogRequest, RaPublicCatalogSystems,
+    RaSavedPublicCatalogGame,
 };
 use tauri::State;
 
@@ -23,11 +24,11 @@ pub(crate) async fn get_ra_public_catalog_systems(
 pub(crate) async fn get_ra_public_catalog_page(
     request: RaPublicCatalogRequest,
     state: State<'_, AppState>,
-) -> Result<Option<RaPublicCatalogPage>, CommandError> {
+) -> Result<Option<RaPublicCatalogBrowsePage>, CommandError> {
     state
         .library()
         .await?
-        .ra_public_catalog_page(request)
+        .ra_public_catalog_browse_page(request)
         .await
         .map_err(CommandError::inventory)
 }

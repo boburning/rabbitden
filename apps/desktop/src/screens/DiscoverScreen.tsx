@@ -1,7 +1,8 @@
-import type { RaPublicCatalogPage } from '@rabbitden/contracts';
+import type { RaPublicCatalogBrowsePage } from '@rabbitden/contracts';
 import { skipToken, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Link, getRouteApi, useRouter, useRouterState } from '@tanstack/react-router';
 import { ArrowLeft, ChevronRight, Search } from 'lucide-react';
+import { useEffect } from 'react';
 
 import { LibraryPageNavigation } from '../components/LibraryPageNavigation';
 import { Button } from '../components/ui/button';
@@ -54,6 +55,15 @@ function SavedCatalog({ clientId, service }: { clientId: string; service: Catalo
   });
   const choices = systems.data?.pages.flatMap((page) => page.systems) ?? [];
   const system = search.system ?? choices[0]?.systemId;
+  useEffect(() => {
+    if (search.system !== undefined || system === undefined) return;
+    void navigate({
+      search: (current) => (current.system === undefined ? { ...current, system } : current),
+      replace: true,
+      resetScroll: false,
+    });
+  }, [navigate, search.system, system]);
+
   const request = system === undefined ? undefined : discoverRequest(search, system);
   const page = useQuery({
     queryKey: [...key, 'page', request],
@@ -77,7 +87,7 @@ function SavedCatalog({ clientId, service }: { clientId: string; service: Catalo
     void navigate({ search: firstPage(next), replace: true, state: {} });
   };
 
-  if (!systems.data && systems.isError) {
+  if (systems.isError && !systems.isFetchNextPageError && choices.length === 0) {
     return <CatalogReadFailure retry={() => void systems.refetch()} />;
   }
   if (!systems.data) return <p>Loading saved catalogs…</p>;
@@ -168,6 +178,9 @@ function SavedCatalog({ clientId, service }: { clientId: string; service: Catalo
         )}
       </search>
 
+      {systems.isRefetchError && !systems.isFetchNextPageError && (
+        <CatalogReadFailure retry={() => void systems.refetch()} />
+      )}
       {page.isError && (
         <CatalogReadFailure
           retry={stalePage ? () => moveTo(null, []) : () => void page.refetch()}
@@ -206,7 +219,7 @@ function firstPage(search: DiscoverSearch, keepAchievements = true): DiscoverSea
   };
 }
 
-function CatalogResults({ result }: { result: RaPublicCatalogPage }) {
+function CatalogResults({ result }: { result: RaPublicCatalogBrowsePage }) {
   const { catalog, matchingGames, games } = result;
   return (
     <section className="catalog-results" aria-labelledby="catalog-result-heading">
@@ -240,8 +253,8 @@ function CatalogResults({ result }: { result: RaPublicCatalogPage }) {
         </ul>
       ) : (
         <div className="no-results">
-          <h3>No matching games</h3>
-          <p>Try a different search or achievement filter.</p>
+          <h3>{catalog.gameCount === 0 ? 'No games in this capture' : 'No matching games'}</h3>
+          {catalog.gameCount > 0 && <p>Try a different search or achievement filter.</p>}
         </div>
       )}
     </section>
@@ -278,7 +291,7 @@ export function PublicGameScreen() {
     retry: false,
     gcTime: 0,
   });
-  const saved = result.data;
+  const saved = result.isError ? undefined : result.data;
 
   return (
     <section className="catalog-surface">

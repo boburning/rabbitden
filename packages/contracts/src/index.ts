@@ -236,8 +236,8 @@ export type RaOfficialAwardKind = "mastered" | "completed" | "beaten_hardcore" |
 
 export type RaOwnerState = { state: "hash_unavailable" } | { state: "unknown" } | { state: "multiple_games" } | { state: "matched"; game: RaGameOwner };
 
-export type RaPublicCatalogPage = {
-	catalog: RaSavedPublicCatalog,
+export type RaPublicCatalogBrowsePage = {
+	catalog: RaPublicCatalogSummary,
 	matchingGames: number,
 	games: RaPublicSystemGame[],
 	nextCursor: string | null,
@@ -251,6 +251,15 @@ export type RaPublicCatalogRequest = {
 	cursor: string | null,
 };
 
+export type RaPublicCatalogSummary = {
+	systemId: number,
+	systemName: string,
+	sourceUrl: string,
+	capturedAt: string,
+	captureSha256: string,
+	gameCount: number,
+};
+
 export type RaPublicCatalogSystem = {
 	systemId: number,
 	systemName: string,
@@ -261,27 +270,11 @@ export type RaPublicCatalogSystems = {
 	nextSystemId: number | null,
 };
 
-export type RaPublicSystemCatalogPage = {
-	page: number,
-	sourceUrl: string,
-	pageSha256: string,
-};
-
 export type RaPublicSystemGame = {
 	gameId: number,
 	title: string,
 	publishedAchievements: number,
 	hashesPageUrl: string,
-};
-
-export type RaSavedPublicCatalog = {
-	systemId: number,
-	systemName: string,
-	sourceUrl: string,
-	capturedAt: string,
-	captureSha256: string,
-	gameCount: number,
-	pages: RaPublicSystemCatalogPage[],
 };
 
 export type RaSavedPublicCatalogGame = {
