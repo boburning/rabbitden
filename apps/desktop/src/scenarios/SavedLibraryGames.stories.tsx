@@ -390,3 +390,105 @@ export const SavedGameRemainsConfirmedIfTheListCannotRefresh: Story = {
     await expect(await region.findByText(added.title)).toBeVisible();
   },
 };
+
+type CanonicalMembership = NonNullable<ApplicationClient['savedGameMembership']>;
+let canonicalMembership: SavedGame | null = null;
+const readCanonicalMembership = fn<CanonicalMembership['read']>(async () => canonicalMembership);
+const saveCanonicalMembership = fn<CanonicalMembership['save']>(async (id) => {
+  if (id !== first.gameId) return null;
+  canonicalMembership = first;
+  return first;
+});
+const removeCanonicalMembership = fn<CanonicalMembership['remove']>(async (id, savedAt) => {
+  if (id !== first.gameId || savedAt !== canonicalMembership?.savedAt) return null;
+  canonicalMembership = {
+    ...first,
+    inLibrary: false,
+    removalId: receipt,
+    removedAt: '2026-12-05T12:00:00Z',
+  };
+  return canonicalMembership;
+});
+const undoCanonicalMembership = fn<CanonicalMembership['undo']>(async (id, removalId) => {
+  if (id !== first.gameId || removalId !== canonicalMembership?.removalId) {
+    return { state: 'unavailable' };
+  }
+  canonicalMembership = first;
+  return { state: 'restored', membership: first };
+});
+
+export const ManagesLibraryMembershipFromTheGame: Story = {
+  args: {
+    initialEntry: `/game/${first.gameId}`,
+    client: {
+      ...savedGameClient,
+      id: 'canonical-game-membership',
+      savedGameMembership: {
+        read: readCanonicalMembership,
+        save: saveCanonicalMembership,
+        remove: removeCanonicalMembership,
+        undo: undoCanonicalMembership,
+      },
+      savedLibraryGames: {
+        page: async () => ({
+          games: canonicalMembership?.inLibrary ? [canonicalMembership] : [],
+          nextAfterGameId: null,
+        }),
+        save,
+        remove,
+        undo,
+      },
+    },
+  },
+  beforeEach: () => {
+    canonicalMembership = null;
+    readCanonicalMembership.mockClear();
+    saveCanonicalMembership.mockClear();
+    saveCanonicalMembership.mockRejectedValueOnce(
+      new Error('The saved public page belongs to a different game'),
+    );
+    removeCanonicalMembership.mockClear();
+    undoCanonicalMembership.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByRole('heading', { name: first.title })).toBeVisible();
+    const section = canvas.getByRole('region', { name: 'Library membership' });
+    const panel = within(section);
+    await expect(saveCanonicalMembership).not.toHaveBeenCalled();
+    await userEvent.click(await panel.findByText('Add to Library'));
+    await fireEvent.change(panel.getByLabelText('Game page capture date and time (UTC)'), {
+      target: { value: '2026-12-04T14:00' },
+    });
+    const add = panel.getByRole('button', { name: 'Choose game page and save' });
+    add.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await panel.findByRole('alert')).toHaveTextContent('belongs to a different game');
+    await expect(panel.queryByRole('button', { name: 'In Library' })).not.toBeInTheDocument();
+    await userEvent.keyboard('{Enter}');
+    await expect(await panel.findByText('Added to Library.')).toBeVisible();
+    await expect(saveCanonicalMembership).toHaveBeenLastCalledWith(
+      first.gameId,
+      '2026-12-04T14:00:00Z',
+    );
+    await expect(section).toHaveFocus();
+
+    const current = panel.getByRole('button', { name: 'In Library' });
+    await userEvent.click(current);
+    await userEvent.click(panel.getByRole('button', { name: 'Keep in Library' }));
+    await expect(removeCanonicalMembership).not.toHaveBeenCalled();
+    await expect(current).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    const removeFromGame = panel.getByRole('button', { name: 'Remove from Library' });
+    removeFromGame.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await panel.findByText('Removed from Library.')).toBeVisible();
+    await expect(removeCanonicalMembership).toHaveBeenCalledWith(first.gameId, first.savedAt);
+    await expect(canvas.getByRole('heading', { name: first.title })).toBeVisible();
+
+    await userEvent.click(panel.getByRole('button', { name: 'Undo removal' }));
+    await expect(await panel.findByText('Restored to Library.')).toBeVisible();
+    await expect(undoCanonicalMembership).toHaveBeenCalledWith(first.gameId, receipt);
+    await userEvent.click(canvas.getByRole('link', { name: 'Open Library' }));
+    await expect(await canvas.findByRole('link', { name: first.title })).toBeVisible();
+  },
+};

@@ -5,6 +5,7 @@ import { useId, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 
 import { GameAchievementSets } from '../components/GameAchievementSets';
+import { GameLibraryMembership } from '../components/GameLibraryMembership';
 import { GameRetroArchPlay } from '../components/GameRetroArchPlay';
 import { LaunchModeSetting } from '../components/LaunchModeSetting';
 import { RetroAchievementsProgress } from '../components/RetroAchievementsProgress';
@@ -84,6 +85,14 @@ export function GameAchievementsScreen() {
       )}
       {game && service && (
         <>
+          {capabilities.data?.localInventory && client.savedGameMembership && (
+            <GameLibraryMembership
+              key={game.gameId}
+              gameId={game.gameId}
+              clientId={client.id}
+              service={client.savedGameMembership}
+            />
+          )}
           {canPlay && playCapabilities && client.retroArchSetup && (
             <GameRetroArchPlay
               gameId={game.gameId}

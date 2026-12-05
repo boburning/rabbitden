@@ -309,6 +309,8 @@ Run `raden ra-library-games` to browse current Library membership, including gam
 
 In desktop **Library**, open **Saved RetroAchievements games** to browse the same membership. A title opens its game page and keeps the saved membership. Under **Save a game from a public page**, enter the capture time and choose the default game HTML page saved while signed out. **Remove** affects Library membership only. **Undo removal** restores that choice when the removal is still current. Scanned files and saved games appear in separate sections.
 
+On a saved game’s page, **Add to Library** accepts the same signed-out HTML capture for that exact game. **In Library** opens **Keep in Library** and **Remove from Library**. Removal preserves the game page and its records, and **Undo removal** restores the same membership while that receipt remains current.
+
 In desktop **Discover**, open **Import saved supported hashes** to choose a complete signed-out Supported Game Hashes HTML page. Enter the capture date and time in UTC, then choose the file. The Library uses the new listing when it reads a saved cartridge check. An invalid or older capture leaves the current public listing available.
 
 Use a game's Supported Game Hashes page to obtain its source hash listing. The system Games page supplies metadata and leaves the workspace identity indexes untouched.
