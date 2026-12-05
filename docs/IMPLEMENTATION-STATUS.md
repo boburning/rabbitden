@@ -8,7 +8,7 @@ The current [published prototype](https://retroachievements-hub-concept.boburnin
 
 This reference update changes requirements and documentation. It does not implement native catalog parity or close #11, #12, #21, #28, #29, #32, #34 or #35. The prototype's 39 focused tests and final finish verdict apply to its sample model and browser interface. Its API feasibility audit used pinned official documentation/source; authenticated endpoint responses, full catalog coverage, physical-device behavior and assistive-technology qualification remain separate evidence. Extend the existing catalog, progress, recent-play and preparation owners described below and in current source; this update does not rerun or supersede those dated native results.
 
-## Version 26 prototype reference and bounded source comparison — 2026-12-04
+## Prototype reference and bounded source comparison — 2026-12-04
 
 The earlier [published prototype](https://retroachievements-hub-concept.boburning.chatgpt.site) reference was version **26**, source **`7a74dc544243c88a0f0dbc8d125f7b00b40a1726`**, with successful publication verified on December 4, 2026 (America/New_York). [Prototype alignment](PROTOTYPE-ALIGNMENT.md), [WF-11](WORKFLOW-CONTRACTS.md#wf-11--game-types-set-targets-and-copy-recovery) and the [roadmap](ROADMAP.md) retain its game types, set targets, preparation/repair, save isolation and play-flow requirements within the existing owners. The [text reference](research/prototype/v26/ARCHIVE.md) retains the original reports and their evidence limits.
 
