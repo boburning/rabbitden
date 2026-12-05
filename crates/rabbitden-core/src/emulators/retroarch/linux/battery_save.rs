@@ -53,10 +53,13 @@ pub(crate) fn known_checkpoint_context(
     ra_hash: &str,
     system: RetroArchSystem,
 ) -> bool {
-    matches!(system, RetroArchSystem::GameBoy)
-        && context.system_id == GAME_BOY_SYSTEM_ID
+    let core = match system {
+        RetroArchSystem::GameBoy => GAME_BOY_CORE_SHA256,
+        RetroArchSystem::NesFamicom => NES_CORE_SHA256,
+    };
+    context.system_id == system.system_id()
         && context.format == CHECKPOINT_FORMAT
-        && known_session_context(context, page_game_id, ra_hash, GAME_BOY_CORE_SHA256)
+        && known_session_context(context, page_game_id, ra_hash, core)
 }
 
 pub(crate) fn known_save_context(
@@ -136,7 +139,7 @@ mod tests {
     use crate::{RetroArchSaveContext, RetroArchSystem, emulators::NES_FAMICOM_SYSTEM_ID};
 
     #[test]
-    fn recognizes_pinned_nes_sram_without_admitting_checkpoints_or_another_core() {
+    fn distinguishes_pinned_nes_sram_and_checkpoints() {
         let mut context = RetroArchSaveContext {
             system_id: NES_FAMICOM_SYSTEM_ID,
             page_game_id: 7,
@@ -152,11 +155,17 @@ mod tests {
             input_snapshot_id: None,
         };
         assert!(known_save_context(&context, 7, "game"));
+        assert!(!known_checkpoint_context(
+            &context,
+            7,
+            "game",
+            RetroArchSystem::NesFamicom
+        ));
         assert!(!known_save_context(&context, 8, "game"));
         assert!(!known_save_context(&context, 7, "different"));
         context.format = CHECKPOINT_FORMAT.into();
         assert!(!known_save_context(&context, 7, "game"));
-        assert!(!known_checkpoint_context(
+        assert!(known_checkpoint_context(
             &context,
             7,
             "game",
@@ -168,8 +177,14 @@ mod tests {
             "game",
             RetroArchSystem::GameBoy
         ));
-        context.format = "srm".into();
         context.core_sha256 = GAME_BOY_CORE_SHA256.into();
+        assert!(!known_checkpoint_context(
+            &context,
+            7,
+            "game",
+            RetroArchSystem::NesFamicom
+        ));
+        context.format = "srm".into();
         assert!(!known_save_context(&context, 7, "game"));
     }
 

@@ -651,11 +651,9 @@ enum Command {
         #[arg(long, requires = "keep_local_save", value_name = "SNAPSHOT_ID")]
         use_snapshot: Option<String>,
         /// Keep a new in-game checkpoint after a verified session.
-        #[cfg(windows)]
         #[arg(long, conflicts_with = "keep_local_save")]
         keep_checkpoint: bool,
         /// Continue from an exact checkpoint for this copy and emulator build.
-        #[cfg(windows)]
         #[arg(long, requires = "keep_checkpoint", value_name = "SNAPSHOT_ID")]
         use_checkpoint: Option<String>,
     },
@@ -2398,13 +2396,9 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             selection,
             keep_local_save,
             use_snapshot,
-            #[cfg(windows)]
             keep_checkpoint,
-            #[cfg(windows)]
             use_checkpoint,
         } => {
-            #[cfg(target_os = "linux")]
-            let (keep_checkpoint, use_checkpoint): (bool, Option<String>) = (false, None);
             let session = if keep_checkpoint {
                 rabbitden_core::RetroArchSession::RecordCheckpoint
             } else if keep_local_save {
