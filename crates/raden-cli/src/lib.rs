@@ -1808,7 +1808,9 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             } else if let Some(membership) = membership {
                 if let Some(receipt) = membership.removal_id {
                     println!("{} is out of Library.", membership.title);
-                    println!("Undo with raden ra-library-game {game_id} undo {receipt}");
+                    println!(
+                        "With the same workspace options, run the ra-library-game {game_id} undo {receipt} subcommand."
+                    );
                 } else {
                     println!("{} is in Library.", membership.title);
                 }

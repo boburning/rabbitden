@@ -291,7 +291,7 @@ For a public game page with a selected set, save the page while signed out and r
 
 Run `raden ra-library-game <ra-game-id> save <page.html> --captured-at <timestamp>` to save a game to the workspace Library. Use the default public game page saved while signed out. The command checks that the public page belongs to the requested canonical game. No local game file is required. Run `raden ra-library-game <ra-game-id>` to see the saved membership without changing it.
 
-Use `raden ra-library-game <ra-game-id> remove` to remove membership. The saved files, launch preferences, goals, and progress remain available. The removal returns a receipt for `raden ra-library-game <ra-game-id> undo <removal-id>`. An undo receipt applies only to that removal. Saving a removed game or removing a restored one invalidates the earlier receipt.
+Use `raden ra-library-game <ra-game-id> remove` to remove membership. The saved files, launch preferences, goals, and progress remain available. The removal returns a receipt for `raden ra-library-game <ra-game-id> undo <removal-id>`. Use the same workspace options as the removal. An undo receipt applies only to that removal. Saving a removed game or removing a restored one invalidates the earlier receipt.
 
 Use a game's Supported Game Hashes page to obtain its source hash listing. The system Games page supplies metadata and leaves the workspace identity indexes untouched.
 

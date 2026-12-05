@@ -8,7 +8,7 @@ fn stores_membership_before_local_files_and_undoes_only_the_exact_removal() {
     let run = |args: &[&str], expected| {
         let output = Command::new(env!("CARGO_BIN_EXE_raden"))
             .current_dir(temp.path())
-            .args(["--data-dir", "workspace", "--json"])
+            .args(["--data-dir", "isolated workspace", "--json"])
             .args(args)
             .output()
             .unwrap();
@@ -77,6 +77,22 @@ fn stores_membership_before_local_files_and_undoes_only_the_exact_removal() {
     let first_id = removed["removalId"].as_str().unwrap();
     assert_eq!(removed["inLibrary"], false);
     assert_eq!(game(&["remove"], 0), removed);
+    let human = Command::new(env!("CARGO_BIN_EXE_raden"))
+        .current_dir(temp.path())
+        .args([
+            "--data-dir",
+            "isolated workspace",
+            "ra-library-game",
+            "81",
+            "remove",
+        ])
+        .output()
+        .unwrap();
+    assert!(human.status.success(), "{human:?}");
+    let human = String::from_utf8(human.stdout).unwrap();
+    assert!(human.contains(&format!(
+        "With the same workspace options, run the ra-library-game 81 undo {first_id} subcommand."
+    )));
     assert_eq!(run(&launch, 0), stored_launch);
     assert_eq!(run(&["library"], 0), copies);
     assert_eq!(fs::read(&source).unwrap(), original_bytes);
@@ -96,7 +112,7 @@ fn stores_membership_before_local_files_and_undoes_only_the_exact_removal() {
 
     let replace = [
         "saved.sqlite3",
-        "workspace",
+        "isolated workspace",
         "--preserved-backup",
         "preserved.sqlite3",
     ];
@@ -113,7 +129,7 @@ fn stores_membership_before_local_files_and_undoes_only_the_exact_removal() {
     assert_eq!(game(&[], 0), saved);
     let undo = [
         "preserved.sqlite3",
-        "workspace",
+        "isolated workspace",
         "--installed-backup",
         "saved.sqlite3",
     ];
