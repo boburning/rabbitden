@@ -79,6 +79,7 @@ export function AndroidLibrary({
     onError: refreshAccess,
   });
   const busy = pick.isPending || rescan.isPending;
+  const selectedRescan = rescan.variables === folder?.id;
 
   return (
     <>
@@ -103,11 +104,11 @@ export function AndroidLibrary({
       <div role="status">
         {pick.isPending && <p>Opening the folder…</p>}
         {pick.isSuccess && pick.data && <p>Folder ready.</p>}
-        {rescan.isPending && <p>Scanning the folder…</p>}
+        {selectedRescan && rescan.isPending && <p>Scanning the folder…</p>}
         {rescan.isSuccess && rescan.data === folder?.id && <p>Folder rescanned.</p>}
       </div>
       {pick.isError && <p role="alert">{errorMessage(pick.error)}</p>}
-      {rescan.isError && <p role="alert">{errorMessage(rescan.error)}</p>}
+      {selectedRescan && rescan.isError && <p role="alert">{errorMessage(rescan.error)}</p>}
       {folders.isPending && (
         <div className="loading-library">
           <IndeterminateProgress label="Opening your folders" />

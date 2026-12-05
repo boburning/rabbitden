@@ -175,6 +175,15 @@ export const RescanARetainedFolder: Story = {
     await expect(canvas.getByRole('combobox', { name: 'Folder' })).toHaveValue(rootId);
     await expect(rescanFolder).toHaveBeenCalledWith(rootId);
     await expect(pickFolder).not.toHaveBeenCalled();
+    rescanFolder.mockRejectedValueOnce(new Error('Could not rescan the Android folder.'));
+    await userEvent.click(rescan);
+    await expect(await canvas.findByText('Could not rescan the Android folder.')).toBeVisible();
+    await expect(await canvas.findByText('New Game.nes')).toBeVisible();
+    await userEvent.selectOptions(canvas.getByRole('combobox', { name: 'Folder' }), secondRootId);
+    await expect(await canvas.findByText('Archived Game.nes')).toBeVisible();
+    await expect(
+      canvas.queryByText('Could not rescan the Android folder.'),
+    ).not.toBeInTheDocument();
   },
 };
 
