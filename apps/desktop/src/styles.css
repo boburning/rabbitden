@@ -1287,6 +1287,13 @@ input[type='search']::-webkit-search-cancel-button {
   text-align: left;
   background: transparent;
 }
+:root[data-compact-file-rows] .file-table td:not(:first-child, :last-child) {
+  padding-block: 5px;
+}
+:root[data-compact-file-rows] .file-choice {
+  padding-block: 6px;
+  min-block-size: 44px;
+}
 .file-choice:focus-visible {
   outline-offset: -4px;
 }
