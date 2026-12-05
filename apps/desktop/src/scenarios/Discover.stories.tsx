@@ -94,6 +94,63 @@ export const BrowseSavedResults: Story = {
   },
 };
 
+export const CachedArtworkKeepsTheRowUsable: Story = {
+  render: (args) => {
+    const fixture = catalogFixture(false);
+    const service = fixture.publicCatalog;
+    if (!service) throw new Error('The saved public catalog fixture is required.');
+    const icon =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGMIWV36HwAFPwJ0Tt/fmAAAAABJRU5ErkJggg==';
+    return (
+      <ApplicationScenario
+        {...args}
+        client={{
+          ...fixture,
+          readCapabilities: async () => ({
+            ...(await fixture.readCapabilities()),
+            localInventory: true,
+          }),
+          cachedGameIconUrl: (_system, game) =>
+            game === 81 ? icon : 'data:image/png;base64,invalid',
+          publicCatalog: {
+            ...service,
+            page: async (request) => {
+              const page = await service.page(request);
+              if (!page) return page;
+              return {
+                ...page,
+                games: page.games.map((game) => ({
+                  ...game,
+                  gameIconPath: `/Images/${game.gameId}.png`,
+                })),
+              };
+            },
+          },
+        }}
+      />
+    );
+  },
+  play: async ({ canvas, userEvent }) => {
+    const title = await canvas.findByRole('link', { name: 'Evening Colors' });
+    await waitFor(() =>
+      expect(title.querySelector('.cached-game-icon')).toHaveAttribute('data-loaded', 'true'),
+    );
+    const icon = title.querySelector('img');
+    await expect(icon).toHaveAttribute('alt', '');
+    await expect(icon?.getBoundingClientRect().width).toBe(32);
+    const next = canvas.getByRole('button', { name: 'Next page' });
+    next.focus();
+    await userEvent.keyboard('{Enter}');
+    const nextTitle = await canvas.findByRole('link', { name: 'A Walk at Dawn' });
+    const fallback = nextTitle.querySelector('.cached-game-icon');
+    await waitFor(() => expect(fallback?.querySelector('img')).toBeNull());
+    await expect(fallback?.querySelector('svg')).toBeVisible();
+    await expect(fallback?.getBoundingClientRect().width).toBe(32);
+    await expect(nextTitle).toBeVisible();
+    await expect(next).toHaveFocus();
+  },
+};
+
 export const OpenAnUnavailableGameByItsSavedCatalogId: Story = {
   args: { initialEntry: '/discover?system=4&q=82' },
   render: (args) => (

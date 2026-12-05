@@ -32,13 +32,18 @@ import {
   type RetroArchSession,
   type RetroArchSystem,
 } from '@rabbitden/contracts/native';
-import { isTauri } from '@tauri-apps/api/core';
+import { convertFileSrc, isTauri } from '@tauri-apps/api/core';
 import { open, save } from '@tauri-apps/plugin-dialog';
 
 import { ApplicationError } from './errors';
 import { ppssppPackages } from './ppsspp-package';
 
 export const isNative = isTauri();
+
+export function cachedGameIconUrl(systemId: number, gameId: number, sourcePath: string) {
+  const asset = /^\/Images\/([0-9]{1,12})\.png$/.exec(sourcePath)?.[1];
+  return asset ? convertFileSrc(`${systemId}-${gameId}-${asset}`, 'raden-icon') : undefined;
+}
 
 type CommandOutcome<T> = { status: 'ok'; data: T } | { status: 'error'; error: CommandError };
 

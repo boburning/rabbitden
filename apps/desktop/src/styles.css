@@ -1995,7 +1995,38 @@ input[type='search']::-webkit-search-cancel-button {
 }
 
 .catalog-game-title {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
   font-weight: 600;
+}
+
+.catalog-game-title > span:last-child {
+  min-width: 0;
+}
+
+.cached-game-icon {
+  position: relative;
+  display: inline-grid;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--surface-raised);
+  color: var(--muted);
+}
+
+.cached-game-icon img {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+  object-fit: contain;
+}
+
+.cached-game-icon[data-loaded] img {
+  visibility: visible;
 }
 
 .catalog-game-count,

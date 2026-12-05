@@ -38,6 +38,8 @@ Fresh images can be read entirely offline. Explicit refresh uses a fresh entry l
 
 Signed-out Game Boy icons sampled from the official host were 96 × 96 pixels and 6–18 KiB. The Rust decoder accepts a single-frame PNG up to 256 pixels per side and 1 MiB on the wire. The private cache evicts least recently used entries under a 24 MiB data budget and caps SQLite database pages at 64 MiB. The cache lives outside workspace backups, and package builds and exports include none of the downloaded images. The source allows individual private copies and its terms govern wider use. [RetroAchievements terms](https://retroachievements.org/terms)
 
+Desktop Discover reads warmed icons from the same private cache. A narrow native image route rechecks its system, game and current catalog image before returning verified PNG bytes. The row reserves a 32-pixel slot and uses a static fallback during loading or when artwork is unavailable. The route bounds active reads and queued requests, and uses the fallback for requests above that limit. Browsing and keyboard navigation work before images finish. Discover uses local reads for this display, and RADen supplies explicit refresh and revalidation. [RADen cache commands](DEVELOPMENT.md#check-a-retroachievements-hash-offline)
+
 ## Dynamic data contract
 
 The earlier design separates four kinds of input. No adapter should collapse them into a single `supported` flag or overwrite one with another:
