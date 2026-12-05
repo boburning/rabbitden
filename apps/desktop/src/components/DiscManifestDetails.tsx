@@ -8,12 +8,13 @@ import {
 
 import { Button } from '@/components/ui/button';
 
-import { errorMessage } from '../lib/errors';
+import { ApplicationError, errorMessage } from '../lib/errors';
 import type {
   ChdParentComparisonClient,
   CueSheetReviewClient,
   DiscChdReviewClient,
   DiscGdiReviewClient,
+  DiscPbpReviewClient,
   DiscPlaylistReviewClient,
   DiscTocReviewClient,
 } from '../lib/library-queries';
@@ -50,6 +51,7 @@ const manifestNames = {
     verify: { action: 'Verify track files', pending: 'Verifying GDI track files…' },
   },
   chd: { subject: 'CHD header', title: 'CHD header', verify: null },
+  pbp: { subject: 'PlayStation disc layout', title: 'PlayStation PBP', verify: null },
   toc: {
     subject: 'TOC file',
     title: 'TOC file',
@@ -63,6 +65,7 @@ type ReviewResult = NonNullable<
       | CueSheetReviewClient
       | DiscChdReviewClient
       | DiscGdiReviewClient
+      | DiscPbpReviewClient
       | DiscPlaylistReviewClient
       | DiscTocReviewClient
     >
@@ -248,12 +251,14 @@ export function DiscManifestDetails({
   review,
   compareChdParent,
   kind,
+  onPlayStationVerified,
 }: {
   clientId: string;
   entry: LibraryEntry;
   review: ReviewClient;
   compareChdParent: ChdParentComparisonClient | null;
   kind: keyof typeof manifestNames;
+  onPlayStationVerified: () => void;
 }) {
   const { subject, title, verify } = manifestNames[kind];
   const queryClient = useQueryClient();
@@ -276,6 +281,9 @@ export function DiscManifestDetails({
       action === 'files' ? review(entry.id, entry.sha256, true) : review(entry.id, entry.sha256),
     networkMode: 'always',
     retry: false,
+    onSuccess: (result) => {
+      if (result && 'discHeaderOffsets' in result) onPlayStationVerified();
+    },
   });
   const inspect = (action: ReviewAction) => {
     if (queryClient.isMutating(parentComparison) || queryClient.isMutating(currentReview)) return;
@@ -288,8 +296,14 @@ export function DiscManifestDetails({
   if (!available) status = `${title} missing at last scan.`;
   else if (checkingFiles && verify) status = verify.pending;
   else if (reviewing) status = `Reviewing ${subject}…`;
-  else if (inspection.isError) status = errorMessage(inspection.error);
-  else if (result) {
+  else if (inspection.isError) {
+    status =
+      kind === 'pbp' &&
+      inspection.error instanceof ApplicationError &&
+      inspection.error.code === 'library_changed'
+        ? 'The PBP changed. Rescan its folder and review the file again.'
+        : errorMessage(inspection.error);
+  } else if (result) {
     if ('members' in result) {
       const count = result.members.length;
       status = `${count} playlist ${count === 1 ? 'entry' : 'entries'}.`;
@@ -300,6 +314,9 @@ export function DiscManifestDetails({
       const count = result.tracks.length;
       const format = 'sourceIssues' in result ? 'TOC' : 'GDI';
       status = `${count} ${format} ${count === 1 ? 'track' : 'tracks'}.`;
+    } else if ('discHeaderOffsets' in result) {
+      const count = result.discHeaderOffsets.length;
+      status = `${count} declared ${count === 1 ? 'disc' : 'discs'} in the verified file.`;
     } else {
       status = `CHD v${result.version} header from the verified file.`;
     }
@@ -349,6 +366,16 @@ export function DiscManifestDetails({
       {result && 'files' in result && <CueFiles result={result} />}
       {result && 'sourceIssues' in result && <TocTracks result={result} />}
       {result && 'tracks' in result && !('sourceIssues' in result) && <GdiTracks result={result} />}
+      {result && 'discHeaderOffsets' in result && (
+        <ol className="disc-playlist-members" aria-label="PlayStation disc order">
+          {result.discHeaderOffsets.map((offset, index) => (
+            <li key={offset}>
+              <strong>Disc {index + 1}</strong>
+              <p>Header offset {BigInt(offset).toLocaleString()} bytes</p>
+            </li>
+          ))}
+        </ol>
+      )}
       {result && 'logicalBytes' in result && (
         <>
           <ChdHeader result={result} />

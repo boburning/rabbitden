@@ -253,6 +253,37 @@ async fn review_library_disc_toc(
 
 #[derive(Serialize, Type)]
 #[serde(rename_all = "camelCase")]
+struct PbpDiscDetails {
+    disc_header_offsets: Vec<String>,
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn review_library_disc_pbp(
+    copy_id: String,
+    source_sha256: String,
+    state: State<'_, AppState>,
+) -> Result<Option<PbpDiscDetails>, CommandError> {
+    if !cfg!(any(target_os = "linux", target_os = "macos", windows)) {
+        return Ok(None);
+    }
+    let review = state
+        .library()
+        .await?
+        .inspect_selected_disc_pbp(&copy_id, &source_sha256)
+        .await
+        .map_err(CommandError::inventory)?;
+    Ok(Some(PbpDiscDetails {
+        disc_header_offsets: review
+            .disc_header_offsets
+            .into_iter()
+            .map(|offset| offset.to_string())
+            .collect(),
+    }))
+}
+
+#[derive(Serialize, Type)]
+#[serde(rename_all = "camelCase")]
 struct ChdHeaderDetails {
     version: u32,
     logical_bytes: String,
@@ -1164,6 +1195,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             review_library_disc_chd,
             compare_library_disc_chd_parent,
             review_library_disc_toc,
+            review_library_disc_pbp,
             relink_cartridge,
             android_library::get_android_folders,
             android_library::check_android_folder_access,

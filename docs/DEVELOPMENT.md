@@ -789,6 +789,8 @@ Run `raden inspect-disc-pbp <copy-id>` to review the declared disc order in a PS
 
 Run `raden inspect-disc-chd <copy-id>` to review a scanned CHD v5 image. RADen verifies the complete stored file against its saved SHA-256 in bounded chunks and checks the header's declared geometry and table offsets. The result reports logical size, hunk and unit sizes, compression tags and the declared overall and data SHA-1 values. It shows whether the header describes a standalone image or requires a parent CHD with a specific SHA-1. Decoded content and any required parent need separate verification before launch. [MAME CHD v5 format handling](https://github.com/mamedev/mame/blob/mame0251/src/lib/util/chd.cpp#L1891-L1921)
 
+In desktop Library, open a scanned PBP and choose **Review PlayStation disc layout** to list its declared disc headers in order. Rescan before reviewing a changed package. The review needs temporary free space equal to the stored file size. PSP homebrew uses the separate PPSSPP action.
+
 In desktop Library, open a scanned CHD and select **Review CHD header**. The app checks the file against the last scanned SHA-256 and displays its declared geometry, compression and parent SHA-1, if present. Rescan the folder before reviewing a changed file.
 
 If that header requires a parent, select **Compare parent CHD** and choose a scanned CHD in the same registered Library folder. The app rechecks both files and reports whether the candidate’s declared SHA-1 matches, differs, or is missing.
