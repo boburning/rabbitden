@@ -378,7 +378,7 @@ function refreshScannedInventory(queryClient: QueryClient, clientId: string) {
   ]);
 }
 
-export function refreshRelinkEvidence(queryClient: QueryClient, clientId: string) {
+export function refreshCopyEvidence(queryClient: QueryClient, clientId: string) {
   return Promise.all([
     refreshScannedInventory(queryClient, clientId),
     queryClient.invalidateQueries({ queryKey: applicationKeys.raChecks(clientId) }),

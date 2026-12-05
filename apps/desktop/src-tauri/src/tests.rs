@@ -82,6 +82,20 @@ fn unavailable_catalog_patch_commands_do_not_open_the_workspace() {
     )
     .expect("catalog patch save command");
     assert_eq!(save, Value::Null);
+    let opened = invoke(
+        &window,
+        "open_prepared_catalog_copy",
+        json!({
+            "request": {
+                "sourceCopyId": "synthetic", "sourceSha256": "0".repeat(64),
+                "output": directory.path().join("never-written.gb"), "outputSha256": "1".repeat(64),
+                "outputBytes": 32768, "raHash": "2".repeat(32), "systemId": 4, "pageGameId": 1,
+                "listingCaptureSha256": "3".repeat(64)
+            }
+        }),
+    )
+    .expect("open prepared catalog copy command");
+    assert_eq!(opened, Value::Null);
     assert!(!database.exists());
     assert!(!directory.path().join("never-written.gb").exists());
 }

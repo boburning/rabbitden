@@ -25,7 +25,7 @@ pub use batch::{
 pub use preparation::RaPreparedPatchCatalog;
 pub use preparation::{
     RaCatalogPatchReview, RaCatalogPatchReviewResult, RaNesPatchResult, RaNesPatchReview,
-    RaPreparation, RaPreparedCopy, RaPreparedPatch,
+    RaPreparation, RaPreparedCopy, RaPreparedCopyOpen, RaPreparedCopyOpenRequest, RaPreparedPatch,
 };
 pub use receipt::{
     RaPreparedVerification, RaPreparedVerificationState, verify_prepared_copy_with_limit_overrides,
@@ -518,45 +518,17 @@ impl Library {
         source: &ProbeSource,
         result: RaHashStatus,
     ) -> Result<RaIdentification> {
-        let RaHashStatus::Computed {
-            ra_hash,
-            file_sha256,
-            engine_version,
-            reader_version,
-            validator_version,
-        } = &result
-        else {
+        if !matches!(result, RaHashStatus::Computed { .. }) {
             let result = self.confirm_probe_source(copy_id, source, result).await?;
             return Ok(unmatched(copy_id, system_id, result));
-        };
+        }
 
         // The final source check and observation commit share the same write transaction.
         let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         if probe_source(&mut write, copy_id).await?.as_ref() != Some(source) {
             return Ok(unmatched(copy_id, system_id, RaHashStatus::CopyChanged));
         }
-        let system = i64::from(system_id);
-        let observed_at = jobs::now();
-        sqlx::query!(
-            "INSERT INTO ra_copy_hash_observations
-             (copy_id, system_id, file_sha256, ra_hash, engine_version, reader_version, validator_version, observed_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-             ON CONFLICT (copy_id, system_id) DO UPDATE SET
-               file_sha256 = excluded.file_sha256, ra_hash = excluded.ra_hash,
-               engine_version = excluded.engine_version,
-               reader_version = excluded.reader_version, validator_version = excluded.validator_version,
-               observed_at = excluded.observed_at",
-            copy_id,
-            system,
-            file_sha256,
-            ra_hash,
-            engine_version,
-            reader_version,
-            validator_version,
-            observed_at,
-        )
-        .execute(&mut *write)
-        .await?;
+        write_ra_observation(&mut write, copy_id, system_id, &result).await?;
         crate::inventory::advance_revision(&mut write).await?;
         let identity = interpret(&mut write, copy_id, system_id).await?;
         write.commit().await?;
@@ -635,6 +607,49 @@ impl Library {
             Ok(RaHashStatus::CopyChanged)
         }
     }
+}
+
+async fn write_ra_observation(
+    connection: &mut SqliteConnection,
+    copy_id: &str,
+    system_id: u32,
+    result: &RaHashStatus,
+) -> Result<()> {
+    let RaHashStatus::Computed {
+        ra_hash,
+        file_sha256,
+        engine_version,
+        reader_version,
+        validator_version,
+    } = result
+    else {
+        return Err(crate::Error::InvalidStoredValue(
+            "Missing verified cartridge hash".into(),
+        ));
+    };
+    let system = i64::from(system_id);
+    let observed_at = jobs::now();
+    sqlx::query!(
+        "INSERT INTO ra_copy_hash_observations
+             (copy_id, system_id, file_sha256, ra_hash, engine_version, reader_version, validator_version, observed_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT (copy_id, system_id) DO UPDATE SET
+               file_sha256 = excluded.file_sha256, ra_hash = excluded.ra_hash,
+               engine_version = excluded.engine_version,
+               reader_version = excluded.reader_version, validator_version = excluded.validator_version,
+               observed_at = excluded.observed_at",
+        copy_id,
+        system,
+        file_sha256,
+        ra_hash,
+        engine_version,
+        reader_version,
+        validator_version,
+        observed_at,
+    )
+    .execute(connection)
+    .await?;
+    Ok(())
 }
 
 pub(super) async fn probe_source(

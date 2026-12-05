@@ -1,7 +1,7 @@
 import type { LibraryEntry } from '@rabbitden/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { File, Info, X } from 'lucide-react';
-import { useEffect, useId, useRef } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef } from 'react';
 
 import { Button } from '@/components/ui/button';
 
@@ -13,7 +13,7 @@ import {
   GAME_BOY_SYSTEM_ID,
   type LocateCartridgeClient,
   NES_FAMICOM_SYSTEM_ID,
-  refreshRelinkEvidence,
+  refreshCopyEvidence,
 } from '../lib/library-queries';
 import { CatalogPatchPreparation } from './CatalogPatchPreparation';
 import { CopyText } from './CopyText';
@@ -25,11 +25,15 @@ export function FileDetails({
   sample,
   onClose,
   onRelinked,
+  onPreparedOpened,
+  focusPrepared,
 }: {
   entry: LibraryEntry;
   sample: boolean;
   onClose: () => void;
   onRelinked: (fileName: string, focus: boolean) => void;
+  onPreparedOpened: (entry: LibraryEntry, focus: boolean) => void;
+  focusPrepared: boolean | undefined;
 }) {
   const { client, data } = useApplication();
   const ppsspp = data.ppssppHomebrewPlay ? client.ppssppPlay : null;
@@ -43,12 +47,18 @@ export function FileDetails({
         : undefined;
   const catalogPatch = capabilities.data?.patching ? client.catalogPatchPreparation : null;
   const panel = useRef<HTMLElement>(null);
+  const name = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    if (!focusPrepared) return;
+    name.current?.focus({ preventScroll: true });
+    name.current?.scrollIntoView({ block: 'nearest' });
+  }, [focusPrepared]);
   useEffect(() => {
-    if (window.matchMedia('(max-width: 990px)').matches) {
+    if (focusPrepared === undefined && window.matchMedia('(max-width: 990px)').matches) {
       panel.current?.scrollIntoView({ block: 'start' });
       panel.current?.focus({ preventScroll: true });
     }
-  }, [entry.id]);
+  }, [entry.id, focusPrepared]);
   return (
     <aside ref={panel} className="file-details" aria-label="Selected file details" tabIndex={-1}>
       <div className="detail-heading">
@@ -61,7 +71,9 @@ export function FileDetails({
         <File size={34} strokeWidth={1.4} />
         <span>{entry.extension?.toUpperCase() || 'FILE'}</span>
       </div>
-      <h3 className="detail-name">{entry.fileName}</h3>
+      <h3 ref={name} className="detail-name" tabIndex={-1}>
+        {entry.fileName}
+      </h3>
       <p className={`availability ${entry.availability === 'missing' ? 'is-missing' : ''}`}>
         <span className="status-dot" />
         {entry.availability === 'missing' ? 'Missing from folder' : 'Present when last checked'}
@@ -116,6 +128,9 @@ export function FileDetails({
             sourceSha256={entry.sha256}
             systemId={cartridgeSystem}
             service={catalogPatch}
+            onOpened={(prepared) =>
+              onPreparedOpened(prepared, panel.current?.contains(document.activeElement) ?? false)
+            }
           />
         )}
       </section>
@@ -176,7 +191,7 @@ function LocateCartridge({
       if (action.current?.isConnected) {
         onRelinked(result.fileName, action.current === document.activeElement);
       }
-      return refreshRelinkEvidence(cache, clientId);
+      return refreshCopyEvidence(cache, clientId);
     },
   });
   return (

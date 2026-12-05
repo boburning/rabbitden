@@ -1,3 +1,4 @@
+import type { LibraryEntry } from '@rabbitden/contracts';
 import {
   skipToken,
   useIsMutating,
@@ -13,11 +14,12 @@ import { Input } from '@/components/ui/input';
 
 import { errorMessage } from '../lib/errors';
 import { folderName, formatDate } from '../lib/format';
-import type { CatalogPatchPreparationClient } from '../lib/library-queries';
+import { type CatalogPatchPreparationClient, refreshCopyEvidence } from '../lib/library-queries';
 
 type ReviewResult = NonNullable<Awaited<ReturnType<CatalogPatchPreparationClient['review']>>>;
 type ReadyReview = Extract<ReviewResult, { state: 'ready' }>;
 type SaveResult = NonNullable<Awaited<ReturnType<CatalogPatchPreparationClient['save']>>>;
+type OpenResult = Awaited<ReturnType<CatalogPatchPreparationClient['open']>>;
 type SaveOutcome = { result: SaveResult | null | undefined; error: Error | null };
 
 function copyRefusal(reason: string) {
@@ -35,7 +37,7 @@ function preparationMessage(result: ReviewResult | SaveResult) {
     case 'prepared':
       return result.copy.directorySyncError
         ? 'The app could not finish syncing the destination folder.'
-        : 'Scan its folder to add it to Library.';
+        : 'The source and its saves are kept. The prepared copy has its own saves.';
     case 'copy_rejected':
       return copyRefusal(result.reason.state);
     case 'patch_not_listed':
@@ -65,18 +67,41 @@ function preparationMessage(result: ReviewResult | SaveResult) {
   }
 }
 
+function openMessage(result: OpenResult) {
+  switch (result?.state) {
+    case 'opened':
+      return null;
+    case 'outside_library_folder':
+      return 'This copy is outside the source’s Library folder. Add its folder to Library and check the file.';
+    case 'source_changed':
+      return 'The source copy changed in Library. Select it again and review the patch.';
+    case 'output_changed':
+      return 'The prepared file has changed. Check its location or prepare a new copy.';
+    case 'listing_changed':
+      return 'The saved listing changed. Review the patch again before opening the file.';
+    case 'read_limit_exceeded':
+      return 'The prepared file exceeds the read limit.';
+    case 'location_occupied':
+      return 'Library already tracks a different copy at this location. Check that copy in Library.';
+    case undefined:
+      return 'Opening a prepared copy is unavailable on this device.';
+  }
+}
+
 export function CatalogPatchPreparation({
   clientId,
   copyId,
   sourceSha256,
   systemId,
   service,
+  onOpened,
 }: {
   clientId: string;
   copyId: string;
   sourceSha256: string;
   systemId: number;
   service: CatalogPatchPreparationClient;
+  onOpened: (entry: LibraryEntry) => void;
 }) {
   const id = useId();
   const cache = useQueryClient();
@@ -109,6 +134,24 @@ export function CatalogPatchPreparation({
     networkMode: 'always',
     retry: false,
   });
+  const openCopy = useMutation({
+    mutationKey: [...key, 'open'],
+    mutationFn: service.open,
+    onSuccess: (result) => {
+      if (result?.state !== 'opened') return;
+      if (disclosure.current?.isConnected && disclosure.current.open) {
+        onOpened(result.entry);
+      }
+      return refreshCopyEvidence(cache, clientId);
+    },
+    networkMode: 'always',
+    retry: false,
+  });
+  const openStatus = openCopy.isError
+    ? errorMessage(openCopy.error)
+    : openCopy.isSuccess
+      ? openMessage(openCopy.data)
+      : null;
   const review = check.data?.state === 'ready' ? check.data : null;
   const savedResult = saving ? null : outcome.data?.result;
   const result = savedResult ?? check.data;
@@ -148,6 +191,7 @@ export function CatalogPatchPreparation({
           event.preventDefault();
           if (cache.isMutating({ mutationKey: key })) return;
           clearOutcome();
+          openCopy.reset();
           check.mutate(Number(page));
         }}
       >
@@ -168,6 +212,7 @@ export function CatalogPatchPreparation({
             setPage(event.currentTarget.value);
             check.reset();
             clearOutcome();
+            openCopy.reset();
           }}
         />
         <Button type="submit" size="sm" variant="secondary" disabled={busy} focusableWhenDisabled>
@@ -176,7 +221,13 @@ export function CatalogPatchPreparation({
       </form>
       {busy && (
         <IndeterminateProgress
-          label={saving ? 'Preparing cartridge copy' : 'Checking saved listings'}
+          label={
+            openCopy.isPending
+              ? 'Checking prepared copy'
+              : saving
+                ? 'Preparing cartridge copy'
+                : 'Checking saved listings'
+          }
         />
       )}
       {review && (
@@ -240,7 +291,21 @@ export function CatalogPatchPreparation({
             </div>
           </dl>
         )}
+        {openStatus && <p>{openStatus}</p>}
       </div>
+      {saved && !saved.directorySyncError && (
+        <Button
+          type="button"
+          size="sm"
+          disabled={busy}
+          focusableWhenDisabled
+          onClick={() => {
+            if (!cache.isMutating({ mutationKey: key })) openCopy.mutate(saved);
+          }}
+        >
+          Open prepared copy
+        </Button>
+      )}
     </details>
   );
 }

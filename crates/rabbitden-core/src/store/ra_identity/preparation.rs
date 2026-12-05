@@ -17,6 +17,7 @@ use std::{
 
 mod bps;
 mod ips;
+mod open_prepared_copy;
 mod patch;
 mod reviewed_catalog_patch;
 mod reviewed_nes_patch;
@@ -25,6 +26,7 @@ pub(super) fn valid_ips_source_sha256(digest: &str) -> bool {
     digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
+pub use open_prepared_copy::{RaPreparedCopyOpen, RaPreparedCopyOpenRequest};
 pub use reviewed_catalog_patch::{RaCatalogPatchReview, RaCatalogPatchReviewResult};
 pub use reviewed_nes_patch::{RaNesPatchResult, RaNesPatchReview};
 

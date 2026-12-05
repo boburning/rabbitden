@@ -1,4 +1,4 @@
-import type { RaIdentity } from '@rabbitden/contracts';
+import type { LibraryEntry, RaIdentity } from '@rabbitden/contracts';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { focusManager } from '@tanstack/react-query';
 import { expect, fn, waitFor, within } from 'storybook/test';
@@ -1596,21 +1596,60 @@ const publishCatalogCopy = fn<CatalogPatch['save']>(async () => ({
   },
 }));
 
+const preparedEntry = {
+  id: 'fixture-prepared-orbit-runner',
+  rootId: 'console',
+  fileName: 'prepared.nes',
+  path: preparedCopyPath,
+  relativePath: 'prepared.nes',
+  extension: 'nes',
+  sizeBytes: 16400,
+  sha256: 'c'.repeat(64),
+  availability: 'present',
+  compatibility: 'not_checked',
+  firstSeenAt: observedAt,
+  scannedAt: observedAt,
+} satisfies LibraryEntry;
+const openCatalogCopy = fn<CatalogPatch['open']>(async () => ({
+  state: 'opened',
+  entry: preparedEntry,
+}));
+
 export const ReviewAndSaveAListedPatch: Story = {
   args: {
     client: {
-      ...progressClient,
+      ...temporaryPlayClient,
+      retroAchievements: {
+        ...temporaryPlayClient.retroAchievements,
+        read: async (copy) => ({
+          identity:
+            copy === preparedEntry.id
+              ? {
+                  ...compatible,
+                  copyId: copy,
+                  observation: { ...observation, fileSha256: preparedEntry.sha256 },
+                }
+              : compatible,
+          ownership: { state: 'hash_unavailable' },
+        }),
+      },
       readCapabilities: async () => ({
-        ...(await progressClient.readCapabilities()),
+        ...(await temporaryPlayClient.readCapabilities()),
         patching: true,
       }),
-      catalogPatchPreparation: { review: findCatalogPatch, save: publishCatalogCopy },
+      catalogPatchPreparation: {
+        review: findCatalogPatch,
+        save: publishCatalogCopy,
+        open: openCatalogCopy,
+      },
     },
   },
   beforeEach: () => {
     resetProgressScenario();
     findCatalogPatch.mockClear();
     publishCatalogCopy.mockClear();
+    openCatalogCopy.mockClear();
+    temporaryPlay.mockClear();
   },
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(
@@ -1648,6 +1687,45 @@ export const ReviewAndSaveAListedPatch: Story = {
     await userEvent.click(save());
     await expect(await canvas.findByRole('heading', { name: 'Verified copy saved' })).toHaveFocus();
     await expect(publishCatalogCopy).toHaveBeenLastCalledWith(catalogReview, ['nes']);
+    await expect(canvas.getByRole('heading', { name: 'Orbit Runner.nes' })).toBeVisible();
+    await expect(openCatalogCopy).not.toHaveBeenCalled();
+    const open = canvas.getByRole('button', { name: 'Open prepared copy' });
+    openCatalogCopy.mockResolvedValueOnce({ state: 'output_changed' });
+    await userEvent.click(open);
+    await expect(
+      await canvas.findByText(
+        'The prepared file has changed. Check its location or prepare a new copy.',
+      ),
+    ).toBeVisible();
+    await expect(open).toHaveFocus();
+    await expect(canvas.getByRole('heading', { name: 'Orbit Runner.nes' })).toBeVisible();
+    let completeOpen: (() => void) | undefined;
+    openCatalogCopy.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          completeOpen = () => resolve({ state: 'opened', entry: preparedEntry });
+        }),
+    );
+    await userEvent.keyboard('{Enter}');
+    const copyPath = canvas.getByRole('button', { name: 'Copy file path' });
+    copyPath.focus();
+    await expect(copyPath).toHaveFocus();
+    if (!completeOpen) throw new Error('Expected the prepared-copy request to start');
+    completeOpen();
+    await expect(
+      await canvas.findByRole('heading', { name: preparedEntry.fileName }),
+    ).toHaveFocus();
+    await userEvent.click(await canvas.findByRole('button', { name: 'Play temporarily' }));
+    await expect(temporaryPlay).toHaveBeenCalledWith(
+      preparedEntry.id,
+      preparedEntry.sha256,
+      catalogReview.pageGameId,
+      'temporary_play',
+      null,
+      'nes_famicom',
+    );
+    await expect(open).not.toBeInTheDocument();
+    await expect(temporaryPlay).toHaveBeenCalledTimes(1);
   },
 };
 
@@ -1719,7 +1797,11 @@ export const CheckTheGameBoyCartridge: Story = {
         review: reviewPatch,
         save: savePreparedCopy,
       },
-      catalogPatchPreparation: { review: findCatalogPatch, save: publishCatalogCopy },
+      catalogPatchPreparation: {
+        review: findCatalogPatch,
+        save: publishCatalogCopy,
+        open: openCatalogCopy,
+      },
       retroAchievements: {
         ...progressClient.retroAchievements,
         read: readGameBoy,

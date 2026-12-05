@@ -1,0 +1,373 @@
+use super::{
+    super::{computed_cartridge_hash, write_ra_observation},
+    ArchiveReadLimits, CartridgeSystem, Library, ProbeSource, RaHashStatus, Result,
+    matches_output_extension, probe_source, read_cartridge_source, selected_listing,
+};
+use crate::{
+    Availability, Compatibility, Error, LibraryEntry, inventory, jobs,
+    paths::{try_claim_scan, workspace_files},
+    scanner::{CopyObservation, observe_verified_copy},
+    store::copy_relink::{FileLocation, location_is_occupied},
+};
+use serde::{Deserialize, Serialize};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct RaPreparedCopyOpenRequest {
+    pub source_copy_id: String,
+    pub source_sha256: String,
+    pub output: PathBuf,
+    pub output_sha256: String,
+    pub output_bytes: u32,
+    pub ra_hash: String,
+    pub system_id: u32,
+    pub page_game_id: u32,
+    pub listing_capture_sha256: String,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum RaPreparedCopyOpen {
+    Opened { entry: Box<LibraryEntry> },
+    OutsideLibraryFolder,
+    SourceChanged,
+    OutputChanged,
+    ListingChanged,
+    LocationOccupied,
+    ReadLimitExceeded,
+}
+
+impl Library {
+    /// Add one raw prepared cartridge to its source's registered folder without scanning other files.
+    pub async fn open_prepared_ra_copy(
+        &self,
+        request: RaPreparedCopyOpenRequest,
+    ) -> Result<RaPreparedCopyOpen> {
+        use RaPreparedCopyOpen as Outcome;
+
+        let Some(cartridge @ (CartridgeSystem::Nes | CartridgeSystem::GameBoy)) =
+            CartridgeSystem::for_system(request.system_id)
+        else {
+            return Ok(Outcome::OutputChanged);
+        };
+        let limits = self
+            .ra_read_limits
+            .resolve(ArchiveReadLimits::for_seekable_desktop(request.system_id));
+        let read_limit = limits
+            .source_bytes
+            .min(limits.decoded_bytes)
+            .min(isize::MAX as u64 - 1);
+        if u64::from(request.output_bytes) > read_limit {
+            return Ok(Outcome::ReadLimitExceeded);
+        }
+        let database = self.database_path.clone();
+        let _lock = tokio::task::spawn_blocking(move || try_claim_scan(&database))
+            .await??
+            .ok_or(Error::ScanInProgress)?;
+        let mut read = self.pool.acquire().await?;
+        let Some(source) = probe_source(&mut read, &request.source_copy_id)
+            .await?
+            .filter(|source| {
+                source.availability == "present" && source.sha256 == request.source_sha256
+            })
+        else {
+            return Ok(Outcome::SourceChanged);
+        };
+        let root = Path::new(&source.locator);
+        let Ok(relative) = request.output.strip_prefix(root) else {
+            return Ok(Outcome::OutsideLibraryFolder);
+        };
+        let relative_text = relative
+            .to_str()
+            .ok_or_else(|| Error::UnsupportedPath(request.output.clone()))?;
+        let existing = inventory::entry_at_path(&mut read, &source.root_id, relative_text).await?;
+        drop(read);
+        if existing.as_ref().is_some_and(|entry| {
+            entry.id == request.source_copy_id
+                || entry.sha256 != request.output_sha256
+                || entry.size_bytes != u64::from(request.output_bytes)
+                || entry.availability != Availability::Present
+        }) {
+            return Ok(Outcome::LocationOccupied);
+        }
+        if !matches_output_extension(&request.output, cartridge.extension())
+            || workspace_files(&self.database_path).contains(&request.output)
+        {
+            return Ok(Outcome::OutputChanged);
+        }
+        let output = request.output.clone();
+        let target = ProbeSource {
+            root_id: source.root_id,
+            locator: source.locator,
+            relative_path: relative_text.into(),
+            size_bytes: i64::from(request.output_bytes),
+            sha256: request.output_sha256,
+            availability: "present".into(),
+        };
+        let ra_hash = request.ra_hash.clone();
+        let Some(verified) = tokio::task::spawn_blocking(move || {
+            verify_output(output, target, cartridge, limits, &ra_hash)
+        })
+        .await??
+        else {
+            return Ok(Outcome::OutputChanged);
+        };
+        let current_id = existing.as_ref().map_or("", |entry| entry.id.as_str());
+        if location_is_occupied(&self.pool, &verified.location, current_id).await? {
+            return Ok(Outcome::LocationOccupied);
+        }
+
+        let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let listing = selected_listing(
+            &mut write,
+            request.system_id,
+            request.page_game_id,
+            &request.ra_hash,
+        )
+        .await?;
+        if listing.is_none_or(|listing| listing.capture_sha256 != request.listing_capture_sha256) {
+            return Ok(Outcome::ListingChanged);
+        }
+        let entry = match existing {
+            Some(entry) => entry,
+            None => inventory::insert_prepared_copy(&mut write, verified.entry).await?,
+        };
+        write_ra_observation(&mut write, &entry.id, request.system_id, &verified.hash).await?;
+        inventory::advance_revision(&mut write).await?;
+        let entry_path = entry.path.clone();
+        let Some(observation) = tokio::task::spawn_blocking(move || {
+            verified.observation.recheck()?;
+            verified.location.recheck_parent()?;
+            Ok::<_, Error>(
+                output_has_receipt_path(Path::new(&entry_path)).then_some(verified.observation),
+            )
+        })
+        .await??
+        else {
+            return Ok(Outcome::OutputChanged);
+        };
+        write.commit().await?;
+        drop(observation);
+        Ok(Outcome::Opened {
+            entry: Box::new(entry),
+        })
+    }
+}
+
+struct VerifiedOutput {
+    entry: LibraryEntry,
+    hash: RaHashStatus,
+    observation: CopyObservation,
+    location: Arc<FileLocation>,
+}
+
+fn output_has_receipt_path(path: &Path) -> bool {
+    // Scanner publication keys use the spelling seen in directory entries.
+    // On Windows an obsolete spelling may still open after a case-only rename.
+    fs::canonicalize(path).is_ok_and(|resolved| resolved == path)
+}
+
+fn verify_output(
+    output: PathBuf,
+    target: ProbeSource,
+    cartridge: CartridgeSystem,
+    limits: ArchiveReadLimits,
+    expected_ra_hash: &str,
+) -> Result<Option<VerifiedOutput>> {
+    if !output_has_receipt_path(&output) {
+        return Ok(None);
+    }
+    let Ok(bytes) = read_cartridge_source(&target, limits)? else {
+        return Ok(None);
+    };
+    let Ok(ra_hash) = cartridge.hash(&bytes) else {
+        return Ok(None);
+    };
+    if ra_hash != expected_ra_hash {
+        return Ok(None);
+    }
+    let hash = computed_cartridge_hash(cartridge, ra_hash, &target.sha256);
+    let root = Path::new(&target.locator);
+    let relative = Path::new(&target.relative_path);
+    let size_bytes = target.size_bytes as u64;
+    let Some(observation) = observe_verified_copy(root, relative, size_bytes, &target.sha256)?
+    else {
+        return Ok(None);
+    };
+    let location = Arc::new(FileLocation::capture(&output, root, &observation)?);
+    let file_name = relative
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| Error::UnsupportedPath(output.clone()))?;
+    let time = jobs::now();
+    Ok(Some(VerifiedOutput {
+        entry: LibraryEntry {
+            id: String::new(),
+            root_id: target.root_id,
+            path: output
+                .to_str()
+                .ok_or_else(|| Error::UnsupportedPath(output.clone()))?
+                .into(),
+            file_name: file_name.into(),
+            relative_path: target.relative_path,
+            extension: Some(cartridge.extension().into()),
+            sha256: target.sha256,
+            size_bytes,
+            compatibility: Compatibility::NotChecked,
+            availability: Availability::Present,
+            first_seen_at: time.clone(),
+            scanned_at: time,
+        },
+        hash,
+        observation,
+        location,
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{ArchiveReadLimitOverrides, LibraryPageRequest, RaIdentityState};
+    use sha2::{Digest, Sha256};
+
+    #[tokio::test]
+    async fn opens_only_the_verified_output_and_keeps_the_same_copy_after_rescan() {
+        let folder = tempfile::tempdir().unwrap();
+        let games = folder.path().join("games");
+        fs::create_dir(&games).unwrap();
+        let original = games.join("source.nes");
+        let save = games.join("source.srm");
+        let mut bytes = vec![0_u8; 16 + 16_384];
+        bytes[..4].copy_from_slice(b"NES\x1a");
+        bytes[4] = 1;
+        fs::write(&original, &bytes).unwrap();
+        fs::write(&save, b"original save").unwrap();
+        let library = Library::open(folder.path().join("collection.sqlite3"))
+            .await
+            .unwrap();
+        library.scan(&games).await.unwrap();
+        let initial = library.snapshot().await.unwrap();
+        let source = initial
+            .entries
+            .iter()
+            .find(|entry| entry.file_name == "source.nes")
+            .unwrap();
+        let revision = library.library_overview().await.unwrap().revision;
+
+        let mut prepared = bytes.clone();
+        prepared[17] = 41;
+        let ra_hash = rabbitden_rcheevos::hash_ines(&prepared).unwrap();
+        let capture = folder.path().join("hashes.json");
+        fs::write(
+            &capture,
+            serde_json::to_vec(&serde_json::json!({
+                "formatVersion": 1, "systemId": 7, "pageGameId": 99,
+                "sourceUrl": "https://retroachievements.org/game/99/hashes",
+                "title": "Synthetic preparation target",
+                "capturedAt": "2026-01-01T00:00:00Z", "listedHashCount": 1,
+                "hashes": [{ "md5": ra_hash, "labels": ["synthetic"] }]
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let listing = library.import_ra_capture(&capture).await.unwrap();
+        let output = Path::new(&initial.roots[0].path).join("prepared.nes");
+        let request = |listing_capture_sha256: String| RaPreparedCopyOpenRequest {
+            source_copy_id: source.id.clone(),
+            source_sha256: source.sha256.clone(),
+            output: output.clone(),
+            output_sha256: hex::encode(Sha256::digest(&prepared)),
+            output_bytes: prepared.len() as u32,
+            ra_hash: ra_hash.clone(),
+            system_id: 7,
+            page_game_id: 99,
+            listing_capture_sha256,
+        };
+
+        fs::write(&output, &bytes).unwrap();
+        assert!(matches!(
+            library
+                .open_prepared_ra_copy(request(listing.capture_sha256.clone()))
+                .await
+                .unwrap(),
+            RaPreparedCopyOpen::OutputChanged
+        ));
+        fs::write(&output, &prepared).unwrap();
+        let moved = output.with_file_name("moving.nes");
+        let uppercase = output.with_file_name("PREPARED.NES");
+        fs::rename(&output, &moved).unwrap();
+        fs::rename(&moved, &uppercase).unwrap();
+        assert!(matches!(
+            library
+                .open_prepared_ra_copy(request(listing.capture_sha256.clone()))
+                .await
+                .unwrap(),
+            RaPreparedCopyOpen::OutputChanged
+        ));
+        fs::rename(&uppercase, &moved).unwrap();
+        fs::rename(&moved, &output).unwrap();
+        let limited = library
+            .clone()
+            .with_ra_read_limit_overrides(ArchiveReadLimitOverrides {
+                decoded_bytes: Some(prepared.len() as u64 - 1),
+                ..ArchiveReadLimitOverrides::default()
+            });
+        assert!(matches!(
+            limited
+                .open_prepared_ra_copy(request(listing.capture_sha256.clone()))
+                .await
+                .unwrap(),
+            RaPreparedCopyOpen::ReadLimitExceeded
+        ));
+        assert!(matches!(
+            library
+                .open_prepared_ra_copy(request("0".repeat(64)))
+                .await
+                .unwrap(),
+            RaPreparedCopyOpen::ListingChanged
+        ));
+        assert_eq!(library.snapshot().await.unwrap().entries.len(), 2);
+        assert_eq!(library.library_overview().await.unwrap().revision, revision);
+
+        let RaPreparedCopyOpen::Opened { entry } = library
+            .open_prepared_ra_copy(request(listing.capture_sha256.clone()))
+            .await
+            .unwrap()
+        else {
+            panic!("The matching prepared copy should open");
+        };
+        assert_ne!(entry.id, source.id);
+        assert_ne!(library.library_overview().await.unwrap().revision, revision);
+        assert!(matches!(
+            library.ra_identity(&entry.id, 7).await.unwrap().state,
+            RaIdentityState::ListedCompatible { listing } if listing.page_game_id == 99
+        ));
+        library.scan(&games).await.unwrap();
+        assert!(matches!(
+            library.open_prepared_ra_copy(request(listing.capture_sha256)).await.unwrap(),
+            RaPreparedCopyOpen::Opened { entry: current } if current.id == entry.id
+        ));
+        let page = library
+            .library_page(LibraryPageRequest {
+                root_id: Some(entry.root_id),
+                availability: Some(Availability::Present),
+                query: Some("prepared.nes".into()),
+                page_size: 8,
+                cursor: None,
+            })
+            .await
+            .unwrap();
+        assert_eq!(page.entries.len(), 1);
+        assert_eq!(page.entries[0].id, entry.id);
+        assert_eq!(fs::read(original).unwrap(), bytes);
+        assert_eq!(fs::read(output).unwrap(), prepared);
+        assert_eq!(fs::read(save).unwrap(), b"original save");
+    }
+}
