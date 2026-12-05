@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, fireEvent, fn, within } from 'storybook/test';
+import { expect, fireEvent, fn, waitFor, within } from 'storybook/test';
 
 import { createFixtureClient, type ApplicationClient } from '../lib/application-client';
 import { emptyLibrary } from '../lib/library-state';
@@ -160,6 +160,18 @@ export const ChooseLaunchModeForTheSavedGame: Story = {
     await expect(canvas.getByText('Requests Casual for this game.')).toBeVisible();
     await expect(mode).toHaveValue('casual');
 
+    // Another client can replace the override before the readback completes.
+    saveLaunchMode.mockImplementationOnce(async () => {
+      gameMode = 'hardcore';
+    });
+    await userEvent.selectOptions(mode, 'unset');
+    await expect(await canvas.findByText('Requests Hardcore for this game.')).toBeVisible();
+    await expect(mode).toHaveValue('hardcore');
+    await waitFor(() => expect(mode).not.toHaveAttribute('aria-disabled', 'true'));
+    await expect(
+      canvas.queryByText('This game now uses the workspace default.'),
+    ).not.toBeInTheDocument();
+
     await userEvent.selectOptions(mode, 'unset');
     await expect(
       await canvas.findByText('This game now uses the workspace default.'),
@@ -169,6 +181,7 @@ export const ChooseLaunchModeForTheSavedGame: Story = {
     await expect(saveLaunchMode.mock.calls).toEqual([
       [first.gameId, 'casual'],
       [first.gameId, 'casual'],
+      [first.gameId, null],
       [first.gameId, null],
     ]);
   },

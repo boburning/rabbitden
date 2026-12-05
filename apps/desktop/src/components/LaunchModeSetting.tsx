@@ -103,7 +103,7 @@ export function LaunchModeSetting({
         {saved.isError && <p>Could not read the saved launch mode. {errorMessage(saved.error)}</p>}
         {busy && <p>Saving launch mode…</p>}
         {!busy && !saved.isError && write.isError && <p>{errorMessage(write.error)}</p>}
-        {!busy && !saved.isError && write.isSuccess && (
+        {!busy && write.isSuccess && choice === write.variables && (
           <p>{write.variables === null ? clearedMessage : savedMessage}</p>
         )}
       </div>
