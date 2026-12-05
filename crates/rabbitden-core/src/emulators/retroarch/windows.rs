@@ -52,7 +52,12 @@ pub(crate) fn known_save_context(
     page_game_id: u32,
     ra_hash: &str,
 ) -> bool {
-    known_session_context(context, page_game_id, ra_hash) && context.format == "srm"
+    let system = match context.system_id {
+        super::NES_FAMICOM_SYSTEM_ID => RetroArchSystem::NesFamicom,
+        super::GAME_BOY_SYSTEM_ID => RetroArchSystem::GameBoy,
+        _ => return false,
+    };
+    known_session_context(context, page_game_id, ra_hash, system) && context.format == "srm"
 }
 
 #[cfg(target_arch = "x86_64")]
@@ -60,25 +65,30 @@ fn known_session_context(
     context: &crate::RetroArchSaveContext,
     page_game_id: u32,
     ra_hash: &str,
+    system: RetroArchSystem,
 ) -> bool {
-    context.system_id == super::NES_FAMICOM_SYSTEM_ID
+    let (system_id, _, _) = system.as_cartridge();
+    context.system_id == system_id
         && context.page_game_id == page_game_id
         && context.ra_hash == ra_hash
         && context.retroarch_version == RETROARCH_VERSION
         && context.executable_sha256 == RETROARCH_SHA256
-        && context.core_sha256 == FCEUMM_SHA256
+        && context.core_sha256 == qualified_core_sha256(system)
         && context.account_observed.is_none()
         && context.mode_observed.is_none()
 }
 
+fn qualified_core_sha256(system: RetroArchSystem) -> &'static str {
+    match system {
+        RetroArchSystem::NesFamicom => FCEUMM_SHA256,
+        RetroArchSystem::GameBoy => GAMBATTE_SHA256,
+    }
+}
+
 impl RetroArchBinaryFingerprints {
     fn setup(&self, system: RetroArchSystem) -> RetroArchSetup {
-        let expected_core_sha256 = match system {
-            RetroArchSystem::NesFamicom => FCEUMM_SHA256,
-            RetroArchSystem::GameBoy => GAMBATTE_SHA256,
-        };
         let executable_matches = self.executable_sha256 == RETROARCH_SHA256;
-        let core_matches = self.core_sha256 == expected_core_sha256;
+        let core_matches = self.core_sha256 == qualified_core_sha256(system);
         if executable_matches && core_matches {
             RetroArchSetup::Qualified {
                 retroarch_version: RETROARCH_VERSION,
@@ -92,7 +102,7 @@ impl RetroArchBinaryFingerprints {
         }
     }
 
-    pub(super) fn require_temporary_play_profile(&self, system: RetroArchSystem) -> Result<()> {
+    pub(super) fn require_windowed_play_profile(&self, system: RetroArchSystem) -> Result<()> {
         match self.setup(system) {
             RetroArchSetup::Qualified { .. } => Ok(()),
             _ => Err(Error::InvalidEmulatorInstallation(match system {
@@ -100,11 +110,32 @@ impl RetroArchBinaryFingerprints {
                     "Temporary play requires the verified Windows x64 RetroArch 1.22.2 and FCEUmm builds"
                 }
                 RetroArchSystem::GameBoy => {
-                    "Game Boy temporary play requires the verified Windows x64 RetroArch 1.22.2 and Gambatte builds"
+                    "Game Boy play requires the verified Windows x64 RetroArch 1.22.2 and Gambatte builds"
                 }
             })),
         }
     }
+}
+
+#[cfg(target_arch = "x86_64")]
+pub(super) async fn require_game_boy_save(cartridge: &Path) -> Result<()> {
+    use tokio::io::{AsyncReadExt, AsyncSeekExt};
+
+    let check = async {
+        let mut file = tokio::fs::File::open(cartridge).await?;
+        let mut header = [0; 3];
+        file.seek(io::SeekFrom::Start(0x147)).await?;
+        file.read_exact(&mut header).await?;
+        Ok::<_, io::Error>(header)
+    };
+    let header = check.await.map_err(|error| file_error(cartridge, error))?;
+    // Only MBC1 battery-backed RAM is qualified for one-file SRAM capture.
+    if !matches!(header, [0x03, _, 0x02 | 0x03]) {
+        return Err(Error::InvalidSaveSnapshot(
+            "This Game Boy cartridge cannot keep a save in RAbbitDen. Clear Keep a new cartridge save to play temporarily.",
+        ));
+    }
+    Ok(())
 }
 
 #[cfg(target_arch = "x86_64")]

@@ -56,7 +56,9 @@ export function RetroArchPlay({
   const [snapshotId, setSnapshotId] = useState('');
   const inputId = useId();
   const snapshotSelect = useRef<HTMLSelectElement>(null);
-  const canKeepSaves = system === 'nes_famicom';
+  const gameBoy = system === 'game_boy';
+  const canReadHistory = pageGameId !== undefined && raHash !== undefined;
+  const canReadCheckpoint = !gameBoy && canReadHistory;
   const queryClient = useQueryClient();
   const savedOptions = savedRetroArchQueryOptions(clientId, service, system);
   const saved = useQuery(savedOptions);
@@ -111,29 +113,26 @@ export function RetroArchPlay({
   const outcome = useQuery<PlayOutcome>({ queryKey: outcomeKey, queryFn: skipToken });
   const recovery = useQuery({
     queryKey: recoveryKey,
-    queryFn: canKeepSaves ? () => service.readRecovery(copyId, sourceSha256) : skipToken,
+    queryFn: () => service.readRecovery(copyId, sourceSha256),
     networkMode: 'always',
     retry: false,
   });
   const history = useInfiniteQuery({
     queryKey: historyKey,
-    queryFn:
-      !canKeepSaves || pageGameId === undefined || raHash === undefined
-        ? skipToken
-        : ({ pageParam }) =>
-            service.readHistory(copyId, sourceSha256, pageGameId, raHash, pageParam),
+    queryFn: canReadHistory
+      ? ({ pageParam }) => service.readHistory(copyId, sourceSha256, pageGameId, raHash, pageParam)
+      : skipToken,
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.nextBefore,
-    enabled: (saveHistoryOpen || keepLocalSave) && pageGameId !== undefined && raHash !== undefined,
+    enabled: (saveHistoryOpen || keepLocalSave) && canReadHistory,
     networkMode: 'always',
     retry: false,
   });
   const checkpoint = useQuery({
     queryKey: checkpointKey,
-    queryFn:
-      !canKeepSaves || pageGameId === undefined || raHash === undefined
-        ? skipToken
-        : () => service.readCheckpoint(copyId, sourceSha256, pageGameId, raHash),
+    queryFn: canReadCheckpoint
+      ? () => service.readCheckpoint(copyId, sourceSha256, pageGameId, raHash)
+      : skipToken,
     networkMode: 'always',
     retry: false,
   });
@@ -191,7 +190,7 @@ export function RetroArchPlay({
         await queryClient.cancelQueries(savedCheckpoint);
         await queryClient.invalidateQueries(savedCheckpoint);
       }
-      if (canKeepSaves && result?.state === 'process_exited') {
+      if (!gameBoy && result?.state === 'process_exited') {
         await refreshRecentRetroArchPlay(queryClient, clientId);
       }
     },
@@ -214,7 +213,6 @@ export function RetroArchPlay({
   const hasSelection = keepLocalSave && snapshotId !== '';
   const unavailableSelection = snapshotId !== '' && !selectedSave;
   const selectionNeedsOlderPage = unavailableSelection && history.hasNextPage;
-  const canReadHistory = canKeepSaves && pageGameId !== undefined && raHash !== undefined;
   const resumePoint = !keepLocalSave && !checkpoint.isError ? checkpoint.data : null;
   const shouldKeepCheckpoint = !keepLocalSave && !resumePoint && keepCheckpoint;
   const showHistory = saveHistoryOpen && canReadHistory;
@@ -278,27 +276,21 @@ export function RetroArchPlay({
   return (
     <section className="ra-play">
       {surface === 'library' && <h5>RetroArch play</h5>}
-      <p>
-        {canKeepSaves
-          ? 'RetroAchievements tracking is turned off for this session.'
-          : 'Game Boy play runs without cartridge saves or RetroAchievements tracking.'}
-      </p>
-      {canKeepSaves && (
-        <label className="ra-save-choice">
-          <input
-            type="checkbox"
-            checked={keepLocalSave}
-            disabled={pending}
-            onChange={(event) => {
-              const keep = event.currentTarget.checked;
-              setKeepLocalSave(keep);
-              setSnapshotId('');
-              if (keep) setSaveHistoryOpen(true);
-            }}
-          />
-          Keep a new cartridge save
-        </label>
-      )}
+      <p>RetroAchievements tracking is turned off for this session.</p>
+      <label className="ra-save-choice">
+        <input
+          type="checkbox"
+          checked={keepLocalSave}
+          disabled={pending}
+          onChange={(event) => {
+            const keep = event.currentTarget.checked;
+            setKeepLocalSave(keep);
+            setSnapshotId('');
+            if (keep) setSaveHistoryOpen(true);
+          }}
+        />
+        Keep a new cartridge save
+      </label>
       <Button
         type="button"
         size="sm"
@@ -308,7 +300,7 @@ export function RetroArchPlay({
             : pending ||
               !saved.data ||
               pageGameId === undefined ||
-              (canReadHistory && !keepLocalSave && checkpoint.isFetching) ||
+              (canReadCheckpoint && !keepLocalSave && checkpoint.isFetching) ||
               (hasSelection && (unavailableSelection || history.isRefetchError))
         }
         focusableWhenDisabled
@@ -334,9 +326,9 @@ export function RetroArchPlay({
                 ? 'Continue playing'
                 : shouldKeepCheckpoint
                   ? 'Play and keep a checkpoint'
-                  : canReadHistory && checkpoint.isPending
+                  : canReadCheckpoint && checkpoint.isPending
                     ? 'Opening saved checkpoint…'
-                    : surface === 'home' || !canKeepSaves
+                    : surface === 'home' || gameBoy
                       ? 'Play'
                       : 'Play temporarily'}
       </Button>
@@ -467,7 +459,7 @@ export function RetroArchPlay({
           )}
         </details>
       )}
-      {canReadHistory && !keepLocalSave && (
+      {canReadCheckpoint && !keepLocalSave && (
         <details>
           <summary>Checkpoint</summary>
           <div className="ra-save-history">
@@ -505,7 +497,7 @@ export function RetroArchPlay({
         {!keepLocalSave && checkpoint.isError && (
           <p>Could not read the saved checkpoint. You can start a new game.</p>
         )}
-        {refusedSave && (
+        {refusedSave && (play?.session === 'record_checkpoint' || hasSelection) && (
           <p>
             {play?.session === 'record_checkpoint'
               ? 'Open Checkpoint to play from the start.'

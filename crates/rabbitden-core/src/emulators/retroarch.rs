@@ -230,10 +230,14 @@ pub(super) async fn run_retroarch_session_tracked(
     });
     #[cfg(windows)]
     if matches!(system, RetroArchSystem::GameBoy)
-        && (!cfg!(target_arch = "x86_64") || !matches!(session, RetroArchSession::TemporaryPlay))
+        && (!cfg!(target_arch = "x86_64")
+            || !matches!(
+                session,
+                RetroArchSession::TemporaryPlay | RetroArchSession::RecordLocalSave
+            ))
     {
         return Err(Error::InvalidEmulatorInstallation(
-            "Game Boy on Windows requires temporary play with the verified Windows x64 Gambatte core",
+            "Choose temporary play or cartridge saves with the verified Windows x64 Gambatte core",
         ));
     }
     let (system_id, cartridge_name, expected_core) = system.as_cartridge();
@@ -367,7 +371,7 @@ pub(super) async fn run_retroarch_session_tracked(
             () = ready(()) => {},
         }
         if !matches!(session, RetroArchSession::HeadlessProbe) {
-            staged.require_temporary_play_profile(system)?;
+            staged.require_windowed_play_profile(system)?;
         }
         #[cfg(target_arch = "x86_64")]
         if let Some((format, name)) = match session {
@@ -378,6 +382,9 @@ pub(super) async fn run_retroarch_session_tracked(
             )),
             _ => None,
         } {
+            if matches!(system, RetroArchSystem::GameBoy) {
+                windows::require_game_boy_save(&cartridge).await?;
+            }
             let context = windows::save_context(&copy, &staged, input_snapshot_id, format);
             if let Some(id) = input_snapshot_id {
                 library

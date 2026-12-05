@@ -10,6 +10,10 @@ A bounded source comparison at native main `f2dfeb75c60e27457a8c21587df6e2d15fac
 
 The existing [RetroArch continuation owner](../crates/rabbitden-core/src/store/last_retroarch_play.rs) and [desktop action](../apps/desktop/src/components/RetroArchPlay.tsx) provide a bounded save-state route. Its saved context checks copy, game/hash and emulator/core evidence, but does not contain achievement-set identity. That route does not satisfy the broader verified in-game checkpoint and exact set/version/mode/profile requirements of WF-10/11. Keep those remaining qualifications in #15/#16/#24. Prototype publication closes no native delivery issue or F1 gate.
 
+## Windows Game Boy battery saves — 2026-12-04
+
+The Windows x64 check for [#16](https://github.com/boburning/rabbitden/issues/16) exercised SAVE-01/02 and [WF-11's exact-version save rule](WORKFLOW-CONTRACTS.md#recover-the-selected-version). On Windows 10.0.26300 with the pinned RetroArch 1.22.2 and Gambatte files, Library kept an 8 KiB battery save from a synthetic MBC1 cartridge. Reopening the same copy with that snapshot changed the cartridge's battery-memory counter. Both generations were kept. Native export matched its stored fingerprint, and comparison distinguished the earlier generation. The launch refused the snapshot for a second copy with identical cartridge bytes and refused a clock-backed save before opening RetroArch. The source cartridges, original fixture save and emulator files retained their bytes. Tracking was off in both sessions. [Exact runtime evidence](https://github.com/boburning/rabbitden/pull/307#issuecomment-7428883455)
+
 ## Source review for prototype alignment — 2026-12-03
 
 Reviewed repository source at **`7efe4329e56220f4dee4191c3b40a71f3972ab7f`** against prototype **version 24**, source **`1164c4cea10243fad17705b0a86f094281538fa3`**, on December 3, 2026 (America/New_York). This is a dated source/requirements audit. It does not rerun or extend the original implementation checks. [GitHub Issues](https://github.com/boburning/rabbitden/issues) own later changes, current status and acceptance evidence.
