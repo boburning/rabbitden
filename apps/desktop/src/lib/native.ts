@@ -20,6 +20,7 @@ import {
   events,
   type CommandError,
   type PlayMode,
+  type RaAchievementProgressFilter,
   type RaCatalogPatchReview,
   type RaNesPatchReview,
   type RaPreparedCopy,
@@ -618,8 +619,13 @@ export const retroAchievements = {
     unwrapCommand(await commands.identifyRaCopy(copyId, systemId)),
   readProgress: async (gameId: number) =>
     unwrapCommand(await commands.getRaSavedGameProgress(gameId)),
-  readAchievementDates: async (gameId: number, accountUlid: string, cursor: string | null) =>
-    unwrapCommand(await commands.getRaSavedAchievementDates(gameId, accountUlid, cursor)),
+  readAchievementDates: async (
+    gameId: number,
+    accountUlid: string,
+    cursor: string | null,
+    filter: RaAchievementProgressFilter,
+  ) =>
+    unwrapCommand(await commands.getRaSavedAchievementDates(gameId, accountUlid, cursor, filter)),
   refreshProgress: async (gameId: number, accountUlid: string): Promise<void> => {
     unwrapCommand(await commands.refreshRaGameProgress(gameId, accountUlid));
   },

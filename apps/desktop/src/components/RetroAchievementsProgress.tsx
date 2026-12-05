@@ -12,7 +12,7 @@ import {
   useSavedRetroAchievementsProgress,
   type RetroAchievementsRequest,
 } from '../lib/library-queries';
-import { SavedAchievementDates } from './SavedAchievementDates';
+import { SavedAchievementDates, type SavedAchievementView } from './SavedAchievementDates';
 
 const awardLabels = {
   beaten_casual: 'Beaten (Casual)',
@@ -27,12 +27,12 @@ export function RetroAchievementsProgress({
   gameId,
   canManageKey,
   labelledBy,
-  achievementsInline = false,
+  achievementView,
 }: Pick<RetroAchievementsRequest, 'clientId' | 'service'> & {
   gameId: number;
   canManageKey: boolean;
   labelledBy?: string;
-  achievementsInline?: boolean;
+  achievementView?: SavedAchievementView;
 }) {
   const heading = useId();
   const result = useSavedRetroAchievementsProgress(clientId, service, gameId);
@@ -168,7 +168,7 @@ export function RetroAchievementsProgress({
                 capture={saved}
                 reloadingProgress={result.isFetching || refreshing}
                 reloadProgress={() => result.refetch()}
-                inline={achievementsInline}
+                view={achievementView}
               />
             </>
           ) : (

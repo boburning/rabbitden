@@ -7,6 +7,7 @@ import { formatDate } from '../lib/format';
 import {
   useSavedAchievementDates,
   type SavedAchievementDatesRequest,
+  type SavedAchievementFilter,
 } from '../lib/library-queries';
 
 const achievementTypes = {
@@ -16,21 +17,45 @@ const achievementTypes = {
   no_type: 'No type',
 } as const;
 
+export type SavedAchievementView = {
+  filter: SavedAchievementFilter;
+  onFilterChange: (filter: SavedAchievementFilter) => void;
+};
+
 type SavedAchievementDatesProps = SavedAchievementDatesRequest & {
-  inline: boolean;
+  view: SavedAchievementView | undefined;
   reloadingProgress: boolean;
   reloadProgress: () => Promise<unknown>;
 };
 
 export function SavedAchievementDates(request: SavedAchievementDatesProps) {
   const [open, setOpen] = useState(false);
-  const page = (request.inline || open) && (
+  const { view } = request;
+  const filter = view?.filter ?? 'all';
+  const page = (view || open) && (
     <AchievementDatesPage
-      key={JSON.stringify([request.gameId, request.accountUlid])}
+      key={JSON.stringify([request.gameId, request.accountUlid, filter])}
       {...request}
+      filter={filter}
     />
   );
-  if (request.inline) return page;
+  if (view) {
+    return (
+      <>
+        <label className="ra-achievement-filter">
+          <input
+            type="checkbox"
+            checked={filter === 'casual_to_hardcore'}
+            onChange={(event) =>
+              view.onFilterChange(event.currentTarget.checked ? 'casual_to_hardcore' : 'all')
+            }
+          />
+          Casual to Hardcore
+        </label>
+        {page}
+      </>
+    );
+  }
   return (
     <details
       className="ra-achievement-dates"
@@ -42,13 +67,16 @@ export function SavedAchievementDates(request: SavedAchievementDatesProps) {
   );
 }
 
-function AchievementDatesPage(request: SavedAchievementDatesProps) {
-  const { capture, inline, reloadProgress, reloadingProgress } = request;
+function AchievementDatesPage(
+  request: SavedAchievementDatesProps & { filter: SavedAchievementFilter },
+) {
+  const { capture, view, filter, reloadProgress, reloadingProgress } = request;
   const captureKey = JSON.stringify([capture.sourceUrl, capture.fetchedAt, capture.responseSha256]);
   const [page, setPage] = useState<{ captureKey: string; cursors: readonly string[] } | null>(null);
+  const casualToHardcore = filter === 'casual_to_hardcore';
   const cursors = page?.captureKey === captureKey ? page.cursors : [];
   const cursor = cursors.at(-1) ?? null;
-  const result = useSavedAchievementDates(request, cursor);
+  const result = useSavedAchievementDates(request, cursor, filter);
   const record = result.data;
   const saved = record?.state === 'captured' ? record : null;
   const changed =
@@ -71,8 +99,14 @@ function AchievementDatesPage(request: SavedAchievementDatesProps) {
         {changed && (
           <p>The saved capture changed. Reload saved achievements to see its first page.</p>
         )}
-        {captured?.entries.length === 0 && <p>This capture lists no achievements.</p>}
-        {captured && !inline && (
+        {captured?.entries.length === 0 && (
+          <p>
+            {casualToHardcore
+              ? 'This capture lists no Casual unlocks without a Hardcore date.'
+              : 'This capture lists no achievements.'}
+          </p>
+        )}
+        {captured && !view && (
           <p>
             Captured{' '}
             <time dateTime={captured.source.fetchedAt}>

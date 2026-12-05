@@ -66,9 +66,9 @@ pub use psp_homebrew::{
 };
 pub use ra_account_game_progress::{
     RaAccountGameProgress, RaAchievementProgress, RaAchievementProgressEntry,
-    RaAchievementProgressPage, RaAchievementProgressPageState, RaAchievementProgressSource,
-    RaAchievementProgressState, RaAchievementType, RaOfficialAward, RaOfficialAwardKind,
-    RaSelectedGameProgress,
+    RaAchievementProgressFilter, RaAchievementProgressPage, RaAchievementProgressPageState,
+    RaAchievementProgressSource, RaAchievementProgressState, RaAchievementType, RaOfficialAward,
+    RaOfficialAwardKind, RaSelectedGameProgress,
 };
 pub use ra_account_profile::{RaAccountProfile, RaRankTracking};
 #[cfg(feature = "ra-public-html")]

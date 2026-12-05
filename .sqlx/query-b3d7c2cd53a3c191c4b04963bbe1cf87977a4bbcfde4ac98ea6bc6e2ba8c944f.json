@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT p.source_url, p.fetched_at, p.response_sha256,\n                      a.achievement_id AS \"achievement_id?\", a.earned_at, a.hardcore_earned_at,\n                      a.source_type, a.source_title\n               FROM ra_account_game_progress p\n               LEFT JOIN ra_account_achievement_progress a\n                 ON p.account_ulid = a.account_ulid AND p.game_id = a.game_id AND a.achievement_id > ?\n               WHERE p.account_ulid = ? AND p.game_id = ? AND p.has_achievement_details = 1\n               ORDER BY a.achievement_id\n               LIMIT ?",
+  "query": "SELECT p.source_url, p.fetched_at, p.response_sha256,\n                      a.achievement_id AS \"achievement_id?\", a.earned_at, a.hardcore_earned_at,\n                      a.source_type, a.source_title\n               FROM ra_account_game_progress p\n               LEFT JOIN ra_account_achievement_progress a\n                 ON p.account_ulid = a.account_ulid AND p.game_id = a.game_id AND a.achievement_id > ?\n                 AND (NOT ? OR (a.earned_at IS NOT NULL AND a.hardcore_earned_at IS NULL))\n               WHERE p.account_ulid = ? AND p.game_id = ? AND p.has_achievement_details = 1\n               ORDER BY a.achievement_id\n               LIMIT ?",
   "describe": {
     "columns": [
       {
@@ -93,7 +93,7 @@
       }
     ],
     "parameters": {
-      "Right": 4
+      "Right": 5
     },
     "nullable": [
       false,
@@ -106,5 +106,5 @@
       true
     ]
   },
-  "hash": "317806eca124211cbc8466dc47f37d3c8ae505b2ddb1c5d01b9c1db5756bd2c5"
+  "hash": "b3d7c2cd53a3c191c4b04963bbe1cf87977a4bbcfde4ac98ea6bc6e2ba8c944f"
 }

@@ -58,6 +58,77 @@ fn response(award_kind: Option<&str>, awarded_at: Option<&str>) -> Value {
 }
 
 #[tokio::test]
+async fn achievement_filter_pages_within_one_saved_capture() {
+    use RaAchievementProgressFilter::{All, CasualToHardcore};
+    use RaAchievementProgressPageState::{Captured, SnapshotChanged};
+
+    let scratch = tempfile::tempdir().unwrap();
+    let library = LibraryLocation::Explicit(scratch.path().join("library.sqlite3"))
+        .open()
+        .await
+        .unwrap();
+    let client = RaWebApi::loopback_fixture_client().unwrap();
+    let key = "synthetic-achievement-filter-key";
+    let date = "2026-01-03 00:00:00";
+    let mut body = response(None, None);
+    body["Achievements"]["101"] = serde_json::json!({"ID": 101, "Title": "Unplayed"});
+    body["Achievements"]["103"] = serde_json::json!({"ID": 103, "Title": "In Hardcore", "DateEarned": date, "DateEarnedHardcore": date});
+    body["Achievements"]["104"] =
+        serde_json::json!({"ID": 104, "Title": "Next in Casual", "DateEarned": date});
+    body["NumAchievements"] = 5.into();
+    body["NumAwardedToUser"] = 4.into();
+    respond(&library, &client, ACCOUNT, key, &body.to_string())
+        .await
+        .unwrap();
+
+    let read = async |filter, cursor: Option<&str>| {
+        library
+            .ra_achievement_progress_page(ACCOUNT, GAME, 1, filter, cursor)
+            .await
+            .unwrap()
+            .state
+    };
+    let Captured { entries, .. } = read(All, None).await else {
+        panic!("expected the unfiltered capture");
+    };
+    assert_eq!(entries[0].achievement_id, 100);
+    let Captured {
+        entries,
+        next_cursor: Some(next),
+        ..
+    } = read(CasualToHardcore, None).await
+    else {
+        panic!("expected two filtered pages");
+    };
+    assert_eq!(entries[0].achievement_id, 102);
+    let Captured {
+        entries,
+        next_cursor: None,
+        ..
+    } = read(CasualToHardcore, Some(&next)).await
+    else {
+        panic!("expected the final filtered page");
+    };
+    assert_eq!(entries[0].achievement_id, 104);
+    assert!(matches!(read(All, Some(&next)).await, SnapshotChanged));
+
+    body["Achievements"]["102"]["DateEarnedHardcore"] = date.into();
+    body["Achievements"]["104"]["DateEarnedHardcore"] = date.into();
+    body["NumAwardedToUserHardcore"] = 4.into();
+    respond(&library, &client, ACCOUNT, key, &body.to_string())
+        .await
+        .unwrap();
+    assert!(matches!(
+        read(CasualToHardcore, Some(&next)).await,
+        SnapshotChanged
+    ));
+    assert!(matches!(
+        read(CasualToHardcore, None).await,
+        Captured { entries, next_cursor: None, .. } if entries.is_empty()
+    ));
+}
+
+#[tokio::test]
 async fn workspace_replacement_and_undo_move_the_exact_achievement_snapshot() {
     let scratch = tempfile::tempdir().unwrap();
     let workspace = scratch.path().join("workspace");

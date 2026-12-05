@@ -1763,6 +1763,15 @@ input[type='search']::-webkit-search-cancel-button {
   gap: 8px;
   margin-block-start: 6px;
 }
+.ra-achievement-filter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  inline-size: fit-content;
+}
+.ra-achievement-filter input {
+  accent-color: var(--blue);
+}
 .ra-achievement-dates-table {
   inline-size: 100%;
   table-layout: fixed;
