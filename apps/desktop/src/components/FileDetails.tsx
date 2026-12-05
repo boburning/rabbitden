@@ -176,7 +176,7 @@ export function FileDetails({
         canUseDesktopActions &&
         entry.availability === 'missing' &&
         extension &&
-        (desktopCartridge || cartridgeSystem !== undefined || extension === 'fds') && (
+        (desktopFileCheck || cartridgeSystem !== undefined) && (
           <LocateCartridge
             clientId={client.id}
             locate={client.locateCartridge}

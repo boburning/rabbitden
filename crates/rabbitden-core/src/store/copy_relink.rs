@@ -146,6 +146,8 @@ fn verify_location(
                     | "n64"
                     | "sms"
                     | "gg"
+                    | "32x"
+                    | "sg"
                     | "fds"
             )
         })
@@ -379,7 +381,7 @@ mod tests {
         fs::create_dir(&root).unwrap();
         let suffixes = [
             "NES", "GB", "GBC", "GBA", "MD", "GEN", "SFC", "SMC", "Z64", "V64", "N64", "SMS", "GG",
-            "FDS", "ZIP",
+            "32X", "SG", "FDS", "ZIP",
         ];
         for suffix in suffixes {
             fs::write(root.join(format!("Original.{suffix}")), suffix).unwrap();
