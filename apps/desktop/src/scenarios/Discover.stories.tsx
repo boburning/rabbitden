@@ -199,6 +199,57 @@ export const ImportSavedPagesAndKeepCatalogAfterRefusal: Story = {
   },
 };
 
+type ImportHashPage = NonNullable<ApplicationClient['importSavedPublicHashPage']>;
+const importHashPage = fn<ImportHashPage>();
+
+export const ImportSupportedHashesKeepsCatalogContext: Story = {
+  args: { initialEntry: '/discover?system=4&q=Evening' },
+  render: (args) => {
+    const client = catalogFixture(false);
+    return (
+      <ApplicationScenario
+        {...args}
+        client={{
+          ...client,
+          importSavedPublicHashPage: importHashPage,
+          readCapabilities: async () => ({
+            ...(await client.readCapabilities()),
+            localInventory: true,
+          }),
+        }}
+      />
+    );
+  },
+  beforeEach: () => {
+    importHashPage.mockReset();
+    importHashPage.mockResolvedValueOnce(null);
+    importHashPage.mockResolvedValueOnce({ pageGameId: 6070, updated: true });
+  },
+  play: async ({ canvas, userEvent }) => {
+    const search = await canvas.findByRole('searchbox', { name: 'Search' });
+    await expect(search).toHaveValue('Evening');
+    await userEvent.click(canvas.getByText('Import saved supported hashes'));
+    await fireEvent.change(canvas.getByLabelText('Hash page capture date and time (UTC)'), {
+      target: { value: '2026-12-04T21:55' },
+    });
+    const choose = canvas.getByRole('button', { name: 'Choose hash page and import' });
+    await userEvent.click(choose);
+    await expect(importHashPage).toHaveBeenCalledTimes(1);
+    await expect(choose).not.toHaveAttribute('aria-disabled', 'true');
+    await expect(
+      canvas.queryByText('Imported supported hashes for RA game 6070.'),
+    ).not.toBeInTheDocument();
+    await userEvent.click(choose);
+    await expect(
+      await canvas.findByText('Imported supported hashes for RA game 6070.'),
+    ).toBeVisible();
+    await expect(importHashPage).toHaveBeenLastCalledWith('2026-12-04T21:55:00Z');
+    await expect(search).toHaveValue('Evening');
+    await expect(canvas.getByRole('combobox', { name: 'System' })).toHaveValue('4');
+    await expect(canvas.getByText('Evening Colors')).toBeVisible();
+  },
+};
+
 let releaseEarlierPage: () => void;
 
 export const ImportReplacesAnUnfinishedCatalogRead: Story = {

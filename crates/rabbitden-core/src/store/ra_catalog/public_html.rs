@@ -369,7 +369,10 @@ mod tests {
             .unwrap();
         let file = scratch.path().join("saved.html");
         std::fs::write(&file, PAGE).unwrap();
+        let before = library.library_overview().await.unwrap().revision;
         let imported = library.import_ra_hash_page(&file, CAPTURED).await.unwrap();
+        let published = library.library_overview().await.unwrap().revision;
+        assert_ne!(published, before);
         assert_eq!((imported.system_id, imported.page_game_id), (7, 73));
         assert_eq!(imported.source_url, URL);
         assert_eq!(imported.hash_count, 1);
@@ -380,6 +383,10 @@ mod tests {
         let duplicate = library.import_ra_hash_page(&file, CAPTURED).await.unwrap();
         assert!(!duplicate.updated);
         assert_eq!(duplicate.capture_sha256, imported.capture_sha256);
+        assert_eq!(
+            library.library_overview().await.unwrap().revision,
+            published
+        );
 
         for invalid in [
             PAGE.replace("1 supported game hash", "2 supported game hashes"),

@@ -181,6 +181,7 @@ impl Library {
             capture
                 .replace(&mut write, &captured_at, &capture_sha256)
                 .await?;
+            crate::inventory::advance_revision(&mut write).await?;
         }
         write.commit().await?;
         Ok(RaCaptureImport {
