@@ -21,6 +21,7 @@ const secondRootId = 'fixture-android-archive';
 let retained = false;
 let revision = 0;
 let firstPageRead: Promise<void> | undefined;
+let checkRevision = 0;
 const pickFolder = fn(async () => {
   retained = true;
   revision += 1;
@@ -29,6 +30,7 @@ const pickFolder = fn(async () => {
 type Inventory = NonNullable<ApplicationClient['androidInventory']>;
 let lastCheck: Awaited<ReturnType<Inventory['readNesCheck']>> = null;
 const checkNes = fn<Inventory['checkNes']>(async () => {
+  checkRevision += 1;
   lastCheck = {
     copyId: 'fixture-copy',
     systemId: NES_FAMICOM_SYSTEM_ID,
@@ -67,8 +69,10 @@ const client = {
     ],
     folderAccess: async () => retained,
     files: async (folderId: string, cursor: string | null) => {
-      if (cursor === 'expired')
+      const prefix = `${checkRevision}:`;
+      if (cursor && !cursor.startsWith(prefix))
         throw new ApplicationError({ code: 'library_changed', message: 'Inventory changed.' });
+      const page = cursor?.slice(prefix.length);
       if (folderId === secondRootId) {
         if (cursor)
           throw new ApplicationError({
@@ -80,20 +84,20 @@ const client = {
           nextCursor: null,
         };
       }
-      if (cursor === 'last')
+      if (page === 'last')
         return {
           files: [{ documentId: [67], displayName: 'Rainy Day Game.nes', declaredSize: null }],
           nextCursor: null,
         };
-      if (cursor === 'middle')
+      if (page === 'middle')
         return {
           files: [{ documentId: [66], displayName: 'Weekend Game.nes', declaredSize: null }],
-          nextCursor: 'last',
+          nextCursor: `${prefix}last`,
         };
       await firstPageRead;
       return {
         files: [{ documentId: [65], displayName: 'Evening Game.nes', declaredSize: '16384' }],
-        nextCursor: 'middle',
+        nextCursor: `${prefix}middle`,
       };
     },
     pickFolder,
@@ -107,6 +111,7 @@ export const BrowseSavedFilesAndReconnect: Story = {
   beforeEach: () => {
     retained = false;
     revision = 0;
+    checkRevision = 0;
     firstPageRead = undefined;
     pickFolder.mockClear();
     const online = onlineManager.isOnline();
@@ -183,12 +188,13 @@ export const ChangedInventoryReturnsToFirstPage: Story = {
   beforeEach: () => {
     retained = true;
     revision = 0;
+    checkRevision = 0;
     firstPageRead = undefined;
   },
   play: async ({ canvas }) => {
     await expect(await canvas.findByText('Evening Game.nes')).toBeVisible();
     await expect(
-      canvas.getByText('The folder changed. Returned to the first page of the current inventory.'),
+      canvas.getByText('The library changed. Returned to the first page of the current inventory.'),
     ).toBeVisible();
     await expect(canvas.getByRole('button', { name: 'Previous page' })).toHaveAttribute(
       'aria-disabled',
@@ -206,6 +212,7 @@ export const ChecksSelectedNesCartridge: Story = {
   beforeEach: () => {
     retained = true;
     revision = 0;
+    checkRevision = 0;
     firstPageRead = undefined;
     lastCheck = null;
     checkNes.mockClear();
@@ -224,5 +231,29 @@ export const ChecksSelectedNesCartridge: Story = {
     await userEvent.click(details);
     await expect(await canvas.findByText('b'.repeat(32))).toBeVisible();
     await expect(checkNes).toHaveBeenCalledTimes(1);
+
+    await userEvent.click(canvas.getByRole('button', { name: 'Next page' }));
+    const nextDetails = await canvas.findByRole('button', {
+      name: 'File check for Weekend Game.nes',
+    });
+    await userEvent.click(nextDetails);
+    const check = canvas.getByRole('button', { name: 'Check file' });
+    await userEvent.click(check);
+    await expect(
+      await canvas.findByText(
+        'The library changed. Returned to the first page of the current inventory.',
+      ),
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole('button', { name: 'File check for Evening Game.nes' }),
+    ).toBeVisible();
+    await expect(canvas.getByText('Weekend Game.nes')).toBeVisible();
+    await expect(canvas.getByText('b'.repeat(32))).toBeVisible();
+    await expect(check).toHaveFocus();
+    await userEvent.click(canvas.getByRole('button', { name: 'Close file check' }));
+    await expect(
+      canvas.queryByRole('region', { name: 'RetroAchievements file check' }),
+    ).not.toBeInTheDocument();
+    await expect(canvas.getByText('1 file on page 1')).toHaveFocus();
   },
 };

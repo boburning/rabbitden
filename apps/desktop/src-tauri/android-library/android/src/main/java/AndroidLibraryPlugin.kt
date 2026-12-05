@@ -123,7 +123,10 @@ class AndroidLibraryPlugin(private val activity: Activity) : Plugin(activity) {
         val treeId = String(CharArray(args.treeDocumentId.size) { args.treeDocumentId[it].toChar() })
         val id = CharArray(args.documentId.size) { args.documentId[it].toChar() }
         val tree = retainedTree(args.authority, treeId) ?: return copyUnavailable()
-        val uri = DocumentsContract.buildDocumentUriUsingTree(tree, String(id))
+        val documentId = String(id)
+        val uri = DocumentsContract.buildDocumentUriUsingTree(tree, documentId)
+        // A document ID with malformed UTF-16 can change during URI encoding.
+        if (DocumentsContract.getDocumentId(uri) != documentId) return copyUnavailable()
         val signal = CancellationSignal()
         val handler = Handler(Looper.getMainLooper())
         val cancel = Runnable { signal.cancel() }

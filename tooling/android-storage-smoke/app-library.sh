@@ -184,10 +184,12 @@ start
 find_control 'Evening.nes' 15 contains
 tap 'File check for Evening.nes'
 find_control "$expected_ra_hash" 15 contains
+adb exec-out cat /sdcard/Documents/RAbbitDenAppProof/Reviewed/Evening.nes | cmp fixture.txt -
 adb push invalid-cartridge.nes /sdcard/Documents/RAbbitDenAppProof/Reviewed/Evening.nes
 tap 'Check file'
 find_control 'complete NES/Famicom cartridge' 20 contains
 find_control "$expected_ra_hash" 15 contains
+adb exec-out cat /sdcard/Documents/RAbbitDenAppProof/Reviewed/Evening.nes | cmp invalid-cartridge.nes -
 adb push fixture.txt /sdcard/Documents/RAbbitDenAppProof/Reviewed/Evening.nes
 assert_read_grant() {
   adb shell dumpsys activity permissions | python3 -c '

@@ -1,4 +1,5 @@
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useLayoutEffect, useRef } from 'react';
 
 import { Button } from '@/components/ui/button';
 
@@ -29,17 +30,27 @@ export function AndroidNesCheck({
   clientId,
   rootId,
   documentId,
+  fileName,
   inventory,
   available,
+  onChecked,
+  onClose,
 }: {
   id: string;
   clientId: string;
   rootId: string;
   documentId: number[];
+  fileName: string;
   inventory: Inventory;
   available: boolean;
+  onChecked: () => Promise<void>;
+  onClose: () => void;
 }) {
   const queryClient = useQueryClient();
+  const heading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    heading.current?.focus();
+  }, []);
   const savedKey = ['android-nes-check', clientId, rootId, documentId] as const;
   const mutationKey = ['check-android-nes', clientId] as const;
   const busy = useIsMutating({ mutationKey }) > 0;
@@ -54,8 +65,12 @@ export function AndroidNesCheck({
     mutationFn: () => inventory.checkNes(rootId, documentId),
     networkMode: 'always',
     onSuccess: async (result) => {
-      if (result.state === 'checked')
-        await queryClient.invalidateQueries({ queryKey: savedKey, exact: true });
+      if (result.state === 'checked') {
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: savedKey, exact: true }),
+          onChecked(),
+        ]);
+      }
     },
   });
   const identity = saved.data;
@@ -63,7 +78,10 @@ export function AndroidNesCheck({
   const listing = identity?.state === 'listed_compatible' ? identity.listing : null;
   return (
     <section id={id} className="android-nes-check" aria-label="RetroAchievements file check">
-      <h2>RetroAchievements file check</h2>
+      <h2 ref={heading} tabIndex={-1}>
+        RetroAchievements file check
+      </h2>
+      <p className="path-text">{fileName}</p>
       <Button
         type="button"
         size="sm"
@@ -88,6 +106,9 @@ export function AndroidNesCheck({
           <p>{identity ? describeSavedRaIdentity(identity) : 'No saved file check'}</p>
         )}
       </div>
+      <Button type="button" size="sm" variant="link" onClick={onClose}>
+        Close file check
+      </Button>
       {saved.isError && (
         <Button type="button" size="sm" variant="link" onClick={() => void saved.refetch()}>
           Reload saved check

@@ -24,6 +24,7 @@ on:
       - apps/desktop/src/routes/index.tsx
       - apps/desktop/src/routes/library.tsx
       - apps/desktop/src/components/AndroidLibrary.tsx
+      - apps/desktop/src/components/AndroidNesCheck.tsx
       - apps/desktop/src/components/LibraryPageNavigation.tsx
       - apps/desktop/src/components/ui/button.tsx
       - apps/desktop/src/components/ui/native-select.tsx
@@ -53,6 +54,8 @@ on:
       - crates/rabbitden-core/src/storage.rs
       - crates/rabbitden-core/src/store.rs
       - crates/rabbitden-core/src/store/android_inventory.rs
+      - crates/rabbitden-core/src/store/ra_provider.rs
+      - crates/rabbitden-core/src/store/ra_provider/nes.rs
       - crates/rabbitden-core/migrations/**
       - crates/rabbitden-core/Cargo.toml
       - .sqlx/**
