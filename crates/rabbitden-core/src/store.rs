@@ -35,6 +35,7 @@ mod ra_catalog;
 mod ra_game_index;
 mod ra_game_sets;
 mod ra_identity;
+mod ra_player_goals;
 mod ra_provider;
 mod ra_subset_preferences;
 mod ra_supported_files;
@@ -87,6 +88,7 @@ pub use ra_identity::{
 };
 #[cfg(feature = "ra-web-api")]
 pub use ra_identity::{RaBatchCatalogPatch, RaPreparedPatchCatalog};
+pub use ra_player_goals::{RaPlayerGoal, RaPlayerGoalKind, RaPlayerGoalSave};
 pub use ra_provider::{
     AndroidPreparedCartridge, AndroidRaPreparation, PreparedAndroidRaCheck, PreparedAndroidRaOutput,
 };

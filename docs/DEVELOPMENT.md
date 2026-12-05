@@ -633,6 +633,14 @@ Each linked set needs one included resource and a type for the same game. RADen 
 
 Run `raden ra-copy-game-sets <copy-id> --system-id <system-id>` to read saved sets by scanned copy. If RADen has no current saved hash, use `raden identify-ra-copy` first. The command resolves the exact game through the saved game index. A listing page can describe compatible files for a different game, so RADen keeps the page result separate from the game that owns the hash. With `--json`, `ownership` gives the owner lookup result. A missing catalog returns `catalog: null`. A saved empty catalog has a source and an empty `sets` list. The command works offline and leaves launch choices unchanged.
 
+### Save a local player goal
+
+Run `raden ra-goal <game-id>` to read the selected account's goal. Choose a published set ID from `raden ra-game-sets <game-id>`. Use `raden ra-goal <game-id> beat <set-id> --mode casual` or choose `hardcore` for Beat. Use `complete <set-id>` for a Casual-inclusive completion goal or `master <set-id>` for a Hardcore mastery goal. Pass `--account <ULID>` before the goal action to use a different saved profile.
+
+The goal belongs to the account, game and exact set. Its mode stays independent of the launch preference. If an updated catalog removes the set or marks it unavailable, RADen keeps the goal and reports the unavailable target. A later catalog that lists the same published set makes the target available again. You can also choose another set or run `raden ra-goal <game-id> clear`. Saving a goal records your intention. Milestone completion uses its own sourced progress.
+
+### Read saved achievement details
+
 Run `raden ra-achievement-progress <game-id> <achievement-id>` to read the earned dates captured by the existing game progress refresh. Add `--account <ULID>` to read a different saved profile, or `--json` to include the capture source and fingerprint. RADen checks the exact published ID in the account's saved response. The result distinguishes a missing detail snapshot, an achievement absent from the captured list, and a listed achievement with no reported unlock. The command reads the workspace without contacting RetroAchievements.
 
 The single-achievement read includes the saved achievement type. RetroAchievements reports Progression, Win Condition, Missable, or no type. With `--json`, `no_type` records an explicit upstream null. The `achievementType` value is null when the saved capture omits typing or reports an unsupported value. A complete refresh saves the type with the dates from the same response. The type alone leaves overall goal and award status open.

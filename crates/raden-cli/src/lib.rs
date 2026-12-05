@@ -5,14 +5,15 @@ use rabbitden_core::{
     PortableCopyPage, PortableLibrary, RaAccountGameProgress, RaAccountProfile,
     RaAchievementProgressPageState, RaAchievementProgressState, RaAchievementType,
     RaCatalogSourceKind, RaGameIndexImport, RaGameOwnership, RaGameSets, RaHashStatus, RaIdentity,
-    RaIdentityState, RaOfficialAwardKind, RaOwnerState, RaPatchReference, RaRankTracking,
-    RaSetKind, RaSupportedFileImport, RaWebApi, ReconciliationProblem, ReconciliationReport,
-    ScanIssuePageRequest, ScanJob, ScanJobPageRequest, ScanReport, WorkspaceBackup,
-    WorkspaceInventoryComparison, WorkspaceReplacementReceipt, WorkspaceReplacementReview,
-    WorkspaceRestorePlan, WorkspaceRestoreStatus, WorkspaceRestoreTarget, capabilities,
-    inspect_portable_copies, inspect_portable_library, inspect_workspace_backup,
-    preview_workspace_replacement, preview_workspace_replacement_undo, preview_workspace_restore,
-    replace_workspace, restore_workspace_backup, undo_workspace_replacement,
+    RaIdentityState, RaOfficialAwardKind, RaOwnerState, RaPatchReference, RaPlayerGoal,
+    RaPlayerGoalKind, RaPlayerGoalSave, RaRankTracking, RaSetKind, RaSupportedFileImport, RaWebApi,
+    ReconciliationProblem, ReconciliationReport, ScanIssuePageRequest, ScanJob, ScanJobPageRequest,
+    ScanReport, WorkspaceBackup, WorkspaceInventoryComparison, WorkspaceReplacementReceipt,
+    WorkspaceReplacementReview, WorkspaceRestorePlan, WorkspaceRestoreStatus,
+    WorkspaceRestoreTarget, capabilities, inspect_portable_copies, inspect_portable_library,
+    inspect_workspace_backup, preview_workspace_replacement, preview_workspace_replacement_undo,
+    preview_workspace_restore, replace_workspace, restore_workspace_backup,
+    undo_workspace_replacement,
 };
 use rabbitden_core::{
     DiscMemberVerification, DiscPlaylistTrackReview, DiscReference, RaPatchDownload, RaPreparation,
@@ -190,6 +191,28 @@ enum RaAccountCommand {
     Clear,
 }
 
+#[derive(Clone, Copy, ValueEnum)]
+enum GoalModeChoice {
+    Casual,
+    Hardcore,
+}
+
+#[derive(Subcommand)]
+enum RaGoalCommand {
+    /// Save a Beat goal for the selected set and mode.
+    Beat {
+        set_id: NonZeroU32,
+        #[arg(long)]
+        mode: GoalModeChoice,
+    },
+    /// Save a Complete goal for the selected set.
+    Complete { set_id: NonZeroU32 },
+    /// Save a Master goal for the selected set.
+    Master { set_id: NonZeroU32 },
+    /// Clear this account's saved goal for the game.
+    Clear,
+}
+
 impl From<LaunchModeChoice> for Option<PlayMode> {
     fn from(choice: LaunchModeChoice) -> Self {
         match choice {
@@ -353,6 +376,15 @@ enum Command {
         /// Continue from the cursor printed by the previous page.
         #[arg(long)]
         cursor: Option<String>,
+    },
+    /// Read or change the local goal for a RetroAchievements game.
+    RaGoal {
+        game_id: NonZeroU32,
+        /// Use this account ULID instead of the local account selection.
+        #[arg(long, value_name = "ULID")]
+        account: Option<String>,
+        #[command(subcommand)]
+        change: Option<RaGoalCommand>,
     },
     /// Show the saved launch mode preference.
     LaunchMode {
@@ -1568,6 +1600,71 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             }
             profile_output(profile, args.json)
         }
+        Command::RaGoal {
+            game_id,
+            account,
+            change,
+        } => {
+            let account = match account {
+                Some(account) => account,
+                None => require_selected_account(&library).await?,
+            };
+            let (set_id, kind, mode) = match change {
+                None => {
+                    let goal = library.ra_player_goal(&account, game_id).await?;
+                    if args.json {
+                        emit_json(&goal)?;
+                    } else if let Some(goal) = goal {
+                        print_ra_player_goal(&goal);
+                    } else {
+                        println!("No local goal saved for this game.");
+                    }
+                    return Ok(0);
+                }
+                Some(RaGoalCommand::Clear) => {
+                    let cleared = library.clear_ra_player_goal(&account, game_id).await?;
+                    if args.json {
+                        emit_json(&cleared)?;
+                    } else if cleared {
+                        println!("Cleared the local goal.");
+                    } else {
+                        println!("No local goal saved for this game.");
+                    }
+                    return Ok(0);
+                }
+                Some(RaGoalCommand::Beat { set_id, mode }) => (
+                    set_id,
+                    RaPlayerGoalKind::Beat,
+                    match mode {
+                        GoalModeChoice::Casual => PlayMode::Casual,
+                        GoalModeChoice::Hardcore => PlayMode::Hardcore,
+                    },
+                ),
+                Some(RaGoalCommand::Complete { set_id }) => {
+                    (set_id, RaPlayerGoalKind::Complete, PlayMode::Casual)
+                }
+                Some(RaGoalCommand::Master { set_id }) => {
+                    (set_id, RaPlayerGoalKind::Master, PlayMode::Hardcore)
+                }
+            };
+            let result = library
+                .save_ra_player_goal(&account, game_id, set_id, kind, mode)
+                .await?;
+            if args.json {
+                emit_json(&result)?;
+            } else {
+                match &result {
+                    RaPlayerGoalSave::Saved { goal } => print_ra_player_goal(goal),
+                    RaPlayerGoalSave::TargetUnavailable => {
+                        println!("Choose a published set from the saved catalog for this game.")
+                    }
+                    RaPlayerGoalSave::InvalidGoalMode => {
+                        println!("Choose a mode supported by this goal.")
+                    }
+                }
+            }
+            Ok(u8::from(!matches!(result, RaPlayerGoalSave::Saved { .. })))
+        }
         Command::LaunchMode { game_id } => {
             launch_mode_output(library.launch_mode_preference(game_id).await?, args.json)
         }
@@ -2473,6 +2570,22 @@ async fn require_selected_account(
         .ok_or(Error::InvalidRaAccountIdentifier(
             "Choose a saved profile with raden ra-account select, or pass --account",
         ))
+}
+
+fn print_ra_player_goal(goal: &RaPlayerGoal) {
+    let kind = match goal.kind {
+        RaPlayerGoalKind::Beat => "Beat",
+        RaPlayerGoalKind::Complete => "Complete",
+        RaPlayerGoalKind::Master => "Master",
+    };
+    let mode = match goal.mode {
+        PlayMode::Casual => "Casual",
+        PlayMode::Hardcore => "Hardcore",
+    };
+    println!("{kind} · {mode} · Achievement set {}", goal.set_id);
+    if !goal.target_available {
+        println!("The saved set is unavailable. You can keep this goal or choose another set.");
+    }
 }
 
 fn launch_mode_output(preference: LaunchModePreference, json: bool) -> rabbitden_core::Result<u8> {
