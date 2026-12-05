@@ -465,7 +465,7 @@ export function RetroArchPlay({
               >
                 Export selected save
               </Button>
-              {surface === 'library' && windows && (
+              {surface === 'library' && (windows || profile === 'linux_game_boy') && (
                 <Button
                   type="button"
                   variant="secondary"
@@ -497,6 +497,7 @@ export function RetroArchPlay({
                     {exportSave.data.directorySyncError && ' Could not confirm the folder update.'}
                   </p>
                 )}
+                {sameComparison && compareSave.isPending && <p>Opening the local save…</p>}
                 {sameComparison && compareSave.isError && <p>{errorMessage(compareSave.error)}</p>}
                 {sameComparison && compareSave.data && (
                   <p>

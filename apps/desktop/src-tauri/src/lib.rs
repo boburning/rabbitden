@@ -763,7 +763,7 @@ async fn compare_retroarch_save(
     snapshot_id: String,
     path: String,
 ) -> Result<Option<SaveComparison>, CommandError> {
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     {
         if !matches!(state.location, LibraryLocation::Channel(_)) {
             return Ok(None);
@@ -785,7 +785,7 @@ async fn compare_retroarch_save(
             .map(Some)
             .map_err(CommandError::inventory)
     }
-    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    #[cfg(not(all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
     {
         let _ = (
             state,
