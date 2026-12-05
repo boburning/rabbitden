@@ -173,18 +173,19 @@ pub async fn play_retroarch_game_boy(
     channel: Channel,
     selection: RetroArchSelection<'_>,
     patch: Option<RetroArchProbePatch<'_>>,
-    keep_local_save: bool,
+    session: RetroArchSession,
     cancelled: impl Future<Output = ()>,
 ) -> Result<RetroArchSessionResult> {
+    if matches!(session, RetroArchSession::HeadlessProbe) {
+        return Err(Error::InvalidEmulatorInstallation(
+            "Choose windowed RetroArch play",
+        ));
+    }
     run_retroarch_session_tracked(
         library,
         channel,
         selection,
-        if keep_local_save {
-            RetroArchSession::RecordLocalSave
-        } else {
-            RetroArchSession::TemporaryPlay
-        },
+        session,
         cancelled,
         None,
         Some(RetroArchProbe {

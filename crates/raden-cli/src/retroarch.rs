@@ -37,13 +37,18 @@ pub(super) async fn run(
     }
     let result = match (session, probe) {
         #[cfg(any(target_os = "linux", all(windows, target_arch = "x86_64")))]
-        (RetroArchSession::TemporaryPlay | RetroArchSession::RecordLocalSave, Some(probe)) => {
+        (
+            RetroArchSession::TemporaryPlay
+            | RetroArchSession::RecordLocalSave
+            | RetroArchSession::RecordCheckpoint,
+            Some(probe),
+        ) => {
             rabbitden_core::play_retroarch_game_boy(
                 library,
                 channel,
                 selection,
                 probe.patch,
-                matches!(session, RetroArchSession::RecordLocalSave),
+                session,
                 cancelled,
             )
             .await
