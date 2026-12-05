@@ -1,7 +1,7 @@
 use super::{
     ArchiveReadLimits, CartridgeSystem, GAME_BOY_SYSTEM_ID, NES_SYSTEM_ID, ProbeSource,
-    RaHashStatus, decode_verified_cartridge, hash_decoded_cartridge, probe_source,
-    read_cartridge_source, selected_listing, verified_seekable_cartridge,
+    RaHashStatus, archive, decode_verified_cartridge, probe_source, read_cartridge_source,
+    selected_listing, verified_seekable_cartridge,
 };
 use crate::{
     Error, Library, RaListingMatch, Result,
@@ -34,7 +34,6 @@ pub use reviewed_nes_patch::{RaNesPatchResult, RaNesPatchReview};
 
 #[cfg(feature = "ra-web-api")]
 use {
-    super::archive,
     crate::{
         RaPatchTransferFailure, RaSupportedFileSource,
         store::ra_supported_files::{
@@ -782,17 +781,15 @@ fn verified_image(
         Ok(bytes) => bytes,
         Err(reason) => return Ok(Err(rejected(reason))),
     };
-    let decoded = if raw_only {
-        hash_decoded_cartridge(cartridge, &bytes, limits, false).map(|hash| (bytes, hash))
-    } else {
-        decode_verified_cartridge(
-            cartridge,
-            bytes,
-            limits,
-            cartridge.requires_arduboy_package(&source.relative_path),
-        )
-    };
-    let (bytes, ra_hash) = match decoded {
+    if raw_only && archive::archive_signature(&bytes) {
+        return Ok(Err(rejected(RaHashStatus::UnsupportedFormat)));
+    }
+    let (bytes, ra_hash) = match decode_verified_cartridge(
+        cartridge,
+        bytes,
+        limits,
+        cartridge.requires_arduboy_package(&source.relative_path),
+    ) {
         Ok(image) => image,
         Err(reason) => return Ok(Err(rejected(reason))),
     };

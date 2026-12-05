@@ -91,6 +91,99 @@ fn wrappers_preserve_the_known_cartridge_hash() {
     }
 }
 
+#[tokio::test]
+async fn reviewed_game_boy_copy_requires_raw_bytes_within_the_decoded_budget() {
+    use crate::{ArchiveReadLimitOverrides, RaPreparation};
+    use sha2::{Digest, Sha256};
+
+    let temp = tempfile::tempdir().unwrap();
+    let games = temp.path().join("games");
+    fs::create_dir(&games).unwrap();
+    let cartridge = gb();
+    fs::write(games.join("raw.gb"), &cartridge).unwrap();
+    let archive = zip(&[("raw.gb", &cartridge)]);
+    fs::write(games.join("wrapped.gb"), &archive).unwrap();
+    let library = Library::open(temp.path().join("library.sqlite3"))
+        .await
+        .unwrap();
+    library.scan(&games).await.unwrap();
+    let listing = serde_json::json!({
+        "formatVersion": 1, "systemId": 4, "pageGameId": 99,
+        "sourceUrl": "https://retroachievements.org/game/99/hashes",
+        "title": "Synthetic cartridge", "capturedAt": "2026-01-01T00:00:00Z",
+        "listedHashCount": 1, "hashes": [{"md5": hash(CartridgeSystem::GameBoy, &cartridge), "labels": []}],
+    }).to_string();
+    let capture = temp.path().join("capture.json");
+    fs::write(&capture, &listing).unwrap();
+    library.import_ra_capture(&capture).await.unwrap();
+    let capture_sha = hex::encode(Sha256::digest(listing.as_bytes()));
+    let snapshot = library.snapshot().await.unwrap();
+    let entry = |name| {
+        snapshot
+            .entries
+            .iter()
+            .find(|entry| entry.file_name == name)
+            .unwrap()
+    };
+    let raw = entry("raw.gb");
+    let wrapped = entry("wrapped.gb");
+    let output = temp.path().join("prepared.gb");
+    let decoded_limit = cartridge.len() as u64 - 1;
+    let limited = library
+        .clone()
+        .with_ra_read_limit_overrides(ArchiveReadLimitOverrides {
+            decoded_bytes: Some(decoded_limit),
+            ..Default::default()
+        });
+    let limited_result = limited
+        .prepare_reviewed_game_boy_copy(
+            &raw.id,
+            raw.sha256.clone(),
+            99,
+            capture_sha.clone(),
+            &output,
+        )
+        .await
+        .unwrap();
+    assert!(matches!(
+        limited_result,
+        RaPreparation::CopyRejected {
+            reason: RaHashStatus::ArchiveRejected {
+                reason: ArchiveReadError::ResourceLimit {
+                    resource: ArchiveResource::DecodedBytes,
+                    limit
+                }
+            }
+        } if limit == decoded_limit
+    ));
+    assert!(matches!(
+        library
+            .prepare_reviewed_game_boy_copy(
+                &wrapped.id,
+                wrapped.sha256.clone(),
+                99,
+                capture_sha.clone(),
+                &output
+            )
+            .await
+            .unwrap(),
+        RaPreparation::CopyRejected {
+            reason: RaHashStatus::UnsupportedFormat
+        }
+    ));
+    assert!(!output.exists());
+    let RaPreparation::Prepared { copy } = library
+        .prepare_reviewed_game_boy_copy(&raw.id, raw.sha256.clone(), 99, capture_sha, &output)
+        .await
+        .unwrap()
+    else {
+        panic!("Expected an exact copy of a raw Game Boy cartridge");
+    };
+    assert_eq!(copy.output_sha256, raw.sha256);
+    assert_eq!(fs::read(output).unwrap(), cartridge);
+    assert_eq!(fs::read(games.join("wrapped.gb")).unwrap(), archive);
+}
+
 const APPLE2_CATALOG_START: usize = 17 * 16 * 256;
 
 fn apple2_prodos_disk() -> Vec<u8> {

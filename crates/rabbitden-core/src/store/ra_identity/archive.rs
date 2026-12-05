@@ -501,7 +501,7 @@ fn reject_nested_archive(
     Ok(())
 }
 
-fn archive_signature(bytes: &[u8]) -> bool {
+pub(super) fn archive_signature(bytes: &[u8]) -> bool {
     zip_signature(bytes) || seven_zip_signature(bytes) || gzip_signature(bytes)
 }
 
