@@ -641,31 +641,27 @@ impl Library {
         let reviewed_source =
             (selection.capture_sha256.is_some() && patch.is_none()).then(|| source.clone());
         let publication = tokio::task::spawn_blocking(move || {
-            // A reviewed NES source can change on disk without a new Library scan.
-            let _observation = if let Some(source) = reviewed_source {
+            let publication = staged.publish_with_check(&output, || {
+                // A reviewed NES source can change on disk without a new Library scan.
+                let Some(source) = reviewed_source else {
+                    return Ok(None);
+                };
                 let size = u64::try_from(source.size_bytes)
                     .map_err(|_| Error::InvalidStoredValue("Negative cartridge size".into()))?;
-                let Some(observation) = observe_verified_copy(
+                observe_verified_copy(
                     Path::new(&source.locator),
                     Path::new(&source.relative_path),
                     size,
                     &source.sha256,
                 )?
-                else {
-                    return Ok::<_, Error>(None);
-                };
-                Some(observation)
-            } else {
-                None
-            };
-            let publication = staged.publish_with_directory_sync(&output);
-            Ok(Some((output, publication)))
+                .map(Some)
+                .ok_or(Error::LibraryChanged)
+            });
+            (output, publication)
         })
-        .await??;
+        .await?;
         drop(guard);
-        let Some((output, publication)) = publication else {
-            return Ok(rejected(RaHashStatus::CopyChanged));
-        };
+        let (output, publication) = publication;
         match publication {
             Ok(directory_error) => Ok(RaPreparation::Prepared {
                 copy: Box::new(RaPreparedCopy {
@@ -687,6 +683,7 @@ impl Library {
             Err(Error::BackupDestinationInUse(output)) => {
                 Ok(RaPreparation::OutputExists { output })
             }
+            Err(Error::LibraryChanged) => Ok(rejected(RaHashStatus::CopyChanged)),
             Err(error) => Err(error),
         }
     }

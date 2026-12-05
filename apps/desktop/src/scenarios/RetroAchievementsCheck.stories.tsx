@@ -1912,14 +1912,19 @@ export const SaveASeparateVerifiedNesCopy: Story = {
         await canvas.findByRole('button', { name: 'Checking prepared copy…' }),
       ).toBeVisible();
       await userEvent.click(canvas.getByRole('button', { name: 'Close file details' }));
+      await userEvent.click(details);
+      await expect(await canvas.findByRole('heading', { name: 'Orbit Runner.nes' })).toBeVisible();
     } finally {
       finishOpening?.();
     }
-    await userEvent.click(details);
-    await expect(await canvas.findByRole('heading', { name: 'Orbit Runner.nes' })).toBeVisible();
-    const open = canvas.getByRole('button', { name: 'Open prepared copy' });
-    await waitFor(() => expect(open).not.toHaveAttribute('aria-disabled', 'true'));
-    await userEvent.click(open);
+    await waitFor(async () => {
+      await expect(canvas.getByRole('heading', { name: 'Orbit Runner.nes' })).toBeVisible();
+      await expect(canvas.getByRole('button', { name: 'Open prepared copy' })).not.toHaveAttribute(
+        'aria-disabled',
+        'true',
+      );
+    });
+    await userEvent.click(canvas.getByRole('button', { name: 'Open prepared copy' }));
     await expect(
       await canvas.findByRole('heading', { name: preparedEntry.fileName }),
     ).toHaveFocus();
