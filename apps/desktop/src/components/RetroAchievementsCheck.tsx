@@ -132,10 +132,9 @@ export function RetroAchievementsCheck(
     } as const
   )[request.systemId];
   const system = extension === 'gb' ? 'game_boy' : 'nes_famicom';
+  const rawGameBoy = extension === 'gb' && request.fileName.toLowerCase().endsWith('.gb');
   const playProfile =
-    extension === 'gb' || extension === 'nes'
-      ? retroArchPlayProfile(capabilities.data, system)
-      : null;
+    rawGameBoy || extension === 'nes' ? retroArchPlayProfile(capabilities.data, system) : null;
   const { saved, check, checking } = useRetroAchievementsCheck(request);
   const probeFailure =
     check.data && !check.data.identity
