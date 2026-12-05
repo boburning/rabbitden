@@ -159,6 +159,8 @@ export const LocatesMissingFilesByTheirSavedSuffix: Story = {
       await userEvent.click(
         await canvas.findByRole('button', { name: `View details for ${fileName}` }),
       );
+      const medium = extension === 'fds' ? 'disk image' : 'cartridge';
+      await expect(canvas.getByRole('region', { name: `Locate ${medium}` })).toBeVisible();
       const locate = canvas.getByRole('button', { name: 'Locate file' });
       await expect(locate).toHaveAccessibleDescription(
         `Choose the matching .${extension} file inside its Library folder.`,
