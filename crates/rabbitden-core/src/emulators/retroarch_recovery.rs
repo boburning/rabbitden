@@ -84,7 +84,7 @@ pub(crate) use windows::retain;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 mod linux;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub(crate) use linux::retain_checkpoint;
+pub(crate) use linux::retain;
 
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 fn recovery_scope(copy_id: &str, source_sha256: &str, kind: RetroArchRecoveryKind) -> String {

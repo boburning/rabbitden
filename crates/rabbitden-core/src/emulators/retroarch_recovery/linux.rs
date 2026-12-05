@@ -3,7 +3,7 @@ use crate::{
     Channel, Error, Result, SaveFileExport,
     backup::file_error,
     fingerprint::{LocalFingerprint, fingerprint_reader},
-    paths::{open_no_follow, workspace_files},
+    paths::workspace_files,
     store::{export_verified_linux_recovery_checkpoint, stage_snapshot_bytes},
 };
 use cap_fs_ext::DirExt as _;
@@ -14,16 +14,17 @@ use cap_std::{
 use std::{
     fs,
     io::{self, Read as _},
-    os::{fd::AsRawFd as _, unix::fs::MetadataExt as _},
+    os::fd::AsRawFd as _,
     path::{Path, PathBuf},
 };
 
-pub(crate) async fn retain_checkpoint(
+pub(crate) async fn retain(
     channel: Channel,
     copy_id: String,
     source_sha256: String,
     content: Vec<u8>,
     fingerprint: LocalFingerprint,
+    kind: RetroArchRecoveryKind,
 ) -> Result<String> {
     tokio::task::spawn_blocking(move || {
         let directories = channel
@@ -34,10 +35,10 @@ pub(crate) async fn retain_checkpoint(
             .parent()
             .and_then(Path::parent)
             .ok_or(Error::DataDirectoryUnavailable)?;
-        let scope = recovery_scope(&copy_id, &source_sha256, RetroArchRecoveryKind::Checkpoint);
+        let scope = recovery_scope(&copy_id, &source_sha256, kind);
         let parts = [channel.application_id(), "cache", &scope];
         fs::create_dir_all(root).map_err(|error| file_error(root, error))?;
-        retain(root, parts, &content, &fingerprint)
+        retain_at(root, parts, &content, &fingerprint, kind)
     })
     .await?
 }
@@ -58,7 +59,7 @@ fn open_scope(root: &Path, parts: [&str; 3], create: bool) -> io::Result<Dir> {
     }
     if directory.dir_metadata()?.mode() & 0o077 != 0 {
         return Err(io::Error::other(
-            "The checkpoint recovery folder must be private",
+            "The RetroArch recovery folder must be private",
         ));
     }
     Ok(directory)
@@ -165,11 +166,12 @@ fn export_checkpoint(
     })
 }
 
-fn retain(
+fn retain_at(
     root: &Path,
     parts: [&str; 3],
     content: &[u8],
     fingerprint: &LocalFingerprint,
+    kind: RetroArchRecoveryKind,
 ) -> Result<String> {
     let display = parts
         .into_iter()
@@ -179,7 +181,11 @@ fn retain(
     // Use the same descriptor-relative publication path as Linux emulator
     // preferences. Keep the handle until the write and recheck complete.
     let anchored = directory_path(&directory);
-    let name = format!("retroarch-save-{}.state.auto", fingerprint.sha256);
+    let extension = match kind {
+        RetroArchRecoveryKind::Checkpoint => "state.auto",
+        RetroArchRecoveryKind::CartridgeSave => "srm",
+    };
+    let name = format!("retroarch-save-{}.{extension}", fingerprint.sha256);
     let output = anchored.join(&name);
     let reported = display.join(name);
     let reported_name = reported
@@ -194,12 +200,12 @@ fn retain(
         if current != identity {
             return Err(file_error(
                 &display,
-                io::Error::other("The checkpoint recovery folder changed"),
+                io::Error::other("The RetroArch recovery folder changed"),
             ));
         }
         Ok(current)
     };
-    if let Err(error) = publish_checkpoint(&output, content, fingerprint, check_binding) {
+    if let Err(error) = publish_recovery(&output, content, fingerprint, check_binding) {
         match error {
             Error::BackupDestinationInUse(_) => verify_existing(&output, fingerprint)?,
             error => return Err(error),
@@ -209,7 +215,7 @@ fn retain(
     Ok(reported_name)
 }
 
-fn publish_checkpoint(
+fn publish_recovery(
     output: &Path,
     content: &[u8],
     fingerprint: &LocalFingerprint,
@@ -218,9 +224,8 @@ fn publish_checkpoint(
     if output.symlink_metadata().is_ok() {
         return Err(Error::BackupDestinationInUse(output.into()));
     }
-    let size = i64::try_from(fingerprint.size_bytes).map_err(|_| {
-        Error::InvalidSaveSnapshot("The checkpoint size exceeds the recovery limit")
-    })?;
+    let size = i64::try_from(fingerprint.size_bytes)
+        .map_err(|_| Error::InvalidSaveSnapshot("The save size exceeds the recovery limit"))?;
     let (staged, _) = stage_snapshot_bytes(content, size, &fingerprint.sha256, output)?;
     if let Some(error) = staged.publish_with_check(output, check_binding)? {
         return Err(file_error(output, error));
@@ -229,11 +234,7 @@ fn publish_checkpoint(
 }
 
 fn verify_existing(output: &Path, fingerprint: &LocalFingerprint) -> Result<()> {
-    let file = open_no_follow(output).map_err(|error| file_error(output, error))?;
-    let metadata = file.metadata().map_err(|error| file_error(output, error))?;
-    if !metadata.is_file() || metadata.nlink() != 1 || metadata.mode() & 0o077 != 0 {
-        return Err(Error::BackupDestinationInUse(output.into()));
-    }
+    let file = reader::open_file(output).map_err(|error| file_error(output, error))?;
     let read = fingerprint_reader(
         (&file).take(fingerprint.size_bytes + 1),
         Some(fingerprint.size_bytes),
@@ -245,7 +246,7 @@ fn verify_existing(output: &Path, fingerprint: &LocalFingerprint) -> Result<()> 
     }
     file.sync_all().map_err(|error| file_error(output, error))?;
     let held = same_file::Handle::from_file(file).map_err(|error| file_error(output, error))?;
-    let current = open_no_follow(output)
+    let current = reader::open_file(output)
         .and_then(same_file::Handle::from_file)
         .map_err(|error| file_error(output, error))?;
     if held != current {
@@ -260,6 +261,45 @@ fn verify_existing(output: &Path, fingerprint: &LocalFingerprint) -> Result<()> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::fs::MetadataExt as _;
+
+    #[test]
+    fn keeps_cartridge_saves_separate_from_checkpoints_for_the_same_copy() {
+        let root = tempfile::tempdir().unwrap();
+        let content = b"test recovery bytes";
+        let fingerprint = fingerprint_reader(content.as_slice(), None, || Ok(())).unwrap();
+        let save_kind = RetroArchRecoveryKind::CartridgeSave;
+        let checkpoint_kind = RetroArchRecoveryKind::Checkpoint;
+        let save_scope = recovery_scope("copy", "source", save_kind);
+        let checkpoint_scope = recovery_scope("copy", "source", checkpoint_kind);
+        let save = retain_at(
+            root.path(),
+            ["channel", "cache", &save_scope],
+            content,
+            &fingerprint,
+            save_kind,
+        )
+        .unwrap();
+        let checkpoint = retain_at(
+            root.path(),
+            ["channel", "cache", &checkpoint_scope],
+            content,
+            &fingerprint,
+            checkpoint_kind,
+        )
+        .unwrap();
+        assert!(Path::new(&save).ends_with(
+            Path::new(&save_scope).join(format!("retroarch-save-{}.srm", fingerprint.sha256))
+        ));
+        assert!(
+            Path::new(&checkpoint).ends_with(
+                Path::new(&checkpoint_scope)
+                    .join(format!("retroarch-save-{}.state.auto", fingerprint.sha256))
+            )
+        );
+        assert_eq!(fs::read(save).unwrap(), content);
+        assert_eq!(fs::read(checkpoint).unwrap(), content);
+    }
 
     #[test]
     fn lists_and_exports_only_verified_checkpoints_for_the_open_scope() {
@@ -267,7 +307,14 @@ mod tests {
         let content = b"verified checkpoint";
         let fingerprint = fingerprint_reader(content.as_slice(), None, || Ok(())).unwrap();
         let parts = ["channel", "cache", "checkpoint-scope"];
-        let retained = retain(root.path(), parts, content, &fingerprint).unwrap();
+        let retained = retain_at(
+            root.path(),
+            parts,
+            content,
+            &fingerprint,
+            RetroArchRecoveryKind::Checkpoint,
+        )
+        .unwrap();
         let retained = Path::new(&retained);
         let display = retained.parent().unwrap();
         let scope = open_scope(root.path(), parts, false).unwrap();
@@ -306,11 +353,12 @@ mod tests {
             let root = tempfile::tempdir().unwrap();
             let content = b"verified checkpoint";
             let fingerprint = fingerprint_reader(content.as_slice(), None, || Ok(())).unwrap();
-            let retained = retain(
+            let retained = retain_at(
                 root.path(),
                 ["channel", "cache", "scope"],
                 content,
                 &fingerprint,
+                RetroArchRecoveryKind::Checkpoint,
             )
             .unwrap();
             let source = Path::new(&retained);
@@ -349,16 +397,17 @@ mod tests {
         let content = b"verified checkpoint";
         let fingerprint = fingerprint_reader(content.as_slice(), None, || Ok(())).unwrap();
         let parts = ["channel", "cache", "checkpoint-scope"];
-        let target = retain(root.path(), parts, content, &fingerprint).unwrap();
+        let kind = RetroArchRecoveryKind::Checkpoint;
+        let target = retain_at(root.path(), parts, content, &fingerprint, kind).unwrap();
         let file = Path::new(&target);
         assert_eq!(fs::read(file).unwrap(), content);
         assert_eq!(file.metadata().unwrap().mode() & 0o077, 0);
         assert_eq!(
-            retain(root.path(), parts, content, &fingerprint).unwrap(),
+            retain_at(root.path(), parts, content, &fingerprint, kind).unwrap(),
             target
         );
         fs::write(file, b"occupied").unwrap();
-        assert!(retain(root.path(), parts, content, &fingerprint).is_err());
+        assert!(retain_at(root.path(), parts, content, &fingerprint, kind).is_err());
         assert_eq!(fs::read(file).unwrap(), b"occupied");
     }
 
@@ -370,11 +419,12 @@ mod tests {
         let content = b"checkpoint";
         let fingerprint = fingerprint_reader(content.as_slice(), None, || Ok(())).unwrap();
         assert!(
-            retain(
+            retain_at(
                 root.path(),
                 ["channel", "cache", "scope"],
                 content,
-                &fingerprint
+                &fingerprint,
+                RetroArchRecoveryKind::Checkpoint,
             )
             .is_err()
         );
