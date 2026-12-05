@@ -3,16 +3,16 @@ use rabbitden_core::RaWebApi;
 use rabbitden_core::{
     ActiveRetroArchPlay, Capabilities, Channel, CopyRelink, ErrorCode, Library, LibraryLocation,
     LibraryOverview, LibraryPage, LibraryPageRequest, PortableBinding, PortableCopyPage,
-    PortableLibrary, RaGameOwnership, RaIdentification, RaSelectedGameProgress, RetroArchFiles,
-    RetroArchPlayResult, RetroArchPlayScope, RetroArchPlayTarget, RetroArchRecoveryFiles,
-    RetroArchSession, RetroArchSetup, RetroArchSystem, RetroArchWindowReturn, SaveComparison,
-    SaveRestore, SaveSnapshotPage, ScanActivity, ScanIssuePage, ScanIssuePageRequest, ScanJob,
-    ScanJobPage, ScanJobPageRequest, ScanReport, ScanUpdate, WorkspaceBackup,
-    WorkspaceReplacementReceipt, WorkspaceReplacementReview, WorkspaceRestorePlan,
-    WorkspaceRestoreTarget, backup_restore_destination, capabilities, inspect_portable_copies,
-    inspect_portable_library, preview_workspace_replacement, preview_workspace_replacement_undo,
-    preview_workspace_restore, replace_workspace, restore_workspace_backup,
-    undo_workspace_replacement,
+    PortableLibrary, RaAchievementProgressPage, RaGameOwnership, RaIdentification,
+    RaSelectedGameProgress, RetroArchFiles, RetroArchPlayResult, RetroArchPlayScope,
+    RetroArchPlayTarget, RetroArchRecoveryFiles, RetroArchSession, RetroArchSetup, RetroArchSystem,
+    RetroArchWindowReturn, SaveComparison, SaveRestore, SaveSnapshotPage, ScanActivity,
+    ScanIssuePage, ScanIssuePageRequest, ScanJob, ScanJobPage, ScanJobPageRequest, ScanReport,
+    ScanUpdate, WorkspaceBackup, WorkspaceReplacementReceipt, WorkspaceReplacementReview,
+    WorkspaceRestorePlan, WorkspaceRestoreTarget, backup_restore_destination, capabilities,
+    inspect_portable_copies, inspect_portable_library, preview_workspace_replacement,
+    preview_workspace_replacement_undo, preview_workspace_restore, replace_workspace,
+    restore_workspace_backup, undo_workspace_replacement,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -467,6 +467,32 @@ async fn review_workspace_change(
 
 #[tauri::command]
 #[specta::specta]
+async fn get_ra_saved_achievement_dates(
+    game_id: u32,
+    account_ulid: String,
+    cursor: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<RaAchievementProgressPage, CommandError> {
+    let library = state.library().await?;
+    let selected = library
+        .selected_ra_account()
+        .await
+        .map_err(CommandError::inventory)?;
+    if !selected.is_some_and(|profile| profile.account_ulid == account_ulid) {
+        return Err(CommandError::inventory(
+            rabbitden_core::Error::InvalidRaAccountIdentifier(
+                "The selected RetroAchievements profile changed. Reload saved progress.",
+            ),
+        ));
+    }
+    library
+        .ra_achievement_progress_page(&account_ulid, game_id, 10, cursor.as_deref())
+        .await
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
 async fn apply_workspace_change(
     request: WorkspaceChangeRequest,
     fingerprint: String,
@@ -837,6 +863,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             android_library::pick_android_folder,
             get_ra_game_ownership,
             get_ra_saved_game_progress,
+            get_ra_saved_achievement_dates,
             refresh_ra_game_progress,
             ra_sets::get_ra_game_sets,
             ra_sets::refresh_ra_game_sets,

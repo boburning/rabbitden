@@ -132,6 +132,36 @@ export function retroAchievementsCheckMutationOptions(
 const savedRaProgressKey = (clientId: string, gameId: number) =>
   [...applicationKeys.raSelectedProgress(clientId), gameId] as const;
 
+export type SavedAchievementDatesRequest = Pick<
+  RetroAchievementsRequest,
+  'clientId' | 'service'
+> & {
+  gameId: number;
+  accountUlid: string;
+  capture: { sourceUrl: string; fetchedAt: string; responseSha256: string };
+};
+
+export function useSavedAchievementDates(
+  { clientId, service, gameId, accountUlid, capture }: SavedAchievementDatesRequest,
+  cursor: string | null,
+) {
+  return useQuery({
+    queryKey: [
+      ...savedRaProgressKey(clientId, gameId),
+      'dates',
+      accountUlid,
+      capture.sourceUrl,
+      capture.fetchedAt,
+      capture.responseSha256,
+      cursor,
+    ],
+    queryFn: () => service.readAchievementDates(gameId, accountUlid, cursor),
+    gcTime: 0,
+    networkMode: 'always',
+    retry: false,
+  });
+}
+
 export function useSavedRetroAchievementsProgress(
   clientId: string,
   service: RetroAchievementsRequest['service'],

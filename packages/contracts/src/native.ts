@@ -17,6 +17,7 @@ export const commands = {
 	pickAndroidFolder: (options?: InvokeOptions) => typedError<string | null, CommandError_Serialize>(__TAURI_INVOKE("pick_android_folder", undefined, options)),
 	getRaGameOwnership: (copyId: string, systemId: number, options?: InvokeOptions) => typedError<RaGameOwnership_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_ra_game_ownership", { copyId, systemId }, options)),
 	getRaSavedGameProgress: (gameId: number, options?: InvokeOptions) => typedError<RaSelectedGameProgress_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_saved_game_progress", { gameId }, options)),
+	getRaSavedAchievementDates: (gameId: number, accountUlid: string, cursor: string | null, options?: InvokeOptions) => typedError<RaAchievementProgressPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_ra_saved_achievement_dates", { gameId, accountUlid, cursor }, options)),
 	refreshRaGameProgress: (gameId: number, accountUlid: string, options?: InvokeOptions) => typedError<null, CommandError_Serialize>(__TAURI_INVOKE("refresh_ra_game_progress", { gameId, accountUlid }, options)),
 	getRaGameSets: (gameId: number, options?: InvokeOptions) => typedError<RaGameSets_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_game_sets", { gameId }, options)),
 	refreshRaGameSets: (gameId: number, options?: InvokeOptions) => typedError<RaGameSets_Serialize, CommandError_Serialize>(__TAURI_INVOKE("refresh_ra_game_sets", { gameId }, options)),
@@ -380,6 +381,44 @@ export type RaAccountProfile = {
 	hardcorePoints: number,
 	casualPoints: number,
 	rankTracking: RaRankTracking,
+	sourceUrl: string,
+	fetchedAt: string,
+	responseSha256: string,
+};
+
+export type RaAchievementProgressEntry = RaAchievementProgressEntry_Serialize | RaAchievementProgressEntry_Deserialize;
+
+export type RaAchievementProgressEntry_Deserialize = {
+	achievementId: number,
+	earnedAt?: string | null,
+	hardcoreEarnedAt?: string | null,
+};
+
+export type RaAchievementProgressEntry_Serialize = {
+	achievementId: number,
+	earnedAt: string | null,
+	hardcoreEarnedAt: string | null,
+};
+
+export type RaAchievementProgressPage = RaAchievementProgressPage_Serialize | RaAchievementProgressPage_Deserialize;
+
+export type RaAchievementProgressPageState = RaAchievementProgressPageState_Serialize | RaAchievementProgressPageState_Deserialize;
+
+export type RaAchievementProgressPageState_Deserialize = { state: "snapshot_unavailable" } | { state: "snapshot_changed" } | { state: "captured"; source: RaAchievementProgressSource; entries: RaAchievementProgressEntry_Deserialize[]; nextCursor?: string | null };
+
+export type RaAchievementProgressPageState_Serialize = { state: "snapshot_unavailable" } | { state: "snapshot_changed" } | { state: "captured"; source: RaAchievementProgressSource; entries: RaAchievementProgressEntry_Serialize[]; nextCursor: string | null };
+
+export type RaAchievementProgressPage_Deserialize = {
+	accountUlid: string,
+	gameId: number,
+} & RaAchievementProgressPageState_Deserialize;
+
+export type RaAchievementProgressPage_Serialize = {
+	accountUlid: string,
+	gameId: number,
+} & RaAchievementProgressPageState_Serialize;
+
+export type RaAchievementProgressSource = {
 	sourceUrl: string,
 	fetchedAt: string,
 	responseSha256: string,

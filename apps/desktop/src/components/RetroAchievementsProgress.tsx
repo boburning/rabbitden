@@ -12,6 +12,7 @@ import {
   useSavedRetroAchievementsProgress,
   type RetroAchievementsRequest,
 } from '../lib/library-queries';
+import { SavedAchievementDates } from './SavedAchievementDates';
 
 const awardLabels = {
   beaten_casual: 'Beaten (Casual)',
@@ -157,6 +158,15 @@ export function RetroAchievementsProgress({
               <p>
                 Fetched <time dateTime={saved.fetchedAt}>{formatDate(saved.fetchedAt)}</time>
               </p>
+              <SavedAchievementDates
+                clientId={clientId}
+                service={service}
+                gameId={gameId}
+                accountUlid={account.accountUlid}
+                capture={saved}
+                reloadingProgress={result.isFetching || refreshing}
+                reloadProgress={() => result.refetch()}
+              />
             </>
           ) : (
             <p>No saved progress for this game.</p>
