@@ -1930,11 +1930,11 @@ export const CheckTheGameBoyCartridge: Story = {
     await expect(readGameBoy).toHaveBeenLastCalledWith(gameBoyCopyId, GAME_BOY_SYSTEM_ID);
     await expect(checkGameBoy).toHaveBeenCalledTimes(1);
     await expect(checkGameBoy).toHaveBeenCalledWith(gameBoyCopyId, GAME_BOY_SYSTEM_ID);
-    await expect(play).not.toHaveAttribute('aria-disabled', 'true');
+    await waitFor(() => expect(play).not.toHaveAttribute('aria-disabled', 'true'));
     await expect(
       canvas.getByRole('checkbox', { name: 'Keep a new cartridge save' }),
     ).not.toBeChecked();
-    await expect(canvas.queryByText('Checkpoint', { selector: 'summary' })).not.toBeInTheDocument();
+    await expect(canvas.getByText('Checkpoint', { selector: 'summary' })).toBeVisible();
     await expect(canvas.queryByText('Prepare a patched NES copy')).not.toBeInTheDocument();
     await expect(canvas.getByText('Prepare a listed patch')).toBeVisible();
     let endSession = () => {};
@@ -1974,13 +1974,18 @@ export const CheckTheGameBoyCartridge: Story = {
   },
 };
 
-export const HomeStartsTheRecentGameBoyCopy: Story = {
+const readGameBoyCheckpoint = fn<
+  NonNullable<ApplicationClient['retroArchSetup']>['readCheckpoint']
+>(async () => null);
+
+export const HomeStartsAndContinuesTheRecentGameBoyCopy: Story = {
   args: {
     initialEntry: '/home',
     client: {
       ...temporaryPlayClient,
       retroArchSetup: {
         ...temporaryPlayClient.retroArchSetup,
+        readCheckpoint: readGameBoyCheckpoint,
         readRecentPlay: async () => ({
           copyId: gameBoyCopyId,
           sourceSha256: gameBoyObservation.fileSha256,
@@ -2019,7 +2024,8 @@ export const HomeStartsTheRecentGameBoyCopy: Story = {
     },
   },
   beforeEach: () => {
-    temporaryPlay.mockClear();
+    temporaryPlay.mockReset();
+    readGameBoyCheckpoint.mockReset();
   },
   play: async ({ canvas, userEvent }) => {
     await expect(await canvas.findByRole('heading', { name: 'Pocket Circuit.gb' })).toBeVisible();
@@ -2028,6 +2034,7 @@ export const HomeStartsTheRecentGameBoyCopy: Story = {
       canvas.queryByRole('button', { name: 'Continue playing' }),
     ).not.toBeInTheDocument();
     const play = await canvas.findByRole('button', { name: /^Play$/ });
+    await waitFor(() => expect(play).not.toHaveAttribute('aria-disabled', 'true'));
     play.focus();
     await userEvent.keyboard('{Enter}');
     await expect(temporaryPlay).toHaveBeenCalledTimes(1);
@@ -2040,5 +2047,39 @@ export const HomeStartsTheRecentGameBoyCopy: Story = {
       'game_boy',
     );
     await expect(play).toHaveFocus();
+
+    const gameBoyCheckpoint = {
+      ...checkpoint,
+      copyId: gameBoyCopyId,
+      copySha256: gameBoyObservation.fileSha256,
+    };
+    readGameBoyCheckpoint.mockResolvedValue(gameBoyCheckpoint);
+    try {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      const resume = await canvas.findByRole('button', { name: 'Continue playing' });
+      await waitFor(() => expect(resume).not.toHaveAttribute('aria-disabled', 'true'));
+      await expect(readGameBoyCheckpoint).toHaveBeenLastCalledWith(
+        gameBoyCopyId,
+        gameBoyObservation.fileSha256,
+        gameBoyListing.listing.pageGameId,
+        gameBoyObservation.raHash,
+        'game_boy',
+      );
+      await expect(resume).toBe(play);
+      await expect(resume).toHaveFocus();
+      await userEvent.keyboard('{Enter}');
+      await expect(temporaryPlay).toHaveBeenLastCalledWith(
+        gameBoyCopyId,
+        gameBoyObservation.fileSha256,
+        gameBoyListing.listing.pageGameId,
+        'record_checkpoint',
+        gameBoyCheckpoint.id,
+        'game_boy',
+      );
+      await expect(temporaryPlay).toHaveBeenCalledTimes(2);
+    } finally {
+      focusManager.setFocused(undefined);
+    }
   },
 };

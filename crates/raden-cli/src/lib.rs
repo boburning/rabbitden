@@ -586,6 +586,14 @@ enum Command {
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
         #[arg(long, requires = "keep_local_save", value_name = "SNAPSHOT_ID")]
         use_snapshot: Option<String>,
+        /// Keep a new in-game checkpoint with the verified Windows x64 Gambatte setup.
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        #[arg(long, conflicts_with = "catalog_patch")]
+        keep_checkpoint: bool,
+        /// Continue from an exact checkpoint for this copy and emulator build.
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        #[arg(long, requires = "keep_checkpoint", value_name = "SNAPSHOT_ID")]
+        use_checkpoint: Option<String>,
     },
     /// Show the last verified RetroArch play for a copy's saved fingerprint.
     LastRetroarchPlay {
@@ -2172,6 +2180,10 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             keep_local_save,
             #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
             use_snapshot,
+            #[cfg(all(windows, target_arch = "x86_64"))]
+            keep_checkpoint,
+            #[cfg(all(windows, target_arch = "x86_64"))]
+            use_checkpoint,
         } => {
             use rabbitden_core::{
                 RetroArchProbe, RetroArchProbePatch, RetroArchSelection, RetroArchSession,
@@ -2183,7 +2195,16 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             } else {
                 (RetroArchSession::TemporaryPlay, None)
             };
-            #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+            #[cfg(all(windows, target_arch = "x86_64"))]
+            let (session, input_snapshot_id) = if keep_checkpoint {
+                (
+                    RetroArchSession::RecordCheckpoint,
+                    use_checkpoint.as_deref(),
+                )
+            } else {
+                (RetroArchSession::TemporaryPlay, None)
+            };
+            #[cfg(all(target_os = "linux", not(target_arch = "x86_64")))]
             let (session, input_snapshot_id) = (RetroArchSession::TemporaryPlay, None);
             retroarch::run(
                 &library,

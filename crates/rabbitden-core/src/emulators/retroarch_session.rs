@@ -270,6 +270,7 @@ pub async fn read_retroarch_checkpoint(
     library: &Library,
     scope: &RetroArchPlayScope,
     ra_hash: &str,
+    system: RetroArchSystem,
 ) -> Result<Option<SaveSnapshot>> {
     #[cfg(all(windows, target_arch = "x86_64"))]
     {
@@ -278,13 +279,18 @@ pub async fn read_retroarch_checkpoint(
             .await?
             .filter(|snapshot| {
                 snapshot.retroarch_context().is_some_and(|context| {
-                    super::retroarch::known_checkpoint_context(context, scope.page_game_id, ra_hash)
+                    super::retroarch::known_checkpoint_context(
+                        context,
+                        scope.page_game_id,
+                        ra_hash,
+                        system,
+                    )
                 })
             }))
     }
     #[cfg(not(all(windows, target_arch = "x86_64")))]
     {
-        let _ = (library, scope, ra_hash);
+        let _ = (library, scope, ra_hash, system);
         Ok(None)
     }
 }

@@ -173,18 +173,19 @@ pub async fn play_retroarch_game_boy(
     channel: Channel,
     selection: RetroArchSelection<'_>,
     patch: Option<RetroArchProbePatch<'_>>,
-    keep_local_save: bool,
+    session: RetroArchSession,
     cancelled: impl Future<Output = ()>,
 ) -> Result<RetroArchSessionResult> {
+    if matches!(session, RetroArchSession::HeadlessProbe) {
+        return Err(Error::InvalidEmulatorInstallation(
+            "Choose windowed RetroArch play",
+        ));
+    }
     run_retroarch_session_tracked(
         library,
         channel,
         selection,
-        if keep_local_save {
-            RetroArchSession::RecordLocalSave
-        } else {
-            RetroArchSession::TemporaryPlay
-        },
+        session,
         cancelled,
         None,
         Some(RetroArchProbe {
@@ -287,9 +288,14 @@ pub(super) async fn run_retroarch_session_tracked(
         system: RetroArchSystem::NesFamicom,
         patch: None,
     });
-    if matches!(session, RetroArchSession::RecordLocalSave) && patch.is_some() {
+    if patch.is_some()
+        && matches!(
+            session,
+            RetroArchSession::RecordLocalSave | RetroArchSession::RecordCheckpoint
+        )
+    {
         return Err(Error::InvalidSaveSnapshot(
-            "Select a verified cartridge without an in-session patch to keep a save",
+            "Prepare and scan the patched cartridge before keeping a save or checkpoint",
         ));
     }
     #[cfg(windows)]
@@ -297,11 +303,13 @@ pub(super) async fn run_retroarch_session_tracked(
         && (!cfg!(target_arch = "x86_64")
             || !matches!(
                 session,
-                RetroArchSession::TemporaryPlay | RetroArchSession::RecordLocalSave
+                RetroArchSession::TemporaryPlay
+                    | RetroArchSession::RecordLocalSave
+                    | RetroArchSession::RecordCheckpoint
             ))
     {
         return Err(Error::InvalidEmulatorInstallation(
-            "Choose temporary play or cartridge saves with the verified Windows x64 Gambatte core",
+            "Choose temporary play, cartridge saves or checkpoints with the verified Windows x64 Gambatte core",
         ));
     }
     let (system_id, cartridge_name, expected_core) = system.as_cartridge();
@@ -526,7 +534,9 @@ pub(super) async fn run_retroarch_session_tracked(
             )),
             _ => None,
         } {
-            if matches!(system, RetroArchSystem::GameBoy) {
+            if matches!(system, RetroArchSystem::GameBoy)
+                && matches!(session, RetroArchSession::RecordLocalSave)
+            {
                 game_boy_save_size(&cartridge).await?;
             }
             let context = build_save_context(

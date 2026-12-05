@@ -825,6 +825,7 @@ async fn get_retroarch_checkpoint(
     source_sha256: String,
     page_game_id: u32,
     ra_hash: String,
+    system: RetroArchSystem,
 ) -> Result<Option<rabbitden_core::SaveSnapshot>, CommandError> {
     if !capabilities().emulator_launch {
         return Ok(None);
@@ -837,6 +838,7 @@ async fn get_retroarch_checkpoint(
             page_game_id,
         },
         &ra_hash,
+        system,
     )
     .await
     .map_err(CommandError::inventory)
