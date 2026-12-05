@@ -125,7 +125,7 @@ async fn game_boy_save_size(cartridge: &Path) -> Result<u64> {
     match header {
         [0x03, _, 0x02] => Ok(8192),
         [0x03, _, 0x03] => Ok(32768),
-        #[cfg(target_os = "linux")]
+        #[cfg(any(windows, target_os = "linux"))]
         [0x1b, _, 0x04] => Ok(128 * 1024),
         _ => Err(Error::InvalidSaveSnapshot(if cfg!(windows) {
             "This Game Boy cartridge cannot keep a save in RAbbitDen. Clear Keep a new cartridge save to play temporarily."
@@ -133,6 +133,19 @@ async fn game_boy_save_size(cartridge: &Path) -> Result<u64> {
             "This Game Boy cartridge cannot keep a save in RAbbitDen. Use temporary play instead."
         })),
     }
+}
+
+#[cfg(target_arch = "x86_64")]
+async fn check_game_boy_save_length(path: &Path, expected_bytes: u64) -> Result<()> {
+    let metadata = tokio::fs::symlink_metadata(path)
+        .await
+        .map_err(|error| file_error(path, error))?;
+    if !metadata.is_file() || metadata.len() != expected_bytes {
+        return Err(Error::InvalidSaveSnapshot(
+            "The save size does not match this Game Boy cartridge",
+        ));
+    }
+    Ok(())
 }
 
 #[cfg(target_arch = "x86_64")]
@@ -498,7 +511,7 @@ pub(super) async fn run_retroarch_session_tracked(
                     )
                     .await?;
                 if let Some(expected_bytes) = expected_bytes {
-                    linux::battery_save::check_length(&path, expected_bytes).await?;
+                    check_game_boy_save_length(&path, expected_bytes).await?;
                 }
             }
             Some((context, path, expected_bytes))
@@ -582,11 +595,13 @@ pub(super) async fn run_retroarch_session_tracked(
             )),
             _ => None,
         } {
-            if matches!(system, RetroArchSystem::GameBoy)
+            let expected_bytes = if matches!(system, RetroArchSystem::GameBoy)
                 && matches!(session, RetroArchSession::RecordLocalSave)
             {
-                game_boy_save_size(&cartridge).await?;
-            }
+                Some(game_boy_save_size(&cartridge).await?)
+            } else {
+                None
+            };
             let context = build_save_context(
                 &copy,
                 &staged,
@@ -595,17 +610,21 @@ pub(super) async fn run_retroarch_session_tracked(
                 format,
             );
             if let Some(id) = input_snapshot_id {
+                let path = directory.join(name);
                 library
                     .stage_retroarch_snapshot(
                         id,
                         &copy.copy_id,
                         &copy.source_sha256,
                         &context,
-                        &directory.join(name),
+                        &path,
                     )
                     .await?;
+                if let Some(expected_bytes) = expected_bytes {
+                    check_game_boy_save_length(&path, expected_bytes).await?;
+                }
             }
-            save_context = Some(context);
+            save_context = Some((context, expected_bytes));
         }
         // Home can reopen the scanned copy. An in-session patch has no separately
         // scanned output to reopen as the played version.
@@ -772,7 +791,7 @@ pub(super) async fn run_retroarch_session_tracked(
         }
     }
     #[cfg(all(windows, target_arch = "x86_64"))]
-    if let Some(context) = save_context {
+    if let Some((context, expected_bytes)) = save_context {
         if let Some(Ok(order)) = play_order.as_ref().filter(|_| save_checkpoint) {
             receipt.checkpoint_load_confirmed = load_checkpoint
                 .then(|| !receipt.observation.log_truncated && checkpoint::load_confirmed(&log));
@@ -790,7 +809,16 @@ pub(super) async fn run_retroarch_session_tracked(
             );
         } else {
             receipt.save_capture = Some(
-                windows::capture_save(library, channel, &directory, &receipt, &log, context).await,
+                windows::capture_save(
+                    library,
+                    channel,
+                    &directory,
+                    &receipt,
+                    &log,
+                    context,
+                    expected_bytes,
+                )
+                .await,
             );
         }
     }
@@ -1088,7 +1116,34 @@ fn file_error(path: &Path, source: io::Error) -> Error {
 mod tests {
     use super::{GAME_BOY_CARTRIDGE, NES_CARTRIDGE, RetroArchSession, observe};
 
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(target_arch = "x86_64")]
+    #[tokio::test]
+    async fn staged_save_must_match_the_cartridge_ram_size() {
+        use super::check_game_boy_save_length;
+        use crate::Error;
+
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("cartridge.srm");
+        for bytes in [8192, 32768, 128 * 1024] {
+            tokio::fs::write(&path, vec![0_u8; bytes]).await.unwrap();
+            assert!(
+                check_game_boy_save_length(&path, bytes as u64)
+                    .await
+                    .is_ok()
+            );
+            assert!(matches!(
+                check_game_boy_save_length(&path, 8191).await,
+                Err(Error::InvalidSaveSnapshot(_))
+            ));
+        }
+        tokio::fs::write(&path, vec![0_u8; 8192]).await.unwrap();
+        assert!(matches!(
+            check_game_boy_save_length(&path, 128 * 1024).await,
+            Err(Error::InvalidSaveSnapshot(_))
+        ));
+    }
+
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     #[tokio::test]
     async fn qualifies_only_the_verified_mbc5_battery_save_layout() {
         use super::game_boy_save_size;

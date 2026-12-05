@@ -125,6 +125,7 @@ pub(super) async fn capture_save(
     receipt: &crate::RetroArchSessionReceipt,
     log: &[u8],
     context: crate::RetroArchSaveContext,
+    expected_bytes: Option<u64>,
 ) -> crate::RetroArchSaveCapture {
     use crate::RetroArchSaveCapture;
 
@@ -146,7 +147,7 @@ pub(super) async fn capture_save(
             &receipt.source_sha256,
             crate::emulators::retroarch_session::RetroArchSaveFile {
                 path: &save,
-                expected_bytes: None,
+                expected_bytes,
             },
             context,
             None,

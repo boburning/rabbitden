@@ -1,12 +1,8 @@
-use super::{
-    super::file_error,
-    installation::{EXECUTABLE_SHA256, GAME_BOY_CORE_SHA256, VERSION},
-};
+use super::installation::{EXECUTABLE_SHA256, GAME_BOY_CORE_SHA256, VERSION};
 use crate::{
-    Channel, Error, Library, Result, RetroArchSaveCapture, RetroArchSaveContext, RetroArchSystem,
+    Channel, Library, RetroArchSaveCapture, RetroArchSaveContext, RetroArchSystem,
     emulators::retroarch_session::{CHECKPOINT_FORMAT, RetroArchSaveFile, RetroArchSessionReceipt},
 };
-use std::path::Path;
 
 pub(in crate::emulators::retroarch) const FILE_NAME: &str = "cartridge.srm";
 
@@ -38,21 +34,6 @@ fn known_session_context(context: &RetroArchSaveContext, page_game_id: u32, ra_h
         && context.core_sha256 == GAME_BOY_CORE_SHA256
         && context.account_observed.is_none()
         && context.mode_observed.is_none()
-}
-
-pub(in crate::emulators::retroarch) async fn check_length(
-    path: &Path,
-    expected_bytes: u64,
-) -> Result<()> {
-    let metadata = tokio::fs::symlink_metadata(path)
-        .await
-        .map_err(|error| file_error(path, error))?;
-    if !metadata.is_file() || metadata.len() != expected_bytes {
-        return Err(Error::InvalidSaveSnapshot(
-            "The save size does not match this Game Boy cartridge",
-        ));
-    }
-    Ok(())
 }
 
 pub(in crate::emulators::retroarch) async fn capture(
@@ -96,19 +77,7 @@ fn save_reported(log: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{check_length, save_reported};
-
-    #[tokio::test]
-    async fn staged_save_must_match_the_cartridge_ram_size() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("cartridge.srm");
-        tokio::fs::write(&path, vec![0_u8; 8192]).await.unwrap();
-        assert!(check_length(&path, 8192).await.is_ok());
-        assert!(check_length(&path, 32768).await.is_err());
-        tokio::fs::write(&path, vec![0_u8; 32768]).await.unwrap();
-        assert!(check_length(&path, 32768).await.is_ok());
-        assert!(check_length(&path, 8192).await.is_err());
-    }
+    use super::save_reported;
 
     #[test]
     fn requires_a_completed_write_to_the_session_save() {
