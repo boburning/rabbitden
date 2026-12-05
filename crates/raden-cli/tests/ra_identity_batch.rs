@@ -85,6 +85,7 @@ fn reviews_the_same_saved_cohort_after_a_catalog_changes() {
     };
     import(&first_hash, "2026-01-01T00:00:00Z");
     let initial = review();
+    assert_eq!(initial.as_array().unwrap().len(), 4);
     assert_eq!(initial[0]["state"], "unknown");
     assert_eq!(initial[1]["state"], "unobserved");
     assert_eq!(initial[2]["state"], "listed_compatible");
@@ -94,6 +95,7 @@ fn reviews_the_same_saved_cohort_after_a_catalog_changes() {
     fs::rename(games, &offline).unwrap();
     let capture = import(&second_hash, "2026-01-02T00:00:00Z");
     let updated = review();
+    assert_eq!(updated.as_array().unwrap().len(), 4);
     assert_eq!(updated[0]["state"], "listed_compatible");
     assert_eq!(
         updated[0]["listing"]["captureSha256"],
