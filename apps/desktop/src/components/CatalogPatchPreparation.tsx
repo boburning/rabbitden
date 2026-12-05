@@ -79,6 +79,8 @@ function openMessage(result: OpenResult) {
       return 'The prepared file has changed. Check its location or prepare a new copy.';
     case 'listing_changed':
       return 'The saved listing changed. Review the patch again before opening the file.';
+    case 'read_limit_exceeded':
+      return 'The prepared file exceeds the read limit.';
     case 'location_occupied':
       return 'Library already tracks a different copy at this location. Check that copy in Library.';
     case undefined:

@@ -41,6 +41,7 @@ pub enum RaPreparedCopyOpen {
     OutputChanged,
     ListingChanged,
     LocationOccupied,
+    ReadLimitExceeded,
 }
 
 impl Library {
@@ -56,6 +57,16 @@ impl Library {
         else {
             return Ok(Outcome::OutputChanged);
         };
+        let limits = self
+            .ra_read_limits
+            .resolve(ArchiveReadLimits::for_seekable_desktop(request.system_id));
+        let read_limit = limits
+            .source_bytes
+            .min(limits.decoded_bytes)
+            .min(isize::MAX as u64 - 1);
+        if u64::from(request.output_bytes) > read_limit {
+            return Ok(Outcome::ReadLimitExceeded);
+        }
         let database = self.database_path.clone();
         let _lock = tokio::task::spawn_blocking(move || try_claim_scan(&database))
             .await??
@@ -100,9 +111,6 @@ impl Library {
             sha256: request.output_sha256,
             availability: "present".into(),
         };
-        let limits = self
-            .ra_read_limits
-            .resolve(ArchiveReadLimits::for_seekable_desktop(request.system_id));
         let ra_hash = request.ra_hash.clone();
         let Some(verified) = tokio::task::spawn_blocking(move || {
             verify_output(output, target, cartridge, limits, &ra_hash)
@@ -226,7 +234,7 @@ fn verify_output(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{LibraryPageRequest, RaIdentityState};
+    use crate::{ArchiveReadLimitOverrides, LibraryPageRequest, RaIdentityState};
     use sha2::{Digest, Sha256};
 
     #[tokio::test]
@@ -305,6 +313,19 @@ mod tests {
         ));
         fs::rename(&uppercase, &moved).unwrap();
         fs::rename(&moved, &output).unwrap();
+        let limited = library
+            .clone()
+            .with_ra_read_limit_overrides(ArchiveReadLimitOverrides {
+                decoded_bytes: Some(prepared.len() as u64 - 1),
+                ..ArchiveReadLimitOverrides::default()
+            });
+        assert!(matches!(
+            limited
+                .open_prepared_ra_copy(request(listing.capture_sha256.clone()))
+                .await
+                .unwrap(),
+            RaPreparedCopyOpen::ReadLimitExceeded
+        ));
         assert!(matches!(
             library
                 .open_prepared_ra_copy(request("0".repeat(64)))

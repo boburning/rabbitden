@@ -650,9 +650,9 @@ export type RaPreparedCopyOpenRequest = {
 	listingCaptureSha256: string,
 };
 
-export type RaPreparedCopyOpen_Deserialize = { state: "opened"; entry: LibraryEntry_Deserialize } | { state: "outside_library_folder" } | { state: "source_changed" } | { state: "output_changed" } | { state: "listing_changed" } | { state: "location_occupied" };
+export type RaPreparedCopyOpen_Deserialize = { state: "opened"; entry: LibraryEntry_Deserialize } | { state: "outside_library_folder" } | { state: "source_changed" } | { state: "output_changed" } | { state: "listing_changed" } | { state: "location_occupied" } | { state: "read_limit_exceeded" };
 
-export type RaPreparedCopyOpen_Serialize = { state: "opened"; entry: LibraryEntry_Serialize } | { state: "outside_library_folder" } | { state: "source_changed" } | { state: "output_changed" } | { state: "listing_changed" } | { state: "location_occupied" };
+export type RaPreparedCopyOpen_Serialize = { state: "opened"; entry: LibraryEntry_Serialize } | { state: "outside_library_folder" } | { state: "source_changed" } | { state: "output_changed" } | { state: "listing_changed" } | { state: "location_occupied" } | { state: "read_limit_exceeded" };
 
 export type RaPreparedCopy_Deserialize = {
 	copyId: string,
