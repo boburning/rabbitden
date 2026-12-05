@@ -1770,9 +1770,12 @@ const filteredDates = fn<RetroAchievementsClient['readAchievementDates']>(
   },
 );
 
+const gameWithSet = `/game/${owningGameId}?set=${owningGameId}`;
+let achievementFilterHistory = createMemoryHistory({ initialEntries: [gameWithSet] });
+
 export const GameFiltersSavedCasualAchievements: Story = {
   args: {
-    initialEntry: `/game/${owningGameId}`,
+    initialEntry: gameWithSet,
     client: {
       ...gamePageClient,
       retroAchievements: {
@@ -1781,7 +1784,9 @@ export const GameFiltersSavedCasualAchievements: Story = {
       },
     },
   },
+  render: (args) => <ApplicationScenario {...args} history={achievementFilterHistory} />,
   beforeEach: () => {
+    achievementFilterHistory = createMemoryHistory({ initialEntries: [gameWithSet] });
     filteredDates.mockClear();
   },
   play: async ({ canvas, userEvent }) => {
@@ -1805,10 +1810,25 @@ export const GameFiltersSavedCasualAchievements: Story = {
       'aria-disabled',
       'true',
     );
+    const search = new URLSearchParams(achievementFilterHistory.location.search);
+    await expect(search.get('set')).toBe(String(owningGameId));
+    await expect(search.get('achievementFilter')).toBe('casual_to_hardcore');
+    await userEvent.click(canvas.getByRole('link', { name: 'Open Library' }));
+    await waitFor(() => expect(achievementFilterHistory.location.pathname).toBe('/library'));
+    await waitFor(() =>
+      expect(
+        canvas.queryByRole('checkbox', { name: 'Casual to Hardcore' }),
+      ).not.toBeInTheDocument(),
+    );
+    achievementFilterHistory.back();
+    const restored = await canvas.findByRole('checkbox', { name: 'Casual to Hardcore' });
+    await expect(restored).toBeChecked();
+    await expect(await canvas.findByRole('rowheader', { name: /Casual crossing/ })).toBeVisible();
+    restored.focus();
     await userEvent.keyboard(' ');
     await expect(await canvas.findByRole('rowheader', { name: /First path/ })).toBeVisible();
     await expect(filteredDates).toHaveBeenLastCalledWith(owningGameId, accountUlid, null, 'all');
-    await expect(filter).toHaveFocus();
+    await expect(restored).toHaveFocus();
   },
 };
 

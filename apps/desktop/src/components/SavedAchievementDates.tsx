@@ -17,21 +17,45 @@ const achievementTypes = {
   no_type: 'No type',
 } as const;
 
+export type SavedAchievementView = {
+  filter: SavedAchievementFilter;
+  onFilterChange: (filter: SavedAchievementFilter) => void;
+};
+
 type SavedAchievementDatesProps = SavedAchievementDatesRequest & {
-  inline: boolean;
+  view: SavedAchievementView | undefined;
   reloadingProgress: boolean;
   reloadProgress: () => Promise<unknown>;
 };
 
 export function SavedAchievementDates(request: SavedAchievementDatesProps) {
   const [open, setOpen] = useState(false);
-  const page = (request.inline || open) && (
+  const { view } = request;
+  const filter = view?.filter ?? 'all';
+  const page = (view || open) && (
     <AchievementDatesPage
-      key={JSON.stringify([request.gameId, request.accountUlid])}
+      key={JSON.stringify([request.gameId, request.accountUlid, filter])}
       {...request}
+      filter={filter}
     />
   );
-  if (request.inline) return page;
+  if (view) {
+    return (
+      <>
+        <label className="ra-achievement-filter">
+          <input
+            type="checkbox"
+            checked={filter === 'casual_to_hardcore'}
+            onChange={(event) =>
+              view.onFilterChange(event.currentTarget.checked ? 'casual_to_hardcore' : 'all')
+            }
+          />
+          Casual to Hardcore
+        </label>
+        {page}
+      </>
+    );
+  }
   return (
     <details
       className="ra-achievement-dates"
@@ -43,11 +67,12 @@ export function SavedAchievementDates(request: SavedAchievementDatesProps) {
   );
 }
 
-function AchievementDatesPage(request: SavedAchievementDatesProps) {
-  const { capture, inline, reloadProgress, reloadingProgress } = request;
+function AchievementDatesPage(
+  request: SavedAchievementDatesProps & { filter: SavedAchievementFilter },
+) {
+  const { capture, view, filter, reloadProgress, reloadingProgress } = request;
   const captureKey = JSON.stringify([capture.sourceUrl, capture.fetchedAt, capture.responseSha256]);
   const [page, setPage] = useState<{ captureKey: string; cursors: readonly string[] } | null>(null);
-  const [filter, setFilter] = useState<SavedAchievementFilter>('all');
   const casualToHardcore = filter === 'casual_to_hardcore';
   const cursors = page?.captureKey === captureKey ? page.cursors : [];
   const cursor = cursors.at(-1) ?? null;
@@ -66,19 +91,6 @@ function AchievementDatesPage(request: SavedAchievementDatesProps) {
 
   return (
     <div className="ra-achievement-date-page">
-      {inline && (
-        <label className="ra-achievement-filter">
-          <input
-            type="checkbox"
-            checked={casualToHardcore}
-            onChange={(event) => {
-              setFilter(event.currentTarget.checked ? 'casual_to_hardcore' : 'all');
-              setPage(null);
-            }}
-          />
-          Casual to Hardcore
-        </label>
-      )}
       <div role="status">
         {result.isFetching && <p>Opening saved achievements…</p>}
         {record?.state === 'snapshot_unavailable' && (
@@ -94,7 +106,7 @@ function AchievementDatesPage(request: SavedAchievementDatesProps) {
               : 'This capture lists no achievements.'}
           </p>
         )}
-        {captured && !inline && (
+        {captured && !view && (
           <p>
             Captured{' '}
             <time dateTime={captured.source.fetchedAt}>

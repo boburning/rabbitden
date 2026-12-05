@@ -1770,7 +1770,7 @@ input[type='search']::-webkit-search-cancel-button {
   inline-size: fit-content;
 }
 .ra-achievement-filter input {
-  accent-color: var(--accent);
+  accent-color: var(--blue);
 }
 .ra-achievement-dates-table {
   inline-size: 100%;

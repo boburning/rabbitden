@@ -20,7 +20,7 @@ import {
 
 export function GameAchievementsScreen() {
   const params = useParams({ from: '/game/$gameId' });
-  const { set } = useSearch({ from: '/game/$gameId' });
+  const { set, achievementFilter } = useSearch({ from: '/game/$gameId' });
   const selectedCopy = useLocation({ select: (location) => location.state.gamePlayCopy });
   const navigate = useNavigate({ from: '/game/$gameId' });
   const id = /^[1-9]\d{0,9}$/.test(params.gameId) ? Number(params.gameId) : 0;
@@ -114,7 +114,12 @@ export function GameAchievementsScreen() {
             requestedSet={set}
             onViewSet={(setId) =>
               void navigate({
-                search: setId === undefined ? {} : { set: setId },
+                search: (current) => {
+                  const next = { ...current };
+                  if (setId === undefined) delete next.set;
+                  else next.set = setId;
+                  return next;
+                },
                 state: true,
                 resetScroll: false,
               })
@@ -126,7 +131,21 @@ export function GameAchievementsScreen() {
               service={service}
               canManageKey={capabilities.data?.raWebApiCredentials === true}
               labelledBy={achievementsHeading}
-              achievementsInline
+              achievementView={{
+                filter: achievementFilter ?? 'all',
+                onFilterChange: (filter) =>
+                  void navigate({
+                    search: (current) => {
+                      const next = { ...current };
+                      if (filter === 'all') delete next.achievementFilter;
+                      else next.achievementFilter = filter;
+                      return next;
+                    },
+                    state: true,
+                    replace: true,
+                    resetScroll: false,
+                  }),
+              }}
             />
           </GameAchievementSets>
           {result.isSuccess && capabilities.data?.localInventory && client.launchModePreference && (
