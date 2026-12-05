@@ -74,3 +74,41 @@ pub(crate) async fn import_saved_ra_public_catalog(
         ))
     }
 }
+
+#[derive(Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct RaPublicHashPageImportReceipt {
+    page_game_id: u32,
+    updated: bool,
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn import_saved_ra_hash_page(
+    file: String,
+    captured_at: String,
+    state: State<'_, AppState>,
+) -> Result<RaPublicHashPageImportReceipt, CommandError> {
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+    {
+        let imported = state
+            .library()
+            .await?
+            .import_ra_hash_page(file, &captured_at)
+            .await
+            .map_err(CommandError::inventory)?;
+        Ok(RaPublicHashPageImportReceipt {
+            page_game_id: imported.page_game_id,
+            updated: imported.updated,
+        })
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+    {
+        let _ = (file, captured_at, state);
+        Err(CommandError::inventory(
+            rabbitden_core::Error::InvalidRaCapture(
+                "Open the desktop app to import a saved public hash page",
+            ),
+        ))
+    }
+}

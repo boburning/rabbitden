@@ -97,7 +97,7 @@ export const FailedReadCanRecover: Story = {
     await expect(await canvas.findByRole('alert')).toHaveTextContent(
       'Could not read the saved catalog.',
     );
-    await expect(canvas.queryByText('No public catalogs saved')).not.toBeInTheDocument();
+    await expect(canvas.queryByText('No All Games catalogs saved')).not.toBeInTheDocument();
     await userEvent.click(canvas.getByRole('button', { name: 'Try again' }));
     await expect(await canvas.findByText('Evening Colors')).toBeVisible();
     await expect(canvas.queryByRole('alert')).not.toBeInTheDocument();
@@ -126,14 +126,14 @@ export const EmptyCatalogRefreshCanFail: Story = {
   render: (args) => <ApplicationScenario {...args} client={emptyCatalogFixture()} />,
   play: async ({ canvas, userEvent }) => {
     await expect(
-      await canvas.findByRole('heading', { name: 'No public catalogs saved' }),
+      await canvas.findByRole('heading', { name: 'No All Games catalogs saved' }),
     ).toBeVisible();
     await userEvent.click(canvas.getByRole('button', { name: 'Check for saved catalogs' }));
     await expect(await canvas.findByRole('alert')).toHaveTextContent(
       'Could not read the saved catalog.',
     );
     await expect(
-      canvas.queryByRole('heading', { name: 'No public catalogs saved' }),
+      canvas.queryByRole('heading', { name: 'No All Games catalogs saved' }),
     ).not.toBeInTheDocument();
   },
 };
@@ -180,7 +180,7 @@ export const ImportSavedPagesAndKeepCatalogAfterRefusal: Story = {
     importCatalog.mockClear();
   },
   play: async ({ canvas, userEvent }) => {
-    await expect(await canvas.findByText('No public catalogs saved')).toBeVisible();
+    await expect(await canvas.findByText('No All Games catalogs saved')).toBeVisible();
     await userEvent.click(await canvas.findByText('Import a saved catalog'));
     await fireEvent.change(canvas.getByLabelText('Capture date and time (UTC)'), {
       target: { value: '2026-01-01T12:15' },
@@ -195,6 +195,57 @@ export const ImportSavedPagesAndKeepCatalogAfterRefusal: Story = {
     await expect(await canvas.findByRole('alert')).toHaveTextContent(
       'Choose all numbered pages from the capture.',
     );
+    await expect(canvas.getByText('Evening Colors')).toBeVisible();
+  },
+};
+
+type ImportHashPage = NonNullable<ApplicationClient['importSavedPublicHashPage']>;
+const importHashPage = fn<ImportHashPage>();
+
+export const ImportSupportedHashesKeepsCatalogContext: Story = {
+  args: { initialEntry: '/discover?system=4&q=Evening' },
+  render: (args) => {
+    const client = catalogFixture(false);
+    return (
+      <ApplicationScenario
+        {...args}
+        client={{
+          ...client,
+          importSavedPublicHashPage: importHashPage,
+          readCapabilities: async () => ({
+            ...(await client.readCapabilities()),
+            localInventory: true,
+          }),
+        }}
+      />
+    );
+  },
+  beforeEach: () => {
+    importHashPage.mockReset();
+    importHashPage.mockResolvedValueOnce(null);
+    importHashPage.mockResolvedValueOnce({ pageGameId: 6070, updated: true });
+  },
+  play: async ({ canvas, userEvent }) => {
+    const search = await canvas.findByRole('searchbox', { name: 'Search' });
+    await expect(search).toHaveValue('Evening');
+    await userEvent.click(canvas.getByText('Import saved supported hashes'));
+    await fireEvent.change(canvas.getByLabelText('Hash page capture date and time (UTC)'), {
+      target: { value: '2026-12-04T21:55' },
+    });
+    const choose = canvas.getByRole('button', { name: 'Choose hash page and import' });
+    await userEvent.click(choose);
+    await expect(importHashPage).toHaveBeenCalledTimes(1);
+    await expect(choose).not.toHaveAttribute('aria-disabled', 'true');
+    await expect(
+      canvas.queryByText('Imported supported hashes for RA game 6070.'),
+    ).not.toBeInTheDocument();
+    await userEvent.click(choose);
+    await expect(
+      await canvas.findByText('Imported supported hashes for RA game 6070.'),
+    ).toBeVisible();
+    await expect(importHashPage).toHaveBeenLastCalledWith('2026-12-04T21:55:00Z');
+    await expect(search).toHaveValue('Evening');
+    await expect(canvas.getByRole('combobox', { name: 'System' })).toHaveValue('4');
     await expect(canvas.getByText('Evening Colors')).toBeVisible();
   },
 };

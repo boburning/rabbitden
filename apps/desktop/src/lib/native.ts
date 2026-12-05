@@ -94,6 +94,18 @@ export async function importSavedPublicCatalog(capturedAt: string) {
   return unwrapCommand(await commands.importSavedRaPublicCatalog(files, capturedAt));
 }
 
+export async function importSavedPublicHashPage(capturedAt: string) {
+  const file = await open({
+    title: 'Choose a saved Supported Game Hashes page',
+    directory: false,
+    multiple: false,
+    filters: [{ name: 'Saved HTML page', extensions: ['html', 'htm'] }],
+  });
+  return typeof file === 'string'
+    ? unwrapCommand(await commands.importSavedRaHashPage(file, capturedAt))
+    : null;
+}
+
 export const androidInventory = {
   folders: async () => unwrapCommand(await commands.getAndroidFolders()),
   folderAccess: async (rootId: string) =>

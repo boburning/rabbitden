@@ -21,13 +21,13 @@ import { discoverRequest, publicId } from '../lib/discover-search';
 import type { DiscoverSearch } from '../lib/discover-search';
 import { ApplicationError, errorMessage } from '../lib/errors';
 import { formatDate, plural } from '../lib/format';
-import { applicationKeys } from '../lib/library-queries';
+import { applicationKeys, refreshCopyEvidence } from '../lib/library-queries';
 
 const discover = getRouteApi('/discover');
 
 type CatalogService = NonNullable<ApplicationClient['publicCatalog']>;
 type CatalogImport = NonNullable<ApplicationClient['importSavedPublicCatalog']>;
-type ImportReceipt = NonNullable<Awaited<ReturnType<CatalogImport>>>;
+type HashPageImport = NonNullable<ApplicationClient['importSavedPublicHashPage']>;
 
 export function DiscoverScreen() {
   const { client, data } = useApplication();
@@ -42,6 +42,7 @@ export function DiscoverScreen() {
           clientId={client.id}
           service={client.publicCatalog}
           importCatalog={data.canScan ? client.importSavedPublicCatalog : null}
+          importHashPage={data.canScan ? client.importSavedPublicHashPage : null}
         />
       ) : (
         <section className="no-results">
@@ -57,10 +58,12 @@ function SavedCatalog({
   clientId,
   service,
   importCatalog,
+  importHashPage,
 }: {
   clientId: string;
   service: CatalogService;
   importCatalog: CatalogImport | null;
+  importHashPage: HashPageImport | null;
 }) {
   const cache = useQueryClient();
   const search = discover.useSearch();
@@ -110,25 +113,60 @@ function SavedCatalog({
     void navigate({ search: firstPage(next), replace: true, state: {} });
   };
 
-  const importForm = importCatalog && (
-    <SavedCatalogImport
-      clientId={clientId}
-      importCatalog={importCatalog}
-      onImported={async ({ systemId }) => {
-        // A first read may still hold the catalog that preceded this import.
-        await cache.cancelQueries({ queryKey: key });
-        if (router.state.location.pathname === '/discover') {
-          await navigate({ search: { system: systemId }, replace: true, state: {} });
-        }
-        await cache.invalidateQueries({ queryKey: key });
-      }}
-    />
+  const importForms = (
+    <>
+      {importCatalog && (
+        <SavedPageImport
+          clientId={clientId}
+          importPage={importCatalog}
+          summary="Import a saved catalog"
+          instructions="Select every saved All Games HTML page for one RetroAchievements system."
+          captureLabel="Capture date and time (UTC)"
+          action="Choose pages and import"
+          waiting="Waiting for selection or checking the saved pages…"
+          report={(receipt) =>
+            `${receipt.updated ? 'Imported' : 'Already saved'} ${plural(receipt.gameCount, 'game')} for ${receipt.systemName}.`
+          }
+          onImported={async ({ systemId }) => {
+            // A first read may still hold the catalog that preceded this import.
+            await cache.cancelQueries({ queryKey: key });
+            if (router.state.location.pathname === '/discover') {
+              await navigate({ search: { system: systemId }, replace: true, state: {} });
+            }
+            await cache.invalidateQueries({ queryKey: key });
+          }}
+        />
+      )}
+      {importHashPage && (
+        <SavedPageImport
+          clientId={clientId}
+          importPage={importHashPage}
+          summary="Import saved supported hashes"
+          instructions="Select the complete Supported Game Hashes HTML page saved while signed out."
+          captureLabel="Hash page capture date and time (UTC)"
+          action="Choose hash page and import"
+          waiting="Waiting for selection or checking the saved hash page…"
+          report={(receipt) =>
+            receipt.updated
+              ? `Imported supported hashes for RA game ${receipt.pageGameId}.`
+              : `Supported hashes for RA game ${receipt.pageGameId} are already saved.`
+          }
+          onImported={async () => {
+            await Promise.all([
+              cache.cancelQueries({ queryKey: applicationKeys.raChecks(clientId) }),
+              cache.cancelQueries({ queryKey: applicationKeys.library(clientId) }),
+            ]);
+            await refreshCopyEvidence(cache, clientId);
+          }}
+        />
+      )}
+    </>
   );
 
   if (systems.isError && !systems.isFetchNextPageError && choices.length === 0) {
     return (
       <>
-        {importForm}
+        {importForms}
         <CatalogReadFailure retry={() => void systems.refetch()} />
       </>
     );
@@ -136,7 +174,7 @@ function SavedCatalog({
   if (!systems.data) {
     return (
       <>
-        {importForm}
+        {importForms}
         <p>Loading saved catalogs…</p>
       </>
     );
@@ -144,9 +182,9 @@ function SavedCatalog({
   if (system === undefined && !systems.hasNextPage) {
     return (
       <>
-        {importForm}
+        {importForms}
         <section className="no-results">
-          <h2>No public catalogs saved</h2>
+          <h2>No All Games catalogs saved</h2>
           {!importCatalog && (
             <p>
               Save every page of a system’s All Games catalog, then import them with{' '}
@@ -169,7 +207,7 @@ function SavedCatalog({
     page.error.code === 'invalid_library_page';
   return (
     <>
-      {importForm}
+      {importForms}
       <search className="catalog-controls" aria-label="Catalog filters">
         <div className="catalog-field">
           <label htmlFor="catalog-system">System</label>
@@ -271,34 +309,45 @@ function SavedCatalog({
   );
 }
 
-function SavedCatalogImport({
+function SavedPageImport<Receipt>({
   clientId,
-  importCatalog,
+  importPage,
   onImported,
+  summary,
+  instructions,
+  captureLabel,
+  action,
+  waiting,
+  report,
 }: {
   clientId: string;
-  importCatalog: CatalogImport;
-  onImported: (result: ImportReceipt) => Promise<void>;
+  importPage: (capturedAt: string) => Promise<Receipt | null>;
+  onImported: (result: Receipt) => Promise<void>;
+  summary: string;
+  instructions: string;
+  captureLabel: string;
+  action: string;
+  waiting: string;
+  report: (result: Receipt) => string;
 }) {
   const timeLabel = useId();
   const cache = useQueryClient();
   const [time, setTime] = useState('');
-  const mutationKey = ['import-public-catalog', clientId] as const;
+  const mutationKey = ['import-public-capture', clientId] as const;
   const pending = useIsMutating({ mutationKey, exact: true }) > 0;
   const ingest = useMutation({
     mutationKey,
-    mutationFn: (capturedAt: string) => importCatalog(capturedAt),
+    mutationFn: (capturedAt: string) => importPage(capturedAt),
     networkMode: 'always',
     retry: false,
     onSuccess: async (receipt) => {
       if (receipt !== null) await onImported(receipt);
     },
   });
-  const receipt = ingest.data;
 
   return (
     <details className="catalog-import">
-      <summary>Import a saved catalog</summary>
+      <summary>{summary}</summary>
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -306,9 +355,9 @@ function SavedCatalogImport({
           ingest.mutate(time.length === 16 ? `${time}:00Z` : `${time}Z`);
         }}
       >
-        <p>Select every saved All Games HTML page for one RetroAchievements system.</p>
+        <p>{instructions}</p>
         <div className="catalog-field">
-          <label htmlFor={timeLabel}>Capture date and time (UTC)</label>
+          <label htmlFor={timeLabel}>{captureLabel}</label>
           <Input
             id={timeLabel}
             type="datetime-local"
@@ -318,18 +367,13 @@ function SavedCatalogImport({
           />
         </div>
         <Button type="submit" variant="secondary" disabled={pending} focusableWhenDisabled>
-          Choose pages and import
+          {action}
         </Button>
         <div role="status">
-          {pending && <p>Waiting for selection or checking the saved pages…</p>}
-          {!pending && receipt && (
-            <p>
-              {receipt.updated ? 'Imported' : 'Already saved'} {plural(receipt.gameCount, 'game')}{' '}
-              for {receipt.systemName}.
-            </p>
-          )}
+          {ingest.isPending && <p>{waiting}</p>}
+          {!ingest.isPending && ingest.data != null && <p>{report(ingest.data)}</p>}
         </div>
-        {!pending && ingest.error && (
+        {!ingest.isPending && ingest.error && (
           <p className="recovery-error" role="alert">
             {errorMessage(ingest.error)}
           </p>

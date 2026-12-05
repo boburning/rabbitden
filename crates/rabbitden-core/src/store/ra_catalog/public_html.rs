@@ -25,6 +25,11 @@ pub(super) fn read(bytes: &[u8], captured_at: String) -> Result<Capture> {
     let Object(page): Object<Page> = serde_json::from_str(app)
         .map_err(|_| invalid("Invalid supported hash data in the saved page"))?;
     let Object(props) = page.props;
+    if props.auth.is_some() {
+        return Err(invalid(
+            "Save the Supported Game Hashes page while signed out",
+        ));
+    }
     let Object(game) = props.game;
     let canonical = source_url(i64::from(game.id));
     if page.component != "game/[game]/hashes"
@@ -89,6 +94,7 @@ struct Page {
 struct Props {
     game: Object<Game>,
     hashes: Vec<Object<SupportedHash>>,
+    auth: Option<IgnoredAny>,
     target_achievement_set: Option<IgnoredAny>,
 }
 
@@ -369,7 +375,10 @@ mod tests {
             .unwrap();
         let file = scratch.path().join("saved.html");
         std::fs::write(&file, PAGE).unwrap();
+        let before = library.library_overview().await.unwrap().revision;
         let imported = library.import_ra_hash_page(&file, CAPTURED).await.unwrap();
+        let published = library.library_overview().await.unwrap().revision;
+        assert_ne!(published, before);
         assert_eq!((imported.system_id, imported.page_game_id), (7, 73));
         assert_eq!(imported.source_url, URL);
         assert_eq!(imported.hash_count, 1);
@@ -380,6 +389,23 @@ mod tests {
         let duplicate = library.import_ra_hash_page(&file, CAPTURED).await.unwrap();
         assert!(!duplicate.updated);
         assert_eq!(duplicate.capture_sha256, imported.capture_sha256);
+        assert_eq!(
+            library.library_overview().await.unwrap().revision,
+            published
+        );
+
+        let signed_in = PAGE.replace(
+            r#""props":{"csrfToken""#,
+            r#""props":{"auth":{"user":{}},"csrfToken""#,
+        );
+        assert_ne!(signed_in, PAGE);
+        std::fs::write(&file, signed_in).unwrap();
+        let error = library.import_ra_hash_page(&file, LATER).await.unwrap_err();
+        assert!(error.to_string().contains("while signed out"));
+        assert_eq!(
+            library.library_overview().await.unwrap().revision,
+            published
+        );
 
         for invalid in [
             PAGE.replace("1 supported game hash", "2 supported game hashes"),
