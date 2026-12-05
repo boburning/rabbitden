@@ -22,6 +22,9 @@ use tokio::{
     time::timeout,
 };
 
+pub(crate) const NES_FAMICOM_SYSTEM_ID: u32 = 7;
+pub(crate) const GAME_BOY_SYSTEM_ID: u32 = 4;
+
 const MAX_BINARY_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_CORE_INFO_BYTES: u64 = 64 * 1024;
 const MAX_VERSION_BYTES: u64 = 4096;
@@ -88,11 +91,23 @@ pub enum RetroArchSetup {
 }
 
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
-#[derive(Clone, Copy, serde::Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, serde::Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RetroArchSystem {
     NesFamicom,
     GameBoy,
+}
+
+impl RetroArchSystem {
+    pub(crate) fn from_system_id(system_id: i64) -> Result<Self> {
+        match u32::try_from(system_id).ok() {
+            Some(NES_FAMICOM_SYSTEM_ID) => Ok(Self::NesFamicom),
+            Some(GAME_BOY_SYSTEM_ID) => Ok(Self::GameBoy),
+            _ => Err(Error::InvalidStoredValue(
+                "Invalid RetroArch system ID".into(),
+            )),
+        }
+    }
 }
 
 /// Device choices. Current qualification is checked against the selected files.

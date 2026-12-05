@@ -190,7 +190,7 @@ export function RetroArchPlay({
         await queryClient.cancelQueries(savedCheckpoint);
         await queryClient.invalidateQueries(savedCheckpoint);
       }
-      if (!gameBoy && result?.state === 'process_exited') {
+      if (result?.state === 'process_exited') {
         await refreshRecentRetroArchPlay(queryClient, clientId);
       }
     },
@@ -269,7 +269,16 @@ export function RetroArchPlay({
       session,
       inputSnapshotId: id ?? (hasSelection ? snapshotId : null),
       playTarget:
-        raHash === undefined ? null : { copyId, fileName, sourceSha256, pageGameId, raHash },
+        raHash === undefined
+          ? null
+          : {
+              copyId,
+              fileName,
+              sourceSha256,
+              system,
+              pageGameId,
+              raHash,
+            },
     });
   }
 

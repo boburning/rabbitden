@@ -680,6 +680,7 @@ const homeTarget = {
   copyId,
   sourceSha256: observation.fileSha256,
   fileName: 'Orbit Runner.nes',
+  system: 'nes_famicom' as const,
   pageGameId: compatible.listing.pageGameId,
   raHash: observation.raHash,
 };
@@ -1646,5 +1647,74 @@ export const CheckTheGameBoyCartridge: Story = {
     } finally {
       endSession();
     }
+  },
+};
+
+export const HomeStartsTheRecentGameBoyCopy: Story = {
+  args: {
+    initialEntry: '/home',
+    client: {
+      ...temporaryPlayClient,
+      retroArchSetup: {
+        ...temporaryPlayClient.retroArchSetup,
+        readRecentPlay: async () => ({
+          copyId: gameBoyCopyId,
+          sourceSha256: gameBoyObservation.fileSha256,
+          fileName: 'Pocket Circuit.gb',
+          system: 'game_boy',
+          pageGameId: gameBoyListing.listing.pageGameId,
+          raHash: gameBoyObservation.raHash,
+        }),
+        readSaved: async (system) =>
+          system === 'game_boy'
+            ? {
+                executable: 'C:\\Example\\retroarch.exe',
+                core: 'C:\\Example\\gambatte_libretro.dll',
+              }
+            : null,
+      },
+      retroAchievements: {
+        ...progressClient.retroAchievements,
+        read: async (copyId, systemId) =>
+          copyId === gameBoyCopyId && systemId === GAME_BOY_SYSTEM_ID
+            ? { identity: gameBoyListing, ownership: { state: 'matched', game: gameBoyOwner } }
+            : {
+                identity: { copyId, systemId, observation: null, state: 'unobserved' },
+                ownership: { state: 'hash_unavailable' },
+              },
+        readProgress: async () => ({
+          ...savedProgress,
+          progress: {
+            ...savedProgress.progress,
+            gameId: gameBoyOwner.gameId,
+            systemId: GAME_BOY_SYSTEM_ID,
+            title: gameBoyOwner.title,
+          },
+        }),
+      },
+    },
+  },
+  beforeEach: () => {
+    temporaryPlay.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByRole('heading', { name: 'Pocket Circuit.gb' })).toBeVisible();
+    await expect(await canvas.findByText('Saved achievement progress')).toBeVisible();
+    await expect(
+      canvas.queryByRole('button', { name: 'Continue playing' }),
+    ).not.toBeInTheDocument();
+    const play = await canvas.findByRole('button', { name: /^Play$/ });
+    play.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(temporaryPlay).toHaveBeenCalledTimes(1);
+    await expect(temporaryPlay).toHaveBeenCalledWith(
+      gameBoyCopyId,
+      gameBoyObservation.fileSha256,
+      gameBoyListing.listing.pageGameId,
+      'temporary_play',
+      null,
+      'game_boy',
+    );
+    await expect(play).toHaveFocus();
   },
 };

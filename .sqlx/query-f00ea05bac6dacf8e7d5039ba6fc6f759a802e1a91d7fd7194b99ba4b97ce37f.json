@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT play.copy_id, play.source_sha256, entry.file_name,\n                    play.page_game_id, play.ra_hash\n             FROM last_retroarch_play AS play\n             CROSS JOIN library_entries AS entry\n               ON entry.id = play.copy_id AND entry.sha256 = play.source_sha256\n             WHERE entry.availability = 'present'\n             ORDER BY play.launch_order DESC, play.copy_id\n             LIMIT 1",
+  "query": "SELECT play.copy_id, play.source_sha256, entry.file_name,\n                    play.system_id, play.page_game_id, play.ra_hash\n             FROM last_retroarch_play AS play\n             CROSS JOIN library_entries AS entry\n               ON entry.id = play.copy_id AND entry.sha256 = play.source_sha256\n             WHERE entry.availability = 'present'\n             ORDER BY play.launch_order DESC, play.copy_id\n             LIMIT 1",
   "describe": {
     "columns": [
       {
@@ -37,8 +37,19 @@
         }
       },
       {
-        "name": "page_game_id",
+        "name": "system_id",
         "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "last_retroarch_play",
+            "name": "system_id"
+          }
+        }
+      },
+      {
+        "name": "page_game_id",
+        "ordinal": 4,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -49,7 +60,7 @@
       },
       {
         "name": "ra_hash",
-        "ordinal": 4,
+        "ordinal": 5,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -67,8 +78,9 @@
       false,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "14703635b3577bf5086e7964b234eb08b5bfe6b68bfc27399a1ee473ad81b523"
+  "hash": "f00ea05bac6dacf8e7d5039ba6fc6f759a802e1a91d7fd7194b99ba4b97ce37f"
 }
