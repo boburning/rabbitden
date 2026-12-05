@@ -394,7 +394,7 @@ impl Library {
     }
 
     /// Read both the managed cartridge save and the selected local file without writing either.
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     pub async fn compare_retroarch_save(
         &self,
         id: &str,

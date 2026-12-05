@@ -2403,6 +2403,17 @@ const exportLinuxGameBoySave = fn<NonNullable<ApplicationClient['retroArchSetup'
     directorySyncError: null,
   }),
 );
+const compareLinuxGameBoySave = fn<NonNullable<ApplicationClient['retroArchSetup']>['compareSave']>(
+  async () => ({
+    source: '/home/player/another.srm',
+    result: {
+      snapshotId: linuxGameBoySave.id,
+      sha256: linuxGameBoySave.sha256,
+      sizeBytes: linuxGameBoySave.sizeBytes,
+      bytesMatch: true,
+    },
+  }),
+);
 
 export const LinuxGameBoyOpensAndExportsACartridgeSave: Story = {
   args: {
@@ -2412,6 +2423,7 @@ export const LinuxGameBoyOpensAndExportsACartridgeSave: Story = {
         ...linuxGameBoyPlayClient.retroArchSetup,
         readHistory: readLinuxGameBoySaveHistory,
         exportSave: exportLinuxGameBoySave,
+        compareSave: compareLinuxGameBoySave,
       },
     },
   },
@@ -2421,6 +2433,7 @@ export const LinuxGameBoyOpensAndExportsACartridgeSave: Story = {
     readLinuxGameBoyCheckpoint.mockReset();
     readLinuxGameBoySaveHistory.mockClear();
     exportLinuxGameBoySave.mockClear();
+    compareLinuxGameBoySave.mockClear();
   },
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(
@@ -2430,14 +2443,24 @@ export const LinuxGameBoyOpensAndExportsACartridgeSave: Story = {
       await canvas.findByRole('checkbox', { name: 'Keep a new cartridge save' }),
     );
     await expect(canvas.queryByText('Checkpoint', { selector: 'summary' })).not.toBeInTheDocument();
-    await expect(
-      canvas.queryByRole('button', { name: 'Compare with a local save' }),
-    ).not.toBeInTheDocument();
     const startWith = await canvas.findByRole('combobox', { name: 'Start with' });
     await waitFor(() =>
       expect(startWith.querySelector(`option[value="${linuxGameBoySave.id}"]`)).not.toBeNull(),
     );
     await userEvent.selectOptions(startWith, linuxGameBoySave.id);
+    const compare = await canvas.findByRole('button', { name: 'Compare with a local save' });
+    await userEvent.click(compare);
+    await expect(
+      await canvas.findByText('another.srm matches the selected save byte for byte.'),
+    ).toBeVisible();
+    await expect(compareLinuxGameBoySave).toHaveBeenCalledWith(
+      gameBoyCopyId,
+      gameBoyObservation.fileSha256,
+      gameBoyListing.listing.pageGameId,
+      gameBoyObservation.raHash,
+      linuxGameBoySave.id,
+    );
+    await expect(temporaryPlay).not.toHaveBeenCalled();
     const resume = await canvas.findByRole('button', { name: 'Play from selected save' });
     await waitFor(() => expect(resume).not.toHaveAttribute('aria-disabled', 'true'));
     const retainedFile = '/tmp/raden-retroarch-fixture/cartridge.srm';
