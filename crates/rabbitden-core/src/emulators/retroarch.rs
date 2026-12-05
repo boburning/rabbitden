@@ -317,7 +317,9 @@ pub(super) async fn run_retroarch_session_tracked(
         && matches!(system, RetroArchSystem::NesFamicom)
         && matches!(
             session,
-            RetroArchSession::TemporaryPlay | RetroArchSession::RecordLocalSave
+            RetroArchSession::TemporaryPlay
+                | RetroArchSession::RecordLocalSave
+                | RetroArchSession::RecordCheckpoint
         );
     #[cfg(target_os = "linux")]
     if !matches!(session, RetroArchSession::HeadlessProbe)
