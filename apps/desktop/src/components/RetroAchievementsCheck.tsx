@@ -84,7 +84,7 @@ function probeStatus(result: RaHashStatus, system: string, extension: string) {
       return 'System unsupported';
     case 'archive_rejected':
       return extension === 'fds' && result.reason.kind === 'resourceLimit'
-        ? 'This disk image exceeds the current read limit. Use RADen to check it with a larger read budget.'
+        ? 'This disk image exceeds the supported disk image size.'
         : archiveStatus(result.reason, system, extension);
     case 'unsupported_format':
       return extension !== 'nes'
