@@ -78,11 +78,21 @@ for boot_attempt in 1 2; do
   test "$("${device[@]}" shell getconf PAGE_SIZE | tr -d '\r')" = 16384
   "${device[@]}" shell wm dismiss-keyguard
 
-  # The application has not been installed on this freshly created AVD yet.
-  boot_anrs=$("${device[@]}" logcat -b events -d -s am_anr)
-  focus=$("${device[@]}" shell dumpsys window | sed -n '/mCurrentFocus=/p')
-  if [[ "$boot_anrs" == *',com.android.systemui,'* ||
-        "$focus" == *'Application Not Responding: com.android.systemui}'* ]]; then
+  # SystemUI's startup timeout can arrive after sys.boot_completed.
+  systemui_failed=false
+  for health_check in {0..12}; do
+    boot_anrs=$("${device[@]}" logcat -b events -d -s am_anr)
+    focus=$("${device[@]}" shell dumpsys window | sed -n '/mCurrentFocus=/p')
+    if [[ "$boot_anrs" == *',com.android.systemui,'* ||
+          "$focus" == *'Application Not Responding: com.android.systemui}'* ]]; then
+      systemui_failed=true
+      break
+    fi
+    if (( health_check < 12 )); then
+      sleep 2
+    fi
+  done
+  if [[ "$systemui_failed" == true ]]; then
     printf 'Android SystemUI failed during emulator boot attempt %s.\n' "$boot_attempt" >&2
     printf '%s\n%s\n' "$boot_anrs" "$focus" >&2
     tail -80 "$emulator_log"
