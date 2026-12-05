@@ -30,6 +30,14 @@ Complete catalog search/filter/sort/count/random claims require sufficient index
 
 The signed-out All Games response supplies `game.badgeUrl`. The importer records `gameIconPath` for the exact catalog game and capture only when the value refers to a numbered PNG in `/Images/` on `https://media.retroachievements.org`. Missing or invalid icon references leave the game available. A newer catalog replaces its game references with the same transaction that activates its game rows. Reimporting identical source pages can fill references in an older workspace while preserving the capture time and fingerprint. The saved reference is independent of account progress, local copies, and any later image cache. [Official game image guidelines](https://docs.retroachievements.org/guidelines/content/game-info-and-hub-guidelines.html#game-images) · [Artwork delivery](https://github.com/boburning/rabbitden/issues/415)
 
+### Private game icon cache
+
+RADen resolves one system and game against its current saved catalog. The shared Rust HTTP client requests only that qualified path from the official media host, sends no account credentials, and follows no redirects. The cache shares identical source paths across games. Every read checks the current catalog again before returning an image and verifies the stored bytes against their SHA-256 fingerprint. A newer capture can remove the reference without touching the game or its other data.
+
+Fresh images can be read entirely offline. Explicit refresh uses a fresh entry locally, and revalidation sends the saved ETag and Last-Modified when available. The cache accounts for the server's freshness directives and reported age. It does not serve expired bytes offline or persist a response marked `no-store`. A confirmed missing response can be cached for up to five minutes. A rate-limit response pauses refresh until Retry-After, or for one minute when the server gives no usable deadline. An unavailable or invalid response preserves any already verified fresh image. [HTTP cache semantics](https://www.rfc-editor.org/rfc/rfc9111.html)
+
+Signed-out Game Boy icons sampled from the official host were 96 × 96 pixels and 6–18 KiB. The Rust decoder accepts a single-frame PNG up to 256 pixels per side and 1 MiB on the wire. The private cache evicts least recently used entries under a 24 MiB data budget and caps SQLite database pages at 64 MiB. The cache lives outside workspace backups, and package builds and exports include none of the downloaded images. The source allows individual private copies and its terms govern wider use. [RetroAchievements terms](https://retroachievements.org/terms)
+
 ## Dynamic data contract
 
 The earlier design separates four kinds of input. No adapter should collapse them into a single `supported` flag or overwrite one with another:

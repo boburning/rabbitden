@@ -94,7 +94,7 @@ impl Library {
         &self,
         url: String,
     ) -> std::result::Result<Zeroizing<Vec<u8>>, RaPatchTransferFailure> {
-        self.rapatches.get(&url, MAX_BPS_PATCH_BYTES).await
+        self.ra_public_http.get(&url, MAX_BPS_PATCH_BYTES).await
     }
 
     /// Save a BPS or IPS archive named by one imported Supported Game Files record.
@@ -401,7 +401,7 @@ fn occupied(output: PathBuf) -> Result<RaPatchDownload> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ra_web_api::{RapatchesClient, loopback_archive_exchange};
+    use crate::ra_web_api::{RaPublicClient, loopback_archive_exchange};
     use std::{fs, io::Cursor};
 
     const HASH: &str = "00112233445566778899aabbccddeeff";
@@ -480,7 +480,7 @@ mod tests {
 
         let bytes = zip_patches(&[("nested/fixture.bps", BPS)]);
         let headers = format!("Content-Length: {}\r\n", bytes.len());
-        let client = RapatchesClient::loopback_fixture_client().unwrap();
+        let client = RaPublicClient::loopback_fixture_client().unwrap();
         let downloaded = library
             .download_ra_patch_with(99, &HASH.to_uppercase(), &output, |url| {
                 assert_eq!(url, DOWNLOAD_URL);
@@ -560,7 +560,7 @@ mod tests {
 
     #[tokio::test]
     async fn public_archive_transport_refuses_redirects_and_oversized_bodies() {
-        let client = RapatchesClient::loopback_fixture_client().unwrap();
+        let client = RaPublicClient::loopback_fixture_client().unwrap();
         for (status, headers, body, expected) in [
             (
                 "302 Found",

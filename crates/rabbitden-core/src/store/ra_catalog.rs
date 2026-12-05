@@ -50,6 +50,18 @@ pub struct RaPublicSystemCatalogPage {
 }
 
 pub(super) const MAX_CAPTURE_BYTES: usize = 256 * 1024;
+#[cfg(any(feature = "ra-public-html", feature = "ra-web-api"))]
+pub(crate) const MEDIA_ORIGIN: &str = "https://media.retroachievements.org";
+
+#[cfg(any(feature = "ra-public-html", feature = "ra-web-api"))]
+pub(super) fn valid_game_icon_path(path: &str) -> bool {
+    path.strip_prefix("/Images/")
+        .and_then(|asset| asset.strip_suffix(".png"))
+        .is_some_and(|asset| {
+            (1..=12).contains(&asset.len()) && asset.bytes().all(|byte| byte.is_ascii_digit())
+        })
+}
+
 #[cfg(feature = "ra-public-html")]
 const MAX_PUBLIC_HTML_BYTES: usize = 2 * 1024 * 1024;
 #[cfg(feature = "ra-public-html")]
