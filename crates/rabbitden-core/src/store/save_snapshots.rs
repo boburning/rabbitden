@@ -205,30 +205,6 @@ pub async fn copy_restored_save(receipt: &Path, save: &Path, output: &Path) -> R
     .await?
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-fn retain_linux_save(save: &SaveBytes) -> Result<String> {
-    use std::os::unix::fs::PermissionsExt as _;
-
-    let recovery = tempfile::Builder::new()
-        .prefix("raden-retroarch-recovery-")
-        .permissions(fs::Permissions::from_mode(0o700))
-        .tempdir()
-        .map_err(|error| file_error(&std::env::temp_dir(), error))?;
-    let path = recovery.path().join("cartridge.srm");
-    let (staged, _) = stage_snapshot_bytes(
-        &save.content,
-        save.fingerprint.size_bytes as i64,
-        &save.fingerprint.sha256,
-        &path,
-    )?;
-    staged.publish(&path)?;
-    Ok(recovery
-        .keep()
-        .join("cartridge.srm")
-        .to_string_lossy()
-        .into_owned())
-}
-
 fn read_restore_receipt(path: &Path) -> Result<SaveRestore> {
     let input = open_no_follow(path).map_err(|error| file_error(path, error))?;
     let metadata = input.metadata().map_err(|error| file_error(path, error))?;
@@ -460,13 +436,22 @@ impl Library {
         use crate::RetroArchSaveCapture;
 
         let file_name = snapshot_file_name(path)?;
+        #[cfg(target_os = "linux")]
+        let recovery_path = path.to_string_lossy().into_owned();
         let path = path.to_owned();
         let database = self.database_path.clone();
         let save =
             tokio::task::spawn_blocking(move || capture_file(&path, &workspace_files(&database)))
                 .await??;
+        #[cfg(windows)]
         if save.content.is_empty() {
             return Err(invalid("RetroArch produced an empty save"));
+        }
+        #[cfg(target_os = "linux")]
+        if save.fingerprint.size_bytes
+            != crate::emulators::retroarch_session::LINUX_GAME_BOY_SAVE_SIZE
+        {
+            return Err(invalid("Expected an 8 KiB Game Boy cartridge save"));
         }
         #[cfg(windows)]
         let checkpoint = context.format == crate::emulators::retroarch_session::CHECKPOINT_FORMAT;
@@ -501,10 +486,7 @@ impl Library {
                 .await
                 .ok(),
                 #[cfg(target_os = "linux")]
-                retained_file: tokio::task::spawn_blocking(move || retain_linux_save(&save))
-                    .await
-                    .ok()
-                    .and_then(|result| result.ok()),
+                retained_file: Some(recovery_path),
             },
         })
     }

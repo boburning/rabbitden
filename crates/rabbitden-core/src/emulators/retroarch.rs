@@ -125,7 +125,7 @@ async fn game_boy_save_size(cartridge: &Path) -> Result<u64> {
 }
 
 #[cfg(target_arch = "x86_64")]
-fn save_context(
+fn build_save_context(
     copy: &crate::RaPreparedCopy,
     fingerprints: &super::retroarch_session::RetroArchBinaryFingerprints,
     version: &str,
@@ -432,13 +432,15 @@ pub(super) async fn run_retroarch_session_tracked(
 
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     let linux_save = if let Some(order) = save_order {
-        if game_boy_save_size(&cartridge).await? != linux::battery_save::SIZE {
+        if game_boy_save_size(&cartridge).await?
+            != super::retroarch_session::LINUX_GAME_BOY_SAVE_SIZE
+        {
             return Err(Error::InvalidSaveSnapshot(
                 "This Linux Game Boy setup can keep only an 8 KiB MBC1 battery save",
             ));
         }
         let staged = linux::battery_save::stage(&directory, &executable, &core).await?;
-        let context = save_context(
+        let context = build_save_context(
             &copy,
             &linux::battery_save::fingerprints(),
             linux::battery_save::VERSION,
@@ -519,7 +521,7 @@ pub(super) async fn run_retroarch_session_tracked(
             if matches!(system, RetroArchSystem::GameBoy) {
                 game_boy_save_size(&cartridge).await?;
             }
-            let context = save_context(
+            let context = build_save_context(
                 &copy,
                 &staged,
                 windows::RETROARCH_VERSION,
@@ -710,7 +712,21 @@ pub(super) async fn run_retroarch_session_tracked(
         };
         receipt.play_record_warning = record.err().map(|error| error.to_string());
     }
-    if let Err(error) = workspace.close() {
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    let cleanup = if matches!(
+        &receipt.save_capture,
+        Some(crate::RetroArchSaveCapture::Failed {
+            retained_file: Some(_),
+            ..
+        })
+    ) {
+        linux::battery_save::retain_session_save(workspace)
+    } else {
+        workspace.close()
+    };
+    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    let cleanup = workspace.close();
+    if let Err(error) = cleanup {
         let error = file_error(&directory, error);
         // A cleanup failure must preserve the outcome of recording play or a save.
         let played = !matches!(session, RetroArchSession::HeadlessProbe) && receipt.completed();

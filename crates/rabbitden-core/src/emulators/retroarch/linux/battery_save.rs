@@ -1,19 +1,20 @@
 use super::super::file_error;
 use crate::{
     Channel, Error, Library, Result, RetroArchSaveCapture, RetroArchSaveContext,
-    emulators::retroarch_session::{RetroArchBinaryFingerprints, RetroArchSessionReceipt},
+    emulators::retroarch_session::{
+        LINUX_GAME_BOY_SAVE_SIZE, RetroArchBinaryFingerprints, RetroArchSessionReceipt,
+    },
     fingerprint::fingerprint_copy,
     paths::open_no_follow,
 };
 use std::{
-    fs::OpenOptions,
+    fs::{self, OpenOptions},
     io,
     os::unix::fs::OpenOptionsExt as _,
     path::{Path, PathBuf},
 };
 
 pub(in crate::emulators::retroarch) const VERSION: &str = "1.20.0";
-pub(in crate::emulators::retroarch) const SIZE: u64 = 8192;
 pub(in crate::emulators::retroarch) const FILE_NAME: &str = "cartridge.srm";
 
 // Debian amd64 packages retroarch 1.20.0+dfsg-2+b1 and
@@ -89,7 +90,7 @@ pub(in crate::emulators::retroarch) async fn check_length(path: &Path) -> Result
     let metadata = tokio::fs::symlink_metadata(path)
         .await
         .map_err(|error| file_error(path, error))?;
-    if !metadata.is_file() || metadata.len() != SIZE {
+    if !metadata.is_file() || metadata.len() != LINUX_GAME_BOY_SAVE_SIZE {
         return Err(Error::InvalidSaveSnapshot(
             "Expected an 8 KiB Game Boy cartridge save",
         ));
@@ -112,20 +113,16 @@ pub(in crate::emulators::retroarch) async fn capture(
     if !save_reported(log) {
         return RetroArchSaveCapture::NoSaveReported;
     }
-    let saved = async {
-        check_length(path).await?;
-        library
-            .snapshot_retroarch_save(
-                channel,
-                &receipt.copy_id,
-                &receipt.source_sha256,
-                path,
-                context,
-                Some(order),
-            )
-            .await
-    }
-    .await;
+    let saved = library
+        .snapshot_retroarch_save(
+            channel,
+            &receipt.copy_id,
+            &receipt.source_sha256,
+            path,
+            context,
+            Some(order),
+        )
+        .await;
     saved.unwrap_or_else(|error| RetroArchSaveCapture::Failed {
         code: error.code(),
         message: error.to_string(),
@@ -138,6 +135,25 @@ fn save_reported(log: &[u8]) -> bool {
         line.strip_suffix(b"\r").unwrap_or(line)
             == br#"[INFO] [SRAM]: Saved successfully to "./cartridge.srm"."#
     })
+}
+
+pub(in crate::emulators::retroarch) fn retain_session_save(
+    workspace: tempfile::TempDir,
+) -> io::Result<()> {
+    // Keep the already verified save in place. A full filesystem or a
+    // read-only temporary parent can prevent creating a second copy.
+    let directory = workspace.keep();
+    for item in fs::read_dir(directory)? {
+        let item = item?;
+        if item.file_name() != FILE_NAME {
+            if item.file_type()?.is_dir() {
+                fs::remove_dir_all(item.path())?;
+            } else {
+                fs::remove_file(item.path())?;
+            }
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
