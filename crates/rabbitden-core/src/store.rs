@@ -66,9 +66,10 @@ pub use ra_account_profile::{RaAccountProfile, RaRankTracking};
 pub use ra_catalog::{RaCaptureImport, RaCatalogSourceKind, RaListingMatch};
 #[cfg(feature = "ra-public-html")]
 pub use ra_catalog::{
+    RaPublicGameOverview, RaPublicGameRelease, RaPublicGameSetMembership,
     RaPublicSystemCatalogPage, RaPublicSystemCatalogScope, RaPublicSystemGame,
-    RaPublicSystemGameCatalog, RaPublicSystemGamePage, inspect_ra_public_system_game_catalog,
-    inspect_ra_public_system_game_page,
+    RaPublicSystemGameCatalog, RaPublicSystemGamePage, inspect_ra_public_game_overview,
+    inspect_ra_public_system_game_catalog, inspect_ra_public_system_game_page,
 };
 pub use ra_game_index::{
     RaCopyGameSets, RaGameIndexImport, RaGameOwner, RaGameOwnership, RaOwnerState,

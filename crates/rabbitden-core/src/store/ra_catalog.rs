@@ -12,6 +12,11 @@ use super::{ra_identity::supports_cartridge_system, ra_supported_files::is_rapat
 mod public_html;
 
 #[cfg(feature = "ra-public-html")]
+pub use public_html::game_overview::{
+    RaPublicGameOverview, RaPublicGameRelease, RaPublicGameSetMembership,
+    inspect_ra_public_game_overview,
+};
+#[cfg(feature = "ra-public-html")]
 pub use public_html::system_games::{
     RaPublicSystemCatalogPage, RaPublicSystemCatalogScope, RaPublicSystemGame,
     RaPublicSystemGameCatalog, RaPublicSystemGamePage, inspect_ra_public_system_game_catalog,

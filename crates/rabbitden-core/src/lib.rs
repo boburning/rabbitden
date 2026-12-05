@@ -103,9 +103,10 @@ pub use store::{
 };
 #[cfg(feature = "ra-public-html")]
 pub use store::{
+    RaPublicGameOverview, RaPublicGameRelease, RaPublicGameSetMembership,
     RaPublicSystemCatalogPage, RaPublicSystemCatalogScope, RaPublicSystemGame,
-    RaPublicSystemGameCatalog, RaPublicSystemGamePage, inspect_ra_public_system_game_catalog,
-    inspect_ra_public_system_game_page,
+    RaPublicSystemGameCatalog, RaPublicSystemGamePage, inspect_ra_public_game_overview,
+    inspect_ra_public_system_game_catalog, inspect_ra_public_system_game_page,
 };
 pub use store::{RaSystemRoster, RaSystemRosterEntry, RaSystemRosterImport};
 pub use transfer::{
