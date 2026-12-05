@@ -75,8 +75,7 @@ export function RetroArchPlay({
   const gameBoy = system === 'game_boy';
   const windows = profile === 'windows';
   const supportsCheckpoints = profile !== 'linux_nes_temporary';
-  const supportsSaves = supportsCheckpoints || surface !== 'game';
-  const hasSaveScope = supportsSaves && pageGameId !== undefined && raHash !== undefined;
+  const hasSaveScope = pageGameId !== undefined && raHash !== undefined;
   const hasCheckpointScope =
     supportsCheckpoints && pageGameId !== undefined && raHash !== undefined;
   const queryClient = useQueryClient();
@@ -354,22 +353,20 @@ export function RetroArchPlay({
         {!windows && !keepLocalSave && 'Cartridge saves from this session are temporary. '}
         RetroAchievements tracking is turned off for this session.
       </p>
-      {supportsSaves && (
-        <label className="ra-save-choice">
-          <input
-            type="checkbox"
-            checked={keepLocalSave}
-            disabled={pending}
-            onChange={(event) => {
-              const keep = event.currentTarget.checked;
-              setKeepLocalSave(keep);
-              setSnapshotId('');
-              if (keep) setSaveHistoryOpen(true);
-            }}
-          />
-          Keep a new cartridge save
-        </label>
-      )}
+      <label className="ra-save-choice">
+        <input
+          type="checkbox"
+          checked={keepLocalSave}
+          disabled={pending}
+          onChange={(event) => {
+            const keep = event.currentTarget.checked;
+            setKeepLocalSave(keep);
+            setSnapshotId('');
+            if (keep) setSaveHistoryOpen(true);
+          }}
+        />
+        Keep a new cartridge save
+      </label>
       <Button
         type="button"
         size="sm"
