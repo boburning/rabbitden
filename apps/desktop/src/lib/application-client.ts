@@ -46,6 +46,7 @@ import {
   savedLibraryGames,
   retroAchievementsSets,
   retroArchSetup,
+  reviewCueSheet,
   reviewDiscPlaylist,
   retryScan,
   scanLibrary,
@@ -83,6 +84,7 @@ export interface ApplicationClient {
   readonly verifiedGameBoyAdvanceCopy: typeof verifiedGameBoyAdvanceCopy | null;
   readonly locateCartridge: typeof locateCartridge | null;
   readonly reviewDiscPlaylist: typeof reviewDiscPlaylist | null;
+  readonly reviewCueSheet: typeof reviewCueSheet | null;
   readonly portable: typeof portableFolders | null;
   readonly androidInventory: typeof androidInventory | null;
   readonly reconcileFolders: typeof reconcileFolders | null;
@@ -126,6 +128,7 @@ const nativeClient: ApplicationClient = {
   verifiedGameBoyAdvanceCopy,
   locateCartridge,
   reviewDiscPlaylist,
+  reviewCueSheet,
   androidInventory,
   reconcileFolders,
   rebindRoot,
@@ -195,6 +198,7 @@ export function createFixtureClient(
     verifiedGameBoyAdvanceCopy: null,
     locateCartridge: null,
     reviewDiscPlaylist: null,
+    reviewCueSheet: null,
     androidInventory: null,
     reconcileFolders: null,
     rebindRoot: null,

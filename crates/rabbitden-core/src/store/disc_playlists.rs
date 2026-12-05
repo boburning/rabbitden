@@ -276,12 +276,9 @@ impl Library {
         check: DiscFileCheck,
         selected_sha256: Option<&str>,
     ) -> Result<DiscPlaylistReview> {
-        let kind = DiscManifestKind::Playlist;
-        let source = self.disc_manifest_source(copy_id, kind).await?;
-        if selected_sha256.is_some_and(|expected| expected != source.sha256) {
-            return Err(kind.changed());
-        }
-        let (manifest, bytes) = Self::read_disc_manifest_bytes(source, kind).await?;
+        let (manifest, bytes) = self
+            .read_selected_disc_manifest(copy_id, DiscManifestKind::Playlist, selected_sha256)
+            .await?;
         let references = parse_members(&bytes, Path::new(&manifest.source.relative_path))?;
         let paths = references
             .iter()
@@ -395,7 +392,19 @@ impl Library {
         copy_id: &str,
         kind: DiscManifestKind,
     ) -> Result<(DiscManifest, Vec<u8>)> {
+        self.read_selected_disc_manifest(copy_id, kind, None).await
+    }
+
+    async fn read_selected_disc_manifest(
+        &self,
+        copy_id: &str,
+        kind: DiscManifestKind,
+        selected_sha256: Option<&str>,
+    ) -> Result<(DiscManifest, Vec<u8>)> {
         let source = self.disc_manifest_source(copy_id, kind).await?;
+        if selected_sha256.is_some_and(|expected| expected != source.sha256) {
+            return Err(kind.changed());
+        }
         Self::read_disc_manifest_bytes(source, kind).await
     }
 

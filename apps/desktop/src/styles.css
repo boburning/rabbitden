@@ -1422,6 +1422,13 @@ input[type='search']::-webkit-search-cancel-button {
 .disc-playlist-status:empty {
   position: absolute;
 }
+.cue-tracks,
+.cue-issues {
+  display: grid;
+  gap: 0.25rem;
+  padding-inline-start: 1rem;
+  font-size: 0.875rem;
+}
 .ppsspp-play {
   display: grid;
   justify-items: start;
