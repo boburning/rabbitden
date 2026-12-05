@@ -59,7 +59,7 @@ export function FileDetails({
       panel.current?.focus({ preventScroll: true });
     }
   }, [entry.id, focusPrepared]);
-  const renderCatalogPatch = (suggestedListing?: RaListingMatch) =>
+  const renderCatalogPatch = (suggestedListing?: RaListingMatch, refreshListing?: () => void) =>
     catalogPatch && cartridgeSystem !== undefined && entry.availability === 'present' ? (
       <CatalogPatchPreparation
         key={`${entry.id}:${entry.sha256}`}
@@ -69,6 +69,7 @@ export function FileDetails({
         systemId={cartridgeSystem}
         service={catalogPatch}
         suggestedListing={suggestedListing}
+        refreshListing={refreshListing}
         onOpened={(prepared) =>
           onPreparedOpened(prepared, panel.current?.contains(document.activeElement) ?? false)
         }

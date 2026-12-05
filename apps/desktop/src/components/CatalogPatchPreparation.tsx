@@ -6,7 +6,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { IndeterminateProgress } from '@/components/ui/indeterminate-progress';
@@ -22,6 +22,17 @@ type SaveResult = NonNullable<Awaited<ReturnType<CatalogPatchPreparationClient['
 type OpenResult = Awaited<ReturnType<CatalogPatchPreparationClient['open']>>;
 type SaveOutcome = { result: SaveResult | null | undefined; error: Error | null };
 type ReviewPage = { pageId: number; captureSha256: string | undefined };
+
+function listingCaptureChanged(
+  result: ReviewResult | null | undefined,
+  expectedCapture: string | undefined,
+) {
+  return (
+    expectedCapture !== undefined &&
+    result?.state === 'ready' &&
+    result.review.listingCaptureSha256 !== expectedCapture
+  );
+}
 
 function copyRefusal(reason: string) {
   if (reason === 'copy_changed')
@@ -96,6 +107,7 @@ export function CatalogPatchPreparation({
   systemId,
   service,
   suggestedListing,
+  refreshListing,
   onOpened,
 }: {
   clientId: string;
@@ -104,6 +116,7 @@ export function CatalogPatchPreparation({
   systemId: number;
   service: CatalogPatchPreparationClient;
   suggestedListing: RaListingMatch | undefined;
+  refreshListing: (() => void) | undefined;
   onOpened: (entry: LibraryEntry) => void;
 }) {
   const id = useId();
@@ -116,6 +129,7 @@ export function CatalogPatchPreparation({
   const outcome = useQuery<SaveOutcome | null>({ queryKey: outcomeKey, queryFn: skipToken });
   const [open, setOpen] = useState(saving || !!outcome.data);
   const [pageOverride, setPageOverride] = useState<string>();
+  const [reviewInvalidated, setReviewInvalidated] = useState(false);
   const automaticListing = pageOverride === undefined ? suggestedListing : undefined;
   const page = pageOverride ?? automaticListing?.pageGameId.toString() ?? '';
   const target = { pageId: Number(page), captureSha256: automaticListing?.captureSha256 };
@@ -133,6 +147,9 @@ export function CatalogPatchPreparation({
   const check = useMutation({
     mutationKey: key,
     mutationFn: ({ pageId }: ReviewPage) => service.review(copyId, sourceSha256, systemId, pageId),
+    onSuccess: (result, request) => {
+      if (listingCaptureChanged(result, request.captureSha256)) refreshListing?.();
+    },
     networkMode: 'always',
     retry: false,
   });
@@ -167,17 +184,19 @@ export function CatalogPatchPreparation({
   const currentCheck =
     check.variables?.pageId === target.pageId &&
     check.variables.captureSha256 === target.captureSha256;
-  const checked = currentCheck ? check.data : undefined;
+  const invalidateReview =
+    check.variables !== undefined &&
+    (!currentCheck || listingCaptureChanged(check.data, check.variables.captureSha256));
+  const checked = invalidateReview ? undefined : check.data;
   const review = checked?.state === 'ready' ? checked : null;
   const savedResult = saving ? null : outcome.data?.result;
   const result = savedResult ?? checked;
-  const error = (saving ? null : outcome.data?.error) ?? (currentCheck ? check.error : null);
-  const listingChanged = !busy && check.variables !== undefined && !currentCheck;
+  const error = (saving ? null : outcome.data?.error) ?? (invalidateReview ? null : check.error);
   const message = error
     ? errorMessage(error)
     : result
       ? preparationMessage(result)
-      : listingChanged
+      : reviewInvalidated || invalidateReview
         ? 'The verified listing changed. Find the patch again.'
         : null;
   const saved = savedResult?.state === 'prepared' ? savedResult.copy : null;
@@ -185,6 +204,14 @@ export function CatalogPatchPreparation({
     savedResult?.state === 'copy_rejected' ||
     savedResult?.state === 'listing_unverified' ||
     savedResult?.state === 'patch_reference_changed';
+  const resetCheck = check.reset;
+
+  useLayoutEffect(() => {
+    if (invalidateReview) {
+      resetCheck();
+      setReviewInvalidated(true);
+    }
+  }, [invalidateReview, resetCheck]);
 
   useEffect(() => {
     if (review && disclosure.current?.open) {
@@ -215,6 +242,7 @@ export function CatalogPatchPreparation({
           if (cache.isMutating({ mutationKey: key })) return;
           clearOutcome();
           openCopy.reset();
+          setReviewInvalidated(false);
           check.mutate(target);
         }}
       >
@@ -236,6 +264,7 @@ export function CatalogPatchPreparation({
           onChange={(event) => {
             setPageOverride(event.currentTarget.value);
             check.reset();
+            setReviewInvalidated(false);
             clearOutcome();
             openCopy.reset();
           }}

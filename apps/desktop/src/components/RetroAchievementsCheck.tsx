@@ -115,7 +115,7 @@ function probeStatus(result: RaHashStatus, gameBoy: boolean) {
 export function RetroAchievementsCheck(
   request: RetroAchievementsRequest & {
     fileName: string;
-    renderCatalogPatch?: (suggestion?: RaListingMatch) => ReactNode;
+    renderCatalogPatch?: (suggestion: RaListingMatch | undefined, refresh: () => void) => ReactNode;
   },
 ) {
   const { client, data: library } = useApplication();
@@ -281,7 +281,7 @@ export function RetroAchievementsCheck(
   return (
     <>
       {details}
-      {request.renderCatalogPatch?.(patchSuggestion)}
+      {request.renderCatalogPatch?.(patchSuggestion, () => void saved.refetch())}
     </>
   );
 }

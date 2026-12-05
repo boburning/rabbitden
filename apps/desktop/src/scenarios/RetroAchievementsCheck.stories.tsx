@@ -1652,7 +1652,7 @@ const catalogReview = {
   downloadUrl: 'https://raw.githubusercontent.com/RetroAchievements/RAPatches/main/NES/Example.zip',
 };
 
-const findCatalogPatch = fn<CatalogPatch['review']>(async () => ({
+const catalogPatchReady = {
   state: 'ready',
   review: catalogReview,
   listing: compatible.listing,
@@ -1665,7 +1665,8 @@ const findCatalogPatch = fn<CatalogPatch['review']>(async () => ({
     sourceKind: 'offline_capture',
   },
   outputExtensions: ['nes'],
-}));
+} satisfies Awaited<ReturnType<CatalogPatch['review']>>;
+const findCatalogPatch = fn<CatalogPatch['review']>(async () => catalogPatchReady);
 
 const publishCatalogCopy = fn<CatalogPatch['save']>(async () => ({
   state: 'prepared',
@@ -1857,6 +1858,27 @@ export const RecheckTheSuggestedPatchListingBeforeSaving: Story = {
     const page = await canvas.findByRole('spinbutton', { name: 'RetroAchievements game page ID' });
     await waitFor(() => expect(page).toHaveValue(catalogReview.pageGameId));
     const find = canvas.getByRole('button', { name: 'Find listed patch' });
+    const changedListing = {
+      ...compatible.listing,
+      captureSha256: 'c'.repeat(64),
+      title: 'Synthetic refreshed patch listing',
+    };
+    findCatalogPatch.mockResolvedValueOnce({
+      ...catalogPatchReady,
+      listing: changedListing,
+      review: { ...catalogReview, listingCaptureSha256: changedListing.captureSha256 },
+    });
+    const reads = readPatchListing.mock.calls.length;
+    await userEvent.click(find);
+    await expect(
+      await canvas.findByText('The verified listing changed. Find the patch again.'),
+    ).toBeVisible();
+    await expect(
+      canvas.queryByRole('button', { name: 'Download patch and save copy' }),
+    ).not.toBeInTheDocument();
+    await waitFor(() => expect(readPatchListing.mock.calls.length).toBeGreaterThan(reads));
+
+    await waitFor(() => expect(find).not.toHaveAttribute('aria-disabled', 'true'));
     await userEvent.click(find);
     await expect(await canvas.findByRole('heading', { name: 'Review listed patch' })).toBeVisible();
     const save = canvas.getByRole('button', { name: 'Download patch and save copy' });
@@ -1867,19 +1889,28 @@ export const RecheckTheSuggestedPatchListingBeforeSaving: Story = {
     };
     try {
       readPatchListing.mockResolvedValue({
-        identity: {
-          ...compatible,
-          listing: { ...compatible.listing, captureSha256: 'c'.repeat(64) },
-        },
+        identity: { ...compatible, listing: changedListing },
         ownership: { state: 'hash_unavailable' },
       });
       refreshFromWindow();
       await expect(
         await canvas.findByText('The verified listing changed. Find the patch again.'),
       ).toBeVisible();
+      await expect(await canvas.findByText(changedListing.title)).toBeVisible();
       await expect(save).not.toBeInTheDocument();
       await expect(find).toHaveFocus();
       await expect(page).toHaveValue(catalogReview.pageGameId);
+
+      readPatchListing.mockResolvedValue({
+        identity: compatible,
+        ownership: { state: 'hash_unavailable' },
+      });
+      refreshFromWindow();
+      await waitFor(() => expect(canvas.queryByText(changedListing.title)).not.toBeInTheDocument());
+      await expect(
+        canvas.queryByRole('button', { name: 'Download patch and save copy' }),
+      ).not.toBeInTheDocument();
+      await expect(find).toHaveFocus();
 
       readPatchListing.mockResolvedValue({
         identity: { copyId, observation, systemId: 7, state: 'unknown' },
