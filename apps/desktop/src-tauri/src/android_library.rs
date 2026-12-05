@@ -1,6 +1,6 @@
 use super::{AppState, CommandError};
 use rabbitden_core::{AndroidNesCheck, AndroidRaHashPageImport, ErrorCode, RaIdentity};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::State;
 
@@ -25,6 +25,36 @@ struct AndroidFile {
 pub(super) struct AndroidFiles {
     files: Vec<AndroidFile>,
     next_cursor: Option<String>,
+}
+
+#[derive(Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct AndroidNesExportRequest {
+    root_id: String,
+    document_id: Vec<u16>,
+    source_sha256: String,
+    capture_sha256: String,
+    page_game_id: u32,
+}
+
+#[derive(Deserialize, Serialize, Type)]
+#[serde(
+    tag = "state",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+pub(super) enum AndroidNesExport {
+    Cancelled,
+    CopyUnavailable,
+    CopyChanged,
+    ListingChanged,
+    DestinationUnavailable,
+    DestinationUnverified,
+    Exported {
+        display_name: String,
+        size_bytes: u32,
+        sha256: String,
+    },
 }
 
 fn android_error(message: &str) -> CommandError {
@@ -207,6 +237,87 @@ pub(super) async fn import_android_ra_hash_page(
     #[cfg(not(all(target_os = "android", feature = "desktop-runtime")))]
     {
         let _ = (root_id, document_id, captured_at, state);
+        Err(android_error(
+            "This device does not support Android folders.",
+        ))
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(super) async fn export_android_nes_copy(
+    request: AndroidNesExportRequest,
+    state: State<'_, AppState>,
+) -> Result<AndroidNesExport, CommandError> {
+    #[cfg(all(target_os = "android", feature = "desktop-runtime"))]
+    {
+        use rabbitden_core::RaIdentityState;
+
+        let library = state.library().await?;
+        let Some(address) = library
+            .android_nes_address(&request.root_id, &request.document_id)
+            .await
+            .map_err(CommandError::inventory)?
+        else {
+            return Ok(AndroidNesExport::CopyUnavailable);
+        };
+        let Some(identity) = library
+            .android_nes_identity(&request.root_id, &request.document_id)
+            .await
+            .map_err(CommandError::inventory)?
+        else {
+            return Ok(AndroidNesExport::CopyUnavailable);
+        };
+        if identity
+            .observation
+            .is_none_or(|observed| observed.file_sha256 != request.source_sha256)
+        {
+            return Ok(AndroidNesExport::CopyChanged);
+        }
+        if !matches!(
+            identity.state,
+            RaIdentityState::ListedCompatible { listing }
+                if listing.page_game_id == request.page_game_id
+                    && listing.capture_sha256 == request.capture_sha256
+        ) {
+            return Ok(AndroidNesExport::ListingChanged);
+        }
+        let path = library
+            .database_path()
+            .to_str()
+            .ok_or_else(|| android_error("Could not open the Android Library."))?;
+        state
+            .android_library
+            .export_nes(tauri_plugin_android_library::NesExportRequest {
+                database_path: path,
+                root_id: &request.root_id,
+                authority: &address.authority,
+                tree_document_id: &address.document_id,
+                document_id: &request.document_id,
+                source_sha256: &request.source_sha256,
+                capture_sha256: &request.capture_sha256,
+                page_game_id: request.page_game_id,
+            })
+            .await
+            .map_err(|_| android_error("Could not save a verified cartridge copy."))
+    }
+    #[cfg(not(all(target_os = "android", feature = "desktop-runtime")))]
+    {
+        let AndroidNesExportRequest {
+            root_id,
+            document_id,
+            source_sha256,
+            capture_sha256,
+            page_game_id,
+        } = request;
+        let _ = (
+            root_id,
+            document_id,
+            source_sha256,
+            capture_sha256,
+            page_game_id,
+            state,
+        );
         Err(android_error(
             "This device does not support Android folders.",
         ))

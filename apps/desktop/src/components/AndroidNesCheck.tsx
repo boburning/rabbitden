@@ -5,11 +5,12 @@ import { Button } from '@/components/ui/button';
 
 import type { useApplication } from '../lib/application-context';
 import { errorMessage } from '../lib/errors';
-import { describeSavedRaIdentity, formatDate } from '../lib/format';
+import { describeSavedRaIdentity, formatBytes, formatDate } from '../lib/format';
 import { applicationKeys } from '../lib/library-queries';
 
 type Inventory = NonNullable<ReturnType<typeof useApplication>['client']['androidInventory']>;
 type Result = Awaited<ReturnType<Inventory['checkNes']>>;
+type ExportResult = Awaited<ReturnType<Inventory['exportNes']>>;
 
 function checkMessage(result: Result): string {
   switch (result.state) {
@@ -23,6 +24,25 @@ function checkMessage(result: Result): string {
       return 'This file exceeds the Android cartridge read limit.';
     case 'rejected_cartridge':
       return 'Couldn’t read a complete NES/Famicom cartridge in iNES or NES 2.0 format.';
+  }
+}
+
+function exportMessage(result: ExportResult) {
+  switch (result.state) {
+    case 'cancelled':
+      return null;
+    case 'copy_unavailable':
+      return 'File unavailable. Reconnect its folder before saving a copy.';
+    case 'copy_changed':
+      return 'The cartridge changed. Check the file again before saving a copy.';
+    case 'listing_changed':
+      return 'The imported listing changed. Reopen the file check before saving a copy.';
+    case 'destination_unavailable':
+      return 'Could not save the copy. Choose a writable folder and try again.';
+    case 'destination_unverified':
+      return 'Could not verify the copy. Check the destination folder before trying again.';
+    case 'exported':
+      return `Saved verified copy ${result.displayName} (${formatBytes(result.sizeBytes)}).`;
   }
 }
 
@@ -79,9 +99,16 @@ export function AndroidNesCheck({
       }
     },
   });
+  const exportCopy = useMutation({
+    mutationKey,
+    mutationFn: (request: Parameters<Inventory['exportNes']>[0]) => inventory.exportNes(request),
+    networkMode: 'always',
+    retry: false,
+  });
   const identity = saved.data;
   const observation = identity?.observation;
   const listing = identity?.state === 'listed_compatible' ? identity.listing : null;
+  const exportFeedback = exportCopy.data ? exportMessage(exportCopy.data) : null;
   return (
     <section id={id} className="android-file-action" aria-label="RetroAchievements file check">
       <h2 ref={heading} tabIndex={-1}>
@@ -112,6 +139,35 @@ export function AndroidNesCheck({
           <p>{identity ? describeSavedRaIdentity(identity) : 'No saved file check'}</p>
         )}
       </div>
+      {listing && <p>{listing.title}</p>}
+      {listing && observation && (
+        <>
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            disabled={!available || busy}
+            focusableWhenDisabled
+            onClick={() => {
+              if (!available || queryClient.isMutating({ mutationKey })) return;
+              exportCopy.mutate({
+                rootId,
+                documentId,
+                sourceSha256: observation.fileSha256,
+                captureSha256: listing.captureSha256,
+                pageGameId: listing.pageGameId,
+              });
+            }}
+          >
+            Save separate copy
+          </Button>
+          <div role="status">
+            {exportCopy.isPending && <p>Choosing a folder or verifying the copy…</p>}
+            {exportCopy.isError && <p>{errorMessage(exportCopy.error)}</p>}
+            {exportFeedback && <p>{exportFeedback}</p>}
+          </div>
+        </>
+      )}
       <Button type="button" size="sm" variant="link" onClick={onClose}>
         Close file check
       </Button>
@@ -120,7 +176,6 @@ export function AndroidNesCheck({
           Reload saved check
         </Button>
       )}
-      {listing && <p>{listing.title}</p>}
       {observation && (
         <dl className="detail-facts">
           <div>

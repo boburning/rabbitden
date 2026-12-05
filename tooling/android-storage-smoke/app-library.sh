@@ -32,9 +32,11 @@ fi
 adb install "$apk"
 install_control_driver "$package" "$driver_build"
 adb shell svc power stayon true
-adb shell mkdir -p /sdcard/Documents/RAbbitDenAppProof/Reviewed /sdcard/Documents/LibraryBaseline/Existing
+adb shell mkdir -p /sdcard/Documents/RAbbitDenAppProof/Reviewed /sdcard/Documents/LibraryBaseline/Existing /sdcard/Documents/RAbbitDenOutput/Exported
 printf 'Previously saved folder fixture\n' > baseline.txt
 adb push baseline.txt /sdcard/Documents/LibraryBaseline/Existing/Anchor.nes
+printf 'Unchanged file in the destination\n' > keep.txt
+adb push keep.txt /sdcard/Documents/RAbbitDenOutput/Keep.nes
 python3 - <<'PYTHON'
 from hashlib import md5, sha256
 import json
@@ -234,13 +236,36 @@ tap 'File check for Evening.nes'
 find_control 'Listed as compatible' 15 contains
 find_control 'Synthetic Android cartridge' 15 contains
 find_control "$expected_ra_hash" 15 contains
+echo 'Canceling the writable output folder picker'
+tap 'Save separate copy'
+find_picker_control 'Use this folder'
+cancel_folder_picker 'Save separate copy'
+test -z "$(adb shell "find /sdcard/Documents/RAbbitDenOutput -maxdepth 1 -name 'RAbbitDen-*.nes'" | tr -d '\r')"
+
+choose_output_folder() {
+  tap 'Save separate copy'
+  show_fixture 'RAbbitDenOutput' 'Exported'
+  allow_fixture
+}
+
 adb exec-out cat /sdcard/Documents/RAbbitDenAppProof/Reviewed/Evening.nes | cmp fixture.txt -
 adb push invalid-cartridge.nes /sdcard/Documents/RAbbitDenAppProof/Reviewed/Evening.nes
+echo 'Refusing a changed source before creating a destination document'
+choose_output_folder
+find_control 'The cartridge changed. Check the file again before saving a copy.' 20 contains
+test -z "$(adb shell "find /sdcard/Documents/RAbbitDenOutput -maxdepth 1 -name 'RAbbitDen-*.nes'" | tr -d '\r')"
 tap 'Check file'
 find_control 'complete NES/Famicom cartridge' 20 contains
 find_control "$expected_ra_hash" 15 contains
 adb exec-out cat /sdcard/Documents/RAbbitDenAppProof/Reviewed/Evening.nes | cmp invalid-cartridge.nes -
 adb push fixture.txt /sdcard/Documents/RAbbitDenAppProof/Reviewed/Evening.nes
+echo 'Saving a separate verified NES copy in the selected output folder'
+choose_output_folder
+find_control 'Saved verified copy RAbbitDen-' 20 contains
+exported_path=$(adb shell "find /sdcard/Documents/RAbbitDenOutput -maxdepth 1 -name 'RAbbitDen-*.nes'" | tr -d '\r')
+[[ $exported_path =~ ^/sdcard/Documents/RAbbitDenOutput/RAbbitDen-[a-f0-9]{8}\.nes$ ]]
+adb exec-out cat "$exported_path" | cmp fixture.txt -
+adb exec-out cat /sdcard/Documents/RAbbitDenOutput/Keep.nes | cmp keep.txt -
 assert_read_grant() {
   adb shell dumpsys activity permissions | python3 -c '
 import re
@@ -299,4 +324,19 @@ adb exec-out cat /sdcard/Documents/RAbbitDenAppProof/Reviewed/Returned.nes | cmp
 for name in Supported.html SignedIn.htm; do
   adb exec-out cat "/sdcard/Documents/RAbbitDenAppProof/Reviewed/$name" | cmp "$name" -
 done
-echo 'The Android application handled picker cancellation, process recreation, restart, unavailable access, and reconnect. The retained NES cartridge check saved its exact SHA-256 and RetroAchievements hash. The retained signed-out HTML matched the saved check without changing its observation. Duplicate import and signed-in refusal preserved the accepted listing. The source bytes match.'
+echo 'Adding the output folder and checking the actual exported cartridge after app restart'
+start
+open_fixture_picker 'RAbbitDenOutput' 'Exported'
+allow_fixture
+exported_name=${exported_path##*/}
+tap "File check for $exported_name"
+find_control 'No saved file check' 15 contains
+tap 'Check file'
+find_control 'File check saved.' 20 contains
+find_control 'Listed as compatible' 15 contains
+find_control "$expected_ra_hash" 15 contains
+find_control "$expected_sha256" 15 contains
+adb exec-out cat "$exported_path" | cmp fixture.txt -
+adb exec-out cat /sdcard/Documents/RAbbitDenOutput/Keep.nes | cmp keep.txt -
+adb exec-out cat /sdcard/Documents/RAbbitDenAppProof/Reviewed/Evening.nes | cmp fixture.txt -
+echo 'The Android application retained the saved listing, refused signed-in HTML and changed cartridge bytes, and exported a separate NES copy. It reopened and verified the exported copy after restart. Original files match.'

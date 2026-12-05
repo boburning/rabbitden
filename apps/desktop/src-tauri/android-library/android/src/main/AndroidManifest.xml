@@ -4,5 +4,9 @@
             android:name="io.github.boburning.rabbitden.androidlibrary.FolderPickerActivity"
             android:exported="false"
             android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+        <activity
+            android:name="io.github.boburning.rabbitden.androidlibrary.PreparedNesActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
     </application>
 </manifest>

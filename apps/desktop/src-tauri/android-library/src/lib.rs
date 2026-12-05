@@ -15,7 +15,7 @@ mod mobile;
 #[cfg(all(target_os = "android", feature = "shell"))]
 mod publish;
 #[cfg(all(target_os = "android", feature = "shell"))]
-pub use mobile::{AndroidLibrary, PickedFolder, init};
+pub use mobile::{AndroidLibrary, NesExportRequest, PickedFolder, init};
 
 /// Publish a complete walk supplied by an Android provider cursor.
 pub async fn publish_inventory(

@@ -1,5 +1,5 @@
 use rabbitden_core::{AndroidNesCheck, AndroidRaHashPageImport, AndroidTreeAddress};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tauri::{
     AppHandle, Manager, Runtime,
     plugin::{Builder, PluginHandle, TauriPlugin, mobile::PluginInvokeError},
@@ -35,6 +35,19 @@ struct ReadDocumentRequest<'a> {
     document_id: &'a [u16],
     #[serde(skip_serializing_if = "Option::is_none")]
     captured_at: Option<&'a str>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NesExportRequest<'a> {
+    pub database_path: &'a str,
+    pub root_id: &'a str,
+    pub authority: &'a str,
+    pub tree_document_id: &'a [u16],
+    pub document_id: &'a [u16],
+    pub source_sha256: &'a str,
+    pub capture_sha256: &'a str,
+    pub page_game_id: u32,
 }
 
 #[derive(Deserialize)]
@@ -120,6 +133,19 @@ impl<R: Runtime> AndroidLibrary<R> {
             .run_mobile_plugin_async("folderAccess", address)
             .await?;
         Ok(result.available)
+    }
+
+    pub async fn export_nes<T: DeserializeOwned>(
+        &self,
+        request: NesExportRequest<'_>,
+    ) -> Result<T, PluginInvokeError> {
+        let webview = self
+            .app
+            .get_webview_window("main")
+            .ok_or(PluginInvokeError::UnreachableWebview)?;
+        self.plugin
+            .run_mobile_plugin_with_webview_async(webview.as_ref(), "exportNes", request)
+            .await
     }
 }
 
