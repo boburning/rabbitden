@@ -18,6 +18,7 @@ import { formatDate } from '../lib/format';
 import {
   GAME_BOY_SYSTEM_ID,
   capabilitiesQueryOptions,
+  retroArchPlayProfile,
   useRetroAchievementsCheck,
   type RetroAchievementsRequest,
 } from '../lib/library-queries';
@@ -124,6 +125,8 @@ export function RetroAchievementsCheck(
   const capabilities = useQuery(capabilitiesQueryOptions(client));
   const checkButton = useRef<HTMLButtonElement>(null);
   const gameBoy = request.systemId === GAME_BOY_SYSTEM_ID;
+  const system = gameBoy ? 'game_boy' : 'nes_famicom';
+  const playProfile = retroArchPlayProfile(capabilities.data, system);
   const { saved, check, checking } = useRetroAchievementsCheck(request);
   const probeFailure =
     check.data && !check.data.identity ? probeStatus(check.data.probe.result, gameBoy) : null;
@@ -219,30 +222,20 @@ export function RetroAchievementsCheck(
           </div>
         )}
       </div>
-      {client.retroArchSetup &&
-        (capabilities.data?.emulatorLaunch ||
-          (gameBoy
-            ? capabilities.data?.retroarchGameBoyPlay
-            : capabilities.data?.retroarchNesTemporaryPlay)) && (
-          <RetroArchPlay
-            key={`${request.copyId}:${request.sha256}`}
-            clientId={request.clientId}
-            service={client.retroArchSetup}
-            system={gameBoy ? 'game_boy' : 'nes_famicom'}
-            copyId={request.copyId}
-            fileName={request.fileName}
-            sourceSha256={request.sha256}
-            pageGameId={request.available ? listing?.pageGameId : undefined}
-            raHash={result?.observation?.raHash}
-            profile={
-              capabilities.data?.emulatorLaunch
-                ? 'windows'
-                : gameBoy
-                  ? 'linux_game_boy'
-                  : 'linux_nes_temporary'
-            }
-          />
-        )}
+      {client.retroArchSetup && playProfile && (
+        <RetroArchPlay
+          key={`${request.copyId}:${request.sha256}`}
+          clientId={request.clientId}
+          service={client.retroArchSetup}
+          system={system}
+          copyId={request.copyId}
+          fileName={request.fileName}
+          sourceSha256={request.sha256}
+          pageGameId={request.available ? listing?.pageGameId : undefined}
+          raHash={result?.observation?.raHash}
+          profile={playProfile}
+        />
+      )}
       {result?.observation && (
         <dl className="detail-facts">
           <div>

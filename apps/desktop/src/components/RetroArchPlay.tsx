@@ -18,6 +18,7 @@ import { folderName, formatDate } from '../lib/format';
 import {
   refreshRecentRetroArchPlay,
   retroArchPlayKey,
+  type retroArchPlayProfile,
   savedRetroArchQueryOptions,
   type RetroArchPlayTarget,
   type RetroArchSetupClient,
@@ -50,7 +51,7 @@ export function RetroArchPlay({
   raHash?: string | undefined;
   surface?: 'home' | 'library';
   system?: RetroArchSystem;
-  profile?: 'windows' | 'linux_game_boy' | 'linux_nes_temporary';
+  profile?: NonNullable<ReturnType<typeof retroArchPlayProfile>>;
 }) {
   const [keepLocalSave, setKeepLocalSave] = useState(false);
   const [keepCheckpoint, setKeepCheckpoint] = useState(false);
@@ -379,7 +380,7 @@ export function RetroArchPlay({
                   ? 'Play and keep a checkpoint'
                   : hasSaveScope && checkpoint.isPending
                     ? 'Opening saved checkpoint…'
-                    : surface === 'home' || gameBoy
+                    : (surface === 'home' && windows) || gameBoy
                       ? 'Play'
                       : 'Play temporarily'}
       </Button>

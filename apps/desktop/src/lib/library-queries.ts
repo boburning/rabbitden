@@ -1,4 +1,5 @@
 import type {
+  Capabilities,
   LibraryEntry,
   LibraryPageRequest,
   RaGameOwnership,
@@ -271,6 +272,22 @@ export const capabilitiesQueryOptions = (client: ApplicationClient) =>
 export type RetroAchievementsSetsClient = NonNullable<ApplicationClient['retroAchievementsSets']>;
 export type RetroArchSetupClient = NonNullable<ApplicationClient['retroArchSetup']>;
 export type RetroArchSystem = Parameters<RetroArchSetupClient['readSaved']>[0];
+
+export type RetroArchPlayCapabilities = Pick<
+  Capabilities,
+  'emulatorLaunch' | 'retroarchGameBoyPlay' | 'retroarchNesTemporaryPlay'
+>;
+
+export function retroArchPlayProfile(
+  capabilities: RetroArchPlayCapabilities | undefined,
+  system: RetroArchSystem,
+) {
+  if (capabilities?.emulatorLaunch) return 'windows';
+  if (system === 'game_boy' && capabilities?.retroarchGameBoyPlay) return 'linux_game_boy';
+  if (system === 'nes_famicom' && capabilities?.retroarchNesTemporaryPlay)
+    return 'linux_nes_temporary';
+  return null;
+}
 export type RetroArchPlayTarget = NonNullable<
   Awaited<ReturnType<RetroArchSetupClient['readRecentPlay']>>
 >;

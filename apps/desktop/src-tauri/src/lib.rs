@@ -594,8 +594,16 @@ async fn get_recent_retroarch_play(
     state: State<'_, AppState>,
 ) -> Result<Option<RetroArchPlayTarget>, CommandError> {
     let capabilities = capabilities();
-    let system = (capabilities.retroarch_game_boy_play && !capabilities.emulator_launch)
-        .then_some(RetroArchSystem::GameBoy);
+    let system = match (
+        capabilities.emulator_launch,
+        capabilities.retroarch_game_boy_play,
+        capabilities.retroarch_nes_temporary_play,
+    ) {
+        (true, _, _) | (false, true, true) => None,
+        (false, true, false) => Some(RetroArchSystem::GameBoy),
+        (false, false, true) => Some(RetroArchSystem::NesFamicom),
+        (false, false, false) => return Ok(None),
+    };
     state
         .library()
         .await?
