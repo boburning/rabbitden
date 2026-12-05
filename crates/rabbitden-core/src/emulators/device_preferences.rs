@@ -1,5 +1,7 @@
-#[cfg(windows)]
-use super::{RetroArchFiles, RetroArchSystem};
+use super::RetroArchFiles;
+#[cfg(target_os = "linux")]
+use super::RetroArchSetup;
+use super::RetroArchSystem;
 #[cfg(target_os = "linux")]
 mod linux;
 use crate::{Channel, Error, Result, paths::open_no_follow};
@@ -63,6 +65,49 @@ pub(super) fn save_ppsspp_archive(channel: Channel, archive: &str) -> Result<()>
         .map_err(|_| Error::InvalidEmulatorInstallation("Choose a full path to the PPSSPP ZIP"))?;
     super::ppsspp::inspect_ppsspp_portable(Path::new(archive))?;
     save(channel, PPSSPP_ARCHIVE_FILE, archive, &[archive])
+}
+
+#[cfg(target_os = "linux")]
+fn linux_retroarch_filename(system: RetroArchSystem) -> &'static str {
+    match system {
+        RetroArchSystem::GameBoy => "retroarch-linux-game-boy.json",
+        RetroArchSystem::NesFamicom => "retroarch-linux-nes.json",
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub(super) fn read_linux_retroarch(
+    channel: Channel,
+    system: RetroArchSystem,
+) -> Result<Option<RetroArchFiles>> {
+    read(
+        channel,
+        linux_retroarch_filename(system),
+        validate_retroarch_paths,
+    )
+}
+
+#[cfg(target_os = "linux")]
+pub(super) fn save_linux_retroarch(
+    channel: Channel,
+    system: RetroArchSystem,
+    files: &RetroArchFiles,
+) -> Result<RetroArchSetup> {
+    validate_retroarch_paths(files).map_err(|_| {
+        Error::InvalidEmulatorInstallation("Choose full paths to the RetroArch files")
+    })?;
+    let qualified = super::retroarch::check_linux_setup(
+        Path::new(&files.executable),
+        Path::new(&files.core),
+        system,
+    )?;
+    save(
+        channel,
+        linux_retroarch_filename(system),
+        files,
+        &[&files.executable, &files.core],
+    )?;
+    Ok(qualified)
 }
 
 #[cfg(target_os = "linux")]
@@ -182,7 +227,6 @@ fn save(
     result.map_err(|error| file_error(&path, error))
 }
 
-#[cfg(windows)]
 pub(super) fn validate_retroarch_paths(files: &RetroArchFiles) -> io::Result<()> {
     if [files.executable.as_str(), files.core.as_str()]
         .into_iter()

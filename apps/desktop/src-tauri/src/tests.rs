@@ -49,7 +49,7 @@ fn invoke(window: &WebviewWindow<MockRuntime>, command: &str, body: Value) -> Re
     .map(|body| body.deserialize::<Value>().expect("JSON response"))
 }
 
-#[cfg(not(all(windows, target_arch = "x86_64")))]
+#[cfg(not(all(any(target_os = "linux", windows), target_arch = "x86_64")))]
 #[test]
 fn unavailable_catalog_patch_commands_do_not_open_the_workspace() {
     let directory = tempfile::tempdir().expect("temporary directory");
@@ -98,6 +98,27 @@ fn unavailable_catalog_patch_commands_do_not_open_the_workspace() {
     assert_eq!(opened, Value::Null);
     assert!(!database.exists());
     assert!(!directory.path().join("never-written.gb").exists());
+}
+
+#[cfg(all(any(target_os = "linux", windows), target_arch = "x86_64"))]
+#[test]
+fn available_catalog_patch_review_reads_the_workspace() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let database = directory.path().join("data/library.sqlite3");
+    let app = application(database.clone());
+    let window = WebviewWindowBuilder::new(&app, "main", Default::default())
+        .build()
+        .expect("mock webview");
+    let capabilities = invoke(&window, "get_capabilities", json!({})).expect("capabilities");
+    assert_eq!(capabilities["patching"], true);
+    let review = invoke(
+        &window,
+        "review_catalog_patch",
+        json!({"copyId": "synthetic", "sourceSha256": "0".repeat(64), "systemId": 4, "pageGameId": 1}),
+    )
+    .expect("catalog patch review command");
+    assert_eq!(review["state"], "patch_not_listed");
+    assert!(database.is_file());
 }
 
 #[test]

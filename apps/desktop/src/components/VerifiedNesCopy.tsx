@@ -1,0 +1,137 @@
+import type { LibraryEntry, RaListingMatch } from '@rabbitden/contracts';
+import {
+  skipToken,
+  useIsMutating,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
+import { useRef } from 'react';
+
+import { Button } from '@/components/ui/button';
+
+import { errorMessage } from '../lib/errors';
+import { type VerifiedNesCopyClient, usePreparedCopyOpening } from '../lib/library-queries';
+
+type SaveResult = NonNullable<Awaited<ReturnType<VerifiedNesCopyClient['save']>>>;
+type SaveOutcome = { result: SaveResult | null | undefined; error: Error | null };
+
+function saveStatus(result: SaveResult) {
+  switch (result.state) {
+    case 'prepared':
+      return result.copy.directorySyncError
+        ? 'The copy was written, but the app could not finish syncing the destination folder.'
+        : 'Saved a verified cartridge copy.';
+    case 'copy_rejected':
+      if (result.reason.state === 'copy_changed')
+        return 'The source file changed. Rescan its folder and check the file again.';
+      if (result.reason.state === 'copy_unavailable')
+        return 'The source file is unavailable. Check its folder and scan again.';
+      return 'Could not read a supported NES cartridge from this file.';
+    case 'listing_unverified':
+      return 'The current listing no longer matches this check. Check the file again.';
+    case 'output_exists':
+      return 'A file already exists at that destination. Choose a new filename.';
+    case 'invalid_output_extension':
+    case 'invalid_output_extensions':
+      return 'Choose a filename ending in .nes.';
+    case 'patch_rejected':
+    case 'patch_not_listed':
+    case 'patch_selection_required':
+    case 'patch_listings_unverified':
+    case 'patch_reference_changed':
+    case 'patch_download_failed':
+    case 'patch_target_mismatch':
+      return 'Could not save a verified cartridge copy.';
+  }
+}
+
+export function VerifiedNesCopy({
+  clientId,
+  copyId,
+  sourceSha256,
+  listing,
+  service,
+  onOpened,
+}: {
+  clientId: string;
+  copyId: string;
+  sourceSha256: string;
+  listing: RaListingMatch;
+  service: VerifiedNesCopyClient;
+  onOpened: (entry: LibraryEntry) => void;
+}) {
+  const cache = useQueryClient();
+  const actions = useRef<HTMLDivElement>(null);
+  const mutationKey = ['verified-nes-copy', clientId, copyId] as const;
+  const selectionKey = [...mutationKey, sourceSha256, listing.pageGameId, listing.captureSha256];
+  const saveKey = [...selectionKey, 'save'];
+  const outcomeKey = [...selectionKey, 'outcome'];
+  const { data: outcome } = useQuery<SaveOutcome>({ queryKey: outcomeKey, queryFn: skipToken });
+  const saving = useIsMutating({ mutationKey: saveKey, exact: true }) > 0;
+  const busy = useIsMutating({ mutationKey }) > 0;
+  const save = useMutation({
+    mutationKey: saveKey,
+    mutationFn: () => service.save(copyId, sourceSha256, listing.pageGameId, listing.captureSha256),
+    networkMode: 'always',
+    retry: false,
+    onSettled: (result, error) => {
+      if (result || error) cache.setQueryData<SaveOutcome>(outcomeKey, { result, error });
+    },
+  });
+  const opening = usePreparedCopyOpening(clientId, selectionKey, service.open, (entry) => {
+    if (actions.current?.isConnected) onOpened(entry);
+  });
+  const result = saving ? null : outcome?.result;
+  const error = saving ? null : outcome?.error;
+  const copy = result?.state === 'prepared' ? result.copy : null;
+  const status = error ? errorMessage(error) : result ? saveStatus(result) : null;
+
+  return (
+    <div className="ra-file-check">
+      <div className="ra-check-actions" ref={actions}>
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          disabled={busy}
+          focusableWhenDisabled
+          onClick={() => {
+            if (cache.isMutating({ mutationKey })) return;
+            opening.reset();
+            save.mutate();
+          }}
+        >
+          {saving ? 'Saving cartridge copy…' : 'Save separate NES copy'}
+        </Button>
+        {copy && (
+          <Button
+            type="button"
+            size="sm"
+            variant="link"
+            disabled={busy}
+            focusableWhenDisabled
+            onClick={() => opening.mutate(copy)}
+          >
+            {opening.isPending ? 'Checking prepared copy…' : 'Open prepared copy'}
+          </Button>
+        )}
+      </div>
+      <div role="status">
+        {status && <p>{status}</p>}
+        {copy && (
+          <>
+            <p className="path-text">{copy.output}</p>
+            <dl className="detail-facts">
+              <div>
+                <dt>Verified copy SHA-256</dt>
+                <dd className="fingerprint">{copy.outputSha256}</dd>
+              </div>
+            </dl>
+          </>
+        )}
+        {opening.status && <p>{opening.status}</p>}
+      </div>
+    </div>
+  );
+}

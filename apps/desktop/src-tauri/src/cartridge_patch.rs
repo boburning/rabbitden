@@ -8,7 +8,38 @@ use tauri::State;
 use crate::{AppState, CommandError};
 
 pub(crate) fn supported() -> bool {
-    cfg!(all(windows, target_arch = "x86_64"))
+    cfg!(all(
+        any(target_os = "linux", windows),
+        target_arch = "x86_64"
+    ))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn save_verified_nes_copy(
+    state: State<'_, AppState>,
+    copy_id: String,
+    source_sha256: String,
+    page_game_id: u32,
+    listing_capture_sha256: String,
+    destination: String,
+) -> Result<Option<RaPreparation>, CommandError> {
+    if !supported() {
+        return Ok(None);
+    }
+    state
+        .library()
+        .await?
+        .prepare_reviewed_nes_copy(
+            &copy_id,
+            source_sha256,
+            page_game_id,
+            listing_capture_sha256,
+            Path::new(&destination),
+        )
+        .await
+        .map(Some)
+        .map_err(CommandError::inventory)
 }
 
 #[tauri::command]
@@ -20,7 +51,7 @@ pub(crate) async fn review_catalog_patch(
     system_id: u32,
     page_game_id: u32,
 ) -> Result<Option<RaCatalogPatchReviewResult>, CommandError> {
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", windows), target_arch = "x86_64"))]
     {
         state
             .library()
@@ -30,7 +61,7 @@ pub(crate) async fn review_catalog_patch(
             .map(Some)
             .map_err(CommandError::inventory)
     }
-    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    #[cfg(not(all(any(target_os = "linux", windows), target_arch = "x86_64")))]
     {
         let _ = (state, copy_id, source_sha256, system_id, page_game_id);
         Ok(None)
@@ -44,7 +75,7 @@ pub(crate) async fn save_reviewed_catalog_patch(
     review: RaCatalogPatchReview,
     destination: String,
 ) -> Result<Option<RaPreparation>, CommandError> {
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(all(any(target_os = "linux", windows), target_arch = "x86_64"))]
     {
         state
             .library()
@@ -54,7 +85,7 @@ pub(crate) async fn save_reviewed_catalog_patch(
             .map(Some)
             .map_err(CommandError::inventory)
     }
-    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    #[cfg(not(all(any(target_os = "linux", windows), target_arch = "x86_64")))]
     {
         let _ = (state, review, destination);
         Ok(None)

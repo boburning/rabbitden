@@ -21,6 +21,8 @@ use rabbitden_core::{
 };
 use rabbitden_core::{RaSubsetChoice, RaSubsetChoiceSource, RaSubsetDefault, RaSubsetPreference};
 use serde::Serialize;
+#[cfg(any(target_os = "linux", windows))]
+use std::path::Path;
 use std::{
     io::{self, Write},
     num::NonZeroU32,
@@ -41,11 +43,36 @@ mod watch;
 
 #[cfg(any(target_os = "linux", windows))]
 #[derive(Args)]
-struct RetroArchArguments {
+struct RetroArchCopyArguments {
     copy_id: String,
     /// Game ID from the selected system’s imported Supported Game Hashes listing.
     #[arg(long)]
     page_game_id: NonZeroU32,
+}
+
+#[cfg(any(target_os = "linux", windows))]
+impl RetroArchCopyArguments {
+    fn selection<'a>(
+        &'a self,
+        executable: &'a Path,
+        core: &'a Path,
+    ) -> rabbitden_core::RetroArchSelection<'a> {
+        rabbitden_core::RetroArchSelection {
+            copy_id: &self.copy_id,
+            expected_source_sha256: None,
+            page_game_id: self.page_game_id.get(),
+            executable,
+            core,
+            input_snapshot_id: None,
+        }
+    }
+}
+
+#[cfg(any(target_os = "linux", windows))]
+#[derive(Args)]
+struct RetroArchArguments {
+    #[command(flatten)]
+    copy: RetroArchCopyArguments,
     /// Path to the executable in a complete RetroArch installation you trust.
     #[arg(long)]
     executable: PathBuf,
@@ -57,15 +84,19 @@ struct RetroArchArguments {
 #[cfg(any(target_os = "linux", windows))]
 impl RetroArchArguments {
     fn selection(&self) -> rabbitden_core::RetroArchSelection<'_> {
-        rabbitden_core::RetroArchSelection {
-            copy_id: &self.copy_id,
-            expected_source_sha256: None,
-            page_game_id: self.page_game_id.get(),
-            executable: &self.executable,
-            core: &self.core,
-            input_snapshot_id: None,
-        }
+        self.copy.selection(&self.executable, &self.core)
     }
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[derive(Args)]
+struct LinuxGameBoyFiles {
+    /// Path to the local RetroArch executable.
+    #[arg(long, requires = "core")]
+    executable: Option<PathBuf>,
+    /// Path to the local Gambatte core.
+    #[arg(long, requires = "executable")]
+    core: Option<PathBuf>,
 }
 
 #[derive(Parser)]
@@ -489,6 +520,14 @@ enum Command {
         #[command(subcommand)]
         change: Option<RaGoalCommand>,
     },
+    /// Browse current Library membership for RetroAchievements games.
+    RaLibraryGames {
+        #[arg(long, default_value_t = 50, value_parser = clap::value_parser!(u16).range(1..=100))]
+        limit: u16,
+        /// Continue after the game ID returned by the previous page.
+        #[arg(long)]
+        after: Option<NonZeroU32>,
+    },
     /// Read or change Library membership for a RetroAchievements game.
     RaLibraryGame {
         game_id: NonZeroU32,
@@ -582,29 +621,40 @@ enum Command {
         #[command(flatten)]
         patch: CartridgePatchArguments,
     },
-    /// Play a listed NES cartridge in an isolated Windows session without achievements.
-    #[cfg(windows)]
+    /// Play a listed NES cartridge in an isolated RetroArch session without achievements.
+    #[cfg(any(windows, all(target_os = "linux", target_arch = "x86_64")))]
     PlayRetroarch {
         #[command(flatten)]
         selection: RetroArchArguments,
         /// Keep a new SRAM snapshot in the workspace if RetroArch writes a save.
+        #[cfg(windows)]
         #[arg(long)]
         keep_local_save: bool,
         /// Start with a save from this copy's RetroArch snapshot history.
+        #[cfg(windows)]
         #[arg(long, requires = "keep_local_save", value_name = "SNAPSHOT_ID")]
         use_snapshot: Option<String>,
         /// Keep a new in-game checkpoint after a verified session.
+        #[cfg(windows)]
         #[arg(long, conflicts_with = "keep_local_save")]
         keep_checkpoint: bool,
         /// Continue from an exact checkpoint for this copy and emulator build.
+        #[cfg(windows)]
         #[arg(long, requires = "keep_checkpoint", value_name = "SNAPSHOT_ID")]
         use_checkpoint: Option<String>,
     },
     /// Play a verified Game Boy cartridge on Linux X11 or Windows x64.
     #[cfg(any(target_os = "linux", all(windows, target_arch = "x86_64")))]
     PlayRetroarchGameBoy {
+        #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
         #[command(flatten)]
         selection: RetroArchArguments,
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[command(flatten)]
+        copy: RetroArchCopyArguments,
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[command(flatten)]
+        files: LinuxGameBoyFiles,
         /// Download and apply a catalog BPS archive. Give the target RA hash if several targets match.
         #[arg(long, value_name = "TARGET_MD5")]
         catalog_patch: Option<Option<String>>,
@@ -625,6 +675,12 @@ enum Command {
         #[cfg(all(any(target_os = "linux", windows), target_arch = "x86_64"))]
         #[arg(long, requires = "keep_checkpoint", value_name = "SNAPSHOT_ID")]
         use_checkpoint: Option<String>,
+    },
+    /// Show or save the Linux x64 Debian RetroArch and Gambatte setup for managed Game Boy play.
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    RetroarchGameBoySetup {
+        #[command(flatten)]
+        files: LinuxGameBoyFiles,
     },
     /// Show the last verified RetroArch play for a copy's saved fingerprint.
     LastRetroarchPlay {
@@ -1364,6 +1420,29 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         }
         return Ok(0);
     }
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    if let Command::RetroarchGameBoySetup { files } = &args.command {
+        return retroarch::linux_game_boy_setup(channel, files, args.json).await;
+    }
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    let linux_game_boy_paths = if let Command::PlayRetroarchGameBoy {
+        files,
+        keep_local_save,
+        keep_checkpoint,
+        ..
+    } = &args.command
+    {
+        Some(
+            retroarch::linux_game_boy_play_paths(
+                channel,
+                files,
+                *keep_local_save || *keep_checkpoint,
+            )
+            .await?,
+        )
+    } else {
+        None
+    };
     let directories = channel.and_then(Channel::directories);
     let data_dir = args
         .data_dir
@@ -1893,6 +1972,24 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             }
             profile_output(profile, args.json)
         }
+        Command::RaLibraryGames { limit, after } => {
+            let page = library
+                .ra_library_games(limit, after.map(NonZeroU32::get))
+                .await?;
+            if args.json {
+                emit_json(&page)?;
+            } else if page.games.is_empty() {
+                println!("No saved Library games on this page.");
+            } else {
+                for game in page.games {
+                    println!("{} (RetroAchievements game {})", game.title, game.game_id);
+                }
+                if let Some(after) = page.next_after_game_id {
+                    println!("Use ra-library-games --after {after} for the next page.");
+                }
+            }
+            Ok(0)
+        }
         Command::RaLibraryGame { game_id, change } => {
             use rabbitden_core::RaLibraryGameUndo;
 
@@ -2236,14 +2333,19 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             )
             .await
         }
-        #[cfg(windows)]
+        #[cfg(any(windows, all(target_os = "linux", target_arch = "x86_64")))]
         Command::PlayRetroarch {
             selection,
+            #[cfg(windows)]
             keep_local_save,
+            #[cfg(windows)]
             use_snapshot,
+            #[cfg(windows)]
             keep_checkpoint,
+            #[cfg(windows)]
             use_checkpoint,
         } => {
+            #[cfg(windows)]
             let session = if keep_checkpoint {
                 rabbitden_core::RetroArchSession::RecordCheckpoint
             } else if keep_local_save {
@@ -2251,11 +2353,16 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             } else {
                 rabbitden_core::RetroArchSession::TemporaryPlay
             };
+            #[cfg(windows)]
+            let input_snapshot_id = use_checkpoint.as_deref().or(use_snapshot.as_deref());
+            #[cfg(target_os = "linux")]
+            let (session, input_snapshot_id) =
+                (rabbitden_core::RetroArchSession::TemporaryPlay, None);
             retroarch::run(
                 &library,
                 channel.unwrap_or(Channel::Stable),
                 rabbitden_core::RetroArchSelection {
-                    input_snapshot_id: use_checkpoint.as_deref().or(use_snapshot.as_deref()),
+                    input_snapshot_id,
                     ..selection.selection()
                 },
                 session,
@@ -2266,7 +2373,12 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         }
         #[cfg(any(target_os = "linux", all(windows, target_arch = "x86_64")))]
         Command::PlayRetroarchGameBoy {
+            #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
             selection,
+            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            copy,
+            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+                files: _,
             catalog_patch,
             #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
             keep_local_save,
@@ -2295,12 +2407,20 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             };
             #[cfg(all(target_os = "linux", not(target_arch = "x86_64")))]
             let (session, input_snapshot_id) = (RetroArchSession::TemporaryPlay, None);
+            #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+            let selection = selection.selection();
+            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            let Some((executable, core)) = linux_game_boy_paths else {
+                unreachable!("Resolved Linux Game Boy paths before opening the workspace");
+            };
+            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            let selection = copy.selection(&executable, &core);
             retroarch::run(
                 &library,
                 channel.unwrap_or(Channel::Stable),
                 RetroArchSelection {
                     input_snapshot_id,
-                    ..selection.selection()
+                    ..selection
                 },
                 session,
                 Some(RetroArchProbe {
@@ -2332,7 +2452,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             Ok(0)
         }
         Command::RecentRetroarchPlay => {
-            let play = library.recent_retroarch_play().await?;
+            let play = library.recent_retroarch_play(None).await?;
             if args.json {
                 emit_json(&play)?;
             } else if let Some(play) = play {
@@ -2379,6 +2499,10 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         }
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
         Command::PpssppAppimage { .. } => unreachable!("PPSSPP setup uses channel configuration"),
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        Command::RetroarchGameBoySetup { .. } => {
+            unreachable!("Linux Game Boy setup uses channel configuration")
+        }
         Command::ExportDiscPlaylist { output, copy_ids } => {
             let exported = library.export_disc_playlist(copy_ids, output).await?;
             if args.json {

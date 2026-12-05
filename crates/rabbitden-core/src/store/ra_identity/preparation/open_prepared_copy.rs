@@ -16,7 +16,7 @@ use std::{
     sync::Arc,
 };
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RaPreparedCopyOpenRequest {
@@ -259,7 +259,7 @@ mod tests {
             .iter()
             .find(|entry| entry.file_name == "source.nes")
             .unwrap();
-        let revision = library.library_overview().await.unwrap().revision;
+        let revision_before_import = library.library_overview().await.unwrap().revision;
 
         let mut prepared = bytes.clone();
         prepared[17] = 41;
@@ -278,6 +278,8 @@ mod tests {
         )
         .unwrap();
         let listing = library.import_ra_capture(&capture).await.unwrap();
+        let revision = library.library_overview().await.unwrap().revision;
+        assert_ne!(revision, revision_before_import);
         let output = Path::new(&initial.roots[0].path).join("prepared.nes");
         let request = |listing_capture_sha256: String| RaPreparedCopyOpenRequest {
             source_copy_id: source.id.clone(),

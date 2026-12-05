@@ -10,8 +10,11 @@ use std::path::Path;
 #[cfg(any(test, all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
 pub(crate) const CHECKPOINT_FORMAT: &str = "retroarch_state_auto";
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub(crate) const LINUX_GAME_BOY_SAVE_SIZE: u64 = 8192;
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+pub(crate) struct RetroArchSaveFile<'a> {
+    pub(crate) path: &'a Path,
+    pub(crate) expected_bytes: Option<u64>,
+}
 
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Clone, Copy, Deserialize, Serialize)]
@@ -200,8 +203,20 @@ pub async fn play_saved_retroarch(
     session: RetroArchSession,
     input_snapshot_id: Option<&str>,
 ) -> Result<RetroArchPlayResult> {
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     {
+        #[cfg(target_os = "linux")]
+        if !matches!(
+            (system, session),
+            (_, RetroArchSession::TemporaryPlay)
+                | (
+                    RetroArchSystem::GameBoy,
+                    RetroArchSession::RecordLocalSave | RetroArchSession::RecordCheckpoint,
+                )
+        ) {
+            return Ok(RetroArchPlayResult::UnsupportedPlatform);
+        }
+        #[cfg(windows)]
         if matches!(session, RetroArchSession::HeadlessProbe) {
             return Err(crate::Error::InvalidEmulatorInstallation(
                 "Choose windowed RetroArch play",
@@ -213,6 +228,10 @@ pub async fn play_saved_retroarch(
         let Some(files) = crate::read_retroarch_files(channel, system).await? else {
             return Ok(RetroArchPlayResult::SetupRequired);
         };
+        #[cfg(target_os = "linux")]
+        let cancelled = active.cancelled();
+        #[cfg(windows)]
+        let cancelled = std::future::pending();
         let result = super::retroarch::run_retroarch_session_tracked(
             library,
             channel,
@@ -225,7 +244,7 @@ pub async fn play_saved_retroarch(
                 input_snapshot_id,
             },
             session,
-            std::future::pending(),
+            cancelled,
             Some(active),
             Some(super::retroarch::RetroArchProbe {
                 system,
@@ -249,7 +268,7 @@ pub async fn play_saved_retroarch(
             RetroArchSessionResult::TimedOut => RetroArchPlayResult::TimedOut,
         })
     }
-    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    #[cfg(not(all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
     {
         let _ = (
             library,
@@ -272,7 +291,7 @@ pub async fn read_retroarch_checkpoint(
     ra_hash: &str,
     system: RetroArchSystem,
 ) -> Result<Option<SaveSnapshot>> {
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     {
         Ok(library
             .latest_retroarch_checkpoint(scope, ra_hash)
@@ -288,7 +307,7 @@ pub async fn read_retroarch_checkpoint(
                 })
             }))
     }
-    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    #[cfg(not(all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
     {
         let _ = (library, scope, ra_hash, system);
         Ok(None)
@@ -305,7 +324,7 @@ pub async fn read_retroarch_save_history(
     ra_hash: &str,
     before: Option<&str>,
 ) -> Result<SaveSnapshotPage> {
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     {
         let mut page = library.save_snapshots(copy_id, before).await?;
         page.snapshots.retain(|snapshot| {
@@ -317,7 +336,7 @@ pub async fn read_retroarch_save_history(
         });
         Ok(page)
     }
-    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    #[cfg(not(all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
     {
         let _ = (
             library,
@@ -339,14 +358,14 @@ pub async fn export_retroarch_save(
     snapshot_id: &str,
     destination: &Path,
 ) -> Result<Option<SaveRestore>> {
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     {
         library
             .export_retroarch_snapshot(snapshot_id, scope, ra_hash, destination)
             .await
             .map(Some)
     }
-    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    #[cfg(not(all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
     {
         let _ = (library, scope, ra_hash, snapshot_id, destination);
         Ok(None)

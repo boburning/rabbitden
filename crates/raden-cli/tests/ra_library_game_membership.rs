@@ -40,6 +40,10 @@ fn stores_membership_before_local_files_and_undoes_only_the_exact_removal() {
     let launch = ["launch-mode", "--game-id", "81"];
 
     assert!(game(&[], 0).is_null());
+    assert_eq!(
+        run(&["ra-library-games"], 0),
+        json!({"games": [], "nextAfterGameId": null})
+    );
     assert!(game(&["remove"], 0).is_null());
     assert!(
         run(&["library"], 0)["entries"]
@@ -59,6 +63,38 @@ fn stores_membership_before_local_files_and_undoes_only_the_exact_removal() {
     assert_eq!(saved["pageSha256"].as_str().unwrap().len(), 64);
     assert_eq!(game(&save, 0), saved);
     assert_eq!(game(&[], 0), saved);
+
+    let mut second_page = page.clone();
+    second_page["url"] = "/game/82".into();
+    second_page["props"]["game"]["id"] = 82.into();
+    second_page["props"]["game"]["title"] = "Fixture second game".into();
+    second_page["props"]["backingGame"]["id"] = 82.into();
+    fs::write(
+        temp.path().join("second.html"),
+        format!(
+            r#"<html><head><link rel="canonical" href="https://retroachievements.org/game/82"></head>
+               <body><script data-page="app" type="application/json">{second_page}</script></body></html>"#
+        ),
+    )
+    .unwrap();
+    let second = run(
+        &[
+            "ra-library-game",
+            "82",
+            "save",
+            "second.html",
+            "--captured-at",
+            "2026-01-01T00:00:00Z",
+        ],
+        0,
+    );
+    let first_page = run(&["ra-library-games", "--limit", "1"], 0);
+    assert_eq!(first_page["games"], json!([saved]));
+    let continuation = first_page["nextAfterGameId"].as_u64().unwrap().to_string();
+    assert_eq!(
+        run(&["ra-library-games", "--after", &continuation], 0),
+        json!({"games": [second], "nextAfterGameId": null})
+    );
     assert!(
         run(&["library"], 0)["entries"]
             .as_array()
@@ -76,6 +112,7 @@ fn stores_membership_before_local_files_and_undoes_only_the_exact_removal() {
     let removed = game(&["remove"], 0);
     let first_id = removed["removalId"].as_str().unwrap();
     assert_eq!(removed["inLibrary"], false);
+    assert_eq!(run(&["ra-library-games"], 0)["games"], json!([second]));
     assert_eq!(game(&["remove"], 0), removed);
     let human = Command::new(env!("CARGO_BIN_EXE_raden"))
         .current_dir(temp.path())
@@ -100,6 +137,10 @@ fn stores_membership_before_local_files_and_undoes_only_the_exact_removal() {
     let restored = game(&["undo", first_id], 0);
     assert_eq!(restored["state"], "restored");
     assert_eq!(restored["membership"], saved);
+    assert_eq!(
+        run(&["ra-library-games"], 0)["games"],
+        json!([saved, second])
+    );
     let removed_again = game(&["remove"], 0);
     let second_id = removed_again["removalId"].as_str().unwrap();
     assert_ne!(first_id, second_id);

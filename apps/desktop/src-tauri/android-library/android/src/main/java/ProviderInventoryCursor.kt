@@ -4,6 +4,7 @@ package io.github.boburning.rabbitden.androidlibrary
 import android.content.ContentResolver
 import android.database.Cursor
 import android.net.Uri
+import android.os.CancellationSignal
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import java.io.IOException
@@ -14,6 +15,8 @@ import org.json.JSONObject
 internal class ProviderInventoryCursor(
     private val resolver: ContentResolver,
     private val tree: Uri,
+    private val cancellation: CancellationSignal? = null,
+    private val beforePublication: () -> Unit = {},
     private val hasGrant: () -> Boolean,
 ) : AutoCloseable {
     private data class Folder(val id: String, val children: Cursor)
@@ -30,7 +33,7 @@ internal class ProviderInventoryCursor(
             throw IOException("The provider folder hierarchy could not be read")
         }
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, id)
-        val entries = resolver.query(children, columns, null, null, null)
+        val entries = resolver.query(children, columns, null, null, null, cancellation)
             ?: throw IOException("The provider did not open a folder listing")
         folders.addLast(Folder(id, entries))
     }
@@ -47,6 +50,7 @@ internal class ProviderInventoryCursor(
     // Called on the storage worker by JNI. Null is reserved for completed traversal.
     fun nextFile(): String? {
         while (folders.isNotEmpty()) {
+            cancellation?.throwIfCanceled()
             val entries = folders.last().children
             if (entries.isBeforeFirst) checkComplete(entries)
             if (!advanceInventoryCursor(entries)) {
@@ -75,6 +79,7 @@ internal class ProviderInventoryCursor(
                 .toString()
         }
         if (!hasGrant()) throw IOException("The folder grant was revoked")
+        beforePublication()
         return null
     }
 

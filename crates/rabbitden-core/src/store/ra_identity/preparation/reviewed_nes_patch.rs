@@ -5,8 +5,8 @@ use sha2::{Digest, Sha256};
 
 use super::{
     ArchiveReadLimits, CartridgeSystem, Library, ListingSelection, PatchInput, PreparedBytes,
-    ProbeSource, RaHashStatus, RaPreparation, Result, VerifiedImage, apply_patch,
-    invalid_requested_output, probe_source, selected_listing, verified_image,
+    ProbeSource, RaHashStatus, RaPreparation, RaPreparedCopyOpenRequest, Result, VerifiedImage,
+    apply_patch, invalid_requested_output, probe_source, selected_listing, verified_image,
 };
 use crate::Error;
 
@@ -41,6 +41,7 @@ pub enum RaNesPatchResult {
     Saved {
         output: PathBuf,
         directory_sync_error: Option<String>,
+        open_request: Option<Box<RaPreparedCopyOpenRequest>>,
     },
     CopyRejected {
         reason: RaHashStatus,
@@ -224,10 +225,31 @@ impl Library {
 
 fn patch_result(result: RaPreparation) -> Result<RaNesPatchResult> {
     Ok(match result {
-        RaPreparation::Prepared { copy } => RaNesPatchResult::Saved {
-            output: copy.output,
-            directory_sync_error: copy.directory_sync_error,
-        },
+        RaPreparation::Prepared { copy } => {
+            let copy = *copy;
+            let open_request = if copy.directory_sync_error.is_none() {
+                u32::try_from(copy.output_bytes).ok().map(|output_bytes| {
+                    Box::new(RaPreparedCopyOpenRequest {
+                        source_copy_id: copy.copy_id,
+                        source_sha256: copy.source_sha256,
+                        output: copy.output.clone(),
+                        output_sha256: copy.output_sha256,
+                        output_bytes,
+                        ra_hash: copy.ra_hash,
+                        system_id: copy.system_id,
+                        page_game_id: copy.listing.page_game_id,
+                        listing_capture_sha256: copy.listing.capture_sha256,
+                    })
+                })
+            } else {
+                None
+            };
+            RaNesPatchResult::Saved {
+                output: copy.output,
+                directory_sync_error: copy.directory_sync_error,
+                open_request,
+            }
+        }
         RaPreparation::CopyRejected { reason } => RaNesPatchResult::CopyRejected { reason },
         RaPreparation::PatchRejected { reason } => RaNesPatchResult::PatchRejected { reason },
         RaPreparation::OutputExists { .. } => RaNesPatchResult::OutputExists,

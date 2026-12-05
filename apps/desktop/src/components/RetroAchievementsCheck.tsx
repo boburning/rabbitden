@@ -1,7 +1,7 @@
 import type {
+  LibraryEntry,
   ArchiveReadError,
   RaHashStatus,
-  RaIdentity,
   RaListingMatch,
   RaOwnerState,
 } from '@rabbitden/contracts';
@@ -14,10 +14,12 @@ import { IndeterminateProgress } from '@/components/ui/indeterminate-progress';
 
 import { useApplication } from '../lib/application-context';
 import { errorMessage } from '../lib/errors';
-import { formatDate } from '../lib/format';
+import { describeSavedRaIdentity, formatDate } from '../lib/format';
 import {
   GAME_BOY_SYSTEM_ID,
   capabilitiesQueryOptions,
+  NES_FAMICOM_SYSTEM_ID,
+  retroArchPlayProfile,
   useRetroAchievementsCheck,
   type RetroAchievementsRequest,
 } from '../lib/library-queries';
@@ -25,29 +27,7 @@ import { NesPatchPreparation } from './NesPatchPreparation';
 import { RetroAchievementsProgress } from './RetroAchievementsProgress';
 import { RetroAchievementsSets } from './RetroAchievementsSets';
 import { RetroArchPlay } from './RetroArchPlay';
-
-function savedStatus(identity: RaIdentity) {
-  switch (identity.state) {
-    case 'listed_compatible':
-      return 'Listed as compatible';
-    case 'multiple_listings':
-      return 'Listed on multiple pages';
-    case 'unknown':
-      return 'No match in imported public listings';
-    case 'unobserved':
-      return 'No saved file check';
-    case 'copy_unavailable':
-      return 'File unavailable';
-    case 'copy_changed':
-      return 'File changed since its saved check. Check it again.';
-    case 'engine_changed':
-      return 'Hashing engine changed. Check the file again.';
-    case 'reader_changed':
-      return 'File reader or validation rules changed. Check the file again.';
-    case 'unsupported_system':
-      return 'System unsupported';
-  }
-}
+import { VerifiedNesCopy } from './VerifiedNesCopy';
 
 function ownerStatus(ownership: RaOwnerState | undefined) {
   switch (ownership?.state) {
@@ -116,6 +96,7 @@ function probeStatus(result: RaHashStatus, gameBoy: boolean) {
 export function RetroAchievementsCheck(
   request: RetroAchievementsRequest & {
     fileName: string;
+    onPreparedOpened?: (entry: LibraryEntry) => void;
     renderCatalogPatch?: (suggestion: RaListingMatch | undefined, refresh: () => void) => ReactNode;
   },
 ) {
@@ -123,6 +104,8 @@ export function RetroAchievementsCheck(
   const capabilities = useQuery(capabilitiesQueryOptions(client));
   const checkButton = useRef<HTMLButtonElement>(null);
   const gameBoy = request.systemId === GAME_BOY_SYSTEM_ID;
+  const system = gameBoy ? 'game_boy' : 'nes_famicom';
+  const playProfile = retroArchPlayProfile(capabilities.data, system);
   const { saved, check, checking } = useRetroAchievementsCheck(request);
   const probeFailure =
     check.data && !check.data.identity ? probeStatus(check.data.probe.result, gameBoy) : null;
@@ -133,7 +116,7 @@ export function RetroAchievementsCheck(
   const game = data?.ownership?.state === 'matched' ? data.ownership.game : undefined;
   const indexStatus = ownerStatus(data?.ownership);
   const listing = result?.state === 'listed_compatible' ? result.listing : undefined;
-  const patchSuggestion =
+  const confirmedListing =
     request.available &&
     !saved.isError &&
     result?.copyId === request.copyId &&
@@ -141,7 +124,7 @@ export function RetroAchievementsCheck(
     result.observation?.fileSha256 === request.sha256
       ? listing
       : undefined;
-  const status = checkError || (result ? savedStatus(result) : null);
+  const status = checkError || (result ? describeSavedRaIdentity(result) : null);
 
   const details = (
     <div className="ra-file-check">
@@ -223,17 +206,33 @@ export function RetroAchievementsCheck(
           View achievements
         </Link>
       )}
-      {client.retroArchSetup && capabilities.data?.emulatorLaunch && (
+      {confirmedListing &&
+        request.systemId === NES_FAMICOM_SYSTEM_ID &&
+        request.onPreparedOpened &&
+        client.verifiedNesCopy &&
+        capabilities.data?.verifiedNesCopy && (
+          <VerifiedNesCopy
+            key={`${request.copyId}:${request.sha256}:${confirmedListing.captureSha256}`}
+            clientId={request.clientId}
+            copyId={request.copyId}
+            sourceSha256={request.sha256}
+            listing={confirmedListing}
+            service={client.verifiedNesCopy}
+            onOpened={request.onPreparedOpened}
+          />
+        )}
+      {client.retroArchSetup && playProfile && (
         <RetroArchPlay
           key={`${request.copyId}:${request.sha256}`}
           clientId={request.clientId}
           service={client.retroArchSetup}
-          system={gameBoy ? 'game_boy' : 'nes_famicom'}
+          system={system}
           copyId={request.copyId}
           fileName={request.fileName}
           sourceSha256={request.sha256}
           pageGameId={request.available ? listing?.pageGameId : undefined}
           raHash={result?.observation?.raHash}
+          profile={playProfile}
         />
       )}
       {result?.observation && (
@@ -272,6 +271,7 @@ export function RetroAchievementsCheck(
             copyId={request.copyId}
             sourceSha256={request.sha256}
             service={client.nesPatchPreparation}
+            onOpened={request.onPreparedOpened}
           />
         )}
       {saved.isError && (
@@ -287,7 +287,7 @@ export function RetroAchievementsCheck(
   return (
     <>
       {details}
-      {request.renderCatalogPatch?.(patchSuggestion, () => void saved.refetch())}
+      {request.renderCatalogPatch?.(confirmedListing, () => void saved.refetch())}
     </>
   );
 }

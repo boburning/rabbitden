@@ -1,0 +1,305 @@
+import type { RaPublicSystemGame, RaPublicCatalogSummary } from '@rabbitden/contracts';
+import type { Meta, StoryObj } from '@storybook/react-vite';
+import { expect, fireEvent, fn } from 'storybook/test';
+
+import { createFixtureClient } from '../lib/application-client';
+import type { ApplicationClient } from '../lib/application-client';
+import { emptyLibrary } from '../lib/library-state';
+import { ApplicationScenario } from './ApplicationScenario';
+
+const catalog: RaPublicCatalogSummary = {
+  systemId: 4,
+  systemName: 'Game Boy',
+  capturedAt: '2026-01-01T00:00:00Z',
+  sourceUrl: 'https://retroachievements.org/system/4/games',
+  captureSha256: 'a'.repeat(64),
+  gameCount: 2,
+};
+const games: RaPublicSystemGame[] = [
+  {
+    gameId: 81,
+    title: 'Evening Colors',
+    publishedAchievements: 12,
+    hashesPageUrl: 'https://retroachievements.org/game/81/hashes',
+  },
+  {
+    gameId: 82,
+    title: 'A Walk at Dawn',
+    publishedAchievements: 0,
+    hashesPageUrl: 'https://retroachievements.org/game/82/hashes',
+  },
+];
+const system = { systemId: catalog.systemId, systemName: catalog.systemName };
+
+function catalogFixture(fail: boolean): ApplicationClient {
+  let firstRead = fail;
+  return {
+    ...createFixtureClient('saved-public-catalog', emptyLibrary),
+    environment: 'fixture',
+    publicCatalog: {
+      systems: async () => ({ systems: [system], nextSystemId: null }),
+      page: async ({ systemId, achievements, cursor, query }) => {
+        if (systemId !== system.systemId) return null;
+        if (firstRead) {
+          firstRead = false;
+          throw new Error('Synthetic catalog read failure');
+        }
+        const filtered = games.filter(
+          (game) =>
+            (query === null ||
+              game.title.toLowerCase().includes(query.toLowerCase()) ||
+              String(game.gameId) === query) &&
+            (achievements === 'any' ||
+              (achievements === 'published') === game.publishedAchievements > 0),
+        );
+        return {
+          catalog,
+          matchingGames: filtered.length,
+          games: filtered.slice(cursor ? 1 : 0, cursor ? 2 : 1),
+          nextCursor: !cursor && filtered.length > 1 ? 'fixture-next' : null,
+        };
+      },
+    },
+  };
+}
+
+const meta = {
+  component: ApplicationScenario,
+  args: { scenario: 'offline', initialEntry: '/discover' },
+} satisfies Meta<typeof ApplicationScenario>;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+export const BrowseSavedResults: Story = {
+  render: (args) => <ApplicationScenario {...args} client={catalogFixture(false)} />,
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByText('Evening Colors')).toBeVisible();
+    const next = canvas.getByRole('button', { name: 'Next page' });
+    next.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText('A Walk at Dawn')).toBeVisible();
+    await expect(next).toHaveFocus();
+    await expect(canvas.getByRole('combobox', { name: 'System' })).toHaveValue('4');
+    await userEvent.click(canvas.getByRole('button', { name: 'Previous page' }));
+    await expect(await canvas.findByText('Evening Colors')).toBeVisible();
+    const filter = canvas.getByRole('combobox', { name: 'Achievements' });
+    await userEvent.selectOptions(filter, 'published');
+    await expect(await canvas.findByText('Evening Colors')).toBeVisible();
+    await userEvent.type(canvas.getByRole('searchbox', { name: 'Search' }), 'different');
+    await expect(await canvas.findByRole('heading', { name: 'No matching games' })).toBeVisible();
+  },
+};
+
+export const FailedReadCanRecover: Story = {
+  render: (args) => <ApplicationScenario {...args} client={catalogFixture(true)} />,
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByRole('alert')).toHaveTextContent(
+      'Could not read the saved catalog.',
+    );
+    await expect(canvas.queryByText('No All Games catalogs saved')).not.toBeInTheDocument();
+    await userEvent.click(canvas.getByRole('button', { name: 'Try again' }));
+    await expect(await canvas.findByText('Evening Colors')).toBeVisible();
+    await expect(canvas.queryByRole('alert')).not.toBeInTheDocument();
+  },
+};
+
+function emptyCatalogFixture(): ApplicationClient {
+  const client = catalogFixture(false);
+  let firstRead = true;
+  return {
+    ...client,
+    publicCatalog: {
+      systems: async () => {
+        if (firstRead) {
+          firstRead = false;
+          return { systems: [], nextSystemId: null };
+        }
+        throw new Error('Synthetic refresh failure');
+      },
+      page: async () => null,
+    },
+  };
+}
+
+export const EmptyCatalogRefreshCanFail: Story = {
+  render: (args) => <ApplicationScenario {...args} client={emptyCatalogFixture()} />,
+  play: async ({ canvas, userEvent }) => {
+    await expect(
+      await canvas.findByRole('heading', { name: 'No All Games catalogs saved' }),
+    ).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'Check for saved catalogs' }));
+    await expect(await canvas.findByRole('alert')).toHaveTextContent(
+      'Could not read the saved catalog.',
+    );
+    await expect(
+      canvas.queryByRole('heading', { name: 'No All Games catalogs saved' }),
+    ).not.toBeInTheDocument();
+  },
+};
+
+type ImportCatalog = NonNullable<ApplicationClient['importSavedPublicCatalog']>;
+const importCatalog = fn<ImportCatalog>();
+
+export const ImportSavedPagesAndKeepCatalogAfterRefusal: Story = {
+  render: (args) => {
+    const client = catalogFixture(false);
+    const saved = client.publicCatalog;
+    if (!saved) throw new Error('A catalog service is required.');
+    let published = false;
+    importCatalog.mockImplementation(async () => {
+      if (published) throw new Error('Choose all numbered pages from the capture.');
+      published = true;
+      return {
+        systemId: system.systemId,
+        systemName: system.systemName,
+        gameCount: 2,
+        updated: true,
+      };
+    });
+    return (
+      <ApplicationScenario
+        {...args}
+        client={{
+          ...client,
+          importSavedPublicCatalog: importCatalog,
+          readCapabilities: async () => ({
+            ...(await client.readCapabilities()),
+            localInventory: true,
+          }),
+          publicCatalog: {
+            systems: async () =>
+              published ? saved.systems(null) : { systems: [], nextSystemId: null },
+            page: saved.page,
+          },
+        }}
+      />
+    );
+  },
+  beforeEach: () => {
+    importCatalog.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByText('No All Games catalogs saved')).toBeVisible();
+    await userEvent.click(await canvas.findByText('Import a saved catalog'));
+    await fireEvent.change(canvas.getByLabelText('Capture date and time (UTC)'), {
+      target: { value: '2026-01-01T12:15' },
+    });
+    const choose = canvas.getByRole('button', { name: 'Choose pages and import' });
+    await userEvent.click(choose);
+    await expect(await canvas.findByText('Imported 2 games for Game Boy.')).toBeVisible();
+    await expect(await canvas.findByText('Evening Colors')).toBeVisible();
+    await expect(importCatalog).toHaveBeenLastCalledWith('2026-01-01T12:15:00Z');
+
+    await userEvent.click(choose);
+    await expect(await canvas.findByRole('alert')).toHaveTextContent(
+      'Choose all numbered pages from the capture.',
+    );
+    await expect(canvas.getByText('Evening Colors')).toBeVisible();
+  },
+};
+
+type ImportHashPage = NonNullable<ApplicationClient['importSavedPublicHashPage']>;
+const importHashPage = fn<ImportHashPage>();
+
+export const ImportSupportedHashesKeepsCatalogContext: Story = {
+  args: { initialEntry: '/discover?system=4&q=Evening' },
+  render: (args) => {
+    const client = catalogFixture(false);
+    return (
+      <ApplicationScenario
+        {...args}
+        client={{
+          ...client,
+          importSavedPublicHashPage: importHashPage,
+          readCapabilities: async () => ({
+            ...(await client.readCapabilities()),
+            localInventory: true,
+          }),
+        }}
+      />
+    );
+  },
+  beforeEach: () => {
+    importHashPage.mockReset();
+    importHashPage.mockResolvedValueOnce(null);
+    importHashPage.mockResolvedValueOnce({ pageGameId: 6070, updated: true });
+  },
+  play: async ({ canvas, userEvent }) => {
+    const search = await canvas.findByRole('searchbox', { name: 'Search' });
+    await expect(search).toHaveValue('Evening');
+    await userEvent.click(canvas.getByText('Import saved supported hashes'));
+    await fireEvent.change(canvas.getByLabelText('Hash page capture date and time (UTC)'), {
+      target: { value: '2026-12-04T21:55' },
+    });
+    const choose = canvas.getByRole('button', { name: 'Choose hash page and import' });
+    await userEvent.click(choose);
+    await expect(importHashPage).toHaveBeenCalledTimes(1);
+    await expect(choose).not.toHaveAttribute('aria-disabled', 'true');
+    await expect(
+      canvas.queryByText('Imported supported hashes for RA game 6070.'),
+    ).not.toBeInTheDocument();
+    await userEvent.click(choose);
+    await expect(
+      await canvas.findByText('Imported supported hashes for RA game 6070.'),
+    ).toBeVisible();
+    await expect(importHashPage).toHaveBeenLastCalledWith('2026-12-04T21:55:00Z');
+    await expect(search).toHaveValue('Evening');
+    await expect(canvas.getByRole('combobox', { name: 'System' })).toHaveValue('4');
+    await expect(canvas.getByText('Evening Colors')).toBeVisible();
+  },
+};
+
+let releaseEarlierPage: () => void;
+
+export const ImportReplacesAnUnfinishedCatalogRead: Story = {
+  args: { initialEntry: '/discover?system=4' },
+  render: (args) => {
+    const client = catalogFixture(false);
+    const saved = client.publicCatalog;
+    if (!saved) throw new Error('A catalog service is required.');
+    let published = false;
+    const earlierPage = new Promise<null>((resolve) => {
+      releaseEarlierPage = () => resolve(null);
+    });
+    return (
+      <ApplicationScenario
+        {...args}
+        client={{
+          ...client,
+          readCapabilities: async () => ({
+            ...(await client.readCapabilities()),
+            localInventory: true,
+          }),
+          importSavedPublicCatalog: async () => {
+            published = true;
+            return {
+              systemId: system.systemId,
+              systemName: system.systemName,
+              gameCount: 2,
+              updated: true,
+            };
+          },
+          publicCatalog: {
+            systems: saved.systems,
+            page: async (request) => (published ? saved.page(request) : earlierPage),
+          },
+        }}
+      />
+    );
+  },
+  play: async ({ canvas, userEvent }) => {
+    try {
+      await expect(await canvas.findByText('Loading catalog…')).toBeVisible();
+      await userEvent.click(await canvas.findByText('Import a saved catalog'));
+      await fireEvent.change(canvas.getByLabelText('Capture date and time (UTC)'), {
+        target: { value: '2026-01-01T12:15' },
+      });
+      await userEvent.click(canvas.getByRole('button', { name: 'Choose pages and import' }));
+      await expect(await canvas.findByText('Evening Colors')).toBeVisible();
+    } finally {
+      releaseEarlierPage();
+    }
+    await expect(canvas.queryByText('No catalog saved for this system')).not.toBeInTheDocument();
+  },
+};

@@ -144,7 +144,10 @@ pub(super) async fn capture_save(
             channel,
             &receipt.copy_id,
             &receipt.source_sha256,
-            &save,
+            crate::emulators::retroarch_session::RetroArchSaveFile {
+                path: &save,
+                expected_bytes: None,
+            },
             context,
             None,
         )

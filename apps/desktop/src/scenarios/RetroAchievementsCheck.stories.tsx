@@ -471,6 +471,7 @@ const temporaryPlayClient = {
   readCapabilities: async () => ({
     ...(await temporaryPlayScenario.readCapabilities()),
     retroarchSetup: true,
+    retroarchSetupProfile: 'windows_portable',
     emulatorLaunch: true,
   }),
   retroAchievements: {
@@ -501,6 +502,57 @@ const temporaryPlayClient = {
     play: temporaryPlay,
   },
 } satisfies ApplicationClient;
+
+const linuxNesTemporaryPlayClient = {
+  ...temporaryPlayClient,
+  readCapabilities: async () => ({
+    ...(await temporaryPlayClient.readCapabilities()),
+    retroarchSetupProfile: 'linux_x11',
+    emulatorLaunch: false,
+    retroarchGameBoyPlay: true,
+    retroarchNesTemporaryPlay: true,
+  }),
+  retroArchSetup: {
+    ...temporaryPlayClient.retroArchSetup,
+    readSaved: async () => ({
+      executable: '/opt/retroarch',
+      core: '/opt/fceumm_libretro.so',
+    }),
+  },
+} satisfies ApplicationClient;
+
+export const LinuxNesTemporaryPlay: Story = {
+  args: { client: linuxNesTemporaryPlayClient },
+  beforeEach: () => {
+    temporaryPlay.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Orbit Runner.nes' }),
+    );
+    const play = await canvas.findByRole('button', { name: 'Play temporarily' });
+    await expect(canvas.getByText(/Cartridge saves from this session are temporary/)).toBeVisible();
+    await expect(
+      canvas.queryByRole('checkbox', { name: /Keep a new cartridge save/ }),
+    ).not.toBeInTheDocument();
+    await expect(canvas.queryByText('Cartridge saves', { exact: true })).not.toBeInTheDocument();
+    await expect(canvas.queryByText('Checkpoint', { exact: true })).not.toBeInTheDocument();
+    await userEvent.click(play);
+    await expect(temporaryPlay).toHaveBeenCalledWith(
+      copyId,
+      observation.fileSha256,
+      compatible.listing.pageGameId,
+      'temporary_play',
+      null,
+      'nes_famicom',
+    );
+    await expect(
+      await canvas.findByText(
+        'The public listing could not be confirmed. Check the file again before playing.',
+      ),
+    ).toBeVisible();
+  },
+};
 
 export const ControllerSelectsCopyAndPlays: Story = {
   args: { client: temporaryPlayClient },
@@ -704,6 +756,46 @@ const homeTarget = {
 const readRecentPlay = fn<NonNullable<ApplicationClient['retroArchSetup']>['readRecentPlay']>(
   async () => homeTarget,
 );
+
+export const LinuxHomeReopensTheVerifiedNesCopy: Story = {
+  args: {
+    initialEntry: '/home',
+    client: {
+      ...linuxNesTemporaryPlayClient,
+      retroArchSetup: {
+        ...linuxNesTemporaryPlayClient.retroArchSetup,
+        readRecentPlay: async () => homeTarget,
+      },
+    },
+  },
+  beforeEach: () => {
+    temporaryPlay.mockClear();
+    temporaryPlay.mockResolvedValueOnce({
+      state: 'copy_rejected',
+      reason: { state: 'copy_changed' },
+    });
+  },
+  play: async ({ canvas, userEvent }) => {
+    await expect(
+      await canvas.findByRole('heading', { name: 'Orbit Runner.nes', level: 2 }),
+    ).toBeVisible();
+    await expect(canvas.queryByText('Checkpoint', { exact: true })).not.toBeInTheDocument();
+    await expect(
+      canvas.queryByRole('checkbox', { name: /Keep a new cartridge save/ }),
+    ).not.toBeInTheDocument();
+    await userEvent.click(canvas.getByRole('button', { name: 'Play temporarily' }));
+    await expect(temporaryPlay).toHaveBeenCalledWith(
+      homeTarget.copyId,
+      homeTarget.sourceSha256,
+      homeTarget.pageGameId,
+      'temporary_play',
+      null,
+      'nes_famicom',
+    );
+    await expect(await canvas.findByText(/The selected copy could not be verified/)).toBeVisible();
+    await expect(canvas.getByRole('heading', { name: 'Orbit Runner.nes', level: 2 })).toBeVisible();
+  },
+};
 
 export const HomeReturnsToTheLibrarySession: Story = {
   args: {
@@ -1009,7 +1101,9 @@ export const AnUnavailableGameKeepsLibraryReachable: Story = {
     await expect(readIndexedGame).toHaveBeenLastCalledWith(910000009);
     await expect(readGamePageProgress).not.toHaveBeenCalled();
     await userEvent.click(canvas.getByRole('link', { name: 'Open Library' }));
-    await expect(await canvas.findByRole('heading', { level: 1, name: 'Library' })).toBeVisible();
+    await expect(
+      await canvas.findByRole('heading', { level: 1, name: 'Your library' }),
+    ).toBeVisible();
   },
 };
 
@@ -1642,15 +1736,46 @@ const patchReview = {
   outputSha256: 'c'.repeat(64),
   raHash: 'd'.repeat(32),
 };
+const preparedEntry = {
+  id: 'fixture-prepared-orbit-runner',
+  rootId: 'console',
+  fileName: 'prepared.nes',
+  path: preparedCopyPath,
+  relativePath: 'prepared.nes',
+  extension: 'nes',
+  sizeBytes: 16400,
+  sha256: 'c'.repeat(64),
+  availability: 'present',
+  compatibility: 'not_checked',
+  firstSeenAt: observedAt,
+  scannedAt: observedAt,
+} satisfies LibraryEntry;
+const localOpenRequest = {
+  sourceCopyId: copyId,
+  sourceSha256: patchReview.sourceSha256,
+  output: preparedCopyPath,
+  outputSha256: patchReview.outputSha256,
+  outputBytes: preparedEntry.sizeBytes,
+  raHash: patchReview.raHash,
+  systemId: 7,
+  pageGameId: patchReview.pageGameId,
+  listingCaptureSha256: patchReview.listingCaptureSha256,
+};
+const openNesCopy = fn<PatchPreparation['open']>(async () => ({
+  state: 'opened',
+  entry: preparedEntry,
+}));
+const savedNesCopy = {
+  state: 'saved',
+  output: preparedCopyPath,
+  directorySyncError: null,
+  openRequest: localOpenRequest,
+} as const;
 const reviewPatch = fn<PatchPreparation['review']>(async () => ({
   state: 'ready',
   review: patchReview,
 }));
-const savePreparedCopy = fn<PatchPreparation['save']>(async () => ({
-  state: 'saved',
-  output: preparedCopyPath,
-  directorySyncError: null,
-}));
+const savePreparedCopy = fn<PatchPreparation['save']>(async () => savedNesCopy);
 
 export const ReviewThenSaveANesPatch: Story = {
   args: {
@@ -1664,6 +1789,7 @@ export const ReviewThenSaveANesPatch: Story = {
         choosePatch: async () => patchPath,
         review: reviewPatch,
         save: savePreparedCopy,
+        open: openNesCopy,
       },
     },
   },
@@ -1671,6 +1797,7 @@ export const ReviewThenSaveANesPatch: Story = {
     resetProgressScenario();
     reviewPatch.mockClear();
     savePreparedCopy.mockClear();
+    openNesCopy.mockReset();
   },
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(
@@ -1712,8 +1839,7 @@ export const ReviewThenSaveANesPatch: Story = {
     savePreparedCopy.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
-          finishPublication = () =>
-            resolve({ state: 'saved', output: preparedCopyPath, directorySyncError: null });
+          finishPublication = () => resolve(savedNesCopy);
         }),
     );
     await userEvent.click(await canvas.findByRole('button', { name: 'Save prepared copy' }));
@@ -1733,6 +1859,16 @@ export const ReviewThenSaveANesPatch: Story = {
     );
     await expect(await canvas.findByText(preparedCopyPath)).toBeVisible();
     await expect(savePreparedCopy).toHaveBeenLastCalledWith(patchReview, patchPath);
+    const openCopy = canvas.getByRole('button', { name: 'Open prepared copy' });
+    openNesCopy.mockResolvedValueOnce({ state: 'output_changed' });
+    await userEvent.click(openCopy);
+    await expect(await canvas.findByText(/^The prepared file has changed/)).toBeVisible();
+    await expect(openCopy).toHaveFocus();
+    await userEvent.click(openCopy);
+    await expect(
+      await canvas.findByRole('heading', { name: preparedEntry.fileName }),
+    ).toHaveFocus();
+    await expect(openNesCopy).toHaveBeenLastCalledWith(localOpenRequest);
   },
 };
 
@@ -1764,7 +1900,7 @@ const catalogPatchReady = {
 } satisfies Awaited<ReturnType<CatalogPatch['review']>>;
 const findCatalogPatch = fn<CatalogPatch['review']>(async () => catalogPatchReady);
 
-const publishCatalogCopy = fn<CatalogPatch['save']>(async () => ({
+const preparedCopyResult = {
   state: 'prepared',
   copy: {
     copyId,
@@ -1780,26 +1916,118 @@ const publishCatalogCopy = fn<CatalogPatch['save']>(async () => ({
     validatorVersion: 'fixture',
     listing: compatible.listing,
   },
-}));
+} satisfies Awaited<ReturnType<CatalogPatch['save']>>;
+const publishCatalogCopy = fn<CatalogPatch['save']>(async () => preparedCopyResult);
 
-const preparedEntry = {
-  id: 'fixture-prepared-orbit-runner',
-  rootId: 'console',
-  fileName: 'prepared.nes',
-  path: preparedCopyPath,
-  relativePath: 'prepared.nes',
-  extension: 'nes',
-  sizeBytes: 16400,
-  sha256: 'c'.repeat(64),
-  availability: 'present',
-  compatibility: 'not_checked',
-  firstSeenAt: observedAt,
-  scannedAt: observedAt,
-} satisfies LibraryEntry;
 const openCatalogCopy = fn<CatalogPatch['open']>(async () => ({
   state: 'opened',
   entry: preparedEntry,
 }));
+
+type VerifiedCopy = NonNullable<ApplicationClient['verifiedNesCopy']>;
+const saveUnpatchedCopy = fn<VerifiedCopy['save']>();
+const openUnpatchedCopy = fn<VerifiedCopy['open']>(async () => ({
+  state: 'opened',
+  entry: preparedEntry,
+}));
+
+export const SaveASeparateVerifiedNesCopy: Story = {
+  args: {
+    client: {
+      ...temporaryPlayClient,
+      retroAchievements: {
+        ...temporaryPlayClient.retroAchievements,
+        read: async () => ({ identity: compatible, ownership: { state: 'hash_unavailable' } }),
+      },
+      readCapabilities: async () => ({
+        ...(await temporaryPlayClient.readCapabilities()),
+        verifiedNesCopy: true,
+      }),
+      verifiedNesCopy: { save: saveUnpatchedCopy, open: openUnpatchedCopy },
+    },
+  },
+  beforeEach: () => {
+    resetProgressScenario();
+    saveUnpatchedCopy.mockReset();
+    openUnpatchedCopy.mockReset();
+  },
+  play: async ({ canvas, userEvent }) => {
+    const details = await canvas.findByRole('button', {
+      name: 'View details for Orbit Runner.nes',
+    });
+    await userEvent.click(details);
+    const save = await canvas.findByRole('button', { name: 'Save separate NES copy' });
+    saveUnpatchedCopy.mockResolvedValueOnce(null);
+    await userEvent.click(save);
+    await expect(save).not.toHaveAttribute('aria-disabled', 'true');
+    await expect(
+      canvas.queryByRole('button', { name: 'Open prepared copy' }),
+    ).not.toBeInTheDocument();
+    saveUnpatchedCopy.mockResolvedValueOnce({
+      state: 'listing_unverified',
+      raHash: observation.raHash,
+    });
+    await userEvent.click(save);
+    await expect(
+      await canvas.findByText(
+        'The current listing no longer matches this check. Check the file again.',
+      ),
+    ).toBeVisible();
+    await expect(saveUnpatchedCopy).toHaveBeenLastCalledWith(
+      copyId,
+      observation.fileSha256,
+      compatible.listing.pageGameId,
+      compatible.listing.captureSha256,
+    );
+    let finish: (() => void) | undefined;
+    saveUnpatchedCopy.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve(preparedCopyResult);
+        }),
+    );
+    await userEvent.click(save);
+    try {
+      await expect(
+        await canvas.findByRole('button', { name: 'Saving cartridge copy…' }),
+      ).toHaveAttribute('aria-disabled', 'true');
+      await userEvent.click(canvas.getByRole('button', { name: 'Close file details' }));
+    } finally {
+      finish?.();
+    }
+    await userEvent.click(details);
+    await expect(await canvas.findByText('Saved a verified cartridge copy.')).toBeVisible();
+    let finishOpening: (() => void) | undefined;
+    openUnpatchedCopy.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishOpening = () => resolve({ state: 'opened', entry: preparedEntry });
+        }),
+    );
+    await userEvent.click(canvas.getByRole('button', { name: 'Open prepared copy' }));
+    try {
+      await expect(
+        await canvas.findByRole('button', { name: 'Checking prepared copy…' }),
+      ).toBeVisible();
+      await userEvent.click(canvas.getByRole('button', { name: 'Close file details' }));
+      await userEvent.click(details);
+      await expect(await canvas.findByRole('heading', { name: 'Orbit Runner.nes' })).toBeVisible();
+    } finally {
+      finishOpening?.();
+    }
+    await waitFor(async () => {
+      await expect(canvas.getByRole('heading', { name: 'Orbit Runner.nes' })).toBeVisible();
+      await expect(canvas.getByRole('button', { name: 'Open prepared copy' })).not.toHaveAttribute(
+        'aria-disabled',
+        'true',
+      );
+    });
+    await userEvent.click(canvas.getByRole('button', { name: 'Open prepared copy' }));
+    await expect(
+      await canvas.findByRole('heading', { name: preparedEntry.fileName }),
+    ).toHaveFocus();
+  },
+};
 
 export const ReviewAndSaveAListedPatch: Story = {
   args: {
@@ -2110,6 +2338,7 @@ export const CheckTheGameBoyCartridge: Story = {
         choosePatch: async () => patchPath,
         review: reviewPatch,
         save: savePreparedCopy,
+        open: openNesCopy,
       },
       catalogPatchPreparation: {
         review: findCatalogPatch,
@@ -2192,6 +2421,363 @@ export const CheckTheGameBoyCartridge: Story = {
     } finally {
       endSession();
     }
+  },
+};
+
+const readWindowsPlayOptions = fn(async () => null);
+const readLinuxGameBoyCheckpoint = fn<
+  NonNullable<ApplicationClient['retroArchSetup']>['readCheckpoint']
+>(async () => null);
+
+const linuxGameBoyPlayClient = {
+  ...temporaryPlayClient,
+  readCapabilities: async () => ({
+    ...(await temporaryPlayClient.readCapabilities()),
+    retroarchSetupProfile: 'linux_x11',
+    emulatorLaunch: false,
+    retroarchGameBoyPlay: true,
+  }),
+  retroArchSetup: {
+    ...temporaryPlayClient.retroArchSetup,
+    readSaved: async () => ({
+      executable: '/usr/bin/retroarch',
+      core: '/usr/lib/gambatte_libretro.so',
+    }),
+    readActiveWindow: readWindowsPlayOptions,
+    readCheckpoint: readLinuxGameBoyCheckpoint,
+  },
+  retroAchievements: {
+    ...temporaryPlayClient.retroAchievements,
+    read: readGameBoy,
+    check: checkGameBoy,
+  },
+} satisfies ApplicationClient;
+
+const linuxGameBoyReceipt = {
+  copyId: gameBoyCopyId,
+  sourceSha256: gameBoyObservation.fileSha256,
+  contentSha256: gameBoyObservation.fileSha256,
+  pageGameId: gameBoyListing.listing.pageGameId,
+  raHash: gameBoyObservation.raHash,
+  listingCaptureSha256: 'd'.repeat(64),
+  executable: '/usr/bin/retroarch',
+  core: '/usr/lib/gambatte_libretro.so',
+  exitCode: 0,
+  exitSuccess: true,
+  observation: {
+    retroarchVersion: '1.20.0',
+    contentLoadReported: true,
+    differentContentLoadReported: false,
+    coreInitializationReported: true,
+    linuxX11DisplayServerReported: true,
+    contentRunReported: true,
+    logTruncated: false,
+  },
+};
+
+export const LinuxGameBoyPlaysAndContinuesFromCheckpoint: Story = {
+  args: { client: linuxGameBoyPlayClient },
+  beforeEach: () => {
+    gameBoyChecked = false;
+    temporaryPlay.mockReset();
+    readWindowsPlayOptions.mockClear();
+    readLinuxGameBoyCheckpoint.mockReset();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Pocket Circuit.gb' }),
+    );
+    const play = await canvas.findByRole('button', { name: 'Play' });
+    await expect(play).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(canvas.getByRole('button', { name: 'Check file' }));
+    await waitFor(() => expect(play).not.toHaveAttribute('aria-disabled', 'true'));
+    await expect(canvas.getByText(/Cartridge saves from this session are temporary/)).toBeVisible();
+    await expect(
+      canvas.getByRole('checkbox', { name: 'Keep a new cartridge save' }),
+    ).not.toBeChecked();
+    let finish = () => {};
+    temporaryPlay.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = () => resolve({ state: 'interrupted' });
+      }),
+    );
+    try {
+      await userEvent.click(play);
+      await expect(temporaryPlay).toHaveBeenCalledTimes(1);
+      await expect(temporaryPlay).toHaveBeenCalledWith(
+        gameBoyCopyId,
+        gameBoyObservation.fileSha256,
+        gameBoyListing.listing.pageGameId,
+        'temporary_play',
+        null,
+        'game_boy',
+      );
+      await expect(
+        await canvas.findByText('Close the RetroArch window when you finish playing.'),
+      ).toBeVisible();
+      await expect(play).toHaveAttribute('aria-disabled', 'true');
+      await expect(readWindowsPlayOptions).not.toHaveBeenCalled();
+    } finally {
+      finish();
+    }
+    await waitFor(() => expect(play).not.toHaveAttribute('aria-disabled', 'true'));
+    await userEvent.click(canvas.getByText('Checkpoint', { selector: 'summary' }));
+    await userEvent.click(
+      canvas.getByRole('checkbox', { name: 'Keep a checkpoint to continue later' }),
+    );
+    const checkpointPlay = canvas.getByRole('button', { name: 'Play and keep a checkpoint' });
+    const gameBoyCheckpoint = {
+      ...checkpoint,
+      copyId: gameBoyCopyId,
+      copySha256: gameBoyObservation.fileSha256,
+    };
+    temporaryPlay.mockImplementationOnce(async () => {
+      readLinuxGameBoyCheckpoint.mockResolvedValue(gameBoyCheckpoint);
+      return {
+        state: 'process_exited',
+        completed: true,
+        receipt: {
+          ...linuxGameBoyReceipt,
+          session: 'record_checkpoint',
+          checkpointCapture: { state: 'stored', snapshot: gameBoyCheckpoint },
+        },
+      };
+    });
+    await userEvent.click(checkpointPlay);
+    await expect(temporaryPlay).toHaveBeenLastCalledWith(
+      gameBoyCopyId,
+      gameBoyObservation.fileSha256,
+      gameBoyListing.listing.pageGameId,
+      'record_checkpoint',
+      null,
+      'game_boy',
+    );
+    await expect(await canvas.findByText('Saved a checkpoint for this game.')).toBeVisible();
+    const resume = await canvas.findByRole('button', { name: 'Continue playing' });
+    await waitFor(() => expect(resume).not.toHaveAttribute('aria-disabled', 'true'));
+    await expect(readLinuxGameBoyCheckpoint).toHaveBeenLastCalledWith(
+      gameBoyCopyId,
+      gameBoyObservation.fileSha256,
+      gameBoyListing.listing.pageGameId,
+      gameBoyObservation.raHash,
+      'game_boy',
+    );
+    await userEvent.click(resume);
+    await expect(temporaryPlay).toHaveBeenLastCalledWith(
+      gameBoyCopyId,
+      gameBoyObservation.fileSha256,
+      gameBoyListing.listing.pageGameId,
+      'record_checkpoint',
+      gameBoyCheckpoint.id,
+      'game_boy',
+    );
+    const startFresh = canvas.getByRole('button', { name: 'Play from start' });
+    await waitFor(() => expect(startFresh).not.toHaveAttribute('aria-disabled', 'true'));
+    await userEvent.click(startFresh);
+    await expect(temporaryPlay).toHaveBeenLastCalledWith(
+      gameBoyCopyId,
+      gameBoyObservation.fileSha256,
+      gameBoyListing.listing.pageGameId,
+      'temporary_play',
+      null,
+      'game_boy',
+    );
+    await userEvent.click(canvas.getByRole('button', { name: 'Close file details' }));
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'View details for Orbit Runner.nes' }),
+    );
+    await expect(canvas.queryByRole('button', { name: /^Play/ })).not.toBeInTheDocument();
+  },
+};
+
+const linuxGameBoySave = {
+  ...cartridgeSave,
+  copyId: gameBoyCopyId,
+  copySha256: gameBoyObservation.fileSha256,
+};
+const readLinuxGameBoySaveHistory = fn<
+  NonNullable<ApplicationClient['retroArchSetup']>['readHistory']
+>(async () => ({ snapshots: [linuxGameBoySave], nextBefore: null }));
+const exportLinuxGameBoySave = fn<NonNullable<ApplicationClient['retroArchSetup']>['exportSave']>(
+  async () => ({
+    snapshotId: linuxGameBoySave.id,
+    output: '/home/player/Pocket Circuit copy.srm',
+    sha256: linuxGameBoySave.sha256,
+    sizeBytes: linuxGameBoySave.sizeBytes,
+    directorySyncError: null,
+  }),
+);
+const compareLinuxGameBoySave = fn<NonNullable<ApplicationClient['retroArchSetup']>['compareSave']>(
+  async () => ({
+    source: '/home/player/another.srm',
+    result: {
+      snapshotId: linuxGameBoySave.id,
+      sha256: linuxGameBoySave.sha256,
+      sizeBytes: linuxGameBoySave.sizeBytes,
+      bytesMatch: true,
+    },
+  }),
+);
+
+export const LinuxGameBoyOpensAndExportsACartridgeSave: Story = {
+  args: {
+    client: {
+      ...linuxGameBoyPlayClient,
+      retroArchSetup: {
+        ...linuxGameBoyPlayClient.retroArchSetup,
+        readHistory: readLinuxGameBoySaveHistory,
+        exportSave: exportLinuxGameBoySave,
+        compareSave: compareLinuxGameBoySave,
+      },
+    },
+  },
+  beforeEach: () => {
+    gameBoyChecked = true;
+    temporaryPlay.mockReset();
+    readLinuxGameBoyCheckpoint.mockReset();
+    readLinuxGameBoySaveHistory.mockClear();
+    exportLinuxGameBoySave.mockClear();
+    compareLinuxGameBoySave.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Pocket Circuit.gb' }),
+    );
+    await userEvent.click(
+      await canvas.findByRole('checkbox', { name: 'Keep a new cartridge save' }),
+    );
+    await expect(canvas.queryByText('Checkpoint', { selector: 'summary' })).not.toBeInTheDocument();
+    const startWith = await canvas.findByRole('combobox', { name: 'Start with' });
+    await waitFor(() =>
+      expect(startWith.querySelector(`option[value="${linuxGameBoySave.id}"]`)).not.toBeNull(),
+    );
+    await userEvent.selectOptions(startWith, linuxGameBoySave.id);
+    const compare = await canvas.findByRole('button', { name: 'Compare with a local save' });
+    await userEvent.click(compare);
+    await expect(
+      await canvas.findByText('another.srm matches the selected save byte for byte.'),
+    ).toBeVisible();
+    await expect(compareLinuxGameBoySave).toHaveBeenCalledWith(
+      gameBoyCopyId,
+      gameBoyObservation.fileSha256,
+      gameBoyListing.listing.pageGameId,
+      gameBoyObservation.raHash,
+      linuxGameBoySave.id,
+    );
+    await expect(temporaryPlay).not.toHaveBeenCalled();
+    const resume = await canvas.findByRole('button', { name: 'Play from selected save' });
+    await waitFor(() => expect(resume).not.toHaveAttribute('aria-disabled', 'true'));
+    const retainedFile = '/tmp/raden-retroarch-fixture/cartridge.srm';
+    temporaryPlay.mockResolvedValueOnce({
+      state: 'process_exited',
+      completed: true,
+      receipt: {
+        ...linuxGameBoyReceipt,
+        session: 'record_local_save',
+        inputSnapshotId: linuxGameBoySave.id,
+        saveCapture: {
+          state: 'failed',
+          code: 'database_error',
+          message: 'Fixture snapshot write failed',
+          retainedFile,
+        },
+      },
+    });
+    await userEvent.click(resume);
+    await expect(temporaryPlay).toHaveBeenLastCalledWith(
+      gameBoyCopyId,
+      gameBoyObservation.fileSha256,
+      gameBoyListing.listing.pageGameId,
+      'record_local_save',
+      linuxGameBoySave.id,
+      'game_boy',
+    );
+    await expect(
+      await canvas.findByText(
+        'Couldn’t store the save in the workspace. A recovery file was kept.',
+      ),
+    ).toBeVisible();
+    await userEvent.click(canvas.getByText('Session details', { selector: 'summary' }));
+    await expect(canvas.getByText('Cartridge save recovery file')).toBeVisible();
+    await expect(canvas.getByText(retainedFile)).toBeVisible();
+    const exportSave = canvas.getByRole('button', { name: 'Export selected save' });
+    await waitFor(() => expect(exportSave).not.toHaveAttribute('aria-disabled', 'true'));
+    await userEvent.click(exportSave);
+    await expect(exportLinuxGameBoySave).toHaveBeenLastCalledWith(
+      gameBoyCopyId,
+      gameBoyObservation.fileSha256,
+      gameBoyListing.listing.pageGameId,
+      gameBoyObservation.raHash,
+      linuxGameBoySave.id,
+      linuxGameBoySave.fileName,
+    );
+    await expect(
+      await canvas.findByText('Saved to /home/player/Pocket Circuit copy.srm.'),
+    ).toBeVisible();
+  },
+};
+
+export const LinuxHomeContinuesTheVerifiedGameBoyCopy: Story = {
+  args: {
+    initialEntry: '/home',
+    client: {
+      ...linuxGameBoyPlayClient,
+      retroArchSetup: {
+        ...linuxGameBoyPlayClient.retroArchSetup,
+        readRecentPlay: async () => ({
+          copyId: gameBoyCopyId,
+          sourceSha256: gameBoyObservation.fileSha256,
+          fileName: 'Pocket Circuit.gb',
+          system: 'game_boy',
+          pageGameId: gameBoyListing.listing.pageGameId,
+          raHash: gameBoyObservation.raHash,
+        }),
+        readCheckpoint: async () => ({
+          ...checkpoint,
+          copyId: gameBoyCopyId,
+          copySha256: gameBoyObservation.fileSha256,
+        }),
+      },
+    },
+  },
+  beforeEach: () => {
+    gameBoyChecked = true;
+    temporaryPlay.mockReset();
+    readWindowsPlayOptions.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByRole('heading', { name: 'Pocket Circuit.gb' })).toBeVisible();
+    const resume = await canvas.findByRole('button', { name: 'Continue playing' });
+    await waitFor(() => expect(resume).not.toHaveAttribute('aria-disabled', 'true'));
+    let finish = () => {};
+    temporaryPlay.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = () => resolve({ state: 'interrupted' });
+      }),
+    );
+    try {
+      await userEvent.click(resume);
+      await expect(temporaryPlay).toHaveBeenLastCalledWith(
+        gameBoyCopyId,
+        gameBoyObservation.fileSha256,
+        gameBoyListing.listing.pageGameId,
+        'record_checkpoint',
+        checkpoint.id,
+        'game_boy',
+      );
+      await expect(
+        await canvas.findByText('Close the RetroArch window when you finish playing.'),
+      ).toBeVisible();
+      await expect(resume).toHaveAttribute('aria-disabled', 'true');
+      await expect(
+        canvas.queryByRole('button', { name: 'Return to session' }),
+      ).not.toBeInTheDocument();
+      await expect(readWindowsPlayOptions).not.toHaveBeenCalled();
+    } finally {
+      finish();
+    }
+    await expect(await canvas.findByText('RetroArch play was interrupted.')).toBeVisible();
+    await expect(canvas.getByRole('heading', { name: 'Pocket Circuit.gb' })).toBeVisible();
   },
 };
 

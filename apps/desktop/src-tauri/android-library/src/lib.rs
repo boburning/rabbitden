@@ -5,15 +5,17 @@ use jni::{
     JNIEnv,
     objects::{JObject, JString},
 };
-use rabbitden_core::{Error, Library, Result};
+use rabbitden_core::{AndroidInventoryFile, Error, Library, Result};
 use std::path::Path;
 
+#[cfg(all(target_os = "android", feature = "shell"))]
+mod identify;
 #[cfg(all(target_os = "android", feature = "shell"))]
 mod mobile;
 #[cfg(all(target_os = "android", feature = "shell"))]
 mod publish;
 #[cfg(all(target_os = "android", feature = "shell"))]
-pub use mobile::{AndroidLibrary, PickedFolder, init};
+pub use mobile::{AndroidLibrary, NesExportRequest, PickedFolder, init};
 
 /// Publish a complete walk supplied by an Android provider cursor.
 pub async fn publish_inventory(
@@ -23,16 +25,26 @@ pub async fn publish_inventory(
     env: &mut JNIEnv<'_>,
     cursor: &JObject<'_>,
 ) -> Result<u64> {
-    let files = std::iter::from_fn(|| match next_inventory_file(env, cursor) {
+    library
+        .publish_android_inventory(
+            root_id,
+            cache,
+            std::iter::from_fn(|| inventory_file(env, cursor)),
+        )
+        .await
+}
+
+fn inventory_file(
+    env: &mut JNIEnv<'_>,
+    cursor: &JObject<'_>,
+) -> Option<Result<AndroidInventoryFile>> {
+    match next_inventory_file(env, cursor) {
         Ok(Some(json)) => Some(serde_json::from_str(&json).map_err(Error::from)),
         Ok(None) => None,
         Err(_) => Some(Err(Error::InvalidStoredValue(
             "The Android provider listing did not finish".into(),
         ))),
-    });
-    library
-        .publish_android_inventory(root_id, cache, files)
-        .await
+    }
 }
 
 fn next_inventory_file(

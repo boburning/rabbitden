@@ -1,5 +1,5 @@
 import type { LibraryRoot, ScanJob, ScanReport } from '@rabbitden/contracts';
-import { useNavigate } from '@tanstack/react-router';
+import { useNavigate, useRouter } from '@tanstack/react-router';
 import { createContext, useContext, useState } from 'react';
 
 import type { ApplicationClient } from './application-client';
@@ -15,6 +15,8 @@ interface ApplicationContextValue {
   scanReport: ScanReport | null;
   addFolder: () => void;
   refreshRoot: (root: LibraryRoot) => void;
+  locateFolder: (root: LibraryRoot) => void;
+  rescanAllFolders: () => void;
   cancelScan: (jobId: string) => void;
   retryScan: (job: Pick<ScanJob, 'id' | 'rootPath'>) => void;
   refresh: () => Promise<void>;
@@ -33,6 +35,7 @@ export function useApplicationController(): ApplicationContextValue {
   const [dismissedError, setDismissedError] = useState<string | null>(null);
   const [dismissedScan, setDismissedScan] = useState<string | null>(null);
   const navigate = useNavigate();
+  const router = useRouter();
   const initialClient = useContext(ApplicationClientContext);
   const preview = initialClient.environment === 'preview';
   const client = preview && previewSamples ? samplePreviewClient : initialClient;
@@ -50,35 +53,60 @@ export function useApplicationController(): ApplicationContextValue {
 
   function resetScanFeedback() {
     data.scan.reset();
+    data.reconcile.reset();
     data.retry.reset();
     data.cancel.reset();
     setDismissedError(null);
     setDismissedScan(scanKey);
   }
 
-  function scanLocation(request: ScanRequest) {
+  function selectFolderAfterScan() {
+    const origin = router.history.location;
+    return (report: ScanReport) => {
+      // The inventory refresh has settled. Keep any navigation made while the scan ran.
+      if (router.history.location === origin) {
+        void navigate({ to: '/library', search: { folder: report.rootId } });
+      }
+    };
+  }
+
+  function scanLocation(request: ScanRequest, onSuccess = selectFolderAfterScan()) {
     if (!canScan || busy) return;
     resetScanFeedback();
-    data.scan.mutate(request, {
-      onSuccess: (report) => {
-        // The mutation's onSettled refresh finishes before this navigation callback.
-        void navigate({ to: '/library', search: { folder: report.rootId } });
-      },
-    });
+    data.scan.mutate(request, { onSuccess });
   }
 
   function refreshRoot(root: LibraryRoot) {
     scanLocation({ kind: 'root', rootId: root.id, rootPath: root.path });
   }
 
-  function addFolder() {
+  function rescanAllFolders() {
+    if (!canScan || busy || !client.reconcileFolders || overview.roots.length === 0) return;
+    resetScanFeedback();
+    data.reconcile.mutate();
+  }
+
+  function scanFromPicker(request: (path: string) => ScanRequest, title?: string) {
     if (!canScan || busy) return;
     setDismissedError(null);
-    data.picker.mutate(undefined, {
+    const onScanSuccess = selectFolderAfterScan();
+    data.picker.mutate(title, {
       onSuccess: (path) => {
-        if (path) scanLocation({ kind: 'path', rootPath: path });
+        if (path) scanLocation(request(path), onScanSuccess);
       },
     });
+  }
+
+  function addFolder() {
+    scanFromPicker((rootPath) => ({ kind: 'path', rootPath }));
+  }
+
+  function locateFolder(root: LibraryRoot) {
+    if (!client.rebindRoot) return;
+    scanFromPicker(
+      (rootPath) => ({ kind: 'rebind', rootId: root.id, reviewedPath: root.path, rootPath }),
+      'Choose the folder’s new location',
+    );
   }
 
   function cancelScan(jobId: string) {
@@ -91,11 +119,7 @@ export function useApplicationController(): ApplicationContextValue {
   function retryScan(job: Pick<ScanJob, 'id' | 'rootPath'>) {
     if (!canScan || busy) return;
     resetScanFeedback();
-    data.retry.mutate(job, {
-      onSuccess: (report) => {
-        void navigate({ to: '/library', search: { folder: report.rootId } });
-      },
-    });
+    data.retry.mutate(job, { onSuccess: selectFolderAfterScan() });
   }
 
   function exploreSamples() {
@@ -116,6 +140,8 @@ export function useApplicationController(): ApplicationContextValue {
     scanReport: !busyRoot && scanKey !== dismissedScan ? overview.lastScan : null,
     addFolder,
     refreshRoot,
+    locateFolder,
+    rescanAllFolders,
     cancelScan,
     retryScan,
     refresh,

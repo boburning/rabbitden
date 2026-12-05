@@ -16,9 +16,14 @@ export type Capabilities = {
 	accountSync: boolean,
 	raWebApiCredentials: boolean,
 	retroarchSetup: boolean,
+	retroarchSetupProfile: RetroArchSetupProfile | null,
 	emulatorLaunch: boolean,
+	retroarchGameBoyPlay: boolean,
+	retroarchNesTemporaryPlay: boolean,
 	ppssppHomebrewPlay: boolean,
+	ppssppPackage: PpssppPackage | null,
 	patching: boolean,
+	verifiedNesCopy: boolean,
 	creatorStudio: boolean,
 	offlineProxy: boolean,
 };
@@ -134,6 +139,9 @@ export type LibrarySnapshot = {
 	lastScan: ScanReport | null,
 };
 
+/**  The qualified package format used by the host's PSP homebrew launch adapter. */
+export type PpssppPackage = "portable_zip" | "app_image";
+
 export type RaAccountGameProgress = {
 	accountUlid: string,
 	gameId: number,
@@ -147,6 +155,8 @@ export type RaAccountGameProgress = {
 	fetchedAt: string,
 	responseSha256: string,
 };
+
+export type RaCatalogAchievementFilter = "any" | "published" | "none";
 
 export type RaCatalogSourceKind = "offline_capture" | "web_api";
 
@@ -234,6 +244,47 @@ export type RaOfficialAwardKind = "mastered" | "completed" | "beaten_hardcore" |
 
 export type RaOwnerState = { state: "hash_unavailable" } | { state: "unknown" } | { state: "multiple_games" } | { state: "matched"; game: RaGameOwner };
 
+export type RaPublicCatalogBrowsePage = {
+	catalog: RaPublicCatalogSummary,
+	matchingGames: number,
+	games: RaPublicSystemGame[],
+	nextCursor: string | null,
+};
+
+export type RaPublicCatalogRequest = {
+	systemId: number,
+	query: string | null,
+	achievements: RaCatalogAchievementFilter,
+	pageSize: number,
+	cursor: string | null,
+};
+
+export type RaPublicCatalogSummary = {
+	systemId: number,
+	systemName: string,
+	sourceUrl: string,
+	capturedAt: string,
+	captureSha256: string,
+	gameCount: number,
+};
+
+export type RaPublicCatalogSystem = {
+	systemId: number,
+	systemName: string,
+};
+
+export type RaPublicCatalogSystems = {
+	systems: RaPublicCatalogSystem[],
+	nextSystemId: number | null,
+};
+
+export type RaPublicSystemGame = {
+	gameId: number,
+	title: string,
+	publishedAchievements: number,
+	hashesPageUrl: string,
+};
+
 export type RaSelectedGameProgress = {
 	accountUlid: string,
 	displayName: string,
@@ -241,6 +292,8 @@ export type RaSelectedGameProgress = {
 };
 
 export type RaSetKind = "base" | "bonus" | "challenge" | "specialty" | "exclusive" | "planned_bonus" | "planned_challenge" | "planned_specialty";
+
+export type RetroArchSetupProfile = "windows_portable" | "linux_x11";
 
 export type ScanActivity = {
 	latest: ScanJob | null,

@@ -4,10 +4,10 @@ package io.github.boburning.rabbitden.androidlibrary
 import android.app.Activity
 import android.content.ContentResolver
 import android.content.Intent
-import android.net.Uri
 import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
+import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import androidx.activity.result.ActivityResult
 import app.tauri.annotation.ActivityCallback
@@ -26,82 +26,84 @@ class PickFolderArgs {
 }
 
 @InvokeArg
+class RescanFolderArgs {
+    lateinit var databasePath: String
+    lateinit var rootId: String
+    lateinit var authority: String
+    lateinit var treeDocumentId: IntArray
+}
+
+@InvokeArg
 class FolderAccessArgs {
     lateinit var authority: String
     lateinit var document_id: IntArray
 }
 
+@InvokeArg
+class ReadDocumentArgs {
+    lateinit var databasePath: String
+    lateinit var rootId: String
+    lateinit var authority: String
+    lateinit var treeDocumentId: IntArray
+    lateinit var documentId: IntArray
+    var capturedAt: String? = null
+}
+
+@InvokeArg
+class ExportNesArgs {
+    lateinit var databasePath: String
+    lateinit var rootId: String
+    lateinit var authority: String
+    lateinit var treeDocumentId: IntArray
+    lateinit var documentId: IntArray
+    lateinit var sourceSha256: String
+    lateinit var captureSha256: String
+    var pageGameId: Long = 0
+}
+
 @TauriPlugin
 class AndroidLibraryPlugin(private val activity: Activity) : Plugin(activity) {
-    init {
-        System.loadLibrary("rabbitden_desktop")
-    }
-
-    private val listing = AtomicBoolean(false)
     private val checkingAccess = AtomicBoolean(false)
+    private val readingDocument = AtomicBoolean(false)
     private val resolver: ContentResolver get() = activity.contentResolver
-
-    private external fun publishTree(
-        databasePath: String,
-        cacheDirectory: String,
-        authority: String,
-        documentId: CharArray,
-        displayName: String?,
-        cursor: ProviderInventoryCursor,
-    ): String?
 
     @Command
     fun pickFolder(invoke: Invoke) {
-        if (listing.get()) {
-            invoke.reject("An Android folder is already being opened.")
-            return
-        }
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
-            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
-        )
         try {
+            val path = invoke.parseArgs(PickFolderArgs::class.java).databasePath
+            val intent = Intent(activity, FolderPickerActivity::class.java)
+                .putExtra(FolderPickerActivity.DATABASE_PATH, path)
             startActivityForResult(invoke, intent, "folderPicked")
-        } catch (_: RuntimeException) {
+        } catch (_: Exception) {
             invoke.reject("The Android folder picker could not open.")
+        }
+    }
+
+    @Command
+    fun rescanFolder(invoke: Invoke) {
+        try {
+            val args = invoke.parseArgs(RescanFolderArgs::class.java)
+            val document = CharArray(args.treeDocumentId.size) { args.treeDocumentId[it].toChar() }
+            val intent = Intent(activity, FolderPickerActivity::class.java)
+                .putExtra(FolderPickerActivity.DATABASE_PATH, args.databasePath)
+                .putExtra(FolderPickerActivity.RETAINED_ROOT, args.rootId)
+                .putExtra(FolderPickerActivity.AUTHORITY, args.authority)
+                .putExtra(FolderPickerActivity.TREE_DOCUMENT_ID, document)
+            startActivityForResult(invoke, intent, "folderPicked")
+        } catch (_: Exception) {
+            invoke.reject("Could not rescan the Android folder.")
         }
     }
 
     @ActivityCallback
     fun folderPicked(invoke: Invoke, result: ActivityResult) {
-        if (result.resultCode == Activity.RESULT_CANCELED) {
-            invoke.resolve(JSObject().put("rootId", JSONObject.NULL))
-            return
-        }
-        val uri = result.data?.data
-        if (result.resultCode != Activity.RESULT_OK || uri == null || !DocumentsContract.isTreeUri(uri)) {
-            invoke.reject("Android did not return a folder.")
-            return
-        }
-        if (!listing.compareAndSet(false, true)) {
-            invoke.reject("An Android folder is already being opened.")
-            return
-        }
-        try {
-            val path = invoke.parseArgs(PickFolderArgs::class.java).databasePath
-            Thread({ scanFolder(invoke, path, uri) }, "RAbbitDen Android inventory").start()
-        } catch (_: RuntimeException) {
-            listing.set(false)
-            invoke.reject("The Android folder could not be opened.")
-        }
-    }
-
-    private fun scanFolder(invoke: Invoke, path: String, uri: Uri) {
-        val root = try {
-            keepFolder(path, uri)
-        } catch (_: Exception) {
-            null
-        } finally {
-            listing.set(false)
-        }
-        if (root == null) {
-            invoke.reject("The Android folder could not be listed.")
-        } else {
-            invoke.resolve(JSObject().put("rootId", root))
+        val root = result.data?.getStringExtra(FolderPickerActivity.ROOT_ID)
+        when {
+            result.resultCode == Activity.RESULT_CANCELED ->
+                invoke.resolve(JSObject().put("rootId", JSONObject.NULL))
+            result.resultCode == Activity.RESULT_OK && root != null ->
+                invoke.resolve(JSObject().put("rootId", root))
+            else -> invoke.reject("Could not read the Android folder.")
         }
     }
 
@@ -129,13 +131,97 @@ class AndroidLibraryPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
+    @Command
+    fun checkNes(invoke: Invoke) {
+        readDocument(invoke, "Could not read this Android cartridge. Try checking it again.") {
+            args, id, descriptor ->
+            checkNesDocument(args.databasePath, args.rootId, id, descriptor)
+        }
+    }
+
+    @Command
+    fun importHashPage(invoke: Invoke) {
+        readDocument(invoke, "Could not read the saved hash page. Try importing it again.") {
+            args, id, descriptor ->
+            importHashPageDocument(
+                args.databasePath,
+                args.rootId,
+                id,
+                requireNotNull(args.capturedAt),
+                descriptor,
+            )
+        }
+    }
+
+    @Command
+    fun exportNes(invoke: Invoke) {
+        try {
+            val args = invoke.parseArgs(ExportNesArgs::class.java)
+            startActivityForResult(invoke, PreparedNesActivity.intent(activity, args), "nesExported")
+        } catch (_: Exception) {
+            invoke.reject("The Android output folder picker could not open.")
+        }
+    }
+
+    @ActivityCallback
+    fun nesExported(invoke: Invoke, result: ActivityResult) {
+        val json = result.data?.getStringExtra(PreparedNesActivity.RESULT)
+        when {
+            result.resultCode == Activity.RESULT_CANCELED -> invoke.resolve(JSObject().put("state", "cancelled"))
+            result.resultCode == Activity.RESULT_OK && json != null -> invoke.resolve(JSObject(json))
+            else -> invoke.reject("Could not save a verified cartridge copy.")
+        }
+    }
+
+    private fun readDocument(
+        invoke: Invoke,
+        failure: String,
+        run: (ReadDocumentArgs, CharArray, ParcelFileDescriptor) -> String?,
+    ) {
+        if (!readingDocument.compareAndSet(false, true)) {
+            invoke.reject("Android is already reading a Library file.")
+            return
+        }
+        try {
+            val args = invoke.parseArgs(ReadDocumentArgs::class.java)
+            Thread({
+                val result = try {
+                    val id = CharArray(args.documentId.size) { args.documentId[it].toChar() }
+                    val treeId = String(CharArray(args.treeDocumentId.size) { args.treeDocumentId[it].toChar() })
+                    resolver.openRetainedDocument(args.authority, treeId, String(id))?.use { descriptor ->
+                        JSObject(checkNotNull(run(args, id, descriptor)))
+                    } ?: JSObject().put("state", "copy_unavailable")
+                } catch (_: Exception) {
+                    null
+                } finally {
+                    readingDocument.set(false)
+                }
+                if (result == null) invoke.reject(failure) else invoke.resolve(result)
+            }, "RAbbitDen Android document read").start()
+        } catch (_: RuntimeException) {
+            readingDocument.set(false)
+            invoke.reject(failure)
+        }
+    }
+
+    private external fun checkNesDocument(
+        databasePath: String,
+        rootId: String,
+        documentId: CharArray,
+        descriptor: ParcelFileDescriptor,
+    ): String?
+
+    private external fun importHashPageDocument(
+        databasePath: String,
+        rootId: String,
+        documentId: CharArray,
+        capturedAt: String,
+        descriptor: ParcelFileDescriptor,
+    ): String?
+
     private fun canReadFolder(args: FolderAccessArgs): Boolean {
         val id = String(CharArray(args.document_id.size) { args.document_id[it].toChar() })
-        val tree = resolver.persistedUriPermissions.firstOrNull { permission ->
-            permission.isReadPermission && permission.uri.authority == args.authority &&
-                DocumentsContract.isTreeUri(permission.uri) &&
-                DocumentsContract.getTreeDocumentId(permission.uri) == id
-        }?.uri ?: return false
+        val tree = resolver.retainedTree(args.authority, id) ?: return false
         val folder = DocumentsContract.buildDocumentUriUsingTree(tree, id)
         val signal = CancellationSignal()
         val handler = Handler(Looper.getMainLooper())
@@ -156,36 +242,4 @@ class AndroidLibraryPlugin(private val activity: Activity) : Plugin(activity) {
             handler.removeCallbacks(cancel)
         }
     }
-
-    private fun keepFolder(databasePath: String, tree: Uri): String? {
-        val authority = tree.authority ?: return null
-        val id = DocumentsContract.getTreeDocumentId(tree)
-        val alreadyRetained = hasReadGrant(tree)
-        resolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        var published: String? = null
-        try {
-            val folder = DocumentsContract.buildDocumentUriUsingTree(tree, id)
-            val name = resolver.query(
-                folder,
-                arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME),
-                null,
-                null,
-                null,
-            )?.use { entry ->
-                if (entry.moveToFirst()) entry.getString(0)?.takeIf { it.isNotBlank() } else null
-            }
-            ProviderInventoryCursor(resolver, tree) { hasReadGrant(tree) }.use { entries ->
-                published = publishTree(databasePath, activity.cacheDir.path, authority, id.toCharArray(), name, entries)
-            }
-            return published
-        } finally {
-            if (published == null && !alreadyRetained) {
-                // Keep the original listing failure if Android has already revoked the grant.
-                runCatching { resolver.releasePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-            }
-        }
-    }
-
-    private fun hasReadGrant(tree: Uri): Boolean =
-        resolver.persistedUriPermissions.any { it.isReadPermission && it.uri == tree }
 }

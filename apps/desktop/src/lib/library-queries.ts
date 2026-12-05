@@ -1,4 +1,6 @@
 import type {
+  Capabilities,
+  LibraryEntry,
   LibraryPageRequest,
   RaGameOwnership,
   ScanIssuePageRequest,
@@ -19,7 +21,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo } from 'react';
 
 import type { ApplicationClient } from './application-client';
-import { ApplicationError } from './errors';
+import { ApplicationError, errorMessage } from './errors';
 import { emptyOverview } from './library-state';
 
 export const applicationKeys = {
@@ -31,6 +33,8 @@ export const applicationKeys = {
   pages: (clientId: string) => [...applicationKeys.library(clientId), 'page'] as const,
   page: (clientId: string, request: LibraryPageRequest, revision: string) =>
     [...applicationKeys.pages(clientId), request, revision] as const,
+  publicCatalog: (clientId: string) =>
+    [...applicationKeys.all(clientId), 'public-catalog'] as const,
   raChecks: (clientId: string) => [...applicationKeys.all(clientId), 'retro-achievements'] as const,
   raSelectedProgress: (clientId: string) =>
     [...applicationKeys.raChecks(clientId), 'selected-account-progress'] as const,
@@ -268,6 +272,22 @@ export const capabilitiesQueryOptions = (client: ApplicationClient) =>
 export type RetroAchievementsSetsClient = NonNullable<ApplicationClient['retroAchievementsSets']>;
 export type RetroArchSetupClient = NonNullable<ApplicationClient['retroArchSetup']>;
 export type RetroArchSystem = Parameters<RetroArchSetupClient['readSaved']>[0];
+
+export type RetroArchPlayCapabilities = Pick<
+  Capabilities,
+  'emulatorLaunch' | 'retroarchGameBoyPlay' | 'retroarchNesTemporaryPlay'
+>;
+
+export function retroArchPlayProfile(
+  capabilities: RetroArchPlayCapabilities | undefined,
+  system: RetroArchSystem,
+) {
+  if (capabilities?.emulatorLaunch) return 'windows';
+  if (system === 'game_boy' && capabilities?.retroarchGameBoyPlay) return 'linux_game_boy';
+  if (system === 'nes_famicom' && capabilities?.retroarchNesTemporaryPlay)
+    return 'linux_nes_temporary';
+  return null;
+}
 export type RetroArchPlayTarget = NonNullable<
   Awaited<ReturnType<RetroArchSetupClient['readRecentPlay']>>
 >;
@@ -277,7 +297,57 @@ export type CatalogPatchPreparationClient = NonNullable<
   ApplicationClient['catalogPatchPreparation']
 >;
 
+type PreparedCopyResult = Awaited<ReturnType<CatalogPatchPreparationClient['open']>>;
+
+function openPreparedCopyMessage(result: PreparedCopyResult) {
+  switch (result?.state) {
+    case 'opened':
+      return null;
+    case 'outside_library_folder':
+      return 'This copy is outside the source’s Library folder. Add its folder to Library and check the file.';
+    case 'source_changed':
+      return 'The source copy changed in Library. Select it again and prepare a new copy.';
+    case 'output_changed':
+      return 'The prepared file has changed. Check its location or prepare a new copy.';
+    case 'listing_changed':
+      return 'The saved listing changed. Prepare a new copy with the current listing.';
+    case 'read_limit_exceeded':
+      return 'The prepared file exceeds the read limit.';
+    case 'location_occupied':
+      return 'Library already tracks a different copy at this location. Check that copy in Library.';
+    case undefined:
+      return 'Opening a prepared copy is unavailable on this device.';
+  }
+}
+
+export function usePreparedCopyOpening<Copy>(
+  clientId: string,
+  mutationKey: readonly unknown[],
+  open: (copy: Copy) => Promise<PreparedCopyResult>,
+  onOpened: (entry: LibraryEntry) => void,
+) {
+  const cache = useQueryClient();
+  const mutation = useMutation({
+    mutationKey: [...mutationKey, 'open'],
+    mutationFn: (copy: Copy) => open(copy),
+    onSuccess: async (result) => {
+      if (result?.state !== 'opened') return;
+      onOpened(result.entry);
+      await refreshCopyEvidence(cache, clientId);
+    },
+    networkMode: 'always',
+    retry: false,
+  });
+  const status = mutation.isError
+    ? errorMessage(mutation.error)
+    : mutation.isSuccess
+      ? openPreparedCopyMessage(mutation.data)
+      : null;
+  return { ...mutation, status };
+}
+
 export type LocateCartridgeClient = NonNullable<ApplicationClient['locateCartridge']>;
+export type VerifiedNesCopyClient = NonNullable<ApplicationClient['verifiedNesCopy']>;
 
 export const retroArchPlayKey = (clientId: string) => ['retroarch-play', clientId] as const;
 
@@ -326,10 +396,10 @@ export async function refreshRecentRetroArchPlay(queryClient: QueryClient, clien
   await queryClient.invalidateQueries(recentPlay);
 }
 
-export const savedPpssppArchiveOptions = (clientId: string, service: PpssppPlayClient) =>
+export const savedPpssppPackageOptions = (clientId: string, service: PpssppPlayClient) =>
   queryOptions({
-    queryKey: [...applicationKeys.all(clientId), 'ppsspp-archive'],
-    queryFn: () => service.readSavedArchive(),
+    queryKey: [...applicationKeys.all(clientId), 'ppsspp-package'],
+    queryFn: () => service.readSavedPackage(),
     networkMode: 'always',
     retry: false,
   });
@@ -349,22 +419,30 @@ export const savedRetroArchQueryOptions = (
 export const selectFolderMutationOptions = (client: ApplicationClient) =>
   mutationOptions({
     mutationKey: [...applicationKeys.all(client.id), 'select-folder'],
-    mutationFn: () => client.selectFolder(),
+    mutationFn: (title: string | void) => client.selectFolder(title ?? undefined),
     networkMode: 'always',
     retry: false,
   });
 
 export type ScanRequest =
   | { kind: 'path'; rootPath: string }
-  | { kind: 'root'; rootId: string; rootPath: string };
+  | { kind: 'root'; rootId: string; rootPath: string }
+  | { kind: 'rebind'; rootId: string; reviewedPath: string; rootPath: string };
 
 export const scanMutationOptions = (client: ApplicationClient, queryClient: QueryClient) =>
   mutationOptions({
     mutationKey: scanMutationKey(client),
-    mutationFn: (request: ScanRequest) =>
-      request.kind === 'path'
-        ? client.scanFolder(request.rootPath)
-        : client.refreshRoot(request.rootId),
+    mutationFn: (request: ScanRequest) => {
+      switch (request.kind) {
+        case 'path':
+          return client.scanFolder(request.rootPath);
+        case 'root':
+          return client.refreshRoot(request.rootId);
+        case 'rebind':
+          if (!client.rebindRoot) throw new Error('Choosing a new folder location is unavailable.');
+          return client.rebindRoot(request.rootId, request.reviewedPath, request.rootPath);
+      }
+    },
     networkMode: 'always',
     // A failed command may have persisted scan evidence; refresh its authoritative reads.
     onSettled: () => refreshScanEvidence(queryClient, client),
@@ -411,6 +489,7 @@ export async function refreshWorkspaceEvidence(
     applicationKeys.recentRetroArchPlay(client.id),
     ...relatedScanEvidenceKeys(client.id),
     applicationKeys.allIssues(client.id),
+    applicationKeys.publicCatalog(client.id),
   ];
   // Replacement can remove prior records. Retire both cached and in-flight reads.
   await Promise.all(keys.map((queryKey) => queryClient.resetQueries({ queryKey })));
@@ -470,6 +549,16 @@ export function useLibraryData(client: ApplicationClient) {
   const capabilities = useQuery(capabilitiesQueryOptions(client));
   const picker = useMutation(selectFolderMutationOptions(client));
   const scan = useMutation(scanMutationOptions(client, queryClient));
+  const reconcile = useMutation({
+    mutationKey: scanMutationKey(client),
+    mutationFn: async () => {
+      if (!client.reconcileFolders) throw new Error('Folder scans require the desktop app.');
+      return client.reconcileFolders();
+    },
+    networkMode: 'always',
+    onSettled: () => refreshScanEvidence(queryClient, client),
+    retry: false,
+  });
   const retry = useMutation({
     mutationKey: scanMutationKey(client),
     mutationFn: (job: Pick<ScanJob, 'id' | 'rootPath'>) => client.retryScan(job.id),
@@ -492,7 +581,12 @@ export function useLibraryData(client: ApplicationClient) {
     networkMode: 'always',
     retry: false,
     refetchInterval: ({ state }) =>
-      scan.isPending || retry.isPending || state.data?.latest?.state === 'running' ? 1000 : false,
+      scan.isPending ||
+      retry.isPending ||
+      reconcile.isPending ||
+      state.data?.latest?.state === 'running'
+        ? 1000
+        : false,
   });
   useScanUpdates(client, queryClient);
   const latestScan = jobs.data?.latest ?? undefined;
@@ -502,7 +596,7 @@ export function useLibraryData(client: ApplicationClient) {
   const completedAt = jobs.data?.lastCompletedAt;
   const shownScanAt = library.data?.lastScan?.completedAt;
   const hasInventory = library.data !== undefined;
-  const writingScan = scan.isPending || retry.isPending;
+  const writingScan = scan.isPending || retry.isPending || reconcile.isPending;
   useEffect(() => {
     if (!latestScanId || !latestScanState) return;
     const history = { queryKey: applicationKeys.scanHistory(client.id) };
@@ -514,8 +608,7 @@ export function useLibraryData(client: ApplicationClient) {
       void refreshScannedInventory(queryClient, client.id);
     }
   }, [client.id, completedAt, hasInventory, queryClient, shownScanAt, writingScan]);
-  const busy =
-    scan.isPending || picker.isPending || retry.isPending || cancel.isPending || !!activeScan;
+  const busy = writingScan || picker.isPending || cancel.isPending || !!activeScan;
   const overview = library.data ?? emptyOverview;
   const rootIndex = useMemo(
     () => new Map(overview.roots.map(({ root }) => [root.id, root])),
@@ -525,6 +618,7 @@ export function useLibraryData(client: ApplicationClient) {
   async function reload() {
     if (busy) return;
     scan.reset();
+    reconcile.reset();
     picker.reset();
     retry.reset();
     cancel.reset();
@@ -540,6 +634,7 @@ export function useLibraryData(client: ApplicationClient) {
     rootIndex,
     picker,
     scan,
+    reconcile,
     cancel,
     retry,
     latestScan,
@@ -548,7 +643,7 @@ export function useLibraryData(client: ApplicationClient) {
     reloadRead: () => refreshScanEvidence(queryClient, client),
     canScan: client.environment !== 'preview' && capabilities.data?.localInventory === true,
     androidLibrary: capabilities.data?.androidLibrary === true,
-    ppssppHomebrewPlay: capabilities.data?.ppssppHomebrewPlay === true,
+    ppssppPackage: capabilities.data?.ppssppPackage ?? null,
     raWebApiCredentials: capabilities.data?.raWebApiCredentials === true,
     loading: library.isPending,
     refreshing: inventoryFetching || capabilities.isFetching || jobs.isFetching,
@@ -561,6 +656,7 @@ export function useLibraryData(client: ApplicationClient) {
     // The library view owns read failures and retained-data warnings separately from actions.
     error:
       operationError(scan.error) ??
+      operationError(reconcile.error) ??
       operationError(retry.error) ??
       cancel.error ??
       picker.error ??

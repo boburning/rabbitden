@@ -52,7 +52,10 @@ pub use emulators::{PpssppBuildProfile, inspect_ppsspp_appimage, inspect_ppsspp_
 #[cfg(all(any(target_os = "linux", windows), target_arch = "x86_64"))]
 pub use emulators::{PpssppPlayReceipt, PpssppSessionResult, play_ppsspp_homebrew};
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub use emulators::{read_ppsspp_appimage, save_ppsspp_appimage};
+pub use emulators::{
+    read_linux_game_boy_retroarch, read_ppsspp_appimage, save_linux_game_boy_retroarch,
+    save_ppsspp_appimage,
+};
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub use emulators::{read_ppsspp_archive, save_ppsspp_archive};
 pub use error::{Error, ErrorCode, RaWebApiFailure, Result};
@@ -66,7 +69,11 @@ pub use restore::{
     undo_workspace_replacement,
 };
 pub use store::CopyRelink;
+#[cfg(feature = "ra-public-html")]
+pub use store::PreparedAndroidRaHashPage;
 pub use store::RaBatchIpsPatch;
+#[cfg(feature = "ra-public-html")]
+pub use store::RaPublicCatalogImport;
 pub use store::{
     AndroidInventoryFile, AndroidInventoryFolder, AndroidInventoryPage, AndroidPreparedCartridge,
     AndroidRaPreparation, AndroidTreeAddress, ArchiveReadError, ArchiveReadLimitOverrides,
@@ -90,6 +97,7 @@ pub use store::{
     SaveSnapshotPage, copy_restored_save, verify_prepared_copy_with_limit_overrides,
     verify_restored_save,
 };
+pub use store::{AndroidNesCheck, AndroidRaHashPageImport, PreparedAndroidNesCheck};
 pub use store::{
     DiscChdHeader, DiscChdParentMatch, DiscChdParentReview, DiscChdReview, DiscCueFile,
     DiscCueIndex, DiscCueReview, DiscCueTrack, DiscCueTrackIssue, DiscGdiReview, DiscGdiTrack,
@@ -103,13 +111,13 @@ pub use store::{
     RaBatchCatalogPatch, RaPatchArchiveReceipt, RaPatchDownload, RaPatchTransferFailure,
     RaPreparedPatchCatalog,
 };
-#[cfg(feature = "ra-public-html")]
 pub use store::{
-    RaCatalogAchievementFilter, RaPublicCatalogImport, RaPublicCatalogPage, RaPublicCatalogRequest,
+    RaCatalogAchievementFilter, RaPublicCatalogBrowsePage, RaPublicCatalogPage,
+    RaPublicCatalogRequest, RaPublicCatalogSummary, RaPublicCatalogSystem, RaPublicCatalogSystems,
     RaSavedPublicCatalog,
 };
 #[cfg(feature = "ra-public-html")]
-pub use store::{RaLibraryGameMembership, RaLibraryGameUndo};
+pub use store::{RaLibraryGameMembership, RaLibraryGamePage, RaLibraryGameUndo};
 pub use store::{
     RaPreparationBatchItemVerification, RaPreparationBatchResume, RaPreparationBatchVerification,
     RaPreparationBatchVerificationOutcome, verify_ra_preparation_batch,
@@ -118,13 +126,13 @@ pub use store::{
 #[cfg(feature = "ra-public-html")]
 pub use store::{
     RaPublicGameOverview, RaPublicGameRelease, RaPublicGameSetMembership, RaPublicGameSetOverview,
-    RaPublicSystemCatalogPage, RaPublicSystemCatalogScope, RaPublicSystemGame,
-    RaPublicSystemGameCatalog, RaPublicSystemGamePage, inspect_ra_public_game_overview,
-    inspect_ra_public_game_set_page, inspect_ra_public_system_game_catalog,
-    inspect_ra_public_system_game_page,
+    RaPublicSystemCatalogScope, RaPublicSystemGameCatalog, RaPublicSystemGamePage,
+    inspect_ra_public_game_overview, inspect_ra_public_game_set_page,
+    inspect_ra_public_system_game_catalog, inspect_ra_public_system_game_page,
 };
 #[cfg(feature = "ra-public-html")]
 pub use store::{RaPublicSetRouteImport, RaPublicSetRoutePage, RaSavedPublicSetRoute};
+pub use store::{RaPublicSystemCatalogPage, RaPublicSystemGame};
 pub use store::{RaSystemRoster, RaSystemRosterEntry, RaSystemRosterImport};
 pub use transfer::{
     PortableBinding, PortableCopy, PortableCopyPage, PortableLibrary, PortableRoot,
@@ -133,6 +141,20 @@ pub use transfer::{
 
 /// Capabilities reflect implemented adapters, not the prototype's feature list.
 pub fn capabilities() -> Capabilities {
+    let retroarch_setup_profile = if cfg!(all(windows, target_arch = "x86_64")) {
+        Some(RetroArchSetupProfile::WindowsPortable)
+    } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        Some(RetroArchSetupProfile::LinuxX11)
+    } else {
+        None
+    };
+    let ppsspp_package = if cfg!(all(windows, target_arch = "x86_64")) {
+        Some(PpssppPackage::PortableZip)
+    } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        Some(PpssppPackage::AppImage)
+    } else {
+        None
+    };
     Capabilities {
         local_inventory: cfg!(any(
             target_os = "linux",
@@ -146,13 +168,15 @@ pub fn capabilities() -> Capabilities {
             feature = "native-credentials",
             any(target_os = "linux", target_os = "macos", windows)
         )),
-        retroarch_setup: cfg!(all(windows, target_arch = "x86_64")),
+        retroarch_setup: retroarch_setup_profile.is_some(),
+        retroarch_setup_profile,
         emulator_launch: cfg!(all(windows, target_arch = "x86_64")),
-        ppsspp_homebrew_play: cfg!(all(
-            any(windows, target_os = "linux"),
-            target_arch = "x86_64"
-        )),
+        retroarch_game_boy_play: cfg!(all(target_os = "linux", target_arch = "x86_64")),
+        retroarch_nes_temporary_play: cfg!(all(target_os = "linux", target_arch = "x86_64")),
+        ppsspp_homebrew_play: ppsspp_package.is_some(),
+        ppsspp_package,
         patching: false,
+        verified_nes_copy: false,
         creator_studio: false,
         offline_proxy: false,
     }

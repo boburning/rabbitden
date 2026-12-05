@@ -1,3 +1,4 @@
+import type { PpssppPackage } from '@rabbitden/contracts';
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouterState } from '@tanstack/react-router';
 import { useEffect, useRef } from 'react';
@@ -5,33 +6,37 @@ import { useEffect, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 
 import { errorMessage } from '../lib/errors';
-import { savedPpssppArchiveOptions, type PpssppPlayClient } from '../lib/library-queries';
+import { savedPpssppPackageOptions, type PpssppPlayClient } from '../lib/library-queries';
+import { ppssppPackages } from '../lib/ppsspp-package';
 
 export function PpssppSetup({
   clientId,
   service,
+  format,
 }: {
   clientId: string;
   service: PpssppPlayClient;
+  format: PpssppPackage;
 }) {
+  const { name, release, saved: savedLabel } = ppssppPackages[format];
   const cache = useQueryClient();
   const heading = useRef<HTMLHeadingElement>(null);
   const focusHeading = useRouterState({
     select: ({ resolvedLocation }) => resolvedLocation?.hash === 'ppsspp-setup',
   });
-  const options = savedPpssppArchiveOptions(clientId, service);
+  const options = savedPpssppPackageOptions(clientId, service);
   const saved = useQuery(options);
-  const mutationKey = ['save-ppsspp-archive', clientId] as const;
+  const mutationKey = ['save-ppsspp-package', clientId] as const;
   const saving = useIsMutating({ mutationKey, exact: true }) > 0;
   const save = useMutation({
     mutationKey,
-    mutationFn: service.chooseAndSaveArchive,
+    mutationFn: () => service.chooseAndSavePackage(format),
     networkMode: 'always',
     retry: false,
-    onSuccess: async (archive) => {
-      if (archive === null) return;
+    onSuccess: async (path) => {
+      if (path === null) return;
       await cache.cancelQueries({ queryKey: options.queryKey, exact: true });
-      cache.setQueryData(options.queryKey, archive);
+      cache.setQueryData(options.queryKey, path);
     },
   });
 
@@ -44,10 +49,13 @@ export function PpssppSetup({
       <h2 id="ppsspp-setup" tabIndex={-1} ref={heading}>
         PPSSPP setup
       </h2>
-      <p>Choose the official PPSSPP 1.20.4 Windows x64 portable ZIP.</p>
+      <p>Choose the official PPSSPP 1.20.4 {release}.</p>
+      {format === 'app_image' && (
+        <p>Play requires a local X11 session, PulseAudio and Bubblewrap.</p>
+      )}
       <div className="emulator-setup-file">
         {saved.data !== undefined && (
-          <p className={saved.data ? 'path-text' : undefined}>{saved.data ?? 'No ZIP saved'}</p>
+          <p className={saved.data ? 'path-text' : undefined}>{saved.data ?? `No ${name} saved`}</p>
         )}
         <Button
           type="button"
@@ -58,7 +66,7 @@ export function PpssppSetup({
             if (!cache.isMutating({ mutationKey, exact: true })) save.mutate();
           }}
         >
-          Choose PPSSPP ZIP
+          Choose PPSSPP {name}
         </Button>
       </div>
       <Button
@@ -69,24 +77,24 @@ export function PpssppSetup({
         focusableWhenDisabled
         onClick={() => void saved.refetch()}
       >
-        Reload saved ZIP
+        Reload saved {name}
       </Button>
       <div className="emulator-setup-status" role="status">
         {saving ? (
-          <p>Checking the PPSSPP archive…</p>
+          <p>Checking the PPSSPP {name}…</p>
         ) : saved.isPending && saved.isFetching ? (
           <p>Opening saved PPSSPP setup…</p>
         ) : saved.isFetching ? (
-          <p>Reloading the saved PPSSPP ZIP…</p>
+          <p>Reloading the saved PPSSPP {name}…</p>
         ) : saved.error ? (
           <p className="recovery-error">
             {saved.data === undefined
-              ? 'Could not read the saved PPSSPP ZIP. '
-              : 'Could not reload the saved PPSSPP ZIP. '}
+              ? `Could not read the saved PPSSPP ${name}. `
+              : `Could not reload the saved PPSSPP ${name}. `}
             {errorMessage(saved.error)}
           </p>
         ) : save.data ? (
-          <p>PPSSPP archive saved on this device.</p>
+          <p>{savedLabel}</p>
         ) : null}
         {!saving && save.error && <p className="recovery-error">{errorMessage(save.error)}</p>}
       </div>

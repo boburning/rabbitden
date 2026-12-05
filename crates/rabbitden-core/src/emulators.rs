@@ -99,6 +99,13 @@ pub enum RetroArchSystem {
 }
 
 impl RetroArchSystem {
+    pub(crate) fn system_id(self) -> u32 {
+        match self {
+            Self::NesFamicom => NES_FAMICOM_SYSTEM_ID,
+            Self::GameBoy => GAME_BOY_SYSTEM_ID,
+        }
+    }
+
     pub(crate) fn from_system_id(system_id: i64) -> Result<Self> {
         match u32::try_from(system_id).ok() {
             Some(NES_FAMICOM_SYSTEM_ID) => Ok(Self::NesFamicom),
@@ -129,7 +136,14 @@ pub async fn read_retroarch_files(
         tokio::task::spawn_blocking(move || device_preferences::read_retroarch(channel, system))
             .await?
     }
-    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    {
+        tokio::task::spawn_blocking(move || {
+            device_preferences::read_linux_retroarch(channel, system)
+        })
+        .await?
+    }
+    #[cfg(not(all(any(target_os = "linux", windows), target_arch = "x86_64")))]
     {
         let _ = (channel, system);
         Ok(None)
@@ -161,7 +175,14 @@ pub async fn save_retroarch_files(
         }
         Ok(result)
     }
-    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    {
+        tokio::task::spawn_blocking(move || {
+            device_preferences::save_linux_retroarch(channel, system, &files)
+        })
+        .await?
+    }
+    #[cfg(not(all(any(target_os = "linux", windows), target_arch = "x86_64")))]
     {
         let _ = (channel, files, system);
         Ok(RetroArchSetup::UnsupportedPlatform)
@@ -184,6 +205,25 @@ pub async fn save_ppsspp_archive(channel: Channel, archive: String) -> Result<St
     .await?
 }
 
+/// Read the selected Linux x64 Game Boy paths without creating configuration.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub async fn read_linux_game_boy_retroarch(channel: Channel) -> Result<Option<RetroArchFiles>> {
+    read_retroarch_files(channel, RetroArchSystem::GameBoy).await
+}
+
+/// Remember the qualified Debian RetroArch and Gambatte pair for this channel.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub async fn save_linux_game_boy_retroarch(
+    channel: Channel,
+    files: RetroArchFiles,
+) -> Result<RetroArchFiles> {
+    tokio::task::spawn_blocking(move || {
+        device_preferences::save_linux_retroarch(channel, RetroArchSystem::GameBoy, &files)?;
+        Ok(files)
+    })
+    .await?
+}
+
 /// Read the channel's saved Linux PPSSPP AppImage path without creating configuration.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub async fn read_ppsspp_appimage(channel: Channel) -> Result<Option<String>> {
@@ -197,7 +237,7 @@ pub async fn save_ppsspp_appimage(channel: Channel, appimage: PathBuf) -> Result
         .await?
 }
 
-/// Compare the selected files with the qualified temporary-play profile.
+/// Compare the selected files with the qualified setup for this system.
 /// This check only reads the two files.
 pub async fn check_retroarch_setup(
     executable: PathBuf,
@@ -208,7 +248,14 @@ pub async fn check_retroarch_setup(
     {
         retroarch::check_setup(executable, core, system).await
     }
-    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    {
+        tokio::task::spawn_blocking(move || {
+            retroarch::check_linux_setup(&executable, &core, system)
+        })
+        .await?
+    }
+    #[cfg(not(all(any(target_os = "linux", windows), target_arch = "x86_64")))]
     {
         let _ = (executable, core, system);
         Ok(RetroArchSetup::UnsupportedPlatform)

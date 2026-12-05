@@ -1,5 +1,5 @@
-use rabbitden_core::AndroidTreeAddress;
-use serde::{Deserialize, Serialize};
+use rabbitden_core::{AndroidNesCheck, AndroidRaHashPageImport, AndroidTreeAddress};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use tauri::{
     AppHandle, Manager, Runtime,
     plugin::{Builder, PluginHandle, TauriPlugin, mobile::PluginInvokeError},
@@ -23,6 +23,40 @@ impl<R: Runtime> Clone for AndroidLibrary<R> {
 #[serde(rename_all = "camelCase")]
 struct PickRequest<'a> {
     database_path: &'a str,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RescanRequest<'a> {
+    database_path: &'a str,
+    root_id: &'a str,
+    authority: &'a str,
+    tree_document_id: &'a [u16],
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ReadDocumentRequest<'a> {
+    database_path: &'a str,
+    root_id: &'a str,
+    authority: &'a str,
+    tree_document_id: &'a [u16],
+    document_id: &'a [u16],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    captured_at: Option<&'a str>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NesExportRequest<'a> {
+    pub database_path: &'a str,
+    pub root_id: &'a str,
+    pub authority: &'a str,
+    pub tree_document_id: &'a [u16],
+    pub document_id: &'a [u16],
+    pub source_sha256: &'a str,
+    pub capture_sha256: &'a str,
+    pub page_game_id: u32,
 }
 
 #[derive(Deserialize)]
@@ -54,6 +88,75 @@ impl<R: Runtime> AndroidLibrary<R> {
             .await
     }
 
+    pub async fn check_nes(
+        &self,
+        database_path: &str,
+        root_id: &str,
+        address: &AndroidTreeAddress,
+        document_id: &[u16],
+    ) -> Result<AndroidNesCheck, PluginInvokeError> {
+        self.plugin
+            .run_mobile_plugin_async(
+                "checkNes",
+                ReadDocumentRequest {
+                    database_path,
+                    root_id,
+                    authority: &address.authority,
+                    tree_document_id: &address.document_id,
+                    document_id,
+                    captured_at: None,
+                },
+            )
+            .await
+    }
+
+    pub async fn rescan_folder(
+        &self,
+        database_path: &str,
+        root_id: &str,
+        address: &AndroidTreeAddress,
+    ) -> Result<PickedFolder, PluginInvokeError> {
+        let webview = self
+            .app
+            .get_webview_window("main")
+            .ok_or(PluginInvokeError::UnreachableWebview)?;
+        self.plugin
+            .run_mobile_plugin_with_webview_async(
+                webview.as_ref(),
+                "rescanFolder",
+                RescanRequest {
+                    database_path,
+                    root_id,
+                    authority: &address.authority,
+                    tree_document_id: &address.document_id,
+                },
+            )
+            .await
+    }
+
+    pub async fn import_hash_page(
+        &self,
+        database_path: &str,
+        root_id: &str,
+        address: &AndroidTreeAddress,
+        document_id: &[u16],
+        captured_at: &str,
+    ) -> Result<AndroidRaHashPageImport, PluginInvokeError> {
+        self.plugin
+            .run_mobile_plugin_async(
+                "importHashPage",
+                ReadDocumentRequest {
+                    database_path,
+                    root_id,
+                    authority: &address.authority,
+                    tree_document_id: &address.document_id,
+                    document_id,
+                    captured_at: Some(captured_at),
+                },
+            )
+            .await
+    }
+
     pub async fn folder_access(
         &self,
         address: &AndroidTreeAddress,
@@ -63,6 +166,19 @@ impl<R: Runtime> AndroidLibrary<R> {
             .run_mobile_plugin_async("folderAccess", address)
             .await?;
         Ok(result.available)
+    }
+
+    pub async fn export_nes<T: DeserializeOwned>(
+        &self,
+        request: NesExportRequest<'_>,
+    ) -> Result<T, PluginInvokeError> {
+        let webview = self
+            .app
+            .get_webview_window("main")
+            .ok_or(PluginInvokeError::UnreachableWebview)?;
+        self.plugin
+            .run_mobile_plugin_with_webview_async(webview.as_ref(), "exportNes", request)
+            .await
     }
 }
 

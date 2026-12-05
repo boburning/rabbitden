@@ -143,11 +143,11 @@ export function App() {
                 <Monitor size={16} />
                 {native
                   ? application.data.androidLibrary
-                    ? 'Android application'
-                    : 'Desktop application'
+                    ? 'Android'
+                    : 'Desktop'
                   : preview
-                    ? 'Browser preview'
-                    : 'Component scenario'}
+                    ? 'Preview'
+                    : 'Scenario'}
               </div>
             </header>
             <p className="controller-hint" role="status">

@@ -4,15 +4,16 @@ use rabbitden_core::{
     ActiveRetroArchPlay, Capabilities, Channel, CopyRelink, ErrorCode, Library, LibraryLocation,
     LibraryOverview, LibraryPage, LibraryPageRequest, PortableBinding, PortableCopyPage,
     PortableLibrary, RaAchievementProgressPage, RaGameOwner, RaGameOwnership, RaIdentification,
-    RaSelectedGameProgress, RetroArchFiles, RetroArchPlayResult, RetroArchPlayScope,
-    RetroArchPlayTarget, RetroArchRecoveryFiles, RetroArchSession, RetroArchSetup, RetroArchSystem,
-    RetroArchWindowReturn, SaveComparison, SaveFileExport, SaveRestore, SaveSnapshotPage,
-    ScanActivity, ScanIssuePage, ScanIssuePageRequest, ScanJob, ScanJobPage, ScanJobPageRequest,
-    ScanReport, ScanUpdate, WorkspaceBackup, WorkspaceReplacementReceipt,
-    WorkspaceReplacementReview, WorkspaceRestorePlan, WorkspaceRestoreTarget,
-    backup_restore_destination, capabilities, inspect_portable_copies, inspect_portable_library,
-    preview_workspace_replacement, preview_workspace_replacement_undo, preview_workspace_restore,
-    replace_workspace, restore_workspace_backup, undo_workspace_replacement,
+    RaSelectedGameProgress, ReconciliationReport, RetroArchFiles, RetroArchPlayResult,
+    RetroArchPlayScope, RetroArchPlayTarget, RetroArchRecoveryFiles, RetroArchSession,
+    RetroArchSetup, RetroArchSystem, RetroArchWindowReturn, SaveComparison, SaveFileExport,
+    SaveRestore, SaveSnapshotPage, ScanActivity, ScanIssuePage, ScanIssuePageRequest, ScanJob,
+    ScanJobPage, ScanJobPageRequest, ScanReport, ScanUpdate, WorkspaceBackup,
+    WorkspaceReplacementReceipt, WorkspaceReplacementReview, WorkspaceRestorePlan,
+    WorkspaceRestoreTarget, backup_restore_destination, capabilities, inspect_portable_copies,
+    inspect_portable_library, preview_workspace_replacement, preview_workspace_replacement_undo,
+    preview_workspace_restore, replace_workspace, restore_workspace_backup,
+    undo_workspace_replacement,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -29,6 +30,7 @@ mod cartridge_patch;
 mod ppsspp_play;
 mod ra_account;
 mod ra_credentials;
+mod ra_public_catalog;
 mod ra_sets;
 
 #[derive(Clone, Debug, Deserialize, Serialize, Type)]
@@ -308,6 +310,49 @@ async fn refresh_root(
 
 #[tauri::command]
 #[specta::specta]
+async fn rebind_desktop_folder(
+    root_id: String,
+    reviewed_path: String,
+    replacement: String,
+    state: State<'_, AppState>,
+) -> Result<ScanReport, CommandError> {
+    if !capabilities().local_inventory {
+        return Err(CommandError::Application {
+            code: ErrorCode::FilesystemError,
+            message: "This device does not support moving desktop folder locations.".into(),
+            recording_code: None,
+        });
+    }
+    state
+        .library()
+        .await?
+        .rebind_reviewed_root(&root_id, reviewed_path, Path::new(&replacement))
+        .await
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn reconcile_folders(
+    state: State<'_, AppState>,
+) -> Result<ReconciliationReport, CommandError> {
+    if !capabilities().local_inventory {
+        return Err(CommandError::Application {
+            code: ErrorCode::FilesystemError,
+            message: "This device does not support desktop folder scans.".into(),
+            recording_code: None,
+        });
+    }
+    state
+        .library()
+        .await?
+        .reconcile_desktop_roots()
+        .await
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
 async fn get_scan_activity(state: State<'_, AppState>) -> Result<ScanActivity, CommandError> {
     state
         .library()
@@ -375,8 +420,8 @@ async fn retry_scan(
 fn get_capabilities() -> Capabilities {
     Capabilities {
         android_library: cfg!(all(target_os = "android", feature = "desktop-runtime")),
-        ppsspp_homebrew_play: cfg!(all(windows, target_arch = "x86_64")),
         patching: cartridge_patch::supported(),
+        verified_nes_copy: cartridge_patch::supported(),
         ..capabilities()
     }
 }
@@ -607,10 +652,21 @@ async fn check_retroarch_setup(
 async fn get_recent_retroarch_play(
     state: State<'_, AppState>,
 ) -> Result<Option<RetroArchPlayTarget>, CommandError> {
+    let capabilities = capabilities();
+    let system = match (
+        capabilities.emulator_launch,
+        capabilities.retroarch_game_boy_play,
+        capabilities.retroarch_nes_temporary_play,
+    ) {
+        (true, _, _) | (false, true, true) => None,
+        (false, true, false) => Some(RetroArchSystem::GameBoy),
+        (false, false, true) => Some(RetroArchSystem::NesFamicom),
+        (false, false, false) => return Ok(None),
+    };
     state
         .library()
         .await?
-        .recent_retroarch_play()
+        .recent_retroarch_play(system)
         .await
         .map_err(CommandError::inventory)
 }
@@ -705,7 +761,10 @@ async fn get_retroarch_save_history(
     ra_hash: String,
     before: Option<String>,
 ) -> Result<SaveSnapshotPage, CommandError> {
-    if !capabilities().emulator_launch || !matches!(state.location, LibraryLocation::Channel(_)) {
+    let capabilities = capabilities();
+    if !(capabilities.emulator_launch || capabilities.retroarch_game_boy_play)
+        || !matches!(state.location, LibraryLocation::Channel(_))
+    {
         return Ok(SaveSnapshotPage::default());
     }
     rabbitden_core::read_retroarch_save_history(
@@ -731,7 +790,10 @@ async fn export_retroarch_save(
     snapshot_id: String,
     destination: String,
 ) -> Result<Option<SaveRestore>, CommandError> {
-    if !capabilities().emulator_launch || !matches!(state.location, LibraryLocation::Channel(_)) {
+    let capabilities = capabilities();
+    if !(capabilities.emulator_launch || capabilities.retroarch_game_boy_play)
+        || !matches!(state.location, LibraryLocation::Channel(_))
+    {
         return Ok(None);
     }
     rabbitden_core::export_retroarch_save(
@@ -760,7 +822,7 @@ async fn compare_retroarch_save(
     snapshot_id: String,
     path: String,
 ) -> Result<Option<SaveComparison>, CommandError> {
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     {
         if !matches!(state.location, LibraryLocation::Channel(_)) {
             return Ok(None);
@@ -782,7 +844,7 @@ async fn compare_retroarch_save(
             .map(Some)
             .map_err(CommandError::inventory)
     }
-    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    #[cfg(not(all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
     {
         let _ = (
             state,
@@ -808,7 +870,13 @@ async fn play_retroarch(
     input_snapshot_id: Option<String>,
     system: RetroArchSystem,
 ) -> Result<RetroArchPlayResult, CommandError> {
-    if !capabilities().emulator_launch {
+    let capabilities = capabilities();
+    if !(capabilities.emulator_launch
+        || match system {
+            RetroArchSystem::GameBoy => capabilities.retroarch_game_boy_play,
+            RetroArchSystem::NesFamicom => capabilities.retroarch_nes_temporary_play,
+        })
+    {
         return Ok(RetroArchPlayResult::UnsupportedPlatform);
     }
     let LibraryLocation::Channel(channel) = state.location else {
@@ -841,7 +909,8 @@ async fn get_retroarch_checkpoint(
     ra_hash: String,
     system: RetroArchSystem,
 ) -> Result<Option<rabbitden_core::SaveSnapshot>, CommandError> {
-    if !capabilities().emulator_launch {
+    let capabilities = capabilities();
+    if !(capabilities.emulator_launch || capabilities.retroarch_game_boy_play) {
         return Ok(None);
     }
     rabbitden_core::read_retroarch_checkpoint(
@@ -908,7 +977,16 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             android_library::get_android_folders,
             android_library::check_android_folder_access,
             android_library::get_android_files,
+            android_library::check_android_nes,
+            android_library::import_android_ra_hash_page,
+            android_library::export_android_nes_copy,
+            android_library::get_android_nes_check,
             android_library::pick_android_folder,
+            android_library::rescan_android_folder,
+            ra_public_catalog::get_ra_public_catalog_systems,
+            ra_public_catalog::get_ra_public_catalog_page,
+            ra_public_catalog::import_saved_ra_public_catalog,
+            ra_public_catalog::import_saved_ra_hash_page,
             get_ra_game_ownership,
             get_ra_indexed_game,
             get_ra_saved_game_progress,
@@ -928,11 +1006,14 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             cartridge_patch::open_prepared_catalog_copy,
             cartridge_patch::review_nes_patch,
             cartridge_patch::save_reviewed_nes_patch,
-            ppsspp_play::get_ppsspp_archive,
-            ppsspp_play::save_ppsspp_archive,
+            cartridge_patch::save_verified_nes_copy,
+            ppsspp_play::get_ppsspp_package_path,
+            ppsspp_play::save_ppsspp_package_path,
             ppsspp_play::play_psp_homebrew,
             scan_library,
             refresh_root,
+            rebind_desktop_folder,
+            reconcile_folders,
             get_scan_activity,
             get_scan_job_page,
             get_scan_issues,
@@ -988,17 +1069,34 @@ pub fn run() {
         .invoke_handler(commands.invoke_handler());
     #[cfg(target_os = "android")]
     let builder = builder.plugin(tauri_plugin_android_library::init());
+    let builder = builder.setup(move |app| {
+        commands.mount_events(app);
+        let location = if cfg!(target_os = "android") {
+            LibraryLocation::Explicit(app.path().app_local_data_dir()?.join("library.sqlite3"))
+        } else {
+            LibraryLocation::Channel(channel)
+        };
+        manage_library(app, location);
+        Ok(())
+    });
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     builder
-        .setup(move |app| {
-            commands.mount_events(app);
-            let location = if cfg!(target_os = "android") {
-                LibraryLocation::Explicit(app.path().app_local_data_dir()?.join("library.sqlite3"))
-            } else {
-                LibraryLocation::Channel(channel)
-            };
-            manage_library(app, location);
-            Ok(())
-        })
+        .build(context)
+        .expect("RAbbitDen could not initialize its native window")
+        .run(|app, event| {
+            if let tauri::RunEvent::ExitRequested { api, code, .. } = event
+                && let Some(cleanup) = app.state::<AppState>().retroarch_play.shutdown()
+            {
+                api.prevent_exit();
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    cleanup.await;
+                    app.exit(code.unwrap_or_default());
+                });
+            }
+        });
+    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    builder
         .run(context)
         .expect("RAbbitDen could not initialize its native window");
 }

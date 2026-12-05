@@ -3,6 +3,9 @@ import type {
   LibraryOverview,
   LibraryPage,
   LibraryPageRequest,
+  PpssppPackage,
+  RaPublicCatalogRequest,
+  RetroArchSetupProfile,
   ScanActivity,
   ScanIssuePage,
   ScanIssuePageRequest,
@@ -19,6 +22,7 @@ import {
   type RaCatalogPatchReview,
   type RaNesPatchReview,
   type RaPreparedCopy,
+  type RaPreparedCopyOpenRequest,
   type RestoreDestination,
   type RetroArchFiles,
   type RetroArchSession,
@@ -28,6 +32,7 @@ import { isTauri } from '@tauri-apps/api/core';
 import { open, save } from '@tauri-apps/plugin-dialog';
 
 import { ApplicationError } from './errors';
+import { ppssppPackages } from './ppsspp-package';
 
 export const isNative = isTauri();
 
@@ -71,6 +76,36 @@ export function getCapabilities(): Promise<Capabilities> {
   return commands.getCapabilities();
 }
 
+export const publicCatalog = {
+  systems: async (after: number | null) =>
+    unwrapCommand(await commands.getRaPublicCatalogSystems(after)),
+  page: async (request: RaPublicCatalogRequest) =>
+    unwrapCommand(await commands.getRaPublicCatalogPage(request)),
+};
+
+export async function importSavedPublicCatalog(capturedAt: string) {
+  const files = await open({
+    title: 'Choose saved All Games pages',
+    directory: false,
+    multiple: true,
+    filters: [{ name: 'Saved HTML pages', extensions: ['html', 'htm'] }],
+  });
+  if (!files?.length) return null;
+  return unwrapCommand(await commands.importSavedRaPublicCatalog(files, capturedAt));
+}
+
+export async function importSavedPublicHashPage(capturedAt: string) {
+  const file = await open({
+    title: 'Choose a saved Supported Game Hashes page',
+    directory: false,
+    multiple: false,
+    filters: [{ name: 'Saved HTML page', extensions: ['html', 'htm'] }],
+  });
+  return typeof file === 'string'
+    ? unwrapCommand(await commands.importSavedRaHashPage(file, capturedAt))
+    : null;
+}
+
 export const androidInventory = {
   folders: async () => unwrapCommand(await commands.getAndroidFolders()),
   folderAccess: async (rootId: string) =>
@@ -78,6 +113,15 @@ export const androidInventory = {
   files: async (rootId: string, cursor: string | null) =>
     unwrapCommand(await commands.getAndroidFiles(rootId, cursor)),
   pickFolder: async () => unwrapCommand(await commands.pickAndroidFolder()),
+  rescanFolder: async (rootId: string) => unwrapCommand(await commands.rescanAndroidFolder(rootId)),
+  checkNes: async (rootId: string, documentId: number[]) =>
+    unwrapCommand(await commands.checkAndroidNes(rootId, documentId)),
+  readNesCheck: async (rootId: string, documentId: number[]) =>
+    unwrapCommand(await commands.getAndroidNesCheck(rootId, documentId)),
+  importHashPage: async (rootId: string, documentId: number[], capturedAt: string) =>
+    unwrapCommand(await commands.importAndroidRaHashPage(rootId, documentId, capturedAt)),
+  exportNes: async (request: Parameters<typeof commands.exportAndroidNesCopy>[0]) =>
+    unwrapCommand(await commands.exportAndroidNesCopy(request)),
 };
 
 export async function scanLibrary(rootPath: string): Promise<ScanReport> {
@@ -86,6 +130,14 @@ export async function scanLibrary(rootPath: string): Promise<ScanReport> {
 
 export async function refreshRoot(rootId: string): Promise<ScanReport> {
   return unwrapCommand(await commands.refreshRoot(rootId));
+}
+
+export async function rebindRoot(rootId: string, reviewedPath: string, replacement: string) {
+  return unwrapCommand(await commands.rebindDesktopFolder(rootId, reviewedPath, replacement));
+}
+
+export async function reconcileFolders() {
+  return unwrapCommand(await commands.reconcileFolders());
 }
 
 export async function getScanActivity(): Promise<ScanActivity> {
@@ -145,19 +197,27 @@ function chooseCartridgeSaveDestination(title: string, fileName: string) {
 }
 
 export const retroArchSetup = {
-  selectFile: async (kind: 'executable' | 'core', system: RetroArchSystem) => {
+  selectFile: async (
+    kind: 'executable' | 'core',
+    system: RetroArchSystem,
+    profile: RetroArchSetupProfile,
+  ) => {
     const executable = kind === 'executable';
-    const core = system === 'game_boy' ? 'gambatte_libretro.dll' : 'fceumm_libretro.dll';
+    const linux = profile === 'linux_x11';
+    const core = system === 'game_boy' ? 'gambatte_libretro' : 'fceumm_libretro';
+    const extension = linux ? 'so' : 'dll';
+    const filter = executable
+      ? { name: 'Windows program', extensions: ['exe'] }
+      : { name: 'Libretro core', extensions: [extension] };
     const selected = await open({
-      title: executable ? 'Choose retroarch.exe' : `Choose ${core}`,
+      title: executable
+        ? linux
+          ? 'Choose retroarch'
+          : 'Choose retroarch.exe'
+        : `Choose ${core}.${extension}`,
       directory: false,
       multiple: false,
-      filters: [
-        {
-          name: executable ? 'Windows program' : 'Libretro core',
-          extensions: [executable ? 'exe' : 'dll'],
-        },
-      ],
+      ...((!linux || !executable) && { filters: [filter] }),
     });
     return typeof selected === 'string' ? selected : null;
   },
@@ -278,7 +338,52 @@ export const retroArchSetup = {
     ),
 };
 
+async function openPreparedCopy(request: RaPreparedCopyOpenRequest) {
+  return unwrapCommand(await commands.openPreparedCatalogCopy(request));
+}
+
+async function openPreparedCartridgeCopy(copy: RaPreparedCopy) {
+  if (copy.outputBytes === null) return { state: 'output_changed' } as const;
+  return openPreparedCopy({
+    sourceCopyId: copy.copyId,
+    sourceSha256: copy.sourceSha256,
+    output: copy.output,
+    outputSha256: copy.outputSha256,
+    outputBytes: copy.outputBytes,
+    raHash: copy.raHash,
+    systemId: copy.systemId,
+    pageGameId: copy.listing.pageGameId,
+    listingCaptureSha256: copy.listing.captureSha256,
+  });
+}
+
+function chooseNesCopyDestination(defaultPath: string) {
+  return save({
+    title: 'Save prepared cartridge',
+    defaultPath,
+    filters: [{ name: 'NES cartridge', extensions: ['nes'] }],
+  });
+}
+
+export const verifiedNesCopy = {
+  open: openPreparedCartridgeCopy,
+  save: async (copyId: string, sourceSha256: string, pageGameId: number, captureSha256: string) => {
+    const destination = await chooseNesCopyDestination('verified-copy.nes');
+    if (!destination) return null;
+    return unwrapCommand(
+      await commands.saveVerifiedNesCopy(
+        copyId,
+        sourceSha256,
+        pageGameId,
+        captureSha256,
+        destination,
+      ),
+    );
+  },
+};
+
 export const nesPatchPreparation = {
+  open: openPreparedCopy,
   choosePatch: async () => {
     const selected = await open({
       title: 'Choose a BPS patch',
@@ -291,33 +396,14 @@ export const nesPatchPreparation = {
   review: async (copyId: string, sourceSha256: string, pageGameId: number, patch: string) =>
     unwrapCommand(await commands.reviewNesPatch(copyId, sourceSha256, pageGameId, patch)),
   save: async (review: RaNesPatchReview, patch: string) => {
-    const destination = await save({
-      title: 'Save prepared cartridge',
-      defaultPath: 'prepared.nes',
-      filters: [{ name: 'NES cartridge', extensions: ['nes'] }],
-    });
+    const destination = await chooseNesCopyDestination('prepared.nes');
     if (!destination) return null;
     return unwrapCommand(await commands.saveReviewedNesPatch(review, patch, destination));
   },
 };
 
 export const catalogPatchPreparation = {
-  open: async (copy: RaPreparedCopy) => {
-    if (copy.outputBytes === null) return { state: 'output_changed' } as const;
-    return unwrapCommand(
-      await commands.openPreparedCatalogCopy({
-        sourceCopyId: copy.copyId,
-        sourceSha256: copy.sourceSha256,
-        output: copy.output,
-        outputSha256: copy.outputSha256,
-        outputBytes: copy.outputBytes,
-        raHash: copy.raHash,
-        systemId: copy.systemId,
-        pageGameId: copy.listing.pageGameId,
-        listingCaptureSha256: copy.listing.captureSha256,
-      }),
-    );
-  },
+  open: openPreparedCartridgeCopy,
   review: async (copyId: string, sourceSha256: string, systemId: number, pageGameId: number) =>
     unwrapCommand(await commands.reviewCatalogPatch(copyId, sourceSha256, systemId, pageGameId)),
   save: async (review: RaCatalogPatchReview, extensions: string[]) => {
@@ -331,26 +417,32 @@ export const catalogPatchPreparation = {
   },
 };
 
-async function choosePpssppZip() {
-  const zip = await open({
-    title: 'Choose a PPSSPP portable ZIP',
+async function choosePpssppPackage(format: PpssppPackage) {
+  const { pickerTitle, release, extensions } = ppssppPackages[format];
+  const path = await open({
+    title: pickerTitle,
     directory: false,
     multiple: false,
-    filters: [{ name: 'PPSSPP portable ZIP', extensions: ['zip'] }],
+    filters: [{ name: `PPSSPP ${release}`, extensions }],
   });
-  return typeof zip === 'string' ? zip : null;
+  return typeof path === 'string' ? path : null;
 }
 
 export const ppssppPlay = {
-  readSavedArchive: async () => unwrapCommand(await commands.getPpssppArchive()),
-  chooseAndSaveArchive: async () => {
-    const zip = await choosePpssppZip();
-    return zip ? unwrapCommand(await commands.savePpssppArchive(zip)) : null;
+  readSavedPackage: async () => unwrapCommand(await commands.getPpssppPackagePath()),
+  chooseAndSavePackage: async (format: PpssppPackage) => {
+    const path = await choosePpssppPackage(format);
+    return path ? unwrapCommand(await commands.savePpssppPackagePath(path)) : null;
   },
-  play: async (copyId: string, sourceSha256: string, archive: string | null) => {
-    const zip = archive ?? (await choosePpssppZip());
-    if (!zip) return { state: 'cancelled' } as const;
-    const receipt = unwrapCommand(await commands.playPspHomebrew(copyId, sourceSha256, zip));
+  play: async (
+    copyId: string,
+    sourceSha256: string,
+    savedPath: string | null,
+    format: PpssppPackage,
+  ) => {
+    const path = savedPath ?? (await choosePpssppPackage(format));
+    if (!path) return { state: 'cancelled' } as const;
+    const receipt = unwrapCommand(await commands.playPspHomebrew(copyId, sourceSha256, path));
     return receipt
       ? ({ state: 'returned', receipt } as const)
       : ({ state: 'unavailable' } as const);

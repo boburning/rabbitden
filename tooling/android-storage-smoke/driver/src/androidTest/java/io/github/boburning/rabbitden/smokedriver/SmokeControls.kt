@@ -3,6 +3,7 @@ package io.github.boburning.rabbitden.smokedriver
 
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.ParcelFileDescriptor
 import android.view.KeyEvent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -13,6 +14,7 @@ import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import java.util.regex.Pattern
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -64,10 +66,66 @@ class SmokeControls {
     }
 
     @Test
+    fun setTextControl() {
+        val packageName = selectedPackage()
+        val control = device.wait(object : SearchCondition<UiObject2>() {
+            override fun apply(searchable: Searchable): UiObject2? {
+                if (device.currentPackageName != packageName) return null
+                val editors = searchable.findObjects(By.pkg(packageName).clazz("android.widget.EditText"))
+                    .filter { !it.visibleBounds.isEmpty }
+                check(editors.size <= 1) { "Ambiguous visible text field '$label' in $packageName" }
+                return editors.singleOrNull()
+            }
+        }, timeoutMs) ?: throw AssertionError("Expected text field '$label' in $packageName")
+        val value = requireNotNull(arguments.getString("value"))
+        control.text = value
+        // A WebView reports text on a refreshed virtual accessibility node.
+        val updatedField = By.pkg(packageName).clazz("android.widget.EditText").text(value)
+        assertTrue(
+            "The text field '$label' did not report the entered value in $packageName",
+            device.wait(Until.hasObject(updatedField), timeoutMs),
+        )
+    }
+
+    @Test
     fun activateWithKeyboard() {
         // The fixture deliberately gives its Choose folder button initial keyboard focus.
         assertTrue("Expected keyboard focus on $label", awaitControl(appPackage).isFocused)
         assertTrue("Android did not accept Enter", device.pressKeyCode(KeyEvent.KEYCODE_ENTER))
+    }
+
+    @Test
+    fun stopProductionPickerCaller() {
+        // Stay in one instrumentation invocation so the emulator does not have to
+        // keep the WebView process alive through host-side picker navigation.
+        require(appPackage == "io.github.boburning.rabbitden")
+        val pid = device.executeShellCommand("pidof $appPackage").trim()
+        require(pid.matches(Regex("[0-9]+"))) { "Expected a running Library process" }
+        awaitControl(appPackage).click()
+        assertTrue(
+            "The system folder picker did not become visible",
+            device.wait(Until.hasObject(By.pkg(pickerPackage)), timeoutMs),
+        )
+        assertEquals(pickerPackage, device.currentPackageName)
+        // run-as restricts the signal to the debuggable app's own UID. SIGKILL
+        // leaves Android's task and result routing intact, unlike force-stop.
+        val (stdout, stdin) = instrumentation.uiAutomation.executeShellCommandRw("sh")
+        val stopped = ParcelFileDescriptor.AutoCloseInputStream(stdout).bufferedReader().use { reply ->
+            ParcelFileDescriptor.AutoCloseOutputStream(stdin).bufferedWriter().use { script ->
+                script.write("run-as $appPackage kill -9 $pid 2>&1 && echo stopped\n")
+            }
+            reply.readText().trim()
+        }
+        assertEquals("Could not signal the original Library process", "stopped", stopped)
+        assertTrue(
+            "The Library process survived while the picker was open",
+            device.wait(object : SearchCondition<Boolean>() {
+                override fun apply(searchable: Searchable): Boolean =
+                    device.executeShellCommand("pidof $appPackage").isBlank()
+            }, timeoutMs),
+        )
+        assertEquals(pickerPackage, device.currentPackageName)
+        println("Stopped Library PID $pid while the system picker remained visible")
     }
 
     @Test

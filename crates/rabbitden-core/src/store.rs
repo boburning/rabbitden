@@ -41,7 +41,6 @@ mod ra_player_goals;
 mod ra_provider;
 #[cfg(feature = "ra-public-html")]
 mod ra_public_set_routes;
-#[cfg(feature = "ra-public-html")]
 mod ra_public_system_catalog;
 mod ra_subset_preferences;
 mod ra_supported_files;
@@ -69,15 +68,19 @@ pub use ra_account_game_progress::{
     RaSelectedGameProgress,
 };
 pub use ra_account_profile::{RaAccountProfile, RaRankTracking};
-pub use ra_catalog::{RaCaptureImport, RaCatalogSourceKind, RaListingMatch};
+#[cfg(feature = "ra-public-html")]
+pub use ra_catalog::PreparedAndroidRaHashPage;
+pub use ra_catalog::{
+    AndroidRaHashPageImport, RaCaptureImport, RaCatalogSourceKind, RaListingMatch,
+};
 #[cfg(feature = "ra-public-html")]
 pub use ra_catalog::{
     RaPublicGameOverview, RaPublicGameRelease, RaPublicGameSetMembership, RaPublicGameSetOverview,
-    RaPublicSystemCatalogPage, RaPublicSystemCatalogScope, RaPublicSystemGame,
-    RaPublicSystemGameCatalog, RaPublicSystemGamePage, inspect_ra_public_game_overview,
-    inspect_ra_public_game_set_page, inspect_ra_public_system_game_catalog,
-    inspect_ra_public_system_game_page,
+    RaPublicSystemCatalogScope, RaPublicSystemGameCatalog, RaPublicSystemGamePage,
+    inspect_ra_public_game_overview, inspect_ra_public_game_set_page,
+    inspect_ra_public_system_game_catalog, inspect_ra_public_system_game_page,
 };
+pub use ra_catalog::{RaPublicSystemCatalogPage, RaPublicSystemGame};
 pub use ra_game_index::{
     RaCopyGameSets, RaGameIndexImport, RaGameOwner, RaGameOwnership, RaOwnerState,
 };
@@ -97,18 +100,23 @@ pub use ra_identity::{
 #[cfg(feature = "ra-web-api")]
 pub use ra_identity::{RaBatchCatalogPatch, RaPreparedPatchCatalog};
 #[cfg(feature = "ra-public-html")]
-pub use ra_library_game_membership::{RaLibraryGameMembership, RaLibraryGameUndo};
+pub use ra_library_game_membership::{
+    RaLibraryGameMembership, RaLibraryGamePage, RaLibraryGameUndo,
+};
 pub use ra_player_goals::{RaPlayerGoal, RaPlayerGoalKind, RaPlayerGoalSave};
 pub use ra_provider::{
-    AndroidPreparedCartridge, AndroidRaPreparation, PreparedAndroidRaCheck, PreparedAndroidRaOutput,
+    AndroidNesCheck, AndroidPreparedCartridge, AndroidRaPreparation, PreparedAndroidNesCheck,
+    PreparedAndroidRaCheck, PreparedAndroidRaOutput,
 };
 #[cfg(feature = "ra-public-html")]
 pub use ra_public_set_routes::{
     RaPublicSetRouteImport, RaPublicSetRoutePage, RaSavedPublicSetRoute,
 };
 #[cfg(feature = "ra-public-html")]
+pub use ra_public_system_catalog::RaPublicCatalogImport;
 pub use ra_public_system_catalog::{
-    RaCatalogAchievementFilter, RaPublicCatalogImport, RaPublicCatalogPage, RaPublicCatalogRequest,
+    RaCatalogAchievementFilter, RaPublicCatalogBrowsePage, RaPublicCatalogPage,
+    RaPublicCatalogRequest, RaPublicCatalogSummary, RaPublicCatalogSystem, RaPublicCatalogSystems,
     RaSavedPublicCatalog,
 };
 pub use ra_subset_preferences::{
@@ -129,6 +137,56 @@ pub use save_snapshots::{
     SaveSnapshotComparison, SaveSnapshotPage, copy_restored_save, verify_restored_save,
 };
 pub use watch_root::DesktopWatchRoot;
+
+async fn upsert_android_tree<'e>(
+    executor: impl sqlx::SqliteExecutor<'e>,
+    tree: &DocumentTree<'_>,
+    display_name: Option<&str>,
+) -> Result<String> {
+    let locator = serde_json::to_string(tree)?;
+    let added_at = jobs::now();
+    Ok(sqlx::query_scalar!(
+            r#"INSERT INTO library_roots (id, locator, added_at, storage_kind, android_display_name)
+               VALUES (lower(hex(randomblob(16))), ?, ?, 'android_document_tree', ?)
+               ON CONFLICT(locator) DO UPDATE
+                 SET android_display_name = coalesce(excluded.android_display_name, android_display_name)
+               WHERE storage_kind = 'android_document_tree'
+               RETURNING id AS "id!: String""#,
+            locator,
+            added_at,
+            display_name,
+        )
+        .fetch_one(executor)
+        .await?)
+}
+
+async fn record_provider_document(
+    connection: &mut sqlx::SqliteConnection,
+    root_id: &str,
+    document_id: &[u8],
+    fingerprint: &LocalFingerprint,
+) -> Result<String> {
+    let size = i64::try_from(fingerprint.size_bytes).map_err(|_| {
+        Error::InvalidStoredValue("Provider document size exceeds SQLite range".into())
+    })?;
+    let observed_at = jobs::now();
+    sqlx::query_scalar!(
+        r#"INSERT INTO provider_document_observations (root_id, document_id, copy_id, size_bytes, sha256, observed_at)
+               SELECT id, ?, lower(hex(randomblob(16))), ?, ?, ? FROM library_roots
+               WHERE id = ? AND storage_kind = 'android_document_tree'
+               ON CONFLICT(root_id, document_id) DO UPDATE SET
+                   size_bytes = excluded.size_bytes, sha256 = excluded.sha256, observed_at = excluded.observed_at
+               RETURNING copy_id AS "copy_id!: String""#,
+        document_id,
+        size,
+        fingerprint.sha256,
+        observed_at,
+        root_id,
+    )
+    .fetch_optional(connection)
+    .await?
+    .ok_or_else(|| Error::RootNotFound(root_id.into()))
+}
 
 fn provider_document_key(document_id: &[u16]) -> Result<Vec<u8>> {
     if document_id.is_empty() {
@@ -220,21 +278,7 @@ impl Library {
         tree: &DocumentTree<'_>,
         display_name: Option<&str>,
     ) -> Result<String> {
-        let locator = serde_json::to_string(tree)?;
-        let added_at = jobs::now();
-        Ok(sqlx::query_scalar!(
-            r#"INSERT INTO library_roots (id, locator, added_at, storage_kind, android_display_name)
-               VALUES (lower(hex(randomblob(16))), ?, ?, 'android_document_tree', ?)
-               ON CONFLICT(locator) DO UPDATE
-                 SET android_display_name = coalesce(excluded.android_display_name, android_display_name)
-               WHERE storage_kind = 'android_document_tree'
-               RETURNING id AS "id!: String""#,
-            locator,
-            added_at,
-            display_name,
-        )
-        .fetch_one(&self.pool)
-        .await?)
+        upsert_android_tree(&self.pool, tree, display_name).await
     }
 
     /// Record the bytes actually read from one provider document and return its logical copy ID.
@@ -246,26 +290,13 @@ impl Library {
         fingerprint: &LocalFingerprint,
     ) -> Result<String> {
         let document_id = provider_document_key(document_id)?;
-        let size = i64::try_from(fingerprint.size_bytes).map_err(|_| {
-            Error::InvalidStoredValue("Provider document size exceeds SQLite range".into())
-        })?;
-        let observed_at = jobs::now();
-        sqlx::query_scalar!(
-            r#"INSERT INTO provider_document_observations (root_id, document_id, copy_id, size_bytes, sha256, observed_at)
-               SELECT id, ?, lower(hex(randomblob(16))), ?, ?, ? FROM library_roots
-               WHERE id = ? AND storage_kind = 'android_document_tree'
-               ON CONFLICT(root_id, document_id) DO UPDATE SET
-                   size_bytes = excluded.size_bytes, sha256 = excluded.sha256, observed_at = excluded.observed_at
-               RETURNING copy_id AS "copy_id!: String""#,
-            document_id,
-            size,
-            fingerprint.sha256,
-            observed_at,
+        record_provider_document(
+            &mut *self.pool.acquire().await?,
             root_id,
+            &document_id,
+            fingerprint,
         )
-        .fetch_optional(&self.pool)
-        .await?
-        .ok_or_else(|| Error::RootNotFound(root_id.into()))
+        .await
     }
 
     /// Read counts and roots from a single published inventory revision.
@@ -388,13 +419,35 @@ impl Library {
         root_id: &str,
         replacement: impl AsRef<Path>,
     ) -> Result<ScanReport> {
+        self.rebind_desktop_root(root_id, None, replacement.as_ref())
+            .await
+    }
+
+    /// Move the saved root that was shown before the player chose a replacement.
+    pub async fn rebind_reviewed_root(
+        &self,
+        root_id: &str,
+        reviewed_path: String,
+        replacement: &Path,
+    ) -> Result<ScanReport> {
+        self.rebind_desktop_root(root_id, Some(reviewed_path), replacement)
+            .await
+    }
+
+    async fn rebind_desktop_root(
+        &self,
+        root_id: &str,
+        reviewed_path: Option<String>,
+        replacement: &Path,
+    ) -> Result<ScanReport> {
         scan::schedule(
             &self.pool,
             &self.database_path,
             &self.scan_updates,
             ScanTarget::Rebind {
                 root_id: root_id.into(),
-                replacement: replacement.as_ref().into(),
+                reviewed_path,
+                replacement: replacement.into(),
             },
             None,
         )
@@ -459,6 +512,7 @@ impl Library {
         } else if let Some(root_id) = job.rebind_root_id {
             ScanTarget::Rebind {
                 root_id,
+                reviewed_path: None,
                 replacement: job.root_path.into(),
             }
         } else {

@@ -76,7 +76,7 @@ pub(super) async fn play(
         source,
     })?;
     #[cfg(target_os = "linux")]
-    let result = play_ppsspp_homebrew(library, copy_id, release, cancelled).await?;
+    let result = play_ppsspp_homebrew(library, copy_id, None, release, cancelled).await?;
     #[cfg(windows)]
     let result = play_ppsspp_homebrew(
         library,

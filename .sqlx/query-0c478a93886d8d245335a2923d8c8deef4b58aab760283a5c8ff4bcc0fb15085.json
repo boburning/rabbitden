@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT display_name, declared_size FROM android_inventory_files\n         WHERE root_id = ? AND document_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "display_name",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "android_inventory_files",
+            "name": "display_name"
+          }
+        }
+      },
+      {
+        "name": "declared_size",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "android_inventory_files",
+            "name": "declared_size"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "0c478a93886d8d245335a2923d8c8deef4b58aab760283a5c8ff4bcc0fb15085"
+}

@@ -1,5 +1,5 @@
 use super::ra_catalog::{inspect_ra_public_game_overview, invalid};
-use crate::{Library, Result};
+use crate::{Error, Library, Result};
 use jiff::Timestamp;
 use serde::Serialize;
 use sqlx::SqliteConnection;
@@ -21,6 +21,13 @@ pub struct RaLibraryGameMembership {
 }
 
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RaLibraryGamePage {
+    pub games: Vec<RaLibraryGameMembership>,
+    pub next_after_game_id: Option<u32>,
+}
+
+#[derive(Debug, Serialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum RaLibraryGameUndo {
     Restored { membership: RaLibraryGameMembership },
@@ -34,6 +41,44 @@ impl Library {
         game_id: u32,
     ) -> Result<Option<RaLibraryGameMembership>> {
         read_membership(&mut *self.pool.acquire().await?, game_id).await
+    }
+
+    /// Read one page of current membership, ordered by canonical game ID.
+    pub async fn ra_library_games(
+        &self,
+        page_size: u16,
+        after_game_id: Option<u32>,
+    ) -> Result<RaLibraryGamePage> {
+        if !(1..=100).contains(&page_size) || after_game_id == Some(0) {
+            return Err(Error::InvalidLibraryPage(
+                "Choose a page size between 1 and 100 and a positive game ID to continue",
+            ));
+        }
+        let after = i64::from(after_game_id.unwrap_or_default());
+        let limit = i64::from(page_size) + 1;
+        let mut rows = sqlx::query_as!(
+            StoredMembership,
+            "SELECT game_id, system_id, title, saved_at, source_url, captured_at, page_sha256,
+                    removed_at, removal_id
+             FROM ra_library_game_membership
+             WHERE game_id > ? AND removed_at IS NULL
+             ORDER BY game_id LIMIT ?",
+            after,
+            limit
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        let page_size = usize::from(page_size);
+        let next_after_game_id = if rows.len() > page_size {
+            rows.truncate(page_size);
+            rows.last().map(|row| row.game_id as u32)
+        } else {
+            None
+        };
+        Ok(RaLibraryGamePage {
+            games: rows.into_iter().map(Into::into).collect(),
+            next_after_game_id,
+        })
     }
 
     /// Save a canonical game to Library using its default public page as identity evidence.
@@ -137,23 +182,43 @@ async fn read_membership(
     game_id: u32,
 ) -> Result<Option<RaLibraryGameMembership>> {
     let stored_game = i64::from(game_id);
-    let saved = sqlx::query!(
-        "SELECT system_id, title, saved_at, source_url, captured_at, page_sha256, removed_at, removal_id
+    let saved = sqlx::query_as!(
+        StoredMembership,
+        "SELECT game_id, system_id, title, saved_at, source_url, captured_at, page_sha256,
+                removed_at, removal_id
          FROM ra_library_game_membership WHERE game_id = ?",
         stored_game
     )
     .fetch_optional(connection)
     .await?;
-    Ok(saved.map(|saved| RaLibraryGameMembership {
-        game_id,
-        system_id: saved.system_id as u32,
-        title: saved.title,
-        in_library: saved.removed_at.is_none(),
-        saved_at: saved.saved_at,
-        source_url: saved.source_url,
-        captured_at: saved.captured_at,
-        page_sha256: saved.page_sha256,
-        removed_at: saved.removed_at,
-        removal_id: saved.removal_id,
-    }))
+    Ok(saved.map(Into::into))
+}
+
+struct StoredMembership {
+    game_id: i64,
+    system_id: i64,
+    title: String,
+    saved_at: String,
+    source_url: String,
+    captured_at: String,
+    page_sha256: String,
+    removed_at: Option<String>,
+    removal_id: Option<String>,
+}
+
+impl From<StoredMembership> for RaLibraryGameMembership {
+    fn from(saved: StoredMembership) -> Self {
+        Self {
+            game_id: saved.game_id as u32,
+            system_id: saved.system_id as u32,
+            title: saved.title,
+            in_library: saved.removed_at.is_none(),
+            saved_at: saved.saved_at,
+            source_url: saved.source_url,
+            captured_at: saved.captured_at,
+            page_sha256: saved.page_sha256,
+            removed_at: saved.removed_at,
+            removal_id: saved.removal_id,
+        }
+    }
 }

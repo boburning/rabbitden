@@ -36,7 +36,7 @@ export function FileDetails({
   focusPrepared: boolean | undefined;
 }) {
   const { client, data } = useApplication();
-  const ppsspp = data.ppssppHomebrewPlay ? client.ppssppPlay : null;
+  const ppsspp = client.ppssppPlay;
   const capabilities = useQuery(capabilitiesQueryOptions(client));
   const extension = entry.extension?.toLowerCase();
   const cartridgeSystem =
@@ -59,6 +59,8 @@ export function FileDetails({
       panel.current?.focus({ preventScroll: true });
     }
   }, [entry.id, focusPrepared]);
+  const openPrepared = (prepared: LibraryEntry) =>
+    onPreparedOpened(prepared, panel.current?.contains(document.activeElement) ?? false);
   const renderCatalogPatch = (suggestedListing?: RaListingMatch, refreshListing?: () => void) =>
     catalogPatch && cartridgeSystem !== undefined && entry.availability === 'present' ? (
       <CatalogPatchPreparation
@@ -70,9 +72,7 @@ export function FileDetails({
         service={catalogPatch}
         suggestedListing={suggestedListing}
         refreshListing={refreshListing}
-        onOpened={(prepared) =>
-          onPreparedOpened(prepared, panel.current?.contains(document.activeElement) ?? false)
-        }
+        onOpened={openPrepared}
       />
     ) : null;
   return (
@@ -106,11 +106,12 @@ export function FileDetails({
             onRelinked={onRelinked}
           />
         )}
-      {ppsspp && entry.availability === 'present' && extension === 'pbp' && (
+      {ppsspp && data.ppssppPackage && entry.availability === 'present' && extension === 'pbp' && (
         <PpssppPlay
           key={`${entry.id}:${entry.sha256}`}
           clientId={client.id}
           service={ppsspp}
+          format={data.ppssppPackage}
           copyId={entry.id}
           sourceSha256={entry.sha256}
         />
@@ -130,6 +131,7 @@ export function FileDetails({
             sha256={entry.sha256}
             available={entry.availability === 'present'}
             renderCatalogPatch={renderCatalogPatch}
+            onPreparedOpened={openPrepared}
           />
         ) : (
           <>

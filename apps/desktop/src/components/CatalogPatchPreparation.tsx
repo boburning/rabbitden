@@ -14,12 +14,11 @@ import { Input } from '@/components/ui/input';
 
 import { errorMessage } from '../lib/errors';
 import { folderName, formatDate } from '../lib/format';
-import { type CatalogPatchPreparationClient, refreshCopyEvidence } from '../lib/library-queries';
+import { type CatalogPatchPreparationClient, usePreparedCopyOpening } from '../lib/library-queries';
 
 type ReviewResult = NonNullable<Awaited<ReturnType<CatalogPatchPreparationClient['review']>>>;
 type ReadyReview = Extract<ReviewResult, { state: 'ready' }>;
 type SaveResult = NonNullable<Awaited<ReturnType<CatalogPatchPreparationClient['save']>>>;
-type OpenResult = Awaited<ReturnType<CatalogPatchPreparationClient['open']>>;
 type SaveOutcome = { result: SaveResult | null | undefined; error: Error | null };
 type ReviewPage = { pageId: number; captureSha256: string | undefined };
 
@@ -76,27 +75,6 @@ function preparationMessage(result: ReviewResult | SaveResult) {
       return `Choose a filename that ends in .${result.expected}.`;
     case 'invalid_output_extensions':
       return `Use one of these extensions for the output filename. ${result.allowed.map((extension) => `.${extension}`).join(', ')}.`;
-  }
-}
-
-function openMessage(result: OpenResult) {
-  switch (result?.state) {
-    case 'opened':
-      return null;
-    case 'outside_library_folder':
-      return 'This copy is outside the source’s Library folder. Add its folder to Library and check the file.';
-    case 'source_changed':
-      return 'The source copy changed in Library. Select it again and review the patch.';
-    case 'output_changed':
-      return 'The prepared file has changed. Check its location or prepare a new copy.';
-    case 'listing_changed':
-      return 'The saved listing changed. Review the patch again before opening the file.';
-    case 'read_limit_exceeded':
-      return 'The prepared file exceeds the read limit.';
-    case 'location_occupied':
-      return 'Library already tracks a different copy at this location. Check that copy in Library.';
-    case undefined:
-      return 'Opening a prepared copy is unavailable on this device.';
   }
 }
 
@@ -163,24 +141,9 @@ export function CatalogPatchPreparation({
     networkMode: 'always',
     retry: false,
   });
-  const openCopy = useMutation({
-    mutationKey: [...key, 'open'],
-    mutationFn: service.open,
-    onSuccess: (result) => {
-      if (result?.state !== 'opened') return;
-      if (disclosure.current?.isConnected && disclosure.current.open) {
-        onOpened(result.entry);
-      }
-      return refreshCopyEvidence(cache, clientId);
-    },
-    networkMode: 'always',
-    retry: false,
+  const openCopy = usePreparedCopyOpening(clientId, key, service.open, (entry) => {
+    if (disclosure.current?.isConnected && disclosure.current.open) onOpened(entry);
   });
-  const openStatus = openCopy.isError
-    ? errorMessage(openCopy.error)
-    : openCopy.isSuccess
-      ? openMessage(openCopy.data)
-      : null;
   const currentCheck =
     check.variables?.pageId === target.pageId &&
     check.variables.captureSha256 === target.captureSha256;
@@ -352,7 +315,7 @@ export function CatalogPatchPreparation({
             </div>
           </dl>
         )}
-        {openStatus && <p>{openStatus}</p>}
+        {openCopy.status && <p>{openCopy.status}</p>}
       </div>
       {saved && !saved.directorySyncError && (
         <Button

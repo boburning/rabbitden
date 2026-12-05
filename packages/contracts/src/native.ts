@@ -14,7 +14,16 @@ export const commands = {
 	getAndroidFolders: (options?: InvokeOptions) => typedError<AndroidFolder_Serialize[], CommandError_Serialize>(__TAURI_INVOKE("get_android_folders", undefined, options)),
 	checkAndroidFolderAccess: (rootId: string, options?: InvokeOptions) => typedError<boolean, CommandError_Serialize>(__TAURI_INVOKE("check_android_folder_access", { rootId }, options)),
 	getAndroidFiles: (rootId: string, cursor: string | null, options?: InvokeOptions) => typedError<AndroidFiles_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_android_files", { rootId, cursor }, options)),
+	checkAndroidNes: (rootId: string, documentId: number[], options?: InvokeOptions) => typedError<AndroidNesCheck, CommandError_Serialize>(__TAURI_INVOKE("check_android_nes", { rootId, documentId }, options)),
+	importAndroidRaHashPage: (rootId: string, documentId: number[], capturedAt: string, options?: InvokeOptions) => typedError<AndroidRaHashPageImport, CommandError_Serialize>(__TAURI_INVOKE("import_android_ra_hash_page", { rootId, documentId, capturedAt }, options)),
+	exportAndroidNesCopy: (request: AndroidNesExportRequest, options?: InvokeOptions) => typedError<AndroidNesExport, CommandError_Serialize>(__TAURI_INVOKE("export_android_nes_copy", { request }, options)),
+	getAndroidNesCheck: (rootId: string, documentId: number[], options?: InvokeOptions) => typedError<RaIdentity_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_android_nes_check", { rootId, documentId }, options)),
 	pickAndroidFolder: (options?: InvokeOptions) => typedError<string | null, CommandError_Serialize>(__TAURI_INVOKE("pick_android_folder", undefined, options)),
+	rescanAndroidFolder: (rootId: string, options?: InvokeOptions) => typedError<string | null, CommandError_Serialize>(__TAURI_INVOKE("rescan_android_folder", { rootId }, options)),
+	getRaPublicCatalogSystems: (after: number | null, options?: InvokeOptions) => typedError<RaPublicCatalogSystems_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_ra_public_catalog_systems", { after }, options)),
+	getRaPublicCatalogPage: (request: RaPublicCatalogRequest_Deserialize, options?: InvokeOptions) => typedError<RaPublicCatalogBrowsePage_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_public_catalog_page", { request }, options)),
+	importSavedRaPublicCatalog: (files: string[], capturedAt: string, options?: InvokeOptions) => typedError<RaPublicCatalogImportReceipt, CommandError_Serialize>(__TAURI_INVOKE("import_saved_ra_public_catalog", { files, capturedAt }, options)),
+	importSavedRaHashPage: (file: string, capturedAt: string, options?: InvokeOptions) => typedError<RaPublicHashPageImportReceipt, CommandError_Serialize>(__TAURI_INVOKE("import_saved_ra_hash_page", { file, capturedAt }, options)),
 	getRaGameOwnership: (copyId: string, systemId: number, options?: InvokeOptions) => typedError<RaGameOwnership_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_ra_game_ownership", { copyId, systemId }, options)),
 	getRaIndexedGame: (gameId: number, options?: InvokeOptions) => typedError<RaGameOwner_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_indexed_game", { gameId }, options)),
 	getRaSavedGameProgress: (gameId: number, options?: InvokeOptions) => typedError<RaSelectedGameProgress_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_saved_game_progress", { gameId }, options)),
@@ -34,11 +43,14 @@ export const commands = {
 	openPreparedCatalogCopy: (request: RaPreparedCopyOpenRequest, options?: InvokeOptions) => typedError<RaPreparedCopyOpen_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("open_prepared_catalog_copy", { request }, options)),
 	reviewNesPatch: (copyId: string, sourceSha256: string, pageGameId: number, patch: string, options?: InvokeOptions) => typedError<RaNesPatchResult_Serialize, CommandError_Serialize>(__TAURI_INVOKE("review_nes_patch", { copyId, sourceSha256, pageGameId, patch }, options)),
 	saveReviewedNesPatch: (review: RaNesPatchReview, patch: string, destination: string, options?: InvokeOptions) => typedError<RaNesPatchResult_Serialize, CommandError_Serialize>(__TAURI_INVOKE("save_reviewed_nes_patch", { review, patch, destination }, options)),
-	getPpssppArchive: (options?: InvokeOptions) => typedError<string | null, CommandError_Serialize>(__TAURI_INVOKE("get_ppsspp_archive", undefined, options)),
-	savePpssppArchive: (archive: string, options?: InvokeOptions) => typedError<string | null, CommandError_Serialize>(__TAURI_INVOKE("save_ppsspp_archive", { archive }, options)),
-	playPspHomebrew: (copyId: string, sourceSha256: string, portableZip: string, options?: InvokeOptions) => typedError<PpssppDesktopReceipt | null, CommandError_Serialize>(__TAURI_INVOKE("play_psp_homebrew", { copyId, sourceSha256, portableZip }, options)),
+	saveVerifiedNesCopy: (copyId: string, sourceSha256: string, pageGameId: number, listingCaptureSha256: string, destination: string, options?: InvokeOptions) => typedError<RaPreparation_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("save_verified_nes_copy", { copyId, sourceSha256, pageGameId, listingCaptureSha256, destination }, options)),
+	getPpssppPackagePath: (options?: InvokeOptions) => typedError<string | null, CommandError_Serialize>(__TAURI_INVOKE("get_ppsspp_package_path", undefined, options)),
+	savePpssppPackagePath: (packagePath: string, options?: InvokeOptions) => typedError<string | null, CommandError_Serialize>(__TAURI_INVOKE("save_ppsspp_package_path", { packagePath }, options)),
+	playPspHomebrew: (copyId: string, sourceSha256: string, packagePath: string, options?: InvokeOptions) => typedError<PpssppDesktopReceipt | null, CommandError_Serialize>(__TAURI_INVOKE("play_psp_homebrew", { copyId, sourceSha256, packagePath }, options)),
 	scanLibrary: (rootPath: string, options?: InvokeOptions) => typedError<ScanReport, CommandError_Serialize>(__TAURI_INVOKE("scan_library", { rootPath }, options)),
 	refreshRoot: (rootId: string, options?: InvokeOptions) => typedError<ScanReport, CommandError_Serialize>(__TAURI_INVOKE("refresh_root", { rootId }, options)),
+	rebindDesktopFolder: (rootId: string, reviewedPath: string, replacement: string, options?: InvokeOptions) => typedError<ScanReport, CommandError_Serialize>(__TAURI_INVOKE("rebind_desktop_folder", { rootId, reviewedPath, replacement }, options)),
+	reconcileFolders: (options?: InvokeOptions) => typedError<ReconciliationReport_Serialize, CommandError_Serialize>(__TAURI_INVOKE("reconcile_folders", undefined, options)),
 	getScanActivity: (options?: InvokeOptions) => typedError<ScanActivity_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_scan_activity", undefined, options)),
 	getScanJobPage: (request: ScanJobPageRequest_Deserialize, options?: InvokeOptions) => typedError<ScanJobPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_scan_job_page", { request }, options)),
 	getScanIssues: (request: ScanIssuePageRequest_Deserialize, options?: InvokeOptions) => typedError<ScanIssuePage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_scan_issues", { request }, options)),
@@ -67,7 +79,7 @@ export const commands = {
 	getRetroarchCheckpoint: (copyId: string, sourceSha256: string, pageGameId: number, raHash: string, system: RetroArchSystem, options?: InvokeOptions) => typedError<SaveSnapshot_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_retroarch_checkpoint", { copyId, sourceSha256, pageGameId, raHash, system }, options)),
 	getRetroarchActiveWindow: (copyId: string, sourceSha256: string, pageGameId: number, options?: InvokeOptions) => typedError<number | null, CommandError_Serialize>(__TAURI_INVOKE("get_retroarch_active_window", { copyId, sourceSha256, pageGameId }, options)),
 	returnToRetroarchWindow: (copyId: string, sourceSha256: string, pageGameId: number, sessionId: number, options?: InvokeOptions) => typedError<RetroArchWindowReturn, CommandError_Serialize>(__TAURI_INVOKE("return_to_retroarch_window", { copyId, sourceSha256, pageGameId, sessionId }, options)),
-	getCapabilities: (options?: InvokeOptions) => __TAURI_INVOKE<Capabilities>("get_capabilities", undefined, options),
+	getCapabilities: (options?: InvokeOptions) => __TAURI_INVOKE<Capabilities_Serialize>("get_capabilities", undefined, options),
 };
 
 /** Events */
@@ -116,6 +128,20 @@ export type AndroidFolder_Serialize = {
 	completedAt: string | null,
 };
 
+export type AndroidNesCheck = { state: "copy_unavailable" } | { state: "copy_changed" } | { state: "read_limit_exceeded" } | { state: "rejected_cartridge" } | { state: "checked" };
+
+export type AndroidNesExport = { state: "cancelled" } | { state: "busy" } | { state: "copy_unavailable" } | { state: "copy_changed" } | { state: "listing_changed" } | { state: "preparation_failed" } | { state: "destination_unavailable" } | { state: "destination_unverified" } | { state: "exported"; displayName: string; sizeBytes: number; sha256: string };
+
+export type AndroidNesExportRequest = {
+	rootId: string,
+	documentId: number[],
+	sourceSha256: string,
+	captureSha256: string,
+	pageGameId: number,
+};
+
+export type AndroidRaHashPageImport = { state: "copy_unavailable" } | { state: "copy_changed" } | { state: "refused"; reason: string } | { state: "imported"; pageGameId: number; updated: boolean };
+
 /**  Expected archive failures remain distinct from cartridge validation failures. */
 export type ArchiveReadError = ArchiveReadError_Serialize | ArchiveReadError_Deserialize;
 
@@ -129,16 +155,42 @@ export type ArchiveResource = "sourceBytes" | "decodedBytes" | "metadataBytes" |
 
 export type Availability = "present" | "missing";
 
-export type Capabilities = {
+export type Capabilities = Capabilities_Serialize | Capabilities_Deserialize;
+
+export type Capabilities_Deserialize = {
 	localInventory: boolean,
 	androidLibrary: boolean,
 	raIdentification: boolean,
 	accountSync: boolean,
 	raWebApiCredentials: boolean,
 	retroarchSetup: boolean,
+	retroarchSetupProfile?: RetroArchSetupProfile | null,
 	emulatorLaunch: boolean,
+	retroarchGameBoyPlay: boolean,
+	retroarchNesTemporaryPlay: boolean,
 	ppssppHomebrewPlay: boolean,
+	ppssppPackage?: PpssppPackage | null,
 	patching: boolean,
+	verifiedNesCopy: boolean,
+	creatorStudio: boolean,
+	offlineProxy: boolean,
+};
+
+export type Capabilities_Serialize = {
+	localInventory: boolean,
+	androidLibrary: boolean,
+	raIdentification: boolean,
+	accountSync: boolean,
+	raWebApiCredentials: boolean,
+	retroarchSetup: boolean,
+	retroarchSetupProfile: RetroArchSetupProfile | null,
+	emulatorLaunch: boolean,
+	retroarchGameBoyPlay: boolean,
+	retroarchNesTemporaryPlay: boolean,
+	ppssppHomebrewPlay: boolean,
+	ppssppPackage: PpssppPackage | null,
+	patching: boolean,
+	verifiedNesCopy: boolean,
 	creatorStudio: boolean,
 	offlineProxy: boolean,
 };
@@ -350,6 +402,9 @@ export type PpssppDesktopReceipt = {
 	cleanupPending: boolean,
 };
 
+/**  The qualified package format used by the host's PSP homebrew launch adapter. */
+export type PpssppPackage = "portable_zip" | "app_image";
+
 export type RaAccountGameProgress = RaAccountGameProgress_Serialize | RaAccountGameProgress_Deserialize;
 
 export type RaAccountGameProgress_Deserialize = {
@@ -434,6 +489,8 @@ export type RaAchievementProgressSource = {
 };
 
 export type RaAchievementType = "no_type" | "progression" | "win_condition" | "missable";
+
+export type RaCatalogAchievementFilter = "any" | "published" | "none";
 
 export type RaCatalogPatchReview = {
 	copyId: string,
@@ -597,9 +654,9 @@ export type RaListingMatch = {
 
 export type RaNesPatchResult = RaNesPatchResult_Serialize | RaNesPatchResult_Deserialize;
 
-export type RaNesPatchResult_Deserialize = { state: "unsupported_platform" } | { state: "ready"; review: RaNesPatchReview } | { state: "saved"; output: string; directorySyncError?: string | null } | { state: "copy_rejected"; reason: RaHashStatus_Deserialize } | { state: "patch_rejected"; reason: string } | { state: "listing_unverified"; raHash: string } | { state: "review_changed" } | { state: "output_exists" } | { state: "invalid_output_extension" };
+export type RaNesPatchResult_Deserialize = { state: "unsupported_platform" } | { state: "ready"; review: RaNesPatchReview } | { state: "saved"; output: string; directorySyncError?: string | null; openRequest?: RaPreparedCopyOpenRequest | null } | { state: "copy_rejected"; reason: RaHashStatus_Deserialize } | { state: "patch_rejected"; reason: string } | { state: "listing_unverified"; raHash: string } | { state: "review_changed" } | { state: "output_exists" } | { state: "invalid_output_extension" };
 
-export type RaNesPatchResult_Serialize = { state: "unsupported_platform" } | { state: "ready"; review: RaNesPatchReview } | { state: "saved"; output: string; directorySyncError: string | null } | { state: "copy_rejected"; reason: RaHashStatus_Serialize } | { state: "patch_rejected"; reason: string } | { state: "listing_unverified"; raHash: string } | { state: "review_changed" } | { state: "output_exists" } | { state: "invalid_output_extension" };
+export type RaNesPatchResult_Serialize = { state: "unsupported_platform" } | { state: "ready"; review: RaNesPatchReview } | { state: "saved"; output: string; directorySyncError: string | null; openRequest: RaPreparedCopyOpenRequest | null } | { state: "copy_rejected"; reason: RaHashStatus_Serialize } | { state: "patch_rejected"; reason: string } | { state: "listing_unverified"; raHash: string } | { state: "review_changed" } | { state: "output_exists" } | { state: "invalid_output_extension" };
 
 export type RaNesPatchReview = {
 	copyId: string,
@@ -722,6 +779,85 @@ export type RaPreparedPatch_Serialize = {
 	catalog?: RaPreparedPatchCatalog,
 };
 
+export type RaPublicCatalogBrowsePage = RaPublicCatalogBrowsePage_Serialize | RaPublicCatalogBrowsePage_Deserialize;
+
+export type RaPublicCatalogBrowsePage_Deserialize = {
+	catalog: RaPublicCatalogSummary,
+	matchingGames: number,
+	games: RaPublicSystemGame[],
+	nextCursor?: string | null,
+};
+
+export type RaPublicCatalogBrowsePage_Serialize = {
+	catalog: RaPublicCatalogSummary,
+	matchingGames: number,
+	games: RaPublicSystemGame[],
+	nextCursor: string | null,
+};
+
+export type RaPublicCatalogImportReceipt = {
+	systemId: number,
+	systemName: string,
+	gameCount: number,
+	updated: boolean,
+};
+
+export type RaPublicCatalogRequest = RaPublicCatalogRequest_Serialize | RaPublicCatalogRequest_Deserialize;
+
+export type RaPublicCatalogRequest_Deserialize = {
+	systemId: number,
+	query?: string | null,
+	achievements: RaCatalogAchievementFilter,
+	pageSize: number,
+	cursor?: string | null,
+};
+
+export type RaPublicCatalogRequest_Serialize = {
+	systemId: number,
+	query: string | null,
+	achievements: RaCatalogAchievementFilter,
+	pageSize: number,
+	cursor: string | null,
+};
+
+export type RaPublicCatalogSummary = {
+	systemId: number,
+	systemName: string,
+	sourceUrl: string,
+	capturedAt: string,
+	captureSha256: string,
+	gameCount: number,
+};
+
+export type RaPublicCatalogSystem = {
+	systemId: number,
+	systemName: string,
+};
+
+export type RaPublicCatalogSystems = RaPublicCatalogSystems_Serialize | RaPublicCatalogSystems_Deserialize;
+
+export type RaPublicCatalogSystems_Deserialize = {
+	systems: RaPublicCatalogSystem[],
+	nextSystemId?: number | null,
+};
+
+export type RaPublicCatalogSystems_Serialize = {
+	systems: RaPublicCatalogSystem[],
+	nextSystemId: number | null,
+};
+
+export type RaPublicHashPageImportReceipt = {
+	pageGameId: number,
+	updated: boolean,
+};
+
+export type RaPublicSystemGame = {
+	gameId: number,
+	title: string,
+	publishedAchievements: number,
+	hashesPageUrl: string,
+};
+
 export type RaRankTracking = "tracked" | "untracked";
 
 export type RaSelectedGameProgress = RaSelectedGameProgress_Serialize | RaSelectedGameProgress_Deserialize;
@@ -746,6 +882,27 @@ export type RaSupportedFileSource = {
 	capturedAt: string,
 	captureSha256: string,
 	sourceKind: RaCatalogSourceKind,
+};
+
+export type ReconciliationProblem = { kind: "partial"; rootId: string; jobId: string; issueCount: number } | { kind: "failed"; rootId: string; code: ErrorCode; message: string };
+
+/**  Summary of one foreground reconciliation of registered desktop roots. */
+export type ReconciliationReport = ReconciliationReport_Serialize | ReconciliationReport_Deserialize;
+
+/**  Summary of one foreground reconciliation of registered desktop roots. */
+export type ReconciliationReport_Deserialize = {
+	completedRoots: number,
+	partialRoots: number,
+	failedRoots: number,
+	firstProblem?: ReconciliationProblem | null,
+};
+
+/**  Summary of one foreground reconciliation of registered desktop roots. */
+export type ReconciliationReport_Serialize = {
+	completedRoots: number,
+	partialRoots: number,
+	failedRoots: number,
+	firstProblem: ReconciliationProblem | null,
 };
 
 export type RestoreDestination = { kind: "directory"; path: string } | { kind: "channel"; channel: WorkspaceChannel };
@@ -877,6 +1034,8 @@ export type RetroArchSessionReceipt_Serialize = {
 };
 
 export type RetroArchSetup = { state: "unsupported_platform" } | { state: "unqualified_build"; retroarchVersion: string; executableMatches: boolean; coreMatches: boolean } | { state: "qualified"; retroarchVersion: string };
+
+export type RetroArchSetupProfile = "windows_portable" | "linux_x11";
 
 export type RetroArchSystem = "nes_famicom" | "game_boy";
 

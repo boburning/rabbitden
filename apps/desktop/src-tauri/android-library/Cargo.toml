@@ -16,6 +16,7 @@ rabbitden-core = { path = "../../../../crates/rabbitden-core" }
 serde_json.workspace = true
 
 [target.'cfg(target_os = "android")'.dependencies]
+rabbitden-core = { path = "../../../../crates/rabbitden-core", features = ["ra-public-html"] }
 serde.workspace = true
 tauri = { version = "=2.13.0", default-features = false, features = ["wry"], optional = true }
 tokio = { workspace = true, features = ["time"], optional = true }

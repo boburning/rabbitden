@@ -1,11 +1,14 @@
 //! Isolated execution of a verified cartridge in desktop RetroArch.
 
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+use super::GAME_BOY_SYSTEM_ID;
+#[cfg(all(windows, target_arch = "x86_64"))]
+use super::NES_FAMICOM_SYSTEM_ID;
 use super::retroarch_session::{
     RetroArchProbePatch, RetroArchSelection, RetroArchSession, RetroArchSessionReceipt,
     RetroArchSessionResult, RuntimeObservation,
 };
 use super::session_output::collect_exit;
-use super::{GAME_BOY_SYSTEM_ID, NES_FAMICOM_SYSTEM_ID};
 use crate::{
     ActiveRetroArchPlay, Channel, Error, Library, RaHashStatus, RaPreparation, Result,
     RetroArchSystem,
@@ -29,6 +32,8 @@ mod checkpoint;
 mod linux;
 #[cfg(windows)]
 mod windows;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub(crate) use linux::battery_save::{known_checkpoint_context, known_save_context};
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) use windows::checkpoint::known_checkpoint_context;
 #[cfg(all(windows, target_arch = "x86_64"))]
@@ -96,10 +101,11 @@ block_sram_overwrite = "false"
 
 impl RetroArchSystem {
     fn as_cartridge(self) -> (u32, &'static str, &'static str) {
-        match self {
-            Self::NesFamicom => (NES_FAMICOM_SYSTEM_ID, NES_CARTRIDGE, CORE_NAME),
-            Self::GameBoy => (GAME_BOY_SYSTEM_ID, GAME_BOY_CARTRIDGE, GAME_BOY_CORE),
-        }
+        let (file, core) = match self {
+            Self::NesFamicom => (NES_CARTRIDGE, CORE_NAME),
+            Self::GameBoy => (GAME_BOY_CARTRIDGE, GAME_BOY_CORE),
+        };
+        (self.system_id(), file, core)
     }
 }
 
@@ -241,7 +247,7 @@ pub(super) async fn run_retroarch_session_tracked(
     active: Option<&ActiveRetroArchPlay>,
     probe: Option<RetroArchProbe<'_>>,
 ) -> Result<RetroArchSessionResult> {
-    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    #[cfg(not(all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
     let _ = active;
     if matches!(session, RetroArchSession::RecordCheckpoint)
         && !cfg!(all(
@@ -261,20 +267,6 @@ pub(super) async fn run_retroarch_session_tracked(
     {
         return Err(Error::InvalidEmulatorInstallation(
             "Keeping a RetroArch save requires a verified x64 setup",
-        ));
-    }
-    #[cfg(target_os = "linux")]
-    if matches!(
-        session,
-        RetroArchSession::TemporaryPlay
-            | RetroArchSession::RecordLocalSave
-            | RetroArchSession::RecordCheckpoint
-    ) && !probe
-        .as_ref()
-        .is_some_and(|probe| matches!(probe.system, RetroArchSystem::GameBoy))
-    {
-        return Err(Error::InvalidEmulatorInstallation(
-            "Choose the Linux Game Boy launch with Gambatte for windowed play",
         ));
     }
     let RetroArchSelection {
@@ -299,6 +291,19 @@ pub(super) async fn run_retroarch_session_tracked(
         system: RetroArchSystem::NesFamicom,
         patch: None,
     });
+    #[cfg(target_os = "linux")]
+    let linux_nes_temporary = cfg!(target_arch = "x86_64")
+        && matches!(system, RetroArchSystem::NesFamicom)
+        && matches!(session, RetroArchSession::TemporaryPlay);
+    #[cfg(target_os = "linux")]
+    if !matches!(session, RetroArchSession::HeadlessProbe)
+        && !matches!(system, RetroArchSystem::GameBoy)
+        && !linux_nes_temporary
+    {
+        return Err(Error::InvalidEmulatorInstallation(
+            "Choose the Linux Game Boy launch with Gambatte for windowed play",
+        ));
+    }
     if patch.is_some()
         && matches!(
             session,
@@ -337,10 +342,13 @@ pub(super) async fn run_retroarch_session_tracked(
         fs::canonicalize(workspace.path()).map_err(|error| file_error(workspace.path(), error))?;
     let save_checkpoint = matches!(session, RetroArchSession::RecordCheckpoint);
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    let save_preparation_order = if matches!(
+    let linux_preparation_order = if matches!(
         session,
         RetroArchSession::RecordLocalSave | RetroArchSession::RecordCheckpoint
-    ) {
+    ) || (active.is_some()
+        && matches!(session, RetroArchSession::TemporaryPlay))
+        || linux_nes_temporary
+    {
         Some(library.reserve_retroarch_play_order().await?)
     } else {
         None
@@ -453,39 +461,48 @@ pub(super) async fn run_retroarch_session_tracked(
     .map_err(|error| file_error(&config, error))?;
 
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    let linux_save = if let Some(preparation_order) = save_preparation_order {
-        let (format, file_name) = if save_checkpoint {
-            (
+    let linux_play = if let Some(preparation_order) = linux_preparation_order {
+        let save_file = match session {
+            RetroArchSession::RecordCheckpoint => Some((
                 super::retroarch_session::CHECKPOINT_FORMAT,
                 checkpoint::FILE_NAME,
-            )
-        } else {
-            if game_boy_save_size(&cartridge).await?
-                != super::retroarch_session::LINUX_GAME_BOY_SAVE_SIZE
-            {
-                return Err(Error::InvalidSaveSnapshot(
-                    "This Linux Game Boy setup can keep only an 8 KiB MBC1 battery save",
-                ));
-            }
-            ("srm", linux::battery_save::FILE_NAME)
+                None,
+            )),
+            RetroArchSession::RecordLocalSave => Some((
+                "srm",
+                linux::battery_save::FILE_NAME,
+                Some(game_boy_save_size(&cartridge).await?),
+            )),
+            _ => None,
         };
-        let staged = linux::battery_save::stage(&directory, &executable, &core).await?;
-        let context = build_save_context(
-            &copy,
-            &linux::battery_save::fingerprints(),
-            linux::battery_save::VERSION,
-            input_snapshot_id,
-            format,
-        );
-        let save = directory.join(file_name);
-        if let Some(id) = input_snapshot_id {
-            library
-                .stage_retroarch_snapshot(id, &copy.copy_id, &copy.source_sha256, &context, &save)
-                .await?;
-            if !save_checkpoint {
-                linux::battery_save::check_length(&save).await?;
+        let staged = linux::installation::stage(&directory, &executable, &core, system).await?;
+        let save = if let Some((format, file_name, expected_bytes)) = save_file {
+            let context = build_save_context(
+                &copy,
+                &linux::installation::fingerprints(system),
+                linux::installation::VERSION,
+                input_snapshot_id,
+                format,
+            );
+            let path = directory.join(file_name);
+            if let Some(id) = input_snapshot_id {
+                library
+                    .stage_retroarch_snapshot(
+                        id,
+                        &copy.copy_id,
+                        &copy.source_sha256,
+                        &context,
+                        &path,
+                    )
+                    .await?;
+                if let Some(expected_bytes) = expected_bytes {
+                    linux::battery_save::check_length(&path, expected_bytes).await?;
+                }
             }
-        }
+            Some((context, path, expected_bytes))
+        } else {
+            None
+        };
         let scope = crate::RetroArchPlayScope {
             copy_id: copy.copy_id.clone(),
             source_sha256: copy.source_sha256.clone(),
@@ -498,16 +515,21 @@ pub(super) async fn run_retroarch_session_tracked(
                 "The workspace changed while preparing the RetroArch launch",
             ))?;
         let guard = library
-            .guard_retroarch_session_launch(order, &scope)
+            .guard_retroarch_checkpoint_launch(
+                order,
+                &scope,
+                &copy.ra_hash,
+                input_snapshot_id.filter(|_| save_checkpoint && active.is_some()),
+            )
             .await?;
-        Some((staged, context, save, scope, order, guard))
+        Some((staged, save, scope, order, guard))
     } else {
         None
     };
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    let (launch_executable, launch_core) = linux_save.as_ref().map_or(
+    let (launch_executable, launch_core) = linux_play.as_ref().map_or(
         (Path::new(&executable), Path::new(&core)),
-        |(staged, _, _, _, _, _)| (staged.executable.as_path(), staged.core.as_path()),
+        |(staged, _, _, _, _)| (staged.executable.as_path(), staged.core.as_path()),
     );
     #[cfg(all(target_os = "linux", not(target_arch = "x86_64")))]
     let (launch_executable, launch_core) = (Path::new(&executable), Path::new(&core));
@@ -531,9 +553,9 @@ pub(super) async fn run_retroarch_session_tracked(
     )
     .map_err(|error| file_error(Path::new(&executable), error))?;
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    let linux_save = linux_save.map(|(_, context, save, scope, order, guard)| {
+    let linux_play = linux_play.map(|(_, save, scope, order, guard)| {
         drop(guard);
-        (context, save, scope, order)
+        (save, scope, order)
     });
     #[cfg(all(windows, target_arch = "x86_64"))]
     let mut save_context = None;
@@ -691,9 +713,9 @@ pub(super) async fn run_retroarch_session_tracked(
         #[cfg(windows)]
         staged_installation: Some(staged_installation),
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-        staged_installation: linux_save
-            .as_ref()
-            .map(|_| linux::battery_save::fingerprints()),
+        staged_installation: linux_play
+            .is_some()
+            .then(|| linux::installation::fingerprints(system)),
         #[cfg(all(target_os = "linux", not(target_arch = "x86_64")))]
         staged_installation: None,
         exit_code: exit.code(),
@@ -706,20 +728,33 @@ pub(super) async fn run_retroarch_session_tracked(
         play_record_warning: None,
     };
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    if let Some((context, path, scope, order)) = linux_save {
-        if save_checkpoint {
-            receipt.checkpoint_load_confirmed = load_checkpoint
-                .then(|| !receipt.observation.log_truncated && checkpoint::load_confirmed(&log));
-            receipt.checkpoint_capture = Some(
-                checkpoint::capture(library, channel, &receipt, &log, context, &path, order).await,
-            );
-        } else {
-            receipt.save_capture = Some(
-                linux::battery_save::capture(
-                    library, channel, &receipt, &log, context, &path, order,
-                )
-                .await,
-            );
+    if let Some((save, scope, order)) = linux_play {
+        if let Some((context, path, expected_bytes)) = save {
+            if let Some(expected_bytes) = expected_bytes {
+                receipt.save_capture = Some(
+                    linux::battery_save::capture(
+                        library,
+                        channel,
+                        &receipt,
+                        &log,
+                        context,
+                        super::retroarch_session::RetroArchSaveFile {
+                            path: &path,
+                            expected_bytes: Some(expected_bytes),
+                        },
+                        order,
+                    )
+                    .await,
+                );
+            } else {
+                receipt.checkpoint_load_confirmed = load_checkpoint.then(|| {
+                    !receipt.observation.log_truncated && checkpoint::load_confirmed(&log)
+                });
+                receipt.checkpoint_capture = Some(
+                    checkpoint::capture(library, channel, &receipt, &log, context, &path, order)
+                        .await,
+                );
+            }
         }
         if receipt.completed() && receipt.checkpoint_load_confirmed != Some(false) {
             let record = library
@@ -1009,6 +1044,21 @@ pub(super) async fn check_setup(
     let (_, _, expected_core) = system.as_cartridge();
     check_core_name(&core, expected_core)?;
     windows::check_setup(executable, core, system).await
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub(super) fn check_linux_setup(
+    executable: &Path,
+    core: &Path,
+    system: RetroArchSystem,
+) -> Result<super::RetroArchSetup> {
+    check_core_name(core, system.as_cartridge().2)?;
+    let executable = canonical_file(executable)?;
+    let core = canonical_file(core)?;
+    linux::installation::check_setup(Path::new(&executable), Path::new(&core), system)?;
+    Ok(super::RetroArchSetup::Qualified {
+        retroarch_version: linux::installation::VERSION,
+    })
 }
 
 fn canonical_file(path: &Path) -> Result<String> {

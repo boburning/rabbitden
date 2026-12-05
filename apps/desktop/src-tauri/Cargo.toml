@@ -46,7 +46,10 @@ specta-typescript = { workspace = true, optional = true }
 tauri-specta.workspace = true
 
 [target.'cfg(any(target_os = "linux", target_os = "macos", windows))'.dependencies]
-rabbitden-core = { path = "../../../crates/rabbitden-core", features = ["ra-web-api"] }
+rabbitden-core = { path = "../../../crates/rabbitden-core", features = [
+  "ra-public-html",
+  "ra-web-api",
+] }
 zeroize.workspace = true
 
 [target.'cfg(target_os = "android")'.dependencies]

@@ -28,11 +28,16 @@ import {
   getScanActivity,
   getScanIssues,
   getScanJobPage,
+  importSavedPublicCatalog,
+  importSavedPublicHashPage,
   isNative,
   locateCartridge,
   nesPatchPreparation,
   portableFolders,
   ppssppPlay,
+  publicCatalog,
+  rebindRoot,
+  reconcileFolders,
   refreshRoot,
   retroAchievements,
   retroAchievementsCredentials,
@@ -41,6 +46,7 @@ import {
   retroArchSetup,
   retryScan,
   scanLibrary,
+  verifiedNesCopy,
   watchScanUpdates,
   workspaceRecovery,
 } from './native';
@@ -51,6 +57,9 @@ export interface ApplicationClient {
   readonly id: string;
   readonly environment: 'native' | 'preview' | 'fixture';
   readonly samples: boolean;
+  readonly publicCatalog: typeof publicCatalog | null;
+  readonly importSavedPublicCatalog: typeof importSavedPublicCatalog | null;
+  readonly importSavedPublicHashPage: typeof importSavedPublicHashPage | null;
   readonly recovery: typeof workspaceRecovery | null;
   readonly retroAchievements: typeof retroAchievements | null;
   readonly retroAchievementsCredentials: typeof retroAchievementsCredentials | null;
@@ -60,14 +69,17 @@ export interface ApplicationClient {
   readonly ppssppPlay: typeof ppssppPlay | null;
   readonly nesPatchPreparation: typeof nesPatchPreparation | null;
   readonly catalogPatchPreparation: typeof catalogPatchPreparation | null;
+  readonly verifiedNesCopy: typeof verifiedNesCopy | null;
   readonly locateCartridge: typeof locateCartridge | null;
   readonly portable: typeof portableFolders | null;
   readonly androidInventory: typeof androidInventory | null;
+  readonly reconcileFolders: typeof reconcileFolders | null;
+  readonly rebindRoot: typeof rebindRoot | null;
   readLibraryOverview(): Promise<LibraryOverview>;
   readLibraryPage(request: LibraryPageRequest): Promise<LibraryPage>;
   readScanIssues(request: ScanIssuePageRequest): Promise<ScanIssuePage>;
   readCapabilities(): Promise<Capabilities>;
-  selectFolder(): Promise<string | null>;
+  selectFolder(title?: string): Promise<string | null>;
   scanFolder(rootPath: string): Promise<ScanReport>;
   refreshRoot(rootId: string): Promise<ScanReport>;
   readScanActivity(): Promise<ScanActivity>;
@@ -81,6 +93,9 @@ const nativeClient: ApplicationClient = {
   id: 'native',
   environment: 'native',
   samples: false,
+  publicCatalog,
+  importSavedPublicCatalog,
+  importSavedPublicHashPage,
   recovery: workspaceRecovery,
   portable: portableFolders,
   retroAchievements,
@@ -91,8 +106,11 @@ const nativeClient: ApplicationClient = {
   ppssppPlay,
   nesPatchPreparation,
   catalogPatchPreparation,
+  verifiedNesCopy,
   locateCartridge,
   androidInventory,
+  reconcileFolders,
+  rebindRoot,
   readLibraryOverview: getLibraryOverview,
   readLibraryPage: getLibraryPage,
   readScanIssues: getScanIssues,
@@ -114,9 +132,14 @@ const previewCapabilities: Capabilities = {
   accountSync: false,
   raWebApiCredentials: false,
   retroarchSetup: false,
+  retroarchSetupProfile: null,
   emulatorLaunch: false,
+  retroarchGameBoyPlay: false,
+  retroarchNesTemporaryPlay: false,
   ppssppHomebrewPlay: false,
+  ppssppPackage: null,
   patching: false,
+  verifiedNesCopy: false,
   creatorStudio: false,
   offlineProxy: false,
 };
@@ -132,6 +155,9 @@ export function createFixtureClient(
     id,
     environment: 'preview',
     samples,
+    publicCatalog: null,
+    importSavedPublicCatalog: null,
+    importSavedPublicHashPage: null,
     recovery: null,
     portable: null,
     retroAchievements: null,
@@ -142,8 +168,11 @@ export function createFixtureClient(
     ppssppPlay: null,
     nesPatchPreparation: null,
     catalogPatchPreparation: null,
+    verifiedNesCopy: null,
     locateCartridge: null,
     androidInventory: null,
+    reconcileFolders: null,
+    rebindRoot: null,
     ...fixtureLibraryReads(snapshot, issues),
     readCapabilities: async () => ({ ...previewCapabilities }),
     selectFolder: async () => {

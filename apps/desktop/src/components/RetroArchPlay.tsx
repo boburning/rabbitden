@@ -18,6 +18,7 @@ import { folderName, formatDate } from '../lib/format';
 import {
   refreshRecentRetroArchPlay,
   retroArchPlayKey,
+  type retroArchPlayProfile,
   savedRetroArchQueryOptions,
   type RetroArchPlayTarget,
   type RetroArchSetupClient,
@@ -39,6 +40,7 @@ export function RetroArchPlay({
   raHash,
   surface = 'library',
   system = 'nes_famicom',
+  profile = 'windows',
 }: {
   clientId: string;
   service: RetroArchSetupClient;
@@ -49,6 +51,7 @@ export function RetroArchPlay({
   raHash?: string | undefined;
   surface?: 'home' | 'library';
   system?: RetroArchSystem;
+  profile?: NonNullable<ReturnType<typeof retroArchPlayProfile>>;
 }) {
   const [keepLocalSave, setKeepLocalSave] = useState(false);
   const [keepCheckpoint, setKeepCheckpoint] = useState(false);
@@ -57,7 +60,9 @@ export function RetroArchPlay({
   const inputId = useId();
   const snapshotSelect = useRef<HTMLSelectElement>(null);
   const gameBoy = system === 'game_boy';
-  const hasSaveScope = pageGameId !== undefined && raHash !== undefined;
+  const windows = profile === 'windows';
+  const supportsSaves = profile !== 'linux_nes_temporary';
+  const hasSaveScope = supportsSaves && pageGameId !== undefined && raHash !== undefined;
   const queryClient = useQueryClient();
   const savedOptions = savedRetroArchQueryOptions(clientId, service, system);
   const saved = useQuery(savedOptions);
@@ -107,10 +112,10 @@ export function RetroArchPlay({
   const activeWindow = useQuery({
     queryKey: [...mutationKey, 'active-window', localLaunchId],
     queryFn:
-      ownPending && pageGameId !== undefined
+      windows && ownPending && pageGameId !== undefined
         ? () => service.readActiveWindow(copyId, sourceSha256, pageGameId)
         : skipToken,
-    refetchInterval: ownPending ? 500 : false,
+    refetchInterval: windows && ownPending ? 500 : false,
     gcTime: 0,
     networkMode: 'always',
     retry: false,
@@ -127,7 +132,7 @@ export function RetroArchPlay({
   const outcome = useQuery<PlayOutcome>({ queryKey: outcomeKey, queryFn: skipToken });
   const recovery = useQuery({
     queryKey: recoveryKey,
-    queryFn: () => service.readRecovery(copyId, sourceSha256),
+    queryFn: windows ? () => service.readRecovery(copyId, sourceSha256) : skipToken,
     networkMode: 'always',
     retry: false,
   });
@@ -272,11 +277,12 @@ export function RetroArchPlay({
         ? 'Select RetroArch on the Windows taskbar.'
         : null
     : null;
-  const windowMessage = activeWindow.isError
-    ? 'Could not check the RetroArch window. Select RetroArch on the Windows taskbar.'
-    : canReturn
+  const windowMessage =
+    canReturn || !windows
       ? 'Close the RetroArch window when you finish playing.'
-      : 'Waiting for RetroArch.';
+      : activeWindow.isError
+        ? 'Could not check the RetroArch window. Select RetroArch on the Windows taskbar.'
+        : 'Waiting for RetroArch.';
   const feedback = ownPending
     ? (returnMessage ?? windowMessage)
     : pending
@@ -317,21 +323,26 @@ export function RetroArchPlay({
   return (
     <section className="ra-play">
       {surface === 'library' && <h5>RetroArch play</h5>}
-      <p>RetroAchievements tracking is turned off for this session.</p>
-      <label className="ra-save-choice">
-        <input
-          type="checkbox"
-          checked={keepLocalSave}
-          disabled={pending}
-          onChange={(event) => {
-            const keep = event.currentTarget.checked;
-            setKeepLocalSave(keep);
-            setSnapshotId('');
-            if (keep) setSaveHistoryOpen(true);
-          }}
-        />
-        Keep a new cartridge save
-      </label>
+      <p>
+        {!windows && !keepLocalSave && 'Cartridge saves from this session are temporary. '}
+        RetroAchievements tracking is turned off for this session.
+      </p>
+      {supportsSaves && (
+        <label className="ra-save-choice">
+          <input
+            type="checkbox"
+            checked={keepLocalSave}
+            disabled={pending}
+            onChange={(event) => {
+              const keep = event.currentTarget.checked;
+              setKeepLocalSave(keep);
+              setSnapshotId('');
+              if (keep) setSaveHistoryOpen(true);
+            }}
+          />
+          Keep a new cartridge save
+        </label>
+      )}
       <Button
         type="button"
         size="sm"
@@ -369,7 +380,7 @@ export function RetroArchPlay({
                   ? 'Play and keep a checkpoint'
                   : hasSaveScope && checkpoint.isPending
                     ? 'Opening saved checkpoint…'
-                    : surface === 'home' || gameBoy
+                    : (surface === 'home' && windows) || gameBoy
                       ? 'Play'
                       : 'Play temporarily'}
       </Button>
@@ -454,7 +465,7 @@ export function RetroArchPlay({
               >
                 Export selected save
               </Button>
-              {surface === 'library' && (
+              {surface === 'library' && (windows || profile === 'linux_game_boy') && (
                 <Button
                   type="button"
                   variant="secondary"
@@ -486,6 +497,7 @@ export function RetroArchPlay({
                     {exportSave.data.directorySyncError && ' Could not confirm the folder update.'}
                   </p>
                 )}
+                {sameComparison && compareSave.isPending && <p>Opening the local save…</p>}
                 {sameComparison && compareSave.isError && <p>{errorMessage(compareSave.error)}</p>}
                 {sameComparison && compareSave.data && (
                   <p>
@@ -608,6 +620,12 @@ export function RetroArchPlay({
                 <dd className="fingerprint">{capture.snapshot.id}</dd>
               </div>
             )}
+            {profile === 'linux_game_boy' && reportedPath && (
+              <div>
+                <dt>Cartridge save recovery file</dt>
+                <dd className="path-text">{reportedPath}</dd>
+              </div>
+            )}
             {receipt.inputSnapshotId && (
               <div>
                 <dt>
@@ -634,29 +652,31 @@ export function RetroArchPlay({
           </dl>
         </details>
       )}
-      <RetroArchRecoveryFiles
-        paths={recoveryPaths}
-        reportedPath={completeRecoveryRead ? null : absentPath}
-        reportedFileUnavailable={Boolean(completeRecoveryRead && absentPath)}
-        truncated={recovery.data?.truncated ?? false}
-        changed={recovery.data?.changed ?? 0}
-        unreadable={recovery.data?.unreadable ?? 0}
-        failed={recovery.isError}
-        exportDisabled={pending || saveFileBusy}
-        exportMessage={recoveryExportMessage}
-        onExport={
-          surface === 'library'
-            ? (path) => {
-                if (
-                  !queryClient.isMutating({ mutationKey: playKey }) &&
-                  !queryClient.isMutating({ mutationKey: saveFileKey })
-                ) {
-                  exportRecovery.mutate([copyId, sourceSha256, path]);
+      {windows && (
+        <RetroArchRecoveryFiles
+          paths={recoveryPaths}
+          reportedPath={completeRecoveryRead ? null : absentPath}
+          reportedFileUnavailable={Boolean(completeRecoveryRead && absentPath)}
+          truncated={recovery.data?.truncated ?? false}
+          changed={recovery.data?.changed ?? 0}
+          unreadable={recovery.data?.unreadable ?? 0}
+          failed={recovery.isError}
+          exportDisabled={pending || saveFileBusy}
+          exportMessage={recoveryExportMessage}
+          onExport={
+            surface === 'library'
+              ? (path) => {
+                  if (
+                    !queryClient.isMutating({ mutationKey: playKey }) &&
+                    !queryClient.isMutating({ mutationKey: saveFileKey })
+                  ) {
+                    exportRecovery.mutate([copyId, sourceSha256, path]);
+                  }
                 }
-              }
-            : undefined
-        }
-      />
+              : undefined
+          }
+        />
+      )}
     </section>
   );
 }
@@ -664,7 +684,7 @@ export function RetroArchPlay({
 function playFeedback(result: PlayResult): string | null {
   switch (result.state) {
     case 'unsupported_platform':
-      return 'RetroArch play is available on Windows x64.';
+      return 'This RetroArch session is unavailable on this device.';
     case 'setup_required':
       return null;
     case 'already_running':

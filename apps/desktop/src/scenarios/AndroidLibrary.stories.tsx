@@ -4,6 +4,7 @@ import { expect, fn } from 'storybook/test';
 
 import { createFixtureClient, type ApplicationClient } from '../lib/application-client';
 import { ApplicationError } from '../lib/errors';
+import { NES_FAMICOM_SYSTEM_ID } from '../lib/library-queries';
 import { emptyLibrary } from '../lib/library-state';
 import { ApplicationScenario } from './ApplicationScenario';
 
@@ -20,11 +21,49 @@ const secondRootId = 'fixture-android-archive';
 let retained = false;
 let revision = 0;
 let firstPageRead: Promise<void> | undefined;
+let checkRevision = 0;
+let rescanned = false;
+let showHashPages = false;
+let importedHashPage = false;
 const pickFolder = fn(async () => {
   retained = true;
   revision += 1;
   return rootId;
 });
+type Inventory = NonNullable<ApplicationClient['androidInventory']>;
+const rescanFolder = fn<Inventory['rescanFolder']>(async (id) => {
+  revision += 1;
+  checkRevision += 1;
+  rescanned = true;
+  return id;
+});
+let lastCheck: Awaited<ReturnType<Inventory['readNesCheck']>> = null;
+const checkNes = fn<Inventory['checkNes']>(async () => {
+  checkRevision += 1;
+  lastCheck = {
+    copyId: 'fixture-copy',
+    systemId: NES_FAMICOM_SYSTEM_ID,
+    state: 'unknown',
+    observation: {
+      raHash: 'b'.repeat(32),
+      fileSha256: 'a'.repeat(64),
+      observedAt: '2026-12-04T12:00:01Z',
+      engineVersion: 'fixture',
+      readerVersion: 'fixture',
+      validatorVersion: 'fixture',
+    },
+  };
+  return { state: 'checked' };
+});
+const importHashPage = fn<Inventory['importHashPage']>(async (_folder, document) => {
+  if (document[0] !== 69)
+    return { state: 'refused', reason: 'Save the hash page while signed out' };
+  const updated = !importedHashPage;
+  if (updated) checkRevision += 1;
+  importedHashPage = true;
+  return { state: 'imported', pageGameId: 73, updated };
+});
+const exportNes = fn<Inventory['exportNes']>(async () => ({ state: 'cancelled' }));
 const client = {
   ...base,
   environment: 'fixture',
@@ -48,8 +87,10 @@ const client = {
     ],
     folderAccess: async () => retained,
     files: async (folderId: string, cursor: string | null) => {
-      if (cursor === 'expired')
+      const prefix = `${checkRevision}:`;
+      if (cursor && !cursor.startsWith(prefix))
         throw new ApplicationError({ code: 'library_changed', message: 'Inventory changed.' });
+      const page = cursor?.slice(prefix.length);
       if (folderId === secondRootId) {
         if (cursor)
           throw new ApplicationError({
@@ -61,31 +102,97 @@ const client = {
           nextCursor: null,
         };
       }
-      if (cursor === 'last')
+      if (page === 'last')
         return {
           files: [{ documentId: [67], displayName: 'Rainy Day Game.nes', declaredSize: null }],
           nextCursor: null,
         };
-      if (cursor === 'middle')
+      if (page === 'middle')
         return {
           files: [{ documentId: [66], displayName: 'Weekend Game.nes', declaredSize: null }],
-          nextCursor: 'last',
+          nextCursor: `${prefix}last`,
         };
       await firstPageRead;
       return {
-        files: [{ documentId: [65], displayName: 'Evening Game.nes', declaredSize: '16384' }],
-        nextCursor: 'middle',
+        files: [
+          { documentId: [65], displayName: 'Evening Game.nes', declaredSize: '16384' },
+          ...(rescanned
+            ? [{ documentId: [71], displayName: 'New Game.nes', declaredSize: '16384' }]
+            : []),
+          ...(showHashPages
+            ? [
+                { documentId: [69], displayName: 'Supported.html', declaredSize: '410' },
+                { documentId: [70], displayName: 'Signed in.htm', declaredSize: '423' },
+              ]
+            : []),
+        ],
+        nextCursor: `${prefix}middle`,
       };
     },
     pickFolder,
+    rescanFolder,
+    checkNes,
+    readNesCheck: async () =>
+      importedHashPage && lastCheck
+        ? {
+            ...lastCheck,
+            state: 'listed_compatible' as const,
+            listing: {
+              title: 'Synthetic Android cartridge',
+              pageGameId: 73,
+              sourceUrl: 'https://retroachievements.org/game/73/hashes',
+              capturedAt: '2026-01-01T14:30:00Z',
+              captureSha256: 'c'.repeat(64),
+              labels: [],
+            },
+          }
+        : lastCheck,
+    importHashPage,
+    exportNes,
   },
 } satisfies ApplicationClient;
+
+export const RescanARetainedFolder: Story = {
+  args: { client },
+  beforeEach: () => {
+    retained = true;
+    rescanned = false;
+    revision = 0;
+    checkRevision = 0;
+    firstPageRead = undefined;
+    rescanFolder.mockClear();
+    pickFolder.mockClear();
+    return () => {
+      rescanned = false;
+    };
+  },
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByText('Evening Game.nes')).toBeVisible();
+    const rescan = await canvas.findByRole('button', { name: 'Rescan folder' });
+    await userEvent.click(rescan);
+    await expect(await canvas.findByText('Folder rescanned.')).toBeVisible();
+    await expect(await canvas.findByText('New Game.nes')).toBeVisible();
+    await expect(canvas.getByRole('combobox', { name: 'Folder' })).toHaveValue(rootId);
+    await expect(rescanFolder).toHaveBeenCalledWith(rootId);
+    await expect(pickFolder).not.toHaveBeenCalled();
+    rescanFolder.mockRejectedValueOnce(new Error('Could not rescan the Android folder.'));
+    await userEvent.click(rescan);
+    await expect(await canvas.findByText('Could not rescan the Android folder.')).toBeVisible();
+    await expect(await canvas.findByText('New Game.nes')).toBeVisible();
+    await userEvent.selectOptions(canvas.getByRole('combobox', { name: 'Folder' }), secondRootId);
+    await expect(await canvas.findByText('Archived Game.nes')).toBeVisible();
+    await expect(
+      canvas.queryByText('Could not rescan the Android folder.'),
+    ).not.toBeInTheDocument();
+  },
+};
 
 export const BrowseSavedFilesAndReconnect: Story = {
   args: { client },
   beforeEach: () => {
     retained = false;
     revision = 0;
+    checkRevision = 0;
     firstPageRead = undefined;
     pickFolder.mockClear();
     const online = onlineManager.isOnline();
@@ -157,17 +264,101 @@ export const BrowseSavedFilesAndReconnect: Story = {
   },
 };
 
+export const ImportsRetainedHashPage: Story = {
+  args: { client },
+  beforeEach: () => {
+    retained = true;
+    revision = 0;
+    checkRevision = 0;
+    firstPageRead = undefined;
+    lastCheck = null;
+    showHashPages = true;
+    importedHashPage = false;
+    checkNes.mockClear();
+    importHashPage.mockClear();
+    exportNes.mockClear();
+    return () => {
+      showHashPages = false;
+      importedHashPage = false;
+    };
+  },
+  play: async ({ canvas, userEvent }) => {
+    const cartridge = await canvas.findByRole('button', {
+      name: 'File check for Evening Game.nes',
+    });
+    await userEvent.click(cartridge);
+    await expect(await canvas.findByText('No saved file check')).toBeVisible();
+    await userEvent.click(await canvas.findByRole('button', { name: 'Check file' }));
+    await expect(await canvas.findByText('No match in imported public listings')).toBeVisible();
+
+    const action = canvas.getByRole('button', { name: 'Import hashes for Supported.html' });
+    await userEvent.click(action);
+    await expect(
+      canvas.getByRole('heading', { name: 'Import saved supported hashes' }),
+    ).toHaveFocus();
+    await userEvent.type(canvas.getByLabelText('Capture date and time (UTC)'), '2026-01-01 14:30');
+    await userEvent.click(canvas.getByRole('button', { name: 'Import saved page' }));
+    await expect(
+      await canvas.findByText('Imported supported hashes for RA game 73.'),
+    ).toBeVisible();
+    await expect(importHashPage).toHaveBeenCalledWith(rootId, [69], '2026-01-01T14:30:00Z');
+    await userEvent.click(canvas.getByRole('button', { name: 'Close hash import' }));
+    await expect(action).toHaveFocus();
+
+    await userEvent.click(canvas.getByRole('button', { name: 'Import hashes for Signed in.htm' }));
+    await userEvent.type(canvas.getByLabelText('Capture date and time (UTC)'), '2026-01-02 14:30');
+    await userEvent.click(canvas.getByRole('button', { name: 'Import saved page' }));
+    await expect(await canvas.findByText('Save the hash page while signed out')).toBeVisible();
+    await userEvent.click(cartridge);
+    await expect(await canvas.findByText('Synthetic Android cartridge')).toBeVisible();
+    await expect(canvas.getByText('b'.repeat(32))).toBeVisible();
+    await expect(checkNes).toHaveBeenCalledTimes(1);
+
+    const save = canvas.getByRole('button', { name: 'Save separate copy' });
+    await userEvent.click(save);
+    await expect(canvas.queryByText(/Saved verified copy/)).not.toBeInTheDocument();
+    await expect(save).toHaveFocus();
+    exportNes.mockResolvedValueOnce({ state: 'copy_changed' });
+    await userEvent.click(save);
+    await expect(await canvas.findByText(/The cartridge changed/)).toBeVisible();
+    exportNes.mockResolvedValueOnce({ state: 'preparation_failed' });
+    await userEvent.click(save);
+    await expect(
+      await canvas.findByText('Could not prepare the cartridge. Try again.'),
+    ).toBeVisible();
+    exportNes.mockResolvedValueOnce({
+      state: 'exported',
+      displayName: 'RAbbitDen-deadbeef.nes',
+      sizeBytes: 16384,
+      sha256: 'a'.repeat(64),
+    });
+    await userEvent.click(save);
+    await expect(
+      await canvas.findByText(/Saved verified copy RAbbitDen-deadbeef\.nes/),
+    ).toBeVisible();
+    await expect(exportNes).toHaveBeenLastCalledWith({
+      rootId,
+      documentId: [65],
+      sourceSha256: 'a'.repeat(64),
+      captureSha256: 'c'.repeat(64),
+      pageGameId: 73,
+    });
+    await expect(checkNes).toHaveBeenCalledTimes(1);
+  },
+};
+
 export const ChangedInventoryReturnsToFirstPage: Story = {
   args: { client, initialEntry: `/library?folder=${rootId}&cursor=expired` },
   beforeEach: () => {
     retained = true;
     revision = 0;
+    checkRevision = 0;
     firstPageRead = undefined;
   },
   play: async ({ canvas }) => {
     await expect(await canvas.findByText('Evening Game.nes')).toBeVisible();
     await expect(
-      canvas.getByText('The folder changed. Returned to the first page of the current inventory.'),
+      canvas.getByText('The library changed. Returned to the first page of the current inventory.'),
     ).toBeVisible();
     await expect(canvas.getByRole('button', { name: 'Previous page' })).toHaveAttribute(
       'aria-disabled',
@@ -177,5 +368,56 @@ export const ChangedInventoryReturnsToFirstPage: Story = {
       'aria-disabled',
       'true',
     );
+  },
+};
+
+export const ChecksSelectedNesCartridge: Story = {
+  args: { client },
+  beforeEach: () => {
+    retained = true;
+    revision = 0;
+    checkRevision = 0;
+    firstPageRead = undefined;
+    lastCheck = null;
+    checkNes.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    const details = await canvas.findByRole('button', { name: 'File check for Evening Game.nes' });
+    await userEvent.click(details);
+    await expect(await canvas.findByText('No saved file check')).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'Check file' }));
+    await expect(checkNes).toHaveBeenCalledWith(rootId, [65]);
+    await expect(await canvas.findByText('No match in imported public listings')).toBeVisible();
+    await expect(canvas.getByText('b'.repeat(32))).toBeVisible();
+    await expect(canvas.getByText('a'.repeat(64))).toBeVisible();
+    await userEvent.click(details);
+    await expect(canvas.queryByRole('button', { name: 'Check file' })).not.toBeInTheDocument();
+    await userEvent.click(details);
+    await expect(await canvas.findByText('b'.repeat(32))).toBeVisible();
+    await expect(checkNes).toHaveBeenCalledTimes(1);
+
+    await userEvent.click(canvas.getByRole('button', { name: 'Next page' }));
+    const nextDetails = await canvas.findByRole('button', {
+      name: 'File check for Weekend Game.nes',
+    });
+    await userEvent.click(nextDetails);
+    const check = canvas.getByRole('button', { name: 'Check file' });
+    await userEvent.click(check);
+    await expect(
+      await canvas.findByText(
+        'The library changed. Returned to the first page of the current inventory.',
+      ),
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole('button', { name: 'File check for Evening Game.nes' }),
+    ).toBeVisible();
+    await expect(canvas.getByText('Weekend Game.nes')).toBeVisible();
+    await expect(canvas.getByText('b'.repeat(32))).toBeVisible();
+    await expect(check).toHaveFocus();
+    await userEvent.click(canvas.getByRole('button', { name: 'Close file check' }));
+    await expect(
+      canvas.queryByRole('region', { name: 'RetroAchievements file check' }),
+    ).not.toBeInTheDocument();
+    await expect(canvas.getByText('1 file on page 1')).toHaveFocus();
   },
 };

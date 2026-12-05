@@ -33,7 +33,7 @@ pub struct SaveSnapshot {
     context: Option<Json<RetroArchSaveContext>>,
 }
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 impl SaveSnapshot {
     pub(crate) fn retroarch_context(&self) -> Option<&RetroArchSaveContext> {
         self.context.as_ref().map(|context| &context.0)
@@ -372,7 +372,7 @@ impl Library {
         Ok(saved)
     }
 
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     pub(crate) async fn export_retroarch_snapshot(
         &self,
         id: &str,
@@ -394,7 +394,7 @@ impl Library {
     }
 
     /// Read both the managed cartridge save and the selected local file without writing either.
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     pub async fn compare_retroarch_save(
         &self,
         id: &str,
@@ -414,7 +414,7 @@ impl Library {
         saved.compare(observed).await
     }
 
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     async fn retroarch_cartridge_snapshot(
         &self,
         id: &str,
@@ -440,30 +440,32 @@ impl Library {
         channel: crate::Channel,
         copy_id: &str,
         source_sha256: &str,
-        path: &Path,
+        file: crate::emulators::retroarch_session::RetroArchSaveFile<'_>,
         context: RetroArchSaveContext,
         launch_order: Option<i64>,
     ) -> Result<crate::RetroArchSaveCapture> {
         use crate::RetroArchSaveCapture;
 
-        let file_name = snapshot_file_name(path)?;
+        let file_name = snapshot_file_name(file.path)?;
         #[cfg(target_os = "linux")]
-        let recovery_path = path.to_string_lossy().into_owned();
-        let path = path.to_owned();
+        let recovery_path = file.path.to_string_lossy().into_owned();
+        let path = file.path.to_owned();
         let database = self.database_path.clone();
         let save =
             tokio::task::spawn_blocking(move || capture_file(&path, &workspace_files(&database)))
                 .await??;
+        #[cfg(windows)]
         let checkpoint = context.format == crate::emulators::retroarch_session::CHECKPOINT_FORMAT;
         if save.content.is_empty() {
             return Err(invalid("RetroArch produced an empty save"));
         }
-        #[cfg(target_os = "linux")]
-        if !checkpoint
-            && save.fingerprint.size_bytes
-                != crate::emulators::retroarch_session::LINUX_GAME_BOY_SAVE_SIZE
+        if file
+            .expected_bytes
+            .is_some_and(|expected| save.fingerprint.size_bytes != expected)
         {
-            return Err(invalid("Expected an 8 KiB Game Boy cartridge save"));
+            return Err(invalid(
+                "The save size does not match this Game Boy cartridge",
+            ));
         }
         #[cfg(target_os = "linux")]
         let _ = channel;
@@ -501,7 +503,7 @@ impl Library {
         })
     }
 
-    #[cfg(any(test, all(windows, target_arch = "x86_64")))]
+    #[cfg(any(test, all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
     pub(crate) async fn latest_retroarch_checkpoint(
         &self,
         scope: &crate::RetroArchPlayScope,
@@ -539,7 +541,7 @@ impl Library {
         Ok(launch)
     }
 
-    #[cfg(any(test, all(windows, target_arch = "x86_64")))]
+    #[cfg(any(test, all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
     pub(crate) async fn guard_retroarch_checkpoint_launch(
         &self,
         order: i64,
@@ -662,7 +664,7 @@ impl Library {
     }
 }
 
-#[cfg(any(test, all(windows, target_arch = "x86_64")))]
+#[cfg(any(test, all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
 async fn latest_retroarch_checkpoint(
     connection: &mut SqliteConnection,
     scope: &crate::RetroArchPlayScope,
@@ -974,7 +976,7 @@ mod tests {
             fingerprint: fingerprint_reader(b"original SRAM".as_slice(), None, || Ok(())).unwrap(),
             content: b"original SRAM".to_vec(),
         };
-        let mut expected = RetroArchSaveContext {
+        let context = || RetroArchSaveContext {
             system_id: 7,
             page_game_id: 5,
             ra_hash: "ra hash".into(),
@@ -988,8 +990,44 @@ mod tests {
             mode_observed: None,
             input_snapshot_id: None,
         };
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        {
+            let truncated = temp.path().join("truncated.srm");
+            tokio::fs::write(&truncated, vec![0_u8; 8192])
+                .await
+                .unwrap();
+            let result = library
+                .snapshot_retroarch_save(
+                    crate::Channel::Stable,
+                    &copy.id,
+                    &copy.sha256,
+                    crate::emulators::retroarch_session::RetroArchSaveFile {
+                        path: &truncated,
+                        expected_bytes: Some(32768),
+                    },
+                    context(),
+                    None,
+                )
+                .await;
+            assert!(matches!(result, Err(Error::InvalidSaveSnapshot(_))));
+            assert!(
+                library
+                    .save_snapshots(&copy.id, None)
+                    .await
+                    .unwrap()
+                    .snapshots
+                    .is_empty()
+            );
+        }
         let snapshot = library
-            .publish_save_snapshot(&copy.id, None, "cartridge.srm", &save, Some(expected), None)
+            .publish_save_snapshot(
+                &copy.id,
+                None,
+                "cartridge.srm",
+                &save,
+                Some(context()),
+                None,
+            )
             .await
             .unwrap();
         let reviewed = library
@@ -1000,7 +1038,7 @@ mod tests {
             reviewed.first.context.unwrap().0.listing_capture_sha256,
             "initial listing"
         );
-        expected = snapshot.context.unwrap().0;
+        let mut expected = snapshot.context.unwrap().0;
         expected.listing_capture_sha256 = "new listing".into();
         expected.input_snapshot_id = Some(snapshot.id.clone());
         let output = temp.path().join("cartridge.srm");

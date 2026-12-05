@@ -239,15 +239,20 @@ pub struct LibraryOverview {
 }
 
 /// Summary of one foreground reconciliation of registered desktop roots.
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReconciliationReport {
+    #[cfg_attr(feature = "bindings", specta(type = u32))]
     pub completed_roots: u64,
+    #[cfg_attr(feature = "bindings", specta(type = u32))]
     pub partial_roots: u64,
+    #[cfg_attr(feature = "bindings", specta(type = u32))]
     pub failed_roots: u64,
     pub first_problem: Option<ReconciliationProblem>,
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(
     tag = "kind",
@@ -258,6 +263,7 @@ pub enum ReconciliationProblem {
     Partial {
         root_id: String,
         job_id: String,
+        #[cfg_attr(feature = "bindings", specta(type = u32))]
         issue_count: u64,
     },
     Failed {
@@ -358,6 +364,14 @@ pub enum RaCredentialStatus {
 }
 
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RetroArchSetupProfile {
+    WindowsPortable,
+    LinuxX11,
+}
+
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Capabilities {
@@ -367,9 +381,23 @@ pub struct Capabilities {
     pub account_sync: bool,
     pub ra_web_api_credentials: bool,
     pub retroarch_setup: bool,
+    pub retroarch_setup_profile: Option<RetroArchSetupProfile>,
     pub emulator_launch: bool,
+    pub retroarch_game_boy_play: bool,
+    pub retroarch_nes_temporary_play: bool,
     pub ppsspp_homebrew_play: bool,
+    pub ppsspp_package: Option<PpssppPackage>,
     pub patching: bool,
+    pub verified_nes_copy: bool,
     pub creator_studio: bool,
     pub offline_proxy: bool,
+}
+
+/// The qualified package format used by the host's PSP homebrew launch adapter.
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PpssppPackage {
+    PortableZip,
+    AppImage,
 }

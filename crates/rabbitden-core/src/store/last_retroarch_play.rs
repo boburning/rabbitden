@@ -64,18 +64,24 @@ impl Library {
         .transpose()
     }
 
-    pub async fn recent_retroarch_play(&self) -> Result<Option<RetroArchPlayTarget>> {
+    pub async fn recent_retroarch_play(
+        &self,
+        system: Option<RetroArchSystem>,
+    ) -> Result<Option<RetroArchPlayTarget>> {
         // SQLite keeps the indexed play order on the left of CROSS JOIN, so a
         // Home read can stop at the first current copy without sorting inventory.
+        let system_id = system.map(|system| i64::from(system.system_id()));
         let row = sqlx::query!(
             "SELECT play.copy_id, play.source_sha256, entry.file_name,
                     play.system_id, play.page_game_id, play.ra_hash
              FROM last_retroarch_play AS play
              CROSS JOIN library_entries AS entry
                ON entry.id = play.copy_id AND entry.sha256 = play.source_sha256
-             WHERE entry.availability = 'present'
+             WHERE entry.availability = 'present' AND (? IS NULL OR play.system_id = ?)
              ORDER BY play.launch_order DESC, play.copy_id
              LIMIT 1",
+            system_id,
+            system_id,
         )
         .fetch_optional(&self.pool)
         .await?;
@@ -260,7 +266,7 @@ mod tests {
             .await
             .unwrap();
         library.scan(&root).await.unwrap();
-        assert!(library.recent_retroarch_play().await.unwrap().is_none());
+        assert!(library.recent_retroarch_play(None).await.unwrap().is_none());
 
         let entries = library.snapshot().await.unwrap().entries;
         let earlier = entries
@@ -286,22 +292,35 @@ mod tests {
                 .await
                 .unwrap();
         }
-        let recent = library.recent_retroarch_play().await.unwrap().unwrap();
+        let recent = library.recent_retroarch_play(None).await.unwrap().unwrap();
         assert_eq!(recent.copy_id, later.id);
         assert_eq!(recent.source_sha256, later.sha256);
         assert_eq!(recent.file_name, "second.gb");
         assert!(matches!(recent.system, RetroArchSystem::GameBoy));
         assert_eq!(recent.page_game_id, 91);
+        let recent_nes = library
+            .recent_retroarch_play(Some(RetroArchSystem::NesFamicom))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(recent_nes.copy_id, earlier.id);
 
         fs::write(&second, b"a newer cartridge revision").unwrap();
         library.scan(&root).await.unwrap();
-        let recent = library.recent_retroarch_play().await.unwrap().unwrap();
+        let recent = library.recent_retroarch_play(None).await.unwrap().unwrap();
         assert_eq!(recent.copy_id, earlier.id);
         assert!(matches!(recent.system, RetroArchSystem::NesFamicom));
+        assert!(
+            library
+                .recent_retroarch_play(Some(RetroArchSystem::GameBoy))
+                .await
+                .unwrap()
+                .is_none()
+        );
 
         fs::remove_file(&first).unwrap();
         library.scan(&root).await.unwrap();
-        assert!(library.recent_retroarch_play().await.unwrap().is_none());
+        assert!(library.recent_retroarch_play(None).await.unwrap().is_none());
     }
 
     #[tokio::test]

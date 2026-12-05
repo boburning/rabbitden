@@ -7,7 +7,11 @@ import { ApplicationError } from '../lib/errors';
 import { fixtureLibraryReads } from '../lib/fixture-library';
 import { sampleLibrary } from '../lib/samples';
 import { ApplicationScenario } from './ApplicationScenario';
-import { createLibraryScenario, createScanActivityScenario } from './library-scenarios';
+import {
+  createLibraryScenario,
+  createScanActivityScenario,
+  fixtureScanReport,
+} from './library-scenarios';
 
 const meta = { title: 'Screens/Library', component: ApplicationScenario } satisfies Meta<
   typeof ApplicationScenario
@@ -160,6 +164,167 @@ export const RedirectedFolderKeepsItsInventory: Story = {
     await expect(canvas.queryByText('Inventory updated')).not.toBeInTheDocument();
     await userEvent.click(canvas.getByRole('button', { name: 'Last scan details' }));
     await expect(await canvas.findByText('Inventory updated')).toBeVisible();
+  },
+};
+
+const reconciliationSnapshot = sampleLibrary();
+const scannedFile = 'Found on rescan.gb';
+let reconciliationRevision = '1';
+let finishReconciliation: () => void = () => undefined;
+const reconcileFolders = fn<NonNullable<ApplicationClient['reconcileFolders']>>(async () => {
+  await new Promise<void>((resolve) => {
+    finishReconciliation = resolve;
+  });
+  reconciliationSnapshot.entries.push({
+    ...exampleCartridge,
+    id: 'found-by-reconciliation',
+    fileName: scannedFile,
+    relativePath: scannedFile,
+    path: `/example/Games/Handheld/${scannedFile}`,
+  });
+  reconciliationRevision = '2';
+  return {
+    completedRoots: 1,
+    partialRoots: 0,
+    failedRoots: 1,
+    firstProblem: {
+      kind: 'failed',
+      rootId: 'console',
+      code: 'invalid_root',
+      message: 'The console folder is unavailable.',
+    },
+  };
+});
+
+export const RescansRegisteredFolders: Story = {
+  args: {
+    scenario: 'offline',
+    client: {
+      ...createLibraryScenario('offline'),
+      ...fixtureLibraryReads(reconciliationSnapshot, [], () => reconciliationRevision),
+      reconcileFolders,
+    },
+  },
+  beforeEach: () => {
+    reconciliationSnapshot.entries = sampleLibrary().entries;
+    reconciliationRevision = '1';
+    reconcileFolders.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    const rescan = await canvas.findByRole('button', { name: 'Rescan all folders' });
+    rescan.focus();
+    try {
+      await userEvent.keyboard('{Enter}');
+      await expect(await canvas.findByText('Scanning registered folders…')).toBeVisible();
+      await expect(rescan).toHaveAttribute('aria-disabled', 'true');
+      await userEvent.keyboard('{Enter}');
+      await expect(reconcileFolders).toHaveBeenCalledTimes(1);
+      await expect(canvas.getByText('Moonlit Meadow.gbc')).toBeVisible();
+    } finally {
+      finishReconciliation();
+    }
+    await expect(
+      await canvas.findByText('1 folder scanned completely. 1 folder failed.'),
+    ).toBeVisible();
+    await expect(canvas.getByText('The console folder is unavailable.')).toBeVisible();
+    await expect(await canvas.findByText(scannedFile)).toBeVisible();
+    await expect(rescan).toHaveFocus();
+  },
+};
+
+const scanNavigationSnapshot = sampleLibrary();
+const scanNavigationReport = { ...fixtureScanReport(scanNavigationSnapshot), jobId: 'route-scan' };
+let finishNavigationScan: () => void = () => undefined;
+const scanFromLibrary = fn<ApplicationClient['scanFolder']>(async () => {
+  await new Promise<void>((resolve) => {
+    finishNavigationScan = resolve;
+  });
+  scanNavigationSnapshot.lastScan = scanNavigationReport;
+  return scanNavigationReport;
+});
+
+export const KeepsNavigationDuringAScan: Story = {
+  args: {
+    scenario: 'offline',
+    client: {
+      ...createLibraryScenario('offline'),
+      ...fixtureLibraryReads(scanNavigationSnapshot, []),
+      selectFolder: async () => scanNavigationReport.rootPath,
+      scanFolder: scanFromLibrary,
+    },
+  },
+  beforeEach: () => {
+    scanNavigationSnapshot.lastScan = null;
+    scanFromLibrary.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: 'Add folder' }));
+    try {
+      await expect(
+        await canvas.findByRole('progressbar', { name: 'Scanning local files' }),
+      ).toBeVisible();
+      await userEvent.click(canvas.getByRole('link', { name: 'Discover' }));
+      await expect(
+        await canvas.findByRole('heading', { name: 'Discover', level: 1 }),
+      ).toBeVisible();
+    } finally {
+      finishNavigationScan();
+    }
+    await expect(await canvas.findByText('Inventory updated')).toBeVisible();
+    await expect(canvas.getByRole('link', { name: 'Discover' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    await expect(canvas.getByRole('heading', { name: 'Discover', level: 1 })).toHaveFocus();
+  },
+};
+
+const relocatedLibrary = sampleLibrary();
+const oldLocation = '/example/Games/Handheld';
+const newLocation = '/example/Moved/Handheld';
+let relocationRevision = '1';
+const chooseRelocation = fn<ApplicationClient['selectFolder']>();
+const rebindFolder = fn<NonNullable<ApplicationClient['rebindRoot']>>(async (rootId) => {
+  const root = relocatedLibrary.roots.find(({ id }) => id === rootId);
+  if (!root) throw new Error('Missing fixture folder');
+  root.path = newLocation;
+  relocatedLibrary.entries = relocatedLibrary.entries.map((entry) =>
+    entry.rootId === rootId ? { ...entry, path: `${newLocation}/${entry.relativePath}` } : entry,
+  );
+  relocationRevision = '2';
+  relocatedLibrary.lastScan = fixtureScanReport(relocatedLibrary);
+  return relocatedLibrary.lastScan;
+});
+
+export const LocateMovedFolder: Story = {
+  args: {
+    scenario: 'offline',
+    client: {
+      ...createLibraryScenario('offline'),
+      ...fixtureLibraryReads(relocatedLibrary, [], () => relocationRevision),
+      selectFolder: chooseRelocation,
+      rebindRoot: rebindFolder,
+    },
+  },
+  beforeEach: () => {
+    Object.assign(relocatedLibrary, sampleLibrary());
+    relocationRevision = '1';
+    chooseRelocation.mockReset();
+    chooseRelocation.mockResolvedValueOnce(null).mockResolvedValueOnce(newLocation);
+    rebindFolder.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    const folder = await canvas.findByRole('group', { name: oldLocation });
+    const locate = within(folder).getByRole('button', { name: 'Locate folder' });
+    await userEvent.click(locate);
+    await waitFor(() => expect(locate).not.toHaveAttribute('aria-disabled', 'true'));
+    await expect(rebindFolder).not.toHaveBeenCalled();
+    await expect(folder).toBeVisible();
+    await userEvent.click(locate);
+    await expect(await canvas.findByRole('group', { name: newLocation })).toBeVisible();
+    await expect(canvas.getByText('Moonlit Meadow.gbc')).toBeVisible();
+    await expect(rebindFolder).toHaveBeenCalledWith('handheld', oldLocation, newLocation);
+    await expect(chooseRelocation).toHaveBeenLastCalledWith('Choose the folder’s new location');
   },
 };
 
