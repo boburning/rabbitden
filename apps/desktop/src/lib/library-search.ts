@@ -20,6 +20,7 @@ declare module '@tanstack/react-router' {
   interface HistoryState {
     libraryPages?: LibraryPageHistory;
     savedLibraryPages?: { cursor: number; previous: readonly (number | null)[] };
+    savedLibraryGameOrigin?: number;
     librarySelectedCopy?: Pick<LibraryEntry, 'id' | 'sha256'>;
   }
 }

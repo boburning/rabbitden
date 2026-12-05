@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
+import { createMemoryHistory } from '@tanstack/react-router';
 import { expect, fireEvent, fn, waitFor, within } from 'storybook/test';
 
 import { createFixtureClient, type ApplicationClient } from '../lib/application-client';
@@ -209,6 +210,57 @@ export const OpenCanonicalSavedGameWithoutFiles: Story = {
     ).not.toBeInTheDocument();
     await expect(save).not.toHaveBeenCalled();
     await expect(remove).not.toHaveBeenCalled();
+  },
+};
+
+let savedGameHistory = createMemoryHistory({ initialEntries: ['/library'] });
+
+export const ReturnToTheSavedGameOnItsOriginalLibraryPage: Story = {
+  args: {
+    client: {
+      ...savedGameClient,
+      retroAchievements: {
+        ...savedGameClient.retroAchievements,
+        readSavedGame: async (gameId) =>
+          gameId === second.gameId ? retainedIdentity(second) : null,
+      },
+    },
+  },
+  render: (args) => <ApplicationScenario {...args} history={savedGameHistory} />,
+  beforeEach: () => {
+    active = [first, second];
+    page.mockClear();
+    savedGameHistory = createMemoryHistory({ initialEntries: ['/library'] });
+  },
+  play: async ({ canvas, userEvent }) => {
+    const region = within(
+      await canvas.findByRole('region', { name: 'Saved RetroAchievements games' }),
+    );
+    await userEvent.click(await region.findByRole('button', { name: 'Next page' }));
+    const secondLink = await region.findByRole('link', { name: second.title });
+    secondLink.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(
+      await canvas.findByRole('heading', { name: second.title, level: 1 }),
+    ).toHaveFocus();
+    savedGameHistory.back();
+    const restored = await canvas.findByRole('link', { name: second.title });
+    await waitFor(() => expect(restored).toHaveFocus());
+    await expect(page).toHaveBeenLastCalledWith(first.gameId);
+    await expect(canvas.queryByRole('link', { name: first.title })).not.toBeInTheDocument();
+
+    await userEvent.keyboard('{Enter}');
+    await expect(
+      await canvas.findByRole('heading', { name: second.title, level: 1 }),
+    ).toHaveFocus();
+    active = [first];
+    savedGameHistory.back();
+    await expect(await canvas.findByText('No saved games on this page.')).toBeVisible();
+    const heading = canvas.getByRole('heading', { name: 'Saved RetroAchievements games' });
+    await waitFor(() => expect(heading).toHaveFocus());
+    await expect(canvas.queryByRole('link', { name: second.title })).not.toBeInTheDocument();
+    await userEvent.click(canvas.getByRole('button', { name: 'Previous page' }));
+    await expect(await canvas.findByRole('link', { name: first.title })).toBeVisible();
   },
 };
 

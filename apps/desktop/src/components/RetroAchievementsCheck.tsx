@@ -204,7 +204,11 @@ export function RetroAchievementsCheck(
       : undefined;
 
   function rememberOriginCopy(event: MouseEvent<HTMLAnchorElement>) {
-    const { href, pathname, state } = router.history.location;
+    const {
+      href,
+      pathname,
+      state: { savedLibraryGameOrigin: _savedGame, ...state },
+    } = router.history.location;
     if (
       pathname !== '/library' ||
       event.defaultPrevented ||
