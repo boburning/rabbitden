@@ -275,6 +275,7 @@ export const capabilitiesQueryOptions = (client: ApplicationClient) =>
   });
 
 export type RetroAchievementsSetsClient = NonNullable<ApplicationClient['retroAchievementsSets']>;
+export type LaunchModeClient = NonNullable<ApplicationClient['launchModePreference']>;
 
 export function savedRetroAchievementsSetsQueryOptions(
   clientId: string,

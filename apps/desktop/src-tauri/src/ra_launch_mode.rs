@@ -1,5 +1,6 @@
 use super::{AppState, CommandError};
-use rabbitden_core::{ErrorCode, Library, PlayMode, capabilities};
+use rabbitden_core::{ErrorCode, LaunchModePreference, Library, PlayMode, capabilities};
+use std::num::NonZeroU32;
 use tauri::State;
 
 async fn desktop_library(state: &AppState) -> Result<&Library, CommandError> {
@@ -15,26 +16,27 @@ async fn desktop_library(state: &AppState) -> Result<&Library, CommandError> {
 
 #[tauri::command]
 #[specta::specta]
-pub(super) async fn get_default_launch_mode(
+pub(super) async fn get_launch_mode_preference(
+    game_id: Option<NonZeroU32>,
     state: State<'_, AppState>,
-) -> Result<Option<PlayMode>, CommandError> {
+) -> Result<LaunchModePreference, CommandError> {
     desktop_library(&state)
         .await?
-        .launch_mode_preference(None)
+        .launch_mode_preference(game_id)
         .await
-        .map(|preference| preference.workspace_default)
         .map_err(CommandError::inventory)
 }
 
 #[tauri::command]
 #[specta::specta]
-pub(super) async fn save_default_launch_mode(
+pub(super) async fn save_launch_mode_preference(
+    game_id: Option<NonZeroU32>,
     mode: Option<PlayMode>,
     state: State<'_, AppState>,
 ) -> Result<(), CommandError> {
     desktop_library(&state)
         .await?
-        .save_launch_mode(None, mode)
+        .save_launch_mode(game_id, mode)
         .await
         .map_err(CommandError::inventory)
 }

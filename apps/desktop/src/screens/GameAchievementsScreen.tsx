@@ -5,6 +5,7 @@ import { useId, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 
 import { GameAchievementSets } from '../components/GameAchievementSets';
+import { LaunchModeSetting } from '../components/LaunchModeSetting';
 import { RetroAchievementsProgress } from '../components/RetroAchievementsProgress';
 import { useApplication } from '../lib/application-context';
 import { errorMessage } from '../lib/errors';
@@ -97,6 +98,14 @@ export function GameAchievementsScreen() {
               achievementsInline
             />
           </GameAchievementSets>
+          {result.isSuccess && capabilities.data?.localInventory && client.launchModePreference && (
+            <LaunchModeSetting
+              key={game.gameId}
+              clientId={client.id}
+              gameId={game.gameId}
+              service={client.launchModePreference}
+            />
+          )}
           <details className="ra-game-index-details">
             <summary>{indexed ? 'Game index details' : 'Saved game details'}</summary>
             {indexed && (
