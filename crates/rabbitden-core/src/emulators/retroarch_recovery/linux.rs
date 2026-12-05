@@ -1,10 +1,10 @@
-use super::{RetroArchRecoveryKind, recovery_scope};
+use super::{RetroArchRecoveryFiles, RetroArchRecoveryKind, reader, recovery_scope};
 use crate::{
-    Channel, Error, Result,
+    Channel, Error, Result, SaveFileExport,
     backup::file_error,
     fingerprint::{LocalFingerprint, fingerprint_reader},
-    paths::open_no_follow,
-    store::stage_snapshot_bytes,
+    paths::{open_no_follow, workspace_files},
+    store::{export_verified_linux_recovery_checkpoint, stage_snapshot_bytes},
 };
 use cap_fs_ext::DirExt as _;
 use cap_std::{
@@ -68,6 +68,103 @@ fn directory_identity(directory: &Dir) -> io::Result<same_file::Handle> {
     same_file::Handle::from_file(directory.try_clone()?.into_std_file())
 }
 
+fn directory_path(directory: &Dir) -> PathBuf {
+    PathBuf::from(format!("/proc/self/fd/{}", directory.as_raw_fd()))
+}
+
+fn existing_checkpoint_scope(
+    channel: Channel,
+    copy_id: &str,
+    source_sha256: &str,
+) -> Result<Option<(PathBuf, Dir)>> {
+    let paths = channel
+        .directories()
+        .ok_or(Error::DataDirectoryUnavailable)?;
+    let root = paths
+        .cache
+        .parent()
+        .and_then(Path::parent)
+        .ok_or(Error::DataDirectoryUnavailable)?;
+    let scope = recovery_scope(copy_id, source_sha256, RetroArchRecoveryKind::Checkpoint);
+    let display = paths.cache.join(&scope);
+    match open_scope(root, [channel.application_id(), "cache", &scope], false) {
+        Ok(directory) => Ok(Some((display, directory))),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(file_error(&display, error)),
+    }
+}
+
+fn checkpoint_checksum(name: &str) -> Option<&str> {
+    let checksum = name
+        .strip_prefix("retroarch-save-")?
+        .strip_suffix(".state.auto")?;
+    (checksum.len() == 64
+        && checksum
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)))
+    .then_some(checksum)
+}
+
+pub(super) fn read(
+    channel: Channel,
+    copy_id: &str,
+    source_sha256: &str,
+    kind: RetroArchRecoveryKind,
+) -> Result<RetroArchRecoveryFiles> {
+    if !matches!(kind, RetroArchRecoveryKind::Checkpoint) {
+        return Ok(RetroArchRecoveryFiles::default());
+    }
+    let Some((display, directory)) = existing_checkpoint_scope(channel, copy_id, source_sha256)?
+    else {
+        return Ok(RetroArchRecoveryFiles::default());
+    };
+    reader::read(&directory_path(&directory), &display, checkpoint_checksum)
+}
+
+pub(super) fn export(
+    channel: Channel,
+    copy_id: &str,
+    source_sha256: &str,
+    kind: RetroArchRecoveryKind,
+    selected: &Path,
+    destination: &Path,
+) -> Result<SaveFileExport> {
+    if !matches!(kind, RetroArchRecoveryKind::Checkpoint) {
+        return Err(Error::InvalidSaveSnapshot(
+            "Choose a retained checkpoint for this copy",
+        ));
+    }
+    let (display, directory) = existing_checkpoint_scope(channel, copy_id, source_sha256)?.ok_or(
+        Error::InvalidSaveSnapshot("Choose a retained checkpoint for this copy"),
+    )?;
+    let reserved = workspace_files(&channel.checked_database_path()?);
+    export_checkpoint(&directory, &display, &reserved, selected, destination)
+}
+
+fn export_checkpoint(
+    directory: &Dir,
+    display: &Path,
+    reserved: &[PathBuf],
+    selected: &Path,
+    destination: &Path,
+) -> Result<SaveFileExport> {
+    let wrong_copy = Error::InvalidSaveSnapshot("Choose a retained checkpoint for this copy");
+    if selected.parent() != Some(display) {
+        return Err(wrong_copy);
+    }
+    let name = selected
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or(wrong_copy)?;
+    let checksum = checkpoint_checksum(name).ok_or(Error::InvalidSaveSnapshot(
+        "Choose a retained checkpoint for this copy",
+    ))?;
+    let source = directory_path(directory).join(name);
+    export_verified_linux_recovery_checkpoint(&source, reserved, checksum, destination, || {
+        reader::open_file(&source)
+    })
+}
+
 fn retain(
     root: &Path,
     parts: [&str; 3],
@@ -81,7 +178,7 @@ fn retain(
     let identity = directory_identity(&directory).map_err(|error| file_error(&display, error))?;
     // Use the same descriptor-relative publication path as Linux emulator
     // preferences. Keep the handle until the write and recheck complete.
-    let anchored = PathBuf::from(format!("/proc/self/fd/{}", directory.as_raw_fd()));
+    let anchored = directory_path(&directory);
     let name = format!("retroarch-save-{}.state.auto", fingerprint.sha256);
     let output = anchored.join(&name);
     let reported = display.join(name);
@@ -163,6 +260,88 @@ fn verify_existing(output: &Path, fingerprint: &LocalFingerprint) -> Result<()> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lists_and_exports_only_verified_checkpoints_for_the_open_scope() {
+        let root = tempfile::tempdir().unwrap();
+        let content = b"verified checkpoint";
+        let fingerprint = fingerprint_reader(content.as_slice(), None, || Ok(())).unwrap();
+        let parts = ["channel", "cache", "checkpoint-scope"];
+        let retained = retain(root.path(), parts, content, &fingerprint).unwrap();
+        let retained = Path::new(&retained);
+        let display = retained.parent().unwrap();
+        let scope = open_scope(root.path(), parts, false).unwrap();
+        let listed = reader::read(&directory_path(&scope), display, checkpoint_checksum).unwrap();
+        assert_eq!(listed.files.len(), 1);
+        assert_eq!(Path::new(&listed.files[0].path), retained);
+        let output = root.path().join("export.state.auto");
+        let copied = export_checkpoint(&scope, display, &[], retained, &output).unwrap();
+        assert_eq!(copied.sha256, fingerprint.sha256);
+        assert_eq!(fs::read(&output).unwrap(), content);
+        let other_copy = root
+            .path()
+            .join("other")
+            .join(retained.file_name().unwrap());
+        assert!(export_checkpoint(&scope, display, &[], &other_copy, &output).is_err());
+        assert!(matches!(
+            export_checkpoint(&scope, display, &[], retained, &output),
+            Err(Error::BackupDestinationInUse(_))
+        ));
+        fs::write(retained, b"changed checkpoint!").unwrap();
+        let changed = reader::read(&directory_path(&scope), display, checkpoint_checksum).unwrap();
+        assert!(changed.files.is_empty());
+        assert_eq!(changed.changed, 1);
+        let new_output = root.path().join("should-not-export.state.auto");
+        assert!(export_checkpoint(&scope, display, &[], retained, &new_output).is_err());
+        assert!(!new_output.exists());
+        assert_eq!(fs::read(output).unwrap(), content);
+        assert_eq!(fs::read(retained).unwrap(), b"changed checkpoint!");
+    }
+
+    #[test]
+    fn rechecks_the_private_checkpoint_for_replacement_and_aliasing_before_export() {
+        use std::cell::Cell;
+
+        for replace in [true, false] {
+            let root = tempfile::tempdir().unwrap();
+            let content = b"verified checkpoint";
+            let fingerprint = fingerprint_reader(content.as_slice(), None, || Ok(())).unwrap();
+            let retained = retain(
+                root.path(),
+                ["channel", "cache", "scope"],
+                content,
+                &fingerprint,
+            )
+            .unwrap();
+            let source = Path::new(&retained);
+            let output = root.path().join("export.state.auto");
+            let checked_once = Cell::new(false);
+            let exported = export_verified_linux_recovery_checkpoint(
+                source,
+                &[],
+                &fingerprint.sha256,
+                &output,
+                || {
+                    if checked_once.replace(true) {
+                        if replace {
+                            // Same bytes and permissions under a different inode.
+                            use std::io::Write as _;
+                            let mut new =
+                                tempfile::NamedTempFile::new_in(source.parent().unwrap())?;
+                            new.write_all(content)?;
+                            new.persist(source).map_err(|error| error.error)?;
+                        } else {
+                            fs::hard_link(source, root.path().join("outside-alias"))?;
+                        }
+                    }
+                    reader::open_file(source)
+                },
+            );
+            assert!(exported.is_err(), "{replace}");
+            assert!(!output.exists());
+            assert_eq!(fs::read(source).unwrap(), content);
+        }
+    }
 
     #[test]
     fn keeps_a_verified_private_checkpoint_and_preserves_occupied_bytes() {

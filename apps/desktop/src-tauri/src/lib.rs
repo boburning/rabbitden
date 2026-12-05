@@ -946,7 +946,7 @@ async fn export_retroarch_recovery_file(
     selected: String,
     destination: String,
 ) -> Result<Option<SaveFileExport>, CommandError> {
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     {
         let LibraryLocation::Channel(channel) = state.location else {
             return Ok(None);
@@ -963,7 +963,7 @@ async fn export_retroarch_recovery_file(
         .map(Some)
         .map_err(CommandError::inventory)
     }
-    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    #[cfg(not(all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
     {
         let _ = (state, copy_id, source_sha256, kind, selected, destination);
         Ok(None)

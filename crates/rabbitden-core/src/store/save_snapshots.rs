@@ -809,12 +809,7 @@ pub(crate) fn export_verified_recovery_save(
     sha256: &str,
     requested: &Path,
 ) -> Result<SaveFileExport> {
-    let recovered = capture_file(source, reserved)?;
-    if recovered.content.is_empty() || recovered.fingerprint.sha256 != sha256 {
-        return Err(invalid(
-            "The recovery file does not match its saved fingerprint",
-        ));
-    }
+    let recovered = verified_recovery(capture_file(source, reserved)?, sha256)?;
     publish_save_file(
         requested,
         &recovered.content,
@@ -823,11 +818,66 @@ pub(crate) fn export_verified_recovery_save(
     )
 }
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub(crate) fn export_verified_linux_recovery_checkpoint(
+    source: &Path,
+    reserved: &[PathBuf],
+    sha256: &str,
+    requested: &Path,
+    open_private: impl Fn() -> std::io::Result<fs::File>,
+) -> Result<SaveFileExport> {
+    let open_selection = || {
+        open_private()
+            .and_then(same_file::Handle::from_file)
+            .map_err(|error| file_error(source, error))
+    };
+    let selected = fs::symlink_metadata(source).map_err(|error| file_error(source, error))?;
+    let handle = open_selection()?;
+    let recovered = verified_recovery(
+        capture_opened_file(source, reserved, &handle, &selected)?,
+        sha256,
+    )?;
+    publish_save_file_with_check(
+        requested,
+        &recovered.content,
+        recovered.fingerprint.size_bytes as i64,
+        sha256,
+        || {
+            let current = open_selection()?;
+            if current == handle {
+                Ok(current)
+            } else {
+                Err(source_changed())
+            }
+        },
+    )
+}
+
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+fn verified_recovery(recovered: SaveBytes, sha256: &str) -> Result<SaveBytes> {
+    if recovered.content.is_empty() || recovered.fingerprint.sha256 != sha256 {
+        return Err(invalid(
+            "The recovery file does not match its saved fingerprint",
+        ));
+    }
+    Ok(recovered)
+}
+
 fn publish_save_file(
     requested: &Path,
     content: &[u8],
     size_bytes: i64,
     sha256: &str,
+) -> Result<SaveFileExport> {
+    publish_save_file_with_check(requested, content, size_bytes, sha256, || Ok(()))
+}
+
+fn publish_save_file_with_check<T>(
+    requested: &Path,
+    content: &[u8],
+    size_bytes: i64,
+    sha256: &str,
+    check: impl FnOnce() -> Result<T>,
 ) -> Result<SaveFileExport> {
     let output = available_destination(requested)?;
     let output_name = output
@@ -836,7 +886,7 @@ fn publish_save_file(
         .to_owned();
     let (staged, verified) = stage_snapshot_bytes(content, size_bytes, sha256, &output)?;
     let directory_sync_error = staged
-        .publish_with_directory_sync(&output)?
+        .publish_with_check(&output, check)?
         .map(|error| error.to_string());
     Ok(SaveFileExport {
         output: output_name,
@@ -901,23 +951,32 @@ fn capture_file(path: &Path, reserved: &[PathBuf]) -> Result<SaveBytes> {
     let handle = open_no_follow(path)
         .and_then(same_file::Handle::from_file)
         .map_err(|error| file_error(path, error))?;
+    capture_opened_file(path, reserved, &handle, &selected)
+}
+
+fn capture_opened_file(
+    path: &Path,
+    reserved: &[PathBuf],
+    handle: &same_file::Handle,
+    selected: &fs::Metadata,
+) -> Result<SaveBytes> {
     let mut file = handle.as_file();
     let metadata = file.metadata().map_err(|error| file_error(path, error))?;
     let size = metadata.len();
-    if !metadata.is_file() || size > MAX_SAVE_BYTES {
+    if !selected.is_file() || !metadata.is_file() || size > MAX_SAVE_BYTES {
         return Err(invalid("Choose a regular save file of 8 MiB or less"));
     }
     if reserved
         .iter()
-        .any(|workspace| opened_workspace_alias(&handle, &metadata, workspace))
+        .any(|workspace| opened_workspace_alias(handle, &metadata, workspace))
     {
         return Err(workspace_source());
     }
     #[cfg(unix)]
-    if !same_inode(&selected, &metadata) {
+    if !same_inode(selected, &metadata) {
         return Err(source_changed());
     }
-    if !still_selected(path, &handle, &metadata)? {
+    if !still_selected(path, handle, &metadata)? {
         return Err(source_changed());
     }
     let mut content = Vec::with_capacity(size as usize);
@@ -926,7 +985,7 @@ fn capture_file(path: &Path, reserved: &[PathBuf]) -> Result<SaveBytes> {
     file.rewind().map_err(|error| file_error(path, error))?;
     let checked = fingerprint_reader(file, Some(size), || Ok(()))
         .map_err(|error| fingerprint_error(path, error))?;
-    if observed.sha256 != checked.sha256 || !still_selected(path, &handle, &metadata)? {
+    if observed.sha256 != checked.sha256 || !still_selected(path, handle, &metadata)? {
         return Err(source_changed());
     }
     Ok(SaveBytes {

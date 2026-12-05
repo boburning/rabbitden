@@ -136,14 +136,16 @@ pub use ra_supported_files::{
     RaSupportedFileSource, RaSupportedFiles,
 };
 pub use ra_system_roster::{RaSystemRoster, RaSystemRosterEntry, RaSystemRosterImport};
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub(crate) use save_snapshots::stage_snapshot_bytes;
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+pub(crate) use save_snapshots::MAX_SAVE_BYTES;
 #[cfg(all(windows, target_arch = "x86_64"))]
-pub(crate) use save_snapshots::{MAX_SAVE_BYTES, export_verified_recovery_save};
+pub(crate) use save_snapshots::export_verified_recovery_save;
 pub use save_snapshots::{
     RetroArchSaveContext, SaveComparison, SaveFileExport, SaveRestore, SaveSnapshot,
     SaveSnapshotComparison, SaveSnapshotPage, copy_restored_save, verify_restored_save,
 };
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub(crate) use save_snapshots::{export_verified_linux_recovery_checkpoint, stage_snapshot_bytes};
 pub use watch_root::DesktopWatchRoot;
 
 async fn upsert_android_tree<'e>(

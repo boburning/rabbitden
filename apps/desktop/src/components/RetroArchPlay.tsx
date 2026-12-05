@@ -237,7 +237,8 @@ export function RetroArchPlay({
   const checkpointCapture = receipt?.checkpointCapture;
   const reportedCheckpoint =
     checkpointCapture?.state === 'failed' ? checkpointCapture.retainedFile : null;
-  const canExportCheckpoint = windows && surface !== 'home';
+  const canExportCheckpoint =
+    (windows || (gameBoy && profile === 'linux_game_boy')) && surface !== 'home';
   const setupRequired = saved.data === null;
   const needsCopyCheck =
     expectedOwnerGameId !== undefined && gameCopyRefused(launch.data, launch.error);
