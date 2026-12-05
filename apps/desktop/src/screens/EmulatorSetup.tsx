@@ -65,8 +65,12 @@ export function EmulatorSetup() {
       ) : (
         <p>Checking desktop capabilities…</p>
       )}
-      {client.ppssppPlay && capabilities.data?.ppssppHomebrewPlay && (
-        <PpssppSetup clientId={client.id} service={client.ppssppPlay} />
+      {client.ppssppPlay && capabilities.data?.ppssppPackage && (
+        <PpssppSetup
+          clientId={client.id}
+          service={client.ppssppPlay}
+          format={capabilities.data.ppssppPackage}
+        />
       )}
     </div>
   );

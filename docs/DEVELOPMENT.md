@@ -482,11 +482,13 @@ RADen checks both inputs again and stages the release and a separate game copy. 
 
 Close the PPSSPP window or press Escape to return. Ctrl+C interrupts play. Use `--json` to read the build and copy fingerprints, the exit code, and whether the emulator log reports booting the exact staged game. The command exits with a failure status if it cannot confirm that boot and a normal return. Recovery keeps the session lease if Windows reports a profile whose ownership RADen cannot confirm.
 
-#### Play PSP homebrew from Windows Library
+#### Play PSP homebrew from Library
 
 On Windows x64, open **Emulators** and select **Choose PPSSPP ZIP**. Choose the official PPSSPP 1.20.4 Windows x64 portable ZIP. RAbbitDen checks the archive before saving its file path for this release channel. An invalid replacement keeps the prior choice.
 
-Scan a trusted PSP homebrew PBP of 16 MiB or less. Select **Play** in the file details to use the saved ZIP. RAbbitDen checks the archive and cartridge again before each launch. If the saved ZIP moves or changes, return to **PPSSPP setup** to choose it again. If RAbbitDen cannot read the saved choice, use **Reload saved ZIP** in PPSSPP setup. If you have no saved ZIP, **Play PSP homebrew** opens the picker for one session. Close PPSSPP to return. [Official release](https://github.com/hrydgard/ppsspp/releases/tag/v1.20.4)
+On Linux x64, select **Choose PPSSPP AppImage** and use the official PPSSPP 1.20.4 Linux x64 AppImage. The desktop and RADen share the saved AppImage for the selected channel. Linux play requires the local X11, PulseAudio and Bubblewrap setup described below.
+
+Scan a trusted PSP homebrew PBP of 16 MiB or less. Select **Play** in the file details to use the saved release. RAbbitDen checks the package and cartridge again before each launch. If the saved package moves or changes, return to **PPSSPP setup** to choose it again. Use **Reload saved ZIP** or **Reload saved AppImage** if RAbbitDen cannot read the saved choice. Without a saved package, **Play PSP homebrew** opens the picker for one session. Close PPSSPP to return. [Official release](https://github.com/hrydgard/ppsspp/releases/tag/v1.20.4)
 
 The desktop sends the selected copy ID and its saved fingerprint to the same launch code as RADen. If the copy changes, scan its folder and select the copy again. A `.pbp` filename alone does not qualify a file. Rust checks the file and release before staging them. The app reports when it confirms that PPSSPP started the exact game and returned normally. The session uses a private temporary memory stick and keeps RetroAchievements tracking off.
 

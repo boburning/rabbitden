@@ -328,10 +328,10 @@ export async function refreshRecentRetroArchPlay(queryClient: QueryClient, clien
   await queryClient.invalidateQueries(recentPlay);
 }
 
-export const savedPpssppArchiveOptions = (clientId: string, service: PpssppPlayClient) =>
+export const savedPpssppPackageOptions = (clientId: string, service: PpssppPlayClient) =>
   queryOptions({
-    queryKey: [...applicationKeys.all(clientId), 'ppsspp-archive'],
-    queryFn: () => service.readSavedArchive(),
+    queryKey: [...applicationKeys.all(clientId), 'ppsspp-package'],
+    queryFn: () => service.readSavedPackage(),
     networkMode: 'always',
     retry: false,
   });
@@ -551,7 +551,7 @@ export function useLibraryData(client: ApplicationClient) {
     reloadRead: () => refreshScanEvidence(queryClient, client),
     canScan: client.environment !== 'preview' && capabilities.data?.localInventory === true,
     androidLibrary: capabilities.data?.androidLibrary === true,
-    ppssppHomebrewPlay: capabilities.data?.ppssppHomebrewPlay === true,
+    ppssppPackage: capabilities.data?.ppssppPackage ?? null,
     raWebApiCredentials: capabilities.data?.raWebApiCredentials === true,
     loading: library.isPending,
     refreshing: inventoryFetching || capabilities.isFetching || jobs.isFetching,

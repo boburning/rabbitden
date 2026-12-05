@@ -21,6 +21,7 @@ const PROGRAM: &str = "/run/raden-ppsspp.AppImage";
 pub async fn play_ppsspp_homebrew(
     library: &Library,
     copy_id: &str,
+    expected_sha256: Option<&str>,
     appimage: &Path,
     cancelled: impl Future<Output = ()>,
 ) -> Result<PpssppSessionResult> {
@@ -30,7 +31,7 @@ pub async fn play_ppsspp_homebrew(
             "Temporary PPSSPP play requires Bubblewrap",
         ));
     }
-    let (content, bytes) = library.read_psp_homebrew(copy_id, None).await?;
+    let (content, bytes) = library.read_psp_homebrew(copy_id, expected_sha256).await?;
     let appimage = appimage.to_owned();
     let (workspace, build, content) = tokio::task::spawn_blocking(move || {
         let workspace = tempfile::Builder::new()

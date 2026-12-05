@@ -362,7 +362,6 @@ async fn retry_scan(
 fn get_capabilities() -> Capabilities {
     Capabilities {
         android_library: cfg!(all(target_os = "android", feature = "desktop-runtime")),
-        ppsspp_homebrew_play: cfg!(all(windows, target_arch = "x86_64")),
         patching: cartridge_patch::supported(),
         ..capabilities()
     }
@@ -916,8 +915,8 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             cartridge_patch::open_prepared_catalog_copy,
             cartridge_patch::review_nes_patch,
             cartridge_patch::save_reviewed_nes_patch,
-            ppsspp_play::get_ppsspp_archive,
-            ppsspp_play::save_ppsspp_archive,
+            ppsspp_play::get_ppsspp_package_path,
+            ppsspp_play::save_ppsspp_package_path,
             ppsspp_play::play_psp_homebrew,
             scan_library,
             refresh_root,
