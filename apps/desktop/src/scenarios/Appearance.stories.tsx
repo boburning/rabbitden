@@ -134,3 +134,54 @@ export const ReduceMotionDuringAScan: Story = {
     await expect(indicator).toBeVisible();
   },
 };
+
+const contrastStorageKey = 'rabbitden.increase-contrast';
+
+export const IncreaseContrastWithTheKeyboard: Story = {
+  beforeEach: () => {
+    const saved = localStorage.getItem(contrastStorageKey);
+    localStorage.removeItem(contrastStorageKey);
+    return () => {
+      if (saved === null) localStorage.removeItem(contrastStorageKey);
+      else localStorage.setItem(contrastStorageKey, saved);
+    };
+  },
+  play: async ({ canvas, userEvent }) => {
+    await canvas.findByRole('complementary', { name: 'Application navigation' });
+    await userEvent.click(canvas.getByText('Appearance'));
+    const setting = canvas.getByRole('checkbox', { name: 'Increase contrast' });
+    const motion = canvas.getByRole('checkbox', { name: 'Reduce motion' });
+    const wasReducingMotion = (motion as HTMLInputElement).checked;
+    const root = document.documentElement;
+
+    await expect(setting).not.toBeChecked();
+    setting.focus();
+    const set = localStorage.setItem.bind(localStorage);
+    const blocked = spyOn(Storage.prototype, 'setItem').mockImplementation((key, value) => {
+      if (key === contrastStorageKey) throw new DOMException('Storage blocked', 'SecurityError');
+      set(key, value);
+    });
+    try {
+      await userEvent.keyboard(' ');
+      const error = await canvas.findByText(/Could not save the contrast preference/);
+      await expect(error.closest('[role="status"]')).toBeInTheDocument();
+      await expect(setting).toHaveAccessibleDescription(/Could not save the contrast preference/);
+      await expect(setting).not.toBeChecked();
+      await expect(root).not.toHaveAttribute('data-increase-contrast');
+    } finally {
+      blocked.mockRestore();
+    }
+    await userEvent.keyboard(' ');
+    await expect(setting).toBeChecked();
+    await expect(setting).toHaveFocus();
+    await expect(localStorage.getItem(contrastStorageKey)).toBe('true');
+    await expect(root).toHaveAttribute('data-increase-contrast');
+    await expect((motion as HTMLInputElement).checked).toBe(wasReducingMotion);
+    await expect(canvas.queryByText(/Could not save the contrast preference/)).toBeNull();
+
+    localStorage.removeItem(contrastStorageKey);
+    await fireEvent(window, new StorageEvent('storage', { key: contrastStorageKey }));
+    await expect(setting).not.toBeChecked();
+    await expect(root).not.toHaveAttribute('data-increase-contrast');
+  },
+};

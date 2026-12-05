@@ -2,12 +2,53 @@ import { useId } from 'react';
 
 import { NativeSelect } from './ui/native-select';
 
+type AppearanceFlag = {
+  enabled: boolean;
+  save: (next: boolean) => void;
+  saveFailed: boolean;
+};
+
+function AppearanceToggle({
+  setting,
+  label,
+  help,
+  error,
+}: {
+  setting: AppearanceFlag;
+  label: string;
+  help: string;
+  error: string;
+}) {
+  const id = useId();
+  return (
+    <>
+      <label className="appearance-toggle">
+        <input
+          type="checkbox"
+          checked={setting.enabled}
+          aria-describedby={setting.saveFailed ? `${id}-help ${id}-message` : `${id}-help`}
+          onChange={(event) => setting.save(event.currentTarget.checked)}
+        />
+        {label}
+      </label>
+      <div className="appearance-toggle-help" id={`${id}-help`}>
+        {help}
+      </div>
+      <div id={`${id}-message`} role="status">
+        {setting.saveFailed && <p>{error}</p>}
+      </div>
+    </>
+  );
+}
+
 export function AppearanceSettings({
   colorScheme,
   reduceMotion,
+  increaseContrast,
 }: {
   colorScheme: { value: string; save: (next: string) => void; saveFailed: boolean };
-  reduceMotion: { enabled: boolean; save: (next: boolean) => void; saveFailed: boolean };
+  reduceMotion: AppearanceFlag;
+  increaseContrast: AppearanceFlag;
 }) {
   const id = useId();
   return (
@@ -27,23 +68,18 @@ export function AppearanceSettings({
       <div id={`${id}-message`} role="status">
         {colorScheme.saveFailed && <p>Could not save the color scheme. Try choosing it again.</p>}
       </div>
-      <label className="reduce-motion-setting">
-        <input
-          type="checkbox"
-          checked={reduceMotion.enabled}
-          aria-describedby={
-            reduceMotion.saveFailed ? `${id}-motion-help ${id}-motion-message` : `${id}-motion-help`
-          }
-          onChange={(event) => reduceMotion.save(event.currentTarget.checked)}
-        />
-        Reduce motion
-      </label>
-      <div className="motion-setting-help" id={`${id}-motion-help`}>
-        Your system can also reduce motion.
-      </div>
-      <div id={`${id}-motion-message`} role="status">
-        {reduceMotion.saveFailed && <p>Could not save the motion preference. Try again.</p>}
-      </div>
+      <AppearanceToggle
+        setting={reduceMotion}
+        label="Reduce motion"
+        help="Your system can also reduce motion."
+        error="Could not save the motion preference. Try again."
+      />
+      <AppearanceToggle
+        setting={increaseContrast}
+        label="Increase contrast"
+        help="Strengthens text and control outlines. Your system can also increase contrast."
+        error="Could not save the contrast preference. Try again."
+      />
     </details>
   );
 }

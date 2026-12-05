@@ -15,6 +15,9 @@
   --line: light-dark(#d2cfc6, #414141);
   --text: light-dark(#242424, #eeeae2);
   --muted: light-dark(#62646b, #a7a9b0);
+  --strong-muted: light-dark(#44454a, #d2d4da);
+  --strong-blue: light-dark(#0b4f94, #74baff);
+  --strong-input-line: light-dark(#68645d, #a2a4ab);
   --nav-text: var(--muted);
 
   --gold: light-dark(#806000, #f5c542);
@@ -60,6 +63,20 @@
 
 :root:has(> head > meta[name='color-scheme'][content='dark']) {
   color-scheme: dark;
+}
+
+:root:where([data-increase-contrast]) {
+  --muted: var(--strong-muted);
+  --blue: var(--strong-blue);
+  --input-line: var(--strong-input-line);
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --muted: var(--strong-muted);
+    --blue: var(--strong-blue);
+    --input-line: var(--strong-input-line);
+  }
 }
 
 /* Keep native High Contrast in control. Components use real outlines/borders,

@@ -394,7 +394,7 @@ button {
   min-block-size: 2.75rem;
 }
 
-.appearance-settings .reduce-motion-setting {
+.appearance-settings .appearance-toggle {
   display: flex;
   align-items: center;
   gap: 0.65rem;
@@ -402,7 +402,7 @@ button {
   cursor: pointer;
 }
 
-.reduce-motion-setting input {
+.appearance-toggle input {
   accent-color: var(--blue);
   inline-size: 1.25em;
   block-size: 1.25em;
@@ -410,7 +410,7 @@ button {
   cursor: pointer;
 }
 
-.motion-setting-help {
+.appearance-toggle-help {
   color: var(--muted);
   font-size: 0.8125rem;
 }
