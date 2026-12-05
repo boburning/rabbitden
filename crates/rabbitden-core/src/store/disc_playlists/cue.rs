@@ -6,6 +6,7 @@ use crate::{Library, Result};
 use serde::Serialize;
 use std::path::Path;
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiscCueReview {
@@ -15,9 +16,11 @@ pub struct DiscCueReview {
     pub track_issues: Vec<DiscCueTrackIssue>,
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiscCueFile {
+    #[cfg_attr(feature = "bindings", specta(type = u32))]
     pub line_number: usize,
     pub relative_path: Option<String>,
     pub file_type: String,
@@ -27,23 +30,28 @@ pub struct DiscCueFile {
     pub verification: Option<DiscMemberVerification>,
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiscCueTrack {
+    #[cfg_attr(feature = "bindings", specta(type = u32))]
     pub line_number: usize,
     pub track_number: u8,
     pub mode: String,
     pub indexes: Vec<DiscCueIndex>,
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiscCueIndex {
+    #[cfg_attr(feature = "bindings", specta(type = u32))]
     pub line_number: usize,
     pub index_number: u8,
     pub file_time: String,
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(
     tag = "state",
@@ -51,8 +59,14 @@ pub struct DiscCueIndex {
     rename_all_fields = "camelCase"
 )]
 pub enum DiscCueTrackIssue {
-    InvalidTrack { line_number: usize },
-    InvalidIndex { line_number: usize },
+    InvalidTrack {
+        #[cfg_attr(feature = "bindings", specta(type = u32))]
+        line_number: usize,
+    },
+    InvalidIndex {
+        #[cfg_attr(feature = "bindings", specta(type = u32))]
+        line_number: usize,
+    },
 }
 
 struct CueFile {
@@ -82,6 +96,19 @@ impl Library {
             .read_disc_manifest(copy_id, DiscManifestKind::Cue)
             .await?;
         self.review_disc_cue(copy_id, &manifest, &bytes, verify_files)
+            .await
+    }
+
+    /// Inspect the CUE sheet selected in Library without reading its track files.
+    pub async fn inspect_selected_disc_cue(
+        &self,
+        copy_id: &str,
+        sha256: &str,
+    ) -> Result<DiscCueReview> {
+        let (manifest, bytes) = self
+            .read_selected_disc_manifest(copy_id, DiscManifestKind::Cue, Some(sha256))
+            .await?;
+        self.review_disc_cue(copy_id, &manifest, &bytes, false)
             .await
     }
 
@@ -229,4 +256,82 @@ fn parse_file_arguments(arguments: &str) -> Option<(&str, &str)> {
     }
     let file_type = remainder.trim();
     (!file_type.is_empty() && !file_type.contains(char::is_whitespace)).then_some((name, file_type))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DiscCueTrackIssue, DiscReference, Library};
+
+    #[tokio::test]
+    async fn selected_cue_review_checks_the_manifest_and_keeps_declared_track_details() {
+        use crate::Error;
+        use std::fs;
+
+        let temp = tempfile::tempdir().unwrap();
+        let games = temp.path().join("games");
+        fs::create_dir(&games).unwrap();
+        let cue = games.join("disc.cue");
+        let contents = concat!(
+            "FILE first.bin BINARY\n",
+            "TRACK 01 MODE1/2352\n",
+            "INDEX 01 00:00:00\n",
+            "TRACK xx AUDIO\n",
+            "FILE missing.wav WAVE\n",
+            "INDEX 01 00:00:00\n",
+            "TRACK 02 AUDIO\n",
+            "INDEX 01 00:02:00\n",
+        );
+        fs::write(&cue, contents).unwrap();
+        fs::write(games.join("first.bin"), b"synthetic track").unwrap();
+        let library = Library::open(temp.path().join("workspace.sqlite3"))
+            .await
+            .unwrap();
+        library.scan(&games).await.unwrap();
+        let snapshot = library.snapshot().await.unwrap();
+        let selected = snapshot
+            .entries
+            .iter()
+            .find(|entry| entry.file_name == "disc.cue")
+            .unwrap();
+        let review = library
+            .inspect_selected_disc_cue(&selected.id, &selected.sha256)
+            .await
+            .unwrap();
+        assert_eq!(review.sha256, selected.sha256);
+        assert_eq!(review.copy_id, selected.id);
+        assert_eq!(review.files.len(), 2);
+        assert!(matches!(
+            review.files[0].reference,
+            DiscReference::RecordedPresent { .. }
+        ));
+        assert_eq!(review.files[0].tracks[0].mode, "MODE1/2352");
+        assert!(matches!(
+            review.files[1].reference,
+            DiscReference::Unindexed
+        ));
+        assert_eq!(review.files[1].tracks[0].indexes[0].file_time, "00:02:00");
+        assert!(review.files.iter().all(|file| file.verification.is_none()));
+        assert!(matches!(
+            review.track_issues.as_slice(),
+            [
+                DiscCueTrackIssue::InvalidTrack { line_number: 4 },
+                DiscCueTrackIssue::InvalidIndex { line_number: 6 }
+            ]
+        ));
+
+        fs::write(&cue, contents.replace("first.bin", "other.bin")).unwrap();
+        let changed = library
+            .inspect_selected_disc_cue(&selected.id, &selected.sha256)
+            .await;
+        assert!(
+            matches!(changed, Err(Error::InvalidEmulatorContent(message)) if message.starts_with("The CUE sheet changed"))
+        );
+        library.scan(&games).await.unwrap();
+        let stale = library
+            .inspect_selected_disc_cue(&selected.id, &selected.sha256)
+            .await;
+        assert!(
+            matches!(stale, Err(Error::InvalidEmulatorContent(message)) if message.starts_with("The CUE sheet changed"))
+        );
+    }
 }

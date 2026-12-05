@@ -20,7 +20,7 @@ import {
 } from '../lib/library-queries';
 import { CatalogPatchPreparation } from './CatalogPatchPreparation';
 import { CopyText } from './CopyText';
-import { DiscPlaylistDetails } from './DiscPlaylistDetails';
+import { DiscManifestDetails } from './DiscManifestDetails';
 import { PpssppPlay } from './PpssppPlay';
 import { RetroAchievementsCheck } from './RetroAchievementsCheck';
 
@@ -52,7 +52,8 @@ export function FileDetails({
   const ppsspp = client.ppssppPlay;
   const capabilities = useQuery(capabilitiesQueryOptions(client));
   const extension = entry.extension?.toLowerCase();
-  const playlistReview = extension === 'm3u' ? client.reviewDiscPlaylist : null;
+  const discReview = { m3u: client.reviewDiscPlaylist, cue: client.reviewCueSheet };
+  const review = extension === 'm3u' || extension === 'cue' ? discReview[extension] : null;
   const archiveSystemLabel = useId();
   const [archiveSystem, setArchiveSystem] =
     useState<(typeof zipCartridgeSystems)[number]['id']>(NES_FAMICOM_SYSTEM_ID);
@@ -144,8 +145,13 @@ export function FileDetails({
           sourceSha256={entry.sha256}
         />
       )}
-      {playlistReview ? (
-        <DiscPlaylistDetails clientId={client.id} entry={entry} review={playlistReview} />
+      {review ? (
+        <DiscManifestDetails
+          clientId={client.id}
+          entry={entry}
+          review={review}
+          cue={extension === 'cue'}
+        />
       ) : (
         <section className="detail-section compatibility-detail">
           <div className="section-title">
