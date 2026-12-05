@@ -4,7 +4,7 @@ use crate::{
     backup::file_error,
     fingerprint::{LocalFingerprint, fingerprint_reader},
     paths::workspace_files,
-    store::{export_verified_linux_recovery_checkpoint, stage_snapshot_bytes},
+    store::{export_verified_linux_recovery_file, stage_snapshot_bytes},
 };
 use cap_fs_ext::DirExt as _;
 use cap_std::{
@@ -87,10 +87,11 @@ fn directory_path(directory: &Dir) -> PathBuf {
     PathBuf::from(format!("/proc/self/fd/{}", directory.as_raw_fd()))
 }
 
-fn existing_checkpoint_scope(
+fn existing_scope(
     channel: Channel,
     copy_id: &str,
     source_sha256: &str,
+    kind: RetroArchRecoveryKind,
 ) -> Result<Option<(PathBuf, Dir)>> {
     let paths = channel
         .directories()
@@ -100,7 +101,7 @@ fn existing_checkpoint_scope(
         .parent()
         .and_then(Path::parent)
         .ok_or(Error::DataDirectoryUnavailable)?;
-    let scope = recovery_scope(copy_id, source_sha256, RetroArchRecoveryKind::Checkpoint);
+    let scope = recovery_scope(copy_id, source_sha256, kind);
     let display = paths.cache.join(&scope);
     match open_scope(root, [channel.application_id(), "cache", &scope], false) {
         Ok(directory) => Ok(Some((display, directory))),
@@ -109,10 +110,17 @@ fn existing_checkpoint_scope(
     }
 }
 
-fn checkpoint_checksum(name: &str) -> Option<&str> {
+fn recovery_suffix(kind: RetroArchRecoveryKind) -> &'static str {
+    match kind {
+        RetroArchRecoveryKind::Checkpoint => ".state.auto",
+        RetroArchRecoveryKind::CartridgeSave => ".srm",
+    }
+}
+
+fn recovery_checksum(name: &str, kind: RetroArchRecoveryKind) -> Option<&str> {
     let checksum = name
         .strip_prefix("retroarch-save-")?
-        .strip_suffix(".state.auto")?;
+        .strip_suffix(recovery_suffix(kind))?;
     (checksum.len() == 64
         && checksum
             .bytes()
@@ -126,14 +134,12 @@ pub(super) fn read(
     source_sha256: &str,
     kind: RetroArchRecoveryKind,
 ) -> Result<RetroArchRecoveryFiles> {
-    if !matches!(kind, RetroArchRecoveryKind::Checkpoint) {
-        return Ok(RetroArchRecoveryFiles::default());
-    }
-    let Some((display, directory)) = existing_checkpoint_scope(channel, copy_id, source_sha256)?
-    else {
+    let Some((display, directory)) = existing_scope(channel, copy_id, source_sha256, kind)? else {
         return Ok(RetroArchRecoveryFiles::default());
     };
-    reader::read(&directory_path(&directory), &display, checkpoint_checksum)
+    reader::read(&directory_path(&directory), &display, |name| {
+        recovery_checksum(name, kind)
+    })
 }
 
 pub(super) fn export(
@@ -144,38 +150,37 @@ pub(super) fn export(
     selected: &Path,
     destination: &Path,
 ) -> Result<SaveFileExport> {
-    if !matches!(kind, RetroArchRecoveryKind::Checkpoint) {
-        return Err(Error::InvalidSaveSnapshot(
-            "Choose a retained checkpoint for this copy",
-        ));
-    }
-    let (display, directory) = existing_checkpoint_scope(channel, copy_id, source_sha256)?.ok_or(
-        Error::InvalidSaveSnapshot("Choose a retained checkpoint for this copy"),
-    )?;
+    let (display, directory) =
+        existing_scope(channel, copy_id, source_sha256, kind)?.ok_or_else(|| wrong_file(kind))?;
     let reserved = workspace_files(&channel.checked_database_path()?);
-    export_checkpoint(&directory, &display, &reserved, selected, destination)
+    export_from_scope(&directory, &display, &reserved, kind, selected, destination)
 }
 
-fn export_checkpoint(
+fn wrong_file(kind: RetroArchRecoveryKind) -> Error {
+    Error::InvalidSaveSnapshot(match kind {
+        RetroArchRecoveryKind::Checkpoint => "Choose a retained checkpoint for this copy",
+        RetroArchRecoveryKind::CartridgeSave => "Choose a retained cartridge save for this copy",
+    })
+}
+
+fn export_from_scope(
     directory: &Dir,
     display: &Path,
     reserved: &[PathBuf],
+    kind: RetroArchRecoveryKind,
     selected: &Path,
     destination: &Path,
 ) -> Result<SaveFileExport> {
-    let wrong_copy = Error::InvalidSaveSnapshot("Choose a retained checkpoint for this copy");
     if selected.parent() != Some(display) {
-        return Err(wrong_copy);
+        return Err(wrong_file(kind));
     }
     let name = selected
         .file_name()
         .and_then(|name| name.to_str())
-        .ok_or(wrong_copy)?;
-    let checksum = checkpoint_checksum(name).ok_or(Error::InvalidSaveSnapshot(
-        "Choose a retained checkpoint for this copy",
-    ))?;
+        .ok_or_else(|| wrong_file(kind))?;
+    let checksum = recovery_checksum(name, kind).ok_or_else(|| wrong_file(kind))?;
     let source = directory_path(directory).join(name);
-    export_verified_linux_recovery_checkpoint(&source, reserved, checksum, destination, || {
+    export_verified_linux_recovery_file(&source, reserved, checksum, destination, || {
         reader::open_file(&source)
     })
 }
@@ -195,11 +200,8 @@ fn retain_at(
     // Use the same descriptor-relative publication path as Linux emulator
     // preferences. Keep the handle until the write and recheck complete.
     let anchored = directory_path(&directory);
-    let extension = match kind {
-        RetroArchRecoveryKind::Checkpoint => "state.auto",
-        RetroArchRecoveryKind::CartridgeSave => "srm",
-    };
-    let name = format!("retroarch-save-{}.{extension}", fingerprint.sha256);
+    let suffix = recovery_suffix(kind);
+    let name = format!("retroarch-save-{}{suffix}", fingerprint.sha256);
     let output = anchored.join(&name);
     let reported = display.join(name);
     let reported_name = reported
@@ -339,47 +341,56 @@ mod tests {
     }
 
     #[test]
-    fn lists_and_exports_only_verified_checkpoints_for_the_open_scope() {
-        let root = tempfile::tempdir().unwrap();
-        let content = b"verified checkpoint";
-        let fingerprint = fingerprint_reader(content.as_slice(), None, || Ok(())).unwrap();
-        let parts = ["channel", "cache", "checkpoint-scope"];
-        let retained = retain_at(
-            root.path(),
-            parts,
-            content,
-            &fingerprint,
-            RetroArchRecoveryKind::Checkpoint,
-        )
-        .unwrap();
-        let retained = Path::new(&retained);
-        let display = retained.parent().unwrap();
-        let scope = open_scope(root.path(), parts, false).unwrap();
-        let listed = reader::read(&directory_path(&scope), display, checkpoint_checksum).unwrap();
-        assert_eq!(listed.files.len(), 1);
-        assert_eq!(Path::new(&listed.files[0].path), retained);
-        let output = root.path().join("export.state.auto");
-        let copied = export_checkpoint(&scope, display, &[], retained, &output).unwrap();
-        assert_eq!(copied.sha256, fingerprint.sha256);
-        assert_eq!(fs::read(&output).unwrap(), content);
-        let other_copy = root
-            .path()
-            .join("other")
-            .join(retained.file_name().unwrap());
-        assert!(export_checkpoint(&scope, display, &[], &other_copy, &output).is_err());
-        assert!(matches!(
-            export_checkpoint(&scope, display, &[], retained, &output),
-            Err(Error::BackupDestinationInUse(_))
-        ));
-        fs::write(retained, b"changed checkpoint!").unwrap();
-        let changed = reader::read(&directory_path(&scope), display, checkpoint_checksum).unwrap();
-        assert!(changed.files.is_empty());
-        assert_eq!(changed.changed, 1);
-        let new_output = root.path().join("should-not-export.state.auto");
-        assert!(export_checkpoint(&scope, display, &[], retained, &new_output).is_err());
-        assert!(!new_output.exists());
-        assert_eq!(fs::read(output).unwrap(), content);
-        assert_eq!(fs::read(retained).unwrap(), b"changed checkpoint!");
+    fn lists_and_exports_only_verified_files_for_the_open_scope_and_kind() {
+        use RetroArchRecoveryKind::{CartridgeSave, Checkpoint};
+
+        for (kind, other_kind) in [(CartridgeSave, Checkpoint), (Checkpoint, CartridgeSave)] {
+            let root = tempfile::tempdir().unwrap();
+            let content = b"verified recovery file";
+            let fingerprint = fingerprint_reader(content.as_slice(), None, || Ok(())).unwrap();
+            let parts = ["channel", "cache", "selected-scope"];
+            let retained = retain_at(root.path(), parts, content, &fingerprint, kind).unwrap();
+            let retained = Path::new(&retained);
+            let display = retained.parent().unwrap();
+            let scope = open_scope(root.path(), parts, false).unwrap();
+            let list = |kind| {
+                reader::read(&directory_path(&scope), display, |name| {
+                    recovery_checksum(name, kind)
+                })
+                .unwrap()
+            };
+            let listed = list(kind);
+            assert_eq!(listed.files.len(), 1);
+            assert_eq!(Path::new(&listed.files[0].path), retained);
+            assert!(list(other_kind).files.is_empty());
+            let output = root.path().join(format!("export{}", recovery_suffix(kind)));
+            assert!(
+                export_from_scope(&scope, display, &[], other_kind, retained, &output).is_err()
+            );
+            let copied = export_from_scope(&scope, display, &[], kind, retained, &output).unwrap();
+            assert_eq!(copied.sha256, fingerprint.sha256);
+            assert_eq!(fs::read(&output).unwrap(), content);
+            let other_copy = root
+                .path()
+                .join("other")
+                .join(retained.file_name().unwrap());
+            assert!(export_from_scope(&scope, display, &[], kind, &other_copy, &output).is_err());
+            assert!(matches!(
+                export_from_scope(&scope, display, &[], kind, retained, &output),
+                Err(Error::BackupDestinationInUse(_))
+            ));
+            fs::write(retained, b"changed recovery file!").unwrap();
+            let changed = list(kind);
+            assert!(changed.files.is_empty());
+            assert_eq!(changed.changed, 1);
+            let new_output = root
+                .path()
+                .join(format!("changed{}", recovery_suffix(kind)));
+            assert!(export_from_scope(&scope, display, &[], kind, retained, &new_output).is_err());
+            assert!(!new_output.exists());
+            assert_eq!(fs::read(output).unwrap(), content);
+            assert_eq!(fs::read(retained).unwrap(), b"changed recovery file!");
+        }
     }
 
     #[test]
@@ -401,7 +412,7 @@ mod tests {
             let source = Path::new(&retained);
             let output = root.path().join("export.state.auto");
             let checked_once = Cell::new(false);
-            let exported = export_verified_linux_recovery_checkpoint(
+            let exported = export_verified_linux_recovery_file(
                 source,
                 &[],
                 &fingerprint.sha256,

@@ -704,7 +704,7 @@ export function RetroArchPlay({
           </dl>
         </details>
       )}
-      {windows && (
+      {(windows || surface === 'library') && (
         <RetroArchRecoveryFiles
           service={service}
           copyId={copyId}
