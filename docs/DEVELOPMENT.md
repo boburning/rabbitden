@@ -646,6 +646,8 @@ This action is available after returning from temporary RetroArch play. It reads
 
 ### Remember a launch mode
 
+In the desktop app, open **RetroAchievements** and choose **Default launch mode** under **Preferred launch mode**. You can save **Hardcore**, **Casual**, or **No preference** while signed out. The choice applies to this workspace, and a saved per-game override still takes precedence. Temporary RetroArch play continues to run with achievement tracking off.
+
 `raden set-launch-mode hardcore` saves a workspace default. For supported online play, the recommended mode is Hardcore. Use `casual` to save a Casual choice. Pass `--game-id <game-id>` to save an override for that RetroAchievements game. `raden launch-mode --game-id <game-id>` reports the override when present, or the workspace default. If both are unset, RADen reports an unset preference.
 
 `raden set-launch-mode clear --game-id <game-id>` removes the override so the game uses the workspace default. Without a game ID, `clear` removes the workspace default, and game overrides still apply. Full workspace backups preserve both choices. A future launch can use the preferred mode as its requested mode. The emulator supplies any observed mode.

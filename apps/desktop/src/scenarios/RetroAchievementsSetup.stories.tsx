@@ -13,6 +13,61 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 type Credentials = NonNullable<ApplicationClient['retroAchievementsCredentials']>;
+type LaunchModePreference = NonNullable<ApplicationClient['launchModePreference']>;
+
+let savedMode: Awaited<ReturnType<LaunchModePreference['read']>> = null;
+const readMode = fn<LaunchModePreference['read']>(async () => savedMode);
+const saveMode = fn<LaunchModePreference['save']>(async (mode) => {
+  savedMode = mode;
+});
+const desktopFixture = createFixtureClient('default-launch-mode', emptyLibrary);
+
+export const ChangePreferredLaunchModeWhileSignedOut: Story = {
+  args: {
+    client: {
+      ...desktopFixture,
+      readCapabilities: async () => ({
+        ...(await desktopFixture.readCapabilities()),
+        localInventory: true,
+      }),
+      launchModePreference: { read: readMode, save: saveMode },
+    },
+  },
+  beforeEach: () => {
+    savedMode = null;
+    readMode.mockClear();
+    readMode.mockRejectedValueOnce(new Error('The workspace could not be read.'));
+    saveMode.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    const select = await canvas.findByRole('combobox', { name: 'Default launch mode' });
+    await expect(await canvas.findByText(/The workspace could not be read/)).toBeVisible();
+    await expect(select).toBeDisabled();
+    await expect(select).toHaveDisplayValue('Unavailable');
+    await userEvent.click(canvas.getByRole('button', { name: 'Check launch mode again' }));
+    await expect(select).toBeEnabled();
+    await expect(select).toHaveDisplayValue('No preference');
+    await expect(canvas.getByText(/Temporary RetroArch play runs with tracking off/)).toBeVisible();
+
+    await userEvent.selectOptions(select, 'hardcore');
+    await expect(await canvas.findByText('Default launch mode saved.')).toBeVisible();
+    await expect(select).toHaveValue('hardcore');
+
+    saveMode.mockRejectedValueOnce(new Error('The workspace could not be written.'));
+    await userEvent.selectOptions(select, 'casual');
+    await expect(await canvas.findByText('The workspace could not be written.')).toBeVisible();
+    await expect(select).toHaveValue('hardcore');
+    await userEvent.selectOptions(select, 'casual');
+    await expect(await canvas.findByText('Default launch mode saved.')).toBeVisible();
+    await expect(select).toHaveValue('casual');
+
+    await userEvent.selectOptions(select, 'unset');
+    await expect(await canvas.findByText('Default launch mode cleared.')).toBeVisible();
+    await expect(select).toHaveValue('unset');
+    await expect(saveMode.mock.calls).toEqual([['hardcore'], ['casual'], ['casual'], [null]]);
+    await expect(canvas.queryByLabelText('Web API key')).not.toBeInTheDocument();
+  },
+};
 
 const invalidKey = 'spaces are invalid';
 const rejectedInput = fn<(matchesExpected: boolean) => void>();
