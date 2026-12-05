@@ -6,6 +6,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
+import { useRef } from 'react';
 
 import { Button } from '@/components/ui/button';
 
@@ -61,6 +62,7 @@ export function VerifiedNesCopy({
   onOpened: (entry: LibraryEntry) => void;
 }) {
   const cache = useQueryClient();
+  const actions = useRef<HTMLDivElement>(null);
   const mutationKey = ['verified-nes-copy', clientId, copyId] as const;
   const selectionKey = [...mutationKey, sourceSha256, listing.pageGameId, listing.captureSha256];
   const saveKey = [...selectionKey, 'save'];
@@ -77,7 +79,9 @@ export function VerifiedNesCopy({
       if (result || error) cache.setQueryData<SaveOutcome>(outcomeKey, { result, error });
     },
   });
-  const opening = usePreparedCopyOpening(clientId, selectionKey, service.open, onOpened);
+  const opening = usePreparedCopyOpening(clientId, selectionKey, service.open, (entry) => {
+    if (actions.current?.isConnected) onOpened(entry);
+  });
   const result = saving ? null : outcome?.result;
   const error = saving ? null : outcome?.error;
   const copy = result?.state === 'prepared' ? result.copy : null;
@@ -85,7 +89,7 @@ export function VerifiedNesCopy({
 
   return (
     <div className="ra-file-check">
-      <div className="ra-check-actions">
+      <div className="ra-check-actions" ref={actions}>
         <Button
           type="button"
           size="sm"

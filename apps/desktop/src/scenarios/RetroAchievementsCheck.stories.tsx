@@ -1851,7 +1851,7 @@ export const SaveASeparateVerifiedNesCopy: Story = {
   beforeEach: () => {
     resetProgressScenario();
     saveUnpatchedCopy.mockReset();
-    openUnpatchedCopy.mockClear();
+    openUnpatchedCopy.mockReset();
   },
   play: async ({ canvas, userEvent }) => {
     const details = await canvas.findByRole('button', {
@@ -1899,7 +1899,27 @@ export const SaveASeparateVerifiedNesCopy: Story = {
     }
     await userEvent.click(details);
     await expect(await canvas.findByText('Saved a verified cartridge copy.')).toBeVisible();
+    let finishOpening: (() => void) | undefined;
+    openUnpatchedCopy.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishOpening = () => resolve({ state: 'opened', entry: preparedEntry });
+        }),
+    );
     await userEvent.click(canvas.getByRole('button', { name: 'Open prepared copy' }));
+    try {
+      await expect(
+        await canvas.findByRole('button', { name: 'Checking prepared copy…' }),
+      ).toBeVisible();
+      await userEvent.click(canvas.getByRole('button', { name: 'Close file details' }));
+    } finally {
+      finishOpening?.();
+    }
+    await userEvent.click(details);
+    await expect(await canvas.findByRole('heading', { name: 'Orbit Runner.nes' })).toBeVisible();
+    const open = canvas.getByRole('button', { name: 'Open prepared copy' });
+    await waitFor(() => expect(open).not.toHaveAttribute('aria-disabled', 'true'));
+    await userEvent.click(open);
     await expect(
       await canvas.findByRole('heading', { name: preparedEntry.fileName }),
     ).toHaveFocus();

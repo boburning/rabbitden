@@ -7,6 +7,7 @@ use crate::{
     Error, Library, RaListingMatch, Result,
     backup::{StagedOutput, available_destination, file_error},
     fingerprint::{fingerprint_copy, fingerprint_reader},
+    scanner::observe_verified_copy,
 };
 use rabbitden_rcheevos::{VALIDATOR_REVISION, VERSION};
 use serde::Serialize;
@@ -637,13 +638,34 @@ impl Library {
         {
             return Ok(RaPreparation::PatchReferenceChanged);
         }
+        let reviewed_source =
+            (selection.capture_sha256.is_some() && patch.is_none()).then(|| source.clone());
         let publication = tokio::task::spawn_blocking(move || {
+            // A reviewed NES source can change on disk without a new Library scan.
+            let _observation = if let Some(source) = reviewed_source {
+                let size = u64::try_from(source.size_bytes)
+                    .map_err(|_| Error::InvalidStoredValue("Negative cartridge size".into()))?;
+                let Some(observation) = observe_verified_copy(
+                    Path::new(&source.locator),
+                    Path::new(&source.relative_path),
+                    size,
+                    &source.sha256,
+                )?
+                else {
+                    return Ok::<_, Error>(None);
+                };
+                Some(observation)
+            } else {
+                None
+            };
             let publication = staged.publish_with_directory_sync(&output);
-            (output, publication)
+            Ok(Some((output, publication)))
         })
-        .await?;
+        .await??;
         drop(guard);
-        let (output, publication) = publication;
+        let Some((output, publication)) = publication else {
+            return Ok(rejected(RaHashStatus::CopyChanged));
+        };
         match publication {
             Ok(directory_error) => Ok(RaPreparation::Prepared {
                 copy: Box::new(RaPreparedCopy {
@@ -1583,6 +1605,55 @@ mod tests {
         assert_eq!(copy.listing.capture_sha256, current_capture);
         assert!(copy.patch.is_none());
         assert_eq!(fs::read(&reviewed_output).unwrap(), image);
+
+        let raced_output = temp.path().join("changed-after-staging.nes");
+        let writer = library.pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+        let publish = {
+            let library = library.clone();
+            let copy_id = copy_id.clone();
+            let source_sha = copied.source_sha256.clone();
+            let output = raced_output.clone();
+            tokio::spawn(async move {
+                library
+                    .prepare_reviewed_nes_copy(&copy_id, source_sha, 99, current_capture, &output)
+                    .await
+            })
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                if fs::read_dir(temp.path()).unwrap().flatten().any(|entry| {
+                    entry
+                        .file_name()
+                        .to_string_lossy()
+                        .starts_with(".rabbitden-recovery-")
+                }) {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the checked copy was staged while the writer was held");
+        let modified = fs::metadata(&source).unwrap().modified().unwrap();
+        let mut changed_archive = archive.clone();
+        changed_archive[4] ^= 1;
+        fs::write(&source, &changed_archive).unwrap();
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&source)
+            .unwrap()
+            .set_times(fs::FileTimes::new().set_modified(modified))
+            .unwrap();
+        assert_eq!(fs::metadata(&source).unwrap().modified().unwrap(), modified);
+        writer.commit().await.unwrap();
+        assert!(matches!(
+            publish.await.unwrap().unwrap(),
+            RaPreparation::CopyRejected {
+                reason: RaHashStatus::CopyChanged
+            }
+        ));
+        assert!(!raced_output.exists());
+        fs::write(&source, &archive).unwrap();
 
         #[cfg(unix)]
         {
