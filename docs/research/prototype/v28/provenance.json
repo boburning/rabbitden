@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 1,
+  "capturedOn": "2026-12-04",
+  "timeZone": "America/New_York",
+  "siteVersion": 28,
+  "sourceCommit": "759f13e9f3e9059671a8dd34a217ef7e76fdbb3b",
+  "sourceUrl": "https://retroachievements-hub-concept.boburning.chatgpt.site",
+  "publishedAt": "2026-12-05T02:38:46.449298+00:00",
+  "previousReferenceCommit": "7a74dc544243c88a0f0dbc8d125f7b00b40a1726",
+  "scope": "Nine selected text reports copied byte for byte from published v28 source, covering the v27 catalog/game rework and v28 usability iteration. No application source, artwork, screenshots, binaries, credentials, private conversations or runtime data. Relative artifact links resolve in the recorded prototype source. Prototype review and test evidence do not establish native or live-service qualification.",
+  "files": [
+    {
+      "path": "docs/RETROACHIEVEMENTS-CATALOG-API.md",
+      "bytes": 19215,
+      "sha256": "f4f608432b2f384a99a0171e2c55887907492e7f3c737247c6b927aad050c39b"
+    },
+    {
+      "path": "docs/CATALOG-GAME-DESIGN.md",
+      "bytes": 5610,
+      "sha256": "47cfb8124388beeb2cc51d6d385266213c8aa3cc9073d9b351833c034a44787a"
+    },
+    {
+      "path": "docs/CATALOG-UX-REFERENCES.md",
+      "bytes": 6883,
+      "sha256": "895c2c03b516f6164ff3d7df37d071fa84b7d2c34d6dad79b6f1f16fae14b19b"
+    },
+    {
+      "path": ".impeccable/surfaces/catalog-browser.md",
+      "bytes": 14221,
+      "sha256": "eac42ec35a720827ecab90eb59d72b016e81ac212f71c824971d9e0c7b9a4c59"
+    },
+    {
+      "path": "docs/reviews/catalog-rework/finish-verdict.md",
+      "bytes": 1454,
+      "sha256": "3dd72a54f5fca782aac3b04e071c72a44c07c89afdc537d3a620985ba72a712b"
+    },
+    {
+      "path": "docs/reviews/catalog-usability/verification.md",
+      "bytes": 3235,
+      "sha256": "dd43e437e4ab707700aec299cd8d8c80a2a82f75c6e1d7326143b4fe8941deec"
+    },
+    {
+      "path": "docs/reviews/catalog-usability/finish-review.md",
+      "bytes": 5920,
+      "sha256": "4441224796e8afd53f5438751758c6e16e3247d2ffb7142a3fa0d86022bb637c"
+    },
+    {
+      "path": "docs/reviews/catalog-usability/finish-verdict.md",
+      "bytes": 5824,
+      "sha256": "4c8b8c002b039b550a6656fe23a87bfd57b269399061cc4c307d49572ce97c03"
+    },
+    {
+      "path": "docs/reviews/catalog-usability/documentation.md",
+      "bytes": 10379,
+      "sha256": "3099ac9e46f8b0280aae283630d2d205e0c521d03c76f03d3b70c33008508d20"
+    }
+  ]
+}

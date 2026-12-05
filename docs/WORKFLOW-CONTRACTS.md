@@ -6,6 +6,8 @@ The **2026-12-03** [prototype alignment audit](PROTOTYPE-ALIGNMENT.md) adds WF-0
 
 The **2026-12-04** update carries the published v26 game-type, set, preparation and play-flow behavior into WF-11 and the related clauses below. All 93 scope IDs retain their existing owners.
 
+The later **2026-12-04** update adds WF-12 for the published v27/v28 Discover, Library and shared game-page requirements. It preserves those scope owners and the earlier native acceptance boundaries.
+
 Historical recommendations, prototype demonstrations, official authority, and actual native observations have different status. Use current, versioned sources when implementing policy-sensitive behavior. Do not embed the archive's eligibility thresholds, vote windows, platform lists, or tool versions as timeless constants. A source-linked handoff can satisfy a workflow boundary without recreating an official service.
 
 ## WF-01 — Player compatibility testing
@@ -215,3 +217,41 @@ Sources: [v26 text reference and provenance](research/prototype/v26/ARCHIVE.md),
 For each implementation slice, name the relevant scope IDs and contract clauses; record actual platform capabilities, normal/failure behavior and completion evidence in [implementation status](IMPLEMENTATION-STATUS.md). Use meaningful tests for the selected behavior and authority boundary. Do not add a test suite for every sentence or turn this document into an all-at-once release checklist.
 
 If a new upstream policy or a better native design changes a clause, update the maintained contract and its source rationale in the same change. Preserve historical sources unchanged. The purpose is to avoid losing an agreed behavior, not to freeze a browser prototype's exact layout or every earlier suggestion.
+
+## WF-12 — Catalog browsing, Library membership and shared game pages
+
+Related scope: **LIB-02–06/08/10, DIS-01–07, PLAY-01–07/10, COM-06, HIST-01/04, UX-03–06**. Primary delivery remains with #11, #12, #28, #29, #32, #21, #34 and #35. The [version 28 reference](research/prototype/v28/ARCHIVE.md) and [API audit](research/prototype/v28/docs/RETROACHIEVEMENTS-CATALOG-API.md) preserve the reviewed sources. Apply the existing Rust, Router, Query and shared-control ownership rules.
+
+### Identity, membership and return context
+
+Use the stable RA game ID in the canonical `/game/<raGameId>` path; Super Mario World uses `/game/228`. Discover, Library, search, hubs and set results open that same game identity. Preserve the selected set separately through game-section navigation. A direct route without a set selects Base. An unavailable game or set explains the recovery and leaves navigation usable. The prototype's hash syntax is not a requirement to replace the application's router.
+
+Opening a game has no membership effect. A player can save a catalog game before adding a local file. In library opens explicit membership options. Removal preserves the game identity, local copies, progress, notes, plans and save records, with Undo for membership. Keep saving distinct from Play next, Archive and RA Want to Play. A failed write retains useful state and cannot report durable success.
+
+Back restores the originating query, filter, sort, view, columns, page and meaningful scroll/selection context. Preserve context across membership changes and reloads according to the existing persistence owner. An obsolete Focus preference cannot make visible navigation inert. Reuse the existing route and state owners rather than a second browser-only state store.
+
+### Catalog queries and progress
+
+Retain title/alternate-title/RA-ID search, multi-system and overlapping game-type choices, Base Sets Only/Subsets Only/All Sets, achievement availability, progress, optional columns, sorting, pagination and random choice within the full filtered result. Keep readiness, local membership/collection and additional-set role as separate refinements. Base views avoid duplicate games, while set views expose each set's identity and progress. Label game and set counts distinctly. No-set games remain discoverable.
+
+Global results, counts and derived sorts require sufficient indexed coverage. Do not search only a downloaded page and present the result as the entire catalog. Reuse durable pagination, refresh and revision invalidation. Distinguish no matches, no saved games, unavailable source data, partial/stale coverage and failed reads. Account progress and public metadata have separate cache ownership and freshness.
+
+Use the audited RA progress predicates rather than replacing them with one percentage or convenience award filter. None requires no unlocks in either mode and no retained award. Some (No Awards) requires unlocks in either mode and no award. Exact tiers exclude higher awards; at-least tiers include the site's higher tiers. Missing New Achievements compares a retained completion/mastery award with current corresponding completion. RA's mode-labeled Not Yet filter excludes retained completion/mastery awards irrespective of tier. Label any different local predicate as a RAbbitDen addition. Current counts, recorded awards and their mode/date remain distinct, and additional sets cannot borrow Base progress.
+
+### Controls and information hierarchy
+
+Keep search, an identifiable Filters control, compact sorting and game results prominent. One inline filter panel applies choices immediately. Its expanded state and live result count remain accurate. Removable applied chips remain visible when it closes. Close returns focus to the trigger; Show results closes the panel and returns useful focus to results. Clear filters removes refinements/search while preserving collection scope, sort, direction, page size, columns and view.
+
+Library leads with recognizable games, personal progress and the specific next useful action. Recently played uses successful initialized play from the existing history owner. Failed starts and plan edits do not manufacture activity. Manual shelves retain authored order unless the player selects another sort. Library and game pages reuse the readiness/continuation owner for file, patch, setup, connection, Play and Continue actions. Saving a game never proves readiness.
+
+The game workspace retains Achievements, Leaderboards, Community, About, Play plan, Sets & Files, Progress & awards and Help. Personal progress precedes secondary catalog metrics. Set details retain supported totals, source and freshness. Keep achievement search and common status choices visible, with specialized type/missable/sort/goal/reveal controls nearby. Preserve Working on, notes, inspector and spoiler state through their existing owners. Browsing a set leaves the next session's selection unchanged under WF-11.
+
+On narrow screens, reflow comparison rows, keep a labeled route selector for all game sections and reuse global search/Done. Preserve control labels, touch targets, focus and content at 320 CSS pixels without concealing overflow. The reviewed 390px composition is a design reference; it does not impose a fixed row quota on every device or translated layout. Verify the changed flow and a meaningful recovery boundary without creating an exhaustive platform matrix.
+
+### Supported data and official handoffs
+
+Keep catalog totals separate from account progress, and competition leaderboard ranks separate from top-achiever and recent-master views. Use supplied rank/score formats, mode, population and freshness. Preserve supported metadata, achievement type/author/earn dates, comments, award history, distributions and official links where their sources provide them. Paginate supported collections and render external text safely.
+
+The dated API audit identifies structured game tags, core-set player denominators, complete contributor/maintainer context and public writes as coverage gaps. Unknown values remain unknown. Title-prefix classification cannot claim authoritative RA taxonomy, and game-wide players cannot supply the missing core-set mastery denominator. A union of achievement authors cannot claim complete credits. Do not add RA star ratings from the removed rating feature.
+
+Prefer supported V2 reads through the existing integration owner, with documented V1 fallback where required. Recheck the source contract at implementation time. Comments, reports, requests, contribution and Want to Play mutations use labeled RA destinations unless a supported authorized integration is deliberately implemented. A local preference or membership change cannot claim RA synchronization. Preserve source/save checks for supported-file and patch actions under WF-11. No website-session scraping, shipped API credentials, new mandatory service or additional spending is implied.
