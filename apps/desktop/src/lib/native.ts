@@ -379,13 +379,22 @@ async function openPreparedCartridgeCopy(copy: RaPreparedCopy) {
   });
 }
 
-function chooseCartridgeCopyDestination(defaultPath: string, extension: 'nes' | 'gb') {
+const cartridgeCopyFormats = {
+  nes: 'NES cartridge',
+  gb: 'Game Boy cartridge',
+  gbc: 'Game Boy Color cartridge',
+};
+
+function chooseCartridgeCopyDestination(
+  defaultPath: string,
+  extension: keyof typeof cartridgeCopyFormats,
+) {
   return save({
     title: 'Save prepared cartridge',
     defaultPath,
     filters: [
       {
-        name: extension === 'gb' ? 'Game Boy cartridge' : 'NES cartridge',
+        name: cartridgeCopyFormats[extension],
         extensions: [extension],
       },
     ],
@@ -393,7 +402,7 @@ function chooseCartridgeCopyDestination(defaultPath: string, extension: 'nes' | 
 }
 
 function verifiedCopyService(
-  extension: 'nes' | 'gb',
+  extension: keyof typeof cartridgeCopyFormats,
   saveCopy: typeof commands.saveVerifiedNesCopy,
 ) {
   return {
@@ -418,6 +427,10 @@ function verifiedCopyService(
 
 export const verifiedNesCopy = verifiedCopyService('nes', commands.saveVerifiedNesCopy);
 export const verifiedGameBoyCopy = verifiedCopyService('gb', commands.saveVerifiedGameBoyCopy);
+export const verifiedGameBoyColorCopy = verifiedCopyService(
+  'gbc',
+  commands.saveVerifiedGameBoyColorCopy,
+);
 
 export const nesPatchPreparation = {
   open: openPreparedCopy,

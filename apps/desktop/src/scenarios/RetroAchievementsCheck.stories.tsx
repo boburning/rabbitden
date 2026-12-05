@@ -5,7 +5,7 @@ import { expect, fn, waitFor, within } from 'storybook/test';
 
 import type { ApplicationClient } from '../lib/application-client';
 import { ApplicationError } from '../lib/errors';
-import { GAME_BOY_SYSTEM_ID } from '../lib/library-queries';
+import { GAME_BOY_COLOR_SYSTEM_ID, GAME_BOY_SYSTEM_ID } from '../lib/library-queries';
 import { ApplicationScenario } from './ApplicationScenario';
 import { createLibraryScenario, unavailableAchievementDates } from './library-scenarios';
 
@@ -2605,6 +2605,99 @@ export const SaveASeparateVerifiedGameBoyCopy: Story = {
     await userEvent.click(canvas.getByRole('button', { name: 'Open prepared copy' }));
     await expect(openGameBoyCopy).toHaveBeenCalledWith(verifiedGameBoyOutput);
     await expect(await canvas.findByText(/^The prepared file has changed/)).toBeVisible();
+  },
+};
+
+const gameBoyColorCopyId = 'sample-1';
+const gameBoyColorObservation = {
+  ...observation,
+  fileSha256: '1'.repeat(64),
+  raHash: 'd'.repeat(32),
+};
+const gameBoyColorIdentity = {
+  state: 'listed_compatible',
+  copyId: gameBoyColorCopyId,
+  systemId: GAME_BOY_COLOR_SYSTEM_ID,
+  observation: gameBoyColorObservation,
+  listing: {
+    ...gameBoyListing.listing,
+    title: 'Synthetic Moonlit Meadow',
+    pageGameId: 910000004,
+    sourceUrl: 'https://retroachievements.org/game/910000004/hashes',
+  },
+} satisfies RaIdentity;
+const checkGameBoyColor = fn<RetroAchievementsClient['check']>(async (copyId, systemId) => ({
+  identity: gameBoyColorIdentity,
+  probe: { copyId, systemId, result: { state: 'computed', ...gameBoyColorObservation } },
+}));
+const verifiedGameBoyColorOutput = {
+  ...verifiedGameBoyOutput,
+  copyId: gameBoyColorCopyId,
+  systemId: GAME_BOY_COLOR_SYSTEM_ID,
+  sourceSha256: gameBoyColorObservation.fileSha256,
+  output: '/example/Games/Handheld/Verified Moonlit Meadow.gbc',
+  outputSha256: gameBoyColorObservation.fileSha256,
+  outputBytes: 1_048_576,
+  raHash: gameBoyColorObservation.raHash,
+  listing: gameBoyColorIdentity.listing,
+};
+const saveGameBoyColorCopy = fn<VerifiedCopy['save']>(async () => ({
+  state: 'prepared',
+  copy: verifiedGameBoyColorOutput,
+}));
+const openGameBoyColorCopy = fn<VerifiedCopy['open']>(async () => ({ state: 'listing_changed' }));
+
+export const CheckAndSaveASeparateVerifiedGameBoyColorCopy: Story = {
+  args: {
+    client: {
+      ...linuxGameBoyPlayClient,
+      readCapabilities: async () => ({
+        ...(await linuxGameBoyPlayClient.readCapabilities()),
+        patching: true,
+        verifiedGameBoyCopy: true,
+      }),
+      retroAchievements: {
+        ...linuxGameBoyPlayClient.retroAchievements,
+        check: checkGameBoyColor,
+        read: async (copyId, systemId) => ({
+          identity: checkGameBoyColor.mock.calls.length
+            ? gameBoyColorIdentity
+            : { copyId, systemId, observation: null, state: 'unobserved' },
+          ownership: { state: 'hash_unavailable' },
+        }),
+      },
+      verifiedGameBoyColorCopy: { save: saveGameBoyColorCopy, open: openGameBoyColorCopy },
+    },
+  },
+  beforeEach: () => {
+    checkGameBoyColor.mockClear();
+    saveGameBoyColorCopy.mockClear();
+    openGameBoyColorCopy.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Moonlit Meadow.gbc' }),
+    );
+    await userEvent.click(await canvas.findByRole('button', { name: 'Check file' }));
+    await expect(checkGameBoyColor).toHaveBeenCalledWith(
+      gameBoyColorCopyId,
+      GAME_BOY_COLOR_SYSTEM_ID,
+    );
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'Save separate Game Boy Color copy' }),
+    );
+    await expect(await canvas.findByText(verifiedGameBoyColorOutput.output)).toBeVisible();
+    await expect(saveGameBoyColorCopy).toHaveBeenCalledWith(
+      gameBoyColorCopyId,
+      gameBoyColorObservation.fileSha256,
+      gameBoyColorIdentity.listing.pageGameId,
+      gameBoyColorIdentity.listing.captureSha256,
+    );
+    await expect(canvas.queryByRole('button', { name: /^Play$/ })).not.toBeInTheDocument();
+    await expect(canvas.queryByText('Prepare a patched NES copy')).not.toBeInTheDocument();
+    await userEvent.click(canvas.getByRole('button', { name: 'Open prepared copy' }));
+    await expect(openGameBoyColorCopy).toHaveBeenCalledWith(verifiedGameBoyColorOutput);
+    await expect(await canvas.findByText(/^The saved listing changed/)).toBeVisible();
   },
 };
 

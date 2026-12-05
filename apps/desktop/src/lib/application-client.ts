@@ -50,6 +50,7 @@ import {
   scanLibrary,
   verifiedNesCopy,
   verifiedGameBoyCopy,
+  verifiedGameBoyColorCopy,
   watchScanUpdates,
   workspaceRecovery,
 } from './native';
@@ -76,6 +77,7 @@ export interface ApplicationClient {
   readonly catalogPatchPreparation: typeof catalogPatchPreparation | null;
   readonly verifiedNesCopy: typeof verifiedNesCopy | null;
   readonly verifiedGameBoyCopy: typeof verifiedGameBoyCopy | null;
+  readonly verifiedGameBoyColorCopy: typeof verifiedGameBoyColorCopy | null;
   readonly locateCartridge: typeof locateCartridge | null;
   readonly portable: typeof portableFolders | null;
   readonly androidInventory: typeof androidInventory | null;
@@ -116,6 +118,7 @@ const nativeClient: ApplicationClient = {
   catalogPatchPreparation,
   verifiedNesCopy,
   verifiedGameBoyCopy,
+  verifiedGameBoyColorCopy,
   locateCartridge,
   androidInventory,
   reconcileFolders,
@@ -182,6 +185,7 @@ export function createFixtureClient(
     catalogPatchPreparation: null,
     verifiedNesCopy: null,
     verifiedGameBoyCopy: null,
+    verifiedGameBoyColorCopy: null,
     locateCartridge: null,
     androidInventory: null,
     reconcileFolders: null,
