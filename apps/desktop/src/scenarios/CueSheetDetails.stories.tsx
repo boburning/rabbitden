@@ -101,3 +101,54 @@ export const ReviewCueFileAndTrackDeclarations: Story = {
     await expect(inspect).toHaveFocus();
   },
 };
+
+export const VerifyCurrentCueTrackBytes: Story = {
+  args: { client: { ...fixture, reviewCueSheet: review } },
+  beforeEach: () => {
+    review.mockReset();
+    review
+      .mockResolvedValueOnce({
+        copyId: sheet.id,
+        sha256: sheet.sha256,
+        files: (['verified', 'changed', 'unavailable'] as const).map((verification, index) => ({
+          lineNumber: index + 1,
+          relativePath: `Track ${index + 1}.bin`,
+          fileType: 'BINARY',
+          reference: {
+            state: 'recorded_present',
+            copyId: `track-${index + 1}`,
+            sha256: String(index + 1).repeat(64),
+          },
+          tracks: [],
+          verification,
+        })),
+        trackIssues: [],
+      })
+      .mockRejectedValueOnce(new Error(changed));
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Orchard Disc.cue' }),
+    );
+    await expect(review).not.toHaveBeenCalled();
+    const verify = canvas.getByRole('button', { name: 'Verify track files' });
+    verify.focus();
+    await userEvent.keyboard('{Enter}');
+    const tracks = await canvas.findByRole('list', { name: 'CUE file order' });
+    await expect(
+      [...tracks.children].map((file) =>
+        [...file.querySelectorAll('p')].map((status) => status.textContent),
+      ),
+    ).toEqual([
+      ['BINARY · Present at last scan.', 'Track bytes match the last scan.'],
+      ['BINARY · Present at last scan.', 'Track bytes changed since the last scan.'],
+      ['BINARY · Present at last scan.', 'Track bytes could not be read.'],
+    ]);
+    await expect(review).toHaveBeenCalledWith(sheet.id, sheet.sha256, true);
+    await expect(verify).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText(changed)).toBeVisible();
+    await expect(canvas.queryByRole('list', { name: 'CUE file order' })).not.toBeInTheDocument();
+    await expect(verify).toHaveFocus();
+  },
+};

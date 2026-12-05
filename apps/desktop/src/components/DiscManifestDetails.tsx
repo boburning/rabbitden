@@ -1,5 +1,10 @@
 import type { LibraryEntry } from '@rabbitden/contracts';
-import { useIsMutating, useMutation } from '@tanstack/react-query';
+import {
+  type MutationFilters,
+  useIsMutating,
+  useMutation,
+  useQueryClient,
+} from '@tanstack/react-query';
 
 import { Button } from '@/components/ui/button';
 
@@ -18,14 +23,27 @@ const referenceStatus = {
   recorded_present: 'Present at last scan.',
 } as const;
 
+const trackVerificationStatus = {
+  verified: 'Track bytes match the last scan.',
+  changed: 'Track bytes changed since the last scan.',
+  unavailable: 'Track bytes could not be read.',
+} as const;
+
 const manifestNames = {
   m3u: { subject: 'playlist', title: 'Disc playlist' },
   cue: { subject: 'CUE sheet', title: 'CUE sheet' },
   gdi: { subject: 'GDI file', title: 'GDI file' },
 } as const;
 
-type ReviewClient = CueSheetReviewClient | DiscGdiReviewClient | DiscPlaylistReviewClient;
-type ReviewResult = NonNullable<Awaited<ReturnType<ReviewClient>>>;
+type ReviewResult = NonNullable<
+  Awaited<ReturnType<CueSheetReviewClient | DiscGdiReviewClient | DiscPlaylistReviewClient>>
+>;
+type ReviewClient = (
+  copyId: string,
+  sourceSha256: string,
+  verifyFiles?: boolean,
+) => Promise<ReviewResult | null>;
+type ReviewAction = 'inventory' | 'track-files';
 type CueReview = NonNullable<Awaited<ReturnType<CueSheetReviewClient>>>;
 
 function CueFiles({ result }: { result: CueReview }) {
@@ -38,6 +56,7 @@ function CueFiles({ result }: { result: CueReview }) {
             <p>
               {file.fileType} · {referenceStatus[file.reference.state]}
             </p>
+            {file.verification && <p>{trackVerificationStatus[file.verification]}</p>}
             {file.tracks.length > 0 && (
               <ul className="cue-tracks">
                 {file.tracks.map((track) => (
@@ -114,18 +133,36 @@ export function DiscManifestDetails({
   kind: keyof typeof manifestNames;
 }) {
   const { subject, title } = manifestNames[kind];
-  const mutationKey = ['disc-manifest-review', clientId, entry.id, entry.sha256] as const;
-  const reviewing = useIsMutating({ mutationKey, exact: true }) > 0;
+  const queryClient = useQueryClient();
+  const manifestReviews = ['disc-manifest-review', clientId] as const;
+  const mutationKey = [...manifestReviews, entry.id, entry.sha256] as const;
+  const currentReview = { mutationKey, exact: true };
+  const trackVerification: MutationFilters = {
+    mutationKey: manifestReviews,
+    predicate: (mutation) => mutation.state.variables === 'track-files',
+  };
+  const reviewing = useIsMutating(currentReview) > 0;
+  const verifyingTracks = useIsMutating(trackVerification) > 0;
   const available = entry.availability === 'present';
-  const inspection = useMutation<ReviewResult | null>({
+  const inspection = useMutation<ReviewResult | null, Error, ReviewAction>({
     mutationKey,
-    mutationFn: () => review(entry.id, entry.sha256),
+    mutationFn: (action) =>
+      action === 'track-files'
+        ? review(entry.id, entry.sha256, true)
+        : review(entry.id, entry.sha256),
     networkMode: 'always',
     retry: false,
   });
+  const inspect = (action: ReviewAction) => {
+    if (queryClient.isMutating(currentReview)) return;
+    if (action === 'track-files' && queryClient.isMutating(trackVerification)) return;
+    inspection.mutate(action);
+  };
+  const checkingFiles = reviewing && inspection.variables === 'track-files';
   const result = available && !reviewing && inspection.isSuccess ? inspection.data : null;
   let status = '';
   if (!available) status = `${title} missing at last scan.`;
+  else if (checkingFiles) status = 'Verifying CUE track files…';
   else if (reviewing) status = `Reviewing ${subject}…`;
   else if (inspection.isError) status = errorMessage(inspection.error);
   else if (result) {
@@ -146,15 +183,28 @@ export function DiscManifestDetails({
       <div className="section-title">
         <h4>{title}</h4>
       </div>
-      <Button
-        variant="secondary"
-        size="sm"
-        disabled={!available || reviewing}
-        focusableWhenDisabled
-        onClick={() => inspection.mutate()}
-      >
-        Review {subject}
-      </Button>
+      <div className="disc-review-actions">
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={!available || reviewing}
+          focusableWhenDisabled
+          onClick={() => inspect('inventory')}
+        >
+          Review {subject}
+        </Button>
+        {kind === 'cue' && (
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={!available || reviewing || verifyingTracks}
+            focusableWhenDisabled
+            onClick={() => inspect('track-files')}
+          >
+            Verify track files
+          </Button>
+        )}
+      </div>
       <p className="status-text disc-playlist-status" role="status">
         {status}
       </p>

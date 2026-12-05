@@ -1408,6 +1408,11 @@ input[type='search']::-webkit-search-cancel-button {
   margin-top: 22px;
   padding: 18px 0 14px;
 }
+.disc-review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
 .disc-playlist-members {
   display: grid;
   gap: 0.5rem;
