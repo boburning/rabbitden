@@ -163,7 +163,9 @@ export function RetroAchievementsProgress({
                 service={service}
                 gameId={gameId}
                 accountUlid={account.accountUlid}
-                captureKey={`${saved.fetchedAt}:${saved.responseSha256}`}
+                capture={saved}
+                reloadingProgress={result.isFetching || refreshing}
+                reloadProgress={() => result.refetch()}
               />
             </>
           ) : (

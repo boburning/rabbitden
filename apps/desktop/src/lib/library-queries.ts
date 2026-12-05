@@ -138,15 +138,23 @@ export type SavedAchievementDatesRequest = Pick<
 > & {
   gameId: number;
   accountUlid: string;
-  captureKey: string;
+  capture: { sourceUrl: string; fetchedAt: string; responseSha256: string };
 };
 
 export function useSavedAchievementDates(
-  { clientId, service, gameId, accountUlid, captureKey }: SavedAchievementDatesRequest,
+  { clientId, service, gameId, accountUlid, capture }: SavedAchievementDatesRequest,
   cursor: string | null,
 ) {
   return useQuery({
-    queryKey: [...savedRaProgressKey(clientId, gameId), 'dates', accountUlid, captureKey, cursor],
+    queryKey: [
+      ...savedRaProgressKey(clientId, gameId),
+      'dates',
+      accountUlid,
+      capture.sourceUrl,
+      capture.fetchedAt,
+      capture.responseSha256,
+      cursor,
+    ],
     queryFn: () => service.readAchievementDates(gameId, accountUlid, cursor),
     gcTime: 0,
     networkMode: 'always',

@@ -9,7 +9,12 @@ import {
   type SavedAchievementDatesRequest,
 } from '../lib/library-queries';
 
-export function SavedAchievementDates(request: SavedAchievementDatesRequest) {
+type SavedAchievementDatesProps = SavedAchievementDatesRequest & {
+  reloadingProgress: boolean;
+  reloadProgress: () => Promise<unknown>;
+};
+
+export function SavedAchievementDates(request: SavedAchievementDatesProps) {
   const [open, setOpen] = useState(false);
   return (
     <details
@@ -19,7 +24,7 @@ export function SavedAchievementDates(request: SavedAchievementDatesRequest) {
       <summary>Saved achievement dates</summary>
       {open && (
         <AchievementDatesPage
-          key={JSON.stringify([request.gameId, request.accountUlid, request.captureKey])}
+          key={JSON.stringify([request.gameId, request.accountUlid])}
           {...request}
         />
       )}
@@ -27,11 +32,21 @@ export function SavedAchievementDates(request: SavedAchievementDatesRequest) {
   );
 }
 
-function AchievementDatesPage(request: SavedAchievementDatesRequest) {
-  const [cursor, setCursor] = useState<string | null>(null);
+function AchievementDatesPage(request: SavedAchievementDatesProps) {
+  const { capture, reloadProgress, reloadingProgress } = request;
+  const captureKey = JSON.stringify([capture.sourceUrl, capture.fetchedAt, capture.responseSha256]);
+  const [page, setPage] = useState<{ captureKey: string; cursor: string } | null>(null);
+  const cursor = page?.captureKey === captureKey ? page.cursor : null;
   const result = useSavedAchievementDates(request, cursor);
   const record = result.data;
-  const captured = record?.state === 'captured' ? record : null;
+  const saved = record?.state === 'captured' ? record : null;
+  const changed =
+    record?.state === 'snapshot_changed' ||
+    (!!saved &&
+      (saved.source.sourceUrl !== capture.sourceUrl ||
+        saved.source.fetchedAt !== capture.fetchedAt ||
+        saved.source.responseSha256 !== capture.responseSha256));
+  const captured = changed ? null : saved;
   const next = captured?.nextCursor ?? null;
   const retry = result.isError;
 
@@ -40,10 +55,10 @@ function AchievementDatesPage(request: SavedAchievementDatesRequest) {
       <div role="status">
         {result.isFetching && <p>Opening saved achievement dates…</p>}
         {record?.state === 'snapshot_unavailable' && (
-          <p>No achievement dates are available for this saved progress.</p>
+          <p>No saved achievement dates are available.</p>
         )}
-        {record?.state === 'snapshot_changed' && (
-          <p>The saved capture changed. Open the first page again.</p>
+        {changed && (
+          <p>The saved capture changed. Reload progress and dates to see its first page.</p>
         )}
         {captured?.entries.length === 0 && <p>This capture lists no achievements.</p>}
         {captured && (
@@ -88,19 +103,25 @@ function AchievementDatesPage(request: SavedAchievementDatesRequest) {
           type="button"
           size="sm"
           variant="secondary"
-          disabled={result.isFetching || cursor === null}
+          disabled={result.isFetching || reloadingProgress || (cursor === null && !changed)}
           focusableWhenDisabled
-          onClick={() => setCursor(null)}
+          onClick={() => {
+            setPage(null);
+            if (changed) void reloadProgress();
+          }}
         >
-          First page
+          {changed ? 'Reload progress and dates' : 'First page'}
         </Button>
         <Button
           type="button"
           size="sm"
           variant="secondary"
-          disabled={result.isFetching || (!retry && next === null)}
+          disabled={result.isFetching || reloadingProgress || (!retry && next === null)}
           focusableWhenDisabled
-          onClick={() => (retry ? void result.refetch() : setCursor(next))}
+          onClick={() => {
+            if (retry) void result.refetch();
+            else if (next) setPage({ captureKey, cursor: next });
+          }}
         >
           {retry ? 'Retry dates' : 'Next page'}
         </Button>

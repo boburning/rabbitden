@@ -907,8 +907,20 @@ const dateSource = {
   responseSha256: savedProgress.progress.responseSha256,
   fetchedAt: savedProgress.progress.fetchedAt,
 };
+const refreshedDateSource = {
+  ...dateSource,
+  fetchedAt: '2026-12-04T23:08:12Z',
+  responseSha256: 'd'.repeat(64),
+};
+const emptyDateSource = {
+  ...dateSource,
+  fetchedAt: '2026-12-04T23:10:25Z',
+  responseSha256: 'f'.repeat(64),
+};
 const datesNextPage = `501:${'a'.repeat(64)}`;
 const datesChangedPage = `604:${'a'.repeat(64)}`;
+let currentDateSource = dateSource;
+let detailsAvailable = true;
 
 export const HomeReadsSelectedAchievementDatesOffline: Story = {
   args: {
@@ -927,47 +939,64 @@ export const HomeReadsSelectedAchievementDatesOffline: Story = {
   },
   beforeEach: () => {
     resetProgressScenario();
-    readSavedAchievementDates.mockReset().mockImplementation(unavailableAchievementDates);
+    currentDateSource = dateSource;
+    detailsAvailable = true;
+    readProgress.mockImplementation(async () => ({
+      ...savedProgress,
+      progress: { ...savedProgress.progress, ...currentDateSource },
+    }));
     readSavedAchievementDates
-      .mockResolvedValueOnce({
-        ...datesRequestScope,
-        state: 'captured',
-        source: dateSource,
-        entries: [{ achievementId: 501, earnedAt: '2026-11-20 18:25:30', hardcoreEarnedAt: null }],
-        nextCursor: datesNextPage,
-      })
-      .mockResolvedValueOnce({
-        ...datesRequestScope,
-        state: 'captured',
-        source: dateSource,
-        entries: [
-          {
-            achievementId: 604,
-            earnedAt: '2026-11-22 21:14:39',
-            hardcoreEarnedAt: '2026-11-22 21:14:39',
-          },
-        ],
-        nextCursor: datesChangedPage,
-      })
-      .mockResolvedValueOnce({ ...datesRequestScope, state: 'snapshot_changed' })
-      .mockResolvedValueOnce({
-        ...datesRequestScope,
-        state: 'captured',
-        source: { ...dateSource, fetchedAt: '2026-12-04T23:08:12Z' },
-        entries: [],
-        nextCursor: null,
+      .mockReset()
+      .mockImplementation(async (gameId, selectedAccount, cursor) => {
+        if (!detailsAvailable) return unavailableAchievementDates(gameId, selectedAccount);
+        if (cursor && currentDateSource !== refreshedDateSource) {
+          return { ...datesRequestScope, state: 'snapshot_changed' };
+        }
+        if (currentDateSource === emptyDateSource) {
+          return {
+            ...datesRequestScope,
+            state: 'captured',
+            source: currentDateSource,
+            entries: [],
+            nextCursor: null,
+          };
+        }
+        return {
+          ...datesRequestScope,
+          state: 'captured',
+          source: currentDateSource,
+          entries:
+            cursor === datesNextPage
+              ? [
+                  {
+                    achievementId: 604,
+                    earnedAt: '2026-11-22 21:14:39',
+                    hardcoreEarnedAt: '2026-11-22 21:14:39',
+                  },
+                ]
+              : [{ achievementId: 501, earnedAt: '2026-11-20 18:25:30', hardcoreEarnedAt: null }],
+          nextCursor: cursor === datesNextPage ? datesChangedPage : datesNextPage,
+        };
       });
   },
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(await canvas.findByText('Saved achievement progress'));
     const disclosure = await canvas.findByText('Saved achievement dates');
     await expect(readSavedAchievementDates).not.toHaveBeenCalled();
+    currentDateSource = refreshedDateSource;
     await userEvent.click(disclosure);
+    const reload = await canvas.findByRole('button', { name: 'Reload progress and dates' });
+    await expect(
+      canvas.queryByRole('table', { name: 'Saved dates by achievement' }),
+    ).not.toBeInTheDocument();
+    reload.focus();
+    await userEvent.keyboard('{Enter}');
     const table = await canvas.findByRole('table', { name: 'Saved dates by achievement' });
     await expect(within(table).getByRole('rowheader', { name: '501' })).toBeVisible();
     await expect(within(table).getByText('2026-11-20 18:25:30')).toBeVisible();
     await expect(within(table).getByText('No date reported')).toBeVisible();
     await expect(readSavedAchievementDates).toHaveBeenCalledWith(owningGameId, accountUlid, null);
+    await expect(reload).toHaveFocus();
 
     const next = canvas.getByRole('button', { name: 'Next page' });
     next.focus();
@@ -983,9 +1012,12 @@ export const HomeReadsSelectedAchievementDatesOffline: Story = {
     );
     await expect(next).toHaveFocus();
 
+    currentDateSource = emptyDateSource;
     await userEvent.keyboard('{Enter}');
     await expect(
-      await canvas.findByText('The saved capture changed. Open the first page again.'),
+      await canvas.findByText(
+        'The saved capture changed. Reload progress and dates to see its first page.',
+      ),
     ).toBeVisible();
     await expect(readSavedAchievementDates).toHaveBeenCalledWith(
       owningGameId,
@@ -995,16 +1027,18 @@ export const HomeReadsSelectedAchievementDatesOffline: Story = {
     await expect(
       canvas.queryByRole('table', { name: 'Saved dates by achievement' }),
     ).not.toBeInTheDocument();
-    await userEvent.click(canvas.getByRole('button', { name: 'First page' }));
+    await expect(canvas.queryByText('This capture lists no achievements.')).not.toBeInTheDocument();
+    await userEvent.click(canvas.getByRole('button', { name: 'Reload progress and dates' }));
     await expect(await canvas.findByText('This capture lists no achievements.')).toBeVisible();
 
     await userEvent.click(disclosure);
     await waitFor(() =>
       expect(canvas.queryByText('This capture lists no achievements.')).not.toBeInTheDocument(),
     );
+    detailsAvailable = false;
     await userEvent.click(disclosure);
     await expect(
-      await canvas.findByText('No achievement dates are available for this saved progress.'),
+      await canvas.findByText('No saved achievement dates are available.'),
     ).toBeVisible();
     await expect(refreshProgress).not.toHaveBeenCalled();
   },
