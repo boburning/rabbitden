@@ -82,7 +82,8 @@ pub use ra_catalog::{
 };
 pub use ra_catalog::{RaPublicSystemCatalogPage, RaPublicSystemGame};
 pub use ra_game_index::{
-    RaCopyGameSets, RaGameIndexImport, RaGameOwner, RaGameOwnership, RaOwnerState,
+    RaCopyGameSets, RaGameIndexImport, RaGameOwner, RaGameOwnership, RaOwnerState, RaSavedGame,
+    RaSavedGameSource,
 };
 pub use ra_game_sets::{RaGameSet, RaGameSets, RaSetKind};
 pub use ra_identity::RaBatchIpsPatch;

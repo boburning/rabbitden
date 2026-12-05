@@ -90,12 +90,12 @@ pub use store::{
     RaPlayerGoal, RaPlayerGoalKind, RaPlayerGoalSave, RaPreparation, RaPreparationBatch,
     RaPreparationBatchItem, RaPreparationBatchOutcome, RaPreparationBatchRequest, RaPreparedCopy,
     RaPreparedCopyOpen, RaPreparedCopyOpenRequest, RaPreparedPatch, RaPreparedVerification,
-    RaPreparedVerificationState, RaRankTracking, RaSelectedGameProgress, RaSetKind, RaSubsetChoice,
-    RaSubsetChoiceSource, RaSubsetDefault, RaSubsetPreference, RaSupportedFile,
-    RaSupportedFileImport, RaSupportedFileSource, RaSupportedFiles, RetroArchSaveContext,
-    SaveComparison, SaveFileExport, SaveRestore, SaveSnapshot, SaveSnapshotComparison,
-    SaveSnapshotPage, copy_restored_save, verify_prepared_copy_with_limit_overrides,
-    verify_restored_save,
+    RaPreparedVerificationState, RaRankTracking, RaSavedGame, RaSavedGameSource,
+    RaSelectedGameProgress, RaSetKind, RaSubsetChoice, RaSubsetChoiceSource, RaSubsetDefault,
+    RaSubsetPreference, RaSupportedFile, RaSupportedFileImport, RaSupportedFileSource,
+    RaSupportedFiles, RetroArchSaveContext, SaveComparison, SaveFileExport, SaveRestore,
+    SaveSnapshot, SaveSnapshotComparison, SaveSnapshotPage, copy_restored_save,
+    verify_prepared_copy_with_limit_overrides, verify_restored_save,
 };
 pub use store::{AndroidNesCheck, AndroidRaHashPageImport, PreparedAndroidNesCheck};
 pub use store::{

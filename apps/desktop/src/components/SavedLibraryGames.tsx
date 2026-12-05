@@ -1,4 +1,5 @@
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { QueryFilters } from '@tanstack/react-query';
 import { getRouteApi, Link, useLocation } from '@tanstack/react-router';
 import { useId, useRef, useState } from 'react';
 
@@ -44,9 +45,13 @@ export function SavedLibraryGames({
     retry: false,
   });
   const busy = useIsMutating({ mutationKey, exact: true }) > 0;
-  const refresh = async () => {
-    await cache.cancelQueries({ queryKey: key });
-    await cache.invalidateQueries({ queryKey: key });
+  const refresh = async (imported?: SavedGame) => {
+    const list = { queryKey: key };
+    const reads: QueryFilters[] = imported
+      ? [list, { queryKey: applicationKeys.raSavedGame(clientId, imported.gameId), exact: true }]
+      : [list];
+    await Promise.all(reads.map((read) => cache.cancelQueries(read)));
+    await Promise.all(reads.map((read) => cache.invalidateQueries(read)));
   };
   const update = useMutation({
     mutationKey,

@@ -335,7 +335,7 @@ export function createPagedLibraryScenario({ raChecks = false }: { raChecks?: bo
         ownership: identity ? { state: 'unknown' } : { state: 'hash_unavailable' },
       };
     },
-    readIndexedGame: async () => null,
+    readSavedGame: async () => null,
     check: async (copyId, systemId) => {
       const copy = snapshot.entries.find((candidate) => candidate.id === copyId);
       if (!copy) throw new Error('The checked fixture copy must exist.');

@@ -37,6 +37,8 @@ export const applicationKeys = {
   publicCatalog: (clientId: string) =>
     [...applicationKeys.all(clientId), 'public-catalog'] as const,
   raChecks: (clientId: string) => [...applicationKeys.all(clientId), 'retro-achievements'] as const,
+  raSavedGame: (clientId: string, gameId: number | null) =>
+    [...applicationKeys.raChecks(clientId), 'saved-game', gameId] as const,
   raSelectedProgress: (clientId: string) =>
     [...applicationKeys.raChecks(clientId), 'selected-account-progress'] as const,
   raGameSets: (clientId: string, gameId: number) =>
