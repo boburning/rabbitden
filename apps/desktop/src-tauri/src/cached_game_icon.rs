@@ -1,9 +1,34 @@
 use super::AppState;
 use rabbitden_core::{GameIconMode, LibraryLocation};
+use std::sync::Arc;
 use tauri::{
     Manager, UriSchemeContext, UriSchemeResponder, Wry,
     http::{Method, Request, Response, StatusCode, header},
 };
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+
+const MAX_ACTIVE_READS: usize = 4;
+// Discover pages contain 30 rows. Allow the current and a recently replaced
+// page to request icons without letting the WebView grow the queue indefinitely.
+const MAX_PENDING_REQUESTS: usize = 60;
+
+pub(super) struct RequestBudget {
+    pending: Arc<Semaphore>,
+    active: Semaphore,
+}
+
+impl RequestBudget {
+    pub(super) fn new() -> Self {
+        Self {
+            pending: Arc::new(Semaphore::new(MAX_PENDING_REQUESTS)),
+            active: Semaphore::new(MAX_ACTIVE_READS),
+        }
+    }
+
+    fn admit(&self) -> Option<OwnedSemaphorePermit> {
+        Arc::clone(&self.pending).try_acquire_owned().ok()
+    }
+}
 
 #[derive(Debug, PartialEq, Eq)]
 struct ArtRequest {
@@ -57,21 +82,34 @@ pub(crate) fn respond(
 ) {
     let Some(icon) = ArtRequest::parse(&request).filter(|_| context.webview_label() == "main")
     else {
-        responder.respond(image_response(None));
+        responder.respond(image_response(StatusCode::NOT_FOUND, Vec::new()));
         return;
     };
     let app = context.app_handle().clone();
+    let Some(state) = app.try_state::<AppState>() else {
+        responder.respond(image_response(StatusCode::NOT_FOUND, Vec::new()));
+        return;
+    };
+    let Some(admission) = state.cached_icon_budget.admit() else {
+        responder.respond(image_response(StatusCode::SERVICE_UNAVAILABLE, Vec::new()));
+        return;
+    };
     tauri::async_runtime::spawn(async move {
+        let _admission = admission;
         let image = match app.try_state::<AppState>() {
             Some(state) => cached_icon(&state, icon).await,
             None => None,
         };
-        responder.respond(image_response(image));
+        let response = image.map_or_else(
+            || image_response(StatusCode::NOT_FOUND, Vec::new()),
+            |bytes| image_response(StatusCode::OK, bytes),
+        );
+        responder.respond(response);
     });
 }
 
 async fn cached_icon(state: &AppState, icon: ArtRequest) -> Option<Vec<u8>> {
-    let _read = state.cached_icon_reads.acquire().await.ok()?;
+    let _read = state.cached_icon_budget.active.acquire().await.ok()?;
     let channel = match &state.location {
         LibraryLocation::Channel(channel) => Some(*channel),
         LibraryLocation::Explicit(_) => None,
@@ -95,10 +133,7 @@ async fn cached_icon(state: &AppState, icon: ArtRequest) -> Option<Vec<u8>> {
     result.png
 }
 
-fn image_response(image: Option<Vec<u8>>) -> Response<Vec<u8>> {
-    let (status, bytes) = image.map_or((StatusCode::NOT_FOUND, Vec::new()), |bytes| {
-        (StatusCode::OK, bytes)
-    });
+fn image_response(status: StatusCode, bytes: Vec<u8>) -> Response<Vec<u8>> {
     let mut response = Response::new(bytes);
     *response.status_mut() = status;
     let headers = response.headers_mut();
@@ -122,6 +157,18 @@ fn image_response(image: Option<Vec<u8>>) -> Response<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn limits_pending_requests_before_spawning_and_recovers_after_release() {
+        let budget = RequestBudget::new();
+        let mut admitted: Vec<_> = (0..MAX_PENDING_REQUESTS)
+            .map(|_| budget.admit().unwrap())
+            .collect();
+        assert_eq!(budget.active.available_permits(), MAX_ACTIVE_READS);
+        assert!(budget.admit().is_none());
+        drop(admitted.pop());
+        assert!(budget.admit().is_some());
+    }
 
     #[test]
     fn accepts_only_exact_game_and_asset_identifiers() {

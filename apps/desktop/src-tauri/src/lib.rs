@@ -106,7 +106,7 @@ struct AppState {
         feature = "desktop-runtime",
         any(target_os = "linux", target_os = "macos", windows)
     ))]
-    cached_icon_reads: tokio::sync::Semaphore,
+    cached_icon_budget: cached_game_icon::RequestBudget,
     retroarch_play: ActiveRetroArchPlay,
     emit_scan_update: Arc<dyn Fn(Option<ScanUpdate>) + Send + Sync>,
 }
@@ -154,7 +154,7 @@ fn manage_library<R: Runtime>(app: &tauri::App<R>, location: LibraryLocation) {
             feature = "desktop-runtime",
             any(target_os = "linux", target_os = "macos", windows)
         ))]
-        cached_icon_reads: tokio::sync::Semaphore::new(4),
+        cached_icon_budget: cached_game_icon::RequestBudget::new(),
         retroarch_play: ActiveRetroArchPlay::default(),
         emit_scan_update: Arc::new(move |update| {
             let _ = ScanProgressChanged(update).emit(&handle);
