@@ -121,10 +121,12 @@ async fn game_boy_save_size(cartridge: &Path) -> Result<u64> {
         Ok::<_, io::Error>(header)
     };
     let header = check.await.map_err(|error| file_error(cartridge, error))?;
-    // Only MBC1 battery-backed RAM is qualified for one-file SRAM capture.
+    // Keep each qualified battery-backed mapper and RAM size explicit.
     match header {
         [0x03, _, 0x02] => Ok(8192),
         [0x03, _, 0x03] => Ok(32768),
+        #[cfg(target_os = "linux")]
+        [0x1b, _, 0x04] => Ok(128 * 1024),
         _ => Err(Error::InvalidSaveSnapshot(if cfg!(windows) {
             "This Game Boy cartridge cannot keep a save in RAbbitDen. Clear Keep a new cartridge save to play temporarily."
         } else {
@@ -1085,6 +1087,29 @@ fn file_error(path: &Path, source: io::Error) -> Error {
 #[cfg(test)]
 mod tests {
     use super::{GAME_BOY_CARTRIDGE, NES_CARTRIDGE, RetroArchSession, observe};
+
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[tokio::test]
+    async fn qualifies_only_the_verified_mbc5_battery_save_layout() {
+        use super::game_boy_save_size;
+        use crate::Error;
+
+        let directory = tempfile::tempdir().unwrap();
+        let cartridge = directory.path().join(GAME_BOY_CARTRIDGE);
+        let mut bytes = [0; 0x14a];
+        bytes[0x147..].copy_from_slice(&[0x1b, 0, 0x04]);
+        tokio::fs::write(&cartridge, bytes).await.unwrap();
+        assert_eq!(game_boy_save_size(&cartridge).await.unwrap(), 128 * 1024);
+
+        for header in [[0x1e, 0, 0x04], [0x1a, 0, 0x04], [0x1b, 0, 0x05]] {
+            bytes[0x147..].copy_from_slice(&header);
+            tokio::fs::write(&cartridge, bytes).await.unwrap();
+            assert!(matches!(
+                game_boy_save_size(&cartridge).await,
+                Err(Error::InvalidSaveSnapshot(_))
+            ));
+        }
+    }
 
     #[cfg(target_os = "linux")]
     #[test]
