@@ -105,7 +105,7 @@ function SavedCatalog({
   const cannotReadSystems =
     systems.isError && !systems.isFetchNextPageError && choices.length === 0;
   const waitingForPage =
-    !cannotReadSystems && (request ? page.isPending || page.isFetching : systems.isPending);
+    !cannotReadSystems && (!systems.data || (request && (page.isPending || page.isFetching)));
   useEffect(() => {
     if (origin !== pendingOrigin.current) pendingOrigin.current = undefined;
     if (!pendingOrigin.current || waitingForPage) return;

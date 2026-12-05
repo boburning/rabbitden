@@ -193,6 +193,53 @@ export const ReturnsFocusToTheCatalogResultOrRecovery: Story = {
   },
 };
 
+let coldOriginHistory = createMemoryHistory({ initialEntries: ['/discover?system=4&q=n'] });
+let resolveSystems: () => void;
+const readColdCatalog = fn<NonNullable<ApplicationClient['publicCatalog']>['page']>(async () => ({
+  catalog,
+  matchingGames: 2,
+  games,
+  nextCursor: null,
+}));
+
+export const WaitsForTheSystemsListBeforeRestoringTheTitle: Story = {
+  beforeEach: () => {
+    coldOriginHistory = createMemoryHistory({ initialEntries: ['/discover?system=4&q=n'] });
+    coldOriginHistory.replace('/discover?system=4&q=n', { discoverGameOrigin: 82 });
+    readColdCatalog.mockClear();
+  },
+  render: (args) => (
+    <ApplicationScenario
+      {...args}
+      history={coldOriginHistory}
+      client={{
+        ...catalogFixture(false),
+        publicCatalog: {
+          systems: async () => {
+            await new Promise<void>((resolve) => {
+              resolveSystems = resolve;
+            });
+            return { systems: [system], nextSystemId: null };
+          },
+          page: readColdCatalog,
+        },
+      }}
+    />
+  ),
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByText('Loading saved catalogs…')).toBeVisible();
+    await waitFor(() => expect(readColdCatalog).toHaveBeenCalledOnce());
+    await readColdCatalog.mock.results[0]?.value;
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+    );
+    await expect(canvas.queryByRole('link', { name: 'A Walk at Dawn' })).not.toBeInTheDocument();
+    resolveSystems();
+    const title = await canvas.findByRole('link', { name: 'A Walk at Dawn' });
+    await waitFor(() => expect(title).toHaveFocus());
+  },
+};
+
 export const FailedReadCanRecover: Story = {
   render: (args) => <ApplicationScenario {...args} client={catalogFixture(true)} />,
   play: async ({ canvas, userEvent }) => {
