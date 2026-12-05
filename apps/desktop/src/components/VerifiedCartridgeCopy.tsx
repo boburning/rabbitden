@@ -41,7 +41,7 @@ function saveStatus(result: SaveResult, extension: string, system: string) {
         return 'Choose a raw Super Nintendo cartridge in .sfc or .smc format.';
       if (
         result.reason.state === 'unsupported_format' &&
-        (extension === 'sms' || extension === 'gg')
+        (extension === 'sms' || extension === 'gg' || extension === '32x' || extension === 'sg')
       )
         return `Choose a raw ${system} cartridge in .${extension} format.`;
       if (result.reason.state === 'unsupported_format' && extension === 'gba')
@@ -82,7 +82,19 @@ export function VerifiedCartridgeCopy({
   copyId: string;
   sourceSha256: string;
   listing: RaListingMatch;
-  extension: 'nes' | 'gb' | 'gbc' | 'gba' | 'sfc' | 'z64' | 'md' | 'sms' | 'gg' | 'fds';
+  extension:
+    | 'nes'
+    | 'gb'
+    | 'gbc'
+    | 'gba'
+    | 'sfc'
+    | 'z64'
+    | 'md'
+    | 'sms'
+    | 'gg'
+    | '32x'
+    | 'sg'
+    | 'fds';
   fileName: string;
   service: VerifiedCartridgeCopyClient;
   onOpened: (entry: LibraryEntry) => void;
@@ -98,6 +110,8 @@ export function VerifiedCartridgeCopy({
     md: 'Mega Drive / Genesis',
     sms: 'Master System',
     gg: 'Game Gear',
+    '32x': 'Sega 32X',
+    sg: 'SG-1000',
     fds: 'Famicom Disk System',
   }[extension];
   const actions = useRef<HTMLDivElement>(null);

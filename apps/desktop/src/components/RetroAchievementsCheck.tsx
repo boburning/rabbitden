@@ -129,12 +129,12 @@ export function RetroAchievementsCheck(
       [SEGA_32X_SYSTEM_ID]: {
         extension: '32x',
         systemName: 'Sega 32X',
-        copyService: false,
+        copyService: capabilities.data?.verifiedSega32xAndSg1000Copy && client.verifiedSega32XCopy,
       },
       [SG_1000_SYSTEM_ID]: {
         extension: 'sg',
         systemName: 'SG-1000',
-        copyService: false,
+        copyService: capabilities.data?.verifiedSega32xAndSg1000Copy && client.verifiedSg1000Copy,
       },
       [MASTER_SYSTEM_ID]: {
         extension: 'sms',

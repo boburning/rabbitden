@@ -471,6 +471,8 @@ const cartridgeCopyFormats = {
   md: 'Mega Drive / Genesis cartridge',
   sms: 'Master System cartridge',
   gg: 'Game Gear cartridge',
+  '32x': 'Sega 32X cartridge',
+  sg: 'SG-1000 cartridge',
   fds: 'Famicom Disk System disk image',
 };
 
@@ -555,6 +557,14 @@ function verifiedMasterSystemOrGameGearCopy(extension: 'sms' | 'gg') {
 
 export const verifiedMasterSystemCopy = verifiedMasterSystemOrGameGearCopy('sms');
 export const verifiedGameGearCopy = verifiedMasterSystemOrGameGearCopy('gg');
+function verifiedSega32XOrSg1000Copy(extension: '32x' | 'sg') {
+  return verifiedCopyService(extension, (...args) =>
+    commands.saveVerifiedSega32xOrSg1000Copy(extension, ...args),
+  );
+}
+
+export const verifiedSega32XCopy = verifiedSega32XOrSg1000Copy('32x');
+export const verifiedSg1000Copy = verifiedSega32XOrSg1000Copy('sg');
 export const verifiedFamicomDiskCopy = verifiedCopyService(
   'fds',
   commands.saveVerifiedFamicomDiskCopy,

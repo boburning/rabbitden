@@ -68,6 +68,8 @@ import {
   verifiedMegaDriveCopy,
   verifiedMasterSystemCopy,
   verifiedGameGearCopy,
+  verifiedSega32XCopy,
+  verifiedSg1000Copy,
   verifiedFamicomDiskCopy,
   watchScanUpdates,
   workspaceRecovery,
@@ -106,6 +108,8 @@ export interface ApplicationClient {
   readonly verifiedMegaDriveCopy: typeof verifiedMegaDriveCopy | null;
   readonly verifiedMasterSystemCopy: typeof verifiedMasterSystemCopy | null;
   readonly verifiedGameGearCopy: typeof verifiedGameGearCopy | null;
+  readonly verifiedSega32XCopy: typeof verifiedSega32XCopy | null;
+  readonly verifiedSg1000Copy: typeof verifiedSg1000Copy | null;
   readonly verifiedFamicomDiskCopy: typeof verifiedFamicomDiskCopy | null;
   readonly locateCartridge: typeof locateCartridge | null;
   readonly reviewDiscPlaylist: typeof reviewDiscPlaylist | null;
@@ -165,6 +169,8 @@ const nativeClient: ApplicationClient = {
   verifiedMegaDriveCopy,
   verifiedMasterSystemCopy,
   verifiedGameGearCopy,
+  verifiedSega32XCopy,
+  verifiedSg1000Copy,
   verifiedFamicomDiskCopy,
   locateCartridge,
   reviewDiscPlaylist,
@@ -211,6 +217,7 @@ const previewCapabilities: Capabilities = {
   verifiedNintendo64Copy: false,
   verifiedMegaDriveCopy: false,
   verifiedMasterSystemAndGameGearCopy: false,
+  verifiedSega32xAndSg1000Copy: false,
   verifiedFamicomDiskCopy: false,
   creatorStudio: false,
   offlineProxy: false,
@@ -253,6 +260,8 @@ export function createFixtureClient(
     verifiedMegaDriveCopy: null,
     verifiedMasterSystemCopy: null,
     verifiedGameGearCopy: null,
+    verifiedSega32XCopy: null,
+    verifiedSg1000Copy: null,
     verifiedFamicomDiskCopy: null,
     locateCartridge: null,
     reviewDiscPlaylist: null,
