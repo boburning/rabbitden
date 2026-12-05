@@ -1562,6 +1562,7 @@ export const BrowseTheSavedSetWithoutBorrowingBaseAchievements: Story = {
 };
 
 type GoalClient = NonNullable<ApplicationClient['raPlayerGoal']>;
+type GoalProfiles = NonNullable<ApplicationClient['retroAchievementsProfiles']>;
 const goalProfile = {
   accountUlid,
   displayName: 'Synthetic player',
@@ -1572,8 +1573,11 @@ const goalProfile = {
   fetchedAt: observedAt,
   responseSha256: 'e'.repeat(64),
 } as const;
+const goalProfileSelection = fn<GoalProfiles['selected']>(async () => goalProfile);
 let storedGoal: Awaited<ReturnType<GoalClient['read']>> = null;
-const readGoal = fn<GoalClient['read']>(async () => storedGoal);
+const readGoal = fn<GoalClient['read']>(async (_gameId, account) =>
+  storedGoal?.accountUlid === account ? storedGoal : null,
+);
 const writeGoal = fn<GoalClient['save']>(async (gameId, account, setId, kind, mode) => {
   const goal = { accountUlid: account, gameId, setId, kind, mode, targetAvailable: true };
   storedGoal = goal;
@@ -1587,7 +1591,7 @@ export const GameSavesAFinishGoalForAnExactSet: Story = {
       ...gamePageClient,
       retroAchievementsSets: { read: async (gameId) => setCapture(gameId), refresh: refreshSets },
       retroAchievementsProfiles: {
-        selected: async () => goalProfile,
+        selected: goalProfileSelection,
         find: async () => goalProfile,
         select: async () => goalProfile,
       },
@@ -1598,6 +1602,7 @@ export const GameSavesAFinishGoalForAnExactSet: Story = {
     storedGoal = null;
     readSavedGame.mockReset();
     readGamePageProgress.mockClear();
+    goalProfileSelection.mockReset();
     readGoal.mockReset();
     writeGoal.mockReset();
   },
@@ -1631,6 +1636,32 @@ export const GameSavesAFinishGoalForAnExactSet: Story = {
     await expect(canvas.getByRole('combobox', { name: 'View set' })).toHaveValue('71');
     await expect(readGamePageProgress).not.toHaveBeenCalled();
     await expect(save).toHaveFocus();
+
+    goalProfileSelection.mockRejectedValueOnce(new Error('The profile read failed.'));
+    try {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      await expect(await canvas.findByText(/Showing the last saved profile/)).toBeVisible();
+      await expect(canvas.getByText(/Beat · Hardcore · Set 70/)).toBeVisible();
+      await userEvent.selectOptions(
+        canvas.getByRole('combobox', { name: 'Finish goal' }),
+        'complete',
+      );
+      await expect(save).toHaveAttribute('aria-disabled', 'true');
+
+      const nextAccount = '00000000000000000000000ABD';
+      goalProfileSelection.mockResolvedValue({
+        ...goalProfile,
+        accountUlid: nextAccount,
+        displayName: 'Other synthetic profile',
+      });
+      await userEvent.click(canvas.getByRole('button', { name: 'Reload goal profile' }));
+      await waitFor(() => expect(readGoal).toHaveBeenLastCalledWith(owningGameId, nextAccount));
+      await expect(canvas.queryByText(/Beat · Hardcore · Set 70/)).not.toBeInTheDocument();
+      await expect(writeGoal).toHaveBeenCalledTimes(2);
+    } finally {
+      focusManager.setFocused(undefined);
+    }
   },
 };
 

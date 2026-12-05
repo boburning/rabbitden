@@ -4,8 +4,9 @@ import { useId, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { NativeSelect } from '@/components/ui/native-select';
 
-import { errorMessage } from '../lib/errors';
+import { ApplicationError, errorMessage } from '../lib/errors';
 import {
+  applicationKeys,
   raSelectedProfileQueryOptions,
   savedRetroAchievementsSetsQueryOptions,
   type RaPlayerGoalClient,
@@ -34,30 +35,37 @@ type Props = {
 
 export function GameFinishGoal({ profiles, ...props }: Props) {
   const profile = useQuery(raSelectedProfileQueryOptions(props.clientId, profiles));
-  if (profile.isError && !profile.data) {
-    return (
-      <div role="status">
-        <p>Couldn’t read the profile for the finish goal. {errorMessage(profile.error)}</p>
-        <Button
-          type="button"
-          variant="link"
-          disabled={profile.isFetching}
-          focusableWhenDisabled
-          onClick={() => void profile.refetch()}
-        >
-          Reload goal profile
-        </Button>
-      </div>
-    );
-  }
-  if (!profile.data) return null;
   return (
-    <FinishGoalEditor
-      key={JSON.stringify([props.gameId, profile.data.accountUlid])}
-      {...props}
-      accountUlid={profile.data.accountUlid}
-      displayName={profile.data.displayName}
-    />
+    <>
+      {profile.isError && (
+        <div role="status">
+          <p>
+            {profile.data
+              ? 'Couldn’t reload the goal profile. Showing the last saved profile. '
+              : 'Couldn’t read the profile for the finish goal. '}
+            {errorMessage(profile.error)}
+          </p>
+          <Button
+            type="button"
+            variant="link"
+            disabled={profile.isFetching}
+            focusableWhenDisabled
+            onClick={() => void profile.refetch()}
+          >
+            Reload goal profile
+          </Button>
+        </div>
+      )}
+      {profile.data && (
+        <FinishGoalEditor
+          key={JSON.stringify([props.gameId, profile.data.accountUlid])}
+          {...props}
+          accountUlid={profile.data.accountUlid}
+          displayName={profile.data.displayName}
+          profileUnavailable={profile.isError}
+        />
+      )}
+    </>
   );
 }
 
@@ -69,7 +77,12 @@ function FinishGoalEditor({
   service,
   accountUlid,
   displayName,
-}: Omit<Props, 'profiles'> & { accountUlid: string; displayName: string }) {
+  profileUnavailable,
+}: Omit<Props, 'profiles'> & {
+  accountUlid: string;
+  displayName: string;
+  profileUnavailable: boolean;
+}) {
   const id = useId();
   const cache = useQueryClient();
   const [draft, setDraft] = useState<GoalDraft | null>(null);
@@ -78,7 +91,12 @@ function FinishGoalEditor({
   const available = (catalog.data?.sets ?? []).filter(
     (set) => set.publishedAchievements > 0 && !set.kind.startsWith('planned_'),
   );
-  const goalScope = ['ra-player-goal', clientId, gameId, accountUlid] as const;
+  const goalScope = [
+    ...applicationKeys.raChecks(clientId),
+    'player-goal',
+    gameId,
+    accountUlid,
+  ] as const;
   const goalKey = [...goalScope, catalog.data?.captureSha256 ?? null] as const;
   const saved = useQuery({
     queryKey: goalKey,
@@ -93,6 +111,14 @@ function FinishGoalEditor({
       service.save(gameId, accountUlid, goal.setId, goal.kind, goal.mode),
     networkMode: 'always',
     retry: false,
+    onError: (error) => {
+      if (error instanceof ApplicationError && error.code === 'invalid_ra_account_identifier') {
+        void cache.invalidateQueries({
+          queryKey: applicationKeys.raSelectedProfile(clientId),
+          exact: true,
+        });
+      }
+    },
     onSuccess: async (result) => {
       if (result.state === 'saved') {
         await cache.cancelQueries({ queryKey: goalScope });
@@ -112,7 +138,9 @@ function FinishGoalEditor({
   const target = available.find((set) => set.setId === choice.setId);
   const changed =
     !goal || goal.setId !== choice.setId || goal.kind !== choice.kind || goal.mode !== mode;
-  const canSave = Boolean(target && choice.kind && changed && saved.isSuccess && !catalog.isError);
+  const canSave = Boolean(
+    target && choice.kind && changed && saved.isSuccess && !catalog.isError && !profileUnavailable,
+  );
   const loading = saved.isPending || (sets !== null && catalog.isPending);
   const readError = saved.error ?? catalog.error;
 
