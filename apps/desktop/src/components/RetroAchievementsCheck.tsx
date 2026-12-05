@@ -19,6 +19,7 @@ import {
   GAME_BOY_ADVANCE_SYSTEM_ID,
   GAME_BOY_COLOR_SYSTEM_ID,
   NES_FAMICOM_SYSTEM_ID,
+  NINTENDO_64_SYSTEM_ID,
   GAME_BOY_SYSTEM_ID,
   SUPER_NINTENDO_SYSTEM_ID,
   capabilitiesQueryOptions,
@@ -111,6 +112,11 @@ export function RetroAchievementsCheck(
   const gameBoyCopies = capabilities.data?.verifiedGameBoyCopy;
   const { extension, systemName, copyService } = (
     {
+      [NINTENDO_64_SYSTEM_ID]: {
+        extension: 'z64',
+        systemName: 'Nintendo 64',
+        copyService: null,
+      },
       [SUPER_NINTENDO_SYSTEM_ID]: {
         extension: 'sfc',
         systemName: 'Super Nintendo',
