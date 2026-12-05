@@ -4,6 +4,7 @@ import { getRouteApi, Link, useRouter, useRouterState } from '@tanstack/react-ro
 import { Search } from 'lucide-react';
 import { useEffect, useRef, type MouseEvent, type RefObject } from 'react';
 
+import { CachedGameIcon } from '../components/CachedGameIcon';
 import { LibraryPageNavigation } from '../components/LibraryPageNavigation';
 import { SavedPageImport } from '../components/SavedPageImport';
 import { Button } from '../components/ui/button';
@@ -37,6 +38,7 @@ export function DiscoverScreen() {
         <SavedCatalog
           clientId={client.id}
           service={client.publicCatalog}
+          cachedGameIconUrl={data.canScan ? client.cachedGameIconUrl : undefined}
           importCatalog={data.canScan ? client.importSavedPublicCatalog : null}
           importHashPage={data.canScan ? client.importSavedPublicHashPage : null}
           heading={heading}
@@ -54,12 +56,14 @@ export function DiscoverScreen() {
 function SavedCatalog({
   clientId,
   service,
+  cachedGameIconUrl,
   importCatalog,
   importHashPage,
   heading,
 }: {
   clientId: string;
   service: CatalogService;
+  cachedGameIconUrl: ApplicationClient['cachedGameIconUrl'];
   importCatalog: CatalogImport | null;
   importHashPage: HashPageImport | null;
   heading: RefObject<HTMLHeadingElement | null>;
@@ -347,6 +351,7 @@ function SavedCatalog({
       {result && (
         <CatalogResults
           result={result}
+          cachedGameIconUrl={cachedGameIconUrl}
           heading={resultHeading}
           origin={origin}
           originLink={originLink}
@@ -392,12 +397,14 @@ function firstPage(search: DiscoverSearch, keepAchievements = true): DiscoverSea
 
 function CatalogResults({
   result,
+  cachedGameIconUrl,
   heading,
   origin,
   originLink,
   onOpen,
 }: {
   result: RaPublicCatalogBrowsePage;
+  cachedGameIconUrl: ApplicationClient['cachedGameIconUrl'];
   heading: RefObject<HTMLHeadingElement | null>;
   origin: number | undefined;
   originLink: RefObject<HTMLAnchorElement | null>;
@@ -419,25 +426,31 @@ function CatalogResults({
       </div>
       {games.length > 0 ? (
         <ul className="catalog-game-list">
-          {games.map((entry) => (
-            <li key={entry.gameId}>
-              <div className="catalog-game-row">
-                <Link
-                  ref={origin === entry.gameId ? originLink : undefined}
-                  className="catalog-game-title"
-                  to="/game/$gameId"
-                  params={{ gameId: String(entry.gameId) }}
-                  onClick={(event) => onOpen(event, entry.gameId)}
-                >
-                  {entry.title}
-                </Link>
-                <span className="catalog-game-count">
-                  {achievementCount(entry.publishedAchievements)}
-                </span>
-                <span className="catalog-game-id">RA {entry.gameId}</span>
-              </div>
-            </li>
-          ))}
+          {games.map((entry) => {
+            const icon = entry.gameIconPath
+              ? cachedGameIconUrl?.(catalog.systemId, entry.gameId, entry.gameIconPath)
+              : undefined;
+            return (
+              <li key={entry.gameId}>
+                <div className="catalog-game-row">
+                  <Link
+                    ref={origin === entry.gameId ? originLink : undefined}
+                    className="catalog-game-title"
+                    to="/game/$gameId"
+                    params={{ gameId: String(entry.gameId) }}
+                    onClick={(event) => onOpen(event, entry.gameId)}
+                  >
+                    <CachedGameIcon key={icon} src={icon} />
+                    <span>{entry.title}</span>
+                  </Link>
+                  <span className="catalog-game-count">
+                    {achievementCount(entry.publishedAchievements)}
+                  </span>
+                  <span className="catalog-game-id">RA {entry.gameId}</span>
+                </div>
+              </li>
+            );
+          })}
         </ul>
       ) : (
         <div className="no-results">

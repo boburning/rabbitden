@@ -19,6 +19,7 @@ import { fixtureLibraryReads } from './fixture-library';
 import { emptyLibrary } from './library-state';
 import {
   androidInventory,
+  cachedGameIconUrl,
   cancelScan,
   catalogPatchPreparation,
   chooseFolder,
@@ -78,6 +79,7 @@ export interface ApplicationClient {
   readonly environment: 'native' | 'preview' | 'fixture';
   readonly samples: boolean;
   readonly publicCatalog: typeof publicCatalog | null;
+  readonly cachedGameIconUrl?: typeof cachedGameIconUrl;
   readonly savedLibraryGames: typeof savedLibraryGames | null;
   readonly savedGameMembership: typeof savedGameMembership | null;
   readonly importSavedPublicCatalog: typeof importSavedPublicCatalog | null;
@@ -134,6 +136,7 @@ const nativeClient: ApplicationClient = {
   environment: 'native',
   samples: false,
   publicCatalog,
+  cachedGameIconUrl,
   savedLibraryGames,
   savedGameMembership,
   importSavedPublicCatalog,

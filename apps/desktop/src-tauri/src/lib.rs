@@ -27,6 +27,11 @@ use tauri_specta::Event;
 use tokio::sync::{OnceCell, broadcast};
 
 mod android_library;
+#[cfg(all(
+    feature = "desktop-runtime",
+    any(target_os = "linux", target_os = "macos", windows)
+))]
+mod cached_game_icon;
 mod cartridge_patch;
 mod ppsspp_play;
 mod ra_account;
@@ -97,6 +102,11 @@ struct AppState {
     #[cfg(all(target_os = "android", feature = "desktop-runtime"))]
     android_library: tauri_plugin_android_library::AndroidLibrary<tauri::Wry>,
     library: OnceCell<Library>,
+    #[cfg(all(
+        feature = "desktop-runtime",
+        any(target_os = "linux", target_os = "macos", windows)
+    ))]
+    cached_icon_reads: tokio::sync::Semaphore,
     retroarch_play: ActiveRetroArchPlay,
     emit_scan_update: Arc<dyn Fn(Option<ScanUpdate>) + Send + Sync>,
 }
@@ -140,6 +150,11 @@ fn manage_library<R: Runtime>(app: &tauri::App<R>, location: LibraryLocation) {
             .inner()
             .clone(),
         library: OnceCell::new(),
+        #[cfg(all(
+            feature = "desktop-runtime",
+            any(target_os = "linux", target_os = "macos", windows)
+        ))]
+        cached_icon_reads: tokio::sync::Semaphore::new(4),
         retroarch_play: ActiveRetroArchPlay::default(),
         emit_scan_update: Arc::new(move |update| {
             let _ = ScanProgressChanged(update).emit(&handle);
@@ -1319,6 +1334,9 @@ pub fn run() {
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(commands.invoke_handler());
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+    let builder =
+        builder.register_asynchronous_uri_scheme_protocol("raden-icon", cached_game_icon::respond);
     #[cfg(target_os = "android")]
     let builder = builder.plugin(tauri_plugin_android_library::init());
     let builder = builder.setup(move |app| {
