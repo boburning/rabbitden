@@ -3,11 +3,11 @@ use rabbitden_core::{
     Availability, Channel, DiagnosticSelection, Error, InventoryDifferenceCounts,
     LaunchModePreference, LibraryEntry, LibraryLocation, LibraryPageRequest, PlayMode,
     PortableCopyPage, PortableLibrary, RaAccountGameProgress, RaAccountProfile,
-    RaAchievementProgressState, RaCatalogSourceKind, RaGameIndexImport, RaGameSets, RaHashStatus,
-    RaIdentity, RaIdentityState, RaOfficialAwardKind, RaOwnerState, RaPatchReference,
-    RaRankTracking, RaSetKind, RaSupportedFileImport, RaWebApi, ReconciliationProblem,
-    ReconciliationReport, ScanIssuePageRequest, ScanJob, ScanJobPageRequest, ScanReport,
-    WorkspaceBackup, WorkspaceInventoryComparison, WorkspaceReplacementReceipt,
+    RaAchievementProgressPageState, RaAchievementProgressState, RaCatalogSourceKind,
+    RaGameIndexImport, RaGameSets, RaHashStatus, RaIdentity, RaIdentityState, RaOfficialAwardKind,
+    RaOwnerState, RaPatchReference, RaRankTracking, RaSetKind, RaSupportedFileImport, RaWebApi,
+    ReconciliationProblem, ReconciliationReport, ScanIssuePageRequest, ScanJob, ScanJobPageRequest,
+    ScanReport, WorkspaceBackup, WorkspaceInventoryComparison, WorkspaceReplacementReceipt,
     WorkspaceReplacementReview, WorkspaceRestorePlan, WorkspaceRestoreStatus,
     WorkspaceRestoreTarget, capabilities, inspect_portable_copies, inspect_portable_library,
     inspect_workspace_backup, preview_workspace_replacement, preview_workspace_replacement_undo,
@@ -317,6 +317,19 @@ enum Command {
         /// Use this account ULID instead of the local account selection.
         #[arg(long, value_name = "ULID")]
         account: Option<String>,
+    },
+    /// Browse saved achievement dates for one RetroAchievements game.
+    RaAchievementProgressPage {
+        game_id: NonZeroU32,
+        /// Use this account ULID instead of the local account selection.
+        #[arg(long, value_name = "ULID")]
+        account: Option<String>,
+        /// Number of achievements per page (1 to 100).
+        #[arg(long, default_value_t = 50, value_parser = clap::value_parser!(u32).range(1..=100))]
+        page_size: u32,
+        /// Continue from the cursor printed by the previous page.
+        #[arg(long)]
+        cursor: Option<String>,
     },
     /// Show the saved launch mode preference.
     LaunchMode {
@@ -1342,6 +1355,60 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                 }
                 if let Some(source) = progress.source {
                     println!("Captured {}", source.fetched_at);
+                }
+            }
+            Ok(0)
+        }
+        Command::RaAchievementProgressPage {
+            game_id,
+            account,
+            page_size,
+            cursor,
+        } => {
+            let account = match account {
+                Some(account) => account,
+                None => require_selected_account(&library).await?,
+            };
+            let page = library
+                .ra_achievement_progress_page(&account, game_id.get(), page_size, cursor.as_deref())
+                .await?;
+            if args.json {
+                emit_json(&page)?;
+            } else {
+                match page.state {
+                    RaAchievementProgressPageState::SnapshotUnavailable => {
+                        println!("No achievement details are saved for this game and account.");
+                    }
+                    RaAchievementProgressPageState::SnapshotChanged => {
+                        println!(
+                            "The saved achievement capture changed. Run again without --cursor."
+                        );
+                    }
+                    RaAchievementProgressPageState::Captured {
+                        source,
+                        entries,
+                        next_cursor,
+                    } => {
+                        println!("Captured {}", source.fetched_at);
+                        if entries.is_empty() {
+                            println!("No achievements on this page.");
+                        }
+                        for entry in entries {
+                            print!("Achievement {}", entry.achievement_id);
+                            if let Some(earned) = entry.earned_at {
+                                print!(" · Earned {earned}");
+                            } else {
+                                print!(" · No unlock reported");
+                            }
+                            if let Some(earned) = entry.hardcore_earned_at {
+                                print!(" · Hardcore unlock {earned}");
+                            }
+                            println!();
+                        }
+                        if let Some(cursor) = next_cursor {
+                            println!("Use --cursor {cursor} for the next page.");
+                        }
+                    }
                 }
             }
             Ok(0)

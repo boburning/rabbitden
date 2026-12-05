@@ -17,7 +17,8 @@ mod achievement_details;
 #[cfg(feature = "ra-web-api")]
 use achievement_details::WebAchievements;
 pub use achievement_details::{
-    RaAchievementProgress, RaAchievementProgressSource, RaAchievementProgressState,
+    RaAchievementProgress, RaAchievementProgressEntry, RaAchievementProgressPage,
+    RaAchievementProgressPageState, RaAchievementProgressSource, RaAchievementProgressState,
 };
 
 const PROGRESS_URL: &str = "https://retroachievements.org/API/API_GetGameInfoAndUserProgress.php";

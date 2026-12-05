@@ -2,6 +2,9 @@ use super::{source_url, validate_scope};
 use crate::{Error, Library, Result};
 use jiff::{Timestamp, civil::DateTime};
 use serde::Serialize;
+use sha2::{Digest, Sha256};
+
+const MAX_PAGE_SIZE: u32 = 100;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -35,6 +38,39 @@ pub enum RaAchievementProgressState {
         earned_at: Option<String>,
         hardcore_earned_at: Option<String>,
     },
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RaAchievementProgressPage {
+    pub account_ulid: String,
+    pub game_id: u32,
+    #[serde(flatten)]
+    pub state: RaAchievementProgressPageState,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(
+    tag = "state",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+pub enum RaAchievementProgressPageState {
+    SnapshotUnavailable,
+    SnapshotChanged,
+    Captured {
+        source: RaAchievementProgressSource,
+        entries: Vec<RaAchievementProgressEntry>,
+        next_cursor: Option<String>,
+    },
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RaAchievementProgressEntry {
+    pub achievement_id: u32,
+    pub earned_at: Option<String>,
+    pub hardcore_earned_at: Option<String>,
 }
 
 impl Library {
@@ -77,27 +113,20 @@ impl Library {
             return Ok(result);
         };
         if details.has_achievement_details != 1
-            || details.source_url != source_url(&result.account_ulid, game_id)
-            || details.fetched_at.parse::<Timestamp>().is_err()
-            || details.response_sha256.len() != 64
-            || !details
-                .response_sha256
-                .bytes()
-                .all(|byte| byte.is_ascii_hexdigit())
             || !valid_dates(
                 details.earned_at.as_deref(),
                 details.hardcore_earned_at.as_deref(),
             )
         {
-            return Err(Error::InvalidStoredValue(
-                "Invalid RetroAchievements achievement progress".into(),
-            ));
+            return Err(invalid_stored_progress());
         }
-        result.source = Some(RaAchievementProgressSource {
-            source_url: details.source_url,
-            fetched_at: details.fetched_at,
-            response_sha256: details.response_sha256,
-        });
+        result.source = Some(checked_source(
+            &result.account_ulid,
+            game_id,
+            details.source_url,
+            details.fetched_at,
+            details.response_sha256,
+        )?);
         result.state = match details.matched_achievement {
             Some(_) => RaAchievementProgressState::Listed {
                 earned_at: details.earned_at,
@@ -107,6 +136,155 @@ impl Library {
         };
         Ok(result)
     }
+
+    /// Page through the saved published achievement IDs from one capture.
+    pub async fn ra_achievement_progress_page(
+        &self,
+        account_ulid: &str,
+        game_id: u32,
+        page_size: u32,
+        cursor: Option<&str>,
+    ) -> Result<RaAchievementProgressPage> {
+        use RaAchievementProgressPageState::{Captured, SnapshotChanged, SnapshotUnavailable};
+
+        let account_ulid = validate_scope(account_ulid, game_id)?;
+        if !(1..=MAX_PAGE_SIZE).contains(&page_size) {
+            return Err(Error::InvalidRaCapture("Choose a page size from 1 to 100"));
+        }
+        let (after, expected_capture) = match cursor {
+            Some(cursor) => {
+                let (id, capture) = parse_cursor(cursor)?;
+                (i64::from(id), Some(capture))
+            }
+            None => (0, None),
+        };
+        let game = i64::from(game_id);
+        let limit = i64::from(page_size) + 1;
+        // Keep the capture and its rows in the same SQLite read snapshot. A left
+        // join differentiates a captured empty page from missing details.
+        let rows = sqlx::query!(
+            r#"SELECT p.source_url, p.fetched_at, p.response_sha256,
+                      a.achievement_id AS "achievement_id?", a.earned_at, a.hardcore_earned_at
+               FROM ra_account_game_progress p
+               LEFT JOIN ra_account_achievement_progress a
+                 ON p.account_ulid = a.account_ulid AND p.game_id = a.game_id AND a.achievement_id > ?
+               WHERE p.account_ulid = ? AND p.game_id = ? AND p.has_achievement_details = 1
+               ORDER BY a.achievement_id
+               LIMIT ?"#,
+            after,
+            account_ulid,
+            game,
+            limit
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        let state = if let Some(first) = rows.first() {
+            let source = checked_source(
+                &account_ulid,
+                game_id,
+                first.source_url.clone(),
+                first.fetched_at.clone(),
+                first.response_sha256.clone(),
+            )?;
+            let capture = capture_token(&source);
+            if expected_capture.is_some_and(|expected| expected != capture) {
+                SnapshotChanged
+            } else {
+                let page_size = page_size as usize;
+                let has_more = rows.len() > page_size;
+                let entries = rows
+                    .into_iter()
+                    .take(page_size)
+                    .filter_map(|row| row.achievement_id.map(|id| (id, row)))
+                    .map(|(id, row)| {
+                        let achievement_id = u32::try_from(id)
+                            .ok()
+                            .filter(|id| *id > 0)
+                            .ok_or_else(invalid_stored_progress)?;
+                        if !valid_dates(row.earned_at.as_deref(), row.hardcore_earned_at.as_deref())
+                        {
+                            return Err(invalid_stored_progress());
+                        }
+                        Ok(RaAchievementProgressEntry {
+                            achievement_id,
+                            earned_at: row.earned_at,
+                            hardcore_earned_at: row.hardcore_earned_at,
+                        })
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+                let next_cursor = entries
+                    .last()
+                    .filter(|_| has_more)
+                    .map(|entry| format!("{}:{capture}", entry.achievement_id));
+                Captured {
+                    source,
+                    entries,
+                    next_cursor,
+                }
+            }
+        } else if expected_capture.is_some() {
+            SnapshotChanged
+        } else {
+            SnapshotUnavailable
+        };
+        Ok(RaAchievementProgressPage {
+            account_ulid,
+            game_id,
+            state,
+        })
+    }
+}
+
+fn parse_cursor(cursor: &str) -> Result<(u32, &str)> {
+    if cursor.len() <= 75
+        && let Some((id, capture)) = cursor.split_once(':')
+        && let Ok(after) = id.parse::<u32>()
+        && after > 0
+        && valid_sha256(capture)
+    {
+        return Ok((after, capture));
+    }
+    Err(Error::InvalidRaCapture(
+        "Use a cursor returned by the previous achievement page",
+    ))
+}
+
+fn capture_token(source: &RaAchievementProgressSource) -> String {
+    let mut hash = Sha256::new();
+    hash.update(source.source_url.as_bytes());
+    hash.update(b"\0");
+    hash.update(source.fetched_at.as_bytes());
+    hash.update(b"\0");
+    hash.update(source.response_sha256.as_bytes());
+    hex::encode(hash.finalize())
+}
+
+fn checked_source(
+    account_ulid: &str,
+    game_id: u32,
+    stored_url: String,
+    fetched_at: String,
+    response_sha256: String,
+) -> Result<RaAchievementProgressSource> {
+    if stored_url != source_url(account_ulid, game_id)
+        || fetched_at.parse::<Timestamp>().is_err()
+        || !valid_sha256(&response_sha256)
+    {
+        return Err(invalid_stored_progress());
+    }
+    Ok(RaAchievementProgressSource {
+        source_url: stored_url,
+        fetched_at,
+        response_sha256,
+    })
+}
+
+fn valid_sha256(value: &str) -> bool {
+    value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+fn invalid_stored_progress() -> Error {
+    Error::InvalidStoredValue("Invalid RetroAchievements achievement progress".into())
 }
 
 fn valid_dates(earned_at: Option<&str>, hardcore_earned_at: Option<&str>) -> bool {
