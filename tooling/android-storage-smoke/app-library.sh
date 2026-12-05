@@ -140,7 +140,7 @@ PYTHON
 echo 'Saving an existing folder before the process recreation scenario'
 open_fixture_picker 'LibraryBaseline' 'Existing'
 allow_fixture
-find_control 'Anchor.nes' 15 contains
+find_control 'File check for Anchor.nes'
 
 echo 'Stopping the background application while the system picker remains open'
 picker_pid=$(adb shell pidof "$package" | tr -d '\r')
@@ -152,8 +152,8 @@ if adb shell pidof "$package"; then
   exit 1
 fi
 allow_fixture
-# Android WebView may combine a file name and its reported size in one node.
-find_control 'Evening.nes' 15 contains
+# The exact file action identifies this row even when Android combines its other labels.
+find_control 'File check for Evening.nes'
 recovered_pid=$(adb shell pidof "$package" | tr -d '\r')
 test -n "$recovered_pid"
 test "$recovered_pid" != "$picker_pid"
@@ -181,7 +181,7 @@ assert hash_rows == [(sys.argv[1], sys.argv[2], sys.argv[2])], hash_rows
 PYTHON
 echo 'Verifying the retained folder and saved cartridge check after restart'
 start
-find_control 'Evening.nes' 15 contains
+find_control 'File check for Evening.nes'
 tap 'File check for Evening.nes'
 find_control "$expected_ra_hash" 15 contains
 adb exec-out cat /sdcard/Documents/RAbbitDenAppProof/Reviewed/Evening.nes | cmp fixture.txt -
@@ -212,7 +212,7 @@ adb shell am force-stop "$package"
 adb shell mv /sdcard/Documents/RAbbitDenAppProof /sdcard/Documents/RAbbitDenAppMoved
 echo 'Checking saved metadata while the source folder is unavailable'
 start
-find_control 'Evening.nes' 15 contains
+find_control 'File check for Evening.nes'
 find_control 'Folder access unavailable.' 15 contains
 tap 'File check for Evening.nes'
 find_control "$expected_ra_hash" 15 contains
@@ -222,8 +222,8 @@ adb push returned.txt /sdcard/Documents/RAbbitDenAppProof/Reviewed/Returned.nes
 open_fixture_picker
 allow_fixture
 # The new document must be published even if the original WebView disappeared again.
-find_control 'Returned.nes' 15 contains
-find_control 'Evening.nes' 15 contains
+find_control 'File check for Returned.nes'
+find_control 'File check for Evening.nes'
 adb shell am force-stop "$package"
 inventory_identity true > reconnected-identity
 cmp recovered-identity reconnected-identity
