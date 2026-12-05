@@ -479,6 +479,12 @@ pub(super) struct ProbeSource {
     pub(super) availability: String,
 }
 
+#[derive(Clone, Copy)]
+enum CartridgeRead {
+    RawOnly,
+    RawOrArchive,
+}
+
 impl Library {
     /// Override selected execution budgets while keeping the operation's other defaults.
     pub fn with_ra_read_limit_overrides(mut self, overrides: ArchiveReadLimitOverrides) -> Self {
@@ -488,7 +494,9 @@ impl Library {
 
     /// Probe a present desktop copy by logical ID and an explicitly selected RA system.
     pub async fn probe_ra_hash(&self, copy_id: &str, system_id: u32) -> Result<RaHashProbe> {
-        let (source, result) = self.read_ra_probe(copy_id, system_id).await?;
+        let (source, result) = self
+            .read_ra_probe(copy_id, system_id, CartridgeRead::RawOrArchive)
+            .await?;
         let result = if let Some(source) = source {
             self.confirm_probe_source(copy_id, &source, result).await?
         } else {
@@ -503,7 +511,30 @@ impl Library {
         copy_id: &str,
         system_id: u32,
     ) -> Result<RaIdentification> {
-        let (source, result) = self.read_ra_probe(copy_id, system_id).await?;
+        self.identify_ra_copy_with(copy_id, system_id, CartridgeRead::RawOrArchive)
+            .await
+    }
+
+    /// The desktop Master System and Game Gear actions support raw cartridges.
+    pub async fn identify_desktop_ra_copy(
+        &self,
+        copy_id: &str,
+        system_id: u32,
+    ) -> Result<RaIdentification> {
+        let read = match system_id {
+            MASTER_SYSTEM_ID | GAME_GEAR_SYSTEM_ID => CartridgeRead::RawOnly,
+            _ => CartridgeRead::RawOrArchive,
+        };
+        self.identify_ra_copy_with(copy_id, system_id, read).await
+    }
+
+    async fn identify_ra_copy_with(
+        &self,
+        copy_id: &str,
+        system_id: u32,
+        read: CartridgeRead,
+    ) -> Result<RaIdentification> {
+        let (source, result) = self.read_ra_probe(copy_id, system_id, read).await?;
         let Some(source) = source else {
             return Ok(unmatched(copy_id, system_id, result));
         };
@@ -571,6 +602,7 @@ impl Library {
         &self,
         copy_id: &str,
         system_id: u32,
+        input: CartridgeRead,
     ) -> Result<(Option<ProbeSource>, RaHashStatus)> {
         let mut read = self.pool.acquire().await?;
         let source = probe_source(&mut read, copy_id).await?;
@@ -588,7 +620,7 @@ impl Library {
             .ra_read_limits
             .resolve(ArchiveReadLimits::for_seekable_desktop(system_id));
         tokio::task::spawn_blocking(move || {
-            let result = analyze_cartridge(&source, cartridge, limits)?;
+            let result = analyze_cartridge(&source, cartridge, limits, input)?;
             Ok((Some(source), result))
         })
         .await?
@@ -748,6 +780,7 @@ fn analyze_cartridge(
     source: &ProbeSource,
     cartridge: CartridgeSystem,
     limits: ArchiveReadLimits,
+    input: CartridgeRead,
 ) -> Result<RaHashStatus> {
     if let Some(dsi) = cartridge.nintendo_ds_mode() {
         return Ok(
@@ -774,7 +807,13 @@ fn analyze_cartridge(
     };
     let package_required = cartridge.requires_arduboy_package(&source.relative_path);
     let bytes = match snapshot {
+        VerifiedCopyInput::Seekable(_) if matches!(input, CartridgeRead::RawOnly) => {
+            return Ok(RaHashStatus::UnsupportedFormat);
+        }
         VerifiedCopyInput::Buffered(bytes) => {
+            if matches!(input, CartridgeRead::RawOnly) && archive::archive_signature(&bytes) {
+                return Ok(RaHashStatus::UnsupportedFormat);
+            }
             return Ok(hash_verified_cartridge(
                 cartridge,
                 &bytes,
@@ -949,6 +988,82 @@ mod tests {
     use std::fs;
 
     #[tokio::test]
+    async fn desktop_sega_check_rejects_archives_that_raden_can_identify() {
+        use std::io::Write;
+        use zip::{ZipWriter, write::SimpleFileOptions};
+
+        let temp = tempfile::tempdir().unwrap();
+        let sources = temp.path().join("cartridges");
+        fs::create_dir(&sources).unwrap();
+        let cases = [
+            ("Game.SMS", MASTER_SYSTEM_ID, 0x4c),
+            ("Game.GG", GAME_GEAR_SYSTEM_ID, 0x6c),
+        ];
+        for (name, _, region) in cases {
+            let mut bytes = vec![0; 0x8000];
+            bytes[0x7ff0..0x7ff8].copy_from_slice(b"TMR SEGA");
+            bytes[0x7fff] = region;
+            let mut package = ZipWriter::new(fs::File::create(sources.join(name)).unwrap());
+            package
+                .start_file(name, SimpleFileOptions::default())
+                .unwrap();
+            package.write_all(&bytes).unwrap();
+            package.finish().unwrap();
+        }
+        let library = Library::open(temp.path().join("workspace/library.sqlite3"))
+            .await
+            .unwrap();
+        library.scan(&sources).await.unwrap();
+        let entries = library.snapshot().await.unwrap().entries;
+        for (name, system_id, _) in cases {
+            let copy = entries
+                .iter()
+                .find(|entry| entry.file_name == name)
+                .unwrap();
+            let rejected = library
+                .identify_desktop_ra_copy(&copy.id, system_id)
+                .await
+                .unwrap();
+            assert!(matches!(
+                rejected.probe.result,
+                RaHashStatus::UnsupportedFormat
+            ));
+            assert!(rejected.identity.is_none());
+            assert!(
+                library
+                    .ra_identity(&copy.id, system_id)
+                    .await
+                    .unwrap()
+                    .observation
+                    .is_none()
+            );
+
+            let supported = library.identify_ra_copy(&copy.id, system_id).await.unwrap();
+            assert!(matches!(
+                supported.probe.result,
+                RaHashStatus::Computed { .. }
+            ));
+            let previous = supported.identity.unwrap().observation.unwrap();
+            let rejected = library
+                .identify_desktop_ra_copy(&copy.id, system_id)
+                .await
+                .unwrap();
+            assert!(matches!(
+                rejected.probe.result,
+                RaHashStatus::UnsupportedFormat
+            ));
+            let saved = library
+                .ra_identity(&copy.id, system_id)
+                .await
+                .unwrap()
+                .observation
+                .unwrap();
+            assert_eq!(saved.observed_at, previous.observed_at);
+            assert_eq!(saved.ra_hash, previous.ra_hash);
+        }
+    }
+
+    #[tokio::test]
     async fn rebind_during_a_probe_cannot_publish_the_old_hash_for_the_copy_id() {
         let temp = tempfile::tempdir().unwrap();
         let original = temp.path().join("original");
@@ -976,6 +1091,7 @@ mod tests {
             &old_source,
             CartridgeSystem::Nes,
             ArchiveReadLimits::default(),
+            CartridgeRead::RawOrArchive,
         )
         .unwrap();
         assert!(matches!(old_result, RaHashStatus::Computed { .. }));
