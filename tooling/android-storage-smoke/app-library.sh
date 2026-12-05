@@ -543,6 +543,8 @@ psp_observation > psp-checked-identity
 start
 find_control 'PSP package check for Homebrew.PBP'
 check_psp_package
+tap 'Open in PPSSPP'
+find_control 'Install the official PPSSPP 1.20.4 Android APK to open this package.' 20 contains
 adb shell am force-stop "$package"
 psp_observation > psp-reopened-identity
 cmp psp-checked-identity psp-reopened-identity
@@ -550,3 +552,75 @@ adb exec-out cat "$psp_folder/Homebrew.PBP" | cmp Homebrew.PBP -
 adb exec-out cat "$psp_folder/Unsupported.pbp" | cmp Unsupported.pbp -
 adb exec-out cat "$psp_exported_path" | cmp Homebrew.PBP -
 echo 'The Android Library verified the retained PSP package, refused changed input, and kept its saved fingerprint and identity after restart. It published one separately verified PSP copy and kept the source files and existing destination document.'
+
+verify_production_ppsspp_handoff() (
+  source "$source_dir/ppsspp-fixture.sh"
+  local games=/sdcard/Documents/RAbbitDenPspHandoff/Games
+  local path="$games/EBOOT.PBP"
+  local log_pid emulator_pid observed_boot= attempt stage expected_uri app_pid
+  install_ppsspp_fixture
+  adb shell mkdir -p "$games"
+  adb push EBOOT.PBP "$path"
+  start
+  open_fixture_picker 'RAbbitDenPspHandoff' 'Games'
+  allow_fixture
+  tap 'PSP package check for EBOOT.PBP'
+  tap 'Check PSP package'
+  find_control "$ppsspp_fixture_pbp_sha256" 20 contains
+
+  python3 - <<'PYTHON'
+from pathlib import Path
+
+package = bytearray(Path("EBOOT.PBP").read_bytes())
+package[-1] ^= 1
+Path("changed-handoff.pbp").write_bytes(package)
+PYTHON
+  adb push changed-handoff.pbp "$path"
+  tap 'Open in PPSSPP'
+  find_control 'The package changed. Check the PSP package again before opening it.' 30 contains
+  if adb shell pidof "$ppsspp_fixture_package"; then
+    echo 'PPSSPP opened after a same-size change to the selected package' >&2
+    return 1
+  fi
+  test -z "$(adb shell run-as "$package" find cache/ppsspp-handoff -name '*.pbp' | tr -d '\r')"
+  adb push EBOOT.PBP "$path"
+  tap 'Check PSP package'
+  find_control "$ppsspp_fixture_pbp_sha256" 20 contains
+
+  app_pid=$(adb shell pidof "$package" | tr -d '\r')
+  adb logcat -T 1 -v brief 'PPSSPP:V' 'PpssppActivity:V' 'AndroidRuntime:E' '*:S' > production-ppsspp.log &
+  log_pid=$!
+  trap 'kill "$log_pid" 2>/dev/null || true; wait "$log_pid" 2>/dev/null || true' EXIT
+  tap 'Open in PPSSPP'
+  for attempt in {1..45}; do
+    emulator_pid=$(adb shell pidof "$ppsspp_fixture_package" 2>/dev/null | tr -d '\r') || true
+    stage=$(adb shell run-as "$package" find cache/ppsspp-handoff -name '*.pbp' | tr -d '\r')
+    if [[ $emulator_pid =~ ^[0-9]+$ && $stage =~ ^cache/ppsspp-handoff/[a-f0-9]{32}\.pbp$ ]]; then
+      expected_uri="content://$package.ppsspp/document/$(basename "${stage%.pbp}")%2Epbp"
+      if observed_boot=$(grep -E "\\([[:space:]]*$emulator_pid\\):" production-ppsspp.log |
+          grep -F "Booted $expected_uri..."); then
+        break
+      fi
+    fi
+    sleep 1
+  done
+  if [[ -z $observed_boot ]]; then
+    tail -60 production-ppsspp.log >&2
+    echo 'PPSSPP did not report booting the production staged package' >&2
+    return 1
+  fi
+  printf '%s\n' "$observed_boot"
+  adb shell dumpsys activity activities | grep 'topResumedActivity' | grep -F "$ppsspp_fixture_package/"
+  adb exec-out run-as "$package" cat "$stage" | cmp EBOOT.PBP -
+  adb shell input keyevent KEYCODE_HOME
+  adb shell am start -W --activity-reorder-to-front --activity-single-top -n "$package/.MainActivity"
+  test "$(adb shell pidof "$package" | tr -d '\r')" = "$app_pid"
+  find_control 'Sent the verified package to PPSSPP.'
+  adb exec-out cat "$path" | cmp EBOOT.PBP -
+  adb shell am force-stop "$ppsspp_fixture_package"
+  echo 'The production Android Library refused a changed source and handed a separately staged exact PBP to the pinned PPSSPP build. PPSSPP booted it and returning to Library preserved the original.'
+)
+
+if [[ ${RABBITDEN_LIBRARY_PPSSPP:-false} == true ]]; then
+  verify_production_ppsspp_handoff
+fi

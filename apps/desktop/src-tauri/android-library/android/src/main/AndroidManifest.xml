@@ -1,5 +1,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <queries>
+        <package android:name="org.ppsspp.ppsspp" />
+    </queries>
     <application>
+        <provider
+            android:name="io.github.boburning.rabbitden.androidlibrary.PspHandoffProvider"
+            android:authorities="${applicationId}.ppsspp"
+            android:exported="false"
+            android:grantUriPermissions="true" />
         <activity
             android:name="io.github.boburning.rabbitden.androidlibrary.FolderPickerActivity"
             android:exported="false"
