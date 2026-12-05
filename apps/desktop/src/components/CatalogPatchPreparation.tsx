@@ -1,4 +1,4 @@
-import type { LibraryEntry } from '@rabbitden/contracts';
+import type { LibraryEntry, RaListingMatch } from '@rabbitden/contracts';
 import {
   skipToken,
   useIsMutating,
@@ -6,7 +6,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { IndeterminateProgress } from '@/components/ui/indeterminate-progress';
@@ -21,6 +21,7 @@ type ReadyReview = Extract<ReviewResult, { state: 'ready' }>;
 type SaveResult = NonNullable<Awaited<ReturnType<CatalogPatchPreparationClient['save']>>>;
 type OpenResult = Awaited<ReturnType<CatalogPatchPreparationClient['open']>>;
 type SaveOutcome = { result: SaveResult | null | undefined; error: Error | null };
+type ReviewPage = { pageId: number; captureSha256: string | undefined };
 
 function copyRefusal(reason: string) {
   if (reason === 'copy_changed')
@@ -94,6 +95,7 @@ export function CatalogPatchPreparation({
   sourceSha256,
   systemId,
   service,
+  suggestedListing,
   onOpened,
 }: {
   clientId: string;
@@ -101,6 +103,7 @@ export function CatalogPatchPreparation({
   sourceSha256: string;
   systemId: number;
   service: CatalogPatchPreparationClient;
+  suggestedListing: RaListingMatch | undefined;
   onOpened: (entry: LibraryEntry) => void;
 }) {
   const id = useId();
@@ -112,15 +115,24 @@ export function CatalogPatchPreparation({
   const saving = useIsMutating({ mutationKey: saveKey, exact: true }) > 0;
   const outcome = useQuery<SaveOutcome | null>({ queryKey: outcomeKey, queryFn: skipToken });
   const [open, setOpen] = useState(saving || !!outcome.data);
-  const [page, setPage] = useState('');
+  const [pageOverride, setPageOverride] = useState<string>();
+  const automaticListing = pageOverride === undefined ? suggestedListing : undefined;
+  const page = pageOverride ?? automaticListing?.pageGameId.toString() ?? '';
+  const target = { pageId: Number(page), captureSha256: automaticListing?.captureSha256 };
   const disclosure = useRef<HTMLDetailsElement>(null);
   const reviewHeading = useRef<HTMLHeadingElement>(null);
+  const findButton = useRef<HTMLButtonElement>(null);
   const saveButton = useRef<HTMLButtonElement>(null);
+  const setSaveButton = useCallback((button: HTMLButtonElement | null) => {
+    if (!button && document.activeElement === saveButton.current && findButton.current?.isConnected)
+      findButton.current.focus();
+    saveButton.current = button;
+  }, []);
   const receiptHeading = useRef<HTMLHeadingElement>(null);
   const clearOutcome = () => cache.setQueryData(outcomeKey, null);
   const check = useMutation({
     mutationKey: key,
-    mutationFn: (pageId: number) => service.review(copyId, sourceSha256, systemId, pageId),
+    mutationFn: ({ pageId }: ReviewPage) => service.review(copyId, sourceSha256, systemId, pageId),
     networkMode: 'always',
     retry: false,
   });
@@ -152,11 +164,22 @@ export function CatalogPatchPreparation({
     : openCopy.isSuccess
       ? openMessage(openCopy.data)
       : null;
-  const review = check.data?.state === 'ready' ? check.data : null;
+  const currentCheck =
+    check.variables?.pageId === target.pageId &&
+    check.variables.captureSha256 === target.captureSha256;
+  const checked = currentCheck ? check.data : undefined;
+  const review = checked?.state === 'ready' ? checked : null;
   const savedResult = saving ? null : outcome.data?.result;
-  const result = savedResult ?? check.data;
-  const error = (saving ? null : outcome.data?.error) ?? check.error;
-  const message = error ? errorMessage(error) : result ? preparationMessage(result) : null;
+  const result = savedResult ?? checked;
+  const error = (saving ? null : outcome.data?.error) ?? (currentCheck ? check.error : null);
+  const listingChanged = !busy && check.variables !== undefined && !currentCheck;
+  const message = error
+    ? errorMessage(error)
+    : result
+      ? preparationMessage(result)
+      : listingChanged
+        ? 'The verified listing changed. Find the patch again.'
+        : null;
   const saved = savedResult?.state === 'prepared' ? savedResult.copy : null;
   const needsReview =
     savedResult?.state === 'copy_rejected' ||
@@ -192,12 +215,14 @@ export function CatalogPatchPreparation({
           if (cache.isMutating({ mutationKey: key })) return;
           clearOutcome();
           openCopy.reset();
-          check.mutate(Number(page));
+          check.mutate(target);
         }}
       >
         <label htmlFor={id}>RetroAchievements game page ID</label>
         <p id={`${id}-hint`}>
-          Use the number in the game page address. Import its Supported Game Hashes listing first.
+          {automaticListing
+            ? 'This copy’s verified listing supplies the page ID. Enter another game page ID to review a different listing.'
+            : 'Use the number in the game page address. Import its Supported Game Hashes listing first.'}
         </p>
         <Input
           id={id}
@@ -209,13 +234,20 @@ export function CatalogPatchPreparation({
           value={page}
           readOnly={busy}
           onChange={(event) => {
-            setPage(event.currentTarget.value);
+            setPageOverride(event.currentTarget.value);
             check.reset();
             clearOutcome();
             openCopy.reset();
           }}
         />
-        <Button type="submit" size="sm" variant="secondary" disabled={busy} focusableWhenDisabled>
+        <Button
+          ref={findButton}
+          type="submit"
+          size="sm"
+          variant="secondary"
+          disabled={busy}
+          focusableWhenDisabled
+        >
           Find listed patch
         </Button>
       </form>
@@ -259,7 +291,7 @@ export function CatalogPatchPreparation({
             hash.
           </p>
           <Button
-            ref={saveButton}
+            ref={setSaveButton}
             type="button"
             size="sm"
             disabled={busy || needsReview || !!saved}

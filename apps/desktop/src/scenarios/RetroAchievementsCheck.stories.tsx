@@ -1748,7 +1748,7 @@ export const ReviewAndSaveAListedPatch: Story = {
       await canvas.findByText('Prepare a listed patch', { selector: 'summary' }),
     );
     const page = await canvas.findByRole('spinbutton', { name: 'RetroAchievements game page ID' });
-    await userEvent.type(page, String(catalogReview.pageGameId));
+    await waitFor(() => expect(page).toHaveValue(catalogReview.pageGameId));
     const find = canvas.getByRole('button', { name: 'Find listed patch' });
     const save = () => canvas.getByRole('button', { name: 'Download patch and save copy' });
     await userEvent.click(find);
@@ -1819,6 +1819,98 @@ export const ReviewAndSaveAListedPatch: Story = {
     );
     await expect(open).not.toBeInTheDocument();
     await expect(temporaryPlay).toHaveBeenCalledTimes(1);
+  },
+};
+
+const readPatchListing = fn<RetroAchievementsClient['read']>(async () => ({
+  identity: compatible,
+  ownership: { state: 'hash_unavailable' },
+}));
+
+export const RecheckTheSuggestedPatchListingBeforeSaving: Story = {
+  args: {
+    client: {
+      ...temporaryPlayClient,
+      readCapabilities: async () => ({
+        ...(await temporaryPlayClient.readCapabilities()),
+        patching: true,
+      }),
+      retroAchievements: { ...temporaryPlayClient.retroAchievements, read: readPatchListing },
+      catalogPatchPreparation: {
+        review: findCatalogPatch,
+        save: publishCatalogCopy,
+        open: openCatalogCopy,
+      },
+    },
+  },
+  beforeEach: () => {
+    readPatchListing.mockReset();
+    findCatalogPatch.mockReset();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Orbit Runner.nes' }),
+    );
+    await userEvent.click(
+      await canvas.findByText('Prepare a listed patch', { selector: 'summary' }),
+    );
+    const page = await canvas.findByRole('spinbutton', { name: 'RetroAchievements game page ID' });
+    await waitFor(() => expect(page).toHaveValue(catalogReview.pageGameId));
+    const find = canvas.getByRole('button', { name: 'Find listed patch' });
+    await userEvent.click(find);
+    await expect(await canvas.findByRole('heading', { name: 'Review listed patch' })).toBeVisible();
+    const save = canvas.getByRole('button', { name: 'Download patch and save copy' });
+    save.focus();
+    const refreshFromWindow = () => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    };
+    try {
+      readPatchListing.mockResolvedValue({
+        identity: {
+          ...compatible,
+          listing: { ...compatible.listing, captureSha256: 'c'.repeat(64) },
+        },
+        ownership: { state: 'hash_unavailable' },
+      });
+      refreshFromWindow();
+      await expect(
+        await canvas.findByText('The verified listing changed. Find the patch again.'),
+      ).toBeVisible();
+      await expect(save).not.toBeInTheDocument();
+      await expect(find).toHaveFocus();
+      await expect(page).toHaveValue(catalogReview.pageGameId);
+
+      readPatchListing.mockResolvedValue({
+        identity: { copyId, observation, systemId: 7, state: 'unknown' },
+        ownership: { state: 'unknown' },
+      });
+      refreshFromWindow();
+      await waitFor(() => expect(page).toHaveValue(null));
+      const override = catalogReview.pageGameId + 1;
+      await userEvent.type(page, String(override));
+      await expect(page).toHaveValue(override);
+      readPatchListing.mockResolvedValue({
+        identity: compatible,
+        ownership: { state: 'hash_unavailable' },
+      });
+      refreshFromWindow();
+      await expect(await canvas.findByText('Listed as compatible')).toBeVisible();
+      await expect(page).toHaveValue(override);
+      findCatalogPatch.mockResolvedValueOnce({ state: 'patch_not_listed' });
+      await userEvent.click(find);
+      await expect(
+        await canvas.findByText('The saved catalog has no downloadable patch for this game page.'),
+      ).toBeVisible();
+      await expect(findCatalogPatch).toHaveBeenLastCalledWith(
+        copyId,
+        catalogReview.sourceSha256,
+        7,
+        override,
+      );
+    } finally {
+      focusManager.setFocused(undefined);
+    }
   },
 };
 
