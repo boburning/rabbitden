@@ -8,7 +8,7 @@ use crate::{
     paths::open_no_follow,
 };
 use std::{
-    fs::{self, OpenOptions},
+    fs::OpenOptions,
     io,
     os::unix::fs::OpenOptionsExt as _,
     path::{Path, PathBuf},
@@ -62,7 +62,7 @@ pub(in crate::emulators::retroarch) async fn stage(
 fn stage_binary(source: &Path, staged: &Path, size: u64, sha256: &str, mode: u32) -> Result<()> {
     let refused = || {
         Error::InvalidEmulatorInstallation(
-            "Keeping a Linux Game Boy save requires the verified Debian RetroArch and Gambatte builds",
+            "Keeping a Linux Game Boy save or checkpoint requires the verified Debian RetroArch and Gambatte builds",
         )
     };
     let input = open_no_follow(source).map_err(|error| file_error(source, error))?;
@@ -135,25 +135,6 @@ fn save_reported(log: &[u8]) -> bool {
         line.strip_suffix(b"\r").unwrap_or(line)
             == br#"[INFO] [SRAM]: Saved successfully to "./cartridge.srm"."#
     })
-}
-
-pub(in crate::emulators::retroarch) fn retain_session_save(
-    workspace: tempfile::TempDir,
-) -> io::Result<()> {
-    // Keep the already verified save in place. A full filesystem or a
-    // read-only temporary parent can prevent creating a second copy.
-    let directory = workspace.keep();
-    for item in fs::read_dir(directory)? {
-        let item = item?;
-        if item.file_name() != FILE_NAME {
-            if item.file_type()?.is_dir() {
-                fs::remove_dir_all(item.path())?;
-            } else {
-                fs::remove_file(item.path())?;
-            }
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]
