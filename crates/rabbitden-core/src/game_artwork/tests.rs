@@ -101,7 +101,8 @@ async fn reopens_private_cache_and_rejects_corrupt_entries_and_disallowed_storag
     let checksum = cache::fingerprint(&bytes);
     let mut policy = http::Policy {
         store: true,
-        lifetime: 600,
+        max_age: Some(600),
+        source_expires: None,
         expires: now.as_second() + 600,
         etag: None,
         last_modified: None,
@@ -152,7 +153,8 @@ async fn cache_evicts_old_data_under_the_byte_budget() {
     let now = Timestamp::now();
     let policy = http::Policy {
         store: true,
-        lifetime: 600,
+        max_age: Some(600),
+        source_expires: None,
         expires: now.as_second() + 600,
         etag: None,
         last_modified: None,
@@ -187,4 +189,104 @@ async fn cache_evicts_old_data_under_the_byte_budget() {
             .unwrap()
             .verified()
     );
+}
+
+#[tokio::test]
+async fn conditional_response_preserves_validator_and_mandatory_revalidation() {
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let bytes = png();
+    let previous = cache::Record {
+        sha256: Some(cache::fingerprint(&bytes)),
+        png: Some(bytes),
+        max_age: Some(0),
+        source_expires: None,
+        expires: Timestamp::now().as_second(),
+        etag: Some("\"original\"".into()),
+        last_modified: None,
+    };
+    let time = Timestamp::now().as_second();
+    for (tag, matches) in [("\"different\"", false), ("\"original\"", true)] {
+        let headers = format!(
+            "ETag: {tag}\r\nExpires: Thu, 01 Jan 2037 00:00:00 GMT\r\nContent-Length: 0\r\n"
+        );
+        let fetched =
+            fixture_exchange(
+                ICON,
+                None,
+                "image/png",
+                "304 Not Modified",
+                &headers,
+                b"",
+                |origin| {
+                    let client = &client;
+                    let previous = &previous;
+                    async move {
+                        http::request(client, &format!("{origin}{ICON}"), Some(previous)).await
+                    }
+                },
+            )
+            .await;
+        if matches {
+            let http::Fetch::Unchanged(policy) = fetched else {
+                panic!("Expected to revalidate the same representation");
+            };
+            assert_eq!(policy.etag.as_deref(), Some("\"original\""));
+            assert_eq!(policy.max_age, Some(0));
+            assert!(policy.source_expires.is_some_and(|expires| expires > time));
+            assert!((time..=Timestamp::now().as_second()).contains(&policy.expires));
+        } else {
+            assert!(matches!(
+                fetched,
+                http::Fetch::Failed(GameIconState::Unavailable)
+            ));
+        }
+    }
+}
+
+#[tokio::test]
+async fn refresh_lock_blocks_competing_writers_but_not_local_reads() {
+    let folder = tempfile::tempdir().unwrap();
+    let database = cache::Cache::open(folder.path(), true)
+        .await
+        .unwrap()
+        .unwrap();
+    let guard = database.try_refresh().unwrap().unwrap();
+    let competitor = cache::Cache::open(folder.path(), true)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(competitor.try_refresh().unwrap().is_none());
+
+    let mut result = GameIcon::new(4, 13, GameIconState::Uncached);
+    result.source_path = Some(ICON.into());
+    let client = RaPublicClient::default();
+    let deferred = result
+        .resolve(folder.path(), &client, GameIconMode::Refresh)
+        .await
+        .unwrap();
+    assert_eq!(deferred.state, GameIconState::Deferred);
+    let available = deferred
+        .resolve(folder.path(), &client, GameIconMode::CacheOnly)
+        .await
+        .unwrap();
+    assert_eq!(available.state, GameIconState::Uncached);
+
+    drop(guard);
+    assert!(competitor.try_refresh().unwrap().is_some());
+}
+
+#[tokio::test]
+async fn cache_provisioning_preserves_unowned_database_and_journal_paths() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("ra-game-icons-v1.sqlite3");
+    std::fs::write(&file, b"").unwrap();
+    assert!(cache::Cache::open(folder.path(), true).await.is_err());
+    assert_eq!(std::fs::read(&file).unwrap(), b"");
+    std::fs::remove_file(&file).unwrap();
+
+    let journal = folder.path().join("ra-game-icons-v1.sqlite3-journal");
+    std::fs::write(&journal, b"keep this file").unwrap();
+    assert!(cache::Cache::open(folder.path(), true).await.is_err());
+    assert_eq!(std::fs::read(&journal).unwrap(), b"keep this file");
+    assert!(!file.exists());
 }

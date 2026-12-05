@@ -26,6 +26,7 @@ pub enum GameIconState {
     Cached,
     Downloaded,
     Revalidated,
+    Deferred,
     Expired,
     Missing,
     RateLimited,
@@ -44,6 +45,7 @@ impl GameIconState {
             Self::Cached => "The icon is available in the private cache.",
             Self::Downloaded => "Downloaded the official game icon.",
             Self::Revalidated => "RetroAchievements confirmed the cached icon.",
+            Self::Deferred => "Another icon refresh is in progress. Try again shortly.",
             Self::Expired => "Refresh the cached icon before using it.",
             Self::Missing => "RetroAchievements did not return an icon for this game.",
             Self::RateLimited => {
@@ -110,6 +112,7 @@ impl GameIcon {
         let Some(mut cache) = cache::Cache::open(root, online).await? else {
             return Ok(self);
         };
+        let refresh = if online { cache.try_refresh()? } else { None };
         let now = Timestamp::now();
         let (mut previous, corrupt) = match cache.record(path, now.as_millisecond()).await? {
             Some(record) if record.verified() => (Some(record), false),
@@ -137,6 +140,17 @@ impl GameIcon {
             };
             return Ok(self);
         }
+        // Hold the lock from before the cache read through publication. Other
+        // processes can still read a fresh cache entry while a request runs.
+        let Some(_refresh) = refresh else {
+            self.state = GameIconState::Deferred;
+            if let Some(record) =
+                previous.filter(|record| record.expires > Timestamp::now().as_second())
+            {
+                self.image(record.png, record.sha256);
+            }
+            return Ok(self);
+        };
         if let Some(retry_at) = cache
             .retry_at()
             .await?

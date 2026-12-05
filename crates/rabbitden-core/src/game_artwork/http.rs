@@ -21,7 +21,8 @@ pub(super) enum Fetch {
 
 pub(super) struct Policy {
     pub(crate) store: bool,
-    pub(crate) lifetime: i64,
+    pub(crate) max_age: Option<i64>,
+    pub(crate) source_expires: Option<i64>,
     pub(crate) expires: i64,
     pub(crate) etag: Option<String>,
     pub(crate) last_modified: Option<String>,
@@ -31,7 +32,7 @@ impl Policy {
     fn read(headers: &HeaderMap, now: Timestamp, previous: Option<&Record>) -> Self {
         let mut store = true;
         let mut validate = false;
-        let mut lifetime = None;
+        let mut max_age = None;
         for value in headers.get_all(header::CACHE_CONTROL) {
             let Ok(value) = value.to_str() else {
                 validate = true;
@@ -45,10 +46,10 @@ impl Policy {
                     validate = true;
                 } else if name.eq_ignore_ascii_case("max-age") {
                     let next = seconds(value.trim().trim_matches('"'));
-                    if lifetime.is_some() || next.is_none() {
+                    if max_age.is_some() || next.is_none() {
                         validate = true;
                     }
-                    lifetime = next;
+                    max_age = next;
                 }
             }
         }
@@ -67,32 +68,37 @@ impl Policy {
             .and_then(seconds)
             .unwrap_or(0);
         let apparent_age = now.as_second().saturating_sub(date.as_second()).max(0);
-        let lifetime = if validate {
-            0
+        let max_age = if validate {
+            Some(0)
+        } else if headers.contains_key(header::CACHE_CONTROL) {
+            max_age
         } else {
-            lifetime
-                .or_else(|| {
-                    http_time(headers, header::EXPIRES)
-                        .map(|expiry| expiry.as_second().saturating_sub(date.as_second()).max(0))
-                })
-                .or_else(|| {
-                    (!headers.contains_key(header::CACHE_CONTROL))
-                        .then(|| previous.map(|record| record.lifetime))
-                        .flatten()
-                })
-                .unwrap_or(0)
+            previous.and_then(|record| record.max_age)
         };
+        let source_expires = if headers.contains_key(header::EXPIRES) {
+            Some(http_time(headers, header::EXPIRES).map_or(0, |expiry| expiry.as_second()))
+        } else {
+            previous.and_then(|record| record.source_expires)
+        };
+        let server_expiry = source_expires.unwrap_or(now.as_second());
+        let lifetime =
+            max_age.unwrap_or_else(|| server_expiry.saturating_sub(date.as_second()).max(0));
+        let expires = now.as_second().saturating_add(
+            lifetime
+                .saturating_sub(reported_age.max(apparent_age))
+                .max(0),
+        );
         Self {
             store,
-            lifetime,
-            expires: now.as_second().saturating_add(
-                lifetime
-                    .saturating_sub(reported_age.max(apparent_age))
-                    .max(0),
-            ),
-            etag: header_string(headers, header::ETAG)
-                .or_else(|| previous.and_then(|record| record.etag.clone())),
-            last_modified: header_string(headers, header::LAST_MODIFIED)
+            max_age,
+            source_expires,
+            expires: if max_age.is_some() {
+                expires
+            } else {
+                expires.min(server_expiry)
+            },
+            etag: entity_tag(headers).or_else(|| previous.and_then(|record| record.etag.clone())),
+            last_modified: last_modified(headers)
                 .or_else(|| previous.and_then(|record| record.last_modified.clone())),
         }
     }
@@ -123,6 +129,42 @@ fn http_time(headers: &HeaderMap, name: HeaderName) -> Option<Timestamp> {
         .map(|value| value.timestamp())
 }
 
+fn entity_tag(headers: &HeaderMap) -> Option<String> {
+    let value = header_string(headers, header::ETAG)?;
+    let opaque = value.strip_prefix("W/").unwrap_or(&value);
+    let inner = opaque.strip_prefix('"')?.strip_suffix('"')?;
+    inner
+        .bytes()
+        .all(|byte| byte == 0x21 || (0x23..=0x7e).contains(&byte))
+        .then_some(value)
+}
+
+fn last_modified(headers: &HeaderMap) -> Option<String> {
+    http_time(headers, header::LAST_MODIFIED)?;
+    header_string(headers, header::LAST_MODIFIED)
+}
+
+fn matches_not_modified(headers: &HeaderMap, previous: &Record) -> bool {
+    if let Some(saved) = previous.etag.as_deref() {
+        let Some(returned) = entity_tag(headers) else {
+            return false;
+        };
+        // A strong validator must match the previously stored strong value.
+        // A returned weak validator can match under weak comparison.
+        return returned == saved
+            || returned
+                .strip_prefix("W/")
+                .is_some_and(|tag| tag == saved.strip_prefix("W/").unwrap_or(saved));
+    }
+    if headers.contains_key(header::ETAG) {
+        return false;
+    }
+    let Some(saved) = previous.last_modified.as_deref() else {
+        return false;
+    };
+    last_modified(headers).as_deref() == Some(saved)
+}
+
 fn retry_at(headers: &HeaderMap, now: Timestamp) -> i64 {
     let current = now.as_second();
     let delay = header_string(headers, header::RETRY_AFTER)
@@ -149,11 +191,11 @@ pub(super) async fn request(
 ) -> Fetch {
     let mut request = client.get(url).header(header::ACCEPT, "image/png");
     let etag = previous.and_then(|record| record.etag.as_deref());
-    let last_modified = previous.and_then(|record| record.last_modified.as_deref());
+    let modified_since = previous.and_then(|record| record.last_modified.as_deref());
     if let Some(value) = etag {
         request = request.header(header::IF_NONE_MATCH, value);
     }
-    if let Some(value) = last_modified {
+    if let Some(value) = modified_since {
         request = request.header(header::IF_MODIFIED_SINCE, value);
     }
     let Ok(mut response) = request.send().await else {
@@ -161,8 +203,14 @@ pub(super) async fn request(
     };
     let now = Timestamp::now();
     match response.status() {
-        StatusCode::NOT_MODIFIED if etag.is_some() || last_modified.is_some() => {
-            return Fetch::Unchanged(Policy::read(response.headers(), now, previous));
+        StatusCode::NOT_MODIFIED => {
+            return match previous.filter(|record| matches_not_modified(response.headers(), record))
+            {
+                Some(record) => {
+                    Fetch::Unchanged(Policy::read(response.headers(), now, Some(record)))
+                }
+                None => Fetch::Failed(GameIconState::Unavailable),
+            };
         }
         StatusCode::NOT_FOUND | StatusCode::GONE => {
             let mut policy = Policy::read(response.headers(), now, None);

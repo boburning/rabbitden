@@ -144,11 +144,6 @@ impl Library {
         game_id: u32,
         mode: GameIconMode,
     ) -> Result<GameIcon> {
-        let _refresh = if mode == GameIconMode::CacheOnly {
-            None
-        } else {
-            Some(self.game_icon_refresh.lock().await)
-        };
         let mut result = GameIcon::new(system_id, game_id, GameIconState::NoReference);
         let Some(reference) = self.catalog_icon(system_id, game_id).await? else {
             return Ok(result);

@@ -215,8 +215,6 @@ pub struct Library {
     ra_read_limits: ArchiveReadLimitOverrides,
     #[cfg(feature = "ra-web-api")]
     ra_public_http: crate::ra_web_api::RaPublicClient,
-    #[cfg(feature = "ra-web-api")]
-    game_icon_refresh: std::sync::Arc<tokio::sync::Mutex<()>>,
 }
 
 impl Library {
@@ -247,8 +245,6 @@ impl Library {
             ra_read_limits: ArchiveReadLimitOverrides::default(),
             #[cfg(feature = "ra-web-api")]
             ra_public_http: crate::ra_web_api::RaPublicClient::default(),
-            #[cfg(feature = "ra-web-api")]
-            game_icon_refresh: std::sync::Arc::default(),
         })
     }
 
@@ -547,7 +543,7 @@ impl Library {
     }
 }
 
-pub(crate) fn resolve_database_path(path: &Path) -> Result<PathBuf> {
+fn resolve_database_path(path: &Path) -> Result<PathBuf> {
     let io_error = |source| Error::Io {
         path: path.into(),
         source,
