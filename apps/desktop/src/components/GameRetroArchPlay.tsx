@@ -2,7 +2,7 @@ import { useId, useLayoutEffect, useRef, type RefObject } from 'react';
 
 import { Button } from '@/components/ui/button';
 
-import { errorMessage } from '../lib/errors';
+import { ApplicationError, errorMessage } from '../lib/errors';
 import {
   retroArchPlayProfile,
   useRetroArchGameMatch,
@@ -88,11 +88,32 @@ function VerifiedGamePlay({
   launchPending,
   ...props
 }: VerifiedPlayProps & { launchPending: boolean }) {
-  const { match, pending } = useRetroArchGameMatch(props.clientId, props.identity, props.target);
+  const { match, saved } = useRetroArchGameMatch(props.clientId, props.identity, props.target);
   const matchesGame = match?.game.gameId === props.gameId;
   const allowStart = matchesGame && match.listing?.pageGameId === props.target.pageGameId;
+  const copyChanged =
+    saved.error instanceof ApplicationError && saved.error.code === 'library_changed';
+  if (props.selectedCopy && saved.isError && !copyChanged) {
+    return (
+      <div className="ra-game-recovery">
+        <p role="status">Could not check this copy. {errorMessage(saved.error)}</p>
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={saved.isFetching}
+          focusableWhenDisabled
+          onClick={() => {
+            props.heading.current?.focus({ preventScroll: true });
+            void saved.refetch();
+          }}
+        >
+          Retry copy check
+        </Button>
+      </div>
+    );
+  }
   if (!matchesGame || (!allowStart && !launchPending)) {
-    return props.selectedCopy && !pending ? (
+    return props.selectedCopy && !saved.isPending ? (
       <p role="status">This copy is no longer ready to play. Check it again in Library.</p>
     ) : null;
   }
@@ -100,6 +121,7 @@ function VerifiedGamePlay({
 }
 
 function GamePlayControls({
+  gameId,
   clientId,
   service,
   heading,
@@ -131,6 +153,7 @@ function GamePlayControls({
         {...target}
         profile={profile}
         surface="game"
+        expectedOwnerGameId={gameId}
         allowStart={allowStart}
       />
     </section>

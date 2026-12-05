@@ -560,6 +560,7 @@ export const LinuxNesTemporaryPlay: Story = {
       'temporary_play',
       null,
       'nes_famicom',
+      null,
     );
     await expect(
       await canvas.findByText(
@@ -668,6 +669,7 @@ export const ControllerSelectsCopyAndPlays: Story = {
         'temporary_play',
         null,
         'nes_famicom',
+        null,
       );
       canvas.getByRole('button', { name: 'Close file details' }).focus();
       await press(0);
@@ -806,6 +808,7 @@ export const LinuxHomeReopensTheVerifiedNesCopy: Story = {
       'temporary_play',
       null,
       'nes_famicom',
+      null,
     );
     await expect(await canvas.findByText(/The selected copy could not be verified/)).toBeVisible();
     await expect(canvas.getByRole('heading', { name: 'Orbit Runner.nes', level: 2 })).toBeVisible();
@@ -933,6 +936,7 @@ export const HomeStartsARecentCopyWithoutACheckpoint: Story = {
       'temporary_play',
       null,
       'nes_famicom',
+      null,
     );
     await expect(canvas.queryByText('Saved achievement progress')).not.toBeInTheDocument();
     await expect(readProgress).not.toHaveBeenCalled();
@@ -1391,12 +1395,15 @@ const readUnplayedCopy = fn<RetroAchievementsClient['read']>(progressClient.retr
 const readRecentForCheckedCopy = fn<
   NonNullable<ApplicationClient['retroArchSetup']>['readRecentPlay']
 >(async () => null);
+const readCheckedCopyCapabilities = fn<ApplicationClient['readCapabilities']>();
+let releaseCheckedCopyCapabilities = () => {};
 
 export const PlayTheCheckedLibraryCopyFromTheGamePage: Story = {
   args: {
     initialEntry: '/library',
     client: {
       ...gamePageClient,
+      readCapabilities: readCheckedCopyCapabilities,
       retroAchievements: { ...gamePageClient.retroAchievements, read: readUnplayedCopy },
       retroAchievementsSets: { read: readGameViewSets, refresh: refreshSets },
       retroArchSetup: {
@@ -1411,13 +1418,31 @@ export const PlayTheCheckedLibraryCopyFromTheGamePage: Story = {
     readGameViewSets.mockReset();
     readRecentForCheckedCopy.mockReset();
     temporaryPlay.mockReset();
+    readCheckedCopyCapabilities.mockReset();
+    const pending = new Promise<void>((resolve) => {
+      releaseCheckedCopyCapabilities = resolve;
+    });
+    readCheckedCopyCapabilities.mockImplementation(async () => {
+      await pending;
+      return gamePageClient.readCapabilities();
+    });
   },
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(await canvas.findByRole('button', { name: /^Orbit Runner\.nes/ }));
     const link = await canvas.findByRole('link', { name: 'View achievements' });
     link.focus();
     await userEvent.keyboard('{Enter}');
+    await canvas.findByRole('heading', { name: indexedGame.title, level: 1 });
 
+    readUnplayedCopy.mockRejectedValueOnce(new Error('The workspace could not be read.'));
+    releaseCheckedCopyCapabilities();
+    await expect(
+      await canvas.findByText('Could not check this copy. The workspace could not be read.'),
+    ).toBeVisible();
+    await expect(canvas.queryByRole('button', { name: 'Play' })).not.toBeInTheDocument();
+    const retry = canvas.getByRole('button', { name: 'Retry copy check' });
+    retry.focus();
+    await userEvent.keyboard('{Enter}');
     const readiness = within(await canvas.findByRole('region', { name: 'Play setup' }));
     const play = readiness.getByRole('button', { name: 'Play' });
     await expect(readiness.getByText(homeTarget.fileName)).toBeVisible();
@@ -1436,6 +1461,7 @@ export const PlayTheCheckedLibraryCopyFromTheGamePage: Story = {
         'temporary_play',
         null,
         'nes_famicom',
+        owningGameId,
       ),
     );
 
@@ -1815,6 +1841,7 @@ export const TemporaryPlayRechecksListing: Story = {
       'temporary_play',
       null,
       'nes_famicom',
+      null,
     );
     await expect(reopened).toHaveFocus();
     const save = canvas.getByRole('checkbox', { name: 'Keep a new cartridge save' });
@@ -2013,6 +2040,7 @@ export const RestoreAnEarlierCartridgeSave: Story = {
       'record_local_save',
       inputSaveId,
       'nes_famicom',
+      null,
     );
     await expect(start).toHaveFocus();
     try {
@@ -2571,6 +2599,7 @@ export const ReviewAndSaveAListedPatch: Story = {
         'temporary_play',
         null,
         'nes_famicom',
+        null,
       ),
     );
     await expect(open).not.toBeInTheDocument();
@@ -2832,6 +2861,7 @@ export const CheckTheGameBoyCartridge: Story = {
         'temporary_play',
         null,
         'game_boy',
+        null,
       );
       await expect(play).toHaveFocus();
       await userEvent.click(canvas.getByRole('button', { name: 'Close file details' }));
@@ -3086,6 +3116,7 @@ export const LinuxGameBoyPlaysAndContinuesFromCheckpoint: Story = {
         'temporary_play',
         null,
         'game_boy',
+        null,
       );
       await expect(
         await canvas.findByText('Close the RetroArch window when you finish playing.'),
@@ -3427,6 +3458,7 @@ export const HomeStartsAndContinuesTheRecentGameBoyCopy: Story = {
       'temporary_play',
       null,
       'game_boy',
+      null,
     );
     await expect(play).toHaveFocus();
 

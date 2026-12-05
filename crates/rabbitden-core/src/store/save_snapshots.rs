@@ -514,13 +514,16 @@ impl Library {
     }
 
     #[cfg(any(test, all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
-    pub(crate) async fn guard_retroarch_session_launch(
+    pub(crate) async fn guard_retroarch_launch(
         &self,
         order: i64,
         scope: &crate::RetroArchPlayScope,
+        ra_hash: &str,
+        expected_latest: Option<&str>,
+        expected_owner: Option<(crate::RetroArchSystem, u32)>,
     ) -> Result<sqlx::Transaction<'_, sqlx::Sqlite>> {
-        // Launch holds the writer slot only until the child opens. Replacement
-        // and newer checkpoint publication cannot interleave with this check.
+        // Hold the writer slot until the child opens to keep the copy, owner and
+        // checkpoint evidence current through launch.
         let mut launch = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         let allowed = sqlx::query_scalar!(
             r#"SELECT EXISTS(
@@ -538,18 +541,29 @@ impl Library {
                 "The workspace changed while preparing the RetroArch launch",
             ));
         }
-        Ok(launch)
-    }
-
-    #[cfg(any(test, all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
-    pub(crate) async fn guard_retroarch_checkpoint_launch(
-        &self,
-        order: i64,
-        scope: &crate::RetroArchPlayScope,
-        ra_hash: &str,
-        expected_latest: Option<&str>,
-    ) -> Result<sqlx::Transaction<'_, sqlx::Sqlite>> {
-        let mut launch = self.guard_retroarch_session_launch(order, scope).await?;
+        if let Some((system, game_id)) = expected_owner {
+            let current = super::ra_game_index::read_game_ownership(
+                &mut launch,
+                &scope.copy_id,
+                system.system_id(),
+            )
+            .await?;
+            let matching_owner = matches!(
+                current.ownership,
+                crate::RaOwnerState::Matched { game } if game.game_id == game_id
+            );
+            let matching_observation = current.identity.observation.is_some_and(|observation| {
+                observation.file_sha256 == scope.source_sha256 && observation.ra_hash == ra_hash
+            });
+            let matching_listing = matches!(
+                current.identity.state,
+                crate::RaIdentityState::ListedCompatible { listing }
+                    if listing.page_game_id == scope.page_game_id
+            );
+            if !(matching_owner && matching_observation && matching_listing) {
+                return Err(Error::LibraryChanged);
+            }
+        }
         if let Some(expected) = expected_latest
             && latest_retroarch_checkpoint(&mut launch, scope, ra_hash)
                 .await?
@@ -1120,14 +1134,14 @@ mod tests {
             .unwrap();
         assert!(matches!(
             library
-                .guard_retroarch_checkpoint_launch(next_order, &scope, "ra hash", Some(&older_id))
+                .guard_retroarch_launch(next_order, &scope, "ra hash", Some(&older_id), None)
                 .await,
             Err(Error::InvalidSaveSnapshot(
                 "The saved checkpoint changed. Open the latest checkpoint."
             ))
         ));
         library
-            .guard_retroarch_checkpoint_launch(next_order, &scope, "ra hash", Some(&next.id))
+            .guard_retroarch_launch(next_order, &scope, "ra hash", Some(&next.id), None)
             .await
             .unwrap()
             .rollback()
@@ -1143,7 +1157,7 @@ mod tests {
         .unwrap();
         assert!(matches!(
             library
-                .guard_retroarch_checkpoint_launch(next_order, &scope, "ra hash", Some(&next.id))
+                .guard_retroarch_launch(next_order, &scope, "ra hash", Some(&next.id), None)
                 .await,
             Err(Error::InvalidSaveSnapshot(
                 "The workspace changed while preparing the RetroArch launch"

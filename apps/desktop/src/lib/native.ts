@@ -351,16 +351,18 @@ export const retroArchSetup = {
     session: Exclude<RetroArchSession, 'headless_probe'>,
     inputSnapshotId: string | null,
     system: RetroArchSystem,
+    expectedOwnerGameId: number | null,
   ) =>
     unwrapCommand(
-      await commands.playRetroarch(
+      await commands.playRetroarch({
         copyId,
         sourceSha256,
         pageGameId,
         session,
         inputSnapshotId,
         system,
-      ),
+        expectedOwnerGameId,
+      }),
     ),
 };
 

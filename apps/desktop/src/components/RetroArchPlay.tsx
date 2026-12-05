@@ -16,6 +16,7 @@ import { NativeSelect } from '@/components/ui/native-select';
 import { ApplicationError, errorMessage } from '../lib/errors';
 import { folderName, formatDate } from '../lib/format';
 import {
+  applicationKeys,
   refreshRecentRetroArchPlay,
   retroArchPlayKey,
   type retroArchPlayProfile,
@@ -40,6 +41,7 @@ export function RetroArchPlay({
   raHash,
   surface = 'library',
   allowStart = true,
+  expectedOwnerGameId = null,
   system = 'nes_famicom',
   profile = 'windows',
 }: {
@@ -52,6 +54,7 @@ export function RetroArchPlay({
   raHash?: string | undefined;
   surface?: 'game' | 'home' | 'library';
   allowStart?: boolean;
+  expectedOwnerGameId?: number;
   system?: RetroArchSystem;
   profile?: NonNullable<ReturnType<typeof retroArchPlayProfile>>;
 }) {
@@ -173,6 +176,7 @@ export function RetroArchPlay({
         request.session,
         request.inputSnapshotId,
         request.system,
+        expectedOwnerGameId,
       ),
     networkMode: 'always',
     onSuccess: async (result) => {
@@ -186,6 +190,15 @@ export function RetroArchPlay({
         error,
         session: request.session,
       });
+      if (
+        expectedOwnerGameId !== null &&
+        error instanceof ApplicationError &&
+        error.code === 'library_changed'
+      ) {
+        const check = { queryKey: [...applicationKeys.raChecks(clientId), copyId] };
+        await queryClient.cancelQueries(check);
+        await queryClient.invalidateQueries(check);
+      }
       if (result?.state === 'process_exited' && result.receipt.saveCapture?.state === 'failed') {
         const retained = { queryKey: recoveryKey, exact: true };
         void queryClient

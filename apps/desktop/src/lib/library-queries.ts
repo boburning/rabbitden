@@ -457,7 +457,7 @@ export function useRetroArchGameMatch(
     identity.systemId === systemId &&
     identity.observation?.raHash === target.raHash;
   return {
-    pending: saved.isPending,
+    saved,
     match: matches
       ? {
           game: ownership.game,

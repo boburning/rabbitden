@@ -60,6 +60,7 @@ impl RetroArchCopyArguments {
         rabbitden_core::RetroArchSelection {
             copy_id: &self.copy_id,
             expected_source_sha256: None,
+            expected_owner_game_id: None,
             page_game_id: self.page_game_id.get(),
             executable,
             core,

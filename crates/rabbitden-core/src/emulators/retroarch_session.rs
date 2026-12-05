@@ -149,10 +149,18 @@ impl RetroArchSessionReceipt {
 pub struct RetroArchSelection<'a> {
     pub copy_id: &'a str,
     pub expected_source_sha256: Option<&'a str>,
+    pub expected_owner_game_id: Option<u32>,
     pub page_game_id: u32,
     pub executable: &'a Path,
     pub core: &'a Path,
     pub input_snapshot_id: Option<&'a str>,
+}
+
+pub struct SavedRetroArchPlay<'a> {
+    pub system: RetroArchSystem,
+    pub session: RetroArchSession,
+    pub input_snapshot_id: Option<&'a str>,
+    pub expected_owner_game_id: Option<u32>,
 }
 
 /// A patch selected for an isolated NES headless probe.
@@ -199,12 +207,16 @@ pub async fn play_saved_retroarch(
     channel: Channel,
     active: &ActiveRetroArchPlay,
     scope: &RetroArchPlayScope,
-    system: RetroArchSystem,
-    session: RetroArchSession,
-    input_snapshot_id: Option<&str>,
+    play: SavedRetroArchPlay<'_>,
 ) -> Result<RetroArchPlayResult> {
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     {
+        let SavedRetroArchPlay {
+            system,
+            session,
+            input_snapshot_id,
+            expected_owner_game_id,
+        } = play;
         #[cfg(target_os = "linux")]
         if !matches!(
             (system, session),
@@ -238,6 +250,7 @@ pub async fn play_saved_retroarch(
             RetroArchSelection {
                 copy_id: &scope.copy_id,
                 expected_source_sha256: Some(&scope.source_sha256),
+                expected_owner_game_id,
                 page_game_id: scope.page_game_id,
                 executable: Path::new(&files.executable),
                 core: Path::new(&files.core),
@@ -270,15 +283,7 @@ pub async fn play_saved_retroarch(
     }
     #[cfg(not(all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
     {
-        let _ = (
-            library,
-            channel,
-            active,
-            scope,
-            system,
-            session,
-            input_snapshot_id,
-        );
+        let _ = (library, channel, active, scope, play);
         Ok(RetroArchPlayResult::UnsupportedPlatform)
     }
 }

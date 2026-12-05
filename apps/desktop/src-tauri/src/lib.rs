@@ -862,17 +862,33 @@ async fn compare_retroarch_save(
     }
 }
 
-#[tauri::command]
-#[specta::specta]
-async fn play_retroarch(
-    state: State<'_, AppState>,
+#[derive(Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+struct RetroArchPlayRequest {
     copy_id: String,
     source_sha256: String,
     page_game_id: u32,
     session: RetroArchSession,
     input_snapshot_id: Option<String>,
     system: RetroArchSystem,
+    expected_owner_game_id: Option<u32>,
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn play_retroarch(
+    state: State<'_, AppState>,
+    request: RetroArchPlayRequest,
 ) -> Result<RetroArchPlayResult, CommandError> {
+    let RetroArchPlayRequest {
+        copy_id,
+        source_sha256,
+        page_game_id,
+        session,
+        input_snapshot_id,
+        system,
+        expected_owner_game_id,
+    } = request;
     let capabilities = capabilities();
     if !(capabilities.emulator_launch
         || match system {
@@ -894,9 +910,12 @@ async fn play_retroarch(
             source_sha256,
             page_game_id,
         },
-        system,
-        session,
-        input_snapshot_id.as_deref(),
+        rabbitden_core::SavedRetroArchPlay {
+            system,
+            session,
+            input_snapshot_id: input_snapshot_id.as_deref(),
+            expected_owner_game_id,
+        },
     )
     .await
     .map_err(CommandError::inventory)

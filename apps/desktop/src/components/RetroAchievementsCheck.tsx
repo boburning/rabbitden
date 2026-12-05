@@ -133,10 +133,8 @@ export function RetroAchievementsCheck(
     } as const
   )[request.systemId];
   const system = extension === 'gb' ? 'game_boy' : 'nes_famicom';
-  const playProfile =
-    extension === 'gb' || extension === 'nes'
-      ? retroArchPlayProfile(capabilities.data, system)
-      : null;
+  const supportedCartridge = extension === 'gb' || extension === 'nes';
+  const playProfile = supportedCartridge ? retroArchPlayProfile(capabilities.data, system) : null;
   const { saved, check, checking } = useRetroAchievementsCheck(request);
   const probeFailure =
     check.data && !check.data.identity
@@ -160,7 +158,7 @@ export function RetroAchievementsCheck(
   const status = checkError || (result ? describeSavedRaIdentity(result) : null);
   const hash = result?.observation?.raHash;
   const gamePlayCopy: RetroArchPlayTarget | undefined =
-    playProfile && confirmedListing && hash
+    supportedCartridge && confirmedListing && hash
       ? {
           copyId: request.copyId,
           sourceSha256: request.sha256,
