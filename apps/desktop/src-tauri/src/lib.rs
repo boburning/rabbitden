@@ -1090,6 +1090,15 @@ struct RetroArchPlayRequest {
     expected_owner_game_id: Option<u32>,
 }
 
+fn retroarch_play_available(system: RetroArchSystem) -> bool {
+    let capabilities = capabilities();
+    capabilities.emulator_launch
+        || match system {
+            RetroArchSystem::GameBoy => capabilities.retroarch_game_boy_play,
+            RetroArchSystem::NesFamicom => capabilities.retroarch_nes_temporary_play,
+        }
+}
+
 #[tauri::command]
 #[specta::specta]
 async fn play_retroarch(
@@ -1105,13 +1114,7 @@ async fn play_retroarch(
         system,
         expected_owner_game_id,
     } = request;
-    let capabilities = capabilities();
-    if !(capabilities.emulator_launch
-        || match system {
-            RetroArchSystem::GameBoy => capabilities.retroarch_game_boy_play,
-            RetroArchSystem::NesFamicom => capabilities.retroarch_nes_temporary_play,
-        })
-    {
+    if !retroarch_play_available(system) {
         return Ok(RetroArchPlayResult::UnsupportedPlatform);
     }
     let LibraryLocation::Channel(channel) = state.location else {
@@ -1147,8 +1150,7 @@ async fn get_retroarch_checkpoint(
     ra_hash: String,
     system: RetroArchSystem,
 ) -> Result<Option<rabbitden_core::SaveSnapshot>, CommandError> {
-    let capabilities = capabilities();
-    if !(capabilities.emulator_launch || capabilities.retroarch_game_boy_play) {
+    if !retroarch_play_available(system) {
         return Ok(None);
     }
     rabbitden_core::read_retroarch_checkpoint(

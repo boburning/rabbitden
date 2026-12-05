@@ -76,10 +76,7 @@ export function RetroArchPlay({
   const checkpointDetails = useRef<HTMLDetailsElement>(null);
   const gameBoy = system === 'game_boy';
   const windows = profile === 'windows';
-  const supportsCheckpoints = profile !== 'linux_nes_temporary';
   const hasSaveScope = pageGameId !== undefined && raHash !== undefined;
-  const hasCheckpointScope =
-    supportsCheckpoints && pageGameId !== undefined && raHash !== undefined;
   const queryClient = useQueryClient();
   const savedOptions = savedRetroArchQueryOptions(clientId, service, system);
   const saved = useQuery(savedOptions);
@@ -147,7 +144,7 @@ export function RetroArchPlay({
   });
   const checkpoint = useQuery({
     queryKey: checkpointKey,
-    queryFn: hasCheckpointScope
+    queryFn: hasSaveScope
       ? () => service.readCheckpoint(copyId, sourceSha256, pageGameId, raHash, system)
       : skipToken,
     networkMode: 'always',
@@ -237,8 +234,7 @@ export function RetroArchPlay({
   const checkpointCapture = receipt?.checkpointCapture;
   const reportedCheckpoint =
     checkpointCapture?.state === 'failed' ? checkpointCapture.retainedFile : null;
-  const canExportCheckpoint =
-    (windows || (gameBoy && profile === 'linux_game_boy')) && surface !== 'home';
+  const canExportCheckpoint = surface !== 'home';
   const setupRequired = saved.data === null;
   const needsCopyCheck =
     expectedOwnerGameId !== undefined && gameCopyRefused(launch.data, launch.error);
@@ -250,7 +246,7 @@ export function RetroArchPlay({
   const selectionNeedsOlderPage = unavailableSelection && history.hasNextPage;
   const resumePoint = !keepLocalSave && !checkpoint.isError ? checkpoint.data : null;
   const reviewCheckpoint =
-    hasCheckpointScope &&
+    hasSaveScope &&
     !keepLocalSave &&
     checkpoint.error instanceof ApplicationError &&
     checkpoint.error.code === 'invalid_save_snapshot';
@@ -359,7 +355,7 @@ export function RetroArchPlay({
               pending ||
               !saved.data ||
               pageGameId === undefined ||
-              (hasCheckpointScope && !keepLocalSave && checkpoint.isFetching) ||
+              (hasSaveScope && !keepLocalSave && checkpoint.isFetching) ||
               (hasSelection && (unavailableSelection || history.isRefetchError))
         }
         focusableWhenDisabled
@@ -395,7 +391,7 @@ export function RetroArchPlay({
                   ? 'Continue playing'
                   : shouldKeepCheckpoint
                     ? 'Play and keep a checkpoint'
-                    : hasCheckpointScope && checkpoint.isPending
+                    : hasSaveScope && checkpoint.isPending
                       ? 'Opening saved checkpoint…'
                       : (surface !== 'library' && windows) || gameBoy
                         ? 'Play'
@@ -529,7 +525,7 @@ export function RetroArchPlay({
           )}
         </details>
       )}
-      {(hasCheckpointScope || canExportCheckpoint) && !keepLocalSave && (
+      {(hasSaveScope || canExportCheckpoint) && !keepLocalSave && (
         <details
           ref={checkpointDetails}
           onToggle={(event) => setCheckpointOpen(event.currentTarget.open)}
@@ -549,7 +545,7 @@ export function RetroArchPlay({
                 Play from start
               </Button>
             )}
-            {hasCheckpointScope && (
+            {hasSaveScope && (
               <label className="ra-save-choice">
                 <input
                   type="checkbox"

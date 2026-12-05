@@ -554,7 +554,7 @@ export const LinuxNesTemporaryPlay: Story = {
       canvas.getByRole('checkbox', { name: 'Keep a new cartridge save' }),
     ).not.toBeChecked();
     await expect(canvas.getByText('Cartridge saves', { exact: true })).toBeVisible();
-    await expect(canvas.queryByText('Checkpoint', { exact: true })).not.toBeInTheDocument();
+    await expect(canvas.getByText('Checkpoint', { selector: 'summary' })).toBeVisible();
     await userEvent.click(play);
     await expect(temporaryPlay).toHaveBeenCalledWith(
       copyId,
@@ -799,11 +799,11 @@ export const LinuxHomeReopensTheVerifiedNesCopy: Story = {
     await expect(
       await canvas.findByRole('heading', { name: 'Orbit Runner.nes', level: 2 }),
     ).toBeVisible();
-    await expect(canvas.queryByText('Checkpoint', { exact: true })).not.toBeInTheDocument();
+    await expect(canvas.getByText('Checkpoint', { selector: 'summary' })).toBeVisible();
     await expect(
       canvas.getByRole('checkbox', { name: 'Keep a new cartridge save' }),
     ).not.toBeChecked();
-    await userEvent.click(canvas.getByRole('button', { name: 'Play temporarily' }));
+    await userEvent.click(await canvas.findByRole('button', { name: 'Play temporarily' }));
     await expect(temporaryPlay).toHaveBeenCalledWith(
       homeTarget.copyId,
       homeTarget.sourceSha256,
@@ -4010,6 +4010,48 @@ const readLinuxNesSaves = fn<NonNullable<ApplicationClient['retroArchSetup']>['r
 const readLinuxNesCheckpoint = fn<
   NonNullable<ApplicationClient['retroArchSetup']>['readCheckpoint']
 >(async () => null);
+
+export const LinuxHomeContinuesFromAnExactNesCheckpoint: Story = {
+  args: {
+    initialEntry: '/home',
+    client: {
+      ...linuxNesTemporaryPlayClient,
+      retroArchSetup: {
+        ...linuxNesTemporaryPlayClient.retroArchSetup,
+        readRecentPlay: async () => homeTarget,
+        readCheckpoint: readLinuxNesCheckpoint,
+        play: checkpointPlay,
+      },
+    },
+  },
+  beforeEach: () => {
+    readLinuxNesCheckpoint.mockReset();
+    readLinuxNesCheckpoint.mockResolvedValueOnce(checkpoint);
+    checkpointPlay.mockReset();
+  },
+  play: async ({ canvas, userEvent }) => {
+    const resume = await canvas.findByRole('button', { name: 'Continue playing' });
+    await expect(readLinuxNesCheckpoint).toHaveBeenCalledWith(
+      homeTarget.copyId,
+      homeTarget.sourceSha256,
+      homeTarget.pageGameId,
+      homeTarget.raHash,
+      'nes_famicom',
+    );
+    resume.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(checkpointPlay).toHaveBeenCalledWith(
+      homeTarget.copyId,
+      homeTarget.sourceSha256,
+      homeTarget.pageGameId,
+      'record_checkpoint',
+      checkpoint.id,
+      'nes_famicom',
+      null,
+    );
+  },
+};
+
 const linuxNesRecoveryPath = '/tmp/rabbitden-retroarch-saves/cartridge.srm';
 const playLinuxNesSave = fn<NonNullable<ApplicationClient['retroArchSetup']>['play']>(async () => ({
   state: 'process_exited',
@@ -4091,7 +4133,13 @@ export const LinuxHomePlaysFromAnEarlierNesCartridgeSave: Story = {
     await expect(canvas.getByText('Cartridge save recovery file')).toBeVisible();
     await expect(canvas.getByText(linuxNesRecoveryPath)).toBeVisible();
     await expect(canvas.queryByText('Checkpoint', { selector: 'summary' })).not.toBeInTheDocument();
-    await expect(readLinuxNesCheckpoint).not.toHaveBeenCalled();
+    await expect(readLinuxNesCheckpoint).toHaveBeenCalledWith(
+      homeTarget.copyId,
+      homeTarget.sourceSha256,
+      homeTarget.pageGameId,
+      homeTarget.raHash,
+      'nes_famicom',
+    );
   },
 };
 
@@ -4146,6 +4194,12 @@ export const LinuxGamePlaysFromAnEarlierNesCartridgeSave: Story = {
     );
     await expect(resume).toHaveFocus();
     await expect(play.queryByText('Checkpoint', { selector: 'summary' })).not.toBeInTheDocument();
-    await expect(readLinuxNesCheckpoint).not.toHaveBeenCalled();
+    await expect(readLinuxNesCheckpoint).toHaveBeenCalledWith(
+      homeTarget.copyId,
+      homeTarget.sourceSha256,
+      homeTarget.pageGameId,
+      homeTarget.raHash,
+      'nes_famicom',
+    );
   },
 };
