@@ -93,15 +93,21 @@ pub(crate) fn has_workspace_sidecar_suffix(path: &Path) -> bool {
 }
 
 pub(crate) fn try_claim_scan(database: &Path) -> Result<Option<File>> {
-    let path = with_suffix(database, SCAN_LOCK_SUFFIX);
-    let lock = open_workspace_lock(&path).map_err(|source| Error::Io {
-        path: path.clone(),
+    try_claim_file(&with_suffix(database, SCAN_LOCK_SUFFIX))
+}
+
+pub(crate) fn try_claim_file(path: &Path) -> Result<Option<File>> {
+    let lock = open_workspace_lock(path).map_err(|source| Error::Io {
+        path: path.into(),
         source,
     })?;
     match lock.try_lock() {
         Ok(()) => Ok(Some(lock)),
         Err(TryLockError::WouldBlock) => Ok(None),
-        Err(TryLockError::Error(source)) => Err(Error::Io { path, source }),
+        Err(TryLockError::Error(source)) => Err(Error::Io {
+            path: path.into(),
+            source,
+        }),
     }
 }
 

@@ -407,6 +407,18 @@ enum Command {
         #[arg(long)]
         cursor: Option<String>,
     },
+    /// Read the private cache for one saved RetroAchievements game icon.
+    RaGameIcon {
+        game_id: NonZeroU32,
+        #[arg(long)]
+        system_id: NonZeroU32,
+        /// Fetch the official icon if the cache needs a refresh.
+        #[arg(long, conflicts_with = "revalidate")]
+        refresh: bool,
+        /// Ask RetroAchievements to validate the icon even if it is still fresh.
+        #[arg(long)]
+        revalidate: bool,
+    },
     /// Import a saved, unfiltered RetroAchievements Get Console IDs response.
     ImportRaSystems { capture: PathBuf },
     /// Show the saved RetroAchievements system roster.
@@ -1741,6 +1753,30 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                 }
             } else {
                 println!("No public catalog is saved for system {system_id}.");
+            }
+            Ok(0)
+        }
+        Command::RaGameIcon {
+            game_id,
+            system_id,
+            refresh,
+            revalidate,
+        } => {
+            use rabbitden_core::GameIconMode;
+            let mode = if revalidate {
+                GameIconMode::Revalidate
+            } else if refresh {
+                GameIconMode::Refresh
+            } else {
+                GameIconMode::CacheOnly
+            };
+            let icon = library
+                .ra_game_icon(channel, system_id.get(), game_id.get(), mode)
+                .await?;
+            if args.json {
+                emit_json(&icon)?;
+            } else {
+                println!("{}", icon.state.message());
             }
             Ok(0)
         }

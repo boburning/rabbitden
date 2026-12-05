@@ -18,7 +18,7 @@ pub struct RaWebApi {
 }
 
 #[derive(Clone, Default)]
-pub(crate) struct RapatchesClient {
+pub(crate) struct RaPublicClient {
     // Library clones share initialization as well as reqwest's connection pool.
     client: Arc<OnceCell<Client>>,
 }
@@ -152,15 +152,15 @@ impl RaWebApi {
     }
 }
 
-impl RapatchesClient {
-    async fn client(&self) -> std::result::Result<&Client, RaPatchTransferFailure> {
+impl RaPublicClient {
+    pub(crate) async fn client(&self) -> std::result::Result<&Client, RaPatchTransferFailure> {
         self.client
             .get_or_try_init(|| async { Self::build(client_builder(true)) })
             .await
     }
 
     fn build(builder: ClientBuilder) -> std::result::Result<Client, RaPatchTransferFailure> {
-        // Public archive traffic can use the environment's proxy. This client
+        // Public artwork and archives can use the environment's proxy. This client
         // never adds a RetroAchievements query key or authorization header.
         builder
             .build()
@@ -282,7 +282,7 @@ where
     clippy::unwrap_used,
     reason = "fixture setup and transport failures must fail the test"
 )]
-async fn fixture_exchange<T, F>(
+pub(crate) async fn fixture_exchange<T, F>(
     path: &str,
     header_key: Option<&str>,
     accept: &str,

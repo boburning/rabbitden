@@ -24,13 +24,13 @@ async fn pooled_requests_keep_current_credentials_and_separate_proxy_policies() 
             RaWebApi::build(client_builder(false).proxy(proxy_policy.clone())).unwrap(),
         )),
     };
-    let archives = RapatchesClient::default();
+    let archives = RaPublicClient::default();
     let archive_clone = archives.clone();
     // A Library can be cloned before its first archive request. Both handles
     // must observe the same initialization, then reuse that connection pool.
     archives
         .client
-        .set(RapatchesClient::build(client_builder(false).no_proxy().proxy(proxy_policy)).unwrap())
+        .set(RaPublicClient::build(client_builder(false).no_proxy().proxy(proxy_policy)).unwrap())
         .unwrap();
 
     let fixture = async {

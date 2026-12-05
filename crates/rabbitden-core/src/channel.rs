@@ -298,7 +298,7 @@ impl LibraryLocation {
     }
 }
 
-fn reject_link(path: &Path) -> Result<()> {
+pub(crate) fn reject_link(path: &Path) -> Result<()> {
     let metadata = match fs::symlink_metadata(path) {
         Ok(metadata) => metadata,
         Err(source) if path_missing(&source) => return Ok(()),

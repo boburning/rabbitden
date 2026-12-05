@@ -32,6 +32,8 @@ mod psp_homebrew;
 mod ra_account_game_progress;
 mod ra_account_profile;
 mod ra_catalog;
+#[cfg(feature = "ra-web-api")]
+pub(crate) use ra_catalog::MEDIA_ORIGIN;
 mod ra_game_index;
 mod ra_game_sets;
 mod ra_identity;
@@ -204,7 +206,7 @@ fn provider_document_key(document_id: &[u16]) -> Result<Vec<u8>> {
         .collect())
 }
 
-/// One local inventory. Clones share database and public archive connection pools.
+/// One local inventory. Clones share database and public HTTP connection pools.
 #[derive(Clone)]
 pub struct Library {
     pool: SqlitePool,
@@ -212,7 +214,7 @@ pub struct Library {
     scan_updates: broadcast::Sender<ScanUpdate>,
     ra_read_limits: ArchiveReadLimitOverrides,
     #[cfg(feature = "ra-web-api")]
-    rapatches: crate::ra_web_api::RapatchesClient,
+    ra_public_http: crate::ra_web_api::RaPublicClient,
 }
 
 impl Library {
@@ -242,7 +244,7 @@ impl Library {
             scan_updates: broadcast::Sender::new(16),
             ra_read_limits: ArchiveReadLimitOverrides::default(),
             #[cfg(feature = "ra-web-api")]
-            rapatches: crate::ra_web_api::RapatchesClient::default(),
+            ra_public_http: crate::ra_web_api::RaPublicClient::default(),
         })
     }
 
