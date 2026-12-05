@@ -84,12 +84,7 @@ impl Library {
         let verified = tokio::task::spawn_blocking(move || {
             verified.observation.recheck()?;
             require_absent(&verified.old)?;
-            let parent = &verified.location.parent;
-            let current =
-                FileIdentity::at_path(parent).map_err(|error| file_error(parent, error))?;
-            if current != verified.location.parent_identity {
-                return Err(Error::RootBindingChanged);
-            }
+            verified.location.recheck_parent()?;
             Ok::<_, Error>(verified)
         })
         .await??;
@@ -112,7 +107,7 @@ struct VerifiedLocation {
     location: Arc<FileLocation>,
 }
 
-struct FileLocation {
+pub(super) struct FileLocation {
     path: PathBuf,
     file: FileIdentity,
     parent: PathBuf,
@@ -164,37 +159,7 @@ fn verify_location(
     let file_name = requested
         .file_name()
         .ok_or(Error::InvalidCopyRelink("Choose a cartridge file."))?;
-    let parent = requested
-        .parent()
-        .ok_or(Error::InvalidCopyRelink("Choose a cartridge file."))?;
-    let location = FileLocation {
-        path: requested.clone(),
-        file: observation.file_identity()?,
-        parent: parent.into(),
-        parent_identity: FileIdentity::at_path(parent)
-            .map_err(|error| file_error(parent, error))?,
-        // Compare directory identities so overlapping bindings also work on
-        // filesystems where different spellings can name the same directory.
-        directories: requested
-            .ancestors()
-            .skip(1)
-            .take_while(|path| path.is_absolute())
-            .enumerate()
-            .filter_map(|(distance, folder)| {
-                FileIdentity::at_path(folder)
-                    .ok()
-                    .map(|handle| (distance + 1, handle))
-            })
-            .collect(),
-    };
-    let registered = FileIdentity::at_path(root).map_err(|error| file_error(root, error))?;
-    if !location
-        .directories
-        .iter()
-        .any(|(_, folder)| folder == &registered)
-    {
-        return Err(Error::RootBindingChanged);
-    }
+    let location = FileLocation::capture(&requested, root, &observation)?;
     Ok(VerifiedLocation {
         old,
         path: to_text(&requested)?,
@@ -208,7 +173,7 @@ fn verify_location(
 
 // The inventory lock keeps roots, observations and anchors steady across these reads.
 // Read only path records, in bounded batches, and check aliases on the actual filesystem.
-async fn location_is_occupied(
+pub(super) async fn location_is_occupied(
     workspace: &SqlitePool,
     location: &Arc<FileLocation>,
     copy_id: &str,
@@ -295,6 +260,50 @@ async fn location_is_occupied(
 }
 
 impl FileLocation {
+    pub(super) fn capture(path: &Path, root: &Path, observation: &CopyObservation) -> Result<Self> {
+        let parent = path
+            .parent()
+            .ok_or_else(|| Error::UnsupportedPath(path.into()))?;
+        let location = Self {
+            path: path.into(),
+            file: observation.file_identity()?,
+            parent: parent.into(),
+            parent_identity: FileIdentity::at_path(parent)
+                .map_err(|error| file_error(parent, error))?,
+            // A second folder binding can name the same directory on a
+            // case-insensitive filesystem.
+            directories: path
+                .ancestors()
+                .skip(1)
+                .take_while(|path| path.is_absolute())
+                .enumerate()
+                .filter_map(|(distance, folder)| {
+                    FileIdentity::at_path(folder)
+                        .ok()
+                        .map(|handle| (distance + 1, handle))
+                })
+                .collect(),
+        };
+        let registered = FileIdentity::at_path(root).map_err(|error| file_error(root, error))?;
+        if !location
+            .directories
+            .iter()
+            .any(|(_, folder)| folder == &registered)
+        {
+            return Err(Error::RootBindingChanged);
+        }
+        Ok(location)
+    }
+
+    pub(super) fn recheck_parent(&self) -> Result<()> {
+        let parent = &self.parent;
+        let current = FileIdentity::at_path(parent).map_err(|error| file_error(parent, error))?;
+        if current != self.parent_identity {
+            return Err(Error::RootBindingChanged);
+        }
+        Ok(())
+    }
+
     fn matches_entry(&self, bound: &Path) -> bool {
         if bound == self.path {
             return true;

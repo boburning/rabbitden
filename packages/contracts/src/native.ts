@@ -30,6 +30,7 @@ export const commands = {
 	identifyRaCopy: (copyId: string, systemId: number, options?: InvokeOptions) => typedError<RaIdentification_Serialize, CommandError_Serialize>(__TAURI_INVOKE("identify_ra_copy", { copyId, systemId }, options)),
 	reviewCatalogPatch: (copyId: string, sourceSha256: string, systemId: number, pageGameId: number, options?: InvokeOptions) => typedError<RaCatalogPatchReviewResult_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("review_catalog_patch", { copyId, sourceSha256, systemId, pageGameId }, options)),
 	saveReviewedCatalogPatch: (review: RaCatalogPatchReview, destination: string, options?: InvokeOptions) => typedError<RaPreparation_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("save_reviewed_catalog_patch", { review, destination }, options)),
+	openPreparedCatalogCopy: (request: RaPreparedCopyOpenRequest, options?: InvokeOptions) => typedError<RaPreparedCopyOpen_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("open_prepared_catalog_copy", { request }, options)),
 	reviewNesPatch: (copyId: string, sourceSha256: string, pageGameId: number, patch: string, options?: InvokeOptions) => typedError<RaNesPatchResult_Serialize, CommandError_Serialize>(__TAURI_INVOKE("review_nes_patch", { copyId, sourceSha256, pageGameId, patch }, options)),
 	saveReviewedNesPatch: (review: RaNesPatchReview, patch: string, destination: string, options?: InvokeOptions) => typedError<RaNesPatchResult_Serialize, CommandError_Serialize>(__TAURI_INVOKE("save_reviewed_nes_patch", { review, patch, destination }, options)),
 	playPspHomebrew: (copyId: string, sourceSha256: string, portableZip: string, options?: InvokeOptions) => typedError<PpssppDesktopReceipt | null, CommandError_Serialize>(__TAURI_INVOKE("play_psp_homebrew", { copyId, sourceSha256, portableZip }, options)),
@@ -634,6 +635,24 @@ export type RaPreparation_Deserialize = { state: "copy_rejected"; reason: RaHash
 export type RaPreparation_Serialize = { state: "copy_rejected"; reason: RaHashStatus_Serialize } | { state: "patch_rejected"; reason: string } | { state: "patch_not_listed" } | { state: "patch_selection_required"; targetRaHashes: string[] } | { state: "patch_listings_unverified"; targetRaHashes: string[] } | { state: "patch_reference_changed" } | { state: "patch_download_failed"; reason: RaPatchTransferFailure } | { state: "patch_target_mismatch"; expected: string; actual: string } | { state: "listing_unverified"; raHash: string } | { state: "invalid_output_extension"; expected: string } | { state: "invalid_output_extensions"; allowed: string[] } | { state: "output_exists"; output: string } | { state: "prepared"; copy: RaPreparedCopy_Serialize };
 
 export type RaPreparedCopy = RaPreparedCopy_Serialize | RaPreparedCopy_Deserialize;
+
+export type RaPreparedCopyOpen = RaPreparedCopyOpen_Serialize | RaPreparedCopyOpen_Deserialize;
+
+export type RaPreparedCopyOpenRequest = {
+	sourceCopyId: string,
+	sourceSha256: string,
+	output: string,
+	outputSha256: string,
+	outputBytes: number,
+	raHash: string,
+	systemId: number,
+	pageGameId: number,
+	listingCaptureSha256: string,
+};
+
+export type RaPreparedCopyOpen_Deserialize = { state: "opened"; entry: LibraryEntry_Deserialize } | { state: "outside_library_folder" } | { state: "source_changed" } | { state: "output_changed" } | { state: "listing_changed" } | { state: "location_occupied" };
+
+export type RaPreparedCopyOpen_Serialize = { state: "opened"; entry: LibraryEntry_Serialize } | { state: "outside_library_folder" } | { state: "source_changed" } | { state: "output_changed" } | { state: "listing_changed" } | { state: "location_occupied" };
 
 export type RaPreparedCopy_Deserialize = {
 	copyId: string,

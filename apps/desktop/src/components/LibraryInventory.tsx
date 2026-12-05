@@ -312,14 +312,22 @@ function InventoryResults({
   onClearFilters: () => void;
   onRelinked: (fileName: string, focus: boolean) => void;
 }) {
-  // Keep only the user's selected file observation while identity publication
-  // reloads the bounded page. Scan/filter/navigation scope changes reset it.
-  const [selection, setSelection] = useState<LibraryEntry | null>(null);
-  const current = entries?.find((entry) => entry.id === selection?.id);
-  const selected = current ?? (entries === undefined || keepSelectionOffPage ? selection : null);
-  // Adopt a newer observation before rendering children, so a later loading gap
-  // cannot restore an older fingerprint or path for the same selected copy.
-  if (selected !== selection) setSelection(selected);
+  // A prepared copy can be opened directly even when it falls outside the current page.
+  const [selection, setSelection] = useState<{
+    entry: LibraryEntry;
+    prepared: boolean;
+    focus?: boolean;
+  } | null>(null);
+  const current = entries?.find((entry) => entry.id === selection?.entry.id);
+  const selected =
+    current ??
+    (entries === undefined || keepSelectionOffPage || selection?.prepared
+      ? selection?.entry
+      : null);
+  // Adopt a newer observation before rendering children so a loading gap cannot restore older evidence.
+  if (selection && selected !== selection.entry) {
+    setSelection(selected ? { ...selection, entry: selected } : null);
+  }
   const content = useRef<HTMLDivElement>(null);
   const resultsRegion = useRef<HTMLDivElement>(null);
   const invoker = useRef<HTMLButtonElement | null>(null);
@@ -377,7 +385,7 @@ function InventoryResults({
               selectedId={selected?.id ?? null}
               onSelect={(entry, control) => {
                 invoker.current = control;
-                setSelection(entry);
+                setSelection({ entry, prepared: false });
               }}
             />
           )
@@ -397,6 +405,10 @@ function InventoryResults({
           entry={selected}
           sample={sample}
           onRelinked={onRelinked}
+          focusPrepared={selection?.focus}
+          onPreparedOpened={(entry, focus) => {
+            setSelection({ entry, prepared: true, focus });
+          }}
           onClose={() => {
             restoreFocus.current = true;
             setSelection(null);

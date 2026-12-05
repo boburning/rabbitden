@@ -305,6 +305,51 @@ fn availability_key(availability: &Availability) -> &'static str {
     }
 }
 
+pub(crate) async fn entry_at_path(
+    connection: &mut SqliteConnection,
+    root: &str,
+    relative_path: &str,
+) -> Result<Option<LibraryEntry>> {
+    sqlx::query_as!(
+        StoredEntry,
+        "SELECT id, root_id, path, relative_path, file_name, extension, size_bytes, sha256, availability, first_seen_at, scanned_at
+         FROM library_entries WHERE root_id = ? AND relative_path = ?",
+        root,
+        relative_path,
+    )
+    .fetch_optional(connection)
+    .await?
+    .map(TryInto::try_into)
+    .transpose()
+}
+
+pub(crate) async fn insert_prepared_copy(
+    connection: &mut SqliteConnection,
+    mut entry: LibraryEntry,
+) -> Result<LibraryEntry> {
+    let size = i64::try_from(entry.size_bytes)
+        .map_err(|_| Error::InvalidStoredValue("prepared copy size".into()))?;
+    entry.id = sqlx::query_scalar!(
+        "INSERT INTO library_entries
+         (id, root_id, path, relative_path, file_name, extension, size_bytes, sha256, availability,
+          first_seen_at, scanned_at, seen_in_scan)
+         VALUES (lower(hex(randomblob(16))), ?, ?, ?, ?, ?, ?, ?, 'present', ?, ?, '')
+         RETURNING id",
+        entry.root_id,
+        entry.path,
+        entry.relative_path,
+        entry.file_name,
+        entry.extension,
+        size,
+        entry.sha256,
+        entry.first_seen_at,
+        entry.scanned_at,
+    )
+    .fetch_one(connection)
+    .await?;
+    Ok(entry)
+}
+
 pub(crate) async fn snapshot_entries(
     connection: &mut SqliteConnection,
 ) -> Result<Vec<LibraryEntry>> {

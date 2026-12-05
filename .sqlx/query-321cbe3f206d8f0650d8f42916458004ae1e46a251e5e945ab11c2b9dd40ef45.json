@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO library_entries\n         (id, root_id, path, relative_path, file_name, extension, size_bytes, sha256, availability,\n          first_seen_at, scanned_at, seen_in_scan)\n         VALUES (lower(hex(randomblob(16))), ?, ?, ?, ?, ?, ?, ?, 'present', ?, ?, '')\n         RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "library_entries",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 9
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "321cbe3f206d8f0650d8f42916458004ae1e46a251e5e945ab11c2b9dd40ef45"
+}

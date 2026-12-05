@@ -1,6 +1,6 @@
 use rabbitden_core::{
     RaCatalogPatchReview, RaCatalogPatchReviewResult, RaNesPatchResult, RaNesPatchReview,
-    RaPreparation,
+    RaPreparation, RaPreparedCopyOpen, RaPreparedCopyOpenRequest,
 };
 use std::path::Path;
 use tauri::State;
@@ -59,6 +59,24 @@ pub(crate) async fn save_reviewed_catalog_patch(
         let _ = (state, review, destination);
         Ok(None)
     }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn open_prepared_catalog_copy(
+    state: State<'_, AppState>,
+    request: RaPreparedCopyOpenRequest,
+) -> Result<Option<RaPreparedCopyOpen>, CommandError> {
+    if !supported() {
+        return Ok(None);
+    }
+    state
+        .library()
+        .await?
+        .open_prepared_ra_copy(request)
+        .await
+        .map(Some)
+        .map_err(CommandError::inventory)
 }
 
 #[tauri::command]

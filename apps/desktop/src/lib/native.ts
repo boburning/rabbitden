@@ -18,6 +18,7 @@ import {
   type CommandError,
   type RaCatalogPatchReview,
   type RaNesPatchReview,
+  type RaPreparedCopy,
   type RestoreDestination,
   type RetroArchFiles,
   type RetroArchSession,
@@ -284,6 +285,22 @@ export const nesPatchPreparation = {
 };
 
 export const catalogPatchPreparation = {
+  open: async (copy: RaPreparedCopy) => {
+    if (copy.outputBytes === null) return { state: 'output_changed' } as const;
+    return unwrapCommand(
+      await commands.openPreparedCatalogCopy({
+        sourceCopyId: copy.copyId,
+        sourceSha256: copy.sourceSha256,
+        output: copy.output,
+        outputSha256: copy.outputSha256,
+        outputBytes: copy.outputBytes,
+        raHash: copy.raHash,
+        systemId: copy.systemId,
+        pageGameId: copy.listing.pageGameId,
+        listingCaptureSha256: copy.listing.captureSha256,
+      }),
+    );
+  },
   review: async (copyId: string, sourceSha256: string, systemId: number, pageGameId: number) =>
     unwrapCommand(await commands.reviewCatalogPatch(copyId, sourceSha256, systemId, pageGameId)),
   save: async (review: RaCatalogPatchReview, extensions: string[]) => {
