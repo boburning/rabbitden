@@ -40,6 +40,8 @@ Signed-out Game Boy icons sampled from the official host were 96 × 96 pixels an
 
 Desktop Discover reads warmed icons from the same private cache. A narrow native image route rechecks its system, game and current catalog image before returning verified PNG bytes. The row reserves a 32-pixel slot and uses a static fallback during loading or when artwork is unavailable. The route bounds active reads and queued requests, and uses the fallback for requests above that limit. Browsing and keyboard navigation work before images finish. Discover uses local reads for this display, and RADen supplies explicit refresh and revalidation. [RADen cache commands](DEVELOPMENT.md#check-a-retroachievements-hash-offline)
 
+The canonical desktop Game heading uses the same slot and cache. It resolves a single current match for the game's RetroAchievements ID across saved system catalogs before serving cached bytes. An ambiguous catalog match, a withdrawn reference or a cache miss leaves the fallback visible. Loading the Game page supplies no new media requests to RetroAchievements.
+
 ## Dynamic data contract
 
 The earlier design separates four kinds of input. No adapter should collapse them into a single `supported` flag or overwrite one with another:

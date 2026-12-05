@@ -4,6 +4,7 @@ import { useId, useRef } from 'react';
 
 import { Button } from '@/components/ui/button';
 
+import { CachedGameIcon } from '../components/CachedGameIcon';
 import { GameAchievementSets } from '../components/GameAchievementSets';
 import { GameFinishGoal } from '../components/GameFinishGoal';
 import { GameLibraryMembership } from '../components/GameLibraryMembership';
@@ -39,6 +40,10 @@ export function GameAchievementsScreen() {
     retry: false,
   });
   const game = result.data;
+  const iconSource =
+    game && game.gameId === gameId && library.canScan
+      ? client.cachedGamePageIconUrl?.(game.gameId)
+      : undefined;
   const indexed = game?.source.kind === 'game_index' ? game.source : null;
   const playCapabilities = capabilities.data;
   const canPlay =
@@ -48,11 +53,16 @@ export function GameAchievementsScreen() {
   return (
     <div className="ra-game-workspace">
       <header className="page-heading">
-        <div>
-          <h1 ref={heading} tabIndex={-1}>
-            {game?.title ?? 'Game achievements'}
-          </h1>
-          {gameId !== null && <p>RetroAchievements game {gameId}</p>}
+        <div className="ra-game-title">
+          {gameId !== null && (
+            <CachedGameIcon key={`${gameId}:${iconSource ?? ''}`} src={iconSource} />
+          )}
+          <div>
+            <h1 ref={heading} tabIndex={-1}>
+              {game?.title ?? 'Game achievements'}
+            </h1>
+            {gameId !== null && <p>RetroAchievements game {gameId}</p>}
+          </div>
         </div>
       </header>
       {gameId === null ? (

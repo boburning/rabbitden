@@ -4283,3 +4283,51 @@ export const LinuxGamePlaysFromAnEarlierNesCartridgeSave: Story = {
     );
   },
 };
+
+const gamePageIcon =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGMIWV36HwAFPwJ0Tt/fmAAAAABJRU5ErkJggg==';
+const secondArtworkGame = owningGameId + 1;
+const artworkHistory = () =>
+  createMemoryHistory({
+    initialEntries: [`/game/${secondArtworkGame}`, `/game/${owningGameId}`],
+    initialIndex: 1,
+  });
+let selectedArtworkHistory = artworkHistory();
+
+export const GamePageKeepsTheArtworkSlotWhenTheNextGameHasNoIcon: Story = {
+  args: {
+    client: {
+      ...gamePageClient,
+      cachedGamePageIconUrl: (gameId) =>
+        gameId === owningGameId ? gamePageIcon : 'data:image/png;base64,invalid',
+      retroAchievements: {
+        ...gamePageClient.retroAchievements,
+        readSavedGame: async (gameId) => ({
+          gameId,
+          title: gameId === owningGameId ? indexedGame.title : 'Game without an icon',
+          sourceUrl: `https://retroachievements.org/game/${gameId}`,
+          capturedAt: dateSource.fetchedAt,
+          captureSha256: dateSource.responseSha256,
+          source: { kind: 'saved_library_page' },
+        }),
+        readProgress: async () => null,
+      },
+    },
+  },
+  render: (args) => <ApplicationScenario {...args} history={selectedArtworkHistory} />,
+  beforeEach: () => {
+    selectedArtworkHistory = artworkHistory();
+  },
+  play: async ({ canvas }) => {
+    const artwork = (heading: HTMLElement) =>
+      heading.closest('.ra-game-title')?.querySelector('.cached-game-icon');
+    const heading = await canvas.findByRole('heading', { name: indexedGame.title, level: 1 });
+    await waitFor(() => expect(artwork(heading)).toHaveAttribute('data-loaded', 'true'));
+    await expect(artwork(heading)?.querySelector('img')).toHaveAttribute('alt', '');
+    await expect(artwork(heading)?.getBoundingClientRect().width).toBe(32);
+    selectedArtworkHistory.back();
+    const fallback = await canvas.findByRole('heading', { name: 'Game without an icon', level: 1 });
+    await waitFor(() => expect(artwork(fallback)?.querySelector('img')).toBeNull());
+    await expect(artwork(fallback)?.getBoundingClientRect().width).toBe(32);
+  },
+};

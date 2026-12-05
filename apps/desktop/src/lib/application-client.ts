@@ -20,6 +20,7 @@ import { emptyLibrary } from './library-state';
 import {
   androidInventory,
   cachedGameIconUrl,
+  cachedGamePageIconUrl,
   cancelScan,
   catalogPatchPreparation,
   chooseFolder,
@@ -80,6 +81,7 @@ export interface ApplicationClient {
   readonly samples: boolean;
   readonly publicCatalog: typeof publicCatalog | null;
   readonly cachedGameIconUrl?: typeof cachedGameIconUrl;
+  readonly cachedGamePageIconUrl?: typeof cachedGamePageIconUrl;
   readonly savedLibraryGames: typeof savedLibraryGames | null;
   readonly savedGameMembership: typeof savedGameMembership | null;
   readonly importSavedPublicCatalog: typeof importSavedPublicCatalog | null;
@@ -137,6 +139,7 @@ const nativeClient: ApplicationClient = {
   samples: false,
   publicCatalog,
   cachedGameIconUrl,
+  cachedGamePageIconUrl,
   savedLibraryGames,
   savedGameMembership,
   importSavedPublicCatalog,

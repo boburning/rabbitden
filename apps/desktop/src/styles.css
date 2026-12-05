@@ -2029,6 +2029,20 @@ input[type='search']::-webkit-search-cancel-button {
   visibility: visible;
 }
 
+.ra-game-title {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+}
+
+.ra-game-title > .cached-game-icon {
+  margin-top: 0.15rem;
+}
+
+.ra-game-title > div {
+  min-width: 0;
+}
+
 .catalog-game-count,
 .catalog-game-id {
   color: var(--muted);
