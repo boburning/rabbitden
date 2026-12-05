@@ -93,6 +93,7 @@ export const BrowseSavedResults: Story = {
 };
 
 export const OpenAnUnavailableGameByItsSavedCatalogId: Story = {
+  args: { initialEntry: '/discover?system=4&q=82' },
   render: (args) => (
     <ApplicationScenario
       {...args}
@@ -103,8 +104,6 @@ export const OpenAnUnavailableGameByItsSavedCatalogId: Story = {
     />
   ),
   play: async ({ canvas, userEvent }) => {
-    const search = await canvas.findByRole('searchbox', { name: 'Search' });
-    await userEvent.type(search, '82');
     const link = await canvas.findByRole('link', { name: 'A Walk at Dawn' });
     link.focus();
     await userEvent.keyboard('{Enter}');
