@@ -1162,7 +1162,7 @@ export const OpenTheSameGameFromHomeAndLibrary: Story = {
     gameHistory.back();
     const file = await canvas.findByRole('heading', { name: 'Orbit Runner.nes', level: 3 });
     await expect(file).toHaveFocus();
-    await expect(canvas.getByRole('searchbox')).toHaveValue('Orbit');
+    await expect(canvas.getByRole('searchbox', { name: 'Search files' })).toHaveValue('Orbit');
     const returnedGames = within(
       await canvas.findByRole('region', { name: 'Saved RetroAchievements games' }),
     );

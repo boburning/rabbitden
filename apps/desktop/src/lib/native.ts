@@ -158,7 +158,8 @@ async function chooseSavedLibraryGamePage() {
 }
 
 export const savedLibraryGames = {
-  page: async (after: number | null) => unwrapCommand(await commands.getSavedLibraryGames(after)),
+  page: async (after: number | null, query: string | null) =>
+    unwrapCommand(await commands.getSavedLibraryGames(after, query)),
   save: async (capturedAt: string) => {
     const file = await chooseSavedLibraryGamePage();
     return file ? unwrapCommand(await commands.importSavedLibraryGame(file, capturedAt)) : null;

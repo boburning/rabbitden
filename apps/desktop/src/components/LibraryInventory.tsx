@@ -163,7 +163,12 @@ export function LibraryInventory({ rootIndex, search, onSearchChange, sample }: 
     setPageNotice(null);
     setReconciledCursor(null);
     onSearchChange(
-      validateLibrarySearch({ ...next, cursor: null, savedAfter: search.savedAfter }),
+      validateLibrarySearch({
+        ...next,
+        cursor: null,
+        savedAfter: search.savedAfter,
+        savedQuery: search.savedQuery,
+      }),
       replace,
     );
   }

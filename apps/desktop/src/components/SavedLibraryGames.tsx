@@ -1,6 +1,7 @@
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { QueryFilters } from '@tanstack/react-query';
 import { getRouteApi, Link, useLocation, useRouter } from '@tanstack/react-router';
+import { Search, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type MouseEvent } from 'react';
 
 import type { useApplication } from '../lib/application-context';
@@ -29,21 +30,25 @@ export function SavedLibraryGames({
   const heading = useRef<HTMLHeadingElement>(null);
   const activated = useRef<HTMLButtonElement>(null);
   const originLink = useRef<HTMLAnchorElement>(null);
+  const searchField = useRef<HTMLInputElement>(null);
   const cache = useQueryClient();
   const router = useRouter();
   const key = applicationKeys.savedLibraryGames(clientId);
   const mutationKey = applicationKeys.savedGameMembershipUpdate(clientId);
   const [removal, setRemoval] = useState<Removal | null>(null);
   const after = library.useSearch({ select: (search) => search.savedAfter ?? null });
+  const savedQuery = library.useSearch({ select: (search) => search.savedQuery ?? '' });
+  const query = savedQuery.trim();
   const navigate = library.useNavigate();
   const history = useLocation({ select: (location) => location.state.savedLibraryPages });
   const origin = useLocation({ select: (location) => location.state.savedLibraryGameOrigin });
   const pendingOrigin = useRef(origin);
-  const previous = history?.cursor === after ? history.previous : [];
+  const previous =
+    history?.cursor === after && (history.query ?? '') === query ? history.previous : [];
   const last = previous.at(-1);
   const page = useQuery({
-    queryKey: [...key, after],
-    queryFn: () => service.page(after),
+    queryKey: [...key, query, after],
+    queryFn: () => service.page(after, query || null),
     gcTime: 0,
     networkMode: 'always',
     retry: false,
@@ -119,8 +124,21 @@ export function SavedLibraryGames({
       search: (current) => validateLibrarySearch({ ...current, savedAfter: cursor }),
       state: (current) => ({
         ...(current.libraryPages ? { libraryPages: current.libraryPages } : {}),
-        ...(cursor === null ? {} : { savedLibraryPages: { cursor, previous: prior } }),
+        ...(cursor === null ? {} : { savedLibraryPages: { cursor, query, previous: prior } }),
       }),
+      resetScroll: false,
+    });
+  }
+
+  function changeSearch(text: string) {
+    void navigate({
+      search: (current) =>
+        validateLibrarySearch({ ...current, savedQuery: text, savedAfter: null }),
+      state: ({ libraryPages, librarySelectedCopy }) => ({
+        ...(libraryPages && { libraryPages }),
+        ...(librarySelectedCopy && { librarySelectedCopy }),
+      }),
+      replace: true,
       resetScroll: false,
     });
   }
@@ -145,6 +163,14 @@ export function SavedLibraryGames({
   }
 
   const next = page.data?.nextAfterGameId;
+  const emptyPage =
+    after === null
+      ? query
+        ? 'No saved games match this search.'
+        : 'No saved games yet.'
+      : query
+        ? 'No matching saved games on this page.'
+        : 'No saved games on this page.';
   return (
     <section className="saved-library-games" aria-labelledby={id}>
       <h2 id={id} ref={heading} tabIndex={-1}>
@@ -161,6 +187,30 @@ export function SavedLibraryGames({
         report={(game) => `Saved ${game.title} to Library.`}
         onImported={refresh}
       />
+      <div className="search-field">
+        <Search size={17} aria-hidden="true" />
+        <input
+          ref={searchField}
+          type="search"
+          aria-label="Find a saved game"
+          placeholder="Find a saved game…"
+          value={savedQuery}
+          onChange={(event) => changeSearch(event.currentTarget.value)}
+        />
+        {savedQuery && (
+          <Button
+            type="button"
+            variant="ghost"
+            aria-label="Clear saved game search"
+            onClick={() => {
+              searchField.current?.focus();
+              changeSearch('');
+            }}
+          >
+            <X size={16} aria-hidden="true" />
+          </Button>
+        )}
+      </div>
       <div role="status">
         {busy && <p>Updating Library membership…</p>}
         {!busy && update.data && <p>{update.data.message}</p>}
@@ -230,7 +280,7 @@ export function SavedLibraryGames({
             ))}
           </ul>
         ) : !page.isError ? (
-          <p>{after === null ? 'No saved games yet.' : 'No saved games on this page.'}</p>
+          <p role="status">{emptyPage}</p>
         ) : null)}
       {(after !== null || next != null) && (
         <LibraryPageNavigation

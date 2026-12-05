@@ -530,6 +530,9 @@ enum Command {
         /// Continue after the game ID returned by the previous page.
         #[arg(long)]
         after: Option<NonZeroU32>,
+        /// Find a literal title substring or an exact RetroAchievements game ID.
+        #[arg(long)]
+        query: Option<String>,
     },
     /// Read or change Library membership for a RetroAchievements game.
     RaLibraryGame {
@@ -1985,20 +1988,28 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             }
             profile_output(profile, args.json)
         }
-        Command::RaLibraryGames { limit, after } => {
+        Command::RaLibraryGames {
+            limit,
+            after,
+            query,
+        } => {
             let page = library
-                .ra_library_games(limit, after.map(NonZeroU32::get))
+                .ra_library_games(limit, after.map(NonZeroU32::get), query.as_deref())
                 .await?;
             if args.json {
                 emit_json(&page)?;
             } else if page.games.is_empty() {
-                println!("No saved Library games on this page.");
+                if query.as_deref().is_some_and(|text| !text.trim().is_empty()) {
+                    println!("No saved Library games match this search on this page.");
+                } else {
+                    println!("No saved Library games on this page.");
+                }
             } else {
                 for game in page.games {
                     println!("{} (RetroAchievements game {})", game.title, game.game_id);
                 }
                 if let Some(after) = page.next_after_game_id {
-                    println!("Use ra-library-games --after {after} for the next page.");
+                    println!("Use --after {after} with the same search for the next page.");
                 }
             }
             Ok(0)
