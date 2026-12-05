@@ -478,7 +478,7 @@ export function RetroArchPlay({
               >
                 Export selected save
               </Button>
-              {surface === 'library' && (windows || profile === 'linux_game_boy') && (
+              {surface === 'library' && (
                 <Button
                   type="button"
                   variant="secondary"
