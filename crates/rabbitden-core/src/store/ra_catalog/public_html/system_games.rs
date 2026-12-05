@@ -61,7 +61,7 @@ pub enum RaPublicSystemCatalogScope {
     AllGames,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RaPublicSystemCatalogPage {
     pub page: u32,

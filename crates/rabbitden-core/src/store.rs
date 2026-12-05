@@ -37,6 +37,8 @@ mod ra_game_sets;
 mod ra_identity;
 mod ra_player_goals;
 mod ra_provider;
+#[cfg(feature = "ra-public-html")]
+mod ra_public_system_catalog;
 mod ra_subset_preferences;
 mod ra_supported_files;
 mod ra_system_roster;
@@ -92,6 +94,11 @@ pub use ra_identity::{RaBatchCatalogPatch, RaPreparedPatchCatalog};
 pub use ra_player_goals::{RaPlayerGoal, RaPlayerGoalKind, RaPlayerGoalSave};
 pub use ra_provider::{
     AndroidPreparedCartridge, AndroidRaPreparation, PreparedAndroidRaCheck, PreparedAndroidRaOutput,
+};
+#[cfg(feature = "ra-public-html")]
+pub use ra_public_system_catalog::{
+    RaCatalogAchievementFilter, RaPublicCatalogImport, RaPublicCatalogPage, RaPublicCatalogRequest,
+    RaSavedPublicCatalog,
 };
 pub use ra_subset_preferences::{
     RaEffectiveSubsetChoice, RaSubsetChoice, RaSubsetChoiceSource, RaSubsetDefault,

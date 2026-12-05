@@ -96,6 +96,11 @@ pub use store::{
     RaBatchCatalogPatch, RaPatchArchiveReceipt, RaPatchDownload, RaPatchTransferFailure,
     RaPreparedPatchCatalog,
 };
+#[cfg(feature = "ra-public-html")]
+pub use store::{
+    RaCatalogAchievementFilter, RaPublicCatalogImport, RaPublicCatalogPage, RaPublicCatalogRequest,
+    RaSavedPublicCatalog,
+};
 pub use store::{
     RaPreparationBatchItemVerification, RaPreparationBatchResume, RaPreparationBatchVerification,
     RaPreparationBatchVerificationOutcome, verify_ra_preparation_batch,

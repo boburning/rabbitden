@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT captured_at, capture_sha256 FROM ra_public_system_catalog WHERE system_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "captured_at",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_public_system_catalog",
+            "name": "captured_at"
+          }
+        }
+      },
+      {
+        "name": "capture_sha256",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_public_system_catalog",
+            "name": "capture_sha256"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "874e63cfa36f6da4b03e5b7f5bbf463666a440efb67aa2a834ab4a4b832c0e00"
+}
