@@ -1,3 +1,5 @@
+import type { RaIdentity } from '@rabbitden/contracts';
+
 export function folderName(path: string): string {
   return (
     path
@@ -29,4 +31,27 @@ export function formatDate(value: string | null, timeStyle: 'short' | 'medium' =
 
 export function plural(count: number, singular: string, pluralForm = `${singular}s`): string {
   return `${count.toLocaleString()} ${count === 1 ? singular : pluralForm}`;
+}
+
+export function describeSavedRaIdentity(identity: RaIdentity) {
+  switch (identity.state) {
+    case 'listed_compatible':
+      return 'Listed as compatible';
+    case 'multiple_listings':
+      return 'Listed on multiple pages';
+    case 'unknown':
+      return 'No match in imported public listings';
+    case 'unobserved':
+      return 'No saved file check';
+    case 'copy_unavailable':
+      return 'File unavailable';
+    case 'copy_changed':
+      return 'File changed since its saved check. Check it again.';
+    case 'engine_changed':
+      return 'Hashing engine changed. Check the file again.';
+    case 'reader_changed':
+      return 'File reader or validation rules changed. Check the file again.';
+    case 'unsupported_system':
+      return 'System unsupported';
+  }
 }

@@ -12,7 +12,9 @@ use sha2::{Digest, Sha256};
 use sqlx::SqliteConnection;
 use std::io::Read;
 
+mod nes;
 mod preparation;
+pub use nes::{AndroidNesCheck, PreparedAndroidNesCheck};
 pub use preparation::{AndroidPreparedCartridge, AndroidRaPreparation, PreparedAndroidRaOutput};
 
 struct ProviderProbeSource {
@@ -120,39 +122,9 @@ impl PreparedAndroidRaCheck<'_> {
         if !current.is_some_and(|current| source.matches(&current)) {
             return Ok(unmatched(copy_id, system_id, RaHashStatus::CopyChanged));
         }
-        let RaHashStatus::Computed {
-            ra_hash,
-            file_sha256,
-            engine_version,
-            reader_version,
-            validator_version,
-        } = &result
-        else {
+        if !publish_provider_hash(&mut transaction, copy_id, system_id, &result).await? {
             return Ok(unmatched(copy_id, system_id, result));
-        };
-        let system = i64::from(system_id);
-        let observed_at = jobs::now();
-        sqlx::query!(
-            "INSERT INTO ra_provider_hash_observations
-             (copy_id, system_id, file_sha256, ra_hash, engine_version, reader_version, validator_version, observed_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-             ON CONFLICT (copy_id, system_id) DO UPDATE SET
-               file_sha256 = excluded.file_sha256, ra_hash = excluded.ra_hash,
-               engine_version = excluded.engine_version,
-               reader_version = excluded.reader_version, validator_version = excluded.validator_version,
-               observed_at = excluded.observed_at",
-            copy_id,
-            system,
-            file_sha256,
-            ra_hash,
-            engine_version,
-            reader_version,
-            validator_version,
-            observed_at,
-        )
-        .execute(&mut *transaction)
-        .await?;
-        crate::inventory::advance_revision(&mut transaction).await?;
+        }
         let identity = interpret_provider(&mut transaction, &source, system_id).await?;
         transaction.commit().await?;
         Ok(RaIdentification {
@@ -160,6 +132,48 @@ impl PreparedAndroidRaCheck<'_> {
             identity: Some(identity),
         })
     }
+}
+
+async fn publish_provider_hash(
+    connection: &mut SqliteConnection,
+    copy_id: &str,
+    system_id: u32,
+    result: &RaHashStatus,
+) -> Result<bool> {
+    let RaHashStatus::Computed {
+        ra_hash,
+        file_sha256,
+        engine_version,
+        reader_version,
+        validator_version,
+    } = result
+    else {
+        return Ok(false);
+    };
+    let system = i64::from(system_id);
+    let observed_at = jobs::now();
+    sqlx::query!(
+        "INSERT INTO ra_provider_hash_observations
+             (copy_id, system_id, file_sha256, ra_hash, engine_version, reader_version, validator_version, observed_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT (copy_id, system_id) DO UPDATE SET
+               file_sha256 = excluded.file_sha256, ra_hash = excluded.ra_hash,
+               engine_version = excluded.engine_version,
+               reader_version = excluded.reader_version, validator_version = excluded.validator_version,
+               observed_at = excluded.observed_at",
+        copy_id,
+        system,
+        file_sha256,
+        ra_hash,
+        engine_version,
+        reader_version,
+        validator_version,
+        observed_at,
+    )
+    .execute(&mut *connection)
+    .await?;
+    crate::inventory::advance_revision(connection).await?;
+    Ok(true)
 }
 
 async fn provider_probe_source(

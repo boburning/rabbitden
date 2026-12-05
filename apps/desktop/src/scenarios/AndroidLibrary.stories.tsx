@@ -4,6 +4,7 @@ import { expect, fn } from 'storybook/test';
 
 import { createFixtureClient, type ApplicationClient } from '../lib/application-client';
 import { ApplicationError } from '../lib/errors';
+import { NES_FAMICOM_SYSTEM_ID } from '../lib/library-queries';
 import { emptyLibrary } from '../lib/library-state';
 import { ApplicationScenario } from './ApplicationScenario';
 
@@ -24,6 +25,24 @@ const pickFolder = fn(async () => {
   retained = true;
   revision += 1;
   return rootId;
+});
+type Inventory = NonNullable<ApplicationClient['androidInventory']>;
+let lastCheck: Awaited<ReturnType<Inventory['readNesCheck']>> = null;
+const checkNes = fn<Inventory['checkNes']>(async () => {
+  lastCheck = {
+    copyId: 'fixture-copy',
+    systemId: NES_FAMICOM_SYSTEM_ID,
+    state: 'unknown',
+    observation: {
+      raHash: 'b'.repeat(32),
+      fileSha256: 'a'.repeat(64),
+      observedAt: '2026-12-04T12:00:01Z',
+      engineVersion: 'fixture',
+      readerVersion: 'fixture',
+      validatorVersion: 'fixture',
+    },
+  };
+  return { state: 'checked' };
 });
 const client = {
   ...base,
@@ -78,6 +97,8 @@ const client = {
       };
     },
     pickFolder,
+    checkNes,
+    readNesCheck: async () => lastCheck,
   },
 } satisfies ApplicationClient;
 
@@ -177,5 +198,31 @@ export const ChangedInventoryReturnsToFirstPage: Story = {
       'aria-disabled',
       'true',
     );
+  },
+};
+
+export const ChecksSelectedNesCartridge: Story = {
+  args: { client },
+  beforeEach: () => {
+    retained = true;
+    revision = 0;
+    firstPageRead = undefined;
+    lastCheck = null;
+    checkNes.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    const details = await canvas.findByRole('button', { name: 'File check for Evening Game.nes' });
+    await userEvent.click(details);
+    await expect(await canvas.findByText('No saved file check')).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'Check file' }));
+    await expect(checkNes).toHaveBeenCalledWith(rootId, [65]);
+    await expect(await canvas.findByText('No match in imported public listings')).toBeVisible();
+    await expect(canvas.getByText('b'.repeat(32))).toBeVisible();
+    await expect(canvas.getByText('a'.repeat(64))).toBeVisible();
+    await userEvent.click(details);
+    await expect(canvas.queryByRole('button', { name: 'Check file' })).not.toBeInTheDocument();
+    await userEvent.click(details);
+    await expect(await canvas.findByText('b'.repeat(32))).toBeVisible();
+    await expect(checkNes).toHaveBeenCalledTimes(1);
   },
 };

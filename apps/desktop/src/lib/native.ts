@@ -101,6 +101,10 @@ export const androidInventory = {
   files: async (rootId: string, cursor: string | null) =>
     unwrapCommand(await commands.getAndroidFiles(rootId, cursor)),
   pickFolder: async () => unwrapCommand(await commands.pickAndroidFolder()),
+  checkNes: async (rootId: string, documentId: number[]) =>
+    unwrapCommand(await commands.checkAndroidNes(rootId, documentId)),
+  readNesCheck: async (rootId: string, documentId: number[]) =>
+    unwrapCommand(await commands.getAndroidNesCheck(rootId, documentId)),
 };
 
 export async function scanLibrary(rootPath: string): Promise<ScanReport> {

@@ -7,6 +7,7 @@ import type { useApplication } from '../lib/application-context';
 import { ApplicationError, errorMessage } from '../lib/errors';
 import { formatBytes, plural } from '../lib/format';
 import { applicationKeys } from '../lib/library-queries';
+import { AndroidNesCheck } from './AndroidNesCheck';
 import { LibraryPageNavigation } from './LibraryPageNavigation';
 import { Button } from './ui/button';
 import { IndeterminateProgress } from './ui/indeterminate-progress';
@@ -130,6 +131,7 @@ export function AndroidLibrary({
               clientId={clientId}
               folder={folder}
               inventory={inventory}
+              available={access.data === true}
             />
           ) : (
             <p>Choose this folder again to read its files.</p>
@@ -145,16 +147,20 @@ function AndroidFolderFiles({
   clientId,
   folder,
   inventory,
+  available,
 }: {
   clientId: string;
   folder: Folder;
   inventory: Inventory;
+  available: boolean;
 }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate({ from: '/library' });
   const cursor = useSearch({ from: '/library', select: (search) => search.cursor ?? null });
   const history = useLocation({ select: (location) => location.state.libraryPages });
   const [pageNotice, setPageNotice] = useState<string | null>(null);
+  const [selectedDocument, setSelectedDocument] = useState<string | null>(null);
+  const checkId = useId();
   const pageScope = JSON.stringify([clientId, 'android-files', folder.id, folder.completedAt]);
   const previous =
     history?.scope === pageScope && history.cursor === cursor ? history.previous : [];
@@ -260,14 +266,46 @@ function AndroidFolderFiles({
       {entries?.length === 0 && <p>No files were found in this folder.</p>}
       {entries && entries.length > 0 && (
         <ul className="folder-activity-list android-file-list" aria-label="Saved files">
-          {entries.map((entry) => (
-            <li className="folder-activity" key={entry.documentId.join(',')}>
-              <span className="android-file-name">{entry.displayName}</span>
-              {entry.declaredSize !== null && (
-                <span className="android-file-size">{formatBytes(Number(entry.declaredSize))}</span>
-              )}
-            </li>
-          ))}
+          {entries.map((entry) => {
+            const key = entry.documentId.join(',');
+            const canCheck = /\.nes$/i.test(entry.displayName);
+            const selected = canCheck && selectedDocument === key;
+            return (
+              <li key={key}>
+                <div className="folder-activity">
+                  <span className="android-file-name">{entry.displayName}</span>
+                  {entry.declaredSize !== null && (
+                    <span className="android-file-size">
+                      {formatBytes(Number(entry.declaredSize))}
+                    </span>
+                  )}
+                  {canCheck && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      aria-label={`File check for ${entry.displayName}`}
+                      aria-expanded={selected}
+                      aria-controls={selected ? checkId : undefined}
+                      onClick={() => setSelectedDocument(selected ? null : key)}
+                    >
+                      File check
+                    </Button>
+                  )}
+                </div>
+                {selected && (
+                  <AndroidNesCheck
+                    id={checkId}
+                    clientId={clientId}
+                    rootId={folder.id}
+                    documentId={entry.documentId}
+                    inventory={inventory}
+                    available={available}
+                  />
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
     </>

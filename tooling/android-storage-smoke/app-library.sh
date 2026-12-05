@@ -31,7 +31,19 @@ adb shell svc power stayon true
 adb shell mkdir -p /sdcard/Documents/RAbbitDenAppProof/Reviewed /sdcard/Documents/LibraryBaseline/Existing
 printf 'Previously saved folder fixture\n' > baseline.txt
 adb push baseline.txt /sdcard/Documents/LibraryBaseline/Existing/Anchor.nes
-printf 'Synthetic metadata fixture\n' > fixture.txt
+python3 - <<'PYTHON'
+from hashlib import md5, sha256
+from pathlib import Path
+
+program = bytes(range(256)) * 64
+cartridge = b"NES\x1a" + bytes([1]) + bytes(11) + program
+Path("fixture.txt").write_bytes(cartridge)
+Path("invalid-cartridge.nes").write_bytes(bytes(len(cartridge)))
+Path("fixture-ra-hash").write_text(md5(program, usedforsecurity=False).hexdigest())
+Path("fixture-sha256").write_text(sha256(cartridge).hexdigest())
+PYTHON
+expected_ra_hash=$(cat fixture-ra-hash)
+expected_sha256=$(cat fixture-sha256)
 adb push fixture.txt /sdcard/Documents/RAbbitDenAppProof/Reviewed/Evening.nes
 
 start() {
@@ -145,11 +157,38 @@ find_control 'Evening.nes' 15 contains
 recovered_pid=$(adb shell pidof "$package" | tr -d '\r')
 test -n "$recovered_pid"
 test "$recovered_pid" != "$picker_pid"
+echo 'Checking the actual retained NES cartridge through the Rust reader'
+tap 'File check for Evening.nes'
+find_control 'No saved file check' 15 contains
+tap 'Check file'
+find_control 'File check saved.' 20 contains
+find_control 'No match in imported public listings' 15 contains
+find_control "$expected_ra_hash" 15 contains
+find_control "$expected_sha256" 15 contains
 adb shell am force-stop "$package"
 inventory_identity > recovered-identity
-echo 'Verifying the retained folder after restart'
+python3 - "$expected_ra_hash" "$expected_sha256" <<'PYTHON'
+import sqlite3
+import sys
+
+with sqlite3.connect("file:workspace.sqlite3?mode=ro", uri=True) as db:
+    hash_rows = db.execute(
+        "SELECT observed.ra_hash, observed.file_sha256, doc.sha256 "
+        "FROM ra_provider_hash_observations observed "
+        "JOIN provider_document_observations doc USING (copy_id)"
+    ).fetchall()
+assert hash_rows == [(sys.argv[1], sys.argv[2], sys.argv[2])], hash_rows
+PYTHON
+echo 'Verifying the retained folder and saved cartridge check after restart'
 start
 find_control 'Evening.nes' 15 contains
+tap 'File check for Evening.nes'
+find_control "$expected_ra_hash" 15 contains
+adb push invalid-cartridge.nes /sdcard/Documents/RAbbitDenAppProof/Reviewed/Evening.nes
+tap 'Check file'
+find_control 'complete NES/Famicom cartridge' 20 contains
+find_control "$expected_ra_hash" 15 contains
+adb push fixture.txt /sdcard/Documents/RAbbitDenAppProof/Reviewed/Evening.nes
 assert_read_grant() {
   adb shell dumpsys activity permissions | python3 -c '
 import re
@@ -173,6 +212,8 @@ echo 'Checking saved metadata while the source folder is unavailable'
 start
 find_control 'Evening.nes' 15 contains
 find_control 'Folder access unavailable.' 15 contains
+tap 'File check for Evening.nes'
+find_control "$expected_ra_hash" 15 contains
 adb shell mv /sdcard/Documents/RAbbitDenAppMoved /sdcard/Documents/RAbbitDenAppProof
 printf 'New metadata fixture after reconnect\n' > returned.txt
 adb push returned.txt /sdcard/Documents/RAbbitDenAppProof/Reviewed/Returned.nes
@@ -188,4 +229,4 @@ assert_read_grant
 adb exec-out cat /sdcard/Documents/RAbbitDenAppProof/Reviewed/Evening.nes | cmp fixture.txt -
 adb exec-out cat /sdcard/Documents/LibraryBaseline/Existing/Anchor.nes | cmp baseline.txt -
 adb exec-out cat /sdcard/Documents/RAbbitDenAppProof/Reviewed/Returned.nes | cmp returned.txt -
-echo 'The Android application handled picker cancellation, process recreation, restart, unavailable access, and reconnect with stable folder and file identity. The source bytes match.'
+echo 'The Android application handled picker cancellation, process recreation, restart, unavailable access, and reconnect. The retained NES cartridge check saved its exact SHA-256 and RetroAchievements hash and preserved them when a same-length replacement was refused. The source bytes match.'

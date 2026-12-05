@@ -9,6 +9,8 @@ use rabbitden_core::{AndroidInventoryFile, Error, Library, Result};
 use std::path::Path;
 
 #[cfg(all(target_os = "android", feature = "shell"))]
+mod identify;
+#[cfg(all(target_os = "android", feature = "shell"))]
 mod mobile;
 #[cfg(all(target_os = "android", feature = "shell"))]
 mod publish;
