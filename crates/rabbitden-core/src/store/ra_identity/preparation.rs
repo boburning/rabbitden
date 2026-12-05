@@ -1394,20 +1394,40 @@ mod tests {
                 prepare(extension, false).await.unwrap(),
                 RaPreparation::OutputExists { .. }
             ));
-            let RaPreparedCopyOpen::Opened { entry } = library
-                .open_prepared_ra_copy(RaPreparedCopyOpenRequest {
-                    source_copy_id: copy.copy_id,
-                    source_sha256: copy.source_sha256,
-                    output: copy.output,
-                    output_sha256: copy.output_sha256,
-                    output_bytes: u32::try_from(copy.output_bytes).unwrap(),
-                    ra_hash: copy.ra_hash,
-                    system_id: copy.system_id,
-                    page_game_id: copy.listing.page_game_id,
-                    listing_capture_sha256: copy.listing.capture_sha256,
-                })
-                .await
-                .unwrap()
+            let open_request = || RaPreparedCopyOpenRequest {
+                source_copy_id: copy.copy_id.clone(),
+                source_sha256: copy.source_sha256.clone(),
+                output: copy.output.clone(),
+                output_sha256: copy.output_sha256.clone(),
+                output_bytes: u32::try_from(copy.output_bytes).unwrap(),
+                ra_hash: copy.ra_hash.clone(),
+                system_id: copy.system_id,
+                page_game_id: copy.listing.page_game_id,
+                listing_capture_sha256: copy.listing.capture_sha256.clone(),
+            };
+            if matches!(system, SEGA32X_SYSTEM_ID | SG1000_SYSTEM_ID) {
+                let source_path = games.join(&name);
+                let mut changed = image.clone();
+                changed[1] ^= 1;
+                fs::write(&source_path, changed).unwrap();
+                assert!(matches!(
+                    library.open_prepared_ra_copy(open_request()).await.unwrap(),
+                    RaPreparedCopyOpen::SourceChanged
+                ));
+                assert!(
+                    library
+                        .snapshot()
+                        .await
+                        .unwrap()
+                        .entries
+                        .iter()
+                        .all(|entry| { Path::new(&entry.path) != output })
+                );
+                assert_eq!(fs::read(&output).unwrap(), image);
+                fs::write(source_path, &image).unwrap();
+            }
+            let RaPreparedCopyOpen::Opened { entry } =
+                library.open_prepared_ra_copy(open_request()).await.unwrap()
             else {
                 panic!("The verified output should open as a separate copy");
             };

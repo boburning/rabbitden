@@ -372,7 +372,7 @@ function openPreparedCopyMessage(result: PreparedCopyResult) {
     case 'outside_library_folder':
       return 'This copy is outside the source’s Library folder. Add its folder to Library and check the file.';
     case 'source_changed':
-      return 'The source copy changed in Library. Select it again and prepare a new copy.';
+      return 'The source file changed or is unavailable. Rescan its folder and check it again.';
     case 'output_changed':
       return 'The prepared file has changed. Check its location or prepare a new copy.';
     case 'listing_changed':

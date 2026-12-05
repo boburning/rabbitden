@@ -69,11 +69,13 @@ impl Library {
         else {
             return Ok(Outcome::OutputChanged);
         };
-        // These raw operations preserve the complete image, including any optional header.
-        if matches!(
+        let raw_sega_copy = matches!(
             cartridge,
-            CartridgeSystem::FamicomDisk | CartridgeSystem::Sega32x | CartridgeSystem::Sg1000
-        ) && request.output_sha256 != request.source_sha256
+            CartridgeSystem::Sega32x | CartridgeSystem::Sg1000
+        );
+        // These raw operations preserve the complete image, including any optional header.
+        if (raw_sega_copy || matches!(cartridge, CartridgeSystem::FamicomDisk))
+            && request.output_sha256 != request.source_sha256
         {
             return Ok(Outcome::OutputChanged);
         }
@@ -125,10 +127,33 @@ impl Library {
         {
             return Ok(Outcome::OutputChanged);
         }
+        let source_observation = if raw_sega_copy {
+            if source.size_bytes != i64::from(request.output_bytes) {
+                return Ok(Outcome::SourceChanged);
+            }
+            let selected = source.clone();
+            let expected_bytes = u64::from(request.output_bytes);
+            match tokio::task::spawn_blocking(move || {
+                observe_verified_copy(
+                    Path::new(&selected.locator),
+                    Path::new(&selected.relative_path),
+                    expected_bytes,
+                    &selected.sha256,
+                )
+            })
+            .await?
+            {
+                Ok(Some(observation)) => Some(observation),
+                Ok(None) | Err(Error::ScanSource { .. }) => return Ok(Outcome::SourceChanged),
+                Err(error) => return Err(error),
+            }
+        } else {
+            None
+        };
         let output = request.output.clone();
         let target = ProbeSource {
-            root_id: source.root_id,
-            locator: source.locator,
+            root_id: source.root_id.clone(),
+            locator: source.locator.clone(),
             relative_path: relative_text.into(),
             size_bytes: i64::from(request.output_bytes),
             sha256: request.output_sha256,
@@ -148,6 +173,14 @@ impl Library {
         }
 
         let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        if raw_sega_copy
+            && probe_source(&mut write, &request.source_copy_id)
+                .await?
+                .as_ref()
+                != Some(&source)
+        {
+            return Ok(Outcome::SourceChanged);
+        }
         let listing = selected_listing(
             &mut write,
             request.system_id,
@@ -165,19 +198,26 @@ impl Library {
         write_ra_observation(&mut write, &entry.id, request.system_id, &verified.hash).await?;
         inventory::advance_revision(&mut write).await?;
         let entry_path = entry.path.clone();
-        let Some(observation) = tokio::task::spawn_blocking(move || {
+        let checked = tokio::task::spawn_blocking(move || {
             verified.observation.recheck()?;
             verified.location.recheck_parent()?;
-            Ok::<_, Error>(
-                output_has_receipt_path(Path::new(&entry_path)).then_some(verified.observation),
-            )
+            if !output_has_receipt_path(Path::new(&entry_path)) {
+                return Ok(Err(Outcome::OutputChanged));
+            }
+            if let Some(source) = &source_observation
+                && source.recheck().is_err()
+            {
+                return Ok(Err(Outcome::SourceChanged));
+            }
+            Ok::<_, Error>(Ok((verified.observation, source_observation)))
         })
-        .await??
-        else {
-            return Ok(Outcome::OutputChanged);
+        .await??;
+        let observations = match checked {
+            Ok(observations) => observations,
+            Err(outcome) => return Ok(outcome),
         };
         write.commit().await?;
-        drop(observation);
+        drop(observations);
         Ok(Outcome::Opened {
             entry: Box::new(entry),
         })
