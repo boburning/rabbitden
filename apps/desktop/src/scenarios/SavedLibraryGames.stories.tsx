@@ -428,7 +428,7 @@ export const OpenSavedGamePageFromLibraryUrl: Story = {
       ...createPagedLibraryScenario(),
       savedLibraryGames: { page, save, remove, undo },
     },
-    initialEntry: '/library?savedAfter=228&q=NothingMatchesThis',
+    initialEntry: '/library?savedAfter=228&savedQuery=Synthetic&q=NothingMatchesThis',
   },
   beforeEach: () => {
     active = [first, second];
@@ -442,8 +442,12 @@ export const OpenSavedGamePageFromLibraryUrl: Story = {
     await userEvent.click(await canvas.findByRole('button', { name: 'Clear filters' }));
     await expect(await canvas.findByText('Synthetic file 001.bin')).toBeVisible();
     await expect(region.getByText(second.title)).toBeVisible();
+    await expect(region.getByRole('searchbox', { name: 'Find a saved game' })).toHaveValue(
+      'Synthetic',
+    );
     await userEvent.click(region.getByRole('button', { name: 'First page' }));
     await expect(await region.findByText(first.title)).toBeVisible();
+    await expect(page).toHaveBeenLastCalledWith(null, 'Synthetic');
   },
 };
 
