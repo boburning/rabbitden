@@ -269,6 +269,87 @@ fn apple2_prodos_disk() -> Vec<u8> {
     disk
 }
 
+#[tokio::test]
+async fn reviewed_game_boy_advance_copy_reopens_as_its_own_library_entry() {
+    use crate::{RaPreparation, RaPreparedCopyOpen, RaPreparedCopyOpenRequest};
+    use sha2::{Digest, Sha256};
+
+    let temp = tempfile::tempdir().unwrap();
+    let games = temp.path().join("games");
+    fs::create_dir(&games).unwrap();
+    let mut cartridge = vec![0; 256];
+    cartridge[0xb2] = 0x96;
+    cartridge[255] = 0x3a;
+    let source = games.join("advance.gba");
+    fs::write(&source, &cartridge).unwrap();
+    let library = Library::open(temp.path().join("library.sqlite3"))
+        .await
+        .unwrap();
+    library.scan(&games).await.unwrap();
+    let snapshot = library.snapshot().await.unwrap();
+    let entry = &snapshot.entries[0];
+    let expected_hash = hash(CartridgeSystem::GameBoyAdvance, &cartridge);
+    let capture = temp.path().join("capture.json");
+    let listing = serde_json::json!({
+        "formatVersion": 1, "systemId": 5, "pageGameId": 99,
+        "sourceUrl": "https://retroachievements.org/game/99/hashes",
+        "title": "Synthetic Game Boy Advance cartridge", "capturedAt": "2026-01-01T00:00:00Z",
+        "listedHashCount": 1, "hashes": [{"md5": expected_hash, "labels": []}],
+    })
+    .to_string();
+    fs::write(&capture, &listing).unwrap();
+    library.import_ra_capture(&capture).await.unwrap();
+    let capture_sha = hex::encode(Sha256::digest(listing.as_bytes()));
+
+    let output = games.join("prepared.gba");
+    let RaPreparation::Prepared { copy } = library
+        .prepare_reviewed_game_boy_advance_copy(
+            &entry.id,
+            entry.sha256.clone(),
+            99,
+            capture_sha.clone(),
+            &output,
+        )
+        .await
+        .unwrap()
+    else {
+        panic!("Expected a verified raw Game Boy Advance copy");
+    };
+    assert_eq!(copy.system_id, 5);
+    assert_eq!(copy.output_sha256, entry.sha256);
+    assert_ne!(copy.output, source);
+    assert_eq!(fs::read(&output).unwrap(), cartridge);
+    let changed_output = {
+        let mut changed = cartridge.clone();
+        changed[255] ^= 1;
+        changed
+    };
+    let request = || RaPreparedCopyOpenRequest {
+        source_copy_id: entry.id.clone(),
+        source_sha256: entry.sha256.clone(),
+        output: output.clone(),
+        output_sha256: copy.output_sha256.clone(),
+        output_bytes: u32::try_from(copy.output_bytes).unwrap(),
+        ra_hash: copy.ra_hash.clone(),
+        system_id: copy.system_id,
+        page_game_id: 99,
+        listing_capture_sha256: capture_sha.clone(),
+    };
+    fs::write(&output, changed_output).unwrap();
+    assert!(matches!(
+        library.open_prepared_ra_copy(request()).await.unwrap(),
+        RaPreparedCopyOpen::OutputChanged
+    ));
+    fs::write(&output, &cartridge).unwrap();
+    let open = library.open_prepared_ra_copy(request()).await.unwrap();
+    let RaPreparedCopyOpen::Opened { entry: reopened } = open else {
+        panic!("Expected the exact verified prepared copy to open");
+    };
+    assert_ne!(reopened.id, entry.id);
+    assert_eq!(reopened.sha256, entry.sha256);
+    assert_eq!(fs::read(source).unwrap(), cartridge);
+}
+
 #[test]
 fn apple2_prodos_wrappers_keep_the_original_sector_order() {
     use crate::store::ra_identity::decode_verified_cartridge;

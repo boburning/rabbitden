@@ -1,7 +1,8 @@
 use super::{
-    ArchiveReadLimits, CartridgeSystem, GAME_BOY_COLOR_SYSTEM_ID, GAME_BOY_SYSTEM_ID,
-    NES_SYSTEM_ID, ProbeSource, RaHashStatus, archive, decode_verified_cartridge, probe_source,
-    read_cartridge_source, selected_listing, verified_seekable_cartridge,
+    ArchiveReadLimits, CartridgeSystem, GAME_BOY_ADVANCE_SYSTEM_ID, GAME_BOY_COLOR_SYSTEM_ID,
+    GAME_BOY_SYSTEM_ID, NES_SYSTEM_ID, ProbeSource, RaHashStatus, archive,
+    decode_verified_cartridge, probe_source, read_cartridge_source, selected_listing,
+    verified_seekable_cartridge,
 };
 use crate::{
     Error, Library, RaListingMatch, Result,
@@ -294,6 +295,26 @@ impl Library {
         .await
     }
 
+    /// Prepare the exact Game Boy Advance selection and public listing shown before choosing a destination.
+    pub async fn prepare_reviewed_game_boy_advance_copy(
+        &self,
+        copy_id: &str,
+        source_sha256: String,
+        page_game_id: u32,
+        listing_capture_sha256: String,
+        output: &Path,
+    ) -> Result<RaPreparation> {
+        self.prepare_reviewed_cartridge_copy(
+            copy_id,
+            GAME_BOY_ADVANCE_SYSTEM_ID,
+            source_sha256,
+            page_game_id,
+            listing_capture_sha256,
+            output,
+        )
+        .await
+    }
+
     async fn prepare_reviewed_cartridge_copy(
         &self,
         copy_id: &str,
@@ -317,6 +338,7 @@ impl Library {
                 raw_extension: match system_id {
                     GAME_BOY_SYSTEM_ID => Some("gb"),
                     GAME_BOY_COLOR_SYSTEM_ID => Some("gbc"),
+                    GAME_BOY_ADVANCE_SYSTEM_ID => Some("gba"),
                     _ => None,
                 },
             }),
