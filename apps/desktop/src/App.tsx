@@ -71,12 +71,12 @@ function readReduceMotion() {
   try {
     return localStorage.getItem(motionStorageKey) === 'true';
   } catch {
-    return false;
+    return undefined;
   }
 }
 
 function useReduceMotion() {
-  const [enabled, setEnabled] = useState(readReduceMotion);
+  const [enabled, setEnabled] = useState(() => readReduceMotion() ?? false);
   const [saveFailed, setSaveFailed] = useState(false);
 
   useLayoutEffect(() => {
@@ -88,7 +88,9 @@ function useReduceMotion() {
   useEffect(() => {
     const synchronize = (event: StorageEvent) => {
       if (event.key === motionStorageKey || event.key === null) {
-        setEnabled(readReduceMotion());
+        const saved = readReduceMotion();
+        if (saved === undefined) return;
+        setEnabled(saved);
         setSaveFailed(false);
       }
     };

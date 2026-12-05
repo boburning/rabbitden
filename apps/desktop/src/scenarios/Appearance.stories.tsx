@@ -109,6 +109,19 @@ export const ReduceMotionDuringAScan: Story = {
       await expect(setting).toBeChecked();
       await expect(getComputedStyle(indicator).animationName).toBe('none');
       await expect(setting).toHaveFocus();
+      const get = localStorage.getItem.bind(localStorage);
+      const blockedRead = spyOn(Storage.prototype, 'getItem').mockImplementation((key) => {
+        if (key === motionStorageKey) throw new DOMException('Storage blocked', 'SecurityError');
+        return get(key);
+      });
+      try {
+        await fireEvent(window, new StorageEvent('storage', { key: motionStorageKey }));
+        await expect(setting).toBeChecked();
+        await expect(getComputedStyle(indicator).animationName).toBe('none');
+        await expect(sidebar.getByText(/Could not save the motion preference/)).toBeVisible();
+      } finally {
+        blockedRead.mockRestore();
+      }
     } finally {
       blocked.mockRestore();
     }
