@@ -142,7 +142,7 @@ function SavedCatalog({
           clientId={clientId}
           importPage={importHashPage}
           summary="Import saved supported hashes"
-          instructions="Select the complete Supported Game Hashes HTML page for one RetroAchievements game."
+          instructions="Select the complete Supported Game Hashes HTML page saved while signed out."
           captureLabel="Hash page capture date and time (UTC)"
           action="Choose hash page and import"
           waiting="Waiting for selection or checking the saved hash page…"
