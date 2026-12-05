@@ -1408,6 +1408,20 @@ input[type='search']::-webkit-search-cancel-button {
   margin-top: 22px;
   padding: 18px 0 14px;
 }
+.disc-playlist-members {
+  display: grid;
+  gap: 0.5rem;
+  list-style: decimal;
+  padding-inline-start: 1.5rem;
+  overflow-wrap: anywhere;
+}
+.disc-playlist-members p {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+.disc-playlist-status:empty {
+  position: absolute;
+}
 .ppsspp-play {
   display: grid;
   justify-items: start;

@@ -20,6 +20,7 @@ import {
 } from '../lib/library-queries';
 import { CatalogPatchPreparation } from './CatalogPatchPreparation';
 import { CopyText } from './CopyText';
+import { DiscPlaylistDetails } from './DiscPlaylistDetails';
 import { PpssppPlay } from './PpssppPlay';
 import { RetroAchievementsCheck } from './RetroAchievementsCheck';
 
@@ -51,6 +52,7 @@ export function FileDetails({
   const ppsspp = client.ppssppPlay;
   const capabilities = useQuery(capabilitiesQueryOptions(client));
   const extension = entry.extension?.toLowerCase();
+  const playlistReview = extension === 'm3u' ? client.reviewDiscPlaylist : null;
   const archiveSystemLabel = useId();
   const [archiveSystem, setArchiveSystem] =
     useState<(typeof zipCartridgeSystems)[number]['id']>(NES_FAMICOM_SYSTEM_ID);
@@ -142,54 +144,58 @@ export function FileDetails({
           sourceSha256={entry.sha256}
         />
       )}
-      <section className="detail-section compatibility-detail">
-        <div className="section-title">
-          <h4>RetroAchievements</h4>
-          <Info size={16} />
-        </div>
-        {client.retroAchievements ? (
-          <>
-            {extension === 'zip' && (
-              <div className="ra-setup-field">
-                <label htmlFor={archiveSystemLabel}>Cartridge system</label>
-                <NativeSelect
-                  id={archiveSystemLabel}
-                  value={archiveSystem}
-                  onChange={(event) => {
-                    const value = Number(event.currentTarget.value);
-                    const system = zipCartridgeSystems.find(({ id }) => id === value);
-                    if (system) setArchiveSystem(system.id);
-                  }}
-                >
-                  {zipCartridgeSystems.map(({ id, name }) => (
-                    <option key={id} value={id}>
-                      {name}
-                    </option>
-                  ))}
-                </NativeSelect>
-              </div>
-            )}
-            <RetroAchievementsCheck
-              key={checkSystem}
-              clientId={client.id}
-              service={client.retroAchievements}
-              copyId={entry.id}
-              systemId={checkSystem}
-              fileName={entry.fileName}
-              sha256={entry.sha256}
-              available={entry.availability === 'present'}
-              renderCatalogPatch={renderCatalogPatch}
-              onPreparedOpened={openPrepared}
-            />
-          </>
-        ) : (
-          <>
-            <p className="status-text">Compatibility not checked</p>
-            <p>Open the desktop app to check local files.</p>
-            {renderCatalogPatch()}
-          </>
-        )}
-      </section>
+      {playlistReview ? (
+        <DiscPlaylistDetails clientId={client.id} entry={entry} review={playlistReview} />
+      ) : (
+        <section className="detail-section compatibility-detail">
+          <div className="section-title">
+            <h4>RetroAchievements</h4>
+            <Info size={16} />
+          </div>
+          {client.retroAchievements ? (
+            <>
+              {extension === 'zip' && (
+                <div className="ra-setup-field">
+                  <label htmlFor={archiveSystemLabel}>Cartridge system</label>
+                  <NativeSelect
+                    id={archiveSystemLabel}
+                    value={archiveSystem}
+                    onChange={(event) => {
+                      const value = Number(event.currentTarget.value);
+                      const system = zipCartridgeSystems.find(({ id }) => id === value);
+                      if (system) setArchiveSystem(system.id);
+                    }}
+                  >
+                    {zipCartridgeSystems.map(({ id, name }) => (
+                      <option key={id} value={id}>
+                        {name}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                </div>
+              )}
+              <RetroAchievementsCheck
+                key={checkSystem}
+                clientId={client.id}
+                service={client.retroAchievements}
+                copyId={entry.id}
+                systemId={checkSystem}
+                fileName={entry.fileName}
+                sha256={entry.sha256}
+                available={entry.availability === 'present'}
+                renderCatalogPatch={renderCatalogPatch}
+                onPreparedOpened={openPrepared}
+              />
+            </>
+          ) : (
+            <>
+              <p className="status-text">Compatibility not checked</p>
+              <p>Open the desktop app to check local files.</p>
+              {renderCatalogPatch()}
+            </>
+          )}
+        </section>
+      )}
       <section className="detail-section">
         <div className="section-title">
           <h4>Location</h4>
