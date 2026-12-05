@@ -412,7 +412,8 @@ fn workspace_recovery_round_trips_through_registered_commands() {
         json!({ "request": replace_request, "fingerprint": replacement["fingerprint"] }),
     )
     .unwrap();
-    assert_eq!(applied["preservedBackup"], preserved.to_str().unwrap());
+    let preserved_path = fs::canonicalize(&preserved).unwrap();
+    assert_eq!(applied["preservedBackup"], preserved_path.to_str().unwrap());
     let replaced = invoke(&reopened, "get_library_overview", json!({})).unwrap();
     assert_eq!(replaced["counts"]["files"], 1);
 
