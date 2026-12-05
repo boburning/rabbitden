@@ -128,7 +128,9 @@ export function FileDetails({
             sourceSha256={entry.sha256}
             systemId={cartridgeSystem}
             service={catalogPatch}
-            onOpened={onPreparedOpened}
+            onOpened={(prepared) =>
+              onPreparedOpened(prepared, panel.current?.contains(document.activeElement) ?? false)
+            }
           />
         )}
       </section>

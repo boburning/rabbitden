@@ -1,7 +1,7 @@
 use super::{
-    super::{analyze_cartridge, write_ra_observation},
+    super::{computed_cartridge_hash, write_ra_observation},
     ArchiveReadLimits, CartridgeSystem, Library, ProbeSource, RaHashStatus, Result,
-    matches_output_extension, probe_source, selected_listing,
+    matches_output_extension, probe_source, read_cartridge_source, selected_listing,
 };
 use crate::{
     Availability, Compatibility, Error, LibraryEntry, inventory, jobs,
@@ -11,6 +11,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
+    fs,
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -132,12 +133,20 @@ impl Library {
         };
         write_ra_observation(&mut write, &entry.id, request.system_id, &verified.hash).await?;
         inventory::advance_revision(&mut write).await?;
-        tokio::task::spawn_blocking(move || {
+        let entry_path = entry.path.clone();
+        let Some(observation) = tokio::task::spawn_blocking(move || {
             verified.observation.recheck()?;
-            verified.location.recheck_parent()
+            verified.location.recheck_parent()?;
+            Ok::<_, Error>(
+                output_has_receipt_path(Path::new(&entry_path)).then_some(verified.observation),
+            )
         })
-        .await??;
+        .await??
+        else {
+            return Ok(Outcome::OutputChanged);
+        };
         write.commit().await?;
+        drop(observation);
         Ok(Outcome::Opened {
             entry: Box::new(entry),
         })
@@ -151,6 +160,12 @@ struct VerifiedOutput {
     location: Arc<FileLocation>,
 }
 
+fn output_has_receipt_path(path: &Path) -> bool {
+    // Scanner publication keys use the spelling seen in directory entries.
+    // On Windows an obsolete spelling may still open after a case-only rename.
+    fs::canonicalize(path).is_ok_and(|resolved| resolved == path)
+}
+
 fn verify_output(
     output: PathBuf,
     target: ProbeSource,
@@ -158,10 +173,19 @@ fn verify_output(
     limits: ArchiveReadLimits,
     expected_ra_hash: &str,
 ) -> Result<Option<VerifiedOutput>> {
-    let hash = analyze_cartridge(&target, cartridge, limits)?;
-    if !matches!(&hash, RaHashStatus::Computed { ra_hash, .. } if ra_hash == expected_ra_hash) {
+    if !output_has_receipt_path(&output) {
         return Ok(None);
     }
+    let Ok(bytes) = read_cartridge_source(&target, limits)? else {
+        return Ok(None);
+    };
+    let Ok(ra_hash) = cartridge.hash(&bytes) else {
+        return Ok(None);
+    };
+    if ra_hash != expected_ra_hash {
+        return Ok(None);
+    }
+    let hash = computed_cartridge_hash(cartridge, ra_hash, &target.sha256);
     let root = Path::new(&target.locator);
     let relative = Path::new(&target.relative_path);
     let size_bytes = target.size_bytes as u64;
@@ -204,7 +228,6 @@ mod tests {
     use super::*;
     use crate::{LibraryPageRequest, RaIdentityState};
     use sha2::{Digest, Sha256};
-    use std::fs;
 
     #[tokio::test]
     async fn opens_only_the_verified_output_and_keeps_the_same_copy_after_rescan() {
@@ -269,6 +292,19 @@ mod tests {
             RaPreparedCopyOpen::OutputChanged
         ));
         fs::write(&output, &prepared).unwrap();
+        let moved = output.with_file_name("moving.nes");
+        let uppercase = output.with_file_name("PREPARED.NES");
+        fs::rename(&output, &moved).unwrap();
+        fs::rename(&moved, &uppercase).unwrap();
+        assert!(matches!(
+            library
+                .open_prepared_ra_copy(request(listing.capture_sha256.clone()))
+                .await
+                .unwrap(),
+            RaPreparedCopyOpen::OutputChanged
+        ));
+        fs::rename(&uppercase, &moved).unwrap();
+        fs::rename(&moved, &output).unwrap();
         assert!(matches!(
             library
                 .open_prepared_ra_copy(request("0".repeat(64)))

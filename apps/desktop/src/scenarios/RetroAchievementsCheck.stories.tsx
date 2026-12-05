@@ -1699,7 +1699,19 @@ export const ReviewAndSaveAListedPatch: Story = {
     ).toBeVisible();
     await expect(open).toHaveFocus();
     await expect(canvas.getByRole('heading', { name: 'Orbit Runner.nes' })).toBeVisible();
+    let completeOpen: (() => void) | undefined;
+    openCatalogCopy.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          completeOpen = () => resolve({ state: 'opened', entry: preparedEntry });
+        }),
+    );
     await userEvent.keyboard('{Enter}');
+    const copyPath = canvas.getByRole('button', { name: 'Copy file path' });
+    copyPath.focus();
+    await expect(copyPath).toHaveFocus();
+    if (!completeOpen) throw new Error('Expected the prepared-copy request to start');
+    completeOpen();
     await expect(
       await canvas.findByRole('heading', { name: preparedEntry.fileName }),
     ).toHaveFocus();

@@ -99,7 +99,7 @@ export function CatalogPatchPreparation({
   sourceSha256: string;
   systemId: number;
   service: CatalogPatchPreparationClient;
-  onOpened: (entry: LibraryEntry, focus: boolean) => void;
+  onOpened: (entry: LibraryEntry) => void;
 }) {
   const id = useId();
   const cache = useQueryClient();
@@ -115,7 +115,6 @@ export function CatalogPatchPreparation({
   const reviewHeading = useRef<HTMLHeadingElement>(null);
   const saveButton = useRef<HTMLButtonElement>(null);
   const receiptHeading = useRef<HTMLHeadingElement>(null);
-  const openButton = useRef<HTMLButtonElement>(null);
   const clearOutcome = () => cache.setQueryData(outcomeKey, null);
   const check = useMutation({
     mutationKey: key,
@@ -138,9 +137,8 @@ export function CatalogPatchPreparation({
     mutationFn: service.open,
     onSuccess: (result) => {
       if (result?.state !== 'opened') return;
-      const button = openButton.current;
-      if (button?.isConnected && disclosure.current?.open) {
-        onOpened(result.entry, button === document.activeElement);
+      if (disclosure.current?.isConnected && disclosure.current.open) {
+        onOpened(result.entry);
       }
       return refreshCopyEvidence(cache, clientId);
     },
@@ -295,7 +293,6 @@ export function CatalogPatchPreparation({
       </div>
       {saved && !saved.directorySyncError && (
         <Button
-          ref={openButton}
           type="button"
           size="sm"
           disabled={busy}
