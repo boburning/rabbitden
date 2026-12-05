@@ -62,6 +62,8 @@ import {
   verifiedSuperNintendoCopy,
   verifiedNintendo64Copy,
   verifiedMegaDriveCopy,
+  verifiedMasterSystemCopy,
+  verifiedGameGearCopy,
   watchScanUpdates,
   workspaceRecovery,
 } from './native';
@@ -93,6 +95,8 @@ export interface ApplicationClient {
   readonly verifiedSuperNintendoCopy: typeof verifiedSuperNintendoCopy | null;
   readonly verifiedNintendo64Copy: typeof verifiedNintendo64Copy | null;
   readonly verifiedMegaDriveCopy: typeof verifiedMegaDriveCopy | null;
+  readonly verifiedMasterSystemCopy: typeof verifiedMasterSystemCopy | null;
+  readonly verifiedGameGearCopy: typeof verifiedGameGearCopy | null;
   readonly locateCartridge: typeof locateCartridge | null;
   readonly reviewDiscPlaylist: typeof reviewDiscPlaylist | null;
   readonly reviewCueSheet: typeof reviewCueSheet | null;
@@ -145,6 +149,8 @@ const nativeClient: ApplicationClient = {
   verifiedSuperNintendoCopy,
   verifiedNintendo64Copy,
   verifiedMegaDriveCopy,
+  verifiedMasterSystemCopy,
+  verifiedGameGearCopy,
   locateCartridge,
   reviewDiscPlaylist,
   reviewCueSheet,
@@ -189,6 +195,7 @@ const previewCapabilities: Capabilities = {
   verifiedSuperNintendoCopy: false,
   verifiedNintendo64Copy: false,
   verifiedMegaDriveCopy: false,
+  verifiedMasterSystemAndGameGearCopy: false,
   creatorStudio: false,
   offlineProxy: false,
 };
@@ -226,6 +233,8 @@ export function createFixtureClient(
     verifiedSuperNintendoCopy: null,
     verifiedNintendo64Copy: null,
     verifiedMegaDriveCopy: null,
+    verifiedMasterSystemCopy: null,
+    verifiedGameGearCopy: null,
     locateCartridge: null,
     reviewDiscPlaylist: null,
     reviewCueSheet: null,

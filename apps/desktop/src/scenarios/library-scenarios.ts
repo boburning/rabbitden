@@ -48,6 +48,7 @@ const fixtureCapabilities: Capabilities = {
   verifiedSuperNintendoCopy: false,
   verifiedNintendo64Copy: false,
   verifiedMegaDriveCopy: false,
+  verifiedMasterSystemAndGameGearCopy: false,
   creatorStudio: false,
   offlineProxy: false,
 };

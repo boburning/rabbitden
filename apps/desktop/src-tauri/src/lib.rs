@@ -619,6 +619,7 @@ fn get_capabilities() -> Capabilities {
         verified_super_nintendo_copy: cartridge_patch::supported(),
         verified_nintendo_64_copy: cartridge_patch::supported(),
         verified_mega_drive_copy: cartridge_patch::supported(),
+        verified_master_system_and_game_gear_copy: cartridge_patch::supported(),
         ..capabilities()
     }
 }
@@ -1249,6 +1250,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             cartridge_patch::save_verified_super_nintendo_copy,
             cartridge_patch::save_verified_nintendo_64_copy,
             cartridge_patch::save_verified_mega_drive_copy,
+            cartridge_patch::save_verified_master_system_or_game_gear_copy,
             ppsspp_play::get_ppsspp_package_path,
             ppsspp_play::save_ppsspp_package_path,
             ppsspp_play::play_psp_homebrew,
