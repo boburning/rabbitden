@@ -2549,6 +2549,8 @@ const verifiedGameBoyOutput = {
   systemId: GAME_BOY_SYSTEM_ID,
   sourceSha256: gameBoyObservation.fileSha256,
   output: '/example/Games/Handheld/Verified Pocket Circuit.gb',
+  outputSha256: gameBoyObservation.fileSha256,
+  outputBytes: 524_288,
   raHash: gameBoyObservation.raHash,
   listing: gameBoyListing.listing,
 };
