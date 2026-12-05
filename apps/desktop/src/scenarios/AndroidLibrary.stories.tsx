@@ -225,6 +225,8 @@ export const CheckARetainedPspHomebrewPackage: Story = {
     exportPsp.mockResolvedValueOnce({ state: 'copy_changed' });
     await userEvent.click(save);
     await expect(await canvas.findByText(/The package changed/)).toBeVisible();
+    await expect(canvas.queryByText('PSP homebrew package verified.')).not.toBeInTheDocument();
+    await expect(canvas.queryByText(pspSha256)).not.toBeInTheDocument();
     await expect(save).toHaveAttribute('aria-disabled', 'true');
     await expect(save).toHaveFocus();
     await userEvent.click(check);

@@ -500,7 +500,7 @@ PYTHON
 
 check_psp_package
 psp_output=/sdcard/Documents/RAbbitDenPspOutput
-adb shell mkdir -p "$psp_output/Exported"
+adb shell mkdir -p "$psp_output/PspExported"
 adb push Unsupported.pbp "$psp_output/Keep.pbp"
 find_psp_output() {
   adb shell "find $psp_output -maxdepth 1 -name 'RAbbitDen-*.pbp'" | tr -d '\r'
@@ -514,7 +514,7 @@ test -z "$(find_psp_output)"
 
 echo 'Refusing a same-size PSP change while the output picker is open'
 tap 'Save separate PSP copy'
-show_fixture 'RAbbitDenPspOutput' 'Exported'
+show_fixture 'RAbbitDenPspOutput' 'PspExported'
 adb push same-size.pbp "$psp_folder/Homebrew.PBP"
 allow_fixture
 find_control 'The package changed. Check the PSP package again before saving.' 20 contains
@@ -526,7 +526,7 @@ find_control 'PSP homebrew package verified.' 20 contains
 
 echo 'Saving a separate exact PSP package in the selected output folder'
 tap 'Save separate PSP copy'
-show_fixture 'RAbbitDenPspOutput' 'Exported'
+show_fixture 'RAbbitDenPspOutput' 'PspExported'
 allow_fixture
 find_control 'Saved verified copy RAbbitDen-' 20 contains
 psp_exported_path=$(find_psp_output)

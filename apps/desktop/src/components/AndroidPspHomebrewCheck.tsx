@@ -125,11 +125,11 @@ export function AndroidPspHomebrewCheck({
       <div role="status">
         {check.isPending && <p>Checking this PSP package…</p>}
         {check.isError && <p>{errorMessage(check.error)}</p>}
-        {available && result && <p>{checkMessage(result)}</p>}
+        {available && !copyChanged && result && <p>{checkMessage(result)}</p>}
       </div>
       {result?.state === 'verified' && (
         <>
-          {available && (
+          {available && !copyChanged && (
             <dl className="detail-facts">
               <div>
                 <dt>Checked SHA-256</dt>
