@@ -102,8 +102,28 @@ impl VerifiedChd {
 impl Library {
     /// Read declared CHD v5 facts from the exact file recorded by the desktop scanner.
     pub async fn inspect_disc_chd(&self, copy_id: &str) -> Result<DiscChdReview> {
+        self.review_disc_chd(copy_id, None).await
+    }
+
+    /// Read the CHD header only if the chosen scan fingerprint is still current.
+    pub async fn inspect_selected_disc_chd(
+        &self,
+        copy_id: &str,
+        source_sha256: &str,
+    ) -> Result<DiscChdReview> {
+        self.review_disc_chd(copy_id, Some(source_sha256)).await
+    }
+
+    async fn review_disc_chd(
+        &self,
+        copy_id: &str,
+        source_sha256: Option<&str>,
+    ) -> Result<DiscChdReview> {
         let mut read = self.pool.acquire().await?;
         let source = chd_source(&mut read, copy_id).await?;
+        if source_sha256.is_some_and(|sha256| sha256 != source.sha256) {
+            return Err(changed());
+        }
         drop(read);
         let verified = tokio::task::spawn_blocking(move || VerifiedChd::read(source)).await??;
         let mut read = self.pool.acquire().await?;
@@ -278,4 +298,77 @@ fn changed() -> Error {
 
 fn invalid(message: &'static str) -> Error {
     Error::InvalidEmulatorContent(message)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[tokio::test]
+    async fn selected_chd_review_requires_the_current_fingerprint_and_preserves_exact_header_sizes()
+    {
+        let temp = tempfile::tempdir().unwrap();
+        let games = temp.path().join("games");
+        fs::create_dir(&games).unwrap();
+        let path = games.join("Child.CHD");
+        let mut bytes = [0; HEADER_BYTES + 16];
+        bytes[..8].copy_from_slice(b"MComprHD");
+        bytes[8..12].copy_from_slice(&(HEADER_BYTES as u32).to_be_bytes());
+        bytes[12..16].copy_from_slice(&5_u32.to_be_bytes());
+        bytes[16..20].copy_from_slice(b"cdlz");
+        let logical_bytes = 9_007_199_254_740_993_u64;
+        bytes[32..40].copy_from_slice(&logical_bytes.to_be_bytes());
+        bytes[40..48].copy_from_slice(&(HEADER_BYTES as u64).to_be_bytes());
+        bytes[56..60].copy_from_slice(&18_816_u32.to_be_bytes());
+        bytes[60..64].copy_from_slice(&2_352_u32.to_be_bytes());
+        bytes[104..124].fill(0x4a);
+        fs::write(&path, bytes).unwrap();
+
+        let library = Library::open(temp.path().join("workspace.sqlite3"))
+            .await
+            .unwrap();
+        library.scan(&games).await.unwrap();
+        let snapshot = library.snapshot().await.unwrap();
+        let entry = snapshot.entries.first().unwrap();
+        let report = library
+            .inspect_selected_disc_chd(&entry.id, &entry.sha256)
+            .await
+            .unwrap();
+        assert_eq!(report.header.logical_bytes, logical_bytes);
+        assert_eq!(report.header.compression, ["cdlz"]);
+        assert_eq!(report.header.parent_sha1, Some("4a".repeat(20)));
+        assert_eq!(report.copy_id, entry.id);
+        assert_eq!(report.sha256, entry.sha256);
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+
+        // An edit outside of the header must invalidate the stored-file verification.
+        bytes[HEADER_BYTES] ^= 1;
+        fs::write(&path, bytes).unwrap();
+        let stale = library
+            .inspect_selected_disc_chd(&entry.id, &entry.sha256)
+            .await;
+        assert!(
+            matches!(stale, Err(Error::InvalidEmulatorContent(message)) if message.contains("CHD changed"))
+        );
+
+        library.scan(&games).await.unwrap();
+        let snapshot = library.snapshot().await.unwrap();
+        let updated = snapshot.entries.first().unwrap();
+        assert_eq!(updated.id, entry.id);
+        assert_ne!(updated.sha256, entry.sha256);
+        let stale_selection = library
+            .inspect_selected_disc_chd(&entry.id, &entry.sha256)
+            .await;
+        assert!(
+            matches!(stale_selection, Err(Error::InvalidEmulatorContent(message)) if message.contains("CHD changed"))
+        );
+        let current = library
+            .inspect_selected_disc_chd(&updated.id, &updated.sha256)
+            .await
+            .unwrap();
+        assert_eq!(current.header.logical_bytes, logical_bytes);
+        assert_eq!(current.sha256, updated.sha256);
+        assert_eq!(fs::read(path).unwrap(), bytes);
+    }
 }
