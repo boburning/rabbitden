@@ -74,6 +74,7 @@ fn document_fields(html: &str) -> Fields {
     tokenizer.sink.0.into_inner()
 }
 
+pub(super) mod game_overview;
 pub(super) mod system_games;
 
 #[derive(Deserialize)]

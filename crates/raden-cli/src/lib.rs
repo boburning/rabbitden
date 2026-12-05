@@ -257,6 +257,13 @@ enum Command {
         #[arg(long, value_name = "TIMESTAMP")]
         captured_at: String,
     },
+    /// Inspect a saved public RetroAchievements game page.
+    InspectRaGameOverview {
+        page: PathBuf,
+        /// When you saved the page, including the time zone.
+        #[arg(long, value_name = "TIMESTAMP")]
+        captured_at: String,
+    },
     /// Inspect the first page of a saved public RetroAchievements system catalog.
     InspectRaSystemGamePage {
         page: PathBuf,
@@ -950,6 +957,32 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         }
         Command::VerifyRestoredSave { receipt, save } => {
             return saves::verify_restored(receipt, save, args.json).await;
+        }
+        Command::InspectRaGameOverview { page, captured_at } => {
+            let game = rabbitden_core::inspect_ra_public_game_overview(page, captured_at).await?;
+            if args.json {
+                emit_json(&game)?;
+            } else {
+                println!("{} (RetroAchievements game {})", game.title, game.game_id);
+                println!("{} (system {})", game.system_name, game.system_id);
+                println!(
+                    "{} published achievements, {} release records, {} selectable sets.",
+                    game.published_achievements,
+                    game.releases.len(),
+                    game.selectable_sets.len()
+                );
+                println!("Captured {} from {}", game.captured_at, game.source_url);
+                for membership in game.selectable_sets {
+                    println!(
+                        "Set {} (relationship {}, {}) — {} published achievements",
+                        membership.set_id,
+                        membership.relationship_id,
+                        membership.source_type,
+                        membership.published_achievements
+                    );
+                }
+            }
+            return Ok(0);
         }
         Command::InspectRaSystemGamePage { page, captured_at } => {
             let catalog =
@@ -2371,6 +2404,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             unreachable!("receipt verification uses explicit paths")
         }
         Command::InspectRetroarch { .. }
+        | Command::InspectRaGameOverview { .. }
         | Command::InspectRaSystemGamePage { .. }
         | Command::InspectRaSystemGameCatalog { .. } => {
             unreachable!("inspection uses explicit paths")
