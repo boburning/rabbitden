@@ -138,10 +138,10 @@ pub async fn read_retroarch_files(
     }
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     {
-        match system {
-            RetroArchSystem::GameBoy => read_linux_game_boy_retroarch(channel).await,
-            RetroArchSystem::NesFamicom => Ok(None),
-        }
+        tokio::task::spawn_blocking(move || {
+            device_preferences::read_linux_retroarch(channel, system)
+        })
+        .await?
     }
     #[cfg(not(all(any(target_os = "linux", windows), target_arch = "x86_64")))]
     {
@@ -177,15 +177,10 @@ pub async fn save_retroarch_files(
     }
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     {
-        match system {
-            RetroArchSystem::GameBoy => {
-                tokio::task::spawn_blocking(move || {
-                    device_preferences::save_linux_game_boy_retroarch(channel, &files)
-                })
-                .await?
-            }
-            RetroArchSystem::NesFamicom => Ok(RetroArchSetup::UnsupportedPlatform),
-        }
+        tokio::task::spawn_blocking(move || {
+            device_preferences::save_linux_retroarch(channel, system, &files)
+        })
+        .await?
     }
     #[cfg(not(all(any(target_os = "linux", windows), target_arch = "x86_64")))]
     {
@@ -213,8 +208,7 @@ pub async fn save_ppsspp_archive(channel: Channel, archive: String) -> Result<St
 /// Read the selected Linux x64 Game Boy paths without creating configuration.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub async fn read_linux_game_boy_retroarch(channel: Channel) -> Result<Option<RetroArchFiles>> {
-    tokio::task::spawn_blocking(move || device_preferences::read_linux_game_boy_retroarch(channel))
-        .await?
+    read_retroarch_files(channel, RetroArchSystem::GameBoy).await
 }
 
 /// Remember the qualified Debian RetroArch and Gambatte pair for this channel.
@@ -224,7 +218,7 @@ pub async fn save_linux_game_boy_retroarch(
     files: RetroArchFiles,
 ) -> Result<RetroArchFiles> {
     tokio::task::spawn_blocking(move || {
-        device_preferences::save_linux_game_boy_retroarch(channel, &files)?;
+        device_preferences::save_linux_retroarch(channel, RetroArchSystem::GameBoy, &files)?;
         Ok(files)
     })
     .await?
@@ -256,15 +250,10 @@ pub async fn check_retroarch_setup(
     }
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     {
-        match system {
-            RetroArchSystem::GameBoy => {
-                tokio::task::spawn_blocking(move || {
-                    retroarch::check_linux_game_boy_setup(&executable, &core)
-                })
-                .await?
-            }
-            RetroArchSystem::NesFamicom => Ok(RetroArchSetup::UnsupportedPlatform),
-        }
+        tokio::task::spawn_blocking(move || {
+            retroarch::check_linux_setup(&executable, &core, system)
+        })
+        .await?
     }
     #[cfg(not(all(any(target_os = "linux", windows), target_arch = "x86_64")))]
     {

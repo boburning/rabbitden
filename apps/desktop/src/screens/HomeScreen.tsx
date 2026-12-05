@@ -65,7 +65,9 @@ function HomeRetroArchPlay({
   const launch = useMutationState({
     filters: { mutationKey: retroArchPlayKey(clientId), status: 'pending' },
     select: (mutation) => retroArchPlayTargetFromRequest(mutation.state.variables),
-  }).at(-1);
+  })
+    .filter((target) => !linuxGameBoy || target?.system === 'game_boy')
+    .at(-1);
   const target = launch ?? recent.data;
   const system = target?.system ?? 'nes_famicom';
 
@@ -104,7 +106,7 @@ function HomeRetroArchPlay({
             raHash={target.raHash}
             surface="home"
             system={system}
-            linuxGameBoy={linuxGameBoy}
+            profile={linuxGameBoy ? 'linux_game_boy' : 'windows'}
           />
           {client.retroAchievements && (
             <HomeGameProgress
@@ -119,7 +121,11 @@ function HomeRetroArchPlay({
       ) : recent.isPending ? (
         <p>Loading recent play…</p>
       ) : recent.isSuccess ? (
-        <p>Play a checked game from Library to find it here.</p>
+        <p>
+          {linuxGameBoy
+            ? 'Play a checked Game Boy cartridge from Library to find it here.'
+            : 'Play a checked game from Library to find it here.'}
+        </p>
       ) : null}
       <LibraryLink />
     </>

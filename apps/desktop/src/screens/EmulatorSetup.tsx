@@ -19,7 +19,7 @@ import {
 type SetupResult = Awaited<ReturnType<RetroArchSetupClient['check']>>;
 type FileSelection = Parameters<RetroArchSetupClient['save']>[0];
 
-const supportedSetup = 'RetroArch setup is available on Windows x64 and for Game Boy on Linux x64.';
+const supportedSetup = 'RetroArch setup is available on Windows and Linux x64.';
 
 const systems = {
   nes_famicom: { label: 'NES and Famicom', core: 'FCEUmm' },
@@ -29,9 +29,8 @@ const systems = {
 export function EmulatorSetup() {
   const { client } = useApplication();
   const capabilities = useQuery(capabilitiesQueryOptions(client));
-  const { system: requestedSystem = 'nes_famicom' } = useSearch({ from: '/emulators' });
+  const { system = 'nes_famicom' } = useSearch({ from: '/emulators' });
   const profile = capabilities.data?.retroarchSetupProfile;
-  const system = profile === 'linux_game_boy' ? 'game_boy' : requestedSystem;
   const navigate = useNavigate({ from: '/emulators' });
   const systemId = useId();
 
@@ -47,24 +46,22 @@ export function EmulatorSetup() {
         <p>{supportedSetup}</p>
       ) : profile ? (
         <>
-          {profile === 'windows_portable' && (
-            <div className="emulator-setup-system">
-              <label htmlFor={systemId}>System</label>
-              <NativeSelect
-                id={systemId}
-                value={system}
-                onChange={(event) =>
-                  void navigate({
-                    search: event.currentTarget.value === 'game_boy' ? { system: 'game_boy' } : {},
-                    replace: true,
-                  })
-                }
-              >
-                <option value="nes_famicom">{systems.nes_famicom.label}</option>
-                <option value="game_boy">{systems.game_boy.label}</option>
-              </NativeSelect>
-            </div>
-          )}
+          <div className="emulator-setup-system">
+            <label htmlFor={systemId}>System</label>
+            <NativeSelect
+              id={systemId}
+              value={system}
+              onChange={(event) =>
+                void navigate({
+                  search: event.currentTarget.value === 'game_boy' ? { system: 'game_boy' } : {},
+                  replace: true,
+                })
+              }
+            >
+              <option value="nes_famicom">{systems.nes_famicom.label}</option>
+              <option value="game_boy">{systems.game_boy.label}</option>
+            </NativeSelect>
+          </div>
           <RetroArchForm
             key={system}
             client={client.retroArchSetup}
@@ -165,10 +162,12 @@ function RetroArchForm({
     >
       <fieldset className="emulator-setup-files">
         <legend>RetroArch setup</legend>
-        {profile === 'linux_game_boy' ? (
+        {profile === 'linux_x11' ? (
           <p>
-            Choose Debian RetroArch 1.20.0 and its verified Gambatte core for Game Boy play in
-            RADen.
+            Choose Debian RetroArch 1.20.0 and{' '}
+            {system === 'game_boy'
+              ? 'the verified Debian Gambatte core.'
+              : 'FCEUmm from the official Libretro 1.20.0 Linux x64 core archive.'}
           </p>
         ) : (
           <p>

@@ -804,7 +804,12 @@ async fn play_retroarch(
     system: RetroArchSystem,
 ) -> Result<RetroArchPlayResult, CommandError> {
     let capabilities = capabilities();
-    if !(capabilities.emulator_launch || capabilities.retroarch_game_boy_play) {
+    if !(capabilities.emulator_launch
+        || match system {
+            RetroArchSystem::GameBoy => capabilities.retroarch_game_boy_play,
+            RetroArchSystem::NesFamicom => capabilities.retroarch_nes_temporary_play,
+        })
+    {
         return Ok(RetroArchPlayResult::UnsupportedPlatform);
     }
     let LibraryLocation::Channel(channel) = state.location else {

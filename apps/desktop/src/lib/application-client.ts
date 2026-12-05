@@ -123,6 +123,7 @@ const previewCapabilities: Capabilities = {
   retroarchSetupProfile: null,
   emulatorLaunch: false,
   retroarchGameBoyPlay: false,
+  retroarchNesTemporaryPlay: false,
   ppssppHomebrewPlay: false,
   ppssppPackage: null,
   patching: false,

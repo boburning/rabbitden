@@ -14,18 +14,19 @@ const qualifiedCore = 'C:\\Example\\Release\\fceumm_libretro.dll';
 
 const linuxProgram = '/opt/retroarch/usr/bin/retroarch';
 const linuxCore = '/opt/retroarch/usr/lib/libretro/gambatte_libretro.so';
+const linuxNesCore = '/opt/retroarch/usr/lib/libretro/fceumm_libretro.so';
 
 function setupFixture(profile: RetroArchSetupProfile = 'windows_portable'): ApplicationClient {
-  const linux = profile === 'linux_game_boy';
+  const linux = profile === 'linux_x11';
   const fixture = createFixtureClient('emulator-setup', emptyLibrary);
   let corePicks = 0;
   const saved = new Map<
     Parameters<SetupClient['readSaved']>[0],
     Parameters<SetupClient['save']>[0]
   >();
-  const check: SetupClient['check'] = async (_, core) => {
+  const check: SetupClient['check'] = async (_, core, system) => {
     if (linux) {
-      if (core !== linuxCore) {
+      if (core !== (system === 'game_boy' ? linuxCore : linuxNesCore)) {
         throw new ApplicationError({
           code: 'invalid_emulator_installation',
           message:
@@ -58,8 +59,9 @@ function setupFixture(profile: RetroArchSetupProfile = 'windows_portable'): Appl
       exportSave: async () => null,
       exportRecovery: async () => null,
       compareSave: async () => null,
-      selectFile: async (kind) => {
+      selectFile: async (kind, system) => {
         if (kind === 'executable') return linux ? linuxProgram : program;
+        if (linux && system === 'nes_famicom') return linuxNesCore;
         corePicks += 1;
         if (linux) return corePicks === 1 ? '/tmp/gambatte_libretro.so' : linuxCore;
         return corePicks === 1 ? unqualifiedCore : qualifiedCore;
@@ -130,9 +132,7 @@ export const BrowserPreview: Story = {
   args: { client: createFixtureClient('emulator-preview', emptyLibrary) },
   play: async ({ canvas }) => {
     await expect(
-      await canvas.findByText(
-        'RetroArch setup is available on Windows x64 and for Game Boy on Linux x64.',
-      ),
+      await canvas.findByText('RetroArch setup is available on Windows and Linux x64.'),
     ).toBeVisible();
     await expect(
       canvas.queryByRole('button', { name: 'Choose RetroArch' }),
@@ -140,8 +140,9 @@ export const BrowserPreview: Story = {
   },
 };
 
-export const CheckAndSaveLinuxGameBoySetup: Story = {
-  render: (args) => <ApplicationScenario {...args} client={setupFixture('linux_game_boy')} />,
+export const CheckAndSaveLinuxSetups: Story = {
+  args: { initialEntry: '/emulators?system=game_boy' },
+  render: (args) => <ApplicationScenario {...args} client={setupFixture('linux_x11')} />,
   play: async ({ canvas, userEvent }) => {
     const chooseCore = await canvas.findByRole('button', { name: 'Choose Gambatte' });
     await expect(canvas.queryByRole('button', { name: 'Choose FCEUmm' })).not.toBeInTheDocument();
@@ -157,5 +158,16 @@ export const CheckAndSaveLinuxGameBoySetup: Story = {
     ).toBeVisible();
     await userEvent.click(canvas.getByRole('button', { name: 'Save setup' }));
     await expect(await canvas.findByText('RetroArch setup saved on this device.')).toBeVisible();
+    const system = canvas.getByRole('combobox', { name: 'System' });
+    await userEvent.selectOptions(system, 'nes_famicom');
+    await expect(await canvas.findByText('No core selected')).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'Choose RetroArch' }));
+    await userEvent.click(canvas.getByRole('button', { name: 'Choose FCEUmm' }));
+    await userEvent.click(canvas.getByRole('button', { name: 'Save setup' }));
+    await expect(await canvas.findByText('RetroArch setup saved on this device.')).toBeVisible();
+    await userEvent.selectOptions(system, 'game_boy');
+    await expect(await canvas.findByText(linuxCore)).toBeVisible();
+    await userEvent.selectOptions(system, 'nes_famicom');
+    await expect(await canvas.findByText(linuxNesCore)).toBeVisible();
   },
 };

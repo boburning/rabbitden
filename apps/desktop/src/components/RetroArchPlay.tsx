@@ -39,7 +39,7 @@ export function RetroArchPlay({
   raHash,
   surface = 'library',
   system = 'nes_famicom',
-  linuxGameBoy = false,
+  profile = 'windows',
 }: {
   clientId: string;
   service: RetroArchSetupClient;
@@ -50,7 +50,7 @@ export function RetroArchPlay({
   raHash?: string | undefined;
   surface?: 'home' | 'library';
   system?: RetroArchSystem;
-  linuxGameBoy?: boolean;
+  profile?: 'windows' | 'linux_game_boy' | 'linux_nes_temporary';
 }) {
   const [keepLocalSave, setKeepLocalSave] = useState(false);
   const [keepCheckpoint, setKeepCheckpoint] = useState(false);
@@ -59,7 +59,9 @@ export function RetroArchPlay({
   const inputId = useId();
   const snapshotSelect = useRef<HTMLSelectElement>(null);
   const gameBoy = system === 'game_boy';
-  const hasSaveScope = pageGameId !== undefined && raHash !== undefined;
+  const windows = profile === 'windows';
+  const supportsSaves = profile !== 'linux_nes_temporary';
+  const hasSaveScope = supportsSaves && pageGameId !== undefined && raHash !== undefined;
   const queryClient = useQueryClient();
   const savedOptions = savedRetroArchQueryOptions(clientId, service, system);
   const saved = useQuery(savedOptions);
@@ -109,10 +111,10 @@ export function RetroArchPlay({
   const activeWindow = useQuery({
     queryKey: [...mutationKey, 'active-window', localLaunchId],
     queryFn:
-      !linuxGameBoy && ownPending && pageGameId !== undefined
+      windows && ownPending && pageGameId !== undefined
         ? () => service.readActiveWindow(copyId, sourceSha256, pageGameId)
         : skipToken,
-    refetchInterval: !linuxGameBoy && ownPending ? 500 : false,
+    refetchInterval: windows && ownPending ? 500 : false,
     gcTime: 0,
     networkMode: 'always',
     retry: false,
@@ -129,7 +131,7 @@ export function RetroArchPlay({
   const outcome = useQuery<PlayOutcome>({ queryKey: outcomeKey, queryFn: skipToken });
   const recovery = useQuery({
     queryKey: recoveryKey,
-    queryFn: linuxGameBoy ? skipToken : () => service.readRecovery(copyId, sourceSha256),
+    queryFn: windows ? () => service.readRecovery(copyId, sourceSha256) : skipToken,
     networkMode: 'always',
     retry: false,
   });
@@ -275,7 +277,7 @@ export function RetroArchPlay({
         : null
     : null;
   const windowMessage =
-    canReturn || linuxGameBoy
+    canReturn || !windows
       ? 'Close the RetroArch window when you finish playing.'
       : activeWindow.isError
         ? 'Could not check the RetroArch window. Select RetroArch on the Windows taskbar.'
@@ -321,23 +323,25 @@ export function RetroArchPlay({
     <section className="ra-play">
       {surface === 'library' && <h5>RetroArch play</h5>}
       <p>
-        {linuxGameBoy && !keepLocalSave && 'Cartridge saves from this session are temporary. '}
+        {!windows && !keepLocalSave && 'Cartridge saves from this session are temporary. '}
         RetroAchievements tracking is turned off for this session.
       </p>
-      <label className="ra-save-choice">
-        <input
-          type="checkbox"
-          checked={keepLocalSave}
-          disabled={pending}
-          onChange={(event) => {
-            const keep = event.currentTarget.checked;
-            setKeepLocalSave(keep);
-            setSnapshotId('');
-            if (keep) setSaveHistoryOpen(true);
-          }}
-        />
-        Keep a new cartridge save
-      </label>
+      {supportsSaves && (
+        <label className="ra-save-choice">
+          <input
+            type="checkbox"
+            checked={keepLocalSave}
+            disabled={pending}
+            onChange={(event) => {
+              const keep = event.currentTarget.checked;
+              setKeepLocalSave(keep);
+              setSnapshotId('');
+              if (keep) setSaveHistoryOpen(true);
+            }}
+          />
+          Keep a new cartridge save
+        </label>
+      )}
       <Button
         type="button"
         size="sm"
@@ -460,7 +464,7 @@ export function RetroArchPlay({
               >
                 Export selected save
               </Button>
-              {surface === 'library' && !linuxGameBoy && (
+              {surface === 'library' && windows && (
                 <Button
                   type="button"
                   variant="secondary"
@@ -614,7 +618,7 @@ export function RetroArchPlay({
                 <dd className="fingerprint">{capture.snapshot.id}</dd>
               </div>
             )}
-            {linuxGameBoy && reportedPath && (
+            {profile === 'linux_game_boy' && reportedPath && (
               <div>
                 <dt>Cartridge save recovery file</dt>
                 <dd className="path-text">{reportedPath}</dd>
@@ -646,7 +650,7 @@ export function RetroArchPlay({
           </dl>
         </details>
       )}
-      {!linuxGameBoy && (
+      {windows && (
         <RetroArchRecoveryFiles
           paths={recoveryPaths}
           reportedPath={completeRecoveryRead ? null : absentPath}

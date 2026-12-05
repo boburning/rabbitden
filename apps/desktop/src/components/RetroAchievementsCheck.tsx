@@ -221,7 +221,9 @@ export function RetroAchievementsCheck(
       </div>
       {client.retroArchSetup &&
         (capabilities.data?.emulatorLaunch ||
-          (gameBoy && capabilities.data?.retroarchGameBoyPlay)) && (
+          (gameBoy
+            ? capabilities.data?.retroarchGameBoyPlay
+            : capabilities.data?.retroarchNesTemporaryPlay)) && (
           <RetroArchPlay
             key={`${request.copyId}:${request.sha256}`}
             clientId={request.clientId}
@@ -232,7 +234,13 @@ export function RetroAchievementsCheck(
             sourceSha256={request.sha256}
             pageGameId={request.available ? listing?.pageGameId : undefined}
             raHash={result?.observation?.raHash}
-            linuxGameBoy={!capabilities.data.emulatorLaunch}
+            profile={
+              capabilities.data?.emulatorLaunch
+                ? 'windows'
+                : gameBoy
+                  ? 'linux_game_boy'
+                  : 'linux_nes_temporary'
+            }
           />
         )}
       {result?.observation && (

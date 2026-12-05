@@ -362,7 +362,7 @@ pub enum RaCredentialStatus {
 #[serde(rename_all = "snake_case")]
 pub enum RetroArchSetupProfile {
     WindowsPortable,
-    LinuxGameBoy,
+    LinuxX11,
 }
 
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
@@ -378,6 +378,7 @@ pub struct Capabilities {
     pub retroarch_setup_profile: Option<RetroArchSetupProfile>,
     pub emulator_launch: bool,
     pub retroarch_game_boy_play: bool,
+    pub retroarch_nes_temporary_play: bool,
     pub ppsspp_homebrew_play: bool,
     pub ppsspp_package: Option<PpssppPackage>,
     pub patching: bool,

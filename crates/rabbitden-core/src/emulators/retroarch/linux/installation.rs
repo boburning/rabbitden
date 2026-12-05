@@ -98,25 +98,27 @@ pub(in crate::emulators::retroarch) async fn stage(
     .await?
 }
 
-pub(in crate::emulators::retroarch) fn check_game_boy_setup(
+pub(in crate::emulators::retroarch) fn check_setup(
     executable: &Path,
     core: &Path,
+    system: RetroArchSystem,
 ) -> Result<()> {
+    let profile = profile(system);
     verify_binary(
         executable,
         io::sink(),
         executable,
         EXECUTABLE_SIZE,
         EXECUTABLE_SHA256,
-        GAME_BOY.unqualified_message,
+        profile.unqualified_message,
     )?;
     verify_binary(
         core,
         io::sink(),
         core,
-        GAME_BOY.size,
-        GAME_BOY.sha256,
-        GAME_BOY.unqualified_message,
+        profile.size,
+        profile.sha256,
+        profile.unqualified_message,
     )
 }
 

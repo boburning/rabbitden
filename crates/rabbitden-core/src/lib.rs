@@ -141,7 +141,7 @@ pub fn capabilities() -> Capabilities {
     let retroarch_setup_profile = if cfg!(all(windows, target_arch = "x86_64")) {
         Some(RetroArchSetupProfile::WindowsPortable)
     } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
-        Some(RetroArchSetupProfile::LinuxGameBoy)
+        Some(RetroArchSetupProfile::LinuxX11)
     } else {
         None
     };
@@ -169,6 +169,7 @@ pub fn capabilities() -> Capabilities {
         retroarch_setup_profile,
         emulator_launch: cfg!(all(windows, target_arch = "x86_64")),
         retroarch_game_boy_play: cfg!(all(target_os = "linux", target_arch = "x86_64")),
+        retroarch_nes_temporary_play: cfg!(all(target_os = "linux", target_arch = "x86_64")),
         ppsspp_homebrew_play: ppsspp_package.is_some(),
         ppsspp_package,
         patching: false,

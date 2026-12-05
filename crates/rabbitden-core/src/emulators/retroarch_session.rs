@@ -203,14 +203,14 @@ pub async fn play_saved_retroarch(
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     {
         #[cfg(target_os = "linux")]
-        if !matches!(system, RetroArchSystem::GameBoy)
-            || !matches!(
-                session,
-                RetroArchSession::TemporaryPlay
-                    | RetroArchSession::RecordLocalSave
-                    | RetroArchSession::RecordCheckpoint
-            )
-        {
+        if !matches!(
+            (system, session),
+            (_, RetroArchSession::TemporaryPlay)
+                | (
+                    RetroArchSystem::GameBoy,
+                    RetroArchSession::RecordLocalSave | RetroArchSession::RecordCheckpoint,
+                )
+        ) {
             return Ok(RetroArchPlayResult::UnsupportedPlatform);
         }
         #[cfg(windows)]

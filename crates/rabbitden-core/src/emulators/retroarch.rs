@@ -1042,14 +1042,15 @@ pub(super) async fn check_setup(
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub(super) fn check_linux_game_boy_setup(
+pub(super) fn check_linux_setup(
     executable: &Path,
     core: &Path,
+    system: RetroArchSystem,
 ) -> Result<super::RetroArchSetup> {
-    check_core_name(core, RetroArchSystem::GameBoy.as_cartridge().2)?;
+    check_core_name(core, system.as_cartridge().2)?;
     let executable = canonical_file(executable)?;
     let core = canonical_file(core)?;
-    linux::installation::check_game_boy_setup(Path::new(&executable), Path::new(&core))?;
+    linux::installation::check_setup(Path::new(&executable), Path::new(&core), system)?;
     Ok(super::RetroArchSetup::Qualified {
         retroarch_version: linux::installation::VERSION,
     })

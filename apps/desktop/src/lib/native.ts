@@ -174,7 +174,7 @@ export const retroArchSetup = {
     profile: RetroArchSetupProfile,
   ) => {
     const executable = kind === 'executable';
-    const linux = profile === 'linux_game_boy';
+    const linux = profile === 'linux_x11';
     const core = system === 'game_boy' ? 'gambatte_libretro' : 'fceumm_libretro';
     const extension = linux ? 'so' : 'dll';
     const filter = executable
