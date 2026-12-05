@@ -122,3 +122,127 @@ fn inspects_a_saved_system_page_without_opening_a_workspace() {
     }
     assert!(!temp.path().join("unused").exists());
 }
+
+#[test]
+fn assembles_exactly_one_of_every_page_before_reporting_the_displayed_catalog() {
+    let temp = TempDir::new().unwrap();
+    let route = "/system/4-game-boy/games";
+    let base = format!("https://retroachievements.org{route}");
+    let game = |id| {
+        json!({"game": {
+            "id": id, "title": format!("Fixture {id}"),
+            "achievementsPublished": 3, "system": {"id": 4, "name": "Game Boy"}
+        }})
+    };
+    let page = |number, relative: &str, items| {
+        let previous = (number > 1).then(|| format!("{base}?page=1"));
+        let next = (number < 2).then(|| format!("{base}?page=2"));
+        json!({
+            "component": "system/games", "url": relative,
+            "props": {
+                "defaultDesktopPageSize": 2,
+                "system": {"id": 4, "name": "Game Boy"},
+                "paginatedGameListEntries": {
+                    "currentPage": number, "lastPage": 2, "perPage": 2, "total": 3,
+                    "unfilteredTotal": 5, "items": items, "links": {
+                        "firstPageUrl": format!("{base}?page=1"),
+                        "lastPageUrl": format!("{base}?page=2"),
+                        "previousPageUrl": previous, "nextPageUrl": next
+                    }
+                }
+            }
+        })
+    };
+    let page_two = format!("{route}?page%5Bnumber%5D=2");
+    let first = page(1, route, vec![game(80), game(23)]);
+    let second = page(2, &page_two, vec![game(31)]);
+    let save = |name, data: &Value| {
+        let relative = data["url"].as_str().unwrap();
+        let url = format!("https://retroachievements.org{relative}");
+        let html = format!(
+            r#"<!doctype html><html><head><link rel="canonical" href="{base}">
+               <link rel="canonical" href="{url}" data-inertia></head>
+               <body><script type="application/json" data-page="app">{data}</script></body></html>"#,
+        );
+        fs::write(temp.path().join(name), html).unwrap();
+    };
+    save("first.html", &first);
+    save("second.html", &second);
+    let run = |paths: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_raden"))
+            .current_dir(temp.path())
+            .args([
+                "--data-dir",
+                "unused",
+                "--json",
+                "inspect-ra-system-game-catalog",
+                "--captured-at",
+                "2026-01-01T00:00:00Z",
+            ])
+            .args(paths)
+            .output()
+            .unwrap()
+    };
+    let accepted = run(&["second.html", "first.html"]);
+    assert!(accepted.status.success(), "{accepted:?}");
+    let report: Value = serde_json::from_slice(&accepted.stdout).unwrap();
+    assert_eq!(report["sourceUrl"], base);
+    assert_eq!(report["displayedTotal"], 3);
+    assert_eq!(report["unfilteredTotal"], 5);
+    assert_eq!(report["pages"][0]["page"], 1);
+    assert_eq!(report["pages"][1]["page"], 2);
+    assert_eq!(
+        report["pages"][1]["sourceUrl"],
+        format!("https://retroachievements.org{page_two}")
+    );
+    let ids: Vec<_> = report["games"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|game| game["gameId"].as_u64().unwrap())
+        .collect();
+    assert_eq!(ids, [80, 23, 31]);
+
+    for invalid in [
+        vec!["first.html"],
+        vec!["first.html", "first.html"],
+        vec!["first.html"; 33],
+    ] {
+        let output = run(&invalid);
+        assert!(!output.status.success(), "{invalid:?} {output:?}");
+    }
+    for (path, value) in [
+        ("/props/paginatedGameListEntries/items/0/game/id", json!(80)),
+        (
+            "/props/paginatedGameListEntries/items/0/game/achievementsPublished",
+            json!(0),
+        ),
+        ("/props/defaultDesktopPageSize", json!(4)),
+        ("/props/paginatedGameListEntries/unfilteredTotal", json!(6)),
+        (
+            "/props/paginatedGameListEntries/links/previousPageUrl",
+            Value::Null,
+        ),
+        (
+            "/props/persistedViewPreferences",
+            json!({"columnFilters": []}),
+        ),
+        (
+            "/url",
+            json!(format!("{page_two}&filter%5BachievementsPublished%5D=none")),
+        ),
+    ] {
+        let mut bad = second.clone();
+        if path == "/props/persistedViewPreferences" {
+            bad["props"]["persistedViewPreferences"] = value;
+        } else {
+            *bad.pointer_mut(path).unwrap() = value;
+        }
+        save("second.html", &bad);
+        let output = run(&["first.html", "second.html"]);
+        assert_eq!(output.status.code(), Some(1), "{path} {output:?}");
+        let failure: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert!(failure.get("error").is_some());
+    }
+    assert!(!temp.path().join("unused").exists());
+}

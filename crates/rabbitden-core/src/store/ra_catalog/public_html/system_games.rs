@@ -1,14 +1,17 @@
 use super::super::{
-    MAX_PUBLIC_HTML_BYTES, invalid, parse_capture_time, read_capture_file, source_url,
-    valid_game_title,
+    MAX_PUBLIC_HTML_BYTES, invalid, parse_capture_time, read_capture_file, valid_game_title,
 };
 use super::{Object, document_fields};
 use crate::Result;
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, de::IgnoredAny};
 use sha2::{Digest, Sha256};
-use std::{collections::HashSet, path::Path};
+use std::{
+    collections::HashSet,
+    path::{Path, PathBuf},
+};
 
 const GAME_PAGE_SIZE_LIMIT: u32 = 100;
+const CATALOG_PAGE_LIMIT: usize = 32;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -35,14 +38,125 @@ pub struct RaPublicSystemGame {
     pub hashes_page_url: String,
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RaPublicSystemGameCatalog {
+    pub system_id: u32,
+    pub system_name: String,
+    pub source_url: String,
+    pub captured_at: String,
+    pub page_size: u32,
+    pub displayed_total: u32,
+    pub unfiltered_total: Option<u32>,
+    pub pages: Vec<RaPublicSystemCatalogPage>,
+    pub games: Vec<RaPublicSystemGame>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RaPublicSystemCatalogPage {
+    pub page: u32,
+    pub source_url: String,
+    pub page_sha256: String,
+}
+
+struct ParsedPage {
+    default_url: String,
+    report: RaPublicSystemGamePage,
+}
+
+impl ParsedPage {
+    fn same_scope(&self, reference: &Self) -> bool {
+        self.default_url == reference.default_url
+            && self.report.system_id == reference.report.system_id
+            && self.report.system_name == reference.report.system_name
+            && self.report.page_size == reference.report.page_size
+            && self.report.last_page == reference.report.last_page
+            && self.report.displayed_total == reference.report.displayed_total
+            && self.report.unfiltered_total == reference.report.unfiltered_total
+    }
+}
+
 /// Read the default first page without opening or changing a workspace.
 pub async fn inspect_ra_public_system_game_page(
     path: impl AsRef<Path>,
     captured_at: &str,
 ) -> Result<RaPublicSystemGamePage> {
-    let time = parse_capture_time(captured_at)?;
+    let time = format!("{:.9}", parse_capture_time(captured_at)?);
+    Ok(read_page(path.as_ref(), &time, PageScope::Default)
+        .await?
+        .report)
+}
+
+/// Assemble every page in one displayed public system catalog.
+pub async fn inspect_ra_public_system_game_catalog(
+    paths: &[PathBuf],
+    captured_at: &str,
+) -> Result<RaPublicSystemGameCatalog> {
+    if !(1..=CATALOG_PAGE_LIMIT).contains(&paths.len()) {
+        return Err(invalid(
+            "Choose 1 to 32 saved pages from one system Games catalog",
+        ));
+    }
+    let captured_at = format!("{:.9}", parse_capture_time(captured_at)?);
+    let mut pages = Vec::with_capacity(paths.len());
+    for path in paths {
+        pages.push(read_page(path, &captured_at, PageScope::Catalog).await?);
+    }
+    pages.sort_unstable_by_key(|page| page.report.current_page);
+    let first = &pages[0];
+    if first.report.last_page as usize != pages.len()
+        || pages.iter().enumerate().any(|(index, page)| {
+            page.report.current_page as usize != index + 1 || !page.same_scope(first)
+        })
+    {
+        return Err(invalid(
+            "Choose one of each page from the same displayed system Games catalog",
+        ));
+    }
+    let mut catalog = RaPublicSystemGameCatalog {
+        system_id: first.report.system_id,
+        system_name: first.report.system_name.clone(),
+        source_url: first.default_url.clone(),
+        captured_at,
+        page_size: first.report.page_size,
+        displayed_total: first.report.displayed_total,
+        unfiltered_total: first.report.unfiltered_total,
+        pages: Vec::with_capacity(pages.len()),
+        games: Vec::with_capacity(first.report.displayed_total as usize),
+    };
+    let mut seen = HashSet::with_capacity(catalog.games.capacity());
+    for ParsedPage { report, .. } in pages {
+        catalog.pages.push(RaPublicSystemCatalogPage {
+            page: report.current_page,
+            source_url: report.source_url,
+            page_sha256: report.page_sha256,
+        });
+        for game in report.games {
+            if !seen.insert(game.game_id) {
+                return Err(invalid(
+                    "The saved system Games catalog repeats a game across pages",
+                ));
+            }
+            catalog.games.push(game);
+        }
+    }
+    if catalog.games.len() != catalog.displayed_total as usize {
+        return Err(invalid(
+            "The saved system Games catalog has an inconsistent game count",
+        ));
+    }
+    Ok(catalog)
+}
+
+enum PageScope {
+    Default,
+    Catalog,
+}
+
+async fn read_page(path: &Path, captured_at: &str, scope: PageScope) -> Result<ParsedPage> {
     let bytes = read_capture_file(
-        path.as_ref(),
+        path,
         MAX_PUBLIC_HTML_BYTES,
         "The saved system Games page exceeds 2 MiB",
     )
@@ -57,37 +171,70 @@ pub async fn inspect_ra_public_system_game_page(
     }
     let data = fields
         .app
+        .as_deref()
         .ok_or_else(|| invalid("The saved page has no system Games data"))?;
-    let Object(page): Object<Page> = serde_json::from_str(&data)
+    let Object(page): Object<Page> = serde_json::from_str(data)
         .map_err(|_| invalid("Invalid game data in the saved system Games page"))?;
     let Object(Props {
         system: Object(system),
         paginated_game_list_entries: Object(listing),
+        persisted_view_preferences,
+        default_desktop_page_size,
     }) = page.props;
-    let canonical = format!("https://retroachievements.org{}", page.url);
+    let (route, query) = page
+        .url
+        .split_once('?')
+        .map_or((page.url.as_str(), None), |(route, query)| {
+            (route, Some(query))
+        });
+    let default_url = format!("https://retroachievements.org{route}");
+    let source_url = format!("https://retroachievements.org{}", page.url);
+    let is_catalog = matches!(scope, PageScope::Catalog);
+    if is_catalog
+        && (persisted_view_preferences.is_some()
+            || default_desktop_page_size.is_some_and(|size| size != listing.per_page))
+    {
+        return Err(invalid("Use the system Games default view and page size"));
+    }
+    let requested_page = match (scope, query) {
+        (_, None) if fields.matches_default_canonical(&default_url) => Some(1),
+        (PageScope::Catalog, Some(query))
+            if fields.canonical.as_deref() == Some(default_url.as_str())
+                && fields.inertia_canonical.as_deref() == Some(source_url.as_str()) =>
+        {
+            numbered_page(query)
+        }
+        _ => None,
+    };
     if page.component != "system/games"
-        || fields.canonical.as_deref() != Some(canonical.as_str())
-        || !system_route(&page.url, system.id)
+        || requested_page != Some(listing.current_page)
+        || !system_route(route, system.id)
         || !valid_game_title(&system.name)
     {
         return Err(invalid(
-            "Save the default RetroAchievements system Games page",
+            "Choose a saved RetroAchievements system Games page in the requested scope",
         ));
     }
-    if listing.current_page != 1
+    if !(1..=listing.last_page).contains(&listing.current_page)
         || !(1..=GAME_PAGE_SIZE_LIMIT).contains(&listing.per_page)
         || listing
             .unfiltered_total
             .is_some_and(|total| listing.total > total)
         || listing.last_page != listing.total.div_ceil(listing.per_page).max(1)
-        || listing.items.len() != listing.total.min(listing.per_page) as usize
     {
         return Err(invalid(
-            "The saved system Games page has inconsistent first-page counts",
+            "The saved system Games page has inconsistent page counts",
+        ));
+    }
+    let offset = (listing.current_page - 1) * listing.per_page;
+    let expected_items = (listing.total - offset).min(listing.per_page) as usize;
+    if listing.items.len() != expected_items {
+        return Err(invalid(
+            "The saved system Games page has an inconsistent game count",
         ));
     }
     if let Some(Object(links)) = &listing.links
-        && !links.match_first_page(&canonical, listing.last_page)
+        && !links.match_page(&default_url, listing.current_page, listing.last_page)
     {
         return Err(invalid(
             "The saved system Games page has inconsistent pagination links",
@@ -100,6 +247,7 @@ pub async fn inspect_ra_public_system_game_page(
         if game.id == 0
             || game.system.0.id != system.id
             || game.system.0.name.is_some_and(|name| name != system.name)
+            || is_catalog && game.achievements_published == 0
             || !valid_game_title(&game.title)
             || !ids.insert(game.id)
         {
@@ -111,22 +259,31 @@ pub async fn inspect_ra_public_system_game_page(
             game_id: game.id,
             title: game.title,
             published_achievements: game.achievements_published,
-            hashes_page_url: source_url(i64::from(game.id)),
+            hashes_page_url: super::super::source_url(i64::from(game.id)),
         });
     }
-    Ok(RaPublicSystemGamePage {
-        system_id: system.id,
-        system_name: system.name,
-        source_url: canonical,
-        captured_at: format!("{time:.9}"),
-        page_sha256: hex::encode(Sha256::digest(bytes)),
-        current_page: listing.current_page,
-        page_size: listing.per_page,
-        last_page: listing.last_page,
-        displayed_total: listing.total,
-        unfiltered_total: listing.unfiltered_total,
-        games,
+    Ok(ParsedPage {
+        default_url,
+        report: RaPublicSystemGamePage {
+            system_id: system.id,
+            system_name: system.name,
+            source_url,
+            captured_at: captured_at.to_owned(),
+            page_sha256: hex::encode(Sha256::digest(bytes)),
+            current_page: listing.current_page,
+            page_size: listing.per_page,
+            last_page: listing.last_page,
+            displayed_total: listing.total,
+            unfiltered_total: listing.unfiltered_total,
+            games,
+        },
     })
+}
+
+fn numbered_page(query: &str) -> Option<u32> {
+    let value = query.strip_prefix("page%5Bnumber%5D=")?;
+    let number: u32 = value.parse().ok()?;
+    (number > 0 && value == number.to_string()).then_some(number)
 }
 
 fn system_route(url: &str, system_id: u32) -> bool {
@@ -159,6 +316,8 @@ struct Page {
 struct Props {
     system: Object<System>,
     paginated_game_list_entries: Object<Listing>,
+    persisted_view_preferences: Option<IgnoredAny>,
+    default_desktop_page_size: Option<u32>,
 }
 
 #[derive(Deserialize)]
@@ -184,7 +343,8 @@ struct Listing {
 struct PaginationLinks {
     first_page_url: Option<String>,
     last_page_url: Option<String>,
-    previous_page_url: Option<String>,
+    #[serde(default, deserialize_with = "present_link")]
+    previous_page_url: Option<Option<String>>,
     #[serde(default, deserialize_with = "present_link")]
     next_page_url: Option<Option<String>>,
 }
@@ -196,7 +356,7 @@ fn present_link<'de, D: Deserializer<'de>>(
 }
 
 impl PaginationLinks {
-    fn match_first_page(&self, canonical: &str, last_page: u32) -> bool {
+    fn match_page(&self, canonical: &str, page: u32, last_page: u32) -> bool {
         let url = |page| format!("{canonical}?page={page}");
         self.first_page_url
             .as_ref()
@@ -205,11 +365,14 @@ impl PaginationLinks {
                 .last_page_url
                 .as_ref()
                 .is_none_or(|last| *last == url(last_page))
-            && self.previous_page_url.is_none()
+            && self
+                .previous_page_url
+                .as_ref()
+                .is_none_or(|previous| *previous == (page > 1).then(|| url(page - 1)))
             && self
                 .next_page_url
                 .as_ref()
-                .is_none_or(|next| *next == (last_page > 1).then(|| url(2)))
+                .is_none_or(|next| *next == (page < last_page).then(|| url(page + 1)))
     }
 }
 

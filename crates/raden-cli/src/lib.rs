@@ -241,6 +241,15 @@ enum Command {
         #[arg(long, value_name = "TIMESTAMP")]
         captured_at: String,
     },
+    /// Inspect all saved pages of one displayed RetroAchievements system catalog.
+    InspectRaSystemGameCatalog {
+        /// Saved system Games HTML pages, in any order.
+        #[arg(required = true, num_args = 1..=32)]
+        pages: Vec<PathBuf>,
+        /// When you collected these pages, including the time zone.
+        #[arg(long, value_name = "TIMESTAMP")]
+        captured_at: String,
+    },
     /// Import a saved, unfiltered RetroAchievements Get Console IDs response.
     ImportRaSystems { capture: PathBuf },
     /// Show the saved RetroAchievements system roster.
@@ -931,11 +940,35 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                     catalog.captured_at, catalog.source_url
                 );
                 for game in catalog.games {
-                    println!(
-                        "{} · {} · {} published achievements",
-                        game.game_id, game.title, game.published_achievements
-                    );
-                    println!("{}", game.hashes_page_url);
+                    print_public_catalog_game(&game);
+                }
+            }
+            return Ok(0);
+        }
+        Command::InspectRaSystemGameCatalog { pages, captured_at } => {
+            let catalog =
+                rabbitden_core::inspect_ra_public_system_game_catalog(pages, captured_at).await?;
+            if args.json {
+                emit_json(&catalog)?;
+            } else {
+                println!(
+                    "{} (RetroAchievements system {})",
+                    catalog.system_name, catalog.system_id
+                );
+                println!(
+                    "{} displayed games across {} saved pages.",
+                    catalog.displayed_total,
+                    catalog.pages.len()
+                );
+                if let Some(total) = catalog.unfiltered_total {
+                    println!("{total} games before filtering.");
+                }
+                println!(
+                    "Captured {} from {}",
+                    catalog.captured_at, catalog.source_url
+                );
+                for game in catalog.games {
+                    print_public_catalog_game(&game);
                 }
             }
             return Ok(0);
@@ -2218,7 +2251,9 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         | Command::CopyRestoredSave { .. } => {
             unreachable!("receipt verification uses explicit paths")
         }
-        Command::InspectRetroarch { .. } | Command::InspectRaSystemGamePage { .. } => {
+        Command::InspectRetroarch { .. }
+        | Command::InspectRaSystemGamePage { .. }
+        | Command::InspectRaSystemGameCatalog { .. } => {
             unreachable!("inspection uses explicit paths")
         }
         Command::Diagnostics { .. } => unreachable!(
@@ -2281,6 +2316,14 @@ fn game_index_output(result: RaGameIndexImport, json: bool) -> rabbitden_core::R
         );
     }
     Ok(0)
+}
+
+fn print_public_catalog_game(game: &rabbitden_core::RaPublicSystemGame) {
+    println!(
+        "{} · {} · {} published achievements",
+        game.game_id, game.title, game.published_achievements
+    );
+    println!("{}", game.hashes_page_url);
 }
 
 fn catalog_source_label(source: RaCatalogSourceKind) -> &'static str {
