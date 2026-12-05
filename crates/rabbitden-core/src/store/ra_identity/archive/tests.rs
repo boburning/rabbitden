@@ -2092,6 +2092,140 @@ fn snes_lorom() -> Vec<u8> {
     image
 }
 
+#[tokio::test]
+async fn reviewed_super_nintendo_copy_preserves_the_copier_header_and_opens_separately() {
+    use crate::{RaPreparation, RaPreparedCopyOpen, RaPreparedCopyOpenRequest};
+    use sha2::{Digest, Sha256};
+
+    let temp = tempfile::tempdir().unwrap();
+    let games = temp.path().join("games");
+    fs::create_dir(&games).unwrap();
+    let raw_cartridge = snes_lorom();
+    let mut cartridge = vec![0; 512];
+    cartridge.extend_from_slice(&raw_cartridge);
+    let source = games.join("source.SMC");
+    let archive = games.join("hidden.SFC");
+    fs::write(&source, &cartridge).unwrap();
+    fs::write(&archive, zip(&[("cartridge.sfc", &raw_cartridge)])).unwrap();
+    let library = Library::open(temp.path().join("workspace.sqlite3"))
+        .await
+        .unwrap();
+    library.scan(&games).await.unwrap();
+    let snapshot = library.snapshot().await.unwrap();
+    let selected = snapshot
+        .entries
+        .iter()
+        .find(|entry| entry.file_name == "source.SMC")
+        .unwrap();
+    let disguised = snapshot
+        .entries
+        .iter()
+        .find(|entry| entry.file_name == "hidden.SFC")
+        .unwrap();
+    let expected_hash = hash(CartridgeSystem::Snes, &raw_cartridge);
+    let capture = temp.path().join("capture.json");
+    let listing = serde_json::json!({
+        "formatVersion": 1, "systemId": 3, "pageGameId": 99,
+        "sourceUrl": "https://retroachievements.org/game/99/hashes",
+        "title": "Synthetic Super Nintendo cartridge", "capturedAt": "2026-01-01T00:00:00Z",
+        "listedHashCount": 1, "hashes": [{"md5": expected_hash, "labels": []}],
+    })
+    .to_string();
+    fs::write(&capture, &listing).unwrap();
+    library.import_ra_capture(&capture).await.unwrap();
+    let capture_sha = hex::encode(Sha256::digest(listing.as_bytes()));
+
+    let output = games.join("prepared.sfc");
+    let refused = library
+        .prepare_reviewed_super_nintendo_copy(
+            &disguised.id,
+            disguised.sha256.clone(),
+            99,
+            capture_sha.clone(),
+            &output,
+        )
+        .await
+        .unwrap();
+    assert!(matches!(
+        refused,
+        RaPreparation::CopyRejected {
+            reason: RaHashStatus::UnsupportedFormat
+        }
+    ));
+    assert!(!output.exists());
+
+    let mut changed = cartridge.clone();
+    changed[512 + 256] ^= 1;
+    fs::write(&source, changed).unwrap();
+    let refused = library
+        .prepare_reviewed_super_nintendo_copy(
+            &selected.id,
+            selected.sha256.clone(),
+            99,
+            capture_sha.clone(),
+            &output,
+        )
+        .await
+        .unwrap();
+    assert!(matches!(
+        refused,
+        RaPreparation::CopyRejected {
+            reason: RaHashStatus::CopyChanged
+        }
+    ));
+    assert!(!output.exists());
+    fs::write(&source, &cartridge).unwrap();
+
+    let RaPreparation::Prepared { copy } = library
+        .prepare_reviewed_super_nintendo_copy(
+            &selected.id,
+            selected.sha256.clone(),
+            99,
+            capture_sha.clone(),
+            &output,
+        )
+        .await
+        .unwrap()
+    else {
+        panic!("Expected a verified Super Nintendo copy");
+    };
+    assert_eq!(copy.ra_hash, expected_hash);
+    assert_eq!(copy.output_sha256, selected.sha256);
+    assert_eq!(fs::read(&output).unwrap(), cartridge);
+    let occupied = library
+        .prepare_reviewed_super_nintendo_copy(
+            &selected.id,
+            selected.sha256.clone(),
+            99,
+            capture_sha.clone(),
+            &output,
+        )
+        .await
+        .unwrap();
+    assert!(matches!(occupied, RaPreparation::OutputExists { .. }));
+    assert_eq!(fs::read(&output).unwrap(), cartridge);
+    let opened = library
+        .open_prepared_ra_copy(RaPreparedCopyOpenRequest {
+            source_copy_id: selected.id.clone(),
+            source_sha256: selected.sha256.clone(),
+            output: copy.output,
+            output_sha256: copy.output_sha256,
+            output_bytes: u32::try_from(copy.output_bytes).unwrap(),
+            ra_hash: copy.ra_hash,
+            system_id: copy.system_id,
+            page_game_id: 99,
+            listing_capture_sha256: capture_sha,
+        })
+        .await
+        .unwrap();
+    let RaPreparedCopyOpen::Opened { entry } = opened else {
+        panic!("Expected the separate Super Nintendo copy to open");
+    };
+    assert_ne!(entry.id, selected.id);
+    assert_eq!(entry.sha256, selected.sha256);
+    assert_eq!(fs::read(source).unwrap(), cartridge);
+}
+
 fn mega_drive() -> Vec<u8> {
     let mut image = vec![0; 0x20000];
     image[0x100..0x110].copy_from_slice(b"SEGA MEGA DRIVE ");

@@ -172,3 +172,83 @@ export const WaitsForNativeDesktopCapabilityBeforeReadingTheCheck: Story = {
     ).toBe(true);
   },
 };
+
+type SuperNintendoCopy = NonNullable<ApplicationClient['verifiedSuperNintendoCopy']>;
+const output = '/example/Games/Verified Orchard World.sfc';
+const save = fn<SuperNintendoCopy['save']>(async (copyId) => {
+  const checked = identities.get(copyId);
+  if (checked?.state !== 'listed_compatible' || !checked.observation) {
+    throw new Error('The story needs a checked Super Nintendo cartridge.');
+  }
+  const { raHash, fileSha256, engineVersion, readerVersion, validatorVersion } =
+    checked.observation;
+  return {
+    state: 'prepared',
+    copy: {
+      copyId,
+      systemId: checked.systemId,
+      sourceSha256: fileSha256,
+      output,
+      outputSha256: fileSha256,
+      outputBytes: 33280,
+      directorySyncError: null,
+      raHash,
+      engineVersion,
+      readerVersion,
+      validatorVersion,
+      listing: checked.listing,
+    },
+  };
+});
+const open = fn<SuperNintendoCopy['open']>(async () => ({ state: 'output_changed' }));
+
+export const SavesACopierHeaderedCartridgeAsASeparateSfcCopy: Story = {
+  args: {
+    client: {
+      ...client,
+      id: 'raw-super-nintendo-verified-copy',
+      readCapabilities: async () => ({
+        ...(await client.readCapabilities()),
+        verifiedSuperNintendoCopy: true,
+      }),
+      verifiedSuperNintendoCopy: { save, open },
+    },
+  },
+  beforeEach: () => {
+    identities.clear();
+    check.mockClear();
+    read.mockClear();
+    save.mockClear();
+    open.mockClear();
+    save.mockResolvedValueOnce(null);
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Orchard World.SMC' }),
+    );
+    const action = await canvas.findByRole('button', { name: 'Check file' });
+    await waitFor(() => expect(action).not.toHaveAttribute('aria-disabled', 'true'));
+    await userEvent.click(action);
+    const saveCopy = await canvas.findByRole('button', {
+      name: 'Save separate Super Nintendo copy',
+    });
+    await userEvent.click(saveCopy);
+    await waitFor(() => expect(saveCopy).not.toHaveAttribute('aria-disabled', 'true'));
+    await expect(
+      canvas.queryByRole('button', { name: 'Open prepared copy' }),
+    ).not.toBeInTheDocument();
+    await userEvent.click(saveCopy);
+    await expect(await canvas.findByText(output)).toBeVisible();
+    await expect(save).toHaveBeenLastCalledWith(
+      'snes-smc',
+      '4'.repeat(64),
+      910000003,
+      'b'.repeat(64),
+    );
+    await expect(canvas.queryByRole('button', { name: /^Play/ })).not.toBeInTheDocument();
+    await userEvent.click(canvas.getByRole('button', { name: 'Open prepared copy' }));
+    await expect(open).toHaveBeenCalledWith(
+      expect.objectContaining({ systemId: SUPER_NINTENDO_SYSTEM_ID, output }),
+    );
+  },
+};

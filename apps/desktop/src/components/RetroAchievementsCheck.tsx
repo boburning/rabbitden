@@ -114,7 +114,8 @@ export function RetroAchievementsCheck(
       [SUPER_NINTENDO_SYSTEM_ID]: {
         extension: 'sfc',
         systemName: 'Super Nintendo',
-        copyService: null,
+        copyService:
+          capabilities.data?.verifiedSuperNintendoCopy && client.verifiedSuperNintendoCopy,
       },
       [GAME_BOY_SYSTEM_ID]: {
         extension: 'gb',

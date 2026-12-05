@@ -25,6 +25,7 @@ export type Capabilities = {
 	patching: boolean,
 	verifiedNesCopy: boolean,
 	verifiedGameBoyCopy: boolean,
+	verifiedSuperNintendoCopy: boolean,
 	creatorStudio: boolean,
 	offlineProxy: boolean,
 };

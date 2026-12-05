@@ -60,6 +60,7 @@ export const commands = {
 	saveVerifiedGameBoyCopy: (copyId: string, sourceSha256: string, pageGameId: number, listingCaptureSha256: string, destination: string, options?: InvokeOptions) => typedError<RaPreparation_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("save_verified_game_boy_copy", { copyId, sourceSha256, pageGameId, listingCaptureSha256, destination }, options)),
 	saveVerifiedGameBoyColorCopy: (copyId: string, sourceSha256: string, pageGameId: number, listingCaptureSha256: string, destination: string, options?: InvokeOptions) => typedError<RaPreparation_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("save_verified_game_boy_color_copy", { copyId, sourceSha256, pageGameId, listingCaptureSha256, destination }, options)),
 	saveVerifiedGameBoyAdvanceCopy: (copyId: string, sourceSha256: string, pageGameId: number, listingCaptureSha256: string, destination: string, options?: InvokeOptions) => typedError<RaPreparation_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("save_verified_game_boy_advance_copy", { copyId, sourceSha256, pageGameId, listingCaptureSha256, destination }, options)),
+	saveVerifiedSuperNintendoCopy: (copyId: string, sourceSha256: string, pageGameId: number, listingCaptureSha256: string, destination: string, options?: InvokeOptions) => typedError<RaPreparation_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("save_verified_super_nintendo_copy", { copyId, sourceSha256, pageGameId, listingCaptureSha256, destination }, options)),
 	getPpssppPackagePath: (options?: InvokeOptions) => typedError<string | null, CommandError_Serialize>(__TAURI_INVOKE("get_ppsspp_package_path", undefined, options)),
 	savePpssppPackagePath: (packagePath: string, options?: InvokeOptions) => typedError<string | null, CommandError_Serialize>(__TAURI_INVOKE("save_ppsspp_package_path", { packagePath }, options)),
 	playPspHomebrew: (copyId: string, sourceSha256: string, packagePath: string, options?: InvokeOptions) => typedError<PpssppDesktopReceipt | null, CommandError_Serialize>(__TAURI_INVOKE("play_psp_homebrew", { copyId, sourceSha256, packagePath }, options)),
@@ -199,6 +200,7 @@ export type Capabilities_Deserialize = {
 	patching: boolean,
 	verifiedNesCopy: boolean,
 	verifiedGameBoyCopy: boolean,
+	verifiedSuperNintendoCopy: boolean,
 	creatorStudio: boolean,
 	offlineProxy: boolean,
 };
@@ -219,6 +221,7 @@ export type Capabilities_Serialize = {
 	patching: boolean,
 	verifiedNesCopy: boolean,
 	verifiedGameBoyCopy: boolean,
+	verifiedSuperNintendoCopy: boolean,
 	creatorStudio: boolean,
 	offlineProxy: boolean,
 };

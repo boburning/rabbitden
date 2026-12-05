@@ -54,6 +54,7 @@ impl Library {
 
         let Some(
             cartridge @ (CartridgeSystem::Nes
+            | CartridgeSystem::Snes
             | CartridgeSystem::GameBoy
             | CartridgeSystem::GameBoyColor
             | CartridgeSystem::GameBoyAdvance),
