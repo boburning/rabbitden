@@ -1,8 +1,9 @@
 use super::{
     ArchiveReadLimits, CartridgeSystem, GAME_BOY_ADVANCE_SYSTEM_ID, GAME_BOY_COLOR_SYSTEM_ID,
-    GAME_BOY_SYSTEM_ID, MEGA_DRIVE_SYSTEM_ID, NES_SYSTEM_ID, NINTENDO64_SYSTEM_ID, ProbeSource,
-    RaHashStatus, SNES_SYSTEM_ID, archive, decode_verified_cartridge, probe_source,
-    read_cartridge_source, selected_listing, verified_seekable_cartridge,
+    GAME_BOY_SYSTEM_ID, GAME_GEAR_SYSTEM_ID, MASTER_SYSTEM_ID, MEGA_DRIVE_SYSTEM_ID, NES_SYSTEM_ID,
+    NINTENDO64_SYSTEM_ID, ProbeSource, RaHashStatus, SNES_SYSTEM_ID, archive,
+    decode_verified_cartridge, probe_source, read_cartridge_source, selected_listing,
+    verified_seekable_cartridge,
 };
 use crate::{
     Error, Library, RaListingMatch, Result,
@@ -210,6 +211,13 @@ impl PreparationSourceFormat {
             return (matches_extension(path, "sfc") || matches_extension(path, "smc"))
                 .then_some(Self::Raw);
         }
+        if let Some(extension) = match system_id {
+            MASTER_SYSTEM_ID => Some("sms"),
+            GAME_GEAR_SYSTEM_ID => Some("gg"),
+            _ => None,
+        } {
+            return matches_extension(path, extension).then_some(Self::Raw);
+        }
         let extension = match system_id {
             GAME_BOY_SYSTEM_ID => "gb",
             GAME_BOY_COLOR_SYSTEM_ID => "gbc",
@@ -409,6 +417,32 @@ impl Library {
         self.prepare_reviewed_cartridge_copy(
             copy_id,
             MEGA_DRIVE_SYSTEM_ID,
+            source_sha256,
+            page_game_id,
+            listing_capture_sha256,
+            output,
+        )
+        .await
+    }
+
+    /// Prepare the exact raw Master System or Game Gear selection and listed hash.
+    pub async fn prepare_reviewed_master_system_or_game_gear_copy(
+        &self,
+        extension: &str,
+        copy_id: &str,
+        source_sha256: String,
+        page_game_id: u32,
+        listing_capture_sha256: String,
+        output: &Path,
+    ) -> Result<RaPreparation> {
+        let system_id = match extension {
+            "sms" => MASTER_SYSTEM_ID,
+            "gg" => GAME_GEAR_SYSTEM_ID,
+            _ => return Ok(rejected(RaHashStatus::UnsupportedSystem)),
+        };
+        self.prepare_reviewed_cartridge_copy(
+            copy_id,
+            system_id,
             source_sha256,
             page_game_id,
             listing_capture_sha256,
@@ -1083,6 +1117,124 @@ mod tests {
     use flate2::{Compression, write::GzEncoder};
     use sha2::{Digest, Sha256};
     use std::{fs, io::Write as _};
+
+    #[tokio::test]
+    async fn prepares_and_reopens_verified_raw_master_system_and_game_gear_copies() {
+        let temp = tempfile::tempdir().unwrap();
+        let games = temp.path().join("cartridges");
+        fs::create_dir(&games).unwrap();
+        let library = Library::open(temp.path().join("workspace/library.sqlite3"))
+            .await
+            .unwrap();
+        for (system, extension, region, page, hash) in [
+            (
+                MASTER_SYSTEM_ID,
+                "sms",
+                0x4c,
+                7777,
+                "db5403050c176b2fdd42bd3e866a5d3f",
+            ),
+            (
+                GAME_GEAR_SYSTEM_ID,
+                "gg",
+                0x6c,
+                7778,
+                "b41129fe747ad9fbec7e4d3434cf9ba5",
+            ),
+        ] {
+            let name = format!("Source.{}", extension.to_ascii_uppercase());
+            let mut image = vec![0; 0x8000];
+            image[0] = 0x37;
+            image[0x7ff0..0x7ff8].copy_from_slice(b"TMR SEGA");
+            image[0x7fff] = region;
+            fs::write(games.join(&name), &image).unwrap();
+            let disguised = format!("Archive.{extension}");
+            let mut zip = zip::ZipWriter::new(fs::File::create(games.join(&disguised)).unwrap());
+            zip.start_file(&name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(&image).unwrap();
+            zip.finish().unwrap();
+            let listing = temp.path().join(format!("capture-{page}.json"));
+            fs::write(
+                &listing,
+                serde_json::json!({
+                    "formatVersion": 2, "systemId": system, "pageGameId": page,
+                    "sourceUrl": format!("https://retroachievements.org/game/{page}/hashes"),
+                    "title": "Synthetic cartridge", "capturedAt": "2026-01-01T00:00:00Z",
+                    "listedHashCount": 1, "hashes": [{"md5": hash, "labels": []}],
+                })
+                .to_string(),
+            )
+            .unwrap();
+            let capture = library.import_ra_capture(&listing).await.unwrap();
+            library.scan(&games).await.unwrap();
+            let current = library.snapshot().await.unwrap();
+            let archive = current
+                .entries
+                .iter()
+                .find(|entry| entry.file_name == disguised)
+                .unwrap();
+            let source = current
+                .entries
+                .iter()
+                .find(|entry| entry.file_name == name)
+                .unwrap();
+            let output = games.join(format!("Verified.{extension}"));
+            let prepare = |extension, use_archive| {
+                let entry = if use_archive { archive } else { source };
+                library.prepare_reviewed_master_system_or_game_gear_copy(
+                    extension,
+                    &entry.id,
+                    entry.sha256.clone(),
+                    page,
+                    capture.capture_sha256.clone(),
+                    &output,
+                )
+            };
+            assert!(matches!(
+                prepare("nes", false).await.unwrap(),
+                RaPreparation::CopyRejected {
+                    reason: RaHashStatus::UnsupportedSystem
+                }
+            ));
+            assert!(matches!(
+                prepare(extension, true).await.unwrap(),
+                RaPreparation::CopyRejected {
+                    reason: RaHashStatus::UnsupportedFormat
+                }
+            ));
+            assert!(!output.exists());
+            let RaPreparation::Prepared { copy } = prepare(extension, false).await.unwrap() else {
+                panic!("The supported raw cartridge should prepare a verified copy");
+            };
+            assert_eq!(copy.ra_hash, hash);
+            assert_eq!(fs::read(&output).unwrap(), image);
+            assert!(matches!(
+                prepare(extension, false).await.unwrap(),
+                RaPreparation::OutputExists { .. }
+            ));
+            let RaPreparedCopyOpen::Opened { entry } = library
+                .open_prepared_ra_copy(RaPreparedCopyOpenRequest {
+                    source_copy_id: copy.copy_id,
+                    source_sha256: copy.source_sha256,
+                    output: copy.output,
+                    output_sha256: copy.output_sha256,
+                    output_bytes: u32::try_from(copy.output_bytes).unwrap(),
+                    ra_hash: copy.ra_hash,
+                    system_id: copy.system_id,
+                    page_game_id: copy.listing.page_game_id,
+                    listing_capture_sha256: copy.listing.capture_sha256,
+                })
+                .await
+                .unwrap()
+            else {
+                panic!("The verified output should open as a separate copy");
+            };
+            assert_ne!(entry.id, source.id);
+            assert_eq!(entry.sha256, source.sha256);
+            assert_eq!(fs::read(games.join(name)).unwrap(), image);
+        }
+    }
 
     #[cfg(feature = "ra-web-api")]
     #[tokio::test]
