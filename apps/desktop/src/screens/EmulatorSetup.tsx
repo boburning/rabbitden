@@ -1,3 +1,4 @@
+import type { RetroArchSetupProfile } from '@rabbitden/contracts';
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useId, useState } from 'react';
@@ -18,6 +19,8 @@ import {
 type SetupResult = Awaited<ReturnType<RetroArchSetupClient['check']>>;
 type FileSelection = Parameters<RetroArchSetupClient['save']>[0];
 
+const supportedSetup = 'RetroArch setup is available on Windows x64 and for Game Boy on Linux x64.';
+
 const systems = {
   nes_famicom: { label: 'NES and Famicom', core: 'FCEUmm' },
   game_boy: { label: 'Game Boy', core: 'Gambatte' },
@@ -26,7 +29,9 @@ const systems = {
 export function EmulatorSetup() {
   const { client } = useApplication();
   const capabilities = useQuery(capabilitiesQueryOptions(client));
-  const { system = 'nes_famicom' } = useSearch({ from: '/emulators' });
+  const { system: requestedSystem = 'nes_famicom' } = useSearch({ from: '/emulators' });
+  const profile = capabilities.data?.retroarchSetupProfile;
+  const system = profile === 'linux_game_boy' ? 'game_boy' : requestedSystem;
   const navigate = useNavigate({ from: '/emulators' });
   const systemId = useId();
 
@@ -39,26 +44,33 @@ export function EmulatorSetup() {
         </div>
       </header>
       {!client.retroArchSetup || capabilities.data?.retroarchSetup === false ? (
-        <p>To check your RetroArch files, open RAbbitDen on Windows x64.</p>
-      ) : capabilities.data ? (
+        <p>{supportedSetup}</p>
+      ) : profile ? (
         <>
-          <div className="emulator-setup-system">
-            <label htmlFor={systemId}>System</label>
-            <NativeSelect
-              id={systemId}
-              value={system}
-              onChange={(event) =>
-                void navigate({
-                  search: event.currentTarget.value === 'game_boy' ? { system: 'game_boy' } : {},
-                  replace: true,
-                })
-              }
-            >
-              <option value="nes_famicom">{systems.nes_famicom.label}</option>
-              <option value="game_boy">{systems.game_boy.label}</option>
-            </NativeSelect>
-          </div>
-          <RetroArchForm key={system} client={client.retroArchSetup} system={system} />
+          {profile === 'windows_portable' && (
+            <div className="emulator-setup-system">
+              <label htmlFor={systemId}>System</label>
+              <NativeSelect
+                id={systemId}
+                value={system}
+                onChange={(event) =>
+                  void navigate({
+                    search: event.currentTarget.value === 'game_boy' ? { system: 'game_boy' } : {},
+                    replace: true,
+                  })
+                }
+              >
+                <option value="nes_famicom">{systems.nes_famicom.label}</option>
+                <option value="game_boy">{systems.game_boy.label}</option>
+              </NativeSelect>
+            </div>
+          )}
+          <RetroArchForm
+            key={system}
+            client={client.retroArchSetup}
+            system={system}
+            profile={profile}
+          />
         </>
       ) : capabilities.error ? (
         <p role="status">{errorMessage(capabilities.error)}</p>
@@ -79,9 +91,11 @@ export function EmulatorSetup() {
 function RetroArchForm({
   client,
   system,
+  profile,
 }: {
   client: RetroArchSetupClient;
   system: RetroArchSystem;
+  profile: RetroArchSetupProfile;
 }) {
   const { label, core: coreName } = systems[system];
   const files = [
@@ -122,7 +136,7 @@ function RetroArchForm({
   const picker = useMutation({
     mutationKey,
     networkMode: 'always',
-    mutationFn: (kind: 'executable' | 'core') => client.selectFile(kind, system),
+    mutationFn: (kind: 'executable' | 'core') => client.selectFile(kind, system, profile),
     onSuccess: (path, kind) => {
       if (!path) return;
       setDraft((current) => ({ ...(current ?? saved.data), [kind]: path }));
@@ -151,10 +165,17 @@ function RetroArchForm({
     >
       <fieldset className="emulator-setup-files">
         <legend>RetroArch setup</legend>
-        <p>
-          Choose the program from the complete Windows x64 portable release and {coreName} from the
-          matching core archive.
-        </p>
+        {profile === 'linux_game_boy' ? (
+          <p>
+            Choose Debian RetroArch 1.20.0 and its verified Gambatte core for Game Boy play in
+            RADen.
+          </p>
+        ) : (
+          <p>
+            Choose the program from the complete Windows x64 portable release and {coreName} from
+            the matching core archive.
+          </p>
+        )}
         {files.map(({ kind, title, empty }) => (
           <div key={kind} className="emulator-setup-file">
             <p id={`${id}-${kind}`}>{selection?.[kind] ?? empty}</p>
@@ -210,7 +231,7 @@ function describeSetup(result: SetupResult, system: string, core: string): strin
     case 'qualified':
       return `RetroArch ${result.retroarchVersion} and ${core} match the files qualified for ${system} play.`;
     case 'unsupported_platform':
-      return 'To check your RetroArch files, open RAbbitDen on Windows x64.';
+      return supportedSetup;
     case 'unqualified_build': {
       const release = `RetroArch ${result.retroarchVersion} Windows x64`;
       if (result.executableMatches) return `Choose ${core} from the ${release} core archive.`;

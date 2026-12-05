@@ -140,6 +140,7 @@ export type Capabilities_Deserialize = {
 	accountSync: boolean,
 	raWebApiCredentials: boolean,
 	retroarchSetup: boolean,
+	retroarchSetupProfile?: RetroArchSetupProfile | null,
 	emulatorLaunch: boolean,
 	ppssppHomebrewPlay: boolean,
 	ppssppPackage?: PpssppPackage | null,
@@ -155,6 +156,7 @@ export type Capabilities_Serialize = {
 	accountSync: boolean,
 	raWebApiCredentials: boolean,
 	retroarchSetup: boolean,
+	retroarchSetupProfile: RetroArchSetupProfile | null,
 	emulatorLaunch: boolean,
 	ppssppHomebrewPlay: boolean,
 	ppssppPackage: PpssppPackage | null,
@@ -976,6 +978,8 @@ export type RetroArchSessionReceipt_Serialize = {
 };
 
 export type RetroArchSetup = { state: "unsupported_platform" } | { state: "unqualified_build"; retroarchVersion: string; executableMatches: boolean; coreMatches: boolean } | { state: "qualified"; retroarchVersion: string };
+
+export type RetroArchSetupProfile = "windows_portable" | "linux_game_boy";
 
 export type RetroArchSystem = "nes_famicom" | "game_boy";
 
