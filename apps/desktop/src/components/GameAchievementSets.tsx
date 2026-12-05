@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useId, useRef, type ReactNode } from 'react';
+import { useCallback, useId, useRef, type ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { NativeSelect } from '@/components/ui/native-select';
@@ -31,6 +31,17 @@ export function GameAchievementSets({
 }) {
   const selectId = useId();
   const selector = useRef<HTMLSelectElement>(null);
+  const baseView = useRef<HTMLDivElement | null>(null);
+  const setBaseView = useCallback((node: HTMLDivElement | null) => {
+    if (
+      !node &&
+      baseView.current?.contains(document.activeElement) &&
+      selector.current?.isConnected
+    ) {
+      selector.current.focus();
+    }
+    baseView.current = node;
+  }, []);
   const result = useQuery(
     savedRetroAchievementsSetsQueryOptions(clientId, service, gameId, revision),
   );
@@ -62,7 +73,7 @@ export function GameAchievementSets({
               ?.filter((set) => set.kind !== 'base')
               .map((set) => (
                 <option key={set.setId} value={set.setId}>
-                  {set.title ?? raSetKindLabels[set.kind]}
+                  Set {set.setId} · {set.title ?? raSetKindLabels[set.kind]}
                 </option>
               ))}
           </NativeSelect>
@@ -90,7 +101,7 @@ export function GameAchievementSets({
         <p role="status">This set is unavailable in the saved catalog. Showing Base.</p>
       ) : null}
       {additionalSet && catalog ? (
-        <div className="ra-game-set-summary">
+        <div key={additionalSet.setId} className="ra-game-set-summary">
           <h3>{additionalSet.title ?? raSetKindLabels[additionalSet.kind]}</h3>
           <p>
             {raSetKindLabels[additionalSet.kind]} ·{' '}
@@ -103,7 +114,9 @@ export function GameAchievementSets({
           <p>Saved achievements for this set are unavailable.</p>
         </div>
       ) : !openingSet ? (
-        children
+        <div key="base" ref={setBaseView}>
+          {children}
+        </div>
       ) : null}
     </>
   );

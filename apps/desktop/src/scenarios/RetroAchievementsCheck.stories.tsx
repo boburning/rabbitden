@@ -1105,7 +1105,22 @@ export const AnUnavailableGameKeepsLibraryReachable: Story = {
   },
 };
 
-const readGameViewSets = fn<SetClient['read']>(async (gameId) => setCapture(gameId));
+const readGameViewSets = fn<SetClient['read']>(async (gameId) => {
+  const capture = setCapture(gameId);
+  return {
+    ...capture,
+    sets: [
+      ...capture.sets,
+      {
+        setId: 72,
+        kind: 'challenge',
+        title: 'Synthetic time trial',
+        publishedAchievements: 2,
+        updatedAt: observedAt,
+      },
+    ],
+  };
+});
 
 export const BrowseTheSavedSetWithoutBorrowingBaseAchievements: Story = {
   args: {
@@ -1132,8 +1147,16 @@ export const BrowseTheSavedSetWithoutBorrowingBaseAchievements: Story = {
       canvas.getByText('Saved achievements for this set are unavailable.'),
     ).toBeVisible();
     await expect(readGamePageProgress).not.toHaveBeenCalled();
+    await expect(canvas.getByRole('option', { name: 'Set 71 · Synthetic time trial' })).toHaveValue(
+      '71',
+    );
+    await expect(canvas.getByRole('option', { name: 'Set 72 · Synthetic time trial' })).toHaveValue(
+      '72',
+    );
 
     selector.focus();
+    await userEvent.selectOptions(selector, '72');
+    await expect(await canvas.findByText('Challenge · 2 published achievements')).toBeVisible();
     await userEvent.selectOptions(selector, '');
     await expect(await canvas.findByRole('rowheader', { name: /Lantern Gate/ })).toBeVisible();
     await expect(selector).toHaveFocus();
@@ -1158,6 +1181,16 @@ export const BrowseTheSavedSetWithoutBorrowingBaseAchievements: Story = {
       await expect(selector).toHaveFocus();
       await expect(await canvas.findByRole('rowheader', { name: /Lantern Gate/ })).toBeVisible();
       await expect(refreshSets).not.toHaveBeenCalled();
+
+      const reload = canvas.getByRole('button', { name: 'Reload saved progress' });
+      reload.focus();
+      await expect(reload).toHaveFocus();
+      readGameViewSets.mockReset();
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      await expect(await canvas.findByText('Challenge · 1 published achievement')).toBeVisible();
+      await expect(reload).not.toBeInTheDocument();
+      await expect(selector).toHaveFocus();
     } finally {
       focusManager.setFocused(undefined);
     }
