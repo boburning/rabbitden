@@ -1,9 +1,11 @@
 import type { RaPublicSystemGame, RaPublicCatalogSummary } from '@rabbitden/contracts';
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, fireEvent, fn } from 'storybook/test';
+import { createMemoryHistory } from '@tanstack/react-router';
+import { expect, fireEvent, fn, waitFor } from 'storybook/test';
 
 import { createFixtureClient } from '../lib/application-client';
 import type { ApplicationClient } from '../lib/application-client';
+import { ApplicationError } from '../lib/errors';
 import { emptyLibrary } from '../lib/library-state';
 import { ApplicationScenario } from './ApplicationScenario';
 import { createPagedLibraryScenario } from './library-scenarios';
@@ -110,6 +112,131 @@ export const OpenAnUnavailableGameByItsSavedCatalogId: Story = {
     await expect(await canvas.findByText('RetroAchievements game 82')).toBeVisible();
     await expect(await canvas.findByText('No saved game matches this ID.')).toBeVisible();
     await expect(canvas.getByRole('link', { name: 'Open Library' })).toBeVisible();
+  },
+};
+
+let returnHistory = createMemoryHistory({ initialEntries: ['/discover?system=4&q=n'] });
+let catalogChange: 'unchanged' | 'missing' | 'expired' = 'unchanged';
+
+export const ReturnsFocusToTheCatalogResultOrRecovery: Story = {
+  beforeEach: () => {
+    returnHistory = createMemoryHistory({ initialEntries: ['/discover?system=4&q=n'] });
+    catalogChange = 'unchanged';
+  },
+  render: (args) => {
+    const fixture = catalogFixture(false);
+    const catalogService = fixture.publicCatalog;
+    if (!catalogService) throw new Error('A catalog service is required.');
+    return (
+      <ApplicationScenario
+        {...args}
+        history={returnHistory}
+        client={{
+          ...fixture,
+          retroAchievements: createPagedLibraryScenario({ raChecks: true }).retroAchievements,
+          publicCatalog: {
+            ...catalogService,
+            page: async (request) => {
+              if (request.cursor && catalogChange === 'expired') {
+                throw new ApplicationError({
+                  code: 'invalid_library_page',
+                  message: 'Capture changed.',
+                });
+              }
+              const result = await catalogService.page(request);
+              if (result && request.cursor && catalogChange === 'missing') {
+                return { ...result, games: [] };
+              }
+              return result;
+            },
+          },
+        }}
+      />
+    );
+  },
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByRole('link', { name: 'Evening Colors' })).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'Next page' }));
+    const openGame = async () => {
+      const link = await canvas.findByRole('link', { name: 'A Walk at Dawn' });
+      link.focus();
+      await userEvent.keyboard('{Enter}');
+      await expect(await canvas.findByText('No saved game matches this ID.')).toBeVisible();
+    };
+    await openGame();
+    returnHistory.back();
+    const restored = await canvas.findByRole('link', { name: 'A Walk at Dawn' });
+    await waitFor(() => expect(restored).toHaveFocus());
+    await expect(canvas.getByRole('searchbox', { name: 'Search' })).toHaveValue('n');
+
+    await openGame();
+    catalogChange = 'missing';
+    returnHistory.back();
+    await expect(await canvas.findByRole('heading', { name: 'No matching games' })).toBeVisible();
+    await waitFor(() => expect(canvas.getByRole('heading', { name: 'Game Boy' })).toHaveFocus());
+    catalogChange = 'unchanged';
+    await userEvent.click(canvas.getByRole('button', { name: 'Previous page' }));
+    await expect(await canvas.findByRole('link', { name: 'Evening Colors' })).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'Next page' }));
+    await openGame();
+    catalogChange = 'expired';
+    returnHistory.back();
+    await expect(await canvas.findByRole('alert')).toHaveTextContent(
+      'This page is no longer available.',
+    );
+    const recover = await canvas.findByRole('button', { name: 'First page' });
+    await waitFor(() => expect(recover).toHaveFocus());
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByRole('link', { name: 'Evening Colors' })).toBeVisible();
+    await expect(canvas.getByRole('heading', { name: 'Discover' })).toHaveFocus();
+    await expect(canvas.getByRole('searchbox', { name: 'Search' })).toHaveValue('n');
+  },
+};
+
+let coldOriginHistory = createMemoryHistory({ initialEntries: ['/discover?system=4&q=n'] });
+let resolveSystems: () => void;
+const readColdCatalog = fn<NonNullable<ApplicationClient['publicCatalog']>['page']>(async () => ({
+  catalog,
+  matchingGames: 2,
+  games,
+  nextCursor: null,
+}));
+
+export const WaitsForTheSystemsListBeforeRestoringTheTitle: Story = {
+  beforeEach: () => {
+    coldOriginHistory = createMemoryHistory({ initialEntries: ['/discover?system=4&q=n'] });
+    coldOriginHistory.replace('/discover?system=4&q=n', { discoverGameOrigin: 82 });
+    readColdCatalog.mockClear();
+  },
+  render: (args) => (
+    <ApplicationScenario
+      {...args}
+      history={coldOriginHistory}
+      client={{
+        ...catalogFixture(false),
+        publicCatalog: {
+          systems: async () => {
+            await new Promise<void>((resolve) => {
+              resolveSystems = resolve;
+            });
+            return { systems: [system], nextSystemId: null };
+          },
+          page: readColdCatalog,
+        },
+      }}
+    />
+  ),
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByText('Loading saved catalogs…')).toBeVisible();
+    await waitFor(() => expect(readColdCatalog).toHaveBeenCalledOnce());
+    await readColdCatalog.mock.results[0]?.value;
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+    );
+    await expect(canvas.queryByRole('link', { name: 'A Walk at Dawn' })).not.toBeInTheDocument();
+    resolveSystems();
+    const title = await canvas.findByRole('link', { name: 'A Walk at Dawn' });
+    await waitFor(() => expect(title).toHaveFocus());
   },
 };
 

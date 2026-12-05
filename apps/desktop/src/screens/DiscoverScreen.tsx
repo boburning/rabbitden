@@ -2,7 +2,7 @@ import type { RaPublicCatalogBrowsePage } from '@rabbitden/contracts';
 import { skipToken, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getRouteApi, Link, useRouter, useRouterState } from '@tanstack/react-router';
 import { Search } from 'lucide-react';
-import { useEffect } from 'react';
+import { useEffect, useRef, type MouseEvent, type RefObject } from 'react';
 
 import { LibraryPageNavigation } from '../components/LibraryPageNavigation';
 import { SavedPageImport } from '../components/SavedPageImport';
@@ -24,10 +24,13 @@ type HashPageImport = NonNullable<ApplicationClient['importSavedPublicHashPage']
 
 export function DiscoverScreen() {
   const { client, data } = useApplication();
+  const heading = useRef<HTMLHeadingElement>(null);
   return (
     <section className="catalog-surface">
       <header className="page-heading">
-        <h1 tabIndex={-1}>Discover</h1>
+        <h1 ref={heading} tabIndex={-1}>
+          Discover
+        </h1>
         <p>Browse the public RetroAchievements catalogs saved on this device.</p>
       </header>
       {client.publicCatalog ? (
@@ -36,6 +39,7 @@ export function DiscoverScreen() {
           service={client.publicCatalog}
           importCatalog={data.canScan ? client.importSavedPublicCatalog : null}
           importHashPage={data.canScan ? client.importSavedPublicHashPage : null}
+          heading={heading}
         />
       ) : (
         <section className="no-results">
@@ -52,17 +56,24 @@ function SavedCatalog({
   service,
   importCatalog,
   importHashPage,
+  heading,
 }: {
   clientId: string;
   service: CatalogService;
   importCatalog: CatalogImport | null;
   importHashPage: HashPageImport | null;
+  heading: RefObject<HTMLHeadingElement | null>;
 }) {
   const cache = useQueryClient();
   const search = discover.useSearch();
   const navigate = discover.useNavigate();
   const router = useRouter();
   const history = useRouterState({ select: (state) => state.location.state.discoverPages });
+  const origin = useRouterState({ select: (state) => state.location.state.discoverGameOrigin });
+  const pendingOrigin = useRef(origin);
+  const resultHeading = useRef<HTMLHeadingElement>(null);
+  const originLink = useRef<HTMLAnchorElement>(null);
+  const retryPage = useRef<HTMLButtonElement>(null);
   const key = applicationKeys.publicCatalog(clientId);
   const systems = useInfiniteQuery({
     queryKey: [...key, 'systems'],
@@ -91,6 +102,31 @@ function SavedCatalog({
     retry: false,
     gcTime: 0,
   });
+  const cannotReadSystems =
+    systems.isError && !systems.isFetchNextPageError && choices.length === 0;
+  const waitingForPage =
+    !cannotReadSystems && (!systems.data || (request && (page.isPending || page.isFetching)));
+  useEffect(() => {
+    if (origin !== pendingOrigin.current) pendingOrigin.current = undefined;
+    if (!pendingOrigin.current || waitingForPage) return;
+    pendingOrigin.current = undefined;
+
+    const active = document.activeElement;
+    if (
+      active &&
+      active !== document.body &&
+      active !== heading.current &&
+      active !== heading.current?.closest('main')
+    )
+      return;
+
+    const target =
+      page.isError || cannotReadSystems
+        ? retryPage.current
+        : (originLink.current ?? resultHeading.current);
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [cannotReadSystems, heading, origin, page.isError, waitingForPage]);
   const queryScope = JSON.stringify([system, search.q, search.achievements]);
   const previous =
     history?.scope === queryScope && history.cursor === search.cursor ? history.previous : [];
@@ -105,6 +141,27 @@ function SavedCatalog({
   const refine = (next: DiscoverSearch) => {
     void navigate({ search: firstPage(next), replace: true, state: {} });
   };
+
+  function rememberOrigin(event: MouseEvent<HTMLAnchorElement>, gameId: number) {
+    if (
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    )
+      return;
+    const { href, state } = router.history.location;
+    router.history.replace(href, { ...state, discoverGameOrigin: gameId });
+    // Update the Discover history entry before the link pushes Game.
+    router.history.flush();
+  }
+
+  function focusBeforeRetry() {
+    if (document.activeElement === retryPage.current)
+      heading.current?.focus({ preventScroll: true });
+  }
 
   const importForms = (
     <>
@@ -156,11 +213,17 @@ function SavedCatalog({
     </>
   );
 
-  if (systems.isError && !systems.isFetchNextPageError && choices.length === 0) {
+  if (cannotReadSystems) {
     return (
       <>
         {importForms}
-        <CatalogReadFailure retry={() => void systems.refetch()} />
+        <CatalogReadFailure
+          buttonRef={retryPage}
+          retry={() => {
+            focusBeforeRetry();
+            void systems.refetch();
+          }}
+        />
       </>
     );
   }
@@ -177,7 +240,9 @@ function SavedCatalog({
       <>
         {importForms}
         <section className="no-results">
-          <h2>No All Games catalogs saved</h2>
+          <h2 ref={resultHeading} tabIndex={-1}>
+            No All Games catalogs saved
+          </h2>
           {!importCatalog && (
             <p>
               Save every page of a system’s All Games catalog, then import them with{' '}
@@ -270,11 +335,24 @@ function SavedCatalog({
       )}
       {page.isError && (
         <CatalogReadFailure
-          retry={stalePage ? () => moveTo(null, []) : () => void page.refetch()}
+          retry={() => {
+            focusBeforeRetry();
+            if (stalePage) moveTo(null, []);
+            else void page.refetch();
+          }}
           stale={Boolean(stalePage)}
+          buttonRef={retryPage}
         />
       )}
-      {result && <CatalogResults result={result} />}
+      {result && (
+        <CatalogResults
+          result={result}
+          heading={resultHeading}
+          origin={origin}
+          originLink={originLink}
+          onOpen={rememberOrigin}
+        />
+      )}
       {(result || search.cursor) && !stalePage && (
         <LibraryPageNavigation
           label="Catalog pages"
@@ -288,7 +366,9 @@ function SavedCatalog({
       {!page.isError &&
         (result === null ? (
           <section className="no-results">
-            <h2>No catalog saved for this system</h2>
+            <h2 ref={resultHeading} tabIndex={-1}>
+              No catalog saved for this system
+            </h2>
             <p>
               {importCatalog
                 ? 'Choose another system or import its saved All Games pages.'
@@ -310,12 +390,26 @@ function firstPage(search: DiscoverSearch, keepAchievements = true): DiscoverSea
   };
 }
 
-function CatalogResults({ result }: { result: RaPublicCatalogBrowsePage }) {
+function CatalogResults({
+  result,
+  heading,
+  origin,
+  originLink,
+  onOpen,
+}: {
+  result: RaPublicCatalogBrowsePage;
+  heading: RefObject<HTMLHeadingElement | null>;
+  origin: number | undefined;
+  originLink: RefObject<HTMLAnchorElement | null>;
+  onOpen: (event: MouseEvent<HTMLAnchorElement>, gameId: number) => void;
+}) {
   const { catalog, matchingGames, games } = result;
   return (
     <section className="catalog-results" aria-labelledby="catalog-result-heading">
       <div className="catalog-results-heading">
-        <h2 id="catalog-result-heading">{catalog.systemName}</h2>
+        <h2 id="catalog-result-heading" ref={heading} tabIndex={-1}>
+          {catalog.systemName}
+        </h2>
         <p role="status">
           {matchingGames.toLocaleString()} of {catalog.gameCount.toLocaleString()} saved games
         </p>
@@ -329,9 +423,11 @@ function CatalogResults({ result }: { result: RaPublicCatalogBrowsePage }) {
             <li key={entry.gameId}>
               <div className="catalog-game-row">
                 <Link
+                  ref={origin === entry.gameId ? originLink : undefined}
                   className="catalog-game-title"
                   to="/game/$gameId"
                   params={{ gameId: String(entry.gameId) }}
+                  onClick={(event) => onOpen(event, entry.gameId)}
                 >
                   {entry.title}
                 </Link>
@@ -353,7 +449,15 @@ function CatalogResults({ result }: { result: RaPublicCatalogBrowsePage }) {
   );
 }
 
-function CatalogReadFailure({ retry, stale = false }: { retry: () => void; stale?: boolean }) {
+function CatalogReadFailure({
+  retry,
+  stale = false,
+  buttonRef,
+}: {
+  retry: () => void;
+  stale?: boolean;
+  buttonRef?: RefObject<HTMLButtonElement | null>;
+}) {
   return (
     <section className="no-results">
       <p role="alert">
@@ -361,7 +465,7 @@ function CatalogReadFailure({ retry, stale = false }: { retry: () => void; stale
           ? 'This page is no longer available. Open the first page to continue.'
           : 'Could not read the saved catalog.'}
       </p>
-      <Button type="button" variant="secondary" onClick={retry}>
+      <Button ref={buttonRef} type="button" variant="secondary" onClick={retry}>
         {stale ? 'First page' : 'Try again'}
       </Button>
     </section>
