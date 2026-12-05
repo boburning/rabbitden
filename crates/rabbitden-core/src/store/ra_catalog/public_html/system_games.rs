@@ -179,6 +179,7 @@ async fn read_page(path: &Path, captured_at: &str, scope: PageScope) -> Result<P
         system: Object(system),
         paginated_game_list_entries: Object(listing),
         persisted_view_preferences,
+        default_desktop_page_size,
     }) = page.props;
     let (route, query) = page
         .url
@@ -188,10 +189,12 @@ async fn read_page(path: &Path, captured_at: &str, scope: PageScope) -> Result<P
         });
     let default_url = format!("https://retroachievements.org{route}");
     let source_url = format!("https://retroachievements.org{}", page.url);
-    if matches!(scope, PageScope::Catalog) && persisted_view_preferences.is_some() {
-        return Err(invalid(
-            "Save the default system Games catalog without personal view settings",
-        ));
+    let is_catalog = matches!(scope, PageScope::Catalog);
+    if is_catalog
+        && (persisted_view_preferences.is_some()
+            || default_desktop_page_size.is_some_and(|size| size != listing.per_page))
+    {
+        return Err(invalid("Use the system Games default view and page size"));
     }
     let requested_page = match (scope, query) {
         (_, None) if fields.matches_default_canonical(&default_url) => Some(1),
@@ -244,6 +247,7 @@ async fn read_page(path: &Path, captured_at: &str, scope: PageScope) -> Result<P
         if game.id == 0
             || game.system.0.id != system.id
             || game.system.0.name.is_some_and(|name| name != system.name)
+            || is_catalog && game.achievements_published == 0
             || !valid_game_title(&game.title)
             || !ids.insert(game.id)
         {
@@ -313,6 +317,7 @@ struct Props {
     system: Object<System>,
     paginated_game_list_entries: Object<Listing>,
     persisted_view_preferences: Option<IgnoredAny>,
+    default_desktop_page_size: Option<u32>,
 }
 
 #[derive(Deserialize)]

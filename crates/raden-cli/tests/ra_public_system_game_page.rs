@@ -140,6 +140,7 @@ fn assembles_exactly_one_of_every_page_before_reporting_the_displayed_catalog() 
         json!({
             "component": "system/games", "url": relative,
             "props": {
+                "defaultDesktopPageSize": 2,
                 "system": {"id": 4, "name": "Game Boy"},
                 "paginatedGameListEntries": {
                     "currentPage": number, "lastPage": 2, "perPage": 2, "total": 3,
@@ -212,6 +213,11 @@ fn assembles_exactly_one_of_every_page_before_reporting_the_displayed_catalog() 
     }
     for (path, value) in [
         ("/props/paginatedGameListEntries/items/0/game/id", json!(80)),
+        (
+            "/props/paginatedGameListEntries/items/0/game/achievementsPublished",
+            json!(0),
+        ),
+        ("/props/defaultDesktopPageSize", json!(4)),
         ("/props/paginatedGameListEntries/unfilteredTotal", json!(6)),
         (
             "/props/paginatedGameListEntries/links/previousPageUrl",
