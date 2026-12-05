@@ -17,12 +17,62 @@ import {
 import { ApplicationContext, useApplicationController } from './lib/application-context';
 import { useControllerNavigation } from './lib/use-controller-navigation';
 
+const storageKey = 'rabbitden.color-scheme';
+
+type Appearance = 'system' | 'light' | 'dark';
+
+function readAppearance(): Appearance {
+  try {
+    const saved = localStorage.getItem(storageKey);
+    if (saved === 'light' || saved === 'dark') return saved;
+  } catch {
+    // The system scheme is available if WebView storage is disabled.
+  }
+  return 'system';
+}
+
+function useAppearance() {
+  const [value, setValue] = useState(readAppearance);
+  const [saveFailed, setSaveFailed] = useState(false);
+
+  useLayoutEffect(() => {
+    const scheme = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
+    if (scheme) scheme.content = value === 'system' ? 'light dark' : value;
+  }, [value]);
+
+  useEffect(() => {
+    const synchronize = (event: StorageEvent) => {
+      if (event.key === storageKey || event.key === null) {
+        setValue(readAppearance());
+        setSaveFailed(false);
+      }
+    };
+    window.addEventListener('storage', synchronize);
+    return () => window.removeEventListener('storage', synchronize);
+  }, []);
+
+  function save(next: string) {
+    if (next !== 'system' && next !== 'light' && next !== 'dark') return;
+    try {
+      if (next === 'system') localStorage.removeItem(storageKey);
+      else localStorage.setItem(storageKey, next);
+      setValue(next);
+      setSaveFailed(false);
+    } catch {
+      setSaveFailed(true);
+    }
+  }
+
+  return { value, save, saveFailed };
+}
+
 function pageFocusTarget(main: HTMLElement | null) {
   return main?.querySelector<HTMLElement>('h1[tabindex="-1"]') ?? main;
 }
 
 export function App() {
   const [navigationOpen, setNavigationOpen] = useState(false);
+  const appearance = useAppearance();
   const navigationTriggerRef = useRef<HTMLButtonElement>(null);
   const navigationCloseRef = useRef<HTMLButtonElement>(null);
   const navigationDrawerRef = useRef<HTMLDivElement>(null);
@@ -121,7 +171,10 @@ export function App() {
             Skip to main content
           </a>
           <aside className="sidebar desktop-sidebar" aria-label="Application navigation">
-            <ApplicationNavigation onNavigate={() => setNavigationOpen(false)} />
+            <ApplicationNavigation
+              appearance={appearance}
+              onNavigate={() => setNavigationOpen(false)}
+            />
           </aside>
           <div className="workspace">
             <header className="topbar">
@@ -219,6 +272,7 @@ export function App() {
             Browse your library, saved folders, and planned features.
           </SheetDescription>
           <ApplicationNavigation
+            appearance={appearance}
             onNavigate={() => setNavigationOpen(false)}
             inputHint={
               controllerConnected && (

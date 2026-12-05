@@ -1,5 +1,5 @@
 /* RAbbitDen's reviewed RetroAchievements-inspired palette.
- * Light values come first. The system appearance preference owns the scheme.
+ * Light values come first. System appearance is the default.
  * Gold foregrounds and primary fills are separate roles: bright gold is not
  * readable text on light surfaces. Status colors are foregrounds, not fills.
  * Sources, intended pairings and verification limits: DESIGN.md.
@@ -54,9 +54,21 @@
   --font-mono: ui-monospace, SFMono-Regular, Consolas, monospace;
 }
 
+:root:has(> head > meta[name='color-scheme'][content='light']) {
+  color-scheme: light;
+}
+
+:root:has(> head > meta[name='color-scheme'][content='dark']) {
+  color-scheme: dark;
+}
+
 /* Keep native High Contrast in control. Components use real outlines/borders,
  * and selected foregrounds follow HighlightText instead of ordinary text. */
 @media (forced-colors: active) {
+  :root:has(> head > meta[name='color-scheme'][content]) {
+    color-scheme: light dark;
+  }
+
   :root {
     --bg: Canvas;
     --surface: Canvas;

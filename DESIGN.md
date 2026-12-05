@@ -95,7 +95,7 @@ The source of implemented tokens is `apps/desktop/src/tokens.css`. This file rec
 
 ## Final palette — 2026-12-03
 
-The reviewed palette is implemented in `apps/desktop/src/tokens.css`; shared controls, native form surfaces and browser chrome follow the system appearance preference through `color-scheme: light dark`. There is no separate JavaScript theme store or new settings control. The CSS color form of `light-dark()` is Baseline Widely Available; native-engine release qualification remains separate.
+The reviewed palette is implemented in `apps/desktop/src/tokens.css`. Shared controls and native form surfaces follow the system preference by default through `color-scheme: light dark`. The navigation’s **Appearance** section can pin **Light** or **Dark** in this installation’s WebView storage. **System** clears the override. Forced colors take precedence. The CSS color form of `light-dark()` is Baseline Widely Available. Native-engine release qualification remains separate.
 
 | Role                                            | Light                             | Dark                              |
 | ----------------------------------------------- | --------------------------------- | --------------------------------- |

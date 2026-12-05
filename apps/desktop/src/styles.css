@@ -372,6 +372,33 @@ button {
   color: var(--selected-text);
   font-weight: 650;
 }
+.appearance-settings {
+  color: var(--text);
+  font-size: 0.875rem;
+  margin-block-end: 0.55rem;
+}
+
+.appearance-settings summary {
+  cursor: pointer;
+  min-block-size: 2.75rem;
+  padding-block: 0.7rem;
+}
+
+.appearance-settings label {
+  display: block;
+  margin-block: 0.2rem;
+}
+
+.appearance-settings .select-field select {
+  inline-size: 100%;
+  min-block-size: 2.75rem;
+}
+
+.appearance-settings p {
+  margin-block: 0.45rem 0;
+  overflow-wrap: anywhere;
+}
+
 .sidebar-bottom {
   margin-top: auto;
   padding: 40px 8px 0;
