@@ -1165,9 +1165,7 @@ export const OpenTheSameGameFromHomeAndLibrary: Story = {
       gamePath,
     );
 
-    await userEvent.click(
-      canvas.getByRole('button', { name: 'View details for Orbit Runner alternate.nes' }),
-    );
+    await userEvent.click(canvas.getByRole('button', { name: /^Orbit Runner alternate\.nes/ }));
     await waitFor(() =>
       expect(gameHistory.location.state.librarySelectedCopy?.id).toBe('alternate-orbit-copy'),
     );
@@ -1211,9 +1209,7 @@ export const ChangingSearchCancelsThePendingCopyReturn: Story = {
     try {
       await userEvent.click(search);
       await fireEvent.change(search, { target: { value: 'Runner' } });
-      await expect(
-        await canvas.findByRole('button', { name: 'View details for Orbit Runner.nes' }),
-      ).toBeVisible();
+      await expect(await canvas.findByRole('button', { name: /^Orbit Runner\.nes/ })).toBeVisible();
       await expect(search).toHaveValue('Runner');
       await expect(search).toHaveFocus();
       await expect(
