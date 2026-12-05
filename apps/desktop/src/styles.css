@@ -2460,13 +2460,16 @@ input[type='search']::-webkit-search-cancel-button {
     padding-inline: 20px;
     height: 59px;
     min-height: 59px;
+    gap: 8px;
   }
   .breadcrumb {
-    gap: 10px;
+    gap: 8px;
   }
   .environment-label {
+    min-inline-size: 0;
     font-size: 12px;
     gap: 6px;
+    overflow-wrap: anywhere;
   }
   .controller-hint:not(:empty, .controller-hint-drawer) {
     padding-inline: 20px;
