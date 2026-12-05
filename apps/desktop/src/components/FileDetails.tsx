@@ -21,6 +21,8 @@ import {
   MEGA_DRIVE_SYSTEM_ID,
   NES_FAMICOM_SYSTEM_ID,
   NINTENDO_64_SYSTEM_ID,
+  SEGA_32X_SYSTEM_ID,
+  SG_1000_SYSTEM_ID,
   SUPER_NINTENDO_SYSTEM_ID,
   refreshCopyEvidence,
 } from '../lib/library-queries';
@@ -43,6 +45,12 @@ const desktopCartridgeSystems = [
   { id: SUPER_NINTENDO_SYSTEM_ID, name: 'Super Nintendo', extensions: ['sfc', 'smc'] },
   { id: MASTER_SYSTEM_ID, name: 'Master System', extensions: ['sms'] },
   { id: GAME_GEAR_SYSTEM_ID, name: 'Game Gear', extensions: ['gg'] },
+] as const;
+
+const desktopFileChecks = [
+  { id: SEGA_32X_SYSTEM_ID, name: 'Sega 32X', extension: '32x' },
+  { id: SG_1000_SYSTEM_ID, name: 'SG-1000', extension: 'sg' },
+  { id: FAMICOM_DISK_SYSTEM_ID, name: 'Famicom Disk System', extension: 'fds' },
 ] as const;
 
 export function FileDetails({
@@ -91,8 +99,7 @@ export function FileDetails({
     extensions.some((candidate) => candidate === extension),
   );
   const desktopFileCheck =
-    desktopCartridge ??
-    (extension === 'fds' ? { id: FAMICOM_DISK_SYSTEM_ID, name: 'Famicom Disk System' } : undefined);
+    desktopCartridge ?? desktopFileChecks.find((check) => check.extension === extension);
   const archiveSystemLabel = useId();
   const [archiveSystem, setArchiveSystem] =
     useState<(typeof zipCartridgeSystems)[number]['id']>(NES_FAMICOM_SYSTEM_ID);
