@@ -19,6 +19,7 @@ import {
   GAME_BOY_ADVANCE_SYSTEM_ID,
   GAME_BOY_COLOR_SYSTEM_ID,
   NES_FAMICOM_SYSTEM_ID,
+  MEGA_DRIVE_SYSTEM_ID,
   NINTENDO_64_SYSTEM_ID,
   GAME_BOY_SYSTEM_ID,
   SUPER_NINTENDO_SYSTEM_ID,
@@ -112,6 +113,11 @@ export function RetroAchievementsCheck(
   const gameBoyCopies = capabilities.data?.verifiedGameBoyCopy;
   const { extension, systemName, copyService } = (
     {
+      [MEGA_DRIVE_SYSTEM_ID]: {
+        extension: 'md',
+        systemName: 'Mega Drive / Genesis',
+        copyService: null,
+      },
       [NINTENDO_64_SYSTEM_ID]: {
         extension: 'z64',
         systemName: 'Nintendo 64',
