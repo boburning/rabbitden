@@ -22,6 +22,7 @@ let retained = false;
 let revision = 0;
 let firstPageRead: Promise<void> | undefined;
 let checkRevision = 0;
+let rescanned = false;
 let showHashPages = false;
 let importedHashPage = false;
 const pickFolder = fn(async () => {
@@ -30,6 +31,12 @@ const pickFolder = fn(async () => {
   return rootId;
 });
 type Inventory = NonNullable<ApplicationClient['androidInventory']>;
+const rescanFolder = fn<Inventory['rescanFolder']>(async (id) => {
+  revision += 1;
+  checkRevision += 1;
+  rescanned = true;
+  return id;
+});
 let lastCheck: Awaited<ReturnType<Inventory['readNesCheck']>> = null;
 const checkNes = fn<Inventory['checkNes']>(async () => {
   checkRevision += 1;
@@ -109,6 +116,9 @@ const client = {
       return {
         files: [
           { documentId: [65], displayName: 'Evening Game.nes', declaredSize: '16384' },
+          ...(rescanned
+            ? [{ documentId: [71], displayName: 'New Game.nes', declaredSize: '16384' }]
+            : []),
           ...(showHashPages
             ? [
                 { documentId: [69], displayName: 'Supported.html', declaredSize: '410' },
@@ -120,6 +130,7 @@ const client = {
       };
     },
     pickFolder,
+    rescanFolder,
     checkNes,
     readNesCheck: async () =>
       importedHashPage && lastCheck
@@ -140,6 +151,32 @@ const client = {
     exportNes,
   },
 } satisfies ApplicationClient;
+
+export const RescanARetainedFolder: Story = {
+  args: { client },
+  beforeEach: () => {
+    retained = true;
+    rescanned = false;
+    revision = 0;
+    checkRevision = 0;
+    firstPageRead = undefined;
+    rescanFolder.mockClear();
+    pickFolder.mockClear();
+    return () => {
+      rescanned = false;
+    };
+  },
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByText('Evening Game.nes')).toBeVisible();
+    const rescan = await canvas.findByRole('button', { name: 'Rescan folder' });
+    await userEvent.click(rescan);
+    await expect(await canvas.findByText('Folder rescanned.')).toBeVisible();
+    await expect(await canvas.findByText('New Game.nes')).toBeVisible();
+    await expect(canvas.getByRole('combobox', { name: 'Folder' })).toHaveValue(rootId);
+    await expect(rescanFolder).toHaveBeenCalledWith(rootId);
+    await expect(pickFolder).not.toHaveBeenCalled();
+  },
+};
 
 export const BrowseSavedFilesAndReconnect: Story = {
   args: { client },

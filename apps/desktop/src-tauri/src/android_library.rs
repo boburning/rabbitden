@@ -354,3 +354,36 @@ pub(super) async fn pick_android_folder(
         ))
     }
 }
+
+#[tauri::command]
+#[specta::specta]
+pub(super) async fn rescan_android_folder(
+    root_id: String,
+    state: State<'_, AppState>,
+) -> Result<Option<String>, CommandError> {
+    #[cfg(all(target_os = "android", feature = "desktop-runtime"))]
+    {
+        let library = state.library().await?;
+        let path = library
+            .database_path()
+            .to_str()
+            .ok_or_else(|| android_error("Could not open the Android Library."))?;
+        let address = library
+            .android_tree_address(&root_id)
+            .await
+            .map_err(CommandError::inventory)?;
+        state
+            .android_library
+            .rescan_folder(path, &root_id, &address)
+            .await
+            .map(|folder| folder.root_id)
+            .map_err(|_| android_error("Could not rescan the Android folder."))
+    }
+    #[cfg(not(all(target_os = "android", feature = "desktop-runtime")))]
+    {
+        let _ = (root_id, state);
+        Err(android_error(
+            "This device does not support Android folders.",
+        ))
+    }
+}

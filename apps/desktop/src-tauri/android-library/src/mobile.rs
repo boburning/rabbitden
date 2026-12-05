@@ -27,6 +27,15 @@ struct PickRequest<'a> {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+struct RescanRequest<'a> {
+    database_path: &'a str,
+    root_id: &'a str,
+    authority: &'a str,
+    tree_document_id: &'a [u16],
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct ReadDocumentRequest<'a> {
     database_path: &'a str,
     root_id: &'a str,
@@ -96,6 +105,30 @@ impl<R: Runtime> AndroidLibrary<R> {
                     tree_document_id: &address.document_id,
                     document_id,
                     captured_at: None,
+                },
+            )
+            .await
+    }
+
+    pub async fn rescan_folder(
+        &self,
+        database_path: &str,
+        root_id: &str,
+        address: &AndroidTreeAddress,
+    ) -> Result<PickedFolder, PluginInvokeError> {
+        let webview = self
+            .app
+            .get_webview_window("main")
+            .ok_or(PluginInvokeError::UnreachableWebview)?;
+        self.plugin
+            .run_mobile_plugin_with_webview_async(
+                webview.as_ref(),
+                "rescanFolder",
+                RescanRequest {
+                    database_path,
+                    root_id,
+                    authority: &address.authority,
+                    tree_document_id: &address.document_id,
                 },
             )
             .await

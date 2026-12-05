@@ -51,6 +51,11 @@ export function AndroidLibrary({
     enabled: Boolean(folder),
     networkMode: 'always',
   });
+  const refreshAccess = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: folderQueryKey }),
+      queryClient.invalidateQueries({ queryKey: accessKey }),
+    ]);
   const pick = useMutation({
     mutationFn: inventory.pickFolder,
     networkMode: 'always',
@@ -61,12 +66,19 @@ export function AndroidLibrary({
       await queryClient.invalidateQueries({ queryKey: accessKey });
       await navigate({ search: { folder: id }, state: {} });
     },
-    onError: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: folderQueryKey }),
-        queryClient.invalidateQueries({ queryKey: accessKey }),
-      ]),
+    onError: refreshAccess,
   });
+  const rescan = useMutation({
+    mutationFn: (rootId: string) => inventory.rescanFolder(rootId),
+    networkMode: 'always',
+    onSuccess: async (id) => {
+      if (!id) return;
+      await refreshAccess();
+      await queryClient.resetQueries({ queryKey: [...filesKey(clientId), id] });
+    },
+    onError: refreshAccess,
+  });
+  const busy = pick.isPending || rescan.isPending;
 
   return (
     <>
@@ -77,8 +89,11 @@ export function AndroidLibrary({
         </div>
         <Button
           type="button"
-          onClick={() => pick.mutate()}
-          disabled={pick.isPending}
+          onClick={() => {
+            rescan.reset();
+            pick.mutate();
+          }}
+          disabled={busy}
           focusableWhenDisabled
         >
           <FolderPlus size={18} />
@@ -88,8 +103,11 @@ export function AndroidLibrary({
       <div role="status">
         {pick.isPending && <p>Opening the folder…</p>}
         {pick.isSuccess && pick.data && <p>Folder ready.</p>}
+        {rescan.isPending && <p>Scanning the folder…</p>}
+        {rescan.isSuccess && rescan.data === folder?.id && <p>Folder rescanned.</p>}
       </div>
       {pick.isError && <p role="alert">{errorMessage(pick.error)}</p>}
+      {rescan.isError && <p role="alert">{errorMessage(rescan.error)}</p>}
       {folders.isPending && (
         <div className="loading-library">
           <IndeterminateProgress label="Opening your folders" />
@@ -121,6 +139,20 @@ export function AndroidLibrary({
                 </option>
               ))}
             </NativeSelect>
+            {access.data === true && (
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={busy}
+                focusableWhenDisabled
+                onClick={() => {
+                  pick.reset();
+                  rescan.mutate(folder.id);
+                }}
+              >
+                Rescan folder
+              </Button>
+            )}
           </div>
           {(access.data === false || access.isError) && (
             <p className="page-notice">

@@ -19,6 +19,7 @@ export const commands = {
 	exportAndroidNesCopy: (request: AndroidNesExportRequest, options?: InvokeOptions) => typedError<AndroidNesExport, CommandError_Serialize>(__TAURI_INVOKE("export_android_nes_copy", { request }, options)),
 	getAndroidNesCheck: (rootId: string, documentId: number[], options?: InvokeOptions) => typedError<RaIdentity_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_android_nes_check", { rootId, documentId }, options)),
 	pickAndroidFolder: (options?: InvokeOptions) => typedError<string | null, CommandError_Serialize>(__TAURI_INVOKE("pick_android_folder", undefined, options)),
+	rescanAndroidFolder: (rootId: string, options?: InvokeOptions) => typedError<string | null, CommandError_Serialize>(__TAURI_INVOKE("rescan_android_folder", { rootId }, options)),
 	getRaPublicCatalogSystems: (after: number | null, options?: InvokeOptions) => typedError<RaPublicCatalogSystems_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_ra_public_catalog_systems", { after }, options)),
 	getRaPublicCatalogPage: (request: RaPublicCatalogRequest_Deserialize, options?: InvokeOptions) => typedError<RaPublicCatalogBrowsePage_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_public_catalog_page", { request }, options)),
 	importSavedRaPublicCatalog: (files: string[], capturedAt: string, options?: InvokeOptions) => typedError<RaPublicCatalogImportReceipt, CommandError_Serialize>(__TAURI_INVOKE("import_saved_ra_public_catalog", { files, capturedAt }, options)),

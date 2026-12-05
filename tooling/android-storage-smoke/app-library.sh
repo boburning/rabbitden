@@ -122,9 +122,9 @@ show_fixture_parent() {
   fi
 }
 
-inventory_identity() {
+snapshot_database() {
   # The app is stopped so the database and its WAL can be copied consistently.
-  local database expected_reconnect=${1:-false}
+  local database
   database=$(adb shell run-as "$package" find . -name library.sqlite3 | tr -d '\r')
   test -n "$database"
   adb exec-out run-as "$package" cat "$database" > workspace.sqlite3
@@ -132,6 +132,11 @@ inventory_identity() {
   if adb shell run-as "$package" test -f "$database-wal"; then
     adb exec-out run-as "$package" cat "$database-wal" > workspace.sqlite3-wal
   fi
+}
+
+inventory_identity() {
+  local expected_reconnect=${1:-false}
+  snapshot_database
   python3 - "$expected_reconnect" <<'PYTHON'
 import sqlite3
 import sys
@@ -342,3 +347,72 @@ adb exec-out cat "$exported_path" | cmp fixture.txt -
 adb exec-out cat /sdcard/Documents/RAbbitDenOutput/Keep.nes | cmp keep.txt -
 adb exec-out cat /sdcard/Documents/RAbbitDenAppProof/Reviewed/Evening.nes | cmp fixture.txt -
 echo 'The Android application retained the saved listing, refused signed-in HTML and changed cartridge bytes, and exported a separate NES copy. It reopened and verified the exported copy after restart. Original files match.'
+
+output_observation() {
+  snapshot_database
+  python3 - "$exported_name" "$1" <<'PYTHON'
+import sqlite3
+import sys
+
+with sqlite3.connect("file:workspace.sqlite3?mode=ro", uri=True) as db:
+    rows = db.execute(
+        "SELECT r.id, d.copy_id, d.sha256, h.file_sha256 "
+        "FROM library_roots r JOIN android_inventory_files i ON i.root_id = r.id "
+        "JOIN provider_document_observations d USING (root_id, document_id) "
+        "JOIN ra_provider_hash_observations h USING (copy_id) "
+        "WHERE r.android_display_name = 'RAbbitDenOutput' AND i.display_name = ?",
+        (sys.argv[1],),
+    ).fetchall()
+assert len(rows) == 1 and rows[0][2:] == (sys.argv[2], sys.argv[2]), rows
+print(*rows[0][:2])
+PYTHON
+}
+
+adb shell am force-stop "$package"
+output_observation "$expected_sha256" > exported-identity
+start
+find_control "File check for $exported_name"
+find_control 'Rescan folder'
+python3 - <<'PYTHON'
+from hashlib import sha256
+from pathlib import Path
+
+revised = bytearray(Path("fixture.txt").read_bytes())
+revised[-1] ^= 1
+Path("revised.nes").write_bytes(revised)
+Path("revised-sha256").write_text(sha256(revised).hexdigest())
+PYTHON
+revised_sha256=$(cat revised-sha256)
+adb push returned.txt /sdcard/Documents/RAbbitDenOutput/Rescan-item.nes
+adb push revised.nes "$exported_path"
+echo 'Rescanning the selected retained Android folder without a picker'
+tap 'Rescan folder'
+find_control 'Folder rescanned.'
+find_control 'File check for Rescan-item.nes'
+tap "File check for $exported_name"
+find_control "$expected_sha256" 15 contains
+tap 'Check file'
+find_control 'File check saved.' 20 contains
+find_control "$revised_sha256" 15 contains
+find_control 'No match in imported public listings' 15 contains
+adb shell am force-stop "$package"
+output_observation "$revised_sha256" > rescanned-identity
+cmp exported-identity rescanned-identity
+start
+find_control 'File check for Rescan-item.nes'
+tap "File check for $exported_name"
+find_control "$revised_sha256" 15 contains
+tap 'Close file check'
+find_control 'Rescan folder'
+adb shell mv /sdcard/Documents/RAbbitDenOutput /sdcard/Documents/RAbbitDenOutputMoved
+tap 'Rescan folder'
+find_control 'Could not list the Android folder. Check access and choose it again.'
+tap 'OK'
+find_control 'Folder access unavailable.' 15 contains
+find_control 'File check for Rescan-item.nes'
+adb shell mv /sdcard/Documents/RAbbitDenOutputMoved /sdcard/Documents/RAbbitDenOutput
+adb exec-out cat /sdcard/Documents/RAbbitDenOutput/Rescan-item.nes | cmp returned.txt -
+adb exec-out cat "$exported_path" | cmp revised.nes -
+adb exec-out cat /sdcard/Documents/RAbbitDenOutput/Keep.nes | cmp keep.txt -
+adb exec-out cat /sdcard/Documents/RAbbitDenAppProof/Reviewed/Evening.nes | cmp fixture.txt -
+echo 'The Android application rescanned a retained folder without another picker, detected the new document, and kept existing folder and copy IDs. An explicit file check verified the same-size replacement. Restart and an unavailable-folder rescan preserved the last inventory.'
