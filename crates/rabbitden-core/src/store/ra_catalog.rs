@@ -11,7 +11,14 @@ use super::{ra_identity::supports_cartridge_system, ra_supported_files::is_rapat
 #[cfg(feature = "ra-public-html")]
 mod public_html;
 
+#[cfg(feature = "ra-public-html")]
+pub use public_html::system_games::{
+    RaPublicSystemGame, RaPublicSystemGamePage, inspect_ra_public_system_game_page,
+};
+
 pub(super) const MAX_CAPTURE_BYTES: usize = 256 * 1024;
+#[cfg(feature = "ra-public-html")]
+const MAX_PUBLIC_HTML_BYTES: usize = 2 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
@@ -108,7 +115,7 @@ impl Library {
         let time = parse_capture_time(captured_at)?;
         let bytes = read_capture_file(
             path.as_ref(),
-            2 * 1024 * 1024,
+            MAX_PUBLIC_HTML_BYTES,
             "The saved hash page exceeds 2 MiB",
         )
         .await?;

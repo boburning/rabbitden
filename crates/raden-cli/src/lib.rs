@@ -234,6 +234,13 @@ enum Command {
         #[arg(long, value_name = "TIMESTAMP")]
         captured_at: String,
     },
+    /// Inspect the first page of a saved public RetroAchievements system catalog.
+    InspectRaSystemGamePage {
+        page: PathBuf,
+        /// When you saved the page, including the time zone.
+        #[arg(long, value_name = "TIMESTAMP")]
+        captured_at: String,
+    },
     /// Import a saved, unfiltered RetroAchievements Get Console IDs response.
     ImportRaSystems { capture: PathBuf },
     /// Show the saved RetroAchievements system roster.
@@ -899,6 +906,39 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         }
         Command::VerifyRestoredSave { receipt, save } => {
             return saves::verify_restored(receipt, save, args.json).await;
+        }
+        Command::InspectRaSystemGamePage { page, captured_at } => {
+            let catalog =
+                rabbitden_core::inspect_ra_public_system_game_page(page, captured_at).await?;
+            if args.json {
+                emit_json(&catalog)?;
+            } else {
+                println!(
+                    "{} (RetroAchievements system {})",
+                    catalog.system_name, catalog.system_id
+                );
+                println!(
+                    "First page of {}. {} games shown here, {} in the displayed list.",
+                    catalog.last_page,
+                    catalog.games.len(),
+                    catalog.displayed_total,
+                );
+                if let Some(total) = catalog.unfiltered_total {
+                    println!("{total} games before filtering.");
+                }
+                println!(
+                    "Captured {} from {}",
+                    catalog.captured_at, catalog.source_url
+                );
+                for game in catalog.games {
+                    println!(
+                        "{} · {} · {} published achievements",
+                        game.game_id, game.title, game.published_achievements
+                    );
+                    println!("{}", game.hashes_page_url);
+                }
+            }
+            return Ok(0);
         }
         Command::CopyRestoredSave {
             receipt,
@@ -2164,8 +2204,8 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         | Command::CopyRestoredSave { .. } => {
             unreachable!("receipt verification uses explicit paths")
         }
-        Command::InspectRetroarch { .. } => {
-            unreachable!("installation inspection uses explicit paths")
+        Command::InspectRetroarch { .. } | Command::InspectRaSystemGamePage { .. } => {
+            unreachable!("inspection uses explicit paths")
         }
         Command::Diagnostics { .. } => unreachable!(
             "diagnostics can read an existing workspace without opening it for updates"
