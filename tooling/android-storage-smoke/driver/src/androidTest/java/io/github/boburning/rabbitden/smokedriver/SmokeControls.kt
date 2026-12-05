@@ -66,6 +66,23 @@ class SmokeControls {
     }
 
     @Test
+    fun setTextControl() {
+        val packageName = selectedPackage()
+        val control = device.wait(object : SearchCondition<UiObject2>() {
+            override fun apply(searchable: Searchable): UiObject2? {
+                if (device.currentPackageName != packageName) return null
+                val editors = searchable.findObjects(By.pkg(packageName).clazz("android.widget.EditText"))
+                    .filter { !it.visibleBounds.isEmpty }
+                check(editors.size <= 1) { "Ambiguous visible text field '$label' in $packageName" }
+                return editors.singleOrNull()
+            }
+        }, timeoutMs) ?: throw AssertionError("Expected text field '$label' in $packageName")
+        val value = requireNotNull(arguments.getString("value"))
+        control.text = value
+        assertEquals(value, control.text)
+    }
+
+    @Test
     fun activateWithKeyboard() {
         // The fixture deliberately gives its Choose folder button initial keyboard focus.
         assertTrue("Expected keyboard focus on $label", awaitControl(appPackage).isFocused)

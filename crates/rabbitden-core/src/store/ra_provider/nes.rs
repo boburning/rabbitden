@@ -8,7 +8,11 @@ use crate::{
     emulators::NES_FAMICOM_SYSTEM_ID,
     fingerprint::LocalFingerprint,
     inventory,
-    store::{ra_identity::hash_cartridge_image, record_provider_document},
+    store::{
+        android_inventory::{InventoryDocument, inventory_document},
+        ra_identity::hash_cartridge_image,
+        record_provider_document,
+    },
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -23,11 +27,6 @@ pub enum AndroidNesCheck {
     ReadLimitExceeded,
     RejectedCartridge,
     Checked,
-}
-
-struct InventoryDocument {
-    display_name: String,
-    declared_size: Option<i64>,
 }
 
 pub struct PreparedAndroidNesCheck<'library> {
@@ -128,15 +127,7 @@ async fn nes_document(
     root_id: &str,
     key: &[u8],
 ) -> Result<Option<InventoryDocument>> {
-    let doc = sqlx::query_as!(
-        InventoryDocument,
-        "SELECT display_name, declared_size FROM android_inventory_files
-         WHERE root_id = ? AND document_id = ?",
-        root_id,
-        key,
-    )
-    .fetch_optional(read)
-    .await?;
+    let doc = inventory_document(read, root_id, key).await?;
     Ok(doc.filter(|doc| {
         Path::new(&doc.display_name)
             .extension()

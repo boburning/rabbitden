@@ -68,7 +68,11 @@ pub use ra_account_game_progress::{
     RaSelectedGameProgress,
 };
 pub use ra_account_profile::{RaAccountProfile, RaRankTracking};
-pub use ra_catalog::{RaCaptureImport, RaCatalogSourceKind, RaListingMatch};
+#[cfg(feature = "ra-public-html")]
+pub use ra_catalog::PreparedAndroidRaHashPage;
+pub use ra_catalog::{
+    AndroidRaHashPageImport, RaCaptureImport, RaCatalogSourceKind, RaListingMatch,
+};
 #[cfg(feature = "ra-public-html")]
 pub use ra_catalog::{
     RaPublicGameOverview, RaPublicGameRelease, RaPublicGameSetMembership, RaPublicGameSetOverview,

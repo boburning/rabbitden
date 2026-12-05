@@ -69,6 +69,8 @@ pub use restore::{
     undo_workspace_replacement,
 };
 pub use store::CopyRelink;
+#[cfg(feature = "ra-public-html")]
+pub use store::PreparedAndroidRaHashPage;
 pub use store::RaBatchIpsPatch;
 #[cfg(feature = "ra-public-html")]
 pub use store::RaPublicCatalogImport;
@@ -95,7 +97,7 @@ pub use store::{
     SaveSnapshotPage, copy_restored_save, verify_prepared_copy_with_limit_overrides,
     verify_restored_save,
 };
-pub use store::{AndroidNesCheck, PreparedAndroidNesCheck};
+pub use store::{AndroidNesCheck, AndroidRaHashPageImport, PreparedAndroidNesCheck};
 pub use store::{
     DiscChdHeader, DiscChdParentMatch, DiscChdParentReview, DiscChdReview, DiscCueFile,
     DiscCueIndex, DiscCueReview, DiscCueTrack, DiscCueTrackIssue, DiscGdiReview, DiscGdiTrack,

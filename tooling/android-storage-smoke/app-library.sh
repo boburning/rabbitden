@@ -33,18 +33,41 @@ printf 'Previously saved folder fixture\n' > baseline.txt
 adb push baseline.txt /sdcard/Documents/LibraryBaseline/Existing/Anchor.nes
 python3 - <<'PYTHON'
 from hashlib import md5, sha256
+import json
 from pathlib import Path
 
 program = bytes(range(256)) * 64
 cartridge = b"NES\x1a" + bytes([1]) + bytes(11) + program
 Path("fixture.txt").write_bytes(cartridge)
 Path("invalid-cartridge.nes").write_bytes(bytes(len(cartridge)))
-Path("fixture-ra-hash").write_text(md5(program, usedforsecurity=False).hexdigest())
+ra_hash = md5(program, usedforsecurity=False).hexdigest()
+Path("fixture-ra-hash").write_text(ra_hash)
 Path("fixture-sha256").write_text(sha256(cartridge).hexdigest())
+
+for name, auth in [("Supported.html", None), ("SignedIn.htm", {"user": {}})]:
+    page = {
+        "component": "game/[game]/hashes",
+        "url": "/game/73/hashes",
+        "props": {
+            "auth": auth,
+            "game": {"id": 73, "title": "Synthetic Android cartridge", "system": {"id": 7}},
+            "hashes": [{"md5": ra_hash, "labels": []}],
+        },
+    }
+    Path(name).write_text(
+        '<!doctype html><html><head>'
+        '<link rel="canonical" href="https://retroachievements.org/game/73/hashes">'
+        '<meta name="description" content="View the 1 supported game hash registered for Synthetic Android cartridge achievements.">'
+        '</head><body><script type="application/json" data-page="app">'
+        + json.dumps(page)
+        + '</script></body></html>',
+        encoding="utf-8",
+    )
 PYTHON
 expected_ra_hash=$(cat fixture-ra-hash)
 expected_sha256=$(cat fixture-sha256)
 adb push fixture.txt /sdcard/Documents/RAbbitDenAppProof/Reviewed/Evening.nes
+adb push Supported.html SignedIn.htm /sdcard/Documents/RAbbitDenAppProof/Reviewed/
 
 start() {
   adb shell am start -W -n "$package/.MainActivity"
@@ -120,11 +143,13 @@ with sqlite3.connect("file:workspace.sqlite3?mode=ro", uri=True) as db:
         "SELECT root_id, hex(document_id), display_name, declared_size "
         "FROM android_inventory_files ORDER BY display_name"
     ).fetchall()
-    expected_names = ["Anchor.nes", "Evening.nes"]
+    expected_names = ["Anchor.nes", "Evening.nes", "SignedIn.htm", "Supported.html"]
     if sys.argv[1] == "true":
-        expected_names.append("Returned.nes")
+        expected_names.insert(2, "Returned.nes")
     assert [file[2] for file in files] == expected_names, files
     assert files[1][3] == expected_size, files
+    for root_id, document_id, name, size in files[-2:]:
+        assert root_id == roots[1][0] and document_id and size == Path(name).stat().st_size
     if sys.argv[1] == "true":
         root_id, document_id, _, size = files[2]
         assert root_id == roots[1][0] and document_id, files
@@ -170,19 +195,40 @@ inventory_identity > recovered-identity
 python3 - "$expected_ra_hash" "$expected_sha256" <<'PYTHON'
 import sqlite3
 import sys
+from pathlib import Path
 
 with sqlite3.connect("file:workspace.sqlite3?mode=ro", uri=True) as db:
     hash_rows = db.execute(
-        "SELECT observed.ra_hash, observed.file_sha256, doc.sha256 "
+        "SELECT observed.ra_hash, observed.file_sha256, doc.sha256, observed.observed_at "
         "FROM ra_provider_hash_observations observed "
         "JOIN provider_document_observations doc USING (copy_id)"
     ).fetchall()
-assert hash_rows == [(sys.argv[1], sys.argv[2], sys.argv[2])], hash_rows
+ra_hash, fingerprint = sys.argv[1:]
+assert len(hash_rows) == 1 and hash_rows[0][:3] == (ra_hash, fingerprint, fingerprint), hash_rows
+Path("checked-at").write_text(hash_rows[0][3])
 PYTHON
 echo 'Verifying the retained folder and saved cartridge check after restart'
 start
 find_control 'File check for Evening.nes'
 tap 'File check for Evening.nes'
+find_control "$expected_ra_hash" 15 contains
+tap 'Close file check'
+echo 'Importing the saved listing through the actual retained HTML descriptor'
+tap 'Import hashes for Supported.html'
+set_control_text 'Capture date and time (UTC)' '2026-01-01 14:30'
+tap 'Import saved page'
+find_control 'Imported supported hashes for RA game 73.' 20 contains
+tap 'Import saved page'
+find_control 'Supported hashes for RA game 73 are already saved.' 20 contains
+tap 'Close hash import'
+tap 'Import hashes for SignedIn.htm'
+set_control_text 'Capture date and time (UTC)' '2026-01-02 14:30'
+tap 'Import saved page'
+find_control 'while signed out' 20 contains
+tap 'Close hash import'
+tap 'File check for Evening.nes'
+find_control 'Listed as compatible' 15 contains
+find_control 'Synthetic Android cartridge' 15 contains
 find_control "$expected_ra_hash" 15 contains
 adb exec-out cat /sdcard/Documents/RAbbitDenAppProof/Reviewed/Evening.nes | cmp fixture.txt -
 adb push invalid-cartridge.nes /sdcard/Documents/RAbbitDenAppProof/Reviewed/Evening.nes
@@ -216,6 +262,7 @@ find_control 'File check for Evening.nes'
 find_control 'Folder access unavailable.' 15 contains
 tap 'File check for Evening.nes'
 find_control "$expected_ra_hash" 15 contains
+find_control 'Listed as compatible' 15 contains
 adb shell mv /sdcard/Documents/RAbbitDenAppMoved /sdcard/Documents/RAbbitDenAppProof
 printf 'New metadata fixture after reconnect\n' > returned.txt
 adb push returned.txt /sdcard/Documents/RAbbitDenAppProof/Reviewed/Returned.nes
@@ -227,8 +274,25 @@ find_control 'File check for Evening.nes'
 adb shell am force-stop "$package"
 inventory_identity true > reconnected-identity
 cmp recovered-identity reconnected-identity
+python3 - "$expected_ra_hash" <<'PYTHON'
+import sqlite3
+import sys
+from pathlib import Path
+
+with sqlite3.connect("file:workspace.sqlite3?mode=ro", uri=True) as db:
+    capture = db.execute(
+        "SELECT c.page_game_id, c.captured_at, h.ra_hash "
+        "FROM ra_catalog_captures c JOIN ra_catalog_hashes h USING (system_id, page_game_id)"
+    ).fetchall()
+    checked = db.execute("SELECT observed_at FROM ra_provider_hash_observations").fetchall()
+assert capture == [(73, "2026-01-01T14:30:00.000000000Z", sys.argv[1])], capture
+assert checked == [(Path("checked-at").read_text(),)], checked
+PYTHON
 assert_read_grant
 adb exec-out cat /sdcard/Documents/RAbbitDenAppProof/Reviewed/Evening.nes | cmp fixture.txt -
 adb exec-out cat /sdcard/Documents/LibraryBaseline/Existing/Anchor.nes | cmp baseline.txt -
 adb exec-out cat /sdcard/Documents/RAbbitDenAppProof/Reviewed/Returned.nes | cmp returned.txt -
-echo 'The Android application handled picker cancellation, process recreation, restart, unavailable access, and reconnect. The retained NES cartridge check saved its exact SHA-256 and RetroAchievements hash and preserved them when a same-length replacement was refused. The source bytes match.'
+for name in Supported.html SignedIn.htm; do
+  adb exec-out cat "/sdcard/Documents/RAbbitDenAppProof/Reviewed/$name" | cmp "$name" -
+done
+echo 'The Android application handled picker cancellation, process recreation, restart, unavailable access, and reconnect. The retained NES cartridge check saved its exact SHA-256 and RetroAchievements hash. The retained signed-out HTML matched the saved check without changing its observation. Duplicate import and signed-in refusal preserved the accepted listing. The source bytes match.'

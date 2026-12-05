@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import type { useApplication } from '../lib/application-context';
 import { errorMessage } from '../lib/errors';
 import { describeSavedRaIdentity, formatDate } from '../lib/format';
+import { applicationKeys } from '../lib/library-queries';
 
 type Inventory = NonNullable<ReturnType<typeof useApplication>['client']['androidInventory']>;
 type Result = Awaited<ReturnType<Inventory['checkNes']>>;
@@ -51,8 +52,13 @@ export function AndroidNesCheck({
   useLayoutEffect(() => {
     heading.current?.focus();
   }, []);
-  const savedKey = ['android-nes-check', clientId, rootId, documentId] as const;
-  const mutationKey = ['check-android-nes', clientId] as const;
+  const savedKey = [
+    ...applicationKeys.raChecks(clientId),
+    'android-nes',
+    rootId,
+    documentId,
+  ] as const;
+  const mutationKey = ['read-android-document', clientId] as const;
   const busy = useIsMutating({ mutationKey }) > 0;
   const saved = useQuery({
     queryKey: savedKey,
@@ -77,7 +83,7 @@ export function AndroidNesCheck({
   const observation = identity?.observation;
   const listing = identity?.state === 'listed_compatible' ? identity.listing : null;
   return (
-    <section id={id} className="android-nes-check" aria-label="RetroAchievements file check">
+    <section id={id} className="android-file-action" aria-label="RetroAchievements file check">
       <h2 ref={heading} tabIndex={-1}>
         RetroAchievements file check
       </h2>

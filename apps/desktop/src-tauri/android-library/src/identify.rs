@@ -3,7 +3,7 @@ use jni::{
     objects::{JCharArray, JObject, JString},
     sys::jstring,
 };
-use rabbitden_core::Library;
+use rabbitden_core::{AndroidRaHashPageImport, Error, Library};
 use std::{fs::File, os::fd::BorrowedFd, ptr};
 
 /// Check an Android document while its provider descriptor remains open.
@@ -24,26 +24,9 @@ pub unsafe extern "system" fn Java_io_github_boburning_rabbitden_androidlibrary_
     parcel: JObject<'_>,
 ) -> jstring {
     let result = (|| {
-        let path: String = env.get_string(&database_path).ok()?.into();
-        let root: String = env.get_string(&root_id).ok()?.into();
-        let length = usize::try_from(env.get_array_length(&document_id).ok()?).ok()?;
-        let mut id = vec![0; length];
-        env.get_char_array_region(&document_id, 0, &mut id).ok()?;
-        let descriptor = env
-            .call_method(&parcel, "getFd", "()I", &[])
-            .ok()?
-            .i()
-            .ok()?;
-        if descriptor < 0 {
-            return None;
-        }
-        // SAFETY: the Android worker holds the parcel open until this call returns.
-        let descriptor = unsafe { BorrowedFd::borrow_raw(descriptor) };
-        let reader = File::from(descriptor.try_clone_to_owned().ok()?);
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_time()
-            .build()
-            .ok()?;
+        let (path, root, id, reader) =
+            read_document_args(&mut env, &database_path, &root_id, &document_id, &parcel)?;
+        let runtime = runtime()?;
         let library = runtime.block_on(Library::open(path)).ok()?;
         let prepared = runtime
             .block_on(library.prepare_android_nes_check(&root, &id, reader))
@@ -53,4 +36,92 @@ pub unsafe extern "system" fn Java_io_github_boburning_rabbitden_androidlibrary_
         env.new_string(serde_json::to_string(&checked).ok()?).ok()
     })();
     result.map_or(ptr::null_mut(), JString::into_raw)
+}
+
+/// Import a saved Android document only after its provider has completed the read.
+///
+/// # Safety
+/// The Android worker supplies valid JNI arguments and owns the parcel throughout this call.
+#[allow(
+    unsafe_code,
+    reason = "JNI entry point for a retained Android document"
+)]
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_io_github_boburning_rabbitden_androidlibrary_AndroidLibraryPlugin_importHashPageDocument(
+    mut env: JNIEnv<'_>,
+    _plugin: JObject<'_>,
+    database_path: JString<'_>,
+    root_id: JString<'_>,
+    document_id: JCharArray<'_>,
+    captured_at: JString<'_>,
+    parcel: JObject<'_>,
+) -> jstring {
+    let result = (|| {
+        let (path, root, id, reader) =
+            read_document_args(&mut env, &database_path, &root_id, &document_id, &parcel)?;
+        let captured_at: String = env.get_string(&captured_at).ok()?.into();
+        let runtime = runtime()?;
+        let library = runtime.block_on(Library::open(path)).ok()?;
+        let prepared = runtime.block_on(library.prepare_android_ra_hash_page(
+            &root,
+            &id,
+            &captured_at,
+            reader,
+        ));
+        let outcome = match prepared {
+            Ok(Some(prepared)) => {
+                env.call_method(&parcel, "checkError", "()V", &[]).ok()?;
+                runtime.block_on(prepared.complete())
+            }
+            Ok(None) => Ok(AndroidRaHashPageImport::CopyUnavailable),
+            Err(error) => Err(error),
+        };
+        let imported = match outcome {
+            Ok(imported) => imported,
+            Err(Error::LibraryChanged) => AndroidRaHashPageImport::CopyChanged,
+            Err(Error::InvalidRaCapture(reason)) => AndroidRaHashPageImport::Refused {
+                reason: reason.into(),
+            },
+            Err(_) => return None,
+        };
+        env.new_string(serde_json::to_string(&imported).ok()?).ok()
+    })();
+    result.map_or(ptr::null_mut(), JString::into_raw)
+}
+
+#[allow(
+    unsafe_code,
+    reason = "duplicate a descriptor held by the Android worker"
+)]
+fn read_document_args(
+    env: &mut JNIEnv<'_>,
+    database_path: &JString<'_>,
+    root_id: &JString<'_>,
+    document_id: &JCharArray<'_>,
+    parcel: &JObject<'_>,
+) -> Option<(String, String, Vec<u16>, File)> {
+    let path = env.get_string(database_path).ok()?.into();
+    let root = env.get_string(root_id).ok()?.into();
+    let length = usize::try_from(env.get_array_length(document_id).ok()?).ok()?;
+    let mut id = vec![0; length];
+    env.get_char_array_region(document_id, 0, &mut id).ok()?;
+    let descriptor = env
+        .call_method(parcel, "getFd", "()I", &[])
+        .ok()?
+        .i()
+        .ok()?;
+    if descriptor < 0 {
+        return None;
+    }
+    // SAFETY: both JNI callers hold the Android worker's parcel open until return.
+    let descriptor = unsafe { BorrowedFd::borrow_raw(descriptor) };
+    let reader = File::from(descriptor.try_clone_to_owned().ok()?);
+    Some((path, root, id, reader))
+}
+
+fn runtime() -> Option<tokio::runtime::Runtime> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+        .ok()
 }

@@ -77,15 +77,22 @@ report_control_failure() {
 instrument_control() {
   local method=$1 label=$2 seconds=${3:-15} match=${4:-exact} scope=${5:-app}
   local output="$scratch/control-result.txt" quoted_label status
+  local -a extra=()
   printf 'Android control: %s; scope=%s; label=%s\n' "$method" "$scope" "$label" >&2
   report_android_state "${control_app_package:?Install the control driver first}" 'before instrumentation'
   # adb shell joins its arguments for the device shell. Preserve labels as one literal argument.
   printf -v quoted_label "'%s'" "${label//\'/\'\\\'\'}"
+  if [[ $method == setTextControl ]]; then
+    local quoted_value
+    printf -v quoted_value "'%s'" "${6//\'/\'\\\'\'}"
+    extra=(-e value "$quoted_value")
+  fi
   if timeout --kill-after=2s "$((seconds + 30))s" adb shell am instrument -w -r \
       -e disableAnalytics true \
       -e class "io.github.boburning.rabbitden.smokedriver.SmokeControls#$method" \
       -e appPackage "${control_app_package:?Install the control driver first}" \
       -e label "$quoted_label" -e timeoutMs "$((seconds * 1000))" -e match "$match" -e scope "$scope" \
+      "${extra[@]}" \
       io.github.boburning.rabbitden.smokedriver.test/androidx.test.runner.AndroidJUnitRunner \
       > "$output" 2>&1; then
     status=0
@@ -118,6 +125,10 @@ find_picker_control() {
 
 tap() {
   instrument_control tapControl "$1"
+}
+
+set_control_text() {
+  instrument_control setTextControl "$1" 15 contains app "$2"
 }
 
 tap_picker() {

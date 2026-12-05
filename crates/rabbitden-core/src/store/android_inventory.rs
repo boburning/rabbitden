@@ -20,6 +20,27 @@ pub struct AndroidInventoryFile {
     pub declared_size: Option<u64>,
 }
 
+pub(super) struct InventoryDocument {
+    pub(super) display_name: String,
+    pub(super) declared_size: Option<i64>,
+}
+
+pub(super) async fn inventory_document(
+    read: &mut SqliteConnection,
+    root_id: &str,
+    key: &[u8],
+) -> Result<Option<InventoryDocument>> {
+    Ok(sqlx::query_as!(
+        InventoryDocument,
+        "SELECT display_name, declared_size FROM android_inventory_files
+         WHERE root_id = ? AND document_id = ?",
+        root_id,
+        key,
+    )
+    .fetch_optional(read)
+    .await?)
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AndroidInventoryPage {

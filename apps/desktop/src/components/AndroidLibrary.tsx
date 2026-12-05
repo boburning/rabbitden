@@ -7,6 +7,7 @@ import type { useApplication } from '../lib/application-context';
 import { ApplicationError, errorMessage } from '../lib/errors';
 import { formatBytes, plural } from '../lib/format';
 import { applicationKeys } from '../lib/library-queries';
+import { AndroidHashPageImport } from './AndroidHashPageImport';
 import { AndroidNesCheck } from './AndroidNesCheck';
 import { LibraryPageNavigation } from './LibraryPageNavigation';
 import { Button } from './ui/button';
@@ -162,11 +163,11 @@ function AndroidFolderFiles({
   const [pageNotice, setPageNotice] = useState<string | null>(null);
   const [selection, setSelection] = useState<{
     file: FileEntry;
+    action: 'check' | 'import';
     completedAt: string | null;
   } | null>(null);
-  const selected =
-    selection && selection.completedAt === folder.completedAt ? selection.file : null;
-  const checkId = useId();
+  const selected = selection?.completedAt === folder.completedAt ? selection : null;
+  const actionId = useId();
   const selectedTrigger = useRef<HTMLButtonElement>(null);
   const resultsCount = useRef<HTMLSpanElement>(null);
   const pageKey = [...filesKey(clientId), folder.id, folder.completedAt, cursor] as const;
@@ -215,6 +216,17 @@ function AndroidFolderFiles({
   const next = files.data?.nextCursor;
   const showPagination = files.isPending || !!cursor || !!next;
   const pageLabel = cursor && previous[0] !== null ? 'this page' : `page ${previous.length + 1}`;
+  function closeAction() {
+    setSelection(null);
+    const trigger = selectedTrigger.current;
+    (trigger?.isConnected ? trigger : resultsCount.current)?.focus();
+  }
+
+  async function refreshAfterImport() {
+    const queryKeys = [filesKey(clientId), applicationKeys.raChecks(clientId)];
+    await Promise.all(queryKeys.map((queryKey) => queryClient.cancelQueries({ queryKey })));
+    await Promise.all(queryKeys.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
+  }
   return (
     <>
       <div className="library-page-controls has-pages">
@@ -273,22 +285,32 @@ function AndroidFolderFiles({
           </Button>
         </div>
       )}
-      {selected && (
+      {selected?.action === 'check' && (
         <AndroidNesCheck
-          key={selected.documentId.join(',')}
-          id={checkId}
+          key={selected.file.documentId.join(',')}
+          id={actionId}
           clientId={clientId}
           rootId={folder.id}
-          documentId={selected.documentId}
-          fileName={selected.displayName}
+          documentId={selected.file.documentId}
+          fileName={selected.file.displayName}
           inventory={inventory}
           available={available}
           onChecked={() => queryClient.invalidateQueries({ queryKey: filesKey(clientId) })}
-          onClose={() => {
-            setSelection(null);
-            const trigger = selectedTrigger.current;
-            (trigger?.isConnected ? trigger : resultsCount.current)?.focus();
-          }}
+          onClose={closeAction}
+        />
+      )}
+      {selected?.action === 'import' && (
+        <AndroidHashPageImport
+          key={selected.file.documentId.join(',')}
+          id={actionId}
+          clientId={clientId}
+          rootId={folder.id}
+          documentId={selected.file.documentId}
+          fileName={selected.file.displayName}
+          inventory={inventory}
+          available={available}
+          onImported={refreshAfterImport}
+          onClose={closeAction}
         />
       )}
       {entries?.length === 0 && <p>No files were found in this folder.</p>}
@@ -296,8 +318,13 @@ function AndroidFolderFiles({
         <ul className="folder-activity-list android-file-list" aria-label="Saved files">
           {entries.map((entry) => {
             const key = entry.documentId.join(',');
-            const canCheck = /\.nes$/i.test(entry.displayName);
-            const active = canCheck && selected?.documentId.join(',') === key;
+            const action = /\.nes$/i.test(entry.displayName)
+              ? 'check'
+              : /[^/]+\.html?$/i.test(entry.displayName)
+                ? 'import'
+                : null;
+            const active =
+              action === selected?.action && selected?.file.documentId.join(',') === key;
             return (
               <li key={key}>
                 <div className="folder-activity">
@@ -307,22 +334,22 @@ function AndroidFolderFiles({
                       {formatBytes(Number(entry.declaredSize))}
                     </span>
                   )}
-                  {canCheck && (
+                  {action && (
                     <Button
                       type="button"
                       size="sm"
                       variant="secondary"
-                      aria-label={`File check for ${entry.displayName}`}
+                      aria-label={`${action === 'check' ? 'File check' : 'Import hashes'} for ${entry.displayName}`}
                       aria-expanded={active}
-                      aria-controls={active ? checkId : undefined}
+                      aria-controls={active ? actionId : undefined}
                       onClick={(event) => {
                         selectedTrigger.current = event.currentTarget;
                         setSelection(
-                          active ? null : { file: entry, completedAt: folder.completedAt },
+                          active ? null : { file: entry, action, completedAt: folder.completedAt },
                         );
                       }}
                     >
-                      File check
+                      {action === 'check' ? 'File check' : 'Import hashes'}
                     </Button>
                   )}
                 </div>
