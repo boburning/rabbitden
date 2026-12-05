@@ -384,6 +384,7 @@ fn get_capabilities() -> Capabilities {
     Capabilities {
         android_library: cfg!(all(target_os = "android", feature = "desktop-runtime")),
         patching: cartridge_patch::supported(),
+        verified_nes_copy: cartridge_patch::supported(),
         ..capabilities()
     }
 }
@@ -965,6 +966,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             cartridge_patch::open_prepared_catalog_copy,
             cartridge_patch::review_nes_patch,
             cartridge_patch::save_reviewed_nes_patch,
+            cartridge_patch::save_verified_nes_copy,
             ppsspp_play::get_ppsspp_package_path,
             ppsspp_play::save_ppsspp_package_path,
             ppsspp_play::play_psp_homebrew,

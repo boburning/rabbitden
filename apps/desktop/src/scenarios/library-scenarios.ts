@@ -43,6 +43,7 @@ const fixtureCapabilities: Capabilities = {
   ppssppHomebrewPlay: false,
   ppssppPackage: null,
   patching: false,
+  verifiedNesCopy: false,
   creatorStudio: false,
   offlineProxy: false,
 };

@@ -17,6 +17,7 @@ import { describeSavedRaIdentity, formatDate } from '../lib/format';
 import {
   GAME_BOY_SYSTEM_ID,
   capabilitiesQueryOptions,
+  NES_FAMICOM_SYSTEM_ID,
   retroArchPlayProfile,
   useRetroAchievementsCheck,
   type RetroAchievementsRequest,
@@ -25,6 +26,7 @@ import { NesPatchPreparation } from './NesPatchPreparation';
 import { RetroAchievementsProgress } from './RetroAchievementsProgress';
 import { RetroAchievementsSets } from './RetroAchievementsSets';
 import { RetroArchPlay } from './RetroArchPlay';
+import { VerifiedNesCopy } from './VerifiedNesCopy';
 
 function ownerStatus(ownership: RaOwnerState | undefined) {
   switch (ownership?.state) {
@@ -113,7 +115,7 @@ export function RetroAchievementsCheck(
   const game = data?.ownership?.state === 'matched' ? data.ownership.game : undefined;
   const indexStatus = ownerStatus(data?.ownership);
   const listing = result?.state === 'listed_compatible' ? result.listing : undefined;
-  const patchSuggestion =
+  const confirmedListing =
     request.available &&
     !saved.isError &&
     result?.copyId === request.copyId &&
@@ -198,6 +200,21 @@ export function RetroAchievementsCheck(
           </div>
         )}
       </div>
+      {confirmedListing &&
+        request.systemId === NES_FAMICOM_SYSTEM_ID &&
+        request.onPreparedOpened &&
+        client.verifiedNesCopy &&
+        capabilities.data?.verifiedNesCopy && (
+          <VerifiedNesCopy
+            key={`${request.copyId}:${request.sha256}:${confirmedListing.captureSha256}`}
+            clientId={request.clientId}
+            copyId={request.copyId}
+            sourceSha256={request.sha256}
+            listing={confirmedListing}
+            service={client.verifiedNesCopy}
+            onOpened={request.onPreparedOpened}
+          />
+        )}
       {client.retroArchSetup && playProfile && (
         <RetroArchPlay
           key={`${request.copyId}:${request.sha256}`}
@@ -264,7 +281,7 @@ export function RetroAchievementsCheck(
   return (
     <>
       {details}
-      {request.renderCatalogPatch?.(patchSuggestion, () => void saved.refetch())}
+      {request.renderCatalogPatch?.(confirmedListing, () => void saved.refetch())}
     </>
   );
 }
