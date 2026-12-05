@@ -97,6 +97,40 @@ async fn refresh_rematches_a_saved_hash_and_preserves_rows_on_invalid_pages() {
         observation.observed_at
     );
 
+    // A public listing can remain valid after the indexed game that owned it
+    // changes. Neither the listing ID nor the saved fingerprint proves the owner.
+    let listing = temp.path().join("listing.json");
+    tokio::fs::write(
+        &listing,
+        json!({
+            "formatVersion": 1, "systemId": 7, "pageGameId": 107,
+            "sourceUrl": "https://retroachievements.org/game/107/hashes",
+            "title": "Synthetic public listing", "listedHashCount": 1,
+            "capturedAt": jiff::Timestamp::now().to_string(),
+            "hashes": [{"md5": observation.ra_hash, "labels": []}]
+        })
+        .to_string(),
+    )
+    .await
+    .unwrap();
+    library.import_ra_capture(&listing).await.unwrap();
+    let scope = crate::RetroArchPlayScope {
+        copy_id: copy_id.clone(),
+        source_sha256: observation.file_sha256.clone(),
+        page_game_id: 107,
+    };
+    let order = library.reserve_retroarch_play_order().await.unwrap();
+    let launch = || {
+        library.guard_retroarch_launch(
+            order,
+            &scope,
+            &observation.ra_hash,
+            None,
+            Some((crate::RetroArchSystem::NesFamicom, 101)),
+        )
+    };
+    launch().await.unwrap().rollback().await.unwrap();
+
     let replacement = row(101, 7, "Changed ownership", &[]);
     for invalid in [
         json!([replacement, row(102, 4, "Wrong system", &[])]),
@@ -139,10 +173,13 @@ async fn refresh_rematches_a_saved_hash_and_preserves_rows_on_invalid_pages() {
     .await
     .unwrap();
     assert_eq!(removed.updated_games, 1);
+    let no_owner = lookup().await.unwrap();
+    assert!(matches!(no_owner.ownership, RaOwnerState::Unknown));
     assert!(matches!(
-        lookup().await.unwrap().ownership,
-        RaOwnerState::Unknown
+        no_owner.identity.state,
+        crate::RaIdentityState::ListedCompatible { listing } if listing.page_game_id == 107
     ));
+    assert!(matches!(launch().await, Err(Error::LibraryChanged)));
     assert_eq!(
         library.ra_saved_game(101).await.unwrap().unwrap().title,
         "Changed ownership"

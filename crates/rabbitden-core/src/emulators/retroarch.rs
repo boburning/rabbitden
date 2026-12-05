@@ -175,6 +175,11 @@ pub struct RetroArchProbe<'a> {
     pub patch: Option<RetroArchProbePatch<'a>>,
 }
 
+pub(super) struct ManagedRetroArchPlay<'a> {
+    pub active: &'a ActiveRetroArchPlay,
+    pub expected_owner_game_id: Option<u32>,
+}
+
 impl RetroArchSession {
     fn settings(self) -> &'static str {
         match self {
@@ -257,9 +262,12 @@ pub(super) async fn run_retroarch_session_tracked(
     selection: RetroArchSelection<'_>,
     session: RetroArchSession,
     cancelled: impl Future<Output = ()>,
-    active: Option<&ActiveRetroArchPlay>,
+    managed: Option<ManagedRetroArchPlay<'_>>,
     probe: Option<RetroArchProbe<'_>>,
 ) -> Result<RetroArchSessionResult> {
+    let (active, expected_owner_game_id) = managed.map_or((None, None), |play| {
+        (Some(play.active), play.expected_owner_game_id)
+    });
     #[cfg(not(all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
     let _ = active;
     if matches!(session, RetroArchSession::RecordCheckpoint)
@@ -447,6 +455,18 @@ pub(super) async fn run_retroarch_session_tracked(
             }),
         });
     }
+    if expected_owner_game_id.is_some()
+        && matches!(system, RetroArchSystem::GameBoy)
+        && copy.source_sha256 != copy.output_sha256
+    {
+        return Ok(RetroArchSessionResult::PreparationRefused {
+            preparation: Box::new(RaPreparation::CopyRejected {
+                reason: RaHashStatus::UnsupportedFormat,
+            }),
+        });
+    }
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+    let expected_owner = expected_owner_game_id.map(|game_id| (system, game_id));
     let config = directory.join(CONFIG);
     #[cfg(windows)]
     if !matches!(session, RetroArchSession::HeadlessProbe) {
@@ -536,11 +556,12 @@ pub(super) async fn run_retroarch_session_tracked(
                 "The workspace changed while preparing the RetroArch launch",
             ))?;
         let guard = library
-            .guard_retroarch_checkpoint_launch(
+            .guard_retroarch_launch(
                 order,
                 &scope,
                 &copy.ra_hash,
                 input_snapshot_id.filter(|_| save_checkpoint && active.is_some()),
+                expected_owner,
             )
             .await?;
         Some((staged, save, scope, order, guard))
@@ -648,7 +669,12 @@ pub(super) async fn run_retroarch_session_tracked(
             }
         };
         #[cfg(target_arch = "x86_64")]
-        let checkpoint_launch_guard = if let Some(order) = checkpoint_order {
+        let launch_guard = if save_checkpoint || expected_owner.is_some() {
+            let order = match play_order {
+                Some(Ok(order)) => order,
+                Some(Err(error)) => return Err(error),
+                None => return Err(Error::LibraryChanged),
+            };
             let scope = crate::RetroArchPlayScope {
                 copy_id: copy.copy_id.clone(),
                 source_sha256: copy.source_sha256.clone(),
@@ -656,15 +682,12 @@ pub(super) async fn run_retroarch_session_tracked(
             };
             Some(
                 library
-                    .guard_retroarch_checkpoint_launch(
+                    .guard_retroarch_launch(
                         order,
                         &scope,
                         &copy.ra_hash,
-                        if active.is_some() {
-                            input_snapshot_id
-                        } else {
-                            None
-                        },
+                        input_snapshot_id.filter(|_| save_checkpoint && active.is_some()),
+                        expected_owner,
                     )
                     .await?,
             )
@@ -687,7 +710,7 @@ pub(super) async fn run_retroarch_session_tracked(
         .await
         .map_err(|error| file_error(Path::new(&executable), error))?;
         #[cfg(target_arch = "x86_64")]
-        drop(checkpoint_launch_guard);
+        drop(launch_guard);
         #[cfg(target_arch = "x86_64")]
         if let Some(active) = active {
             active.attach_window(child.window());

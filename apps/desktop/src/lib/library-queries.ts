@@ -424,8 +424,12 @@ export function useRetroArchPlayTarget(
   clientId: string,
   service: RetroArchSetupClient,
   capabilities: RetroArchPlayCapabilities,
+  readRecent = true,
 ) {
-  const recent = useQuery(recentRetroArchPlayQueryOptions(clientId, service));
+  const recent = useQuery({
+    ...recentRetroArchPlayQueryOptions(clientId, service),
+    enabled: readRecent,
+  });
   const launch = useMutationState({
     filters: { mutationKey: retroArchPlayKey(clientId), status: 'pending' },
     select: (mutation) => retroArchPlayTargetFromRequest(mutation.state.variables),
@@ -440,21 +444,31 @@ export function useRetroArchGameMatch(
   service: RetroAchievementsRequest['service'],
   target: RetroArchPlayTarget,
 ) {
+  const systemId = target.system === 'game_boy' ? GAME_BOY_SYSTEM_ID : NES_FAMICOM_SYSTEM_ID;
   const saved = useSavedRetroAchievementsCheck({
     clientId,
     service,
     copyId: target.copyId,
-    systemId: target.system === 'game_boy' ? GAME_BOY_SYSTEM_ID : NES_FAMICOM_SYSTEM_ID,
+    systemId,
     sha256: target.sourceSha256,
     available: true,
   });
   const ownership = saved.data?.ownership;
-  if (!saved.isSuccess || ownership?.state !== 'matched') return null;
-  const identity = saved.data.identity;
-  if (identity.observation?.raHash !== target.raHash) return null;
+  const identity = saved.data?.identity;
+  const matches =
+    saved.isSuccess &&
+    ownership?.state === 'matched' &&
+    identity?.copyId === target.copyId &&
+    identity.systemId === systemId &&
+    identity.observation?.raHash === target.raHash;
   return {
-    game: ownership.game,
-    listing: identity.state === 'listed_compatible' ? identity.listing : null,
+    saved,
+    match: matches
+      ? {
+          game: ownership.game,
+          listing: identity.state === 'listed_compatible' ? identity.listing : null,
+        }
+      : null,
   };
 }
 

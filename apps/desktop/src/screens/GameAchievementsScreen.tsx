@@ -1,5 +1,5 @@
 import { skipToken, useQuery } from '@tanstack/react-query';
-import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
+import { Link, useLocation, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { useId, useRef } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -20,6 +20,7 @@ import {
 export function GameAchievementsScreen() {
   const params = useParams({ from: '/game/$gameId' });
   const { set } = useSearch({ from: '/game/$gameId' });
+  const selectedCopy = useLocation({ select: (location) => location.state.gamePlayCopy });
   const navigate = useNavigate({ from: '/game/$gameId' });
   const id = /^[1-9]\d{0,9}$/.test(params.gameId) ? Number(params.gameId) : 0;
   const gameId = id > 0 && id <= 4294967295 ? id : null;
@@ -91,6 +92,7 @@ export function GameAchievementsScreen() {
               identity={service}
               capabilities={playCapabilities}
               heading={heading}
+              selectedCopy={selectedCopy}
             />
           )}
           <h2 id={achievementsHeading}>Achievements</h2>
@@ -104,6 +106,7 @@ export function GameAchievementsScreen() {
             onViewSet={(setId) =>
               void navigate({
                 search: setId === undefined ? {} : { set: setId },
+                state: true,
                 resetScroll: false,
               })
             }

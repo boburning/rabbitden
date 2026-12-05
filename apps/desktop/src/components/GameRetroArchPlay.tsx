@@ -1,8 +1,9 @@
+import { Link } from '@tanstack/react-router';
 import { useId, useLayoutEffect, useRef, type RefObject } from 'react';
 
 import { Button } from '@/components/ui/button';
 
-import { errorMessage } from '../lib/errors';
+import { ApplicationError, errorMessage } from '../lib/errors';
 import {
   retroArchPlayProfile,
   useRetroArchGameMatch,
@@ -21,12 +22,18 @@ type Props = {
   identity: RetroAchievementsRequest['service'];
   capabilities: RetroArchPlayCapabilities;
   heading: RefObject<HTMLHeadingElement | null>;
+  selectedCopy: RetroArchPlayTarget | undefined;
 };
 
 export function GameRetroArchPlay(props: Props) {
-  const { clientId, service, capabilities } = props;
-  const { recent, launch, target } = useRetroArchPlayTarget(clientId, service, capabilities);
-  if (!launch && recent.isError) {
+  const { clientId, service, capabilities, selectedCopy } = props;
+  const {
+    recent,
+    launch,
+    target: recentOrActive,
+  } = useRetroArchPlayTarget(clientId, service, capabilities, !selectedCopy);
+  const target = selectedCopy ?? recentOrActive;
+  if (!selectedCopy && !launch && recent.isError) {
     return (
       <div className="ra-game-recovery">
         <p role="status">Recent play could not be loaded. {errorMessage(recent.error)}</p>
@@ -47,6 +54,12 @@ export function GameRetroArchPlay(props: Props) {
   }
   const profile = target && retroArchPlayProfile(capabilities, target.system);
   if (!target || !profile) return null;
+  const launchPending =
+    launch?.copyId === target.copyId &&
+    launch.sourceSha256 === target.sourceSha256 &&
+    launch.pageGameId === target.pageGameId &&
+    launch.raHash === target.raHash &&
+    launch.system === target.system;
   return (
     <VerifiedGamePlay
       key={[
@@ -62,7 +75,7 @@ export function GameRetroArchPlay(props: Props) {
       {...props}
       target={target}
       profile={profile}
-      launchPending={Boolean(launch)}
+      launchPending={launchPending}
     />
   );
 }
@@ -76,14 +89,52 @@ function VerifiedGamePlay({
   launchPending,
   ...props
 }: VerifiedPlayProps & { launchPending: boolean }) {
-  const match = useRetroArchGameMatch(props.clientId, props.identity, props.target);
-  if (match?.game.gameId !== props.gameId) return null;
-  const allowStart = match.listing?.pageGameId === props.target.pageGameId;
-  if (!allowStart && !launchPending) return null;
+  const { match, saved } = useRetroArchGameMatch(props.clientId, props.identity, props.target);
+  const matchesGame = match?.game.gameId === props.gameId;
+  const allowStart = matchesGame && match.listing?.pageGameId === props.target.pageGameId;
+  const copyChanged =
+    saved.error instanceof ApplicationError && saved.error.code === 'library_changed';
+  if (props.selectedCopy && saved.isError && !copyChanged) {
+    return (
+      <div className="ra-game-recovery">
+        <p role="status">Could not check this copy. {errorMessage(saved.error)}</p>
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={saved.isFetching}
+          focusableWhenDisabled
+          onClick={() => {
+            props.heading.current?.focus({ preventScroll: true });
+            void saved.refetch();
+          }}
+        >
+          Retry copy check
+        </Button>
+      </div>
+    );
+  }
+  if (!matchesGame || (!allowStart && !launchPending)) {
+    return props.selectedCopy && !saved.isPending ? (
+      <div className="ra-game-recovery">
+        <p role="status">This copy is no longer ready to play. Check it again in Library.</p>
+        <Link
+          to="/library"
+          search={{ q: props.target.fileName }}
+          state={{
+            librarySelectedCopy: { id: props.target.copyId, sha256: props.target.sourceSha256 },
+          }}
+          className="text-button"
+        >
+          Check file in Library
+        </Link>
+      </div>
+    ) : null;
+  }
   return <GamePlayControls {...props} allowStart={allowStart} />;
 }
 
 function GamePlayControls({
+  gameId,
   clientId,
   service,
   heading,
@@ -115,6 +166,7 @@ function GamePlayControls({
         {...target}
         profile={profile}
         surface="game"
+        expectedOwnerGameId={gameId}
         allowStart={allowStart}
       />
     </section>

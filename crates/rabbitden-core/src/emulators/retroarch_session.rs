@@ -155,6 +155,13 @@ pub struct RetroArchSelection<'a> {
     pub input_snapshot_id: Option<&'a str>,
 }
 
+pub struct SavedRetroArchPlay<'a> {
+    pub system: RetroArchSystem,
+    pub session: RetroArchSession,
+    pub input_snapshot_id: Option<&'a str>,
+    pub expected_owner_game_id: Option<u32>,
+}
+
 /// A patch selected for an isolated NES headless probe.
 pub enum RetroArchProbePatch<'a> {
     Local(&'a Path),
@@ -199,12 +206,16 @@ pub async fn play_saved_retroarch(
     channel: Channel,
     active: &ActiveRetroArchPlay,
     scope: &RetroArchPlayScope,
-    system: RetroArchSystem,
-    session: RetroArchSession,
-    input_snapshot_id: Option<&str>,
+    play: SavedRetroArchPlay<'_>,
 ) -> Result<RetroArchPlayResult> {
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     {
+        let SavedRetroArchPlay {
+            system,
+            session,
+            input_snapshot_id,
+            expected_owner_game_id,
+        } = play;
         #[cfg(target_os = "linux")]
         if !matches!(
             (system, session),
@@ -244,7 +255,10 @@ pub async fn play_saved_retroarch(
             },
             session,
             cancelled,
-            Some(active),
+            Some(super::retroarch::ManagedRetroArchPlay {
+                active,
+                expected_owner_game_id,
+            }),
             Some(super::retroarch::RetroArchProbe {
                 system,
                 patch: None,
@@ -269,15 +283,7 @@ pub async fn play_saved_retroarch(
     }
     #[cfg(not(all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
     {
-        let _ = (
-            library,
-            channel,
-            active,
-            scope,
-            system,
-            session,
-            input_snapshot_id,
-        );
+        let _ = (library, channel, active, scope, play);
         Ok(RetroArchPlayResult::UnsupportedPlatform)
     }
 }

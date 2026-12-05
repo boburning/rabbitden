@@ -25,6 +25,7 @@ import {
   retroArchPlayProfile,
   useRetroAchievementsCheck,
   type RetroAchievementsRequest,
+  type RetroArchPlayTarget,
 } from '../lib/library-queries';
 import { NesPatchPreparation } from './NesPatchPreparation';
 import { RetroAchievementsProgress } from './RetroAchievementsProgress';
@@ -139,8 +140,8 @@ export function RetroAchievementsCheck(
   )[request.systemId];
   const system = extension === 'gb' ? 'game_boy' : 'nes_famicom';
   const rawGameBoy = extension === 'gb' && request.fileName.toLowerCase().endsWith('.gb');
-  const playProfile =
-    rawGameBoy || extension === 'nes' ? retroArchPlayProfile(capabilities.data, system) : null;
+  const supportedCartridge = rawGameBoy || extension === 'nes';
+  const playProfile = supportedCartridge ? retroArchPlayProfile(capabilities.data, system) : null;
   const { saved, check, checking } = useRetroAchievementsCheck(request);
   const probeFailure =
     check.data && !check.data.identity
@@ -162,6 +163,18 @@ export function RetroAchievementsCheck(
       ? listing
       : undefined;
   const status = checkError || (result ? describeSavedRaIdentity(result) : null);
+  const hash = result?.observation?.raHash;
+  const gamePlayCopy: RetroArchPlayTarget | undefined =
+    supportedCartridge && confirmedListing && hash
+      ? {
+          copyId: request.copyId,
+          sourceSha256: request.sha256,
+          fileName: request.fileName,
+          pageGameId: confirmedListing.pageGameId,
+          raHash: hash,
+          system,
+        }
+      : undefined;
 
   function rememberOriginCopy(event: MouseEvent<HTMLAnchorElement>) {
     const { href, pathname, state } = router.history.location;
@@ -263,6 +276,7 @@ export function RetroAchievementsCheck(
           className="text-button"
           to="/game/$gameId"
           params={{ gameId: String(game.gameId) }}
+          state={gamePlayCopy ? { gamePlayCopy } : {}}
           onClick={rememberOriginCopy}
         >
           View achievements

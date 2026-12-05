@@ -39,8 +39,9 @@ pub use emulators::retroarch_recovery::{
 };
 pub use emulators::retroarch_session::{
     RetroArchPlayResult, RetroArchProbePatch, RetroArchSaveCapture, RetroArchSelection,
-    RetroArchSession, RetroArchSessionReceipt, RetroArchSessionResult, export_retroarch_save,
-    play_saved_retroarch, read_retroarch_checkpoint, read_retroarch_save_history,
+    RetroArchSession, RetroArchSessionReceipt, RetroArchSessionResult, SavedRetroArchPlay,
+    export_retroarch_save, play_saved_retroarch, read_retroarch_checkpoint,
+    read_retroarch_save_history,
 };
 pub use emulators::{ActiveRetroArchPlay, RetroArchPlayScope, RetroArchWindowReturn};
 pub use emulators::{

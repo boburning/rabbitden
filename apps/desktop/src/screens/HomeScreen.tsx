@@ -153,7 +153,7 @@ function HomeGameProgress({
   canManageKey: boolean;
 }) {
   const label = useId();
-  const match = useRetroArchGameMatch(clientId, service, target);
+  const { match } = useRetroArchGameMatch(clientId, service, target);
   if (!match) return null;
   const { gameId } = match.game;
 

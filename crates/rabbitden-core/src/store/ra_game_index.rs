@@ -371,7 +371,7 @@ impl Library {
     }
 }
 
-async fn read_game_ownership(
+pub(super) async fn read_game_ownership(
     read: &mut SqliteConnection,
     copy_id: &str,
     system_id: u32,
