@@ -158,7 +158,7 @@ impl SessionWorkspace {
         let (directory, _) = self
             .stage_guard
             .as_ref()
-            .expect("An open stage has both handles");
+            .ok_or_else(|| io::Error::other("The PPSSPP stage is no longer open"))?;
         let lease = self
             .lease
             .as_mut()

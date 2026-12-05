@@ -72,7 +72,7 @@ impl Library {
             &self.pool,
             self.database_path(),
             &self.scan_updates,
-            ScanTarget::Watch(root.clone()),
+            ScanTarget::Watch(Box::new(root.clone())),
             None,
         )
         .await

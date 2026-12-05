@@ -37,7 +37,7 @@ pub(super) enum ScanTarget {
         reviewed_path: Option<String>,
         replacement: PathBuf,
     },
-    Watch(DesktopWatchRoot),
+    Watch(Box<DesktopWatchRoot>),
 }
 
 pub(super) async fn schedule(
