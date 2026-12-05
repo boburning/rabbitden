@@ -16,6 +16,7 @@ export const commands = {
 	reviewLibraryDiscChd: (copyId: string, sourceSha256: string, options?: InvokeOptions) => typedError<ChdHeaderDetails_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("review_library_disc_chd", { copyId, sourceSha256 }, options)),
 	compareLibraryDiscChdParent: (copyId: string, sourceSha256: string, candidatePath: string, options?: InvokeOptions) => typedError<ChdParentDetails_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("compare_library_disc_chd_parent", { copyId, sourceSha256, candidatePath }, options)),
 	reviewLibraryDiscToc: (copyId: string, sourceSha256: string, verifyFiles: boolean, options?: InvokeOptions) => typedError<DiscTocReview_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("review_library_disc_toc", { copyId, sourceSha256, verifyFiles }, options)),
+	reviewLibraryDiscPbp: (copyId: string, sourceSha256: string, options?: InvokeOptions) => typedError<PbpDiscDetails | null, CommandError_Serialize>(__TAURI_INVOKE("review_library_disc_pbp", { copyId, sourceSha256 }, options)),
 	relinkCartridge: (copyId: string, sourceSha256: string, path: string, options?: InvokeOptions) => typedError<CopyRelink, CommandError_Serialize>(__TAURI_INVOKE("relink_cartridge", { copyId, sourceSha256, path }, options)),
 	getAndroidFolders: (options?: InvokeOptions) => typedError<AndroidFolder_Serialize[], CommandError_Serialize>(__TAURI_INVOKE("get_android_folders", undefined, options)),
 	checkAndroidFolderAccess: (rootId: string, options?: InvokeOptions) => typedError<boolean, CommandError_Serialize>(__TAURI_INVOKE("check_android_folder_access", { rootId }, options)),
@@ -611,6 +612,10 @@ export type LibraryRoot_Serialize = {
 	path: string,
 	addedAt: string,
 	lastScannedAt: string | null,
+};
+
+export type PbpDiscDetails = {
+	discHeaderOffsets: string[],
 };
 
 /**  A player choice. An emulator can report a different observed mode. */

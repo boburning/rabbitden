@@ -37,6 +37,23 @@ pub struct DiscPbpReview {
 impl Library {
     /// Review the declared disc headers in an exact scanned PlayStation PBP.
     pub async fn inspect_disc_pbp(&self, copy_id: &str) -> Result<DiscPbpReview> {
+        self.review_disc_pbp(copy_id, None).await
+    }
+
+    /// Review the selected PBP only while its scan fingerprint is current.
+    pub async fn inspect_selected_disc_pbp(
+        &self,
+        copy_id: &str,
+        source_sha256: &str,
+    ) -> Result<DiscPbpReview> {
+        self.review_disc_pbp(copy_id, Some(source_sha256)).await
+    }
+
+    async fn review_disc_pbp(
+        &self,
+        copy_id: &str,
+        source_sha256: Option<&str>,
+    ) -> Result<DiscPbpReview> {
         let mut read = self.pool.acquire().await?;
         let source = probe_source(&mut read, copy_id)
             .await?
@@ -45,6 +62,9 @@ impl Library {
             .ok_or(Error::InvalidEmulatorContent(
                 "Choose a present PlayStation PBP from the desktop library",
             ))?;
+        if source_sha256.is_some_and(|selected| selected != source.sha256) {
+            return Err(Error::LibraryChanged);
+        }
         drop(read);
         let id = copy_id.to_owned();
         let (source, review) = tokio::task::spawn_blocking(move || {

@@ -48,6 +48,7 @@ import {
   retroArchSetup,
   reviewCueSheet,
   reviewDiscGdi,
+  reviewDiscPbp,
   reviewDiscChd,
   compareDiscChdParent,
   reviewDiscToc,
@@ -96,6 +97,7 @@ export interface ApplicationClient {
   readonly reviewDiscPlaylist: typeof reviewDiscPlaylist | null;
   readonly reviewCueSheet: typeof reviewCueSheet | null;
   readonly reviewDiscGdi: typeof reviewDiscGdi | null;
+  readonly reviewDiscPbp: typeof reviewDiscPbp | null;
   readonly reviewDiscChd: typeof reviewDiscChd | null;
   readonly compareDiscChdParent: typeof compareDiscChdParent | null;
   readonly reviewDiscToc: typeof reviewDiscToc | null;
@@ -147,6 +149,7 @@ const nativeClient: ApplicationClient = {
   reviewDiscPlaylist,
   reviewCueSheet,
   reviewDiscGdi,
+  reviewDiscPbp,
   reviewDiscChd,
   compareDiscChdParent,
   reviewDiscToc,
@@ -227,6 +230,7 @@ export function createFixtureClient(
     reviewDiscPlaylist: null,
     reviewCueSheet: null,
     reviewDiscGdi: null,
+    reviewDiscPbp: null,
     reviewDiscChd: null,
     compareDiscChdParent: null,
     reviewDiscToc: null,

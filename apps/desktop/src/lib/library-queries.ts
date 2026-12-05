@@ -386,6 +386,7 @@ export type LocateCartridgeClient = NonNullable<ApplicationClient['locateCartrid
 export type DiscPlaylistReviewClient = NonNullable<ApplicationClient['reviewDiscPlaylist']>;
 export type CueSheetReviewClient = NonNullable<ApplicationClient['reviewCueSheet']>;
 export type DiscGdiReviewClient = NonNullable<ApplicationClient['reviewDiscGdi']>;
+export type DiscPbpReviewClient = NonNullable<ApplicationClient['reviewDiscPbp']>;
 export type DiscChdReviewClient = NonNullable<ApplicationClient['reviewDiscChd']>;
 export type ChdParentComparisonClient = NonNullable<ApplicationClient['compareDiscChdParent']>;
 export type DiscTocReviewClient = NonNullable<ApplicationClient['reviewDiscToc']>;

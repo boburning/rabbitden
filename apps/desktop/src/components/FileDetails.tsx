@@ -71,18 +71,21 @@ export function FileDetails({
     gdi: client.reviewDiscGdi,
     chd: client.reviewDiscChd,
     toc: client.reviewDiscToc,
+    pbp: client.reviewDiscPbp,
   };
   const manifestKind =
     extension === 'm3u' ||
     extension === 'cue' ||
     extension === 'gdi' ||
     extension === 'chd' ||
-    extension === 'toc'
+    extension === 'toc' ||
+    extension === 'pbp'
       ? extension
       : null;
   const canUseDesktopActions =
     client.environment !== 'native' || capabilities.data?.localInventory === true;
   const review = canUseDesktopActions && manifestKind ? discReview[manifestKind] : null;
+  const [playStationPbpVerified, setPlayStationPbpVerified] = useState(false);
   const desktopCartridge = desktopCartridgeSystems.find(({ extensions }) =>
     extensions.some((candidate) => candidate === extension),
   );
@@ -169,16 +172,20 @@ export function FileDetails({
             onRelinked={onRelinked}
           />
         )}
-      {ppsspp && data.ppssppPackage && entry.availability === 'present' && extension === 'pbp' && (
-        <PpssppPlay
-          key={`${entry.id}:${entry.sha256}`}
-          clientId={client.id}
-          service={ppsspp}
-          format={data.ppssppPackage}
-          copyId={entry.id}
-          sourceSha256={entry.sha256}
-        />
-      )}
+      {!playStationPbpVerified &&
+        ppsspp &&
+        data.ppssppPackage &&
+        entry.availability === 'present' &&
+        extension === 'pbp' && (
+          <PpssppPlay
+            key={`${entry.id}:${entry.sha256}`}
+            clientId={client.id}
+            service={ppsspp}
+            format={data.ppssppPackage}
+            copyId={entry.id}
+            sourceSha256={entry.sha256}
+          />
+        )}
       {review && manifestKind ? (
         <DiscManifestDetails
           clientId={client.id}
@@ -186,6 +193,7 @@ export function FileDetails({
           review={review}
           compareChdParent={client.compareDiscChdParent}
           kind={manifestKind}
+          onPlayStationVerified={() => setPlayStationPbpVerified(true)}
         />
       ) : (
         <section className="detail-section compatibility-detail">
