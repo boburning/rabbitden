@@ -67,7 +67,7 @@ fn stores_membership_before_local_files_and_undoes_only_the_exact_removal() {
     let mut second_page = page.clone();
     second_page["url"] = "/game/82".into();
     second_page["props"]["game"]["id"] = 82.into();
-    second_page["props"]["game"]["title"] = "Fixture second game".into();
+    second_page["props"]["game"]["title"] = "Fixture second game 100%_complete".into();
     second_page["props"]["backingGame"]["id"] = 82.into();
     fs::write(
         temp.path().join("second.html"),
@@ -95,6 +95,34 @@ fn stores_membership_before_local_files_and_undoes_only_the_exact_removal() {
         run(&["ra-library-games", "--after", &continuation], 0),
         json!({"games": [second], "nextAfterGameId": null})
     );
+    for query in ["  SECOND  ", "82", "%_"] {
+        assert_eq!(
+            run(&["ra-library-games", "--limit", "1", "--query", query], 0),
+            json!({"games": [second], "nextAfterGameId": null})
+        );
+    }
+    assert_eq!(
+        run(&["ra-library-games", "--query", "8"], 0)["games"],
+        json!([])
+    );
+    let search = run(
+        &["ra-library-games", "--limit", "1", "--query", "fixture"],
+        0,
+    );
+    assert_eq!(search, first_page);
+    assert_eq!(
+        run(
+            &[
+                "ra-library-games",
+                "--query",
+                "fixture",
+                "--after",
+                &continuation
+            ],
+            0
+        )["games"],
+        json!([second])
+    );
     assert!(
         run(&["library"], 0)["entries"]
             .as_array()
@@ -113,6 +141,10 @@ fn stores_membership_before_local_files_and_undoes_only_the_exact_removal() {
     let first_id = removed["removalId"].as_str().unwrap();
     assert_eq!(removed["inLibrary"], false);
     assert_eq!(run(&["ra-library-games"], 0)["games"], json!([second]));
+    assert_eq!(
+        run(&["ra-library-games", "--query", "81"], 0)["games"],
+        json!([])
+    );
     assert_eq!(game(&["remove"], 0), removed);
     let human = Command::new(env!("CARGO_BIN_EXE_raden"))
         .current_dir(temp.path())

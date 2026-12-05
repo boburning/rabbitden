@@ -46,11 +46,12 @@ impl Library {
         read_membership(&mut *self.pool.acquire().await?, game_id).await
     }
 
-    /// Read one page of current membership, ordered by canonical game ID.
+    /// Search current membership before paging in canonical game ID order.
     pub async fn ra_library_games(
         &self,
         page_size: u16,
         after_game_id: Option<u32>,
+        query: Option<&str>,
     ) -> Result<RaLibraryGamePage> {
         if !(1..=100).contains(&page_size) || after_game_id == Some(0) {
             return Err(Error::InvalidLibraryPage(
@@ -59,14 +60,22 @@ impl Library {
         }
         let after = i64::from(after_game_id.unwrap_or_default());
         let limit = i64::from(page_size) + 1;
+        let title = query.map(str::trim).filter(|query| !query.is_empty());
+        let exact_id = title
+            .and_then(|query| query.parse::<u32>().ok())
+            .map(i64::from);
         let mut rows = sqlx::query_as!(
             StoredMembership,
             "SELECT game_id, system_id, title, saved_at, source_url, captured_at, page_sha256,
                     removed_at, removal_id
              FROM ra_library_game_membership
              WHERE game_id > ? AND removed_at IS NULL
+               AND (? IS NULL OR instr(lower(title), lower(?)) > 0 OR game_id = ?)
              ORDER BY game_id LIMIT ?",
             after,
+            title,
+            title,
+            exact_id,
             limit
         )
         .fetch_all(&self.pool)

@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT game_id, system_id, title, saved_at, source_url, captured_at, page_sha256,\n                    removed_at, removal_id\n             FROM ra_library_game_membership\n             WHERE game_id > ? AND removed_at IS NULL\n             ORDER BY game_id LIMIT ?",
+  "query": "SELECT game_id, system_id, title, saved_at, source_url, captured_at, page_sha256,\n                    removed_at, removal_id\n             FROM ra_library_game_membership\n             WHERE game_id > ? AND removed_at IS NULL\n               AND (? IS NULL OR instr(lower(title), lower(?)) > 0 OR game_id = ?)\n             ORDER BY game_id LIMIT ?",
   "describe": {
     "columns": [
       {
@@ -104,7 +104,7 @@
       }
     ],
     "parameters": {
-      "Right": 2
+      "Right": 5
     },
     "nullable": [
       false,
@@ -118,5 +118,5 @@
       true
     ]
   },
-  "hash": "5b09da7316f702d12af8f737f2bb901b9acfc8dfa6d8bd43a398a68974481a5a"
+  "hash": "150a8d16b02f4e2f9e97a7e91b0839ad26538f40d9b18e6770c60deb08ccafe2"
 }

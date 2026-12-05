@@ -19,11 +19,12 @@ async fn desktop_library(state: &AppState) -> Result<&Library, CommandError> {
 #[specta::specta]
 pub(crate) async fn get_saved_library_games(
     after: Option<u32>,
+    query: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<RaLibraryGamePage, CommandError> {
     desktop_library(&state)
         .await?
-        .ra_library_games(25, after)
+        .ra_library_games(25, after, query.as_deref())
         .await
         .map_err(CommandError::inventory)
 }

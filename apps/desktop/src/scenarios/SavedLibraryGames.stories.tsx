@@ -30,8 +30,14 @@ const second = game(9172, 'Synthetic second game');
 const added = game(30164, 'Synthetic added game');
 let active = [first, second];
 const receipt = 'b'.repeat(32);
-const page = fn<SavedGames['page']>(async (after) => {
-  const remaining = active.filter((item) => item.gameId > (after ?? 0));
+const page = fn<SavedGames['page']>(async (after, query) => {
+  const remaining = active.filter(
+    (item) =>
+      item.gameId > (after ?? 0) &&
+      (!query ||
+        item.title.toLowerCase().includes(query.toLowerCase()) ||
+        String(item.gameId) === query),
+  );
   return {
     games: remaining.slice(0, 1),
     nextAfterGameId: remaining.length > 1 ? (remaining[0]?.gameId ?? null) : null,
@@ -246,7 +252,7 @@ export const ReturnToTheSavedGameOnItsOriginalLibraryPage: Story = {
     savedGameHistory.back();
     const restored = await canvas.findByRole('link', { name: second.title });
     await waitFor(() => expect(restored).toHaveFocus());
-    await expect(page).toHaveBeenLastCalledWith(first.gameId);
+    await expect(page).toHaveBeenLastCalledWith(first.gameId, null);
     await expect(canvas.queryByRole('link', { name: first.title })).not.toBeInTheDocument();
 
     await userEvent.keyboard('{Enter}');
@@ -261,6 +267,42 @@ export const ReturnToTheSavedGameOnItsOriginalLibraryPage: Story = {
     await expect(canvas.queryByRole('link', { name: second.title })).not.toBeInTheDocument();
     await userEvent.click(canvas.getByRole('button', { name: 'Previous page' }));
     await expect(await canvas.findByRole('link', { name: first.title })).toBeVisible();
+  },
+};
+
+export const FindsSavedGamesAcrossPagesAndKeepsTheSearchOnBack: Story = {
+  ...ReturnToTheSavedGameOnItsOriginalLibraryPage,
+  play: async ({ canvas, userEvent }) => {
+    const search = await canvas.findByRole('searchbox', { name: 'Find a saved game' });
+    await expect(await canvas.findByRole('link', { name: first.title })).toBeVisible();
+    await expect(canvas.queryByRole('link', { name: second.title })).not.toBeInTheDocument();
+    await userEvent.type(search, 'Synthetic');
+    await expect(search).toHaveFocus();
+    await userEvent.click(await canvas.findByRole('button', { name: 'Next page' }));
+    const link = await canvas.findByRole('link', { name: second.title });
+    link.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(
+      await canvas.findByRole('heading', { name: second.title, level: 1 }),
+    ).toHaveFocus();
+    savedGameHistory.back();
+    const restored = await canvas.findByRole('link', { name: second.title });
+    await waitFor(() => expect(restored).toHaveFocus());
+    const returnedSearch = canvas.getByRole('searchbox', { name: 'Find a saved game' });
+    await expect(returnedSearch).toHaveValue('Synthetic');
+    await expect(page).toHaveBeenLastCalledWith(first.gameId, 'Synthetic');
+
+    await userEvent.clear(returnedSearch);
+    await userEvent.type(returnedSearch, '%');
+    await expect(await canvas.findByText('No saved games match this search.')).toBeVisible();
+    await expect(page).toHaveBeenLastCalledWith(null, '%');
+    await userEvent.clear(returnedSearch);
+    await userEvent.type(returnedSearch, String(second.gameId));
+    await expect(await canvas.findByRole('link', { name: second.title })).toBeVisible();
+    await expect(page).toHaveBeenLastCalledWith(null, String(second.gameId));
+    await userEvent.click(canvas.getByRole('button', { name: 'Clear saved game search' }));
+    await expect(await canvas.findByRole('link', { name: first.title })).toBeVisible();
+    await expect(returnedSearch).toHaveFocus();
   },
 };
 
@@ -347,7 +389,7 @@ export const ManageSavedGamesWithNoLocalFiles: Story = {
     await userEvent.keyboard('{Enter}');
     await expect(await region.findByText(second.title)).toBeVisible();
     await expect(next).toHaveFocus();
-    await expect(page).toHaveBeenCalledWith(first.gameId);
+    await expect(page).toHaveBeenCalledWith(first.gameId, null);
 
     const removeGame = region.getByRole('button', { name: `Remove ${second.title} from Library` });
     removeGame.focus();
