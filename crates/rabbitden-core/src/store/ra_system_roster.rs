@@ -7,7 +7,13 @@ use sha2::{Digest, Sha256};
 use std::path::Path;
 
 const ENDPOINT: &str = "https://retroachievements.org/API/API_GetConsoleIDs.php";
-const UNFILTERED: &str = "https://retroachievements.org/API/API_GetConsoleIDs.php?a=0&g=0";
+
+fn unfiltered_source(url: &str) -> bool {
+    matches!(
+        url.strip_prefix(ENDPOINT),
+        Some("" | "?a=0" | "?g=0" | "?a=0&g=0" | "?g=0&a=0")
+    )
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -93,7 +99,7 @@ impl Library {
         let capture: Capture = serde_json::from_slice(&bytes).map_err(|_| malformed())?;
         if capture.format_version != 1
             || capture.status_code != 200
-            || !matches!(capture.source_url.as_str(), ENDPOINT | UNFILTERED)
+            || !unfiltered_source(&capture.source_url)
             || capture.record_count != capture.response.len()
             || capture.response.is_empty()
         {

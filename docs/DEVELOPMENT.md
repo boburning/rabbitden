@@ -448,7 +448,7 @@ RADen checks the AppImage and homebrew fingerprints before launch. PPSSPP extrac
 
 #### Save the RetroAchievements system roster
 
-Use `raden import-ra-systems <file>` with a saved successful, unfiltered Get Console IDs response. Keep the API key out of the file. Record the capture time and the number of rows in the full response. The importer checks the source address, count, and unique system IDs before replacing the saved roster. A re-import of the same capture reports that it is already saved. Older and conflicting same-time captures leave the current roster intact. [RetroAchievements Get Console IDs](https://api-docs.retroachievements.org/v1/get-console-ids.html)
+Use `raden import-ra-systems <file>` with a saved successful, unfiltered Get Console IDs response. Keep the API key out of the file. Record the capture time and the number of rows in the full response. Omit the provider’s `a` and `g` filters or set them to `0`. The importer checks the source address, count, and unique system IDs before replacing the saved roster. A re-import of the same capture reports that it is already saved. Older and conflicting same-time captures leave the current roster intact. [RetroAchievements Get Console IDs](https://api-docs.retroachievements.org/v1/get-console-ids.html)
 
 ```json
 {

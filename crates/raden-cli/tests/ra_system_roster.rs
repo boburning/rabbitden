@@ -54,16 +54,30 @@ fn validates_and_restores_the_latest_complete_offline_roster() {
     let mut newer = first.clone();
     newer["capturedAt"] = json!("2026-02-01T00:00:00Z");
     newer["response"][1]["Name"] = json!("Nintendo / Famicom");
+    newer["sourceUrl"] = json!("https://retroachievements.org/API/API_GetConsoleIDs.php?g=0&a=0");
     let mut filtered = newer.clone();
     filtered["sourceUrl"] =
         json!("https://retroachievements.org/API/API_GetConsoleIDs.php?a=1&g=0");
+    let mut ambiguous = newer.clone();
+    ambiguous["sourceUrl"] =
+        json!("https://retroachievements.org/API/API_GetConsoleIDs.php?a=0&a=0");
+    let mut credential_bearing = newer.clone();
+    credential_bearing["sourceUrl"] =
+        json!("https://retroachievements.org/API/API_GetConsoleIDs.php?a=0&y=fixture");
     let mut incomplete = newer.clone();
     incomplete["response"] = json!([first["response"][1].clone()]);
     let mut repeated = newer.clone();
     repeated["response"][0]["ID"] = json!(7);
     let mut positional = newer.clone();
     positional["response"][0] = json!([100, "Hubs", true, false]);
-    for invalid in [filtered, incomplete, repeated, positional] {
+    for invalid in [
+        filtered,
+        ambiguous,
+        credential_bearing,
+        incomplete,
+        repeated,
+        positional,
+    ] {
         save("invalid.json", &invalid);
         run(&["import-ra-systems", "invalid.json"], 1);
         assert_eq!(run(&["ra-systems"], 0), saved);
@@ -75,6 +89,7 @@ fn validates_and_restores_the_latest_complete_offline_roster() {
     );
     let updated = run(&["ra-systems"], 0);
     assert_eq!(updated["systems"][1]["name"], "Nintendo / Famicom");
+    assert_eq!(updated["sourceUrl"], newer["sourceUrl"]);
     run(&["import-ra-systems", "first.json"], 1);
     assert_eq!(run(&["ra-systems"], 0), updated);
 
