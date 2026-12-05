@@ -43,9 +43,10 @@ export function LaunchModeSetting({
         queryKey: gameScope ? preferenceKey : ['launch-mode', clientId],
       }),
   });
-  const choice = gameScope ? saved.data?.gameOverride : saved.data?.workspaceDefault;
-  const effectiveMode = saved.data?.preferredMode;
-  const showEffectiveMode = gameScope && saved.isSuccess;
+  const preference = saved.isSuccess ? saved.data : undefined;
+  const choice = gameScope ? preference?.gameOverride : preference?.workspaceDefault;
+  const effectiveMode = preference?.preferredMode;
+  const showEffectiveMode = gameScope && preference !== undefined;
   const savedMessage = gameScope
     ? 'Launch mode saved for this game.'
     : 'Default launch mode saved.';

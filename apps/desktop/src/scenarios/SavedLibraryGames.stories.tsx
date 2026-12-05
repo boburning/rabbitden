@@ -140,17 +140,32 @@ export const ChooseLaunchModeForTheSavedGame: Story = {
     ).toBeVisible();
     await expect(mode).toHaveValue('unset');
 
+    saveLaunchMode.mockImplementationOnce(async (_gameId, chosenMode) => {
+      gameMode = chosenMode;
+      readLaunchMode.mockRejectedValueOnce(
+        new Error('The saved game preference could not be read.'),
+      );
+    });
     await userEvent.selectOptions(mode, 'casual');
+    await expect(
+      await canvas.findByText(/The saved game preference could not be read/),
+    ).toBeVisible();
+    await expect(mode).toHaveDisplayValue('Unavailable');
+    await expect(mode).toBeDisabled();
+    await expect(
+      canvas.queryByText('Uses the workspace default of Hardcore.'),
+    ).not.toBeInTheDocument();
+    await userEvent.click(canvas.getByRole('button', { name: 'Check launch mode again' }));
     await expect(await canvas.findByText('Launch mode saved for this game.')).toBeVisible();
     await expect(canvas.getByText('Requests Casual for this game.')).toBeVisible();
     await expect(mode).toHaveValue('casual');
-    await expect(mode).toHaveFocus();
 
     await userEvent.selectOptions(mode, 'unset');
     await expect(
       await canvas.findByText('This game now uses the workspace default.'),
     ).toBeVisible();
     await expect(canvas.getByText('Uses the workspace default of Hardcore.')).toBeVisible();
+    await expect(mode).toHaveFocus();
     await expect(saveLaunchMode.mock.calls).toEqual([
       [first.gameId, 'casual'],
       [first.gameId, 'casual'],
