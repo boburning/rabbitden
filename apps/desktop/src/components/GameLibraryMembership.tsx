@@ -100,7 +100,14 @@ export function GameLibraryMembership({
       {query.isError && (
         <div>
           <p role="alert">Could not read Library membership. {errorMessage(query.error)}</p>
-          <Button type="button" variant="secondary" onClick={() => void query.refetch()}>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => {
+              holdFocus();
+              void query.refetch();
+            }}
+          >
             Retry Library membership
           </Button>
         </div>

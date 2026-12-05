@@ -443,6 +443,9 @@ export const ManagesLibraryMembershipFromTheGame: Story = {
   beforeEach: () => {
     canonicalMembership = null;
     readCanonicalMembership.mockClear();
+    readCanonicalMembership.mockRejectedValueOnce(
+      new Error('Workspace is temporarily unavailable.'),
+    );
     saveCanonicalMembership.mockClear();
     saveCanonicalMembership.mockRejectedValueOnce(
       new Error('The saved public page belongs to a different game'),
@@ -455,7 +458,12 @@ export const ManagesLibraryMembershipFromTheGame: Story = {
     const section = canvas.getByRole('region', { name: 'Library membership' });
     const panel = within(section);
     await expect(saveCanonicalMembership).not.toHaveBeenCalled();
-    await userEvent.click(await panel.findByText('Add to Library'));
+    const retry = await panel.findByRole('button', { name: 'Retry Library membership' });
+    retry.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await panel.findByText('Add to Library')).toBeVisible();
+    await expect(section).toHaveFocus();
+    await userEvent.click(panel.getByText('Add to Library'));
     await fireEvent.change(panel.getByLabelText('Game page capture date and time (UTC)'), {
       target: { value: '2026-12-04T14:00' },
     });
