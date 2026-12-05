@@ -2130,8 +2130,11 @@ export const CheckTheGameBoyCartridge: Story = {
 };
 
 const readWindowsPlayOptions = fn(async () => null);
+const readLinuxGameBoyCheckpoint = fn<
+  NonNullable<ApplicationClient['retroArchSetup']>['readCheckpoint']
+>(async () => null);
 
-export const LinuxGameBoyPlaysTemporarily: Story = {
+export const LinuxGameBoyPlaysAndContinuesFromCheckpoint: Story = {
   args: {
     client: {
       ...temporaryPlayClient,
@@ -2139,7 +2142,7 @@ export const LinuxGameBoyPlaysTemporarily: Story = {
         ...(await temporaryPlayClient.readCapabilities()),
         retroarchSetupProfile: 'linux_game_boy',
         emulatorLaunch: false,
-        retroarchGameBoyTemporaryPlay: true,
+        retroarchGameBoyPlay: true,
       }),
       retroArchSetup: {
         ...temporaryPlayClient.retroArchSetup,
@@ -2148,7 +2151,7 @@ export const LinuxGameBoyPlaysTemporarily: Story = {
           core: '/usr/lib/gambatte_libretro.so',
         }),
         readActiveWindow: readWindowsPlayOptions,
-        readCheckpoint: readWindowsPlayOptions,
+        readCheckpoint: readLinuxGameBoyCheckpoint,
       },
       retroAchievements: {
         ...temporaryPlayClient.retroAchievements,
@@ -2159,8 +2162,9 @@ export const LinuxGameBoyPlaysTemporarily: Story = {
   },
   beforeEach: () => {
     gameBoyChecked = false;
-    temporaryPlay.mockClear();
+    temporaryPlay.mockReset();
     readWindowsPlayOptions.mockClear();
+    readLinuxGameBoyCheckpoint.mockReset();
   },
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(
@@ -2174,7 +2178,9 @@ export const LinuxGameBoyPlaysTemporarily: Story = {
     await expect(
       canvas.queryByRole('checkbox', { name: 'Keep a new cartridge save' }),
     ).not.toBeInTheDocument();
-    await expect(canvas.queryByText('Checkpoint', { selector: 'summary' })).not.toBeInTheDocument();
+    await expect(
+      canvas.queryByText('Cartridge saves', { selector: 'summary' }),
+    ).not.toBeInTheDocument();
     let finish = () => {};
     temporaryPlay.mockReturnValueOnce(
       new Promise((resolve) => {
@@ -2201,6 +2207,85 @@ export const LinuxGameBoyPlaysTemporarily: Story = {
       finish();
     }
     await waitFor(() => expect(play).not.toHaveAttribute('aria-disabled', 'true'));
+    await userEvent.click(canvas.getByText('Checkpoint', { selector: 'summary' }));
+    await userEvent.click(
+      canvas.getByRole('checkbox', { name: 'Keep a checkpoint to continue later' }),
+    );
+    const checkpointPlay = canvas.getByRole('button', { name: 'Play and keep a checkpoint' });
+    const gameBoyCheckpoint = {
+      ...checkpoint,
+      copyId: gameBoyCopyId,
+      copySha256: gameBoyObservation.fileSha256,
+    };
+    temporaryPlay.mockImplementationOnce(async () => {
+      readLinuxGameBoyCheckpoint.mockResolvedValue(gameBoyCheckpoint);
+      return {
+        state: 'process_exited',
+        completed: true,
+        receipt: {
+          session: 'record_checkpoint',
+          copyId: gameBoyCopyId,
+          sourceSha256: gameBoyObservation.fileSha256,
+          contentSha256: gameBoyObservation.fileSha256,
+          pageGameId: gameBoyListing.listing.pageGameId,
+          raHash: gameBoyObservation.raHash,
+          listingCaptureSha256: 'd'.repeat(64),
+          executable: '/usr/bin/retroarch',
+          core: '/usr/lib/gambatte_libretro.so',
+          exitCode: 0,
+          exitSuccess: true,
+          observation: {
+            retroarchVersion: '1.20.0',
+            contentLoadReported: true,
+            differentContentLoadReported: false,
+            coreInitializationReported: true,
+            linuxX11DisplayServerReported: true,
+            contentRunReported: true,
+            logTruncated: false,
+          },
+          checkpointCapture: { state: 'stored', snapshot: gameBoyCheckpoint },
+        },
+      };
+    });
+    await userEvent.click(checkpointPlay);
+    await expect(temporaryPlay).toHaveBeenLastCalledWith(
+      gameBoyCopyId,
+      gameBoyObservation.fileSha256,
+      gameBoyListing.listing.pageGameId,
+      'record_checkpoint',
+      null,
+      'game_boy',
+    );
+    await expect(await canvas.findByText('Saved a checkpoint for this game.')).toBeVisible();
+    const resume = await canvas.findByRole('button', { name: 'Continue playing' });
+    await waitFor(() => expect(resume).not.toHaveAttribute('aria-disabled', 'true'));
+    await expect(readLinuxGameBoyCheckpoint).toHaveBeenLastCalledWith(
+      gameBoyCopyId,
+      gameBoyObservation.fileSha256,
+      gameBoyListing.listing.pageGameId,
+      gameBoyObservation.raHash,
+      'game_boy',
+    );
+    await userEvent.click(resume);
+    await expect(temporaryPlay).toHaveBeenLastCalledWith(
+      gameBoyCopyId,
+      gameBoyObservation.fileSha256,
+      gameBoyListing.listing.pageGameId,
+      'record_checkpoint',
+      gameBoyCheckpoint.id,
+      'game_boy',
+    );
+    const startFresh = canvas.getByRole('button', { name: 'Play from start' });
+    await waitFor(() => expect(startFresh).not.toHaveAttribute('aria-disabled', 'true'));
+    await userEvent.click(startFresh);
+    await expect(temporaryPlay).toHaveBeenLastCalledWith(
+      gameBoyCopyId,
+      gameBoyObservation.fileSha256,
+      gameBoyListing.listing.pageGameId,
+      'temporary_play',
+      null,
+      'game_boy',
+    );
     await userEvent.click(canvas.getByRole('button', { name: 'Close file details' }));
     await userEvent.click(
       canvas.getByRole('button', { name: 'View details for Orbit Runner.nes' }),

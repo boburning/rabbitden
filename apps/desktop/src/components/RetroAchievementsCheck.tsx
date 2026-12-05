@@ -221,7 +221,7 @@ export function RetroAchievementsCheck(
       </div>
       {client.retroArchSetup &&
         (capabilities.data?.emulatorLaunch ||
-          (gameBoy && capabilities.data?.retroarchGameBoyTemporaryPlay)) && (
+          (gameBoy && capabilities.data?.retroarchGameBoyPlay)) && (
           <RetroArchPlay
             key={`${request.copyId}:${request.sha256}`}
             clientId={request.clientId}
@@ -232,7 +232,7 @@ export function RetroAchievementsCheck(
             sourceSha256={request.sha256}
             pageGameId={request.available ? listing?.pageGameId : undefined}
             raHash={result?.observation?.raHash}
-            temporaryOnly={!capabilities.data.emulatorLaunch}
+            linuxGameBoy={!capabilities.data.emulatorLaunch}
           />
         )}
       {result?.observation && (

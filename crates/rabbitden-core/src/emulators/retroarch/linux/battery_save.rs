@@ -1,8 +1,9 @@
 use super::super::file_error;
 use crate::{
-    Channel, Error, Library, Result, RetroArchSaveCapture, RetroArchSaveContext,
+    Channel, Error, Library, Result, RetroArchSaveCapture, RetroArchSaveContext, RetroArchSystem,
     emulators::retroarch_session::{
-        LINUX_GAME_BOY_SAVE_SIZE, RetroArchBinaryFingerprints, RetroArchSessionReceipt,
+        CHECKPOINT_FORMAT, LINUX_GAME_BOY_SAVE_SIZE, RetroArchBinaryFingerprints,
+        RetroArchSessionReceipt,
     },
     fingerprint::fingerprint_copy,
     paths::open_no_follow,
@@ -23,6 +24,24 @@ const EXECUTABLE_SHA256: &str = "dd5c711d9cbd4b3cbe5495d1d902d3b3bda2d91490a9f19
 const EXECUTABLE_SIZE: u64 = 21_956_304;
 const CORE_SIZE: u64 = 342_448;
 const CORE_SHA256: &str = "8ac3c44125fc1fe44ec47a5521013af2a06532ae735bb57715981870102a6d26";
+
+pub(crate) fn known_checkpoint_context(
+    context: &RetroArchSaveContext,
+    page_game_id: u32,
+    ra_hash: &str,
+    system: RetroArchSystem,
+) -> bool {
+    matches!(system, RetroArchSystem::GameBoy)
+        && context.system_id == super::super::GAME_BOY_SYSTEM_ID
+        && context.page_game_id == page_game_id
+        && context.ra_hash == ra_hash
+        && context.retroarch_version == VERSION
+        && context.executable_sha256 == EXECUTABLE_SHA256
+        && context.core_sha256 == CORE_SHA256
+        && context.account_observed.is_none()
+        && context.mode_observed.is_none()
+        && context.format == CHECKPOINT_FORMAT
+}
 
 pub(in crate::emulators::retroarch) fn fingerprints() -> RetroArchBinaryFingerprints {
     RetroArchBinaryFingerprints {

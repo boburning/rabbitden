@@ -39,7 +39,7 @@ export function RetroArchPlay({
   raHash,
   surface = 'library',
   system = 'nes_famicom',
-  temporaryOnly = false,
+  linuxGameBoy = false,
 }: {
   clientId: string;
   service: RetroArchSetupClient;
@@ -50,7 +50,7 @@ export function RetroArchPlay({
   raHash?: string | undefined;
   surface?: 'home' | 'library';
   system?: RetroArchSystem;
-  temporaryOnly?: boolean;
+  linuxGameBoy?: boolean;
 }) {
   const [keepLocalSave, setKeepLocalSave] = useState(false);
   const [keepCheckpoint, setKeepCheckpoint] = useState(false);
@@ -59,7 +59,8 @@ export function RetroArchPlay({
   const inputId = useId();
   const snapshotSelect = useRef<HTMLSelectElement>(null);
   const gameBoy = system === 'game_boy';
-  const hasSaveScope = !temporaryOnly && pageGameId !== undefined && raHash !== undefined;
+  const hasCheckpointScope = pageGameId !== undefined && raHash !== undefined;
+  const hasCartridgeSaveScope = !linuxGameBoy && hasCheckpointScope;
   const queryClient = useQueryClient();
   const savedOptions = savedRetroArchQueryOptions(clientId, service, system);
   const saved = useQuery(savedOptions);
@@ -109,10 +110,10 @@ export function RetroArchPlay({
   const activeWindow = useQuery({
     queryKey: [...mutationKey, 'active-window', localLaunchId],
     queryFn:
-      !temporaryOnly && ownPending && pageGameId !== undefined
+      !linuxGameBoy && ownPending && pageGameId !== undefined
         ? () => service.readActiveWindow(copyId, sourceSha256, pageGameId)
         : skipToken,
-    refetchInterval: !temporaryOnly && ownPending ? 500 : false,
+    refetchInterval: !linuxGameBoy && ownPending ? 500 : false,
     gcTime: 0,
     networkMode: 'always',
     retry: false,
@@ -129,24 +130,24 @@ export function RetroArchPlay({
   const outcome = useQuery<PlayOutcome>({ queryKey: outcomeKey, queryFn: skipToken });
   const recovery = useQuery({
     queryKey: recoveryKey,
-    queryFn: temporaryOnly ? skipToken : () => service.readRecovery(copyId, sourceSha256),
+    queryFn: linuxGameBoy ? skipToken : () => service.readRecovery(copyId, sourceSha256),
     networkMode: 'always',
     retry: false,
   });
   const history = useInfiniteQuery({
     queryKey: historyKey,
-    queryFn: hasSaveScope
+    queryFn: hasCartridgeSaveScope
       ? ({ pageParam }) => service.readHistory(copyId, sourceSha256, pageGameId, raHash, pageParam)
       : skipToken,
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.nextBefore,
-    enabled: (saveHistoryOpen || keepLocalSave) && hasSaveScope,
+    enabled: (saveHistoryOpen || keepLocalSave) && hasCartridgeSaveScope,
     networkMode: 'always',
     retry: false,
   });
   const checkpoint = useQuery({
     queryKey: checkpointKey,
-    queryFn: hasSaveScope
+    queryFn: hasCheckpointScope
       ? () => service.readCheckpoint(copyId, sourceSha256, pageGameId, raHash, system)
       : skipToken,
     networkMode: 'always',
@@ -206,7 +207,7 @@ export function RetroArchPlay({
         await queryClient.cancelQueries(savedCheckpoint);
         await queryClient.invalidateQueries(savedCheckpoint);
       }
-      if (!temporaryOnly && result?.state === 'process_exited') {
+      if (!linuxGameBoy && result?.state === 'process_exited') {
         await refreshRecentRetroArchPlay(queryClient, clientId);
       }
     },
@@ -249,7 +250,7 @@ export function RetroArchPlay({
   const selectionNeedsOlderPage = unavailableSelection && history.hasNextPage;
   const resumePoint = !keepLocalSave && !checkpoint.isError ? checkpoint.data : null;
   const shouldKeepCheckpoint = !keepLocalSave && !resumePoint && keepCheckpoint;
-  const showHistory = saveHistoryOpen && hasSaveScope;
+  const showHistory = saveHistoryOpen && hasCartridgeSaveScope;
   const matchesSelectedSave = (
     request: typeof exportSave.variables | typeof compareSave.variables,
   ) =>
@@ -275,7 +276,7 @@ export function RetroArchPlay({
         : null
     : null;
   const windowMessage =
-    canReturn || temporaryOnly
+    canReturn || linuxGameBoy
       ? 'Close the RetroArch window when you finish playing.'
       : activeWindow.isError
         ? 'Could not check the RetroArch window. Select RetroArch on the Windows taskbar.'
@@ -321,10 +322,10 @@ export function RetroArchPlay({
     <section className="ra-play">
       {surface === 'library' && <h5>RetroArch play</h5>}
       <p>
-        {temporaryOnly && 'Cartridge saves from this session are temporary. '}
+        {linuxGameBoy && 'Cartridge saves from this session are temporary. '}
         RetroAchievements tracking is turned off for this session.
       </p>
-      {!temporaryOnly && (
+      {!linuxGameBoy && (
         <label className="ra-save-choice">
           <input
             type="checkbox"
@@ -349,7 +350,7 @@ export function RetroArchPlay({
             : pending ||
               !saved.data ||
               pageGameId === undefined ||
-              (hasSaveScope && !keepLocalSave && checkpoint.isFetching) ||
+              (hasCheckpointScope && !keepLocalSave && checkpoint.isFetching) ||
               (hasSelection && (unavailableSelection || history.isRefetchError))
         }
         focusableWhenDisabled
@@ -375,13 +376,13 @@ export function RetroArchPlay({
                 ? 'Continue playing'
                 : shouldKeepCheckpoint
                   ? 'Play and keep a checkpoint'
-                  : hasSaveScope && checkpoint.isPending
+                  : hasCheckpointScope && checkpoint.isPending
                     ? 'Opening saved checkpoint…'
                     : surface === 'home' || gameBoy
                       ? 'Play'
                       : 'Play temporarily'}
       </Button>
-      {hasSaveScope && (
+      {hasCartridgeSaveScope && (
         <details
           open={saveHistoryOpen}
           onToggle={(event) => setSaveHistoryOpen(event.currentTarget.open)}
@@ -508,7 +509,7 @@ export function RetroArchPlay({
           )}
         </details>
       )}
-      {hasSaveScope && !keepLocalSave && (
+      {hasCheckpointScope && !keepLocalSave && (
         <details>
           <summary>Checkpoint</summary>
           <div className="ra-save-history">
@@ -642,7 +643,7 @@ export function RetroArchPlay({
           </dl>
         </details>
       )}
-      {!temporaryOnly && (
+      {!linuxGameBoy && (
         <RetroArchRecoveryFiles
           paths={recoveryPaths}
           reportedPath={completeRecoveryRead ? null : absentPath}

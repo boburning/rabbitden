@@ -204,7 +204,10 @@ pub async fn play_saved_retroarch(
     {
         #[cfg(target_os = "linux")]
         if !matches!(system, RetroArchSystem::GameBoy)
-            || !matches!(session, RetroArchSession::TemporaryPlay)
+            || !matches!(
+                session,
+                RetroArchSession::TemporaryPlay | RetroArchSession::RecordCheckpoint
+            )
         {
             return Ok(RetroArchPlayResult::UnsupportedPlatform);
         }
@@ -283,7 +286,7 @@ pub async fn read_retroarch_checkpoint(
     ra_hash: &str,
     system: RetroArchSystem,
 ) -> Result<Option<SaveSnapshot>> {
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     {
         Ok(library
             .latest_retroarch_checkpoint(scope, ra_hash)
@@ -299,7 +302,7 @@ pub async fn read_retroarch_checkpoint(
                 })
             }))
     }
-    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    #[cfg(not(all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
     {
         let _ = (library, scope, ra_hash, system);
         Ok(None)
