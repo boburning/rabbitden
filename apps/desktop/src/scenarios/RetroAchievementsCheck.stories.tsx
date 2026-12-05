@@ -462,8 +462,11 @@ const temporaryPlay = fn<NonNullable<ApplicationClient['retroArchSetup']>['play'
 }));
 const recoveryPath = 'C:\\Example\\retroarch-save-example.srm';
 const readRecovery = fn<NonNullable<ApplicationClient['retroArchSetup']>['readRecovery']>(
-  async () => ({
-    files: [{ path: recoveryPath, savedSha256: 'b'.repeat(64), sizeBytes: 8192 }],
+  async (_copy, _source, kind) => ({
+    files:
+      kind === 'cartridge_save'
+        ? [{ path: recoveryPath, savedSha256: 'b'.repeat(64), sizeBytes: 8192 }]
+        : [],
     truncated: false,
     changed: 0,
     unreadable: 0,
@@ -1755,7 +1758,12 @@ export const ExportVerifiedSaveRecoveryFile: Story = {
     exportSave.focus();
     exportRecovery.mockResolvedValueOnce(null);
     await userEvent.keyboard('{Enter}');
-    await expect(exportRecovery).toHaveBeenCalledWith(copyId, observation.fileSha256, recoveryPath);
+    await expect(exportRecovery).toHaveBeenCalledWith(
+      copyId,
+      observation.fileSha256,
+      'cartridge_save',
+      recoveryPath,
+    );
     await waitFor(() => expect(exportSave).not.toHaveAttribute('aria-disabled', 'true'));
     await expect(canvas.queryByText(/Exported to/)).not.toBeInTheDocument();
     await expect(exportSave).toHaveFocus();
@@ -1803,7 +1811,11 @@ export const TemporaryPlayRechecksListing: Story = {
     const recoverySummary = await canvas.findByText('Save recovery files');
     await userEvent.click(recoverySummary);
     await expect(canvas.getByText(recoveryPath)).toBeVisible();
-    await expect(readRecovery).toHaveBeenCalledWith(copyId, observation.fileSha256);
+    await expect(readRecovery).toHaveBeenCalledWith(
+      copyId,
+      observation.fileSha256,
+      'cartridge_save',
+    );
     const copyRecoveryPath = canvas.getByRole('button', { name: 'Copy recovery file path' });
     copyRecoveryPath.focus();
     readRecovery.mockResolvedValueOnce({ files: [], truncated: false, changed: 1, unreadable: 0 });
@@ -2060,6 +2072,133 @@ export const ReviewADamagedCheckpointBeforeStartingFresh: Story = {
     } finally {
       focusManager.setFocused(undefined);
     }
+  },
+};
+
+const retainedCheckpoint = 'C:\\Example\\retroarch-save-failed.state.auto';
+const exportedCheckpoint = 'C:\\Example\\recovered-checkpoint.state.auto';
+const readCheckpointRecovery = fn<NonNullable<ApplicationClient['retroArchSetup']>['readRecovery']>(
+  async (_copy, _source, kind) => ({
+    files:
+      kind === 'checkpoint'
+        ? [
+            {
+              path: retainedCheckpoint,
+              savedSha256: checkpoint.sha256,
+              sizeBytes: checkpoint.sizeBytes,
+            },
+          ]
+        : [],
+    truncated: false,
+    changed: 0,
+    unreadable: 0,
+  }),
+);
+const exportCheckpointRecovery = fn<
+  NonNullable<ApplicationClient['retroArchSetup']>['exportRecovery']
+>(async () => ({
+  output: exportedCheckpoint,
+  sha256: checkpoint.sha256,
+  sizeBytes: checkpoint.sizeBytes,
+  directorySyncError: null,
+}));
+
+export const ExportARetainedCheckpointFromGame: Story = {
+  args: {
+    initialEntry: `/game/${owningGameId}`,
+    client: {
+      ...gamePageClient,
+      retroArchSetup: {
+        ...gamePageClient.retroArchSetup,
+        readRecovery: readCheckpointRecovery,
+        exportRecovery: exportCheckpointRecovery,
+      },
+    },
+  },
+  beforeEach: () => {
+    readCheckpointRecovery.mockClear();
+    exportCheckpointRecovery.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    const checkpointSummary = await canvas.findByText('Checkpoint', { selector: 'summary' });
+    await expect(readCheckpointRecovery).not.toHaveBeenCalledWith(
+      copyId,
+      observation.fileSha256,
+      'checkpoint',
+    );
+    await userEvent.click(checkpointSummary);
+    const recoverySummary = await canvas.findByText('Checkpoint recovery files', {
+      selector: 'summary',
+    });
+    await expect(readCheckpointRecovery).toHaveBeenCalledWith(
+      copyId,
+      observation.fileSha256,
+      'checkpoint',
+    );
+    await expect(canvas.queryByText('Save recovery files')).not.toBeInTheDocument();
+    await userEvent.click(recoverySummary);
+    const action = canvas.getByRole('button', { name: 'Export recovery checkpoint' });
+    await expect(action).toHaveAccessibleDescription(retainedCheckpoint);
+    await userEvent.click(action);
+    await expect(exportCheckpointRecovery).toHaveBeenCalledWith(
+      copyId,
+      observation.fileSha256,
+      'checkpoint',
+      retainedCheckpoint,
+    );
+    await expect(await canvas.findByText(`Exported to ${exportedCheckpoint}.`)).toBeVisible();
+    await expect(action).toHaveFocus();
+  },
+};
+
+export const ExportACheckpointForAMissingLibraryCopy: Story = {
+  args: {
+    client: {
+      ...temporaryPlayClient,
+      readLibraryPage: async (request) => {
+        const page = await temporaryPlayClient.readLibraryPage(request);
+        return {
+          ...page,
+          entries: page.entries.map((entry) =>
+            entry.id === copyId ? { ...entry, availability: 'missing' } : entry,
+          ),
+        };
+      },
+      retroArchSetup: {
+        ...temporaryPlayClient.retroArchSetup,
+        readRecovery: readCheckpointRecovery,
+        exportRecovery: exportCheckpointRecovery,
+      },
+    },
+  },
+  beforeEach: () => {
+    readCheckpointRecovery.mockClear();
+    exportCheckpointRecovery.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Orbit Runner.nes' }),
+    );
+    await userEvent.click(await canvas.findByText('Checkpoint', { selector: 'summary' }));
+    await expect(
+      canvas.queryByRole('checkbox', { name: /Keep a checkpoint/ }),
+    ).not.toBeInTheDocument();
+    await expect(
+      canvas.queryByRole('button', { name: 'Continue playing' }),
+    ).not.toBeInTheDocument();
+    await userEvent.click(
+      await canvas.findByText('Checkpoint recovery files', { selector: 'summary' }),
+    );
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'Export recovery checkpoint' }),
+    );
+    await expect(exportCheckpointRecovery).toHaveBeenCalledWith(
+      copyId,
+      observation.fileSha256,
+      'checkpoint',
+      retainedCheckpoint,
+    );
+    await expect(await canvas.findByText(`Exported to ${exportedCheckpoint}.`)).toBeVisible();
   },
 };
 

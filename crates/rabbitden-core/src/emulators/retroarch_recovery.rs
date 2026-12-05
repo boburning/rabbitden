@@ -1,5 +1,13 @@
 use crate::{Channel, Result};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RetroArchRecoveryKind {
+    CartridgeSave,
+    Checkpoint,
+}
 
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Serialize)]
@@ -25,30 +33,39 @@ pub async fn read_retroarch_recovery_files(
     channel: Channel,
     copy_id: String,
     source_sha256: String,
+    kind: RetroArchRecoveryKind,
 ) -> Result<RetroArchRecoveryFiles> {
     #[cfg(all(windows, target_arch = "x86_64"))]
     {
-        tokio::task::spawn_blocking(move || windows::read(channel, &copy_id, &source_sha256))
+        tokio::task::spawn_blocking(move || windows::read(channel, &copy_id, &source_sha256, kind))
             .await?
     }
     #[cfg(not(all(windows, target_arch = "x86_64")))]
     {
-        let _ = (channel, copy_id, source_sha256);
+        let _ = (channel, copy_id, source_sha256, kind);
         Ok(RetroArchRecoveryFiles::default())
     }
 }
 
-/// Verify and export a retained cartridge save without removing it from recovery.
+/// Verify and export a retained save or checkpoint without removing it from recovery.
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub async fn export_retroarch_recovery_file(
     channel: Channel,
     copy_id: String,
     source_sha256: String,
+    kind: RetroArchRecoveryKind,
     selected: std::path::PathBuf,
     destination: std::path::PathBuf,
 ) -> Result<crate::SaveFileExport> {
     tokio::task::spawn_blocking(move || {
-        windows::export(channel, &copy_id, &source_sha256, &selected, &destination)
+        windows::export(
+            channel,
+            &copy_id,
+            &source_sha256,
+            kind,
+            &selected,
+            &destination,
+        )
     })
     .await?
 }
@@ -83,6 +100,15 @@ mod windows {
     const NONCE_LENGTH: usize = 8;
     const FILE_PREFIX: &str = "retroarch-save-";
 
+    impl RetroArchRecoveryKind {
+        fn suffix(self) -> &'static str {
+            match self {
+                Self::CartridgeSave => ".srm",
+                Self::Checkpoint => ".state.auto",
+            }
+        }
+    }
+
     struct RecoveryFolder {
         path: PathBuf,
         _guard: (File, File),
@@ -104,12 +130,13 @@ mod windows {
         channel: Channel,
         copy_id: &str,
         source_sha256: &str,
+        kind: RetroArchRecoveryKind,
     ) -> Result<RetroArchRecoveryFiles> {
         let mut found = RetroArchRecoveryFiles::default();
         let Some(cache) = channel.open_local_cache()? else {
             return Ok(found);
         };
-        let Some(folder) = recovery_folder(&cache, copy_id, source_sha256, false, false)? else {
+        let Some(folder) = recovery_folder(&cache, copy_id, source_sha256, kind, false)? else {
             return Ok(found);
         };
         let mut entries =
@@ -118,7 +145,8 @@ mod windows {
         for entry in entries.by_ref().take(SCAN_LIMIT) {
             let entry = entry.map_err(|error| file_error(&folder.path, error))?;
             let name = entry.file_name();
-            let Some(checksum) = name.to_str().and_then(recovery_checksum) else {
+            let Some(checksum) = name.to_str().and_then(|name| recovery_checksum(name, kind))
+            else {
                 continue;
             };
             let path = entry.path();
@@ -157,18 +185,25 @@ mod windows {
         channel: Channel,
         copy_id: &str,
         source_sha256: &str,
+        kind: RetroArchRecoveryKind,
         selected: &Path,
         destination: &Path,
     ) -> Result<SaveFileExport> {
-        let invalid_selection =
-            || Error::InvalidSaveSnapshot("Choose a retained cartridge save for this copy");
+        let invalid_selection = || {
+            Error::InvalidSaveSnapshot(match kind {
+                RetroArchRecoveryKind::CartridgeSave => {
+                    "Choose a retained cartridge save for this copy"
+                }
+                RetroArchRecoveryKind::Checkpoint => "Choose a retained checkpoint for this copy",
+            })
+        };
         let name = selected
             .file_name()
             .and_then(OsStr::to_str)
             .ok_or_else(invalid_selection)?;
-        let checksum = recovery_checksum(name).ok_or_else(invalid_selection)?;
+        let checksum = recovery_checksum(name, kind).ok_or_else(invalid_selection)?;
         let cache = channel.open_local_cache()?.ok_or_else(invalid_selection)?;
-        let folder = recovery_folder(&cache, copy_id, source_sha256, false, false)?
+        let folder = recovery_folder(&cache, copy_id, source_sha256, kind, false)?
             .ok_or_else(invalid_selection)?;
         let source = folder.path.join(name);
         if source != selected {
@@ -222,11 +257,11 @@ mod windows {
         source_sha256: String,
         content: Vec<u8>,
         fingerprint: LocalFingerprint,
-        checkpoint: bool,
+        kind: RetroArchRecoveryKind,
     ) -> Result<String> {
         tokio::task::spawn_blocking(move || {
             let cache = channel.hold_local_cache()?;
-            let folder = recovery_folder(&cache, &copy_id, &source_sha256, true, checkpoint)?
+            let folder = recovery_folder(&cache, &copy_id, &source_sha256, kind, true)?
                 .ok_or(Error::DataDirectoryUnavailable)?;
             let mut output = tempfile::Builder::new()
                 .prefix(".recovery-")
@@ -239,10 +274,10 @@ mod windows {
                 .and_then(|name| name.to_str())
                 .and_then(|name| name.strip_prefix(".recovery-"))
                 .ok_or_else(|| Error::UnsupportedPath(pending.clone()))?;
-            let extension = if checkpoint { "state.auto" } else { "srm" };
             let destination = folder.path.join(format!(
-                "{FILE_PREFIX}{}-{nonce}.{extension}",
-                fingerprint.sha256
+                "{FILE_PREFIX}{}-{nonce}{}",
+                fingerprint.sha256,
+                kind.suffix()
             ));
             let name = destination
                 .to_str()
@@ -284,10 +319,10 @@ mod windows {
         cache: &WindowsChannelDirectory,
         copy_id: &str,
         source_sha256: &str,
+        kind: RetroArchRecoveryKind,
         create: bool,
-        checkpoint: bool,
     ) -> Result<Option<RecoveryFolder>> {
-        let name = recovery_scope(copy_id, source_sha256, checkpoint);
+        let name = recovery_scope(copy_id, source_sha256, kind);
         let path = cache.path.join(&name);
         let guard = hold_recovery_directory(cache.directory(), OsStr::new(&name), create)
             .map_err(|error| file_error(&path, error))?;
@@ -297,23 +332,22 @@ mod windows {
         }))
     }
 
-    fn recovery_scope(copy_id: &str, source_sha256: &str, checkpoint: bool) -> String {
+    fn recovery_scope(copy_id: &str, source_sha256: &str, kind: RetroArchRecoveryKind) -> String {
         let mut digest = Sha256::new();
         digest.update(copy_id.as_bytes());
         digest.update([0]);
         digest.update(source_sha256.as_bytes());
-        let prefix = if checkpoint {
-            "retroarch-checkpoint-recovery"
-        } else {
-            "retroarch-recovery"
+        let prefix = match kind {
+            RetroArchRecoveryKind::Checkpoint => "retroarch-checkpoint-recovery",
+            RetroArchRecoveryKind::CartridgeSave => "retroarch-recovery",
         };
         format!("{prefix}-{}", hex::encode(digest.finalize()))
     }
 
-    fn recovery_checksum(name: &str) -> Option<&str> {
+    fn recovery_checksum(name: &str, kind: RetroArchRecoveryKind) -> Option<&str> {
         let (checksum, nonce) = name
             .strip_prefix(FILE_PREFIX)?
-            .strip_suffix(".srm")?
+            .strip_suffix(kind.suffix())?
             .split_once('-')?;
         (checksum.len() == 64
             && checksum.bytes().all(|byte| byte.is_ascii_hexdigit())
