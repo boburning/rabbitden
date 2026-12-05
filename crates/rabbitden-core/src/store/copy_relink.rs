@@ -30,7 +30,7 @@ struct MissingCopy {
 }
 
 impl Library {
-    /// Update only the location of a missing raw cartridge after verifying its saved bytes.
+    /// Update only the location of a missing raw cartridge or Famicom disk image.
     pub async fn relink_cartridge(
         &self,
         copy_id: &str,
@@ -53,7 +53,7 @@ impl Library {
         .fetch_optional(&self.pool)
         .await?
         .ok_or(Error::InvalidCopyRelink(
-            "Select a missing cartridge from the current Library.",
+            "Select a missing copy from the current Library.",
         ))?;
         let database = self.database_path.clone();
         let verified =
@@ -123,7 +123,7 @@ fn verify_location(
     let root = Path::new(&missing.locator);
     let requested = fs::canonicalize(selected).map_err(|error| file_error(selected, error))?;
     let relative = requested.strip_prefix(root).map_err(|_| {
-        Error::InvalidCopyRelink("Choose a cartridge inside its registered Library folder.")
+        Error::InvalidCopyRelink("Choose a file inside its registered Library folder.")
     })?;
     let previous = Path::new(&missing.relative_path);
     let extension = previous
@@ -146,10 +146,11 @@ fn verify_location(
                     | "n64"
                     | "sms"
                     | "gg"
+                    | "fds"
             )
         })
         .ok_or(Error::InvalidCopyRelink(
-            "Choose a missing cartridge in a supported raw format.",
+            "Choose a missing raw cartridge or Famicom Disk System image.",
         ))?;
     if !requested
         .extension()
@@ -157,15 +158,15 @@ fn verify_location(
         || workspace_files(database).contains(&requested)
     {
         return Err(Error::InvalidCopyRelink(
-            "Choose a file with the same cartridge extension.",
+            "Choose a file with the same extension.",
         ));
     }
     let old = root.join(previous);
     require_absent(&old)?;
     let size = u64::try_from(missing.size_bytes)
-        .map_err(|_| Error::InvalidStoredValue("Negative cartridge file size".into()))?;
+        .map_err(|_| Error::InvalidStoredValue("Negative file size".into()))?;
     let observation = observe_verified_copy(root, relative, size, &missing.sha256)?.ok_or(
-        Error::InvalidCopyRelink("The selected file does not match this cartridge's saved bytes."),
+        Error::InvalidCopyRelink("The selected file does not match the saved bytes for this copy."),
     )?;
     let to_text = |path: &Path| {
         path.to_str()
@@ -174,7 +175,7 @@ fn verify_location(
     };
     let file_name = requested
         .file_name()
-        .ok_or(Error::InvalidCopyRelink("Choose a cartridge file."))?;
+        .ok_or(Error::InvalidCopyRelink("Choose a file."))?;
     let location = FileLocation::capture(&requested, root, &observation)?;
     Ok(VerifiedLocation {
         old,
@@ -372,13 +373,13 @@ mod tests {
     use crate::{Availability, LibraryPageRequest};
 
     #[tokio::test]
-    async fn relink_preserves_copy_ids_across_supported_cartridge_suffixes() {
+    async fn relink_preserves_copy_ids_across_supported_suffixes() {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().join("cartridges");
         fs::create_dir(&root).unwrap();
         let suffixes = [
             "NES", "GB", "GBC", "GBA", "MD", "GEN", "SFC", "SMC", "Z64", "V64", "N64", "SMS", "GG",
-            "ZIP",
+            "FDS", "ZIP",
         ];
         for suffix in suffixes {
             fs::write(root.join(format!("Original.{suffix}")), suffix).unwrap();

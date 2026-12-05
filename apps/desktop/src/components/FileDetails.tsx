@@ -169,7 +169,7 @@ export function FileDetails({
         canUseDesktopActions &&
         entry.availability === 'missing' &&
         extension &&
-        (desktopCartridge || cartridgeSystem !== undefined) && (
+        (desktopCartridge || cartridgeSystem !== undefined || extension === 'fds') && (
           <LocateCartridge
             clientId={client.id}
             locate={client.locateCartridge}
@@ -305,6 +305,7 @@ function LocateCartridge({
   onRelinked: (fileName: string, focus: boolean) => void;
 }) {
   const helpId = useId();
+  const medium = extension === 'fds' ? 'disk image' : 'cartridge';
   const action = useRef<HTMLButtonElement>(null);
   const cache = useQueryClient();
   const relink = useMutation({
@@ -320,7 +321,7 @@ function LocateCartridge({
     },
   });
   return (
-    <section className="detail-section" aria-label="Locate cartridge">
+    <section className="detail-section" aria-label={`Locate ${medium}`}>
       <p id={helpId}>Choose the matching .{extension} file inside its Library folder.</p>
       <Button
         ref={action}
@@ -333,7 +334,7 @@ function LocateCartridge({
       >
         Locate file
       </Button>
-      {relink.isPending && <p role="status">Locating the cartridge…</p>}
+      {relink.isPending && <p role="status">Locating the {medium}…</p>}
       {relink.isError && <p role="alert">{errorMessage(relink.error)}</p>}
     </section>
   );

@@ -202,7 +202,7 @@ export function LibraryInventory({ rootIndex, search, onSearchChange, sample }: 
           <strong>Inventory and compatibility are separate.</strong>
           <span>
             {client.retroAchievements
-              ? 'Select a cartridge or ZIP, then use Check file in File details.'
+              ? 'Use Check file in File details for supported cartridges, disk images and archives.'
               : 'Open the desktop app to check local files against RetroAchievements data.'}
           </span>
         </p>
