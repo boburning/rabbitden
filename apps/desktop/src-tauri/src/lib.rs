@@ -691,7 +691,10 @@ async fn get_retroarch_save_history(
     ra_hash: String,
     before: Option<String>,
 ) -> Result<SaveSnapshotPage, CommandError> {
-    if !capabilities().emulator_launch || !matches!(state.location, LibraryLocation::Channel(_)) {
+    let capabilities = capabilities();
+    if !(capabilities.emulator_launch || capabilities.retroarch_game_boy_play)
+        || !matches!(state.location, LibraryLocation::Channel(_))
+    {
         return Ok(SaveSnapshotPage::default());
     }
     rabbitden_core::read_retroarch_save_history(
@@ -717,7 +720,10 @@ async fn export_retroarch_save(
     snapshot_id: String,
     destination: String,
 ) -> Result<Option<SaveRestore>, CommandError> {
-    if !capabilities().emulator_launch || !matches!(state.location, LibraryLocation::Channel(_)) {
+    let capabilities = capabilities();
+    if !(capabilities.emulator_launch || capabilities.retroarch_game_boy_play)
+        || !matches!(state.location, LibraryLocation::Channel(_))
+    {
         return Ok(None);
     }
     rabbitden_core::export_retroarch_save(

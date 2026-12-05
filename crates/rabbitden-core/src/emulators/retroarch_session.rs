@@ -206,7 +206,9 @@ pub async fn play_saved_retroarch(
         if !matches!(system, RetroArchSystem::GameBoy)
             || !matches!(
                 session,
-                RetroArchSession::TemporaryPlay | RetroArchSession::RecordCheckpoint
+                RetroArchSession::TemporaryPlay
+                    | RetroArchSession::RecordLocalSave
+                    | RetroArchSession::RecordCheckpoint
             )
         {
             return Ok(RetroArchPlayResult::UnsupportedPlatform);
@@ -319,7 +321,7 @@ pub async fn read_retroarch_save_history(
     ra_hash: &str,
     before: Option<&str>,
 ) -> Result<SaveSnapshotPage> {
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     {
         let mut page = library.save_snapshots(copy_id, before).await?;
         page.snapshots.retain(|snapshot| {
@@ -331,7 +333,7 @@ pub async fn read_retroarch_save_history(
         });
         Ok(page)
     }
-    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    #[cfg(not(all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
     {
         let _ = (
             library,
@@ -353,14 +355,14 @@ pub async fn export_retroarch_save(
     snapshot_id: &str,
     destination: &Path,
 ) -> Result<Option<SaveRestore>> {
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     {
         library
             .export_retroarch_snapshot(snapshot_id, scope, ra_hash, destination)
             .await
             .map(Some)
     }
-    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    #[cfg(not(all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
     {
         let _ = (library, scope, ra_hash, snapshot_id, destination);
         Ok(None)

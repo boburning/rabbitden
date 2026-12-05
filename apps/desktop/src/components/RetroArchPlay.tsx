@@ -59,8 +59,7 @@ export function RetroArchPlay({
   const inputId = useId();
   const snapshotSelect = useRef<HTMLSelectElement>(null);
   const gameBoy = system === 'game_boy';
-  const hasCheckpointScope = pageGameId !== undefined && raHash !== undefined;
-  const hasCartridgeSaveScope = !linuxGameBoy && hasCheckpointScope;
+  const hasSaveScope = pageGameId !== undefined && raHash !== undefined;
   const queryClient = useQueryClient();
   const savedOptions = savedRetroArchQueryOptions(clientId, service, system);
   const saved = useQuery(savedOptions);
@@ -136,18 +135,18 @@ export function RetroArchPlay({
   });
   const history = useInfiniteQuery({
     queryKey: historyKey,
-    queryFn: hasCartridgeSaveScope
+    queryFn: hasSaveScope
       ? ({ pageParam }) => service.readHistory(copyId, sourceSha256, pageGameId, raHash, pageParam)
       : skipToken,
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.nextBefore,
-    enabled: (saveHistoryOpen || keepLocalSave) && hasCartridgeSaveScope,
+    enabled: (saveHistoryOpen || keepLocalSave) && hasSaveScope,
     networkMode: 'always',
     retry: false,
   });
   const checkpoint = useQuery({
     queryKey: checkpointKey,
-    queryFn: hasCheckpointScope
+    queryFn: hasSaveScope
       ? () => service.readCheckpoint(copyId, sourceSha256, pageGameId, raHash, system)
       : skipToken,
     networkMode: 'always',
@@ -250,7 +249,7 @@ export function RetroArchPlay({
   const selectionNeedsOlderPage = unavailableSelection && history.hasNextPage;
   const resumePoint = !keepLocalSave && !checkpoint.isError ? checkpoint.data : null;
   const shouldKeepCheckpoint = !keepLocalSave && !resumePoint && keepCheckpoint;
-  const showHistory = saveHistoryOpen && hasCartridgeSaveScope;
+  const showHistory = saveHistoryOpen && hasSaveScope;
   const matchesSelectedSave = (
     request: typeof exportSave.variables | typeof compareSave.variables,
   ) =>
@@ -322,25 +321,23 @@ export function RetroArchPlay({
     <section className="ra-play">
       {surface === 'library' && <h5>RetroArch play</h5>}
       <p>
-        {linuxGameBoy && 'Cartridge saves from this session are temporary. '}
+        {linuxGameBoy && !keepLocalSave && 'Cartridge saves from this session are temporary. '}
         RetroAchievements tracking is turned off for this session.
       </p>
-      {!linuxGameBoy && (
-        <label className="ra-save-choice">
-          <input
-            type="checkbox"
-            checked={keepLocalSave}
-            disabled={pending}
-            onChange={(event) => {
-              const keep = event.currentTarget.checked;
-              setKeepLocalSave(keep);
-              setSnapshotId('');
-              if (keep) setSaveHistoryOpen(true);
-            }}
-          />
-          Keep a new cartridge save
-        </label>
-      )}
+      <label className="ra-save-choice">
+        <input
+          type="checkbox"
+          checked={keepLocalSave}
+          disabled={pending}
+          onChange={(event) => {
+            const keep = event.currentTarget.checked;
+            setKeepLocalSave(keep);
+            setSnapshotId('');
+            if (keep) setSaveHistoryOpen(true);
+          }}
+        />
+        Keep a new cartridge save
+      </label>
       <Button
         type="button"
         size="sm"
@@ -350,7 +347,7 @@ export function RetroArchPlay({
             : pending ||
               !saved.data ||
               pageGameId === undefined ||
-              (hasCheckpointScope && !keepLocalSave && checkpoint.isFetching) ||
+              (hasSaveScope && !keepLocalSave && checkpoint.isFetching) ||
               (hasSelection && (unavailableSelection || history.isRefetchError))
         }
         focusableWhenDisabled
@@ -376,13 +373,13 @@ export function RetroArchPlay({
                 ? 'Continue playing'
                 : shouldKeepCheckpoint
                   ? 'Play and keep a checkpoint'
-                  : hasCheckpointScope && checkpoint.isPending
+                  : hasSaveScope && checkpoint.isPending
                     ? 'Opening saved checkpoint…'
                     : surface === 'home' || gameBoy
                       ? 'Play'
                       : 'Play temporarily'}
       </Button>
-      {hasCartridgeSaveScope && (
+      {hasSaveScope && (
         <details
           open={saveHistoryOpen}
           onToggle={(event) => setSaveHistoryOpen(event.currentTarget.open)}
@@ -463,7 +460,7 @@ export function RetroArchPlay({
               >
                 Export selected save
               </Button>
-              {surface === 'library' && (
+              {surface === 'library' && !linuxGameBoy && (
                 <Button
                   type="button"
                   variant="secondary"
@@ -509,7 +506,7 @@ export function RetroArchPlay({
           )}
         </details>
       )}
-      {hasCheckpointScope && !keepLocalSave && (
+      {hasSaveScope && !keepLocalSave && (
         <details>
           <summary>Checkpoint</summary>
           <div className="ra-save-history">
@@ -615,6 +612,12 @@ export function RetroArchPlay({
               <div>
                 <dt>Save snapshot</dt>
                 <dd className="fingerprint">{capture.snapshot.id}</dd>
+              </div>
+            )}
+            {linuxGameBoy && reportedPath && (
+              <div>
+                <dt>Cartridge save recovery file</dt>
+                <dd className="path-text">{reportedPath}</dd>
               </div>
             )}
             {receipt.inputSnapshotId && (

@@ -2134,32 +2134,54 @@ const readLinuxGameBoyCheckpoint = fn<
   NonNullable<ApplicationClient['retroArchSetup']>['readCheckpoint']
 >(async () => null);
 
-export const LinuxGameBoyPlaysAndContinuesFromCheckpoint: Story = {
-  args: {
-    client: {
-      ...temporaryPlayClient,
-      readCapabilities: async () => ({
-        ...(await temporaryPlayClient.readCapabilities()),
-        retroarchSetupProfile: 'linux_game_boy',
-        emulatorLaunch: false,
-        retroarchGameBoyPlay: true,
-      }),
-      retroArchSetup: {
-        ...temporaryPlayClient.retroArchSetup,
-        readSaved: async () => ({
-          executable: '/usr/bin/retroarch',
-          core: '/usr/lib/gambatte_libretro.so',
-        }),
-        readActiveWindow: readWindowsPlayOptions,
-        readCheckpoint: readLinuxGameBoyCheckpoint,
-      },
-      retroAchievements: {
-        ...temporaryPlayClient.retroAchievements,
-        read: readGameBoy,
-        check: checkGameBoy,
-      },
-    },
+const linuxGameBoyPlayClient = {
+  ...temporaryPlayClient,
+  readCapabilities: async () => ({
+    ...(await temporaryPlayClient.readCapabilities()),
+    retroarchSetupProfile: 'linux_game_boy',
+    emulatorLaunch: false,
+    retroarchGameBoyPlay: true,
+  }),
+  retroArchSetup: {
+    ...temporaryPlayClient.retroArchSetup,
+    readSaved: async () => ({
+      executable: '/usr/bin/retroarch',
+      core: '/usr/lib/gambatte_libretro.so',
+    }),
+    readActiveWindow: readWindowsPlayOptions,
+    readCheckpoint: readLinuxGameBoyCheckpoint,
   },
+  retroAchievements: {
+    ...temporaryPlayClient.retroAchievements,
+    read: readGameBoy,
+    check: checkGameBoy,
+  },
+} satisfies ApplicationClient;
+
+const linuxGameBoyReceipt = {
+  copyId: gameBoyCopyId,
+  sourceSha256: gameBoyObservation.fileSha256,
+  contentSha256: gameBoyObservation.fileSha256,
+  pageGameId: gameBoyListing.listing.pageGameId,
+  raHash: gameBoyObservation.raHash,
+  listingCaptureSha256: 'd'.repeat(64),
+  executable: '/usr/bin/retroarch',
+  core: '/usr/lib/gambatte_libretro.so',
+  exitCode: 0,
+  exitSuccess: true,
+  observation: {
+    retroarchVersion: '1.20.0',
+    contentLoadReported: true,
+    differentContentLoadReported: false,
+    coreInitializationReported: true,
+    linuxX11DisplayServerReported: true,
+    contentRunReported: true,
+    logTruncated: false,
+  },
+};
+
+export const LinuxGameBoyPlaysAndContinuesFromCheckpoint: Story = {
+  args: { client: linuxGameBoyPlayClient },
   beforeEach: () => {
     gameBoyChecked = false;
     temporaryPlay.mockReset();
@@ -2176,11 +2198,8 @@ export const LinuxGameBoyPlaysAndContinuesFromCheckpoint: Story = {
     await waitFor(() => expect(play).not.toHaveAttribute('aria-disabled', 'true'));
     await expect(canvas.getByText(/Cartridge saves from this session are temporary/)).toBeVisible();
     await expect(
-      canvas.queryByRole('checkbox', { name: 'Keep a new cartridge save' }),
-    ).not.toBeInTheDocument();
-    await expect(
-      canvas.queryByText('Cartridge saves', { selector: 'summary' }),
-    ).not.toBeInTheDocument();
+      canvas.getByRole('checkbox', { name: 'Keep a new cartridge save' }),
+    ).not.toBeChecked();
     let finish = () => {};
     temporaryPlay.mockReturnValueOnce(
       new Promise((resolve) => {
@@ -2223,26 +2242,8 @@ export const LinuxGameBoyPlaysAndContinuesFromCheckpoint: Story = {
         state: 'process_exited',
         completed: true,
         receipt: {
+          ...linuxGameBoyReceipt,
           session: 'record_checkpoint',
-          copyId: gameBoyCopyId,
-          sourceSha256: gameBoyObservation.fileSha256,
-          contentSha256: gameBoyObservation.fileSha256,
-          pageGameId: gameBoyListing.listing.pageGameId,
-          raHash: gameBoyObservation.raHash,
-          listingCaptureSha256: 'd'.repeat(64),
-          executable: '/usr/bin/retroarch',
-          core: '/usr/lib/gambatte_libretro.so',
-          exitCode: 0,
-          exitSuccess: true,
-          observation: {
-            retroarchVersion: '1.20.0',
-            contentLoadReported: true,
-            differentContentLoadReported: false,
-            coreInitializationReported: true,
-            linuxX11DisplayServerReported: true,
-            contentRunReported: true,
-            logTruncated: false,
-          },
           checkpointCapture: { state: 'stored', snapshot: gameBoyCheckpoint },
         },
       };
@@ -2291,6 +2292,110 @@ export const LinuxGameBoyPlaysAndContinuesFromCheckpoint: Story = {
       canvas.getByRole('button', { name: 'View details for Orbit Runner.nes' }),
     );
     await expect(canvas.queryByRole('button', { name: /^Play/ })).not.toBeInTheDocument();
+  },
+};
+
+const linuxGameBoySave = {
+  ...cartridgeSave,
+  copyId: gameBoyCopyId,
+  copySha256: gameBoyObservation.fileSha256,
+};
+const readLinuxGameBoySaveHistory = fn<
+  NonNullable<ApplicationClient['retroArchSetup']>['readHistory']
+>(async () => ({ snapshots: [linuxGameBoySave], nextBefore: null }));
+const exportLinuxGameBoySave = fn<NonNullable<ApplicationClient['retroArchSetup']>['exportSave']>(
+  async () => ({
+    snapshotId: linuxGameBoySave.id,
+    output: '/home/player/Pocket Circuit copy.srm',
+    sha256: linuxGameBoySave.sha256,
+    sizeBytes: linuxGameBoySave.sizeBytes,
+    directorySyncError: null,
+  }),
+);
+
+export const LinuxGameBoyOpensAndExportsACartridgeSave: Story = {
+  args: {
+    client: {
+      ...linuxGameBoyPlayClient,
+      retroArchSetup: {
+        ...linuxGameBoyPlayClient.retroArchSetup,
+        readHistory: readLinuxGameBoySaveHistory,
+        exportSave: exportLinuxGameBoySave,
+      },
+    },
+  },
+  beforeEach: () => {
+    gameBoyChecked = true;
+    temporaryPlay.mockReset();
+    readLinuxGameBoyCheckpoint.mockReset();
+    readLinuxGameBoySaveHistory.mockClear();
+    exportLinuxGameBoySave.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Pocket Circuit.gb' }),
+    );
+    await userEvent.click(
+      await canvas.findByRole('checkbox', { name: 'Keep a new cartridge save' }),
+    );
+    await expect(canvas.queryByText('Checkpoint', { selector: 'summary' })).not.toBeInTheDocument();
+    await expect(
+      canvas.queryByRole('button', { name: 'Compare with a local save' }),
+    ).not.toBeInTheDocument();
+    const startWith = await canvas.findByRole('combobox', { name: 'Start with' });
+    await waitFor(() =>
+      expect(startWith.querySelector(`option[value="${linuxGameBoySave.id}"]`)).not.toBeNull(),
+    );
+    await userEvent.selectOptions(startWith, linuxGameBoySave.id);
+    const resume = await canvas.findByRole('button', { name: 'Play from selected save' });
+    await waitFor(() => expect(resume).not.toHaveAttribute('aria-disabled', 'true'));
+    const retainedFile = '/tmp/raden-retroarch-fixture/cartridge.srm';
+    temporaryPlay.mockResolvedValueOnce({
+      state: 'process_exited',
+      completed: true,
+      receipt: {
+        ...linuxGameBoyReceipt,
+        session: 'record_local_save',
+        inputSnapshotId: linuxGameBoySave.id,
+        saveCapture: {
+          state: 'failed',
+          code: 'database_error',
+          message: 'Fixture snapshot write failed',
+          retainedFile,
+        },
+      },
+    });
+    await userEvent.click(resume);
+    await expect(temporaryPlay).toHaveBeenLastCalledWith(
+      gameBoyCopyId,
+      gameBoyObservation.fileSha256,
+      gameBoyListing.listing.pageGameId,
+      'record_local_save',
+      linuxGameBoySave.id,
+      'game_boy',
+    );
+    await expect(
+      await canvas.findByText(
+        'Couldn’t store the save in the workspace. A recovery file was kept.',
+      ),
+    ).toBeVisible();
+    await userEvent.click(canvas.getByText('Session details', { selector: 'summary' }));
+    await expect(canvas.getByText('Cartridge save recovery file')).toBeVisible();
+    await expect(canvas.getByText(retainedFile)).toBeVisible();
+    const exportSave = canvas.getByRole('button', { name: 'Export selected save' });
+    await waitFor(() => expect(exportSave).not.toHaveAttribute('aria-disabled', 'true'));
+    await userEvent.click(exportSave);
+    await expect(exportLinuxGameBoySave).toHaveBeenLastCalledWith(
+      gameBoyCopyId,
+      gameBoyObservation.fileSha256,
+      gameBoyListing.listing.pageGameId,
+      gameBoyObservation.raHash,
+      linuxGameBoySave.id,
+      linuxGameBoySave.fileName,
+    );
+    await expect(
+      await canvas.findByText('Saved to /home/player/Pocket Circuit copy.srm.'),
+    ).toBeVisible();
   },
 };
 
