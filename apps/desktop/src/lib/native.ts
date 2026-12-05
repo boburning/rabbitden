@@ -433,6 +433,8 @@ const cartridgeCopyFormats = {
   sfc: 'Super Nintendo cartridge',
   z64: 'Nintendo 64 cartridge',
   md: 'Mega Drive / Genesis cartridge',
+  sms: 'Master System cartridge',
+  gg: 'Game Gear cartridge',
 };
 
 function chooseCartridgeCopyDestination(
@@ -507,6 +509,15 @@ export const verifiedNintendo64Copy = verifiedCopyService(
 );
 
 export const verifiedMegaDriveCopy = verifiedCopyService('md', commands.saveVerifiedMegaDriveCopy);
+
+function verifiedMasterSystemOrGameGearCopy(extension: 'sms' | 'gg') {
+  return verifiedCopyService(extension, (...args) =>
+    commands.saveVerifiedMasterSystemOrGameGearCopy(extension, ...args),
+  );
+}
+
+export const verifiedMasterSystemCopy = verifiedMasterSystemOrGameGearCopy('sms');
+export const verifiedGameGearCopy = verifiedMasterSystemOrGameGearCopy('gg');
 
 export const nesPatchPreparation = {
   open: openPreparedCopy,

@@ -212,6 +212,36 @@ pub(crate) async fn save_verified_mega_drive_copy(
 
 #[tauri::command]
 #[specta::specta]
+pub(crate) async fn save_verified_master_system_or_game_gear_copy(
+    state: State<'_, AppState>,
+    extension: String,
+    copy_id: String,
+    source_sha256: String,
+    page_game_id: u32,
+    listing_capture_sha256: String,
+    destination: String,
+) -> Result<Option<RaPreparation>, CommandError> {
+    if !supported() {
+        return Ok(None);
+    }
+    state
+        .library()
+        .await?
+        .prepare_reviewed_master_system_or_game_gear_copy(
+            &extension,
+            &copy_id,
+            source_sha256,
+            page_game_id,
+            listing_capture_sha256,
+            Path::new(&destination),
+        )
+        .await
+        .map(Some)
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
 pub(crate) async fn review_catalog_patch(
     state: State<'_, AppState>,
     copy_id: String,

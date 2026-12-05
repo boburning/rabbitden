@@ -184,6 +184,7 @@ pub fn capabilities() -> Capabilities {
         verified_super_nintendo_copy: false,
         verified_nintendo_64_copy: false,
         verified_mega_drive_copy: false,
+        verified_master_system_and_game_gear_copy: false,
         creator_studio: false,
         offline_proxy: false,
     }

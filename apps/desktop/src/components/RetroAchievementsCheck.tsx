@@ -118,12 +118,14 @@ export function RetroAchievementsCheck(
       [MASTER_SYSTEM_ID]: {
         extension: 'sms',
         systemName: 'Master System',
-        copyService: null,
+        copyService:
+          capabilities.data?.verifiedMasterSystemAndGameGearCopy && client.verifiedMasterSystemCopy,
       },
       [GAME_GEAR_SYSTEM_ID]: {
         extension: 'gg',
         systemName: 'Game Gear',
-        copyService: null,
+        copyService:
+          capabilities.data?.verifiedMasterSystemAndGameGearCopy && client.verifiedGameGearCopy,
       },
       [MEGA_DRIVE_SYSTEM_ID]: {
         extension: 'md',

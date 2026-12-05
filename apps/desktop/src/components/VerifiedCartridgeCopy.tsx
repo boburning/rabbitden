@@ -33,6 +33,11 @@ function saveStatus(result: SaveResult, extension: string, system: string) {
         return 'Choose a raw Nintendo 64 cartridge in .z64, .v64, or .n64 format.';
       if (result.reason.state === 'unsupported_format' && extension === 'sfc')
         return 'Choose a raw Super Nintendo cartridge in .sfc or .smc format.';
+      if (
+        result.reason.state === 'unsupported_format' &&
+        (extension === 'sms' || extension === 'gg')
+      )
+        return `Choose a raw ${system} cartridge in .${extension} format.`;
       if (result.reason.state === 'unsupported_format' && extension === 'gba')
         return 'Choose a .gba cartridge or a ZIP containing one .gba cartridge.';
       if (result.reason.state === 'unsupported_format' && extension !== 'nes')
@@ -71,7 +76,7 @@ export function VerifiedCartridgeCopy({
   copyId: string;
   sourceSha256: string;
   listing: RaListingMatch;
-  extension: 'nes' | 'gb' | 'gbc' | 'gba' | 'sfc' | 'z64' | 'md';
+  extension: 'nes' | 'gb' | 'gbc' | 'gba' | 'sfc' | 'z64' | 'md' | 'sms' | 'gg';
   fileName: string;
   service: VerifiedCartridgeCopyClient;
   onOpened: (entry: LibraryEntry) => void;
@@ -85,6 +90,8 @@ export function VerifiedCartridgeCopy({
     sfc: 'Super Nintendo',
     z64: 'Nintendo 64',
     md: 'Mega Drive / Genesis',
+    sms: 'Master System',
+    gg: 'Game Gear',
   }[extension];
   const actions = useRef<HTMLDivElement>(null);
   const mutationKey = ['verified-cartridge-copy', clientId, copyId] as const;
