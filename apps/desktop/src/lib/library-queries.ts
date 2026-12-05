@@ -346,6 +346,13 @@ function refreshScannedInventory(queryClient: QueryClient, clientId: string) {
   ]);
 }
 
+export function refreshRelinkEvidence(queryClient: QueryClient, clientId: string) {
+  return Promise.all([
+    refreshScannedInventory(queryClient, clientId),
+    queryClient.invalidateQueries({ queryKey: applicationKeys.raChecks(clientId) }),
+  ]);
+}
+
 async function refreshScanEvidence(queryClient: QueryClient, client: ApplicationClient) {
   await Promise.all([
     refreshScannedInventory(queryClient, client.id),

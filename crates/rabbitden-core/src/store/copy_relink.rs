@@ -1,0 +1,308 @@
+use crate::{
+    Error, Library, Result,
+    backup::file_error,
+    inventory, jobs,
+    paths::{try_claim_scan, workspace_files},
+    scanner::{CopyObservation, observe_verified_copy},
+};
+use serde::Serialize;
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+};
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct CopyRelink {
+    pub copy_id: String,
+    pub file_name: String,
+    pub path: String,
+}
+
+struct MissingCopy {
+    root_id: String,
+    locator: String,
+    relative_path: String,
+    sha256: String,
+    size_bytes: i64,
+}
+
+impl Library {
+    /// Update only the location of a missing raw cartridge after verifying its saved bytes.
+    pub async fn relink_cartridge(
+        &self,
+        copy_id: &str,
+        expected_sha256: &str,
+        selected: PathBuf,
+    ) -> Result<CopyRelink> {
+        let database = self.database_path.clone();
+        let _lock = tokio::task::spawn_blocking(move || try_claim_scan(&database))
+            .await??
+            .ok_or(Error::ScanInProgress)?;
+        let missing = sqlx::query_as!(
+            MissingCopy,
+            "SELECT entry.root_id, root.locator, entry.relative_path, entry.sha256, entry.size_bytes
+             FROM library_entries AS entry JOIN library_roots AS root ON root.id = entry.root_id
+             WHERE entry.id = ? AND entry.sha256 = ? AND entry.availability = 'missing'
+               AND root.storage_kind = 'desktop_directory'",
+            copy_id,
+            expected_sha256,
+        )
+        .fetch_optional(&self.pool)
+        .await?
+        .ok_or(Error::InvalidCopyRelink(
+            "Select a missing cartridge from the current Library.",
+        ))?;
+        let database = self.database_path.clone();
+        let verified =
+            tokio::task::spawn_blocking(move || verify_location(&missing, &selected, &database))
+                .await??;
+        let normal_relative_path = if cfg!(windows) {
+            verified.relative_path.replace('\\', "/")
+        } else {
+            verified.relative_path.clone()
+        };
+        let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let occupied = sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM library_entries WHERE path = ? AND id <> ?)
+                    OR EXISTS (SELECT 1 FROM portable_copy_anchors WHERE root_id = ? AND relative_path = ?)
+                    AS "occupied!: bool""#,
+            verified.path,
+            copy_id,
+            verified.root_id,
+            normal_relative_path,
+        )
+        .fetch_one(&mut *write)
+        .await?;
+        if occupied {
+            return Err(Error::InvalidCopyRelink(
+                "Library already tracks a copy at the selected location.",
+            ));
+        }
+        let checked_at = jobs::now();
+        sqlx::query!(
+            "UPDATE library_entries
+             SET path = ?, relative_path = ?, file_name = ?, extension = ?,
+                 availability = 'present', scanned_at = ?
+             WHERE id = ?",
+            verified.path,
+            verified.relative_path,
+            verified.file_name,
+            verified.extension,
+            checked_at,
+            copy_id,
+        )
+        .execute(&mut *write)
+        .await?;
+        inventory::advance_revision(&mut write).await?;
+        let verified = tokio::task::spawn_blocking(move || {
+            verified.observation.recheck()?;
+            if let Some(old) = &verified.old {
+                require_absent(old)?;
+            }
+            Ok::<_, Error>(verified)
+        })
+        .await??;
+        write.commit().await?;
+        Ok(CopyRelink {
+            copy_id: copy_id.into(),
+            file_name: verified.file_name,
+            path: verified.path,
+        })
+    }
+}
+
+struct VerifiedLocation {
+    root_id: String,
+    old: Option<PathBuf>,
+    path: String,
+    relative_path: String,
+    file_name: String,
+    extension: String,
+    observation: CopyObservation,
+}
+
+fn verify_location(
+    missing: &MissingCopy,
+    selected: &Path,
+    database: &Path,
+) -> Result<VerifiedLocation> {
+    let root = Path::new(&missing.locator);
+    let requested = fs::canonicalize(selected).map_err(|error| file_error(selected, error))?;
+    let relative = requested.strip_prefix(root).map_err(|_| {
+        Error::InvalidCopyRelink("Choose a cartridge inside its registered Library folder.")
+    })?;
+    let previous = Path::new(&missing.relative_path);
+    let extension = previous
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .filter(|extension| {
+            extension.eq_ignore_ascii_case("nes") || extension.eq_ignore_ascii_case("gb")
+        })
+        .ok_or(Error::InvalidCopyRelink(
+            "Choose a missing .nes or .gb cartridge.",
+        ))?;
+    if !requested
+        .extension()
+        .is_some_and(|selected| selected.eq_ignore_ascii_case(extension))
+        || workspace_files(database).contains(&requested)
+    {
+        return Err(Error::InvalidCopyRelink(
+            "Choose a file with the same cartridge extension.",
+        ));
+    }
+    let old = (relative != previous).then(|| root.join(previous));
+    if let Some(old) = &old {
+        require_absent(old)?;
+    }
+    let size = u64::try_from(missing.size_bytes)
+        .map_err(|_| Error::InvalidStoredValue("Negative cartridge file size".into()))?;
+    let observation = observe_verified_copy(root, relative, size, &missing.sha256)?.ok_or(
+        Error::InvalidCopyRelink("The selected file does not match this cartridge's saved bytes."),
+    )?;
+    let to_text = |path: &Path| {
+        path.to_str()
+            .map(str::to_owned)
+            .ok_or_else(|| Error::UnsupportedPath(requested.clone()))
+    };
+    let file_name = requested
+        .file_name()
+        .ok_or(Error::InvalidCopyRelink("Choose a cartridge file."))?;
+    Ok(VerifiedLocation {
+        root_id: missing.root_id.clone(),
+        old,
+        path: to_text(&requested)?,
+        relative_path: to_text(relative)?,
+        file_name: to_text(Path::new(file_name))?,
+        extension: extension.to_ascii_lowercase(),
+        observation,
+    })
+}
+
+fn require_absent(path: &Path) -> Result<()> {
+    match fs::symlink_metadata(path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(file_error(path, error)),
+        Ok(_) => Err(Error::InvalidCopyRelink(
+            "A file is back at the saved location. Rescan the folder before trying again.",
+        )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Availability, LibraryPageRequest};
+
+    #[tokio::test]
+    async fn relink_publishes_one_matching_location_and_keeps_existing_copy_identity() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("games");
+        fs::create_dir(&root).unwrap();
+        let original = root.join("old.gb");
+        let duplicate = root.join("separate.gb");
+        let outside = temp.path().join("outside.gb");
+        for path in [&original, &duplicate, &outside] {
+            fs::write(path, b"same").unwrap();
+        }
+        let library = Library::open(temp.path().join("library.sqlite"))
+            .await
+            .unwrap();
+        library.scan(&root).await.unwrap();
+        let before = library.snapshot().await.unwrap();
+        let original_entry = before
+            .entries
+            .iter()
+            .find(|row| row.file_name == "old.gb")
+            .unwrap();
+        let other = before
+            .entries
+            .iter()
+            .find(|row| row.file_name == "separate.gb")
+            .unwrap();
+        fs::remove_file(&original).unwrap();
+        let missing_scan = library.scan(&root).await.unwrap();
+        let page = LibraryPageRequest {
+            root_id: Some(missing_scan.root_id.clone()),
+            availability: None,
+            query: None,
+            page_size: 1,
+            cursor: None,
+        };
+        let missing = library.library_page(page.clone()).await.unwrap();
+        let proposed = root.join("new.GB");
+        fs::write(&proposed, b"diff").unwrap();
+        assert!(matches!(
+            library.relink_cartridge(&original_entry.id, &original_entry.sha256, proposed.clone()).await,
+            Err(Error::InvalidCopyRelink(message)) if message.contains("saved bytes")
+        ));
+        assert!(matches!(
+            library.relink_cartridge(&original_entry.id, &original_entry.sha256, outside.clone()).await,
+            Err(Error::InvalidCopyRelink(message)) if message.contains("registered Library folder")
+        ));
+        assert!(matches!(
+            library.relink_cartridge(&original_entry.id, &original_entry.sha256, duplicate.clone()).await,
+            Err(Error::InvalidCopyRelink(message)) if message.contains("already tracks")
+        ));
+        assert_eq!(
+            library.library_page(page.clone()).await.unwrap().revision,
+            missing.revision
+        );
+
+        fs::write(&proposed, b"same").unwrap();
+        fs::write(&original, b"same").unwrap();
+        assert!(matches!(
+            library.relink_cartridge(&original_entry.id, &original_entry.sha256, proposed.clone()).await,
+            Err(Error::InvalidCopyRelink(message)) if message.contains("saved location")
+        ));
+        fs::remove_file(&original).unwrap();
+        let relink = library
+            .relink_cartridge(&original_entry.id, &original_entry.sha256, proposed.clone())
+            .await
+            .unwrap();
+        assert_eq!(relink.copy_id, original_entry.id);
+        assert!(matches!(
+            library
+                .library_page(LibraryPageRequest {
+                    cursor: missing.next_cursor,
+                    ..page
+                })
+                .await,
+            Err(Error::LibraryChanged)
+        ));
+        let published = library.snapshot().await.unwrap();
+        assert_eq!(published.last_scan.unwrap().job_id, missing_scan.job_id);
+        let relocated = published
+            .entries
+            .iter()
+            .find(|entry| entry.id == original_entry.id)
+            .unwrap();
+        assert_eq!(relocated.file_name, "new.GB");
+        assert_eq!(relocated.availability, Availability::Present);
+        assert_eq!(relocated.root_id, original_entry.root_id);
+        assert_eq!(relocated.first_seen_at, original_entry.first_seen_at);
+        assert_eq!(relocated.sha256, original_entry.sha256);
+        assert_eq!(published.entries.len(), 2);
+
+        library.scan(&root).await.unwrap();
+        let rescanned = library.snapshot().await.unwrap();
+        assert_eq!(rescanned.entries.len(), 2);
+        assert!(
+            rescanned
+                .entries
+                .iter()
+                .any(|entry| entry.id == other.id && entry.path == other.path)
+        );
+        assert!(
+            rescanned
+                .entries
+                .iter()
+                .any(|entry| entry.id == original_entry.id && entry.path == relink.path)
+        );
+        for path in [&proposed, &duplicate, &outside] {
+            assert_eq!(fs::read(path).unwrap(), b"same");
+        }
+        assert!(!original.exists());
+    }
+}

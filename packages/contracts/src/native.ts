@@ -10,6 +10,7 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 export const commands = {
 	getLibraryOverview: (options?: InvokeOptions) => typedError<LibraryOverview_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_library_overview", undefined, options)),
 	getLibraryPage: (request: LibraryPageRequest_Deserialize, options?: InvokeOptions) => typedError<LibraryPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_library_page", { request }, options)),
+	relinkCartridge: (copyId: string, sourceSha256: string, path: string, options?: InvokeOptions) => typedError<CopyRelink, CommandError_Serialize>(__TAURI_INVOKE("relink_cartridge", { copyId, sourceSha256, path }, options)),
 	getAndroidFolders: (options?: InvokeOptions) => typedError<AndroidFolder_Serialize[], CommandError_Serialize>(__TAURI_INVOKE("get_android_folders", undefined, options)),
 	checkAndroidFolderAccess: (rootId: string, options?: InvokeOptions) => typedError<boolean, CommandError_Serialize>(__TAURI_INVOKE("check_android_folder_access", { rootId }, options)),
 	getAndroidFiles: (rootId: string, cursor: string | null, options?: InvokeOptions) => typedError<AndroidFiles_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_android_files", { rootId, cursor }, options)),
@@ -144,8 +145,14 @@ export type CommandError_Serialize = { kind: "application"; code: ErrorCode; mes
 
 export type Compatibility = "not_checked";
 
+export type CopyRelink = {
+	copyId: string,
+	fileName: string,
+	path: string,
+};
+
 /**  Stable machine-readable application failures shared by CLI and native IPC. */
-export type ErrorCode = "data_directory_unavailable" | "invalid_root" | "root_not_found" | "root_binding_changed" | "root_path_in_use" | "rebind_incomplete" | "unsupported_path" | "filesystem_error" | "database_error" | "migration_error" | "invalid_stored_data" | "invalid_library_page" | "invalid_scan_job_page" | "invalid_scan_issue_page" | "library_changed" | "backup_destination_in_use" | "invalid_save_snapshot" | "invalid_disc_playlist" | "invalid_emulator_installation" | "invalid_emulator_content" | "emulator_window_unavailable" | "invalid_workspace_backup" | "workspace_is_backup" | "workspace_restore_unavailable" | "workspace_restore_changed" | "diagnostic_preview_changed" | "diagnostic_destination_in_use" | "scan_in_progress" | "scan_cancelled" | "scan_job_not_found" | "scan_job_not_retryable" | "scan_task_error" | "credential_store_unavailable" | "invalid_credential_input" | "invalid_ra_account_identifier" | "invalid_ra_index_page" | "invalid_ra_subset_choice" | "ra_web_api_key_missing" | "ra_web_api_access_denied" | "ra_web_api_rate_limited" | "ra_web_api_record_unavailable" | "ra_web_api_unavailable" | "ra_web_api_invalid_response";
+export type ErrorCode = "data_directory_unavailable" | "invalid_root" | "root_not_found" | "root_binding_changed" | "root_path_in_use" | "rebind_incomplete" | "unsupported_path" | "filesystem_error" | "database_error" | "migration_error" | "invalid_stored_data" | "invalid_library_page" | "invalid_copy_relink" | "invalid_scan_job_page" | "invalid_scan_issue_page" | "library_changed" | "backup_destination_in_use" | "invalid_save_snapshot" | "invalid_disc_playlist" | "invalid_emulator_installation" | "invalid_emulator_content" | "emulator_window_unavailable" | "invalid_workspace_backup" | "workspace_is_backup" | "workspace_restore_unavailable" | "workspace_restore_changed" | "diagnostic_preview_changed" | "diagnostic_destination_in_use" | "scan_in_progress" | "scan_cancelled" | "scan_job_not_found" | "scan_job_not_retryable" | "scan_task_error" | "credential_store_unavailable" | "invalid_credential_input" | "invalid_ra_account_identifier" | "invalid_ra_index_page" | "invalid_ra_subset_choice" | "ra_web_api_key_missing" | "ra_web_api_access_denied" | "ra_web_api_rate_limited" | "ra_web_api_record_unavailable" | "ra_web_api_unavailable" | "ra_web_api_invalid_response";
 
 export type InventoryDifferenceCounts = {
 	onlyInBackup: number,

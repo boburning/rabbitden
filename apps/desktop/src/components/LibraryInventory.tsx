@@ -79,7 +79,11 @@ export function LibraryInventory({ rootIndex, search, onSearchChange, sample }: 
   const navigate = useNavigate({ from: '/library' });
   const history = useLocation({ select: (location) => location.state.libraryPages });
   const searchId = useId();
-  const [pageNotice, setPageNotice] = useState<string | null>(null);
+  const [pageNotice, setPageNotice] = useState<{ text: string; focus: boolean } | null>(null);
+  const notice = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    if (pageNotice?.focus) notice.current?.focus();
+  }, [pageNotice]);
   const [reconciledCursor, setReconciledCursor] = useState<string | null>(null);
   const reconciledScope = useRef<string | null>(null);
   const query = search.q ?? '';
@@ -113,11 +117,12 @@ export function LibraryInventory({ rootIndex, search, onSearchChange, sample }: 
       // An automatic return to page one keeps an unchanged selected file open.
       // Explicit navigation and a new scan still replace the selection scope.
       setReconciledCursor(search.cursor);
-      setPageNotice(
-        changed
+      setPageNotice({
+        focus: false,
+        text: changed
           ? 'The library changed. Returned to the first page of the current inventory.'
           : 'That page is no longer available. Returned to the first page.',
-      );
+      });
       onSearchChange(validateLibrarySearch({ ...search, cursor: null }), true);
     }
     // Reconcile one publication race per filter scope. Explicit retry starts a new attempt.
@@ -158,6 +163,14 @@ export function LibraryInventory({ rootIndex, search, onSearchChange, sample }: 
       search: validateLibrarySearch({ ...search, cursor }),
       state: cursor ? { libraryPages: { scope: pageScope, cursor, previous: prior } } : {},
     });
+  }
+
+  function reportRelink(fileName: string, focus: boolean) {
+    setPageNotice({ text: `Linked ${fileName} to this copy.`, focus });
+    if (search.cursor) {
+      setReconciledCursor(search.cursor);
+      onSearchChange(validateLibrarySearch({ ...search, cursor: null }), true);
+    }
   }
 
   const entries = invalidCursor || searchPending ? undefined : page.data?.entries;
@@ -249,8 +262,8 @@ export function LibraryInventory({ rootIndex, search, onSearchChange, sample }: 
         </div>
       </div>
       {pageNotice && (
-        <p className="page-notice" role="status">
-          {pageNotice}
+        <p ref={notice} className="page-notice" role="status" tabIndex={-1}>
+          {pageNotice.text}
         </p>
       )}
       <InventoryResults
@@ -270,6 +283,7 @@ export function LibraryInventory({ rootIndex, search, onSearchChange, sample }: 
         error={page.isError && !invalidCursor && !waiting ? page.error : null}
         onRetry={() => void reloadPage()}
         onClearFilters={() => changeFilters({})}
+        onRelinked={reportRelink}
       />
     </>
   );
@@ -285,6 +299,7 @@ function InventoryResults({
   error,
   onRetry,
   onClearFilters,
+  onRelinked,
 }: {
   entries: readonly LibraryEntry[] | undefined;
   keepSelectionOffPage: boolean;
@@ -295,6 +310,7 @@ function InventoryResults({
   error: Error | null;
   onRetry: () => void;
   onClearFilters: () => void;
+  onRelinked: (fileName: string, focus: boolean) => void;
 }) {
   // Keep only the user's selected file observation while identity publication
   // reloads the bounded page. Scan/filter/navigation scope changes reset it.
@@ -371,7 +387,7 @@ function InventoryResults({
           <span>
             {sample
               ? 'Sample inventory · no connection to your files or RetroAchievements'
-              : 'Read-only inventory · original files are never modified'}
+              : 'Scans record file locations and fingerprints.'}
           </span>
         </div>
       </div>
@@ -380,6 +396,7 @@ function InventoryResults({
           key={`${selected.id}-${selected.sha256}`}
           entry={selected}
           sample={sample}
+          onRelinked={onRelinked}
           onClose={() => {
             restoreFocus.current = true;
             setSelection(null);

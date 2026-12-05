@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS (SELECT 1 FROM library_entries WHERE path = ? AND id <> ?)\n                    OR EXISTS (SELECT 1 FROM portable_copy_anchors WHERE root_id = ? AND relative_path = ?)\n                    AS \"occupied!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "occupied!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "15de090b951e3d53900235d468af8e3f930701c60aefe90396c4e61218ddb6e0"
+}

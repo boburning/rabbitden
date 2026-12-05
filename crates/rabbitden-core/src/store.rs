@@ -23,6 +23,7 @@ use std::{
 use tokio::sync::broadcast;
 
 mod android_inventory;
+mod copy_relink;
 mod disc_playlists;
 mod last_retroarch_play;
 mod launch_mode;
@@ -43,6 +44,7 @@ mod watch_root;
 pub use android_inventory::{
     AndroidInventoryFile, AndroidInventoryFolder, AndroidInventoryPage, AndroidTreeAddress,
 };
+pub use copy_relink::CopyRelink;
 pub use disc_playlists::{
     DiscChdHeader, DiscChdParentMatch, DiscChdParentReview, DiscChdReview, DiscCueFile,
     DiscCueIndex, DiscCueReview, DiscCueTrack, DiscCueTrackIssue, DiscGdiReview, DiscGdiTrack,

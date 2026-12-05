@@ -2,7 +2,10 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { onlineManager } from '@tanstack/react-query';
 import { expect, fn, waitFor, within } from 'storybook/test';
 
+import type { ApplicationClient } from '../lib/application-client';
 import { ApplicationError } from '../lib/errors';
+import { fixtureLibraryReads } from '../lib/fixture-library';
+import { sampleLibrary } from '../lib/samples';
 import { ApplicationScenario } from './ApplicationScenario';
 import { createLibraryScenario, createScanActivityScenario } from './library-scenarios';
 
@@ -11,6 +14,88 @@ const meta = { title: 'Screens/Library', component: ApplicationScenario } satisf
 >;
 export default meta;
 type Story = StoryObj<typeof meta>;
+
+const relinkSnapshot = sampleLibrary();
+const exampleCartridge = relinkSnapshot.entries.find(
+  (entry) => entry.fileName === 'Pocket Circuit.gb',
+);
+if (!exampleCartridge) throw new Error('The recovery fixture requires a cartridge.');
+
+const locatedFile = 'Pocket Circuit recovered.gb';
+let relinkRevision = 1;
+const locateCartridge = fn<NonNullable<ApplicationClient['locateCartridge']>>(async (copyId) => {
+  const path = `/example/Games/Handheld/${locatedFile}`;
+  relinkSnapshot.entries = relinkSnapshot.entries.map((entry) =>
+    entry.id === copyId
+      ? {
+          ...entry,
+          availability: 'present',
+          fileName: locatedFile,
+          relativePath: locatedFile,
+          path,
+        }
+      : entry,
+  );
+  relinkRevision += 1;
+  return { copyId, fileName: locatedFile, path };
+});
+
+export const LocateMissingCartridge: Story = {
+  args: {
+    scenario: 'offline',
+    client: {
+      ...createLibraryScenario('offline'),
+      ...fixtureLibraryReads(relinkSnapshot, [], () => String(relinkRevision)),
+      locateCartridge,
+    },
+  },
+  beforeEach: () => {
+    relinkRevision = 1;
+    relinkSnapshot.entries = relinkSnapshot.entries.map((entry) =>
+      entry.id === exampleCartridge.id ? { ...exampleCartridge, availability: 'missing' } : entry,
+    );
+    locateCartridge.mockClear();
+    locateCartridge.mockResolvedValueOnce(null).mockRejectedValueOnce(
+      new ApplicationError({
+        code: 'invalid_copy_relink',
+        message: "The selected file does not match this cartridge's saved bytes.",
+      }),
+    );
+  },
+  play: async ({ canvas, userEvent }) => {
+    const availability = await canvas.findByRole('combobox', { name: 'File availability' });
+    await userEvent.selectOptions(availability, 'missing');
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Pocket Circuit.gb' }),
+    );
+    const locate = await canvas.findByRole('button', { name: 'Locate file' });
+    locate.focus();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(locate).not.toHaveAttribute('aria-disabled', 'true'));
+    await expect(locate).toHaveFocus();
+    await expect(canvas.queryByRole('alert')).not.toBeInTheDocument();
+
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByRole('alert')).toHaveTextContent('saved bytes');
+    await expect(locate).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    const receipt = await canvas.findByText(`Linked ${locatedFile} to this copy.`);
+    await expect(receipt).toHaveFocus();
+    await waitFor(() =>
+      expect(canvas.queryByRole('button', { name: 'Locate file' })).not.toBeInTheDocument(),
+    );
+    await expect(locateCartridge).toHaveBeenCalledTimes(3);
+    await expect(locateCartridge).toHaveBeenLastCalledWith(
+      exampleCartridge.id,
+      exampleCartridge.sha256,
+      'gb',
+    );
+    await userEvent.selectOptions(availability, 'present');
+    await expect(
+      await canvas.findByRole('button', { name: `View details for ${locatedFile}` }),
+    ).toBeVisible();
+  },
+};
 
 function scanActivityFixture(value: unknown) {
   if (

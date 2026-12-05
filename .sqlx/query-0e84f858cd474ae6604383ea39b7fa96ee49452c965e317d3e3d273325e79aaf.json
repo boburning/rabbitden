@@ -1,0 +1,74 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT entry.root_id, root.locator, entry.relative_path, entry.sha256, entry.size_bytes\n             FROM library_entries AS entry JOIN library_roots AS root ON root.id = entry.root_id\n             WHERE entry.id = ? AND entry.sha256 = ? AND entry.availability = 'missing'\n               AND root.storage_kind = 'desktop_directory'",
+  "describe": {
+    "columns": [
+      {
+        "name": "root_id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "library_entries",
+            "name": "root_id"
+          }
+        }
+      },
+      {
+        "name": "locator",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "library_roots",
+            "name": "locator"
+          }
+        }
+      },
+      {
+        "name": "relative_path",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "library_entries",
+            "name": "relative_path"
+          }
+        }
+      },
+      {
+        "name": "sha256",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "library_entries",
+            "name": "sha256"
+          }
+        }
+      },
+      {
+        "name": "size_bytes",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "library_entries",
+            "name": "size_bytes"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "0e84f858cd474ae6604383ea39b7fa96ee49452c965e317d3e3d273325e79aaf"
+}

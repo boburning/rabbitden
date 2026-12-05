@@ -119,6 +119,22 @@ export async function chooseFolder(title = 'Add a folder to RAbbitDen'): Promise
   return typeof result === 'string' ? result : null;
 }
 
+export async function locateCartridge(
+  copyId: string,
+  sourceSha256: string,
+  extension: 'nes' | 'gb',
+) {
+  const path = await open({
+    title: 'Locate cartridge file',
+    directory: false,
+    multiple: false,
+    filters: [{ name: 'Cartridge file', extensions: [extension] }],
+  });
+  return typeof path === 'string'
+    ? unwrapCommand(await commands.relinkCartridge(copyId, sourceSha256, path))
+    : null;
+}
+
 export const retroArchSetup = {
   selectFile: async (kind: 'executable' | 'core', system: RetroArchSystem) => {
     const executable = kind === 'executable';
