@@ -7,6 +7,7 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use sqlx::SqliteConnection;
 use std::{collections::BTreeSet, path::Path};
 #[cfg(feature = "ra-web-api")]
 use {
@@ -323,59 +324,68 @@ impl Library {
     pub async fn ra_game_sets(&self, game_id: u32) -> Result<Option<RaGameSets>> {
         validate_game_id(game_id)?;
         let mut read = self.pool.begin().await?;
-        let stored_game_id = i64::from(game_id);
-        let capture = sqlx::query!(
+        let catalog = read_game_sets(&mut read, game_id).await?;
+        read.commit().await?;
+        Ok(catalog)
+    }
+}
+
+/// Read a catalog using the caller's workspace snapshot.
+pub(super) async fn read_game_sets(
+    read: &mut SqliteConnection,
+    game_id: u32,
+) -> Result<Option<RaGameSets>> {
+    let stored_game_id = i64::from(game_id);
+    let capture = sqlx::query!(
             "SELECT captured_at, capture_sha256, set_count, source_kind FROM ra_game_set_captures WHERE game_id = ?",
             stored_game_id
         ).fetch_optional(&mut *read).await?;
-        let Some(capture) = capture else {
-            return Ok(None);
-        };
-        let rows = sqlx::query!(
-            "SELECT set_id, source_type, title, published_achievements, updated_at
+    let Some(capture) = capture else {
+        return Ok(None);
+    };
+    let rows = sqlx::query!(
+        "SELECT set_id, source_type, title, published_achievements, updated_at
              FROM ra_game_sets WHERE game_id = ? ORDER BY set_id LIMIT 65",
-            stored_game_id
-        )
-        .fetch_all(&mut *read)
-        .await?;
-        let invalid =
-            || Error::InvalidStoredValue("Invalid saved RetroAchievements game set catalog".into());
-        if rows.len() > MAX_SETS
-            || capture.set_count != rows.len() as i64
-            || capture.captured_at.parse::<Timestamp>().is_err()
-            || capture.capture_sha256.len() != 64
-            || !capture
-                .capture_sha256
-                .bytes()
-                .all(|byte| byte.is_ascii_hexdigit())
-        {
+        stored_game_id
+    )
+    .fetch_all(&mut *read)
+    .await?;
+    let invalid =
+        || Error::InvalidStoredValue("Invalid saved RetroAchievements game set catalog".into());
+    if rows.len() > MAX_SETS
+        || capture.set_count != rows.len() as i64
+        || capture.captured_at.parse::<Timestamp>().is_err()
+        || capture.capture_sha256.len() != 64
+        || !capture
+            .capture_sha256
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit())
+    {
+        return Err(invalid());
+    }
+    let mut sets = Vec::with_capacity(rows.len());
+    for row in rows {
+        let set_id = u32::try_from(row.set_id).map_err(|_| invalid())?;
+        if set_id == 0 || !valid_set_details(row.title.as_deref(), row.updated_at.as_deref()) {
             return Err(invalid());
         }
-        let mut sets = Vec::with_capacity(rows.len());
-        for row in rows {
-            let set_id = u32::try_from(row.set_id).map_err(|_| invalid())?;
-            if set_id == 0 || !valid_set_details(row.title.as_deref(), row.updated_at.as_deref()) {
-                return Err(invalid());
-            }
-            sets.push(RaGameSet {
-                set_id,
-                kind: RaSetKind::from_source(&row.source_type).ok_or_else(invalid)?,
-                title: row.title,
-                published_achievements: u32::try_from(row.published_achievements)
-                    .map_err(|_| invalid())?,
-                updated_at: row.updated_at,
-            });
-        }
-        read.commit().await?;
-        Ok(Some(RaGameSets {
-            game_id,
-            source_url: source_url(game_id),
-            captured_at: capture.captured_at,
-            capture_sha256: capture.capture_sha256,
-            source_kind: RaCatalogSourceKind::from_stored(&capture.source_kind)?,
-            sets,
-        }))
+        sets.push(RaGameSet {
+            set_id,
+            kind: RaSetKind::from_source(&row.source_type).ok_or_else(invalid)?,
+            title: row.title,
+            published_achievements: u32::try_from(row.published_achievements)
+                .map_err(|_| invalid())?,
+            updated_at: row.updated_at,
+        });
     }
+    Ok(Some(RaGameSets {
+        game_id,
+        source_url: source_url(game_id),
+        captured_at: capture.captured_at,
+        capture_sha256: capture.capture_sha256,
+        source_kind: RaCatalogSourceKind::from_stored(&capture.source_kind)?,
+        sets,
+    }))
 }
 
 fn validate_game_id(game_id: u32) -> Result<()> {
