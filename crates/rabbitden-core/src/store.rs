@@ -136,6 +136,8 @@ pub use ra_supported_files::{
     RaSupportedFileSource, RaSupportedFiles,
 };
 pub use ra_system_roster::{RaSystemRoster, RaSystemRosterEntry, RaSystemRosterImport};
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub(crate) use save_snapshots::stage_snapshot_bytes;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) use save_snapshots::{MAX_SAVE_BYTES, export_verified_recovery_save};
 pub use save_snapshots::{

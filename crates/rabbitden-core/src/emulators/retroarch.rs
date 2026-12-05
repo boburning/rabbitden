@@ -876,24 +876,22 @@ pub(super) async fn run_retroarch_session_tracked(
         receipt.play_record_warning = record.err().map(|error| error.to_string());
     }
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    let cleanup = if matches!(
-        receipt
-            .checkpoint_capture
-            .as_ref()
-            .or(receipt.save_capture.as_ref()),
-        Some(crate::RetroArchSaveCapture::Failed {
-            retained_file: Some(_),
-            ..
-        })
-    ) {
+    let cleanup = {
         let retained = if save_checkpoint {
             checkpoint::FILE_NAME
         } else {
             linux::battery_save::FILE_NAME
         };
-        linux::retain_session_file(workspace, retained)
-    } else {
-        workspace.close()
+        let fallback = directory.join(retained);
+        if matches!(
+            receipt.checkpoint_capture.as_ref().or(receipt.save_capture.as_ref()),
+            Some(crate::RetroArchSaveCapture::Failed { retained_file: Some(path), .. })
+                if path.as_str() == fallback.to_string_lossy()
+        ) {
+            linux::retain_session_file(workspace, retained)
+        } else {
+            workspace.close()
+        }
     };
     #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
     let cleanup = workspace.close();

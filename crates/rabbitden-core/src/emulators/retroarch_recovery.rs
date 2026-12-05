@@ -73,6 +73,26 @@ pub async fn export_retroarch_recovery_file(
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) use windows::retain;
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod linux;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub(crate) use linux::retain_checkpoint;
+
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+fn recovery_scope(copy_id: &str, source_sha256: &str, kind: RetroArchRecoveryKind) -> String {
+    use sha2::{Digest, Sha256};
+
+    let mut digest = Sha256::new();
+    digest.update(copy_id.as_bytes());
+    digest.update([0]);
+    digest.update(source_sha256.as_bytes());
+    let prefix = match kind {
+        RetroArchRecoveryKind::Checkpoint => "retroarch-checkpoint-recovery",
+        RetroArchRecoveryKind::CartridgeSave => "retroarch-recovery",
+    };
+    format!("{prefix}-{}", hex::encode(digest.finalize()))
+}
+
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod windows {
     use super::*;
@@ -85,7 +105,6 @@ mod windows {
         store::{MAX_SAVE_BYTES, SaveFileExport, export_verified_recovery_save},
     };
     use rabbitden_windows_process::hold_recovery_directory;
-    use sha2::{Digest, Sha256};
     use std::{
         ffi::OsStr,
         fs::{self, File},
@@ -330,18 +349,6 @@ mod windows {
             path,
             _guard: guard,
         }))
-    }
-
-    fn recovery_scope(copy_id: &str, source_sha256: &str, kind: RetroArchRecoveryKind) -> String {
-        let mut digest = Sha256::new();
-        digest.update(copy_id.as_bytes());
-        digest.update([0]);
-        digest.update(source_sha256.as_bytes());
-        let prefix = match kind {
-            RetroArchRecoveryKind::Checkpoint => "retroarch-checkpoint-recovery",
-            RetroArchRecoveryKind::CartridgeSave => "retroarch-recovery",
-        };
-        format!("{prefix}-{}", hex::encode(digest.finalize()))
     }
 
     fn recovery_checksum(name: &str, kind: RetroArchRecoveryKind) -> Option<&str> {
