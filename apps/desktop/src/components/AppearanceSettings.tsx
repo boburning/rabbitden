@@ -45,10 +45,12 @@ export function AppearanceSettings({
   colorScheme,
   reduceMotion,
   increaseContrast,
+  largerText,
 }: {
   colorScheme: { value: string; save: (next: string) => void; saveFailed: boolean };
   reduceMotion: AppearanceFlag;
   increaseContrast: AppearanceFlag;
+  largerText: AppearanceFlag;
 }) {
   const id = useId();
   return (
@@ -68,6 +70,12 @@ export function AppearanceSettings({
       <div id={`${id}-message`} role="status">
         {colorScheme.saveFailed && <p>Could not save the color scheme. Try choosing it again.</p>}
       </div>
+      <AppearanceToggle
+        setting={largerText}
+        label="Larger text"
+        help="Increases text size throughout RAbbitDen."
+        error="Could not save the text size. Try again."
+      />
       <AppearanceToggle
         setting={reduceMotion}
         label="Reduce motion"

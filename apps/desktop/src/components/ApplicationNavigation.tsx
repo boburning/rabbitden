@@ -92,7 +92,11 @@ export function ApplicationNavigation({ appearance, onNavigate, closeButton, inp
             onClick={onNavigate}
           >
             <KeyRound size={20} />
-            <span>RetroAchievements</span>
+            <span>
+              Retro
+              <wbr />
+              Achievements
+            </span>
           </Link>
         )}
         <Link

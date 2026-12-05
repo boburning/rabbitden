@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fireEvent, spyOn, waitFor, within } from 'storybook/test';
 
 import { ApplicationScenario } from './ApplicationScenario';
-import { createScanActivityScenario } from './library-scenarios';
+import { createLibraryScenario, createScanActivityScenario } from './library-scenarios';
 
 const meta = {
   component: ApplicationScenario,
@@ -183,5 +183,63 @@ export const IncreaseContrastWithTheKeyboard: Story = {
     await fireEvent(window, new StorageEvent('storage', { key: contrastStorageKey }));
     await expect(setting).not.toBeChecked();
     await expect(root).not.toHaveAttribute('data-increase-contrast');
+  },
+};
+
+const textStorageKey = 'rabbitden.larger-text';
+
+const offlineLibrary = createLibraryScenario('offline');
+
+export const KeepLargerTextOnThisDevice: Story = {
+  args: {
+    client: {
+      ...offlineLibrary,
+      readCapabilities: async () => ({
+        ...(await offlineLibrary.readCapabilities()),
+        raWebApiCredentials: true,
+      }),
+    },
+  },
+  beforeEach: () => {
+    const saved = localStorage.getItem(textStorageKey);
+    localStorage.removeItem(textStorageKey);
+    return () => {
+      if (saved === null) localStorage.removeItem(textStorageKey);
+      else localStorage.setItem(textStorageKey, saved);
+    };
+  },
+  play: async ({ canvas, userEvent }) => {
+    await canvas.findByRole('complementary', { name: 'Application navigation' });
+    await userEvent.click(canvas.getByText('Appearance'));
+    const setting = canvas.getByRole('checkbox', { name: 'Larger text' });
+    const heading = canvas.getByRole('heading', { level: 1 });
+    const normal = Number.parseFloat(getComputedStyle(heading).fontSize);
+    await expect(setting).not.toBeChecked();
+    setting.focus();
+
+    const set = localStorage.setItem.bind(localStorage);
+    const blocked = spyOn(Storage.prototype, 'setItem').mockImplementation((key, value) => {
+      if (key === textStorageKey) throw new DOMException('Storage blocked', 'SecurityError');
+      set(key, value);
+    });
+    try {
+      await userEvent.keyboard(' ');
+      await expect(await canvas.findByText(/Could not save the text size/)).toBeVisible();
+      await expect(setting).not.toBeChecked();
+      await expect(Number.parseFloat(getComputedStyle(heading).fontSize)).toBe(normal);
+    } finally {
+      blocked.mockRestore();
+    }
+
+    await userEvent.keyboard(' ');
+    await expect(setting).toBeChecked();
+    await expect(setting).toHaveFocus();
+    await expect(localStorage.getItem(textStorageKey)).toBe('true');
+    await expect(Number.parseFloat(getComputedStyle(heading).fontSize)).toBe(normal * 1.25);
+    await expect(canvas.getByRole('link', { name: /^RetroAchievements$/ })).toBeVisible();
+    await userEvent.keyboard(' ');
+    await expect(setting).not.toBeChecked();
+    await expect(localStorage.getItem(textStorageKey)).toBeNull();
+    await expect(Number.parseFloat(getComputedStyle(heading).fontSize)).toBe(normal);
   },
 };

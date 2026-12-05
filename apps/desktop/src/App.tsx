@@ -123,7 +123,8 @@ export function App() {
     'rabbitden.increase-contrast',
     'data-increase-contrast',
   );
-  const appearance = { colorScheme, reduceMotion, increaseContrast };
+  const largerText = useAppearanceFlag('rabbitden.larger-text', 'data-larger-text');
+  const appearance = { colorScheme, reduceMotion, increaseContrast, largerText };
   const navigationTriggerRef = useRef<HTMLButtonElement>(null);
   const navigationCloseRef = useRef<HTMLButtonElement>(null);
   const navigationDrawerRef = useRef<HTMLDivElement>(null);
