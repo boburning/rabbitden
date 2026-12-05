@@ -324,7 +324,7 @@ enum Command {
     },
     /// Save a complete set of public All Games catalog pages in the workspace.
     ImportRaPublicCatalog {
-        #[arg(required = true, num_args = 1..=32)]
+        #[arg(required = true, num_args = 1..)]
         pages: Vec<PathBuf>,
         /// When you collected these pages, including the time zone.
         #[arg(long, value_name = "TIMESTAMP")]
