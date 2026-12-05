@@ -251,14 +251,11 @@ pub(crate) struct CopyObservation {
 }
 
 impl CopyObservation {
-    pub(crate) fn file_identity(&self) -> Result<same_file::Handle> {
-        self.file
-            .try_clone()
-            .and_then(same_file::Handle::from_file)
-            .map_err(|source| Error::ScanSource {
-                path: self.root.join(&self.relative),
-                source,
-            })
+    pub(crate) fn file_identity(&self) -> Result<super::FileIdentity> {
+        super::FileIdentity::read(&self.file).map_err(|source| Error::ScanSource {
+            path: self.root.join(&self.relative),
+            source,
+        })
     }
 
     pub(crate) fn recheck(&self) -> Result<()> {

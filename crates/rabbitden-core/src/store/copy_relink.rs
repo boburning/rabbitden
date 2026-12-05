@@ -2,10 +2,9 @@ use crate::{
     Error, Library, Result,
     backup::file_error,
     inventory, jobs,
-    paths::{open_no_follow, try_claim_scan, workspace_files},
-    scanner::{CopyObservation, observe_verified_copy},
+    paths::{try_claim_scan, workspace_files},
+    scanner::{CopyObservation, FileIdentity, observe_verified_copy},
 };
-use same_file::Handle;
 use serde::Serialize;
 use sqlx::SqlitePool;
 use std::{
@@ -85,6 +84,12 @@ impl Library {
         let verified = tokio::task::spawn_blocking(move || {
             verified.observation.recheck()?;
             require_absent(&verified.old)?;
+            let parent = &verified.location.parent;
+            let current =
+                FileIdentity::at_path(parent).map_err(|error| file_error(parent, error))?;
+            if current != verified.location.parent_identity {
+                return Err(Error::RootBindingChanged);
+            }
             Ok::<_, Error>(verified)
         })
         .await??;
@@ -109,8 +114,10 @@ struct VerifiedLocation {
 
 struct FileLocation {
     path: PathBuf,
-    file: Handle,
-    directories: Vec<(usize, Handle)>,
+    file: FileIdentity,
+    parent: PathBuf,
+    parent_identity: FileIdentity,
+    directories: Vec<(usize, FileIdentity)>,
 }
 
 fn verify_location(
@@ -157,9 +164,15 @@ fn verify_location(
     let file_name = requested
         .file_name()
         .ok_or(Error::InvalidCopyRelink("Choose a cartridge file."))?;
+    let parent = requested
+        .parent()
+        .ok_or(Error::InvalidCopyRelink("Choose a cartridge file."))?;
     let location = FileLocation {
         path: requested.clone(),
         file: observation.file_identity()?,
+        parent: parent.into(),
+        parent_identity: FileIdentity::at_path(parent)
+            .map_err(|error| file_error(parent, error))?,
         // Compare directory identities so overlapping bindings also work on
         // filesystems where different spellings can name the same directory.
         directories: requested
@@ -168,13 +181,13 @@ fn verify_location(
             .take_while(|path| path.is_absolute())
             .enumerate()
             .filter_map(|(distance, folder)| {
-                path_identity(folder)
+                FileIdentity::at_path(folder)
                     .ok()
                     .map(|handle| (distance + 1, handle))
             })
             .collect(),
     };
-    let registered = path_identity(root).map_err(|error| file_error(root, error))?;
+    let registered = FileIdentity::at_path(root).map_err(|error| file_error(root, error))?;
     if !location
         .directories
         .iter()
@@ -219,14 +232,20 @@ async fn location_is_occupied(
             let location_for_root = Arc::clone(location);
             let folder = PathBuf::from(root.locator);
             let (folder, distance) = tokio::task::spawn_blocking(move || {
-                let distance = path_identity(&folder).ok().and_then(|identity| {
-                    location_for_root
-                        .directories
-                        .iter()
-                        .find_map(|(distance, ancestor)| {
-                            (ancestor == &identity).then_some(*distance)
-                        })
-                });
+                let distance = location_for_root
+                    .path
+                    .strip_prefix(&folder)
+                    .ok()
+                    .map(|path| path.components().count())
+                    .or_else(|| {
+                        let identity = FileIdentity::at_path(&folder).ok()?;
+                        location_for_root
+                            .directories
+                            .iter()
+                            .find_map(|(distance, ancestor)| {
+                                (ancestor == &identity).then_some(*distance)
+                            })
+                    });
                 (folder, distance)
             })
             .await?;
@@ -263,8 +282,7 @@ async fn location_is_occupied(
                             return false;
                         }
                         let bound = folder.join(path);
-                        bound == location.path
-                            || path_identity(&bound).is_ok_and(|handle| handle == location.file)
+                        location.matches_entry(&bound)
                     })
                 })
                 .await?
@@ -276,8 +294,41 @@ async fn location_is_occupied(
     }
 }
 
-fn path_identity(path: &Path) -> io::Result<Handle> {
-    open_no_follow(path).and_then(Handle::from_file)
+impl FileLocation {
+    fn matches_entry(&self, bound: &Path) -> bool {
+        if bound == self.path {
+            return true;
+        }
+        let Some(parent) = bound.parent() else {
+            return false;
+        };
+        if !FileIdentity::at_path(bound).is_ok_and(|identity| identity == self.file)
+            || !FileIdentity::at_path(parent).is_ok_and(|identity| identity == self.parent_identity)
+        {
+            return false;
+        }
+        let selected_name = self.path.file_name();
+        let bound_name = bound.file_name();
+        if selected_name == bound_name {
+            return true;
+        }
+        // Case aliases open the same file through one directory entry. Two
+        // distinct directory entries may be hard links to the same file.
+        let Ok(entries) = fs::read_dir(&self.parent) else {
+            return true;
+        };
+        let mut selected_seen = false;
+        let mut bound_seen = false;
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            selected_seen |= selected_name == Some(name.as_os_str());
+            bound_seen |= bound_name == Some(name.as_os_str());
+            if selected_seen && bound_seen {
+                return false;
+            }
+        }
+        true
+    }
 }
 
 fn require_absent(path: &Path) -> Result<()> {
@@ -353,8 +404,6 @@ mod tests {
         };
         let missing = library.library_page(page.clone()).await.unwrap();
         let proposed = root.join("new.GB");
-        let linked_name = root.join("shared-file.gb");
-        fs::hard_link(&duplicate, &linked_name).unwrap();
         fs::write(&proposed, b"diff").unwrap();
         assert!(matches!(
             library.relink_cartridge(&original_entry.id, &original_entry.sha256, proposed.clone()).await,
@@ -366,10 +415,6 @@ mod tests {
         ));
         assert!(matches!(
             library.relink_cartridge(&original_entry.id, &original_entry.sha256, duplicate.clone()).await,
-            Err(Error::InvalidCopyRelink(message)) if message.contains("already tracks")
-        ));
-        assert!(matches!(
-            library.relink_cartridge(&original_entry.id, &original_entry.sha256, linked_name.clone()).await,
             Err(Error::InvalidCopyRelink(message)) if message.contains("already tracks")
         ));
         assert!(matches!(
@@ -392,6 +437,9 @@ mod tests {
             Err(Error::InvalidCopyRelink(message)) if message.contains("saved location")
         ));
         fs::remove_file(&original).unwrap();
+        // A second directory entry can share an inode without becoming an alias.
+        fs::remove_file(&proposed).unwrap();
+        fs::hard_link(&duplicate, &proposed).unwrap();
         let relink = library
             .relink_cartridge(&original_entry.id, &original_entry.sha256, proposed.clone())
             .await
@@ -421,8 +469,6 @@ mod tests {
         assert_eq!(published.entries.len(), 2);
 
         assert_eq!(fs::read(&reserved).unwrap(), b"same");
-        assert_eq!(fs::read(&linked_name).unwrap(), b"same");
-        fs::remove_file(linked_name).unwrap();
         fs::remove_file(reserved).unwrap();
         library.scan(&root).await.unwrap();
         let rescanned = library.snapshot().await.unwrap();
