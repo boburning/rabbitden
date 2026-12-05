@@ -128,9 +128,7 @@ pub(super) async fn require_game_boy_save(cartridge: &Path) -> Result<()> {
         file.read_exact(&mut header).await?;
         Ok::<_, io::Error>(header)
     };
-    let header = check()
-        .await
-        .map_err(|error| file_error(&cartridge, error))?;
+    let header = check.await.map_err(|error| file_error(cartridge, error))?;
     // Only MBC1 battery-backed RAM is qualified for one-file SRAM capture.
     if !matches!(header, [0x03, _, 0x02 | 0x03]) {
         return Err(Error::InvalidSaveSnapshot(
