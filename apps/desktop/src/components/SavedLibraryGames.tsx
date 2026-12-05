@@ -1,5 +1,5 @@
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { getRouteApi, useLocation } from '@tanstack/react-router';
+import { getRouteApi, Link, useLocation } from '@tanstack/react-router';
 import { useId, useRef, useState } from 'react';
 
 import type { useApplication } from '../lib/application-context';
@@ -158,7 +158,11 @@ export function SavedLibraryGames({
             {page.data.games.map((game) => (
               <li className="saved-library-game" key={game.gameId}>
                 <div>
-                  <strong>{game.title}</strong>
+                  <strong>
+                    <Link to="/game/$gameId" params={{ gameId: String(game.gameId) }}>
+                      {game.title}
+                    </Link>
+                  </strong>
                   <span>RA {game.gameId}</span>
                 </div>
                 <Button

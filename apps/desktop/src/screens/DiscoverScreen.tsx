@@ -1,6 +1,6 @@
 import type { RaPublicCatalogBrowsePage } from '@rabbitden/contracts';
 import { skipToken, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
-import { getRouteApi, useRouter, useRouterState } from '@tanstack/react-router';
+import { getRouteApi, Link, useRouter, useRouterState } from '@tanstack/react-router';
 import { Search } from 'lucide-react';
 import { useEffect } from 'react';
 
@@ -328,7 +328,13 @@ function CatalogResults({ result }: { result: RaPublicCatalogBrowsePage }) {
           {games.map((entry) => (
             <li key={entry.gameId}>
               <div className="catalog-game-row">
-                <span className="catalog-game-title">{entry.title}</span>
+                <Link
+                  className="catalog-game-title"
+                  to="/game/$gameId"
+                  params={{ gameId: String(entry.gameId) }}
+                >
+                  {entry.title}
+                </Link>
                 <span className="catalog-game-count">
                   {achievementCount(entry.publishedAchievements)}
                 </span>
