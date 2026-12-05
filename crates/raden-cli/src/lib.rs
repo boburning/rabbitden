@@ -594,6 +594,15 @@ enum Command {
         #[arg(long)]
         system_id: u32,
     },
+    /// Review saved RetroAchievements identities for 1 to 50 selected copies.
+    RaIdentityBatch {
+        /// Copy IDs in the order you want to review them.
+        #[arg(required = true, num_args = 1..=50)]
+        copy_ids: Vec<String>,
+        /// RetroAchievements system ID shared by these copies.
+        #[arg(long)]
+        system_id: NonZeroU32,
+    },
     /// Keep one registered desktop folder current while this command runs.
     WatchRoot {
         root_id: String,
@@ -1962,6 +1971,21 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                 emit_json(&identity)?;
             } else {
                 print_ra_identity(&identity);
+            }
+            Ok(0)
+        }
+        Command::RaIdentityBatch {
+            copy_ids,
+            system_id,
+        } => {
+            let identities = library.ra_identities(&copy_ids, system_id.get()).await?;
+            if args.json {
+                emit_json(&identities)?;
+            } else {
+                for identity in &identities {
+                    println!("Copy {}", identity.copy_id);
+                    print_ra_identity(identity);
+                }
             }
             Ok(0)
         }
