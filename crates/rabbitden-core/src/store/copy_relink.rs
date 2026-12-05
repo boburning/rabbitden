@@ -129,15 +129,31 @@ fn verify_location(
     let extension = previous
         .extension()
         .and_then(|extension| extension.to_str())
+        .map(str::to_ascii_lowercase)
         .filter(|extension| {
-            extension.eq_ignore_ascii_case("nes") || extension.eq_ignore_ascii_case("gb")
+            matches!(
+                extension.as_str(),
+                "nes"
+                    | "gb"
+                    | "gbc"
+                    | "gba"
+                    | "md"
+                    | "gen"
+                    | "sfc"
+                    | "smc"
+                    | "z64"
+                    | "v64"
+                    | "n64"
+                    | "sms"
+                    | "gg"
+            )
         })
         .ok_or(Error::InvalidCopyRelink(
-            "Choose a missing .nes or .gb cartridge.",
+            "Choose a missing cartridge in a supported raw format.",
         ))?;
     if !requested
         .extension()
-        .is_some_and(|selected| selected.eq_ignore_ascii_case(extension))
+        .is_some_and(|selected| selected.eq_ignore_ascii_case(&extension))
         || workspace_files(database).contains(&requested)
     {
         return Err(Error::InvalidCopyRelink(
@@ -165,7 +181,7 @@ fn verify_location(
         path: to_text(&requested)?,
         relative_path: to_text(relative)?,
         file_name: to_text(Path::new(file_name))?,
-        extension: extension.to_ascii_lowercase(),
+        extension,
         observation,
         location: Arc::new(location),
     })
@@ -354,6 +370,55 @@ fn require_absent(path: &Path) -> Result<()> {
 mod tests {
     use super::*;
     use crate::{Availability, LibraryPageRequest};
+
+    #[tokio::test]
+    async fn relink_preserves_copy_ids_across_supported_cartridge_suffixes() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("cartridges");
+        fs::create_dir(&root).unwrap();
+        let suffixes = [
+            "NES", "GB", "GBC", "GBA", "MD", "GEN", "SFC", "SMC", "Z64", "V64", "N64", "SMS", "GG",
+            "ZIP",
+        ];
+        for suffix in suffixes {
+            fs::write(root.join(format!("Original.{suffix}")), suffix).unwrap();
+        }
+        let library = Library::open(temp.path().join("library.sqlite"))
+            .await
+            .unwrap();
+        library.scan(&root).await.unwrap();
+        let original = library.snapshot().await.unwrap();
+        for suffix in suffixes {
+            fs::remove_file(root.join(format!("Original.{suffix}"))).unwrap();
+        }
+        library.scan(&root).await.unwrap();
+
+        for prior in original.entries {
+            let suffix = prior.extension.as_deref().unwrap();
+            let name = format!("Moved.{}", suffix.to_ascii_uppercase());
+            let destination = root.join(&name);
+            fs::write(&destination, suffix.to_ascii_uppercase()).unwrap();
+            let moved = library
+                .relink_cartridge(&prior.id, &prior.sha256, destination)
+                .await;
+            if suffix == "zip" {
+                assert!(matches!(moved, Err(Error::InvalidCopyRelink(_))));
+                continue;
+            }
+            let moved = moved.unwrap();
+            assert_eq!(moved.copy_id, prior.id);
+            assert_eq!(moved.file_name, name);
+            let current = library.snapshot().await.unwrap();
+            let entry = current
+                .entries
+                .iter()
+                .find(|entry| entry.id == prior.id)
+                .unwrap();
+            assert_eq!(entry.sha256, prior.sha256);
+            assert_eq!(entry.extension, prior.extension);
+            assert_eq!(entry.availability, Availability::Present);
+        }
+    }
 
     #[tokio::test]
     async fn relink_publishes_one_matching_location_and_keeps_existing_copy_identity() {

@@ -119,6 +119,65 @@ export const LocateMissingCartridge: Story = {
   },
 };
 
+const cartridgeRelinkFiles = ['Garden.GG', 'Harbor.SMS', 'Cartridges.ZIP'].map((fileName) => ({
+  ...exampleCartridge,
+  id: fileName,
+  extension: fileName.split('.')[1]?.toLowerCase() ?? null,
+  fileName,
+  relativePath: fileName,
+  path: `/example/Games/${fileName}`,
+  availability: 'missing' as const,
+}));
+const locateAdditionalCartridge = fn<NonNullable<ApplicationClient['locateCartridge']>>(
+  async () => null,
+);
+
+export const LocatesAdditionalCartridgesByTheirSavedSuffix: Story = {
+  args: {
+    scenario: 'offline',
+    client: {
+      ...createLibraryScenario('offline'),
+      ...fixtureLibraryReads({ ...relinkSnapshot, entries: cartridgeRelinkFiles }, [], () => '1'),
+      locateCartridge: locateAdditionalCartridge,
+    },
+  },
+  beforeEach: () => {
+    locateAdditionalCartridge.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.selectOptions(
+      await canvas.findByRole('combobox', { name: 'File availability' }),
+      'missing',
+    );
+    for (const [fileName, extension] of [
+      ['Garden.GG', 'gg'],
+      ['Harbor.SMS', 'sms'],
+    ] as const) {
+      await userEvent.click(
+        await canvas.findByRole('button', { name: `View details for ${fileName}` }),
+      );
+      const locate = canvas.getByRole('button', { name: 'Locate file' });
+      await expect(locate).toHaveAccessibleDescription(
+        `Choose the matching .${extension} file inside its Library folder.`,
+      );
+      locate.focus();
+      await userEvent.keyboard('{Enter}');
+      await expect(locateAdditionalCartridge).toHaveBeenLastCalledWith(
+        fileName,
+        exampleCartridge.sha256,
+        extension,
+      );
+      await waitFor(() => expect(locate).not.toHaveAttribute('aria-disabled', 'true'));
+      await expect(locate).toHaveFocus();
+      await userEvent.click(canvas.getByRole('button', { name: 'Close file details' }));
+    }
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Cartridges.ZIP' }),
+    );
+    await expect(canvas.queryByRole('button', { name: 'Locate file' })).not.toBeInTheDocument();
+  },
+};
+
 function scanActivityFixture(value: unknown) {
   if (
     !value ||

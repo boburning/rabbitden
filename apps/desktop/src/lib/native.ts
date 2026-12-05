@@ -234,16 +234,11 @@ export async function chooseFolder(title = 'Add a folder to RAbbitDen'): Promise
   return typeof result === 'string' ? result : null;
 }
 
-export async function locateCartridge(
-  copyId: string,
-  sourceSha256: string,
-  extension: 'nes' | 'gb',
-) {
+export async function locateCartridge(copyId: string, sourceSha256: string, extension: string) {
   const path = await open({
-    title: 'Locate cartridge file',
+    title: `Locate .${extension} cartridge`,
     directory: false,
     multiple: false,
-    filters: [{ name: 'Cartridge file', extensions: [extension] }],
   });
   return typeof path === 'string'
     ? unwrapCommand(await commands.relinkCartridge(copyId, sourceSha256, path))

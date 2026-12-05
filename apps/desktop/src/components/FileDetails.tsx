@@ -159,8 +159,10 @@ export function FileDetails({
       </p>
       {sample && <p className="sample-note">Synthetic sample · no file on your device</p>}
       {client.locateCartridge &&
+        canUseDesktopActions &&
         entry.availability === 'missing' &&
-        (extension === 'nes' || extension === 'gb') && (
+        extension &&
+        (desktopCartridge || cartridgeSystem !== undefined) && (
           <LocateCartridge
             clientId={client.id}
             locate={client.locateCartridge}
@@ -287,7 +289,7 @@ function LocateCartridge({
   clientId: string;
   locate: LocateCartridgeClient;
   entry: LibraryEntry;
-  extension: 'nes' | 'gb';
+  extension: string;
   onRelinked: (fileName: string, focus: boolean) => void;
 }) {
   const helpId = useId();
