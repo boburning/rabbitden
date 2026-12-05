@@ -57,8 +57,7 @@ export function RetroArchPlay({
   const inputId = useId();
   const snapshotSelect = useRef<HTMLSelectElement>(null);
   const gameBoy = system === 'game_boy';
-  const canReadHistory = pageGameId !== undefined && raHash !== undefined;
-  const canReadCheckpoint = !gameBoy && canReadHistory;
+  const hasSaveScope = pageGameId !== undefined && raHash !== undefined;
   const queryClient = useQueryClient();
   const savedOptions = savedRetroArchQueryOptions(clientId, service, system);
   const saved = useQuery(savedOptions);
@@ -134,19 +133,19 @@ export function RetroArchPlay({
   });
   const history = useInfiniteQuery({
     queryKey: historyKey,
-    queryFn: canReadHistory
+    queryFn: hasSaveScope
       ? ({ pageParam }) => service.readHistory(copyId, sourceSha256, pageGameId, raHash, pageParam)
       : skipToken,
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.nextBefore,
-    enabled: (saveHistoryOpen || keepLocalSave) && canReadHistory,
+    enabled: (saveHistoryOpen || keepLocalSave) && hasSaveScope,
     networkMode: 'always',
     retry: false,
   });
   const checkpoint = useQuery({
     queryKey: checkpointKey,
-    queryFn: canReadCheckpoint
-      ? () => service.readCheckpoint(copyId, sourceSha256, pageGameId, raHash)
+    queryFn: hasSaveScope
+      ? () => service.readCheckpoint(copyId, sourceSha256, pageGameId, raHash, system)
       : skipToken,
     networkMode: 'always',
     retry: false,
@@ -248,7 +247,7 @@ export function RetroArchPlay({
   const selectionNeedsOlderPage = unavailableSelection && history.hasNextPage;
   const resumePoint = !keepLocalSave && !checkpoint.isError ? checkpoint.data : null;
   const shouldKeepCheckpoint = !keepLocalSave && !resumePoint && keepCheckpoint;
-  const showHistory = saveHistoryOpen && canReadHistory;
+  const showHistory = saveHistoryOpen && hasSaveScope;
   const matchesSelectedSave = (
     request: typeof exportSave.variables | typeof compareSave.variables,
   ) =>
@@ -342,7 +341,7 @@ export function RetroArchPlay({
             : pending ||
               !saved.data ||
               pageGameId === undefined ||
-              (canReadCheckpoint && !keepLocalSave && checkpoint.isFetching) ||
+              (hasSaveScope && !keepLocalSave && checkpoint.isFetching) ||
               (hasSelection && (unavailableSelection || history.isRefetchError))
         }
         focusableWhenDisabled
@@ -368,13 +367,13 @@ export function RetroArchPlay({
                 ? 'Continue playing'
                 : shouldKeepCheckpoint
                   ? 'Play and keep a checkpoint'
-                  : canReadCheckpoint && checkpoint.isPending
+                  : hasSaveScope && checkpoint.isPending
                     ? 'Opening saved checkpoint…'
                     : surface === 'home' || gameBoy
                       ? 'Play'
                       : 'Play temporarily'}
       </Button>
-      {canReadHistory && (
+      {hasSaveScope && (
         <details
           open={saveHistoryOpen}
           onToggle={(event) => setSaveHistoryOpen(event.currentTarget.open)}
@@ -501,7 +500,7 @@ export function RetroArchPlay({
           )}
         </details>
       )}
-      {canReadCheckpoint && !keepLocalSave && (
+      {hasSaveScope && !keepLocalSave && (
         <details>
           <summary>Checkpoint</summary>
           <div className="ra-save-history">

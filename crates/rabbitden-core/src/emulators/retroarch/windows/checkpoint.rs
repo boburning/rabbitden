@@ -11,8 +11,9 @@ pub(crate) fn known_checkpoint_context(
     context: &RetroArchSaveContext,
     page_game_id: u32,
     ra_hash: &str,
+    system: RetroArchSystem,
 ) -> bool {
-    super::known_session_context(context, page_game_id, ra_hash, RetroArchSystem::NesFamicom)
+    super::known_session_context(context, page_game_id, ra_hash, system)
         && context.format == CHECKPOINT_FORMAT
 }
 
