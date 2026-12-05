@@ -1116,20 +1116,18 @@ export const ExportVerifiedSaveRecoveryFile: Story = {
     await expect(await canvas.findByText(`Exported to ${recoveredSavePath}.`)).toBeVisible();
     await expect(exportSave).toHaveFocus();
 
-    readRecovery.mockResolvedValueOnce({ files: [], truncated: false, changed: 1, unreadable: 0 });
+    readRecovery.mockResolvedValueOnce({ files: [], truncated: false, changed: 0, unreadable: 1 });
     exportRecovery.mockRejectedValueOnce(
       new ApplicationError({
-        code: 'invalid_save_snapshot',
-        message: 'The recovery file does not match its saved fingerprint.',
+        code: 'filesystem_error',
+        message: 'The selected recovery file could not be read.',
       }),
     );
     await userEvent.keyboard('{Enter}');
     await expect(
-      await canvas.findByText('The recovery file does not match its saved fingerprint.'),
+      await canvas.findByText('The selected recovery file could not be read.'),
     ).toBeVisible();
-    await expect(
-      await canvas.findByText('Some files failed their saved fingerprint check.'),
-    ).toBeVisible();
+    await expect(await canvas.findByText('Some recovery files could not be read.')).toBeVisible();
     await expect(exportSave).not.toBeInTheDocument();
     await expect(summary).toHaveFocus();
   },

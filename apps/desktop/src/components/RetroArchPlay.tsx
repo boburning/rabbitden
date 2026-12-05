@@ -84,7 +84,10 @@ export function RetroArchPlay({
     networkMode: 'always',
     retry: false,
     onError: (error) => {
-      if (error instanceof ApplicationError && error.code === 'invalid_save_snapshot') {
+      if (
+        error instanceof ApplicationError &&
+        (error.code === 'invalid_save_snapshot' || error.code === 'filesystem_error')
+      ) {
         void queryClient.invalidateQueries({ queryKey: recoveryKey, exact: true });
       }
     },
