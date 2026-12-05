@@ -1,11 +1,10 @@
-import type { RetroArchRecoveryKind } from '@rabbitden/contracts/native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 
 import { Button } from '@/components/ui/button';
 
 import { ApplicationError, errorMessage } from '../lib/errors';
-import { type RetroArchSetupClient } from '../lib/library-queries';
+import type { RetroArchRecoveryKind, RetroArchSetupClient } from '../lib/library-queries';
 import { CopyText } from './CopyText';
 
 export function RetroArchRecoveryFiles({

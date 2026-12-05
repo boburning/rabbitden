@@ -308,6 +308,7 @@ export function savedRetroAchievementsSetsQueryOptions(
 }
 export type RetroArchSetupClient = NonNullable<ApplicationClient['retroArchSetup']>;
 export type RetroArchSystem = Parameters<RetroArchSetupClient['readSaved']>[0];
+export type RetroArchRecoveryKind = Parameters<RetroArchSetupClient['readRecovery']>[2];
 
 export type RetroArchPlayCapabilities = Pick<
   Capabilities,
