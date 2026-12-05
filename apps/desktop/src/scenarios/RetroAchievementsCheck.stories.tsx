@@ -1652,7 +1652,7 @@ const catalogReview = {
   downloadUrl: 'https://raw.githubusercontent.com/RetroAchievements/RAPatches/main/NES/Example.zip',
 };
 
-const findCatalogPatch = fn<CatalogPatch['review']>(async () => ({
+const catalogPatchReady = {
   state: 'ready',
   review: catalogReview,
   listing: compatible.listing,
@@ -1665,7 +1665,8 @@ const findCatalogPatch = fn<CatalogPatch['review']>(async () => ({
     sourceKind: 'offline_capture',
   },
   outputExtensions: ['nes'],
-}));
+} satisfies Awaited<ReturnType<CatalogPatch['review']>>;
+const findCatalogPatch = fn<CatalogPatch['review']>(async () => catalogPatchReady);
 
 const publishCatalogCopy = fn<CatalogPatch['save']>(async () => ({
   state: 'prepared',
@@ -1748,12 +1749,12 @@ export const ReviewAndSaveAListedPatch: Story = {
       await canvas.findByText('Prepare a listed patch', { selector: 'summary' }),
     );
     const page = await canvas.findByRole('spinbutton', { name: 'RetroAchievements game page ID' });
-    await userEvent.type(page, String(catalogReview.pageGameId));
+    await waitFor(() => expect(page).toHaveValue(catalogReview.pageGameId));
     const find = canvas.getByRole('button', { name: 'Find listed patch' });
     const save = () => canvas.getByRole('button', { name: 'Download patch and save copy' });
+    const reviewHeading = () => canvas.getByRole('heading', { name: 'Review listed patch' });
     await userEvent.click(find);
-    const heading = await canvas.findByRole('heading', { name: 'Review listed patch' });
-    await expect(heading).toHaveFocus();
+    await waitFor(() => expect(reviewHeading()).toHaveFocus());
     await expect(await canvas.findByText(/^Supported Game Files ·/)).toBeVisible();
     await expect(findCatalogPatch).toHaveBeenCalledWith(
       copyId,
@@ -1772,7 +1773,9 @@ export const ReviewAndSaveAListedPatch: Story = {
     await expect(save()).toHaveFocus();
 
     await userEvent.click(find);
-    await expect(heading).toHaveFocus();
+    await waitFor(() => expect(reviewHeading()).toHaveFocus());
+    await expect(findCatalogPatch).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(save()).not.toHaveAttribute('aria-disabled', 'true'));
     await userEvent.click(save());
     await expect(await canvas.findByRole('heading', { name: 'Verified copy saved' })).toHaveFocus();
     await expect(publishCatalogCopy).toHaveBeenLastCalledWith(catalogReview, ['nes']);
@@ -1819,6 +1822,128 @@ export const ReviewAndSaveAListedPatch: Story = {
     );
     await expect(open).not.toBeInTheDocument();
     await expect(temporaryPlay).toHaveBeenCalledTimes(1);
+  },
+};
+
+const readPatchListing = fn<RetroAchievementsClient['read']>(async () => ({
+  identity: compatible,
+  ownership: { state: 'hash_unavailable' },
+}));
+
+export const RecheckTheSuggestedPatchListingBeforeSaving: Story = {
+  args: {
+    client: {
+      ...temporaryPlayClient,
+      readCapabilities: async () => ({
+        ...(await temporaryPlayClient.readCapabilities()),
+        patching: true,
+      }),
+      retroAchievements: { ...temporaryPlayClient.retroAchievements, read: readPatchListing },
+      catalogPatchPreparation: {
+        review: findCatalogPatch,
+        save: publishCatalogCopy,
+        open: openCatalogCopy,
+      },
+    },
+  },
+  beforeEach: () => {
+    readPatchListing.mockReset();
+    findCatalogPatch.mockReset();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Orbit Runner.nes' }),
+    );
+    await userEvent.click(
+      await canvas.findByText('Prepare a listed patch', { selector: 'summary' }),
+    );
+    const page = await canvas.findByRole('spinbutton', { name: 'RetroAchievements game page ID' });
+    await waitFor(() => expect(page).toHaveValue(catalogReview.pageGameId));
+    const find = canvas.getByRole('button', { name: 'Find listed patch' });
+    const changedListing = {
+      ...compatible.listing,
+      captureSha256: 'c'.repeat(64),
+      title: 'Synthetic refreshed patch listing',
+    };
+    findCatalogPatch.mockResolvedValueOnce({
+      ...catalogPatchReady,
+      listing: changedListing,
+      review: { ...catalogReview, listingCaptureSha256: changedListing.captureSha256 },
+    });
+    const reads = readPatchListing.mock.calls.length;
+    await userEvent.click(find);
+    await expect(
+      await canvas.findByText('The verified listing changed. Find the patch again.'),
+    ).toBeVisible();
+    await expect(
+      canvas.queryByRole('button', { name: 'Download patch and save copy' }),
+    ).not.toBeInTheDocument();
+    await waitFor(() => expect(readPatchListing.mock.calls.length).toBeGreaterThan(reads));
+
+    await waitFor(() => expect(find).not.toHaveAttribute('aria-disabled', 'true'));
+    await userEvent.click(find);
+    await expect(await canvas.findByRole('heading', { name: 'Review listed patch' })).toBeVisible();
+    const save = canvas.getByRole('button', { name: 'Download patch and save copy' });
+    save.focus();
+    const refreshFromWindow = () => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    };
+    try {
+      readPatchListing.mockResolvedValue({
+        identity: { ...compatible, listing: changedListing },
+        ownership: { state: 'hash_unavailable' },
+      });
+      refreshFromWindow();
+      await expect(
+        await canvas.findByText('The verified listing changed. Find the patch again.'),
+      ).toBeVisible();
+      await expect(await canvas.findByText(changedListing.title)).toBeVisible();
+      await expect(save).not.toBeInTheDocument();
+      await expect(find).toHaveFocus();
+      await expect(page).toHaveValue(catalogReview.pageGameId);
+
+      readPatchListing.mockResolvedValue({
+        identity: compatible,
+        ownership: { state: 'hash_unavailable' },
+      });
+      refreshFromWindow();
+      await waitFor(() => expect(canvas.queryByText(changedListing.title)).not.toBeInTheDocument());
+      await expect(
+        canvas.queryByRole('button', { name: 'Download patch and save copy' }),
+      ).not.toBeInTheDocument();
+      await expect(find).toHaveFocus();
+
+      readPatchListing.mockResolvedValue({
+        identity: { copyId, observation, systemId: 7, state: 'unknown' },
+        ownership: { state: 'unknown' },
+      });
+      refreshFromWindow();
+      await waitFor(() => expect(page).toHaveValue(null));
+      const override = catalogReview.pageGameId + 1;
+      await userEvent.type(page, String(override));
+      await expect(page).toHaveValue(override);
+      readPatchListing.mockResolvedValue({
+        identity: compatible,
+        ownership: { state: 'hash_unavailable' },
+      });
+      refreshFromWindow();
+      await expect(await canvas.findByText('Listed as compatible')).toBeVisible();
+      await expect(page).toHaveValue(override);
+      findCatalogPatch.mockResolvedValueOnce({ state: 'patch_not_listed' });
+      await userEvent.click(find);
+      await expect(
+        await canvas.findByText('The saved catalog has no downloadable patch for this game page.'),
+      ).toBeVisible();
+      await expect(findCatalogPatch).toHaveBeenLastCalledWith(
+        copyId,
+        catalogReview.sourceSha256,
+        7,
+        override,
+      );
+    } finally {
+      focusManager.setFocused(undefined);
+    }
   },
 };
 

@@ -1,4 +1,4 @@
-import type { LibraryEntry } from '@rabbitden/contracts';
+import type { LibraryEntry, RaListingMatch } from '@rabbitden/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { File, Info, X } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useRef } from 'react';
@@ -59,6 +59,22 @@ export function FileDetails({
       panel.current?.focus({ preventScroll: true });
     }
   }, [entry.id, focusPrepared]);
+  const renderCatalogPatch = (suggestedListing?: RaListingMatch, refreshListing?: () => void) =>
+    catalogPatch && cartridgeSystem !== undefined && entry.availability === 'present' ? (
+      <CatalogPatchPreparation
+        key={`${entry.id}:${entry.sha256}`}
+        clientId={client.id}
+        copyId={entry.id}
+        sourceSha256={entry.sha256}
+        systemId={cartridgeSystem}
+        service={catalogPatch}
+        suggestedListing={suggestedListing}
+        refreshListing={refreshListing}
+        onOpened={(prepared) =>
+          onPreparedOpened(prepared, panel.current?.contains(document.activeElement) ?? false)
+        }
+      />
+    ) : null;
   return (
     <aside ref={panel} className="file-details" aria-label="Selected file details" tabIndex={-1}>
       <div className="detail-heading">
@@ -113,25 +129,14 @@ export function FileDetails({
             fileName={entry.fileName}
             sha256={entry.sha256}
             available={entry.availability === 'present'}
+            renderCatalogPatch={renderCatalogPatch}
           />
         ) : (
           <>
             <p className="status-text">Compatibility not checked</p>
             <p>Open the desktop app to check local files.</p>
+            {renderCatalogPatch()}
           </>
-        )}
-        {catalogPatch && cartridgeSystem !== undefined && entry.availability === 'present' && (
-          <CatalogPatchPreparation
-            key={`${entry.id}:${entry.sha256}`}
-            clientId={client.id}
-            copyId={entry.id}
-            sourceSha256={entry.sha256}
-            systemId={cartridgeSystem}
-            service={catalogPatch}
-            onOpened={(prepared) =>
-              onPreparedOpened(prepared, panel.current?.contains(document.activeElement) ?? false)
-            }
-          />
         )}
       </section>
       <section className="detail-section">

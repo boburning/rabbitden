@@ -2,10 +2,11 @@ import type {
   ArchiveReadError,
   RaHashStatus,
   RaIdentity,
+  RaListingMatch,
   RaOwnerState,
 } from '@rabbitden/contracts';
 import { useQuery } from '@tanstack/react-query';
-import { useRef } from 'react';
+import { useRef, type ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { IndeterminateProgress } from '@/components/ui/indeterminate-progress';
@@ -111,7 +112,12 @@ function probeStatus(result: RaHashStatus, gameBoy: boolean) {
   }
 }
 
-export function RetroAchievementsCheck(request: RetroAchievementsRequest & { fileName: string }) {
+export function RetroAchievementsCheck(
+  request: RetroAchievementsRequest & {
+    fileName: string;
+    renderCatalogPatch?: (suggestion: RaListingMatch | undefined, refresh: () => void) => ReactNode;
+  },
+) {
   const { client, data: library } = useApplication();
   const capabilities = useQuery(capabilitiesQueryOptions(client));
   const checkButton = useRef<HTMLButtonElement>(null);
@@ -126,9 +132,17 @@ export function RetroAchievementsCheck(request: RetroAchievementsRequest & { fil
   const game = data?.ownership?.state === 'matched' ? data.ownership.game : undefined;
   const indexStatus = ownerStatus(data?.ownership);
   const listing = result?.state === 'listed_compatible' ? result.listing : undefined;
+  const patchSuggestion =
+    request.available &&
+    !saved.isError &&
+    result?.copyId === request.copyId &&
+    result.systemId === request.systemId &&
+    result.observation?.fileSha256 === request.sha256
+      ? listing
+      : undefined;
   const status = checkError || (result ? savedStatus(result) : null);
 
-  return (
+  const details = (
     <div className="ra-file-check">
       <p>
         {gameBoy
@@ -263,5 +277,11 @@ export function RetroAchievementsCheck(request: RetroAchievementsRequest & { fil
         </p>
       )}
     </div>
+  );
+  return (
+    <>
+      {details}
+      {request.renderCatalogPatch?.(patchSuggestion, () => void saved.refetch())}
+    </>
   );
 }
