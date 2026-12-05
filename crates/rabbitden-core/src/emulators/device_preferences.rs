@@ -1,5 +1,6 @@
+use super::RetroArchFiles;
 #[cfg(windows)]
-use super::{RetroArchFiles, RetroArchSystem};
+use super::RetroArchSystem;
 #[cfg(target_os = "linux")]
 mod linux;
 use crate::{Channel, Error, Result, paths::open_no_follow};
@@ -63,6 +64,34 @@ pub(super) fn save_ppsspp_archive(channel: Channel, archive: &str) -> Result<()>
         .map_err(|_| Error::InvalidEmulatorInstallation("Choose a full path to the PPSSPP ZIP"))?;
     super::ppsspp::inspect_ppsspp_portable(Path::new(archive))?;
     save(channel, PPSSPP_ARCHIVE_FILE, archive, &[archive])
+}
+
+#[cfg(target_os = "linux")]
+const RETROARCH_GAME_BOY_FILE: &str = "retroarch-linux-game-boy.json";
+
+#[cfg(target_os = "linux")]
+pub(super) fn read_linux_game_boy_retroarch(channel: Channel) -> Result<Option<RetroArchFiles>> {
+    read(channel, RETROARCH_GAME_BOY_FILE, validate_retroarch_paths)
+}
+
+#[cfg(target_os = "linux")]
+pub(super) fn save_linux_game_boy_retroarch(
+    channel: Channel,
+    files: &RetroArchFiles,
+) -> Result<()> {
+    validate_retroarch_paths(files).map_err(|_| {
+        Error::InvalidEmulatorInstallation("Choose full paths to the RetroArch files")
+    })?;
+    super::retroarch::check_linux_game_boy_setup(
+        Path::new(&files.executable),
+        Path::new(&files.core),
+    )?;
+    save(
+        channel,
+        RETROARCH_GAME_BOY_FILE,
+        files,
+        &[&files.executable, &files.core],
+    )
 }
 
 #[cfg(target_os = "linux")]
@@ -182,7 +211,6 @@ fn save(
     result.map_err(|error| file_error(&path, error))
 }
 
-#[cfg(windows)]
 pub(super) fn validate_retroarch_paths(files: &RetroArchFiles) -> io::Result<()> {
     if [files.executable.as_str(), files.core.as_str()]
         .into_iter()

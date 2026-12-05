@@ -1011,6 +1011,14 @@ pub(super) async fn check_setup(
     windows::check_setup(executable, core, system).await
 }
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub(super) fn check_linux_game_boy_setup(executable: &Path, core: &Path) -> Result<()> {
+    check_core_name(core, RetroArchSystem::GameBoy.as_cartridge().2)?;
+    let executable = canonical_file(executable)?;
+    let core = canonical_file(core)?;
+    linux::battery_save::check_setup(Path::new(&executable), Path::new(&core))
+}
+
 fn canonical_file(path: &Path) -> Result<String> {
     let canonical = fs::canonicalize(path).map_err(|error| file_error(path, error))?;
     if !canonical.is_file() {

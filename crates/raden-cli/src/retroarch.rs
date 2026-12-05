@@ -4,6 +4,82 @@ use rabbitden_core::{
     RetroArchSession, RetroArchSessionResult, run_retroarch_probe, run_retroarch_session,
 };
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+use super::LinuxGameBoyFiles;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+use std::path::{Path, PathBuf};
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub(super) async fn linux_game_boy_setup(
+    channel: Option<Channel>,
+    files: &LinuxGameBoyFiles,
+    json: bool,
+) -> Result<u8, Error> {
+    let channel = channel.ok_or(Error::InvalidEmulatorInstallation(
+        "Choose the Stable or Preview channel to use a saved Linux Game Boy setup",
+    ))?;
+    let selected =
+        if let Some((executable, core)) = files.executable.as_deref().zip(files.core.as_deref()) {
+            let files = rabbitden_core::RetroArchFiles {
+                executable: absolute_path(executable)?,
+                core: absolute_path(core)?,
+            };
+            Some(rabbitden_core::save_linux_game_boy_retroarch(channel, files).await?)
+        } else {
+            rabbitden_core::read_linux_game_boy_retroarch(channel).await?
+        };
+    if json {
+        super::emit_json(&selected)?;
+    } else if let Some(files) = selected {
+        println!("Linux Game Boy setup for {}:", channel.name());
+        println!("RetroArch  {}", files.executable);
+        println!("Gambatte   {}", files.core);
+    } else {
+        println!("No Linux Game Boy setup is saved for {}.", channel.name());
+    }
+    Ok(0)
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub(super) async fn linux_game_boy_play_paths(
+    channel: Option<Channel>,
+    files: LinuxGameBoyFiles,
+    session: RetroArchSession,
+) -> Result<(PathBuf, PathBuf), Error> {
+    if let Some(paths) = files.executable.zip(files.core) {
+        return Ok(paths);
+    }
+    if !matches!(
+        session,
+        RetroArchSession::RecordLocalSave | RetroArchSession::RecordCheckpoint
+    ) {
+        return Err(Error::InvalidEmulatorInstallation(
+            "Supply --executable and --core for temporary Linux Game Boy play",
+        ));
+    }
+    let channel = channel.ok_or(Error::InvalidEmulatorInstallation(
+        "Supply --executable and --core when selecting a data directory",
+    ))?;
+    let files = rabbitden_core::read_linux_game_boy_retroarch(channel)
+        .await?
+        .ok_or(Error::InvalidEmulatorInstallation(
+            "Run raden retroarch-game-boy-setup to save the emulator paths or supply --executable and --core",
+        ))?;
+    Ok((PathBuf::from(files.executable), PathBuf::from(files.core)))
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn absolute_path(path: &Path) -> Result<String, Error> {
+    let absolute = std::path::absolute(path).map_err(|source| Error::Io {
+        path: path.to_owned(),
+        source,
+    })?;
+    absolute
+        .into_os_string()
+        .into_string()
+        .map_err(|path| Error::UnsupportedPath(PathBuf::from(path)))
+}
+
 pub(super) async fn run(
     library: &Library,
     channel: Channel,

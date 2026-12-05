@@ -184,6 +184,26 @@ pub async fn save_ppsspp_archive(channel: Channel, archive: String) -> Result<St
     .await?
 }
 
+/// Read the selected Linux x64 Game Boy paths without creating configuration.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub async fn read_linux_game_boy_retroarch(channel: Channel) -> Result<Option<RetroArchFiles>> {
+    tokio::task::spawn_blocking(move || device_preferences::read_linux_game_boy_retroarch(channel))
+        .await?
+}
+
+/// Remember the qualified Debian RetroArch and Gambatte pair for this channel.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub async fn save_linux_game_boy_retroarch(
+    channel: Channel,
+    files: RetroArchFiles,
+) -> Result<RetroArchFiles> {
+    tokio::task::spawn_blocking(move || {
+        device_preferences::save_linux_game_boy_retroarch(channel, &files)?;
+        Ok(files)
+    })
+    .await?
+}
+
 /// Read the channel's saved Linux PPSSPP AppImage path without creating configuration.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub async fn read_ppsspp_appimage(channel: Channel) -> Result<Option<String>> {

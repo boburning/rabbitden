@@ -20,6 +20,8 @@ pub(in crate::emulators::retroarch) const FILE_NAME: &str = "cartridge.srm";
 // Debian amd64 packages retroarch 1.20.0+dfsg-2+b1 and
 // libretro-gambatte 0.5.0+git20160522+dfsg1-3.
 const EXECUTABLE_SHA256: &str = "dd5c711d9cbd4b3cbe5495d1d902d3b3bda2d91490a9f195c7be9000a5f6d8f9";
+const EXECUTABLE_SIZE: u64 = 21_956_304;
+const CORE_SIZE: u64 = 342_448;
 const CORE_SHA256: &str = "8ac3c44125fc1fe44ec47a5521013af2a06532ae735bb57715981870102a6d26";
 
 pub(in crate::emulators::retroarch) fn fingerprints() -> RetroArchBinaryFingerprints {
@@ -49,20 +51,35 @@ pub(in crate::emulators::retroarch) async fn stage(
         stage_binary(
             &executable,
             &staged.executable,
-            21_956_304,
+            EXECUTABLE_SIZE,
             EXECUTABLE_SHA256,
             0o700,
         )?;
-        stage_binary(&core, &staged.core, 342_448, CORE_SHA256, 0o600)?;
+        stage_binary(&core, &staged.core, CORE_SIZE, CORE_SHA256, 0o600)?;
         Ok(staged)
     })
     .await?
 }
 
+pub(in crate::emulators::retroarch) fn check_setup(executable: &Path, core: &Path) -> Result<()> {
+    verify_binary(executable, io::sink(), EXECUTABLE_SIZE, EXECUTABLE_SHA256)?;
+    verify_binary(core, io::sink(), CORE_SIZE, CORE_SHA256)
+}
+
 fn stage_binary(source: &Path, staged: &Path, size: u64, sha256: &str, mode: u32) -> Result<()> {
+    let output = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(mode)
+        .open(staged)
+        .map_err(|error| file_error(staged, error))?;
+    verify_binary(source, output, size, sha256)
+}
+
+fn verify_binary(source: &Path, output: impl io::Write, size: u64, sha256: &str) -> Result<()> {
     let refused = || {
         Error::InvalidEmulatorInstallation(
-            "Keeping a Linux Game Boy save or checkpoint requires the verified Debian RetroArch and Gambatte builds",
+            "This Linux Game Boy setup requires the verified Debian RetroArch and Gambatte builds",
         )
     };
     let input = open_no_follow(source).map_err(|error| file_error(source, error))?;
@@ -72,14 +89,8 @@ fn stage_binary(source: &Path, staged: &Path, size: u64, sha256: &str, mode: u32
     if !metadata.is_file() || metadata.len() != size {
         return Err(refused());
     }
-    let output = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(mode)
-        .open(staged)
-        .map_err(|error| file_error(staged, error))?;
     let fingerprint = fingerprint_copy(input, output, size, || Ok(()))
-        .map_err(|error| file_error(staged, io::Error::other(error)))?;
+        .map_err(|error| file_error(source, io::Error::other(error)))?;
     if fingerprint.sha256 != sha256 {
         return Err(refused());
     }
