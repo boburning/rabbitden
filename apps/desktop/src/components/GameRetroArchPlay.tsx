@@ -1,3 +1,4 @@
+import { Link } from '@tanstack/react-router';
 import { useId, useLayoutEffect, useRef, type RefObject } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -114,7 +115,19 @@ function VerifiedGamePlay({
   }
   if (!matchesGame || (!allowStart && !launchPending)) {
     return props.selectedCopy && !saved.isPending ? (
-      <p role="status">This copy is no longer ready to play. Check it again in Library.</p>
+      <div className="ra-game-recovery">
+        <p role="status">This copy is no longer ready to play. Check it again in Library.</p>
+        <Link
+          to="/library"
+          search={{ q: props.target.fileName }}
+          state={{
+            librarySelectedCopy: { id: props.target.copyId, sha256: props.target.sourceSha256 },
+          }}
+          className="text-button"
+        >
+          Check file in Library
+        </Link>
+      </div>
     ) : null;
   }
   return <GamePlayControls {...props} allowStart={allowStart} />;

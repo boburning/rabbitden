@@ -1451,6 +1451,13 @@ export const PlayTheCheckedLibraryCopyFromTheGamePage: Story = {
     await userEvent.selectOptions(selector, '71');
     await expect(await canvas.findByText('Challenge · 1 published achievement')).toBeVisible();
     await expect(play).toBeVisible();
+    temporaryPlay.mockImplementationOnce(async () => {
+      readUnplayedCopy.mockResolvedValue({
+        identity: { ...compatible, state: 'unknown' },
+        ownership: { state: 'matched', game: indexedGame },
+      });
+      return { state: 'listing_unverified' };
+    });
     play.focus();
     await userEvent.keyboard('{Enter}');
     await waitFor(() =>
@@ -1465,25 +1472,14 @@ export const PlayTheCheckedLibraryCopyFromTheGamePage: Story = {
       ),
     );
 
-    readUnplayedCopy.mockResolvedValue({
-      identity: { ...compatible, state: 'unknown' },
-      ownership: { state: 'matched', game: indexedGame },
-    });
-    try {
-      focusManager.setFocused(false);
-      focusManager.setFocused(true);
-      await expect(
-        await canvas.findByText('This copy is no longer ready to play. Check it again in Library.'),
-      ).toBeVisible();
-      await expect(play).not.toBeInTheDocument();
-      await expect(
-        canvas.getByRole('heading', { name: indexedGame.title, level: 1 }),
-      ).toHaveFocus();
-      await expect(readRecentForCheckedCopy).not.toHaveBeenCalled();
-      await expect(temporaryPlay).toHaveBeenCalledTimes(1);
-    } finally {
-      focusManager.setFocused(undefined);
-    }
+    await expect(
+      await canvas.findByText('This copy is no longer ready to play. Check it again in Library.'),
+    ).toBeVisible();
+    await expect(canvas.getByRole('link', { name: 'Check file in Library' })).toBeVisible();
+    await expect(play).not.toBeInTheDocument();
+    await expect(canvas.getByRole('heading', { name: indexedGame.title, level: 1 })).toHaveFocus();
+    await expect(readRecentForCheckedCopy).not.toHaveBeenCalled();
+    await expect(temporaryPlay).toHaveBeenCalledTimes(1);
   },
 };
 

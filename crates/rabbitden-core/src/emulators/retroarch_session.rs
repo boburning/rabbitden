@@ -149,7 +149,6 @@ impl RetroArchSessionReceipt {
 pub struct RetroArchSelection<'a> {
     pub copy_id: &'a str,
     pub expected_source_sha256: Option<&'a str>,
-    pub expected_owner_game_id: Option<u32>,
     pub page_game_id: u32,
     pub executable: &'a Path,
     pub core: &'a Path,
@@ -249,7 +248,6 @@ pub async fn play_saved_retroarch(
             RetroArchSelection {
                 copy_id: &scope.copy_id,
                 expected_source_sha256: Some(&scope.source_sha256),
-                expected_owner_game_id,
                 page_game_id: scope.page_game_id,
                 executable: Path::new(&files.executable),
                 core: Path::new(&files.core),
@@ -257,7 +255,10 @@ pub async fn play_saved_retroarch(
             },
             session,
             cancelled,
-            Some(active),
+            Some(super::retroarch::ManagedRetroArchPlay {
+                active,
+                expected_owner_game_id,
+            }),
             Some(super::retroarch::RetroArchProbe {
                 system,
                 patch: None,

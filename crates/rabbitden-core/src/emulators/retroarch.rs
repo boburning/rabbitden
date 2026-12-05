@@ -175,6 +175,11 @@ pub struct RetroArchProbe<'a> {
     pub patch: Option<RetroArchProbePatch<'a>>,
 }
 
+pub(super) struct ManagedRetroArchPlay<'a> {
+    pub active: &'a ActiveRetroArchPlay,
+    pub expected_owner_game_id: Option<u32>,
+}
+
 impl RetroArchSession {
     fn settings(self) -> &'static str {
         match self {
@@ -257,9 +262,12 @@ pub(super) async fn run_retroarch_session_tracked(
     selection: RetroArchSelection<'_>,
     session: RetroArchSession,
     cancelled: impl Future<Output = ()>,
-    active: Option<&ActiveRetroArchPlay>,
+    managed: Option<ManagedRetroArchPlay<'_>>,
     probe: Option<RetroArchProbe<'_>>,
 ) -> Result<RetroArchSessionResult> {
+    let (active, expected_owner_game_id) = managed.map_or((None, None), |play| {
+        (Some(play.active), play.expected_owner_game_id)
+    });
     #[cfg(not(all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
     let _ = active;
     if matches!(session, RetroArchSession::RecordCheckpoint)
@@ -285,7 +293,6 @@ pub(super) async fn run_retroarch_session_tracked(
     let RetroArchSelection {
         copy_id,
         expected_source_sha256,
-        expected_owner_game_id,
         page_game_id,
         executable,
         core,
@@ -448,10 +455,18 @@ pub(super) async fn run_retroarch_session_tracked(
             }),
         });
     }
+    if expected_owner_game_id.is_some()
+        && matches!(system, RetroArchSystem::GameBoy)
+        && copy.source_sha256 != copy.output_sha256
+    {
+        return Ok(RetroArchSessionResult::PreparationRefused {
+            preparation: Box::new(RaPreparation::CopyRejected {
+                reason: RaHashStatus::UnsupportedFormat,
+            }),
+        });
+    }
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     let expected_owner = expected_owner_game_id.map(|game_id| (system, game_id));
-    #[cfg(not(all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
-    let _ = expected_owner_game_id;
     let config = directory.join(CONFIG);
     #[cfg(windows)]
     if !matches!(session, RetroArchSession::HeadlessProbe) {

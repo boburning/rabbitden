@@ -31,6 +31,14 @@ type PlayResult = Awaited<ReturnType<RetroArchSetupClient['play']>>;
 type PlaySession = Parameters<RetroArchSetupClient['play']>[3];
 type PlayOutcome = { result: PlayResult | undefined; error: Error | null; session: PlaySession };
 
+function gameCopyRefused(result: PlayResult | undefined, error: Error | null) {
+  return (
+    result?.state === 'copy_rejected' ||
+    result?.state === 'listing_unverified' ||
+    (error instanceof ApplicationError && error.code === 'library_changed')
+  );
+}
+
 export function RetroArchPlay({
   clientId,
   service,
@@ -193,11 +201,7 @@ export function RetroArchPlay({
         error,
         session: request.session,
       });
-      if (
-        expectedOwnerGameId !== undefined &&
-        error instanceof ApplicationError &&
-        error.code === 'library_changed'
-      ) {
+      if (expectedOwnerGameId !== undefined && gameCopyRefused(result, error)) {
         const check = { queryKey: [...applicationKeys.raChecks(clientId), copyId] };
         await queryClient.cancelQueries(check);
         await queryClient.invalidateQueries(check);
@@ -263,6 +267,9 @@ export function RetroArchPlay({
     }
   }
   const setupRequired = saved.data === null;
+  const needsCopyCheck =
+    expectedOwnerGameId !== undefined && gameCopyRefused(launch.data, launch.error);
+  const canStart = allowStart && !needsCopyCheck;
   const snapshots = history.data?.pages.flatMap((page) => page.snapshots) ?? [];
   const selectedSave = snapshots.find((snapshot) => snapshot.id === snapshotId);
   const hasSelection = keepLocalSave && snapshotId !== '';
@@ -312,11 +319,7 @@ export function RetroArchPlay({
           : null;
 
   function startPlay(fromCheckpoint: boolean) {
-    if (
-      !allowStart ||
-      pageGameId === undefined ||
-      queryClient.isMutating({ mutationKey: playKey })
-    ) {
+    if (!canStart || pageGameId === undefined || queryClient.isMutating({ mutationKey: playKey })) {
       return;
     }
     const id = fromCheckpoint ? resumePoint?.id : null;
@@ -373,7 +376,7 @@ export function RetroArchPlay({
         disabled={
           canReturn
             ? sameWindow && returnToWindow.isPending
-            : !allowStart ||
+            : !canStart ||
               pending ||
               !saved.data ||
               pageGameId === undefined ||
@@ -548,7 +551,7 @@ export function RetroArchPlay({
                   type="button"
                   size="sm"
                   variant="secondary"
-                  disabled={!allowStart || pending || !saved.data}
+                  disabled={!canStart || pending || !saved.data}
                   focusableWhenDisabled
                   onClick={() => startPlay(false)}
                 >
@@ -607,7 +610,19 @@ export function RetroArchPlay({
           <p>No cartridge saves for this copy yet.</p>
         )}
       </div>
-      {(setupRequired || (saved.isError && !saved.data) || (play?.error && !refusedSave)) && (
+      {needsCopyCheck && (
+        <Link
+          to="/library"
+          search={{ q: fileName }}
+          state={{ librarySelectedCopy: { id: copyId, sha256: sourceSha256 } }}
+          className="text-button"
+        >
+          Check file in Library
+        </Link>
+      )}
+      {(setupRequired ||
+        (saved.isError && !saved.data) ||
+        (play?.error && !refusedSave && !needsCopyCheck)) && (
         <Link
           to="/emulators"
           search={system === 'game_boy' ? { system } : {}}
