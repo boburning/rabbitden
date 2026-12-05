@@ -35,12 +35,12 @@ pub async fn read_retroarch_recovery_files(
     source_sha256: String,
     kind: RetroArchRecoveryKind,
 ) -> Result<RetroArchRecoveryFiles> {
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     {
-        tokio::task::spawn_blocking(move || windows::read(channel, &copy_id, &source_sha256, kind))
+        tokio::task::spawn_blocking(move || native::read(channel, &copy_id, &source_sha256, kind))
             .await?
     }
-    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    #[cfg(not(all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
     {
         let _ = (channel, copy_id, source_sha256, kind);
         Ok(RetroArchRecoveryFiles::default())
@@ -48,7 +48,7 @@ pub async fn read_retroarch_recovery_files(
 }
 
 /// Verify and export a retained save or checkpoint without removing it from recovery.
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub async fn export_retroarch_recovery_file(
     channel: Channel,
     copy_id: String,
@@ -58,7 +58,7 @@ pub async fn export_retroarch_recovery_file(
     destination: std::path::PathBuf,
 ) -> Result<crate::SaveFileExport> {
     tokio::task::spawn_blocking(move || {
-        windows::export(
+        native::export(
             channel,
             &copy_id,
             &source_sha256,
@@ -69,6 +69,14 @@ pub async fn export_retroarch_recovery_file(
     })
     .await?
 }
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+use linux as native;
+#[cfg(all(windows, target_arch = "x86_64"))]
+use windows as native;
+
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+mod reader;
 
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) use windows::retain;
@@ -100,22 +108,18 @@ mod windows {
         Error,
         backup::file_error,
         channel::WindowsChannelDirectory,
-        fingerprint::{FingerprintError, LocalFingerprint, fingerprint_copy, fingerprint_reader},
-        paths::{open_no_follow, workspace_files},
-        store::{MAX_SAVE_BYTES, SaveFileExport, export_verified_recovery_save},
+        fingerprint::{LocalFingerprint, fingerprint_copy, fingerprint_reader},
+        paths::workspace_files,
+        store::{SaveFileExport, export_verified_recovery_save},
     };
     use rabbitden_windows_process::hold_recovery_directory;
     use std::{
         ffi::OsStr,
-        fs::{self, File},
-        io::{self, Read},
+        fs::File,
+        io,
         path::{Path, PathBuf},
-        time::SystemTime,
     };
 
-    const SCAN_LIMIT: usize = 64;
-    const RESULT_LIMIT: usize = 16;
-    const READ_BUDGET: u64 = 4 * MAX_SAVE_BYTES;
     const NONCE_LENGTH: usize = 8;
     const FILE_PREFIX: &str = "retroarch-save-";
 
@@ -133,71 +137,21 @@ mod windows {
         _guard: (File, File),
     }
 
-    struct RecoveryCandidate {
-        path: PathBuf,
-        checksum: String,
-        modified: Option<SystemTime>,
-    }
-
-    enum RecoveryCheck {
-        Verified(RetroArchRecoveryFile),
-        Changed,
-        Unreadable,
-    }
-
     pub(super) fn read(
         channel: Channel,
         copy_id: &str,
         source_sha256: &str,
         kind: RetroArchRecoveryKind,
     ) -> Result<RetroArchRecoveryFiles> {
-        let mut found = RetroArchRecoveryFiles::default();
         let Some(cache) = channel.open_local_cache()? else {
-            return Ok(found);
+            return Ok(RetroArchRecoveryFiles::default());
         };
         let Some(folder) = recovery_folder(&cache, copy_id, source_sha256, kind, false)? else {
-            return Ok(found);
+            return Ok(RetroArchRecoveryFiles::default());
         };
-        let mut entries =
-            fs::read_dir(&folder.path).map_err(|error| file_error(&folder.path, error))?;
-        let mut candidates = Vec::new();
-        for entry in entries.by_ref().take(SCAN_LIMIT) {
-            let entry = entry.map_err(|error| file_error(&folder.path, error))?;
-            let name = entry.file_name();
-            let Some(checksum) = name.to_str().and_then(|name| recovery_checksum(name, kind))
-            else {
-                continue;
-            };
-            let path = entry.path();
-            candidates.push(RecoveryCandidate {
-                modified: fs::symlink_metadata(&path)
-                    .and_then(|metadata| metadata.modified())
-                    .ok(),
-                path,
-                checksum: checksum.into(),
-            });
-        }
-        found.truncated = entries.next().is_some() || candidates.len() > RESULT_LIMIT;
-        candidates.sort_unstable_by(|first, second| {
-            second
-                .modified
-                .cmp(&first.modified)
-                .then_with(|| first.path.cmp(&second.path))
-        });
-        let mut remaining = READ_BUDGET;
-        for candidate in candidates.into_iter().take(RESULT_LIMIT) {
-            // Reserve the largest allowed next read before opening another candidate.
-            if remaining < MAX_SAVE_BYTES + 1 {
-                found.truncated = true;
-                break;
-            }
-            match verify_candidate(candidate, &mut remaining) {
-                RecoveryCheck::Verified(file) => found.files.push(file),
-                RecoveryCheck::Changed => found.changed += 1,
-                RecoveryCheck::Unreadable => found.unreadable += 1,
-            }
-        }
-        Ok(found)
+        reader::read(&folder.path, &folder.path, |name| {
+            recovery_checksum(name, kind)
+        })
     }
 
     pub(super) fn export(
@@ -230,44 +184,6 @@ mod windows {
         }
         let reserved = workspace_files(&channel.checked_database_path()?);
         export_verified_recovery_save(&source, &reserved, checksum, destination)
-    }
-
-    fn verify_candidate(candidate: RecoveryCandidate, remaining: &mut u64) -> RecoveryCheck {
-        let open = || open_no_follow(&candidate.path).and_then(same_file::Handle::from_file);
-        let Ok(file) = open() else {
-            return RecoveryCheck::Unreadable;
-        };
-        let Ok(metadata) = file.as_file().metadata() else {
-            return RecoveryCheck::Unreadable;
-        };
-        let size_bytes = metadata.len();
-        if !metadata.is_file() || size_bytes == 0 || size_bytes > MAX_SAVE_BYTES {
-            return RecoveryCheck::Changed;
-        }
-        *remaining -= size_bytes + 1;
-        let verified = fingerprint_reader(
-            file.as_file().take(size_bytes + 1),
-            Some(size_bytes),
-            || Ok(()),
-        );
-        match verified {
-            Ok(fingerprint) if fingerprint.sha256 == candidate.checksum => {}
-            Ok(_) | Err(FingerprintError::LengthChanged { .. }) => return RecoveryCheck::Changed,
-            Err(_) => return RecoveryCheck::Unreadable,
-        }
-        match open() {
-            Ok(current) if current == file => {}
-            Ok(_) => return RecoveryCheck::Changed,
-            Err(_) => return RecoveryCheck::Unreadable,
-        }
-        let Some(path) = candidate.path.to_str() else {
-            return RecoveryCheck::Unreadable;
-        };
-        RecoveryCheck::Verified(RetroArchRecoveryFile {
-            path: path.into(),
-            saved_sha256: candidate.checksum,
-            size_bytes: size_bytes as u32,
-        })
     }
 
     pub(crate) async fn retain(

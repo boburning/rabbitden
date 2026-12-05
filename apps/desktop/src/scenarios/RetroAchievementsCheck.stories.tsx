@@ -3338,6 +3338,80 @@ const linuxGameBoyPlayClient = {
   },
 } satisfies ApplicationClient;
 
+const linuxRecoveryPath = '/example/cache/retroarch-checkpoint-recovery/verified.state.auto';
+const linuxRecoveryExportPath = '/example/Saves/recovered-checkpoint.state.auto';
+const exportLinuxRecoveryCheckpoint = fn<
+  NonNullable<ApplicationClient['retroArchSetup']>['exportRecovery']
+>(async () => ({
+  output: linuxRecoveryExportPath,
+  sha256: checkpoint.sha256,
+  sizeBytes: checkpoint.sizeBytes,
+  directorySyncError: null,
+}));
+
+export const ExportLinuxCheckpointForAMissingGameBoyCopy: Story = {
+  args: {
+    client: {
+      ...linuxGameBoyPlayClient,
+      readLibraryPage: async (request) => {
+        const page = await linuxGameBoyPlayClient.readLibraryPage(request);
+        return {
+          ...page,
+          entries: page.entries.map((entry) =>
+            entry.id === gameBoyCopyId ? { ...entry, availability: 'missing' } : entry,
+          ),
+        };
+      },
+      retroArchSetup: {
+        ...linuxGameBoyPlayClient.retroArchSetup,
+        readRecovery: async (copyId, sourceSha256, kind) => ({
+          files:
+            copyId === gameBoyCopyId &&
+            sourceSha256 === gameBoyObservation.fileSha256 &&
+            kind === 'checkpoint'
+              ? [
+                  {
+                    path: linuxRecoveryPath,
+                    savedSha256: checkpoint.sha256,
+                    sizeBytes: checkpoint.sizeBytes,
+                  },
+                ]
+              : [],
+          truncated: false,
+          changed: 0,
+          unreadable: 0,
+        }),
+        exportRecovery: exportLinuxRecoveryCheckpoint,
+      },
+    },
+  },
+  beforeEach: () => {
+    exportLinuxRecoveryCheckpoint.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Pocket Circuit.gb' }),
+    );
+    await userEvent.click(await canvas.findByText('Checkpoint', { selector: 'summary' }));
+    await expect(
+      canvas.queryByRole('button', { name: 'Continue playing' }),
+    ).not.toBeInTheDocument();
+    await userEvent.click(
+      await canvas.findByText('Checkpoint recovery files', { selector: 'summary' }),
+    );
+    const action = await canvas.findByRole('button', { name: 'Export recovery checkpoint' });
+    await userEvent.click(action);
+    await expect(exportLinuxRecoveryCheckpoint).toHaveBeenCalledWith(
+      gameBoyCopyId,
+      gameBoyObservation.fileSha256,
+      'checkpoint',
+      linuxRecoveryPath,
+    );
+    await expect(await canvas.findByText(`Exported to ${linuxRecoveryExportPath}.`)).toBeVisible();
+    await expect(action).toHaveFocus();
+  },
+};
+
 const verifiedGameBoyOutput = {
   ...preparedCopyResult.copy,
   copyId: gameBoyCopyId,
