@@ -350,6 +350,139 @@ async fn reviewed_game_boy_advance_copy_reopens_as_its_own_library_entry() {
     assert_eq!(fs::read(source).unwrap(), cartridge);
 }
 
+#[tokio::test]
+async fn reviewed_game_boy_advance_zip_prepares_only_one_verified_cartridge() {
+    use crate::{RaPreparation, RaPreparedCopyOpen, RaPreparedCopyOpenRequest};
+    use sha2::{Digest, Sha256};
+
+    let temp = tempfile::tempdir().unwrap();
+    let games = temp.path().join("games");
+    fs::create_dir(&games).unwrap();
+    let mut cartridge = vec![0; 256];
+    cartridge[0xb2] = 0x96;
+    cartridge[255] = 0x3a;
+    let mut changed_cartridge = cartridge.clone();
+    changed_cartridge[255] ^= 1;
+    let wrap = |bytes: &[u8]| {
+        zip_with_method(
+            &[("nested/one.GBA", bytes), ("readme.txt", b"fixture")],
+            CompressionMethod::Stored,
+        )
+    };
+    let archive = wrap(&cartridge);
+    let source = games.join("advance.zip");
+    fs::write(&source, &archive).unwrap();
+    fs::write(games.join("wrong.zip"), gzip(&cartridge)).unwrap();
+    fs::write(games.join("disguised.gba"), &archive).unwrap();
+    fs::write(
+        games.join("ambiguous.zip"),
+        zip(&[("one.gba", &cartridge), ("two.gba", &changed_cartridge)]),
+    )
+    .unwrap();
+    let mut malformed = cartridge.clone();
+    malformed[0xb2] = 0;
+    fs::write(games.join("malformed.zip"), wrap(&malformed)).unwrap();
+
+    let library = Library::open(temp.path().join("library.sqlite3"))
+        .await
+        .unwrap();
+    library.scan(&games).await.unwrap();
+    let snapshot = library.snapshot().await.unwrap();
+    let expected_hash = hash(CartridgeSystem::GameBoyAdvance, &cartridge);
+    let capture = temp.path().join("capture.json");
+    let listing = serde_json::json!({
+        "formatVersion": 1, "systemId": 5, "pageGameId": 99,
+        "sourceUrl": "https://retroachievements.org/game/99/hashes",
+        "title": "Synthetic Game Boy Advance ZIP cartridge", "capturedAt": "2026-01-01T00:00:00Z",
+        "listedHashCount": 1, "hashes": [{"md5": expected_hash, "labels": []}],
+    })
+    .to_string();
+    fs::write(&capture, &listing).unwrap();
+    library.import_ra_capture(&capture).await.unwrap();
+    let capture_sha = hex::encode(Sha256::digest(listing.as_bytes()));
+    let output = games.join("prepared.gba");
+    let entry_named = |name: &str| {
+        snapshot
+            .entries
+            .iter()
+            .find(|entry| entry.file_name == name)
+            .unwrap()
+    };
+    let prepare = async |name: &str| {
+        let entry = entry_named(name);
+        library
+            .prepare_reviewed_game_boy_advance_copy(
+                &entry.id,
+                entry.sha256.clone(),
+                99,
+                capture_sha.clone(),
+                &output,
+            )
+            .await
+            .unwrap()
+    };
+    for (name, expected) in [
+        ("wrong.zip", RaHashStatus::UnsupportedFormat),
+        ("disguised.gba", RaHashStatus::UnsupportedFormat),
+        (
+            "ambiguous.zip",
+            RaHashStatus::ArchiveRejected {
+                reason: ArchiveReadError::AmbiguousMembers,
+            },
+        ),
+        ("malformed.zip", RaHashStatus::UnsupportedFormat),
+    ] {
+        let RaPreparation::CopyRejected { reason } = prepare(name).await else {
+            panic!("Expected to refuse {name}");
+        };
+        assert_eq!(
+            serde_json::to_value(reason).unwrap(),
+            serde_json::to_value(expected).unwrap(),
+            "{name}"
+        );
+        assert!(!output.exists());
+    }
+    let changed = wrap(&changed_cartridge);
+    assert_eq!(changed.len(), archive.len());
+    fs::write(&source, changed).unwrap();
+    assert!(matches!(
+        prepare("advance.zip").await,
+        RaPreparation::CopyRejected {
+            reason: RaHashStatus::CopyChanged
+        }
+    ));
+    assert!(!output.exists());
+    fs::write(&source, &archive).unwrap();
+
+    let RaPreparation::Prepared { copy } = prepare("advance.zip").await else {
+        panic!("Expected to prepare the single verified GBA cartridge");
+    };
+    let entry = entry_named("advance.zip");
+    assert_eq!(copy.ra_hash, expected_hash);
+    assert_ne!(copy.output_sha256, entry.sha256);
+    assert_eq!(fs::read(&output).unwrap(), cartridge);
+    let open = library
+        .open_prepared_ra_copy(RaPreparedCopyOpenRequest {
+            source_copy_id: entry.id.clone(),
+            source_sha256: entry.sha256.clone(),
+            output,
+            output_sha256: copy.output_sha256.clone(),
+            output_bytes: u32::try_from(copy.output_bytes).unwrap(),
+            ra_hash: copy.ra_hash,
+            system_id: copy.system_id,
+            page_game_id: 99,
+            listing_capture_sha256: capture_sha,
+        })
+        .await
+        .unwrap();
+    let RaPreparedCopyOpen::Opened { entry: reopened } = open else {
+        panic!("Expected the verified ZIP output to reopen");
+    };
+    assert_ne!(reopened.id, entry.id);
+    assert_eq!(reopened.sha256, copy.output_sha256);
+    assert_eq!(fs::read(source).unwrap(), archive);
+}
+
 #[test]
 fn apple2_prodos_wrappers_keep_the_original_sector_order() {
     use crate::store::ra_identity::decode_verified_cartridge;

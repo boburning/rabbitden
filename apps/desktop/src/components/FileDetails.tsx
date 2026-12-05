@@ -1,9 +1,10 @@
 import type { LibraryEntry, RaListingMatch } from '@rabbitden/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { File, Info, X } from 'lucide-react';
-import { useEffect, useId, useLayoutEffect, useRef } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { NativeSelect } from '@/components/ui/native-select';
 
 import { useApplication } from '../lib/application-context';
 import { errorMessage } from '../lib/errors';
@@ -43,6 +44,10 @@ export function FileDetails({
   const ppsspp = client.ppssppPlay;
   const capabilities = useQuery(capabilitiesQueryOptions(client));
   const extension = entry.extension?.toLowerCase();
+  const archiveSystemLabel = useId();
+  const [archiveSystem, setArchiveSystem] = useState<
+    typeof GAME_BOY_ADVANCE_SYSTEM_ID | typeof NES_FAMICOM_SYSTEM_ID
+  >(NES_FAMICOM_SYSTEM_ID);
   const cartridgeSystem =
     extension === 'gb'
       ? GAME_BOY_SYSTEM_ID
@@ -54,6 +59,8 @@ export function FileDetails({
             ? NES_FAMICOM_SYSTEM_ID
             : undefined;
   const catalogPatch = capabilities.data?.patching ? client.catalogPatchPreparation : null;
+  const checkSystem =
+    extension === 'zip' ? archiveSystem : (cartridgeSystem ?? NES_FAMICOM_SYSTEM_ID);
   const panel = useRef<HTMLElement>(null);
   const name = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
@@ -135,17 +142,39 @@ export function FileDetails({
           <Info size={16} />
         </div>
         {client.retroAchievements ? (
-          <RetroAchievementsCheck
-            clientId={client.id}
-            service={client.retroAchievements}
-            copyId={entry.id}
-            systemId={cartridgeSystem ?? NES_FAMICOM_SYSTEM_ID}
-            fileName={entry.fileName}
-            sha256={entry.sha256}
-            available={entry.availability === 'present'}
-            renderCatalogPatch={renderCatalogPatch}
-            onPreparedOpened={openPrepared}
-          />
+          <>
+            {extension === 'zip' && (
+              <div className="ra-setup-field">
+                <label htmlFor={archiveSystemLabel}>Cartridge system</label>
+                <NativeSelect
+                  id={archiveSystemLabel}
+                  value={archiveSystem}
+                  onChange={(event) =>
+                    setArchiveSystem(
+                      event.currentTarget.value === String(GAME_BOY_ADVANCE_SYSTEM_ID)
+                        ? GAME_BOY_ADVANCE_SYSTEM_ID
+                        : NES_FAMICOM_SYSTEM_ID,
+                    )
+                  }
+                >
+                  <option value={NES_FAMICOM_SYSTEM_ID}>NES/Famicom</option>
+                  <option value={GAME_BOY_ADVANCE_SYSTEM_ID}>Game Boy Advance</option>
+                </NativeSelect>
+              </div>
+            )}
+            <RetroAchievementsCheck
+              key={checkSystem}
+              clientId={client.id}
+              service={client.retroAchievements}
+              copyId={entry.id}
+              systemId={checkSystem}
+              fileName={entry.fileName}
+              sha256={entry.sha256}
+              available={entry.availability === 'present'}
+              renderCatalogPatch={renderCatalogPatch}
+              onPreparedOpened={openPrepared}
+            />
+          </>
         ) : (
           <>
             <p className="status-text">Compatibility not checked</p>

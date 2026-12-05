@@ -4,9 +4,10 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::{
-    ArchiveReadLimits, CartridgeSystem, Library, ListingSelection, PatchInput, PreparedBytes,
-    ProbeSource, RaHashStatus, RaPreparation, RaPreparedCopyOpenRequest, Result, VerifiedImage,
-    apply_patch, invalid_requested_output, probe_source, selected_listing, verified_image,
+    ArchiveReadLimits, CartridgeSystem, Library, ListingSelection, PatchInput,
+    PreparationSourceFormat, PreparedBytes, ProbeSource, RaHashStatus, RaPreparation,
+    RaPreparedCopyOpenRequest, Result, VerifiedImage, apply_patch, invalid_requested_output,
+    probe_source, selected_listing, verified_image,
 };
 use crate::Error;
 
@@ -162,10 +163,11 @@ impl Library {
         let patch = PatchInput::LocalBps(patch.to_owned());
         let cartridge = CartridgeSystem::Nes;
         let (source, image) = tokio::task::spawn_blocking(move || {
-            let image = match verified_image(&source, cartridge, limits, false)? {
-                Ok(image) => apply_patch(image, cartridge, patch, limits)?,
-                Err(refusal) => Err(refusal),
-            };
+            let image =
+                match verified_image(&source, cartridge, limits, PreparationSourceFormat::Auto)? {
+                    Ok(image) => apply_patch(image, cartridge, patch, limits)?,
+                    Err(refusal) => Err(refusal),
+                };
             let image = image.map(|image| {
                 let sha256 = hex::encode(Sha256::digest(&image.bytes));
                 (image, sha256)
