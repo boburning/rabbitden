@@ -91,7 +91,7 @@ impl ActiveRetroArchPlay {
             }
             LinuxPlayState::Stopped => false,
         });
-        wait.then(|| async move {
+        wait.then_some(async move {
             let _ = updates
                 .wait_for(|state| *state == LinuxPlayState::Stopped)
                 .await;
