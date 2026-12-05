@@ -69,8 +69,12 @@ export async function getLibraryPage(request: LibraryPageRequest): Promise<Libra
   return unwrapCommand(await commands.getLibraryPage(request));
 }
 
-export async function reviewDiscPlaylist(copyId: string, sourceSha256: string) {
-  return unwrapCommand(await commands.reviewLibraryDiscPlaylist(copyId, sourceSha256));
+export async function reviewDiscPlaylist(
+  copyId: string,
+  sourceSha256: string,
+  verifyFiles = false,
+) {
+  return unwrapCommand(await commands.reviewLibraryDiscPlaylist(copyId, sourceSha256, verifyFiles));
 }
 
 export async function reviewCueSheet(copyId: string, sourceSha256: string, verifyFiles = false) {
