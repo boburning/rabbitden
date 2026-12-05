@@ -75,7 +75,7 @@ export const LocateMissingCartridge: Story = {
     locateCartridge.mockResolvedValueOnce(null).mockRejectedValueOnce(
       new ApplicationError({
         code: 'invalid_copy_relink',
-        message: "The selected file does not match this cartridge's saved bytes.",
+        message: 'The selected file does not match the saved bytes for this copy.',
       }),
     );
   },
@@ -119,25 +119,27 @@ export const LocateMissingCartridge: Story = {
   },
 };
 
-const cartridgeRelinkFiles = ['Garden.GG', 'Harbor.SMS', 'Cartridges.ZIP'].map((fileName) => ({
-  ...exampleCartridge,
-  id: fileName,
-  extension: fileName.split('.')[1]?.toLowerCase() ?? null,
-  fileName,
-  relativePath: fileName,
-  path: `/example/Games/${fileName}`,
-  availability: 'missing' as const,
-}));
+const fileRelinkCases = ['Garden.GG', 'Harbor.SMS', 'Harbor Disk.FDS', 'Cartridges.ZIP'].map(
+  (fileName) => ({
+    ...exampleCartridge,
+    id: fileName,
+    extension: fileName.split('.')[1]?.toLowerCase() ?? null,
+    fileName,
+    relativePath: fileName,
+    path: `/example/Games/${fileName}`,
+    availability: 'missing' as const,
+  }),
+);
 const locateAdditionalCartridge = fn<NonNullable<ApplicationClient['locateCartridge']>>(
   async () => null,
 );
 
-export const LocatesAdditionalCartridgesByTheirSavedSuffix: Story = {
+export const LocatesMissingFilesByTheirSavedSuffix: Story = {
   args: {
     scenario: 'offline',
     client: {
       ...createLibraryScenario('offline'),
-      ...fixtureLibraryReads({ ...relinkSnapshot, entries: cartridgeRelinkFiles }, [], () => '1'),
+      ...fixtureLibraryReads({ ...relinkSnapshot, entries: fileRelinkCases }, [], () => '1'),
       locateCartridge: locateAdditionalCartridge,
     },
   },
@@ -152,6 +154,7 @@ export const LocatesAdditionalCartridgesByTheirSavedSuffix: Story = {
     for (const [fileName, extension] of [
       ['Garden.GG', 'gg'],
       ['Harbor.SMS', 'sms'],
+      ['Harbor Disk.FDS', 'fds'],
     ] as const) {
       await userEvent.click(
         await canvas.findByRole('button', { name: `View details for ${fileName}` }),

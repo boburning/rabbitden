@@ -840,7 +840,7 @@ enum Command {
     },
     /// Rebind a library root to its new folder and scan it under the same root ID.
     Rebind { root_id: String, path: PathBuf },
-    /// Locate a missing .nes or .gb cartridge with the same bytes inside its registered folder.
+    /// Locate a missing raw cartridge or Famicom disk image with the same bytes in its registered folder.
     RelinkCartridge {
         copy_id: String,
         source_sha256: String,

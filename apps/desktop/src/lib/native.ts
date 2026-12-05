@@ -258,7 +258,7 @@ export async function chooseFolder(title = 'Add a folder to RAbbitDen'): Promise
 
 export async function locateCartridge(copyId: string, sourceSha256: string, extension: string) {
   const path = await open({
-    title: `Locate .${extension} cartridge`,
+    title: extension === 'fds' ? 'Locate .fds disk image' : `Locate .${extension} cartridge`,
     directory: false,
     multiple: false,
   });
