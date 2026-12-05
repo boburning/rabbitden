@@ -7,10 +7,12 @@ export function LibraryPageNavigation({
   prev,
   next,
   first,
+  label = 'Library pages',
 }: {
   prev: (() => void) | undefined;
   next: (() => void) | undefined;
   first: (() => void) | undefined;
+  label?: string;
 }) {
   const navigation = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
@@ -20,7 +22,7 @@ export function LibraryPageNavigation({
     };
   }, []);
   return (
-    <nav ref={navigation} className="library-pagination" aria-label="Library pages">
+    <nav ref={navigation} className="library-pagination" aria-label={label}>
       {first && (
         <Button
           type="button"

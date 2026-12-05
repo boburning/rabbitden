@@ -20,10 +20,28 @@ pub use public_html::game_overview::{
 pub(super) use public_html::system_games::PublicCatalogValidator;
 #[cfg(feature = "ra-public-html")]
 pub use public_html::system_games::{
-    RaPublicSystemCatalogPage, RaPublicSystemCatalogScope, RaPublicSystemGame,
-    RaPublicSystemGameCatalog, RaPublicSystemGamePage, inspect_ra_public_system_game_catalog,
-    inspect_ra_public_system_game_page,
+    RaPublicSystemCatalogScope, RaPublicSystemGameCatalog, RaPublicSystemGamePage,
+    inspect_ra_public_system_game_catalog, inspect_ra_public_system_game_page,
 };
+
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RaPublicSystemGame {
+    pub game_id: u32,
+    pub title: String,
+    pub published_achievements: u32,
+    pub hashes_page_url: String,
+}
+
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RaPublicSystemCatalogPage {
+    pub page: u32,
+    pub source_url: String,
+    pub page_sha256: String,
+}
 
 pub(super) const MAX_CAPTURE_BYTES: usize = 256 * 1024;
 #[cfg(feature = "ra-public-html")]

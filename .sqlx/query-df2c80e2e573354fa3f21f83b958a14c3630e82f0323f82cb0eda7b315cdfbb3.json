@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT system_id, system_name FROM ra_public_system_catalog\n             WHERE system_id > ? ORDER BY system_id LIMIT ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "system_id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ra_public_system_catalog",
+            "name": "system_id"
+          }
+        }
+      },
+      {
+        "name": "system_name",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_public_system_catalog",
+            "name": "system_name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "df2c80e2e573354fa3f21f83b958a14c3630e82f0323f82cb0eda7b315cdfbb3"
+}

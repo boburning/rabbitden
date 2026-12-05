@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router';
 import {
   Archive,
+  Compass,
   Folder,
   FolderPlus,
   Gamepad2,
@@ -46,6 +47,17 @@ export function ApplicationNavigation({ onNavigate, closeButton, inputHint }: Pr
         >
           <House size={20} />
           <span>Home</span>
+        </Link>
+        <Link
+          to="/discover"
+          search={{}}
+          className="nav-item"
+          activeOptions={{ exact: true, includeSearch: false }}
+          activeProps={{ className: 'active' }}
+          onClick={onNavigate}
+        >
+          <Compass size={20} />
+          <span>Discover</span>
         </Link>
         <Link
           to="/library"

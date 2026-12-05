@@ -31,6 +31,8 @@ export const applicationKeys = {
   pages: (clientId: string) => [...applicationKeys.library(clientId), 'page'] as const,
   page: (clientId: string, request: LibraryPageRequest, revision: string) =>
     [...applicationKeys.pages(clientId), request, revision] as const,
+  publicCatalog: (clientId: string) =>
+    [...applicationKeys.all(clientId), 'public-catalog'] as const,
   raChecks: (clientId: string) => [...applicationKeys.all(clientId), 'retro-achievements'] as const,
   raSelectedProgress: (clientId: string) =>
     [...applicationKeys.raChecks(clientId), 'selected-account-progress'] as const,
@@ -411,6 +413,7 @@ export async function refreshWorkspaceEvidence(
     applicationKeys.recentRetroArchPlay(client.id),
     ...relatedScanEvidenceKeys(client.id),
     applicationKeys.allIssues(client.id),
+    applicationKeys.publicCatalog(client.id),
   ];
   // Replacement can remove prior records. Retire both cached and in-flight reads.
   await Promise.all(keys.map((queryKey) => queryClient.resetQueries({ queryKey })));

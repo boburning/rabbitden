@@ -1,15 +1,23 @@
+#[cfg(feature = "ra-public-html")]
 use super::ra_catalog::{
-    PublicCatalogValidator, RaPublicSystemCatalogPage, RaPublicSystemCatalogScope,
-    RaPublicSystemGame, capture_updates, invalid, parse_capture_time, source_url, valid_game_title,
+    PublicCatalogValidator, RaPublicSystemCatalogScope, capture_updates, invalid,
+    parse_capture_time,
+};
+use super::ra_catalog::{
+    RaPublicSystemCatalogPage, RaPublicSystemGame, source_url, valid_game_title,
 };
 use crate::{Error, Library, Result};
 use serde::{Deserialize, Serialize};
+#[cfg(feature = "ra-public-html")]
 use sha2::{Digest, Sha256};
+#[cfg(feature = "ra-public-html")]
 use sqlx::Connection;
+#[cfg(feature = "ra-public-html")]
 use std::path::PathBuf;
 
 const MAX_PAGE_SIZE: u16 = 100;
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RaSavedPublicCatalog {
@@ -22,6 +30,7 @@ pub struct RaSavedPublicCatalog {
     pub pages: Vec<RaPublicSystemCatalogPage>,
 }
 
+#[cfg(feature = "ra-public-html")]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RaPublicCatalogImport {
@@ -29,6 +38,7 @@ pub struct RaPublicCatalogImport {
     pub catalog: RaSavedPublicCatalog,
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RaCatalogAchievementFilter {
@@ -48,7 +58,9 @@ impl RaCatalogAchievementFilter {
     }
 }
 
-#[derive(Debug)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RaPublicCatalogRequest {
     pub system_id: u32,
     pub query: Option<String>,
@@ -66,6 +78,44 @@ pub struct RaPublicCatalogPage {
     pub next_cursor: Option<String>,
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RaPublicCatalogSummary {
+    pub system_id: u32,
+    pub system_name: String,
+    pub source_url: String,
+    pub captured_at: String,
+    pub capture_sha256: String,
+    pub game_count: u32,
+}
+
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RaPublicCatalogBrowsePage {
+    pub catalog: RaPublicCatalogSummary,
+    pub matching_games: u32,
+    pub games: Vec<RaPublicSystemGame>,
+    pub next_cursor: Option<String>,
+}
+
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RaPublicCatalogSystem {
+    pub system_id: u32,
+    pub system_name: String,
+}
+
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RaPublicCatalogSystems {
+    pub systems: Vec<RaPublicCatalogSystem>,
+    pub next_system_id: Option<u32>,
+}
+
 #[derive(Deserialize, Serialize)]
 struct Cursor {
     system_id: u32,
@@ -77,6 +127,7 @@ struct Cursor {
 
 impl Library {
     /// Publish a complete saved All Games capture for exactly one system.
+    #[cfg(feature = "ra-public-html")]
     pub async fn import_ra_public_system_catalog(
         &self,
         paths: &[PathBuf],
@@ -211,11 +262,89 @@ impl Library {
         })
     }
 
-    /// Read one page from the saved capture. A cursor is valid only for the same filters and capture.
+    /// Page the systems that have a complete, saved public catalog.
+    pub async fn ra_public_catalog_systems(
+        &self,
+        after: Option<u32>,
+    ) -> Result<RaPublicCatalogSystems> {
+        let after = i64::from(after.unwrap_or_default());
+        let limit = i64::from(MAX_PAGE_SIZE) + 1;
+        let mut rows = sqlx::query!(
+            "SELECT system_id, system_name FROM ra_public_system_catalog
+             WHERE system_id > ? ORDER BY system_id LIMIT ?",
+            after,
+            limit
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        let page_size = usize::from(MAX_PAGE_SIZE);
+        let next_system_id = if rows.len() > page_size {
+            rows.truncate(page_size);
+            rows.last().map(|row| row.system_id as u32)
+        } else {
+            None
+        };
+        let systems = rows
+            .into_iter()
+            .map(|row| RaPublicCatalogSystem {
+                system_id: row.system_id as u32,
+                system_name: row.system_name,
+            })
+            .collect();
+        Ok(RaPublicCatalogSystems {
+            systems,
+            next_system_id,
+        })
+    }
+
+    /// Read one page and the originating file provenance for an explicit report.
     pub async fn ra_public_catalog_page(
         &self,
-        mut request: RaPublicCatalogRequest,
+        request: RaPublicCatalogRequest,
     ) -> Result<Option<RaPublicCatalogPage>> {
+        let Some((page, sources)) = self.read_ra_public_catalog_page(request, true).await? else {
+            return Ok(None);
+        };
+        let RaPublicCatalogSummary {
+            system_id,
+            system_name,
+            source_url,
+            captured_at,
+            capture_sha256,
+            game_count,
+        } = page.catalog;
+        Ok(Some(RaPublicCatalogPage {
+            catalog: RaSavedPublicCatalog {
+                system_id,
+                system_name,
+                source_url,
+                captured_at,
+                capture_sha256,
+                game_count,
+                pages: serde_json::from_str(&sources)?,
+            },
+            matching_games: page.matching_games,
+            games: page.games,
+            next_cursor: page.next_cursor,
+        }))
+    }
+
+    /// Read a bounded page and its capture summary for browsing.
+    pub async fn ra_public_catalog_browse_page(
+        &self,
+        request: RaPublicCatalogRequest,
+    ) -> Result<Option<RaPublicCatalogBrowsePage>> {
+        Ok(self
+            .read_ra_public_catalog_page(request, false)
+            .await?
+            .map(|(page, _)| page))
+    }
+
+    async fn read_ra_public_catalog_page(
+        &self,
+        mut request: RaPublicCatalogRequest,
+        include_sources: bool,
+    ) -> Result<Option<(RaPublicCatalogBrowsePage, String)>> {
         if request.system_id == 0 || !(1..=MAX_PAGE_SIZE).contains(&request.page_size) {
             return Err(Error::InvalidLibraryPage(
                 "Choose a positive system ID and a page size between 1 and 100",
@@ -249,8 +378,10 @@ impl Library {
         let system_id = i64::from(request.system_id);
         let mut read = self.pool.begin().await?;
         let catalog = sqlx::query!(
-            "SELECT system_name, source_url, captured_at, capture_sha256, game_count, pages
-             FROM ra_public_system_catalog WHERE system_id = ?",
+            r#"SELECT system_name, source_url, captured_at, capture_sha256, game_count,
+                      CASE WHEN ? THEN pages ELSE '' END AS "pages!: String"
+               FROM ra_public_system_catalog WHERE system_id = ?"#,
+            include_sources,
             system_id
         )
         .fetch_optional(&mut *read)
@@ -330,29 +461,31 @@ impl Library {
             None
         };
 
-        Ok(Some(RaPublicCatalogPage {
-            catalog: RaSavedPublicCatalog {
-                system_id: request.system_id,
-                system_name: catalog.system_name,
-                source_url: catalog.source_url,
-                captured_at: catalog.captured_at,
-                capture_sha256: catalog.capture_sha256,
-                game_count: catalog.game_count as u32,
-                pages: serde_json::from_str(&catalog.pages)?,
+        Ok(Some((
+            RaPublicCatalogBrowsePage {
+                catalog: RaPublicCatalogSummary {
+                    system_id: request.system_id,
+                    system_name: catalog.system_name,
+                    source_url: catalog.source_url,
+                    captured_at: catalog.captured_at,
+                    capture_sha256: catalog.capture_sha256,
+                    game_count: catalog.game_count as u32,
+                },
+                matching_games: matching_games as u32,
+                games: rows
+                    .into_iter()
+                    .take(page_size)
+                    .map(|row| RaPublicSystemGame {
+                        game_id: row.game_id as u32,
+                        title: row.title,
+                        published_achievements: row.published_achievements as u32,
+                        hashes_page_url: source_url(row.game_id),
+                    })
+                    .collect(),
+                next_cursor,
             },
-            matching_games: matching_games as u32,
-            games: rows
-                .into_iter()
-                .take(page_size)
-                .map(|row| RaPublicSystemGame {
-                    game_id: row.game_id as u32,
-                    title: row.title,
-                    published_achievements: row.published_achievements as u32,
-                    hashes_page_url: source_url(row.game_id),
-                })
-                .collect(),
-            next_cursor,
-        }))
+            catalog.pages,
+        )))
     }
 }
 
@@ -362,4 +495,41 @@ fn search_key(text: &str) -> String {
         .map(|character| if character == 'ς' { 'σ' } else { character })
         .flat_map(char::to_lowercase)
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn lists_only_saved_systems_after_the_requested_system() {
+        let workspace = tempfile::tempdir().unwrap();
+        let library = Library::open(workspace.path().join("library.sqlite3"))
+            .await
+            .unwrap();
+        assert!(
+            library
+                .ra_public_catalog_systems(None)
+                .await
+                .unwrap()
+                .systems
+                .is_empty()
+        );
+        for system_id in [4, 7] {
+            sqlx::query(
+                "INSERT INTO ra_public_system_catalog
+                 (system_id, system_name, source_url, captured_at, capture_sha256, game_count, pages)
+                 VALUES (?, 'Fixture system', 'https://retroachievements.org', '2026-01-01T00:00:00Z', ?, 0, '[]')",
+            )
+            .bind(system_id)
+            .bind("a".repeat(64))
+            .execute(&library.pool)
+            .await
+            .unwrap();
+        }
+        let systems = library.ra_public_catalog_systems(Some(4)).await.unwrap();
+        assert_eq!(systems.systems.len(), 1);
+        assert_eq!(systems.systems[0].system_id, 7);
+        assert!(systems.next_system_id.is_none());
+    }
 }

@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT system_name, source_url, captured_at, capture_sha256, game_count, pages\n             FROM ra_public_system_catalog WHERE system_id = ?",
+  "query": "SELECT system_name, source_url, captured_at, capture_sha256, game_count,\n                      CASE WHEN ? THEN pages ELSE '' END AS \"pages!: String\"\n               FROM ra_public_system_catalog WHERE system_id = ?",
   "describe": {
     "columns": [
       {
@@ -59,19 +59,14 @@
         }
       },
       {
-        "name": "pages",
+        "name": "pages!: String",
         "ordinal": 5,
         "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "ra_public_system_catalog",
-            "name": "pages"
-          }
-        }
+        "origin": "Expression"
       }
     ],
     "parameters": {
-      "Right": 1
+      "Right": 2
     },
     "nullable": [
       false,
@@ -82,5 +77,5 @@
       false
     ]
   },
-  "hash": "85939c21405f9041b450bf57d9d00a3cb82651fc54552a20af3970dac6fa8613"
+  "hash": "0b3a990906a2251b06bf32aa0f90440ae7096474d761e88cfc465b445ac3f229"
 }

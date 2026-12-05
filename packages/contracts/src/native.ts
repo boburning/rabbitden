@@ -15,6 +15,8 @@ export const commands = {
 	checkAndroidFolderAccess: (rootId: string, options?: InvokeOptions) => typedError<boolean, CommandError_Serialize>(__TAURI_INVOKE("check_android_folder_access", { rootId }, options)),
 	getAndroidFiles: (rootId: string, cursor: string | null, options?: InvokeOptions) => typedError<AndroidFiles_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_android_files", { rootId, cursor }, options)),
 	pickAndroidFolder: (options?: InvokeOptions) => typedError<string | null, CommandError_Serialize>(__TAURI_INVOKE("pick_android_folder", undefined, options)),
+	getRaPublicCatalogSystems: (after: number | null, options?: InvokeOptions) => typedError<RaPublicCatalogSystems_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_ra_public_catalog_systems", { after }, options)),
+	getRaPublicCatalogPage: (request: RaPublicCatalogRequest_Deserialize, options?: InvokeOptions) => typedError<RaPublicCatalogBrowsePage_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_public_catalog_page", { request }, options)),
 	getRaGameOwnership: (copyId: string, systemId: number, options?: InvokeOptions) => typedError<RaGameOwnership_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_ra_game_ownership", { copyId, systemId }, options)),
 	getRaSavedGameProgress: (gameId: number, options?: InvokeOptions) => typedError<RaSelectedGameProgress_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_saved_game_progress", { gameId }, options)),
 	getRaSavedAchievementDates: (gameId: number, accountUlid: string, cursor: string | null, options?: InvokeOptions) => typedError<RaAchievementProgressPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_ra_saved_achievement_dates", { gameId, accountUlid, cursor }, options)),
@@ -434,6 +436,8 @@ export type RaAchievementProgressSource = {
 
 export type RaAchievementType = "no_type" | "progression" | "win_condition" | "missable";
 
+export type RaCatalogAchievementFilter = "any" | "published" | "none";
+
 export type RaCatalogPatchReview = {
 	copyId: string,
 	sourceSha256: string,
@@ -719,6 +723,73 @@ export type RaPreparedPatch_Serialize = {
 	inputRaHash: string,
 	inputSha256?: string,
 	catalog?: RaPreparedPatchCatalog,
+};
+
+export type RaPublicCatalogBrowsePage = RaPublicCatalogBrowsePage_Serialize | RaPublicCatalogBrowsePage_Deserialize;
+
+export type RaPublicCatalogBrowsePage_Deserialize = {
+	catalog: RaPublicCatalogSummary,
+	matchingGames: number,
+	games: RaPublicSystemGame[],
+	nextCursor?: string | null,
+};
+
+export type RaPublicCatalogBrowsePage_Serialize = {
+	catalog: RaPublicCatalogSummary,
+	matchingGames: number,
+	games: RaPublicSystemGame[],
+	nextCursor: string | null,
+};
+
+export type RaPublicCatalogRequest = RaPublicCatalogRequest_Serialize | RaPublicCatalogRequest_Deserialize;
+
+export type RaPublicCatalogRequest_Deserialize = {
+	systemId: number,
+	query?: string | null,
+	achievements: RaCatalogAchievementFilter,
+	pageSize: number,
+	cursor?: string | null,
+};
+
+export type RaPublicCatalogRequest_Serialize = {
+	systemId: number,
+	query: string | null,
+	achievements: RaCatalogAchievementFilter,
+	pageSize: number,
+	cursor: string | null,
+};
+
+export type RaPublicCatalogSummary = {
+	systemId: number,
+	systemName: string,
+	sourceUrl: string,
+	capturedAt: string,
+	captureSha256: string,
+	gameCount: number,
+};
+
+export type RaPublicCatalogSystem = {
+	systemId: number,
+	systemName: string,
+};
+
+export type RaPublicCatalogSystems = RaPublicCatalogSystems_Serialize | RaPublicCatalogSystems_Deserialize;
+
+export type RaPublicCatalogSystems_Deserialize = {
+	systems: RaPublicCatalogSystem[],
+	nextSystemId?: number | null,
+};
+
+export type RaPublicCatalogSystems_Serialize = {
+	systems: RaPublicCatalogSystem[],
+	nextSystemId: number | null,
+};
+
+export type RaPublicSystemGame = {
+	gameId: number,
+	title: string,
+	publishedAchievements: number,
+	hashesPageUrl: string,
 };
 
 export type RaRankTracking = "tracked" | "untracked";

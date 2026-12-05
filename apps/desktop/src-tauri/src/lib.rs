@@ -29,6 +29,7 @@ mod cartridge_patch;
 mod ppsspp_play;
 mod ra_account;
 mod ra_credentials;
+mod ra_public_catalog;
 mod ra_sets;
 
 #[derive(Clone, Debug, Deserialize, Serialize, Type)]
@@ -895,6 +896,8 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             android_library::check_android_folder_access,
             android_library::get_android_files,
             android_library::pick_android_folder,
+            ra_public_catalog::get_ra_public_catalog_systems,
+            ra_public_catalog::get_ra_public_catalog_page,
             get_ra_game_ownership,
             get_ra_saved_game_progress,
             get_ra_saved_achievement_dates,

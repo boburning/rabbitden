@@ -41,7 +41,6 @@ mod ra_player_goals;
 mod ra_provider;
 #[cfg(feature = "ra-public-html")]
 mod ra_public_set_routes;
-#[cfg(feature = "ra-public-html")]
 mod ra_public_system_catalog;
 mod ra_subset_preferences;
 mod ra_supported_files;
@@ -73,11 +72,11 @@ pub use ra_catalog::{RaCaptureImport, RaCatalogSourceKind, RaListingMatch};
 #[cfg(feature = "ra-public-html")]
 pub use ra_catalog::{
     RaPublicGameOverview, RaPublicGameRelease, RaPublicGameSetMembership, RaPublicGameSetOverview,
-    RaPublicSystemCatalogPage, RaPublicSystemCatalogScope, RaPublicSystemGame,
-    RaPublicSystemGameCatalog, RaPublicSystemGamePage, inspect_ra_public_game_overview,
-    inspect_ra_public_game_set_page, inspect_ra_public_system_game_catalog,
-    inspect_ra_public_system_game_page,
+    RaPublicSystemCatalogScope, RaPublicSystemGameCatalog, RaPublicSystemGamePage,
+    inspect_ra_public_game_overview, inspect_ra_public_game_set_page,
+    inspect_ra_public_system_game_catalog, inspect_ra_public_system_game_page,
 };
+pub use ra_catalog::{RaPublicSystemCatalogPage, RaPublicSystemGame};
 pub use ra_game_index::{
     RaCopyGameSets, RaGameIndexImport, RaGameOwner, RaGameOwnership, RaOwnerState,
 };
@@ -107,8 +106,10 @@ pub use ra_public_set_routes::{
     RaPublicSetRouteImport, RaPublicSetRoutePage, RaSavedPublicSetRoute,
 };
 #[cfg(feature = "ra-public-html")]
+pub use ra_public_system_catalog::RaPublicCatalogImport;
 pub use ra_public_system_catalog::{
-    RaCatalogAchievementFilter, RaPublicCatalogImport, RaPublicCatalogPage, RaPublicCatalogRequest,
+    RaCatalogAchievementFilter, RaPublicCatalogBrowsePage, RaPublicCatalogPage,
+    RaPublicCatalogRequest, RaPublicCatalogSummary, RaPublicCatalogSystem, RaPublicCatalogSystems,
     RaSavedPublicCatalog,
 };
 pub use ra_subset_preferences::{
