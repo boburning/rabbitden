@@ -18,6 +18,7 @@ pub struct RaAchievementProgress {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RaAchievementProgressSource {
     pub source_url: String,
@@ -41,6 +42,7 @@ pub enum RaAchievementProgressState {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RaAchievementProgressPage {
     pub account_ulid: String,
@@ -50,6 +52,7 @@ pub struct RaAchievementProgressPage {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(
     tag = "state",
     rename_all = "snake_case",
@@ -66,6 +69,7 @@ pub enum RaAchievementProgressPageState {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RaAchievementProgressEntry {
     pub achievement_id: u32,

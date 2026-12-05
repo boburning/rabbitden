@@ -1579,6 +1579,34 @@ input[type='search']::-webkit-search-cancel-button {
   justify-content: space-between;
   column-gap: 8px;
 }
+.ra-achievement-dates > summary {
+  inline-size: fit-content;
+  padding-block: 4px;
+  cursor: pointer;
+  color: var(--text);
+  font-weight: 600;
+}
+.ra-achievement-date-page {
+  display: grid;
+  gap: 8px;
+  margin-block-start: 6px;
+}
+.ra-achievement-dates-table {
+  inline-size: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.ra-achievement-dates-table :is(th, td) {
+  padding: 6px 4px;
+  border-block-end: 1px solid var(--line);
+  text-align: start;
+  vertical-align: top;
+}
+.ra-achievement-dates-table th {
+  color: var(--text);
+}
 .path-text {
   color: var(--muted);
   font-family: var(--font-mono);

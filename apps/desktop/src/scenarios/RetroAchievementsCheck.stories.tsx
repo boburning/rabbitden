@@ -1,13 +1,13 @@
 import type { RaIdentity } from '@rabbitden/contracts';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { focusManager } from '@tanstack/react-query';
-import { expect, fn, within } from 'storybook/test';
+import { expect, fn, waitFor, within } from 'storybook/test';
 
 import type { ApplicationClient } from '../lib/application-client';
 import { ApplicationError } from '../lib/errors';
 import { GAME_BOY_SYSTEM_ID } from '../lib/library-queries';
 import { ApplicationScenario } from './ApplicationScenario';
-import { createLibraryScenario } from './library-scenarios';
+import { createLibraryScenario, unavailableAchievementDates } from './library-scenarios';
 
 const meta = {
   component: ApplicationScenario,
@@ -126,6 +126,7 @@ const progressClient = {
     },
     check,
     readProgress,
+    readAchievementDates: unavailableAchievementDates,
     refreshProgress,
   },
 } satisfies ApplicationClient;
@@ -418,6 +419,7 @@ export const ReaderChangeAndReadLimit: Story = {
           identity: null,
         }),
         readProgress: async () => null,
+        readAchievementDates: unavailableAchievementDates,
         refreshProgress: async () => {},
       },
     },
@@ -463,6 +465,7 @@ const temporaryPlayClient = {
     read: async () => ({ identity: compatible, ownership: { state: 'hash_unavailable' } }),
     check,
     readProgress: async () => null,
+    readAchievementDates: unavailableAchievementDates,
     refreshProgress: async () => {},
   },
   retroArchSetup: {
@@ -892,6 +895,118 @@ export const HomeKeepsKeyboardFocusWhileReloadingRecentPlay: Story = {
     }
     await expect(await canvas.findByRole('button', { name: /^Play$/ })).toBeVisible();
     await expect(heading).toHaveFocus();
+  },
+};
+
+const readSavedAchievementDates = fn<RetroAchievementsClient['readAchievementDates']>(
+  unavailableAchievementDates,
+);
+const datesRequestScope = { accountUlid, gameId: owningGameId };
+const dateSource = {
+  sourceUrl: savedProgress.progress.sourceUrl,
+  responseSha256: savedProgress.progress.responseSha256,
+  fetchedAt: savedProgress.progress.fetchedAt,
+};
+const datesNextPage = `501:${'a'.repeat(64)}`;
+const datesChangedPage = `604:${'a'.repeat(64)}`;
+
+export const HomeReadsSelectedAchievementDatesOffline: Story = {
+  args: {
+    initialEntry: '/home',
+    client: {
+      ...temporaryPlayClient,
+      retroAchievements: {
+        ...progressClient.retroAchievements,
+        readAchievementDates: readSavedAchievementDates,
+      },
+      retroArchSetup: {
+        ...temporaryPlayClient.retroArchSetup,
+        readRecentPlay: async () => homeTarget,
+      },
+    },
+  },
+  beforeEach: () => {
+    resetProgressScenario();
+    readSavedAchievementDates.mockReset().mockImplementation(unavailableAchievementDates);
+    readSavedAchievementDates
+      .mockResolvedValueOnce({
+        ...datesRequestScope,
+        state: 'captured',
+        source: dateSource,
+        entries: [{ achievementId: 501, earnedAt: '2026-11-20 18:25:30', hardcoreEarnedAt: null }],
+        nextCursor: datesNextPage,
+      })
+      .mockResolvedValueOnce({
+        ...datesRequestScope,
+        state: 'captured',
+        source: dateSource,
+        entries: [
+          {
+            achievementId: 604,
+            earnedAt: '2026-11-22 21:14:39',
+            hardcoreEarnedAt: '2026-11-22 21:14:39',
+          },
+        ],
+        nextCursor: datesChangedPage,
+      })
+      .mockResolvedValueOnce({ ...datesRequestScope, state: 'snapshot_changed' })
+      .mockResolvedValueOnce({
+        ...datesRequestScope,
+        state: 'captured',
+        source: { ...dateSource, fetchedAt: '2026-12-04T23:08:12Z' },
+        entries: [],
+        nextCursor: null,
+      });
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByText('Saved achievement progress'));
+    const disclosure = await canvas.findByText('Saved achievement dates');
+    await expect(readSavedAchievementDates).not.toHaveBeenCalled();
+    await userEvent.click(disclosure);
+    const table = await canvas.findByRole('table', { name: 'Saved dates by achievement' });
+    await expect(within(table).getByRole('rowheader', { name: '501' })).toBeVisible();
+    await expect(within(table).getByText('2026-11-20 18:25:30')).toBeVisible();
+    await expect(within(table).getByText('No date reported')).toBeVisible();
+    await expect(readSavedAchievementDates).toHaveBeenCalledWith(owningGameId, accountUlid, null);
+
+    const next = canvas.getByRole('button', { name: 'Next page' });
+    next.focus();
+    await userEvent.keyboard('{Enter}');
+    const later = await canvas.findByRole('rowheader', { name: '604' });
+    await expect(later).toBeVisible();
+    await expect(canvas.queryByRole('rowheader', { name: '501' })).not.toBeInTheDocument();
+    await expect(canvas.getAllByText('2026-11-22 21:14:39')).toHaveLength(2);
+    await expect(readSavedAchievementDates).toHaveBeenCalledWith(
+      owningGameId,
+      accountUlid,
+      datesNextPage,
+    );
+    await expect(next).toHaveFocus();
+
+    await userEvent.keyboard('{Enter}');
+    await expect(
+      await canvas.findByText('The saved capture changed. Open the first page again.'),
+    ).toBeVisible();
+    await expect(readSavedAchievementDates).toHaveBeenCalledWith(
+      owningGameId,
+      accountUlid,
+      datesChangedPage,
+    );
+    await expect(
+      canvas.queryByRole('table', { name: 'Saved dates by achievement' }),
+    ).not.toBeInTheDocument();
+    await userEvent.click(canvas.getByRole('button', { name: 'First page' }));
+    await expect(await canvas.findByText('This capture lists no achievements.')).toBeVisible();
+
+    await userEvent.click(disclosure);
+    await waitFor(() =>
+      expect(canvas.queryByText('This capture lists no achievements.')).not.toBeInTheDocument(),
+    );
+    await userEvent.click(disclosure);
+    await expect(
+      await canvas.findByText('No achievement dates are available for this saved progress.'),
+    ).toBeVisible();
+    await expect(refreshProgress).not.toHaveBeenCalled();
   },
 };
 
