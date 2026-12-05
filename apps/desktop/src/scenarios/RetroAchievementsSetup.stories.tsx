@@ -43,9 +43,10 @@ export const ChangePreferredLaunchModeWhileSignedOut: Story = {
     const select = await canvas.findByRole('combobox', { name: 'Default launch mode' });
     await expect(await canvas.findByText(/The workspace could not be read/)).toBeVisible();
     await expect(select).toBeDisabled();
+    await expect(select).toHaveDisplayValue('Unavailable');
     await userEvent.click(canvas.getByRole('button', { name: 'Check launch mode again' }));
     await expect(select).toBeEnabled();
-    await expect(select).toHaveValue('unset');
+    await expect(select).toHaveDisplayValue('No preference');
     await expect(canvas.getByText(/Temporary RetroArch play runs with tracking off/)).toBeVisible();
 
     await userEvent.selectOptions(select, 'hardcore');

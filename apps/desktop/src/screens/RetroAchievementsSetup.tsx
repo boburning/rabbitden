@@ -107,7 +107,7 @@ function DefaultLaunchMode({
           aria-describedby={`${id}-help`}
           aria-disabled={busy || undefined}
           disabled={saved.isPending || saved.isError}
-          value={saved.data ?? 'unset'}
+          value={saved.data === undefined ? 'unavailable' : (saved.data ?? 'unset')}
           onChange={(event) => {
             if (queryClient.isMutating({ mutationKey, exact: true })) return;
             const mode = event.currentTarget.value;
@@ -116,6 +116,11 @@ function DefaultLaunchMode({
             }
           }}
         >
+          {saved.data === undefined && (
+            <option value="unavailable" disabled>
+              {saved.isError ? 'Unavailable' : 'Loading…'}
+            </option>
+          )}
           <option value="unset">No preference</option>
           <option value="casual">Casual</option>
           <option value="hardcore">Hardcore</option>
