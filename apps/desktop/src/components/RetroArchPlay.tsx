@@ -39,6 +39,7 @@ export function RetroArchPlay({
   pageGameId,
   raHash,
   surface = 'library',
+  allowStart = true,
   system = 'nes_famicom',
   profile = 'windows',
 }: {
@@ -49,7 +50,8 @@ export function RetroArchPlay({
   sourceSha256: string;
   pageGameId?: number | undefined;
   raHash?: string | undefined;
-  surface?: 'home' | 'library';
+  surface?: 'game' | 'home' | 'library';
+  allowStart?: boolean;
   system?: RetroArchSystem;
   profile?: NonNullable<ReturnType<typeof retroArchPlayProfile>>;
 }) {
@@ -294,7 +296,13 @@ export function RetroArchPlay({
           : null;
 
   function startPlay(fromCheckpoint: boolean) {
-    if (pageGameId === undefined || queryClient.isMutating({ mutationKey: playKey })) return;
+    if (
+      !allowStart ||
+      pageGameId === undefined ||
+      queryClient.isMutating({ mutationKey: playKey })
+    ) {
+      return;
+    }
     const id = fromCheckpoint ? resumePoint?.id : null;
     const session = keepLocalSave
       ? 'record_local_save'
@@ -349,7 +357,8 @@ export function RetroArchPlay({
         disabled={
           canReturn
             ? sameWindow && returnToWindow.isPending
-            : pending ||
+            : !allowStart ||
+              pending ||
               !saved.data ||
               pageGameId === undefined ||
               (hasSaveScope && !keepLocalSave && checkpoint.isFetching) ||
@@ -380,7 +389,7 @@ export function RetroArchPlay({
                   ? 'Play and keep a checkpoint'
                   : hasSaveScope && checkpoint.isPending
                     ? 'Opening saved checkpoint…'
-                    : (surface === 'home' && windows) || gameBoy
+                    : (surface !== 'library' && windows) || gameBoy
                       ? 'Play'
                       : 'Play temporarily'}
       </Button>
@@ -523,7 +532,7 @@ export function RetroArchPlay({
                   type="button"
                   size="sm"
                   variant="secondary"
-                  disabled={pending || !saved.data}
+                  disabled={!allowStart || pending || !saved.data}
                   focusableWhenDisabled
                   onClick={() => startPlay(false)}
                 >

@@ -220,7 +220,7 @@ export function useRefreshRetroAchievementsProgress(
   };
 }
 
-export function useSavedRetroAchievementsCheck(request: RetroAchievementsRequest) {
+function useSavedRetroAchievementsCheck(request: RetroAchievementsRequest) {
   const { service, copyId, systemId, sha256, available } = request;
   return useQuery({
     queryKey: retroAchievementsCheckKey(request),
@@ -375,7 +375,7 @@ export type VerifiedCartridgeCopyClient = NonNullable<ApplicationClient['verifie
 
 export const retroArchPlayKey = (clientId: string) => ['retroarch-play', clientId] as const;
 
-export function retroArchPlayTargetFromRequest(request: unknown): RetroArchPlayTarget | undefined {
+function retroArchPlayTargetFromRequest(request: unknown): RetroArchPlayTarget | undefined {
   if (!request || typeof request !== 'object' || !('playTarget' in request)) return undefined;
   const target = request.playTarget;
   if (!target || typeof target !== 'object') return undefined;
@@ -405,13 +405,51 @@ export function retroArchPlayTargetFromRequest(request: unknown): RetroArchPlayT
   return undefined;
 }
 
-export const recentRetroArchPlayQueryOptions = (clientId: string, service: RetroArchSetupClient) =>
+const recentRetroArchPlayQueryOptions = (clientId: string, service: RetroArchSetupClient) =>
   queryOptions({
     queryKey: applicationKeys.recentRetroArchPlay(clientId),
     queryFn: service.readRecentPlay,
     networkMode: 'always',
     retry: false,
   });
+
+export function useRetroArchPlayTarget(
+  clientId: string,
+  service: RetroArchSetupClient,
+  capabilities: RetroArchPlayCapabilities,
+) {
+  const recent = useQuery(recentRetroArchPlayQueryOptions(clientId, service));
+  const launch = useMutationState({
+    filters: { mutationKey: retroArchPlayKey(clientId), status: 'pending' },
+    select: (mutation) => retroArchPlayTargetFromRequest(mutation.state.variables),
+  })
+    .filter((target) => target && retroArchPlayProfile(capabilities, target.system))
+    .at(-1);
+  return { recent, launch, target: launch ?? recent.data };
+}
+
+export function useRetroArchGameMatch(
+  clientId: string,
+  service: RetroAchievementsRequest['service'],
+  target: RetroArchPlayTarget,
+) {
+  const saved = useSavedRetroAchievementsCheck({
+    clientId,
+    service,
+    copyId: target.copyId,
+    systemId: target.system === 'game_boy' ? GAME_BOY_SYSTEM_ID : NES_FAMICOM_SYSTEM_ID,
+    sha256: target.sourceSha256,
+    available: true,
+  });
+  const ownership = saved.data?.ownership;
+  if (!saved.isSuccess || ownership?.state !== 'matched') return null;
+  const identity = saved.data.identity;
+  if (identity.observation?.raHash !== target.raHash) return null;
+  return {
+    game: ownership.game,
+    listing: identity.state === 'listed_compatible' ? identity.listing : null,
+  };
+}
 
 export async function refreshRecentRetroArchPlay(queryClient: QueryClient, clientId: string) {
   const recentPlay = { queryKey: applicationKeys.recentRetroArchPlay(clientId), exact: true };

@@ -1092,6 +1092,130 @@ export const OpenTheSameGameFromHomeAndLibrary: Story = {
   },
 };
 
+const readGamePlayCopy = fn<RetroAchievementsClient['read']>(progressClient.retroAchievements.read);
+
+export const PlayAndReturnFromTheOwningGame: Story = {
+  args: {
+    initialEntry: `/game/${owningGameId}`,
+    client: {
+      ...gamePageClient,
+      retroAchievements: { ...gamePageClient.retroAchievements, read: readGamePlayCopy },
+      retroArchSetup: { ...gamePageClient.retroArchSetup, readActiveWindow, returnToWindow },
+    },
+  },
+  beforeEach: () => {
+    resetProgressScenario();
+    readSavedGame.mockReset();
+    readGamePlayCopy.mockReset();
+    windowOpen = false;
+    temporaryPlay.mockClear();
+    returnToWindow.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    let finish: (() => void) | undefined;
+    temporaryPlay.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          windowOpen = true;
+          finish = () => resolve({ state: 'interrupted' });
+        }),
+    );
+    const play = await canvas.findByRole('button', { name: 'Play' });
+    play.focus();
+    await userEvent.keyboard('{Enter}');
+    try {
+      const active = await canvas.findByRole('button', { name: 'Return to session' });
+      await expect(active).toBe(play);
+      await expect(active).toHaveFocus();
+      const readsBeforeWithdrawal = readGamePlayCopy.mock.calls.length;
+      readGamePlayCopy.mockImplementation(async () => ({
+        identity: { ...compatible, state: 'unknown' },
+        ownership: { state: 'matched', game: indexedGame },
+      }));
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      await waitFor(() =>
+        expect(readGamePlayCopy.mock.calls.length).toBeGreaterThan(readsBeforeWithdrawal),
+      );
+      await expect(active).toHaveAccessibleName('Return to session');
+      await userEvent.keyboard('{Enter}');
+      await expect(returnToWindow).toHaveBeenCalledWith(
+        copyId,
+        observation.fileSha256,
+        compatible.listing.pageGameId,
+        windowSessionId,
+      );
+      await expect(temporaryPlay).toHaveBeenCalledTimes(1);
+    } finally {
+      windowOpen = false;
+      finish?.();
+      focusManager.setFocused(undefined);
+    }
+    await waitFor(() =>
+      expect(canvas.queryByRole('region', { name: 'Play setup' })).not.toBeInTheDocument(),
+    );
+    await expect(canvas.getByRole('heading', { name: indexedGame.title, level: 1 })).toHaveFocus();
+  },
+};
+
+export const GameRecoversFromAStaleRecentPlayRead: Story = {
+  args: {
+    initialEntry: '/home',
+    client: {
+      ...gamePageClient,
+      retroArchSetup: { ...gamePageClient.retroArchSetup, readRecentPlay },
+    },
+  },
+  beforeEach: () => {
+    resetProgressScenario();
+    readSavedGame.mockReset();
+    readRecentPlay.mockReset();
+  },
+  play: async ({ canvas, userEvent }) => {
+    const link = await canvas.findByRole('link', { name: 'View achievements' });
+    readRecentPlay.mockRejectedValueOnce(new Error('Saved recent play is unavailable.'));
+    await userEvent.click(link);
+    const retry = await canvas.findByRole('button', { name: 'Reload recent play' });
+    await expect(canvas.getByText(/Saved recent play is unavailable/)).toBeVisible();
+    await expect(canvas.queryByRole('region', { name: 'Play setup' })).not.toBeInTheDocument();
+    retry.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByRole('button', { name: 'Play' })).toBeEnabled();
+    await expect(canvas.getByRole('heading', { name: indexedGame.title, level: 1 })).toHaveFocus();
+  },
+};
+
+export const ANonOwningGameDoesNotBorrowTheRecentCopy: Story = {
+  args: {
+    initialEntry: `/game/${owningGameId + 1}`,
+    client: {
+      ...gamePageClient,
+      retroAchievements: {
+        ...gamePageClient.retroAchievements,
+        readSavedGame: async (gameId) => ({
+          gameId,
+          title: 'Synthetic game without a verified copy',
+          sourceUrl: `https://retroachievements.org/game/${gameId}`,
+          capturedAt: dateSource.fetchedAt,
+          captureSha256: dateSource.responseSha256,
+          source: { kind: 'saved_library_page' },
+        }),
+        readProgress: async () => null,
+      },
+    },
+  },
+  play: async ({ canvas }) => {
+    await expect(
+      await canvas.findByRole('heading', {
+        name: 'Synthetic game without a verified copy',
+        level: 1,
+      }),
+    ).toBeVisible();
+    await expect(canvas.queryByRole('region', { name: 'Play setup' })).not.toBeInTheDocument();
+    await expect(canvas.getByRole('link', { name: 'Open Library' })).toBeVisible();
+  },
+};
+
 export const AnUnavailableGameKeepsLibraryReachable: Story = {
   args: { initialEntry: '/game/910000009', client: gamePageClient },
   beforeEach: () => {
