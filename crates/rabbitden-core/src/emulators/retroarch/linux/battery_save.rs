@@ -77,19 +77,7 @@ fn save_reported(log: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{check_length, save_reported};
-
-    #[tokio::test]
-    async fn staged_save_must_match_the_cartridge_ram_size() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("cartridge.srm");
-        tokio::fs::write(&path, vec![0_u8; 8192]).await.unwrap();
-        assert!(check_length(&path, 8192).await.is_ok());
-        assert!(check_length(&path, 32768).await.is_err());
-        tokio::fs::write(&path, vec![0_u8; 32768]).await.unwrap();
-        assert!(check_length(&path, 32768).await.is_ok());
-        assert!(check_length(&path, 8192).await.is_err());
-    }
+    use super::save_reported;
 
     #[test]
     fn requires_a_completed_write_to_the_session_save() {

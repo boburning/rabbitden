@@ -1116,6 +1116,33 @@ fn file_error(path: &Path, source: io::Error) -> Error {
 mod tests {
     use super::{GAME_BOY_CARTRIDGE, NES_CARTRIDGE, RetroArchSession, observe};
 
+    #[cfg(target_arch = "x86_64")]
+    #[tokio::test]
+    async fn staged_save_must_match_the_cartridge_ram_size() {
+        use super::check_game_boy_save_length;
+        use crate::Error;
+
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("cartridge.srm");
+        for bytes in [8192, 32768, 128 * 1024] {
+            tokio::fs::write(&path, vec![0_u8; bytes]).await.unwrap();
+            assert!(
+                check_game_boy_save_length(&path, bytes as u64)
+                    .await
+                    .is_ok()
+            );
+            assert!(matches!(
+                check_game_boy_save_length(&path, 8191).await,
+                Err(Error::InvalidSaveSnapshot(_))
+            ));
+        }
+        tokio::fs::write(&path, vec![0_u8; 8192]).await.unwrap();
+        assert!(matches!(
+            check_game_boy_save_length(&path, 128 * 1024).await,
+            Err(Error::InvalidSaveSnapshot(_))
+        ));
+    }
+
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     #[tokio::test]
     async fn qualifies_only_the_verified_mbc5_battery_save_layout() {
