@@ -114,6 +114,8 @@ Bright gold is a fill, while `--gold` is a theme-specific foreground. Light-them
 
 Selected surfaces use neutral text and neutral underlined links. Dark source blue on the selected blue surface is only 4.22:1, so it is reserved there for icons or outlines. Information panels use the selected surface with explicit neutral text; status foregrounds remain on neutral surfaces, with attention text on the gold tint. Selected navigation and rows also gain a real border and heavier text, and status labels remain written out.
 
+**Increase contrast** is a device preference in **Appearance**. It strengthens secondary text, links, focus outlines, and control boundaries in either color scheme. The palette also applies these colors when the system requests more contrast. Windows High Contrast takes precedence over both preferences.
+
 Windows High Contrast uses system colors, including paired `Highlight`/`HighlightText` selection and primary interaction states. Focus inside a selected row uses `HighlightText`. Application colors never disable the browser's forced-color adjustment. Success/error panels use the neutral surface so the foreground status tokens keep their measured contrast in both themes.
 
 ### Palette references

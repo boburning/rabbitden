@@ -18,7 +18,6 @@ import { ApplicationContext, useApplicationController } from './lib/application-
 import { useControllerNavigation } from './lib/use-controller-navigation';
 
 const storageKey = 'rabbitden.color-scheme';
-const motionStorageKey = 'rabbitden.reduce-motion';
 
 type Appearance = 'system' | 'light' | 'dark';
 
@@ -67,28 +66,28 @@ function useAppearance() {
   return { value, save, saveFailed };
 }
 
-function readReduceMotion() {
+function readAppearanceFlag(storageKey: string) {
   try {
-    return localStorage.getItem(motionStorageKey) === 'true';
+    return localStorage.getItem(storageKey) === 'true';
   } catch {
     return undefined;
   }
 }
 
-function useReduceMotion() {
-  const [enabled, setEnabled] = useState(() => readReduceMotion() ?? false);
+function useAppearanceFlag(storageKey: string, attribute: string) {
+  const [enabled, setEnabled] = useState(() => readAppearanceFlag(storageKey) ?? false);
   const [saveFailed, setSaveFailed] = useState(false);
 
   useLayoutEffect(() => {
     const root = document.documentElement;
-    root.toggleAttribute('data-reduce-motion', enabled);
-    return () => root.removeAttribute('data-reduce-motion');
-  }, [enabled]);
+    root.toggleAttribute(attribute, enabled);
+    return () => root.removeAttribute(attribute);
+  }, [attribute, enabled]);
 
   useEffect(() => {
     const synchronize = (event: StorageEvent) => {
-      if (event.key === motionStorageKey || event.key === null) {
-        const saved = readReduceMotion();
+      if (event.key === storageKey || event.key === null) {
+        const saved = readAppearanceFlag(storageKey);
         if (saved === undefined) return;
         setEnabled(saved);
         setSaveFailed(false);
@@ -96,12 +95,12 @@ function useReduceMotion() {
     };
     window.addEventListener('storage', synchronize);
     return () => window.removeEventListener('storage', synchronize);
-  }, []);
+  }, [storageKey]);
 
   function save(next: boolean) {
     try {
-      if (next) localStorage.setItem(motionStorageKey, 'true');
-      else localStorage.removeItem(motionStorageKey);
+      if (next) localStorage.setItem(storageKey, 'true');
+      else localStorage.removeItem(storageKey);
       setEnabled(next);
       setSaveFailed(false);
     } catch {
@@ -119,8 +118,12 @@ function pageFocusTarget(main: HTMLElement | null) {
 export function App() {
   const [navigationOpen, setNavigationOpen] = useState(false);
   const colorScheme = useAppearance();
-  const reduceMotion = useReduceMotion();
-  const appearance = { colorScheme, reduceMotion };
+  const reduceMotion = useAppearanceFlag('rabbitden.reduce-motion', 'data-reduce-motion');
+  const increaseContrast = useAppearanceFlag(
+    'rabbitden.increase-contrast',
+    'data-increase-contrast',
+  );
+  const appearance = { colorScheme, reduceMotion, increaseContrast };
   const navigationTriggerRef = useRef<HTMLButtonElement>(null);
   const navigationCloseRef = useRef<HTMLButtonElement>(null);
   const navigationDrawerRef = useRef<HTMLDivElement>(null);
