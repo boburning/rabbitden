@@ -12,22 +12,24 @@ import {
   Route,
   Terminal,
 } from 'lucide-react';
-import type { ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
 
 import packageInfo from '../../package.json';
 import { useApplication } from '../lib/application-context';
 import { folderName } from '../lib/format';
+import { AppearanceSettings } from './AppearanceSettings';
 import { Brand } from './Brand';
 
 interface Props {
+  appearance: ComponentProps<typeof AppearanceSettings>;
   onNavigate: () => void;
   closeButton?: ReactNode;
   inputHint?: ReactNode;
 }
 
-export function ApplicationNavigation({ onNavigate, closeButton, inputHint }: Props) {
+export function ApplicationNavigation({ appearance, onNavigate, closeButton, inputHint }: Props) {
   const { client, data, addFolder } = useApplication();
   const { library, overview, canScan, busy, loading } = data;
   return (
@@ -162,6 +164,7 @@ export function ApplicationNavigation({ onNavigate, closeButton, inputHint }: Pr
         </div>
       )}
       <div className="sidebar-bottom">
+        <AppearanceSettings {...appearance} />
         <div className="storage-note">
           <HardDrive size={18} />
           <div>
