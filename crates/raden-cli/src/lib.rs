@@ -489,6 +489,14 @@ enum Command {
         #[command(subcommand)]
         change: Option<RaGoalCommand>,
     },
+    /// Browse current Library membership for RetroAchievements games.
+    RaLibraryGames {
+        #[arg(long, default_value_t = 50, value_parser = clap::value_parser!(u16).range(1..=100))]
+        limit: u16,
+        /// Continue after the game ID returned by the previous page.
+        #[arg(long)]
+        after: Option<NonZeroU32>,
+    },
     /// Read or change Library membership for a RetroAchievements game.
     RaLibraryGame {
         game_id: NonZeroU32,
@@ -1892,6 +1900,24 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                 }
             }
             profile_output(profile, args.json)
+        }
+        Command::RaLibraryGames { limit, after } => {
+            let page = library
+                .ra_library_games(limit, after.map(NonZeroU32::get))
+                .await?;
+            if args.json {
+                emit_json(&page)?;
+            } else if page.games.is_empty() {
+                println!("No saved Library games on this page.");
+            } else {
+                for game in page.games {
+                    println!("{} (RetroAchievements game {})", game.title, game.game_id);
+                }
+                if let Some(after) = page.next_after_game_id {
+                    println!("Use ra-library-games --after {after} for the next page.");
+                }
+            }
+            Ok(0)
         }
         Command::RaLibraryGame { game_id, change } => {
             use rabbitden_core::RaLibraryGameUndo;
