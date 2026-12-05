@@ -74,15 +74,33 @@ async fn pages_one_saved_capture_and_refuses_to_mix_captures() {
         (10, None, None),
         (70, Some(EARNED), None),
     ] {
-        sqlx::query("INSERT INTO ra_account_achievement_progress VALUES (?, 42, ?, ?, ?)")
-            .bind(ACCOUNT)
-            .bind(id)
-            .bind(earned)
-            .bind(hardcore)
-            .execute(&mut db)
-            .await
-            .unwrap();
+        sqlx::query(
+            "INSERT INTO ra_account_achievement_progress
+             (account_ulid, game_id, achievement_id, earned_at, hardcore_earned_at)
+             VALUES (?, 42, ?, ?, ?)",
+        )
+        .bind(ACCOUNT)
+        .bind(id)
+        .bind(earned)
+        .bind(hardcore)
+        .execute(&mut db)
+        .await
+        .unwrap();
     }
+    sqlx::query(
+        "UPDATE ra_account_achievement_progress SET source_type = 'win_condition'
+         WHERE account_ulid = ? AND game_id = 42 AND achievement_id = 40",
+    )
+    .bind(ACCOUNT)
+    .execute(&mut db)
+    .await
+    .unwrap();
+    let typed = run(&["ra-achievement-progress", "42", "40"]);
+    assert_eq!(typed["achievementType"], "win_condition");
+    assert_eq!(typed["earnedAt"], EARNED);
+    assert_eq!(typed["hardcoreEarnedAt"], HARDCORE);
+    let old = run(&["ra-achievement-progress", "42", "10"]);
+    assert!(old["achievementType"].is_null());
 
     let first = run(&["ra-achievement-progress-page", "42", "--page-size", "2"]);
     assert_eq!(first["state"], "captured");

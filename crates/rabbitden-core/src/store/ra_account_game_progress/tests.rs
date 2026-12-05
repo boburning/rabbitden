@@ -80,25 +80,23 @@ async fn workspace_replacement_and_undo_move_the_exact_achievement_snapshot() {
     };
 
     let mut locked = response(None, None);
-    locked["Achievements"]["100"] = serde_json::json!({"ID": 100});
+    locked["Achievements"]["100"] = serde_json::json!({"ID": 100, "Type": "missable"});
     locked["NumAwardedToUser"] = 2.into();
     locked["NumAwardedToUserHardcore"] = 1.into();
     respond(&library, &client, ACCOUNT, key, &locked.to_string())
         .await
         .unwrap();
     let earlier = read().await;
+    assert_eq!(earlier["achievementType"], "missable");
     location.backup_workspace(&incoming).await.unwrap();
 
-    respond(
-        &library,
-        &client,
-        ACCOUNT,
-        key,
-        &response(None, None).to_string(),
-    )
-    .await
-    .unwrap();
+    let mut updated = response(None, None);
+    updated["Achievements"]["100"]["Type"] = "future_type".into();
+    respond(&library, &client, ACCOUNT, key, &updated.to_string())
+        .await
+        .unwrap();
     let later = read().await;
+    assert!(later["achievementType"].is_null());
     assert_ne!(earlier, later);
     location.backup_workspace(&preserved).await.unwrap();
 
@@ -310,6 +308,8 @@ async fn retains_exact_achievement_dates_and_replaces_only_complete_details() {
 
     let mut complete = response(None, None);
     complete["Achievements"]["100"] = serde_json::json!({"ID": 100});
+    complete["Achievements"]["101"]["Type"] = "progression".into();
+    complete["Achievements"]["102"]["Type"] = Value::Null;
     let complete_body = complete.to_string();
     let summary = respond(&library, &client, ACCOUNT, key, &complete_body)
         .await
@@ -323,7 +323,11 @@ async fn retains_exact_achievement_dates_and_replaces_only_complete_details() {
     let hardcore = read(101).await;
     assert!(matches!(
         hardcore.state,
-        Listed { earned_at: Some(earned), hardcore_earned_at: Some(hardcore) }
+        Listed {
+            earned_at: Some(earned),
+            hardcore_earned_at: Some(hardcore),
+            achievement_type: Some(RaAchievementType::Progression)
+        }
             if earned == "2026-01-02 00:00:00" && hardcore == earned
     ));
     let source = hardcore.source.unwrap();
@@ -332,14 +336,19 @@ async fn retains_exact_achievement_dates_and_replaces_only_complete_details() {
     assert_eq!(source.response_sha256, summary.response_sha256);
     assert!(matches!(
         read(102).await.state,
-        Listed { earned_at: Some(earned), hardcore_earned_at: None }
+        Listed {
+            earned_at: Some(earned),
+            hardcore_earned_at: None,
+            achievement_type: Some(RaAchievementType::NoType)
+        }
             if earned == "2026-01-03 00:00:00"
     ));
     assert!(matches!(
         read(100).await.state,
         Listed {
             earned_at: None,
-            hardcore_earned_at: None
+            hardcore_earned_at: None,
+            achievement_type: None
         }
     ));
     assert!(matches!(read(999).await.state, Unlisted));
@@ -375,6 +384,8 @@ async fn retains_exact_achievement_dates_and_replaces_only_complete_details() {
     null_date["Achievements"]["101"]["DateEarnedHardcore"] = Value::Null;
     let mut mismatched_id = complete.clone();
     mismatched_id["Achievements"]["101"]["ID"] = 102.into();
+    let mut invalid_type = complete.clone();
+    invalid_type["Achievements"]["101"]["Type"] = serde_json::json!([1]);
     let repeated = complete_body.replace(
         r#""100":{"ID":100}"#,
         r#""100":{"ID":100},"100":{"ID":100}"#,
@@ -386,6 +397,7 @@ async fn retains_exact_achievement_dates_and_replaces_only_complete_details() {
         null_map.to_string(),
         null_date.to_string(),
         mismatched_id.to_string(),
+        invalid_type.to_string(),
         repeated,
     ]
     .into_iter()
@@ -403,7 +415,7 @@ async fn retains_exact_achievement_dates_and_replaces_only_complete_details() {
 
     let mut replacement = complete;
     replacement["NumAchievements"] = 1.into();
-    replacement["Achievements"] = serde_json::json!({"102": {"ID":102}});
+    replacement["Achievements"] = serde_json::json!({"102": {"ID":102, "Type":"win_condition"}});
     let refreshed = respond(&library, &client, ACCOUNT, key, &replacement.to_string())
         .await
         .unwrap();
@@ -413,7 +425,8 @@ async fn retains_exact_achievement_dates_and_replaces_only_complete_details() {
         locked.state,
         Listed {
             earned_at: None,
-            hardcore_earned_at: None
+            hardcore_earned_at: None,
+            achievement_type: Some(RaAchievementType::WinCondition)
         }
     ));
     assert_eq!(
