@@ -455,6 +455,9 @@ pack_into("<H", package, 80, 52)
 Path("Homebrew.PBP").write_bytes(package)
 Path("homebrew-sha256").write_text(sha256(package).hexdigest())
 Path("changed.pbp").write_bytes(package + b"\0")
+replacement = bytearray(package)
+replacement[51] = 1
+Path("same-size.pbp").write_bytes(replacement)
 package[40:44] = b"~PSP"
 Path("Unsupported.pbp").write_bytes(package)
 PYTHON
@@ -496,6 +499,41 @@ PYTHON
 }
 
 check_psp_package
+psp_output=/sdcard/Documents/RAbbitDenPspOutput
+adb shell mkdir -p "$psp_output/Exported"
+adb push Unsupported.pbp "$psp_output/Keep.pbp"
+find_psp_output() {
+  adb shell "find $psp_output -maxdepth 1 -name 'RAbbitDen-*.pbp'" | tr -d '\r'
+}
+
+echo 'Canceling the PSP output picker without creating a document'
+tap 'Save separate PSP copy'
+find_picker_control 'Use this folder'
+cancel_folder_picker 'Save separate PSP copy'
+test -z "$(find_psp_output)"
+
+echo 'Refusing a same-size PSP change while the output picker is open'
+tap 'Save separate PSP copy'
+show_fixture 'RAbbitDenPspOutput' 'Exported'
+adb push same-size.pbp "$psp_folder/Homebrew.PBP"
+allow_fixture
+find_control 'The package changed. Check the PSP package again before saving.' 20 contains
+test -z "$(find_psp_output)"
+adb exec-out cat "$psp_folder/Homebrew.PBP" | cmp same-size.pbp -
+adb push Homebrew.PBP "$psp_folder/Homebrew.PBP"
+tap 'Check PSP package'
+find_control 'PSP homebrew package verified.' 20 contains
+
+echo 'Saving a separate exact PSP package in the selected output folder'
+tap 'Save separate PSP copy'
+show_fixture 'RAbbitDenPspOutput' 'Exported'
+allow_fixture
+find_control 'Saved verified copy RAbbitDen-' 20 contains
+psp_exported_path=$(find_psp_output)
+[[ $psp_exported_path =~ ^/sdcard/Documents/RAbbitDenPspOutput/RAbbitDen-[a-f0-9]{8}\.pbp$ ]]
+adb exec-out cat "$psp_exported_path" | cmp Homebrew.PBP -
+adb exec-out cat "$psp_output/Keep.pbp" | cmp Unsupported.pbp -
+
 adb push changed.pbp "$psp_folder/Homebrew.PBP"
 tap 'Check PSP package'
 find_control 'File or folder changed. Rescan its folder before checking again.' 20 contains
@@ -510,4 +548,5 @@ psp_observation > psp-reopened-identity
 cmp psp-checked-identity psp-reopened-identity
 adb exec-out cat "$psp_folder/Homebrew.PBP" | cmp Homebrew.PBP -
 adb exec-out cat "$psp_folder/Unsupported.pbp" | cmp Unsupported.pbp -
-echo 'The Android Library verified the retained PSP package, refused an unsupported package and changed size, and kept its saved fingerprint and identity after restart.'
+adb exec-out cat "$psp_exported_path" | cmp Homebrew.PBP -
+echo 'The Android Library verified the retained PSP package, refused changed input, and kept its saved fingerprint and identity after restart. It published one separately verified PSP copy and kept the source files and existing destination document.'

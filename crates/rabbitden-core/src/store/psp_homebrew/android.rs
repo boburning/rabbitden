@@ -37,7 +37,12 @@ pub struct PreparedAndroidPspHomebrewCheck<'library> {
     root_id: String,
     key: Vec<u8>,
     revision: i64,
-    checked: std::result::Result<LocalFingerprint, AndroidPspHomebrewCheck>,
+    checked: std::result::Result<CheckedPackage, AndroidPspHomebrewCheck>,
+}
+
+struct CheckedPackage {
+    bytes: Vec<u8>,
+    fingerprint: LocalFingerprint,
 }
 
 impl Library {
@@ -95,7 +100,7 @@ impl Library {
 impl PreparedAndroidPspHomebrewCheck<'_> {
     pub async fn complete(self) -> Result<AndroidPspHomebrewCheck> {
         let fingerprint = match self.checked {
-            Ok(fingerprint) => fingerprint,
+            Ok(package) => package.fingerprint,
             Err(outcome) => return Ok(outcome),
         };
         let size_bytes = u32::try_from(fingerprint.size_bytes)
@@ -113,6 +118,21 @@ impl PreparedAndroidPspHomebrewCheck<'_> {
             sha256: fingerprint.sha256,
             size_bytes,
         })
+    }
+
+    /// Reuse the bounded validation for a selected copy without updating its observation.
+    /// Call only after the provider has confirmed that its descriptor read succeeded.
+    pub async fn export_bytes(self, expected_sha256: &str) -> Result<Option<Vec<u8>>> {
+        let package = match self.checked {
+            Ok(package) if package.fingerprint.sha256 == expected_sha256 => package,
+            Err(AndroidPspHomebrewCheck::CopyUnavailable) => return Ok(None),
+            _ => return Err(Error::LibraryChanged),
+        };
+        let mut read = self.library.pool.acquire().await?;
+        if inventory::published_revision(&mut read).await? != self.revision {
+            return Err(Error::LibraryChanged);
+        }
+        Ok(Some(package.bytes))
     }
 }
 
@@ -132,7 +152,7 @@ async fn psp_homebrew_document(
 fn check_bytes(
     reader: impl Read,
     document: InventoryDocument,
-) -> Result<std::result::Result<LocalFingerprint, AndroidPspHomebrewCheck>> {
+) -> Result<std::result::Result<CheckedPackage, AndroidPspHomebrewCheck>> {
     let declared_size = document
         .declared_size
         .map(u64::try_from)
@@ -157,8 +177,9 @@ fn check_bytes(
     if validate_pbp(&bytes).is_err() {
         return Ok(Err(AndroidPspHomebrewCheck::UnsupportedPackage));
     }
-    Ok(Ok(LocalFingerprint {
+    let fingerprint = LocalFingerprint {
         size_bytes,
         sha256: hex::encode(Sha256::digest(&bytes)),
-    }))
+    };
+    Ok(Ok(CheckedPackage { bytes, fingerprint }))
 }

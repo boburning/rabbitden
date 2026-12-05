@@ -63,6 +63,17 @@ class ExportNesArgs {
     var pageGameId: Long = 0
 }
 
+@InvokeArg
+class ExportPspArgs {
+    lateinit var databasePath: String
+    lateinit var rootId: String
+    lateinit var authority: String
+    lateinit var treeDocumentId: IntArray
+    lateinit var documentId: IntArray
+    lateinit var sourceSha256: String
+    var inventoryRevision: Long? = null
+}
+
 @TauriPlugin
 class AndroidLibraryPlugin(private val activity: Activity) : Plugin(activity) {
     private val checkingAccess = AtomicBoolean(false)
@@ -174,19 +185,29 @@ class AndroidLibraryPlugin(private val activity: Activity) : Plugin(activity) {
     fun exportNes(invoke: Invoke) {
         try {
             val args = invoke.parseArgs(ExportNesArgs::class.java)
-            startActivityForResult(invoke, PreparedNesActivity.intent(activity, args), "nesExported")
+            startActivityForResult(invoke, PreparedCopyActivity.intent(activity, args), "copyExported")
+        } catch (_: Exception) {
+            invoke.reject("The Android output folder picker could not open.")
+        }
+    }
+
+    @Command
+    fun exportPsp(invoke: Invoke) {
+        try {
+            val args = invoke.parseArgs(ExportPspArgs::class.java)
+            startActivityForResult(invoke, PreparedCopyActivity.intent(activity, args), "copyExported")
         } catch (_: Exception) {
             invoke.reject("The Android output folder picker could not open.")
         }
     }
 
     @ActivityCallback
-    fun nesExported(invoke: Invoke, result: ActivityResult) {
-        val json = result.data?.getStringExtra(PreparedNesActivity.RESULT)
+    fun copyExported(invoke: Invoke, result: ActivityResult) {
+        val json = result.data?.getStringExtra(PreparedCopyActivity.RESULT)
         when {
             result.resultCode == Activity.RESULT_CANCELED -> invoke.resolve(JSObject().put("state", "cancelled"))
             result.resultCode == Activity.RESULT_OK && json != null -> invoke.resolve(JSObject(json))
-            else -> invoke.reject("Could not save a verified cartridge copy.")
+            else -> invoke.reject("Could not save a verified copy.")
         }
     }
 

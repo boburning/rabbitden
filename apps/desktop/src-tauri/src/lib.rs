@@ -984,6 +984,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             android_library::check_android_psp_homebrew,
             android_library::import_android_ra_hash_page,
             android_library::export_android_nes_copy,
+            android_library::export_android_psp_copy,
             android_library::get_android_nes_check,
             android_library::pick_android_folder,
             android_library::rescan_android_folder,

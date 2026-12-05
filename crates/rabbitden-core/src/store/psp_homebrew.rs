@@ -233,6 +233,26 @@ mod tests {
             failed,
             AndroidPspHomebrewCheck::UnsupportedPackage
         ));
+        let selected_sha256 = hex::encode(Sha256::digest(bytes));
+        let copy = verify(revision, bytes)
+            .await
+            .unwrap()
+            .export_bytes(&selected_sha256)
+            .await
+            .unwrap();
+        assert_eq!(copy.as_deref(), Some(bytes.as_slice()));
+
+        let mut replacement = bytes;
+        replacement[51] = 1; // Change an unused ELF identification padding byte.
+        assert!(matches!(
+            verify(revision, replacement)
+                .await
+                .unwrap()
+                .export_bytes(&selected_sha256)
+                .await,
+            Err(Error::LibraryChanged)
+        ));
+        let export_before_recheck = verify(revision, bytes).await.unwrap();
         drop(verify(revision, bytes).await.unwrap());
         let count =
             sqlx::query_scalar::<_, i64>("SELECT count(*) FROM provider_document_observations")
@@ -242,8 +262,6 @@ mod tests {
         assert_eq!(count, 0);
 
         let older = verify(revision, bytes).await.unwrap();
-        let mut replacement = bytes;
-        replacement[51] = 1; // Change an unused ELF identification padding byte.
         let latest = verify(revision, replacement).await.unwrap();
         let AndroidPspHomebrewCheck::Verified {
             copy_id,
@@ -258,6 +276,10 @@ mod tests {
         assert!(matches!(
             older.complete().await.unwrap(),
             AndroidPspHomebrewCheck::CopyChanged
+        ));
+        assert!(matches!(
+            export_before_recheck.export_bytes(&selected_sha256).await,
+            Err(Error::LibraryChanged)
         ));
         let stored =
             sqlx::query_scalar::<_, String>("SELECT sha256 FROM provider_document_observations")

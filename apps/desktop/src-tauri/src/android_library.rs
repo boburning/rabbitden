@@ -39,13 +39,21 @@ pub(super) struct AndroidNesExportRequest {
     page_game_id: u32,
 }
 
+#[derive(Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct AndroidPspExportRequest {
+    root_id: String,
+    document_id: Vec<u16>,
+    source_sha256: String,
+}
+
 #[derive(Deserialize, Serialize, Type)]
 #[serde(
     tag = "state",
     rename_all = "snake_case",
     rename_all_fields = "camelCase"
 )]
-pub(super) enum AndroidNesExport {
+pub(super) enum AndroidCopyExport {
     Cancelled,
     Busy,
     CopyUnavailable,
@@ -285,10 +293,58 @@ pub(super) async fn import_android_ra_hash_page(
 
 #[tauri::command]
 #[specta::specta]
+pub(super) async fn export_android_psp_copy(
+    request: AndroidPspExportRequest,
+    state: State<'_, AppState>,
+) -> Result<AndroidCopyExport, CommandError> {
+    let AndroidPspExportRequest {
+        root_id,
+        document_id,
+        source_sha256,
+    } = request;
+    #[cfg(all(target_os = "android", feature = "desktop-runtime"))]
+    {
+        let library = state.library().await?;
+        let Some((address, revision)) = library
+            .android_psp_homebrew_address(&root_id, &document_id)
+            .await
+            .map_err(CommandError::inventory)?
+        else {
+            return Ok(AndroidCopyExport::CopyUnavailable);
+        };
+        let path = library
+            .database_path()
+            .to_str()
+            .ok_or_else(|| android_error("Could not open the Android Library."))?;
+        state
+            .android_library
+            .export_psp(tauri_plugin_android_library::PspExportRequest {
+                database_path: path,
+                root_id: &root_id,
+                authority: &address.authority,
+                tree_document_id: &address.document_id,
+                document_id: &document_id,
+                source_sha256: &source_sha256,
+                inventory_revision: revision,
+            })
+            .await
+            .map_err(|_| android_error("Could not save the verified PSP package."))
+    }
+    #[cfg(not(all(target_os = "android", feature = "desktop-runtime")))]
+    {
+        let _ = (root_id, document_id, source_sha256, state);
+        Err(android_error(
+            "This device does not support Android folders.",
+        ))
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
 pub(super) async fn export_android_nes_copy(
     request: AndroidNesExportRequest,
     state: State<'_, AppState>,
-) -> Result<AndroidNesExport, CommandError> {
+) -> Result<AndroidCopyExport, CommandError> {
     #[cfg(all(target_os = "android", feature = "desktop-runtime"))]
     {
         use rabbitden_core::RaIdentityState;
@@ -299,20 +355,20 @@ pub(super) async fn export_android_nes_copy(
             .await
             .map_err(CommandError::inventory)?
         else {
-            return Ok(AndroidNesExport::CopyUnavailable);
+            return Ok(AndroidCopyExport::CopyUnavailable);
         };
         let Some(identity) = library
             .android_nes_identity(&request.root_id, &request.document_id)
             .await
             .map_err(CommandError::inventory)?
         else {
-            return Ok(AndroidNesExport::CopyUnavailable);
+            return Ok(AndroidCopyExport::CopyUnavailable);
         };
         if identity
             .observation
             .is_none_or(|observed| observed.file_sha256 != request.source_sha256)
         {
-            return Ok(AndroidNesExport::CopyChanged);
+            return Ok(AndroidCopyExport::CopyChanged);
         }
         if !matches!(
             identity.state,
@@ -320,7 +376,7 @@ pub(super) async fn export_android_nes_copy(
                 if listing.page_game_id == request.page_game_id
                     && listing.capture_sha256 == request.capture_sha256
         ) {
-            return Ok(AndroidNesExport::ListingChanged);
+            return Ok(AndroidCopyExport::ListingChanged);
         }
         let path = library
             .database_path()
