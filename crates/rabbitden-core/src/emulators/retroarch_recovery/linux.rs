@@ -4,7 +4,7 @@ use crate::{
     backup::file_error,
     fingerprint::{LocalFingerprint, fingerprint_reader},
     paths::{open_no_follow, workspace_files},
-    store::{export_verified_recovery_save, stage_snapshot_bytes},
+    store::{export_verified_linux_recovery_checkpoint, stage_snapshot_bytes},
 };
 use cap_fs_ext::DirExt as _;
 use cap_std::{
@@ -160,8 +160,9 @@ fn export_checkpoint(
         "Choose a retained checkpoint for this copy",
     ))?;
     let source = directory_path(directory).join(name);
-    let _private_file = reader::open_file(&source).map_err(|error| file_error(selected, error))?;
-    export_verified_recovery_save(&source, reserved, checksum, destination)
+    export_verified_linux_recovery_checkpoint(&source, reserved, checksum, destination, || {
+        reader::open_file(&source)
+    })
 }
 
 fn retain(
@@ -295,6 +296,51 @@ mod tests {
         assert!(!new_output.exists());
         assert_eq!(fs::read(output).unwrap(), content);
         assert_eq!(fs::read(retained).unwrap(), b"changed checkpoint!");
+    }
+
+    #[test]
+    fn rechecks_the_private_checkpoint_for_replacement_and_aliasing_before_export() {
+        use std::cell::Cell;
+
+        for replace in [true, false] {
+            let root = tempfile::tempdir().unwrap();
+            let content = b"verified checkpoint";
+            let fingerprint = fingerprint_reader(content.as_slice(), None, || Ok(())).unwrap();
+            let retained = retain(
+                root.path(),
+                ["channel", "cache", "scope"],
+                content,
+                &fingerprint,
+            )
+            .unwrap();
+            let source = Path::new(&retained);
+            let output = root.path().join("export.state.auto");
+            let checked_once = Cell::new(false);
+            let exported = export_verified_linux_recovery_checkpoint(
+                source,
+                &[],
+                &fingerprint.sha256,
+                &output,
+                || {
+                    if checked_once.replace(true) {
+                        if replace {
+                            // Same bytes and permissions under a different inode.
+                            use std::io::Write as _;
+                            let mut new =
+                                tempfile::NamedTempFile::new_in(source.parent().unwrap())?;
+                            new.write_all(content)?;
+                            new.persist(source).map_err(|error| error.error)?;
+                        } else {
+                            fs::hard_link(source, root.path().join("outside-alias"))?;
+                        }
+                    }
+                    reader::open_file(source)
+                },
+            );
+            assert!(exported.is_err(), "{replace}");
+            assert!(!output.exists());
+            assert_eq!(fs::read(source).unwrap(), content);
+        }
     }
 
     #[test]
