@@ -990,7 +990,7 @@ mod tests {
             mode_observed: None,
             input_snapshot_id: None,
         };
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
         {
             let truncated = temp.path().join("truncated.srm");
             tokio::fs::write(&truncated, vec![0_u8; 8192])
@@ -1003,7 +1003,7 @@ mod tests {
                     &copy.sha256,
                     crate::emulators::retroarch_session::RetroArchSaveFile {
                         path: &truncated,
-                        expected_bytes: Some(32768),
+                        expected_bytes: Some(128 * 1024),
                     },
                     context(),
                     None,

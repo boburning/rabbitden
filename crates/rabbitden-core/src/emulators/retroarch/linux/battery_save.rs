@@ -1,12 +1,8 @@
-use super::{
-    super::file_error,
-    installation::{EXECUTABLE_SHA256, GAME_BOY_CORE_SHA256, VERSION},
-};
+use super::installation::{EXECUTABLE_SHA256, GAME_BOY_CORE_SHA256, VERSION};
 use crate::{
-    Channel, Error, Library, Result, RetroArchSaveCapture, RetroArchSaveContext, RetroArchSystem,
+    Channel, Library, RetroArchSaveCapture, RetroArchSaveContext, RetroArchSystem,
     emulators::retroarch_session::{CHECKPOINT_FORMAT, RetroArchSaveFile, RetroArchSessionReceipt},
 };
-use std::path::Path;
 
 pub(in crate::emulators::retroarch) const FILE_NAME: &str = "cartridge.srm";
 
@@ -38,21 +34,6 @@ fn known_session_context(context: &RetroArchSaveContext, page_game_id: u32, ra_h
         && context.core_sha256 == GAME_BOY_CORE_SHA256
         && context.account_observed.is_none()
         && context.mode_observed.is_none()
-}
-
-pub(in crate::emulators::retroarch) async fn check_length(
-    path: &Path,
-    expected_bytes: u64,
-) -> Result<()> {
-    let metadata = tokio::fs::symlink_metadata(path)
-        .await
-        .map_err(|error| file_error(path, error))?;
-    if !metadata.is_file() || metadata.len() != expected_bytes {
-        return Err(Error::InvalidSaveSnapshot(
-            "The save size does not match this Game Boy cartridge",
-        ));
-    }
-    Ok(())
 }
 
 pub(in crate::emulators::retroarch) async fn capture(

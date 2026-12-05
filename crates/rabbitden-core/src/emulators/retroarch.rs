@@ -136,6 +136,19 @@ async fn game_boy_save_size(cartridge: &Path) -> Result<u64> {
 }
 
 #[cfg(target_arch = "x86_64")]
+async fn check_game_boy_save_length(path: &Path, expected_bytes: u64) -> Result<()> {
+    let metadata = tokio::fs::symlink_metadata(path)
+        .await
+        .map_err(|error| file_error(path, error))?;
+    if !metadata.is_file() || metadata.len() != expected_bytes {
+        return Err(Error::InvalidSaveSnapshot(
+            "The save size does not match this Game Boy cartridge",
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(target_arch = "x86_64")]
 fn build_save_context(
     copy: &crate::RaPreparedCopy,
     fingerprints: &super::retroarch_session::RetroArchBinaryFingerprints,
@@ -498,7 +511,7 @@ pub(super) async fn run_retroarch_session_tracked(
                     )
                     .await?;
                 if let Some(expected_bytes) = expected_bytes {
-                    linux::battery_save::check_length(&path, expected_bytes).await?;
+                    check_game_boy_save_length(&path, expected_bytes).await?;
                 }
             }
             Some((context, path, expected_bytes))
@@ -582,11 +595,13 @@ pub(super) async fn run_retroarch_session_tracked(
             )),
             _ => None,
         } {
-            if matches!(system, RetroArchSystem::GameBoy)
+            let expected_bytes = if matches!(system, RetroArchSystem::GameBoy)
                 && matches!(session, RetroArchSession::RecordLocalSave)
             {
-                game_boy_save_size(&cartridge).await?;
-            }
+                Some(game_boy_save_size(&cartridge).await?)
+            } else {
+                None
+            };
             let context = build_save_context(
                 &copy,
                 &staged,
@@ -595,17 +610,21 @@ pub(super) async fn run_retroarch_session_tracked(
                 format,
             );
             if let Some(id) = input_snapshot_id {
+                let path = directory.join(name);
                 library
                     .stage_retroarch_snapshot(
                         id,
                         &copy.copy_id,
                         &copy.source_sha256,
                         &context,
-                        &directory.join(name),
+                        &path,
                     )
                     .await?;
+                if let Some(expected_bytes) = expected_bytes {
+                    check_game_boy_save_length(&path, expected_bytes).await?;
+                }
             }
-            save_context = Some(context);
+            save_context = Some((context, expected_bytes));
         }
         // Home can reopen the scanned copy. An in-session patch has no separately
         // scanned output to reopen as the played version.
@@ -772,7 +791,7 @@ pub(super) async fn run_retroarch_session_tracked(
         }
     }
     #[cfg(all(windows, target_arch = "x86_64"))]
-    if let Some(context) = save_context {
+    if let Some((context, expected_bytes)) = save_context {
         if let Some(Ok(order)) = play_order.as_ref().filter(|_| save_checkpoint) {
             receipt.checkpoint_load_confirmed = load_checkpoint
                 .then(|| !receipt.observation.log_truncated && checkpoint::load_confirmed(&log));
@@ -790,7 +809,16 @@ pub(super) async fn run_retroarch_session_tracked(
             );
         } else {
             receipt.save_capture = Some(
-                windows::capture_save(library, channel, &directory, &receipt, &log, context).await,
+                windows::capture_save(
+                    library,
+                    channel,
+                    &directory,
+                    &receipt,
+                    &log,
+                    context,
+                    expected_bytes,
+                )
+                .await,
             );
         }
     }
