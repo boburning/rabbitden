@@ -1068,9 +1068,7 @@ export const OpenTheSameGameFromHomeAndLibrary: Story = {
     await expect(readGamePageProgress).toHaveBeenLastCalledWith(owningGameId);
 
     await userEvent.click(canvas.getByRole('link', { name: 'Open Library' }));
-    await userEvent.click(
-      await canvas.findByRole('button', { name: 'View details for Orbit Runner.nes' }),
-    );
+    await userEvent.click(await canvas.findByRole('button', { name: /^Orbit Runner\.nes/ }));
     const libraryLink = await canvas.findByRole('link', { name: 'View achievements' });
     await expect(libraryLink).toHaveAttribute('href', gamePath);
     await userEvent.click(libraryLink);
