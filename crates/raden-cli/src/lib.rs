@@ -213,6 +213,21 @@ enum RaGoalCommand {
     Clear,
 }
 
+#[derive(Subcommand)]
+enum RaLibraryGameCommand {
+    /// Save a game from its default public page.
+    Save {
+        page: PathBuf,
+        /// When you saved the page, including the time zone.
+        #[arg(long, value_name = "TIMESTAMP")]
+        captured_at: String,
+    },
+    /// Remove the game from Library and return a receipt for undo.
+    Remove,
+    /// Restore this game's exact removal using the receipt.
+    Undo { removal_id: String },
+}
+
 impl From<LaunchModeChoice> for Option<PlayMode> {
     fn from(choice: LaunchModeChoice) -> Self {
         match choice {
@@ -443,6 +458,12 @@ enum Command {
         account: Option<String>,
         #[command(subcommand)]
         change: Option<RaGoalCommand>,
+    },
+    /// Read or change Library membership for a RetroAchievements game.
+    RaLibraryGame {
+        game_id: NonZeroU32,
+        #[command(subcommand)]
+        change: Option<RaLibraryGameCommand>,
     },
     /// Show the saved launch mode preference.
     LaunchMode {
@@ -1752,6 +1773,51 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                 }
             }
             profile_output(profile, args.json)
+        }
+        Command::RaLibraryGame { game_id, change } => {
+            use rabbitden_core::RaLibraryGameUndo;
+
+            let game_id = game_id.get();
+            let membership = match change {
+                None => library.ra_library_game_membership(game_id).await?,
+                Some(RaLibraryGameCommand::Save { page, captured_at }) => Some(
+                    library
+                        .save_ra_library_game(game_id, page, &captured_at)
+                        .await?,
+                ),
+                Some(RaLibraryGameCommand::Remove) => {
+                    library.remove_ra_library_game(game_id).await?
+                }
+                Some(RaLibraryGameCommand::Undo { removal_id }) => {
+                    let outcome = library
+                        .undo_ra_library_game_removal(game_id, &removal_id)
+                        .await?;
+                    let restored = matches!(outcome, RaLibraryGameUndo::Restored { .. });
+                    if args.json {
+                        emit_json(&outcome)?;
+                    } else if let RaLibraryGameUndo::Restored { membership } = outcome {
+                        println!("Restored {} to Library.", membership.title);
+                    } else {
+                        println!("This Library removal is no longer available to undo.");
+                    }
+                    return Ok(u8::from(!restored));
+                }
+            };
+            if args.json {
+                emit_json(&membership)?;
+            } else if let Some(membership) = membership {
+                if let Some(receipt) = membership.removal_id {
+                    println!("{} is out of Library.", membership.title);
+                    println!(
+                        "With the same workspace options, run the ra-library-game {game_id} undo {receipt} subcommand."
+                    );
+                } else {
+                    println!("{} is in Library.", membership.title);
+                }
+            } else {
+                println!("Game {game_id} has no saved Library membership.");
+            }
+            Ok(0)
         }
         Command::RaGoal {
             game_id,

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO ra_library_game_membership\n                 (game_id, system_id, title, saved_at, source_url, captured_at, page_sha256)\n             VALUES (?, ?, ?, ?, ?, ?, ?)\n             ON CONFLICT (game_id) DO UPDATE SET system_id = excluded.system_id,\n                 title = excluded.title, saved_at = excluded.saved_at,\n                 source_url = excluded.source_url, captured_at = excluded.captured_at,\n                 page_sha256 = excluded.page_sha256, removed_at = NULL, removal_id = NULL\n             WHERE ra_library_game_membership.removed_at IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": []
+  },
+  "hash": "40c6e8c202a3a2a432001fdde6b55d42f476d891e222424530054311e182fd02"
+}

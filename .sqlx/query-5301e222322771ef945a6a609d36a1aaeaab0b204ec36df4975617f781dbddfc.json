@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE ra_library_game_membership SET removed_at = NULL, removal_id = NULL\n             WHERE game_id = ? AND removal_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "5301e222322771ef945a6a609d36a1aaeaab0b204ec36df4975617f781dbddfc"
+}
