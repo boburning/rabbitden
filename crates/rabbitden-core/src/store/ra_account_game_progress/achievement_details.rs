@@ -383,8 +383,8 @@ mod web {
     struct WebAchievement {
         #[serde(rename = "ID")]
         achievement_id: u32,
-        #[serde(rename = "Title", default, deserialize_with = "present_text")]
-        title: Option<String>,
+        #[serde(rename = "Title")]
+        title: String,
         #[serde(rename = "DateEarned", default, deserialize_with = "present_text")]
         earned_at: Option<String>,
         #[serde(
@@ -464,9 +464,8 @@ mod web {
         ) -> Result<()> {
             if self.0.len() != published as usize
                 || self.0.values().any(|row| {
-                    row.title
-                        .as_deref()
-                        .is_some_and(|title| !valid_title(title) || title.contains(key))
+                    !valid_title(&row.title)
+                        || row.title.contains(key)
                         || !valid_dates(row.earned_at.as_deref(), row.hardcore_earned_at.as_deref())
                         || [row.earned_at.as_deref(), row.hardcore_earned_at.as_deref()]
                             .into_iter()
