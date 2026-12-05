@@ -13,6 +13,7 @@ import { ApplicationError, errorMessage } from '../lib/errors';
 import { savedPpssppArchiveOptions, type PpssppPlayClient } from '../lib/library-queries';
 
 type PlayOutcome = {
+  archive: string | null;
   result: Awaited<ReturnType<PpssppPlayClient['play']>> | undefined;
   error: Error | null;
 };
@@ -32,7 +33,7 @@ export function PpssppPlay({
   const savedArchive = useQuery(savedPpssppArchiveOptions(clientId, service));
   const archive = savedArchive.data;
   const playKey = ['ppsspp-play', clientId] as const;
-  const mutationKey = [...playKey, copyId, sourceSha256, archive] as const;
+  const mutationKey = [...playKey, copyId, sourceSha256] as const;
   const outcomeKey = [...mutationKey, 'outcome'] as const;
   const pending = useIsMutating({ mutationKey: playKey }) > 0;
   const ownPending = useIsMutating({ mutationKey, exact: true }) > 0;
@@ -41,14 +42,14 @@ export function PpssppPlay({
   const play = useMutation({
     mutationKey,
     mutationFn: (selected: string | null) => service.play(copyId, sourceSha256, selected),
-    onSettled: (result, error) => {
-      queryClient.setQueryData<PlayOutcome>(outcomeKey, { result, error });
+    onSettled: (result, error, selected) => {
+      queryClient.setQueryData<PlayOutcome>(outcomeKey, { archive: selected, result, error });
     },
     networkMode: 'always',
     retry: false,
   });
   const result = outcome.data?.result;
-  const error = outcome.data?.error;
+  const error = outcome.data?.archive === archive ? outcome.data?.error : null;
   const receipt = result?.state === 'returned' ? result.receipt : null;
   let status = '';
   if (ownPending)
@@ -57,7 +58,6 @@ export function PpssppPlay({
       : 'Choose a ZIP, then close PPSSPP when you finish playing.';
   else if (pending) status = 'A PPSSPP play request is in progress.';
   else if (savedArchive.isPending) status = 'Opening saved PPSSPP setup…';
-  else if (savedArchive.error) status = errorMessage(savedArchive.error);
   else if (error instanceof ApplicationError && error.code === 'library_changed')
     status = 'This copy changed. Scan its folder and select the copy again.';
   else if (error) status = errorMessage(error);
@@ -76,7 +76,7 @@ export function PpssppPlay({
         <Button
           type="button"
           size="sm"
-          disabled={pending || archive === undefined || savedArchive.isError}
+          disabled={pending || archive === undefined}
           focusableWhenDisabled
           onClick={() => {
             if (archive !== undefined && !queryClient.isMutating({ mutationKey: playKey }))
@@ -86,11 +86,19 @@ export function PpssppPlay({
           {archive ? 'Play' : 'Play PSP homebrew'}
         </Button>
         <Link to="/emulators" hash="ppsspp-setup" className="text-button small">
-          {archive ? 'PPSSPP setup' : 'Set up PPSSPP'}
+          {archive === null ? 'Set up PPSSPP' : 'PPSSPP setup'}
         </Link>
       </div>
       <div className="ppsspp-play-status" role="status">
         {status}
+        {!savedArchive.isFetching && savedArchive.error && (
+          <p className="recovery-error">
+            {archive === undefined
+              ? 'Could not read the saved PPSSPP ZIP. '
+              : 'Could not reload the saved PPSSPP ZIP. '}
+            {errorMessage(savedArchive.error)} Open PPSSPP setup to reload it.
+          </p>
+        )}
         {!pending && receipt?.cleanupPending && (
           <p>RAbbitDen could not confirm cleanup of all temporary session files.</p>
         )}

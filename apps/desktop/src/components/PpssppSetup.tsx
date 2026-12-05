@@ -39,8 +39,6 @@ export function PpssppSetup({
     if (focusHeading) heading.current?.focus();
   }, [focusHeading]);
 
-  const error = save.error ?? saved.error;
-
   return (
     <section className="ppsspp-setup" aria-labelledby="ppsspp-setup">
       <h2 id="ppsspp-setup" tabIndex={-1} ref={heading}>
@@ -63,16 +61,34 @@ export function PpssppSetup({
           Choose PPSSPP ZIP
         </Button>
       </div>
+      <Button
+        type="button"
+        size="sm"
+        variant="link"
+        disabled={saving || saved.isFetching}
+        focusableWhenDisabled
+        onClick={() => void saved.refetch()}
+      >
+        Reload saved ZIP
+      </Button>
       <div className="emulator-setup-status" role="status">
         {saving ? (
           <p>Checking the PPSSPP archive…</p>
-        ) : error ? (
-          <p className="recovery-error">{errorMessage(error)}</p>
+        ) : saved.isPending && saved.isFetching ? (
+          <p>Opening saved PPSSPP setup…</p>
+        ) : saved.isFetching ? (
+          <p>Reloading the saved PPSSPP ZIP…</p>
+        ) : saved.error ? (
+          <p className="recovery-error">
+            {saved.data === undefined
+              ? 'Could not read the saved PPSSPP ZIP. '
+              : 'Could not reload the saved PPSSPP ZIP. '}
+            {errorMessage(saved.error)}
+          </p>
         ) : save.data ? (
           <p>PPSSPP archive saved on this device.</p>
-        ) : saved.isPending ? (
-          <p>Opening saved PPSSPP setup…</p>
         ) : null}
+        {!saving && save.error && <p className="recovery-error">{errorMessage(save.error)}</p>}
       </div>
     </section>
   );
