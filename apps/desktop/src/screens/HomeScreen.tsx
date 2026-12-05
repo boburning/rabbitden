@@ -14,9 +14,11 @@ import {
   NES_FAMICOM_SYSTEM_ID,
   recentRetroArchPlayQueryOptions,
   retroArchPlayKey,
+  retroArchPlayProfile,
   retroArchPlayTargetFromRequest,
   useSavedRetroAchievementsCheck,
   type RetroAchievementsRequest,
+  type RetroArchPlayCapabilities,
   type RetroArchPlayTarget,
   type RetroArchSetupClient,
 } from '../lib/library-queries';
@@ -24,23 +26,23 @@ import {
 export function HomeScreen() {
   const heading = useRef<HTMLHeadingElement>(null);
   const { client } = useApplication();
-  const capabilities = useQuery(capabilitiesQueryOptions(client));
-  const linuxGameBoy =
-    capabilities.data?.retroarchGameBoyPlay === true && !capabilities.data.emulatorLaunch;
-  const service = capabilities.data?.emulatorLaunch || linuxGameBoy ? client.retroArchSetup : null;
+  const { data: capabilities } = useQuery(capabilitiesQueryOptions(client));
+  const canPlay =
+    retroArchPlayProfile(capabilities, 'game_boy') ||
+    retroArchPlayProfile(capabilities, 'nes_famicom');
 
   return (
     <section className="home-play">
       <h1 ref={heading} tabIndex={-1}>
         Home
       </h1>
-      {service ? (
+      {canPlay && capabilities && client.retroArchSetup ? (
         <HomeRetroArchPlay
           key={client.id}
           clientId={client.id}
-          service={service}
+          service={client.retroArchSetup}
           heading={heading}
-          linuxGameBoy={linuxGameBoy}
+          capabilities={capabilities}
         />
       ) : (
         <LibraryLink />
@@ -53,12 +55,12 @@ function HomeRetroArchPlay({
   clientId,
   service,
   heading,
-  linuxGameBoy,
+  capabilities,
 }: {
   clientId: string;
   service: RetroArchSetupClient;
   heading: RefObject<HTMLHeadingElement | null>;
-  linuxGameBoy: boolean;
+  capabilities: RetroArchPlayCapabilities;
 }) {
   const { client, data } = useApplication();
   const recent = useQuery(recentRetroArchPlayQueryOptions(clientId, service));
@@ -66,10 +68,10 @@ function HomeRetroArchPlay({
     filters: { mutationKey: retroArchPlayKey(clientId), status: 'pending' },
     select: (mutation) => retroArchPlayTargetFromRequest(mutation.state.variables),
   })
-    .filter((target) => !linuxGameBoy || target?.system === 'game_boy')
+    .filter((target) => target && retroArchPlayProfile(capabilities, target.system))
     .at(-1);
   const target = launch ?? recent.data;
-  const system = target?.system ?? 'nes_famicom';
+  const profile = target && retroArchPlayProfile(capabilities, target.system);
 
   return (
     <>
@@ -90,10 +92,12 @@ function HomeRetroArchPlay({
           </Button>
         </div>
       )}
-      {target ? (
+      {target && profile ? (
         <HomeFeaturedCopy
-          key={[target.copyId, target.sourceSha256, target.pageGameId, system].join(':')}
-          focusFallback={system === 'game_boy' ? heading : undefined}
+          key={[target.copyId, target.sourceSha256, target.pageGameId, target.system].join(':')}
+          focusFallback={
+            profile !== 'windows' || target.system === 'game_boy' ? heading : undefined
+          }
         >
           <h2>{target.fileName}</h2>
           <RetroArchPlay
@@ -105,8 +109,8 @@ function HomeRetroArchPlay({
             pageGameId={target.pageGameId}
             raHash={target.raHash}
             surface="home"
-            system={system}
-            profile={linuxGameBoy ? 'linux_game_boy' : 'windows'}
+            system={target.system}
+            profile={profile}
           />
           {client.retroAchievements && (
             <HomeGameProgress
@@ -121,11 +125,7 @@ function HomeRetroArchPlay({
       ) : recent.isPending ? (
         <p>Loading recent play…</p>
       ) : recent.isSuccess ? (
-        <p>
-          {linuxGameBoy
-            ? 'Play a checked Game Boy cartridge from Library to find it here.'
-            : 'Play a checked game from Library to find it here.'}
-        </p>
+        <p>Play a checked game from Library to find it here.</p>
       ) : null}
       <LibraryLink />
     </>

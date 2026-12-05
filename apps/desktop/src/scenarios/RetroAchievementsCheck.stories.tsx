@@ -499,26 +499,26 @@ const temporaryPlayClient = {
   },
 } satisfies ApplicationClient;
 
-export const LinuxNesTemporaryPlay: Story = {
-  args: {
-    client: {
-      ...temporaryPlayClient,
-      readCapabilities: async () => ({
-        ...(await temporaryPlayClient.readCapabilities()),
-        retroarchSetupProfile: 'linux_x11',
-        emulatorLaunch: false,
-        retroarchGameBoyPlay: true,
-        retroarchNesTemporaryPlay: true,
-      }),
-      retroArchSetup: {
-        ...temporaryPlayClient.retroArchSetup,
-        readSaved: async () => ({
-          executable: '/opt/retroarch',
-          core: '/opt/fceumm_libretro.so',
-        }),
-      },
-    },
+const linuxNesTemporaryPlayClient = {
+  ...temporaryPlayClient,
+  readCapabilities: async () => ({
+    ...(await temporaryPlayClient.readCapabilities()),
+    retroarchSetupProfile: 'linux_x11',
+    emulatorLaunch: false,
+    retroarchGameBoyPlay: true,
+    retroarchNesTemporaryPlay: true,
+  }),
+  retroArchSetup: {
+    ...temporaryPlayClient.retroArchSetup,
+    readSaved: async () => ({
+      executable: '/opt/retroarch',
+      core: '/opt/fceumm_libretro.so',
+    }),
   },
+} satisfies ApplicationClient;
+
+export const LinuxNesTemporaryPlay: Story = {
+  args: { client: linuxNesTemporaryPlayClient },
   beforeEach: () => {
     temporaryPlay.mockClear();
   },
@@ -752,6 +752,46 @@ const homeTarget = {
 const readRecentPlay = fn<NonNullable<ApplicationClient['retroArchSetup']>['readRecentPlay']>(
   async () => homeTarget,
 );
+
+export const LinuxHomeReopensTheVerifiedNesCopy: Story = {
+  args: {
+    initialEntry: '/home',
+    client: {
+      ...linuxNesTemporaryPlayClient,
+      retroArchSetup: {
+        ...linuxNesTemporaryPlayClient.retroArchSetup,
+        readRecentPlay: async () => homeTarget,
+      },
+    },
+  },
+  beforeEach: () => {
+    temporaryPlay.mockClear();
+    temporaryPlay.mockResolvedValueOnce({
+      state: 'copy_rejected',
+      reason: { state: 'copy_changed' },
+    });
+  },
+  play: async ({ canvas, userEvent }) => {
+    await expect(
+      await canvas.findByRole('heading', { name: 'Orbit Runner.nes', level: 2 }),
+    ).toBeVisible();
+    await expect(canvas.queryByText('Checkpoint', { exact: true })).not.toBeInTheDocument();
+    await expect(
+      canvas.queryByRole('checkbox', { name: /Keep a new cartridge save/ }),
+    ).not.toBeInTheDocument();
+    await userEvent.click(canvas.getByRole('button', { name: 'Play temporarily' }));
+    await expect(temporaryPlay).toHaveBeenCalledWith(
+      homeTarget.copyId,
+      homeTarget.sourceSha256,
+      homeTarget.pageGameId,
+      'temporary_play',
+      null,
+      'nes_famicom',
+    );
+    await expect(await canvas.findByText(/The selected copy could not be verified/)).toBeVisible();
+    await expect(canvas.getByRole('heading', { name: 'Orbit Runner.nes', level: 2 })).toBeVisible();
+  },
+};
 
 export const HomeReturnsToTheLibrarySession: Story = {
   args: {
