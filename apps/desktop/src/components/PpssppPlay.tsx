@@ -5,11 +5,12 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 
 import { Button } from '@/components/ui/button';
 
 import { ApplicationError, errorMessage } from '../lib/errors';
-import type { PpssppPlayClient } from '../lib/library-queries';
+import { savedPpssppArchiveOptions, type PpssppPlayClient } from '../lib/library-queries';
 
 type PlayOutcome = {
   result: Awaited<ReturnType<PpssppPlayClient['play']>> | undefined;
@@ -28,8 +29,10 @@ export function PpssppPlay({
   sourceSha256: string;
 }) {
   const queryClient = useQueryClient();
+  const savedArchive = useQuery(savedPpssppArchiveOptions(clientId, service));
+  const archive = savedArchive.data;
   const playKey = ['ppsspp-play', clientId] as const;
-  const mutationKey = [...playKey, copyId, sourceSha256] as const;
+  const mutationKey = [...playKey, copyId, sourceSha256, archive] as const;
   const outcomeKey = [...mutationKey, 'outcome'] as const;
   const pending = useIsMutating({ mutationKey: playKey }) > 0;
   const ownPending = useIsMutating({ mutationKey, exact: true }) > 0;
@@ -37,7 +40,7 @@ export function PpssppPlay({
   const outcome = useQuery<PlayOutcome>({ queryKey: outcomeKey, queryFn: skipToken });
   const play = useMutation({
     mutationKey,
-    mutationFn: () => service.play(copyId, sourceSha256),
+    mutationFn: (selected: string | null) => service.play(copyId, sourceSha256, selected),
     onSettled: (result, error) => {
       queryClient.setQueryData<PlayOutcome>(outcomeKey, { result, error });
     },
@@ -48,8 +51,13 @@ export function PpssppPlay({
   const error = outcome.data?.error;
   const receipt = result?.state === 'returned' ? result.receipt : null;
   let status = '';
-  if (ownPending) status = 'Choose a ZIP, then close PPSSPP when you finish playing.';
+  if (ownPending)
+    status = archive
+      ? 'Close PPSSPP when you finish playing.'
+      : 'Choose a ZIP, then close PPSSPP when you finish playing.';
   else if (pending) status = 'A PPSSPP play request is in progress.';
+  else if (savedArchive.isPending) status = 'Opening saved PPSSPP setup…';
+  else if (savedArchive.error) status = errorMessage(savedArchive.error);
   else if (error instanceof ApplicationError && error.code === 'library_changed')
     status = 'This copy changed. Scan its folder and select the copy again.';
   else if (error) status = errorMessage(error);
@@ -63,21 +71,24 @@ export function PpssppPlay({
   return (
     <section className="detail-section ppsspp-play">
       <h4>PPSSPP</h4>
-      <p>
-        Choose the official PPSSPP 1.20.4 Windows x64 portable ZIP. This session discards saves and
-        keeps RetroAchievements tracking off.
-      </p>
-      <Button
-        type="button"
-        size="sm"
-        disabled={pending}
-        focusableWhenDisabled
-        onClick={() => {
-          if (!queryClient.isMutating({ mutationKey: playKey })) play.mutate();
-        }}
-      >
-        Play PSP homebrew
-      </Button>
+      <p>This session discards saves and keeps RetroAchievements tracking off.</p>
+      <div className="ra-check-actions">
+        <Button
+          type="button"
+          size="sm"
+          disabled={pending || archive === undefined || savedArchive.isError}
+          focusableWhenDisabled
+          onClick={() => {
+            if (archive !== undefined && !queryClient.isMutating({ mutationKey: playKey }))
+              play.mutate(archive);
+          }}
+        >
+          {archive ? 'Play' : 'Play PSP homebrew'}
+        </Button>
+        <Link to="/emulators" hash="ppsspp-setup" className="text-button small">
+          {archive ? 'PPSSPP setup' : 'Set up PPSSPP'}
+        </Link>
+      </div>
       <div className="ppsspp-play-status" role="status">
         {status}
         {!pending && receipt?.cleanupPending && (

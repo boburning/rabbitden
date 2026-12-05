@@ -1,5 +1,6 @@
 use super::{RetroArchFiles, RetroArchSystem};
 use crate::{Channel, Error, Result, paths::open_no_follow};
+use serde::{Serialize, de::DeserializeOwned};
 use std::{
     fs,
     io::{self, Read, Write},
@@ -7,32 +8,74 @@ use std::{
 };
 
 const MAX_PREFERENCES_BYTES: u64 = 512 * 1024;
+const PPSSPP_ARCHIVE_FILE: &str = "ppsspp-windows-portable.json";
 
-fn filename(system: RetroArchSystem) -> &'static str {
+fn retroarch_filename(system: RetroArchSystem) -> &'static str {
     match system {
         RetroArchSystem::NesFamicom => "retroarch.json",
         RetroArchSystem::GameBoy => "retroarch-game-boy.json",
     }
 }
 
-pub(super) fn read(channel: Channel, system: RetroArchSystem) -> Result<Option<RetroArchFiles>> {
+pub(super) fn read_retroarch(
+    channel: Channel,
+    system: RetroArchSystem,
+) -> Result<Option<RetroArchFiles>> {
+    read(
+        channel,
+        retroarch_filename(system),
+        validate_retroarch_paths,
+    )
+}
+
+pub(super) fn save_retroarch(
+    channel: Channel,
+    system: RetroArchSystem,
+    files: &RetroArchFiles,
+) -> Result<()> {
+    save(
+        channel,
+        retroarch_filename(system),
+        files,
+        &[&files.executable, &files.core],
+    )
+}
+
+pub(super) fn read_ppsspp_archive(channel: Channel) -> Result<Option<String>> {
+    read(channel, PPSSPP_ARCHIVE_FILE, |archive: &String| {
+        validate_ppsspp_path(archive)
+    })
+}
+
+pub(super) fn save_ppsspp_archive(channel: Channel, archive: &str) -> Result<()> {
+    validate_ppsspp_path(archive)
+        .map_err(|_| Error::InvalidEmulatorInstallation("Choose a full path to the PPSSPP ZIP"))?;
+    super::ppsspp::inspect_ppsspp_portable(Path::new(archive))?;
+    save(channel, PPSSPP_ARCHIVE_FILE, archive, &[archive])
+}
+
+fn read<T: DeserializeOwned>(
+    channel: Channel,
+    filename: &str,
+    validate: impl FnOnce(&T) -> io::Result<()>,
+) -> Result<Option<T>> {
     let Some(directory) = channel.hold_emulator_config(false)? else {
         return Ok(None);
     };
-    let path = directory.path.join(filename(system));
-    let read = || -> io::Result<RetroArchFiles> {
+    let path = directory.path.join(filename);
+    let read = || -> io::Result<T> {
         let file = open_no_follow(&path)?;
         if !file.metadata()?.is_file() {
-            return Err(io::Error::other("Choose a regular RetroArch setup file"));
+            return Err(io::Error::other("Choose a regular emulator setup file"));
         }
         let mut bytes = Vec::new();
         file.take(MAX_PREFERENCES_BYTES + 1)
             .read_to_end(&mut bytes)?;
         if bytes.len() as u64 > MAX_PREFERENCES_BYTES {
-            return Err(io::Error::other("The RetroArch setup file is too large"));
+            return Err(io::Error::other("The emulator setup file is too large"));
         }
         let files = serde_json::from_slice(&bytes).map_err(io::Error::other)?;
-        validate_paths(&files)?;
+        validate(&files)?;
         Ok(files)
     };
     match read() {
@@ -42,32 +85,33 @@ pub(super) fn read(channel: Channel, system: RetroArchSystem) -> Result<Option<R
     }
 }
 
-pub(super) fn save(
+fn save(
     channel: Channel,
-    system: RetroArchSystem,
-    files: &RetroArchFiles,
+    filename: &str,
+    selection: &(impl Serialize + ?Sized),
+    selected_paths: &[&str],
 ) -> Result<()> {
-    let bytes = serde_json::to_vec(files)
-        .map_err(|_| Error::InvalidEmulatorInstallation("Could not encode the RetroArch setup"))?;
+    let bytes = serde_json::to_vec(selection)
+        .map_err(|_| Error::InvalidEmulatorInstallation("Could not encode the emulator setup"))?;
     if bytes.len() as u64 > MAX_PREFERENCES_BYTES {
         return Err(Error::InvalidEmulatorInstallation(
-            "The RetroArch file paths are too long",
+            "The emulator file paths are too long",
         ));
     }
     let directory = channel
         .hold_emulator_config(true)?
         .ok_or(Error::DataDirectoryUnavailable)?;
-    let path = directory.path.join(filename(system));
+    let path = directory.path.join(filename);
     let save = || -> io::Result<()> {
         match fs::symlink_metadata(&path) {
             Ok(metadata) if !metadata.is_file() => {
-                return Err(io::Error::other("Choose a regular RetroArch setup file"));
+                return Err(io::Error::other("Choose a regular emulator setup file"));
             }
             Ok(_) => {
-                for selected in [&files.executable, &files.core] {
+                for selected in selected_paths {
                     if same_file::is_same_file(&path, selected)? {
                         return Err(io::Error::other(
-                            "Choose RetroArch files outside the saved setup file",
+                            "Choose emulator files outside the saved setup file",
                         ));
                     }
                 }
@@ -84,7 +128,7 @@ pub(super) fn save(
     save().map_err(|error| file_error(&path, error))
 }
 
-pub(super) fn validate_paths(files: &RetroArchFiles) -> io::Result<()> {
+pub(super) fn validate_retroarch_paths(files: &RetroArchFiles) -> io::Result<()> {
     if [files.executable.as_str(), files.core.as_str()]
         .into_iter()
         .all(|path| Path::new(path).is_absolute())
@@ -92,6 +136,14 @@ pub(super) fn validate_paths(files: &RetroArchFiles) -> io::Result<()> {
         Ok(())
     } else {
         Err(io::Error::other("Choose full paths to the RetroArch files"))
+    }
+}
+
+fn validate_ppsspp_path(archive: &str) -> io::Result<()> {
+    if Path::new(archive).is_absolute() {
+        Ok(())
+    } else {
+        Err(io::Error::other("Choose a full path to the PPSSPP ZIP"))
     }
 }
 

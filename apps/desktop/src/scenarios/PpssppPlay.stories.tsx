@@ -22,14 +22,21 @@ snapshot.entries.push({
   sha256: sourceSha256,
 });
 const baseClient = createFixtureClient('fixture-ppsspp', snapshot, true);
-const play = fn<NonNullable<ApplicationClient['ppssppPlay']>['play']>(async () => ({
+type Ppsspp = NonNullable<ApplicationClient['ppssppPlay']>;
+const portableZip = 'C:\\Fixtures\\PPSSPP-v1.20.4-Windows-x64.zip';
+let savedArchive: string | null = null;
+const chooseAndSaveArchive = fn<Ppsspp['chooseAndSaveArchive']>(async () => {
+  savedArchive = portableZip;
+  return savedArchive;
+});
+const play = fn<Ppsspp['play']>(async () => ({
   state: 'returned',
   receipt: { completed: true, cleanupPending: false },
 }));
 const client: ApplicationClient = {
   ...baseClient,
   environment: 'fixture',
-  ppssppPlay: { play },
+  ppssppPlay: { play, readSavedArchive: async () => savedArchive, chooseAndSaveArchive },
   readCapabilities: async () => ({
     ...(await baseClient.readCapabilities()),
     localInventory: true,
@@ -45,6 +52,7 @@ type Story = StoryObj<typeof meta>;
 
 export const PlayPspHomebrewAfterChoosingAnotherZip: Story = {
   beforeEach: () => {
+    savedArchive = null;
     play.mockReset();
     play.mockRejectedValueOnce(
       new ApplicationError({
@@ -98,7 +106,58 @@ export const PlayPspHomebrewAfterChoosingAnotherZip: Story = {
     await expect(
       canvas.getByText('RAbbitDen could not confirm cleanup of all temporary session files.'),
     ).toBeVisible();
-    await expect(play).toHaveBeenLastCalledWith(copyId, sourceSha256);
+    await expect(play).toHaveBeenLastCalledWith(copyId, sourceSha256, null);
     await expect(reopened).toHaveFocus();
+  },
+};
+
+export const SaveOnePpssppArchiveAndPlayFromLibrary: Story = {
+  beforeEach: () => {
+    savedArchive = null;
+    play.mockReset();
+    chooseAndSaveArchive.mockReset();
+  },
+  play: async ({ canvas, userEvent }) => {
+    const openDetails = async () => {
+      await userEvent.click(
+        await canvas.findByRole('button', { name: (label) => label.startsWith(fileName) }),
+      );
+    };
+    await openDetails();
+    const setup = await canvas.findByRole('link', { name: 'Set up PPSSPP' });
+    setup.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByRole('heading', { name: 'PPSSPP setup' })).toHaveFocus();
+    await expect(await canvas.findByText('No ZIP saved')).toBeVisible();
+    const choose = canvas.getByRole('button', { name: 'Choose PPSSPP ZIP' });
+    await userEvent.click(choose);
+    await expect(await canvas.findByText('PPSSPP archive saved on this device.')).toBeVisible();
+    await expect(canvas.getByText(portableZip)).toBeVisible();
+    await expect(choose).toHaveFocus();
+
+    chooseAndSaveArchive.mockResolvedValueOnce(null);
+    await userEvent.click(choose);
+    await expect(canvas.getByText(portableZip)).toBeVisible();
+    chooseAndSaveArchive.mockRejectedValueOnce(
+      new ApplicationError({
+        code: 'invalid_emulator_installation',
+        message: 'The chosen archive could not be verified.',
+      }),
+    );
+    await userEvent.click(choose);
+    await expect(
+      await canvas.findByText('The chosen archive could not be verified.'),
+    ).toBeVisible();
+    await expect(canvas.getByText(portableZip)).toBeVisible();
+
+    await userEvent.click(canvas.getByRole('link', { name: /^Library/ }));
+    await openDetails();
+    const start = await canvas.findByRole('button', { name: /^Play$/ });
+    start.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText('PPSSPP started this game and closed.')).toBeVisible();
+    await expect(play).toHaveBeenCalledTimes(1);
+    await expect(play).toHaveBeenCalledWith(copyId, sourceSha256, portableZip);
+    await expect(start).toHaveFocus();
   },
 };
