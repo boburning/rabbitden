@@ -548,9 +548,9 @@ export const LinuxNesTemporaryPlay: Story = {
     const play = await canvas.findByRole('button', { name: 'Play temporarily' });
     await expect(canvas.getByText(/Cartridge saves from this session are temporary/)).toBeVisible();
     await expect(
-      canvas.queryByRole('checkbox', { name: /Keep a new cartridge save/ }),
-    ).not.toBeInTheDocument();
-    await expect(canvas.queryByText('Cartridge saves', { exact: true })).not.toBeInTheDocument();
+      canvas.getByRole('checkbox', { name: 'Keep a new cartridge save' }),
+    ).not.toBeChecked();
+    await expect(canvas.getByText('Cartridge saves', { exact: true })).toBeVisible();
     await expect(canvas.queryByText('Checkpoint', { exact: true })).not.toBeInTheDocument();
     await userEvent.click(play);
     await expect(temporaryPlay).toHaveBeenCalledWith(
@@ -796,8 +796,8 @@ export const LinuxHomeReopensTheVerifiedNesCopy: Story = {
     ).toBeVisible();
     await expect(canvas.queryByText('Checkpoint', { exact: true })).not.toBeInTheDocument();
     await expect(
-      canvas.queryByRole('checkbox', { name: /Keep a new cartridge save/ }),
-    ).not.toBeInTheDocument();
+      canvas.getByRole('checkbox', { name: 'Keep a new cartridge save' }),
+    ).not.toBeChecked();
     await userEvent.click(canvas.getByRole('button', { name: 'Play temporarily' }));
     await expect(temporaryPlay).toHaveBeenCalledWith(
       homeTarget.copyId,
@@ -3406,5 +3406,69 @@ export const HomeStartsAndContinuesTheRecentGameBoyCopy: Story = {
     } finally {
       focusManager.setFocused(undefined);
     }
+  },
+};
+
+const readLinuxNesSaves = fn<NonNullable<ApplicationClient['retroArchSetup']>['readHistory']>(
+  async () => ({ snapshots: [cartridgeSave], nextBefore: null }),
+);
+const readLinuxNesCheckpoint = fn<
+  NonNullable<ApplicationClient['retroArchSetup']>['readCheckpoint']
+>(async () => null);
+const playLinuxNesSave = fn<NonNullable<ApplicationClient['retroArchSetup']>['play']>(async () => ({
+  state: 'interrupted',
+}));
+
+export const LinuxHomePlaysFromAnEarlierNesCartridgeSave: Story = {
+  args: {
+    initialEntry: '/home',
+    client: {
+      ...linuxNesTemporaryPlayClient,
+      retroArchSetup: {
+        ...linuxNesTemporaryPlayClient.retroArchSetup,
+        readRecentPlay: async () => homeTarget,
+        readHistory: readLinuxNesSaves,
+        readCheckpoint: readLinuxNesCheckpoint,
+        play: playLinuxNesSave,
+      },
+    },
+  },
+  beforeEach: () => {
+    readLinuxNesSaves.mockClear();
+    readLinuxNesCheckpoint.mockClear();
+    playLinuxNesSave.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    const temporary = await canvas.findByRole('button', { name: 'Play temporarily' });
+    await expect(temporary).toBeVisible();
+    await expect(readLinuxNesSaves).not.toHaveBeenCalled();
+    await userEvent.click(canvas.getByRole('checkbox', { name: 'Keep a new cartridge save' }));
+    const select = await canvas.findByRole('combobox', { name: 'Start with' });
+    await waitFor(() =>
+      expect(select.querySelector(`option[value="${cartridgeSave.id}"]`)).not.toBeNull(),
+    );
+    await expect(readLinuxNesSaves).toHaveBeenCalledWith(
+      homeTarget.copyId,
+      homeTarget.sourceSha256,
+      homeTarget.pageGameId,
+      homeTarget.raHash,
+      null,
+    );
+    await userEvent.selectOptions(select, cartridgeSave.id);
+    const resume = await canvas.findByRole('button', { name: 'Play from selected save' });
+    resume.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(playLinuxNesSave).toHaveBeenCalledWith(
+      homeTarget.copyId,
+      homeTarget.sourceSha256,
+      homeTarget.pageGameId,
+      'record_local_save',
+      cartridgeSave.id,
+      'nes_famicom',
+    );
+    await expect(await canvas.findByText('RetroArch play was interrupted.')).toBeVisible();
+    await expect(resume).toHaveFocus();
+    await expect(canvas.queryByText('Checkpoint', { selector: 'summary' })).not.toBeInTheDocument();
+    await expect(readLinuxNesCheckpoint).not.toHaveBeenCalled();
   },
 };

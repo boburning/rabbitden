@@ -1,4 +1,5 @@
-use super::installation::{EXECUTABLE_SHA256, GAME_BOY_CORE_SHA256, VERSION};
+use super::installation::{EXECUTABLE_SHA256, GAME_BOY_CORE_SHA256, NES_CORE_SHA256, VERSION};
+use crate::emulators::{GAME_BOY_SYSTEM_ID, NES_FAMICOM_SYSTEM_ID};
 use crate::{
     Channel, Error, Library, Result, RetroArchSaveCapture, RetroArchSaveContext, RetroArchSystem,
     emulators::retroarch_session::{CHECKPOINT_FORMAT, RetroArchSaveFile, RetroArchSessionReceipt},
@@ -53,8 +54,9 @@ pub(crate) fn known_checkpoint_context(
     system: RetroArchSystem,
 ) -> bool {
     matches!(system, RetroArchSystem::GameBoy)
-        && known_session_context(context, page_game_id, ra_hash)
+        && context.system_id == GAME_BOY_SYSTEM_ID
         && context.format == CHECKPOINT_FORMAT
+        && known_session_context(context, page_game_id, ra_hash, GAME_BOY_CORE_SHA256)
 }
 
 pub(crate) fn known_save_context(
@@ -62,16 +64,25 @@ pub(crate) fn known_save_context(
     page_game_id: u32,
     ra_hash: &str,
 ) -> bool {
-    known_session_context(context, page_game_id, ra_hash) && context.format == "srm"
+    let core = match context.system_id {
+        GAME_BOY_SYSTEM_ID => GAME_BOY_CORE_SHA256,
+        NES_FAMICOM_SYSTEM_ID => NES_CORE_SHA256,
+        _ => return false,
+    };
+    context.format == "srm" && known_session_context(context, page_game_id, ra_hash, core)
 }
 
-fn known_session_context(context: &RetroArchSaveContext, page_game_id: u32, ra_hash: &str) -> bool {
-    context.system_id == super::super::GAME_BOY_SYSTEM_ID
-        && context.page_game_id == page_game_id
+fn known_session_context(
+    context: &RetroArchSaveContext,
+    page_game_id: u32,
+    ra_hash: &str,
+    core: &str,
+) -> bool {
+    context.page_game_id == page_game_id
         && context.ra_hash == ra_hash
         && context.retroarch_version == VERSION
         && context.executable_sha256 == EXECUTABLE_SHA256
-        && context.core_sha256 == GAME_BOY_CORE_SHA256
+        && context.core_sha256 == core
         && context.account_observed.is_none()
         && context.mode_observed.is_none()
 }
@@ -117,8 +128,50 @@ fn save_reported(log: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{nes_save_size, save_reported};
+    use super::{
+        CHECKPOINT_FORMAT, EXECUTABLE_SHA256, GAME_BOY_CORE_SHA256, NES_CORE_SHA256, VERSION,
+        known_checkpoint_context, known_save_context, nes_save_size, save_reported,
+    };
     use crate::Error;
+    use crate::{RetroArchSaveContext, RetroArchSystem, emulators::NES_FAMICOM_SYSTEM_ID};
+
+    #[test]
+    fn recognizes_pinned_nes_sram_without_admitting_checkpoints_or_another_core() {
+        let mut context = RetroArchSaveContext {
+            system_id: NES_FAMICOM_SYSTEM_ID,
+            page_game_id: 7,
+            ra_hash: "game".into(),
+            listing_capture_sha256: "listing".into(),
+            content_sha256: "cartridge".into(),
+            retroarch_version: VERSION.into(),
+            executable_sha256: EXECUTABLE_SHA256.into(),
+            core_sha256: NES_CORE_SHA256.into(),
+            format: "srm".into(),
+            account_observed: None,
+            mode_observed: None,
+            input_snapshot_id: None,
+        };
+        assert!(known_save_context(&context, 7, "game"));
+        assert!(!known_save_context(&context, 8, "game"));
+        assert!(!known_save_context(&context, 7, "different"));
+        context.format = CHECKPOINT_FORMAT.into();
+        assert!(!known_save_context(&context, 7, "game"));
+        assert!(!known_checkpoint_context(
+            &context,
+            7,
+            "game",
+            RetroArchSystem::NesFamicom
+        ));
+        assert!(!known_checkpoint_context(
+            &context,
+            7,
+            "game",
+            RetroArchSystem::GameBoy
+        ));
+        context.format = "srm".into();
+        context.core_sha256 = GAME_BOY_CORE_SHA256.into();
+        assert!(!known_save_context(&context, 7, "game"));
+    }
 
     #[tokio::test]
     async fn limits_nes_saves_to_the_qualified_battery_profile() {

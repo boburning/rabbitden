@@ -1,14 +1,12 @@
 //! Isolated execution of a verified cartridge in desktop RetroArch.
 
-#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-use super::GAME_BOY_SYSTEM_ID;
-#[cfg(all(windows, target_arch = "x86_64"))]
-use super::NES_FAMICOM_SYSTEM_ID;
 use super::retroarch_session::{
     RetroArchProbePatch, RetroArchSelection, RetroArchSession, RetroArchSessionReceipt,
     RetroArchSessionResult, RuntimeObservation,
 };
 use super::session_output::collect_exit;
+#[cfg(all(windows, target_arch = "x86_64"))]
+use super::{GAME_BOY_SYSTEM_ID, NES_FAMICOM_SYSTEM_ID};
 use crate::{
     ActiveRetroArchPlay, Channel, Error, Library, RaHashStatus, RaPreparation, Result,
     RetroArchSystem,
