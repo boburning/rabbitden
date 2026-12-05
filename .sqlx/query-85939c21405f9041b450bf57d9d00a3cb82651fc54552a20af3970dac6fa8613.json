@@ -1,0 +1,86 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT system_name, source_url, captured_at, capture_sha256, game_count, pages\n             FROM ra_public_system_catalog WHERE system_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "system_name",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_public_system_catalog",
+            "name": "system_name"
+          }
+        }
+      },
+      {
+        "name": "source_url",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_public_system_catalog",
+            "name": "source_url"
+          }
+        }
+      },
+      {
+        "name": "captured_at",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_public_system_catalog",
+            "name": "captured_at"
+          }
+        }
+      },
+      {
+        "name": "capture_sha256",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_public_system_catalog",
+            "name": "capture_sha256"
+          }
+        }
+      },
+      {
+        "name": "game_count",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ra_public_system_catalog",
+            "name": "game_count"
+          }
+        }
+      },
+      {
+        "name": "pages",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_public_system_catalog",
+            "name": "pages"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "85939c21405f9041b450bf57d9d00a3cb82651fc54552a20af3970dac6fa8613"
+}

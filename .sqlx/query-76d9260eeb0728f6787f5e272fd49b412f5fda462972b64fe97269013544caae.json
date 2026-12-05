@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO ra_public_system_catalog (system_id, system_name, source_url, captured_at,\n                     capture_sha256, game_count, pages) VALUES (?, ?, ?, ?, ?, ?, ?)\n                 ON CONFLICT (system_id) DO UPDATE SET system_name = excluded.system_name,\n                     source_url = excluded.source_url, captured_at = excluded.captured_at,\n                     capture_sha256 = excluded.capture_sha256, game_count = excluded.game_count,\n                     pages = excluded.pages",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": []
+  },
+  "hash": "76d9260eeb0728f6787f5e272fd49b412f5fda462972b64fe97269013544caae"
+}

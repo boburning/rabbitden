@@ -232,6 +232,23 @@ impl From<AvailabilityArgument> for Availability {
     }
 }
 
+#[derive(Clone, Copy, ValueEnum)]
+enum CatalogAchievements {
+    Any,
+    Published,
+    None,
+}
+
+impl From<CatalogAchievements> for rabbitden_core::RaCatalogAchievementFilter {
+    fn from(value: CatalogAchievements) -> Self {
+        match value {
+            CatalogAchievements::Any => Self::Any,
+            CatalogAchievements::Published => Self::Published,
+            CatalogAchievements::None => Self::None,
+        }
+    }
+}
+
 #[derive(Subcommand)]
 #[command(defer = true)]
 enum Command {
@@ -282,6 +299,30 @@ enum Command {
         /// When you collected these pages, including the time zone.
         #[arg(long, value_name = "TIMESTAMP")]
         captured_at: String,
+    },
+    /// Save a complete set of public All Games catalog pages in the workspace.
+    ImportRaPublicCatalog {
+        #[arg(required = true, num_args = 1..=32)]
+        pages: Vec<PathBuf>,
+        /// When you collected these pages, including the time zone.
+        #[arg(long, value_name = "TIMESTAMP")]
+        captured_at: String,
+    },
+    /// Search or page through the saved public catalog for a system.
+    RaPublicCatalog {
+        #[arg(long)]
+        system_id: NonZeroU32,
+        /// Search titles or enter the exact RetroAchievements game ID.
+        #[arg(long)]
+        query: Option<String>,
+        /// Filter by whether games have published achievements.
+        #[arg(long, value_enum, default_value = "any")]
+        achievements: CatalogAchievements,
+        #[arg(long, default_value = "50", value_parser = clap::value_parser!(u16).range(1..=100))]
+        limit: u16,
+        /// Continue with the cursor from the previous page.
+        #[arg(long)]
+        cursor: Option<String>,
     },
     /// Import a saved, unfiltered RetroAchievements Get Console IDs response.
     ImportRaSystems { capture: PathBuf },
@@ -1419,6 +1460,64 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             library.import_ra_hash_page(page, &captured_at).await?,
             args.json,
         ),
+        Command::ImportRaPublicCatalog { pages, captured_at } => {
+            let imported = library
+                .import_ra_public_system_catalog(&pages, &captured_at)
+                .await?;
+            if args.json {
+                emit_json(&imported)?;
+            } else {
+                let action = if imported.updated {
+                    "Saved"
+                } else {
+                    "Already saved"
+                };
+                println!(
+                    "{action} {} games for {}.",
+                    imported.catalog.game_count, imported.catalog.system_name,
+                );
+            }
+            Ok(0)
+        }
+        Command::RaPublicCatalog {
+            system_id,
+            query,
+            achievements,
+            limit,
+            cursor,
+        } => {
+            let page = library
+                .ra_public_catalog_page(rabbitden_core::RaPublicCatalogRequest {
+                    system_id: system_id.get(),
+                    query,
+                    achievements: achievements.into(),
+                    page_size: limit,
+                    cursor,
+                })
+                .await?;
+            if args.json {
+                emit_json(&page)?;
+            } else if let Some(page) = page {
+                println!(
+                    "{} of {} games match in {}.",
+                    page.matching_games, page.catalog.game_count, page.catalog.system_name,
+                );
+                println!(
+                    "Captured {} from {}",
+                    page.catalog.captured_at, page.catalog.source_url
+                );
+                for game in page.games {
+                    print_public_catalog_game(&game);
+                }
+                if let Some(cursor) = page.next_cursor {
+                    println!("Next page cursor");
+                    println!("{cursor}");
+                }
+            } else {
+                println!("No public catalog is saved for system {system_id}.");
+            }
+            Ok(0)
+        }
         Command::ImportRaSystems { capture } => {
             let imported = library.import_ra_system_roster(capture).await?;
             if args.json {

@@ -61,7 +61,7 @@ pub enum RaPublicSystemCatalogScope {
     AllGames,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RaPublicSystemCatalogPage {
     pub page: u32,
@@ -193,6 +193,7 @@ async fn read_page(path: &Path, captured_at: &str, scope: PageScope) -> Result<P
     let Object(page): Object<Page> = serde_json::from_str(data)
         .map_err(|_| invalid("Invalid game data in the saved system Games page"))?;
     let Object(Props {
+        auth,
         system: Object(system),
         paginated_game_list_entries: Object(listing),
         persisted_view_preferences,
@@ -208,6 +209,9 @@ async fn read_page(path: &Path, captured_at: &str, scope: PageScope) -> Result<P
     let source_url = format!("https://retroachievements.org{}", page.url);
     let all_games = scope == PageScope::Catalog(RaPublicSystemCatalogScope::AllGames);
     let published_catalog = scope == PageScope::Catalog(RaPublicSystemCatalogScope::Published);
+    if matches!(scope, PageScope::Catalog(_)) && auth.is_some() {
+        return Err(invalid("Save the system Games pages while signed out"));
+    }
     if matches!(scope, PageScope::Catalog(_))
         && (persisted_view_preferences.is_some()
             || default_desktop_page_size.is_some_and(|size| size != listing.per_page))
@@ -352,6 +356,7 @@ struct Page {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Props {
+    auth: Option<IgnoredAny>,
     system: Object<System>,
     paginated_game_list_entries: Object<Listing>,
     persisted_view_preferences: Option<IgnoredAny>,
