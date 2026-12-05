@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO ra_player_goals (account_ulid, game_id, set_id, kind, mode) VALUES (?, ?, ?, ?, ?)\n             ON CONFLICT(account_ulid, game_id) DO UPDATE SET\n                set_id = excluded.set_id, kind = excluded.kind, mode = excluded.mode",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "67c42afae8970a0cef57582fc7eb4d58e9380b004cf922a9b39cab63057b49ea"
+}

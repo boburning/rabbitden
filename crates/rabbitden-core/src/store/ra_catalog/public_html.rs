@@ -20,15 +20,16 @@ pub(super) fn read(bytes: &[u8], captured_at: String) -> Result<Capture> {
     }
     let app = fields
         .app
+        .as_deref()
         .ok_or_else(|| invalid("The saved hash page is missing its supported hash data"))?;
-    let Object(page): Object<Page> = serde_json::from_str(&app)
+    let Object(page): Object<Page> = serde_json::from_str(app)
         .map_err(|_| invalid("Invalid supported hash data in the saved page"))?;
     let Object(props) = page.props;
     let Object(game) = props.game;
     let canonical = source_url(i64::from(game.id));
     if page.component != "game/[game]/hashes"
         || page.url != format!("/game/{}/hashes", game.id)
-        || fields.canonical.as_deref() != Some(canonical.as_str())
+        || !fields.matches_default_canonical(&canonical)
         || props.target_achievement_set.is_some()
     {
         return Err(invalid(
@@ -156,6 +157,7 @@ struct Fields {
     in_app_script: bool,
     ambiguous: bool,
     canonical: Option<String>,
+    inertia_canonical: Option<String>,
     description: Option<String>,
     app: Option<String>,
 }
@@ -191,6 +193,17 @@ impl TokenSink for Document {
 }
 
 impl Fields {
+    fn matches_default_canonical(&self, expected: &str) -> bool {
+        self.canonical
+            .as_deref()
+            .or(self.inertia_canonical.as_deref())
+            == Some(expected)
+            && self
+                .inertia_canonical
+                .as_deref()
+                .is_none_or(|inertia| inertia == expected)
+    }
+
     fn text(&mut self, text: &str) {
         if self.in_app_script {
             if let Some(app) = &mut self.app {
@@ -250,7 +263,12 @@ impl Fields {
                     && self.head == Head::Open
                     && attribute(tag, "rel") == Some("canonical") =>
             {
-                self.ambiguous |= !remember(&mut self.canonical, tag, "href");
+                let canonical = if attribute(tag, "data-inertia").is_some() {
+                    &mut self.inertia_canonical
+                } else {
+                    &mut self.canonical
+                };
+                self.ambiguous |= !remember(canonical, tag, "href");
             }
             "meta"
                 if live

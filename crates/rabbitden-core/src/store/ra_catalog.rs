@@ -13,7 +13,9 @@ mod public_html;
 
 #[cfg(feature = "ra-public-html")]
 pub use public_html::system_games::{
-    RaPublicSystemGame, RaPublicSystemGamePage, inspect_ra_public_system_game_page,
+    RaPublicSystemCatalogPage, RaPublicSystemCatalogScope, RaPublicSystemGame,
+    RaPublicSystemGameCatalog, RaPublicSystemGamePage, inspect_ra_public_system_game_catalog,
+    inspect_ra_public_system_game_page,
 };
 
 pub(super) const MAX_CAPTURE_BYTES: usize = 256 * 1024;

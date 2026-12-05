@@ -12,22 +12,28 @@ pub enum PlayMode {
 }
 
 impl PlayMode {
-    fn stored_value(self) -> &'static str {
+    pub(super) fn stored_value(self) -> &'static str {
         match self {
             Self::Casual => "casual",
             Self::Hardcore => "hardcore",
         }
     }
 
-    fn from_stored(value: Option<&str>) -> Result<Option<Self>> {
+    pub(super) fn from_name(value: &str) -> Option<Self> {
         match value {
-            Some("casual") => Ok(Some(Self::Casual)),
-            Some("hardcore") => Ok(Some(Self::Hardcore)),
-            None => Ok(None),
-            Some(_) => Err(Error::InvalidStoredValue(
-                "Invalid saved launch mode".into(),
-            )),
+            "casual" => Some(Self::Casual),
+            "hardcore" => Some(Self::Hardcore),
+            _ => None,
         }
+    }
+
+    fn from_stored(value: Option<&str>) -> Result<Option<Self>> {
+        value
+            .map(|name| {
+                Self::from_name(name)
+                    .ok_or_else(|| Error::InvalidStoredValue("Invalid saved launch mode".into()))
+            })
+            .transpose()
     }
 }
 

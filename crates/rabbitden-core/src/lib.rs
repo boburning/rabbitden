@@ -74,14 +74,14 @@ pub use store::{
     RaGameOwnership, RaGameSet, RaGameSets, RaHashProbe, RaHashStatus, RaIdentification,
     RaIdentity, RaIdentityState, RaListingMatch, RaNesPatchResult, RaNesPatchReview, RaObservation,
     RaOfficialAward, RaOfficialAwardKind, RaOwnerState, RaPatchListing, RaPatchReference,
-    RaPreparation, RaPreparationBatch, RaPreparationBatchItem, RaPreparationBatchOutcome,
-    RaPreparationBatchRequest, RaPreparedCopy, RaPreparedCopyOpen, RaPreparedCopyOpenRequest,
-    RaPreparedPatch, RaPreparedVerification, RaPreparedVerificationState, RaRankTracking,
-    RaSelectedGameProgress, RaSetKind, RaSubsetChoice, RaSubsetChoiceSource, RaSubsetDefault,
-    RaSubsetPreference, RaSupportedFile, RaSupportedFileImport, RaSupportedFileSource,
-    RaSupportedFiles, RetroArchSaveContext, SaveComparison, SaveRestore, SaveSnapshot,
-    SaveSnapshotComparison, SaveSnapshotPage, copy_restored_save,
-    verify_prepared_copy_with_limit_overrides, verify_restored_save,
+    RaPlayerGoal, RaPlayerGoalKind, RaPlayerGoalSave, RaPreparation, RaPreparationBatch,
+    RaPreparationBatchItem, RaPreparationBatchOutcome, RaPreparationBatchRequest, RaPreparedCopy,
+    RaPreparedCopyOpen, RaPreparedCopyOpenRequest, RaPreparedPatch, RaPreparedVerification,
+    RaPreparedVerificationState, RaRankTracking, RaSelectedGameProgress, RaSetKind, RaSubsetChoice,
+    RaSubsetChoiceSource, RaSubsetDefault, RaSubsetPreference, RaSupportedFile,
+    RaSupportedFileImport, RaSupportedFileSource, RaSupportedFiles, RetroArchSaveContext,
+    SaveComparison, SaveRestore, SaveSnapshot, SaveSnapshotComparison, SaveSnapshotPage,
+    copy_restored_save, verify_prepared_copy_with_limit_overrides, verify_restored_save,
 };
 pub use store::{
     DiscChdHeader, DiscChdParentMatch, DiscChdParentReview, DiscChdReview, DiscCueFile,
@@ -102,7 +102,11 @@ pub use store::{
     verify_ra_preparation_batch_from,
 };
 #[cfg(feature = "ra-public-html")]
-pub use store::{RaPublicSystemGame, RaPublicSystemGamePage, inspect_ra_public_system_game_page};
+pub use store::{
+    RaPublicSystemCatalogPage, RaPublicSystemCatalogScope, RaPublicSystemGame,
+    RaPublicSystemGameCatalog, RaPublicSystemGamePage, inspect_ra_public_system_game_catalog,
+    inspect_ra_public_system_game_page,
+};
 pub use store::{RaSystemRoster, RaSystemRosterEntry, RaSystemRosterImport};
 pub use transfer::{
     PortableBinding, PortableCopy, PortableCopyPage, PortableLibrary, PortableRoot,

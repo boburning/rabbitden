@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT source_type, published_achievements\n         FROM ra_game_sets WHERE game_id = ? AND set_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "source_type",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_game_sets",
+            "name": "source_type"
+          }
+        }
+      },
+      {
+        "name": "published_achievements",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ra_game_sets",
+            "name": "published_achievements"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "1dc48d5ced0f5cfd1f3085eac756e5e64376f34e4e04a99c56c8411c660424fe"
+}

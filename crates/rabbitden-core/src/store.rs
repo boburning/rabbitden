@@ -35,6 +35,7 @@ mod ra_catalog;
 mod ra_game_index;
 mod ra_game_sets;
 mod ra_identity;
+mod ra_player_goals;
 mod ra_provider;
 mod ra_subset_preferences;
 mod ra_supported_files;
@@ -65,7 +66,9 @@ pub use ra_account_profile::{RaAccountProfile, RaRankTracking};
 pub use ra_catalog::{RaCaptureImport, RaCatalogSourceKind, RaListingMatch};
 #[cfg(feature = "ra-public-html")]
 pub use ra_catalog::{
-    RaPublicSystemGame, RaPublicSystemGamePage, inspect_ra_public_system_game_page,
+    RaPublicSystemCatalogPage, RaPublicSystemCatalogScope, RaPublicSystemGame,
+    RaPublicSystemGameCatalog, RaPublicSystemGamePage, inspect_ra_public_system_game_catalog,
+    inspect_ra_public_system_game_page,
 };
 pub use ra_game_index::{
     RaCopyGameSets, RaGameIndexImport, RaGameOwner, RaGameOwnership, RaOwnerState,
@@ -85,6 +88,7 @@ pub use ra_identity::{
 };
 #[cfg(feature = "ra-web-api")]
 pub use ra_identity::{RaBatchCatalogPatch, RaPreparedPatchCatalog};
+pub use ra_player_goals::{RaPlayerGoal, RaPlayerGoalKind, RaPlayerGoalSave};
 pub use ra_provider::{
     AndroidPreparedCartridge, AndroidRaPreparation, PreparedAndroidRaCheck, PreparedAndroidRaOutput,
 };
