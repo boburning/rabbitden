@@ -1,8 +1,11 @@
 import { useId, useLayoutEffect, useRef, type RefObject } from 'react';
 
+import { Button } from '@/components/ui/button';
+
+import { errorMessage } from '../lib/errors';
 import {
   retroArchPlayProfile,
-  useRetroArchOwningGame,
+  useRetroArchGameMatch,
   useRetroArchPlayTarget,
   type RetroAchievementsRequest,
   type RetroArchPlayCapabilities,
@@ -22,7 +25,26 @@ type Props = {
 
 export function GameRetroArchPlay(props: Props) {
   const { clientId, service, capabilities } = props;
-  const { target } = useRetroArchPlayTarget(clientId, service, capabilities);
+  const { recent, launch, target } = useRetroArchPlayTarget(clientId, service, capabilities);
+  if (!launch && recent.isError) {
+    return (
+      <div className="ra-game-recovery">
+        <p role="status">Recent play could not be loaded. {errorMessage(recent.error)}</p>
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={recent.isFetching}
+          focusableWhenDisabled
+          onClick={() => {
+            props.heading.current?.focus({ preventScroll: true });
+            void recent.refetch();
+          }}
+        >
+          Reload recent play
+        </Button>
+      </div>
+    );
+  }
   const profile = target && retroArchPlayProfile(capabilities, target.system);
   if (!target || !profile) return null;
   return (
@@ -40,6 +62,7 @@ export function GameRetroArchPlay(props: Props) {
       {...props}
       target={target}
       profile={profile}
+      launchPending={Boolean(launch)}
     />
   );
 }
@@ -49,13 +72,27 @@ type VerifiedPlayProps = Omit<Props, 'capabilities'> & {
   profile: NonNullable<ReturnType<typeof retroArchPlayProfile>>;
 };
 
-function VerifiedGamePlay(props: VerifiedPlayProps) {
-  const owner = useRetroArchOwningGame(props.clientId, props.identity, props.target);
-  if (owner?.gameId !== props.gameId) return null;
-  return <GamePlayControls {...props} />;
+function VerifiedGamePlay({
+  launchPending,
+  ...props
+}: VerifiedPlayProps & { launchPending: boolean }) {
+  const match = useRetroArchGameMatch(props.clientId, props.identity, props.target);
+  if (match?.game.gameId !== props.gameId) return null;
+  const allowStart = match.listing?.pageGameId === props.target.pageGameId;
+  if (!allowStart && !launchPending) return null;
+  return <GamePlayControls {...props} allowStart={allowStart} />;
 }
 
-function GamePlayControls({ clientId, service, heading, target, profile }: VerifiedPlayProps) {
+function GamePlayControls({
+  clientId,
+  service,
+  heading,
+  target,
+  profile,
+  allowStart,
+}: VerifiedPlayProps & {
+  allowStart: boolean;
+}) {
   const label = useId();
   const section = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
@@ -78,6 +115,7 @@ function GamePlayControls({ clientId, service, heading, target, profile }: Verif
         {...target}
         profile={profile}
         surface="game"
+        allowStart={allowStart}
       />
     </section>
   );

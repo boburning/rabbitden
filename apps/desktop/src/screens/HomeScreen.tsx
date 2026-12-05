@@ -11,7 +11,7 @@ import { errorMessage } from '../lib/errors';
 import {
   capabilitiesQueryOptions,
   retroArchPlayProfile,
-  useRetroArchOwningGame,
+  useRetroArchGameMatch,
   useRetroArchPlayTarget,
   type RetroAchievementsRequest,
   type RetroArchPlayCapabilities,
@@ -153,9 +153,9 @@ function HomeGameProgress({
   canManageKey: boolean;
 }) {
   const label = useId();
-  const owningGame = useRetroArchOwningGame(clientId, service, target);
-  if (!owningGame) return null;
-  const { gameId } = owningGame;
+  const match = useRetroArchGameMatch(clientId, service, target);
+  if (!match) return null;
+  const { gameId } = match.game;
 
   return (
     <div key={gameId}>

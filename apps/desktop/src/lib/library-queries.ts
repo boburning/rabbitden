@@ -428,7 +428,7 @@ export function useRetroArchPlayTarget(
   return { recent, launch, target: launch ?? recent.data };
 }
 
-export function useRetroArchOwningGame(
+export function useRetroArchGameMatch(
   clientId: string,
   service: RetroAchievementsRequest['service'],
   target: RetroArchPlayTarget,
@@ -442,11 +442,13 @@ export function useRetroArchOwningGame(
     available: true,
   });
   const ownership = saved.data?.ownership;
-  return saved.isSuccess &&
-    ownership?.state === 'matched' &&
-    saved.data.identity.observation?.raHash === target.raHash
-    ? ownership.game
-    : null;
+  if (!saved.isSuccess || ownership?.state !== 'matched') return null;
+  const identity = saved.data.identity;
+  if (identity.observation?.raHash !== target.raHash) return null;
+  return {
+    game: ownership.game,
+    listing: identity.state === 'listed_compatible' ? identity.listing : null,
+  };
 }
 
 export async function refreshRecentRetroArchPlay(queryClient: QueryClient, clientId: string) {
