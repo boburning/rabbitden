@@ -37,6 +37,7 @@ mod ra_identity;
 mod ra_provider;
 mod ra_subset_preferences;
 mod ra_supported_files;
+mod ra_system_roster;
 mod save_snapshots;
 mod watch_root;
 pub use android_inventory::{
@@ -87,6 +88,7 @@ pub use ra_supported_files::{
     RaPatchListing, RaPatchReference, RaSupportedFile, RaSupportedFileImport,
     RaSupportedFileSource, RaSupportedFiles,
 };
+pub use ra_system_roster::{RaSystemRoster, RaSystemRosterEntry, RaSystemRosterImport};
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) use save_snapshots::MAX_SAVE_BYTES;
 pub use save_snapshots::{
