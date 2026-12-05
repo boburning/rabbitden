@@ -2,7 +2,11 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn } from 'storybook/test';
 
 import { createFixtureClient, type ApplicationClient } from '../lib/application-client';
-import { SEGA_32X_SYSTEM_ID, SG_1000_SYSTEM_ID } from '../lib/library-queries';
+import {
+  NES_FAMICOM_SYSTEM_ID,
+  SEGA_32X_SYSTEM_ID,
+  SG_1000_SYSTEM_ID,
+} from '../lib/library-queries';
 import { sampleLibrary } from '../lib/samples';
 import { ApplicationScenario } from './ApplicationScenario';
 import { unavailableAchievementDates } from './library-scenarios';
@@ -80,6 +84,8 @@ export const UsesDistinctSystemsForRawCartridges: Story = {
     await userEvent.click(
       await canvas.findByRole('button', { name: 'View details for Unidentified.bin' }),
     );
-    await expect(canvas.queryByRole('button', { name: 'Check file' })).not.toBeInTheDocument();
+    await expect(await canvas.findByText(/^Check a NES\/Famicom cartridge image/)).toBeVisible();
+    await userEvent.click(await canvas.findByRole('button', { name: 'Check file' }));
+    await expect(check).toHaveBeenLastCalledWith('Unidentified.bin', NES_FAMICOM_SYSTEM_ID);
   },
 };
