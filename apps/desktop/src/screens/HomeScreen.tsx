@@ -183,16 +183,21 @@ function HomeGameProgress({
   const gameId = ownership.game.gameId;
 
   return (
-    <details className="home-play-progress" key={gameId}>
-      <summary id={label}>Saved achievement progress</summary>
-      <RetroAchievementsProgress
-        clientId={clientId}
-        service={service}
-        gameId={gameId}
-        canManageKey={canManageKey}
-        labelledBy={label}
-      />
-    </details>
+    <div key={gameId}>
+      <Link className="text-button" to="/game/$gameId" params={{ gameId: String(gameId) }}>
+        View achievements
+      </Link>
+      <details className="home-play-progress">
+        <summary id={label}>Saved achievement progress</summary>
+        <RetroAchievementsProgress
+          clientId={clientId}
+          service={service}
+          gameId={gameId}
+          canManageKey={canManageKey}
+          labelledBy={label}
+        />
+      </details>
+    </div>
   );
 }
 

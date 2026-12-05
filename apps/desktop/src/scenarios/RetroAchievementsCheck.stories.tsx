@@ -1,4 +1,4 @@
-import type { LibraryEntry, RaIdentity } from '@rabbitden/contracts';
+import type { LibraryEntry, RaGameOwner, RaIdentity } from '@rabbitden/contracts';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { focusManager } from '@tanstack/react-query';
 import { expect, fn, waitFor, within } from 'storybook/test';
@@ -44,6 +44,17 @@ const compatible = {
     labels: [],
   },
 } satisfies RaIdentity;
+const indexedGame = {
+  gameId: owningGameId,
+  title: 'Synthetic Orbit Runner base game',
+  publishedAchievements: 3,
+  achievementsModifiedAt: null,
+  iconPath: null,
+  sourceUrl: 'https://retroachievements.org/API/API_GetGameList.php?i=7&h=1&o=0&c=1',
+  capturedAt: observedAt,
+  captureSha256: 'b'.repeat(64),
+  sourceKind: 'web_api',
+} satisfies RaGameOwner;
 
 let checked = false;
 let readUnavailable = false;
@@ -110,20 +121,11 @@ const progressClient = {
         identity: compatible,
         ownership: {
           state: 'matched',
-          game: {
-            gameId: owningGameId,
-            title: 'Synthetic Orbit Runner base game',
-            publishedAchievements: 3,
-            achievementsModifiedAt: null,
-            iconPath: null,
-            sourceUrl: 'https://retroachievements.org/API/API_GetGameList.php?i=7&h=1&o=0&c=1',
-            capturedAt: observedAt,
-            captureSha256: 'b'.repeat(64),
-            sourceKind: 'web_api',
-          },
+          game: indexedGame,
         },
       };
     },
+    readIndexedGame: async (gameId) => (gameId === owningGameId ? indexedGame : null),
     check,
     readProgress,
     readAchievementDates: unavailableAchievementDates,
@@ -403,6 +405,7 @@ export const ReaderChangeAndReadLimit: Story = {
           identity: { copyId: copy, systemId: system, observation, state: 'reader_changed' },
           ownership: { state: 'hash_unavailable' },
         }),
+        readIndexedGame: async () => null,
         check: async (copy, system) => ({
           probe: {
             copyId: copy,
@@ -473,6 +476,7 @@ const temporaryPlayClient = {
   }),
   retroAchievements: {
     read: async () => ({ identity: compatible, ownership: { state: 'hash_unavailable' } }),
+    readIndexedGame: async () => null,
     check,
     readProgress: async () => null,
     readAchievementDates: unavailableAchievementDates,
@@ -1009,6 +1013,98 @@ const dateSource = {
   responseSha256: savedProgress.progress.responseSha256,
   fetchedAt: savedProgress.progress.fetchedAt,
 };
+
+const readIndexedGame = fn<RetroAchievementsClient['readIndexedGame']>(
+  progressClient.retroAchievements.readIndexedGame,
+);
+const readGamePageProgress = fn<RetroAchievementsClient['readProgress']>(async () => savedProgress);
+const gamePageClient = {
+  ...temporaryPlayClient,
+  retroAchievements: {
+    ...progressClient.retroAchievements,
+    readIndexedGame,
+    readProgress: readGamePageProgress,
+    readAchievementDates: async (gameId, selectedAccount) => ({
+      gameId,
+      accountUlid: selectedAccount,
+      state: 'captured',
+      source: dateSource,
+      entries: [
+        {
+          achievementId: 501,
+          title: 'Lantern Gate',
+          achievementType: 'progression',
+          earnedAt: '2026-11-20 18:25:30',
+          hardcoreEarnedAt: null,
+        },
+      ],
+      nextCursor: null,
+    }),
+  },
+  retroArchSetup: {
+    ...temporaryPlayClient.retroArchSetup,
+    readRecentPlay: async () => homeTarget,
+  },
+} satisfies ApplicationClient;
+
+export const OpenTheSameGameFromHomeAndLibrary: Story = {
+  args: { initialEntry: '/home', client: gamePageClient },
+  beforeEach: () => {
+    resetProgressScenario();
+    readIndexedGame.mockReset();
+    readGamePageProgress.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    const gamePath = `/game/${owningGameId}`;
+    const homeLink = await canvas.findByRole('link', { name: 'View achievements' });
+    await expect(homeLink).toHaveAttribute('href', gamePath);
+    homeLink.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(
+      await canvas.findByRole('heading', { name: indexedGame.title, level: 1 }),
+    ).toHaveFocus();
+    await expect(await canvas.findByRole('rowheader', { name: /Lantern Gate/ })).toBeVisible();
+    await expect(readIndexedGame).toHaveBeenCalledWith(owningGameId);
+    await expect(readGamePageProgress).toHaveBeenLastCalledWith(owningGameId);
+
+    await userEvent.click(canvas.getByRole('link', { name: 'Open Library' }));
+    await userEvent.click(await canvas.findByRole('button', { name: /^Orbit Runner\.nes/ }));
+    const libraryLink = await canvas.findByRole('link', { name: 'View achievements' });
+    await expect(libraryLink).toHaveAttribute('href', gamePath);
+    await userEvent.click(libraryLink);
+    await expect(await canvas.findByRole('rowheader', { name: /Lantern Gate/ })).toBeVisible();
+    await expect(readIndexedGame).not.toHaveBeenCalledWith(compatible.listing.pageGameId);
+    await expect(readGamePageProgress).not.toHaveBeenCalledWith(compatible.listing.pageGameId);
+  },
+};
+
+export const AnUnavailableGameKeepsLibraryReachable: Story = {
+  args: { initialEntry: '/game/910000009', client: gamePageClient },
+  beforeEach: () => {
+    readIndexedGame.mockReset();
+    readGamePageProgress.mockClear();
+    readIndexedGame.mockRejectedValueOnce(new Error('The saved index is unavailable.'));
+  },
+  play: async ({ canvas, userEvent }) => {
+    const retry = await canvas.findByRole('button', { name: 'Retry saved game' });
+    await expect(canvas.getByRole('alert')).toHaveTextContent('Couldn’t open the saved game.');
+    retry.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(
+      await canvas.findByText('This game is unavailable in the saved index.'),
+    ).toBeVisible();
+    await expect(
+      canvas.getByRole('heading', { level: 1, name: 'Game achievements' }),
+    ).toHaveFocus();
+    await expect(readIndexedGame).toHaveBeenLastCalledWith(910000009);
+    await expect(readGamePageProgress).not.toHaveBeenCalled();
+    await userEvent.click(canvas.getByRole('link', { name: 'Open Library' }));
+    await expect(
+      await canvas.findByRole('heading', { level: 1, name: 'Your library' }),
+    ).toBeVisible();
+  },
+};
+
 const refreshedDateSource = {
   ...dateSource,
   fetchedAt: '2026-12-04T23:08:12Z',

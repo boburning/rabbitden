@@ -3,7 +3,7 @@ use rabbitden_core::RaWebApi;
 use rabbitden_core::{
     ActiveRetroArchPlay, Capabilities, Channel, CopyRelink, ErrorCode, Library, LibraryLocation,
     LibraryOverview, LibraryPage, LibraryPageRequest, PortableBinding, PortableCopyPage,
-    PortableLibrary, RaAchievementProgressPage, RaGameOwnership, RaIdentification,
+    PortableLibrary, RaAchievementProgressPage, RaGameOwner, RaGameOwnership, RaIdentification,
     RaSelectedGameProgress, ReconciliationReport, RetroArchFiles, RetroArchPlayResult,
     RetroArchPlayScope, RetroArchPlayTarget, RetroArchRecoveryFiles, RetroArchSession,
     RetroArchSetup, RetroArchSystem, RetroArchWindowReturn, SaveComparison, SaveFileExport,
@@ -196,6 +196,20 @@ async fn get_ra_game_ownership(
         .library()
         .await?
         .ra_game_ownership(&copy_id, system_id)
+        .await
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn get_ra_indexed_game(
+    game_id: u32,
+    state: State<'_, AppState>,
+) -> Result<Option<RaGameOwner>, CommandError> {
+    state
+        .library()
+        .await?
+        .ra_indexed_game(game_id)
         .await
         .map_err(CommandError::inventory)
 }
@@ -975,6 +989,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             ra_public_catalog::import_saved_ra_public_catalog,
             ra_public_catalog::import_saved_ra_hash_page,
             get_ra_game_ownership,
+            get_ra_indexed_game,
             get_ra_saved_game_progress,
             get_ra_saved_achievement_dates,
             refresh_ra_game_progress,

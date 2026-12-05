@@ -17,30 +17,33 @@ const achievementTypes = {
 } as const;
 
 type SavedAchievementDatesProps = SavedAchievementDatesRequest & {
+  inline: boolean;
   reloadingProgress: boolean;
   reloadProgress: () => Promise<unknown>;
 };
 
 export function SavedAchievementDates(request: SavedAchievementDatesProps) {
   const [open, setOpen] = useState(false);
+  const page = (request.inline || open) && (
+    <AchievementDatesPage
+      key={JSON.stringify([request.gameId, request.accountUlid])}
+      {...request}
+    />
+  );
+  if (request.inline) return page;
   return (
     <details
       className="ra-achievement-dates"
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
       <summary>Saved achievements</summary>
-      {open && (
-        <AchievementDatesPage
-          key={JSON.stringify([request.gameId, request.accountUlid])}
-          {...request}
-        />
-      )}
+      {page}
     </details>
   );
 }
 
 function AchievementDatesPage(request: SavedAchievementDatesProps) {
-  const { capture, reloadProgress, reloadingProgress } = request;
+  const { capture, inline, reloadProgress, reloadingProgress } = request;
   const captureKey = JSON.stringify([capture.sourceUrl, capture.fetchedAt, capture.responseSha256]);
   const [page, setPage] = useState<{ captureKey: string; cursor: string } | null>(null);
   const cursor = page?.captureKey === captureKey ? page.cursor : null;
@@ -68,7 +71,7 @@ function AchievementDatesPage(request: SavedAchievementDatesProps) {
           <p>The saved capture changed. Reload saved achievements to see its first page.</p>
         )}
         {captured?.entries.length === 0 && <p>This capture lists no achievements.</p>}
-        {captured && (
+        {captured && !inline && (
           <p>
             Captured{' '}
             <time dateTime={captured.source.fetchedAt}>
