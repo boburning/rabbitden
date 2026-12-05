@@ -184,11 +184,11 @@ pub(super) async fn fetch(client: &RaPublicClient, path: &str, previous: Option<
     request(client, &format!("{MEDIA_ORIGIN}{path}"), previous).await
 }
 
-pub(super) async fn request(
+async fn send(
     client: &reqwest::Client,
     url: &str,
     previous: Option<&Record>,
-) -> Fetch {
+) -> Result<reqwest::Response, reqwest::Error> {
     let mut request = client.get(url).header(header::ACCEPT, "image/png");
     let etag = previous.and_then(|record| record.etag.as_deref());
     let modified_since = previous.and_then(|record| record.last_modified.as_deref());
@@ -198,9 +198,32 @@ pub(super) async fn request(
     if let Some(value) = modified_since {
         request = request.header(header::IF_MODIFIED_SINCE, value);
     }
-    let Ok(mut response) = request.send().await else {
+    request.send().await
+}
+
+pub(super) async fn request(
+    client: &reqwest::Client,
+    url: &str,
+    mut previous: Option<&Record>,
+) -> Fetch {
+    let Ok(mut response) = send(client, url, previous).await else {
         return Fetch::Failed(GameIconState::Unavailable);
     };
+    if response.status() == StatusCode::NOT_MODIFIED
+        && previous.is_some_and(|record| {
+            (record.etag.is_some() || record.last_modified.is_some())
+                && !matches_not_modified(response.headers(), record)
+        })
+    {
+        // Weak-to-strong validator transitions can make a 304 valid for the
+        // request while offering no match for updating the stored bytes.
+        drop(response);
+        let Ok(full_response) = send(client, url, None).await else {
+            return Fetch::Failed(GameIconState::Unavailable);
+        };
+        response = full_response;
+        previous = None;
+    }
     let now = Timestamp::now();
     match response.status() {
         StatusCode::NOT_MODIFIED => {

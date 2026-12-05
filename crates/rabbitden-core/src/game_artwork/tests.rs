@@ -290,3 +290,77 @@ async fn cache_provisioning_preserves_unowned_database_and_journal_paths() {
     assert_eq!(std::fs::read(&journal).unwrap(), b"keep this file");
     assert!(!file.exists());
 }
+
+#[tokio::test]
+async fn unusable_304_recovers_with_one_unconditional_validated_download() {
+    use std::net::Ipv4Addr;
+    use tokio::{
+        io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+        net::TcpListener,
+    };
+
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let url = format!("http://{}{}", listener.local_addr().unwrap(), ICON);
+    let replacement = png();
+    let server = async {
+        for is_conditional in [true, false] {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut request = BufReader::new(&mut stream);
+            let mut line = String::new();
+            request.read_line(&mut line).await.unwrap();
+            assert_eq!(line, format!("GET {ICON} HTTP/1.1\r\n"));
+            let mut validators = Vec::new();
+            loop {
+                line.clear();
+                let count = request.read_line(&mut line).await.unwrap();
+                if count == 0 || line == "\r\n" {
+                    break;
+                }
+                if let Some((name, value)) = line.split_once(':')
+                    && (name.eq_ignore_ascii_case("if-none-match")
+                        || name.eq_ignore_ascii_case("if-modified-since"))
+                {
+                    validators.push(value.trim().to_owned());
+                }
+            }
+            if is_conditional {
+                assert_eq!(validators, ["W/\"art\""]);
+                stream
+                    .write_all(
+                        b"HTTP/1.1 304 Not Modified\r\nConnection: close\r\nETag: \"art\"\r\n\r\n",
+                    )
+                    .await
+                    .unwrap();
+            } else {
+                assert!(validators.is_empty());
+                let header = format!(
+                    "HTTP/1.1 200 OK\r\nConnection: close\r\nETag: \"art\"\r\nContent-Type: image/png\r\nContent-Length: {}\r\n\r\n",
+                    replacement.len()
+                );
+                stream.write_all(header.as_bytes()).await.unwrap();
+                stream.write_all(&replacement).await.unwrap();
+            }
+        }
+    };
+    let old_bytes = vec![1, 2, 3];
+    let previous = cache::Record {
+        sha256: Some(cache::fingerprint(&old_bytes)),
+        png: Some(old_bytes),
+        max_age: Some(0),
+        source_expires: None,
+        expires: Timestamp::now().as_second(),
+        etag: Some("W/\"art\"".into()),
+        last_modified: None,
+    };
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    let (fetched, ()) = tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        tokio::join!(http::request(&client, &url, Some(&previous)), server)
+    })
+    .await
+    .unwrap();
+    let http::Fetch::Image(bytes, policy) = fetched else {
+        panic!("Expected a decoded unconditional image");
+    };
+    assert_eq!(bytes, replacement);
+    assert_eq!(policy.etag.as_deref(), Some("\"art\""));
+}
