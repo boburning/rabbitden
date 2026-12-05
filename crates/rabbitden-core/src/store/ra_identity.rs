@@ -575,6 +575,26 @@ impl Library {
         Ok(result)
     }
 
+    /// Interpret one selected batch against a single workspace snapshot.
+    pub async fn ra_identities(
+        &self,
+        copy_ids: &[String],
+        system_id: u32,
+    ) -> Result<Vec<RaIdentity>> {
+        if !(1..=50).contains(&copy_ids.len()) || system_id == 0 {
+            return Err(Error::InvalidLibraryPage(
+                "Choose 1 to 50 copies and a positive RetroAchievements system ID",
+            ));
+        }
+        let mut read = self.pool.begin().await?;
+        let mut identities = Vec::with_capacity(copy_ids.len());
+        for copy_id in copy_ids {
+            identities.push(interpret(&mut read, copy_id, system_id).await?);
+        }
+        read.commit().await?;
+        Ok(identities)
+    }
+
     async fn read_ra_probe(
         &self,
         copy_id: &str,
