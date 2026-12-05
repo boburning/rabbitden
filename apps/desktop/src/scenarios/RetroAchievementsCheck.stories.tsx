@@ -2554,19 +2554,18 @@ export const ExportSaveWithoutEmulatorSetup: Story = {
 };
 
 const compareSave = fn<NonNullable<ApplicationClient['retroArchSetup']>['compareSave']>();
+const compareCartridgeSaveClient = {
+  ...temporaryPlayClient,
+  retroArchSetup: {
+    ...temporaryPlayClient.retroArchSetup,
+    readSaved: async () => null,
+    readHistory: async () => ({ snapshots: [cartridgeSave], nextBefore: null }),
+    compareSave,
+  },
+} satisfies ApplicationClient;
 
 export const CompareCartridgeSaveWithoutStartingAnEmulator: Story = {
-  args: {
-    client: {
-      ...temporaryPlayClient,
-      retroArchSetup: {
-        ...temporaryPlayClient.retroArchSetup,
-        readSaved: async () => null,
-        readHistory: async () => ({ snapshots: [cartridgeSave], nextBefore: null }),
-        compareSave,
-      },
-    },
-  },
+  args: { client: compareCartridgeSaveClient },
   beforeEach: () => {
     compareSave.mockReset();
     temporaryPlay.mockClear();
@@ -2603,6 +2602,16 @@ export const CompareCartridgeSaveWithoutStartingAnEmulator: Story = {
       inputSaveId,
     );
     await expect(temporaryPlay).not.toHaveBeenCalled();
+  },
+};
+
+export const LinuxNesComparesCartridgeSaveWithoutStartingAnEmulator: Story = {
+  ...CompareCartridgeSaveWithoutStartingAnEmulator,
+  args: {
+    client: {
+      ...compareCartridgeSaveClient,
+      readCapabilities: linuxNesTemporaryPlayClient.readCapabilities,
+    },
   },
 };
 
