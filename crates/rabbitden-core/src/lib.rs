@@ -100,6 +100,8 @@ pub use store::{
     RaPreparationBatchVerificationOutcome, verify_ra_preparation_batch,
     verify_ra_preparation_batch_from,
 };
+#[cfg(feature = "ra-public-html")]
+pub use store::{RaPublicSystemGame, RaPublicSystemGamePage, inspect_ra_public_system_game_page};
 pub use store::{RaSystemRoster, RaSystemRosterEntry, RaSystemRosterImport};
 pub use transfer::{
     PortableBinding, PortableCopy, PortableCopyPage, PortableLibrary, PortableRoot,

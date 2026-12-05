@@ -12,12 +12,7 @@ use std::{cell::RefCell, fmt, marker::PhantomData};
 
 pub(super) fn read(bytes: &[u8], captured_at: String) -> Result<Capture> {
     let html = str::from_utf8(bytes).map_err(|_| invalid("The saved hash page must use UTF-8"))?;
-    let input = BufferQueue::default();
-    input.push_back(html.into());
-    let tokenizer = Tokenizer::new(Document::default(), Default::default());
-    let _ = tokenizer.feed(&input);
-    tokenizer.end();
-    let fields = tokenizer.sink.0.into_inner();
+    let fields = document_fields(html);
     if fields.ambiguous || fields.in_app_script {
         return Err(invalid(
             "The saved hash page has incomplete or conflicting metadata",
@@ -68,6 +63,17 @@ pub(super) fn read(bytes: &[u8], captured_at: String) -> Result<Capture> {
             .collect(),
     })
 }
+
+fn document_fields(html: &str) -> Fields {
+    let input = BufferQueue::default();
+    input.push_back(html.into());
+    let tokenizer = Tokenizer::new(Document::default(), Default::default());
+    let _ = tokenizer.feed(&input);
+    tokenizer.end();
+    tokenizer.sink.0.into_inner()
+}
+
+pub(super) mod system_games;
 
 #[derive(Deserialize)]
 struct Page {
