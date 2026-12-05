@@ -1,7 +1,7 @@
 use super::{
     super::{computed_cartridge_hash, write_ra_observation},
     ArchiveReadLimits, CartridgeSystem, Library, ProbeSource, RaHashStatus, Result,
-    matches_output_extension, probe_source, read_cartridge_source, selected_listing,
+    matches_extension, probe_source, read_cartridge_source, selected_listing,
 };
 use crate::{
     Availability, Compatibility, Error, LibraryEntry, inventory, jobs,
@@ -97,7 +97,7 @@ impl Library {
         }) {
             return Ok(Outcome::LocationOccupied);
         }
-        if !matches_output_extension(&request.output, cartridge.extension())
+        if !matches_extension(&request.output, cartridge.extension())
             || workspace_files(&self.database_path).contains(&request.output)
         {
             return Ok(Outcome::OutputChanged);

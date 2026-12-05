@@ -1,7 +1,7 @@
 use super::{
-    ArchiveReadLimits, CartridgeSystem, NES_SYSTEM_ID, ProbeSource, RaHashStatus,
-    decode_verified_cartridge, probe_source, read_cartridge_source, selected_listing,
-    verified_seekable_cartridge,
+    ArchiveReadLimits, CartridgeSystem, GAME_BOY_SYSTEM_ID, NES_SYSTEM_ID, ProbeSource,
+    RaHashStatus, archive, decode_verified_cartridge, probe_source, read_cartridge_source,
+    selected_listing, verified_seekable_cartridge,
 };
 use crate::{
     Error, Library, RaListingMatch, Result,
@@ -34,7 +34,6 @@ pub use reviewed_nes_patch::{RaNesPatchResult, RaNesPatchReview};
 
 #[cfg(feature = "ra-web-api")]
 use {
-    super::archive,
     crate::{
         RaPatchTransferFailure, RaSupportedFileSource,
         store::ra_supported_files::{
@@ -187,6 +186,11 @@ struct ListingSelection {
     capture_sha256: Option<String>,
 }
 
+struct SourceReview {
+    sha256: String,
+    raw_extension: Option<&'static str>,
+}
+
 impl ListingSelection {
     fn current(system_id: u32, page_game_id: u32) -> Self {
         Self {
@@ -239,16 +243,59 @@ impl Library {
         listing_capture_sha256: String,
         output: &Path,
     ) -> Result<RaPreparation> {
+        self.prepare_reviewed_cartridge_copy(
+            copy_id,
+            NES_SYSTEM_ID,
+            source_sha256,
+            page_game_id,
+            listing_capture_sha256,
+            output,
+        )
+        .await
+    }
+
+    /// Prepare the exact Game Boy selection and public listing shown before choosing a destination.
+    pub async fn prepare_reviewed_game_boy_copy(
+        &self,
+        copy_id: &str,
+        source_sha256: String,
+        page_game_id: u32,
+        listing_capture_sha256: String,
+        output: &Path,
+    ) -> Result<RaPreparation> {
+        self.prepare_reviewed_cartridge_copy(
+            copy_id,
+            GAME_BOY_SYSTEM_ID,
+            source_sha256,
+            page_game_id,
+            listing_capture_sha256,
+            output,
+        )
+        .await
+    }
+
+    async fn prepare_reviewed_cartridge_copy(
+        &self,
+        copy_id: &str,
+        system_id: u32,
+        source_sha256: String,
+        page_game_id: u32,
+        listing_capture_sha256: String,
+        output: &Path,
+    ) -> Result<RaPreparation> {
         self.start_cartridge_preparation(
             copy_id,
             ListingSelection {
-                system_id: NES_SYSTEM_ID,
+                system_id,
                 page_game_id,
                 capture_sha256: Some(listing_capture_sha256),
             },
             output,
             None,
-            Some(source_sha256),
+            Some(SourceReview {
+                sha256: source_sha256,
+                raw_extension: (system_id == GAME_BOY_SYSTEM_ID).then_some("gb"),
+            }),
         )
         .await
     }
@@ -436,7 +483,7 @@ impl Library {
             };
         let limits = self.ra_read_limits.resolve(ArchiveReadLimits::default());
         let (source, verified) = tokio::task::spawn_blocking(move || {
-            let verified = verified_image(&source, cartridge, limits)?;
+            let verified = verified_image(&source, cartridge, limits, false)?;
             Ok::<_, Error>((source, verified))
         })
         .await??;
@@ -490,7 +537,7 @@ impl Library {
         listing: ListingSelection,
         output: &Path,
         patch: Option<PatchInput>,
-        expected_source_sha256: Option<String>,
+        source_review: Option<SourceReview>,
     ) -> Result<RaPreparation> {
         let library = self.clone();
         let copy_id = copy_id.to_owned();
@@ -498,7 +545,7 @@ impl Library {
         // Keep the publication guard with the operation if the caller stops waiting.
         tokio::spawn(async move {
             library
-                .prepare_listed_cartridge(copy_id, listing, output, patch, expected_source_sha256)
+                .prepare_listed_cartridge(copy_id, listing, output, patch, source_review)
                 .await
         })
         .await?
@@ -510,7 +557,7 @@ impl Library {
         listing: ListingSelection,
         output: PathBuf,
         patch: Option<PatchInput>,
-        expected_source_sha256: Option<String>,
+        source_review: Option<SourceReview>,
     ) -> Result<RaPreparation> {
         let mut read = self.pool.acquire().await?;
         let Some(source) = probe_source(&mut read, &copy_id).await? else {
@@ -519,8 +566,17 @@ impl Library {
         if source.availability != "present" {
             return Ok(rejected(RaHashStatus::CopyUnavailable));
         }
-        if expected_source_sha256.is_some_and(|expected| expected != source.sha256) {
+        if source_review
+            .as_ref()
+            .is_some_and(|review| review.sha256 != source.sha256)
+        {
             return Ok(rejected(RaHashStatus::CopyChanged));
+        }
+        let raw_extension = source_review.and_then(|review| review.raw_extension);
+        if raw_extension.is_some_and(|extension| {
+            !matches_extension(Path::new(&source.relative_path), extension)
+        }) {
+            return Ok(rejected(RaHashStatus::UnsupportedFormat));
         }
         let system_id = listing.system_id;
         let Some(cartridge) = CartridgeSystem::for_system(system_id) else {
@@ -554,7 +610,10 @@ impl Library {
                     })
                     .map_err(rejected)
             } else {
-                let verified = match (verified_image(&source, cartridge, limits)?, patch) {
+                let verified = match (
+                    verified_image(&source, cartridge, limits, raw_extension.is_some())?,
+                    patch,
+                ) {
                     (Ok(verified), Some(patch)) => apply_patch(verified, cartridge, patch, limits)?,
                     (verified, _) => verified,
                 };
@@ -585,7 +644,7 @@ impl Library {
             extension,
             patch,
         } = verified;
-        if !matches_output_extension(&output, extension) {
+        if !matches_extension(&output, extension) {
             return Ok(RaPreparation::InvalidOutputExtension {
                 expected: extension,
             });
@@ -642,7 +701,7 @@ impl Library {
             (selection.capture_sha256.is_some() && patch.is_none()).then(|| source.clone());
         let publication = tokio::task::spawn_blocking(move || {
             let publication = staged.publish_with_check(&output, || {
-                // A reviewed NES source can change on disk without a new Library scan.
+                // A reviewed source can change on disk without a new Library scan.
                 let Some(source) = reviewed_source else {
                     return Ok(None);
                 };
@@ -693,7 +752,7 @@ fn invalid_requested_output(output: &Path, cartridge: CartridgeSystem) -> Option
     let allowed = cartridge.output_extensions();
     if allowed
         .iter()
-        .any(|extension| matches_output_extension(output, extension))
+        .any(|extension| matches_extension(output, extension))
     {
         return None;
     }
@@ -703,9 +762,8 @@ fn invalid_requested_output(output: &Path, cartridge: CartridgeSystem) -> Option
     })
 }
 
-fn matches_output_extension(output: &Path, expected: &str) -> bool {
-    output
-        .extension()
+fn matches_extension(path: &Path, expected: &str) -> bool {
+    path.extension()
         .is_some_and(|extension| extension.eq_ignore_ascii_case(expected))
 }
 
@@ -717,11 +775,15 @@ fn verified_image(
     source: &ProbeSource,
     cartridge: CartridgeSystem,
     limits: ArchiveReadLimits,
+    raw_only: bool,
 ) -> Result<std::result::Result<VerifiedImage, RaPreparation>> {
     let bytes = match read_cartridge_source(source, limits)? {
         Ok(bytes) => bytes,
         Err(reason) => return Ok(Err(rejected(reason))),
     };
+    if raw_only && archive::archive_signature(&bytes) {
+        return Ok(Err(rejected(RaHashStatus::UnsupportedFormat)));
+    }
     let (bytes, ra_hash) = match decode_verified_cartridge(
         cartridge,
         bytes,

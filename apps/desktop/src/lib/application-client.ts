@@ -49,6 +49,7 @@ import {
   retryScan,
   scanLibrary,
   verifiedNesCopy,
+  verifiedGameBoyCopy,
   watchScanUpdates,
   workspaceRecovery,
 } from './native';
@@ -74,6 +75,7 @@ export interface ApplicationClient {
   readonly nesPatchPreparation: typeof nesPatchPreparation | null;
   readonly catalogPatchPreparation: typeof catalogPatchPreparation | null;
   readonly verifiedNesCopy: typeof verifiedNesCopy | null;
+  readonly verifiedGameBoyCopy: typeof verifiedGameBoyCopy | null;
   readonly locateCartridge: typeof locateCartridge | null;
   readonly portable: typeof portableFolders | null;
   readonly androidInventory: typeof androidInventory | null;
@@ -113,6 +115,7 @@ const nativeClient: ApplicationClient = {
   nesPatchPreparation,
   catalogPatchPreparation,
   verifiedNesCopy,
+  verifiedGameBoyCopy,
   locateCartridge,
   androidInventory,
   reconcileFolders,
@@ -146,6 +149,7 @@ const previewCapabilities: Capabilities = {
   ppssppPackage: null,
   patching: false,
   verifiedNesCopy: false,
+  verifiedGameBoyCopy: false,
   creatorStudio: false,
   offlineProxy: false,
 };
@@ -177,6 +181,7 @@ export function createFixtureClient(
     nesPatchPreparation: null,
     catalogPatchPreparation: null,
     verifiedNesCopy: null,
+    verifiedGameBoyCopy: null,
     locateCartridge: null,
     androidInventory: null,
     reconcileFolders: null,

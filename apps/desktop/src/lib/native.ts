@@ -379,30 +379,45 @@ async function openPreparedCartridgeCopy(copy: RaPreparedCopy) {
   });
 }
 
-function chooseNesCopyDestination(defaultPath: string) {
+function chooseCartridgeCopyDestination(defaultPath: string, extension: 'nes' | 'gb') {
   return save({
     title: 'Save prepared cartridge',
     defaultPath,
-    filters: [{ name: 'NES cartridge', extensions: ['nes'] }],
+    filters: [
+      {
+        name: extension === 'gb' ? 'Game Boy cartridge' : 'NES cartridge',
+        extensions: [extension],
+      },
+    ],
   });
 }
 
-export const verifiedNesCopy = {
-  open: openPreparedCartridgeCopy,
-  save: async (copyId: string, sourceSha256: string, pageGameId: number, captureSha256: string) => {
-    const destination = await chooseNesCopyDestination('verified-copy.nes');
-    if (!destination) return null;
-    return unwrapCommand(
-      await commands.saveVerifiedNesCopy(
-        copyId,
-        sourceSha256,
-        pageGameId,
-        captureSha256,
-        destination,
-      ),
-    );
-  },
-};
+function verifiedCopyService(
+  extension: 'nes' | 'gb',
+  saveCopy: typeof commands.saveVerifiedNesCopy,
+) {
+  return {
+    open: openPreparedCartridgeCopy,
+    save: async (
+      copyId: string,
+      sourceSha256: string,
+      pageGameId: number,
+      captureSha256: string,
+    ) => {
+      const destination = await chooseCartridgeCopyDestination(
+        `verified-copy.${extension}`,
+        extension,
+      );
+      if (!destination) return null;
+      return unwrapCommand(
+        await saveCopy(copyId, sourceSha256, pageGameId, captureSha256, destination),
+      );
+    },
+  };
+}
+
+export const verifiedNesCopy = verifiedCopyService('nes', commands.saveVerifiedNesCopy);
+export const verifiedGameBoyCopy = verifiedCopyService('gb', commands.saveVerifiedGameBoyCopy);
 
 export const nesPatchPreparation = {
   open: openPreparedCopy,
@@ -418,7 +433,7 @@ export const nesPatchPreparation = {
   review: async (copyId: string, sourceSha256: string, pageGameId: number, patch: string) =>
     unwrapCommand(await commands.reviewNesPatch(copyId, sourceSha256, pageGameId, patch)),
   save: async (review: RaNesPatchReview, patch: string) => {
-    const destination = await chooseNesCopyDestination('prepared.nes');
+    const destination = await chooseCartridgeCopyDestination('prepared.nes', 'nes');
     if (!destination) return null;
     return unwrapCommand(await commands.saveReviewedNesPatch(review, patch, destination));
   },

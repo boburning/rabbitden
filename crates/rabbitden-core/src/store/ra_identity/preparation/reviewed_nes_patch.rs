@@ -162,7 +162,7 @@ impl Library {
         let patch = PatchInput::LocalBps(patch.to_owned());
         let cartridge = CartridgeSystem::Nes;
         let (source, image) = tokio::task::spawn_blocking(move || {
-            let image = match verified_image(&source, cartridge, limits)? {
+            let image = match verified_image(&source, cartridge, limits, false)? {
                 Ok(image) => apply_patch(image, cartridge, patch, limits)?,
                 Err(refusal) => Err(refusal),
             };

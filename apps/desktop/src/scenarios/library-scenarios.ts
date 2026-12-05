@@ -44,6 +44,7 @@ const fixtureCapabilities: Capabilities = {
   ppssppPackage: null,
   patching: false,
   verifiedNesCopy: false,
+  verifiedGameBoyCopy: false,
   creatorStudio: false,
   offlineProxy: false,
 };

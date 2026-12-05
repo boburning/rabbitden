@@ -2555,6 +2555,59 @@ const linuxGameBoyPlayClient = {
   },
 } satisfies ApplicationClient;
 
+const verifiedGameBoyOutput = {
+  ...preparedCopyResult.copy,
+  copyId: gameBoyCopyId,
+  systemId: GAME_BOY_SYSTEM_ID,
+  sourceSha256: gameBoyObservation.fileSha256,
+  output: '/example/Games/Handheld/Verified Pocket Circuit.gb',
+  outputSha256: gameBoyObservation.fileSha256,
+  outputBytes: 524_288,
+  raHash: gameBoyObservation.raHash,
+  listing: gameBoyListing.listing,
+};
+const saveGameBoyCopy = fn<VerifiedCopy['save']>(async () => ({
+  state: 'prepared',
+  copy: verifiedGameBoyOutput,
+}));
+const openGameBoyCopy = fn<VerifiedCopy['open']>(async () => ({ state: 'output_changed' }));
+
+export const SaveASeparateVerifiedGameBoyCopy: Story = {
+  args: {
+    client: {
+      ...linuxGameBoyPlayClient,
+      readCapabilities: async () => ({
+        ...(await linuxGameBoyPlayClient.readCapabilities()),
+        verifiedGameBoyCopy: true,
+      }),
+      verifiedGameBoyCopy: { save: saveGameBoyCopy, open: openGameBoyCopy },
+    },
+  },
+  beforeEach: () => {
+    gameBoyChecked = true;
+    saveGameBoyCopy.mockClear();
+    openGameBoyCopy.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Pocket Circuit.gb' }),
+    );
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'Save separate Game Boy copy' }),
+    );
+    await expect(await canvas.findByText(verifiedGameBoyOutput.output)).toBeVisible();
+    await expect(saveGameBoyCopy).toHaveBeenCalledWith(
+      gameBoyCopyId,
+      gameBoyObservation.fileSha256,
+      gameBoyListing.listing.pageGameId,
+      gameBoyListing.listing.captureSha256,
+    );
+    await userEvent.click(canvas.getByRole('button', { name: 'Open prepared copy' }));
+    await expect(openGameBoyCopy).toHaveBeenCalledWith(verifiedGameBoyOutput);
+    await expect(await canvas.findByText(/^The prepared file has changed/)).toBeVisible();
+  },
+};
+
 const linuxGameBoyReceipt = {
   copyId: gameBoyCopyId,
   sourceSha256: gameBoyObservation.fileSha256,
