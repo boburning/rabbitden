@@ -1593,6 +1593,22 @@ input[type='search']::-webkit-search-cancel-button {
   max-inline-size: 48rem;
   overflow-wrap: anywhere;
 }
+.ra-game-membership {
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
+}
+
+.ra-game-membership p {
+  margin: 0;
+}
+
+.ra-game-membership-actions:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
 .ra-game-workspace > h2,
 .ra-game-play > h2 {
   margin-block: 0;

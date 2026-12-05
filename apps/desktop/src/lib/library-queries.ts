@@ -34,6 +34,12 @@ export const applicationKeys = {
   pages: (clientId: string) => [...applicationKeys.library(clientId), 'page'] as const,
   page: (clientId: string, request: LibraryPageRequest, revision: string) =>
     [...applicationKeys.pages(clientId), request, revision] as const,
+  savedLibraryGames: (clientId: string) =>
+    [...applicationKeys.library(clientId), 'saved-library-games'] as const,
+  savedGameMembership: (clientId: string) =>
+    [...applicationKeys.library(clientId), 'saved-game-membership'] as const,
+  savedGameMembershipUpdate: (clientId: string) =>
+    [...applicationKeys.all(clientId), 'saved-library-membership'] as const,
   publicCatalog: (clientId: string) =>
     [...applicationKeys.all(clientId), 'public-catalog'] as const,
   raChecks: (clientId: string) => [...applicationKeys.all(clientId), 'retro-achievements'] as const,

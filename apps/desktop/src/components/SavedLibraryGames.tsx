@@ -29,8 +29,8 @@ export function SavedLibraryGames({
   const heading = useRef<HTMLHeadingElement>(null);
   const activated = useRef<HTMLButtonElement>(null);
   const cache = useQueryClient();
-  const key = [...applicationKeys.library(clientId), 'saved-library-games'] as const;
-  const mutationKey = [...applicationKeys.all(clientId), 'saved-library-membership'] as const;
+  const key = applicationKeys.savedLibraryGames(clientId);
+  const mutationKey = applicationKeys.savedGameMembershipUpdate(clientId);
   const [removal, setRemoval] = useState<Removal | null>(null);
   const after = library.useSearch({ select: (search) => search.savedAfter ?? null });
   const navigate = library.useNavigate();
@@ -46,10 +46,13 @@ export function SavedLibraryGames({
   });
   const busy = useIsMutating({ mutationKey, exact: true }) > 0;
   const refresh = async (imported?: SavedGame) => {
-    const list = { queryKey: key };
-    const reads: QueryFilters[] = imported
-      ? [list, { queryKey: applicationKeys.raSavedGame(clientId, imported.gameId), exact: true }]
-      : [list];
+    const reads: QueryFilters[] = [
+      { queryKey: key },
+      { queryKey: applicationKeys.savedGameMembership(clientId) },
+    ];
+    if (imported) {
+      reads.push({ queryKey: applicationKeys.raSavedGame(clientId, imported.gameId), exact: true });
+    }
     await Promise.all(reads.map((read) => cache.cancelQueries(read)));
     await Promise.all(reads.map((read) => cache.invalidateQueries(read)));
   };

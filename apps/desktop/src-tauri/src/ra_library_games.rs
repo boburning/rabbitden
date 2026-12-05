@@ -44,6 +44,34 @@ pub(crate) async fn import_saved_library_game(
 
 #[tauri::command]
 #[specta::specta]
+pub(crate) async fn get_saved_library_game_membership(
+    game_id: u32,
+    state: State<'_, AppState>,
+) -> Result<Option<RaLibraryGameMembership>, CommandError> {
+    desktop_library(&state)
+        .await?
+        .ra_library_game_membership(game_id)
+        .await
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn import_reviewed_saved_library_game(
+    game_id: u32,
+    file: String,
+    captured_at: String,
+    state: State<'_, AppState>,
+) -> Result<RaLibraryGameMembership, CommandError> {
+    desktop_library(&state)
+        .await?
+        .save_ra_library_game(game_id, file, &captured_at)
+        .await
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
 pub(crate) async fn remove_saved_library_game(
     game_id: u32,
     saved_at: String,
