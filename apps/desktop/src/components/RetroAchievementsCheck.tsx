@@ -23,6 +23,8 @@ import {
   MASTER_SYSTEM_ID,
   GAME_GEAR_SYSTEM_ID,
   FAMICOM_DISK_SYSTEM_ID,
+  SEGA_32X_SYSTEM_ID,
+  SG_1000_SYSTEM_ID,
   NINTENDO_64_SYSTEM_ID,
   GAME_BOY_SYSTEM_ID,
   SUPER_NINTENDO_SYSTEM_ID,
@@ -123,6 +125,16 @@ export function RetroAchievementsCheck(
         extension: 'fds',
         systemName: 'Famicom Disk System',
         copyService: capabilities.data?.verifiedFamicomDiskCopy && client.verifiedFamicomDiskCopy,
+      },
+      [SEGA_32X_SYSTEM_ID]: {
+        extension: '32x',
+        systemName: 'Sega 32X',
+        copyService: false,
+      },
+      [SG_1000_SYSTEM_ID]: {
+        extension: 'sg',
+        systemName: 'SG-1000',
+        copyService: false,
       },
       [MASTER_SYSTEM_ID]: {
         extension: 'sms',

@@ -522,9 +522,11 @@ impl Library {
         system_id: u32,
     ) -> Result<RaIdentification> {
         let read = match system_id {
-            MASTER_SYSTEM_ID | GAME_GEAR_SYSTEM_ID | FAMICOM_DISK_SYSTEM_ID => {
-                CartridgeRead::RawOnly
-            }
+            MASTER_SYSTEM_ID
+            | GAME_GEAR_SYSTEM_ID
+            | SEGA32X_SYSTEM_ID
+            | SG1000_SYSTEM_ID
+            | FAMICOM_DISK_SYSTEM_ID => CartridgeRead::RawOnly,
             _ => CartridgeRead::RawOrArchive,
         };
         self.identify_ra_copy_with(copy_id, system_id, read).await
@@ -997,19 +999,32 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let sources = temp.path().join("cartridges");
         fs::create_dir(&sources).unwrap();
-        let cases = [
-            ("Game.SMS", MASTER_SYSTEM_ID, 0x4c),
-            ("Game.GG", GAME_GEAR_SYSTEM_ID, 0x6c),
-        ];
-        for (name, _, region) in cases {
+        let sega_8bit = |region| {
             let mut bytes = vec![0; 0x8000];
             bytes[0x7ff0..0x7ff8].copy_from_slice(b"TMR SEGA");
             bytes[0x7fff] = region;
+            bytes
+        };
+        let mut sega_32x = vec![0; 8192];
+        sega_32x[0x100..0x109].copy_from_slice(b"SEGA 32X ");
+        sega_32x[0x3d4..0x3d8].copy_from_slice(&0x800_u32.to_be_bytes());
+        sega_32x[0x3dc..0x3e0].copy_from_slice(&512_u32.to_be_bytes());
+        sega_32x[8191] = 0x37;
+        let mut sg_1000 = vec![0; 48 * 1024];
+        sg_1000[0] = 0x53;
+        sg_1000[48 * 1024 - 1] = 0x37;
+        let cases = [
+            ("Game.SMS", MASTER_SYSTEM_ID, sega_8bit(0x4c)),
+            ("Game.GG", GAME_GEAR_SYSTEM_ID, sega_8bit(0x6c)),
+            ("Game.32X", SEGA32X_SYSTEM_ID, sega_32x),
+            ("Game.SG", SG1000_SYSTEM_ID, sg_1000),
+        ];
+        for (name, _, bytes) in &cases {
             let mut package = ZipWriter::new(fs::File::create(sources.join(name)).unwrap());
             package
-                .start_file(name, SimpleFileOptions::default())
+                .start_file(*name, SimpleFileOptions::default())
                 .unwrap();
-            package.write_all(&bytes).unwrap();
+            package.write_all(bytes).unwrap();
             package.finish().unwrap();
         }
         let library = Library::open(temp.path().join("workspace/library.sqlite3"))

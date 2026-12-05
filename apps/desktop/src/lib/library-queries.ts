@@ -97,8 +97,10 @@ export const GAME_BOY_SYSTEM_ID = 4;
 export const GAME_BOY_ADVANCE_SYSTEM_ID = 5;
 export const GAME_BOY_COLOR_SYSTEM_ID = 6;
 export const NES_FAMICOM_SYSTEM_ID = 7;
+export const SEGA_32X_SYSTEM_ID = 10;
 export const MASTER_SYSTEM_ID = 11;
 export const GAME_GEAR_SYSTEM_ID = 15;
+export const SG_1000_SYSTEM_ID = 33;
 export const FAMICOM_DISK_SYSTEM_ID = 81;
 
 export interface RetroAchievementsRequest {
@@ -113,8 +115,10 @@ export interface RetroAchievementsRequest {
     | typeof GAME_BOY_ADVANCE_SYSTEM_ID
     | typeof GAME_BOY_COLOR_SYSTEM_ID
     | typeof NES_FAMICOM_SYSTEM_ID
+    | typeof SEGA_32X_SYSTEM_ID
     | typeof MASTER_SYSTEM_ID
     | typeof GAME_GEAR_SYSTEM_ID
+    | typeof SG_1000_SYSTEM_ID
     | typeof FAMICOM_DISK_SYSTEM_ID;
   sha256: string;
   available: boolean;
