@@ -45,9 +45,11 @@ pub(crate) async fn retain(
 
 fn open_scope(root: &Path, parts: [&str; 3], create: bool) -> io::Result<Dir> {
     let mut directory = Dir::open_ambient_dir(root, ambient_authority())?;
+    let owner = rustix::process::geteuid().as_raw();
+    check_directory(&directory, owner, 0o022)?;
     let mut options = DirBuilder::new();
     options.mode(0o700);
-    for part in parts {
+    for (index, part) in parts.into_iter().enumerate() {
         if create {
             match directory.create_dir_with(part, &options) {
                 Ok(()) => (),
@@ -56,13 +58,25 @@ fn open_scope(root: &Path, parts: [&str; 3], create: bool) -> io::Result<Dir> {
             }
         }
         directory = directory.open_dir_nofollow(part)?;
-    }
-    if directory.dir_metadata()?.mode() & 0o077 != 0 {
-        return Err(io::Error::other(
-            "The RetroArch recovery folder must be private",
-        ));
+        let forbidden_mode = if index == parts.len() - 1 {
+            0o077
+        } else {
+            0o022
+        };
+        check_directory(&directory, owner, forbidden_mode)?;
     }
     Ok(directory)
+}
+
+fn check_directory(directory: &Dir, owner: u32, forbidden_mode: u32) -> io::Result<()> {
+    let metadata = directory.dir_metadata()?;
+    if metadata.uid() != owner || metadata.mode() & forbidden_mode != 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "The RetroArch recovery path must be owned by this user and protected from other users",
+        ));
+    }
+    Ok(())
 }
 
 fn directory_identity(directory: &Dir) -> io::Result<same_file::Handle> {
@@ -261,7 +275,30 @@ fn verify_existing(output: &Path, fingerprint: &LocalFingerprint) -> Result<()> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::MetadataExt as _;
+    use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
+
+    #[test]
+    fn refuses_a_writable_cache_parent_before_creating_a_recovery_scope() {
+        let root = tempfile::tempdir().unwrap();
+        let channel = root.path().join("channel");
+        let cache = channel.join("cache");
+        fs::create_dir_all(&cache).unwrap();
+        for path in [root.path(), &channel, &cache] {
+            fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let parts = ["channel", "cache", "scope"];
+        let scope = cache.join("scope");
+        for path in [root.path(), &channel, &cache] {
+            fs::set_permissions(path, fs::Permissions::from_mode(0o775)).unwrap();
+            assert_eq!(
+                open_scope(root.path(), parts, true).unwrap_err().kind(),
+                io::ErrorKind::PermissionDenied
+            );
+            assert!(!scope.exists());
+            fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        assert!(open_scope(root.path(), parts, true).is_ok());
+    }
 
     #[test]
     fn keeps_cartridge_saves_separate_from_checkpoints_for_the_same_copy() {

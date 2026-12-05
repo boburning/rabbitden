@@ -3272,6 +3272,7 @@ dependencies = [
  "rabbitden-rcheevos",
  "rabbitden-windows-process",
  "reqwest",
+ "rustix",
  "same-file",
  "serde",
  "serde_json",
