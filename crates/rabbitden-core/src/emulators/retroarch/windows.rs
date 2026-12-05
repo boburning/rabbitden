@@ -1,4 +1,4 @@
-use super::{CORE_NAME, NES_CARTRIDGE, RetroArchSession, emulator_arguments, file_error};
+use super::{RetroArchProbeSystem, RetroArchSession, emulator_arguments, file_error};
 use crate::emulators::retroarch_session::RetroArchBinaryFingerprints;
 use crate::{
     Error, Result,
@@ -36,10 +36,11 @@ impl SessionChild {
     }
 }
 
-// Official Windows x64 RetroArch and FCEUmm from the verified portable release.
+// Official Windows x64 executable and cores from the verified portable release.
 const RETROARCH_VERSION: &str = "1.22.2";
 const RETROARCH_SHA256: &str = "81c11b6f24932bf7918f05eee8928035bff3887335fd2a081507c75e9d94d06a";
 const FCEUMM_SHA256: &str = "88daadbb6f277144b97f363d489c4a91337c674d1393e5ab0955591cc21f3750";
+const GAMBATTE_SHA256: &str = "c5ff161df48f2905140d06d3e70bd22a9dbc3b01c6cafa9df2364a7a1bd41abd";
 
 const EXECUTABLE_NAME: &str = "retroarch.exe";
 #[cfg(target_arch = "x86_64")]
@@ -71,9 +72,9 @@ fn known_session_context(
 }
 
 impl RetroArchBinaryFingerprints {
-    fn setup(&self) -> RetroArchSetup {
+    fn setup(&self, expected_core_sha256: &str) -> RetroArchSetup {
         let executable_matches = self.executable_sha256 == RETROARCH_SHA256;
-        let core_matches = self.core_sha256 == FCEUMM_SHA256;
+        let core_matches = self.core_sha256 == expected_core_sha256;
         if executable_matches && core_matches {
             RetroArchSetup::Qualified {
                 retroarch_version: RETROARCH_VERSION,
@@ -87,13 +88,24 @@ impl RetroArchBinaryFingerprints {
         }
     }
 
-    pub(super) fn require_temporary_play_profile(&self) -> Result<()> {
-        if matches!(self.setup(), RetroArchSetup::Qualified { .. }) {
-            return Ok(());
+    pub(super) fn require_temporary_play_profile(
+        &self,
+        system: RetroArchProbeSystem,
+    ) -> Result<()> {
+        let (expected_core_sha256, refusal) = match system {
+            RetroArchProbeSystem::NesFamicom => (
+                FCEUMM_SHA256,
+                "Temporary play requires the verified Windows x64 RetroArch 1.22.2 and FCEUmm builds",
+            ),
+            RetroArchProbeSystem::GameBoy => (
+                GAMBATTE_SHA256,
+                "Game Boy temporary play requires the verified Windows x64 RetroArch 1.22.2 and Gambatte builds",
+            ),
+        };
+        match self.setup(expected_core_sha256) {
+            RetroArchSetup::Qualified { .. } => Ok(()),
+            _ => Err(Error::InvalidEmulatorInstallation(refusal)),
         }
-        Err(Error::InvalidEmulatorInstallation(
-            "Temporary play requires the verified Windows x64 RetroArch 1.22.2 and FCEUmm builds",
-        ))
     }
 }
 
@@ -195,7 +207,7 @@ pub(in crate::emulators::retroarch) async fn check_setup(
         };
         executable.confirm()?;
         core.confirm()?;
-        Ok(observed.setup())
+        Ok(observed.setup(FCEUMM_SHA256))
     })
     .await?
 }
@@ -204,7 +216,9 @@ pub(super) async fn prepare_installation(
     directory: &Path,
     executable: &str,
     core: &str,
+    system: RetroArchProbeSystem,
 ) -> Result<(OsString, RetroArchBinaryFingerprints)> {
+    let (_, _, core_name) = system.as_cartridge();
     let original = Path::new(executable);
     let install_directory = selected_install_directory(original)?;
     let dll_search = env::join_paths([install_directory]).map_err(|error| {
@@ -217,7 +231,7 @@ pub(super) async fn prepare_installation(
     // The Windows frontend uses its executable directory for default data paths.
     // Keep the selected installation as a DLL lookup directory and run from scratch.
     let staged_executable = directory.join(EXECUTABLE_NAME);
-    let staged_core = directory.join(CORE_NAME);
+    let staged_core = directory.join(core_name);
     let original = original.to_owned();
     let core = Path::new(core).to_owned();
     let staged = tokio::task::spawn_blocking(move || {
@@ -235,8 +249,10 @@ pub(super) async fn start_session(
     directory: &Path,
     dll_search: &OsStr,
     session: RetroArchSession,
+    system: RetroArchProbeSystem,
     use_snapshot: bool,
 ) -> io::Result<(SessionChild, impl AsyncRead + Unpin + use<>)> {
+    let (_, cartridge_name, core_name) = system.as_cartridge();
     let (stderr, writer) = emulator_capture_pipe().await?;
     let executable = directory.join(EXECUTABLE_NAME);
     // The session passes only fixed ASCII filenames and arguments. Windows
@@ -244,8 +260,8 @@ pub(super) async fn start_session(
     let command_line = std::iter::once(EXECUTABLE_NAME)
         .chain(emulator_arguments(
             session,
-            CORE_NAME,
-            NES_CARTRIDGE,
+            core_name,
+            cartridge_name,
             use_snapshot,
         ))
         .collect::<Vec<_>>()
