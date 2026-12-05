@@ -191,6 +191,7 @@ pub fn capabilities() -> Capabilities {
         verified_mega_drive_copy: false,
         verified_master_system_and_game_gear_copy: false,
         verified_sega_32x_and_sg1000_copy: false,
+        verified_atari_copy: false,
         verified_famicom_disk_copy: false,
         creator_studio: false,
         offline_proxy: false,

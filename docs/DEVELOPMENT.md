@@ -446,6 +446,8 @@ For a reviewed raw Master System `.sms` or Game Gear `.gg`, choose **Save separa
 
 For a checked raw Sega 32X `.32x` or SG-1000 `.sg` with one verified listing, choose **Save separate Sega 32X copy** or **Save separate SG-1000 copy**. Choose a new filename with the matching suffix. The new copy preserves the cartridge bytes and leaves the source and adjacent save in place. Use **Open prepared copy** to verify and add the output from inside the source’s registered folder.
 
+For a checked Atari cartridge with one verified listing, choose **Save separate Atari 2600 copy**, **Save separate Atari 7800 copy**, **Save separate Atari Lynx copy**, or **Save separate Atari Jaguar copy**. Use a new `.a26`, `.a78`, or `.lnx` filename for the first three systems. Use a new `.jag` filename for Jaguar sources in either `.jag` or `.j64` format. The copy preserves every byte, including cartridge headers. Use **Open prepared copy** inside the registered source folder to recheck the original, output and listing before adding the new copy. The adjacent save stays with the original.
+
 For a checked raw Famicom Disk System `.fds` with a verified saved listing, choose **Save separate disk image**. The new `.fds` preserves every byte, including an optional header and disk-side order. Use **Open prepared copy** for an output inside the source’s registered folder. The original disk image and any adjacent save stay in place.
 
 #### Play a cartridge in a temporary RetroArch window

@@ -50,6 +50,7 @@ const fixtureCapabilities: Capabilities = {
   verifiedMegaDriveCopy: false,
   verifiedMasterSystemAndGameGearCopy: false,
   verifiedSega32xAndSg1000Copy: false,
+  verifiedAtariCopy: false,
   verifiedFamicomDiskCopy: false,
   creatorStudio: false,
   offlineProxy: false,

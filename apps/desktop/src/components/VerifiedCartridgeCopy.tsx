@@ -41,9 +41,11 @@ function saveStatus(result: SaveResult, extension: string, system: string) {
         return 'Choose a raw Super Nintendo cartridge in .sfc or .smc format.';
       if (
         result.reason.state === 'unsupported_format' &&
-        (extension === 'sms' || extension === 'gg' || extension === '32x' || extension === 'sg')
+        ['sms', 'gg', '32x', 'sg', 'a26', 'a78', 'lnx'].includes(extension)
       )
         return `Choose a raw ${system} cartridge in .${extension} format.`;
+      if (result.reason.state === 'unsupported_format' && extension === 'jag')
+        return 'Choose a raw Atari Jaguar cartridge in .jag or .j64 format.';
       if (result.reason.state === 'unsupported_format' && extension === 'gba')
         return 'Choose a .gba cartridge or a ZIP containing one .gba cartridge.';
       if (result.reason.state === 'unsupported_format' && extension !== 'nes')
@@ -94,6 +96,10 @@ export function VerifiedCartridgeCopy({
     | 'gg'
     | '32x'
     | 'sg'
+    | 'a26'
+    | 'a78'
+    | 'lnx'
+    | 'jag'
     | 'fds';
   fileName: string;
   service: VerifiedCartridgeCopyClient;
@@ -112,6 +118,10 @@ export function VerifiedCartridgeCopy({
     gg: 'Game Gear',
     '32x': 'Sega 32X',
     sg: 'SG-1000',
+    a26: 'Atari 2600',
+    a78: 'Atari 7800',
+    lnx: 'Atari Lynx',
+    jag: 'Atari Jaguar',
     fds: 'Famicom Disk System',
   }[extension];
   const actions = useRef<HTMLDivElement>(null);
