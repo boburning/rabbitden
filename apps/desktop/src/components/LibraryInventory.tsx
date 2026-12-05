@@ -167,8 +167,8 @@ export function LibraryInventory({ rootIndex, search, onSearchChange, sample }: 
 
   function reportRelink(fileName: string, focus: boolean) {
     setPageNotice({ text: `Linked ${fileName} to this copy.`, focus });
+    setReconciledCursor(null);
     if (search.cursor) {
-      setReconciledCursor(null);
       onSearchChange(validateLibrarySearch({ ...search, cursor: null }), true);
     }
   }

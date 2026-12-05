@@ -2,14 +2,16 @@ use crate::{
     Error, Library, Result,
     backup::file_error,
     inventory, jobs,
-    paths::{try_claim_scan, workspace_files},
+    paths::{open_no_follow, try_claim_scan, workspace_files},
     scanner::{CopyObservation, observe_verified_copy},
 };
+use same_file::Handle;
 use serde::Serialize;
-use sqlx::{AssertSqlSafe, SqliteConnection};
+use sqlx::SqlitePool;
 use std::{
     fs, io,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 #[derive(Debug, Serialize)]
@@ -58,12 +60,12 @@ impl Library {
         let verified =
             tokio::task::spawn_blocking(move || verify_location(&missing, &selected, &database))
                 .await??;
-        let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
-        if location_is_occupied(&mut write, Path::new(&verified.path), copy_id).await? {
+        if location_is_occupied(&self.pool, &verified.location, copy_id).await? {
             return Err(Error::InvalidCopyRelink(
                 "Library already tracks a copy at the selected location.",
             ));
         }
+        let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         let checked_at = jobs::now();
         sqlx::query!(
             "UPDATE library_entries
@@ -102,6 +104,13 @@ struct VerifiedLocation {
     file_name: String,
     extension: String,
     observation: CopyObservation,
+    location: Arc<FileLocation>,
+}
+
+struct FileLocation {
+    path: PathBuf,
+    file: Handle,
+    directories: Vec<(usize, Handle)>,
 }
 
 fn verify_location(
@@ -148,6 +157,31 @@ fn verify_location(
     let file_name = requested
         .file_name()
         .ok_or(Error::InvalidCopyRelink("Choose a cartridge file."))?;
+    let location = FileLocation {
+        path: requested.clone(),
+        file: observation.file_identity()?,
+        // Compare directory identities so overlapping bindings also work on
+        // filesystems where different spellings can name the same directory.
+        directories: requested
+            .ancestors()
+            .skip(1)
+            .take_while(|path| path.is_absolute())
+            .enumerate()
+            .filter_map(|(distance, folder)| {
+                path_identity(folder)
+                    .ok()
+                    .map(|handle| (distance + 1, handle))
+            })
+            .collect(),
+    };
+    let registered = path_identity(root).map_err(|error| file_error(root, error))?;
+    if !location
+        .directories
+        .iter()
+        .any(|(_, folder)| folder == &registered)
+    {
+        return Err(Error::RootBindingChanged);
+    }
     Ok(VerifiedLocation {
         old,
         path: to_text(&requested)?,
@@ -155,95 +189,95 @@ fn verify_location(
         file_name: to_text(Path::new(file_name))?,
         extension: extension.to_ascii_lowercase(),
         observation,
+        location: Arc::new(location),
     })
 }
 
-#[cfg(windows)]
-pub(super) const LOCATION_COLLATION: &str = "rabbitden_windows_location";
-#[cfg(not(windows))]
-const LOCATION_COLLATION: &str = "BINARY";
-
+// The inventory lock keeps roots, observations and anchors steady across these reads.
+// Read only path records, in bounded batches, and check aliases on the actual filesystem.
 async fn location_is_occupied(
-    connection: &mut SqliteConnection,
-    selected: &Path,
+    workspace: &SqlitePool,
+    location: &Arc<FileLocation>,
     copy_id: &str,
 ) -> Result<bool> {
-    // The Windows collation is registered on the application connection.
-    // Only the target's fixed collation name changes the SQL. All path data is bound.
-    let statement = format!(
-        "SELECT EXISTS (
-            SELECT 1 FROM library_roots AS root
-            WHERE root.storage_kind = 'desktop_directory'
-              AND root.locator = ? COLLATE {LOCATION_COLLATION}
-              AND (EXISTS (
-                  SELECT 1 FROM library_entries AS copy
-                  WHERE copy.root_id = root.id AND copy.id <> ?
-                    AND copy.relative_path = ? COLLATE {LOCATION_COLLATION}
-              ) OR EXISTS (
-                  SELECT 1 FROM portable_copy_anchors AS anchor
-                  WHERE anchor.root_id = root.id
-                    AND anchor.relative_path = ? COLLATE {LOCATION_COLLATION}
-              ))
-        )"
-    );
-    for folder in selected.ancestors().skip(1) {
-        let Some((folder_text, relative_path)) = folder
-            .to_str()
-            .zip(selected.strip_prefix(folder).ok().and_then(Path::to_str))
-        else {
-            return Err(Error::UnsupportedPath(selected.to_owned()));
+    const BATCH: i64 = 128;
+    let mut after_root = String::new();
+    loop {
+        let roots = sqlx::query!(
+            "SELECT id, locator FROM library_roots
+             WHERE id > ? AND storage_kind = 'desktop_directory' ORDER BY id LIMIT ?",
+            after_root,
+            BATCH,
+        )
+        .fetch_all(workspace)
+        .await?;
+        let Some(last) = roots.last() else {
+            return Ok(false);
         };
-        let anchor = if cfg!(windows) {
-            relative_path.replace('\\', "/")
-        } else {
-            relative_path.to_owned()
-        };
-        if sqlx::query_scalar::<_, bool>(AssertSqlSafe(statement.as_str()))
-            .bind(folder_text)
-            .bind(copy_id)
-            .bind(relative_path)
-            .bind(anchor)
-            .fetch_one(&mut *connection)
-            .await?
-        {
-            return Ok(true);
+        after_root.clone_from(&last.id);
+        for root in roots {
+            let location_for_root = Arc::clone(location);
+            let folder = PathBuf::from(root.locator);
+            let (folder, distance) = tokio::task::spawn_blocking(move || {
+                let distance = path_identity(&folder).ok().and_then(|identity| {
+                    location_for_root
+                        .directories
+                        .iter()
+                        .find_map(|(distance, ancestor)| {
+                            (ancestor == &identity).then_some(*distance)
+                        })
+                });
+                (folder, distance)
+            })
+            .await?;
+            let Some(distance) = distance else { continue };
+            let mut after_path = String::new();
+            loop {
+                let paths = sqlx::query_scalar!(
+                    r#"WITH copies AS (
+                        SELECT relative_path FROM library_entries
+                        WHERE root_id = ?1 AND relative_path > ?2 AND id <> ?3
+                        ORDER BY relative_path LIMIT ?4
+                    ), anchors AS (
+                        SELECT relative_path FROM portable_copy_anchors
+                        WHERE root_id = ?1 AND relative_path > ?2
+                        ORDER BY relative_path LIMIT ?4
+                    )
+                    SELECT relative_path AS "relative_path!: String" FROM copies
+                    UNION SELECT relative_path FROM anchors ORDER BY 1 LIMIT ?4"#,
+                    root.id,
+                    after_path,
+                    copy_id,
+                    BATCH,
+                )
+                .fetch_all(workspace)
+                .await?;
+                let Some(last) = paths.last() else { break };
+                after_path.clone_from(last);
+                let folder = folder.clone();
+                let location = Arc::clone(location);
+                if tokio::task::spawn_blocking(move || {
+                    paths.iter().map(Path::new).any(|path| {
+                        // Aliases of the chosen location use the same directory depth.
+                        if path.components().count() != distance {
+                            return false;
+                        }
+                        let bound = folder.join(path);
+                        bound == location.path
+                            || path_identity(&bound).is_ok_and(|handle| handle == location.file)
+                    })
+                })
+                .await?
+                {
+                    return Ok(true);
+                }
+            }
         }
     }
-    Ok(false)
 }
 
-#[cfg(windows)]
-pub(super) fn compare_windows_paths(first: &str, second: &str) -> std::cmp::Ordering {
-    use std::cmp::Ordering;
-    use windows_sys::Win32::Globalization::{
-        CSTR_EQUAL, CSTR_GREATER_THAN, CSTR_LESS_THAN, CompareStringOrdinal,
-    };
-
-    if first.is_ascii() && second.is_ascii() {
-        return first
-            .bytes()
-            .map(|byte| byte.to_ascii_uppercase())
-            .cmp(second.bytes().map(|byte| byte.to_ascii_uppercase()));
-    }
-    let first_wide: Vec<u16> = first.encode_utf16().collect();
-    let second_wide: Vec<u16> = second.encode_utf16().collect();
-    // SQLite's maximum string length fits i32, and UTF-16 uses no more units
-    // than the UTF-8 inputs. Both buffers live through the call.
-    let result = unsafe {
-        CompareStringOrdinal(
-            first_wide.as_ptr(),
-            first_wide.len() as i32,
-            second_wide.as_ptr(),
-            second_wide.len() as i32,
-            1,
-        )
-    };
-    match result {
-        CSTR_LESS_THAN => Ordering::Less,
-        CSTR_EQUAL => Ordering::Equal,
-        CSTR_GREATER_THAN => Ordering::Greater,
-        _ => first.cmp(second),
-    }
+fn path_identity(path: &Path) -> io::Result<Handle> {
+    open_no_follow(path).and_then(Handle::from_file)
 }
 
 fn require_absent(path: &Path) -> Result<()> {
@@ -319,6 +353,8 @@ mod tests {
         };
         let missing = library.library_page(page.clone()).await.unwrap();
         let proposed = root.join("new.GB");
+        let linked_name = root.join("shared-file.gb");
+        fs::hard_link(&duplicate, &linked_name).unwrap();
         fs::write(&proposed, b"diff").unwrap();
         assert!(matches!(
             library.relink_cartridge(&original_entry.id, &original_entry.sha256, proposed.clone()).await,
@@ -330,6 +366,10 @@ mod tests {
         ));
         assert!(matches!(
             library.relink_cartridge(&original_entry.id, &original_entry.sha256, duplicate.clone()).await,
+            Err(Error::InvalidCopyRelink(message)) if message.contains("already tracks")
+        ));
+        assert!(matches!(
+            library.relink_cartridge(&original_entry.id, &original_entry.sha256, linked_name.clone()).await,
             Err(Error::InvalidCopyRelink(message)) if message.contains("already tracks")
         ));
         assert!(matches!(
@@ -381,6 +421,8 @@ mod tests {
         assert_eq!(published.entries.len(), 2);
 
         assert_eq!(fs::read(&reserved).unwrap(), b"same");
+        assert_eq!(fs::read(&linked_name).unwrap(), b"same");
+        fs::remove_file(linked_name).unwrap();
         fs::remove_file(reserved).unwrap();
         library.scan(&root).await.unwrap();
         let rescanned = library.snapshot().await.unwrap();
