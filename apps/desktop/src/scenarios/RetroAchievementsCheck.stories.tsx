@@ -1741,14 +1741,18 @@ export const ReviewAndSaveAListedPatch: Story = {
     await expect(
       await canvas.findByRole('heading', { name: preparedEntry.fileName }),
     ).toHaveFocus();
-    await userEvent.click(await canvas.findByRole('button', { name: 'Play temporarily' }));
-    await expect(temporaryPlay).toHaveBeenCalledWith(
-      preparedEntry.id,
-      preparedEntry.sha256,
-      catalogReview.pageGameId,
-      'temporary_play',
-      null,
-      'nes_famicom',
+    const play = await canvas.findByRole('button', { name: 'Play temporarily' });
+    await waitFor(() => expect(play).not.toHaveAttribute('aria-disabled', 'true'));
+    await userEvent.click(play);
+    await waitFor(() =>
+      expect(temporaryPlay).toHaveBeenCalledWith(
+        preparedEntry.id,
+        preparedEntry.sha256,
+        catalogReview.pageGameId,
+        'temporary_play',
+        null,
+        'nes_famicom',
+      ),
     );
     await expect(open).not.toBeInTheDocument();
     await expect(temporaryPlay).toHaveBeenCalledTimes(1);
