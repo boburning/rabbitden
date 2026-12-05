@@ -220,6 +220,10 @@ pub async fn play_saved_retroarch(
         let Some(files) = crate::read_retroarch_files(channel, system).await? else {
             return Ok(RetroArchPlayResult::SetupRequired);
         };
+        #[cfg(target_os = "linux")]
+        let cancelled = active.cancelled();
+        #[cfg(windows)]
+        let cancelled = std::future::pending();
         let result = super::retroarch::run_retroarch_session_tracked(
             library,
             channel,
@@ -232,7 +236,7 @@ pub async fn play_saved_retroarch(
                 input_snapshot_id,
             },
             session,
-            std::future::pending(),
+            cancelled,
             Some(active),
             Some(super::retroarch::RetroArchProbe {
                 system,

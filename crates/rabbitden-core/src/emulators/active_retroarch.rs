@@ -3,13 +3,13 @@ use crate::Error;
 use crate::Result;
 use serde::Serialize;
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(all(windows, target_arch = "x86_64"))]
 use {
     rabbitden_windows_process::{ProcessWindow, WindowActivation},
     std::sync::{Mutex, MutexGuard, PoisonError},
 };
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+use {std::future::Future, tokio::sync::watch};
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct RetroArchPlayScope {
@@ -33,16 +33,69 @@ pub struct ActiveRetroArchPlay {
     #[cfg(all(windows, target_arch = "x86_64"))]
     state: Mutex<PlayState>,
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    reserved: AtomicBool,
+    linux_state: watch::Sender<LinuxPlayState>,
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum LinuxPlayState {
+    #[default]
+    Idle,
+    Running,
+    Stopping,
+    Stopped,
 }
 
 impl ActiveRetroArchPlay {
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     pub(super) fn reserve(&self, _scope: &RetroArchPlayScope) -> Option<PlayReservation<'_>> {
-        if self.reserved.swap(true, Ordering::AcqRel) {
-            return None;
+        self.linux_state
+            .send_if_modified(|state| {
+                if *state != LinuxPlayState::Idle {
+                    return false;
+                }
+                *state = LinuxPlayState::Running;
+                true
+            })
+            .then(|| PlayReservation(self))
+    }
+
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    pub(super) fn cancelled(&self) -> impl Future<Output = ()> + Send + use<> {
+        let mut state = self.linux_state.subscribe();
+        async move {
+            let _ = state
+                .wait_for(|state| *state == LinuxPlayState::Stopping)
+                .await;
         }
-        Some(PlayReservation(self))
+    }
+
+    /// Stop accepting launches and wait for the running session to release its private files.
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    pub fn shutdown(&self) -> Option<impl Future<Output = ()> + Send + use<>> {
+        let mut updates = self.linux_state.subscribe();
+        let mut wait = false;
+        self.linux_state.send_if_modified(|state| match *state {
+            LinuxPlayState::Idle => {
+                *state = LinuxPlayState::Stopped;
+                true
+            }
+            LinuxPlayState::Running => {
+                *state = LinuxPlayState::Stopping;
+                wait = true;
+                true
+            }
+            LinuxPlayState::Stopping => {
+                wait = true;
+                false
+            }
+            LinuxPlayState::Stopped => false,
+        });
+        wait.then(|| async move {
+            let _ = updates
+                .wait_for(|state| *state == LinuxPlayState::Stopped)
+                .await;
+        })
     }
 
     pub fn active_window(&self, scope: &RetroArchPlayScope) -> Result<Option<u32>> {
@@ -145,7 +198,13 @@ impl Drop for PlayReservation<'_> {
             self.0.state().session = None;
         }
         #[cfg(target_os = "linux")]
-        self.0.reserved.store(false, Ordering::Release);
+        self.0.linux_state.send_modify(|state| {
+            *state = if *state == LinuxPlayState::Stopping {
+                LinuxPlayState::Stopped
+            } else {
+                LinuxPlayState::Idle
+            };
+        });
     }
 }
 
@@ -170,5 +229,31 @@ mod tests {
         assert!(active.reserve(&second).is_none());
         drop(reservation);
         assert!(active.reserve(&second).is_some());
+    }
+
+    #[tokio::test]
+    async fn linux_shutdown_cancels_and_waits_for_session_release() {
+        let active = ActiveRetroArchPlay::default();
+        let scope = RetroArchPlayScope {
+            copy_id: "first".into(),
+            source_sha256: "a".repeat(64),
+            page_game_id: 1,
+        };
+        let reservation = active.reserve(&scope).expect("initial reservation");
+        let cancelled = active.cancelled();
+        let stopped = active.shutdown().expect("cleanup wait");
+        tokio::pin!(stopped);
+
+        tokio::select! {
+            biased;
+            () = &mut stopped => panic!("shutdown finished while the launch owned its files"),
+            () = std::future::ready(()) => {},
+        }
+        cancelled.await;
+        assert!(active.reserve(&scope).is_none());
+        drop(reservation);
+        stopped.await;
+        assert!(active.shutdown().is_none());
+        assert!(active.reserve(&scope).is_none());
     }
 }

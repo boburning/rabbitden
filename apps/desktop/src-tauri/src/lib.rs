@@ -977,17 +977,34 @@ pub fn run() {
         .invoke_handler(commands.invoke_handler());
     #[cfg(target_os = "android")]
     let builder = builder.plugin(tauri_plugin_android_library::init());
+    let builder = builder.setup(move |app| {
+        commands.mount_events(app);
+        let location = if cfg!(target_os = "android") {
+            LibraryLocation::Explicit(app.path().app_local_data_dir()?.join("library.sqlite3"))
+        } else {
+            LibraryLocation::Channel(channel)
+        };
+        manage_library(app, location);
+        Ok(())
+    });
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     builder
-        .setup(move |app| {
-            commands.mount_events(app);
-            let location = if cfg!(target_os = "android") {
-                LibraryLocation::Explicit(app.path().app_local_data_dir()?.join("library.sqlite3"))
-            } else {
-                LibraryLocation::Channel(channel)
-            };
-            manage_library(app, location);
-            Ok(())
-        })
+        .build(context)
+        .expect("RAbbitDen could not initialize its native window")
+        .run(|app, event| {
+            if let tauri::RunEvent::ExitRequested { api, code, .. } = event
+                && let Some(cleanup) = app.state::<AppState>().retroarch_play.shutdown()
+            {
+                api.prevent_exit();
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    cleanup.await;
+                    app.exit(code.unwrap_or_default());
+                });
+            }
+        });
+    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    builder
         .run(context)
         .expect("RAbbitDen could not initialize its native window");
 }
