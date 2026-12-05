@@ -2,6 +2,11 @@ name: Android Library
 
 on:
   workflow_dispatch:
+    inputs:
+      ppsspp_handoff:
+        description: Exercise the production PPSSPP handoff with the pinned Android APK.
+        type: boolean
+        default: false
   pull_request:
     paths:
       - .github/workflows/android-library.yml
@@ -43,6 +48,7 @@ on:
       - apps/desktop/vite.config.ts
       - packages/contracts/**
       - tooling/android-storage-smoke/app-library.sh
+      - tooling/android-storage-smoke/ppsspp-fixture.sh
       - tooling/android-storage-smoke/boot.sh
       - tooling/android-storage-smoke/controls.sh
       - tooling/android-storage-smoke/driver/**
@@ -142,6 +148,8 @@ jobs:
       - name: Boot the API 36 revision 7 emulator with 16 KB pages
         run: bash tooling/android-storage-smoke/boot.sh 6144
       - name: Open a retained folder in the Android Library
+        env:
+          RABBITDEN_LIBRARY_PPSSPP: ${{ inputs.ppsspp_handoff || false }}
         run: |
           apk=apps/desktop/src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
           ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358" bash tooling/android-storage-smoke/app-library.sh \

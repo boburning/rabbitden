@@ -64,7 +64,7 @@ class ExportNesArgs {
 }
 
 @InvokeArg
-class ExportPspArgs {
+class VerifiedPspArgs {
     lateinit var databasePath: String
     lateinit var rootId: String
     lateinit var authority: String
@@ -194,10 +194,19 @@ class AndroidLibraryPlugin(private val activity: Activity) : Plugin(activity) {
     @Command
     fun exportPsp(invoke: Invoke) {
         try {
-            val args = invoke.parseArgs(ExportPspArgs::class.java)
+            val args = invoke.parseArgs(VerifiedPspArgs::class.java)
             startActivityForResult(invoke, PreparedCopyActivity.intent(activity, args), "copyExported")
         } catch (_: Exception) {
             invoke.reject("The Android output folder picker could not open.")
+        }
+    }
+
+    @Command
+    fun openPspInPpsspp(invoke: Invoke) {
+        try {
+            PspHandoff.open(activity, invoke.parseArgs(VerifiedPspArgs::class.java), invoke)
+        } catch (_: RuntimeException) {
+            invoke.reject("Could not prepare the verified PSP package.")
         }
     }
 

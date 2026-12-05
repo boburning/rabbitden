@@ -68,6 +68,9 @@ const importHashPage = fn<Inventory['importHashPage']>(async (_folder, document)
   importedHashPage = true;
   return { state: 'imported', pageGameId: 73, updated };
 });
+const openPspInPpsspp = fn<Inventory['openPspInPpsspp']>(async () => ({
+  state: 'emulator_unavailable',
+}));
 const exportPsp = fn<Inventory['exportPsp']>(async () => ({ state: 'cancelled' }));
 const exportNes = fn<Inventory['exportNes']>(async () => ({ state: 'cancelled' }));
 const pspSha256 = '1'.repeat(64);
@@ -164,6 +167,7 @@ const client = {
     importHashPage,
     exportNes,
     exportPsp,
+    openPspInPpsspp,
   },
 } satisfies ApplicationClient;
 
@@ -187,6 +191,7 @@ export const CheckARetainedPspHomebrewPackage: Story = {
     retained = true;
     checkPspHomebrew.mockClear();
     exportPsp.mockClear();
+    openPspInPpsspp.mockClear();
     return () => {
       retained = false;
     };
@@ -241,6 +246,19 @@ export const CheckARetainedPspHomebrewPackage: Story = {
     await expect(
       await canvas.findByText(/Saved verified copy RAbbitDen-01234567.pbp/),
     ).toBeVisible();
+
+    const openPsp = canvas.getByRole('button', { name: 'Open in PPSSPP' });
+    await userEvent.click(openPsp);
+    await expect(await canvas.findByText(/Install the official PPSSPP 1.20.4/)).toBeVisible();
+    openPspInPpsspp.mockResolvedValueOnce({ state: 'handoff_requested' });
+    await userEvent.click(openPsp);
+    await expect(await canvas.findByText('Sent the verified package to PPSSPP.')).toBeVisible();
+    await expect(openPspInPpsspp).toHaveBeenLastCalledWith({
+      rootId,
+      documentId: [72],
+      sourceSha256: pspSha256,
+    });
+    await expect(openPsp).toHaveFocus();
   },
 };
 

@@ -1,9 +1,10 @@
 import type { LibraryEntry, RaListingMatch } from '@rabbitden/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { File, Info, X } from 'lucide-react';
-import { useEffect, useId, useLayoutEffect, useRef } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { NativeSelect } from '@/components/ui/native-select';
 
 import { useApplication } from '../lib/application-context';
 import { errorMessage } from '../lib/errors';
@@ -19,8 +20,16 @@ import {
 } from '../lib/library-queries';
 import { CatalogPatchPreparation } from './CatalogPatchPreparation';
 import { CopyText } from './CopyText';
+import { DiscManifestDetails } from './DiscManifestDetails';
 import { PpssppPlay } from './PpssppPlay';
 import { RetroAchievementsCheck } from './RetroAchievementsCheck';
+
+const zipCartridgeSystems = [
+  { id: NES_FAMICOM_SYSTEM_ID, name: 'NES/Famicom' },
+  { id: GAME_BOY_SYSTEM_ID, name: 'Game Boy' },
+  { id: GAME_BOY_COLOR_SYSTEM_ID, name: 'Game Boy Color' },
+  { id: GAME_BOY_ADVANCE_SYSTEM_ID, name: 'Game Boy Advance' },
+] as const;
 
 export function FileDetails({
   entry,
@@ -43,6 +52,19 @@ export function FileDetails({
   const ppsspp = client.ppssppPlay;
   const capabilities = useQuery(capabilitiesQueryOptions(client));
   const extension = entry.extension?.toLowerCase();
+  const discReview = {
+    m3u: client.reviewDiscPlaylist,
+    cue: client.reviewCueSheet,
+    gdi: client.reviewDiscGdi,
+  };
+  const manifestKind =
+    extension === 'm3u' || extension === 'cue' || extension === 'gdi' ? extension : null;
+  const canReviewManifest =
+    client.environment !== 'native' || capabilities.data?.localInventory === true;
+  const review = canReviewManifest && manifestKind ? discReview[manifestKind] : null;
+  const archiveSystemLabel = useId();
+  const [archiveSystem, setArchiveSystem] =
+    useState<(typeof zipCartridgeSystems)[number]['id']>(NES_FAMICOM_SYSTEM_ID);
   const cartridgeSystem =
     extension === 'gb'
       ? GAME_BOY_SYSTEM_ID
@@ -54,6 +76,8 @@ export function FileDetails({
             ? NES_FAMICOM_SYSTEM_ID
             : undefined;
   const catalogPatch = capabilities.data?.patching ? client.catalogPatchPreparation : null;
+  const checkSystem =
+    extension === 'zip' ? archiveSystem : (cartridgeSystem ?? NES_FAMICOM_SYSTEM_ID);
   const panel = useRef<HTMLElement>(null);
   const name = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
@@ -129,31 +153,63 @@ export function FileDetails({
           sourceSha256={entry.sha256}
         />
       )}
-      <section className="detail-section compatibility-detail">
-        <div className="section-title">
-          <h4>RetroAchievements</h4>
-          <Info size={16} />
-        </div>
-        {client.retroAchievements ? (
-          <RetroAchievementsCheck
-            clientId={client.id}
-            service={client.retroAchievements}
-            copyId={entry.id}
-            systemId={cartridgeSystem ?? NES_FAMICOM_SYSTEM_ID}
-            fileName={entry.fileName}
-            sha256={entry.sha256}
-            available={entry.availability === 'present'}
-            renderCatalogPatch={renderCatalogPatch}
-            onPreparedOpened={openPrepared}
-          />
-        ) : (
-          <>
-            <p className="status-text">Compatibility not checked</p>
-            <p>Open the desktop app to check local files.</p>
-            {renderCatalogPatch()}
-          </>
-        )}
-      </section>
+      {review && manifestKind ? (
+        <DiscManifestDetails
+          clientId={client.id}
+          entry={entry}
+          review={review}
+          kind={manifestKind}
+        />
+      ) : (
+        <section className="detail-section compatibility-detail">
+          <div className="section-title">
+            <h4>RetroAchievements</h4>
+            <Info size={16} />
+          </div>
+          {client.retroAchievements ? (
+            <>
+              {extension === 'zip' && (
+                <div className="ra-setup-field">
+                  <label htmlFor={archiveSystemLabel}>Cartridge system</label>
+                  <NativeSelect
+                    id={archiveSystemLabel}
+                    value={archiveSystem}
+                    onChange={(event) => {
+                      const value = Number(event.currentTarget.value);
+                      const system = zipCartridgeSystems.find(({ id }) => id === value);
+                      if (system) setArchiveSystem(system.id);
+                    }}
+                  >
+                    {zipCartridgeSystems.map(({ id, name }) => (
+                      <option key={id} value={id}>
+                        {name}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                </div>
+              )}
+              <RetroAchievementsCheck
+                key={checkSystem}
+                clientId={client.id}
+                service={client.retroAchievements}
+                copyId={entry.id}
+                systemId={checkSystem}
+                fileName={entry.fileName}
+                sha256={entry.sha256}
+                available={entry.availability === 'present'}
+                renderCatalogPatch={renderCatalogPatch}
+                onPreparedOpened={openPrepared}
+              />
+            </>
+          ) : (
+            <>
+              <p className="status-text">Compatibility not checked</p>
+              <p>Open the desktop app to check local files.</p>
+              {renderCatalogPatch()}
+            </>
+          )}
+        </section>
+      )}
       <section className="detail-section">
         <div className="section-title">
           <h4>Location</h4>

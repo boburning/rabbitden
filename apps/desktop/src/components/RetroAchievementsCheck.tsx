@@ -133,7 +133,8 @@ export function RetroAchievementsCheck(
     } as const
   )[request.systemId];
   const system = extension === 'gb' ? 'game_boy' : 'nes_famicom';
-  const supportedCartridge = extension === 'gb' || extension === 'nes';
+  const rawGameBoy = extension === 'gb' && request.fileName.toLowerCase().endsWith('.gb');
+  const supportedCartridge = rawGameBoy || extension === 'nes';
   const playProfile = supportedCartridge ? retroArchPlayProfile(capabilities.data, system) : null;
   const { saved, check, checking } = useRetroAchievementsCheck(request);
   const probeFailure =

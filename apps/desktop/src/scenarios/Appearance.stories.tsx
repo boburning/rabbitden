@@ -243,3 +243,39 @@ export const KeepLargerTextOnThisDevice: Story = {
     await expect(Number.parseFloat(getComputedStyle(heading).fontSize)).toBe(normal);
   },
 };
+
+const compactRowsStorageKey = 'rabbitden.compact-file-rows';
+
+export const ShowMoreScannedFilesAtOnce: Story = {
+  beforeEach: () => {
+    const saved = localStorage.getItem(compactRowsStorageKey);
+    localStorage.removeItem(compactRowsStorageKey);
+    return () => {
+      if (saved === null) localStorage.removeItem(compactRowsStorageKey);
+      else localStorage.setItem(compactRowsStorageKey, saved);
+    };
+  },
+  play: async ({ canvas, userEvent }) => {
+    const file = await canvas.findByRole('button', { name: /^Pocket Circuit\.gb/ });
+    const normalHeight = file.getBoundingClientRect().height;
+    const textSize = getComputedStyle(file.querySelector('strong') ?? file).fontSize;
+    await userEvent.click(canvas.getByText('Appearance'));
+    const setting = canvas.getByRole('checkbox', { name: 'Compact file rows' });
+    await expect(setting).not.toBeChecked();
+    setting.focus();
+    await userEvent.keyboard(' ');
+    await expect(setting).toHaveFocus();
+    await expect(localStorage.getItem(compactRowsStorageKey)).toBe('true');
+    await expect(file.getBoundingClientRect().height).toBeLessThan(normalHeight);
+    await expect(file.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+    await expect(getComputedStyle(file.querySelector('strong') ?? file).fontSize).toBe(textSize);
+
+    await userEvent.keyboard(' ');
+    await expect(setting).not.toBeChecked();
+    await expect(localStorage.getItem(compactRowsStorageKey)).toBeNull();
+    await expect(file.getBoundingClientRect().height).toBe(normalHeight);
+    file.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByRole('heading', { name: 'Pocket Circuit.gb' })).toBeVisible();
+  },
+};

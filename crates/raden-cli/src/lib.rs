@@ -628,11 +628,9 @@ enum Command {
         #[command(flatten)]
         selection: RetroArchArguments,
         /// Keep a new SRAM snapshot in the workspace if RetroArch writes a save.
-        #[cfg(windows)]
         #[arg(long)]
         keep_local_save: bool,
         /// Start with a save from this copy's RetroArch snapshot history.
-        #[cfg(windows)]
         #[arg(long, requires = "keep_local_save", value_name = "SNAPSHOT_ID")]
         use_snapshot: Option<String>,
         /// Keep a new in-game checkpoint after a verified session.
@@ -2337,16 +2335,15 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         #[cfg(any(windows, all(target_os = "linux", target_arch = "x86_64")))]
         Command::PlayRetroarch {
             selection,
-            #[cfg(windows)]
             keep_local_save,
-            #[cfg(windows)]
             use_snapshot,
             #[cfg(windows)]
             keep_checkpoint,
             #[cfg(windows)]
             use_checkpoint,
         } => {
-            #[cfg(windows)]
+            #[cfg(target_os = "linux")]
+            let (keep_checkpoint, use_checkpoint): (bool, Option<String>) = (false, None);
             let session = if keep_checkpoint {
                 rabbitden_core::RetroArchSession::RecordCheckpoint
             } else if keep_local_save {
@@ -2354,11 +2351,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             } else {
                 rabbitden_core::RetroArchSession::TemporaryPlay
             };
-            #[cfg(windows)]
             let input_snapshot_id = use_checkpoint.as_deref().or(use_snapshot.as_deref());
-            #[cfg(target_os = "linux")]
-            let (session, input_snapshot_id) =
-                (rabbitden_core::RetroArchSession::TemporaryPlay, None);
             retroarch::run(
                 &library,
                 channel.unwrap_or(Channel::Stable),
@@ -3452,20 +3445,21 @@ fn print_disc_gdi(review: rabbitden_core::DiscGdiReview) {
 
     println!("GDI file {} (SHA-256 {})", review.copy_id, review.sha256);
     for track in review.tracks {
-        let path = track
+        let inventory = track.inventory;
+        let path = inventory
             .relative_path
             .map_or_else(|| "Unusable path".to_owned(), |path| format!("{path:?}"));
         println!(
             "Track {} (line {}) · {path} · sector {} · type {} · {} bytes per sector · file offset {}",
-            track.track_number,
-            track.line_number,
-            track.start_sector,
-            track.track_type,
-            track.sector_size,
-            track.file_offset
+            inventory.track_number,
+            inventory.line_number,
+            inventory.start_sector,
+            inventory.track_type,
+            inventory.sector_size,
+            inventory.file_offset
         );
         print_disc_reference(
-            track.reference,
+            inventory.reference,
             track.verification,
             "Use a path inside the GDI folder.",
             "This GDI track type or sector size is unsupported.",

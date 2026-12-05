@@ -463,9 +463,7 @@ impl Library {
             .expected_bytes
             .is_some_and(|expected| save.fingerprint.size_bytes != expected)
         {
-            return Err(invalid(
-                "The save size does not match this Game Boy cartridge",
-            ));
+            return Err(invalid("The save size does not match this cartridge"));
         }
         #[cfg(target_os = "linux")]
         let _ = channel;

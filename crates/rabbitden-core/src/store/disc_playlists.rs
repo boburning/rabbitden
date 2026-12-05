@@ -18,7 +18,9 @@ mod toc;
 pub use chd::{DiscChdHeader, DiscChdParentMatch, DiscChdParentReview, DiscChdReview};
 pub use cue::{DiscCueFile, DiscCueIndex, DiscCueReview, DiscCueTrack, DiscCueTrackIssue};
 pub use export::{DiscPlaylistExport, DiscPlaylistExportMember};
-pub use gdi::{DiscGdiReview, DiscGdiTrack, DiscGdiTrackExtent};
+pub use gdi::{
+    DiscGdiInventory, DiscGdiInventoryTrack, DiscGdiReview, DiscGdiTrack, DiscGdiTrackExtent,
+};
 pub use ps1_pbp::DiscPbpReview;
 pub use toc::{DiscTocFile, DiscTocReview, DiscTocSourceIssue, DiscTocTrack};
 
@@ -33,6 +35,15 @@ pub struct DiscPlaylistReview {
     pub members: Vec<DiscPlaylistMember>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub track_reviews: Option<BTreeMap<String, DiscPlaylistTrackReview>>,
+}
+
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiscPlaylistInventory {
+    pub copy_id: String,
+    pub sha256: String,
+    pub members: Vec<DiscPlaylistMember>,
 }
 
 #[derive(Debug, Serialize)]
@@ -55,10 +66,13 @@ impl DiscPlaylistTrackReview {
     }
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiscPlaylistMember {
+    #[cfg_attr(feature = "bindings", specta(type = u32))]
     pub disc_number: usize,
+    #[cfg_attr(feature = "bindings", specta(type = u32))]
     pub line_number: usize,
     pub relative_path: Option<String>,
     pub reference: DiscReference,
@@ -66,6 +80,7 @@ pub struct DiscPlaylistMember {
     pub verification: Option<DiscMemberVerification>,
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DiscMemberVerification {
@@ -74,6 +89,7 @@ pub enum DiscMemberVerification {
     Unavailable,
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(
     tag = "state",
@@ -224,19 +240,35 @@ impl DiscFileIndex {
 impl Library {
     /// Read a scanned M3U and look up its local disc references in the same folder's inventory.
     pub async fn inspect_disc_playlist(&self, copy_id: &str) -> Result<DiscPlaylistReview> {
-        self.review_disc_playlist(copy_id, DiscFileCheck::Inventory)
+        self.review_disc_playlist(copy_id, DiscFileCheck::Inventory, None)
             .await
+    }
+
+    /// Inspect the playlist selected in Library without checking its member bytes.
+    pub async fn inspect_selected_disc_playlist(
+        &self,
+        copy_id: &str,
+        sha256: &str,
+    ) -> Result<DiscPlaylistInventory> {
+        let review = self
+            .review_disc_playlist(copy_id, DiscFileCheck::Inventory, Some(sha256))
+            .await?;
+        Ok(DiscPlaylistInventory {
+            copy_id: review.copy_id,
+            sha256: review.sha256,
+            members: review.members,
+        })
     }
 
     /// Also verify the current bytes of each indexed playlist reference.
     pub async fn verify_disc_playlist_members(&self, copy_id: &str) -> Result<DiscPlaylistReview> {
-        self.review_disc_playlist(copy_id, DiscFileCheck::Members)
+        self.review_disc_playlist(copy_id, DiscFileCheck::Members, None)
             .await
     }
 
     /// Verify playlist members, their declared track files, and CHD headers.
     pub async fn verify_disc_playlist_tracks(&self, copy_id: &str) -> Result<DiscPlaylistReview> {
-        self.review_disc_playlist(copy_id, DiscFileCheck::Tracks)
+        self.review_disc_playlist(copy_id, DiscFileCheck::Tracks, None)
             .await
     }
 
@@ -244,9 +276,10 @@ impl Library {
         &self,
         copy_id: &str,
         check: DiscFileCheck,
+        selected_sha256: Option<&str>,
     ) -> Result<DiscPlaylistReview> {
         let (manifest, bytes) = self
-            .read_disc_manifest(copy_id, DiscManifestKind::Playlist)
+            .read_selected_disc_manifest(copy_id, DiscManifestKind::Playlist, selected_sha256)
             .await?;
         let references = parse_members(&bytes, Path::new(&manifest.source.relative_path))?;
         let paths = references
@@ -361,7 +394,19 @@ impl Library {
         copy_id: &str,
         kind: DiscManifestKind,
     ) -> Result<(DiscManifest, Vec<u8>)> {
+        self.read_selected_disc_manifest(copy_id, kind, None).await
+    }
+
+    async fn read_selected_disc_manifest(
+        &self,
+        copy_id: &str,
+        kind: DiscManifestKind,
+        selected_sha256: Option<&str>,
+    ) -> Result<(DiscManifest, Vec<u8>)> {
         let source = self.disc_manifest_source(copy_id, kind).await?;
+        if selected_sha256.is_some_and(|expected| expected != source.sha256) {
+            return Err(kind.changed());
+        }
         Self::read_disc_manifest_bytes(source, kind).await
     }
 
@@ -607,8 +652,88 @@ fn invalid(message: &'static str) -> Error {
 
 #[cfg(test)]
 mod tests {
-    use super::{DiscPlaylistTrackReview, Library};
+    use super::{DiscPlaylistTrackReview, DiscReference, Error, Library};
     use std::{collections::BTreeMap, fs};
+
+    #[tokio::test]
+    async fn selected_playlist_review_refuses_changed_manifest_and_keeps_inventory_order() {
+        let temp = tempfile::tempdir().unwrap();
+        let games = temp.path().join("games");
+        fs::create_dir(&games).unwrap();
+        let playlist = games.join("discs.m3u");
+        fs::write(
+            &playlist,
+            "#EXTM3U\nfirst.cue\nmissing.cue\nnotes.txt\n../outside.cue\n",
+        )
+        .unwrap();
+        fs::write(games.join("first.cue"), b"synthetic descriptor").unwrap();
+
+        let library = Library::open(temp.path().join("workspace.sqlite3"))
+            .await
+            .unwrap();
+        library.scan(&games).await.unwrap();
+        let snapshot = library.snapshot().await.unwrap();
+        let selected = snapshot
+            .entries
+            .iter()
+            .find(|entry| entry.file_name == "discs.m3u")
+            .unwrap();
+        let review = library
+            .inspect_selected_disc_playlist(&selected.id, &selected.sha256)
+            .await
+            .unwrap();
+        assert_eq!(review.sha256, selected.sha256);
+        assert_eq!(review.copy_id, selected.id);
+        assert_eq!(
+            review
+                .members
+                .iter()
+                .map(|member| member.line_number)
+                .collect::<Vec<_>>(),
+            [2, 3, 4, 5]
+        );
+        assert!(matches!(
+            review.members[0].reference,
+            DiscReference::RecordedPresent { .. }
+        ));
+        assert!(matches!(
+            review.members[1].reference,
+            DiscReference::Unindexed
+        ));
+        assert!(matches!(
+            review.members[2].reference,
+            DiscReference::UnsupportedFormat
+        ));
+        assert!(matches!(
+            review.members[3].reference,
+            DiscReference::UnusablePath
+        ));
+        assert!(
+            review
+                .members
+                .iter()
+                .all(|member| member.verification.is_none())
+        );
+
+        fs::write(
+            &playlist,
+            "#EXTM3U\nother.cue\nmissing.cue\nnotes.txt\n../outside.cue\n",
+        )
+        .unwrap();
+        let changed = library
+            .inspect_selected_disc_playlist(&selected.id, &selected.sha256)
+            .await;
+        assert!(
+            matches!(changed, Err(Error::InvalidDiscPlaylist(message)) if message.starts_with("The playlist changed"))
+        );
+        library.scan(&games).await.unwrap();
+        let stale = library
+            .inspect_selected_disc_playlist(&selected.id, &selected.sha256)
+            .await;
+        assert!(
+            matches!(stale, Err(Error::InvalidDiscPlaylist(message)) if message.starts_with("The playlist changed"))
+        );
+    }
 
     #[tokio::test]
     async fn playlist_track_review_refuses_a_descriptor_replaced_during_a_rescan() {

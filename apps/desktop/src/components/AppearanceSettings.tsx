@@ -46,11 +46,13 @@ export function AppearanceSettings({
   reduceMotion,
   increaseContrast,
   largerText,
+  compactFileRows,
 }: {
   colorScheme: { value: string; save: (next: string) => void; saveFailed: boolean };
   reduceMotion: AppearanceFlag;
   increaseContrast: AppearanceFlag;
   largerText: AppearanceFlag;
+  compactFileRows?: AppearanceFlag;
 }) {
   const id = useId();
   return (
@@ -76,6 +78,14 @@ export function AppearanceSettings({
         help="Increases text size throughout RAbbitDen."
         error="Could not save the text size. Try again."
       />
+      {compactFileRows && (
+        <AppearanceToggle
+          setting={compactFileRows}
+          label="Compact file rows"
+          help="Shows more scanned files at once in Library."
+          error="Could not save the file row spacing. Try again."
+        />
+      )}
       <AppearanceToggle
         setting={reduceMotion}
         label="Reduce motion"

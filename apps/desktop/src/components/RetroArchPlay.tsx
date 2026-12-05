@@ -66,8 +66,11 @@ export function RetroArchPlay({
   const snapshotSelect = useRef<HTMLSelectElement>(null);
   const gameBoy = system === 'game_boy';
   const windows = profile === 'windows';
-  const supportsSaves = profile !== 'linux_nes_temporary';
+  const supportsCheckpoints = profile !== 'linux_nes_temporary';
+  const supportsSaves = supportsCheckpoints || surface !== 'game';
   const hasSaveScope = supportsSaves && pageGameId !== undefined && raHash !== undefined;
+  const hasCheckpointScope =
+    supportsCheckpoints && pageGameId !== undefined && raHash !== undefined;
   const queryClient = useQueryClient();
   const savedOptions = savedRetroArchQueryOptions(clientId, service, system);
   const saved = useQuery(savedOptions);
@@ -154,7 +157,7 @@ export function RetroArchPlay({
   });
   const checkpoint = useQuery({
     queryKey: checkpointKey,
-    queryFn: hasSaveScope
+    queryFn: hasCheckpointScope
       ? () => service.readCheckpoint(copyId, sourceSha256, pageGameId, raHash, system)
       : skipToken,
     networkMode: 'always',
@@ -374,7 +377,7 @@ export function RetroArchPlay({
               pending ||
               !saved.data ||
               pageGameId === undefined ||
-              (hasSaveScope && !keepLocalSave && checkpoint.isFetching) ||
+              (hasCheckpointScope && !keepLocalSave && checkpoint.isFetching) ||
               (hasSelection && (unavailableSelection || history.isRefetchError))
         }
         focusableWhenDisabled
@@ -400,7 +403,7 @@ export function RetroArchPlay({
                 ? 'Continue playing'
                 : shouldKeepCheckpoint
                   ? 'Play and keep a checkpoint'
-                  : hasSaveScope && checkpoint.isPending
+                  : hasCheckpointScope && checkpoint.isPending
                     ? 'Opening saved checkpoint…'
                     : (surface !== 'library' && windows) || gameBoy
                       ? 'Play'
@@ -534,7 +537,7 @@ export function RetroArchPlay({
           )}
         </details>
       )}
-      {hasSaveScope && !keepLocalSave && (
+      {hasCheckpointScope && !keepLocalSave && (
         <details>
           <summary>Checkpoint</summary>
           <div className="ra-save-history">
@@ -642,7 +645,7 @@ export function RetroArchPlay({
                 <dd className="fingerprint">{capture.snapshot.id}</dd>
               </div>
             )}
-            {profile === 'linux_game_boy' && reportedPath && (
+            {!windows && reportedPath && (
               <div>
                 <dt>Cartridge save recovery file</dt>
                 <dd className="path-text">{reportedPath}</dd>

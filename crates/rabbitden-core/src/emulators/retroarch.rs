@@ -1,14 +1,12 @@
 //! Isolated execution of a verified cartridge in desktop RetroArch.
 
-#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-use super::GAME_BOY_SYSTEM_ID;
-#[cfg(all(windows, target_arch = "x86_64"))]
-use super::NES_FAMICOM_SYSTEM_ID;
 use super::retroarch_session::{
     RetroArchProbePatch, RetroArchSelection, RetroArchSession, RetroArchSessionReceipt,
     RetroArchSessionResult, RuntimeObservation,
 };
 use super::session_output::collect_exit;
+#[cfg(all(windows, target_arch = "x86_64"))]
+use super::{GAME_BOY_SYSTEM_ID, NES_FAMICOM_SYSTEM_ID};
 use crate::{
     ActiveRetroArchPlay, Channel, Error, Library, RaHashStatus, RaPreparation, Result,
     RetroArchSystem,
@@ -136,13 +134,13 @@ async fn game_boy_save_size(cartridge: &Path) -> Result<u64> {
 }
 
 #[cfg(target_arch = "x86_64")]
-async fn check_game_boy_save_length(path: &Path, expected_bytes: u64) -> Result<()> {
+async fn check_cartridge_save_length(path: &Path, expected_bytes: u64) -> Result<()> {
     let metadata = tokio::fs::symlink_metadata(path)
         .await
         .map_err(|error| file_error(path, error))?;
     if !metadata.is_file() || metadata.len() != expected_bytes {
         return Err(Error::InvalidSaveSnapshot(
-            "The save size does not match this Game Boy cartridge",
+            "The save size does not match this cartridge",
         ));
     }
     Ok(())
@@ -308,16 +306,19 @@ pub(super) async fn run_retroarch_session_tracked(
         patch: None,
     });
     #[cfg(target_os = "linux")]
-    let linux_nes_temporary = cfg!(target_arch = "x86_64")
+    let linux_nes_play = cfg!(target_arch = "x86_64")
         && matches!(system, RetroArchSystem::NesFamicom)
-        && matches!(session, RetroArchSession::TemporaryPlay);
+        && matches!(
+            session,
+            RetroArchSession::TemporaryPlay | RetroArchSession::RecordLocalSave
+        );
     #[cfg(target_os = "linux")]
     if !matches!(session, RetroArchSession::HeadlessProbe)
         && !matches!(system, RetroArchSystem::GameBoy)
-        && !linux_nes_temporary
+        && !linux_nes_play
     {
         return Err(Error::InvalidEmulatorInstallation(
-            "Choose the Linux Game Boy launch with Gambatte for windowed play",
+            "This Linux emulator setup does not support the requested play mode",
         ));
     }
     if patch.is_some()
@@ -363,7 +364,7 @@ pub(super) async fn run_retroarch_session_tracked(
         RetroArchSession::RecordLocalSave | RetroArchSession::RecordCheckpoint
     ) || (active.is_some()
         && matches!(session, RetroArchSession::TemporaryPlay))
-        || linux_nes_temporary
+        || linux_nes_play
     {
         Some(library.reserve_retroarch_play_order().await?)
     } else {
@@ -491,7 +492,12 @@ pub(super) async fn run_retroarch_session_tracked(
             RetroArchSession::RecordLocalSave => Some((
                 "srm",
                 linux::battery_save::FILE_NAME,
-                Some(game_boy_save_size(&cartridge).await?),
+                Some(match system {
+                    RetroArchSystem::GameBoy => game_boy_save_size(&cartridge).await?,
+                    RetroArchSystem::NesFamicom => {
+                        linux::battery_save::nes_save_size(&cartridge).await?
+                    }
+                }),
             )),
             _ => None,
         };
@@ -516,7 +522,7 @@ pub(super) async fn run_retroarch_session_tracked(
                     )
                     .await?;
                 if let Some(expected_bytes) = expected_bytes {
-                    check_game_boy_save_length(&path, expected_bytes).await?;
+                    check_cartridge_save_length(&path, expected_bytes).await?;
                 }
             }
             Some((context, path, expected_bytes))
@@ -627,7 +633,7 @@ pub(super) async fn run_retroarch_session_tracked(
                     )
                     .await?;
                 if let Some(expected_bytes) = expected_bytes {
-                    check_game_boy_save_length(&path, expected_bytes).await?;
+                    check_cartridge_save_length(&path, expected_bytes).await?;
                 }
             }
             save_context = Some((context, expected_bytes));
@@ -1127,7 +1133,7 @@ mod tests {
     #[cfg(target_arch = "x86_64")]
     #[tokio::test]
     async fn staged_save_must_match_the_cartridge_ram_size() {
-        use super::check_game_boy_save_length;
+        use super::check_cartridge_save_length;
         use crate::Error;
 
         let directory = tempfile::tempdir().unwrap();
@@ -1135,18 +1141,18 @@ mod tests {
         for bytes in [8192, 32768, 128 * 1024] {
             tokio::fs::write(&path, vec![0_u8; bytes]).await.unwrap();
             assert!(
-                check_game_boy_save_length(&path, bytes as u64)
+                check_cartridge_save_length(&path, bytes as u64)
                     .await
                     .is_ok()
             );
             assert!(matches!(
-                check_game_boy_save_length(&path, 8191).await,
+                check_cartridge_save_length(&path, 8191).await,
                 Err(Error::InvalidSaveSnapshot(_))
             ));
         }
         tokio::fs::write(&path, vec![0_u8; 8192]).await.unwrap();
         assert!(matches!(
-            check_game_boy_save_length(&path, 128 * 1024).await,
+            check_cartridge_save_length(&path, 128 * 1024).await,
             Err(Error::InvalidSaveSnapshot(_))
         ));
     }

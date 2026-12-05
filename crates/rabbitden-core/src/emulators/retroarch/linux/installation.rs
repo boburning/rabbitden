@@ -35,10 +35,12 @@ const GAME_BOY: Core = Core {
 };
 
 // FCEUmm from the official Linux x64 RetroArch 1.20.0 cores archive.
+pub(super) const NES_CORE_SHA256: &str =
+    "74d5a6af56fcec31d03b3af86d46132d5f90ceece740152e1432e46af8e32425";
 const NES: Core = Core {
     file_name: "fceumm_libretro.so",
     size: 4_012_552,
-    sha256: "74d5a6af56fcec31d03b3af86d46132d5f90ceece740152e1432e46af8e32425",
+    sha256: NES_CORE_SHA256,
     unqualified_message: "This Linux NES setup requires the verified Debian RetroArch and Libretro FCEUmm builds",
 };
 

@@ -187,9 +187,36 @@ struct ListingSelection {
     capture_sha256: Option<String>,
 }
 
-struct SourceReview {
-    sha256: String,
-    raw_extension: Option<&'static str>,
+enum PreparationSourceFormat {
+    Auto,
+    Raw,
+    Zip,
+}
+
+impl PreparationSourceFormat {
+    fn for_reviewed_copy(system_id: u32, path: &Path) -> Option<Self> {
+        let extension = match system_id {
+            GAME_BOY_SYSTEM_ID => "gb",
+            GAME_BOY_COLOR_SYSTEM_ID => "gbc",
+            GAME_BOY_ADVANCE_SYSTEM_ID => "gba",
+            _ => return Some(Self::Auto),
+        };
+        if matches_extension(path, extension) {
+            Some(Self::Raw)
+        } else if matches_extension(path, "zip") {
+            Some(Self::Zip)
+        } else {
+            None
+        }
+    }
+
+    fn accepts(self, bytes: &[u8]) -> bool {
+        match self {
+            Self::Auto => true,
+            Self::Raw => !archive::archive_signature(bytes),
+            Self::Zip => archive::zip_signature(bytes),
+        }
+    }
 }
 
 impl ListingSelection {
@@ -333,15 +360,7 @@ impl Library {
             },
             output,
             None,
-            Some(SourceReview {
-                sha256: source_sha256,
-                raw_extension: match system_id {
-                    GAME_BOY_SYSTEM_ID => Some("gb"),
-                    GAME_BOY_COLOR_SYSTEM_ID => Some("gbc"),
-                    GAME_BOY_ADVANCE_SYSTEM_ID => Some("gba"),
-                    _ => None,
-                },
-            }),
+            Some(source_sha256),
         )
         .await
     }
@@ -529,7 +548,8 @@ impl Library {
             };
         let limits = self.ra_read_limits.resolve(ArchiveReadLimits::default());
         let (source, verified) = tokio::task::spawn_blocking(move || {
-            let verified = verified_image(&source, cartridge, limits, false)?;
+            let verified =
+                verified_image(&source, cartridge, limits, PreparationSourceFormat::Auto)?;
             Ok::<_, Error>((source, verified))
         })
         .await??;
@@ -583,7 +603,7 @@ impl Library {
         listing: ListingSelection,
         output: &Path,
         patch: Option<PatchInput>,
-        source_review: Option<SourceReview>,
+        reviewed_source_sha256: Option<String>,
     ) -> Result<RaPreparation> {
         let library = self.clone();
         let copy_id = copy_id.to_owned();
@@ -591,7 +611,7 @@ impl Library {
         // Keep the publication guard with the operation if the caller stops waiting.
         tokio::spawn(async move {
             library
-                .prepare_listed_cartridge(copy_id, listing, output, patch, source_review)
+                .prepare_listed_cartridge(copy_id, listing, output, patch, reviewed_source_sha256)
                 .await
         })
         .await?
@@ -603,7 +623,7 @@ impl Library {
         listing: ListingSelection,
         output: PathBuf,
         patch: Option<PatchInput>,
-        source_review: Option<SourceReview>,
+        reviewed_source_sha256: Option<String>,
     ) -> Result<RaPreparation> {
         let mut read = self.pool.acquire().await?;
         let Some(source) = probe_source(&mut read, &copy_id).await? else {
@@ -612,19 +632,22 @@ impl Library {
         if source.availability != "present" {
             return Ok(rejected(RaHashStatus::CopyUnavailable));
         }
-        if source_review
+        if reviewed_source_sha256
             .as_ref()
-            .is_some_and(|review| review.sha256 != source.sha256)
+            .is_some_and(|expected| *expected != source.sha256)
         {
             return Ok(rejected(RaHashStatus::CopyChanged));
         }
-        let raw_extension = source_review.and_then(|review| review.raw_extension);
-        if raw_extension.is_some_and(|extension| {
-            !matches_extension(Path::new(&source.relative_path), extension)
-        }) {
-            return Ok(rejected(RaHashStatus::UnsupportedFormat));
-        }
         let system_id = listing.system_id;
+        let format = if reviewed_source_sha256.is_some() {
+            let path = Path::new(&source.relative_path);
+            let Some(format) = PreparationSourceFormat::for_reviewed_copy(system_id, path) else {
+                return Ok(rejected(RaHashStatus::UnsupportedFormat));
+            };
+            format
+        } else {
+            PreparationSourceFormat::Auto
+        };
         let Some(cartridge) = CartridgeSystem::for_system(system_id) else {
             return Ok(rejected(RaHashStatus::UnsupportedSystem));
         };
@@ -656,10 +679,7 @@ impl Library {
                     })
                     .map_err(rejected)
             } else {
-                let verified = match (
-                    verified_image(&source, cartridge, limits, raw_extension.is_some())?,
-                    patch,
-                ) {
+                let verified = match (verified_image(&source, cartridge, limits, format)?, patch) {
                     (Ok(verified), Some(patch)) => apply_patch(verified, cartridge, patch, limits)?,
                     (verified, _) => verified,
                 };
@@ -821,13 +841,13 @@ fn verified_image(
     source: &ProbeSource,
     cartridge: CartridgeSystem,
     limits: ArchiveReadLimits,
-    raw_only: bool,
+    format: PreparationSourceFormat,
 ) -> Result<std::result::Result<VerifiedImage, RaPreparation>> {
     let bytes = match read_cartridge_source(source, limits)? {
         Ok(bytes) => bytes,
         Err(reason) => return Ok(Err(rejected(reason))),
     };
-    if raw_only && archive::archive_signature(&bytes) {
+    if !format.accepts(&bytes) {
         return Ok(Err(rejected(RaHashStatus::UnsupportedFormat)));
     }
     let (bytes, ra_hash) = match decode_verified_cartridge(

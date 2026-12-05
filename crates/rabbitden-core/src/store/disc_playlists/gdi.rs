@@ -15,10 +15,22 @@ pub struct DiscGdiReview {
     pub tracks: Vec<DiscGdiTrack>,
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct DiscGdiTrack {
+pub struct DiscGdiInventory {
+    pub copy_id: String,
+    pub sha256: String,
+    pub tracks: Vec<DiscGdiInventoryTrack>,
+}
+
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiscGdiInventoryTrack {
+    #[cfg_attr(feature = "bindings", specta(type = u32))]
     pub track_number: usize,
+    #[cfg_attr(feature = "bindings", specta(type = u32))]
     pub line_number: usize,
     pub start_sector: u32,
     pub track_type: u32,
@@ -26,6 +38,13 @@ pub struct DiscGdiTrack {
     pub file_offset: u32,
     pub relative_path: Option<String>,
     pub reference: DiscReference,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiscGdiTrack {
+    #[serde(flatten)]
+    pub inventory: DiscGdiInventoryTrack,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub verification: Option<DiscMemberVerification>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -98,6 +117,29 @@ impl Library {
             .await
     }
 
+    /// Read the selected GDI descriptor and the last scanned track inventory.
+    pub async fn inspect_selected_disc_gdi(
+        &self,
+        copy_id: &str,
+        source_sha256: &str,
+    ) -> Result<DiscGdiInventory> {
+        let (manifest, bytes) = self
+            .read_selected_disc_manifest(copy_id, DiscManifestKind::Gdi, Some(source_sha256))
+            .await?;
+        let review = self
+            .review_disc_gdi(copy_id, &manifest, &bytes, false)
+            .await?;
+        Ok(DiscGdiInventory {
+            copy_id: review.copy_id,
+            sha256: review.sha256,
+            tracks: review
+                .tracks
+                .into_iter()
+                .map(|track| track.inventory)
+                .collect(),
+        })
+    }
+
     pub(super) async fn review_disc_gdi(
         &self,
         copy_id: &str,
@@ -119,19 +161,23 @@ impl Library {
             .map(|track| {
                 let target = track.relative_path.as_deref();
                 let supported = track.supported();
+                let verification = index.verification(target, supported);
+                let file_extent = index
+                    .verified_size(target, supported)
+                    .map(|size| track.file_extent(size));
                 DiscGdiTrack {
-                    track_number: track.track_number,
-                    line_number: track.line_number,
-                    start_sector: track.start_sector,
-                    track_type: track.track_type,
-                    sector_size: track.sector_size,
-                    file_offset: track.file_offset,
-                    reference: index.reference(target, supported),
-                    verification: index.verification(target, supported),
-                    file_extent: index
-                        .verified_size(target, supported)
-                        .map(|size| track.file_extent(size)),
-                    relative_path: track.relative_path,
+                    inventory: DiscGdiInventoryTrack {
+                        track_number: track.track_number,
+                        line_number: track.line_number,
+                        start_sector: track.start_sector,
+                        track_type: track.track_type,
+                        sector_size: track.sector_size,
+                        file_offset: track.file_offset,
+                        reference: index.reference(target, supported),
+                        relative_path: track.relative_path,
+                    },
+                    verification,
+                    file_extent,
                 }
             })
             .collect();
@@ -208,4 +254,119 @@ fn parse_track(line: &str, line_number: usize, parent: &Path) -> Option<GdiTrack
 fn take_field(line: &str) -> Option<(&str, &str)> {
     let (field, rest) = line.split_at(line.find(char::is_whitespace)?);
     Some((field, rest.trim_start()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DiscReference, Library};
+    use crate::Error;
+    use std::fs;
+
+    #[tokio::test]
+    async fn selected_gdi_review_checks_the_descriptor_and_uses_saved_track_states() {
+        let temp = tempfile::tempdir().unwrap();
+        let games = temp.path().join("games");
+        fs::create_dir(&games).unwrap();
+        let gdi = games.join("dream.gdi");
+        let audio = games.join("music.raw");
+        let contents = concat!(
+            "3\n",
+            "1 0 4 2048 data.bin 16\n",
+            "2 450 0 2352 music.raw 0\n",
+            "3 900 8 2048 unknown.bin 0\n",
+        );
+        fs::write(&gdi, contents).unwrap();
+        fs::write(games.join("data.bin"), b"synthetic data track").unwrap();
+        fs::write(&audio, b"synthetic audio track").unwrap();
+        let library = Library::open(temp.path().join("workspace.sqlite3"))
+            .await
+            .unwrap();
+        library.scan(&games).await.unwrap();
+        fs::remove_file(&audio).unwrap();
+        let snapshot = library.snapshot().await.unwrap();
+        let entry = snapshot
+            .entries
+            .iter()
+            .find(|entry| entry.file_name == "dream.gdi")
+            .unwrap();
+        let review = library
+            .inspect_selected_disc_gdi(&entry.id, &entry.sha256)
+            .await
+            .unwrap();
+        assert_eq!(review.copy_id, entry.id);
+        assert_eq!(review.sha256, entry.sha256);
+        assert_eq!(review.tracks.len(), 3);
+        let data = &review.tracks[0];
+        assert_eq!(
+            (data.track_number, data.line_number, data.track_type),
+            (1, 2, 4)
+        );
+        assert_eq!(
+            (data.start_sector, data.sector_size, data.file_offset),
+            (0, 2048, 16)
+        );
+        assert_eq!(data.relative_path.as_deref(), Some("data.bin"));
+        assert!(matches!(
+            data.reference,
+            DiscReference::RecordedPresent { .. }
+        ));
+        let music = &review.tracks[1];
+        assert_eq!(
+            (music.track_number, music.start_sector, music.sector_size),
+            (2, 450, 2352)
+        );
+        assert!(matches!(
+            music.reference,
+            DiscReference::RecordedPresent { .. }
+        ));
+        assert!(matches!(
+            review.tracks[2].reference,
+            DiscReference::UnsupportedFormat
+        ));
+
+        fs::write(&gdi, contents.replace("data.bin", "next.bin")).unwrap();
+        let changed = library
+            .inspect_selected_disc_gdi(&entry.id, &entry.sha256)
+            .await;
+        assert!(
+            matches!(changed, Err(Error::InvalidEmulatorContent(message)) if message.starts_with("The GDI file changed"))
+        );
+
+        let malformed = games.join("malformed.gdi");
+        fs::write(&malformed, "2\n1 0 4 2048 data.bin 0\n").unwrap();
+        library.scan(&games).await.unwrap();
+        let snapshot = library.snapshot().await.unwrap();
+        let changed = snapshot
+            .entries
+            .iter()
+            .find(|copy| copy.id == entry.id)
+            .unwrap();
+        let refreshed = library
+            .inspect_selected_disc_gdi(&changed.id, &changed.sha256)
+            .await
+            .unwrap();
+        assert_eq!(
+            refreshed.tracks[0].relative_path.as_deref(),
+            Some("next.bin")
+        );
+        assert!(matches!(
+            refreshed.tracks[0].reference,
+            DiscReference::Unindexed
+        ));
+        assert!(matches!(
+            refreshed.tracks[1].reference,
+            DiscReference::RecordedMissing { .. }
+        ));
+        let invalid = snapshot
+            .entries
+            .iter()
+            .find(|copy| copy.file_name == "malformed.gdi")
+            .unwrap();
+        let result = library
+            .inspect_selected_disc_gdi(&invalid.id, &invalid.sha256)
+            .await;
+        assert!(
+            matches!(result, Err(Error::InvalidEmulatorContent(message)) if message.contains("track count does not match"))
+        );
+    }
 }

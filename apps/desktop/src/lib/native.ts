@@ -69,6 +69,18 @@ export async function getLibraryPage(request: LibraryPageRequest): Promise<Libra
   return unwrapCommand(await commands.getLibraryPage(request));
 }
 
+export async function reviewDiscPlaylist(copyId: string, sourceSha256: string) {
+  return unwrapCommand(await commands.reviewLibraryDiscPlaylist(copyId, sourceSha256));
+}
+
+export async function reviewCueSheet(copyId: string, sourceSha256: string, verifyFiles = false) {
+  return unwrapCommand(await commands.reviewLibraryCueSheet(copyId, sourceSha256, verifyFiles));
+}
+
+export async function reviewDiscGdi(copyId: string, sourceSha256: string) {
+  return unwrapCommand(await commands.reviewLibraryDiscGdi(copyId, sourceSha256));
+}
+
 export async function getScanIssues(request: ScanIssuePageRequest): Promise<ScanIssuePage> {
   return unwrapCommand(await commands.getScanIssues(request));
 }
@@ -144,6 +156,8 @@ export const androidInventory = {
     unwrapCommand(await commands.getAndroidNesCheck(rootId, documentId)),
   importHashPage: async (rootId: string, documentId: number[], capturedAt: string) =>
     unwrapCommand(await commands.importAndroidRaHashPage(rootId, documentId, capturedAt)),
+  openPspInPpsspp: async (request: Parameters<typeof commands.openAndroidPspInPpsspp>[0]) =>
+    unwrapCommand(await commands.openAndroidPspInPpsspp(request)),
   exportPsp: async (request: Parameters<typeof commands.exportAndroidPspCopy>[0]) =>
     unwrapCommand(await commands.exportAndroidPspCopy(request)),
   exportNes: async (request: Parameters<typeof commands.exportAndroidNesCopy>[0]) =>

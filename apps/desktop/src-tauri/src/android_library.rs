@@ -41,7 +41,7 @@ pub(super) struct AndroidNesExportRequest {
 
 #[derive(Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct AndroidPspExportRequest {
+pub(super) struct AndroidPspCopyRequest {
     root_id: String,
     document_id: Vec<u16>,
     source_sha256: String,
@@ -67,6 +67,19 @@ pub(super) enum AndroidCopyExport {
         size_bytes: u32,
         sha256: String,
     },
+}
+
+#[derive(Deserialize, Serialize, Type)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub(super) enum AndroidPspHandoff {
+    Busy,
+    CopyUnavailable,
+    CopyChanged,
+    PreparationFailed,
+    EmulatorUnavailable,
+    EmulatorUnqualified,
+    HandoffFailed,
+    HandoffRequested,
 }
 
 fn android_error(message: &str) -> CommandError {
@@ -294,10 +307,10 @@ pub(super) async fn import_android_ra_hash_page(
 #[tauri::command]
 #[specta::specta]
 pub(super) async fn export_android_psp_copy(
-    request: AndroidPspExportRequest,
+    request: AndroidPspCopyRequest,
     state: State<'_, AppState>,
 ) -> Result<AndroidCopyExport, CommandError> {
-    let AndroidPspExportRequest {
+    let AndroidPspCopyRequest {
         root_id,
         document_id,
         source_sha256,
@@ -318,7 +331,7 @@ pub(super) async fn export_android_psp_copy(
             .ok_or_else(|| android_error("Could not open the Android Library."))?;
         state
             .android_library
-            .export_psp(tauri_plugin_android_library::PspExportRequest {
+            .export_psp(tauri_plugin_android_library::VerifiedPspRequest {
                 database_path: path,
                 root_id: &root_id,
                 authority: &address.authority,
@@ -329,6 +342,54 @@ pub(super) async fn export_android_psp_copy(
             })
             .await
             .map_err(|_| android_error("Could not save the verified PSP package."))
+    }
+    #[cfg(not(all(target_os = "android", feature = "desktop-runtime")))]
+    {
+        let _ = (root_id, document_id, source_sha256, state);
+        Err(android_error(
+            "This device does not support Android folders.",
+        ))
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(super) async fn open_android_psp_in_ppsspp(
+    request: AndroidPspCopyRequest,
+    state: State<'_, AppState>,
+) -> Result<AndroidPspHandoff, CommandError> {
+    let AndroidPspCopyRequest {
+        root_id,
+        document_id,
+        source_sha256,
+    } = request;
+    #[cfg(all(target_os = "android", feature = "desktop-runtime"))]
+    {
+        let library = state.library().await?;
+        let Some((address, revision)) = library
+            .android_psp_homebrew_address(&root_id, &document_id)
+            .await
+            .map_err(CommandError::inventory)?
+        else {
+            return Ok(AndroidPspHandoff::CopyUnavailable);
+        };
+        let path = library
+            .database_path()
+            .to_str()
+            .ok_or_else(|| android_error("Could not open the Android Library."))?;
+        state
+            .android_library
+            .open_psp_in_ppsspp(tauri_plugin_android_library::VerifiedPspRequest {
+                database_path: path,
+                root_id: &root_id,
+                authority: &address.authority,
+                tree_document_id: &address.document_id,
+                document_id: &document_id,
+                source_sha256: &source_sha256,
+                inventory_revision: revision,
+            })
+            .await
+            .map_err(|_| android_error("Could not open the verified PSP package in PPSSPP."))
     }
     #[cfg(not(all(target_os = "android", feature = "desktop-runtime")))]
     {

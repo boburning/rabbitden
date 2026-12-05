@@ -124,7 +124,10 @@ export function App() {
     'data-increase-contrast',
   );
   const largerText = useAppearanceFlag('rabbitden.larger-text', 'data-larger-text');
-  const appearance = { colorScheme, reduceMotion, increaseContrast, largerText };
+  const compactFileRows = useAppearanceFlag(
+    'rabbitden.compact-file-rows',
+    'data-compact-file-rows',
+  );
   const navigationTriggerRef = useRef<HTMLButtonElement>(null);
   const navigationCloseRef = useRef<HTMLButtonElement>(null);
   const navigationDrawerRef = useRef<HTMLDivElement>(null);
@@ -159,6 +162,13 @@ export function App() {
   const { client, exploreSamples, leaveSamples } = application;
   const native = client.environment === 'native';
   const preview = client.environment === 'preview';
+  const appearance = {
+    colorScheme,
+    reduceMotion,
+    increaseContrast,
+    largerText,
+    ...(application.data.canScan || preview ? { compactFileRows } : {}),
+  };
 
   useLayoutEffect(() => {
     if (previousPathname.current === pathname) return;
@@ -237,6 +247,8 @@ export function App() {
                     <Button variant="ghost" className="mobile-menu" aria-label="Open navigation" />
                   }
                   aria-label="Open navigation"
+                  // WebKitGTK exposes buttons with a popup hint as combo boxes.
+                  aria-haspopup={undefined}
                 >
                   <Menu size={21} />
                 </SheetTrigger>

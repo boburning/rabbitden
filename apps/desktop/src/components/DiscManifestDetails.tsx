@@ -1,0 +1,225 @@
+import type { LibraryEntry } from '@rabbitden/contracts';
+import {
+  type MutationFilters,
+  useIsMutating,
+  useMutation,
+  useQueryClient,
+} from '@tanstack/react-query';
+
+import { Button } from '@/components/ui/button';
+
+import { errorMessage } from '../lib/errors';
+import type {
+  CueSheetReviewClient,
+  DiscGdiReviewClient,
+  DiscPlaylistReviewClient,
+} from '../lib/library-queries';
+
+const referenceStatus = {
+  unusable_path: 'Use a relative path in this folder.',
+  unsupported_format: 'Unsupported disc format.',
+  unindexed: 'File not in Library. Rescan the folder.',
+  recorded_missing: 'Missing at last scan.',
+  recorded_present: 'Present at last scan.',
+} as const;
+
+const trackVerificationStatus = {
+  verified: 'Track bytes match the last scan.',
+  changed: 'Track bytes changed since the last scan.',
+  unavailable: 'Track bytes could not be read.',
+} as const;
+
+const manifestNames = {
+  m3u: { subject: 'playlist', title: 'Disc playlist' },
+  cue: { subject: 'CUE sheet', title: 'CUE sheet' },
+  gdi: { subject: 'GDI file', title: 'GDI file' },
+} as const;
+
+type ReviewResult = NonNullable<
+  Awaited<ReturnType<CueSheetReviewClient | DiscGdiReviewClient | DiscPlaylistReviewClient>>
+>;
+type ReviewClient = (
+  copyId: string,
+  sourceSha256: string,
+  verifyFiles?: boolean,
+) => Promise<ReviewResult | null>;
+type ReviewAction = 'inventory' | 'track-files';
+type CueReview = NonNullable<Awaited<ReturnType<CueSheetReviewClient>>>;
+
+function CueFiles({ result }: { result: CueReview }) {
+  return (
+    <>
+      <ol className="disc-playlist-members" aria-label="CUE file order">
+        {result.files.map((file) => (
+          <li key={file.lineNumber}>
+            <strong>{file.relativePath ?? `Line ${file.lineNumber}`}</strong>
+            <p>
+              {file.fileType} · {referenceStatus[file.reference.state]}
+            </p>
+            {file.verification && <p>{trackVerificationStatus[file.verification]}</p>}
+            {file.tracks.length > 0 && (
+              <ul className="cue-tracks">
+                {file.tracks.map((track) => (
+                  <li key={track.lineNumber}>
+                    Track {String(track.trackNumber).padStart(2, '0')} · {track.mode}
+                    {track.indexes.length > 0 && (
+                      <p>
+                        {track.indexes
+                          .map(
+                            (index) =>
+                              `Index ${String(index.indexNumber).padStart(2, '0')} at ${index.fileTime}`,
+                          )
+                          .join(' · ')}
+                      </p>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </li>
+        ))}
+      </ol>
+      {result.trackIssues.length > 0 && (
+        <ul className="cue-issues" aria-label="CUE sheet issues">
+          {result.trackIssues.map((issue) => (
+            <li key={issue.lineNumber}>
+              Invalid {issue.state === 'invalid_track' ? 'TRACK' : 'INDEX'} on line{' '}
+              {issue.lineNumber}.
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+function GdiTracks({ result }: { result: NonNullable<Awaited<ReturnType<DiscGdiReviewClient>>> }) {
+  return (
+    <ol className="disc-playlist-members" aria-label="GDI track order">
+      {result.tracks.map((track) => (
+        <li key={track.lineNumber} value={track.trackNumber}>
+          <strong>{track.relativePath ?? `Line ${track.lineNumber}`}</strong>
+          <p>
+            {track.reference.state === 'unsupported_format'
+              ? 'Unsupported track type or sector size.'
+              : referenceStatus[track.reference.state]}
+          </p>
+          <p>
+            {track.trackType === 0
+              ? 'Audio'
+              : track.trackType === 4
+                ? 'Data'
+                : `Type ${track.trackType}`}{' '}
+            · {track.sectorSize} bytes per sector
+          </p>
+          <p>
+            Start sector {track.startSector} · File offset {track.fileOffset} bytes
+          </p>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+export function DiscManifestDetails({
+  clientId,
+  entry,
+  review,
+  kind,
+}: {
+  clientId: string;
+  entry: LibraryEntry;
+  review: ReviewClient;
+  kind: keyof typeof manifestNames;
+}) {
+  const { subject, title } = manifestNames[kind];
+  const queryClient = useQueryClient();
+  const manifestReviews = ['disc-manifest-review', clientId] as const;
+  const mutationKey = [...manifestReviews, entry.id, entry.sha256] as const;
+  const currentReview = { mutationKey, exact: true };
+  const trackVerification: MutationFilters = {
+    mutationKey: manifestReviews,
+    predicate: (mutation) => mutation.state.variables === 'track-files',
+  };
+  const reviewing = useIsMutating(currentReview) > 0;
+  const verifyingTracks = useIsMutating(trackVerification) > 0;
+  const available = entry.availability === 'present';
+  const inspection = useMutation<ReviewResult | null, Error, ReviewAction>({
+    mutationKey,
+    mutationFn: (action) =>
+      action === 'track-files'
+        ? review(entry.id, entry.sha256, true)
+        : review(entry.id, entry.sha256),
+    networkMode: 'always',
+    retry: false,
+  });
+  const inspect = (action: ReviewAction) => {
+    if (queryClient.isMutating(currentReview)) return;
+    if (action === 'track-files' && queryClient.isMutating(trackVerification)) return;
+    inspection.mutate(action);
+  };
+  const checkingFiles = reviewing && inspection.variables === 'track-files';
+  const result = available && !reviewing && inspection.isSuccess ? inspection.data : null;
+  let status = '';
+  if (!available) status = `${title} missing at last scan.`;
+  else if (checkingFiles) status = 'Verifying CUE track files…';
+  else if (reviewing) status = `Reviewing ${subject}…`;
+  else if (inspection.isError) status = errorMessage(inspection.error);
+  else if (result) {
+    if ('members' in result) {
+      const count = result.members.length;
+      status = `${count} playlist ${count === 1 ? 'entry' : 'entries'}.`;
+    } else if ('files' in result) {
+      const count = result.files.length;
+      status = `${count} CUE file ${count === 1 ? 'reference' : 'references'}.`;
+    } else {
+      const count = result.tracks.length;
+      status = `${count} GDI ${count === 1 ? 'track' : 'tracks'}.`;
+    }
+  } else if (inspection.isSuccess) status = `${title} review is unavailable on this device.`;
+
+  return (
+    <section className="detail-section" aria-label={title}>
+      <div className="section-title">
+        <h4>{title}</h4>
+      </div>
+      <div className="disc-review-actions">
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={!available || reviewing}
+          focusableWhenDisabled
+          onClick={() => inspect('inventory')}
+        >
+          Review {subject}
+        </Button>
+        {kind === 'cue' && (
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={!available || reviewing || verifyingTracks}
+            focusableWhenDisabled
+            onClick={() => inspect('track-files')}
+          >
+            Verify track files
+          </Button>
+        )}
+      </div>
+      <p className="status-text disc-playlist-status" role="status">
+        {status}
+      </p>
+      {result && 'members' in result && (
+        <ol className="disc-playlist-members" aria-label="Playlist order">
+          {result.members.map((member) => (
+            <li key={member.lineNumber}>
+              <strong>{member.relativePath ?? `Line ${member.lineNumber}`}</strong>
+              <p>{referenceStatus[member.reference.state]}</p>
+            </li>
+          ))}
+        </ol>
+      )}
+      {result && 'files' in result && <CueFiles result={result} />}
+      {result && 'tracks' in result && <GdiTracks result={result} />}
+    </section>
+  );
+}
