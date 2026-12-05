@@ -67,6 +67,8 @@ pub use restore::{
 };
 pub use store::CopyRelink;
 pub use store::RaBatchIpsPatch;
+#[cfg(feature = "ra-public-html")]
+pub use store::RaPublicCatalogImport;
 pub use store::{
     AndroidInventoryFile, AndroidInventoryFolder, AndroidInventoryPage, AndroidPreparedCartridge,
     AndroidRaPreparation, AndroidTreeAddress, ArchiveReadError, ArchiveReadLimitOverrides,
@@ -103,10 +105,9 @@ pub use store::{
     RaBatchCatalogPatch, RaPatchArchiveReceipt, RaPatchDownload, RaPatchTransferFailure,
     RaPreparedPatchCatalog,
 };
-#[cfg(feature = "ra-public-html")]
 pub use store::{
-    RaCatalogAchievementFilter, RaPublicCatalogImport, RaPublicCatalogPage, RaPublicCatalogRequest,
-    RaSavedPublicCatalog,
+    RaCatalogAchievementFilter, RaPublicCatalogPage, RaPublicCatalogRequest, RaPublicCatalogSystem,
+    RaPublicCatalogSystems, RaSavedPublicCatalog, RaSavedPublicCatalogGame,
 };
 #[cfg(feature = "ra-public-html")]
 pub use store::{RaLibraryGameMembership, RaLibraryGameUndo};
@@ -118,13 +119,13 @@ pub use store::{
 #[cfg(feature = "ra-public-html")]
 pub use store::{
     RaPublicGameOverview, RaPublicGameRelease, RaPublicGameSetMembership, RaPublicGameSetOverview,
-    RaPublicSystemCatalogPage, RaPublicSystemCatalogScope, RaPublicSystemGame,
-    RaPublicSystemGameCatalog, RaPublicSystemGamePage, inspect_ra_public_game_overview,
-    inspect_ra_public_game_set_page, inspect_ra_public_system_game_catalog,
-    inspect_ra_public_system_game_page,
+    RaPublicSystemCatalogScope, RaPublicSystemGameCatalog, RaPublicSystemGamePage,
+    inspect_ra_public_game_overview, inspect_ra_public_game_set_page,
+    inspect_ra_public_system_game_catalog, inspect_ra_public_system_game_page,
 };
 #[cfg(feature = "ra-public-html")]
 pub use store::{RaPublicSetRouteImport, RaPublicSetRoutePage, RaSavedPublicSetRoute};
+pub use store::{RaPublicSystemCatalogPage, RaPublicSystemGame};
 pub use store::{RaSystemRoster, RaSystemRosterEntry, RaSystemRosterImport};
 pub use transfer::{
     PortableBinding, PortableCopy, PortableCopyPage, PortableLibrary, PortableRoot,

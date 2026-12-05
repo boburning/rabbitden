@@ -10,16 +10,23 @@
 
 import { Route as rootRouteImport } from './routes/__root';
 import { Route as IndexRouteImport } from './routes/index';
+import { Route as DiscoverRouteImport } from './routes/discover';
 import { Route as EmulatorsRouteImport } from './routes/emulators';
 import { Route as HomeRouteImport } from './routes/home';
 import { Route as LibraryRouteImport } from './routes/library';
 import { Route as RecoveryRouteImport } from './routes/recovery';
 import { Route as RetroachievementsRouteImport } from './routes/retroachievements';
 import { Route as RoadmapRouteImport } from './routes/roadmap';
+import { Route as GameGameIdRouteImport } from './routes/game.$gameId';
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any);
+const DiscoverRoute = DiscoverRouteImport.update({
+  id: '/discover',
+  path: '/discover',
   getParentRoute: () => rootRouteImport,
 } as any);
 const EmulatorsRoute = EmulatorsRouteImport.update({
@@ -52,73 +59,92 @@ const RoadmapRoute = RoadmapRouteImport.update({
   path: '/roadmap',
   getParentRoute: () => rootRouteImport,
 } as any);
+const GameGameIdRoute = GameGameIdRouteImport.update({
+  id: '/game/$gameId',
+  path: '/game/$gameId',
+  getParentRoute: () => rootRouteImport,
+} as any);
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute;
+  '/discover': typeof DiscoverRoute;
   '/emulators': typeof EmulatorsRoute;
   '/home': typeof HomeRoute;
   '/library': typeof LibraryRoute;
   '/recovery': typeof RecoveryRoute;
   '/retroachievements': typeof RetroachievementsRoute;
   '/roadmap': typeof RoadmapRoute;
+  '/game/$gameId': typeof GameGameIdRoute;
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute;
+  '/discover': typeof DiscoverRoute;
   '/emulators': typeof EmulatorsRoute;
   '/home': typeof HomeRoute;
   '/library': typeof LibraryRoute;
   '/recovery': typeof RecoveryRoute;
   '/retroachievements': typeof RetroachievementsRoute;
   '/roadmap': typeof RoadmapRoute;
+  '/game/$gameId': typeof GameGameIdRoute;
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport;
   '/': typeof IndexRoute;
+  '/discover': typeof DiscoverRoute;
   '/emulators': typeof EmulatorsRoute;
   '/home': typeof HomeRoute;
   '/library': typeof LibraryRoute;
   '/recovery': typeof RecoveryRoute;
   '/retroachievements': typeof RetroachievementsRoute;
   '/roadmap': typeof RoadmapRoute;
+  '/game/$gameId': typeof GameGameIdRoute;
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath;
   fullPaths:
     | '/'
+    | '/discover'
     | '/emulators'
     | '/home'
     | '/library'
     | '/recovery'
     | '/retroachievements'
-    | '/roadmap';
+    | '/roadmap'
+    | '/game/$gameId';
   fileRoutesByTo: FileRoutesByTo;
   to:
     | '/'
+    | '/discover'
     | '/emulators'
     | '/home'
     | '/library'
     | '/recovery'
     | '/retroachievements'
-    | '/roadmap';
+    | '/roadmap'
+    | '/game/$gameId';
   id:
     | '__root__'
     | '/'
+    | '/discover'
     | '/emulators'
     | '/home'
     | '/library'
     | '/recovery'
     | '/retroachievements'
-    | '/roadmap';
+    | '/roadmap'
+    | '/game/$gameId';
   fileRoutesById: FileRoutesById;
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute;
+  DiscoverRoute: typeof DiscoverRoute;
   EmulatorsRoute: typeof EmulatorsRoute;
   HomeRoute: typeof HomeRoute;
   LibraryRoute: typeof LibraryRoute;
   RecoveryRoute: typeof RecoveryRoute;
   RetroachievementsRoute: typeof RetroachievementsRoute;
   RoadmapRoute: typeof RoadmapRoute;
+  GameGameIdRoute: typeof GameGameIdRoute;
 }
 
 declare module '@tanstack/react-router' {
@@ -128,6 +154,13 @@ declare module '@tanstack/react-router' {
       path: '/';
       fullPath: '/';
       preLoaderRoute: typeof IndexRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    '/discover': {
+      id: '/discover';
+      path: '/discover';
+      fullPath: '/discover';
+      preLoaderRoute: typeof DiscoverRouteImport;
       parentRoute: typeof rootRouteImport;
     };
     '/emulators': {
@@ -172,17 +205,26 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof RoadmapRouteImport;
       parentRoute: typeof rootRouteImport;
     };
+    '/game/$gameId': {
+      id: '/game/$gameId';
+      path: '/game/$gameId';
+      fullPath: '/game/$gameId';
+      preLoaderRoute: typeof GameGameIdRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  DiscoverRoute: DiscoverRoute,
   EmulatorsRoute: EmulatorsRoute,
   HomeRoute: HomeRoute,
   LibraryRoute: LibraryRoute,
   RecoveryRoute: RecoveryRoute,
   RetroachievementsRoute: RetroachievementsRoute,
   RoadmapRoute: RoadmapRoute,
+  GameGameIdRoute: GameGameIdRoute,
 };
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

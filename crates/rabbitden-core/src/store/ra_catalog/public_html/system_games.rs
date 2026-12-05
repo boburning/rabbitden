@@ -1,5 +1,6 @@
 use super::super::{
-    MAX_PUBLIC_HTML_BYTES, invalid, parse_capture_time, read_capture_file, valid_game_title,
+    MAX_PUBLIC_HTML_BYTES, RaPublicSystemCatalogPage, RaPublicSystemGame, invalid,
+    parse_capture_time, read_capture_file, valid_game_title,
 };
 use super::{Object, document_fields};
 use crate::Result;
@@ -32,15 +33,6 @@ pub struct RaPublicSystemGamePage {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct RaPublicSystemGame {
-    pub game_id: u32,
-    pub title: String,
-    pub published_achievements: u32,
-    pub hashes_page_url: String,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct RaPublicSystemGameCatalog {
     pub scope: RaPublicSystemCatalogScope,
     pub system_id: u32,
@@ -59,14 +51,6 @@ pub struct RaPublicSystemGameCatalog {
 pub enum RaPublicSystemCatalogScope {
     Published,
     AllGames,
-}
-
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RaPublicSystemCatalogPage {
-    pub page: u32,
-    pub source_url: String,
-    pub page_sha256: String,
 }
 
 struct ParsedPage {

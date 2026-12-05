@@ -3,6 +3,7 @@ import type {
   LibraryOverview,
   LibraryPage,
   LibraryPageRequest,
+  RaPublicCatalogRequest,
   ScanActivity,
   ScanIssuePage,
   ScanIssuePageRequest,
@@ -70,6 +71,14 @@ export async function getScanIssues(request: ScanIssuePageRequest): Promise<Scan
 export function getCapabilities(): Promise<Capabilities> {
   return commands.getCapabilities();
 }
+
+export const publicCatalog = {
+  systems: async (after: number | null) =>
+    unwrapCommand(await commands.getRaPublicCatalogSystems(after)),
+  page: async (request: RaPublicCatalogRequest) =>
+    unwrapCommand(await commands.getRaPublicCatalogPage(request)),
+  game: async (gameId: number) => unwrapCommand(await commands.getRaSavedPublicGame(gameId)),
+};
 
 export const androidInventory = {
   folders: async () => unwrapCommand(await commands.getAndroidFolders()),

@@ -33,6 +33,7 @@ import {
   nesPatchPreparation,
   portableFolders,
   ppssppPlay,
+  publicCatalog,
   refreshRoot,
   retroAchievements,
   retroAchievementsCredentials,
@@ -51,6 +52,7 @@ export interface ApplicationClient {
   readonly id: string;
   readonly environment: 'native' | 'preview' | 'fixture';
   readonly samples: boolean;
+  readonly publicCatalog: typeof publicCatalog | null;
   readonly recovery: typeof workspaceRecovery | null;
   readonly retroAchievements: typeof retroAchievements | null;
   readonly retroAchievementsCredentials: typeof retroAchievementsCredentials | null;
@@ -81,6 +83,7 @@ const nativeClient: ApplicationClient = {
   id: 'native',
   environment: 'native',
   samples: false,
+  publicCatalog,
   recovery: workspaceRecovery,
   portable: portableFolders,
   retroAchievements,
@@ -132,6 +135,7 @@ export function createFixtureClient(
     id,
     environment: 'preview',
     samples,
+    publicCatalog: null,
     recovery: null,
     portable: null,
     retroAchievements: null,
