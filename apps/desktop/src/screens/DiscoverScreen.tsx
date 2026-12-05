@@ -115,6 +115,8 @@ function SavedCatalog({
       clientId={clientId}
       importCatalog={importCatalog}
       onImported={async ({ systemId }) => {
+        // A first read may still hold the catalog that preceded this import.
+        await cache.cancelQueries({ queryKey: key });
         if (router.state.location.pathname === '/discover') {
           await navigate({ search: { system: systemId }, replace: true, state: {} });
         }
@@ -256,7 +258,11 @@ function SavedCatalog({
         (result === null ? (
           <section className="no-results">
             <h2>No catalog saved for this system</h2>
-            <p>Choose another system or import this system’s All Games pages with RADen.</p>
+            <p>
+              {importCatalog
+                ? 'Choose another system or import its saved All Games pages.'
+                : 'Choose another system or import this system’s All Games pages with RADen.'}
+            </p>
           </section>
         ) : result === undefined ? (
           <p>Loading catalog…</p>

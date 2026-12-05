@@ -198,3 +198,57 @@ export const ImportSavedPagesAndKeepCatalogAfterRefusal: Story = {
     await expect(canvas.getByText('Evening Colors')).toBeVisible();
   },
 };
+
+let releaseEarlierPage: () => void;
+
+export const ImportReplacesAnUnfinishedCatalogRead: Story = {
+  args: { initialEntry: '/discover?system=4' },
+  render: (args) => {
+    const client = catalogFixture(false);
+    const saved = client.publicCatalog;
+    if (!saved) throw new Error('A catalog service is required.');
+    let published = false;
+    const earlierPage = new Promise<null>((resolve) => {
+      releaseEarlierPage = () => resolve(null);
+    });
+    return (
+      <ApplicationScenario
+        {...args}
+        client={{
+          ...client,
+          readCapabilities: async () => ({
+            ...(await client.readCapabilities()),
+            localInventory: true,
+          }),
+          importSavedPublicCatalog: async () => {
+            published = true;
+            return {
+              systemId: system.systemId,
+              systemName: system.systemName,
+              gameCount: 2,
+              updated: true,
+            };
+          },
+          publicCatalog: {
+            systems: saved.systems,
+            page: async (request) => (published ? saved.page(request) : earlierPage),
+          },
+        }}
+      />
+    );
+  },
+  play: async ({ canvas, userEvent }) => {
+    try {
+      await expect(await canvas.findByText('Loading catalog…')).toBeVisible();
+      await userEvent.click(await canvas.findByText('Import a saved catalog'));
+      await fireEvent.change(canvas.getByLabelText('Capture date and time (UTC)'), {
+        target: { value: '2026-01-01T12:15' },
+      });
+      await userEvent.click(canvas.getByRole('button', { name: 'Choose pages and import' }));
+      await expect(await canvas.findByText('Evening Colors')).toBeVisible();
+    } finally {
+      releaseEarlierPage();
+    }
+    await expect(canvas.queryByText('No catalog saved for this system')).not.toBeInTheDocument();
+  },
+};
