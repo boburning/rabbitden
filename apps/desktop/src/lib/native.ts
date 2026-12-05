@@ -409,11 +409,13 @@ const cartridgeCopyFormats = {
   gbc: 'Game Boy Color cartridge',
   gba: 'Game Boy Advance cartridge',
   sfc: 'Super Nintendo cartridge',
+  z64: 'Nintendo 64 cartridge',
 };
 
 function chooseCartridgeCopyDestination(
   defaultPath: string,
   extension: keyof typeof cartridgeCopyFormats,
+  extensions: string[] = [extension],
 ) {
   return save({
     title: 'Save prepared cartridge',
@@ -421,7 +423,7 @@ function chooseCartridgeCopyDestination(
     filters: [
       {
         name: cartridgeCopyFormats[extension],
-        extensions: [extension],
+        extensions,
       },
     ],
   });
@@ -430,7 +432,9 @@ function chooseCartridgeCopyDestination(
 function verifiedCopyService(
   extension: keyof typeof cartridgeCopyFormats,
   saveCopy: typeof commands.saveVerifiedNesCopy,
+  alternateExtensions: readonly string[] = [],
 ) {
+  const extensions = [extension, ...alternateExtensions];
   return {
     open: openPreparedCartridgeCopy,
     save: async (
@@ -438,10 +442,16 @@ function verifiedCopyService(
       sourceSha256: string,
       pageGameId: number,
       captureSha256: string,
+      preferredExtension?: string,
     ) => {
+      const suffix =
+        preferredExtension && extensions.includes(preferredExtension)
+          ? preferredExtension
+          : extension;
       const destination = await chooseCartridgeCopyDestination(
-        `verified-copy.${extension}`,
+        `verified-copy.${suffix}`,
         extension,
+        extensions,
       );
       if (!destination) return null;
       return unwrapCommand(
@@ -465,6 +475,12 @@ export const verifiedGameBoyAdvanceCopy = verifiedCopyService(
 export const verifiedSuperNintendoCopy = verifiedCopyService(
   'sfc',
   commands.saveVerifiedSuperNintendoCopy,
+);
+
+export const verifiedNintendo64Copy = verifiedCopyService(
+  'z64',
+  commands.saveVerifiedNintendo64Copy,
+  ['v64', 'n64'],
 );
 
 export const nesPatchPreparation = {

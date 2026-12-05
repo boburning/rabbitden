@@ -152,3 +152,62 @@ export const ChecksThreeRawNintendo64ByteOrders: Story = {
     );
   },
 };
+
+type Nintendo64Copy = NonNullable<ApplicationClient['verifiedNintendo64Copy']>;
+const save = fn<Nintendo64Copy['save']>();
+const open = fn<Nintendo64Copy['open']>();
+
+export const SuggestsTheVerifiedByteOrderWhenSavingAgain: Story = {
+  args: {
+    client: {
+      ...client,
+      id: 'raw-nintendo-64-verified-copy',
+      readCapabilities: async () => ({
+        ...(await client.readCapabilities()),
+        verifiedNintendo64Copy: true,
+      }),
+      verifiedNintendo64Copy: { save, open },
+    },
+  },
+  beforeEach: () => {
+    identities.clear();
+    check.mockClear();
+    read.mockClear();
+    save.mockReset();
+    save.mockResolvedValueOnce({ state: 'invalid_output_extension', expected: 'n64' });
+    save.mockResolvedValueOnce(null);
+    open.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Summit Run.V64' }),
+    );
+    const action = await canvas.findByRole('button', { name: 'Check file' });
+    await waitFor(() => expect(action).not.toHaveAttribute('aria-disabled', 'true'));
+    await userEvent.click(action);
+    const saveCopy = await canvas.findByRole('button', { name: 'Save separate Nintendo 64 copy' });
+    await userEvent.click(saveCopy);
+    await expect(await canvas.findByText('Choose a filename ending in .n64.')).toBeVisible();
+    await expect(save).toHaveBeenNthCalledWith(
+      1,
+      'n64-v64',
+      '4'.repeat(64),
+      910000002,
+      'b'.repeat(64),
+      'v64',
+    );
+    await userEvent.click(saveCopy);
+    await expect(save).toHaveBeenNthCalledWith(
+      2,
+      'n64-v64',
+      '4'.repeat(64),
+      910000002,
+      'b'.repeat(64),
+      'n64',
+    );
+    await expect(
+      canvas.queryByRole('button', { name: 'Open prepared copy' }),
+    ).not.toBeInTheDocument();
+    await expect(open).not.toHaveBeenCalled();
+  },
+};

@@ -27,6 +27,8 @@ function saveStatus(result: SaveResult, extension: string, system: string) {
         return 'The source file changed. Rescan its folder and check the file again.';
       if (result.reason.state === 'copy_unavailable')
         return 'The source file is unavailable. Check its folder and scan again.';
+      if (result.reason.state === 'unsupported_format' && extension === 'z64')
+        return 'Choose a raw Nintendo 64 cartridge in .z64, .v64, or .n64 format.';
       if (result.reason.state === 'unsupported_format' && extension === 'sfc')
         return 'Choose a raw Super Nintendo cartridge in .sfc or .smc format.';
       if (result.reason.state === 'unsupported_format' && extension === 'gba')
@@ -39,8 +41,9 @@ function saveStatus(result: SaveResult, extension: string, system: string) {
     case 'output_exists':
       return 'A file already exists at that destination. Choose a new filename.';
     case 'invalid_output_extension':
+      return `Choose a filename ending in .${result.expected}.`;
     case 'invalid_output_extensions':
-      return `Choose a filename ending in .${extension}.`;
+      return `Choose a filename ending in ${result.allowed.map((value) => `.${value}`).join(', ')}.`;
     case 'patch_rejected':
     case 'patch_not_listed':
     case 'patch_selection_required':
@@ -58,6 +61,7 @@ export function VerifiedCartridgeCopy({
   sourceSha256,
   listing,
   extension,
+  fileName,
   service,
   onOpened,
 }: {
@@ -65,7 +69,8 @@ export function VerifiedCartridgeCopy({
   copyId: string;
   sourceSha256: string;
   listing: RaListingMatch;
-  extension: 'nes' | 'gb' | 'gbc' | 'gba' | 'sfc';
+  extension: 'nes' | 'gb' | 'gbc' | 'gba' | 'sfc' | 'z64';
+  fileName: string;
   service: VerifiedCartridgeCopyClient;
   onOpened: (entry: LibraryEntry) => void;
 }) {
@@ -76,6 +81,7 @@ export function VerifiedCartridgeCopy({
     gbc: 'Game Boy Color',
     gba: 'Game Boy Advance',
     sfc: 'Super Nintendo',
+    z64: 'Nintendo 64',
   }[extension];
   const actions = useRef<HTMLDivElement>(null);
   const mutationKey = ['verified-cartridge-copy', clientId, copyId] as const;
@@ -91,9 +97,23 @@ export function VerifiedCartridgeCopy({
   const { data: outcome } = useQuery<SaveOutcome>({ queryKey: outcomeKey, queryFn: skipToken });
   const saving = useIsMutating({ mutationKey: saveKey, exact: true }) > 0;
   const busy = useIsMutating({ mutationKey }) > 0;
+  const previousResult = outcome?.result;
+  const preferredExtension =
+    extension === 'z64'
+      ? previousResult?.state === 'invalid_output_extension'
+        ? previousResult.expected
+        : fileName.split('.').at(-1)?.toLowerCase()
+      : undefined;
   const save = useMutation({
     mutationKey: saveKey,
-    mutationFn: () => service.save(copyId, sourceSha256, listing.pageGameId, listing.captureSha256),
+    mutationFn: () =>
+      service.save(
+        copyId,
+        sourceSha256,
+        listing.pageGameId,
+        listing.captureSha256,
+        ...(preferredExtension ? [preferredExtension] : []),
+      ),
     networkMode: 'always',
     retry: false,
     onSettled: (result, error) => {

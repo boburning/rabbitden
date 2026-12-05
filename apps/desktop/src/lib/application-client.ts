@@ -56,6 +56,7 @@ import {
   verifiedGameBoyColorCopy,
   verifiedGameBoyAdvanceCopy,
   verifiedSuperNintendoCopy,
+  verifiedNintendo64Copy,
   watchScanUpdates,
   workspaceRecovery,
 } from './native';
@@ -85,6 +86,7 @@ export interface ApplicationClient {
   readonly verifiedGameBoyColorCopy: typeof verifiedGameBoyColorCopy | null;
   readonly verifiedGameBoyAdvanceCopy: typeof verifiedGameBoyAdvanceCopy | null;
   readonly verifiedSuperNintendoCopy: typeof verifiedSuperNintendoCopy | null;
+  readonly verifiedNintendo64Copy: typeof verifiedNintendo64Copy | null;
   readonly locateCartridge: typeof locateCartridge | null;
   readonly reviewDiscPlaylist: typeof reviewDiscPlaylist | null;
   readonly reviewCueSheet: typeof reviewCueSheet | null;
@@ -131,6 +133,7 @@ const nativeClient: ApplicationClient = {
   verifiedGameBoyColorCopy,
   verifiedGameBoyAdvanceCopy,
   verifiedSuperNintendoCopy,
+  verifiedNintendo64Copy,
   locateCartridge,
   reviewDiscPlaylist,
   reviewCueSheet,
@@ -169,6 +172,7 @@ const previewCapabilities: Capabilities = {
   verifiedNesCopy: false,
   verifiedGameBoyCopy: false,
   verifiedSuperNintendoCopy: false,
+  verifiedNintendo64Copy: false,
   creatorStudio: false,
   offlineProxy: false,
 };
@@ -204,6 +208,7 @@ export function createFixtureClient(
     verifiedGameBoyColorCopy: null,
     verifiedGameBoyAdvanceCopy: null,
     verifiedSuperNintendoCopy: null,
+    verifiedNintendo64Copy: null,
     locateCartridge: null,
     reviewDiscPlaylist: null,
     reviewCueSheet: null,

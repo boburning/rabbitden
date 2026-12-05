@@ -115,7 +115,7 @@ export function RetroAchievementsCheck(
       [NINTENDO_64_SYSTEM_ID]: {
         extension: 'z64',
         systemName: 'Nintendo 64',
-        copyService: null,
+        copyService: capabilities.data?.verifiedNintendo64Copy && client.verifiedNintendo64Copy,
       },
       [SUPER_NINTENDO_SYSTEM_ID]: {
         extension: 'sfc',
@@ -297,6 +297,7 @@ export function RetroAchievementsCheck(
           sourceSha256={request.sha256}
           listing={confirmedListing}
           extension={extension}
+          fileName={request.fileName}
           service={copyService}
           onOpened={request.onPreparedOpened}
         />

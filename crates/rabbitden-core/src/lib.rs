@@ -182,6 +182,7 @@ pub fn capabilities() -> Capabilities {
         verified_nes_copy: false,
         verified_game_boy_copy: false,
         verified_super_nintendo_copy: false,
+        verified_nintendo_64_copy: false,
         creator_studio: false,
         offline_proxy: false,
     }

@@ -2241,6 +2241,171 @@ fn nintendo64(last_byte: u8) -> Vec<u8> {
     image
 }
 
+#[tokio::test]
+async fn reviewed_raw_nintendo64_copies_keep_byte_order_and_verify_the_opened_suffix() {
+    use crate::{RaPreparation, RaPreparedCopyOpen, RaPreparedCopyOpenRequest};
+    use sha2::{Digest, Sha256};
+
+    let temp = tempfile::tempdir().unwrap();
+    let games = temp.path().join("games");
+    fs::create_dir(&games).unwrap();
+    let original = nintendo64(0x37);
+    let expected_hash = "8d598e04af6e3ae643c06316f4eb2be6";
+    let variants = [("z64", 0), ("v64", 1), ("n64", 3)].map(|(suffix, swap)| {
+        let bytes = (0..original.len())
+            .map(|index| original[index ^ swap])
+            .collect::<Vec<_>>();
+        let source = games.join(format!("source.{suffix}"));
+        fs::write(&source, &bytes).unwrap();
+        (suffix, source, bytes)
+    });
+    let disguised = games.join("archive.n64");
+    fs::write(&disguised, zip(&[("cartridge.z64", &original)])).unwrap();
+    let library = Library::open(temp.path().join("workspace.sqlite3"))
+        .await
+        .unwrap();
+    library.scan(&games).await.unwrap();
+    let snapshot = library.snapshot().await.unwrap();
+    let entry_for = |path: &std::path::Path| {
+        snapshot
+            .entries
+            .iter()
+            .find(|entry| entry.file_name == path.file_name().unwrap().to_str().unwrap())
+            .unwrap()
+    };
+    let capture = temp.path().join("capture.json");
+    let listing = serde_json::json!({
+        "formatVersion": 1, "systemId": 2, "pageGameId": 99,
+        "sourceUrl": "https://retroachievements.org/game/99/hashes",
+        "title": "Synthetic Nintendo 64 cartridge", "capturedAt": "2026-01-01T00:00:00Z",
+        "listedHashCount": 1, "hashes": [{"md5": expected_hash, "labels": []}],
+    })
+    .to_string();
+    fs::write(&capture, &listing).unwrap();
+    library.import_ra_capture(&capture).await.unwrap();
+    let capture_sha = hex::encode(Sha256::digest(listing.as_bytes()));
+
+    let archive = entry_for(&disguised);
+    let denied_path = games.join("denied.z64");
+    let denied = library
+        .prepare_reviewed_nintendo_64_copy(
+            &archive.id,
+            archive.sha256.clone(),
+            99,
+            capture_sha.clone(),
+            &denied_path,
+        )
+        .await
+        .unwrap();
+    assert!(matches!(
+        denied,
+        RaPreparation::CopyRejected {
+            reason: RaHashStatus::UnsupportedFormat
+        }
+    ));
+    let (_, source, bytes) = &variants[0];
+    let selected = entry_for(source);
+    let mut mutated = bytes.clone();
+    mutated[0x2200] ^= 1;
+    fs::write(source, mutated).unwrap();
+    let changed = library
+        .prepare_reviewed_nintendo_64_copy(
+            &selected.id,
+            selected.sha256.clone(),
+            99,
+            capture_sha.clone(),
+            &denied_path,
+        )
+        .await
+        .unwrap();
+    assert!(matches!(
+        changed,
+        RaPreparation::CopyRejected {
+            reason: RaHashStatus::CopyChanged
+        }
+    ));
+    fs::write(source, bytes).unwrap();
+    assert!(!denied_path.exists());
+
+    for (suffix, source, bytes) in variants {
+        let selected = entry_for(&source);
+        let wrong_suffix = if suffix == "z64" { "n64" } else { "z64" };
+        let wrong_path = games.join(format!("wrong-{suffix}.{wrong_suffix}"));
+        let wrong = library
+            .prepare_reviewed_nintendo_64_copy(
+                &selected.id,
+                selected.sha256.clone(),
+                99,
+                capture_sha.clone(),
+                &wrong_path,
+            )
+            .await
+            .unwrap();
+        assert!(
+            matches!(wrong, RaPreparation::InvalidOutputExtension { expected } if expected == suffix)
+        );
+        assert!(!wrong_path.exists());
+
+        let output = games.join(format!("prepared.{suffix}"));
+        let RaPreparation::Prepared { copy } = library
+            .prepare_reviewed_nintendo_64_copy(
+                &selected.id,
+                selected.sha256.clone(),
+                99,
+                capture_sha.clone(),
+                &output,
+            )
+            .await
+            .unwrap()
+        else {
+            panic!("Expected verified .{suffix} copy");
+        };
+        assert_eq!(copy.ra_hash, expected_hash);
+        assert_eq!(copy.output_sha256, selected.sha256);
+        let occupied = library
+            .prepare_reviewed_nintendo_64_copy(
+                &selected.id,
+                selected.sha256.clone(),
+                99,
+                capture_sha.clone(),
+                &output,
+            )
+            .await
+            .unwrap();
+        assert!(matches!(occupied, RaPreparation::OutputExists { .. }));
+        assert_eq!(fs::read(&output).unwrap(), bytes);
+
+        let open_request = |path| RaPreparedCopyOpenRequest {
+            source_copy_id: selected.id.clone(),
+            source_sha256: selected.sha256.clone(),
+            output: path,
+            output_sha256: copy.output_sha256.clone(),
+            output_bytes: u32::try_from(copy.output_bytes).unwrap(),
+            ra_hash: copy.ra_hash.clone(),
+            system_id: copy.system_id,
+            page_game_id: 99,
+            listing_capture_sha256: capture_sha.clone(),
+        };
+        fs::write(&wrong_path, &bytes).unwrap();
+        let wrong_open = library
+            .open_prepared_ra_copy(open_request(wrong_path))
+            .await
+            .unwrap();
+        assert!(matches!(wrong_open, RaPreparedCopyOpen::OutputChanged));
+        let RaPreparedCopyOpen::Opened { entry } = library
+            .open_prepared_ra_copy(open_request(output))
+            .await
+            .unwrap()
+        else {
+            panic!("Expected the separate .{suffix} copy to open");
+        };
+        assert_ne!(entry.id, selected.id);
+        assert_eq!(entry.extension.as_deref(), Some(suffix));
+        assert_eq!(entry.sha256, selected.sha256);
+        assert_eq!(fs::read(source).unwrap(), bytes);
+    }
+}
+
 #[test]
 fn nintendo64_requires_a_complete_aligned_cartridge_boot_region() {
     let cartridge = CartridgeSystem::Nintendo64;
