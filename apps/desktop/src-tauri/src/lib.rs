@@ -176,6 +176,7 @@ async fn get_library_page(
 async fn review_library_disc_playlist(
     copy_id: String,
     source_sha256: String,
+    verify_files: bool,
     state: State<'_, AppState>,
 ) -> Result<Option<DiscPlaylistInventory>, CommandError> {
     if !cfg!(any(target_os = "linux", target_os = "macos", windows)) {
@@ -184,7 +185,7 @@ async fn review_library_disc_playlist(
     state
         .library()
         .await?
-        .inspect_selected_disc_playlist(&copy_id, &source_sha256)
+        .inspect_selected_disc_playlist(&copy_id, &source_sha256, verify_files)
         .await
         .map(Some)
         .map_err(CommandError::inventory)

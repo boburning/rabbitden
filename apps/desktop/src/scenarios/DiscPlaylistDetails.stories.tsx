@@ -103,3 +103,58 @@ export const ReviewDiscOrderAndRecoverFromAnEdit: Story = {
     await expect(inspect).toHaveFocus();
   },
 };
+
+export const VerifyDirectPlaylistFilesInOrder: Story = {
+  args: { client: { ...fixture, reviewDiscPlaylist: review } },
+  beforeEach: () => {
+    review.mockReset();
+    review
+      .mockResolvedValueOnce({
+        copyId: playlist.id,
+        sha256: playlist.sha256,
+        members: (
+          [
+            ['First.cue', 'verified'],
+            ['Changed.gdi', 'changed'],
+            ['Removed.toc', 'unavailable'],
+            ['First.cue', 'verified'],
+          ] as const
+        ).map(([relativePath, verification], index) => ({
+          discNumber: index + 1,
+          lineNumber: index + 2,
+          relativePath,
+          reference: {
+            state: 'recorded_present',
+            copyId: relativePath,
+            sha256: '1'.repeat(64),
+          },
+          verification,
+        })),
+      })
+      .mockRejectedValueOnce(new Error(changed));
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Orchard discs.m3u' }),
+    );
+    const action = canvas.getByRole('button', { name: 'Verify disc files' });
+    await expect(review).not.toHaveBeenCalled();
+    action.focus();
+    await userEvent.keyboard('{Enter}');
+    const order = await canvas.findByRole('list', { name: 'Playlist order' });
+    await expect(
+      [...order.children].map((member) => [...member.children].map((part) => part.textContent)),
+    ).toEqual([
+      ['First.cue', 'Present at last scan.', 'Disc file bytes match the last scan.'],
+      ['Changed.gdi', 'Present at last scan.', 'Disc file bytes changed since the last scan.'],
+      ['Removed.toc', 'Present at last scan.', 'Disc file bytes could not be read.'],
+      ['First.cue', 'Present at last scan.', 'Disc file bytes match the last scan.'],
+    ]);
+    await expect(review).toHaveBeenCalledWith(playlist.id, playlist.sha256, true);
+    await expect(action).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText(changed)).toBeVisible();
+    await expect(canvas.queryByRole('list', { name: 'Playlist order' })).not.toBeInTheDocument();
+    await expect(action).toHaveFocus();
+  },
+};

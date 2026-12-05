@@ -23,16 +23,24 @@ const referenceStatus = {
   recorded_present: 'Present at last scan.',
 } as const;
 
-const trackVerificationStatus = {
-  verified: 'Track bytes match the last scan.',
-  changed: 'Track bytes changed since the last scan.',
-  unavailable: 'Track bytes could not be read.',
+const verificationStatus = {
+  verified: 'bytes match the last scan.',
+  changed: 'bytes changed since the last scan.',
+  unavailable: 'bytes could not be read.',
 } as const;
 
 const manifestNames = {
-  m3u: { subject: 'playlist', title: 'Disc playlist' },
-  cue: { subject: 'CUE sheet', title: 'CUE sheet' },
-  gdi: { subject: 'GDI file', title: 'GDI file' },
+  m3u: {
+    subject: 'playlist',
+    title: 'Disc playlist',
+    verify: { action: 'Verify disc files', pending: 'Verifying disc files…' },
+  },
+  cue: {
+    subject: 'CUE sheet',
+    title: 'CUE sheet',
+    verify: { action: 'Verify track files', pending: 'Verifying CUE track files…' },
+  },
+  gdi: { subject: 'GDI file', title: 'GDI file', verify: null },
 } as const;
 
 type ReviewResult = NonNullable<
@@ -43,7 +51,7 @@ type ReviewClient = (
   sourceSha256: string,
   verifyFiles?: boolean,
 ) => Promise<ReviewResult | null>;
-type ReviewAction = 'inventory' | 'track-files';
+type ReviewAction = 'inventory' | 'files';
 type CueReview = NonNullable<Awaited<ReturnType<CueSheetReviewClient>>>;
 
 function CueFiles({ result }: { result: CueReview }) {
@@ -56,7 +64,7 @@ function CueFiles({ result }: { result: CueReview }) {
             <p>
               {file.fileType} · {referenceStatus[file.reference.state]}
             </p>
-            {file.verification && <p>{trackVerificationStatus[file.verification]}</p>}
+            {file.verification && <p>Track {verificationStatus[file.verification]}</p>}
             {file.tracks.length > 0 && (
               <ul className="cue-tracks">
                 {file.tracks.map((track) => (
@@ -132,37 +140,35 @@ export function DiscManifestDetails({
   review: ReviewClient;
   kind: keyof typeof manifestNames;
 }) {
-  const { subject, title } = manifestNames[kind];
+  const { subject, title, verify } = manifestNames[kind];
   const queryClient = useQueryClient();
   const manifestReviews = ['disc-manifest-review', clientId] as const;
   const mutationKey = [...manifestReviews, entry.id, entry.sha256] as const;
   const currentReview = { mutationKey, exact: true };
-  const trackVerification: MutationFilters = {
+  const fileVerification: MutationFilters = {
     mutationKey: manifestReviews,
-    predicate: (mutation) => mutation.state.variables === 'track-files',
+    predicate: (mutation) => mutation.state.variables === 'files',
   };
   const reviewing = useIsMutating(currentReview) > 0;
-  const verifyingTracks = useIsMutating(trackVerification) > 0;
+  const verifyingFiles = useIsMutating(fileVerification) > 0;
   const available = entry.availability === 'present';
   const inspection = useMutation<ReviewResult | null, Error, ReviewAction>({
     mutationKey,
     mutationFn: (action) =>
-      action === 'track-files'
-        ? review(entry.id, entry.sha256, true)
-        : review(entry.id, entry.sha256),
+      action === 'files' ? review(entry.id, entry.sha256, true) : review(entry.id, entry.sha256),
     networkMode: 'always',
     retry: false,
   });
   const inspect = (action: ReviewAction) => {
     if (queryClient.isMutating(currentReview)) return;
-    if (action === 'track-files' && queryClient.isMutating(trackVerification)) return;
+    if (action === 'files' && queryClient.isMutating(fileVerification)) return;
     inspection.mutate(action);
   };
-  const checkingFiles = reviewing && inspection.variables === 'track-files';
+  const checkingFiles = reviewing && inspection.variables === 'files';
   const result = available && !reviewing && inspection.isSuccess ? inspection.data : null;
   let status = '';
   if (!available) status = `${title} missing at last scan.`;
-  else if (checkingFiles) status = 'Verifying CUE track files…';
+  else if (checkingFiles && verify) status = verify.pending;
   else if (reviewing) status = `Reviewing ${subject}…`;
   else if (inspection.isError) status = errorMessage(inspection.error);
   else if (result) {
@@ -193,15 +199,15 @@ export function DiscManifestDetails({
         >
           Review {subject}
         </Button>
-        {kind === 'cue' && (
+        {verify && (
           <Button
             variant="secondary"
             size="sm"
-            disabled={!available || reviewing || verifyingTracks}
+            disabled={!available || reviewing || verifyingFiles}
             focusableWhenDisabled
-            onClick={() => inspect('track-files')}
+            onClick={() => inspect('files')}
           >
-            Verify track files
+            {verify.action}
           </Button>
         )}
       </div>
@@ -214,6 +220,7 @@ export function DiscManifestDetails({
             <li key={member.lineNumber}>
               <strong>{member.relativePath ?? `Line ${member.lineNumber}`}</strong>
               <p>{referenceStatus[member.reference.state]}</p>
+              {member.verification && <p>Disc file {verificationStatus[member.verification]}</p>}
             </li>
           ))}
         </ol>

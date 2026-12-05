@@ -244,14 +244,15 @@ impl Library {
             .await
     }
 
-    /// Inspect the playlist selected in Library without checking its member bytes.
+    /// Inspect the selected playlist and optionally verify its indexed disc files.
     pub async fn inspect_selected_disc_playlist(
         &self,
         copy_id: &str,
         sha256: &str,
+        verify_files: bool,
     ) -> Result<DiscPlaylistInventory> {
         let review = self
-            .review_disc_playlist(copy_id, DiscFileCheck::Inventory, Some(sha256))
+            .review_disc_playlist(copy_id, verify_files.into(), Some(sha256))
             .await?;
         Ok(DiscPlaylistInventory {
             copy_id: review.copy_id,
@@ -652,7 +653,7 @@ fn invalid(message: &'static str) -> Error {
 
 #[cfg(test)]
 mod tests {
-    use super::{DiscPlaylistTrackReview, DiscReference, Error, Library};
+    use super::{DiscMemberVerification, DiscPlaylistTrackReview, DiscReference, Error, Library};
     use std::{collections::BTreeMap, fs};
 
     #[tokio::test]
@@ -679,7 +680,7 @@ mod tests {
             .find(|entry| entry.file_name == "discs.m3u")
             .unwrap();
         let review = library
-            .inspect_selected_disc_playlist(&selected.id, &selected.sha256)
+            .inspect_selected_disc_playlist(&selected.id, &selected.sha256, false)
             .await
             .unwrap();
         assert_eq!(review.sha256, selected.sha256);
@@ -721,18 +722,95 @@ mod tests {
         )
         .unwrap();
         let changed = library
-            .inspect_selected_disc_playlist(&selected.id, &selected.sha256)
+            .inspect_selected_disc_playlist(&selected.id, &selected.sha256, false)
             .await;
         assert!(
             matches!(changed, Err(Error::InvalidDiscPlaylist(message)) if message.starts_with("The playlist changed"))
         );
         library.scan(&games).await.unwrap();
         let stale = library
-            .inspect_selected_disc_playlist(&selected.id, &selected.sha256)
+            .inspect_selected_disc_playlist(&selected.id, &selected.sha256, false)
             .await;
         assert!(
             matches!(stale, Err(Error::InvalidDiscPlaylist(message)) if message.starts_with("The playlist changed"))
         );
+    }
+
+    #[tokio::test]
+    async fn selected_playlist_verification_keeps_direct_file_states_in_order() {
+        let temp = tempfile::tempdir().unwrap();
+        let games = temp.path().join("games");
+        fs::create_dir(&games).unwrap();
+        let playlist = games.join("discs.m3u");
+        let contents = "first.cue\nchanged.gdi\nremoved.toc\nfirst.cue\nnew.cue\n";
+        fs::write(&playlist, contents).unwrap();
+        for name in ["first.cue", "changed.gdi", "removed.toc"] {
+            fs::write(games.join(name), b"abcd").unwrap();
+        }
+        let library = Library::open(temp.path().join("workspace.sqlite3"))
+            .await
+            .unwrap();
+        library.scan(&games).await.unwrap();
+        let snapshot = library.snapshot().await.unwrap();
+        let entry = snapshot
+            .entries
+            .iter()
+            .find(|item| item.file_name == "discs.m3u")
+            .unwrap();
+        fs::write(games.join("changed.gdi"), b"EFGH").unwrap();
+        fs::remove_file(games.join("removed.toc")).unwrap();
+
+        let review = library
+            .inspect_selected_disc_playlist(&entry.id, &entry.sha256, true)
+            .await
+            .unwrap();
+        assert_eq!(review.copy_id, entry.id);
+        assert_eq!(review.sha256, entry.sha256);
+        assert_eq!(
+            review
+                .members
+                .iter()
+                .filter_map(|member| member.relative_path.as_deref())
+                .collect::<Vec<_>>(),
+            [
+                "first.cue",
+                "changed.gdi",
+                "removed.toc",
+                "first.cue",
+                "new.cue"
+            ]
+        );
+        assert!(matches!(
+            review
+                .members
+                .iter()
+                .map(|member| member.verification)
+                .collect::<Vec<_>>()
+                .as_slice(),
+            [
+                Some(DiscMemberVerification::Verified),
+                Some(DiscMemberVerification::Changed),
+                Some(DiscMemberVerification::Unavailable),
+                Some(DiscMemberVerification::Verified),
+                None,
+            ]
+        ));
+        assert!(
+            review.members[..4]
+                .iter()
+                .all(|member| matches!(member.reference, DiscReference::RecordedPresent { .. }))
+        );
+        assert!(matches!(
+            review.members[4].reference,
+            DiscReference::Unindexed
+        ));
+        assert_eq!(fs::read_to_string(&playlist).unwrap(), contents);
+
+        fs::write(&playlist, contents.replace("first.cue", "other.cue")).unwrap();
+        assert!(matches!(
+            library.inspect_selected_disc_playlist(&entry.id, &entry.sha256, true).await,
+            Err(Error::InvalidDiscPlaylist(message)) if message.starts_with("The playlist changed")
+        ));
     }
 
     #[tokio::test]
