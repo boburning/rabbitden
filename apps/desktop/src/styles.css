@@ -32,7 +32,6 @@
   box-sizing: border-box;
 }
 html {
-  min-width: 320px;
   background: var(--bg);
 }
 body {
