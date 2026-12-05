@@ -21,6 +21,7 @@ import {
   type RaCatalogPatchReview,
   type RaNesPatchReview,
   type RaPreparedCopy,
+  type RaPreparedCopyOpenRequest,
   type RestoreDestination,
   type RetroArchFiles,
   type RetroArchSession,
@@ -299,7 +300,12 @@ export const retroArchSetup = {
     ),
 };
 
+async function openPreparedCopy(request: RaPreparedCopyOpenRequest) {
+  return unwrapCommand(await commands.openPreparedCatalogCopy(request));
+}
+
 export const nesPatchPreparation = {
+  open: openPreparedCopy,
   choosePatch: async () => {
     const selected = await open({
       title: 'Choose a BPS patch',
@@ -325,19 +331,17 @@ export const nesPatchPreparation = {
 export const catalogPatchPreparation = {
   open: async (copy: RaPreparedCopy) => {
     if (copy.outputBytes === null) return { state: 'output_changed' } as const;
-    return unwrapCommand(
-      await commands.openPreparedCatalogCopy({
-        sourceCopyId: copy.copyId,
-        sourceSha256: copy.sourceSha256,
-        output: copy.output,
-        outputSha256: copy.outputSha256,
-        outputBytes: copy.outputBytes,
-        raHash: copy.raHash,
-        systemId: copy.systemId,
-        pageGameId: copy.listing.pageGameId,
-        listingCaptureSha256: copy.listing.captureSha256,
-      }),
-    );
+    return openPreparedCopy({
+      sourceCopyId: copy.copyId,
+      sourceSha256: copy.sourceSha256,
+      output: copy.output,
+      outputSha256: copy.outputSha256,
+      outputBytes: copy.outputBytes,
+      raHash: copy.raHash,
+      systemId: copy.systemId,
+      pageGameId: copy.listing.pageGameId,
+      listingCaptureSha256: copy.listing.captureSha256,
+    });
   },
   review: async (copyId: string, sourceSha256: string, systemId: number, pageGameId: number) =>
     unwrapCommand(await commands.reviewCatalogPatch(copyId, sourceSha256, systemId, pageGameId)),

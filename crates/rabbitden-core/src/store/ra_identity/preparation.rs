@@ -1357,7 +1357,7 @@ mod tests {
         ));
         assert!(!refused_output.exists());
 
-        let reviewed_output = temp.path().join("reviewed.nes");
+        let reviewed_output = games.join("reviewed.nes");
         let source_sha256 = hex::encode(Sha256::digest(&archive));
         let review_patch = || library.review_nes_patch(&copy_id, &source_sha256, 99, &patch_path);
         let RaNesPatchResult::Ready { review } = review_patch().await.unwrap() else {
@@ -1382,13 +1382,25 @@ mod tests {
         let RaNesPatchResult::Ready { review } = review_patch().await.unwrap() else {
             panic!("Expected a matching review for the refreshed listing");
         };
-        assert!(matches!(
-            library
-                .save_reviewed_nes_patch(review, &patch_path, &reviewed_output)
-                .await
-                .unwrap(),
-            RaNesPatchResult::Saved { .. }
-        ));
+        let RaNesPatchResult::Saved {
+            open_request: Some(open_request),
+            ..
+        } = library
+            .save_reviewed_nes_patch(review, &patch_path, &reviewed_output)
+            .await
+            .unwrap()
+        else {
+            panic!("Expected a verified opening request for the saved file");
+        };
+        assert_eq!(library.snapshot().await.unwrap().entries.len(), 1);
+        let RaPreparedCopyOpen::Opened { entry } =
+            library.open_prepared_ra_copy(*open_request).await.unwrap()
+        else {
+            panic!("Expected the verified prepared copy to open without a rescan");
+        };
+        assert_ne!(entry.id, copy_id);
+        assert_eq!(entry.path, reviewed_output.to_str().unwrap());
+        assert_eq!(entry.sha256, hex::encode(Sha256::digest(&target)));
         assert_eq!(fs::read(reviewed_output).unwrap(), target);
         assert_eq!(fs::read(source).unwrap(), archive);
         assert_eq!(fs::read(patch_path).unwrap(), patch);

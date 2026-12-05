@@ -622,9 +622,9 @@ export type RaListingMatch = {
 
 export type RaNesPatchResult = RaNesPatchResult_Serialize | RaNesPatchResult_Deserialize;
 
-export type RaNesPatchResult_Deserialize = { state: "unsupported_platform" } | { state: "ready"; review: RaNesPatchReview } | { state: "saved"; output: string; directorySyncError?: string | null } | { state: "copy_rejected"; reason: RaHashStatus_Deserialize } | { state: "patch_rejected"; reason: string } | { state: "listing_unverified"; raHash: string } | { state: "review_changed" } | { state: "output_exists" } | { state: "invalid_output_extension" };
+export type RaNesPatchResult_Deserialize = { state: "unsupported_platform" } | { state: "ready"; review: RaNesPatchReview } | { state: "saved"; output: string; directorySyncError?: string | null; openRequest?: RaPreparedCopyOpenRequest | null } | { state: "copy_rejected"; reason: RaHashStatus_Deserialize } | { state: "patch_rejected"; reason: string } | { state: "listing_unverified"; raHash: string } | { state: "review_changed" } | { state: "output_exists" } | { state: "invalid_output_extension" };
 
-export type RaNesPatchResult_Serialize = { state: "unsupported_platform" } | { state: "ready"; review: RaNesPatchReview } | { state: "saved"; output: string; directorySyncError: string | null } | { state: "copy_rejected"; reason: RaHashStatus_Serialize } | { state: "patch_rejected"; reason: string } | { state: "listing_unverified"; raHash: string } | { state: "review_changed" } | { state: "output_exists" } | { state: "invalid_output_extension" };
+export type RaNesPatchResult_Serialize = { state: "unsupported_platform" } | { state: "ready"; review: RaNesPatchReview } | { state: "saved"; output: string; directorySyncError: string | null; openRequest: RaPreparedCopyOpenRequest | null } | { state: "copy_rejected"; reason: RaHashStatus_Serialize } | { state: "patch_rejected"; reason: string } | { state: "listing_unverified"; raHash: string } | { state: "review_changed" } | { state: "output_exists" } | { state: "invalid_output_extension" };
 
 export type RaNesPatchReview = {
 	copyId: string,

@@ -1,4 +1,5 @@
 import type {
+  LibraryEntry,
   ArchiveReadError,
   RaHashStatus,
   RaIdentity,
@@ -115,6 +116,7 @@ function probeStatus(result: RaHashStatus, gameBoy: boolean) {
 export function RetroAchievementsCheck(
   request: RetroAchievementsRequest & {
     fileName: string;
+    onPreparedOpened?: (entry: LibraryEntry) => void;
     renderCatalogPatch?: (suggestion: RaListingMatch | undefined, refresh: () => void) => ReactNode;
   },
 ) {
@@ -266,6 +268,7 @@ export function RetroAchievementsCheck(
             copyId={request.copyId}
             sourceSha256={request.sha256}
             service={client.nesPatchPreparation}
+            onOpened={request.onPreparedOpened}
           />
         )}
       {saved.isError && (
