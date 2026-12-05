@@ -1,4 +1,15 @@
-import type { RaIdentity } from '@rabbitden/contracts';
+import type { RaIdentity, RaSetKind } from '@rabbitden/contracts';
+
+export const raSetKindLabels = {
+  base: 'Base',
+  bonus: 'Bonus',
+  challenge: 'Challenge',
+  specialty: 'Specialty',
+  exclusive: 'Exclusive',
+  planned_bonus: 'Planned Bonus',
+  planned_challenge: 'Planned Challenge',
+  planned_specialty: 'Planned Specialty',
+} satisfies Record<RaSetKind, string>;
 
 export function folderName(path: string): string {
   return (

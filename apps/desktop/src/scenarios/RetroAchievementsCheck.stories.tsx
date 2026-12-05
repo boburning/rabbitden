@@ -1105,6 +1105,65 @@ export const AnUnavailableGameKeepsLibraryReachable: Story = {
   },
 };
 
+const readGameViewSets = fn<SetClient['read']>(async (gameId) => setCapture(gameId));
+
+export const BrowseTheSavedSetWithoutBorrowingBaseAchievements: Story = {
+  args: {
+    initialEntry: `/game/${owningGameId}?set=71`,
+    client: {
+      ...gamePageClient,
+      retroAchievementsSets: { read: readGameViewSets, refresh: refreshSets },
+    },
+  },
+  beforeEach: () => {
+    readIndexedGame.mockReset();
+    readGamePageProgress.mockClear();
+    readGameViewSets.mockReset();
+    refreshSets.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    const selector = await canvas.findByRole('combobox', { name: 'View set' });
+    await expect(
+      await canvas.findByRole('heading', { name: 'Synthetic time trial' }),
+    ).toBeVisible();
+    await expect(selector).toHaveValue('71');
+    await expect(canvas.getByText('Challenge · 1 published achievement')).toBeVisible();
+    await expect(
+      canvas.getByText('Saved achievements for this set are unavailable.'),
+    ).toBeVisible();
+    await expect(readGamePageProgress).not.toHaveBeenCalled();
+
+    selector.focus();
+    await userEvent.selectOptions(selector, '');
+    await expect(await canvas.findByRole('rowheader', { name: /Lantern Gate/ })).toBeVisible();
+    await expect(selector).toHaveFocus();
+
+    await userEvent.selectOptions(selector, '71');
+    await expect(
+      await canvas.findByRole('heading', { name: 'Synthetic time trial' }),
+    ).toBeVisible();
+    await expect(canvas.queryByRole('rowheader', { name: /Lantern Gate/ })).not.toBeInTheDocument();
+    const capture = setCapture(owningGameId);
+    readGameViewSets.mockResolvedValue({
+      ...capture,
+      sets: capture.sets.filter((set) => set.kind === 'base'),
+    });
+    try {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      await expect(
+        await canvas.findByText('This set is unavailable in the saved catalog. Showing Base.'),
+      ).toBeVisible();
+      await expect(selector).toHaveValue('');
+      await expect(selector).toHaveFocus();
+      await expect(await canvas.findByRole('rowheader', { name: /Lantern Gate/ })).toBeVisible();
+      await expect(refreshSets).not.toHaveBeenCalled();
+    } finally {
+      focusManager.setFocused(undefined);
+    }
+  },
+};
+
 const refreshedDateSource = {
   ...dateSource,
   fetchedAt: '2026-12-04T23:08:12Z',
