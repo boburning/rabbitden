@@ -1,37 +1,103 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 
 import { Button } from '@/components/ui/button';
 
+import { ApplicationError, errorMessage } from '../lib/errors';
+import type { RetroArchRecoveryKind, RetroArchSetupClient } from '../lib/library-queries';
 import { CopyText } from './CopyText';
 
 export function RetroArchRecoveryFiles({
-  paths,
+  service,
+  copyId,
+  sourceSha256,
+  kind,
+  queryKey,
+  playKey,
+  saveFileKey,
+  active = true,
   reportedPath,
-  reportedFileUnavailable,
-  truncated,
-  changed,
-  unreadable,
-  failed,
+  allowExport,
   exportDisabled,
-  exportMessage,
-  onExport,
 }: {
-  paths: string[];
+  service: RetroArchSetupClient;
+  copyId: string;
+  sourceSha256: string;
+  kind: RetroArchRecoveryKind;
+  queryKey: readonly unknown[];
+  playKey: readonly unknown[];
+  saveFileKey: readonly unknown[];
+  active?: boolean;
   reportedPath: string | null;
-  reportedFileUnavailable: boolean;
-  truncated: boolean;
-  changed: number;
-  unreadable: number;
-  failed: boolean;
+  allowExport: boolean;
   exportDisabled: boolean;
-  exportMessage: string | null;
-  onExport: ((path: string) => void) | undefined;
 }) {
   const summary = useRef<HTMLElement>(null);
   const [engaged, setEngaged] = useState(false);
+  const checkpoint = kind === 'checkpoint';
+  const queryClient = useQueryClient();
+  const recovery = useQuery({
+    queryKey,
+    queryFn: () => service.readRecovery(copyId, sourceSha256, kind),
+    enabled: active,
+    networkMode: 'always',
+    retry: false,
+  });
+  const exportFile = useMutation({
+    mutationKey: [...saveFileKey, 'export-recovery'],
+    mutationFn: (request: Parameters<RetroArchSetupClient['exportRecovery']>) =>
+      service.exportRecovery(...request),
+    networkMode: 'always',
+    retry: false,
+    onError: (error) => {
+      if (
+        error instanceof ApplicationError &&
+        (error.code === 'invalid_save_snapshot' || error.code === 'filesystem_error')
+      ) {
+        void queryClient.invalidateQueries({ queryKey, exact: true });
+      }
+    },
+  });
+  const { truncated, changed, unreadable } = recovery.data ?? {};
+  const paths = recovery.isError ? [] : (recovery.data?.files.map((file) => file.path) ?? []);
+  const completeRead = recovery.data && !recovery.isError && !recovery.isFetching && !truncated;
+  const absentPath = reportedPath && !paths.includes(reportedPath) ? reportedPath : null;
+  const awaitingVerification = completeRead ? null : absentPath;
+  const reportedFileUnavailable = completeRead && absentPath;
+  const currentExport =
+    exportFile.variables?.[0] === copyId && exportFile.variables[1] === sourceSha256
+      ? exportFile
+      : null;
+  let exportMessage: string | null = null;
+  if (currentExport?.isPending) {
+    exportMessage = checkpoint
+      ? 'Exporting the recovery checkpoint…'
+      : 'Exporting the recovery save…';
+  } else if (
+    currentExport?.error instanceof ApplicationError &&
+    currentExport.error.code === 'backup_destination_in_use'
+  ) {
+    exportMessage = 'Choose a new file. The selected destination is in use.';
+  } else if (currentExport?.error) exportMessage = errorMessage(currentExport.error);
+  else if (currentExport?.data) {
+    exportMessage = `Exported to ${currentExport.data.output}.`;
+    if (currentExport.data.directorySyncError) {
+      exportMessage += ' Could not confirm the folder update.';
+    }
+  }
   const hasNotice =
-    reportedPath || reportedFileUnavailable || truncated || changed || unreadable || failed;
-  if (!paths.length && !hasNotice && !engaged) return null;
+    awaitingVerification ||
+    reportedFileUnavailable ||
+    truncated ||
+    changed ||
+    unreadable ||
+    recovery.isError;
+  if (!paths.length && !hasNotice && !engaged) {
+    if (!checkpoint || !active) return null;
+    if (recovery.isLoading) return <p role="status">Checking for recovery files…</p>;
+    if (recovery.isSuccess) return <p role="status">No recovery files found for this copy.</p>;
+    return null;
+  }
 
   return (
     <details
@@ -41,7 +107,7 @@ export function RetroArchRecoveryFiles({
       }}
     >
       <summary ref={summary} onFocus={() => setEngaged(true)}>
-        Save recovery files
+        {checkpoint ? 'Checkpoint recovery files' : 'Save recovery files'}
       </summary>
       {paths.length > 0 && (
         <ul className="ra-recovery-files">
@@ -51,7 +117,19 @@ export function RetroArchRecoveryFiles({
               path={path}
               summary={summary}
               exportDisabled={exportDisabled}
-              onExport={onExport}
+              exportLabel={checkpoint ? 'Export recovery checkpoint' : 'Export recovery save'}
+              onExport={
+                allowExport
+                  ? (path) => {
+                      if (
+                        !queryClient.isMutating({ mutationKey: playKey }) &&
+                        !queryClient.isMutating({ mutationKey: saveFileKey })
+                      ) {
+                        exportFile.mutate([copyId, sourceSha256, kind, path]);
+                      }
+                    }
+                  : undefined
+              }
             />
           ))}
         </ul>
@@ -59,14 +137,20 @@ export function RetroArchRecoveryFiles({
       <div role="status">
         {exportMessage && <p className="ra-recovery-result">{exportMessage}</p>}
         {reportedFileUnavailable && <p>The file reported by the latest session is unavailable.</p>}
-        {changed > 0 && <p>Some files failed their saved fingerprint check.</p>}
-        {unreadable > 0 && <p>Some recovery files could not be read.</p>}
-        {failed && <p>Couldn’t read the recovery files. Open File details again to retry.</p>}
+        {Boolean(changed) && <p>Some files failed their saved fingerprint check.</p>}
+        {Boolean(unreadable) && <p>Some recovery files could not be read.</p>}
+        {recovery.isError && (
+          <p>
+            {checkpoint
+              ? 'Couldn’t read the recovery files. Open Checkpoint again to retry.'
+              : 'Couldn’t read the recovery files. Open File details again to retry.'}
+          </p>
+        )}
         {truncated && <p>More recovery files may be available in the channel cache.</p>}
-        {reportedPath && (
+        {awaitingVerification && (
           <>
             <p>Latest session path, awaiting verification</p>
-            <p className="path-text">{reportedPath}</p>
+            <p className="path-text">{awaitingVerification}</p>
           </>
         )}
         {!paths.length && !hasNotice && <p>No recovery files found for this copy.</p>}
@@ -79,11 +163,13 @@ function RecoveryFile({
   path,
   summary,
   exportDisabled,
+  exportLabel,
   onExport,
 }: {
   path: string;
   summary: RefObject<HTMLElement | null>;
   exportDisabled: boolean;
+  exportLabel: string;
   onExport: ((path: string) => void) | undefined;
 }) {
   const pathId = useId();
@@ -113,7 +199,7 @@ function RecoveryFile({
           focusableWhenDisabled
           onClick={() => onExport(path)}
         >
-          Export recovery save
+          {exportLabel}
         </Button>
       )}
     </li>

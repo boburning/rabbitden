@@ -7,14 +7,14 @@ use rabbitden_core::{
     PortableLibrary, RaAchievementProgressFilter, RaAchievementProgressPage, RaGameOwnership,
     RaIdentification, RaSavedGame, RaSelectedGameProgress, ReconciliationReport, RetroArchFiles,
     RetroArchPlayResult, RetroArchPlayScope, RetroArchPlayTarget, RetroArchRecoveryFiles,
-    RetroArchSession, RetroArchSetup, RetroArchSystem, RetroArchWindowReturn, SaveComparison,
-    SaveFileExport, SaveRestore, SaveSnapshotPage, ScanActivity, ScanIssuePage,
-    ScanIssuePageRequest, ScanJob, ScanJobPage, ScanJobPageRequest, ScanReport, ScanUpdate,
-    WorkspaceBackup, WorkspaceReplacementReceipt, WorkspaceReplacementReview, WorkspaceRestorePlan,
-    WorkspaceRestoreTarget, backup_restore_destination, capabilities, inspect_portable_copies,
-    inspect_portable_library, preview_workspace_replacement, preview_workspace_replacement_undo,
-    preview_workspace_restore, replace_workspace, restore_workspace_backup,
-    undo_workspace_replacement,
+    RetroArchRecoveryKind, RetroArchSession, RetroArchSetup, RetroArchSystem,
+    RetroArchWindowReturn, SaveComparison, SaveFileExport, SaveRestore, SaveSnapshotPage,
+    ScanActivity, ScanIssuePage, ScanIssuePageRequest, ScanJob, ScanJobPage, ScanJobPageRequest,
+    ScanReport, ScanUpdate, WorkspaceBackup, WorkspaceReplacementReceipt,
+    WorkspaceReplacementReview, WorkspaceRestorePlan, WorkspaceRestoreTarget,
+    backup_restore_destination, capabilities, inspect_portable_copies, inspect_portable_library,
+    preview_workspace_replacement, preview_workspace_replacement_undo, preview_workspace_restore,
+    replace_workspace, restore_workspace_backup, undo_workspace_replacement,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -907,10 +907,11 @@ async fn get_retroarch_recovery_files(
     state: State<'_, AppState>,
     copy_id: String,
     source_sha256: String,
+    kind: RetroArchRecoveryKind,
 ) -> Result<RetroArchRecoveryFiles, CommandError> {
     match state.location {
         LibraryLocation::Channel(channel) => {
-            rabbitden_core::read_retroarch_recovery_files(channel, copy_id, source_sha256)
+            rabbitden_core::read_retroarch_recovery_files(channel, copy_id, source_sha256, kind)
                 .await
                 .map_err(CommandError::inventory)
         }
@@ -924,6 +925,7 @@ async fn export_retroarch_recovery_file(
     state: State<'_, AppState>,
     copy_id: String,
     source_sha256: String,
+    kind: RetroArchRecoveryKind,
     selected: String,
     destination: String,
 ) -> Result<Option<SaveFileExport>, CommandError> {
@@ -936,6 +938,7 @@ async fn export_retroarch_recovery_file(
             channel,
             copy_id,
             source_sha256,
+            kind,
             selected.into(),
             destination.into(),
         )
@@ -945,7 +948,7 @@ async fn export_retroarch_recovery_file(
     }
     #[cfg(not(all(windows, target_arch = "x86_64")))]
     {
-        let _ = (state, copy_id, source_sha256, selected, destination);
+        let _ = (state, copy_id, source_sha256, kind, selected, destination);
         Ok(None)
     }
 }

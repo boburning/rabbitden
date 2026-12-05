@@ -491,7 +491,11 @@ impl Library {
                     source_sha256.to_owned(),
                     save.content,
                     save.fingerprint,
-                    checkpoint,
+                    if checkpoint {
+                        crate::RetroArchRecoveryKind::Checkpoint
+                    } else {
+                        crate::RetroArchRecoveryKind::CartridgeSave
+                    },
                 )
                 .await
                 .ok(),

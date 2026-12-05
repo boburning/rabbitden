@@ -27,6 +27,7 @@ import {
   type RaPreparedCopyOpenRequest,
   type RestoreDestination,
   type RetroArchFiles,
+  type RetroArchRecoveryKind,
   type RetroArchSession,
   type RetroArchSystem,
 } from '@rabbitden/contracts/native';
@@ -304,16 +305,28 @@ export const retroArchSetup = {
   readSaved: async (system: RetroArchSystem) =>
     unwrapCommand(await commands.getRetroarchFiles(system)),
   readRecentPlay: async () => unwrapCommand(await commands.getRecentRetroarchPlay()),
-  readRecovery: async (copyId: string, sourceSha256: string) =>
-    unwrapCommand(await commands.getRetroarchRecoveryFiles(copyId, sourceSha256)),
-  exportRecovery: async (copyId: string, sourceSha256: string, path: string) => {
-    const destination = await chooseCartridgeSaveDestination(
-      'Export recovery save',
-      'recovered-cartridge-save.srm',
-    );
+  readRecovery: async (copyId: string, sourceSha256: string, kind: RetroArchRecoveryKind) =>
+    unwrapCommand(await commands.getRetroarchRecoveryFiles(copyId, sourceSha256, kind)),
+  exportRecovery: async (
+    copyId: string,
+    sourceSha256: string,
+    kind: RetroArchRecoveryKind,
+    path: string,
+  ) => {
+    const destination =
+      kind === 'checkpoint'
+        ? await save({
+            title: 'Export recovery checkpoint',
+            // Windows appends the compound suffix again when a filter supplies it.
+            defaultPath: 'recovered-checkpoint.state.auto',
+          })
+        : await chooseCartridgeSaveDestination(
+            'Export recovery save',
+            'recovered-cartridge-save.srm',
+          );
     if (!destination) return null;
     return unwrapCommand(
-      await commands.exportRetroarchRecoveryFile(copyId, sourceSha256, path, destination),
+      await commands.exportRetroarchRecoveryFile(copyId, sourceSha256, kind, path, destination),
     );
   },
   readHistory: async (
