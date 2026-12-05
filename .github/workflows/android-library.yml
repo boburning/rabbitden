@@ -24,9 +24,11 @@ on:
       - apps/desktop/src/routes/index.tsx
       - apps/desktop/src/routes/library.tsx
       - apps/desktop/src/components/AndroidLibrary.tsx
+      - apps/desktop/src/components/AndroidHashPageImport.tsx
       - apps/desktop/src/components/AndroidNesCheck.tsx
       - apps/desktop/src/components/LibraryPageNavigation.tsx
       - apps/desktop/src/components/ui/button.tsx
+      - apps/desktop/src/components/ui/input.tsx
       - apps/desktop/src/components/ui/native-select.tsx
       - apps/desktop/src/screens/LibraryScreen.tsx
       - apps/desktop/src/lib/application-client.ts
@@ -54,6 +56,8 @@ on:
       - crates/rabbitden-core/src/storage.rs
       - crates/rabbitden-core/src/store.rs
       - crates/rabbitden-core/src/store/android_inventory.rs
+      - crates/rabbitden-core/src/store/ra_catalog.rs
+      - crates/rabbitden-core/src/store/ra_catalog/**
       - crates/rabbitden-core/src/store/ra_provider.rs
       - crates/rabbitden-core/src/store/ra_provider/nes.rs
       - crates/rabbitden-core/migrations/**
@@ -103,7 +107,9 @@ jobs:
         run: |
           set -euo pipefail
           export NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'ndk;28.2.13676358' 'platforms;android-37.0' 'build-tools;36.0.0' 'build-tools;37.0.0'
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            'ndk;28.2.13676358' 'platforms;android-36' 'platforms;android-37.0' \
+            'build-tools;35.0.1' 'build-tools;36.0.0' 'build-tools;37.0.0'
           vp -C apps/desktop exec tauri android init --ci --skip-targets-install
       - name: Restore the Gradle cache
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
@@ -119,6 +125,13 @@ jobs:
           set -euo pipefail
           export NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
           vp -C apps/desktop exec tauri android build --debug --target x86_64 --apk --ci -- --locked
+      - name: Build the Android Library control driver
+        run: |
+          source_dir="$GITHUB_WORKSPACE/tooling/android-storage-smoke"
+          scratch="$RUNNER_TEMP/android-library-driver"
+          mkdir -p "$scratch"
+          source "$source_dir/controls.sh"
+          build_control_driver
       - name: Release the Android APK build daemons
         working-directory: apps/desktop/src-tauri/gen/android
         run: timeout --kill-after=5s 30s ./gradlew --stop
@@ -127,7 +140,8 @@ jobs:
       - name: Open a retained folder in the Android Library
         run: |
           apk=apps/desktop/src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
-          ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358" bash tooling/android-storage-smoke/app-library.sh "$apk"
+          ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358" bash tooling/android-storage-smoke/app-library.sh \
+            "$apk" "$RUNNER_TEMP/android-library-driver/android-build"
       - name: Stop the emulator
         if: always()
         run: timeout --kill-after=2s 10s adb -e emu kill || true

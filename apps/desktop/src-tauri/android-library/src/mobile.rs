@@ -1,4 +1,4 @@
-use rabbitden_core::{AndroidNesCheck, AndroidTreeAddress};
+use rabbitden_core::{AndroidNesCheck, AndroidRaHashPageImport, AndroidTreeAddress};
 use serde::{Deserialize, Serialize};
 use tauri::{
     AppHandle, Manager, Runtime,
@@ -27,12 +27,14 @@ struct PickRequest<'a> {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct CheckNesRequest<'a> {
+struct ReadDocumentRequest<'a> {
     database_path: &'a str,
     root_id: &'a str,
     authority: &'a str,
     tree_document_id: &'a [u16],
     document_id: &'a [u16],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    captured_at: Option<&'a str>,
 }
 
 #[derive(Deserialize)]
@@ -74,12 +76,36 @@ impl<R: Runtime> AndroidLibrary<R> {
         self.plugin
             .run_mobile_plugin_async(
                 "checkNes",
-                CheckNesRequest {
+                ReadDocumentRequest {
                     database_path,
                     root_id,
                     authority: &address.authority,
                     tree_document_id: &address.document_id,
                     document_id,
+                    captured_at: None,
+                },
+            )
+            .await
+    }
+
+    pub async fn import_hash_page(
+        &self,
+        database_path: &str,
+        root_id: &str,
+        address: &AndroidTreeAddress,
+        document_id: &[u16],
+        captured_at: &str,
+    ) -> Result<AndroidRaHashPageImport, PluginInvokeError> {
+        self.plugin
+            .run_mobile_plugin_async(
+                "importHashPage",
+                ReadDocumentRequest {
+                    database_path,
+                    root_id,
+                    authority: &address.authority,
+                    tree_document_id: &address.document_id,
+                    document_id,
+                    captured_at: Some(captured_at),
                 },
             )
             .await

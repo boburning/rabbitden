@@ -919,6 +919,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             android_library::check_android_folder_access,
             android_library::get_android_files,
             android_library::check_android_nes,
+            android_library::import_android_ra_hash_page,
             android_library::get_android_nes_check,
             android_library::pick_android_folder,
             ra_public_catalog::get_ra_public_catalog_systems,

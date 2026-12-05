@@ -9,8 +9,12 @@ use tokio::io::AsyncReadExt;
 use super::{ra_identity::supports_cartridge_system, ra_supported_files::is_rapatches_archive};
 
 #[cfg(feature = "ra-public-html")]
+mod android;
+#[cfg(feature = "ra-public-html")]
 mod public_html;
 
+#[cfg(feature = "ra-public-html")]
+pub use android::PreparedAndroidRaHashPage;
 #[cfg(feature = "ra-public-html")]
 pub use public_html::game_overview::{
     RaPublicGameOverview, RaPublicGameRelease, RaPublicGameSetMembership, RaPublicGameSetOverview,
@@ -46,6 +50,22 @@ pub struct RaPublicSystemCatalogPage {
 pub(super) const MAX_CAPTURE_BYTES: usize = 256 * 1024;
 #[cfg(feature = "ra-public-html")]
 const MAX_PUBLIC_HTML_BYTES: usize = 2 * 1024 * 1024;
+#[cfg(feature = "ra-public-html")]
+const PUBLIC_HTML_SIZE_ERROR: &str = "The saved hash page exceeds 2 MiB";
+
+#[derive(Deserialize, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[serde(
+    tag = "state",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+pub enum AndroidRaHashPageImport {
+    CopyUnavailable,
+    CopyChanged,
+    Refused { reason: String },
+    Imported { page_game_id: u32, updated: bool },
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
@@ -129,7 +149,7 @@ impl Library {
         let capture_sha256 = hex::encode(Sha256::digest(&bytes));
         let capture =
             serde_json::from_slice(&bytes).map_err(|_| invalid("Invalid capture JSON"))?;
-        self.publish_ra_capture(capture, capture_sha256).await
+        self.publish_ra_capture(capture, capture_sha256, None).await
     }
 
     /// Import the supported rows from a saved public hash page without retaining the HTML.
@@ -140,21 +160,17 @@ impl Library {
         captured_at: &str,
     ) -> Result<RaCaptureImport> {
         let time = parse_capture_time(captured_at)?;
-        let bytes = read_capture_file(
-            path.as_ref(),
-            MAX_PUBLIC_HTML_BYTES,
-            "The saved hash page exceeds 2 MiB",
-        )
-        .await?;
-        let capture = public_html::read(&bytes, format!("{time:.9}"))?;
-        let capture_sha256 = hex::encode(Sha256::digest(serde_json::to_vec(&capture)?));
-        self.publish_ra_capture(capture, capture_sha256).await
+        let bytes =
+            read_capture_file(path.as_ref(), MAX_PUBLIC_HTML_BYTES, PUBLIC_HTML_SIZE_ERROR).await?;
+        let (capture, capture_sha256) = decode_saved_hash_page(&bytes, time)?;
+        self.publish_ra_capture(capture, capture_sha256, None).await
     }
 
     async fn publish_ra_capture(
         &self,
         mut capture: Capture,
         capture_sha256: String,
+        inventory_revision: Option<i64>,
     ) -> Result<RaCaptureImport> {
         capture.validate()?;
 
@@ -163,6 +179,11 @@ impl Library {
         let observed_at = parse_capture_time(&capture.captured_at)?;
         let captured_at = format!("{observed_at:.9}");
         let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        if let Some(revision) = inventory_revision
+            && crate::inventory::published_revision(&mut write).await? != revision
+        {
+            return Err(Error::LibraryChanged);
+        }
         let existing = sqlx::query!(
             "SELECT captured_at, capture_sha256 FROM ra_catalog_captures WHERE system_id = ? AND page_game_id = ?",
             system_id,
@@ -194,6 +215,13 @@ impl Library {
             updated,
         })
     }
+}
+
+#[cfg(feature = "ra-public-html")]
+fn decode_saved_hash_page(bytes: &[u8], time: Timestamp) -> Result<(Capture, String)> {
+    let capture = public_html::read(bytes, format!("{time:.9}"))?;
+    let capture_sha256 = hex::encode(Sha256::digest(serde_json::to_vec(&capture)?));
+    Ok((capture, capture_sha256))
 }
 
 impl Capture {

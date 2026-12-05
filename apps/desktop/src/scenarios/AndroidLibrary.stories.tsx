@@ -22,6 +22,8 @@ let retained = false;
 let revision = 0;
 let firstPageRead: Promise<void> | undefined;
 let checkRevision = 0;
+let showHashPages = false;
+let importedHashPage = false;
 const pickFolder = fn(async () => {
   retained = true;
   revision += 1;
@@ -45,6 +47,14 @@ const checkNes = fn<Inventory['checkNes']>(async () => {
     },
   };
   return { state: 'checked' };
+});
+const importHashPage = fn<Inventory['importHashPage']>(async (_folder, document) => {
+  if (document[0] !== 69)
+    return { state: 'refused', reason: 'Save the hash page while signed out' };
+  const updated = !importedHashPage;
+  if (updated) checkRevision += 1;
+  importedHashPage = true;
+  return { state: 'imported', pageGameId: 73, updated };
 });
 const client = {
   ...base,
@@ -96,13 +106,36 @@ const client = {
         };
       await firstPageRead;
       return {
-        files: [{ documentId: [65], displayName: 'Evening Game.nes', declaredSize: '16384' }],
+        files: [
+          { documentId: [65], displayName: 'Evening Game.nes', declaredSize: '16384' },
+          ...(showHashPages
+            ? [
+                { documentId: [69], displayName: 'Supported.html', declaredSize: '410' },
+                { documentId: [70], displayName: 'Signed in.htm', declaredSize: '423' },
+              ]
+            : []),
+        ],
         nextCursor: `${prefix}middle`,
       };
     },
     pickFolder,
     checkNes,
-    readNesCheck: async () => lastCheck,
+    readNesCheck: async () =>
+      importedHashPage && lastCheck
+        ? {
+            ...lastCheck,
+            state: 'listed_compatible' as const,
+            listing: {
+              title: 'Synthetic Android cartridge',
+              pageGameId: 73,
+              sourceUrl: 'https://retroachievements.org/game/73/hashes',
+              capturedAt: '2026-01-01T14:30:00Z',
+              captureSha256: 'c'.repeat(64),
+              labels: [],
+            },
+          }
+        : lastCheck,
+    importHashPage,
   },
 } satisfies ApplicationClient;
 
@@ -180,6 +213,57 @@ export const BrowseSavedFilesAndReconnect: Story = {
     ).not.toBeInTheDocument();
     await userEvent.selectOptions(canvas.getByRole('combobox', { name: 'Folder' }), rootId);
     await expect(await canvas.findByText('Evening Game.nes')).toBeVisible();
+  },
+};
+
+export const ImportsRetainedHashPage: Story = {
+  args: { client },
+  beforeEach: () => {
+    retained = true;
+    revision = 0;
+    checkRevision = 0;
+    firstPageRead = undefined;
+    lastCheck = null;
+    showHashPages = true;
+    importedHashPage = false;
+    checkNes.mockClear();
+    importHashPage.mockClear();
+    return () => {
+      showHashPages = false;
+      importedHashPage = false;
+    };
+  },
+  play: async ({ canvas, userEvent }) => {
+    const cartridge = await canvas.findByRole('button', {
+      name: 'File check for Evening Game.nes',
+    });
+    await userEvent.click(cartridge);
+    await expect(await canvas.findByText('No saved file check')).toBeVisible();
+    await userEvent.click(await canvas.findByRole('button', { name: 'Check file' }));
+    await expect(await canvas.findByText('No match in imported public listings')).toBeVisible();
+
+    const action = canvas.getByRole('button', { name: 'Import hashes for Supported.html' });
+    await userEvent.click(action);
+    await expect(
+      canvas.getByRole('heading', { name: 'Import saved supported hashes' }),
+    ).toHaveFocus();
+    await userEvent.type(canvas.getByLabelText('Capture date and time (UTC)'), '2026-01-01 14:30');
+    await userEvent.click(canvas.getByRole('button', { name: 'Import saved page' }));
+    await expect(
+      await canvas.findByText('Imported supported hashes for RA game 73.'),
+    ).toBeVisible();
+    await expect(importHashPage).toHaveBeenCalledWith(rootId, [69], '2026-01-01T14:30:00Z');
+    await userEvent.click(canvas.getByRole('button', { name: 'Close hash import' }));
+    await expect(action).toHaveFocus();
+
+    await userEvent.click(canvas.getByRole('button', { name: 'Import hashes for Signed in.htm' }));
+    await userEvent.type(canvas.getByLabelText('Capture date and time (UTC)'), '2026-01-02 14:30');
+    await userEvent.click(canvas.getByRole('button', { name: 'Import saved page' }));
+    await expect(await canvas.findByText('Save the hash page while signed out')).toBeVisible();
+    await userEvent.click(cartridge);
+    await expect(await canvas.findByText('Synthetic Android cartridge')).toBeVisible();
+    await expect(canvas.getByText('b'.repeat(32))).toBeVisible();
+    await expect(checkNes).toHaveBeenCalledTimes(1);
   },
 };
 

@@ -1,5 +1,5 @@
 use super::{AppState, CommandError};
-use rabbitden_core::{AndroidNesCheck, ErrorCode, RaIdentity};
+use rabbitden_core::{AndroidNesCheck, AndroidRaHashPageImport, ErrorCode, RaIdentity};
 use serde::Serialize;
 use specta::Type;
 use tauri::State;
@@ -172,6 +172,45 @@ pub(super) async fn get_android_nes_check(
         .android_nes_identity(&root_id, &document_id)
         .await
         .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(super) async fn import_android_ra_hash_page(
+    root_id: String,
+    document_id: Vec<u16>,
+    captured_at: String,
+    state: State<'_, AppState>,
+) -> Result<AndroidRaHashPageImport, CommandError> {
+    #[cfg(all(target_os = "android", feature = "desktop-runtime"))]
+    {
+        let library = state.library().await?;
+        let path = library
+            .database_path()
+            .to_str()
+            .ok_or_else(|| android_error("Could not open the Android Library."))?;
+        let Some(address) = library
+            .android_hash_page_address(&root_id, &document_id)
+            .await
+            .map_err(CommandError::inventory)?
+        else {
+            return Ok(AndroidRaHashPageImport::CopyUnavailable);
+        };
+        state
+            .android_library
+            .import_hash_page(path, &root_id, &address, &document_id, &captured_at)
+            .await
+            .map_err(|_| {
+                android_error("Could not read the saved hash page. Try importing it again.")
+            })
+    }
+    #[cfg(not(all(target_os = "android", feature = "desktop-runtime")))]
+    {
+        let _ = (root_id, document_id, captured_at, state);
+        Err(android_error(
+            "This device does not support Android folders.",
+        ))
+    }
 }
 
 #[tauri::command]

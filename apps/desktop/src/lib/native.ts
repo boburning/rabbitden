@@ -117,6 +117,8 @@ export const androidInventory = {
     unwrapCommand(await commands.checkAndroidNes(rootId, documentId)),
   readNesCheck: async (rootId: string, documentId: number[]) =>
     unwrapCommand(await commands.getAndroidNesCheck(rootId, documentId)),
+  importHashPage: async (rootId: string, documentId: number[], capturedAt: string) =>
+    unwrapCommand(await commands.importAndroidRaHashPage(rootId, documentId, capturedAt)),
 };
 
 export async function scanLibrary(rootPath: string): Promise<ScanReport> {

@@ -34,18 +34,19 @@ class FolderAccessArgs {
 }
 
 @InvokeArg
-class CheckNesArgs {
+class ReadDocumentArgs {
     lateinit var databasePath: String
     lateinit var rootId: String
     lateinit var authority: String
     lateinit var treeDocumentId: IntArray
     lateinit var documentId: IntArray
+    var capturedAt: String? = null
 }
 
 @TauriPlugin
 class AndroidLibraryPlugin(private val activity: Activity) : Plugin(activity) {
     private val checkingAccess = AtomicBoolean(false)
-    private val checkingNes = AtomicBoolean(false)
+    private val readingDocument = AtomicBoolean(false)
     private val resolver: ContentResolver get() = activity.contentResolver
 
     @Command
@@ -98,61 +99,92 @@ class AndroidLibraryPlugin(private val activity: Activity) : Plugin(activity) {
 
     @Command
     fun checkNes(invoke: Invoke) {
-        if (!checkingNes.compareAndSet(false, true)) {
-            invoke.reject("Android is already checking a cartridge.")
-            return
-        }
-        try {
-            val args = invoke.parseArgs(CheckNesArgs::class.java)
-            Thread({
-                try {
-                    invoke.resolve(checkNesFile(args))
-                } catch (_: Exception) {
-                    invoke.reject("Could not read this Android cartridge. Try checking it again.")
-                } finally {
-                    checkingNes.set(false)
-                }
-            }, "RAbbitDen Android cartridge check").start()
-        } catch (_: RuntimeException) {
-            checkingNes.set(false)
-            invoke.reject("Could not start the Android cartridge check.")
+        readDocument(invoke, "Could not read this Android cartridge. Try checking it again.") {
+            args, id, descriptor ->
+            checkNesDocument(args.databasePath, args.rootId, id, descriptor)
         }
     }
 
-    private fun checkNesFile(args: CheckNesArgs): JSObject {
+    @Command
+    fun importHashPage(invoke: Invoke) {
+        readDocument(invoke, "Could not read the saved hash page. Try importing it again.") {
+            args, id, descriptor ->
+            importHashPageDocument(
+                args.databasePath,
+                args.rootId,
+                id,
+                requireNotNull(args.capturedAt),
+                descriptor,
+            )
+        }
+    }
+
+    private fun readDocument(
+        invoke: Invoke,
+        failure: String,
+        run: (ReadDocumentArgs, CharArray, ParcelFileDescriptor) -> String?,
+    ) {
+        if (!readingDocument.compareAndSet(false, true)) {
+            invoke.reject("Android is already reading a Library file.")
+            return
+        }
+        try {
+            val args = invoke.parseArgs(ReadDocumentArgs::class.java)
+            Thread({
+                val result = try {
+                    val id = CharArray(args.documentId.size) { args.documentId[it].toChar() }
+                    openRetainedDocument(args, String(id))?.use { descriptor ->
+                        JSObject(checkNotNull(run(args, id, descriptor)))
+                    } ?: JSObject().put("state", "copy_unavailable")
+                } catch (_: Exception) {
+                    null
+                } finally {
+                    readingDocument.set(false)
+                }
+                if (result == null) invoke.reject(failure) else invoke.resolve(result)
+            }, "RAbbitDen Android document read").start()
+        } catch (_: RuntimeException) {
+            readingDocument.set(false)
+            invoke.reject(failure)
+        }
+    }
+
+    private fun openRetainedDocument(
+        args: ReadDocumentArgs,
+        documentId: String,
+    ): ParcelFileDescriptor? {
         val treeId = String(CharArray(args.treeDocumentId.size) { args.treeDocumentId[it].toChar() })
-        val id = CharArray(args.documentId.size) { args.documentId[it].toChar() }
-        val tree = retainedTree(args.authority, treeId) ?: return copyUnavailable()
-        val documentId = String(id)
+        val tree = retainedTree(args.authority, treeId) ?: return null
         val uri = DocumentsContract.buildDocumentUriUsingTree(tree, documentId)
         // A document ID with malformed UTF-16 can change during URI encoding.
-        if (DocumentsContract.getDocumentId(uri) != documentId) return copyUnavailable()
+        if (DocumentsContract.getDocumentId(uri) != documentId) return null
         val signal = CancellationSignal()
         val handler = Handler(Looper.getMainLooper())
         val cancel = Runnable { signal.cancel() }
         handler.postDelayed(cancel, 10000)
-        val parcel = try {
+        return try {
             resolver.openFileDescriptor(uri, "r", signal)
         } catch (_: FileNotFoundException) {
-            return copyUnavailable()
+            null
         } catch (_: SecurityException) {
-            return copyUnavailable()
+            null
         } finally {
             handler.removeCallbacks(cancel)
-        } ?: return copyUnavailable()
-        return parcel.use {
-            val json = checkNesDocument(args.databasePath, args.rootId, id, it)
-                ?: error("Rust could not check the Android cartridge.")
-            JSObject(json)
         }
     }
-
-    private fun copyUnavailable(): JSObject = JSObject().put("state", "copy_unavailable")
 
     private external fun checkNesDocument(
         databasePath: String,
         rootId: String,
         documentId: CharArray,
+        descriptor: ParcelFileDescriptor,
+    ): String?
+
+    private external fun importHashPageDocument(
+        databasePath: String,
+        rootId: String,
+        documentId: CharArray,
+        capturedAt: String,
         descriptor: ParcelFileDescriptor,
     ): String?
 
