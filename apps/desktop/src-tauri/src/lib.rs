@@ -1,10 +1,10 @@
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
 use rabbitden_core::RaWebApi;
 use rabbitden_core::{
-    ActiveRetroArchPlay, Capabilities, Channel, CopyRelink, DiscCueReview, DiscGdiInventory,
-    DiscPlaylistInventory, DiscTocReview, ErrorCode, Library, LibraryLocation, LibraryOverview,
-    LibraryPage, LibraryPageRequest, PortableBinding, PortableCopyPage, PortableLibrary,
-    RaAchievementProgressPage, RaGameOwnership, RaIdentification, RaSavedGame,
+    ActiveRetroArchPlay, Capabilities, Channel, CopyRelink, DiscChdParentMatch, DiscCueReview,
+    DiscGdiInventory, DiscPlaylistInventory, DiscTocReview, ErrorCode, Library, LibraryLocation,
+    LibraryOverview, LibraryPage, LibraryPageRequest, PortableBinding, PortableCopyPage,
+    PortableLibrary, RaAchievementProgressPage, RaGameOwnership, RaIdentification, RaSavedGame,
     RaSelectedGameProgress, ReconciliationReport, RetroArchFiles, RetroArchPlayResult,
     RetroArchPlayScope, RetroArchPlayTarget, RetroArchRecoveryFiles, RetroArchSession,
     RetroArchSetup, RetroArchSystem, RetroArchWindowReturn, SaveComparison, SaveFileExport,
@@ -291,6 +291,42 @@ async fn review_library_disc_chd(
         sha1: header.sha1,
         data_sha1: header.data_sha1,
         parent_sha1: header.parent_sha1,
+    }))
+}
+
+#[derive(Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+struct ChdParentDetails {
+    candidate_file_name: String,
+    candidate_sha1: Option<String>,
+    parent_match: DiscChdParentMatch,
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn compare_library_disc_chd_parent(
+    copy_id: String,
+    source_sha256: String,
+    candidate_path: String,
+    state: State<'_, AppState>,
+) -> Result<Option<ChdParentDetails>, CommandError> {
+    if !cfg!(any(target_os = "linux", target_os = "macos", windows)) {
+        return Ok(None);
+    }
+    let candidate = Path::new(&candidate_path);
+    let review = state
+        .library()
+        .await?
+        .compare_selected_disc_chd_parent(&copy_id, &source_sha256, candidate)
+        .await
+        .map_err(CommandError::inventory)?;
+    Ok(Some(ChdParentDetails {
+        candidate_file_name: candidate
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or(candidate_path),
+        candidate_sha1: review.candidate.header.sha1,
+        parent_match: review.parent_match,
     }))
 }
 
@@ -1125,6 +1161,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             review_library_cue_sheet,
             review_library_disc_gdi,
             review_library_disc_chd,
+            compare_library_disc_chd_parent,
             review_library_disc_toc,
             relink_cartridge,
             android_library::get_android_folders,

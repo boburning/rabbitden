@@ -180,6 +180,7 @@ export function FileDetails({
           clientId={client.id}
           entry={entry}
           review={review}
+          compareChdParent={client.compareDiscChdParent}
           kind={manifestKind}
         />
       ) : (

@@ -1,6 +1,6 @@
 use super::{has_extension, probe_source};
 use crate::store::ra_identity::ProbeSource;
-use crate::{Error, Library, Result, scanner::read_verified_prefix};
+use crate::{Availability, Error, Library, Result, inventory, scanner::read_verified_prefix};
 use serde::Serialize;
 use sqlx::SqliteConnection;
 use std::path::Path;
@@ -56,6 +56,7 @@ pub struct DiscChdParentReview {
     pub parent_match: DiscChdParentMatch,
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DiscChdParentMatch {
@@ -144,7 +145,46 @@ impl Library {
         let child = chd_source(&mut read, child_id).await?;
         let candidate = chd_source(&mut read, candidate_id).await?;
         read.commit().await?;
+        self.compare_chd_sources((child_id, child), (candidate_id, candidate))
+            .await
+    }
 
+    /// Compare the selected child with a CHD chosen from the same registered folder.
+    pub async fn compare_selected_disc_chd_parent(
+        &self,
+        child_id: &str,
+        child_sha256: &str,
+        candidate_path: &Path,
+    ) -> Result<DiscChdParentReview> {
+        let mut read = self.pool.begin().await?;
+        let child = chd_source(&mut read, child_id).await?;
+        if child.sha256 != child_sha256 {
+            return Err(changed());
+        }
+        let candidate_unavailable = || invalid("Choose a scanned CHD from the same Library folder");
+        let relative = candidate_path
+            .strip_prefix(Path::new(&child.locator))
+            .ok()
+            .and_then(Path::to_str)
+            .ok_or_else(candidate_unavailable)?;
+        let candidate_entry = inventory::entry_at_path(&mut read, &child.root_id, relative)
+            .await?
+            .filter(|entry| entry.availability == Availability::Present)
+            .ok_or_else(candidate_unavailable)?;
+        if candidate_entry.id == child_id {
+            return Err(invalid("Choose a different copy as the parent candidate"));
+        }
+        let candidate = chd_source(&mut read, &candidate_entry.id).await?;
+        read.commit().await?;
+        self.compare_chd_sources((child_id, child), (&candidate_entry.id, candidate))
+            .await
+    }
+
+    async fn compare_chd_sources(
+        &self,
+        (child_id, child): (&str, ProbeSource),
+        (candidate_id, candidate): (&str, ProbeSource),
+    ) -> Result<DiscChdParentReview> {
         let (child, candidate) = tokio::task::spawn_blocking(move || {
             Ok::<_, Error>((VerifiedChd::read(child)?, VerifiedChd::read(candidate)?))
         })
@@ -304,6 +344,86 @@ fn invalid(message: &'static str) -> Error {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[tokio::test]
+    async fn selected_parent_comparison_checks_both_scanned_files_in_the_registered_folder() {
+        let temp = tempfile::tempdir().unwrap();
+        let games = temp.path().join("games");
+        let outside = temp.path().join("outside");
+        fs::create_dir(&games).unwrap();
+        fs::create_dir(&outside).unwrap();
+        let mut base = [0; HEADER_BYTES + 16];
+        base[..8].copy_from_slice(b"MComprHD");
+        base[8..12].copy_from_slice(&(HEADER_BYTES as u32).to_be_bytes());
+        base[12..16].copy_from_slice(&5_u32.to_be_bytes());
+        base[32..40].copy_from_slice(&37632_u64.to_be_bytes());
+        base[40..48].copy_from_slice(&(HEADER_BYTES as u64).to_be_bytes());
+        base[56..60].copy_from_slice(&18816_u32.to_be_bytes());
+        base[60..64].copy_from_slice(&2352_u32.to_be_bytes());
+        let mut child = base;
+        child[104..124].fill(0x4a);
+        let mut parent = base;
+        parent[84..104].fill(0x4a);
+        let mut different = base;
+        different[84..104].fill(0x3b);
+        for (name, bytes) in [
+            ("child.CHD", child),
+            ("parent.CHD", parent),
+            ("different.CHD", different),
+            ("unrecorded.CHD", base),
+        ] {
+            fs::write(games.join(name), bytes).unwrap();
+        }
+        let other_folder = outside.join("parent.CHD");
+        fs::write(&other_folder, parent).unwrap();
+        let library = Library::open(temp.path().join("workspace.sqlite3"))
+            .await
+            .unwrap();
+        library.scan(&games).await.unwrap();
+        library.scan(&outside).await.unwrap();
+        let snapshot = library.snapshot().await.unwrap();
+        let entry = snapshot
+            .entries
+            .iter()
+            .find(|entry| entry.file_name == "child.CHD")
+            .unwrap();
+        for (name, expected) in [
+            ("parent.CHD", "matches_declared_sha1"),
+            ("different.CHD", "different_declared_sha1"),
+            ("unrecorded.CHD", "candidate_sha1_unrecorded"),
+        ] {
+            let report = library
+                .compare_selected_disc_chd_parent(&entry.id, &entry.sha256, &games.join(name))
+                .await
+                .unwrap();
+            assert_eq!(serde_json::to_value(report.parent_match).unwrap(), expected);
+        }
+
+        let unregistered = library
+            .compare_selected_disc_chd_parent(&entry.id, &entry.sha256, &other_folder)
+            .await;
+        assert!(
+            matches!(unregistered, Err(Error::InvalidEmulatorContent(message)) if message.contains("same Library folder"))
+        );
+        let wrong_selection = library
+            .compare_selected_disc_chd_parent(&entry.id, &"a".repeat(64), &games.join("parent.CHD"))
+            .await;
+        assert!(
+            matches!(wrong_selection, Err(Error::InvalidEmulatorContent(message)) if message.contains("CHD changed"))
+        );
+        let mut changed_parent = parent;
+        changed_parent[HEADER_BYTES] = 1;
+        let parent_path = games.join("parent.CHD");
+        fs::write(&parent_path, changed_parent).unwrap();
+        let modified = library
+            .compare_selected_disc_chd_parent(&entry.id, &entry.sha256, &parent_path)
+            .await;
+        assert!(
+            matches!(modified, Err(Error::InvalidEmulatorContent(message)) if message.contains("CHD changed"))
+        );
+        assert_eq!(fs::read(games.join("child.CHD")).unwrap(), child);
+        assert_eq!(fs::read(parent_path).unwrap(), changed_parent);
+    }
 
     #[tokio::test]
     async fn selected_chd_review_requires_the_current_fingerprint_and_preserves_exact_header_sizes()

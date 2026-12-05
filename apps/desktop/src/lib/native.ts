@@ -93,6 +93,17 @@ export async function reviewDiscChd(copyId: string, sourceSha256: string) {
   return unwrapCommand(await commands.reviewLibraryDiscChd(copyId, sourceSha256));
 }
 
+export async function compareDiscChdParent(copyId: string, sourceSha256: string) {
+  const candidate = await open({
+    title: 'Choose a scanned CHD parent',
+    directory: false,
+    multiple: false,
+    filters: [{ name: 'CHD image', extensions: ['chd'] }],
+  });
+  if (typeof candidate !== 'string') return null;
+  return unwrapCommand(await commands.compareLibraryDiscChdParent(copyId, sourceSha256, candidate));
+}
+
 export async function getScanIssues(request: ScanIssuePageRequest): Promise<ScanIssuePage> {
   return unwrapCommand(await commands.getScanIssues(request));
 }
