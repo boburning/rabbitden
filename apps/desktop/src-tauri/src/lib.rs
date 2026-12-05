@@ -2,8 +2,8 @@
 use rabbitden_core::RaWebApi;
 use rabbitden_core::{
     ActiveRetroArchPlay, Capabilities, Channel, CopyRelink, DiscCueReview, DiscGdiInventory,
-    DiscPlaylistInventory, ErrorCode, Library, LibraryLocation, LibraryOverview, LibraryPage,
-    LibraryPageRequest, PortableBinding, PortableCopyPage, PortableLibrary,
+    DiscPlaylistInventory, DiscTocReview, ErrorCode, Library, LibraryLocation, LibraryOverview,
+    LibraryPage, LibraryPageRequest, PortableBinding, PortableCopyPage, PortableLibrary,
     RaAchievementProgressPage, RaGameOwnership, RaIdentification, RaSavedGame,
     RaSelectedGameProgress, ReconciliationReport, RetroArchFiles, RetroArchPlayResult,
     RetroArchPlayScope, RetroArchPlayTarget, RetroArchRecoveryFiles, RetroArchSession,
@@ -226,6 +226,26 @@ async fn review_library_disc_gdi(
         .library()
         .await?
         .inspect_selected_disc_gdi(&copy_id, &source_sha256, verify_files)
+        .await
+        .map(Some)
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn review_library_disc_toc(
+    copy_id: String,
+    source_sha256: String,
+    verify_files: bool,
+    state: State<'_, AppState>,
+) -> Result<Option<DiscTocReview>, CommandError> {
+    if !cfg!(any(target_os = "linux", target_os = "macos", windows)) {
+        return Ok(None);
+    }
+    state
+        .library()
+        .await?
+        .inspect_selected_disc_toc(&copy_id, &source_sha256, verify_files)
         .await
         .map(Some)
         .map_err(CommandError::inventory)
@@ -1105,6 +1125,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             review_library_cue_sheet,
             review_library_disc_gdi,
             review_library_disc_chd,
+            review_library_disc_toc,
             relink_cartridge,
             android_library::get_android_folders,
             android_library::check_android_folder_access,

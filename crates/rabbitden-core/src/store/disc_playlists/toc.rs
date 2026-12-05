@@ -8,6 +8,7 @@ use std::path::Path;
 
 const MAX_TRACKS: usize = 99;
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiscTocReview {
@@ -17,19 +18,24 @@ pub struct DiscTocReview {
     pub source_issues: Vec<DiscTocSourceIssue>,
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiscTocTrack {
+    #[cfg_attr(feature = "bindings", specta(type = u32))]
     pub track_number: usize,
+    #[cfg_attr(feature = "bindings", specta(type = u32))]
     pub line_number: usize,
     pub mode: String,
     pub subchannel_mode: Option<String>,
     pub files: Vec<DiscTocFile>,
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiscTocFile {
+    #[cfg_attr(feature = "bindings", specta(type = u32))]
     pub line_number: usize,
     pub directive: &'static str,
     pub relative_path: Option<String>,
@@ -38,6 +44,7 @@ pub struct DiscTocFile {
     pub verification: Option<DiscMemberVerification>,
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(
     tag = "state",
@@ -46,12 +53,15 @@ pub struct DiscTocFile {
 )]
 pub enum DiscTocSourceIssue {
     InvalidFile {
+        #[cfg_attr(feature = "bindings", specta(type = u32))]
         line_number: usize,
     },
     FileBeforeTrack {
+        #[cfg_attr(feature = "bindings", specta(type = u32))]
         line_number: usize,
     },
     UnsupportedInput {
+        #[cfg_attr(feature = "bindings", specta(type = u32))]
         line_number: usize,
         directive: &'static str,
     },
@@ -80,6 +90,20 @@ impl Library {
     ) -> Result<DiscTocReview> {
         let (manifest, bytes) = self
             .read_disc_manifest(copy_id, DiscManifestKind::Toc)
+            .await?;
+        self.review_disc_toc(copy_id, &manifest, &bytes, verify_files)
+            .await
+    }
+
+    /// Inspect the selected TOC and optionally verify its indexed track files.
+    pub async fn inspect_selected_disc_toc(
+        &self,
+        copy_id: &str,
+        source_sha256: &str,
+        verify_files: bool,
+    ) -> Result<DiscTocReview> {
+        let (manifest, bytes) = self
+            .read_selected_disc_manifest(copy_id, DiscManifestKind::Toc, Some(source_sha256))
             .await?;
         self.review_disc_toc(copy_id, &manifest, &bytes, verify_files)
             .await
@@ -418,6 +442,99 @@ fn decode_octal_filename(mut encoded: &[u8]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn selected_toc_review_separates_scan_status_from_current_track_files() {
+        use crate::Error;
+        use std::fs;
+
+        let temp = tempfile::tempdir().unwrap();
+        let games = temp.path().join("games");
+        fs::create_dir(&games).unwrap();
+        let toc = games.join("Dream.TOC");
+        let contents = concat!(
+            "CD_ROM\n",
+            "FIRST_TRACK_NO 3\n",
+            "TRACK MODE1\n",
+            "DATAFILE \"Data.bin\"\n",
+            "TRACK AUDIO RW\n",
+            "AUDIOFILE \"Audio.wav\" 0\n",
+            "FILE \"Missing.raw\" 0\n",
+            "FIFO \"Unsupported.raw\" 0\n",
+        );
+        let data = games.join("Data.bin");
+        let audio = games.join("Audio.wav");
+        let missing = games.join("Missing.raw");
+        fs::write(&toc, contents).unwrap();
+        for path in [&data, &audio, &missing] {
+            fs::write(path, b"synthetic track").unwrap();
+        }
+        let library = Library::open(temp.path().join("workspace.sqlite3"))
+            .await
+            .unwrap();
+        library.scan(&games).await.unwrap();
+        let snapshot = library.snapshot().await.unwrap();
+        let entry = snapshot
+            .entries
+            .iter()
+            .find(|item| item.file_name == "Dream.TOC")
+            .unwrap();
+        fs::write(&audio, b"Synthetic track").unwrap();
+        fs::remove_file(&missing).unwrap();
+
+        let saved = library
+            .inspect_selected_disc_toc(&entry.id, &entry.sha256, false)
+            .await
+            .unwrap();
+        assert!(
+            saved
+                .tracks
+                .iter()
+                .flat_map(|track| &track.files)
+                .all(|file| {
+                    matches!(file.reference, DiscReference::RecordedPresent { .. })
+                        && file.verification.is_none()
+                })
+        );
+        let checked = library
+            .inspect_selected_disc_toc(&entry.id, &entry.sha256, true)
+            .await
+            .unwrap();
+        assert_eq!(checked.sha256, entry.sha256);
+        assert_eq!(checked.tracks[0].track_number, 3);
+        assert_eq!(checked.tracks[1].track_number, 4);
+        assert_eq!(checked.tracks[1].subchannel_mode.as_deref(), Some("RW"));
+        assert!(matches!(
+            checked.tracks[0].files[0].verification,
+            Some(DiscMemberVerification::Verified)
+        ));
+        assert!(matches!(
+            checked.tracks[1].files[0].verification,
+            Some(DiscMemberVerification::Changed)
+        ));
+        assert!(matches!(
+            checked.tracks[1].files[1].verification,
+            Some(DiscMemberVerification::Unavailable)
+        ));
+        assert!(matches!(
+            checked.source_issues.as_slice(),
+            [DiscTocSourceIssue::UnsupportedInput {
+                directive: "FIFO",
+                line_number: 8
+            }]
+        ));
+        assert_eq!(fs::read(&toc).unwrap(), contents.as_bytes());
+
+        fs::write(&toc, contents.replace("Data.bin", "Next.bin")).unwrap();
+        let stale = library
+            .inspect_selected_disc_toc(&entry.id, &entry.sha256, true)
+            .await;
+        assert!(
+            matches!(stale, Err(Error::InvalidEmulatorContent(message)) if message.contains("TOC file changed"))
+        );
+        assert_eq!(fs::read(audio).unwrap(), b"Synthetic track");
+        assert!(!missing.exists());
+    }
 
     #[test]
     fn decodes_quoted_names_before_applying_path_rules() {

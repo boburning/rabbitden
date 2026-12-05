@@ -85,6 +85,10 @@ export async function reviewDiscGdi(copyId: string, sourceSha256: string, verify
   return unwrapCommand(await commands.reviewLibraryDiscGdi(copyId, sourceSha256, verifyFiles));
 }
 
+export async function reviewDiscToc(copyId: string, sourceSha256: string, verifyFiles = false) {
+  return unwrapCommand(await commands.reviewLibraryDiscToc(copyId, sourceSha256, verifyFiles));
+}
+
 export async function reviewDiscChd(copyId: string, sourceSha256: string) {
   return unwrapCommand(await commands.reviewLibraryDiscChd(copyId, sourceSha256));
 }

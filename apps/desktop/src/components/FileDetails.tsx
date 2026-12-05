@@ -66,9 +66,14 @@ export function FileDetails({
     cue: client.reviewCueSheet,
     gdi: client.reviewDiscGdi,
     chd: client.reviewDiscChd,
+    toc: client.reviewDiscToc,
   };
   const manifestKind =
-    extension === 'm3u' || extension === 'cue' || extension === 'gdi' || extension === 'chd'
+    extension === 'm3u' ||
+    extension === 'cue' ||
+    extension === 'gdi' ||
+    extension === 'chd' ||
+    extension === 'toc'
       ? extension
       : null;
   const canUseDesktopActions =

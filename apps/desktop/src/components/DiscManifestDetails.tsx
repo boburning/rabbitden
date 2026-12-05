@@ -14,6 +14,7 @@ import type {
   DiscChdReviewClient,
   DiscGdiReviewClient,
   DiscPlaylistReviewClient,
+  DiscTocReviewClient,
 } from '../lib/library-queries';
 
 const referenceStatus = {
@@ -47,12 +48,21 @@ const manifestNames = {
     verify: { action: 'Verify track files', pending: 'Verifying GDI track files…' },
   },
   chd: { subject: 'CHD header', title: 'CHD header', verify: null },
+  toc: {
+    subject: 'TOC file',
+    title: 'TOC file',
+    verify: { action: 'Verify track files', pending: 'Verifying TOC track files…' },
+  },
 } as const;
 
 type ReviewResult = NonNullable<
   Awaited<
     ReturnType<
-      CueSheetReviewClient | DiscChdReviewClient | DiscGdiReviewClient | DiscPlaylistReviewClient
+      | CueSheetReviewClient
+      | DiscChdReviewClient
+      | DiscGdiReviewClient
+      | DiscPlaylistReviewClient
+      | DiscTocReviewClient
     >
   >
 >;
@@ -137,6 +147,55 @@ function GdiTracks({ result }: { result: NonNullable<Awaited<ReturnType<DiscGdiR
         </li>
       ))}
     </ol>
+  );
+}
+
+type TocReview = NonNullable<Awaited<ReturnType<DiscTocReviewClient>>>;
+
+function tocSourceIssue(issue: TocReview['sourceIssues'][number]) {
+  switch (issue.state) {
+    case 'invalid_file':
+      return `Use a quoted filename on line ${issue.lineNumber}.`;
+    case 'file_before_track':
+      return `Move the file declaration on line ${issue.lineNumber} after a TRACK declaration.`;
+    case 'unsupported_input':
+      return `The ${issue.directive} source on line ${issue.lineNumber} needs a regular file.`;
+  }
+}
+
+function TocTracks({ result }: { result: TocReview }) {
+  return (
+    <>
+      <ol className="disc-playlist-members" aria-label="TOC track order">
+        {result.tracks.map((track) => (
+          <li key={track.trackNumber} value={track.trackNumber}>
+            <strong>
+              {track.subchannelMode ? `${track.mode} · ${track.subchannelMode}` : track.mode}
+            </strong>
+            {track.files.length > 0 && (
+              <ul className="cue-tracks">
+                {track.files.map((file, index) => (
+                  <li key={`${file.lineNumber}:${index}`}>
+                    <strong>{file.relativePath ?? `Line ${file.lineNumber}`}</strong>
+                    <p>
+                      {file.directive} · {referenceStatus[file.reference.state]}
+                    </p>
+                    {file.verification && <p>Track {verificationStatus[file.verification]}</p>}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </li>
+        ))}
+      </ol>
+      {result.sourceIssues.length > 0 && (
+        <ul className="cue-issues" aria-label="TOC file issues">
+          {result.sourceIssues.map((issue, index) => (
+            <li key={`${issue.lineNumber}:${index}`}>{tocSourceIssue(issue)}</li>
+          ))}
+        </ul>
+      )}
+    </>
   );
 }
 
@@ -232,7 +291,8 @@ export function DiscManifestDetails({
       status = `${count} CUE file ${count === 1 ? 'reference' : 'references'}.`;
     } else if ('tracks' in result) {
       const count = result.tracks.length;
-      status = `${count} GDI ${count === 1 ? 'track' : 'tracks'}.`;
+      const format = 'sourceIssues' in result ? 'TOC' : 'GDI';
+      status = `${count} ${format} ${count === 1 ? 'track' : 'tracks'}.`;
     } else {
       status = `CHD v${result.version} header from the verified file.`;
     }
@@ -280,7 +340,8 @@ export function DiscManifestDetails({
         </ol>
       )}
       {result && 'files' in result && <CueFiles result={result} />}
-      {result && 'tracks' in result && <GdiTracks result={result} />}
+      {result && 'sourceIssues' in result && <TocTracks result={result} />}
+      {result && 'tracks' in result && !('sourceIssues' in result) && <GdiTracks result={result} />}
       {result && 'logicalBytes' in result && <ChdHeader result={result} />}
     </section>
   );
