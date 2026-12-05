@@ -6,6 +6,7 @@ import type {
   RaOwnerState,
 } from '@rabbitden/contracts';
 import { useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { useRef, type ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
@@ -217,6 +218,11 @@ export function RetroAchievementsCheck(
           </div>
         )}
       </div>
+      {game && (
+        <Link className="text-button" to="/game/$gameId" params={{ gameId: String(game.gameId) }}>
+          View achievements
+        </Link>
+      )}
       {client.retroArchSetup && capabilities.data?.emulatorLaunch && (
         <RetroArchPlay
           key={`${request.copyId}:${request.sha256}`}

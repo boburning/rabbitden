@@ -27,10 +27,12 @@ export function RetroAchievementsProgress({
   gameId,
   canManageKey,
   labelledBy,
+  achievementsInline = false,
 }: Pick<RetroAchievementsRequest, 'clientId' | 'service'> & {
   gameId: number;
   canManageKey: boolean;
   labelledBy?: string;
+  achievementsInline?: boolean;
 }) {
   const heading = useId();
   const result = useSavedRetroAchievementsProgress(clientId, service, gameId);
@@ -166,6 +168,7 @@ export function RetroAchievementsProgress({
                 capture={saved}
                 reloadingProgress={result.isFetching || refreshing}
                 reloadProgress={() => result.refetch()}
+                inline={achievementsInline}
               />
             </>
           ) : (

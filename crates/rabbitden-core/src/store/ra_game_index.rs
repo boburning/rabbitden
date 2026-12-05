@@ -115,6 +115,38 @@ pub struct RaGameOwner {
     pub source_kind: RaCatalogSourceKind,
 }
 
+struct GameIndexRow {
+    game_id: i64,
+    title: String,
+    published_achievements: i64,
+    achievements_modified_at: Option<String>,
+    icon_path: Option<String>,
+    source_url: String,
+    captured_at: String,
+    capture_sha256: String,
+    source_kind: String,
+}
+
+impl TryFrom<GameIndexRow> for RaGameOwner {
+    type Error = Error;
+
+    fn try_from(row: GameIndexRow) -> Result<Self> {
+        Ok(Self {
+            game_id: u32::try_from(row.game_id)
+                .map_err(|_| Error::InvalidStoredValue("Invalid RA game ID".into()))?,
+            title: row.title,
+            published_achievements: u32::try_from(row.published_achievements)
+                .map_err(|_| Error::InvalidStoredValue("Invalid RA achievement count".into()))?,
+            achievements_modified_at: row.achievements_modified_at,
+            icon_path: row.icon_path,
+            source_url: row.source_url,
+            captured_at: row.captured_at,
+            capture_sha256: row.capture_sha256,
+            source_kind: RaCatalogSourceKind::from_stored(&row.source_kind)?,
+        })
+    }
+}
+
 #[cfg(feature = "ra-web-api")]
 impl LibraryLocation {
     /// Fetch one bounded RetroAchievements system-index page with the local API key.
@@ -239,6 +271,31 @@ impl Library {
         let ownership = read_game_ownership(&mut read, copy_id, system_id).await?;
         read.commit().await?;
         Ok(ownership)
+    }
+
+    /// Read an indexed game by its canonical RetroAchievements ID without a local copy.
+    pub async fn ra_indexed_game(&self, game_id: u32) -> Result<Option<RaGameOwner>> {
+        if game_id == 0 {
+            return Err(Error::InvalidLibraryPage(
+                "Choose a positive RetroAchievements game ID",
+            ));
+        }
+        let stored_id = i64::from(game_id);
+        let mut matches = sqlx::query_as!(
+            GameIndexRow,
+            "SELECT game_id, title, published_achievements, achievements_modified_at,
+                    icon_path, source_url, captured_at, capture_sha256, source_kind
+             FROM ra_game_index WHERE game_id = ? ORDER BY system_id LIMIT 2",
+            stored_id,
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        if matches.len() > 1 {
+            return Err(Error::InvalidStoredValue(
+                "The saved game index lists this RetroAchievements game on multiple systems".into(),
+            ));
+        }
+        matches.pop().map(RaGameOwner::try_from).transpose()
     }
 
     /// Read only the catalog of the game that owns the copy's saved hash.
@@ -496,7 +553,8 @@ async fn find_owner(
     hash: &str,
 ) -> Result<RaOwnerState> {
     let system = i64::from(system_id);
-    let mut owners = sqlx::query!(
+    let mut owners = sqlx::query_as!(
+        GameIndexRow,
         "SELECT g.game_id, g.title, g.published_achievements, g.achievements_modified_at,
                 g.icon_path, g.source_url, g.captured_at, g.capture_sha256, g.source_kind
          FROM ra_game_index_hashes h JOIN ra_game_index g USING (system_id, game_id)
@@ -512,22 +570,8 @@ async fn find_owner(
     let Some(owner) = owners.pop() else {
         return Ok(RaOwnerState::Unknown);
     };
-    let game_id = u32::try_from(owner.game_id)
-        .map_err(|_| Error::InvalidStoredValue("Invalid RA game ID".into()))?;
-    let published_achievements = u32::try_from(owner.published_achievements)
-        .map_err(|_| Error::InvalidStoredValue("Invalid RA achievement count".into()))?;
     Ok(RaOwnerState::Matched {
-        game: RaGameOwner {
-            game_id,
-            title: owner.title,
-            published_achievements,
-            achievements_modified_at: owner.achievements_modified_at,
-            icon_path: owner.icon_path,
-            source_url: owner.source_url,
-            captured_at: owner.captured_at,
-            capture_sha256: owner.capture_sha256,
-            source_kind: RaCatalogSourceKind::from_stored(&owner.source_kind)?,
-        },
+        game: owner.try_into()?,
     })
 }
 

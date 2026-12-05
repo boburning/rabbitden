@@ -1,0 +1,122 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT game_id, title, published_achievements, achievements_modified_at,\n                    icon_path, source_url, captured_at, capture_sha256, source_kind\n             FROM ra_game_index WHERE game_id = ? ORDER BY system_id LIMIT 2",
+  "describe": {
+    "columns": [
+      {
+        "name": "game_id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ra_game_index",
+            "name": "game_id"
+          }
+        }
+      },
+      {
+        "name": "title",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_game_index",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "published_achievements",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ra_game_index",
+            "name": "published_achievements"
+          }
+        }
+      },
+      {
+        "name": "achievements_modified_at",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_game_index",
+            "name": "achievements_modified_at"
+          }
+        }
+      },
+      {
+        "name": "icon_path",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_game_index",
+            "name": "icon_path"
+          }
+        }
+      },
+      {
+        "name": "source_url",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_game_index",
+            "name": "source_url"
+          }
+        }
+      },
+      {
+        "name": "captured_at",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_game_index",
+            "name": "captured_at"
+          }
+        }
+      },
+      {
+        "name": "capture_sha256",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_game_index",
+            "name": "capture_sha256"
+          }
+        }
+      },
+      {
+        "name": "source_kind",
+        "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_game_index",
+            "name": "source_kind"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "1b41d60bcf7141b5a2ef902f16674452f920a995cc0c18bd6bea3702aae696d3"
+}

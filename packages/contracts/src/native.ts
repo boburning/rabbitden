@@ -16,6 +16,7 @@ export const commands = {
 	getAndroidFiles: (rootId: string, cursor: string | null, options?: InvokeOptions) => typedError<AndroidFiles_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_android_files", { rootId, cursor }, options)),
 	pickAndroidFolder: (options?: InvokeOptions) => typedError<string | null, CommandError_Serialize>(__TAURI_INVOKE("pick_android_folder", undefined, options)),
 	getRaGameOwnership: (copyId: string, systemId: number, options?: InvokeOptions) => typedError<RaGameOwnership_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_ra_game_ownership", { copyId, systemId }, options)),
+	getRaIndexedGame: (gameId: number, options?: InvokeOptions) => typedError<RaGameOwner_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_indexed_game", { gameId }, options)),
 	getRaSavedGameProgress: (gameId: number, options?: InvokeOptions) => typedError<RaSelectedGameProgress_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_saved_game_progress", { gameId }, options)),
 	getRaSavedAchievementDates: (gameId: number, accountUlid: string, cursor: string | null, options?: InvokeOptions) => typedError<RaAchievementProgressPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_ra_saved_achievement_dates", { gameId, accountUlid, cursor }, options)),
 	refreshRaGameProgress: (gameId: number, accountUlid: string, options?: InvokeOptions) => typedError<null, CommandError_Serialize>(__TAURI_INVOKE("refresh_ra_game_progress", { gameId, accountUlid }, options)),

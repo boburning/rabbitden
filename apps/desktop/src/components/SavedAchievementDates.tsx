@@ -21,20 +21,27 @@ type SavedAchievementDatesProps = SavedAchievementDatesRequest & {
   reloadProgress: () => Promise<unknown>;
 };
 
-export function SavedAchievementDates(request: SavedAchievementDatesProps) {
+export function SavedAchievementDates({
+  inline,
+  ...request
+}: SavedAchievementDatesProps & {
+  inline: boolean;
+}) {
   const [open, setOpen] = useState(false);
+  const page = (inline || open) && (
+    <AchievementDatesPage
+      key={JSON.stringify([request.gameId, request.accountUlid])}
+      {...request}
+    />
+  );
+  if (inline) return page;
   return (
     <details
       className="ra-achievement-dates"
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
       <summary>Saved achievements</summary>
-      {open && (
-        <AchievementDatesPage
-          key={JSON.stringify([request.gameId, request.accountUlid])}
-          {...request}
-        />
-      )}
+      {page}
     </details>
   );
 }

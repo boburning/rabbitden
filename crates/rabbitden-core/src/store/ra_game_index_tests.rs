@@ -81,6 +81,10 @@ async fn refresh_rematches_a_saved_hash_and_preserves_rows_on_invalid_pages() {
     assert_eq!(game.game_id, 101);
     assert_eq!(game.source_kind, RaCatalogSourceKind::WebApi);
     assert_eq!(game.capture_sha256, result.capture_sha256);
+    let indexed = library.ra_indexed_game(101).await.unwrap().unwrap();
+    assert_eq!(indexed.title, game.title);
+    assert_eq!(indexed.capture_sha256, game.capture_sha256);
+    assert!(library.ra_indexed_game(102).await.unwrap().is_none());
     assert_eq!(
         owned.identity.observation.unwrap().observed_at,
         observation.observed_at
@@ -131,5 +135,31 @@ async fn refresh_rematches_a_saved_hash_and_preserves_rows_on_invalid_pages() {
     assert!(matches!(
         lookup().await.unwrap().ownership,
         RaOwnerState::Unknown
+    ));
+    assert_eq!(
+        library.ra_indexed_game(101).await.unwrap().unwrap().title,
+        "Changed ownership"
+    );
+
+    let other_system = GameIndexPage {
+        system_id: 4,
+        ..page
+    };
+    let other_path = "/API/API_GetGameList.php?i=4&h=1&o=4&c=2";
+    let other_response = json!([row(101, 4, "Conflicting indexed game", &[])]).to_string();
+    loopback_exchange(other_path, key, "200 OK", "", &other_response, |base| {
+        let library = &library;
+        let client = &client;
+        async move {
+            library
+                .request_game_index(other_system, client, &format!("{base}{other_path}"), key)
+                .await
+        }
+    })
+    .await
+    .unwrap();
+    assert!(matches!(
+        library.ra_indexed_game(101).await.unwrap_err(),
+        Error::InvalidStoredValue(_)
     ));
 }
