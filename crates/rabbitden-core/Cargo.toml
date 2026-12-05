@@ -66,7 +66,11 @@ libc.workspace = true
 tokio = { workspace = true, features = ["net"] }
 windows-native-keyring-store = { version = "=1.1.0", default-features = false, optional = true }
 windows-namespace-request-sys.workspace = true
-windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+windows-sys = { workspace = true, features = [
+  "Win32_Foundation",
+  "Win32_Globalization",
+  "Win32_Storage_FileSystem",
+] }
 rabbitden-windows-process = { path = "../rabbitden-windows-process" }
 
 [dev-dependencies]

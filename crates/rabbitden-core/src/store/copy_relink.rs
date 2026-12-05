@@ -6,6 +6,7 @@ use crate::{
     scanner::{CopyObservation, observe_verified_copy},
 };
 use serde::Serialize;
+use sqlx::{AssertSqlSafe, SqliteConnection};
 use std::{
     fs, io,
     path::{Path, PathBuf},
@@ -21,7 +22,6 @@ pub struct CopyRelink {
 }
 
 struct MissingCopy {
-    root_id: String,
     locator: String,
     relative_path: String,
     sha256: String,
@@ -42,7 +42,7 @@ impl Library {
             .ok_or(Error::ScanInProgress)?;
         let missing = sqlx::query_as!(
             MissingCopy,
-            "SELECT entry.root_id, root.locator, entry.relative_path, entry.sha256, entry.size_bytes
+            "SELECT root.locator, entry.relative_path, entry.sha256, entry.size_bytes
              FROM library_entries AS entry JOIN library_roots AS root ON root.id = entry.root_id
              WHERE entry.id = ? AND entry.sha256 = ? AND entry.availability = 'missing'
                AND root.storage_kind = 'desktop_directory'",
@@ -58,24 +58,8 @@ impl Library {
         let verified =
             tokio::task::spawn_blocking(move || verify_location(&missing, &selected, &database))
                 .await??;
-        let normal_relative_path = if cfg!(windows) {
-            verified.relative_path.replace('\\', "/")
-        } else {
-            verified.relative_path.clone()
-        };
         let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
-        let occupied = sqlx::query_scalar!(
-            r#"SELECT EXISTS (SELECT 1 FROM library_entries WHERE path = ? AND id <> ?)
-                    OR EXISTS (SELECT 1 FROM portable_copy_anchors WHERE root_id = ? AND relative_path = ?)
-                    AS "occupied!: bool""#,
-            verified.path,
-            copy_id,
-            verified.root_id,
-            normal_relative_path,
-        )
-        .fetch_one(&mut *write)
-        .await?;
-        if occupied {
+        if location_is_occupied(&mut write, Path::new(&verified.path), copy_id).await? {
             return Err(Error::InvalidCopyRelink(
                 "Library already tracks a copy at the selected location.",
             ));
@@ -98,9 +82,7 @@ impl Library {
         inventory::advance_revision(&mut write).await?;
         let verified = tokio::task::spawn_blocking(move || {
             verified.observation.recheck()?;
-            if let Some(old) = &verified.old {
-                require_absent(old)?;
-            }
+            require_absent(&verified.old)?;
             Ok::<_, Error>(verified)
         })
         .await??;
@@ -114,8 +96,7 @@ impl Library {
 }
 
 struct VerifiedLocation {
-    root_id: String,
-    old: Option<PathBuf>,
+    old: PathBuf,
     path: String,
     relative_path: String,
     file_name: String,
@@ -152,10 +133,8 @@ fn verify_location(
             "Choose a file with the same cartridge extension.",
         ));
     }
-    let old = (relative != previous).then(|| root.join(previous));
-    if let Some(old) = &old {
-        require_absent(old)?;
-    }
+    let old = root.join(previous);
+    require_absent(&old)?;
     let size = u64::try_from(missing.size_bytes)
         .map_err(|_| Error::InvalidStoredValue("Negative cartridge file size".into()))?;
     let observation = observe_verified_copy(root, relative, size, &missing.sha256)?.ok_or(
@@ -170,7 +149,6 @@ fn verify_location(
         .file_name()
         .ok_or(Error::InvalidCopyRelink("Choose a cartridge file."))?;
     Ok(VerifiedLocation {
-        root_id: missing.root_id.clone(),
         old,
         path: to_text(&requested)?,
         relative_path: to_text(relative)?,
@@ -178,6 +156,94 @@ fn verify_location(
         extension: extension.to_ascii_lowercase(),
         observation,
     })
+}
+
+#[cfg(windows)]
+pub(super) const LOCATION_COLLATION: &str = "rabbitden_windows_location";
+#[cfg(not(windows))]
+const LOCATION_COLLATION: &str = "BINARY";
+
+async fn location_is_occupied(
+    connection: &mut SqliteConnection,
+    selected: &Path,
+    copy_id: &str,
+) -> Result<bool> {
+    // The Windows collation is registered on the application connection.
+    // Only the target's fixed collation name changes the SQL. All path data is bound.
+    let statement = format!(
+        "SELECT EXISTS (
+            SELECT 1 FROM library_roots AS root
+            WHERE root.storage_kind = 'desktop_directory'
+              AND root.locator = ? COLLATE {LOCATION_COLLATION}
+              AND (EXISTS (
+                  SELECT 1 FROM library_entries AS copy
+                  WHERE copy.root_id = root.id AND copy.id <> ?
+                    AND copy.relative_path = ? COLLATE {LOCATION_COLLATION}
+              ) OR EXISTS (
+                  SELECT 1 FROM portable_copy_anchors AS anchor
+                  WHERE anchor.root_id = root.id
+                    AND anchor.relative_path = ? COLLATE {LOCATION_COLLATION}
+              ))
+        )"
+    );
+    for folder in selected.ancestors().skip(1) {
+        let Some((folder_text, relative_path)) = folder
+            .to_str()
+            .zip(selected.strip_prefix(folder).ok().and_then(Path::to_str))
+        else {
+            return Err(Error::UnsupportedPath(selected.to_owned()));
+        };
+        let anchor = if cfg!(windows) {
+            relative_path.replace('\\', "/")
+        } else {
+            relative_path.to_owned()
+        };
+        if sqlx::query_scalar::<_, bool>(AssertSqlSafe(statement.as_str()))
+            .bind(folder_text)
+            .bind(copy_id)
+            .bind(relative_path)
+            .bind(anchor)
+            .fetch_one(&mut *connection)
+            .await?
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+#[cfg(windows)]
+pub(super) fn compare_windows_paths(first: &str, second: &str) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    use windows_sys::Win32::Globalization::{
+        CSTR_EQUAL, CSTR_GREATER_THAN, CSTR_LESS_THAN, CompareStringOrdinal,
+    };
+
+    if first.is_ascii() && second.is_ascii() {
+        return first
+            .bytes()
+            .map(|byte| byte.to_ascii_uppercase())
+            .cmp(second.bytes().map(|byte| byte.to_ascii_uppercase()));
+    }
+    let first_wide: Vec<u16> = first.encode_utf16().collect();
+    let second_wide: Vec<u16> = second.encode_utf16().collect();
+    // SQLite's maximum string length fits i32, and UTF-16 uses no more units
+    // than the UTF-8 inputs. Both buffers live through the call.
+    let result = unsafe {
+        CompareStringOrdinal(
+            first_wide.as_ptr(),
+            first_wide.len() as i32,
+            second_wide.as_ptr(),
+            second_wide.len() as i32,
+            1,
+        )
+    };
+    match result {
+        CSTR_LESS_THAN => Ordering::Less,
+        CSTR_EQUAL => Ordering::Equal,
+        CSTR_GREATER_THAN => Ordering::Greater,
+        _ => first.cmp(second),
+    }
 }
 
 fn require_absent(path: &Path) -> Result<()> {
@@ -223,6 +289,27 @@ mod tests {
             .unwrap();
         fs::remove_file(&original).unwrap();
         let missing_scan = library.scan(&root).await.unwrap();
+
+        let portable_source = temp.path().join("portable-games");
+        fs::create_dir(&portable_source).unwrap();
+        fs::write(portable_source.join("reserved.gb"), b"same").unwrap();
+        let portable_library = Library::open(temp.path().join("portable.sqlite"))
+            .await
+            .unwrap();
+        let portable_root = portable_library.scan(&portable_source).await.unwrap();
+        let archive = temp.path().join("portable-library.sqlite");
+        crate::transfer::export(portable_library.database_path(), &archive)
+            .await
+            .unwrap();
+        let nested = root.join("nested");
+        fs::create_dir(&nested).unwrap();
+        library
+            .bind_portable_root(&archive, &portable_root.root_id, &nested, None)
+            .await
+            .unwrap();
+        let reserved = nested.join("reserved.gb");
+        fs::write(&reserved, b"same").unwrap();
+
         let page = LibraryPageRequest {
             root_id: Some(missing_scan.root_id.clone()),
             availability: None,
@@ -245,6 +332,10 @@ mod tests {
             library.relink_cartridge(&original_entry.id, &original_entry.sha256, duplicate.clone()).await,
             Err(Error::InvalidCopyRelink(message)) if message.contains("already tracks")
         ));
+        assert!(matches!(
+            library.relink_cartridge(&original_entry.id, &original_entry.sha256, reserved.clone()).await,
+            Err(Error::InvalidCopyRelink(message)) if message.contains("already tracks")
+        ));
         assert_eq!(
             library.library_page(page.clone()).await.unwrap().revision,
             missing.revision
@@ -254,6 +345,10 @@ mod tests {
         fs::write(&original, b"same").unwrap();
         assert!(matches!(
             library.relink_cartridge(&original_entry.id, &original_entry.sha256, proposed.clone()).await,
+            Err(Error::InvalidCopyRelink(message)) if message.contains("saved location")
+        ));
+        assert!(matches!(
+            library.relink_cartridge(&original_entry.id, &original_entry.sha256, original.clone()).await,
             Err(Error::InvalidCopyRelink(message)) if message.contains("saved location")
         ));
         fs::remove_file(&original).unwrap();
@@ -285,6 +380,8 @@ mod tests {
         assert_eq!(relocated.sha256, original_entry.sha256);
         assert_eq!(published.entries.len(), 2);
 
+        assert_eq!(fs::read(&reserved).unwrap(), b"same");
+        fs::remove_file(reserved).unwrap();
         library.scan(&root).await.unwrap();
         let rescanned = library.snapshot().await.unwrap();
         assert_eq!(rescanned.entries.len(), 2);

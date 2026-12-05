@@ -173,7 +173,9 @@ function LocateCartridge({
     retry: false,
     onSuccess: (result) => {
       if (!result) return;
-      onRelinked(result.fileName, action.current === document.activeElement);
+      if (action.current?.isConnected) {
+        onRelinked(result.fileName, action.current === document.activeElement);
+      }
       return refreshRelinkEvidence(cache, clientId);
     },
   });

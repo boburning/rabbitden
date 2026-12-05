@@ -21,6 +21,19 @@ const exampleCartridge = relinkSnapshot.entries.find(
 );
 if (!exampleCartridge) throw new Error('The recovery fixture requires a cartridge.');
 
+const missingBeforeCartridge = Array.from({ length: 50 }, (_, index) => {
+  const fileName = `Earlier missing ${index}.gb`;
+  return {
+    ...exampleCartridge,
+    id: `relink-fixture-${index}`,
+    fileName,
+    relativePath: fileName,
+    path: `/example/Games/Handheld/${fileName}`,
+    availability: 'missing' as const,
+  };
+});
+relinkSnapshot.entries.push(...missingBeforeCartridge);
+
 const locatedFile = 'Pocket Circuit recovered.gb';
 let relinkRevision = 1;
 const locateCartridge = fn<NonNullable<ApplicationClient['locateCartridge']>>(async (copyId) => {
@@ -65,6 +78,7 @@ export const LocateMissingCartridge: Story = {
   play: async ({ canvas, userEvent }) => {
     const availability = await canvas.findByRole('combobox', { name: 'File availability' });
     await userEvent.selectOptions(availability, 'missing');
+    await userEvent.click(await canvas.findByRole('button', { name: 'Next page' }));
     await userEvent.click(
       await canvas.findByRole('button', { name: 'View details for Pocket Circuit.gb' }),
     );
@@ -83,6 +97,10 @@ export const LocateMissingCartridge: Story = {
     await expect(receipt).toHaveFocus();
     await waitFor(() =>
       expect(canvas.queryByRole('button', { name: 'Locate file' })).not.toBeInTheDocument(),
+    );
+    await expect(canvas.getByRole('button', { name: 'Previous page' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
     );
     await expect(locateCartridge).toHaveBeenCalledTimes(3);
     await expect(locateCartridge).toHaveBeenLastCalledWith(

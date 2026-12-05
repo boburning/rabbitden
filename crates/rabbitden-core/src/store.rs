@@ -138,6 +138,11 @@ impl Library {
             .foreign_keys(true)
             .journal_mode(SqliteJournalMode::Wal)
             .busy_timeout(Duration::from_secs(30));
+        #[cfg(windows)]
+        let options = options.collation(
+            copy_relink::LOCATION_COLLATION,
+            copy_relink::compare_windows_paths,
+        );
         let pool = SqlitePoolOptions::new()
             .max_connections(4)
             .connect_with(options)
