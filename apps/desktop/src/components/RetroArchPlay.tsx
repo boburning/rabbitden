@@ -49,7 +49,7 @@ export function RetroArchPlay({
   sourceSha256: string;
   pageGameId?: number | undefined;
   raHash?: string | undefined;
-  surface?: 'home' | 'library';
+  surface?: 'game' | 'home' | 'library';
   system?: RetroArchSystem;
   profile?: NonNullable<ReturnType<typeof retroArchPlayProfile>>;
 }) {
@@ -380,7 +380,7 @@ export function RetroArchPlay({
                   ? 'Play and keep a checkpoint'
                   : hasSaveScope && checkpoint.isPending
                     ? 'Opening saved checkpoint…'
-                    : (surface === 'home' && windows) || gameBoy
+                    : (surface !== 'library' && windows) || gameBoy
                       ? 'Play'
                       : 'Play temporarily'}
       </Button>

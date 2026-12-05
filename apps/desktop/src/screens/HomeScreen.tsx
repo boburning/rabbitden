@@ -1,4 +1,4 @@
-import { useMutationState, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useId, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
 
@@ -10,13 +10,9 @@ import { useApplication } from '../lib/application-context';
 import { errorMessage } from '../lib/errors';
 import {
   capabilitiesQueryOptions,
-  GAME_BOY_SYSTEM_ID,
-  NES_FAMICOM_SYSTEM_ID,
-  recentRetroArchPlayQueryOptions,
-  retroArchPlayKey,
   retroArchPlayProfile,
-  retroArchPlayTargetFromRequest,
-  useSavedRetroAchievementsCheck,
+  useRetroArchOwningGame,
+  useRetroArchPlayTarget,
   type RetroAchievementsRequest,
   type RetroArchPlayCapabilities,
   type RetroArchPlayTarget,
@@ -63,14 +59,7 @@ function HomeRetroArchPlay({
   capabilities: RetroArchPlayCapabilities;
 }) {
   const { client, data } = useApplication();
-  const recent = useQuery(recentRetroArchPlayQueryOptions(clientId, service));
-  const launch = useMutationState({
-    filters: { mutationKey: retroArchPlayKey(clientId), status: 'pending' },
-    select: (mutation) => retroArchPlayTargetFromRequest(mutation.state.variables),
-  })
-    .filter((target) => target && retroArchPlayProfile(capabilities, target.system))
-    .at(-1);
-  const target = launch ?? recent.data;
+  const { recent, launch, target } = useRetroArchPlayTarget(clientId, service, capabilities);
   const profile = target && retroArchPlayProfile(capabilities, target.system);
 
   return (
@@ -164,23 +153,9 @@ function HomeGameProgress({
   canManageKey: boolean;
 }) {
   const label = useId();
-  const saved = useSavedRetroAchievementsCheck({
-    clientId,
-    service,
-    copyId: target.copyId,
-    systemId: target.system === 'game_boy' ? GAME_BOY_SYSTEM_ID : NES_FAMICOM_SYSTEM_ID,
-    sha256: target.sourceSha256,
-    available: true,
-  });
-  const ownership = saved.data?.ownership;
-  if (
-    !saved.isSuccess ||
-    ownership?.state !== 'matched' ||
-    saved.data.identity.observation?.raHash !== target.raHash
-  ) {
-    return null;
-  }
-  const gameId = ownership.game.gameId;
+  const owningGame = useRetroArchOwningGame(clientId, service, target);
+  if (!owningGame) return null;
+  const { gameId } = owningGame;
 
   return (
     <div key={gameId}>

@@ -5,12 +5,17 @@ import { useId, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 
 import { GameAchievementSets } from '../components/GameAchievementSets';
+import { GameRetroArchPlay } from '../components/GameRetroArchPlay';
 import { LaunchModeSetting } from '../components/LaunchModeSetting';
 import { RetroAchievementsProgress } from '../components/RetroAchievementsProgress';
 import { useApplication } from '../lib/application-context';
 import { errorMessage } from '../lib/errors';
 import { formatDate } from '../lib/format';
-import { applicationKeys, capabilitiesQueryOptions } from '../lib/library-queries';
+import {
+  applicationKeys,
+  capabilitiesQueryOptions,
+  retroArchPlayProfile,
+} from '../lib/library-queries';
 
 export function GameAchievementsScreen() {
   const params = useParams({ from: '/game/$gameId' });
@@ -32,6 +37,10 @@ export function GameAchievementsScreen() {
   });
   const game = result.data;
   const indexed = game?.source.kind === 'game_index' ? game.source : null;
+  const playCapabilities = capabilities.data;
+  const canPlay =
+    retroArchPlayProfile(playCapabilities, 'game_boy') ||
+    retroArchPlayProfile(playCapabilities, 'nes_famicom');
 
   return (
     <div className="ra-game-workspace">
@@ -74,6 +83,16 @@ export function GameAchievementsScreen() {
       )}
       {game && service && (
         <>
+          {canPlay && playCapabilities && client.retroArchSetup && (
+            <GameRetroArchPlay
+              gameId={game.gameId}
+              clientId={client.id}
+              service={client.retroArchSetup}
+              identity={service}
+              capabilities={playCapabilities}
+              heading={heading}
+            />
+          )}
           <h2 id={achievementsHeading}>Achievements</h2>
           <GameAchievementSets
             key={game.gameId}
