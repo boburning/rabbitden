@@ -454,7 +454,6 @@ impl Library {
         let save =
             tokio::task::spawn_blocking(move || capture_file(&path, &workspace_files(&database)))
                 .await??;
-        #[cfg(windows)]
         let checkpoint = context.format == crate::emulators::retroarch_session::CHECKPOINT_FORMAT;
         if save.content.is_empty() {
             return Err(invalid("RetroArch produced an empty save"));
@@ -465,8 +464,6 @@ impl Library {
         {
             return Err(invalid("The save size does not match this cartridge"));
         }
-        #[cfg(target_os = "linux")]
-        let _ = channel;
         let publication = self
             .publish_save_snapshot(
                 copy_id,
@@ -500,7 +497,19 @@ impl Library {
                 .await
                 .ok(),
                 #[cfg(target_os = "linux")]
-                retained_file: Some(recovery_path),
+                retained_file: Some(if checkpoint {
+                    crate::emulators::retroarch_recovery::retain_checkpoint(
+                        channel,
+                        copy_id.to_owned(),
+                        source_sha256.to_owned(),
+                        save.content,
+                        save.fingerprint,
+                    )
+                    .await
+                    .unwrap_or(recovery_path)
+                } else {
+                    recovery_path
+                }),
             },
         })
     }
@@ -837,7 +846,7 @@ fn publish_save_file(
     })
 }
 
-fn stage_snapshot_bytes(
+pub(crate) fn stage_snapshot_bytes(
     content: &[u8],
     size_bytes: i64,
     sha256: &str,
