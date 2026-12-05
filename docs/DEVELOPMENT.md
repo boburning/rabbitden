@@ -436,6 +436,8 @@ Add `--keep-local-save` in RADen on Windows x64 to start a fresh game and keep t
 
 In Windows Library, open **Cartridge saves** in the verified copy's details. Choose a snapshot and select **Export selected save**. Use the system picker to choose a new `.srm` file. The app verifies the saved bytes and refuses an existing destination. Export leaves the snapshot, game, and existing saves in place. Opening the history and exporting a save require no emulator launch.
 
+If RAbbitDen retains a cartridge save after a snapshot fails, reopen the same Library copy and expand **Save recovery files**. Select **Export recovery save** and choose a new `.srm` file. RAbbitDen checks the recovered file again and leaves it in place. If its bytes changed, the export stops. An emulator session is needed to check whether the save loads.
+
 Select **Compare with a local save** to choose an existing `.srm` file in the system picker. RAbbitDen checks the selected snapshot for this cartridge and RetroArch build. It reads both files and reports whether their bytes match. Both copies stay in place. Emulator playback supplies separate evidence about whether that save can be loaded.
 
 Use `raden last-retroarch-play <copy-id> --json` to read the most recent verified play for the copy's current inventory fingerprint. The record gives the start time, session ID, public listing page, and verified hashes. The workspace orders launch attempts before it opens the emulator. A probe, failed start or late close from an earlier attempt does not replace the record. Achievement tracking is off in these temporary sessions, and an in-game checkpoint requires separate evidence.

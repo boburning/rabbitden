@@ -1,4 +1,6 @@
-import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+
+import { Button } from '@/components/ui/button';
 
 import { CopyText } from './CopyText';
 
@@ -10,6 +12,9 @@ export function RetroArchRecoveryFiles({
   changed,
   unreadable,
   failed,
+  exportDisabled,
+  exportMessage,
+  onExport,
 }: {
   paths: string[];
   reportedPath: string | null;
@@ -18,6 +23,9 @@ export function RetroArchRecoveryFiles({
   changed: number;
   unreadable: number;
   failed: boolean;
+  exportDisabled: boolean;
+  exportMessage: string | null;
+  onExport: ((path: string) => void) | undefined;
 }) {
   const summary = useRef<HTMLElement>(null);
   const [engaged, setEngaged] = useState(false);
@@ -38,11 +46,18 @@ export function RetroArchRecoveryFiles({
       {paths.length > 0 && (
         <ul className="ra-recovery-files">
           {paths.map((path) => (
-            <RecoveryFile key={path} path={path} summary={summary} />
+            <RecoveryFile
+              key={path}
+              path={path}
+              summary={summary}
+              exportDisabled={exportDisabled}
+              onExport={onExport}
+            />
           ))}
         </ul>
       )}
       <div role="status">
+        {exportMessage && <p className="ra-recovery-result">{exportMessage}</p>}
         {reportedFileUnavailable && <p>The file reported by the latest session is unavailable.</p>}
         {changed > 0 && <p>Some files failed their saved fingerprint check.</p>}
         {unreadable > 0 && <p>Some recovery files could not be read.</p>}
@@ -60,7 +75,18 @@ export function RetroArchRecoveryFiles({
   );
 }
 
-function RecoveryFile({ path, summary }: { path: string; summary: RefObject<HTMLElement | null> }) {
+function RecoveryFile({
+  path,
+  summary,
+  exportDisabled,
+  onExport,
+}: {
+  path: string;
+  summary: RefObject<HTMLElement | null>;
+  exportDisabled: boolean;
+  onExport: ((path: string) => void) | undefined;
+}) {
+  const pathId = useId();
   const row = useRef<HTMLLIElement>(null);
   useLayoutEffect(() => {
     const item = row.current;
@@ -72,9 +98,24 @@ function RecoveryFile({ path, summary }: { path: string; summary: RefObject<HTML
   return (
     <li ref={row}>
       <div className="ra-recovery-path">
-        <span className="path-text">{path}</span>
+        <span className="path-text" id={pathId}>
+          {path}
+        </span>
         <CopyText value={path} label="recovery file path" />
       </div>
+      {onExport && (
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          aria-describedby={pathId}
+          disabled={exportDisabled}
+          focusableWhenDisabled
+          onClick={() => onExport(path)}
+        >
+          Export recovery save
+        </Button>
+      )}
     </li>
   );
 }

@@ -136,6 +136,14 @@ export async function locateCartridge(
     : null;
 }
 
+function chooseCartridgeSaveDestination(title: string, fileName: string) {
+  return save({
+    title,
+    defaultPath: fileName,
+    filters: [{ name: 'Cartridge save', extensions: ['srm'] }],
+  });
+}
+
 export const retroArchSetup = {
   selectFile: async (kind: 'executable' | 'core', system: RetroArchSystem) => {
     const executable = kind === 'executable';
@@ -160,6 +168,16 @@ export const retroArchSetup = {
   readRecentPlay: async () => unwrapCommand(await commands.getRecentRetroarchPlay()),
   readRecovery: async (copyId: string, sourceSha256: string) =>
     unwrapCommand(await commands.getRetroarchRecoveryFiles(copyId, sourceSha256)),
+  exportRecovery: async (copyId: string, sourceSha256: string, path: string) => {
+    const destination = await chooseCartridgeSaveDestination(
+      'Export recovery save',
+      'recovered-cartridge-save.srm',
+    );
+    if (!destination) return null;
+    return unwrapCommand(
+      await commands.exportRetroarchRecoveryFile(copyId, sourceSha256, path, destination),
+    );
+  },
   readHistory: async (
     copyId: string,
     sourceSha256: string,
@@ -185,11 +203,7 @@ export const retroArchSetup = {
     snapshotId: string,
     fileName: string,
   ) => {
-    const destination = await save({
-      title: 'Export cartridge save',
-      defaultPath: fileName,
-      filters: [{ name: 'Cartridge save', extensions: ['srm'] }],
-    });
+    const destination = await chooseCartridgeSaveDestination('Export cartridge save', fileName);
     if (!destination) return null;
     return unwrapCommand(
       await commands.exportRetroarchSave(

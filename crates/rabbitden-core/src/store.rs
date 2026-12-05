@@ -117,10 +117,10 @@ pub use ra_supported_files::{
 };
 pub use ra_system_roster::{RaSystemRoster, RaSystemRosterEntry, RaSystemRosterImport};
 #[cfg(all(windows, target_arch = "x86_64"))]
-pub(crate) use save_snapshots::MAX_SAVE_BYTES;
+pub(crate) use save_snapshots::{MAX_SAVE_BYTES, export_verified_recovery_save};
 pub use save_snapshots::{
-    RetroArchSaveContext, SaveComparison, SaveRestore, SaveSnapshot, SaveSnapshotComparison,
-    SaveSnapshotPage, copy_restored_save, verify_restored_save,
+    RetroArchSaveContext, SaveComparison, SaveFileExport, SaveRestore, SaveSnapshot,
+    SaveSnapshotComparison, SaveSnapshotPage, copy_restored_save, verify_restored_save,
 };
 pub use watch_root::DesktopWatchRoot;
 
