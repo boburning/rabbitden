@@ -1,4 +1,4 @@
-use super::RetroArchFiles;
+use super::{RetroArchFiles, RetroArchSystem};
 use crate::{Channel, Error, Result, paths::open_no_follow};
 use std::{
     fs,
@@ -6,14 +6,20 @@ use std::{
     path::Path,
 };
 
-const PREFERENCES: &str = "retroarch.json";
 const MAX_PREFERENCES_BYTES: u64 = 512 * 1024;
 
-pub(super) fn read(channel: Channel) -> Result<Option<RetroArchFiles>> {
+fn filename(system: RetroArchSystem) -> &'static str {
+    match system {
+        RetroArchSystem::NesFamicom => "retroarch.json",
+        RetroArchSystem::GameBoy => "retroarch-game-boy.json",
+    }
+}
+
+pub(super) fn read(channel: Channel, system: RetroArchSystem) -> Result<Option<RetroArchFiles>> {
     let Some(directory) = channel.hold_emulator_config(false)? else {
         return Ok(None);
     };
-    let path = directory.path.join(PREFERENCES);
+    let path = directory.path.join(filename(system));
     let read = || -> io::Result<RetroArchFiles> {
         let file = open_no_follow(&path)?;
         if !file.metadata()?.is_file() {
@@ -36,7 +42,11 @@ pub(super) fn read(channel: Channel) -> Result<Option<RetroArchFiles>> {
     }
 }
 
-pub(super) fn save(channel: Channel, files: &RetroArchFiles) -> Result<()> {
+pub(super) fn save(
+    channel: Channel,
+    system: RetroArchSystem,
+    files: &RetroArchFiles,
+) -> Result<()> {
     let bytes = serde_json::to_vec(files)
         .map_err(|_| Error::InvalidEmulatorInstallation("Could not encode the RetroArch setup"))?;
     if bytes.len() as u64 > MAX_PREFERENCES_BYTES {
@@ -47,7 +57,7 @@ pub(super) fn save(channel: Channel, files: &RetroArchFiles) -> Result<()> {
     let directory = channel
         .hold_emulator_config(true)?
         .ok_or(Error::DataDirectoryUnavailable)?;
-    let path = directory.path.join(PREFERENCES);
+    let path = directory.path.join(filename(system));
     let save = || -> io::Result<()> {
         match fs::symlink_metadata(&path) {
             Ok(metadata) if !metadata.is_file() => {

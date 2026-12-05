@@ -21,6 +21,7 @@ import {
   type RestoreDestination,
   type RetroArchFiles,
   type RetroArchSession,
+  type RetroArchSystem,
 } from '@rabbitden/contracts/native';
 import { isTauri } from '@tauri-apps/api/core';
 import { open, save } from '@tauri-apps/plugin-dialog';
@@ -119,10 +120,11 @@ export async function chooseFolder(title = 'Add a folder to RAbbitDen'): Promise
 }
 
 export const retroArchSetup = {
-  selectFile: async (kind: 'executable' | 'core') => {
+  selectFile: async (kind: 'executable' | 'core', system: RetroArchSystem) => {
     const executable = kind === 'executable';
+    const core = system === 'game_boy' ? 'gambatte_libretro.dll' : 'fceumm_libretro.dll';
     const selected = await open({
-      title: executable ? 'Choose retroarch.exe' : 'Choose fceumm_libretro.dll',
+      title: executable ? 'Choose retroarch.exe' : `Choose ${core}`,
       directory: false,
       multiple: false,
       filters: [
@@ -134,9 +136,10 @@ export const retroArchSetup = {
     });
     return typeof selected === 'string' ? selected : null;
   },
-  check: async (executable: string, core: string) =>
-    unwrapCommand(await commands.checkRetroarchSetup(executable, core)),
-  readSaved: async () => unwrapCommand(await commands.getRetroarchFiles()),
+  check: async (executable: string, core: string, system: RetroArchSystem) =>
+    unwrapCommand(await commands.checkRetroarchSetup(executable, core, system)),
+  readSaved: async (system: RetroArchSystem) =>
+    unwrapCommand(await commands.getRetroarchFiles(system)),
   readRecentPlay: async () => unwrapCommand(await commands.getRecentRetroarchPlay()),
   readRecovery: async (copyId: string, sourceSha256: string) =>
     unwrapCommand(await commands.getRetroarchRecoveryFiles(copyId, sourceSha256)),
@@ -208,7 +211,8 @@ export const retroArchSetup = {
     );
     return result ? { source: selected, result } : null;
   },
-  save: async (files: RetroArchFiles) => unwrapCommand(await commands.saveRetroarchFiles(files)),
+  save: async (files: RetroArchFiles, system: RetroArchSystem) =>
+    unwrapCommand(await commands.saveRetroarchFiles(files, system)),
   readActiveWindow: async (copyId: string, sourceSha256: string, pageGameId: number) =>
     unwrapCommand(await commands.getRetroarchActiveWindow(copyId, sourceSha256, pageGameId)),
   returnToWindow: async (
@@ -226,9 +230,17 @@ export const retroArchSetup = {
     pageGameId: number,
     session: Exclude<RetroArchSession, 'headless_probe'>,
     inputSnapshotId: string | null,
+    system: RetroArchSystem,
   ) =>
     unwrapCommand(
-      await commands.playRetroarch(copyId, sourceSha256, pageGameId, session, inputSnapshotId),
+      await commands.playRetroarch(
+        copyId,
+        sourceSha256,
+        pageGameId,
+        session,
+        inputSnapshotId,
+        system,
+      ),
     ),
 };
 

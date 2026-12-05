@@ -1,4 +1,4 @@
-use super::{RetroArchProbeSystem, RetroArchSession, emulator_arguments, file_error};
+use super::{RetroArchSession, RetroArchSystem, emulator_arguments, file_error};
 use crate::emulators::retroarch_session::RetroArchBinaryFingerprints;
 use crate::{
     Error, Result,
@@ -72,7 +72,11 @@ fn known_session_context(
 }
 
 impl RetroArchBinaryFingerprints {
-    fn setup(&self, expected_core_sha256: &str) -> RetroArchSetup {
+    fn setup(&self, system: RetroArchSystem) -> RetroArchSetup {
+        let expected_core_sha256 = match system {
+            RetroArchSystem::NesFamicom => FCEUMM_SHA256,
+            RetroArchSystem::GameBoy => GAMBATTE_SHA256,
+        };
         let executable_matches = self.executable_sha256 == RETROARCH_SHA256;
         let core_matches = self.core_sha256 == expected_core_sha256;
         if executable_matches && core_matches {
@@ -88,23 +92,17 @@ impl RetroArchBinaryFingerprints {
         }
     }
 
-    pub(super) fn require_temporary_play_profile(
-        &self,
-        system: RetroArchProbeSystem,
-    ) -> Result<()> {
-        let (expected_core_sha256, refusal) = match system {
-            RetroArchProbeSystem::NesFamicom => (
-                FCEUMM_SHA256,
-                "Temporary play requires the verified Windows x64 RetroArch 1.22.2 and FCEUmm builds",
-            ),
-            RetroArchProbeSystem::GameBoy => (
-                GAMBATTE_SHA256,
-                "Game Boy temporary play requires the verified Windows x64 RetroArch 1.22.2 and Gambatte builds",
-            ),
-        };
-        match self.setup(expected_core_sha256) {
+    pub(super) fn require_temporary_play_profile(&self, system: RetroArchSystem) -> Result<()> {
+        match self.setup(system) {
             RetroArchSetup::Qualified { .. } => Ok(()),
-            _ => Err(Error::InvalidEmulatorInstallation(refusal)),
+            _ => Err(Error::InvalidEmulatorInstallation(match system {
+                RetroArchSystem::NesFamicom => {
+                    "Temporary play requires the verified Windows x64 RetroArch 1.22.2 and FCEUmm builds"
+                }
+                RetroArchSystem::GameBoy => {
+                    "Game Boy temporary play requires the verified Windows x64 RetroArch 1.22.2 and Gambatte builds"
+                }
+            })),
         }
     }
 }
@@ -194,6 +192,7 @@ fn selected_install_directory(original: &Path) -> Result<&Path> {
 pub(in crate::emulators::retroarch) async fn check_setup(
     executable: std::path::PathBuf,
     core: std::path::PathBuf,
+    system: RetroArchSystem,
 ) -> Result<RetroArchSetup> {
     use crate::emulators::{MAX_BINARY_BYTES, SelectedFile};
 
@@ -207,7 +206,7 @@ pub(in crate::emulators::retroarch) async fn check_setup(
         };
         executable.confirm()?;
         core.confirm()?;
-        Ok(observed.setup(FCEUMM_SHA256))
+        Ok(observed.setup(system))
     })
     .await?
 }
@@ -216,7 +215,7 @@ pub(super) async fn prepare_installation(
     directory: &Path,
     executable: &str,
     core: &str,
-    system: RetroArchProbeSystem,
+    system: RetroArchSystem,
 ) -> Result<(OsString, RetroArchBinaryFingerprints)> {
     let (_, _, core_name) = system.as_cartridge();
     let original = Path::new(executable);
@@ -249,7 +248,7 @@ pub(super) async fn start_session(
     directory: &Path,
     dll_search: &OsStr,
     session: RetroArchSession,
-    system: RetroArchProbeSystem,
+    system: RetroArchSystem,
     use_snapshot: bool,
 ) -> io::Result<(SessionChild, impl AsyncRead + Unpin + use<>)> {
     let (_, cartridge_name, core_name) = system.as_cartridge();

@@ -31,9 +31,7 @@ pub use diagnostics::{DiagnosticPreview, DiagnosticSelection};
 #[cfg(any(target_os = "linux", all(windows, target_arch = "x86_64")))]
 pub use emulators::retroarch::play_retroarch_game_boy;
 #[cfg(any(target_os = "linux", windows))]
-pub use emulators::retroarch::{
-    RetroArchProbe, RetroArchProbeSystem, run_retroarch_probe, run_retroarch_session,
-};
+pub use emulators::retroarch::{RetroArchProbe, run_retroarch_probe, run_retroarch_session};
 pub use emulators::retroarch_recovery::{
     RetroArchRecoveryFile, RetroArchRecoveryFiles, read_retroarch_recovery_files,
 };
@@ -45,7 +43,8 @@ pub use emulators::retroarch_session::{
 pub use emulators::{ActiveRetroArchPlay, RetroArchPlayScope, RetroArchWindowReturn};
 pub use emulators::{
     LibretroCoreDeclaration, RetroArchBuild, RetroArchFiles, RetroArchInstallation, RetroArchSetup,
-    check_retroarch_setup, inspect_retroarch, read_retroarch_files, save_retroarch_files,
+    RetroArchSystem, check_retroarch_setup, inspect_retroarch, read_retroarch_files,
+    save_retroarch_files,
 };
 pub use emulators::{PpssppBuildProfile, inspect_ppsspp_appimage, inspect_ppsspp_portable};
 #[cfg(all(any(target_os = "linux", windows), target_arch = "x86_64"))]

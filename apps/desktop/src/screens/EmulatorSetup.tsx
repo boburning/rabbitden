@@ -1,7 +1,9 @@
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useId, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { NativeSelect } from '@/components/ui/native-select';
 
 import { useApplication } from '../lib/application-context';
 import { errorMessage } from '../lib/errors';
@@ -9,32 +11,54 @@ import {
   capabilitiesQueryOptions,
   savedRetroArchQueryOptions,
   type RetroArchSetupClient,
+  type RetroArchSystem,
 } from '../lib/library-queries';
 
 type SetupResult = Awaited<ReturnType<RetroArchSetupClient['check']>>;
 type FileSelection = Parameters<RetroArchSetupClient['save']>[0];
 
-const files = [
-  { kind: 'executable', title: 'Choose RetroArch', empty: 'No program selected' },
-  { kind: 'core', title: 'Choose FCEUmm', empty: 'No core selected' },
-] as const;
+const systems = {
+  nes_famicom: { label: 'NES and Famicom', core: 'FCEUmm' },
+  game_boy: { label: 'Game Boy', core: 'Gambatte' },
+} satisfies Record<RetroArchSystem, { label: string; core: string }>;
 
 export function EmulatorSetup() {
   const { client } = useApplication();
   const capabilities = useQuery(capabilitiesQueryOptions(client));
+  const { system = 'nes_famicom' } = useSearch({ from: '/emulators' });
+  const navigate = useNavigate({ from: '/emulators' });
+  const systemId = useId();
 
   return (
     <div className="emulator-workspace">
       <header className="page-heading">
         <div>
           <h1 tabIndex={-1}>Emulators</h1>
-          <p>Check the RetroArch setup for NES and Famicom play.</p>
+          <p>Set up RetroArch for your cartridges.</p>
         </div>
       </header>
       {!client.retroArchSetup || capabilities.data?.retroarchSetup === false ? (
         <p>To check your RetroArch files, open RAbbitDen on Windows x64.</p>
       ) : capabilities.data ? (
-        <RetroArchForm client={client.retroArchSetup} />
+        <>
+          <div className="emulator-setup-system">
+            <label htmlFor={systemId}>System</label>
+            <NativeSelect
+              id={systemId}
+              value={system}
+              onChange={(event) =>
+                void navigate({
+                  search: event.currentTarget.value === 'game_boy' ? { system: 'game_boy' } : {},
+                  replace: true,
+                })
+              }
+            >
+              <option value="nes_famicom">{systems.nes_famicom.label}</option>
+              <option value="game_boy">{systems.game_boy.label}</option>
+            </NativeSelect>
+          </div>
+          <RetroArchForm key={system} client={client.retroArchSetup} system={system} />
+        </>
       ) : capabilities.error ? (
         <p role="status">{errorMessage(capabilities.error)}</p>
       ) : (
@@ -44,12 +68,23 @@ export function EmulatorSetup() {
   );
 }
 
-function RetroArchForm({ client }: { client: RetroArchSetupClient }) {
+function RetroArchForm({
+  client,
+  system,
+}: {
+  client: RetroArchSetupClient;
+  system: RetroArchSystem;
+}) {
+  const { label, core: coreName } = systems[system];
+  const files = [
+    { kind: 'executable', title: 'Choose RetroArch', empty: 'No program selected' },
+    { kind: 'core', title: `Choose ${coreName}`, empty: 'No core selected' },
+  ] as const;
   const id = useId();
   const { client: application } = useApplication();
   const queryClient = useQueryClient();
-  const mutationKey = ['check-retroarch-setup', id] as const;
-  const savedOptions = savedRetroArchQueryOptions(application.id, client);
+  const mutationKey = ['check-retroarch-setup', application.id] as const;
+  const savedOptions = savedRetroArchQueryOptions(application.id, client, system);
   const savedKey = savedOptions.queryKey;
   const working = useIsMutating({ mutationKey }) > 0;
   const [draft, setDraft] = useState<Partial<FileSelection>>();
@@ -58,8 +93,8 @@ function RetroArchForm({ client }: { client: RetroArchSetupClient }) {
   const selection = draft ?? saved.data;
   const { executable, core } = selection ?? {};
   const savedCheck = useQuery({
-    queryKey: ['check-saved-retroarch-files', application.id, executable, core],
-    queryFn: () => (executable && core ? client.check(executable, core) : null),
+    queryKey: ['check-saved-retroarch-files', application.id, system, executable, core],
+    queryFn: () => (executable && core ? client.check(executable, core, system) : null),
     enabled: !draft && Boolean(executable && core),
     networkMode: 'always',
     retry: false,
@@ -69,7 +104,7 @@ function RetroArchForm({ client }: { client: RetroArchSetupClient }) {
     mutationKey,
     networkMode: 'always',
     mutationFn: ({ files, save }: { files: FileSelection; save: boolean }) =>
-      save ? client.save(files) : client.check(files.executable, files.core),
+      save ? client.save(files, system) : client.check(files.executable, files.core, system),
     onSuccess: async (result, { files, save }) => {
       if (!save || result.state !== 'qualified') return;
       await queryClient.cancelQueries({ queryKey: savedKey, exact: true });
@@ -79,7 +114,7 @@ function RetroArchForm({ client }: { client: RetroArchSetupClient }) {
   const picker = useMutation({
     mutationKey,
     networkMode: 'always',
-    mutationFn: client.selectFile,
+    mutationFn: (kind: 'executable' | 'core') => client.selectFile(kind, system),
     onSuccess: (path, kind) => {
       if (!path) return;
       setDraft((current) => ({ ...(current ?? saved.data), [kind]: path }));
@@ -109,7 +144,7 @@ function RetroArchForm({ client }: { client: RetroArchSetupClient }) {
       <fieldset className="emulator-setup-files">
         <legend>RetroArch setup</legend>
         <p>
-          Choose the program from the complete Windows x64 portable extraction and FCEUmm from the
+          Choose the program from the complete Windows x64 portable release and {coreName} from the
           matching core archive.
         </p>
         {files.map(({ kind, title, empty }) => (
@@ -151,7 +186,7 @@ function RetroArchForm({ client }: { client: RetroArchSetupClient }) {
         ) : result?.state === 'qualified' && check.variables?.save ? (
           <p>RetroArch setup saved on this device.</p>
         ) : result ? (
-          <p>{describeSetup(result)}</p>
+          <p>{describeSetup(result, label, coreName)}</p>
         ) : saved.isPending ? (
           <p>Opening saved setup…</p>
         ) : !draft && savedCheck.isFetching ? (
@@ -162,15 +197,15 @@ function RetroArchForm({ client }: { client: RetroArchSetupClient }) {
   );
 }
 
-function describeSetup(result: SetupResult): string {
+function describeSetup(result: SetupResult, system: string, core: string): string {
   switch (result.state) {
     case 'qualified':
-      return `RetroArch ${result.retroarchVersion} and FCEUmm match the files qualified for NES and Famicom play.`;
+      return `RetroArch ${result.retroarchVersion} and ${core} match the files qualified for ${system} play.`;
     case 'unsupported_platform':
       return 'To check your RetroArch files, open RAbbitDen on Windows x64.';
     case 'unqualified_build': {
       const release = `RetroArch ${result.retroarchVersion} Windows x64`;
-      if (result.executableMatches) return `Choose FCEUmm from the ${release} core archive.`;
+      if (result.executableMatches) return `Choose ${core} from the ${release} core archive.`;
       if (result.coreMatches) return `Choose retroarch.exe from the ${release} portable archive.`;
       return `Choose both files from the ${release} release archives.`;
     }
