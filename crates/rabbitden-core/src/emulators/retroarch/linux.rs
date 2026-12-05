@@ -8,6 +8,8 @@ use tokio::process::Command;
 
 #[cfg(target_arch = "x86_64")]
 pub(super) mod battery_save;
+#[cfg(target_arch = "x86_64")]
+pub(super) mod installation;
 
 pub(super) const WINDOWED_SETTINGS: &str = r#"
 video_driver = "gl"
@@ -37,7 +39,7 @@ impl Display {
     pub(super) fn read() -> Result<Self> {
         let unavailable = || {
             Error::InvalidEmulatorInstallation(
-                "Temporary Game Boy play requires a local X11 display",
+                "Windowed RetroArch play requires a local X11 display",
             )
         };
         let selected = env::var("DISPLAY").map_err(|_| unavailable())?;

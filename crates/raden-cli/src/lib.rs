@@ -621,21 +621,25 @@ enum Command {
         #[command(flatten)]
         patch: CartridgePatchArguments,
     },
-    /// Play a listed NES cartridge in an isolated Windows session without achievements.
-    #[cfg(windows)]
+    /// Play a listed NES cartridge in an isolated RetroArch session without achievements.
+    #[cfg(any(windows, all(target_os = "linux", target_arch = "x86_64")))]
     PlayRetroarch {
         #[command(flatten)]
         selection: RetroArchArguments,
         /// Keep a new SRAM snapshot in the workspace if RetroArch writes a save.
+        #[cfg(windows)]
         #[arg(long)]
         keep_local_save: bool,
         /// Start with a save from this copy's RetroArch snapshot history.
+        #[cfg(windows)]
         #[arg(long, requires = "keep_local_save", value_name = "SNAPSHOT_ID")]
         use_snapshot: Option<String>,
         /// Keep a new in-game checkpoint after a verified session.
+        #[cfg(windows)]
         #[arg(long, conflicts_with = "keep_local_save")]
         keep_checkpoint: bool,
         /// Continue from an exact checkpoint for this copy and emulator build.
+        #[cfg(windows)]
         #[arg(long, requires = "keep_checkpoint", value_name = "SNAPSHOT_ID")]
         use_checkpoint: Option<String>,
     },
@@ -2329,14 +2333,19 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             )
             .await
         }
-        #[cfg(windows)]
+        #[cfg(any(windows, all(target_os = "linux", target_arch = "x86_64")))]
         Command::PlayRetroarch {
             selection,
+            #[cfg(windows)]
             keep_local_save,
+            #[cfg(windows)]
             use_snapshot,
+            #[cfg(windows)]
             keep_checkpoint,
+            #[cfg(windows)]
             use_checkpoint,
         } => {
+            #[cfg(windows)]
             let session = if keep_checkpoint {
                 rabbitden_core::RetroArchSession::RecordCheckpoint
             } else if keep_local_save {
@@ -2344,11 +2353,16 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             } else {
                 rabbitden_core::RetroArchSession::TemporaryPlay
             };
+            #[cfg(windows)]
+            let input_snapshot_id = use_checkpoint.as_deref().or(use_snapshot.as_deref());
+            #[cfg(target_os = "linux")]
+            let (session, input_snapshot_id) =
+                (rabbitden_core::RetroArchSession::TemporaryPlay, None);
             retroarch::run(
                 &library,
                 channel.unwrap_or(Channel::Stable),
                 rabbitden_core::RetroArchSelection {
-                    input_snapshot_id: use_checkpoint.as_deref().or(use_snapshot.as_deref()),
+                    input_snapshot_id,
                     ..selection.selection()
                 },
                 session,
