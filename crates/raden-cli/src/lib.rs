@@ -436,7 +436,7 @@ enum Command {
         #[arg(long, requires = "keep_checkpoint", value_name = "SNAPSHOT_ID")]
         use_checkpoint: Option<String>,
     },
-    /// Play a verified Game Boy cartridge temporarily on Linux X11 or Windows x64.
+    /// Play a verified Game Boy cartridge on Linux X11 or Windows x64.
     #[cfg(any(target_os = "linux", all(windows, target_arch = "x86_64")))]
     PlayRetroarchGameBoy {
         #[command(flatten)]
@@ -444,6 +444,14 @@ enum Command {
         /// Download and apply a catalog BPS archive. Give the target RA hash if several targets match.
         #[arg(long, value_name = "TARGET_MD5")]
         catalog_patch: Option<Option<String>>,
+        /// Keep a battery save with the verified Linux x64 Gambatte setup.
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[arg(long, conflicts_with = "catalog_patch")]
+        keep_local_save: bool,
+        /// Load a saved snapshot for this copy and emulator setup.
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[arg(long, requires = "keep_local_save", value_name = "SNAPSHOT_ID")]
+        use_snapshot: Option<String>,
     },
     /// Show the last verified RetroArch play for a copy's saved fingerprint.
     LastRetroarchPlay {
@@ -1728,13 +1736,31 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Command::PlayRetroarchGameBoy {
             selection,
             catalog_patch,
+            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            keep_local_save,
+            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            use_snapshot,
         } => {
-            use rabbitden_core::{RetroArchProbe, RetroArchProbePatch, RetroArchSystem};
+            use rabbitden_core::{
+                RetroArchProbe, RetroArchProbePatch, RetroArchSelection, RetroArchSession,
+                RetroArchSystem,
+            };
+            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            let (session, input_snapshot_id) = if keep_local_save {
+                (RetroArchSession::RecordLocalSave, use_snapshot.as_deref())
+            } else {
+                (RetroArchSession::TemporaryPlay, None)
+            };
+            #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+            let (session, input_snapshot_id) = (RetroArchSession::TemporaryPlay, None);
             retroarch::run(
                 &library,
                 channel.unwrap_or(Channel::Stable),
-                selection.selection(),
-                rabbitden_core::RetroArchSession::TemporaryPlay,
+                RetroArchSelection {
+                    input_snapshot_id,
+                    ..selection.selection()
+                },
+                session,
                 Some(RetroArchProbe {
                     system: RetroArchSystem::GameBoy,
                     patch: catalog_patch
