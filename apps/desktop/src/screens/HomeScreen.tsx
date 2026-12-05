@@ -15,6 +15,7 @@ import {
   retroArchPlayTargetFromRequest,
   useSavedRetroAchievementsCheck,
   type RetroAchievementsRequest,
+  NES_FAMICOM_SYSTEM_ID,
   type RetroArchPlayTarget,
   type RetroArchSetupClient,
 } from '../lib/library-queries';
@@ -128,6 +129,7 @@ function HomeGameProgress({
     clientId,
     service,
     copyId: target.copyId,
+    systemId: NES_FAMICOM_SYSTEM_ID,
     sha256: target.sourceSha256,
     available: true,
   });
