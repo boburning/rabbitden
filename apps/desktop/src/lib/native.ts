@@ -98,7 +98,6 @@ export async function compareDiscChdParent(copyId: string, sourceSha256: string)
     title: 'Choose a scanned CHD parent',
     directory: false,
     multiple: false,
-    filters: [{ name: 'CHD image', extensions: ['chd'] }],
   });
   if (typeof candidate !== 'string') return null;
   return unwrapCommand(await commands.compareLibraryDiscChdParent(copyId, sourceSha256, candidate));

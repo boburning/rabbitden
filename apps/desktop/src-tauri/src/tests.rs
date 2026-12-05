@@ -534,3 +534,55 @@ fn progress_refresh_rejects_a_request_without_a_selected_profile() {
     .unwrap_err();
     assert_eq!(error["code"], "invalid_ra_account_identifier");
 }
+
+#[cfg(windows)]
+#[test]
+fn chd_parent_command_accepts_the_simplified_windows_picker_path() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let root = directory.path().join("games");
+    fs::create_dir(&root).expect("fixture folder");
+    let mut image = [0; 140];
+    image[..8].copy_from_slice(b"MComprHD");
+    image[8..12].copy_from_slice(&124_u32.to_be_bytes());
+    image[12..16].copy_from_slice(&5_u32.to_be_bytes());
+    image[32..40].copy_from_slice(&37632_u64.to_be_bytes());
+    image[40..48].copy_from_slice(&124_u64.to_be_bytes());
+    image[56..60].copy_from_slice(&18816_u32.to_be_bytes());
+    image[60..64].copy_from_slice(&2352_u32.to_be_bytes());
+    let mut child = image;
+    child[104..124].fill(0x4a);
+    image[84..104].fill(0x4a);
+    let parent = root.join("Parent.ChD");
+    fs::write(root.join("Child.CHD"), child).expect("child fixture");
+    fs::write(&parent, image).expect("parent fixture");
+    let stored_parent = fs::canonicalize(&parent).expect("canonical parent");
+    let stored_parent = stored_parent.to_str().expect("UTF-8 fixture path");
+    let picker_parent = stored_parent
+        .strip_prefix(r"\\?\")
+        .expect("canonical Windows drive prefix");
+
+    let app = application(directory.path().join("data/library.sqlite3"));
+    let window = WebviewWindowBuilder::new(&app, "main", Default::default())
+        .build()
+        .expect("mock webview");
+    invoke(&window, "scan_library", json!({ "rootPath": root })).expect("scan fixture");
+    let page = invoke(
+        &window,
+        "get_library_page",
+        json!({ "request": { "pageSize": 1, "availability": "present", "query": "Child" } }),
+    )
+    .expect("selected child inventory");
+    let entry = &page["entries"][0];
+    let result = invoke(
+        &window,
+        "compare_library_disc_chd_parent",
+        json!({
+            "copyId": entry["id"],
+            "sourceSha256": entry["sha256"],
+            "candidatePath": picker_parent
+        }),
+    )
+    .expect("compare through Windows IPC");
+    assert_eq!(result["parentMatch"], "matches_declared_sha1");
+    assert_eq!(result["candidateFileName"], "Parent.ChD");
+}

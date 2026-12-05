@@ -156,12 +156,29 @@ impl Library {
         child_sha256: &str,
         candidate_path: &Path,
     ) -> Result<DiscChdParentReview> {
+        let candidate_unavailable = || invalid("Choose a scanned CHD from the same Library folder");
+        let directory = candidate_path
+            .parent()
+            .filter(|parent| parent.is_absolute())
+            .ok_or_else(candidate_unavailable)?
+            .to_owned();
+        let name = candidate_path
+            .file_name()
+            .ok_or_else(candidate_unavailable)?;
+        // Match the scanner's canonical directory representation, including Windows verbatim
+        // prefixes. Leave the file itself to the existing no-follow fingerprint reader.
+        let directory = tokio::task::spawn_blocking(move || std::fs::canonicalize(directory))
+            .await?
+            .map_err(|source| Error::Io {
+                path: candidate_path.into(),
+                source,
+            })?;
+        let candidate_path = directory.join(name);
         let mut read = self.pool.begin().await?;
         let child = chd_source(&mut read, child_id).await?;
         if child.sha256 != child_sha256 {
             return Err(changed());
         }
-        let candidate_unavailable = || invalid("Choose a scanned CHD from the same Library folder");
         let relative = candidate_path
             .strip_prefix(Path::new(&child.locator))
             .ok()
@@ -399,11 +416,11 @@ mod tests {
             assert_eq!(serde_json::to_value(report.parent_match).unwrap(), expected);
         }
 
-        let unregistered = library
+        let other_root = library
             .compare_selected_disc_chd_parent(&entry.id, &entry.sha256, &other_folder)
             .await;
         assert!(
-            matches!(unregistered, Err(Error::InvalidEmulatorContent(message)) if message.contains("same Library folder"))
+            matches!(other_root, Err(Error::InvalidEmulatorContent(message)) if message.contains("same Library folder"))
         );
         let wrong_selection = library
             .compare_selected_disc_chd_parent(&entry.id, &"a".repeat(64), &games.join("parent.CHD"))
