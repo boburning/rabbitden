@@ -8,6 +8,8 @@ mod diagnostics;
 mod emulators;
 mod error;
 pub mod fingerprint;
+#[cfg(feature = "ra-web-api")]
+mod game_artwork;
 mod inventory;
 mod issues;
 mod jobs;
@@ -61,6 +63,8 @@ pub use emulators::{
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub use emulators::{read_ppsspp_archive, save_ppsspp_archive};
 pub use error::{Error, ErrorCode, RaWebApiFailure, Result};
+#[cfg(feature = "ra-web-api")]
+pub use game_artwork::{GameIcon, GameIconMode, GameIconState};
 pub use model::*;
 #[cfg(feature = "ra-web-api")]
 pub use ra_web_api::RaWebApi;

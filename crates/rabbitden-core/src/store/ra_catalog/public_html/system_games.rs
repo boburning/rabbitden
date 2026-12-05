@@ -1,6 +1,6 @@
 use super::super::{
-    MAX_PUBLIC_HTML_BYTES, RaPublicSystemCatalogPage, RaPublicSystemGame, invalid,
-    parse_capture_time, read_capture_file, valid_game_title,
+    MAX_PUBLIC_HTML_BYTES, MEDIA_ORIGIN, RaPublicSystemCatalogPage, RaPublicSystemGame, invalid,
+    parse_capture_time, read_capture_file, valid_game_icon_path, valid_game_title,
 };
 use super::{Object, document_fields};
 use crate::Result;
@@ -484,10 +484,8 @@ fn optional_badge_url<'de, D: Deserializer<'de>>(
 }
 
 fn game_icon_path(value: Option<&str>) -> Option<&str> {
-    let path = value?.strip_prefix("https://media.retroachievements.org")?;
-    let asset = path.strip_prefix("/Images/")?.strip_suffix(".png")?;
-    ((1..=12).contains(&asset.len()) && asset.bytes().all(|byte| byte.is_ascii_digit()))
-        .then_some(path)
+    let path = value?.strip_prefix(MEDIA_ORIGIN)?;
+    valid_game_icon_path(path).then_some(path)
 }
 
 #[derive(Deserialize)]

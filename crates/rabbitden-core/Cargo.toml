@@ -19,7 +19,7 @@ native-credentials = [
   "dep:zeroize",
 ]
 
-ra-web-api = ["native-credentials", "dep:reqwest"]
+ra-web-api = ["native-credentials", "dep:png", "dep:reqwest"]
 
 [[example]]
 name = "export_contracts"
@@ -34,6 +34,7 @@ hex.workspace = true
 html5ever = { version = "=0.40.1", optional = true }
 jiff.workspace = true
 keyring-core = { workspace = true, optional = true }
+png = { version = "=0.18.1", optional = true }
 rabbitden-rcheevos = { path = "../rabbitden-rcheevos" }
 reqwest = { workspace = true, optional = true }
 same-file.workspace = true

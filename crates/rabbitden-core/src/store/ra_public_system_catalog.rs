@@ -6,6 +6,8 @@ use super::ra_catalog::{
 use super::ra_catalog::{
     RaPublicSystemCatalogPage, RaPublicSystemGame, source_url, valid_game_title,
 };
+#[cfg(feature = "ra-web-api")]
+use crate::{Channel, GameIcon, GameIconMode, GameIconState};
 use crate::{Error, Library, Result};
 use serde::{Deserialize, Serialize};
 #[cfg(feature = "ra-public-html")]
@@ -16,6 +18,13 @@ use sqlx::Connection;
 use std::path::PathBuf;
 
 const MAX_PAGE_SIZE: u16 = 100;
+
+#[cfg(feature = "ra-web-api")]
+#[derive(PartialEq, Eq)]
+struct CatalogIcon {
+    capture_sha256: String,
+    game_icon_path: String,
+}
 
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
@@ -126,6 +135,62 @@ struct Cursor {
 }
 
 impl Library {
+    /// Resolve only an icon referenced by the current saved catalog.
+    #[cfg(feature = "ra-web-api")]
+    pub async fn ra_game_icon(
+        &self,
+        channel: Option<Channel>,
+        system_id: u32,
+        game_id: u32,
+        mode: GameIconMode,
+    ) -> Result<GameIcon> {
+        let mut result = GameIcon::new(system_id, game_id, GameIconState::NoReference);
+        let Some(reference) = self.catalog_icon(system_id, game_id).await? else {
+            return Ok(result);
+        };
+        if !super::ra_catalog::valid_game_icon_path(&reference.game_icon_path) {
+            return Ok(result);
+        }
+        let root = if let Some(channel) = channel {
+            channel.validate_namespace()?;
+            channel
+                .directories()
+                .ok_or(Error::DataDirectoryUnavailable)?
+                .cache
+        } else {
+            self.database_path().with_file_name("cache")
+        };
+        result.state = GameIconState::Uncached;
+        result.source_path = Some(reference.game_icon_path.clone());
+        result.capture_sha256 = Some(reference.capture_sha256.clone());
+        let result = result.resolve(&root, &self.ra_public_http, mode).await?;
+        if self.catalog_icon(system_id, game_id).await?.as_ref() != Some(&reference) {
+            return Ok(GameIcon::new(
+                system_id,
+                game_id,
+                GameIconState::SourceChanged,
+            ));
+        }
+        Ok(result)
+    }
+
+    #[cfg(feature = "ra-web-api")]
+    async fn catalog_icon(&self, system_id: u32, game_id: u32) -> Result<Option<CatalogIcon>> {
+        let system_id = i64::from(system_id);
+        let game_id = i64::from(game_id);
+        Ok(sqlx::query_as!(
+            CatalogIcon,
+            r#"SELECT catalog.capture_sha256, games.game_icon_path AS "game_icon_path!"
+                 FROM ra_public_system_games AS games
+                 JOIN ra_public_system_catalog AS catalog ON catalog.system_id = games.system_id
+                 WHERE games.system_id = ? AND games.game_id = ? AND games.game_icon_path IS NOT NULL"#,
+            system_id,
+            game_id,
+        )
+        .fetch_optional(&self.pool)
+        .await?)
+    }
+
     /// Publish a complete saved All Games capture for exactly one system.
     #[cfg(feature = "ra-public-html")]
     pub async fn import_ra_public_system_catalog(

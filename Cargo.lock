@@ -3268,6 +3268,7 @@ dependencies = [
  "jiff 1.1.0",
  "keyring-core",
  "libc",
+ "png",
  "rabbitden-rcheevos",
  "rabbitden-windows-process",
  "reqwest",

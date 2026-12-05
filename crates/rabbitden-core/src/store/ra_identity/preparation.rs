@@ -1351,7 +1351,7 @@ mod tests {
     #[cfg(feature = "ra-web-api")]
     #[tokio::test]
     async fn catalog_patch_requires_the_selected_hash_even_when_another_hash_matches_the_game() {
-        use crate::ra_web_api::{RapatchesClient, loopback_archive_exchange};
+        use crate::ra_web_api::{RaPublicClient, loopback_archive_exchange};
 
         let work = tempfile::tempdir().unwrap();
         let games = work.path().join("games");
@@ -1545,7 +1545,7 @@ mod tests {
 
         let archive = archive_for(&target);
         let headers = format!("Content-Length: {}\r\n", archive.len());
-        let client = RapatchesClient::loopback_fixture_client().unwrap();
+        let client = RaPublicClient::loopback_fixture_client().unwrap();
         let prepared = library
             .prepare_catalog_patch_with(&copy_id, 7, 99, &output, None, |selected_url| {
                 assert_eq!(selected_url, url);
