@@ -7,7 +7,11 @@ import { ApplicationError } from '../lib/errors';
 import { fixtureLibraryReads } from '../lib/fixture-library';
 import { sampleLibrary } from '../lib/samples';
 import { ApplicationScenario } from './ApplicationScenario';
-import { createLibraryScenario, createScanActivityScenario } from './library-scenarios';
+import {
+  createLibraryScenario,
+  createScanActivityScenario,
+  fixtureScanReport,
+} from './library-scenarios';
 
 const meta = { title: 'Screens/Library', component: ApplicationScenario } satisfies Meta<
   typeof ApplicationScenario
@@ -225,6 +229,53 @@ export const RescansRegisteredFolders: Story = {
     await expect(canvas.getByText('The console folder is unavailable.')).toBeVisible();
     await expect(await canvas.findByText(scannedFile)).toBeVisible();
     await expect(rescan).toHaveFocus();
+  },
+};
+
+const scanNavigationSnapshot = sampleLibrary();
+const scanNavigationReport = { ...fixtureScanReport(scanNavigationSnapshot), jobId: 'route-scan' };
+let finishNavigationScan: () => void = () => undefined;
+const scanFromLibrary = fn<ApplicationClient['scanFolder']>(async () => {
+  await new Promise<void>((resolve) => {
+    finishNavigationScan = resolve;
+  });
+  scanNavigationSnapshot.lastScan = scanNavigationReport;
+  return scanNavigationReport;
+});
+
+export const KeepsNavigationDuringAScan: Story = {
+  args: {
+    scenario: 'offline',
+    client: {
+      ...createLibraryScenario('offline'),
+      ...fixtureLibraryReads(scanNavigationSnapshot, []),
+      selectFolder: async () => scanNavigationReport.rootPath,
+      scanFolder: scanFromLibrary,
+    },
+  },
+  beforeEach: () => {
+    scanNavigationSnapshot.lastScan = null;
+    scanFromLibrary.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: 'Add folder' }));
+    try {
+      await expect(
+        await canvas.findByRole('progressbar', { name: 'Scanning local files' }),
+      ).toBeVisible();
+      await userEvent.click(canvas.getByRole('link', { name: 'Discover' }));
+      await expect(
+        await canvas.findByRole('heading', { name: 'Discover', level: 1 }),
+      ).toBeVisible();
+    } finally {
+      finishNavigationScan();
+    }
+    await expect(await canvas.findByText('Inventory updated')).toBeVisible();
+    await expect(canvas.getByRole('link', { name: 'Discover' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    await expect(canvas.getByRole('heading', { name: 'Discover', level: 1 })).toHaveFocus();
   },
 };
 

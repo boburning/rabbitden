@@ -1,5 +1,5 @@
 import type { LibraryRoot, ScanJob, ScanReport } from '@rabbitden/contracts';
-import { useNavigate } from '@tanstack/react-router';
+import { useNavigate, useRouter } from '@tanstack/react-router';
 import { createContext, useContext, useState } from 'react';
 
 import type { ApplicationClient } from './application-client';
@@ -34,6 +34,7 @@ export function useApplicationController(): ApplicationContextValue {
   const [dismissedError, setDismissedError] = useState<string | null>(null);
   const [dismissedScan, setDismissedScan] = useState<string | null>(null);
   const navigate = useNavigate();
+  const router = useRouter();
   const initialClient = useContext(ApplicationClientContext);
   const preview = initialClient.environment === 'preview';
   const client = preview && previewSamples ? samplePreviewClient : initialClient;
@@ -58,15 +59,20 @@ export function useApplicationController(): ApplicationContextValue {
     setDismissedScan(scanKey);
   }
 
-  function scanLocation(request: ScanRequest) {
+  function selectFolderAfterScan() {
+    const origin = router.history.location;
+    return (report: ScanReport) => {
+      // The inventory refresh has settled. Keep any navigation made while the scan ran.
+      if (router.history.location === origin) {
+        void navigate({ to: '/library', search: { folder: report.rootId } });
+      }
+    };
+  }
+
+  function scanLocation(request: ScanRequest, onSuccess = selectFolderAfterScan()) {
     if (!canScan || busy) return;
     resetScanFeedback();
-    data.scan.mutate(request, {
-      onSuccess: (report) => {
-        // The mutation's onSettled refresh finishes before this navigation callback.
-        void navigate({ to: '/library', search: { folder: report.rootId } });
-      },
-    });
+    data.scan.mutate(request, { onSuccess });
   }
 
   function refreshRoot(root: LibraryRoot) {
@@ -82,9 +88,10 @@ export function useApplicationController(): ApplicationContextValue {
   function addFolder() {
     if (!canScan || busy) return;
     setDismissedError(null);
+    const onScanSuccess = selectFolderAfterScan();
     data.picker.mutate(undefined, {
       onSuccess: (path) => {
-        if (path) scanLocation({ kind: 'path', rootPath: path });
+        if (path) scanLocation({ kind: 'path', rootPath: path }, onScanSuccess);
       },
     });
   }
@@ -99,11 +106,7 @@ export function useApplicationController(): ApplicationContextValue {
   function retryScan(job: Pick<ScanJob, 'id' | 'rootPath'>) {
     if (!canScan || busy) return;
     resetScanFeedback();
-    data.retry.mutate(job, {
-      onSuccess: (report) => {
-        void navigate({ to: '/library', search: { folder: report.rootId } });
-      },
-    });
+    data.retry.mutate(job, { onSuccess: selectFolderAfterScan() });
   }
 
   function exploreSamples() {
