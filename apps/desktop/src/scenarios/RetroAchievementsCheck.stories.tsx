@@ -2006,6 +2006,63 @@ export const ContinueFromVerifiedCheckpoint: Story = {
   },
 };
 
+export const ReviewADamagedCheckpointBeforeStartingFresh: Story = {
+  args: {
+    initialEntry: `/game/${owningGameId}`,
+    client: {
+      ...gamePageClient,
+      retroArchSetup: {
+        ...gamePageClient.retroArchSetup,
+        readCheckpoint: checkpointRead,
+        play: checkpointPlay,
+      },
+    },
+  },
+  beforeEach: () => {
+    checkpointRead.mockReset();
+    checkpointPlay.mockReset();
+  },
+  play: async ({ canvas, userEvent }) => {
+    const action = await canvas.findByRole('button', { name: 'Continue playing' });
+    await waitFor(() => expect(action).not.toHaveAttribute('aria-disabled', 'true'));
+    action.focus();
+    checkpointRead.mockRejectedValue(
+      new ApplicationError({
+        code: 'invalid_save_snapshot',
+        message: 'The saved bytes do not match the snapshot fingerprint.',
+      }),
+    );
+    try {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      await expect(await canvas.findByRole('button', { name: 'Review checkpoint' })).toBe(action);
+      await expect(action).toHaveFocus();
+      await userEvent.keyboard('{Enter}');
+      const summary = canvas.getByText('Checkpoint', { selector: 'summary' });
+      await expect(summary).toHaveFocus();
+      await expect(checkpointPlay).not.toHaveBeenCalled();
+
+      const fresh = canvas.getByRole('button', { name: 'Play from start' });
+      await expect(fresh).toBeVisible();
+      await userEvent.tab();
+      await expect(fresh).toHaveFocus();
+      await userEvent.keyboard('{Enter}');
+      await expect(checkpointPlay).toHaveBeenCalledTimes(1);
+      await expect(checkpointPlay).toHaveBeenCalledWith(
+        copyId,
+        observation.fileSha256,
+        compatible.listing.pageGameId,
+        'temporary_play',
+        null,
+        'nes_famicom',
+        owningGameId,
+      );
+    } finally {
+      focusManager.setFocused(undefined);
+    }
+  },
+};
+
 const snapshotHistory = fn<NonNullable<ApplicationClient['retroArchSetup']>['readHistory']>(
   async (_copy, _source, _page, _hash, before) =>
     before

@@ -72,6 +72,7 @@ export function RetroArchPlay({
   const [snapshotId, setSnapshotId] = useState('');
   const inputId = useId();
   const snapshotSelect = useRef<HTMLSelectElement>(null);
+  const checkpointDetails = useRef<HTMLDetailsElement>(null);
   const gameBoy = system === 'game_boy';
   const windows = profile === 'windows';
   const supportsCheckpoints = profile !== 'linux_nes_temporary';
@@ -275,6 +276,11 @@ export function RetroArchPlay({
   const unavailableSelection = snapshotId !== '' && !selectedSave;
   const selectionNeedsOlderPage = unavailableSelection && history.hasNextPage;
   const resumePoint = !keepLocalSave && !checkpoint.isError ? checkpoint.data : null;
+  const reviewCheckpoint =
+    hasCheckpointScope &&
+    !keepLocalSave &&
+    checkpoint.error instanceof ApplicationError &&
+    checkpoint.error.code === 'invalid_save_snapshot';
   const shouldKeepCheckpoint = !keepLocalSave && !resumePoint && keepCheckpoint;
   const showHistory = saveHistoryOpen && hasSaveScope;
   const matchesSelectedSave = (
@@ -390,6 +396,14 @@ export function RetroArchPlay({
             });
             return;
           }
+          if (reviewCheckpoint) {
+            const details = checkpointDetails.current;
+            if (details) {
+              details.open = true;
+              details.querySelector('summary')?.focus();
+            }
+            return;
+          }
           startPlay(true);
         }}
       >
@@ -399,15 +413,17 @@ export function RetroArchPlay({
             ? 'Play from selected save'
             : keepLocalSave
               ? 'Play and keep a save'
-              : resumePoint
-                ? 'Continue playing'
-                : shouldKeepCheckpoint
-                  ? 'Play and keep a checkpoint'
-                  : hasCheckpointScope && checkpoint.isPending
-                    ? 'Opening saved checkpoint…'
-                    : (surface !== 'library' && windows) || gameBoy
-                      ? 'Play'
-                      : 'Play temporarily'}
+              : reviewCheckpoint
+                ? 'Review checkpoint'
+                : resumePoint
+                  ? 'Continue playing'
+                  : shouldKeepCheckpoint
+                    ? 'Play and keep a checkpoint'
+                    : hasCheckpointScope && checkpoint.isPending
+                      ? 'Opening saved checkpoint…'
+                      : (surface !== 'library' && windows) || gameBoy
+                        ? 'Play'
+                        : 'Play temporarily'}
       </Button>
       {hasSaveScope && (
         <details
@@ -538,23 +554,21 @@ export function RetroArchPlay({
         </details>
       )}
       {hasCheckpointScope && !keepLocalSave && (
-        <details>
+        <details ref={checkpointDetails}>
           <summary>Checkpoint</summary>
           <div className="ra-save-history">
-            {resumePoint && (
-              <>
-                <p>Checkpoint saved {formatDate(resumePoint.capturedAt)}.</p>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="secondary"
-                  disabled={!canStart || pending || !saved.data}
-                  focusableWhenDisabled
-                  onClick={() => startPlay(false)}
-                >
-                  Play from start
-                </Button>
-              </>
+            {resumePoint && <p>Checkpoint saved {formatDate(resumePoint.capturedAt)}.</p>}
+            {(resumePoint || reviewCheckpoint) && (
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                disabled={!canStart || pending || !saved.data}
+                focusableWhenDisabled
+                onClick={() => startPlay(false)}
+              >
+                Play from start
+              </Button>
             )}
             <label className="ra-save-choice">
               <input
@@ -563,7 +577,7 @@ export function RetroArchPlay({
                 disabled={pending}
                 onChange={(event) => setKeepCheckpoint(event.currentTarget.checked)}
               />
-              {resumePoint
+              {resumePoint || reviewCheckpoint
                 ? 'Keep a new checkpoint when starting over'
                 : 'Keep a checkpoint to continue later'}
             </label>
@@ -572,16 +586,23 @@ export function RetroArchPlay({
       )}
       <div role="status">
         {feedback && <p>{feedback}</p>}
-        {!keepLocalSave && checkpoint.isError && (
-          <p>Could not read the saved checkpoint. You can start a new game.</p>
+        {reviewCheckpoint ? (
+          <p>The saved checkpoint could not be verified. Open Checkpoint to start a new game.</p>
+        ) : (
+          !keepLocalSave &&
+          checkpoint.isError && (
+            <p>Could not read the saved checkpoint. You can start a new game.</p>
+          )
         )}
-        {refusedSave && (play?.session === 'record_checkpoint' || hasSelection) && (
-          <p>
-            {play?.session === 'record_checkpoint'
-              ? 'Open Checkpoint to play from the start.'
-              : 'Choose another cartridge save or start a fresh game.'}
-          </p>
-        )}
+        {!reviewCheckpoint &&
+          refusedSave &&
+          (play?.session === 'record_checkpoint' || hasSelection) && (
+            <p>
+              {play?.session === 'record_checkpoint'
+                ? 'Open Checkpoint to play from the start.'
+                : 'Choose another cartridge save or start a fresh game.'}
+            </p>
+          )}
         {saved.isPending && <p>Opening saved emulator setup…</p>}
         {saved.isError && !saved.data && <p>{errorMessage(saved.error)}</p>}
         {pageGameId === undefined && <p>Check this file for a single matching public listing.</p>}

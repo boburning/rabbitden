@@ -288,7 +288,7 @@ pub async fn play_saved_retroarch(
     }
 }
 
-/// Read the latest checkpoint for this exact game and library fingerprint.
+/// Verify the latest checkpoint for this exact game and library fingerprint.
 /// The pinned emulator files and checkpoint payload are checked again at launch.
 pub async fn read_retroarch_checkpoint(
     library: &Library,
@@ -298,10 +298,8 @@ pub async fn read_retroarch_checkpoint(
 ) -> Result<Option<SaveSnapshot>> {
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     {
-        Ok(library
-            .latest_retroarch_checkpoint(scope, ra_hash)
-            .await?
-            .filter(|snapshot| {
+        library
+            .verified_retroarch_checkpoint(scope, ra_hash, |snapshot| {
                 snapshot.retroarch_context().is_some_and(|context| {
                     super::retroarch::known_checkpoint_context(
                         context,
@@ -310,7 +308,8 @@ pub async fn read_retroarch_checkpoint(
                         system,
                     )
                 })
-            }))
+            })
+            .await
     }
     #[cfg(not(all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
     {

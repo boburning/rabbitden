@@ -85,6 +85,8 @@ From a checked compatible NES/Famicom copy or raw Game Boy cartridge, **View ach
 
 Back from a game to its previous desktop Library results restores the selected scanned copy when the current page still contains the same file ID and fingerprint. Keyboard focus returns to the file details. If the exact file is no longer on that page, Library shows the current results.
 
+Before offering **Continue playing**, the app checks the latest matching RetroArch checkpoint against its saved size and SHA-256. If verification fails, **Review checkpoint** opens the recovery controls. **Play from start** opens a fresh game and preserves saved checkpoints. The launch rechecks the checkpoint it will load.
+
 Use stable source IDs for games, sets, systems, achievements, and hashes. Maintain explicit relationships for translations, hacks, editions, parallel releases, and subsets. Ambiguous matches require a visible choice or source correction. Do not merge identities merely because titles normalize to the same text.
 
 Identification dependencies include the hashing implementation/version and any filename-sensitive input, not only file bytes. Arcade identification's case-sensitive filename stem must participate in the relevant cache key/invalidation. A renamed copy may require re-identification even when its content fingerprint is unchanged. [Game identification](https://docs.retroachievements.org/developer-docs/game-identification.html).
