@@ -29,6 +29,15 @@ pub struct RaPublicGameOverview {
     pub selectable_sets: Vec<RaPublicGameSetMembership>,
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RaPublicGameSetOverview {
+    #[serde(flatten)]
+    pub game: RaPublicGameOverview,
+    pub backing_game_id: u32,
+    pub selected_set_id: u32,
+}
+
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RaPublicGameRelease {
@@ -58,9 +67,45 @@ pub async fn inspect_ra_public_game_overview(
     path: impl AsRef<Path>,
     captured_at: &str,
 ) -> Result<RaPublicGameOverview> {
+    Ok(
+        read_game_page(path.as_ref(), captured_at, PageScope::Default)
+            .await?
+            .0,
+    )
+}
+
+/// Read a selected set page and retain the parent, backing game and canonical set identities.
+pub async fn inspect_ra_public_game_set_page(
+    path: impl AsRef<Path>,
+    captured_at: &str,
+) -> Result<RaPublicGameSetOverview> {
+    let (game, target) = read_game_page(path.as_ref(), captured_at, PageScope::SelectedSet).await?;
+    let target = target.ok_or_else(|| invalid("The saved game page has no selected set"))?;
+    Ok(RaPublicGameSetOverview {
+        game,
+        backing_game_id: target.backing_game_id,
+        selected_set_id: target.set_id,
+    })
+}
+
+enum PageScope {
+    Default,
+    SelectedSet,
+}
+
+struct SelectedSet {
+    backing_game_id: u32,
+    set_id: u32,
+}
+
+async fn read_game_page(
+    path: &Path,
+    captured_at: &str,
+    scope: PageScope,
+) -> Result<(RaPublicGameOverview, Option<SelectedSet>)> {
     let captured_at = format!("{:.9}", parse_capture_time(captured_at)?);
     let bytes = read_capture_file(
-        path.as_ref(),
+        path,
         MAX_PUBLIC_HTML_BYTES,
         "The saved game page exceeds 2 MiB",
     )
@@ -93,21 +138,56 @@ pub async fn inspect_ra_public_game_overview(
         ));
     }
     let route = format!("/game/{}", game.id);
-    let source_url = format!("https://retroachievements.org{route}");
+    let canonical = format!("https://retroachievements.org{route}");
     if page.component != "game/[game]"
-        || page.url != route
-        || !fields.matches_default_canonical(&source_url)
         || initial_view != "achievements"
         || !is_viewing_published_achievements
-        || target_achievement_set_id.is_some()
-        || game.id != backing.id
         || game.id == 0
         || game.system.0.id == 0
+        || backing.id == 0
         || !valid_game_title(&game.title)
         || !valid_game_title(&game.system.0.name)
     {
-        return Err(invalid("Save the default RetroAchievements game page"));
+        return Err(invalid(
+            "The saved RetroAchievements game page has invalid game data",
+        ));
     }
+    let (source_url, selected) = match (scope, target_achievement_set_id) {
+        (PageScope::Default, None)
+            if page.url == route
+                && fields.matches_default_canonical(&canonical)
+                && game.id == backing.id =>
+        {
+            (canonical, None)
+        }
+        (PageScope::Default, _) => {
+            return Err(invalid("Save the default RetroAchievements game page"));
+        }
+        (PageScope::SelectedSet, Some(set_id)) if set_id != 0 => {
+            let expected_route = format!("{route}?set={set_id}");
+            let source_url = format!("https://retroachievements.org{expected_route}");
+            if page.url != expected_route
+                || fields.canonical.as_deref() != Some(canonical.as_str())
+                || fields.inertia_canonical.as_deref() != Some(source_url.as_str())
+            {
+                return Err(invalid(
+                    "The saved game page has an inconsistent selected set URL",
+                ));
+            }
+            (
+                source_url,
+                Some(SelectedSet {
+                    backing_game_id: backing.id,
+                    set_id,
+                }),
+            )
+        }
+        (PageScope::SelectedSet, _) => {
+            return Err(invalid(
+                "Save a RetroAchievements game page with a selected set",
+            ));
+        }
+    };
 
     let [developer, publisher, genre] = [game.developer, game.publisher, game.genre]
         .map(|text| text.filter(|value| !value.trim().is_empty()));
@@ -173,21 +253,34 @@ pub async fn inspect_ra_public_game_overview(
         });
     }
 
-    Ok(RaPublicGameOverview {
-        game_id: game.id,
-        title: game.title,
-        system_id: game.system.0.id,
-        system_name: game.system.0.name,
-        developer,
-        publisher,
-        genre,
-        published_achievements: game.achievements_published,
-        source_url,
-        captured_at,
-        page_sha256: hex::encode(Sha256::digest(bytes)),
-        releases,
-        selectable_sets,
-    })
+    if let Some(target) = &selected
+        && !selectable_sets
+            .iter()
+            .any(|membership| membership.set_id == target.set_id)
+    {
+        return Err(invalid(
+            "The selected set is missing from the saved game page",
+        ));
+    }
+
+    Ok((
+        RaPublicGameOverview {
+            game_id: game.id,
+            title: game.title,
+            system_id: game.system.0.id,
+            system_name: game.system.0.name,
+            developer,
+            publisher,
+            genre,
+            published_achievements: game.achievements_published,
+            source_url,
+            captured_at,
+            page_sha256: hex::encode(Sha256::digest(bytes)),
+            releases,
+            selectable_sets,
+        },
+        selected,
+    ))
 }
 
 fn valid_optional_text(value: Option<&str>) -> bool {

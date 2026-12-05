@@ -31,9 +31,14 @@ fn reports_release_and_selectable_set_identity_from_the_default_game_page() {
             "recentVisibleComments": [{"body": "excluded-private-fixture"}]
         }
     });
-    let run = |data: &Value, canonical: &str| {
+    let inspect = |data: &Value, canonical: &str, command: &str| {
+        let source = format!(
+            "https://retroachievements.org{}",
+            data["url"].as_str().unwrap()
+        );
         let html = format!(
-            r#"<html><head><link rel="canonical" href="{canonical}"></head><body>
+            r#"<html><head><link rel="canonical" href="{canonical}">
+               <link rel="canonical" href="{source}" data-inertia></head><body>
                <script data-page="app" type="application/json">{data}</script></body></html>"#
         );
         fs::write(temp.path().join("overview.html"), html).unwrap();
@@ -43,7 +48,7 @@ fn reports_release_and_selectable_set_identity_from_the_default_game_page() {
                 "--data-dir",
                 "unused",
                 "--json",
-                "inspect-ra-game-overview",
+                command,
                 "overview.html",
                 "--captured-at",
                 "2026-01-01T00:00:00Z",
@@ -51,6 +56,8 @@ fn reports_release_and_selectable_set_identity_from_the_default_game_page() {
             .output()
             .unwrap()
     };
+    let run = |data: &Value, canonical: &str| inspect(data, canonical, "inspect-ra-game-overview");
+    let run_selected = |data: &Value| inspect(data, source, "inspect-ra-game-set-page");
     let accepted = run(&page, source);
     assert!(accepted.status.success(), "{accepted:?}");
     assert!(!String::from_utf8_lossy(&accepted.stdout).contains("excluded-private-fixture"));
@@ -118,6 +125,34 @@ fn reports_release_and_selectable_set_identity_from_the_default_game_page() {
         let mut invalid = page.clone();
         *invalid.pointer_mut(field).unwrap() = value;
         let refused = run(&invalid, source);
+        assert_eq!(refused.status.code(), Some(1), "{field} {refused:?}");
+    }
+    let mut selected = page.clone();
+    selected["url"] = "/game/81?set=789".into();
+    selected["props"]["targetAchievementSetId"] = 789.into();
+    selected["props"]["backingGame"]["id"] = 193.into();
+    let exact = run_selected(&selected);
+    assert!(exact.status.success(), "{exact:?}");
+    let selected_report: Value = serde_json::from_slice(&exact.stdout).unwrap();
+    assert_eq!(selected_report["gameId"], 81);
+    assert_eq!(selected_report["backingGameId"], 193);
+    assert_eq!(selected_report["selectedSetId"], 789);
+    assert_eq!(selected_report["sourceUrl"], format!("{source}?set=789"));
+    assert_eq!(selected_report["selectableSets"][1]["relationshipId"], 456);
+    assert!(!run(&selected, source).status.success());
+    assert!(!run_selected(&page).status.success());
+    for (field, value) in [
+        ("/url", json!("/game/81?set=790")),
+        ("/url", json!("/game/81?set=789&unpublished=1")),
+        ("/props/backingGame/id", json!(0)),
+        (
+            "/props/selectableGameAchievementSets/1/achievementSet/id",
+            json!(790),
+        ),
+    ] {
+        let mut invalid = selected.clone();
+        *invalid.pointer_mut(field).unwrap() = value;
+        let refused = run_selected(&invalid);
         assert_eq!(refused.status.code(), Some(1), "{field} {refused:?}");
     }
     assert!(!temp.path().join("unused").exists());
