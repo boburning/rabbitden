@@ -36,10 +36,16 @@ pub(super) async fn run(
         }
     }
     let result = match (session, probe) {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", all(windows, target_arch = "x86_64")))]
         (RetroArchSession::TemporaryPlay, Some(probe)) => {
-            rabbitden_core::play_linux_game_boy(library, channel, selection, probe.patch, cancelled)
-                .await
+            rabbitden_core::play_retroarch_game_boy(
+                library,
+                channel,
+                selection,
+                probe.patch,
+                cancelled,
+            )
+            .await
         }
         (_, Some(probe)) => {
             run_retroarch_probe(library, channel, selection, probe, cancelled).await
