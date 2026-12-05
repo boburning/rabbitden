@@ -5,6 +5,7 @@ import { useId, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { NativeSelect } from '@/components/ui/native-select';
 
+import { PpssppSetup } from '../components/PpssppSetup';
 import { useApplication } from '../lib/application-context';
 import { errorMessage } from '../lib/errors';
 import {
@@ -34,7 +35,7 @@ export function EmulatorSetup() {
       <header className="page-heading">
         <div>
           <h1 tabIndex={-1}>Emulators</h1>
-          <p>Set up RetroArch for your cartridges.</p>
+          <p>Check and save emulator files for this device.</p>
         </div>
       </header>
       {!client.retroArchSetup || capabilities.data?.retroarchSetup === false ? (
@@ -63,6 +64,9 @@ export function EmulatorSetup() {
         <p role="status">{errorMessage(capabilities.error)}</p>
       ) : (
         <p>Checking desktop capabilities…</p>
+      )}
+      {client.ppssppPlay && capabilities.data?.ppssppHomebrewPlay && (
+        <PpssppSetup clientId={client.id} service={client.ppssppPlay} />
       )}
     </div>
   );

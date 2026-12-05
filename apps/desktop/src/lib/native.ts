@@ -314,15 +314,25 @@ export const catalogPatchPreparation = {
   },
 };
 
+async function choosePpssppZip() {
+  const zip = await open({
+    title: 'Choose a PPSSPP portable ZIP',
+    directory: false,
+    multiple: false,
+    filters: [{ name: 'PPSSPP portable ZIP', extensions: ['zip'] }],
+  });
+  return typeof zip === 'string' ? zip : null;
+}
+
 export const ppssppPlay = {
-  play: async (copyId: string, sourceSha256: string) => {
-    const zip = await open({
-      title: 'Choose a PPSSPP portable ZIP',
-      directory: false,
-      multiple: false,
-      filters: [{ name: 'PPSSPP portable ZIP', extensions: ['zip'] }],
-    });
-    if (typeof zip !== 'string') return { state: 'cancelled' } as const;
+  readSavedArchive: async () => unwrapCommand(await commands.getPpssppArchive()),
+  chooseAndSaveArchive: async () => {
+    const zip = await choosePpssppZip();
+    return zip ? unwrapCommand(await commands.savePpssppArchive(zip)) : null;
+  },
+  play: async (copyId: string, sourceSha256: string, archive: string | null) => {
+    const zip = archive ?? (await choosePpssppZip());
+    if (!zip) return { state: 'cancelled' } as const;
     const receipt = unwrapCommand(await commands.playPspHomebrew(copyId, sourceSha256, zip));
     return receipt
       ? ({ state: 'returned', receipt } as const)

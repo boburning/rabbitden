@@ -35,7 +35,7 @@ mod ppsspp;
 mod windows_workspace;
 pub use active_retroarch::{ActiveRetroArchPlay, RetroArchPlayScope, RetroArchWindowReturn};
 #[cfg(all(windows, target_arch = "x86_64"))]
-mod retroarch_preferences;
+mod device_preferences;
 pub(crate) mod retroarch_recovery;
 pub(crate) mod retroarch_session;
 
@@ -126,7 +126,8 @@ pub async fn read_retroarch_files(
 ) -> Result<Option<RetroArchFiles>> {
     #[cfg(all(windows, target_arch = "x86_64"))]
     {
-        tokio::task::spawn_blocking(move || retroarch_preferences::read(channel, system)).await?
+        tokio::task::spawn_blocking(move || device_preferences::read_retroarch(channel, system))
+            .await?
     }
     #[cfg(not(all(windows, target_arch = "x86_64")))]
     {
@@ -143,7 +144,7 @@ pub async fn save_retroarch_files(
 ) -> Result<RetroArchSetup> {
     #[cfg(all(windows, target_arch = "x86_64"))]
     {
-        retroarch_preferences::validate_paths(&files).map_err(|_| {
+        device_preferences::validate_retroarch_paths(&files).map_err(|_| {
             Error::InvalidEmulatorInstallation("Choose full paths to the RetroArch files")
         })?;
         let result = check_retroarch_setup(
@@ -154,7 +155,7 @@ pub async fn save_retroarch_files(
         .await?;
         if matches!(result, RetroArchSetup::Qualified { .. }) {
             tokio::task::spawn_blocking(move || {
-                retroarch_preferences::save(channel, system, &files)
+                device_preferences::save_retroarch(channel, system, &files)
             })
             .await??;
         }
@@ -165,6 +166,22 @@ pub async fn save_retroarch_files(
         let _ = (channel, files, system);
         Ok(RetroArchSetup::UnsupportedPlatform)
     }
+}
+
+/// Read the channel's saved Windows PPSSPP archive path without creating configuration.
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub async fn read_ppsspp_archive(channel: Channel) -> Result<Option<String>> {
+    tokio::task::spawn_blocking(move || device_preferences::read_ppsspp_archive(channel)).await?
+}
+
+/// Check the selected release before replacing the channel's saved archive.
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub async fn save_ppsspp_archive(channel: Channel, archive: String) -> Result<String> {
+    tokio::task::spawn_blocking(move || {
+        device_preferences::save_ppsspp_archive(channel, &archive)?;
+        Ok(archive)
+    })
+    .await?
 }
 
 /// Compare the selected files with the qualified temporary-play profile.

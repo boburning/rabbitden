@@ -13,6 +13,50 @@ pub(super) struct PpssppDesktopReceipt {
 
 #[tauri::command]
 #[specta::specta]
+pub(super) async fn get_ppsspp_archive(
+    state: State<'_, AppState>,
+) -> Result<Option<String>, CommandError> {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        let rabbitden_core::LibraryLocation::Channel(channel) = state.location else {
+            return Ok(None);
+        };
+        rabbitden_core::read_ppsspp_archive(channel)
+            .await
+            .map_err(CommandError::inventory)
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = state;
+        Ok(None)
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(super) async fn save_ppsspp_archive(
+    state: State<'_, AppState>,
+    archive: String,
+) -> Result<Option<String>, CommandError> {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        let rabbitden_core::LibraryLocation::Channel(channel) = state.location else {
+            return Ok(None);
+        };
+        rabbitden_core::save_ppsspp_archive(channel, archive)
+            .await
+            .map(Some)
+            .map_err(CommandError::inventory)
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = (state, archive);
+        Ok(None)
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
 pub(super) async fn play_psp_homebrew(
     state: State<'_, AppState>,
     copy_id: String,

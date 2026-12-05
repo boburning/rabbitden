@@ -71,6 +71,7 @@ a:focus-visible,
 summary:focus-visible,
 [data-controller-focus]:focus,
 h1[tabindex='-1']:focus-visible,
+#ppsspp-setup:focus-visible,
 .detail-name[tabindex='-1']:focus-visible,
 .page-notice:focus-visible,
 .cartridge-patch h5[tabindex='-1']:focus-visible {
@@ -623,6 +624,24 @@ button {
   margin: 0;
   color: var(--muted);
   overflow-wrap: anywhere;
+}
+.ppsspp-setup {
+  display: grid;
+  gap: 12px;
+  margin-block-start: 28px;
+  padding-block-start: 20px;
+  border-block-start: 1px solid var(--line);
+}
+.ppsspp-setup h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.ppsspp-setup > p {
+  margin: 0;
+  color: var(--muted);
+}
+.ppsspp-setup > button {
+  justify-self: start;
 }
 .emulator-setup-actions {
   display: flex;

@@ -326,6 +326,14 @@ export async function refreshRecentRetroArchPlay(queryClient: QueryClient, clien
   await queryClient.invalidateQueries(recentPlay);
 }
 
+export const savedPpssppArchiveOptions = (clientId: string, service: PpssppPlayClient) =>
+  queryOptions({
+    queryKey: [...applicationKeys.all(clientId), 'ppsspp-archive'],
+    queryFn: () => service.readSavedArchive(),
+    networkMode: 'always',
+    retry: false,
+  });
+
 export const savedRetroArchQueryOptions = (
   clientId: string,
   service: RetroArchSetupClient,
