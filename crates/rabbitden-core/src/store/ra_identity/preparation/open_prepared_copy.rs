@@ -129,7 +129,15 @@ impl Library {
             return Ok(Outcome::OutputChanged);
         }
         let source_observation = if verify_original {
-            if source.size_bytes != i64::from(request.output_bytes) {
+            if source.size_bytes != i64::from(request.output_bytes)
+                || !matches!(
+                    PreparationSourceFormat::for_reviewed_copy(
+                        request.system_id,
+                        Path::new(&source.relative_path)
+                    ),
+                    Some(PreparationSourceFormat::Raw)
+                )
+            {
                 return Ok(Outcome::SourceChanged);
             }
             let selected = source.clone();
@@ -168,6 +176,13 @@ impl Library {
         else {
             return Ok(Outcome::OutputChanged);
         };
+        // The prepared file must remain an independent copy even if a replacement
+        // points at the same bytes through a different directory entry.
+        if let Some(original) = &source_observation
+            && original.file_identity()? == verified.observation.file_identity()?
+        {
+            return Ok(Outcome::OutputChanged);
+        }
         let current_id = existing.as_ref().map_or("", |entry| entry.id.as_str());
         if location_is_occupied(&self.pool, &verified.location, current_id).await? {
             return Ok(Outcome::LocationOccupied);

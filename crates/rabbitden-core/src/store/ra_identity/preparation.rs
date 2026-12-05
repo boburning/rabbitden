@@ -1403,6 +1403,9 @@ mod tests {
                     | ATARI_JAGUAR_SYSTEM_ID
             );
             fs::write(games.join(&name), &image).unwrap();
+            if system == ATARI_JAGUAR_SYSTEM_ID {
+                fs::write(games.join("Generic.rom"), &image).unwrap();
+            }
             let disguised = format!("Archive.{extension}");
             let mut zip = zip::ZipWriter::new(fs::File::create(games.join(&disguised)).unwrap());
             zip.start_file(&name, zip::write::SimpleFileOptions::default())
@@ -1536,6 +1539,54 @@ mod tests {
                 );
                 assert_eq!(fs::read(&output).unwrap(), image);
                 fs::write(source_path, &image).unwrap();
+            }
+            if system == ATARI_JAGUAR_SYSTEM_ID {
+                let read_inventory = || {
+                    library.library_page(crate::LibraryPageRequest {
+                        root_id: None,
+                        availability: None,
+                        query: None,
+                        page_size: 50,
+                        cursor: None,
+                    })
+                };
+                let before = read_inventory().await.unwrap();
+                let generic = before
+                    .entries
+                    .iter()
+                    .find(|entry| entry.file_name == "Generic.rom")
+                    .unwrap();
+                assert_eq!(generic.sha256, source.sha256);
+                assert!(matches!(
+                    library
+                        .open_prepared_ra_copy(RaPreparedCopyOpenRequest {
+                            source_copy_id: generic.id.clone(),
+                            ..open_request()
+                        })
+                        .await
+                        .unwrap(),
+                    RaPreparedCopyOpen::SourceChanged
+                ));
+                assert_eq!(before.revision, read_inventory().await.unwrap().revision);
+                fs::remove_file(&output).unwrap();
+                fs::hard_link(games.join(&name), &output).unwrap();
+                assert!(matches!(
+                    library.open_prepared_ra_copy(open_request()).await.unwrap(),
+                    RaPreparedCopyOpen::OutputChanged
+                ));
+                let after = read_inventory().await.unwrap();
+                assert_eq!(before.revision, after.revision);
+                assert_eq!(before.entries.len(), after.entries.len());
+                assert!(
+                    after
+                        .entries
+                        .iter()
+                        .all(|entry| Path::new(&entry.path) != output)
+                );
+                assert_eq!(fs::read(&output).unwrap(), image);
+                assert_eq!(fs::read(games.join(&name)).unwrap(), image);
+                fs::remove_file(&output).unwrap();
+                fs::write(&output, &image).unwrap();
             }
             let RaPreparedCopyOpen::Opened { entry } =
                 library.open_prepared_ra_copy(open_request()).await.unwrap()
