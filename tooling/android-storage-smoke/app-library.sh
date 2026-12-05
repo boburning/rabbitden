@@ -596,7 +596,7 @@ PYTHON
     emulator_pid=$(adb shell pidof "$ppsspp_fixture_package" 2>/dev/null | tr -d '\r') || true
     stage=$(adb shell run-as "$package" find cache/ppsspp-handoff -name '*.pbp' | tr -d '\r')
     if [[ $emulator_pid =~ ^[0-9]+$ && $stage =~ ^cache/ppsspp-handoff/[a-f0-9]{32}\.pbp$ ]]; then
-      expected_uri="content://$package.ppsspp/document/$(basename "${stage%.pbp}")%2Epbp"
+      expected_uri="content://$package.ppsspp/document/$(basename "${stage%.pbp}")%3AEBOOT%2EPBP"
       if observed_boot=$(grep -E "\\([[:space:]]*$emulator_pid\\):" production-ppsspp.log |
           grep -F "Booted $expected_uri..."); then
         break
@@ -605,6 +605,10 @@ PYTHON
     sleep 1
   done
   if [[ -z $observed_boot ]]; then
+    if [[ $stage =~ ^cache/ppsspp-handoff/[a-f0-9]{32}\.pbp$ ]] &&
+        adb exec-out run-as "$package" cat "$stage" | cmp EBOOT.PBP -; then
+      echo 'The verified private staged document still matches the pinned package.'
+    fi
     tail -60 production-ppsspp.log >&2
     echo 'PPSSPP did not report booting the production staged package' >&2
     return 1

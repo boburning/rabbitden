@@ -35,7 +35,8 @@ class PspHandoffProvider : ContentProvider() {
             if (file != null) {
                 addRow(columns.map { column ->
                     when (column) {
-                        Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME -> file.name
+                        Document.COLUMN_DOCUMENT_ID -> documentId(file)
+                        Document.COLUMN_DISPLAY_NAME -> EBOOT_NAME
                         Document.COLUMN_MIME_TYPE -> MIME_TYPE
                         Document.COLUMN_FLAGS -> 0
                         Document.COLUMN_SIZE -> file.length()
@@ -63,26 +64,31 @@ class PspHandoffProvider : ContentProvider() {
         val segments = uri.pathSegments
         if (uri.authority != authority(app) || segments.size != 2 || segments[0] != "document") return null
         val id = segments[1]
-        if (!documentName.matches(id)) return null
+        if (!id.endsWith(":$EBOOT_NAME")) return null
+        val name = id.removeSuffix(":$EBOOT_NAME") + ".pbp"
+        if (!stagedName.matches(name)) return null
         val directory = directory(app)
-        val file = File(directory, id)
+        val file = File(directory, name)
         return file.takeIf { it.canonicalFile.parentFile == directory.canonicalFile && it.isFile }
     }
 
     companion object {
         private const val MIME_TYPE = "application/octet-stream"
-        private val documentName = Regex("[a-f0-9]{32}\\.pbp")
+        private const val EBOOT_NAME = "EBOOT.PBP"
+        private val stagedName = Regex("[a-f0-9]{32}\\.pbp")
 
         private fun authority(app: Context) = "${app.packageName}.ppsspp"
 
         internal fun directory(app: Context) = File(app.cacheDir, "ppsspp-handoff")
 
-        internal fun isDocument(file: File) = documentName.matches(file.name)
+        internal fun isDocument(file: File) = stagedName.matches(file.name)
+
+        private fun documentId(file: File) = "${file.nameWithoutExtension}:$EBOOT_NAME"
 
         internal fun uri(app: Context, file: File): Uri {
             require(isDocument(file))
-            // PPSSPP 1.20.4 rebuilds a document URI and encodes the extension separator.
-            val encoded = file.name.replace(".", "%2E")
+            // PPSSPP 1.20.4 resolves loose packages from their virtual parent and EBOOT name.
+            val encoded = Uri.encode(documentId(file)).replace(".", "%2E")
             return Uri.Builder().scheme("content").authority(authority(app))
                 .encodedPath("/document/$encoded").build()
         }
