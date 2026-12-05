@@ -1752,9 +1752,9 @@ export const ReviewAndSaveAListedPatch: Story = {
     await waitFor(() => expect(page).toHaveValue(catalogReview.pageGameId));
     const find = canvas.getByRole('button', { name: 'Find listed patch' });
     const save = () => canvas.getByRole('button', { name: 'Download patch and save copy' });
+    const reviewHeading = () => canvas.getByRole('heading', { name: 'Review listed patch' });
     await userEvent.click(find);
-    const heading = await canvas.findByRole('heading', { name: 'Review listed patch' });
-    await expect(heading).toHaveFocus();
+    await waitFor(() => expect(reviewHeading()).toHaveFocus());
     await expect(await canvas.findByText(/^Supported Game Files ·/)).toBeVisible();
     await expect(findCatalogPatch).toHaveBeenCalledWith(
       copyId,
@@ -1773,7 +1773,9 @@ export const ReviewAndSaveAListedPatch: Story = {
     await expect(save()).toHaveFocus();
 
     await userEvent.click(find);
-    await expect(heading).toHaveFocus();
+    await waitFor(() => expect(reviewHeading()).toHaveFocus());
+    await expect(findCatalogPatch).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(save()).not.toHaveAttribute('aria-disabled', 'true'));
     await userEvent.click(save());
     await expect(await canvas.findByRole('heading', { name: 'Verified copy saved' })).toHaveFocus();
     await expect(publishCatalogCopy).toHaveBeenLastCalledWith(catalogReview, ['nes']);
