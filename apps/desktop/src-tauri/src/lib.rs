@@ -1,7 +1,7 @@
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
 use rabbitden_core::RaWebApi;
 use rabbitden_core::{
-    ActiveRetroArchPlay, Capabilities, Channel, ErrorCode, Library, LibraryLocation,
+    ActiveRetroArchPlay, Capabilities, Channel, CopyRelink, ErrorCode, Library, LibraryLocation,
     LibraryOverview, LibraryPage, LibraryPageRequest, PortableBinding, PortableCopyPage,
     PortableLibrary, RaGameOwnership, RaIdentification, RaSelectedGameProgress, RetroArchFiles,
     RetroArchPlayResult, RetroArchPlayScope, RetroArchPlayTarget, RetroArchRecoveryFiles,
@@ -162,6 +162,22 @@ async fn get_library_page(
         .library()
         .await?
         .library_page(request)
+        .await
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn relink_cartridge(
+    copy_id: String,
+    source_sha256: String,
+    path: String,
+    state: State<'_, AppState>,
+) -> Result<CopyRelink, CommandError> {
+    state
+        .library()
+        .await?
+        .relink_cartridge(&copy_id, &source_sha256, path.into())
         .await
         .map_err(CommandError::inventory)
 }
@@ -814,6 +830,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
         .commands(tauri_specta::collect_commands![
             get_library_overview,
             get_library_page,
+            relink_cartridge,
             android_library::get_android_folders,
             android_library::check_android_folder_access,
             android_library::get_android_files,

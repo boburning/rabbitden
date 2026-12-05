@@ -1,16 +1,19 @@
 import type { LibraryEntry } from '@rabbitden/contracts';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { File, Info, X } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { useEffect, useId, useRef } from 'react';
 
 import { Button } from '@/components/ui/button';
 
 import { useApplication } from '../lib/application-context';
+import { errorMessage } from '../lib/errors';
 import { formatBytes, formatDate } from '../lib/format';
 import {
   capabilitiesQueryOptions,
   GAME_BOY_SYSTEM_ID,
+  type LocateCartridgeClient,
   NES_FAMICOM_SYSTEM_ID,
+  refreshRelinkEvidence,
 } from '../lib/library-queries';
 import { CatalogPatchPreparation } from './CatalogPatchPreparation';
 import { CopyText } from './CopyText';
@@ -21,10 +24,12 @@ export function FileDetails({
   entry,
   sample,
   onClose,
+  onRelinked,
 }: {
   entry: LibraryEntry;
   sample: boolean;
   onClose: () => void;
+  onRelinked: (fileName: string, focus: boolean) => void;
 }) {
   const { client, data } = useApplication();
   const ppsspp = data.ppssppHomebrewPlay ? client.ppssppPlay : null;
@@ -59,9 +64,20 @@ export function FileDetails({
       <h3 className="detail-name">{entry.fileName}</h3>
       <p className={`availability ${entry.availability === 'missing' ? 'is-missing' : ''}`}>
         <span className="status-dot" />
-        {entry.availability === 'missing' ? 'Missing from folder' : 'Present at last scan'}
+        {entry.availability === 'missing' ? 'Missing from folder' : 'Present when last checked'}
       </p>
       {sample && <p className="sample-note">Synthetic sample · no file on your device</p>}
+      {client.locateCartridge &&
+        entry.availability === 'missing' &&
+        (extension === 'nes' || extension === 'gb') && (
+          <LocateCartridge
+            clientId={client.id}
+            locate={client.locateCartridge}
+            entry={entry}
+            extension={extension}
+            onRelinked={onRelinked}
+          />
+        )}
       {ppsspp && entry.availability === 'present' && extension === 'pbp' && (
         <PpssppPlay
           key={`${entry.id}:${entry.sha256}`}
@@ -132,5 +148,53 @@ export function FileDetails({
         </p>
       </section>
     </aside>
+  );
+}
+
+function LocateCartridge({
+  clientId,
+  locate,
+  entry,
+  extension,
+  onRelinked,
+}: {
+  clientId: string;
+  locate: LocateCartridgeClient;
+  entry: LibraryEntry;
+  extension: 'nes' | 'gb';
+  onRelinked: (fileName: string, focus: boolean) => void;
+}) {
+  const helpId = useId();
+  const action = useRef<HTMLButtonElement>(null);
+  const cache = useQueryClient();
+  const relink = useMutation({
+    mutationFn: () => locate(entry.id, entry.sha256, extension),
+    networkMode: 'always',
+    retry: false,
+    onSuccess: (result) => {
+      if (!result) return;
+      if (action.current?.isConnected) {
+        onRelinked(result.fileName, action.current === document.activeElement);
+      }
+      return refreshRelinkEvidence(cache, clientId);
+    },
+  });
+  return (
+    <section className="detail-section" aria-label="Locate cartridge">
+      <p id={helpId}>Choose the matching .{extension} file inside its Library folder.</p>
+      <Button
+        ref={action}
+        type="button"
+        variant="secondary"
+        aria-describedby={helpId}
+        disabled={relink.isPending}
+        focusableWhenDisabled
+        onClick={() => relink.mutate()}
+      >
+        Locate file
+      </Button>
+      {relink.isPending && <p role="status">Locating the cartridge…</p>}
+      {relink.isError && <p role="alert">{errorMessage(relink.error)}</p>}
+    </section>
   );
 }

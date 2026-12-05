@@ -591,6 +591,12 @@ enum Command {
     },
     /// Rebind a library root to its new folder and scan it under the same root ID.
     Rebind { root_id: String, path: PathBuf },
+    /// Locate a missing .nes or .gb cartridge with the same bytes inside its registered folder.
+    RelinkCartridge {
+        copy_id: String,
+        source_sha256: String,
+        path: PathBuf,
+    },
     /// Read one page of scan attempts, newest first.
     ScanJobs {
         /// Number of attempts per page.
@@ -1950,6 +1956,21 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         }
         Command::Rebind { root_id, path } => {
             scan_output(library.rebind_root(&root_id, path).await?, args.json)
+        }
+        Command::RelinkCartridge {
+            copy_id,
+            source_sha256,
+            path,
+        } => {
+            let relink = library
+                .relink_cartridge(&copy_id, &source_sha256, path)
+                .await?;
+            if args.json {
+                emit_json(&relink)?;
+            } else {
+                println!("Relinked {} to {}", relink.copy_id, relink.path);
+            }
+            Ok(0)
         }
         Command::ScanJobs { page_size, cursor } => {
             let page = library

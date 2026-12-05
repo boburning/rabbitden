@@ -247,6 +247,8 @@ export type CatalogPatchPreparationClient = NonNullable<
   ApplicationClient['catalogPatchPreparation']
 >;
 
+export type LocateCartridgeClient = NonNullable<ApplicationClient['locateCartridge']>;
+
 export const retroArchPlayKey = (clientId: string) => ['retroarch-play', clientId] as const;
 
 export function retroArchPlayTargetFromRequest(request: unknown): RetroArchPlayTarget | undefined {
@@ -343,6 +345,13 @@ function refreshScannedInventory(queryClient: QueryClient, clientId: string) {
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: applicationKeys.library(clientId) }),
     refreshRecentRetroArchPlay(queryClient, clientId),
+  ]);
+}
+
+export function refreshRelinkEvidence(queryClient: QueryClient, clientId: string) {
+  return Promise.all([
+    refreshScannedInventory(queryClient, clientId),
+    queryClient.invalidateQueries({ queryKey: applicationKeys.raChecks(clientId) }),
   ]);
 }
 

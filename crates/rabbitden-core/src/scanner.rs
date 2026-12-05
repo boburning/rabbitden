@@ -6,7 +6,7 @@ use crate::{
 };
 use cap_fs_ext::{FollowSymlinks, OpenOptionsFollowExt};
 use cap_std::fs::{Dir, OpenOptions};
-use identity::FileIdentity;
+pub(crate) use identity::FileIdentity;
 use serde::Serialize;
 use std::ffi::OsStr;
 use std::{

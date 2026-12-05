@@ -29,6 +29,7 @@ import {
   getScanIssues,
   getScanJobPage,
   isNative,
+  locateCartridge,
   nesPatchPreparation,
   portableFolders,
   ppssppPlay,
@@ -59,6 +60,7 @@ export interface ApplicationClient {
   readonly ppssppPlay: typeof ppssppPlay | null;
   readonly nesPatchPreparation: typeof nesPatchPreparation | null;
   readonly catalogPatchPreparation: typeof catalogPatchPreparation | null;
+  readonly locateCartridge: typeof locateCartridge | null;
   readonly portable: typeof portableFolders | null;
   readonly androidInventory: typeof androidInventory | null;
   readLibraryOverview(): Promise<LibraryOverview>;
@@ -89,6 +91,7 @@ const nativeClient: ApplicationClient = {
   ppssppPlay,
   nesPatchPreparation,
   catalogPatchPreparation,
+  locateCartridge,
   androidInventory,
   readLibraryOverview: getLibraryOverview,
   readLibraryPage: getLibraryPage,
@@ -139,6 +142,7 @@ export function createFixtureClient(
     ppssppPlay: null,
     nesPatchPreparation: null,
     catalogPatchPreparation: null,
+    locateCartridge: null,
     androidInventory: null,
     ...fixtureLibraryReads(snapshot, issues),
     readCapabilities: async () => ({ ...previewCapabilities }),
