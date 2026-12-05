@@ -60,18 +60,36 @@ const client: ApplicationClient = {
 };
 
 type RetroAchievements = NonNullable<ApplicationClient['retroAchievements']>;
+type RetainedIdentity = NonNullable<Awaited<ReturnType<RetroAchievements['readSavedGame']>>>;
+const retainedIdentity = (game: SavedGame): RetainedIdentity => ({
+  gameId: game.gameId,
+  title: game.title,
+  sourceUrl: game.sourceUrl,
+  capturedAt: game.capturedAt,
+  captureSha256: game.pageSha256,
+  source: { kind: 'saved_library_page' },
+});
 const readSavedGame = fn<RetroAchievements['readSavedGame']>(async (gameId) =>
-  gameId === first.gameId
-    ? {
-        gameId,
-        title: first.title,
-        sourceUrl: first.sourceUrl,
-        capturedAt: first.capturedAt,
-        captureSha256: first.pageSha256,
-        source: { kind: 'saved_library_page' },
-      }
-    : null,
+  gameId === first.gameId ? retainedIdentity(first) : null,
 );
+const savedGameClient: ApplicationClient & { retroAchievements: RetroAchievements } = {
+  ...client,
+  retroAchievements: {
+    read: async (copyId, systemId) => ({
+      identity: { copyId, systemId, observation: null, state: 'unobserved' },
+      ownership: { state: 'hash_unavailable' },
+    }),
+    check: async () => {
+      throw new Error('This fixture has no local files.');
+    },
+    readSavedGame,
+    readProgress: async () => null,
+    readAchievementDates: unavailableAchievementDates,
+    refreshProgress: async () => {
+      throw new Error('This fixture has no selected profile.');
+    },
+  },
+};
 
 const meta = {
   component: ApplicationScenario,
@@ -81,26 +99,7 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const OpenCanonicalSavedGameWithoutFiles: Story = {
-  args: {
-    client: {
-      ...client,
-      retroAchievements: {
-        read: async (copyId, systemId) => ({
-          identity: { copyId, systemId, observation: null, state: 'unobserved' },
-          ownership: { state: 'hash_unavailable' },
-        }),
-        check: async () => {
-          throw new Error('This fixture has no local files.');
-        },
-        readSavedGame,
-        readProgress: async () => null,
-        readAchievementDates: unavailableAchievementDates,
-        refreshProgress: async () => {
-          throw new Error('This fixture has no selected profile.');
-        },
-      },
-    },
-  },
+  args: { client: savedGameClient },
   beforeEach: () => {
     active = [first, second];
     readSavedGame.mockClear();
@@ -121,6 +120,57 @@ export const OpenCanonicalSavedGameWithoutFiles: Story = {
     ).not.toBeInTheDocument();
     await expect(save).not.toHaveBeenCalled();
     await expect(remove).not.toHaveBeenCalled();
+  },
+};
+
+const corrected = { ...first, title: 'Synthetic corrected game title' };
+let publish = Promise.withResolvers<SavedGame>();
+let staleRead = Promise.withResolvers<RetainedIdentity>();
+const readWhileSaving = fn<RetroAchievements['readSavedGame']>();
+
+export const OpenAGameWhileSavingItsNewCapture: Story = {
+  args: {
+    client: {
+      ...savedGameClient,
+      savedLibraryGames: { page, remove, undo, save: () => publish.promise },
+      retroAchievements: { ...savedGameClient.retroAchievements, readSavedGame: readWhileSaving },
+    },
+  },
+  beforeEach: () => {
+    active = [first, second];
+    publish = Promise.withResolvers<SavedGame>();
+    staleRead = Promise.withResolvers<RetainedIdentity>();
+    readWhileSaving.mockReset();
+    readWhileSaving.mockImplementationOnce(() => staleRead.promise);
+    readWhileSaving.mockImplementation(async () => retainedIdentity(corrected));
+  },
+  play: async ({ canvas, userEvent }) => {
+    const link = await canvas.findByRole('link', { name: first.title });
+    await userEvent.click(canvas.getByText('Save a game from a public page'));
+    await userEvent.type(
+      canvas.getByLabelText('Game page capture date and time (UTC)'),
+      '2026-12-05T10:00',
+    );
+    await userEvent.click(canvas.getByRole('button', { name: 'Choose game page and save' }));
+    await expect(
+      await canvas.findByText('Waiting for selection or checking the saved game page…'),
+    ).toBeVisible();
+    await userEvent.click(link);
+    await expect(await canvas.findByText('Opening the saved game…')).toBeVisible();
+    await expect(readWhileSaving).toHaveBeenCalledOnce();
+    active = [corrected, second];
+    publish.resolve(corrected);
+    try {
+      await expect(
+        await canvas.findByRole('heading', { name: corrected.title, level: 1 }),
+      ).toBeVisible();
+      await expect(readWhileSaving).toHaveBeenCalledTimes(2);
+    } finally {
+      staleRead.resolve(retainedIdentity(first));
+    }
+    await expect(
+      canvas.queryByRole('heading', { name: first.title, level: 1 }),
+    ).not.toBeInTheDocument();
   },
 };
 

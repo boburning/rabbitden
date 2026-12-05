@@ -23,7 +23,7 @@ export function GameAchievementsScreen() {
   const heading = useRef<HTMLHeadingElement>(null);
   const achievementsHeading = useId();
   const result = useQuery({
-    queryKey: [...applicationKeys.raSavedGames(client.id), gameId],
+    queryKey: applicationKeys.raSavedGame(client.id, gameId),
     queryFn: gameId !== null && service ? () => service.readSavedGame(gameId) : skipToken,
     gcTime: 0,
     networkMode: 'always',

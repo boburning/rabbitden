@@ -44,12 +44,13 @@ export function SavedLibraryGames({
     retry: false,
   });
   const busy = useIsMutating({ mutationKey, exact: true }) > 0;
-  const refresh = async () => {
-    await cache.cancelQueries({ queryKey: key });
-    await Promise.all([
-      cache.invalidateQueries({ queryKey: key }),
-      cache.invalidateQueries({ queryKey: applicationKeys.raSavedGames(clientId) }),
-    ]);
+  const refresh = async (imported?: SavedGame) => {
+    const list = { queryKey: key };
+    const reads = imported
+      ? [list, { queryKey: applicationKeys.raSavedGame(clientId, imported.gameId), exact: true }]
+      : [list];
+    await Promise.all(reads.map((read) => cache.cancelQueries(read)));
+    await Promise.all(reads.map((read) => cache.invalidateQueries(read)));
   };
   const update = useMutation({
     mutationKey,
