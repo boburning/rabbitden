@@ -119,17 +119,26 @@ export const LocateMissingCartridge: Story = {
   },
 };
 
-const fileRelinkCases = ['Garden.GG', 'Harbor.SMS', 'Harbor Disk.FDS', 'Cartridges.ZIP'].map(
-  (fileName) => ({
-    ...exampleCartridge,
-    id: fileName,
-    extension: fileName.split('.')[1]?.toLowerCase() ?? null,
-    fileName,
-    relativePath: fileName,
-    path: `/example/Games/${fileName}`,
-    availability: 'missing' as const,
-  }),
-);
+const locatedSuffixes = [
+  ['Garden.GG', 'gg'],
+  ['Harbor.SMS', 'sms'],
+  ['Harbor Disk.FDS', 'fds'],
+  ['Orbit.32X', '32x'],
+  ['Trail.SG', 'sg'],
+] as const;
+const unsupportedRelinkFiles = ['Cartridges.ZIP', 'Generic.BIN'];
+const fileRelinkCases = [
+  ...locatedSuffixes.map(([fileName]) => fileName),
+  ...unsupportedRelinkFiles,
+].map((fileName) => ({
+  ...exampleCartridge,
+  id: fileName,
+  extension: fileName.split('.')[1] ?? null,
+  fileName,
+  relativePath: fileName,
+  path: `/example/Games/${fileName}`,
+  availability: 'missing' as const,
+}));
 const locateAdditionalCartridge = fn<NonNullable<ApplicationClient['locateCartridge']>>(
   async () => null,
 );
@@ -151,11 +160,7 @@ export const LocatesMissingFilesByTheirSavedSuffix: Story = {
       await canvas.findByRole('combobox', { name: 'File availability' }),
       'missing',
     );
-    for (const [fileName, extension] of [
-      ['Garden.GG', 'gg'],
-      ['Harbor.SMS', 'sms'],
-      ['Harbor Disk.FDS', 'fds'],
-    ] as const) {
+    for (const [fileName, extension] of locatedSuffixes) {
       await userEvent.click(
         await canvas.findByRole('button', { name: `View details for ${fileName}` }),
       );
@@ -176,10 +181,13 @@ export const LocatesMissingFilesByTheirSavedSuffix: Story = {
       await expect(locate).toHaveFocus();
       await userEvent.click(canvas.getByRole('button', { name: 'Close file details' }));
     }
-    await userEvent.click(
-      await canvas.findByRole('button', { name: 'View details for Cartridges.ZIP' }),
-    );
-    await expect(canvas.queryByRole('button', { name: 'Locate file' })).not.toBeInTheDocument();
+    for (const fileName of unsupportedRelinkFiles) {
+      await userEvent.click(
+        await canvas.findByRole('button', { name: `View details for ${fileName}` }),
+      );
+      await expect(canvas.queryByRole('button', { name: 'Locate file' })).not.toBeInTheDocument();
+      await userEvent.click(canvas.getByRole('button', { name: 'Close file details' }));
+    }
   },
 };
 
