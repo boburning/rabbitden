@@ -1002,7 +1002,7 @@ export const HomeReadsSelectedAchievementDatesOffline: Story = {
     await expect(readSavedAchievementDates).not.toHaveBeenCalled();
     currentDateSource = refreshedDateSource;
     await userEvent.click(disclosure);
-    const reload = await canvas.findByRole('button', { name: 'Reload saved progress' });
+    const reload = await canvas.findByRole('button', { name: 'Reload saved achievements' });
     await expect(
       canvas.queryByRole('table', { name: 'Saved achievements and earned dates' }),
     ).not.toBeInTheDocument();
@@ -1039,7 +1039,7 @@ export const HomeReadsSelectedAchievementDatesOffline: Story = {
     await userEvent.keyboard('{Enter}');
     await expect(
       await canvas.findByText(
-        'The saved capture changed. Reload saved progress to see its first page.',
+        'The saved capture changed. Reload saved achievements to see its first page.',
       ),
     ).toBeVisible();
     await expect(readSavedAchievementDates).toHaveBeenCalledWith(
@@ -1054,7 +1054,7 @@ export const HomeReadsSelectedAchievementDatesOffline: Story = {
     await expect(
       canvas.queryByText('A narrow escape through the Lantern Gate'),
     ).not.toBeInTheDocument();
-    await userEvent.click(canvas.getByRole('button', { name: 'Reload saved progress' }));
+    await userEvent.click(canvas.getByRole('button', { name: 'Reload saved achievements' }));
     await expect(await canvas.findByText('This capture lists no achievements.')).toBeVisible();
 
     await userEvent.click(disclosure);

@@ -64,7 +64,9 @@ function AchievementDatesPage(request: SavedAchievementDatesProps) {
         {record?.state === 'snapshot_unavailable' && (
           <p>No saved achievement details are available.</p>
         )}
-        {changed && <p>The saved capture changed. Reload saved progress to see its first page.</p>}
+        {changed && (
+          <p>The saved capture changed. Reload saved achievements to see its first page.</p>
+        )}
         {captured?.entries.length === 0 && <p>This capture lists no achievements.</p>}
         {captured && (
           <p>
@@ -121,7 +123,7 @@ function AchievementDatesPage(request: SavedAchievementDatesProps) {
             if (changed) void reloadProgress();
           }}
         >
-          {changed ? 'Reload saved progress' : 'First page'}
+          {changed ? 'Reload saved achievements' : 'First page'}
         </Button>
         <Button
           type="button"
