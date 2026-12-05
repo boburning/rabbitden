@@ -2158,6 +2158,28 @@ const linuxGameBoyPlayClient = {
   },
 } satisfies ApplicationClient;
 
+const linuxGameBoyReceipt = {
+  copyId: gameBoyCopyId,
+  sourceSha256: gameBoyObservation.fileSha256,
+  contentSha256: gameBoyObservation.fileSha256,
+  pageGameId: gameBoyListing.listing.pageGameId,
+  raHash: gameBoyObservation.raHash,
+  listingCaptureSha256: 'd'.repeat(64),
+  executable: '/usr/bin/retroarch',
+  core: '/usr/lib/gambatte_libretro.so',
+  exitCode: 0,
+  exitSuccess: true,
+  observation: {
+    retroarchVersion: '1.20.0',
+    contentLoadReported: true,
+    differentContentLoadReported: false,
+    coreInitializationReported: true,
+    linuxX11DisplayServerReported: true,
+    contentRunReported: true,
+    logTruncated: false,
+  },
+};
+
 export const LinuxGameBoyPlaysAndContinuesFromCheckpoint: Story = {
   args: { client: linuxGameBoyPlayClient },
   beforeEach: () => {
@@ -2220,26 +2242,8 @@ export const LinuxGameBoyPlaysAndContinuesFromCheckpoint: Story = {
         state: 'process_exited',
         completed: true,
         receipt: {
+          ...linuxGameBoyReceipt,
           session: 'record_checkpoint',
-          copyId: gameBoyCopyId,
-          sourceSha256: gameBoyObservation.fileSha256,
-          contentSha256: gameBoyObservation.fileSha256,
-          pageGameId: gameBoyListing.listing.pageGameId,
-          raHash: gameBoyObservation.raHash,
-          listingCaptureSha256: 'd'.repeat(64),
-          executable: '/usr/bin/retroarch',
-          core: '/usr/lib/gambatte_libretro.so',
-          exitCode: 0,
-          exitSuccess: true,
-          observation: {
-            retroarchVersion: '1.20.0',
-            contentLoadReported: true,
-            differentContentLoadReported: false,
-            coreInitializationReported: true,
-            linuxX11DisplayServerReported: true,
-            contentRunReported: true,
-            logTruncated: false,
-          },
           checkpointCapture: { state: 'stored', snapshot: gameBoyCheckpoint },
         },
       };
@@ -2345,6 +2349,22 @@ export const LinuxGameBoyOpensAndExportsACartridgeSave: Story = {
     await userEvent.selectOptions(startWith, linuxGameBoySave.id);
     const resume = await canvas.findByRole('button', { name: 'Play from selected save' });
     await waitFor(() => expect(resume).not.toHaveAttribute('aria-disabled', 'true'));
+    const retainedFile = '/tmp/raden-retroarch-fixture/cartridge.srm';
+    temporaryPlay.mockResolvedValueOnce({
+      state: 'process_exited',
+      completed: true,
+      receipt: {
+        ...linuxGameBoyReceipt,
+        session: 'record_local_save',
+        inputSnapshotId: linuxGameBoySave.id,
+        saveCapture: {
+          state: 'failed',
+          code: 'database_error',
+          message: 'Fixture snapshot write failed',
+          retainedFile,
+        },
+      },
+    });
     await userEvent.click(resume);
     await expect(temporaryPlay).toHaveBeenLastCalledWith(
       gameBoyCopyId,
@@ -2354,6 +2374,14 @@ export const LinuxGameBoyOpensAndExportsACartridgeSave: Story = {
       linuxGameBoySave.id,
       'game_boy',
     );
+    await expect(
+      await canvas.findByText(
+        'Couldn’t store the save in the workspace. A recovery file was kept.',
+      ),
+    ).toBeVisible();
+    await userEvent.click(canvas.getByText('Session details', { selector: 'summary' }));
+    await expect(canvas.getByText('Cartridge save recovery file')).toBeVisible();
+    await expect(canvas.getByText(retainedFile)).toBeVisible();
     const exportSave = canvas.getByRole('button', { name: 'Export selected save' });
     await waitFor(() => expect(exportSave).not.toHaveAttribute('aria-disabled', 'true'));
     await userEvent.click(exportSave);

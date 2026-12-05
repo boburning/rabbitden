@@ -614,6 +614,12 @@ export function RetroArchPlay({
                 <dd className="fingerprint">{capture.snapshot.id}</dd>
               </div>
             )}
+            {linuxGameBoy && reportedPath && (
+              <div>
+                <dt>Cartridge save recovery file</dt>
+                <dd className="path-text">{reportedPath}</dd>
+              </div>
+            )}
             {receipt.inputSnapshotId && (
               <div>
                 <dt>
