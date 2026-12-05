@@ -893,7 +893,7 @@ pub(super) fn hash_verified_cartridge(
     hash_cartridge_image(cartridge, &image, file_sha256, limits, package_required)
 }
 
-fn hash_cartridge_image(
+pub(super) fn hash_cartridge_image(
     cartridge: CartridgeSystem,
     image: &[u8],
     file_sha256: &str,

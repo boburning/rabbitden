@@ -4,9 +4,11 @@ package io.github.boburning.rabbitden.androidlibrary
 import android.app.Activity
 import android.content.ContentResolver
 import android.content.Intent
+import android.net.Uri
 import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
+import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import androidx.activity.result.ActivityResult
 import app.tauri.annotation.ActivityCallback
@@ -16,6 +18,7 @@ import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
+import java.io.FileNotFoundException
 import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONObject
 
@@ -30,9 +33,19 @@ class FolderAccessArgs {
     lateinit var document_id: IntArray
 }
 
+@InvokeArg
+class CheckNesArgs {
+    lateinit var databasePath: String
+    lateinit var rootId: String
+    lateinit var authority: String
+    lateinit var treeDocumentId: IntArray
+    lateinit var documentId: IntArray
+}
+
 @TauriPlugin
 class AndroidLibraryPlugin(private val activity: Activity) : Plugin(activity) {
     private val checkingAccess = AtomicBoolean(false)
+    private val checkingNes = AtomicBoolean(false)
     private val resolver: ContentResolver get() = activity.contentResolver
 
     @Command
@@ -83,13 +96,76 @@ class AndroidLibraryPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
-    private fun canReadFolder(args: FolderAccessArgs): Boolean {
-        val id = String(CharArray(args.document_id.size) { args.document_id[it].toChar() })
-        val tree = resolver.persistedUriPermissions.firstOrNull { permission ->
-            permission.isReadPermission && permission.uri.authority == args.authority &&
+    @Command
+    fun checkNes(invoke: Invoke) {
+        if (!checkingNes.compareAndSet(false, true)) {
+            invoke.reject("Android is already checking a cartridge.")
+            return
+        }
+        try {
+            val args = invoke.parseArgs(CheckNesArgs::class.java)
+            Thread({
+                try {
+                    invoke.resolve(checkNesFile(args))
+                } catch (_: Exception) {
+                    invoke.reject("Could not read this Android cartridge. Try checking it again.")
+                } finally {
+                    checkingNes.set(false)
+                }
+            }, "RAbbitDen Android cartridge check").start()
+        } catch (_: RuntimeException) {
+            checkingNes.set(false)
+            invoke.reject("Could not start the Android cartridge check.")
+        }
+    }
+
+    private fun checkNesFile(args: CheckNesArgs): JSObject {
+        val treeId = String(CharArray(args.treeDocumentId.size) { args.treeDocumentId[it].toChar() })
+        val id = CharArray(args.documentId.size) { args.documentId[it].toChar() }
+        val tree = retainedTree(args.authority, treeId) ?: return copyUnavailable()
+        val documentId = String(id)
+        val uri = DocumentsContract.buildDocumentUriUsingTree(tree, documentId)
+        // A document ID with malformed UTF-16 can change during URI encoding.
+        if (DocumentsContract.getDocumentId(uri) != documentId) return copyUnavailable()
+        val signal = CancellationSignal()
+        val handler = Handler(Looper.getMainLooper())
+        val cancel = Runnable { signal.cancel() }
+        handler.postDelayed(cancel, 10000)
+        val parcel = try {
+            resolver.openFileDescriptor(uri, "r", signal)
+        } catch (_: FileNotFoundException) {
+            return copyUnavailable()
+        } catch (_: SecurityException) {
+            return copyUnavailable()
+        } finally {
+            handler.removeCallbacks(cancel)
+        } ?: return copyUnavailable()
+        return parcel.use {
+            val json = checkNesDocument(args.databasePath, args.rootId, id, it)
+                ?: error("Rust could not check the Android cartridge.")
+            JSObject(json)
+        }
+    }
+
+    private fun copyUnavailable(): JSObject = JSObject().put("state", "copy_unavailable")
+
+    private external fun checkNesDocument(
+        databasePath: String,
+        rootId: String,
+        documentId: CharArray,
+        descriptor: ParcelFileDescriptor,
+    ): String?
+
+    private fun retainedTree(authority: String, id: String): Uri? =
+        resolver.persistedUriPermissions.firstOrNull { permission ->
+            permission.isReadPermission && permission.uri.authority == authority &&
                 DocumentsContract.isTreeUri(permission.uri) &&
                 DocumentsContract.getTreeDocumentId(permission.uri) == id
-        }?.uri ?: return false
+        }?.uri
+
+    private fun canReadFolder(args: FolderAccessArgs): Boolean {
+        val id = String(CharArray(args.document_id.size) { args.document_id[it].toChar() })
+        val tree = retainedTree(args.authority, id) ?: return false
         val folder = DocumentsContract.buildDocumentUriUsingTree(tree, id)
         val signal = CancellationSignal()
         val handler = Handler(Looper.getMainLooper())

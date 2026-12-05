@@ -101,7 +101,8 @@ pub use ra_library_game_membership::{
 };
 pub use ra_player_goals::{RaPlayerGoal, RaPlayerGoalKind, RaPlayerGoalSave};
 pub use ra_provider::{
-    AndroidPreparedCartridge, AndroidRaPreparation, PreparedAndroidRaCheck, PreparedAndroidRaOutput,
+    AndroidNesCheck, AndroidPreparedCartridge, AndroidRaPreparation, PreparedAndroidNesCheck,
+    PreparedAndroidRaCheck, PreparedAndroidRaOutput,
 };
 #[cfg(feature = "ra-public-html")]
 pub use ra_public_set_routes::{
@@ -153,6 +154,34 @@ async fn upsert_android_tree<'e>(
         )
         .fetch_one(executor)
         .await?)
+}
+
+async fn record_provider_document(
+    connection: &mut sqlx::SqliteConnection,
+    root_id: &str,
+    document_id: &[u8],
+    fingerprint: &LocalFingerprint,
+) -> Result<String> {
+    let size = i64::try_from(fingerprint.size_bytes).map_err(|_| {
+        Error::InvalidStoredValue("Provider document size exceeds SQLite range".into())
+    })?;
+    let observed_at = jobs::now();
+    sqlx::query_scalar!(
+        r#"INSERT INTO provider_document_observations (root_id, document_id, copy_id, size_bytes, sha256, observed_at)
+               SELECT id, ?, lower(hex(randomblob(16))), ?, ?, ? FROM library_roots
+               WHERE id = ? AND storage_kind = 'android_document_tree'
+               ON CONFLICT(root_id, document_id) DO UPDATE SET
+                   size_bytes = excluded.size_bytes, sha256 = excluded.sha256, observed_at = excluded.observed_at
+               RETURNING copy_id AS "copy_id!: String""#,
+        document_id,
+        size,
+        fingerprint.sha256,
+        observed_at,
+        root_id,
+    )
+    .fetch_optional(connection)
+    .await?
+    .ok_or_else(|| Error::RootNotFound(root_id.into()))
 }
 
 fn provider_document_key(document_id: &[u16]) -> Result<Vec<u8>> {
@@ -257,26 +286,13 @@ impl Library {
         fingerprint: &LocalFingerprint,
     ) -> Result<String> {
         let document_id = provider_document_key(document_id)?;
-        let size = i64::try_from(fingerprint.size_bytes).map_err(|_| {
-            Error::InvalidStoredValue("Provider document size exceeds SQLite range".into())
-        })?;
-        let observed_at = jobs::now();
-        sqlx::query_scalar!(
-            r#"INSERT INTO provider_document_observations (root_id, document_id, copy_id, size_bytes, sha256, observed_at)
-               SELECT id, ?, lower(hex(randomblob(16))), ?, ?, ? FROM library_roots
-               WHERE id = ? AND storage_kind = 'android_document_tree'
-               ON CONFLICT(root_id, document_id) DO UPDATE SET
-                   size_bytes = excluded.size_bytes, sha256 = excluded.sha256, observed_at = excluded.observed_at
-               RETURNING copy_id AS "copy_id!: String""#,
-            document_id,
-            size,
-            fingerprint.sha256,
-            observed_at,
+        record_provider_document(
+            &mut *self.pool.acquire().await?,
             root_id,
+            &document_id,
+            fingerprint,
         )
-        .fetch_optional(&self.pool)
-        .await?
-        .ok_or_else(|| Error::RootNotFound(root_id.into()))
+        .await
     }
 
     /// Read counts and roots from a single published inventory revision.

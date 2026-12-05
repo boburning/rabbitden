@@ -2,7 +2,6 @@ import type {
   LibraryEntry,
   ArchiveReadError,
   RaHashStatus,
-  RaIdentity,
   RaListingMatch,
   RaOwnerState,
 } from '@rabbitden/contracts';
@@ -14,7 +13,7 @@ import { IndeterminateProgress } from '@/components/ui/indeterminate-progress';
 
 import { useApplication } from '../lib/application-context';
 import { errorMessage } from '../lib/errors';
-import { formatDate } from '../lib/format';
+import { describeSavedRaIdentity, formatDate } from '../lib/format';
 import {
   GAME_BOY_SYSTEM_ID,
   capabilitiesQueryOptions,
@@ -26,29 +25,6 @@ import { NesPatchPreparation } from './NesPatchPreparation';
 import { RetroAchievementsProgress } from './RetroAchievementsProgress';
 import { RetroAchievementsSets } from './RetroAchievementsSets';
 import { RetroArchPlay } from './RetroArchPlay';
-
-function savedStatus(identity: RaIdentity) {
-  switch (identity.state) {
-    case 'listed_compatible':
-      return 'Listed as compatible';
-    case 'multiple_listings':
-      return 'Listed on multiple pages';
-    case 'unknown':
-      return 'No match in imported public listings';
-    case 'unobserved':
-      return 'No saved file check';
-    case 'copy_unavailable':
-      return 'File unavailable';
-    case 'copy_changed':
-      return 'File changed since its saved check. Check it again.';
-    case 'engine_changed':
-      return 'Hashing engine changed. Check the file again.';
-    case 'reader_changed':
-      return 'File reader or validation rules changed. Check the file again.';
-    case 'unsupported_system':
-      return 'System unsupported';
-  }
-}
 
 function ownerStatus(ownership: RaOwnerState | undefined) {
   switch (ownership?.state) {
@@ -145,7 +121,7 @@ export function RetroAchievementsCheck(
     result.observation?.fileSha256 === request.sha256
       ? listing
       : undefined;
-  const status = checkError || (result ? savedStatus(result) : null);
+  const status = checkError || (result ? describeSavedRaIdentity(result) : null);
 
   const details = (
     <div className="ra-file-check">

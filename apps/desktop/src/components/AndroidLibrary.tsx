@@ -1,12 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigate, useSearch } from '@tanstack/react-router';
 import { FolderPlus } from 'lucide-react';
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 import type { useApplication } from '../lib/application-context';
 import { ApplicationError, errorMessage } from '../lib/errors';
 import { formatBytes, plural } from '../lib/format';
 import { applicationKeys } from '../lib/library-queries';
+import { AndroidNesCheck } from './AndroidNesCheck';
 import { LibraryPageNavigation } from './LibraryPageNavigation';
 import { Button } from './ui/button';
 import { IndeterminateProgress } from './ui/indeterminate-progress';
@@ -14,6 +15,7 @@ import { NativeSelect } from './ui/native-select';
 
 type Inventory = NonNullable<ReturnType<typeof useApplication>['client']['androidInventory']>;
 type Folder = Awaited<ReturnType<Inventory['folders']>>[number];
+type FileEntry = Awaited<ReturnType<Inventory['files']>>['files'][number];
 
 const filesKey = (clientId: string) => [...applicationKeys.all(clientId), 'android-files'] as const;
 
@@ -130,6 +132,7 @@ export function AndroidLibrary({
               clientId={clientId}
               folder={folder}
               inventory={inventory}
+              available={access.data === true}
             />
           ) : (
             <p>Choose this folder again to read its files.</p>
@@ -145,21 +148,33 @@ function AndroidFolderFiles({
   clientId,
   folder,
   inventory,
+  available,
 }: {
   clientId: string;
   folder: Folder;
   inventory: Inventory;
+  available: boolean;
 }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate({ from: '/library' });
   const cursor = useSearch({ from: '/library', select: (search) => search.cursor ?? null });
   const history = useLocation({ select: (location) => location.state.libraryPages });
   const [pageNotice, setPageNotice] = useState<string | null>(null);
+  const [selection, setSelection] = useState<{
+    file: FileEntry;
+    completedAt: string | null;
+  } | null>(null);
+  const selected =
+    selection && selection.completedAt === folder.completedAt ? selection.file : null;
+  const checkId = useId();
+  const selectedTrigger = useRef<HTMLButtonElement>(null);
+  const resultsCount = useRef<HTMLSpanElement>(null);
+  const pageKey = [...filesKey(clientId), folder.id, folder.completedAt, cursor] as const;
   const pageScope = JSON.stringify([clientId, 'android-files', folder.id, folder.completedAt]);
   const previous =
     history?.scope === pageScope && history.cursor === cursor ? history.previous : [];
   const files = useQuery({
-    queryKey: [...filesKey(clientId), folder.id, folder.completedAt, cursor],
+    queryKey: pageKey,
     queryFn: () => inventory.files(folder.id, cursor),
     // Match desktop paging: retain cursor history, not every visited file page.
     gcTime: 0,
@@ -175,7 +190,7 @@ function AndroidFolderFiles({
     if (!invalidCursor) return;
     setPageNotice(
       changed
-        ? 'The folder changed. Returned to the first page of the current inventory.'
+        ? 'The library changed. Returned to the first page of the current inventory.'
         : 'That page is no longer available. Returned to the first page.',
     );
     void navigate({ search: { folder: folder.id }, state: {}, replace: true });
@@ -187,6 +202,7 @@ function AndroidFolderFiles({
 
   function changePage(nextCursor: string | null, prior: readonly (string | null)[]) {
     setPageNotice(null);
+    setSelection(null);
     void navigate({
       search: { folder: folder.id, ...(nextCursor ? { cursor: nextCursor } : {}) },
       state: nextCursor
@@ -202,7 +218,7 @@ function AndroidFolderFiles({
   return (
     <>
       <div className="library-page-controls has-pages">
-        <span className="results-count" role="status">
+        <span className="results-count" role="status" ref={resultsCount} tabIndex={-1}>
           {entries &&
             (showPagination
               ? `${plural(entries.length, 'file')} on ${pageLabel}`
@@ -257,17 +273,62 @@ function AndroidFolderFiles({
           </Button>
         </div>
       )}
+      {selected && (
+        <AndroidNesCheck
+          key={selected.documentId.join(',')}
+          id={checkId}
+          clientId={clientId}
+          rootId={folder.id}
+          documentId={selected.documentId}
+          fileName={selected.displayName}
+          inventory={inventory}
+          available={available}
+          onChecked={() => queryClient.invalidateQueries({ queryKey: filesKey(clientId) })}
+          onClose={() => {
+            setSelection(null);
+            const trigger = selectedTrigger.current;
+            (trigger?.isConnected ? trigger : resultsCount.current)?.focus();
+          }}
+        />
+      )}
       {entries?.length === 0 && <p>No files were found in this folder.</p>}
       {entries && entries.length > 0 && (
         <ul className="folder-activity-list android-file-list" aria-label="Saved files">
-          {entries.map((entry) => (
-            <li className="folder-activity" key={entry.documentId.join(',')}>
-              <span className="android-file-name">{entry.displayName}</span>
-              {entry.declaredSize !== null && (
-                <span className="android-file-size">{formatBytes(Number(entry.declaredSize))}</span>
-              )}
-            </li>
-          ))}
+          {entries.map((entry) => {
+            const key = entry.documentId.join(',');
+            const canCheck = /\.nes$/i.test(entry.displayName);
+            const active = canCheck && selected?.documentId.join(',') === key;
+            return (
+              <li key={key}>
+                <div className="folder-activity">
+                  <span className="android-file-name">{entry.displayName}</span>
+                  {entry.declaredSize !== null && (
+                    <span className="android-file-size">
+                      {formatBytes(Number(entry.declaredSize))}
+                    </span>
+                  )}
+                  {canCheck && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      aria-label={`File check for ${entry.displayName}`}
+                      aria-expanded={active}
+                      aria-controls={active ? checkId : undefined}
+                      onClick={(event) => {
+                        selectedTrigger.current = event.currentTarget;
+                        setSelection(
+                          active ? null : { file: entry, completedAt: folder.completedAt },
+                        );
+                      }}
+                    >
+                      File check
+                    </Button>
+                  )}
+                </div>
+              </li>
+            );
+          })}
         </ul>
       )}
     </>

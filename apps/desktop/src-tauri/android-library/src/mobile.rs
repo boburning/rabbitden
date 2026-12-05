@@ -1,4 +1,4 @@
-use rabbitden_core::AndroidTreeAddress;
+use rabbitden_core::{AndroidNesCheck, AndroidTreeAddress};
 use serde::{Deserialize, Serialize};
 use tauri::{
     AppHandle, Manager, Runtime,
@@ -23,6 +23,16 @@ impl<R: Runtime> Clone for AndroidLibrary<R> {
 #[serde(rename_all = "camelCase")]
 struct PickRequest<'a> {
     database_path: &'a str,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CheckNesRequest<'a> {
+    database_path: &'a str,
+    root_id: &'a str,
+    authority: &'a str,
+    tree_document_id: &'a [u16],
+    document_id: &'a [u16],
 }
 
 #[derive(Deserialize)]
@@ -50,6 +60,27 @@ impl<R: Runtime> AndroidLibrary<R> {
                 webview.as_ref(),
                 "pickFolder",
                 PickRequest { database_path },
+            )
+            .await
+    }
+
+    pub async fn check_nes(
+        &self,
+        database_path: &str,
+        root_id: &str,
+        address: &AndroidTreeAddress,
+        document_id: &[u16],
+    ) -> Result<AndroidNesCheck, PluginInvokeError> {
+        self.plugin
+            .run_mobile_plugin_async(
+                "checkNes",
+                CheckNesRequest {
+                    database_path,
+                    root_id,
+                    authority: &address.authority,
+                    tree_document_id: &address.document_id,
+                    document_id,
+                },
             )
             .await
     }
