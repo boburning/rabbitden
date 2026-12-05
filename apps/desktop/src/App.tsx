@@ -18,6 +18,7 @@ import { ApplicationContext, useApplicationController } from './lib/application-
 import { useControllerNavigation } from './lib/use-controller-navigation';
 
 const storageKey = 'rabbitden.color-scheme';
+const motionStorageKey = 'rabbitden.reduce-motion';
 
 type Appearance = 'system' | 'light' | 'dark';
 
@@ -66,13 +67,58 @@ function useAppearance() {
   return { value, save, saveFailed };
 }
 
+function readReduceMotion() {
+  try {
+    return localStorage.getItem(motionStorageKey) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function useReduceMotion() {
+  const [enabled, setEnabled] = useState(readReduceMotion);
+  const [saveFailed, setSaveFailed] = useState(false);
+
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    root.toggleAttribute('data-reduce-motion', enabled);
+    return () => root.removeAttribute('data-reduce-motion');
+  }, [enabled]);
+
+  useEffect(() => {
+    const synchronize = (event: StorageEvent) => {
+      if (event.key === motionStorageKey || event.key === null) {
+        setEnabled(readReduceMotion());
+        setSaveFailed(false);
+      }
+    };
+    window.addEventListener('storage', synchronize);
+    return () => window.removeEventListener('storage', synchronize);
+  }, []);
+
+  function save(next: boolean) {
+    try {
+      if (next) localStorage.setItem(motionStorageKey, 'true');
+      else localStorage.removeItem(motionStorageKey);
+      setEnabled(next);
+      setSaveFailed(false);
+    } catch {
+      setSaveFailed(true);
+    }
+  }
+
+  return { enabled, save, saveFailed };
+}
+
 function pageFocusTarget(main: HTMLElement | null) {
   return main?.querySelector<HTMLElement>('h1[tabindex="-1"]') ?? main;
 }
 
 export function App() {
   const [navigationOpen, setNavigationOpen] = useState(false);
-  const appearance = useAppearance();
+  const colorScheme = useAppearance();
+  const reduceMotion = useReduceMotion();
+  const appearance = { colorScheme, reduceMotion };
   const navigationTriggerRef = useRef<HTMLButtonElement>(null);
   const navigationCloseRef = useRef<HTMLButtonElement>(null);
   const navigationDrawerRef = useRef<HTMLDivElement>(null);
