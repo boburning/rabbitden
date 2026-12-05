@@ -1217,7 +1217,7 @@ mod tests {
                 .open_prepared_ra_copy(RaPreparedCopyOpenRequest {
                     source_copy_id: copy.copy_id,
                     source_sha256: copy.source_sha256,
-                    output: copy.output.into(),
+                    output: copy.output,
                     output_sha256: copy.output_sha256,
                     output_bytes: u32::try_from(copy.output_bytes).unwrap(),
                     ra_hash: copy.ra_hash,
