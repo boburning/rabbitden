@@ -15,9 +15,9 @@ use std::ptr;
     reason = "JNI entry point for the Android tree picker worker"
 )]
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_io_github_boburning_rabbitden_androidlibrary_AndroidLibraryPlugin_publishTree(
+pub unsafe extern "system" fn Java_io_github_boburning_rabbitden_androidlibrary_FolderListing_publishTree(
     mut env: JNIEnv<'_>,
-    _plugin: JObject<'_>,
+    _listing: JObject<'_>,
     database_path: JString<'_>,
     cache_path: JString<'_>,
     authority: JString<'_>,
@@ -44,14 +44,11 @@ pub unsafe extern "system" fn Java_io_github_boburning_rabbitden_androidlibrary_
             .ok()?;
         runtime.block_on(async {
             let library = Library::open(path).await.ok()?;
-            let root = library
-                .register_android_tree(&tree, name.as_deref())
+            let files = std::iter::from_fn(|| crate::inventory_file(&mut env, &cursor));
+            library
+                .publish_android_tree_inventory(&tree, name.as_deref(), cache.as_ref(), files)
                 .await
-                .ok()?;
-            crate::publish_inventory(&library, &root, cache.as_ref(), &mut env, &cursor)
-                .await
-                .ok()?;
-            Some(root)
+                .ok()
         })
     })();
     published

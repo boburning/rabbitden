@@ -130,6 +130,28 @@ pub use save_snapshots::{
 };
 pub use watch_root::DesktopWatchRoot;
 
+async fn upsert_android_tree<'e>(
+    executor: impl sqlx::SqliteExecutor<'e>,
+    tree: &DocumentTree<'_>,
+    display_name: Option<&str>,
+) -> Result<String> {
+    let locator = serde_json::to_string(tree)?;
+    let added_at = jobs::now();
+    Ok(sqlx::query_scalar!(
+            r#"INSERT INTO library_roots (id, locator, added_at, storage_kind, android_display_name)
+               VALUES (lower(hex(randomblob(16))), ?, ?, 'android_document_tree', ?)
+               ON CONFLICT(locator) DO UPDATE
+                 SET android_display_name = coalesce(excluded.android_display_name, android_display_name)
+               WHERE storage_kind = 'android_document_tree'
+               RETURNING id AS "id!: String""#,
+            locator,
+            added_at,
+            display_name,
+        )
+        .fetch_one(executor)
+        .await?)
+}
+
 fn provider_document_key(document_id: &[u16]) -> Result<Vec<u8>> {
     if document_id.is_empty() {
         return Err(Error::InvalidStoredValue(
@@ -220,21 +242,7 @@ impl Library {
         tree: &DocumentTree<'_>,
         display_name: Option<&str>,
     ) -> Result<String> {
-        let locator = serde_json::to_string(tree)?;
-        let added_at = jobs::now();
-        Ok(sqlx::query_scalar!(
-            r#"INSERT INTO library_roots (id, locator, added_at, storage_kind, android_display_name)
-               VALUES (lower(hex(randomblob(16))), ?, ?, 'android_document_tree', ?)
-               ON CONFLICT(locator) DO UPDATE
-                 SET android_display_name = coalesce(excluded.android_display_name, android_display_name)
-               WHERE storage_kind = 'android_document_tree'
-               RETURNING id AS "id!: String""#,
-            locator,
-            added_at,
-            display_name,
-        )
-        .fetch_one(&self.pool)
-        .await?)
+        upsert_android_tree(&self.pool, tree, display_name).await
     }
 
     /// Record the bytes actually read from one provider document and return its logical copy ID.

@@ -4,7 +4,6 @@ package io.github.boburning.rabbitden.androidlibrary
 import android.app.Activity
 import android.content.ContentResolver
 import android.content.Intent
-import android.net.Uri
 import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
@@ -33,75 +32,30 @@ class FolderAccessArgs {
 
 @TauriPlugin
 class AndroidLibraryPlugin(private val activity: Activity) : Plugin(activity) {
-    init {
-        System.loadLibrary("rabbitden_desktop")
-    }
-
-    private val listing = AtomicBoolean(false)
     private val checkingAccess = AtomicBoolean(false)
     private val resolver: ContentResolver get() = activity.contentResolver
 
-    private external fun publishTree(
-        databasePath: String,
-        cacheDirectory: String,
-        authority: String,
-        documentId: CharArray,
-        displayName: String?,
-        cursor: ProviderInventoryCursor,
-    ): String?
-
     @Command
     fun pickFolder(invoke: Invoke) {
-        if (listing.get()) {
-            invoke.reject("An Android folder is already being opened.")
-            return
-        }
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
-            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
-        )
         try {
+            val path = invoke.parseArgs(PickFolderArgs::class.java).databasePath
+            val intent = Intent(activity, FolderPickerActivity::class.java)
+                .putExtra(FolderPickerActivity.DATABASE_PATH, path)
             startActivityForResult(invoke, intent, "folderPicked")
-        } catch (_: RuntimeException) {
+        } catch (_: Exception) {
             invoke.reject("The Android folder picker could not open.")
         }
     }
 
     @ActivityCallback
     fun folderPicked(invoke: Invoke, result: ActivityResult) {
-        if (result.resultCode == Activity.RESULT_CANCELED) {
-            invoke.resolve(JSObject().put("rootId", JSONObject.NULL))
-            return
-        }
-        val uri = result.data?.data
-        if (result.resultCode != Activity.RESULT_OK || uri == null || !DocumentsContract.isTreeUri(uri)) {
-            invoke.reject("Android did not return a folder.")
-            return
-        }
-        if (!listing.compareAndSet(false, true)) {
-            invoke.reject("An Android folder is already being opened.")
-            return
-        }
-        try {
-            val path = invoke.parseArgs(PickFolderArgs::class.java).databasePath
-            Thread({ scanFolder(invoke, path, uri) }, "RAbbitDen Android inventory").start()
-        } catch (_: RuntimeException) {
-            listing.set(false)
-            invoke.reject("The Android folder could not be opened.")
-        }
-    }
-
-    private fun scanFolder(invoke: Invoke, path: String, uri: Uri) {
-        val root = try {
-            keepFolder(path, uri)
-        } catch (_: Exception) {
-            null
-        } finally {
-            listing.set(false)
-        }
-        if (root == null) {
-            invoke.reject("The Android folder could not be listed.")
-        } else {
-            invoke.resolve(JSObject().put("rootId", root))
+        val root = result.data?.getStringExtra(FolderPickerActivity.ROOT_ID)
+        when {
+            result.resultCode == Activity.RESULT_CANCELED ->
+                invoke.resolve(JSObject().put("rootId", JSONObject.NULL))
+            result.resultCode == Activity.RESULT_OK && root != null ->
+                invoke.resolve(JSObject().put("rootId", root))
+            else -> invoke.reject("Could not read the Android folder.")
         }
     }
 
@@ -156,36 +110,4 @@ class AndroidLibraryPlugin(private val activity: Activity) : Plugin(activity) {
             handler.removeCallbacks(cancel)
         }
     }
-
-    private fun keepFolder(databasePath: String, tree: Uri): String? {
-        val authority = tree.authority ?: return null
-        val id = DocumentsContract.getTreeDocumentId(tree)
-        val alreadyRetained = hasReadGrant(tree)
-        resolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        var published: String? = null
-        try {
-            val folder = DocumentsContract.buildDocumentUriUsingTree(tree, id)
-            val name = resolver.query(
-                folder,
-                arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME),
-                null,
-                null,
-                null,
-            )?.use { entry ->
-                if (entry.moveToFirst()) entry.getString(0)?.takeIf { it.isNotBlank() } else null
-            }
-            ProviderInventoryCursor(resolver, tree) { hasReadGrant(tree) }.use { entries ->
-                published = publishTree(databasePath, activity.cacheDir.path, authority, id.toCharArray(), name, entries)
-            }
-            return published
-        } finally {
-            if (published == null && !alreadyRetained) {
-                // Keep the original listing failure if Android has already revoked the grant.
-                runCatching { resolver.releasePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-            }
-        }
-    }
-
-    private fun hasReadGrant(tree: Uri): Boolean =
-        resolver.persistedUriPermissions.any { it.isReadPermission && it.uri == tree }
 }

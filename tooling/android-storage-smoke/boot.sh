@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 set -euo pipefail
+memory_mib=${1:-4096}
 export PATH="$ANDROID_HOME/platform-tools:$PATH"
 echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
 export ANDROID_SDK_HOME="$RUNNER_TEMP"
@@ -34,9 +35,9 @@ sed -n 's/^hw\.ramSize=/Generated AVD hw.ramSize=/p' "$ANDROID_AVD_HOME/rabbitde
 emulator="$ANDROID_HOME/emulator/emulator"
 "$emulator" -list-avds | grep -Fx rabbitden-storage
 adb start-server
-echo 'Requested emulator RAM: 4096 MiB'
+printf "Requested emulator RAM: %s MiB\n" "$memory_mib"
 "$emulator" -avd rabbitden-storage -no-window -no-audio \
-  -no-snapshot -gpu swiftshader -accel on -memory 4096 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+  -no-snapshot -gpu swiftshader -accel on -memory "$memory_mib" > "$RUNNER_TEMP/emulator.log" 2>&1 &
 emulator_pid=$!
 trap 'tail -80 "$RUNNER_TEMP/emulator.log"' ERR
 for attempt in {1..90}; do

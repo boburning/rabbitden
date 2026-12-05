@@ -116,8 +116,11 @@ jobs:
           set -euo pipefail
           export NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
           vp -C apps/desktop exec tauri android build --debug --target x86_64 --apk --ci -- --locked
+      - name: Release the Android APK build daemons
+        working-directory: apps/desktop/src-tauri/gen/android
+        run: timeout --kill-after=5s 30s ./gradlew --stop
       - name: Boot the API 36 revision 7 emulator with 16 KB pages
-        run: bash tooling/android-storage-smoke/boot.sh
+        run: bash tooling/android-storage-smoke/boot.sh 6144
       - name: Open a retained folder in the Android Library
         run: |
           apk=apps/desktop/src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk

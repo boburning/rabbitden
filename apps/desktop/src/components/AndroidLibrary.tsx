@@ -34,7 +34,13 @@ export function AndroidLibrary({
     queryFn: inventory.folders,
     networkMode: 'always',
   });
-  const folder = folders.data?.find(({ id }) => id === selected) ?? folders.data?.[0];
+  // A fresh WebView has no mutation result to select a recovered folder.
+  const folder =
+    folders.data?.find(({ id }) => id === selected) ??
+    folders.data?.reduce<Folder | undefined>((latest, candidate) => {
+      if (!latest || (candidate.completedAt ?? '') > (latest.completedAt ?? '')) return candidate;
+      return latest;
+    }, undefined);
   const accessKey = [...applicationKeys.all(clientId), 'android-folder-access'];
   const access = useQuery({
     queryKey: [...accessKey, folder?.id],
