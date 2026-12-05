@@ -4,15 +4,15 @@ use rabbitden_core::{
     LaunchModePreference, LibraryEntry, LibraryLocation, LibraryPageRequest, PlayMode,
     PortableCopyPage, PortableLibrary, RaAccountGameProgress, RaAccountProfile,
     RaAchievementProgressPageState, RaAchievementProgressState, RaCatalogSourceKind,
-    RaGameIndexImport, RaGameSets, RaHashStatus, RaIdentity, RaIdentityState, RaOfficialAwardKind,
-    RaOwnerState, RaPatchReference, RaRankTracking, RaSetKind, RaSupportedFileImport, RaWebApi,
-    ReconciliationProblem, ReconciliationReport, ScanIssuePageRequest, ScanJob, ScanJobPageRequest,
-    ScanReport, WorkspaceBackup, WorkspaceInventoryComparison, WorkspaceReplacementReceipt,
-    WorkspaceReplacementReview, WorkspaceRestorePlan, WorkspaceRestoreStatus,
-    WorkspaceRestoreTarget, capabilities, inspect_portable_copies, inspect_portable_library,
-    inspect_workspace_backup, preview_workspace_replacement, preview_workspace_replacement_undo,
-    preview_workspace_restore, replace_workspace, restore_workspace_backup,
-    undo_workspace_replacement,
+    RaGameIndexImport, RaGameOwnership, RaGameSets, RaHashStatus, RaIdentity, RaIdentityState,
+    RaOfficialAwardKind, RaOwnerState, RaPatchReference, RaRankTracking, RaSetKind,
+    RaSupportedFileImport, RaWebApi, ReconciliationProblem, ReconciliationReport,
+    ScanIssuePageRequest, ScanJob, ScanJobPageRequest, ScanReport, WorkspaceBackup,
+    WorkspaceInventoryComparison, WorkspaceReplacementReceipt, WorkspaceReplacementReview,
+    WorkspaceRestorePlan, WorkspaceRestoreStatus, WorkspaceRestoreTarget, capabilities,
+    inspect_portable_copies, inspect_portable_library, inspect_workspace_backup,
+    preview_workspace_replacement, preview_workspace_replacement_undo, preview_workspace_restore,
+    replace_workspace, restore_workspace_backup, undo_workspace_replacement,
 };
 use rabbitden_core::{
     DiscMemberVerification, DiscPlaylistTrackReview, DiscReference, RaPatchDownload, RaPreparation,
@@ -254,6 +254,13 @@ enum Command {
     RefreshRaGameSets { game_id: u32 },
     /// Show the saved achievement sets for one RetroAchievements game.
     RaGameSets { game_id: u32 },
+    /// Read the saved achievement sets for the game that owns a scanned copy.
+    RaCopyGameSets {
+        copy_id: String,
+        /// RetroAchievements system ID used for the saved hash.
+        #[arg(long)]
+        system_id: NonZeroU32,
+    },
     /// Show or save the local Bonus set default for an account.
     RaSubsetDefault {
         account_ulid: String,
@@ -1288,6 +1295,21 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Command::RaGameSets { game_id } => {
             game_sets_output(library.ra_game_sets(game_id).await?, args.json)
         }
+        Command::RaCopyGameSets { copy_id, system_id } => {
+            let result = library.ra_copy_game_sets(&copy_id, system_id.get()).await?;
+            if args.json {
+                emit_json(&result)?;
+            } else {
+                print_game_ownership(&result.game_ownership);
+                if matches!(
+                    result.game_ownership.ownership,
+                    RaOwnerState::Matched { .. }
+                ) {
+                    return game_sets_output(result.catalog, false);
+                }
+            }
+            Ok(0)
+        }
         Command::RaSubsetDefault {
             account_ulid,
             choice,
@@ -1541,30 +1563,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             if args.json {
                 emit_json(&match_result)?;
             } else {
-                print_ra_identity(&match_result.identity);
-                match &match_result.ownership {
-                    RaOwnerState::HashUnavailable => {
-                        println!("A current saved hash is required to check the owner index.")
-                    }
-                    RaOwnerState::Unknown => {
-                        println!("The saved game index has no owner for this hash.")
-                    }
-                    RaOwnerState::MultipleGames => {
-                        println!("The saved game index links this hash to multiple games.")
-                    }
-                    RaOwnerState::Matched { game } => {
-                        println!(
-                            "The saved game index links this hash to {} (RetroAchievements game {}).",
-                            game.title, game.game_id
-                        );
-                        println!(
-                            "{} from {} on {}.",
-                            catalog_source_label(game.source_kind),
-                            game.source_url,
-                            game.captured_at
-                        );
-                    }
-                }
+                print_game_ownership(&match_result);
             }
             Ok(0)
         }
@@ -2195,6 +2194,33 @@ fn catalog_source_label(source: RaCatalogSourceKind) -> &'static str {
     match source {
         RaCatalogSourceKind::OfflineCapture => "Offline capture",
         RaCatalogSourceKind::WebApi => "Web API response",
+    }
+}
+
+fn print_game_ownership(result: &RaGameOwnership) {
+    print_ra_identity(&result.identity);
+    match &result.ownership {
+        RaOwnerState::HashUnavailable => {
+            println!("A current saved hash is required to check the owner index.")
+        }
+        RaOwnerState::Unknown => {
+            println!("The saved game index has no owner for this hash.")
+        }
+        RaOwnerState::MultipleGames => {
+            println!("The saved game index links this hash to multiple games.")
+        }
+        RaOwnerState::Matched { game } => {
+            println!(
+                "The saved game index links this hash to {} (RetroAchievements game {}).",
+                game.title, game.game_id
+            );
+            println!(
+                "{} from {} on {}.",
+                catalog_source_label(game.source_kind),
+                game.source_url,
+                game.captured_at
+            );
+        }
     }
 }
 

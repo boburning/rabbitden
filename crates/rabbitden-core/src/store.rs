@@ -62,7 +62,9 @@ pub use ra_account_game_progress::{
 };
 pub use ra_account_profile::{RaAccountProfile, RaRankTracking};
 pub use ra_catalog::{RaCaptureImport, RaCatalogSourceKind, RaListingMatch};
-pub use ra_game_index::{RaGameIndexImport, RaGameOwner, RaGameOwnership, RaOwnerState};
+pub use ra_game_index::{
+    RaCopyGameSets, RaGameIndexImport, RaGameOwner, RaGameOwnership, RaOwnerState,
+};
 pub use ra_game_sets::{RaGameSet, RaGameSets, RaSetKind};
 pub use ra_identity::RaBatchIpsPatch;
 pub use ra_identity::{
