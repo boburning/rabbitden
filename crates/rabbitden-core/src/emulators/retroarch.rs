@@ -466,21 +466,17 @@ pub(super) async fn run_retroarch_session_tracked(
             RetroArchSession::RecordCheckpoint => Some((
                 super::retroarch_session::CHECKPOINT_FORMAT,
                 checkpoint::FILE_NAME,
+                None,
             )),
-            RetroArchSession::RecordLocalSave => {
-                if game_boy_save_size(&cartridge).await?
-                    != super::retroarch_session::LINUX_GAME_BOY_SAVE_SIZE
-                {
-                    return Err(Error::InvalidSaveSnapshot(
-                        "This Linux Game Boy setup can keep only an 8 KiB MBC1 battery save",
-                    ));
-                }
-                Some(("srm", linux::battery_save::FILE_NAME))
-            }
+            RetroArchSession::RecordLocalSave => Some((
+                "srm",
+                linux::battery_save::FILE_NAME,
+                Some(game_boy_save_size(&cartridge).await?),
+            )),
             _ => None,
         };
         let staged = linux::installation::stage(&directory, &executable, &core, system).await?;
-        let save = if let Some((format, file_name)) = save_file {
+        let save = if let Some((format, file_name, expected_bytes)) = save_file {
             let context = build_save_context(
                 &copy,
                 &linux::installation::fingerprints(system),
@@ -499,11 +495,11 @@ pub(super) async fn run_retroarch_session_tracked(
                         &path,
                     )
                     .await?;
-                if !save_checkpoint {
-                    linux::battery_save::check_length(&path).await?;
+                if let Some(expected_bytes) = expected_bytes {
+                    linux::battery_save::check_length(&path, expected_bytes).await?;
                 }
             }
-            Some((context, path))
+            Some((context, path, expected_bytes))
         } else {
             None
         };
@@ -733,21 +729,30 @@ pub(super) async fn run_retroarch_session_tracked(
     };
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     if let Some((save, scope, order)) = linux_play {
-        if let Some((context, path)) = save {
-            if save_checkpoint {
+        if let Some((context, path, expected_bytes)) = save {
+            if let Some(expected_bytes) = expected_bytes {
+                receipt.save_capture = Some(
+                    linux::battery_save::capture(
+                        library,
+                        channel,
+                        &receipt,
+                        &log,
+                        context,
+                        super::retroarch_session::RetroArchSaveFile {
+                            path: &path,
+                            expected_bytes: Some(expected_bytes),
+                        },
+                        order,
+                    )
+                    .await,
+                );
+            } else {
                 receipt.checkpoint_load_confirmed = load_checkpoint.then(|| {
                     !receipt.observation.log_truncated && checkpoint::load_confirmed(&log)
                 });
                 receipt.checkpoint_capture = Some(
                     checkpoint::capture(library, channel, &receipt, &log, context, &path, order)
                         .await,
-                );
-            } else {
-                receipt.save_capture = Some(
-                    linux::battery_save::capture(
-                        library, channel, &receipt, &log, context, &path, order,
-                    )
-                    .await,
                 );
             }
         }
