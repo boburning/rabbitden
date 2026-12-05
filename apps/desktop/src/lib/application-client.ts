@@ -47,6 +47,7 @@ import {
   retroAchievementsSets,
   retroArchSetup,
   reviewCueSheet,
+  reviewDiscGdi,
   reviewDiscPlaylist,
   retryScan,
   scanLibrary,
@@ -85,6 +86,7 @@ export interface ApplicationClient {
   readonly locateCartridge: typeof locateCartridge | null;
   readonly reviewDiscPlaylist: typeof reviewDiscPlaylist | null;
   readonly reviewCueSheet: typeof reviewCueSheet | null;
+  readonly reviewDiscGdi: typeof reviewDiscGdi | null;
   readonly portable: typeof portableFolders | null;
   readonly androidInventory: typeof androidInventory | null;
   readonly reconcileFolders: typeof reconcileFolders | null;
@@ -129,6 +131,7 @@ const nativeClient: ApplicationClient = {
   locateCartridge,
   reviewDiscPlaylist,
   reviewCueSheet,
+  reviewDiscGdi,
   androidInventory,
   reconcileFolders,
   rebindRoot,
@@ -199,6 +202,7 @@ export function createFixtureClient(
     locateCartridge: null,
     reviewDiscPlaylist: null,
     reviewCueSheet: null,
+    reviewDiscGdi: null,
     androidInventory: null,
     reconcileFolders: null,
     rebindRoot: null,

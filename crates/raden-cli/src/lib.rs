@@ -3444,20 +3444,21 @@ fn print_disc_gdi(review: rabbitden_core::DiscGdiReview) {
 
     println!("GDI file {} (SHA-256 {})", review.copy_id, review.sha256);
     for track in review.tracks {
-        let path = track
+        let inventory = track.inventory;
+        let path = inventory
             .relative_path
             .map_or_else(|| "Unusable path".to_owned(), |path| format!("{path:?}"));
         println!(
             "Track {} (line {}) · {path} · sector {} · type {} · {} bytes per sector · file offset {}",
-            track.track_number,
-            track.line_number,
-            track.start_sector,
-            track.track_type,
-            track.sector_size,
-            track.file_offset
+            inventory.track_number,
+            inventory.line_number,
+            inventory.start_sector,
+            inventory.track_type,
+            inventory.sector_size,
+            inventory.file_offset
         );
         print_disc_reference(
-            track.reference,
+            inventory.reference,
             track.verification,
             "Use a path inside the GDI folder.",
             "This GDI track type or sector size is unsupported.",
