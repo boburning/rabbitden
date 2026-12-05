@@ -7,7 +7,11 @@ import { Button } from '@/components/ui/button';
 
 import { useApplication } from '../lib/application-context';
 import { formatBytes, formatDate } from '../lib/format';
-import { capabilitiesQueryOptions } from '../lib/library-queries';
+import {
+  capabilitiesQueryOptions,
+  GAME_BOY_SYSTEM_ID,
+  NES_FAMICOM_SYSTEM_ID,
+} from '../lib/library-queries';
 import { CatalogPatchPreparation } from './CatalogPatchPreparation';
 import { CopyText } from './CopyText';
 import { PpssppPlay } from './PpssppPlay';
@@ -26,7 +30,12 @@ export function FileDetails({
   const ppsspp = data.ppssppHomebrewPlay ? client.ppssppPlay : null;
   const capabilities = useQuery(capabilitiesQueryOptions(client));
   const extension = entry.extension?.toLowerCase();
-  const cartridgeSystem = extension === 'gb' ? 4 : extension === 'nes' ? 7 : undefined;
+  const cartridgeSystem =
+    extension === 'gb'
+      ? GAME_BOY_SYSTEM_ID
+      : extension === 'nes'
+        ? NES_FAMICOM_SYSTEM_ID
+        : undefined;
   const catalogPatch = capabilities.data?.patching ? client.catalogPatchPreparation : null;
   const panel = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -72,6 +81,7 @@ export function FileDetails({
             clientId={client.id}
             service={client.retroAchievements}
             copyId={entry.id}
+            systemId={cartridgeSystem ?? NES_FAMICOM_SYSTEM_ID}
             fileName={entry.fileName}
             sha256={entry.sha256}
             available={entry.availability === 'present'}

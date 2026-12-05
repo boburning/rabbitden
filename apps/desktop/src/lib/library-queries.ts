@@ -73,12 +73,14 @@ export const libraryPageQueryOptions = (
     retry: false,
   });
 
-const NES_FAMICOM = 7;
+export const GAME_BOY_SYSTEM_ID = 4;
+export const NES_FAMICOM_SYSTEM_ID = 7;
 
 export interface RetroAchievementsRequest {
   clientId: string;
   service: NonNullable<ApplicationClient['retroAchievements']>;
   copyId: string;
+  systemId: typeof GAME_BOY_SYSTEM_ID | typeof NES_FAMICOM_SYSTEM_ID;
   sha256: string;
   available: boolean;
 }
@@ -88,10 +90,11 @@ type SavedRaCheck = Pick<RaGameOwnership, 'identity'> & Partial<Pick<RaGameOwner
 const retroAchievementsCheckKey = ({
   clientId,
   copyId,
+  systemId,
   sha256,
   available,
 }: RetroAchievementsRequest) =>
-  [...applicationKeys.raChecks(clientId), copyId, NES_FAMICOM, sha256, available] as const;
+  [...applicationKeys.raChecks(clientId), copyId, systemId, sha256, available] as const;
 
 export function retroAchievementsCheckMutationOptions(
   request: RetroAchievementsRequest,
@@ -100,7 +103,7 @@ export function retroAchievementsCheckMutationOptions(
   const queryKey = retroAchievementsCheckKey(request);
   return mutationOptions({
     mutationKey: [...queryKey, 'check'] as const,
-    mutationFn: () => request.service.check(request.copyId, NES_FAMICOM),
+    mutationFn: () => request.service.check(request.copyId, request.systemId),
     networkMode: 'always',
     retry: false,
     onSuccess: async (checked) => {
@@ -175,11 +178,11 @@ export function useRefreshRetroAchievementsProgress(
 }
 
 export function useSavedRetroAchievementsCheck(request: RetroAchievementsRequest) {
-  const { service, copyId, sha256, available } = request;
+  const { service, copyId, systemId, sha256, available } = request;
   return useQuery({
     queryKey: retroAchievementsCheckKey(request),
     queryFn: async (): Promise<SavedRaCheck> => {
-      const result = await service.read(copyId, NES_FAMICOM);
+      const result = await service.read(copyId, systemId);
       if (
         result.ownership.state !== 'hash_unavailable' &&
         (!available || result.identity.observation?.fileSha256 !== sha256)

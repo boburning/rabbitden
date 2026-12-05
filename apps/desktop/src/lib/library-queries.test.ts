@@ -15,6 +15,7 @@ import {
 } from '../scenarios/library-scenarios';
 import { createFixtureClient } from './application-client';
 import {
+  NES_FAMICOM_SYSTEM_ID,
   applicationKeys,
   capabilitiesQueryOptions,
   libraryOverviewQueryOptions,
@@ -211,6 +212,7 @@ describe('local application operations', () => {
               clientId: client.id,
               service,
               copyId: copy.id,
+              systemId: NES_FAMICOM_SYSTEM_ID,
               sha256: differentSha ? 'f'.repeat(64) : copy.sha256,
               available: true,
             },

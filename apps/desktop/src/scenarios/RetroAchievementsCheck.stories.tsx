@@ -5,6 +5,7 @@ import { expect, fn, within } from 'storybook/test';
 
 import type { ApplicationClient } from '../lib/application-client';
 import { ApplicationError } from '../lib/errors';
+import { GAME_BOY_SYSTEM_ID } from '../lib/library-queries';
 import { ApplicationScenario } from './ApplicationScenario';
 import { createLibraryScenario } from './library-scenarios';
 
@@ -1489,5 +1490,88 @@ export const ReviewAndSaveAListedPatch: Story = {
     await userEvent.click(save());
     await expect(await canvas.findByRole('heading', { name: 'Verified copy saved' })).toHaveFocus();
     await expect(publishCatalogCopy).toHaveBeenLastCalledWith(catalogReview, ['nes']);
+  },
+};
+
+const gameBoyCopyId = 'sample-3';
+const gameBoyObservation = { ...observation, fileSha256: '3'.repeat(64), raHash: 'f'.repeat(32) };
+const gameBoyListing = {
+  ...compatible,
+  copyId: gameBoyCopyId,
+  systemId: GAME_BOY_SYSTEM_ID,
+  observation: gameBoyObservation,
+  listing: { ...compatible.listing, title: 'Synthetic Pocket Circuit' },
+} satisfies RaIdentity;
+let gameBoyChecked = false;
+const readGameBoy = fn<RetroAchievementsClient['read']>(async (copyId, systemId) =>
+  gameBoyChecked && copyId === gameBoyCopyId && systemId === GAME_BOY_SYSTEM_ID
+    ? { identity: gameBoyListing, ownership: { state: 'unknown' } }
+    : {
+        identity: { copyId, systemId, observation: null, state: 'unobserved' },
+        ownership: { state: 'hash_unavailable' },
+      },
+);
+const checkGameBoy = fn<RetroAchievementsClient['check']>(async (copyId, systemId) => {
+  gameBoyChecked = copyId === gameBoyCopyId && systemId === GAME_BOY_SYSTEM_ID;
+  return {
+    probe: {
+      copyId,
+      systemId,
+      result: gameBoyChecked
+        ? { state: 'computed', ...gameBoyObservation }
+        : { state: 'unsupported_system' },
+    },
+    identity: gameBoyChecked ? gameBoyListing : null,
+  };
+});
+
+export const CheckTheGameBoyCartridge: Story = {
+  args: {
+    client: {
+      ...temporaryPlayClient,
+      readCapabilities: async () => ({
+        ...(await temporaryPlayClient.readCapabilities()),
+        patching: true,
+      }),
+      nesPatchPreparation: {
+        choosePatch: async () => patchPath,
+        review: reviewPatch,
+        save: savePreparedCopy,
+      },
+      catalogPatchPreparation: { review: findCatalogPatch, save: publishCatalogCopy },
+      retroAchievements: {
+        ...progressClient.retroAchievements,
+        read: readGameBoy,
+        check: checkGameBoy,
+      },
+    },
+  },
+  beforeEach: () => {
+    gameBoyChecked = false;
+    readGameBoy.mockClear();
+    checkGameBoy.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Pocket Circuit.gb' }),
+    );
+    await expect(
+      await canvas.findByText(
+        'Check this Game Boy cartridge against saved RetroAchievements data.',
+      ),
+    ).toBeVisible();
+    await expect(await canvas.findByText('No saved file check')).toBeVisible();
+    const check = canvas.getByRole('button', { name: 'Check file' });
+    check.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText('Synthetic Pocket Circuit')).toBeVisible();
+    await expect(await canvas.findByText('No match in the saved game index.')).toBeVisible();
+    await expect(check).toHaveFocus();
+    await expect(readGameBoy).toHaveBeenLastCalledWith(gameBoyCopyId, GAME_BOY_SYSTEM_ID);
+    await expect(checkGameBoy).toHaveBeenCalledTimes(1);
+    await expect(checkGameBoy).toHaveBeenCalledWith(gameBoyCopyId, GAME_BOY_SYSTEM_ID);
+    await expect(canvas.queryByRole('heading', { name: 'RetroArch play' })).not.toBeInTheDocument();
+    await expect(canvas.queryByText('Prepare a patched NES copy')).not.toBeInTheDocument();
+    await expect(canvas.getByText('Prepare a listed patch')).toBeVisible();
   },
 };
