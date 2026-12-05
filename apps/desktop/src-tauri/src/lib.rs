@@ -4,15 +4,16 @@ use rabbitden_core::{
     ActiveRetroArchPlay, Capabilities, Channel, CopyRelink, ErrorCode, Library, LibraryLocation,
     LibraryOverview, LibraryPage, LibraryPageRequest, PortableBinding, PortableCopyPage,
     PortableLibrary, RaAchievementProgressPage, RaGameOwnership, RaIdentification,
-    RaSelectedGameProgress, RetroArchFiles, RetroArchPlayResult, RetroArchPlayScope,
-    RetroArchPlayTarget, RetroArchRecoveryFiles, RetroArchSession, RetroArchSetup, RetroArchSystem,
-    RetroArchWindowReturn, SaveComparison, SaveFileExport, SaveRestore, SaveSnapshotPage,
-    ScanActivity, ScanIssuePage, ScanIssuePageRequest, ScanJob, ScanJobPage, ScanJobPageRequest,
-    ScanReport, ScanUpdate, WorkspaceBackup, WorkspaceReplacementReceipt,
-    WorkspaceReplacementReview, WorkspaceRestorePlan, WorkspaceRestoreTarget,
-    backup_restore_destination, capabilities, inspect_portable_copies, inspect_portable_library,
-    preview_workspace_replacement, preview_workspace_replacement_undo, preview_workspace_restore,
-    replace_workspace, restore_workspace_backup, undo_workspace_replacement,
+    RaSelectedGameProgress, ReconciliationReport, RetroArchFiles, RetroArchPlayResult,
+    RetroArchPlayScope, RetroArchPlayTarget, RetroArchRecoveryFiles, RetroArchSession,
+    RetroArchSetup, RetroArchSystem, RetroArchWindowReturn, SaveComparison, SaveFileExport,
+    SaveRestore, SaveSnapshotPage, ScanActivity, ScanIssuePage, ScanIssuePageRequest, ScanJob,
+    ScanJobPage, ScanJobPageRequest, ScanReport, ScanUpdate, WorkspaceBackup,
+    WorkspaceReplacementReceipt, WorkspaceReplacementReview, WorkspaceRestorePlan,
+    WorkspaceRestoreTarget, backup_restore_destination, capabilities, inspect_portable_copies,
+    inspect_portable_library, preview_workspace_replacement, preview_workspace_replacement_undo,
+    preview_workspace_restore, replace_workspace, restore_workspace_backup,
+    undo_workspace_replacement,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -289,6 +290,26 @@ async fn refresh_root(
         .library()
         .await?
         .refresh_root(&root_id)
+        .await
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn reconcile_folders(
+    state: State<'_, AppState>,
+) -> Result<ReconciliationReport, CommandError> {
+    if !capabilities().local_inventory {
+        return Err(CommandError::Application {
+            code: ErrorCode::FilesystemError,
+            message: "This device does not support desktop folder scans.".into(),
+            recording_code: None,
+        });
+    }
+    state
+        .library()
+        .await?
+        .reconcile_desktop_roots()
         .await
         .map_err(CommandError::inventory)
 }
@@ -949,6 +970,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             ppsspp_play::play_psp_homebrew,
             scan_library,
             refresh_root,
+            reconcile_folders,
             get_scan_activity,
             get_scan_job_page,
             get_scan_issues,

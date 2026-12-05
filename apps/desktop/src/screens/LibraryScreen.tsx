@@ -6,7 +6,8 @@ import { Button } from '@/components/ui/button';
 import { AndroidLibrary } from '../components/AndroidLibrary';
 import { LibraryView } from '../components/LibraryView';
 import { useApplication } from '../lib/application-context';
-import { folderName, formatDate } from '../lib/format';
+import { ApplicationError } from '../lib/errors';
+import { folderName, formatDate, plural } from '../lib/format';
 import type { LibrarySearch } from '../lib/library-search';
 
 export function LibraryScreen() {
@@ -19,11 +20,16 @@ export function LibraryScreen() {
 }
 
 function DesktopLibrary() {
-  const { client, data, refreshRoot, refresh, showLastScan } = useApplication();
+  const { client, data, refreshRoot, rescanAllFolders, refresh, showLastScan } = useApplication();
   const search = useSearch({ from: '/library' });
   const navigate = useNavigate({ from: '/library' });
   const { overview, loading, refreshing, busy, canScan } = data;
   const native = client.environment !== 'preview';
+  const reconciliation = data.reconcile.data;
+  const reconciliationCancelled =
+    data.reconcile.error instanceof ApplicationError &&
+    data.reconcile.error.code === 'scan_cancelled' &&
+    data.reconcile.error.recordingCode === null;
 
   function updateSearch(next: LibrarySearch, replace = false) {
     void navigate({ search: next, replace, state: {} });
@@ -38,6 +44,17 @@ function DesktopLibrary() {
             <h2>Folder activity</h2>
             {native && (
               <div className="activity-actions">
+                {canScan && client.reconcileFolders && (
+                  <Button
+                    variant="secondary"
+                    type="button"
+                    onClick={rescanAllFolders}
+                    disabled={busy || loading}
+                    focusableWhenDisabled
+                  >
+                    Rescan all folders
+                  </Button>
+                )}
                 {overview.lastScan && (
                   <Button
                     variant="link"
@@ -63,6 +80,26 @@ function DesktopLibrary() {
               </div>
             )}
           </div>
+          {client.reconcileFolders && (
+            <div role="status">
+              {data.reconcile.isPending && <p>Scanning registered folders…</p>}
+              {reconciliationCancelled && (
+                <p>Scan canceled. Finished folders kept their results.</p>
+              )}
+              {reconciliation && (
+                <p>
+                  {plural(reconciliation.completedRoots, 'folder')} scanned completely.
+                  {reconciliation.partialRoots > 0 &&
+                    ` ${plural(reconciliation.partialRoots, 'folder')} incomplete.`}
+                  {reconciliation.failedRoots > 0 &&
+                    ` ${plural(reconciliation.failedRoots, 'folder')} failed.`}
+                </p>
+              )}
+              {reconciliation?.firstProblem?.kind === 'failed' && (
+                <p>{reconciliation.firstProblem.message}</p>
+              )}
+            </div>
+          )}
           <div className="folder-activity-list">
             {overview.roots.map(({ root }) => (
               <div className="folder-activity" key={root.id} role="group" aria-label={root.path}>

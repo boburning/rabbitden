@@ -540,6 +540,16 @@ export function useLibraryData(client: ApplicationClient) {
   const capabilities = useQuery(capabilitiesQueryOptions(client));
   const picker = useMutation(selectFolderMutationOptions(client));
   const scan = useMutation(scanMutationOptions(client, queryClient));
+  const reconcile = useMutation({
+    mutationKey: scanMutationKey(client),
+    mutationFn: async () => {
+      if (!client.reconcileFolders) throw new Error('Folder scans require the desktop app.');
+      return client.reconcileFolders();
+    },
+    networkMode: 'always',
+    onSettled: () => refreshScanEvidence(queryClient, client),
+    retry: false,
+  });
   const retry = useMutation({
     mutationKey: scanMutationKey(client),
     mutationFn: (job: Pick<ScanJob, 'id' | 'rootPath'>) => client.retryScan(job.id),
@@ -562,7 +572,12 @@ export function useLibraryData(client: ApplicationClient) {
     networkMode: 'always',
     retry: false,
     refetchInterval: ({ state }) =>
-      scan.isPending || retry.isPending || state.data?.latest?.state === 'running' ? 1000 : false,
+      scan.isPending ||
+      retry.isPending ||
+      reconcile.isPending ||
+      state.data?.latest?.state === 'running'
+        ? 1000
+        : false,
   });
   useScanUpdates(client, queryClient);
   const latestScan = jobs.data?.latest ?? undefined;
@@ -572,7 +587,7 @@ export function useLibraryData(client: ApplicationClient) {
   const completedAt = jobs.data?.lastCompletedAt;
   const shownScanAt = library.data?.lastScan?.completedAt;
   const hasInventory = library.data !== undefined;
-  const writingScan = scan.isPending || retry.isPending;
+  const writingScan = scan.isPending || retry.isPending || reconcile.isPending;
   useEffect(() => {
     if (!latestScanId || !latestScanState) return;
     const history = { queryKey: applicationKeys.scanHistory(client.id) };
@@ -584,8 +599,7 @@ export function useLibraryData(client: ApplicationClient) {
       void refreshScannedInventory(queryClient, client.id);
     }
   }, [client.id, completedAt, hasInventory, queryClient, shownScanAt, writingScan]);
-  const busy =
-    scan.isPending || picker.isPending || retry.isPending || cancel.isPending || !!activeScan;
+  const busy = writingScan || picker.isPending || cancel.isPending || !!activeScan;
   const overview = library.data ?? emptyOverview;
   const rootIndex = useMemo(
     () => new Map(overview.roots.map(({ root }) => [root.id, root])),
@@ -595,6 +609,7 @@ export function useLibraryData(client: ApplicationClient) {
   async function reload() {
     if (busy) return;
     scan.reset();
+    reconcile.reset();
     picker.reset();
     retry.reset();
     cancel.reset();
@@ -610,6 +625,7 @@ export function useLibraryData(client: ApplicationClient) {
     rootIndex,
     picker,
     scan,
+    reconcile,
     cancel,
     retry,
     latestScan,
@@ -631,6 +647,7 @@ export function useLibraryData(client: ApplicationClient) {
     // The library view owns read failures and retained-data warnings separately from actions.
     error:
       operationError(scan.error) ??
+      operationError(reconcile.error) ??
       operationError(retry.error) ??
       cancel.error ??
       picker.error ??

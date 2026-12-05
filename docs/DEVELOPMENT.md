@@ -153,6 +153,8 @@ The Library's Rescan button and `raden refresh-root <root-id>` use the registere
 
 A root added during the pass can be picked up by the next run. The command can run periodically through an OS scheduler. If an unmounted device leaves a readable directory at the same path, refresh can read that directory and publish missing entries. For an unattended run that uses removable or network volumes, have the scheduler require their mounts first.
 
+In desktop Library, choose **Rescan all folders** in **Folder activity** to run the same pass. Each folder keeps its own scan job. An unavailable folder keeps its earlier inventory while other folders continue. Library reports complete, incomplete and failed folders when the pass finishes.
+
 Run `raden watch-root <folder-id>` to keep one saved desktop folder current while RADen runs. RADen refreshes the folder at startup. It batches filesystem notifications and starts one refresh at a time. It also refreshes after 900 seconds without a scan by default. Use `--reconcile-seconds <seconds>` to change that interval.
 
 Run with `--periodic-only` when the filesystem cannot deliver notifications. If RADen cannot start the watcher, periodic refreshes continue. RADen stops a stale watch before it can refresh if the saved path or opened directory changes, or if a completed rebind supersedes the watched binding. Returning to the original directory still requires a new watch. Review the location before you start another watch. A watch must start while the intended disk or network share is available. Stop the watch before ejecting that disk. If another scan holds the workspace, the watch waits and tries again. Press Ctrl+C to stop after an active refresh finishes.
