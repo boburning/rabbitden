@@ -76,7 +76,9 @@ export const ChecksEachCartridgeWithItsOwnSystem: Story = {
       action.focus();
       await userEvent.keyboard('{Enter}');
       await expect(
-        await canvas.findByText(`File format not supported. Choose a ${system} cartridge file.`),
+        await canvas.findByText(
+          `File format not supported. Choose a cartridge file for ${system}.`,
+        ),
       ).toBeVisible();
       await expect(read).toHaveBeenCalledWith(fileName, systemId);
       await expect(check).toHaveBeenLastCalledWith(fileName, systemId);

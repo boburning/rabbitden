@@ -94,7 +94,7 @@ function probeStatus(result: RaHashStatus, system: string, extension: string) {
         : archiveStatus(result.reason, system, extension);
     case 'unsupported_format':
       return extension !== 'nes'
-        ? `File format not supported. Choose a ${system} ${medium}.`
+        ? `File format not supported. Choose a ${medium} for ${system}.`
         : 'File format not supported. Choose a NES/Famicom cartridge image in iNES or NES 2.0 format.';
     case 'rejected_image':
       return extension !== 'nes'
