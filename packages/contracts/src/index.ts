@@ -19,6 +19,7 @@ export type Capabilities = {
 	retroarchSetupProfile: RetroArchSetupProfile | null,
 	emulatorLaunch: boolean,
 	retroarchGameBoyPlay: boolean,
+	retroarchNesTemporaryPlay: boolean,
 	ppssppHomebrewPlay: boolean,
 	ppssppPackage: PpssppPackage | null,
 	patching: boolean,
@@ -291,7 +292,7 @@ export type RaSelectedGameProgress = {
 
 export type RaSetKind = "base" | "bonus" | "challenge" | "specialty" | "exclusive" | "planned_bonus" | "planned_challenge" | "planned_specialty";
 
-export type RetroArchSetupProfile = "windows_portable" | "linux_game_boy";
+export type RetroArchSetupProfile = "windows_portable" | "linux_x11";
 
 export type ScanActivity = {
 	latest: ScanJob | null,

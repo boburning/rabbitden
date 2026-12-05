@@ -1,7 +1,6 @@
 use super::RetroArchFiles;
 #[cfg(target_os = "linux")]
 use super::RetroArchSetup;
-#[cfg(windows)]
 use super::RetroArchSystem;
 #[cfg(target_os = "linux")]
 mod linux;
@@ -69,28 +68,42 @@ pub(super) fn save_ppsspp_archive(channel: Channel, archive: &str) -> Result<()>
 }
 
 #[cfg(target_os = "linux")]
-const RETROARCH_GAME_BOY_FILE: &str = "retroarch-linux-game-boy.json";
-
-#[cfg(target_os = "linux")]
-pub(super) fn read_linux_game_boy_retroarch(channel: Channel) -> Result<Option<RetroArchFiles>> {
-    read(channel, RETROARCH_GAME_BOY_FILE, validate_retroarch_paths)
+fn linux_retroarch_filename(system: RetroArchSystem) -> &'static str {
+    match system {
+        RetroArchSystem::GameBoy => "retroarch-linux-game-boy.json",
+        RetroArchSystem::NesFamicom => "retroarch-linux-nes.json",
+    }
 }
 
 #[cfg(target_os = "linux")]
-pub(super) fn save_linux_game_boy_retroarch(
+pub(super) fn read_linux_retroarch(
     channel: Channel,
+    system: RetroArchSystem,
+) -> Result<Option<RetroArchFiles>> {
+    read(
+        channel,
+        linux_retroarch_filename(system),
+        validate_retroarch_paths,
+    )
+}
+
+#[cfg(target_os = "linux")]
+pub(super) fn save_linux_retroarch(
+    channel: Channel,
+    system: RetroArchSystem,
     files: &RetroArchFiles,
 ) -> Result<RetroArchSetup> {
     validate_retroarch_paths(files).map_err(|_| {
         Error::InvalidEmulatorInstallation("Choose full paths to the RetroArch files")
     })?;
-    let qualified = super::retroarch::check_linux_game_boy_setup(
+    let qualified = super::retroarch::check_linux_setup(
         Path::new(&files.executable),
         Path::new(&files.core),
+        system,
     )?;
     save(
         channel,
-        RETROARCH_GAME_BOY_FILE,
+        linux_retroarch_filename(system),
         files,
         &[&files.executable, &files.core],
     )?;

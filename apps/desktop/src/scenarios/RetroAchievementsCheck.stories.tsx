@@ -499,6 +499,57 @@ const temporaryPlayClient = {
   },
 } satisfies ApplicationClient;
 
+export const LinuxNesTemporaryPlay: Story = {
+  args: {
+    client: {
+      ...temporaryPlayClient,
+      readCapabilities: async () => ({
+        ...(await temporaryPlayClient.readCapabilities()),
+        retroarchSetupProfile: 'linux_x11',
+        emulatorLaunch: false,
+        retroarchGameBoyPlay: true,
+        retroarchNesTemporaryPlay: true,
+      }),
+      retroArchSetup: {
+        ...temporaryPlayClient.retroArchSetup,
+        readSaved: async () => ({
+          executable: '/opt/retroarch',
+          core: '/opt/fceumm_libretro.so',
+        }),
+      },
+    },
+  },
+  beforeEach: () => {
+    temporaryPlay.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Orbit Runner.nes' }),
+    );
+    const play = await canvas.findByRole('button', { name: 'Play temporarily' });
+    await expect(canvas.getByText(/Cartridge saves from this session are temporary/)).toBeVisible();
+    await expect(
+      canvas.queryByRole('checkbox', { name: /Keep a new cartridge save/ }),
+    ).not.toBeInTheDocument();
+    await expect(canvas.queryByText('Cartridge saves', { exact: true })).not.toBeInTheDocument();
+    await expect(canvas.queryByText('Checkpoint', { exact: true })).not.toBeInTheDocument();
+    await userEvent.click(play);
+    await expect(temporaryPlay).toHaveBeenCalledWith(
+      copyId,
+      observation.fileSha256,
+      compatible.listing.pageGameId,
+      'temporary_play',
+      null,
+      'nes_famicom',
+    );
+    await expect(
+      await canvas.findByText(
+        'The public listing could not be confirmed. Check the file again before playing.',
+      ),
+    ).toBeVisible();
+  },
+};
+
 export const ControllerSelectsCopyAndPlays: Story = {
   args: { client: temporaryPlayClient },
   beforeEach: () => {
@@ -2138,7 +2189,7 @@ const linuxGameBoyPlayClient = {
   ...temporaryPlayClient,
   readCapabilities: async () => ({
     ...(await temporaryPlayClient.readCapabilities()),
-    retroarchSetupProfile: 'linux_game_boy',
+    retroarchSetupProfile: 'linux_x11',
     emulatorLaunch: false,
     retroarchGameBoyPlay: true,
   }),
