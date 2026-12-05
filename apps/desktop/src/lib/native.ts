@@ -322,6 +322,8 @@ export const retroArchSetup = {
   readSaved: async (system: RetroArchSystem) =>
     unwrapCommand(await commands.getRetroarchFiles(system)),
   readRecentPlay: async () => unwrapCommand(await commands.getRecentRetroarchPlay()),
+  readGamePlayTargets: async (gameId: number) =>
+    unwrapCommand(await commands.getGameRetroarchPlayTargets(gameId)),
   readRecovery: async (copyId: string, sourceSha256: string, kind: RetroArchRecoveryKind) =>
     unwrapCommand(await commands.getRetroarchRecoveryFiles(copyId, sourceSha256, kind)),
   exportRecovery: async (

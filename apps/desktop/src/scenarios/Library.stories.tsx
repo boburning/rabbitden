@@ -489,7 +489,7 @@ export const ReadFailureRecovery: Story = {
     await userEvent.click(canvas.getByRole('button', { name: 'Reload library' }));
     await expect(await canvas.findByRole('table')).toBeVisible();
     await expect(canvas.getByText('Moonlit Meadow.gbc')).toBeVisible();
-    await expect(canvas.queryByRole('alert')).not.toBeInTheDocument();
+    await waitFor(() => expect(canvas.queryByRole('alert')).not.toBeInTheDocument());
   },
 };
 

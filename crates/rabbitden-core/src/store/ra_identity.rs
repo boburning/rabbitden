@@ -496,6 +496,20 @@ impl CartridgeRead {
     }
 }
 
+struct CartridgeProbe {
+    result: RaHashStatus,
+    raw_input: bool,
+}
+
+impl From<RaHashStatus> for CartridgeProbe {
+    fn from(result: RaHashStatus) -> Self {
+        Self {
+            result,
+            raw_input: false,
+        }
+    }
+}
+
 impl Library {
     /// Override selected execution budgets while keeping the operation's other defaults.
     pub fn with_ra_read_limit_overrides(mut self, overrides: ArchiveReadLimitOverrides) -> Self {
@@ -505,7 +519,7 @@ impl Library {
 
     /// Probe a present desktop copy by logical ID and an explicitly selected RA system.
     pub async fn probe_ra_hash(&self, copy_id: &str, system_id: u32) -> Result<RaHashProbe> {
-        let (source, result) = self
+        let (source, CartridgeProbe { result, .. }) = self
             .read_ra_probe(copy_id, system_id, CartridgeRead::RawOrArchive)
             .await?;
         let result = if let Some(source) = source {
@@ -562,11 +576,11 @@ impl Library {
         system_id: u32,
         read: CartridgeRead,
     ) -> Result<RaIdentification> {
-        let (source, result) = self.read_ra_probe(copy_id, system_id, read).await?;
+        let (source, observation) = self.read_ra_probe(copy_id, system_id, read).await?;
         let Some(source) = source else {
-            return Ok(unmatched(copy_id, system_id, result));
+            return Ok(unmatched(copy_id, system_id, observation.result));
         };
-        self.publish_ra_probe(copy_id, system_id, &source, result)
+        self.publish_ra_probe(copy_id, system_id, &source, observation)
             .await
     }
 
@@ -575,10 +589,12 @@ impl Library {
         copy_id: &str,
         system_id: u32,
         source: &ProbeSource,
-        result: RaHashStatus,
+        observation: CartridgeProbe,
     ) -> Result<RaIdentification> {
-        if !matches!(result, RaHashStatus::Computed { .. }) {
-            let result = self.confirm_probe_source(copy_id, source, result).await?;
+        if !matches!(observation.result, RaHashStatus::Computed { .. }) {
+            let result = self
+                .confirm_probe_source(copy_id, source, observation.result)
+                .await?;
             return Ok(unmatched(copy_id, system_id, result));
         }
 
@@ -587,12 +603,12 @@ impl Library {
         if probe_source(&mut write, copy_id).await?.as_ref() != Some(source) {
             return Ok(unmatched(copy_id, system_id, RaHashStatus::CopyChanged));
         }
-        write_ra_observation(&mut write, copy_id, system_id, &result).await?;
+        write_ra_observation(&mut write, copy_id, system_id, &observation).await?;
         crate::inventory::advance_revision(&mut write).await?;
         let identity = interpret(&mut write, copy_id, system_id).await?;
         write.commit().await?;
         Ok(RaIdentification {
-            probe: probe(copy_id, system_id, result),
+            probe: probe(copy_id, system_id, observation.result),
             identity: Some(identity),
         })
     }
@@ -631,25 +647,25 @@ impl Library {
         copy_id: &str,
         system_id: u32,
         input: CartridgeRead,
-    ) -> Result<(Option<ProbeSource>, RaHashStatus)> {
+    ) -> Result<(Option<ProbeSource>, CartridgeProbe)> {
         let mut read = self.pool.acquire().await?;
         let source = probe_source(&mut read, copy_id).await?;
         drop(read);
         let Some(source) = source else {
-            return Ok((None, RaHashStatus::CopyUnavailable));
+            return Ok((None, RaHashStatus::CopyUnavailable.into()));
         };
         let Some(cartridge) = CartridgeSystem::for_system(system_id) else {
-            return Ok((None, RaHashStatus::UnsupportedSystem));
+            return Ok((None, RaHashStatus::UnsupportedSystem.into()));
         };
         if source.availability != "present" {
-            return Ok((None, RaHashStatus::CopyUnavailable));
+            return Ok((None, RaHashStatus::CopyUnavailable.into()));
         }
         if matches!(input, CartridgeRead::DedicatedRaw)
             && !Path::new(&source.relative_path)
                 .extension()
                 .is_some_and(|extension| extension.eq_ignore_ascii_case(cartridge.extension()))
         {
-            return Ok((Some(source), RaHashStatus::UnsupportedFormat));
+            return Ok((Some(source), RaHashStatus::UnsupportedFormat.into()));
         }
         let limits = self
             .ra_read_limits
@@ -680,7 +696,7 @@ async fn write_ra_observation(
     connection: &mut SqliteConnection,
     copy_id: &str,
     system_id: u32,
-    result: &RaHashStatus,
+    observation: &CartridgeProbe,
 ) -> Result<()> {
     let RaHashStatus::Computed {
         ra_hash,
@@ -688,7 +704,7 @@ async fn write_ra_observation(
         engine_version,
         reader_version,
         validator_version,
-    } = result
+    } = &observation.result
     else {
         return Err(crate::Error::InvalidStoredValue(
             "Missing verified cartridge hash".into(),
@@ -698,13 +714,13 @@ async fn write_ra_observation(
     let observed_at = jobs::now();
     sqlx::query!(
         "INSERT INTO ra_copy_hash_observations
-             (copy_id, system_id, file_sha256, ra_hash, engine_version, reader_version, validator_version, observed_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+             (copy_id, system_id, file_sha256, ra_hash, engine_version, reader_version, validator_version, observed_at, raw_input)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT (copy_id, system_id) DO UPDATE SET
                file_sha256 = excluded.file_sha256, ra_hash = excluded.ra_hash,
                engine_version = excluded.engine_version,
                reader_version = excluded.reader_version, validator_version = excluded.validator_version,
-               observed_at = excluded.observed_at",
+               observed_at = excluded.observed_at, raw_input = excluded.raw_input",
         copy_id,
         system,
         file_sha256,
@@ -713,6 +729,7 @@ async fn write_ra_observation(
         reader_version,
         validator_version,
         observed_at,
+        observation.raw_input,
     )
     .execute(connection)
     .await?;
@@ -816,18 +833,17 @@ fn analyze_cartridge(
     cartridge: CartridgeSystem,
     limits: ArchiveReadLimits,
     input: CartridgeRead,
-) -> Result<RaHashStatus> {
+) -> Result<CartridgeProbe> {
     if let Some(dsi) = cartridge.nintendo_ds_mode() {
-        return Ok(
-            match verified_seekable_cartridge(source, cartridge, dsi, limits, input)? {
-                Ok((_, hash)) => computed_cartridge_hash(cartridge, hash, &source.sha256),
-                Err(status) => status,
-            },
-        );
+        let result = match verified_seekable_cartridge(source, cartridge, dsi, limits, input)? {
+            Ok((_, hash)) => computed_cartridge_hash(cartridge, hash, &source.sha256),
+            Err(status) => status,
+        };
+        return Ok(result.into());
     }
     let size = match cartridge_source_size(source, limits)? {
         Ok(size) => size,
-        Err(status) => return Ok(status),
+        Err(status) => return Ok(status.into()),
     };
     let Some(snapshot) = capture_verified_copy(
         Path::new(&source.locator),
@@ -838,39 +854,42 @@ fn analyze_cartridge(
         archive::probe_archive_signature,
     )?
     else {
-        return Ok(RaHashStatus::CopyChanged);
+        return Ok(RaHashStatus::CopyChanged.into());
     };
     let package_required = cartridge.requires_arduboy_package(&source.relative_path);
-    let bytes = match snapshot {
-        VerifiedCopyInput::Seekable(_) if !input.supports_archive() => {
-            return Ok(RaHashStatus::UnsupportedFormat);
-        }
+    let image = match snapshot {
         VerifiedCopyInput::Buffered(bytes) => {
-            if !input.supports_archive() && archive::archive_signature(&bytes) {
-                return Ok(RaHashStatus::UnsupportedFormat);
+            // Classify the fingerprint-verified bytes. The file can have a raw suffix
+            // even when a reader must unpack a container.
+            let raw_input = !archive::archive_signature(&bytes);
+            if !input.supports_archive() && !raw_input {
+                return Ok(RaHashStatus::UnsupportedFormat.into());
             }
-            return Ok(hash_verified_cartridge(
-                cartridge,
-                &bytes,
-                &source.sha256,
-                limits,
-                package_required,
-            ));
+            return Ok(CartridgeProbe {
+                result: hash_verified_cartridge(
+                    cartridge,
+                    &bytes,
+                    &source.sha256,
+                    limits,
+                    package_required,
+                ),
+                raw_input,
+            });
+        }
+        VerifiedCopyInput::Seekable(_) if !input.supports_archive() => {
+            return Ok(RaHashStatus::UnsupportedFormat.into());
         }
         VerifiedCopyInput::Seekable(file) => {
             match archive::read_cartridge_image(file, cartridge, limits) {
                 Ok(bytes) => bytes,
-                Err(reason) => return Ok(RaHashStatus::ArchiveRejected { reason }),
+                Err(reason) => return Ok(RaHashStatus::ArchiveRejected { reason }.into()),
             }
         }
     };
-    Ok(hash_cartridge_image(
-        cartridge,
-        &bytes,
-        &source.sha256,
-        limits,
-        package_required,
-    ))
+    Ok(CartridgeProbe {
+        result: hash_cartridge_image(cartridge, &image, &source.sha256, limits, package_required),
+        raw_input: false,
+    })
 }
 
 fn verified_seekable_cartridge(
@@ -1262,7 +1281,7 @@ mod tests {
             CartridgeRead::RawOrArchive,
         )
         .unwrap();
-        assert!(matches!(old_result, RaHashStatus::Computed { .. }));
+        assert!(matches!(old_result.result, RaHashStatus::Computed { .. }));
 
         library
             .rebind_root(&scan.root_id, &replacement)
@@ -1280,7 +1299,7 @@ mod tests {
             .unwrap();
         assert_ne!(old_source.sha256, current.file_sha256);
 
-        for result in [old_result, RaHashStatus::RejectedImage] {
+        for result in [old_result, RaHashStatus::RejectedImage.into()] {
             let rejected = library
                 .publish_ra_probe(&copy_id, NES_SYSTEM_ID, &old_source, result)
                 .await

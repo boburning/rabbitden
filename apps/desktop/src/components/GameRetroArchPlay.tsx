@@ -1,3 +1,4 @@
+import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useId, useLayoutEffect, useRef, type RefObject } from 'react';
 
@@ -5,6 +6,7 @@ import { Button } from '@/components/ui/button';
 
 import { ApplicationError, errorMessage } from '../lib/errors';
 import {
+  applicationKeys,
   retroArchPlayProfile,
   useRetroArchGameMatch,
   useRetroArchPlayTarget,
@@ -26,14 +28,44 @@ type Props = {
 };
 
 export function GameRetroArchPlay(props: Props) {
-  const { clientId, service, capabilities, selectedCopy } = props;
+  const { clientId, service, capabilities, selectedCopy, gameId, heading } = props;
   const {
     recent,
     launch,
     target: recentOrActive,
   } = useRetroArchPlayTarget(clientId, service, capabilities, !selectedCopy);
-  const target = selectedCopy ?? recentOrActive;
-  if (!selectedCopy && !launch && recent.isError) {
+  const preferred = selectedCopy ?? recentOrActive ?? undefined;
+  const preferredProfile = preferred && retroArchPlayProfile(capabilities, preferred.system);
+  const { match, saved } = useRetroArchGameMatch(
+    clientId,
+    props.identity,
+    preferredProfile ? preferred : undefined,
+  );
+  const matchesGame = match?.game.gameId === gameId;
+  const currentListing = matchesGame && match.listing?.pageGameId === preferred?.pageGameId;
+  const launchPending = samePlayTarget(launch, preferred);
+  const usePreferred = matchesGame && (currentListing || launchPending);
+  const recentFailed = !selectedCopy && !launch && recent.isError;
+  const findingCopy =
+    !selectedCopy &&
+    !recentFailed &&
+    !usePreferred &&
+    (preferredProfile ? !saved.isPending : !recent.isPending);
+  const lookup = useQuery({
+    queryKey: [...applicationKeys.raGamePlayTargets(clientId), gameId],
+    queryFn: () => service.readGamePlayTargets(gameId),
+    enabled: findingCopy,
+    gcTime: 0,
+    networkMode: 'always',
+    retry: false,
+  });
+  // Keep the same controls while the lookup's copy becomes the active or recent copy.
+  const found =
+    !selectedCopy && lookup.isSuccess && lookup.data.length === 1 ? lookup.data[0] : undefined;
+  const target = usePreferred ? preferred : found;
+  const profile = target && retroArchPlayProfile(capabilities, target.system);
+
+  if (recentFailed) {
     return (
       <div className="ra-game-recovery">
         <p role="status">Recent play could not be loaded. {errorMessage(recent.error)}</p>
@@ -43,7 +75,7 @@ export function GameRetroArchPlay(props: Props) {
           disabled={recent.isFetching}
           focusableWhenDisabled
           onClick={() => {
-            props.heading.current?.focus({ preventScroll: true });
+            heading.current?.focus({ preventScroll: true });
             void recent.refetch();
           }}
         >
@@ -52,49 +84,9 @@ export function GameRetroArchPlay(props: Props) {
       </div>
     );
   }
-  const profile = target && retroArchPlayProfile(capabilities, target.system);
-  if (!target || !profile) return null;
-  const launchPending =
-    launch?.copyId === target.copyId &&
-    launch.sourceSha256 === target.sourceSha256 &&
-    launch.pageGameId === target.pageGameId &&
-    launch.raHash === target.raHash &&
-    launch.system === target.system;
-  return (
-    <VerifiedGamePlay
-      key={[
-        clientId,
-        props.gameId,
-        target.copyId,
-        target.sourceSha256,
-        target.pageGameId,
-        target.raHash,
-        target.system,
-        profile,
-      ].join(':')}
-      {...props}
-      target={target}
-      profile={profile}
-      launchPending={launchPending}
-    />
-  );
-}
-
-type VerifiedPlayProps = Omit<Props, 'capabilities'> & {
-  target: RetroArchPlayTarget;
-  profile: NonNullable<ReturnType<typeof retroArchPlayProfile>>;
-};
-
-function VerifiedGamePlay({
-  launchPending,
-  ...props
-}: VerifiedPlayProps & { launchPending: boolean }) {
-  const { match, saved } = useRetroArchGameMatch(props.clientId, props.identity, props.target);
-  const matchesGame = match?.game.gameId === props.gameId;
-  const allowStart = matchesGame && match.listing?.pageGameId === props.target.pageGameId;
   const copyChanged =
     saved.error instanceof ApplicationError && saved.error.code === 'library_changed';
-  if (props.selectedCopy && saved.isError && !copyChanged) {
+  if ((selectedCopy || samePlayTarget(found, preferred)) && saved.isError && !copyChanged) {
     return (
       <div className="ra-game-recovery">
         <p role="status">Could not check this copy. {errorMessage(saved.error)}</p>
@@ -104,7 +96,7 @@ function VerifiedGamePlay({
           disabled={saved.isFetching}
           focusableWhenDisabled
           onClick={() => {
-            props.heading.current?.focus({ preventScroll: true });
+            heading.current?.focus({ preventScroll: true });
             void saved.refetch();
           }}
         >
@@ -113,15 +105,38 @@ function VerifiedGamePlay({
       </div>
     );
   }
-  if (!matchesGame || (!allowStart && !launchPending)) {
-    return props.selectedCopy && !saved.isPending ? (
+  if (target && profile) {
+    const allowStart = usePreferred
+      ? currentListing
+      : !samePlayTarget(found, preferred) || saved.isPending;
+    return (
+      <GamePlayControls
+        key={[
+          clientId,
+          gameId,
+          target.copyId,
+          target.sourceSha256,
+          target.pageGameId,
+          target.raHash,
+          target.system,
+          profile,
+        ].join(':')}
+        {...props}
+        target={target}
+        profile={profile}
+        allowStart={allowStart}
+      />
+    );
+  }
+  if (selectedCopy) {
+    return !saved.isPending && preferredProfile ? (
       <div className="ra-game-recovery">
         <p role="status">This copy is no longer ready to play. Check it again in Library.</p>
         <Link
           to="/library"
-          search={{ q: props.target.fileName }}
+          search={{ q: selectedCopy.fileName }}
           state={{
-            librarySelectedCopy: { id: props.target.copyId, sha256: props.target.sourceSha256 },
+            librarySelectedCopy: { id: selectedCopy.copyId, sha256: selectedCopy.sourceSha256 },
           }}
           className="text-button"
         >
@@ -130,8 +145,60 @@ function VerifiedGamePlay({
       </div>
     ) : null;
   }
-  return <GamePlayControls {...props} allowStart={allowStart} />;
+  if (lookup.isError) {
+    return (
+      <div className="ra-game-recovery">
+        <p role="status">Could not find checked copies. {errorMessage(lookup.error)}</p>
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={lookup.isFetching}
+          focusableWhenDisabled
+          onClick={() => {
+            heading.current?.focus({ preventScroll: true });
+            void lookup.refetch();
+          }}
+        >
+          Retry copy lookup
+        </Button>
+      </div>
+    );
+  }
+  if (!lookup.isSuccess) return null;
+  const multiple = lookup.data.length > 1;
+  return (
+    <div className="ra-game-recovery">
+      <p role="status">
+        {multiple
+          ? 'More than one checked copy can play this game.'
+          : 'No checked copy is ready to play this game.'}
+      </p>
+      <Link to="/library" search={{}} className="text-button">
+        {multiple ? 'Choose a copy in Library' : 'Check files in Library'}
+      </Link>
+    </div>
+  );
 }
+
+function samePlayTarget(
+  left: RetroArchPlayTarget | undefined,
+  right: RetroArchPlayTarget | undefined,
+) {
+  return (
+    left !== undefined &&
+    right !== undefined &&
+    left.copyId === right.copyId &&
+    left.sourceSha256 === right.sourceSha256 &&
+    left.pageGameId === right.pageGameId &&
+    left.raHash === right.raHash &&
+    left.system === right.system
+  );
+}
+
+type VerifiedPlayProps = Omit<Props, 'capabilities'> & {
+  target: RetroArchPlayTarget;
+  profile: NonNullable<ReturnType<typeof retroArchPlayProfile>>;
+};
 
 function GamePlayControls({
   gameId,
