@@ -13,8 +13,8 @@ mod public_html;
 
 #[cfg(feature = "ra-public-html")]
 pub use public_html::system_games::{
-    RaPublicSystemCatalogPage, RaPublicSystemGame, RaPublicSystemGameCatalog,
-    RaPublicSystemGamePage, inspect_ra_public_system_game_catalog,
+    RaPublicSystemCatalogPage, RaPublicSystemCatalogScope, RaPublicSystemGame,
+    RaPublicSystemGameCatalog, RaPublicSystemGamePage, inspect_ra_public_system_game_catalog,
     inspect_ra_public_system_game_page,
 };
 
