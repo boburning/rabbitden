@@ -25,7 +25,9 @@ export function HomeScreen() {
   const heading = useRef<HTMLHeadingElement>(null);
   const { client } = useApplication();
   const capabilities = useQuery(capabilitiesQueryOptions(client));
-  const service = capabilities.data?.emulatorLaunch ? client.retroArchSetup : null;
+  const linuxGameBoy =
+    capabilities.data?.retroarchGameBoyPlay === true && !capabilities.data.emulatorLaunch;
+  const service = capabilities.data?.emulatorLaunch || linuxGameBoy ? client.retroArchSetup : null;
 
   return (
     <section className="home-play">
@@ -38,6 +40,7 @@ export function HomeScreen() {
           clientId={client.id}
           service={service}
           heading={heading}
+          linuxGameBoy={linuxGameBoy}
         />
       ) : (
         <LibraryLink />
@@ -50,10 +53,12 @@ function HomeRetroArchPlay({
   clientId,
   service,
   heading,
+  linuxGameBoy,
 }: {
   clientId: string;
   service: RetroArchSetupClient;
   heading: RefObject<HTMLHeadingElement | null>;
+  linuxGameBoy: boolean;
 }) {
   const { client, data } = useApplication();
   const recent = useQuery(recentRetroArchPlayQueryOptions(clientId, service));
@@ -99,6 +104,7 @@ function HomeRetroArchPlay({
             raHash={target.raHash}
             surface="home"
             system={system}
+            linuxGameBoy={linuxGameBoy}
           />
           {client.retroAchievements && (
             <HomeGameProgress

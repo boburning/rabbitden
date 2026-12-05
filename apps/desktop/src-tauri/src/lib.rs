@@ -593,10 +593,13 @@ async fn check_retroarch_setup(
 async fn get_recent_retroarch_play(
     state: State<'_, AppState>,
 ) -> Result<Option<RetroArchPlayTarget>, CommandError> {
+    let capabilities = capabilities();
+    let system = (capabilities.retroarch_game_boy_play && !capabilities.emulator_launch)
+        .then_some(RetroArchSystem::GameBoy);
     state
         .library()
         .await?
-        .recent_retroarch_play()
+        .recent_retroarch_play(system)
         .await
         .map_err(CommandError::inventory)
 }

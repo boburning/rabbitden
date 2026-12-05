@@ -1,11 +1,14 @@
 //! Isolated execution of a verified cartridge in desktop RetroArch.
 
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+use super::GAME_BOY_SYSTEM_ID;
+#[cfg(all(windows, target_arch = "x86_64"))]
+use super::NES_FAMICOM_SYSTEM_ID;
 use super::retroarch_session::{
     RetroArchProbePatch, RetroArchSelection, RetroArchSession, RetroArchSessionReceipt,
     RetroArchSessionResult, RuntimeObservation,
 };
 use super::session_output::collect_exit;
-use super::{GAME_BOY_SYSTEM_ID, NES_FAMICOM_SYSTEM_ID};
 use crate::{
     ActiveRetroArchPlay, Channel, Error, Library, RaHashStatus, RaPreparation, Result,
     RetroArchSystem,
@@ -98,10 +101,11 @@ block_sram_overwrite = "false"
 
 impl RetroArchSystem {
     fn as_cartridge(self) -> (u32, &'static str, &'static str) {
-        match self {
-            Self::NesFamicom => (NES_FAMICOM_SYSTEM_ID, NES_CARTRIDGE, CORE_NAME),
-            Self::GameBoy => (GAME_BOY_SYSTEM_ID, GAME_BOY_CARTRIDGE, GAME_BOY_CORE),
-        }
+        let (file, core) = match self {
+            Self::NesFamicom => (NES_CARTRIDGE, CORE_NAME),
+            Self::GameBoy => (GAME_BOY_CARTRIDGE, GAME_BOY_CORE),
+        };
+        (self.system_id(), file, core)
     }
 }
 
@@ -339,10 +343,12 @@ pub(super) async fn run_retroarch_session_tracked(
         fs::canonicalize(workspace.path()).map_err(|error| file_error(workspace.path(), error))?;
     let save_checkpoint = matches!(session, RetroArchSession::RecordCheckpoint);
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    let save_preparation_order = if matches!(
+    let linux_preparation_order = if matches!(
         session,
         RetroArchSession::RecordLocalSave | RetroArchSession::RecordCheckpoint
-    ) {
+    ) || (active.is_some()
+        && matches!(session, RetroArchSession::TemporaryPlay))
+    {
         Some(library.reserve_retroarch_play_order().await?)
     } else {
         None
@@ -455,39 +461,52 @@ pub(super) async fn run_retroarch_session_tracked(
     .map_err(|error| file_error(&config, error))?;
 
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    let linux_save = if let Some(preparation_order) = save_preparation_order {
-        let (format, file_name) = if save_checkpoint {
-            (
+    let linux_play = if let Some(preparation_order) = linux_preparation_order {
+        let save_file = match session {
+            RetroArchSession::RecordCheckpoint => Some((
                 super::retroarch_session::CHECKPOINT_FORMAT,
                 checkpoint::FILE_NAME,
-            )
-        } else {
-            if game_boy_save_size(&cartridge).await?
-                != super::retroarch_session::LINUX_GAME_BOY_SAVE_SIZE
-            {
-                return Err(Error::InvalidSaveSnapshot(
-                    "This Linux Game Boy setup can keep only an 8 KiB MBC1 battery save",
-                ));
+            )),
+            RetroArchSession::RecordLocalSave => {
+                if game_boy_save_size(&cartridge).await?
+                    != super::retroarch_session::LINUX_GAME_BOY_SAVE_SIZE
+                {
+                    return Err(Error::InvalidSaveSnapshot(
+                        "This Linux Game Boy setup can keep only an 8 KiB MBC1 battery save",
+                    ));
+                }
+                Some(("srm", linux::battery_save::FILE_NAME))
             }
-            ("srm", linux::battery_save::FILE_NAME)
+            _ => None,
         };
         let staged = linux::battery_save::stage(&directory, &executable, &core).await?;
-        let context = build_save_context(
-            &copy,
-            &linux::battery_save::fingerprints(),
-            linux::battery_save::VERSION,
-            input_snapshot_id,
-            format,
-        );
-        let save = directory.join(file_name);
-        if let Some(id) = input_snapshot_id {
-            library
-                .stage_retroarch_snapshot(id, &copy.copy_id, &copy.source_sha256, &context, &save)
-                .await?;
-            if !save_checkpoint {
-                linux::battery_save::check_length(&save).await?;
+        let save = if let Some((format, file_name)) = save_file {
+            let context = build_save_context(
+                &copy,
+                &linux::battery_save::fingerprints(),
+                linux::battery_save::VERSION,
+                input_snapshot_id,
+                format,
+            );
+            let path = directory.join(file_name);
+            if let Some(id) = input_snapshot_id {
+                library
+                    .stage_retroarch_snapshot(
+                        id,
+                        &copy.copy_id,
+                        &copy.source_sha256,
+                        &context,
+                        &path,
+                    )
+                    .await?;
+                if !save_checkpoint {
+                    linux::battery_save::check_length(&path).await?;
+                }
             }
-        }
+            Some((context, path))
+        } else {
+            None
+        };
         let scope = crate::RetroArchPlayScope {
             copy_id: copy.copy_id.clone(),
             source_sha256: copy.source_sha256.clone(),
@@ -507,24 +526,15 @@ pub(super) async fn run_retroarch_session_tracked(
                 input_snapshot_id.filter(|_| save_checkpoint && active.is_some()),
             )
             .await?;
-        Some((staged, context, save, scope, order, guard))
+        Some((staged, save, scope, order, guard))
     } else {
         None
     };
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    let linux_temporary_play =
-        if active.is_some() && matches!(session, RetroArchSession::TemporaryPlay) {
-            Some(linux::battery_save::stage(&directory, &executable, &core).await?)
-        } else {
-            None
-        };
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    let (launch_executable, launch_core) = linux_temporary_play
-        .as_ref()
-        .or_else(|| linux_save.as_ref().map(|(staged, _, _, _, _, _)| staged))
-        .map_or((Path::new(&executable), Path::new(&core)), |staged| {
-            (staged.executable.as_path(), staged.core.as_path())
-        });
+    let (launch_executable, launch_core) = linux_play.as_ref().map_or(
+        (Path::new(&executable), Path::new(&core)),
+        |(staged, _, _, _, _)| (staged.executable.as_path(), staged.core.as_path()),
+    );
     #[cfg(all(target_os = "linux", not(target_arch = "x86_64")))]
     let (launch_executable, launch_core) = (Path::new(&executable), Path::new(&core));
     #[cfg(target_os = "linux")]
@@ -547,9 +557,9 @@ pub(super) async fn run_retroarch_session_tracked(
     )
     .map_err(|error| file_error(Path::new(&executable), error))?;
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    let linux_save = linux_save.map(|(_, context, save, scope, order, guard)| {
+    let linux_play = linux_play.map(|(_, save, scope, order, guard)| {
         drop(guard);
-        (context, save, scope, order)
+        (save, scope, order)
     });
     #[cfg(all(windows, target_arch = "x86_64"))]
     let mut save_context = None;
@@ -707,8 +717,7 @@ pub(super) async fn run_retroarch_session_tracked(
         #[cfg(windows)]
         staged_installation: Some(staged_installation),
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-        staged_installation: (linux_save.is_some() || linux_temporary_play.is_some())
-            .then(linux::battery_save::fingerprints),
+        staged_installation: linux_play.is_some().then(linux::battery_save::fingerprints),
         #[cfg(all(target_os = "linux", not(target_arch = "x86_64")))]
         staged_installation: None,
         exit_code: exit.code(),
@@ -721,20 +730,24 @@ pub(super) async fn run_retroarch_session_tracked(
         play_record_warning: None,
     };
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    if let Some((context, path, scope, order)) = linux_save {
-        if save_checkpoint {
-            receipt.checkpoint_load_confirmed = load_checkpoint
-                .then(|| !receipt.observation.log_truncated && checkpoint::load_confirmed(&log));
-            receipt.checkpoint_capture = Some(
-                checkpoint::capture(library, channel, &receipt, &log, context, &path, order).await,
-            );
-        } else {
-            receipt.save_capture = Some(
-                linux::battery_save::capture(
-                    library, channel, &receipt, &log, context, &path, order,
-                )
-                .await,
-            );
+    if let Some((save, scope, order)) = linux_play {
+        if let Some((context, path)) = save {
+            if save_checkpoint {
+                receipt.checkpoint_load_confirmed = load_checkpoint.then(|| {
+                    !receipt.observation.log_truncated && checkpoint::load_confirmed(&log)
+                });
+                receipt.checkpoint_capture = Some(
+                    checkpoint::capture(library, channel, &receipt, &log, context, &path, order)
+                        .await,
+                );
+            } else {
+                receipt.save_capture = Some(
+                    linux::battery_save::capture(
+                        library, channel, &receipt, &log, context, &path, order,
+                    )
+                    .await,
+                );
+            }
         }
         if receipt.completed() && receipt.checkpoint_load_confirmed != Some(false) {
             let record = library

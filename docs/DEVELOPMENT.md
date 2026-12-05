@@ -442,6 +442,8 @@ For a Linux Game Boy cartridge with an 8 KiB MBC1 battery save, select **Keep a 
 
 If RAbbitDen keeps a recovery file after it cannot store a cartridge snapshot, open **Session details** to find its path. Copy the file before clearing temporary storage.
 
+**Home** shows the most recently played verified Game Boy copy on Linux x64. Open it to use the same Play, cartridge-save and checkpoint controls as Library. An interrupted session leaves the last verified play in place. The app rechecks the current cartridge before starting a new session.
+
 Save that pair for the selected Linux channel with `raden retroarch-game-boy-setup --executable <path-to-retroarch> --core <path-to-gambatte_libretro.so>`. Run the command without file arguments to see the saved paths. The command checks both files before replacing the choice. Stable and Preview remember separate paths. With either `--keep-local-save` or `--keep-checkpoint`, omit both file arguments to use the saved pair. RADen checks and stages both files again before launch. Supply both arguments for a single launch using different paths, when using `--data-dir`, or for temporary play.
 
 Run `raden save-snapshots <copy-id>` to find a Linux Game Boy snapshot ID. Add `--keep-local-save --use-snapshot <snapshot-id>` to start with that save from the same copy and emulator build. Close RetroArch normally to keep a new snapshot. If workspace storage fails after a verified write, the receipt can include a recovery path in a private temporary folder. Copy the save out of that folder before clearing temporary files. RetroAchievements tracking stays off during these sessions.
