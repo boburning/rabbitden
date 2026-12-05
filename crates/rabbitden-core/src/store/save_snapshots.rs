@@ -89,10 +89,12 @@ pub struct SaveSnapshotPage {
     pub next_before: Option<String>,
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SaveComparison {
     pub snapshot_id: String,
+    #[cfg_attr(feature = "bindings", specta(type = u32))]
     pub size_bytes: u64,
     pub sha256: String,
     pub bytes_match: bool,
@@ -127,6 +129,20 @@ impl StoredSaveSnapshot {
             ));
         }
         Ok(fingerprint)
+    }
+
+    async fn compare(self, observed: LocalFingerprint) -> Result<SaveComparison> {
+        tokio::task::spawn_blocking(move || {
+            let verified = self.verify()?;
+            Ok(SaveComparison {
+                snapshot_id: self.summary.id,
+                bytes_match: observed.size_bytes == verified.size_bytes
+                    && observed.sha256 == verified.sha256,
+                size_bytes: observed.size_bytes,
+                sha256: observed.sha256,
+            })
+        })
+        .await?
     }
 }
 
@@ -247,17 +263,7 @@ impl LibraryLocation {
         let mut read = library.pool.acquire().await?;
         let saved = stored_snapshot(&mut read, id).await?;
         drop(read);
-        tokio::task::spawn_blocking(move || {
-            let verified = saved.verify()?;
-            Ok(SaveComparison {
-                snapshot_id: saved.summary.id,
-                bytes_match: observed.size_bytes == verified.size_bytes
-                    && observed.sha256 == verified.sha256,
-                size_bytes: observed.size_bytes,
-                sha256: observed.sha256,
-            })
-        })
-        .await?
+        saved.compare(observed).await
     }
 
     async fn read_save(&self, path: &Path) -> Result<SaveBytes> {
@@ -364,6 +370,47 @@ impl Library {
         requested: &Path,
     ) -> Result<SaveRestore> {
         let saved = self
+            .retroarch_cartridge_snapshot(id, scope, ra_hash)
+            .await?;
+        publish_snapshot(
+            id,
+            requested,
+            saved.content,
+            saved.summary.size_bytes,
+            saved.summary.sha256,
+        )
+        .await
+    }
+
+    /// Read both the managed cartridge save and the selected local file without writing either.
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    pub async fn compare_retroarch_save(
+        &self,
+        id: &str,
+        scope: &crate::RetroArchPlayScope,
+        ra_hash: &str,
+        path: &Path,
+    ) -> Result<SaveComparison> {
+        let saved = self
+            .retroarch_cartridge_snapshot(id, scope, ra_hash)
+            .await?;
+        let path = path.to_owned();
+        let protected = workspace_files(&self.database_path);
+        let observed = tokio::task::spawn_blocking(move || {
+            capture_file(&path, &protected).map(|file| file.fingerprint)
+        })
+        .await??;
+        saved.compare(observed).await
+    }
+
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    async fn retroarch_cartridge_snapshot(
+        &self,
+        id: &str,
+        scope: &crate::RetroArchPlayScope,
+        ra_hash: &str,
+    ) -> Result<StoredSaveSnapshot> {
+        let saved = self
             .retroarch_snapshot(id, &scope.copy_id, &scope.source_sha256)
             .await?;
         if !saved.summary.retroarch_context().is_some_and(|context| {
@@ -373,14 +420,7 @@ impl Library {
                 "Choose a cartridge save for this copy and RetroArch setup",
             ));
         }
-        publish_snapshot(
-            id,
-            requested,
-            saved.content,
-            saved.summary.size_bytes,
-            saved.summary.sha256,
-        )
-        .await
+        Ok(saved)
     }
 
     #[cfg(all(windows, target_arch = "x86_64"))]

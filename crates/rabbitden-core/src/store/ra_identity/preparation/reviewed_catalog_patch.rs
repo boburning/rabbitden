@@ -1,12 +1,17 @@
 use serde::{Deserialize, Serialize};
-use std::path::Path;
 
-use crate::{RaPatchListing, store::ra_supported_files::discover_catalog_patch_in};
+use super::{RaHashStatus, RaListingMatch};
+use crate::{RaPatchListing, RaSupportedFileSource};
 
-use super::{
-    CartridgeSystem, CatalogPatchSelection, CatalogPreparation, Library, ListingSelection,
-    RaHashStatus, RaListingMatch, RaPreparation, RaSupportedFileSource, Result,
-    invalid_requested_output, probe_source, rejected, require_serializable_path, selected_listing,
+#[cfg(feature = "ra-web-api")]
+use {
+    super::{
+        CartridgeSystem, CatalogPatchSelection, CatalogPreparation, Library, ListingSelection,
+        RaPreparation, Result, invalid_requested_output, probe_source, rejected,
+        require_serializable_path, selected_listing,
+    },
+    crate::store::ra_supported_files::discover_catalog_patch_in,
+    std::path::Path,
 };
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -46,6 +51,7 @@ pub enum RaCatalogPatchReviewResult {
     },
 }
 
+#[cfg(feature = "ra-web-api")]
 impl Library {
     /// Review one saved route for the exact scanned copy without downloading or writing.
     pub async fn review_catalog_patch(

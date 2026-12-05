@@ -35,6 +35,10 @@ pub(crate) use windows::known_save_context;
 const CORE_NAME: &str = "fceumm_libretro.so";
 #[cfg(windows)]
 const CORE_NAME: &str = "fceumm_libretro.dll";
+#[cfg(target_os = "linux")]
+const GAME_BOY_CORE: &str = "gambatte_libretro.so";
+#[cfg(windows)]
+const GAME_BOY_CORE: &str = "gambatte_libretro.dll";
 
 const NES_CARTRIDGE: &str = "cartridge.nes";
 const GAME_BOY_CARTRIDGE: &str = "cartridge.gb";
@@ -98,11 +102,7 @@ impl RetroArchProbeSystem {
     fn as_cartridge(self) -> (u32, &'static str, &'static str) {
         match self {
             Self::NesFamicom => (NES_FAMICOM_SYSTEM_ID, NES_CARTRIDGE, CORE_NAME),
-            Self::GameBoy => (
-                GAME_BOY_SYSTEM_ID,
-                GAME_BOY_CARTRIDGE,
-                "gambatte_libretro.so",
-            ),
+            Self::GameBoy => (GAME_BOY_SYSTEM_ID, GAME_BOY_CARTRIDGE, GAME_BOY_CORE),
         }
     }
 }
@@ -125,9 +125,9 @@ impl RetroArchSession {
     }
 }
 
-/// Run a listed Game Boy cartridge in a local X11 window with saving and tracking disabled.
-#[cfg(target_os = "linux")]
-pub async fn play_linux_game_boy(
+/// Run a listed Game Boy cartridge in a native window with saving and tracking disabled.
+#[cfg(any(target_os = "linux", all(windows, target_arch = "x86_64")))]
+pub async fn play_retroarch_game_boy(
     library: &Library,
     channel: Channel,
     selection: RetroArchSelection<'_>,
@@ -231,9 +231,12 @@ pub(super) async fn run_retroarch_session_tracked(
         system: RetroArchProbeSystem::NesFamicom,
         patch: None,
     });
-    if matches!(system, RetroArchProbeSystem::GameBoy) && !cfg!(target_os = "linux") {
+    #[cfg(windows)]
+    if matches!(system, RetroArchProbeSystem::GameBoy)
+        && (!cfg!(target_arch = "x86_64") || !matches!(session, RetroArchSession::TemporaryPlay))
+    {
         return Err(Error::InvalidEmulatorInstallation(
-            "The Game Boy probe requires Linux and Gambatte",
+            "Game Boy on Windows requires temporary play with the verified Windows x64 Gambatte core",
         ));
     }
     let (system_id, cartridge_name, expected_core) = system.as_cartridge();
@@ -360,14 +363,14 @@ pub(super) async fn run_retroarch_session_tracked(
     #[cfg(windows)]
     let (mut child, stderr, staged_installation, started_at, play_order) = {
         let (dll_search, staged) =
-            windows::prepare_installation(&directory, &executable, &core).await?;
+            windows::prepare_installation(&directory, &executable, &core, system).await?;
         tokio::select! {
             biased;
             () = &mut cancelled => return Ok(RetroArchSessionResult::Interrupted),
             () = ready(()) => {},
         }
         if !matches!(session, RetroArchSession::HeadlessProbe) {
-            staged.require_temporary_play_profile()?;
+            staged.require_temporary_play_profile(system)?;
         }
         #[cfg(target_arch = "x86_64")]
         if let Some((format, name)) = match session {
@@ -392,7 +395,10 @@ pub(super) async fn run_retroarch_session_tracked(
             }
             save_context = Some(context);
         }
-        let play_order = if matches!(session, RetroArchSession::HeadlessProbe) {
+        // The persisted desktop play target currently has the NES launch profile.
+        let play_order = if matches!(session, RetroArchSession::HeadlessProbe)
+            || matches!(system, RetroArchProbeSystem::GameBoy)
+        {
             None
         } else if let Some(order) = checkpoint_order {
             Some(Ok(order))
@@ -433,6 +439,7 @@ pub(super) async fn run_retroarch_session_tracked(
             &directory,
             &dll_search,
             session,
+            system,
             input_snapshot_id.is_some(),
         )
         .await

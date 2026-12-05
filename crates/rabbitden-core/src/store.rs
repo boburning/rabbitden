@@ -62,19 +62,18 @@ pub use ra_game_index::{RaGameIndexImport, RaGameOwner, RaGameOwnership, RaOwner
 pub use ra_game_sets::{RaGameSet, RaGameSets, RaSetKind};
 pub use ra_identity::RaBatchIpsPatch;
 pub use ra_identity::{
-    ArchiveReadError, ArchiveReadLimitOverrides, ArchiveReadLimits, ArchiveResource, RaHashProbe,
-    RaHashStatus, RaIdentification, RaIdentity, RaIdentityState, RaNesPatchResult,
-    RaNesPatchReview, RaObservation, RaPreparation, RaPreparationBatch, RaPreparationBatchItem,
-    RaPreparationBatchItemVerification, RaPreparationBatchOutcome, RaPreparationBatchRequest,
-    RaPreparationBatchResume, RaPreparationBatchVerification,
-    RaPreparationBatchVerificationOutcome, RaPreparedCopy, RaPreparedPatch, RaPreparedVerification,
-    RaPreparedVerificationState, verify_prepared_copy_with_limit_overrides,
-    verify_ra_preparation_batch, verify_ra_preparation_batch_from,
+    ArchiveReadError, ArchiveReadLimitOverrides, ArchiveReadLimits, ArchiveResource,
+    RaCatalogPatchReview, RaCatalogPatchReviewResult, RaHashProbe, RaHashStatus, RaIdentification,
+    RaIdentity, RaIdentityState, RaNesPatchResult, RaNesPatchReview, RaObservation, RaPreparation,
+    RaPreparationBatch, RaPreparationBatchItem, RaPreparationBatchItemVerification,
+    RaPreparationBatchOutcome, RaPreparationBatchRequest, RaPreparationBatchResume,
+    RaPreparationBatchVerification, RaPreparationBatchVerificationOutcome, RaPreparedCopy,
+    RaPreparedPatch, RaPreparedVerification, RaPreparedVerificationState,
+    verify_prepared_copy_with_limit_overrides, verify_ra_preparation_batch,
+    verify_ra_preparation_batch_from,
 };
 #[cfg(feature = "ra-web-api")]
-pub use ra_identity::{
-    RaBatchCatalogPatch, RaCatalogPatchReview, RaCatalogPatchReviewResult, RaPreparedPatchCatalog,
-};
+pub use ra_identity::{RaBatchCatalogPatch, RaPreparedPatchCatalog};
 pub use ra_provider::{
     AndroidPreparedCartridge, AndroidRaPreparation, PreparedAndroidRaCheck, PreparedAndroidRaOutput,
 };
@@ -83,12 +82,10 @@ pub use ra_subset_preferences::{
     RaSubsetPreference,
 };
 #[cfg(feature = "ra-web-api")]
+pub use ra_supported_files::{RaPatchArchiveReceipt, RaPatchDownload, RaPatchTransferFailure};
 pub use ra_supported_files::{
-    RaPatchArchiveReceipt, RaPatchDownload, RaPatchListing, RaPatchTransferFailure,
-};
-pub use ra_supported_files::{
-    RaPatchReference, RaSupportedFile, RaSupportedFileImport, RaSupportedFileSource,
-    RaSupportedFiles,
+    RaPatchListing, RaPatchReference, RaSupportedFile, RaSupportedFileImport,
+    RaSupportedFileSource, RaSupportedFiles,
 };
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) use save_snapshots::MAX_SAVE_BYTES;

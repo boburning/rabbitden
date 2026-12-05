@@ -469,6 +469,7 @@ const temporaryPlayClient = {
     readRecentPlay: async () => null,
     returnToWindow: async () => 'unavailable',
     exportSave: async () => null,
+    compareSave: async () => null,
     readSaved: async () => ({
       executable: 'C:\\Example\\retroarch.exe',
       core: 'C:\\Example\\fceumm_libretro.dll',
@@ -1226,6 +1227,59 @@ export const ExportSaveWithoutEmulatorSetup: Story = {
       observation.raHash,
       inputSaveId,
       cartridgeSave.fileName,
+    );
+    await expect(temporaryPlay).not.toHaveBeenCalled();
+  },
+};
+
+const compareSave = fn<NonNullable<ApplicationClient['retroArchSetup']>['compareSave']>();
+
+export const CompareCartridgeSaveWithoutStartingAnEmulator: Story = {
+  args: {
+    client: {
+      ...temporaryPlayClient,
+      retroArchSetup: {
+        ...temporaryPlayClient.retroArchSetup,
+        readSaved: async () => null,
+        readHistory: async () => ({ snapshots: [cartridgeSave], nextBefore: null }),
+        compareSave,
+      },
+    },
+  },
+  beforeEach: () => {
+    compareSave.mockReset();
+    temporaryPlay.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Orbit Runner.nes' }),
+    );
+    await userEvent.click(await canvas.findByText('Cartridge saves', { selector: 'summary' }));
+    const select = await canvas.findByRole('combobox', { name: 'Cartridge save' });
+    const action = canvas.getByRole('button', { name: 'Compare with a local save' });
+    await expect(action).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.selectOptions(select, inputSaveId);
+    compareSave.mockResolvedValueOnce({
+      source: exportedSavePath,
+      result: {
+        snapshotId: inputSaveId,
+        bytesMatch: false,
+        sizeBytes: cartridgeSave.sizeBytes,
+        sha256: '4'.repeat(64),
+      },
+    });
+    action.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(
+      await canvas.findByText('exported-save.srm has different bytes from the selected save.'),
+    ).toBeVisible();
+    await expect(action).toHaveFocus();
+    await expect(compareSave).toHaveBeenCalledWith(
+      copyId,
+      observation.fileSha256,
+      compatible.listing.pageGameId,
+      observation.raHash,
+      inputSaveId,
     );
     await expect(temporaryPlay).not.toHaveBeenCalled();
   },
