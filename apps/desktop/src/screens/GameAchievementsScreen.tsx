@@ -22,14 +22,15 @@ export function GameAchievementsScreen() {
   const capabilities = useQuery(capabilitiesQueryOptions(client));
   const heading = useRef<HTMLHeadingElement>(null);
   const achievementsHeading = useId();
-  const index = useQuery({
-    queryKey: [...applicationKeys.raChecks(client.id), 'indexed-game', gameId],
-    queryFn: gameId !== null && service ? () => service.readIndexedGame(gameId) : skipToken,
+  const result = useQuery({
+    queryKey: [...applicationKeys.raSavedGames(client.id), gameId],
+    queryFn: gameId !== null && service ? () => service.readSavedGame(gameId) : skipToken,
     gcTime: 0,
     networkMode: 'always',
     retry: false,
   });
-  const game = index.data;
+  const game = result.data;
+  const indexed = game?.source.kind === 'game_index' ? game.source : null;
 
   return (
     <div className="ra-game-workspace">
@@ -44,26 +45,26 @@ export function GameAchievementsScreen() {
       {gameId === null ? (
         <p>Open a game using its RetroAchievements game ID.</p>
       ) : !service ? (
-        <p>Open the desktop app to read its saved game index.</p>
-      ) : index.isPending ? (
+        <p>Open the desktop app to read its saved games.</p>
+      ) : result.isPending ? (
         <p role="status">Opening the saved game…</p>
-      ) : index.isSuccess && game === null ? (
-        <p>This game is unavailable in the saved index.</p>
+      ) : result.isSuccess && game === null ? (
+        <p>No saved game matches this ID.</p>
       ) : null}
-      {index.isError && (
+      {result.isError && (
         <div className="ra-game-recovery">
           <p role="alert">
             {game
               ? 'Couldn’t reload the game. Showing the saved entry. '
               : 'Couldn’t open the saved game. '}
-            {errorMessage(index.error)}
+            {errorMessage(result.error)}
           </p>
           <Button
             type="button"
             variant="secondary"
             onClick={() => {
               heading.current?.focus({ preventScroll: true });
-              void index.refetch();
+              void result.refetch();
             }}
           >
             Retry saved game
@@ -97,11 +98,17 @@ export function GameAchievementsScreen() {
             />
           </GameAchievementSets>
           <details className="ra-game-index-details">
-            <summary>Game index details</summary>
-            <p>{game.publishedAchievements} published achievements in the saved index.</p>
+            <summary>{indexed ? 'Game index details' : 'Saved game details'}</summary>
+            {indexed && (
+              <p>{indexed.publishedAchievements} published achievements in the saved index.</p>
+            )}
             <p>
-              {game.sourceKind === 'web_api' ? 'Web API response' : 'Offline capture'} ·{' '}
-              <time dateTime={game.capturedAt}>{formatDate(game.capturedAt)}</time>
+              {indexed
+                ? indexed.captureKind === 'web_api'
+                  ? 'Web API response'
+                  : 'Offline capture'
+                : 'Saved public game page'}{' '}
+              · <time dateTime={game.capturedAt}>{formatDate(game.capturedAt)}</time>
             </p>
           </details>
         </>

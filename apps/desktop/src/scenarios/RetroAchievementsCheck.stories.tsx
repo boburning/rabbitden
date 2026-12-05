@@ -125,7 +125,21 @@ const progressClient = {
         },
       };
     },
-    readIndexedGame: async (gameId) => (gameId === owningGameId ? indexedGame : null),
+    readSavedGame: async (gameId) =>
+      gameId === owningGameId
+        ? {
+            gameId,
+            title: indexedGame.title,
+            sourceUrl: indexedGame.sourceUrl,
+            capturedAt: indexedGame.capturedAt,
+            captureSha256: indexedGame.captureSha256,
+            source: {
+              kind: 'game_index',
+              captureKind: indexedGame.sourceKind,
+              publishedAchievements: indexedGame.publishedAchievements,
+            },
+          }
+        : null,
     check,
     readProgress,
     readAchievementDates: unavailableAchievementDates,
@@ -405,7 +419,7 @@ export const ReaderChangeAndReadLimit: Story = {
           identity: { copyId: copy, systemId: system, observation, state: 'reader_changed' },
           ownership: { state: 'hash_unavailable' },
         }),
-        readIndexedGame: async () => null,
+        readSavedGame: async () => null,
         check: async (copy, system) => ({
           probe: {
             copyId: copy,
@@ -476,7 +490,7 @@ const temporaryPlayClient = {
   }),
   retroAchievements: {
     read: async () => ({ identity: compatible, ownership: { state: 'hash_unavailable' } }),
-    readIndexedGame: async () => null,
+    readSavedGame: async () => null,
     check,
     readProgress: async () => null,
     readAchievementDates: unavailableAchievementDates,
@@ -1014,15 +1028,15 @@ const dateSource = {
   fetchedAt: savedProgress.progress.fetchedAt,
 };
 
-const readIndexedGame = fn<RetroAchievementsClient['readIndexedGame']>(
-  progressClient.retroAchievements.readIndexedGame,
+const readSavedGame = fn<RetroAchievementsClient['readSavedGame']>(
+  progressClient.retroAchievements.readSavedGame,
 );
 const readGamePageProgress = fn<RetroAchievementsClient['readProgress']>(async () => savedProgress);
 const gamePageClient = {
   ...temporaryPlayClient,
   retroAchievements: {
     ...progressClient.retroAchievements,
-    readIndexedGame,
+    readSavedGame,
     readProgress: readGamePageProgress,
     readAchievementDates: async (gameId, selectedAccount) => ({
       gameId,
@@ -1051,7 +1065,7 @@ export const OpenTheSameGameFromHomeAndLibrary: Story = {
   args: { initialEntry: '/home', client: gamePageClient },
   beforeEach: () => {
     resetProgressScenario();
-    readIndexedGame.mockReset();
+    readSavedGame.mockReset();
     readGamePageProgress.mockClear();
   },
   play: async ({ canvas, userEvent }) => {
@@ -1064,7 +1078,7 @@ export const OpenTheSameGameFromHomeAndLibrary: Story = {
       await canvas.findByRole('heading', { name: indexedGame.title, level: 1 }),
     ).toHaveFocus();
     await expect(await canvas.findByRole('rowheader', { name: /Lantern Gate/ })).toBeVisible();
-    await expect(readIndexedGame).toHaveBeenCalledWith(owningGameId);
+    await expect(readSavedGame).toHaveBeenCalledWith(owningGameId);
     await expect(readGamePageProgress).toHaveBeenLastCalledWith(owningGameId);
 
     await userEvent.click(canvas.getByRole('link', { name: 'Open Library' }));
@@ -1073,7 +1087,7 @@ export const OpenTheSameGameFromHomeAndLibrary: Story = {
     await expect(libraryLink).toHaveAttribute('href', gamePath);
     await userEvent.click(libraryLink);
     await expect(await canvas.findByRole('rowheader', { name: /Lantern Gate/ })).toBeVisible();
-    await expect(readIndexedGame).not.toHaveBeenCalledWith(compatible.listing.pageGameId);
+    await expect(readSavedGame).not.toHaveBeenCalledWith(compatible.listing.pageGameId);
     await expect(readGamePageProgress).not.toHaveBeenCalledWith(compatible.listing.pageGameId);
   },
 };
@@ -1081,22 +1095,20 @@ export const OpenTheSameGameFromHomeAndLibrary: Story = {
 export const AnUnavailableGameKeepsLibraryReachable: Story = {
   args: { initialEntry: '/game/910000009', client: gamePageClient },
   beforeEach: () => {
-    readIndexedGame.mockReset();
+    readSavedGame.mockReset();
     readGamePageProgress.mockClear();
-    readIndexedGame.mockRejectedValueOnce(new Error('The saved index is unavailable.'));
+    readSavedGame.mockRejectedValueOnce(new Error('The saved index is unavailable.'));
   },
   play: async ({ canvas, userEvent }) => {
     const retry = await canvas.findByRole('button', { name: 'Retry saved game' });
     await expect(canvas.getByRole('alert')).toHaveTextContent('Couldn’t open the saved game.');
     retry.focus();
     await userEvent.keyboard('{Enter}');
-    await expect(
-      await canvas.findByText('This game is unavailable in the saved index.'),
-    ).toBeVisible();
+    await expect(await canvas.findByText('No saved game matches this ID.')).toBeVisible();
     await expect(
       canvas.getByRole('heading', { level: 1, name: 'Game achievements' }),
     ).toHaveFocus();
-    await expect(readIndexedGame).toHaveBeenLastCalledWith(910000009);
+    await expect(readSavedGame).toHaveBeenLastCalledWith(910000009);
     await expect(readGamePageProgress).not.toHaveBeenCalled();
     await userEvent.click(canvas.getByRole('link', { name: 'Open Library' }));
     await expect(
@@ -1131,7 +1143,7 @@ export const BrowseTheSavedSetWithoutBorrowingBaseAchievements: Story = {
     },
   },
   beforeEach: () => {
-    readIndexedGame.mockReset();
+    readSavedGame.mockReset();
     readGamePageProgress.mockClear();
     readGameViewSets.mockReset();
     refreshSets.mockClear();

@@ -81,10 +81,17 @@ async fn refresh_rematches_a_saved_hash_and_preserves_rows_on_invalid_pages() {
     assert_eq!(game.game_id, 101);
     assert_eq!(game.source_kind, RaCatalogSourceKind::WebApi);
     assert_eq!(game.capture_sha256, result.capture_sha256);
-    let indexed = library.ra_indexed_game(101).await.unwrap().unwrap();
+    let indexed = library.ra_saved_game(101).await.unwrap().unwrap();
     assert_eq!(indexed.title, game.title);
     assert_eq!(indexed.capture_sha256, game.capture_sha256);
-    assert!(library.ra_indexed_game(102).await.unwrap().is_none());
+    assert!(matches!(
+        indexed.source,
+        RaSavedGameSource::GameIndex {
+            capture_kind: RaCatalogSourceKind::WebApi,
+            published_achievements: 1
+        }
+    ));
+    assert!(library.ra_saved_game(102).await.unwrap().is_none());
     assert_eq!(
         owned.identity.observation.unwrap().observed_at,
         observation.observed_at
@@ -137,7 +144,7 @@ async fn refresh_rematches_a_saved_hash_and_preserves_rows_on_invalid_pages() {
         RaOwnerState::Unknown
     ));
     assert_eq!(
-        library.ra_indexed_game(101).await.unwrap().unwrap().title,
+        library.ra_saved_game(101).await.unwrap().unwrap().title,
         "Changed ownership"
     );
 
@@ -159,7 +166,64 @@ async fn refresh_rematches_a_saved_hash_and_preserves_rows_on_invalid_pages() {
     .await
     .unwrap();
     assert!(matches!(
-        library.ra_indexed_game(101).await.unwrap_err(),
+        library.ra_saved_game(101).await.unwrap_err(),
         Error::InvalidStoredValue(_)
     ));
+}
+
+#[cfg(feature = "ra-public-html")]
+#[tokio::test]
+async fn keeps_the_public_game_identity_after_removal_and_undo() {
+    let temp = tempfile::tempdir().unwrap();
+    let library = LibraryLocation::Explicit(temp.path().join("library.sqlite3"))
+        .open()
+        .await
+        .unwrap();
+    let page = temp.path().join("game.html");
+    let data = json!({
+        "component": "game/[game]", "url": "/game/81",
+        "props": {
+            "game": { "id": 81, "title": "Synthetic game page", "system": {"id": 4, "name": "Game Boy"},
+                      "achievementsPublished": 0, "releases": [] },
+            "backingGame": {"id": 81}, "initialView": "achievements",
+            "isViewingPublishedAchievements": true, "selectableGameAchievementSets": []
+        }
+    });
+    tokio::fs::write(&page, format!(r#"<html><head><link rel="canonical" href="https://retroachievements.org/game/81"></head>
+        <body><script data-page="app" type="application/json">{data}</script></body></html>"#)).await.unwrap();
+
+    let saved = library
+        .save_ra_library_game(81, &page, "2026-01-01T00:00:00Z")
+        .await
+        .unwrap();
+    let opened = library.ra_saved_game(81).await.unwrap().unwrap();
+    assert_eq!(opened.title, saved.title);
+    assert_eq!(opened.capture_sha256, saved.page_sha256);
+    assert!(matches!(opened.source, RaSavedGameSource::SavedLibraryPage));
+
+    let removal = library.remove_ra_library_game(81).await.unwrap().unwrap();
+    assert!(!removal.in_library);
+    let after_removal = library.ra_saved_game(81).await.unwrap().unwrap();
+    assert_eq!(after_removal.game_id, opened.game_id);
+    assert_eq!(after_removal.capture_sha256, opened.capture_sha256);
+    assert!(matches!(
+        after_removal.source,
+        RaSavedGameSource::SavedLibraryPage
+    ));
+
+    let removal_id = removal.removal_id.unwrap();
+    library
+        .undo_ra_library_game_removal(81, &removal_id)
+        .await
+        .unwrap();
+    let restored = library.ra_saved_game(81).await.unwrap().unwrap();
+    assert_eq!(restored.capture_sha256, opened.capture_sha256);
+    assert!(
+        library
+            .ra_library_game_membership(81)
+            .await
+            .unwrap()
+            .unwrap()
+            .in_library
+    );
 }

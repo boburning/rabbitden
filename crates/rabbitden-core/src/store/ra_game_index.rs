@@ -1,3 +1,5 @@
+#[cfg(feature = "ra-public-html")]
+use super::ra_library_game_membership::read_membership;
 use super::{
     ra_catalog::{
         RaCatalogSourceKind, invalid, normalize_ra_hash, parse_capture_time, read_capture,
@@ -113,6 +115,33 @@ pub struct RaGameOwner {
     pub captured_at: String,
     pub capture_sha256: String,
     pub source_kind: RaCatalogSourceKind,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[serde(
+    tag = "kind",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+pub enum RaSavedGameSource {
+    GameIndex {
+        capture_kind: RaCatalogSourceKind,
+        published_achievements: u32,
+    },
+    SavedLibraryPage,
+}
+
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct RaSavedGame {
+    pub game_id: u32,
+    pub title: String,
+    pub source_url: String,
+    pub captured_at: String,
+    pub capture_sha256: String,
+    pub source: RaSavedGameSource,
 }
 
 struct GameIndexRow {
@@ -273,14 +302,15 @@ impl Library {
         Ok(ownership)
     }
 
-    /// Read an indexed game by its canonical RetroAchievements ID without a local copy.
-    pub async fn ra_indexed_game(&self, game_id: u32) -> Result<Option<RaGameOwner>> {
+    /// Resolve the canonical game page from a saved index entry or a retained public game page.
+    pub async fn ra_saved_game(&self, game_id: u32) -> Result<Option<RaSavedGame>> {
         if game_id == 0 {
             return Err(Error::InvalidLibraryPage(
                 "Choose a positive RetroAchievements game ID",
             ));
         }
         let stored_id = i64::from(game_id);
+        let mut read = self.pool.begin().await?;
         let mut matches = sqlx::query_as!(
             GameIndexRow,
             "SELECT game_id, title, published_achievements, achievements_modified_at,
@@ -288,14 +318,41 @@ impl Library {
              FROM ra_game_index WHERE game_id = ? ORDER BY system_id LIMIT 2",
             stored_id,
         )
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *read)
         .await?;
         if matches.len() > 1 {
             return Err(Error::InvalidStoredValue(
                 "The saved game index lists this RetroAchievements game on multiple systems".into(),
             ));
         }
-        matches.pop().map(RaGameOwner::try_from).transpose()
+        let indexed = matches.pop().map(RaGameOwner::try_from).transpose()?;
+        let game = indexed.map(|game| RaSavedGame {
+            game_id: game.game_id,
+            title: game.title,
+            source_url: game.source_url,
+            captured_at: game.captured_at,
+            capture_sha256: game.capture_sha256,
+            source: RaSavedGameSource::GameIndex {
+                capture_kind: game.source_kind,
+                published_achievements: game.published_achievements,
+            },
+        });
+        #[cfg(feature = "ra-public-html")]
+        let game = match game {
+            Some(game) => Some(game),
+            None => read_membership(&mut read, game_id)
+                .await?
+                .map(|saved| RaSavedGame {
+                    game_id: saved.game_id,
+                    title: saved.title,
+                    source_url: saved.source_url,
+                    captured_at: saved.captured_at,
+                    capture_sha256: saved.page_sha256,
+                    source: RaSavedGameSource::SavedLibraryPage,
+                }),
+        };
+        read.commit().await?;
+        Ok(game)
     }
 
     /// Read only the catalog of the game that owns the copy's saved hash.

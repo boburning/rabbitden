@@ -4,7 +4,7 @@ import { expect, fn, within } from 'storybook/test';
 import { createFixtureClient, type ApplicationClient } from '../lib/application-client';
 import { emptyLibrary } from '../lib/library-state';
 import { ApplicationScenario } from './ApplicationScenario';
-import { createPagedLibraryScenario } from './library-scenarios';
+import { createPagedLibraryScenario, unavailableAchievementDates } from './library-scenarios';
 
 type SavedGames = NonNullable<ApplicationClient['savedLibraryGames']>;
 type SavedGame = Awaited<ReturnType<SavedGames['page']>>['games'][number];
@@ -59,6 +59,20 @@ const client: ApplicationClient = {
   savedLibraryGames: { page, save, remove, undo },
 };
 
+type RetroAchievements = NonNullable<ApplicationClient['retroAchievements']>;
+const readSavedGame = fn<RetroAchievements['readSavedGame']>(async (gameId) =>
+  gameId === first.gameId
+    ? {
+        gameId,
+        title: first.title,
+        sourceUrl: first.sourceUrl,
+        capturedAt: first.capturedAt,
+        captureSha256: first.pageSha256,
+        source: { kind: 'saved_library_page' },
+      }
+    : null,
+);
+
 const meta = {
   component: ApplicationScenario,
   args: { scenario: 'offline', initialEntry: '/library', client },
@@ -66,48 +80,45 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const OpenAGameWithoutChangingMembership: Story = {
-  render: (args) => {
-    const service = createPagedLibraryScenario({ raChecks: true }).retroAchievements;
-    if (!service) throw new Error('The fixture needs the saved-game index.');
-    return (
-      <ApplicationScenario
-        {...args}
-        client={{
-          ...client,
-          retroAchievements: {
-            ...service,
-            readIndexedGame: async (gameId) =>
-              gameId === first.gameId
-                ? {
-                    gameId,
-                    title: first.title,
-                    publishedAchievements: 3,
-                    achievementsModifiedAt: null,
-                    iconPath: null,
-                    sourceUrl:
-                      'https://retroachievements.org/API/API_GetGameList.php?i=4&h=1&o=0&c=1',
-                    capturedAt: first.capturedAt,
-                    captureSha256: first.pageSha256,
-                    sourceKind: 'offline_capture',
-                  }
-                : null,
-          },
-        }}
-      />
-    );
+export const OpenCanonicalSavedGameWithoutFiles: Story = {
+  args: {
+    client: {
+      ...client,
+      retroAchievements: {
+        read: async (copyId, systemId) => ({
+          identity: { copyId, systemId, observation: null, state: 'unobserved' },
+          ownership: { state: 'hash_unavailable' },
+        }),
+        check: async () => {
+          throw new Error('This fixture has no local files.');
+        },
+        readSavedGame,
+        readProgress: async () => null,
+        readAchievementDates: unavailableAchievementDates,
+        refreshProgress: async () => {
+          throw new Error('This fixture has no selected profile.');
+        },
+      },
+    },
   },
   beforeEach: () => {
     active = [first, second];
+    readSavedGame.mockClear();
     save.mockClear();
     remove.mockClear();
   },
   play: async ({ canvas, userEvent }) => {
-    const title = await canvas.findByRole('link', { name: first.title });
-    title.focus();
+    const link = await canvas.findByRole('link', { name: first.title });
+    await expect(link).toHaveAttribute('href', `/game/${first.gameId}`);
+    link.focus();
     await userEvent.keyboard('{Enter}');
-    await expect(await canvas.findByRole('heading', { name: first.title })).toBeVisible();
-    await expect(canvas.getByText(`RetroAchievements game ${first.gameId}`)).toBeVisible();
+    await expect(await canvas.findByRole('heading', { name: first.title, level: 1 })).toHaveFocus();
+    await expect(readSavedGame).toHaveBeenCalledWith(first.gameId);
+    await userEvent.click(canvas.getByText('Saved game details'));
+    await expect(canvas.getByText(/Saved public game page/)).toBeVisible();
+    await expect(
+      canvas.queryByText(/published achievements in the saved index/),
+    ).not.toBeInTheDocument();
     await expect(save).not.toHaveBeenCalled();
     await expect(remove).not.toHaveBeenCalled();
   },

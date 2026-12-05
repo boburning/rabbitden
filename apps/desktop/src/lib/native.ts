@@ -472,7 +472,7 @@ export const ppssppPlay = {
 export const retroAchievements = {
   read: async (copyId: string, systemId: number) =>
     unwrapCommand(await commands.getRaGameOwnership(copyId, systemId)),
-  readIndexedGame: async (gameId: number) => unwrapCommand(await commands.getRaIndexedGame(gameId)),
+  readSavedGame: async (gameId: number) => unwrapCommand(await commands.getRaSavedGame(gameId)),
   check: async (copyId: string, systemId: number) =>
     unwrapCommand(await commands.identifyRaCopy(copyId, systemId)),
   readProgress: async (gameId: number) =>

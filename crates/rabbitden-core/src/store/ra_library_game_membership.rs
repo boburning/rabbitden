@@ -223,7 +223,7 @@ impl Library {
     }
 }
 
-async fn read_membership(
+pub(super) async fn read_membership(
     connection: &mut SqliteConnection,
     game_id: u32,
 ) -> Result<Option<RaLibraryGameMembership>> {

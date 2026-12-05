@@ -29,7 +29,7 @@ export const commands = {
 	removeSavedLibraryGame: (gameId: number, savedAt: string, options?: InvokeOptions) => typedError<RaLibraryGameMembership_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("remove_saved_library_game", { gameId, savedAt }, options)),
 	undoSavedLibraryGameRemoval: (gameId: number, removalId: string, options?: InvokeOptions) => typedError<RaLibraryGameUndo_Serialize, CommandError_Serialize>(__TAURI_INVOKE("undo_saved_library_game_removal", { gameId, removalId }, options)),
 	getRaGameOwnership: (copyId: string, systemId: number, options?: InvokeOptions) => typedError<RaGameOwnership_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_ra_game_ownership", { copyId, systemId }, options)),
-	getRaIndexedGame: (gameId: number, options?: InvokeOptions) => typedError<RaGameOwner_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_indexed_game", { gameId }, options)),
+	getRaSavedGame: (gameId: number, options?: InvokeOptions) => typedError<RaSavedGame | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_saved_game", { gameId }, options)),
 	getRaSavedGameProgress: (gameId: number, options?: InvokeOptions) => typedError<RaSelectedGameProgress_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_saved_game_progress", { gameId }, options)),
 	getRaSavedAchievementDates: (gameId: number, accountUlid: string, cursor: string | null, options?: InvokeOptions) => typedError<RaAchievementProgressPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_ra_saved_achievement_dates", { gameId, accountUlid, cursor }, options)),
 	refreshRaGameProgress: (gameId: number, accountUlid: string, options?: InvokeOptions) => typedError<null, CommandError_Serialize>(__TAURI_INVOKE("refresh_ra_game_progress", { gameId, accountUlid }, options)),
@@ -911,6 +911,17 @@ export type RaPublicSystemGame = {
 };
 
 export type RaRankTracking = "tracked" | "untracked";
+
+export type RaSavedGame = {
+	gameId: number,
+	title: string,
+	sourceUrl: string,
+	capturedAt: string,
+	captureSha256: string,
+	source: RaSavedGameSource,
+};
+
+export type RaSavedGameSource = { kind: "game_index"; captureKind: RaCatalogSourceKind; publishedAchievements: number } | { kind: "saved_library_page" };
 
 export type RaSelectedGameProgress = RaSelectedGameProgress_Serialize | RaSelectedGameProgress_Deserialize;
 

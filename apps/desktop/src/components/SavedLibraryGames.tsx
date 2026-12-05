@@ -46,7 +46,10 @@ export function SavedLibraryGames({
   const busy = useIsMutating({ mutationKey, exact: true }) > 0;
   const refresh = async () => {
     await cache.cancelQueries({ queryKey: key });
-    await cache.invalidateQueries({ queryKey: key });
+    await Promise.all([
+      cache.invalidateQueries({ queryKey: key }),
+      cache.invalidateQueries({ queryKey: applicationKeys.raSavedGames(clientId) }),
+    ]);
   };
   const update = useMutation({
     mutationKey,
