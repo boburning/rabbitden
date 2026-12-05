@@ -16,6 +16,7 @@ import {
   GAME_BOY_SYSTEM_ID,
   type LocateCartridgeClient,
   NES_FAMICOM_SYSTEM_ID,
+  SUPER_NINTENDO_SYSTEM_ID,
   refreshCopyEvidence,
 } from '../lib/library-queries';
 import { CatalogPatchPreparation } from './CatalogPatchPreparation';
@@ -59,9 +60,10 @@ export function FileDetails({
   };
   const manifestKind =
     extension === 'm3u' || extension === 'cue' || extension === 'gdi' ? extension : null;
-  const canReviewManifest =
+  const canUseDesktopActions =
     client.environment !== 'native' || capabilities.data?.localInventory === true;
-  const review = canReviewManifest && manifestKind ? discReview[manifestKind] : null;
+  const review = canUseDesktopActions && manifestKind ? discReview[manifestKind] : null;
+  const isSuperNintendo = extension === 'sfc' || extension === 'smc';
   const archiveSystemLabel = useId();
   const [archiveSystem, setArchiveSystem] =
     useState<(typeof zipCartridgeSystems)[number]['id']>(NES_FAMICOM_SYSTEM_ID);
@@ -76,8 +78,11 @@ export function FileDetails({
             ? NES_FAMICOM_SYSTEM_ID
             : undefined;
   const catalogPatch = capabilities.data?.patching ? client.catalogPatchPreparation : null;
-  const checkSystem =
-    extension === 'zip' ? archiveSystem : (cartridgeSystem ?? NES_FAMICOM_SYSTEM_ID);
+  const checkSystem = isSuperNintendo
+    ? SUPER_NINTENDO_SYSTEM_ID
+    : extension === 'zip'
+      ? archiveSystem
+      : (cartridgeSystem ?? NES_FAMICOM_SYSTEM_ID);
   const panel = useRef<HTMLElement>(null);
   const name = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
@@ -166,7 +171,15 @@ export function FileDetails({
             <h4>RetroAchievements</h4>
             <Info size={16} />
           </div>
-          {client.retroAchievements ? (
+          {isSuperNintendo && !canUseDesktopActions ? (
+            <p className="status-text">
+              {capabilities.isPending
+                ? 'Opening file check…'
+                : capabilities.isError
+                  ? 'Could not read file-check availability.'
+                  : 'Super Nintendo checks require desktop file access.'}
+            </p>
+          ) : client.retroAchievements ? (
             <>
               {extension === 'zip' && (
                 <div className="ra-setup-field">
