@@ -1,0 +1,159 @@
+use super::ra_catalog::{inspect_ra_public_game_overview, invalid};
+use crate::{Library, Result};
+use jiff::Timestamp;
+use serde::Serialize;
+use sqlx::SqliteConnection;
+use std::path::Path;
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RaLibraryGameMembership {
+    pub game_id: u32,
+    pub system_id: u32,
+    pub title: String,
+    pub in_library: bool,
+    pub saved_at: String,
+    pub source_url: String,
+    pub captured_at: String,
+    pub page_sha256: String,
+    pub removed_at: Option<String>,
+    pub removal_id: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum RaLibraryGameUndo {
+    Restored { membership: RaLibraryGameMembership },
+    Unavailable,
+}
+
+impl Library {
+    /// Read an explicit membership choice for a catalog game.
+    pub async fn ra_library_game_membership(
+        &self,
+        game_id: u32,
+    ) -> Result<Option<RaLibraryGameMembership>> {
+        read_membership(&mut *self.pool.acquire().await?, game_id).await
+    }
+
+    /// Save a canonical game to Library using its default public page as identity evidence.
+    pub async fn save_ra_library_game(
+        &self,
+        game_id: u32,
+        page: impl AsRef<Path>,
+        captured_at: &str,
+    ) -> Result<RaLibraryGameMembership> {
+        let overview = inspect_ra_public_game_overview(page, captured_at).await?;
+        if overview.game_id != game_id {
+            return Err(invalid("The saved public page belongs to a different game"));
+        }
+        let saved_at = format!("{:.9}", Timestamp::now());
+        let stored_game = i64::from(game_id);
+        let system_id = i64::from(overview.system_id);
+        let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        sqlx::query!(
+            "INSERT INTO ra_library_game_membership
+                 (game_id, system_id, title, saved_at, source_url, captured_at, page_sha256)
+             VALUES (?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT (game_id) DO UPDATE SET system_id = excluded.system_id,
+                 title = excluded.title, saved_at = excluded.saved_at,
+                 source_url = excluded.source_url, captured_at = excluded.captured_at,
+                 page_sha256 = excluded.page_sha256, removed_at = NULL, removal_id = NULL
+             WHERE ra_library_game_membership.removed_at IS NOT NULL",
+            stored_game,
+            system_id,
+            overview.title,
+            saved_at,
+            overview.source_url,
+            overview.captured_at,
+            overview.page_sha256
+        )
+        .execute(&mut *write)
+        .await?;
+        let membership = read_membership(&mut write, game_id).await?.ok_or_else(|| {
+            crate::Error::InvalidStoredValue("The saved membership is missing".into())
+        })?;
+        write.commit().await?;
+        Ok(membership)
+    }
+
+    /// Remove membership and return the receipt for this exact removal.
+    pub async fn remove_ra_library_game(
+        &self,
+        game_id: u32,
+    ) -> Result<Option<RaLibraryGameMembership>> {
+        let stored_game = i64::from(game_id);
+        let removed_at = format!("{:.9}", Timestamp::now());
+        let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        sqlx::query!(
+            "UPDATE ra_library_game_membership
+             SET removed_at = ?, removal_id = lower(hex(randomblob(16)))
+             WHERE game_id = ? AND removed_at IS NULL",
+            removed_at,
+            stored_game
+        )
+        .execute(&mut *write)
+        .await?;
+        let membership = read_membership(&mut write, game_id).await?;
+        write.commit().await?;
+        Ok(membership)
+    }
+
+    /// Restore only the removal named by the receipt. Later choices invalidate older receipts.
+    pub async fn undo_ra_library_game_removal(
+        &self,
+        game_id: u32,
+        removal_id: &str,
+    ) -> Result<RaLibraryGameUndo> {
+        if removal_id.len() != 32 || !removal_id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Ok(RaLibraryGameUndo::Unavailable);
+        }
+        let stored_game = i64::from(game_id);
+        let removal_id = removal_id.to_ascii_lowercase();
+        let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let result = sqlx::query!(
+            "UPDATE ra_library_game_membership SET removed_at = NULL, removal_id = NULL
+             WHERE game_id = ? AND removal_id = ?",
+            stored_game,
+            removal_id
+        )
+        .execute(&mut *write)
+        .await?;
+        let outcome = if result.rows_affected() == 0 {
+            RaLibraryGameUndo::Unavailable
+        } else {
+            let membership = read_membership(&mut write, game_id).await?.ok_or_else(|| {
+                crate::Error::InvalidStoredValue("The restored membership is missing".into())
+            })?;
+            RaLibraryGameUndo::Restored { membership }
+        };
+        write.commit().await?;
+        Ok(outcome)
+    }
+}
+
+async fn read_membership(
+    connection: &mut SqliteConnection,
+    game_id: u32,
+) -> Result<Option<RaLibraryGameMembership>> {
+    let stored_game = i64::from(game_id);
+    let saved = sqlx::query!(
+        "SELECT system_id, title, saved_at, source_url, captured_at, page_sha256, removed_at, removal_id
+         FROM ra_library_game_membership WHERE game_id = ?",
+        stored_game
+    )
+    .fetch_optional(connection)
+    .await?;
+    Ok(saved.map(|saved| RaLibraryGameMembership {
+        game_id,
+        system_id: saved.system_id as u32,
+        title: saved.title,
+        in_library: saved.removed_at.is_none(),
+        saved_at: saved.saved_at,
+        source_url: saved.source_url,
+        captured_at: saved.captured_at,
+        page_sha256: saved.page_sha256,
+        removed_at: saved.removed_at,
+        removal_id: saved.removal_id,
+    }))
+}

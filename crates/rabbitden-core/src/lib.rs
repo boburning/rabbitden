@@ -103,6 +103,8 @@ pub use store::{
     RaCatalogAchievementFilter, RaPublicCatalogImport, RaPublicCatalogPage, RaPublicCatalogRequest,
     RaSavedPublicCatalog,
 };
+#[cfg(feature = "ra-public-html")]
+pub use store::{RaLibraryGameMembership, RaLibraryGameUndo};
 pub use store::{
     RaPreparationBatchItemVerification, RaPreparationBatchResume, RaPreparationBatchVerification,
     RaPreparationBatchVerificationOutcome, verify_ra_preparation_batch,
