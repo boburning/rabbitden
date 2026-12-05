@@ -2129,6 +2129,86 @@ export const CheckTheGameBoyCartridge: Story = {
   },
 };
 
+const readWindowsPlayOptions = fn(async () => null);
+
+export const LinuxGameBoyPlaysTemporarily: Story = {
+  args: {
+    client: {
+      ...temporaryPlayClient,
+      readCapabilities: async () => ({
+        ...(await temporaryPlayClient.readCapabilities()),
+        retroarchSetupProfile: 'linux_game_boy',
+        emulatorLaunch: false,
+        retroarchGameBoyTemporaryPlay: true,
+      }),
+      retroArchSetup: {
+        ...temporaryPlayClient.retroArchSetup,
+        readSaved: async () => ({
+          executable: '/usr/bin/retroarch',
+          core: '/usr/lib/gambatte_libretro.so',
+        }),
+        readActiveWindow: readWindowsPlayOptions,
+        readCheckpoint: readWindowsPlayOptions,
+      },
+      retroAchievements: {
+        ...temporaryPlayClient.retroAchievements,
+        read: readGameBoy,
+        check: checkGameBoy,
+      },
+    },
+  },
+  beforeEach: () => {
+    gameBoyChecked = false;
+    temporaryPlay.mockClear();
+    readWindowsPlayOptions.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Pocket Circuit.gb' }),
+    );
+    const play = await canvas.findByRole('button', { name: 'Play' });
+    await expect(play).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(canvas.getByRole('button', { name: 'Check file' }));
+    await waitFor(() => expect(play).not.toHaveAttribute('aria-disabled', 'true'));
+    await expect(canvas.getByText(/Cartridge saves from this session are temporary/)).toBeVisible();
+    await expect(
+      canvas.queryByRole('checkbox', { name: 'Keep a new cartridge save' }),
+    ).not.toBeInTheDocument();
+    await expect(canvas.queryByText('Checkpoint', { selector: 'summary' })).not.toBeInTheDocument();
+    let finish = () => {};
+    temporaryPlay.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = () => resolve({ state: 'interrupted' });
+      }),
+    );
+    try {
+      await userEvent.click(play);
+      await expect(temporaryPlay).toHaveBeenCalledTimes(1);
+      await expect(temporaryPlay).toHaveBeenCalledWith(
+        gameBoyCopyId,
+        gameBoyObservation.fileSha256,
+        gameBoyListing.listing.pageGameId,
+        'temporary_play',
+        null,
+        'game_boy',
+      );
+      await expect(
+        await canvas.findByText('Close the RetroArch window when you finish playing.'),
+      ).toBeVisible();
+      await expect(play).toHaveAttribute('aria-disabled', 'true');
+      await expect(readWindowsPlayOptions).not.toHaveBeenCalled();
+    } finally {
+      finish();
+    }
+    await waitFor(() => expect(play).not.toHaveAttribute('aria-disabled', 'true'));
+    await userEvent.click(canvas.getByRole('button', { name: 'Close file details' }));
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'View details for Orbit Runner.nes' }),
+    );
+    await expect(canvas.queryByRole('button', { name: /^Play/ })).not.toBeInTheDocument();
+  },
+};
+
 const readGameBoyCheckpoint = fn<
   NonNullable<ApplicationClient['retroArchSetup']>['readCheckpoint']
 >(async () => null);

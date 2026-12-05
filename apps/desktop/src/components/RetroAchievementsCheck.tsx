@@ -219,19 +219,22 @@ export function RetroAchievementsCheck(
           </div>
         )}
       </div>
-      {client.retroArchSetup && capabilities.data?.emulatorLaunch && (
-        <RetroArchPlay
-          key={`${request.copyId}:${request.sha256}`}
-          clientId={request.clientId}
-          service={client.retroArchSetup}
-          system={gameBoy ? 'game_boy' : 'nes_famicom'}
-          copyId={request.copyId}
-          fileName={request.fileName}
-          sourceSha256={request.sha256}
-          pageGameId={request.available ? listing?.pageGameId : undefined}
-          raHash={result?.observation?.raHash}
-        />
-      )}
+      {client.retroArchSetup &&
+        (capabilities.data?.emulatorLaunch ||
+          (gameBoy && capabilities.data?.retroarchGameBoyTemporaryPlay)) && (
+          <RetroArchPlay
+            key={`${request.copyId}:${request.sha256}`}
+            clientId={request.clientId}
+            service={client.retroArchSetup}
+            system={gameBoy ? 'game_boy' : 'nes_famicom'}
+            copyId={request.copyId}
+            fileName={request.fileName}
+            sourceSha256={request.sha256}
+            pageGameId={request.available ? listing?.pageGameId : undefined}
+            raHash={result?.observation?.raHash}
+            temporaryOnly={!capabilities.data.emulatorLaunch}
+          />
+        )}
       {result?.observation && (
         <dl className="detail-facts">
           <div>

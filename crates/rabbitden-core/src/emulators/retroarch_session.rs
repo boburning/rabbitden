@@ -200,8 +200,15 @@ pub async fn play_saved_retroarch(
     session: RetroArchSession,
     input_snapshot_id: Option<&str>,
 ) -> Result<RetroArchPlayResult> {
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     {
+        #[cfg(target_os = "linux")]
+        if !matches!(system, RetroArchSystem::GameBoy)
+            || !matches!(session, RetroArchSession::TemporaryPlay)
+        {
+            return Ok(RetroArchPlayResult::UnsupportedPlatform);
+        }
+        #[cfg(windows)]
         if matches!(session, RetroArchSession::HeadlessProbe) {
             return Err(crate::Error::InvalidEmulatorInstallation(
                 "Choose windowed RetroArch play",
@@ -213,6 +220,10 @@ pub async fn play_saved_retroarch(
         let Some(files) = crate::read_retroarch_files(channel, system).await? else {
             return Ok(RetroArchPlayResult::SetupRequired);
         };
+        #[cfg(target_os = "linux")]
+        let cancelled = active.cancelled();
+        #[cfg(windows)]
+        let cancelled = std::future::pending();
         let result = super::retroarch::run_retroarch_session_tracked(
             library,
             channel,
@@ -225,7 +236,7 @@ pub async fn play_saved_retroarch(
                 input_snapshot_id,
             },
             session,
-            std::future::pending(),
+            cancelled,
             Some(active),
             Some(super::retroarch::RetroArchProbe {
                 system,
@@ -249,7 +260,7 @@ pub async fn play_saved_retroarch(
             RetroArchSessionResult::TimedOut => RetroArchPlayResult::TimedOut,
         })
     }
-    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    #[cfg(not(all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
     {
         let _ = (
             library,

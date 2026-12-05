@@ -241,7 +241,7 @@ pub(super) async fn run_retroarch_session_tracked(
     active: Option<&ActiveRetroArchPlay>,
     probe: Option<RetroArchProbe<'_>>,
 ) -> Result<RetroArchSessionResult> {
-    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    #[cfg(not(all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
     let _ = active;
     if matches!(session, RetroArchSession::RecordCheckpoint)
         && !cfg!(all(
@@ -505,10 +505,19 @@ pub(super) async fn run_retroarch_session_tracked(
         None
     };
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    let (launch_executable, launch_core) = linux_save.as_ref().map_or(
-        (Path::new(&executable), Path::new(&core)),
-        |(staged, _, _, _, _, _)| (staged.executable.as_path(), staged.core.as_path()),
-    );
+    let linux_temporary_play =
+        if active.is_some() && matches!(session, RetroArchSession::TemporaryPlay) {
+            Some(linux::battery_save::stage(&directory, &executable, &core).await?)
+        } else {
+            None
+        };
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    let (launch_executable, launch_core) = linux_temporary_play
+        .as_ref()
+        .or_else(|| linux_save.as_ref().map(|(staged, _, _, _, _, _)| staged))
+        .map_or((Path::new(&executable), Path::new(&core)), |staged| {
+            (staged.executable.as_path(), staged.core.as_path())
+        });
     #[cfg(all(target_os = "linux", not(target_arch = "x86_64")))]
     let (launch_executable, launch_core) = (Path::new(&executable), Path::new(&core));
     #[cfg(target_os = "linux")]
@@ -691,9 +700,8 @@ pub(super) async fn run_retroarch_session_tracked(
         #[cfg(windows)]
         staged_installation: Some(staged_installation),
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-        staged_installation: linux_save
-            .as_ref()
-            .map(|_| linux::battery_save::fingerprints()),
+        staged_installation: (linux_save.is_some() || linux_temporary_play.is_some())
+            .then(linux::battery_save::fingerprints),
         #[cfg(all(target_os = "linux", not(target_arch = "x86_64")))]
         staged_installation: None,
         exit_code: exit.code(),

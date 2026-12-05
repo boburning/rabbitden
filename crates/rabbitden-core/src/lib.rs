@@ -168,6 +168,7 @@ pub fn capabilities() -> Capabilities {
         retroarch_setup: retroarch_setup_profile.is_some(),
         retroarch_setup_profile,
         emulator_launch: cfg!(all(windows, target_arch = "x86_64")),
+        retroarch_game_boy_temporary_play: cfg!(all(target_os = "linux", target_arch = "x86_64")),
         ppsspp_homebrew_play: ppsspp_package.is_some(),
         ppsspp_package,
         patching: false,
