@@ -1,9 +1,11 @@
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { getRouteApi, useLocation } from '@tanstack/react-router';
 import { useId, useRef, useState } from 'react';
 
 import type { useApplication } from '../lib/application-context';
 import { errorMessage } from '../lib/errors';
 import { applicationKeys } from '../lib/library-queries';
+import { validateLibrarySearch } from '../lib/library-search';
 import { LibraryPageNavigation } from './LibraryPageNavigation';
 import { SavedPageImport } from './SavedPageImport';
 import { Button } from './ui/button';
@@ -12,6 +14,8 @@ type SavedGames = NonNullable<ReturnType<typeof useApplication>['client']['saved
 type SavedGame = Awaited<ReturnType<SavedGames['page']>>['games'][number];
 type Removal = { gameId: number; title: string; removalId: string };
 type MembershipAction = { kind: 'remove'; game: SavedGame } | { kind: 'undo'; removal: Removal };
+
+const library = getRouteApi('/library');
 
 export function SavedLibraryGames({
   clientId,
@@ -24,11 +28,14 @@ export function SavedLibraryGames({
   const heading = useRef<HTMLHeadingElement>(null);
   const activated = useRef<HTMLButtonElement>(null);
   const cache = useQueryClient();
-  const key = [...applicationKeys.all(clientId), 'saved-library-games'] as const;
+  const key = [...applicationKeys.library(clientId), 'saved-library-games'] as const;
   const mutationKey = [...applicationKeys.all(clientId), 'saved-library-membership'] as const;
-  const [trail, setTrail] = useState<number[]>([]);
   const [removal, setRemoval] = useState<Removal | null>(null);
-  const after = trail.at(-1) ?? null;
+  const after = library.useSearch({ select: (search) => search.savedAfter ?? null });
+  const navigate = library.useNavigate();
+  const history = useLocation({ select: (location) => location.state.savedLibraryPages });
+  const previous = history?.cursor === after ? history.previous : [];
+  const last = previous.at(-1);
   const page = useQuery({
     queryKey: [...key, after],
     queryFn: () => service.page(after),
@@ -53,7 +60,10 @@ export function SavedLibraryGames({
               message: `Removed ${game.title} from Library.`,
               removal: { gameId: game.gameId, title: game.title, removalId: game.removalId },
             }
-          : { message: 'This membership changed. The saved games were refreshed.' };
+          : {
+              message:
+                'This membership already changed. Review the current entry before removing it.',
+            };
       }
       const { gameId, removalId } = action.removal;
       const result = await service.undo(gameId, removalId);
@@ -76,6 +86,17 @@ export function SavedLibraryGames({
     if (cache.isMutating({ mutationKey, exact: true })) return;
     activated.current = button;
     update.mutate(action);
+  }
+
+  function changePage(cursor: number | null, prior: readonly (number | null)[]) {
+    void navigate({
+      search: (current) => validateLibrarySearch({ ...current, savedAfter: cursor }),
+      state: (current) => ({
+        ...(current.libraryPages ? { libraryPages: current.libraryPages } : {}),
+        ...(cursor === null ? {} : { savedLibraryPages: { cursor, previous: prior } }),
+      }),
+      resetScroll: false,
+    });
   }
 
   const next = page.data?.nextAfterGameId;
@@ -114,8 +135,18 @@ export function SavedLibraryGames({
       )}
       {page.isError && (
         <div>
-          <p role="alert">Could not read saved games. {errorMessage(page.error)}</p>
-          <Button type="button" variant="secondary" onClick={() => void page.refetch()}>
+          <p role="alert">
+            Could not read saved games. {errorMessage(page.error)}
+            {page.data?.games.length ? ' Showing the last loaded games.' : ''}
+          </p>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={(event) => {
+              if (document.activeElement === event.currentTarget) heading.current?.focus();
+              void page.refetch();
+            }}
+          >
             Retry saved games
           </Button>
         </div>
@@ -144,18 +175,16 @@ export function SavedLibraryGames({
               </li>
             ))}
           </ul>
-        ) : (
+        ) : !page.isError ? (
           <p>{after === null ? 'No saved games yet.' : 'No saved games on this page.'}</p>
-        ))}
+        ) : null)}
       {(after !== null || next != null) && (
         <LibraryPageNavigation
           label="Saved game pages"
-          first={after === null ? undefined : () => setTrail([])}
-          prev={after === null ? undefined : () => setTrail((current) => current.slice(0, -1))}
+          first={after === null || previous[0] === null ? undefined : () => changePage(null, [])}
+          prev={last === undefined ? undefined : () => changePage(last, previous.slice(0, -1))}
           next={
-            next == null || page.isError
-              ? undefined
-              : () => setTrail((current) => [...current, next])
+            next == null || page.isError ? undefined : () => changePage(next, [...previous, after])
           }
         />
       )}

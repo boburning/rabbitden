@@ -82,8 +82,10 @@ export const ManageSavedGamesWithNoLocalFiles: Story = {
     await expect(await region.findByRole('alert')).toHaveTextContent(
       'The workspace could not be read.',
     );
-    await userEvent.click(region.getByRole('button', { name: 'Retry saved games' }));
+    region.getByRole('button', { name: 'Retry saved games' }).focus();
+    await userEvent.keyboard('{Enter}');
     await expect(await region.findByText(first.title)).toBeVisible();
+    await expect(region.getByRole('heading')).toHaveFocus();
     const next = region.getByRole('button', { name: 'Next page' });
     next.focus();
     await userEvent.keyboard('{Enter}');
@@ -118,6 +120,60 @@ export const ManageSavedGamesWithNoLocalFiles: Story = {
     await expect(await region.findByText(`Saved ${added.title} to Library.`)).toBeVisible();
     await expect(save).toHaveBeenCalledWith('2026-12-04T14:00:00Z');
     await userEvent.click(region.getByRole('button', { name: 'Next page' }));
+    await expect(await region.findByText(added.title)).toBeVisible();
+  },
+};
+
+export const OpenSavedGamePageFromLibraryUrl: Story = {
+  args: { initialEntry: '/library?savedAfter=228' },
+  beforeEach: () => {
+    active = [first, second];
+  },
+  play: async ({ canvas, userEvent }) => {
+    const region = within(
+      await canvas.findByRole('region', { name: 'Saved RetroAchievements games' }),
+    );
+    await expect(await region.findByText(second.title)).toBeVisible();
+    await expect(region.queryByText(first.title)).not.toBeInTheDocument();
+    await userEvent.click(region.getByRole('button', { name: 'First page' }));
+    await expect(await region.findByText(first.title)).toBeVisible();
+  },
+};
+
+export const SavedGameRemainsConfirmedIfTheListCannotRefresh: Story = {
+  args: {
+    client: {
+      ...client,
+      savedLibraryGames: {
+        page,
+        remove,
+        undo,
+        save: async () => {
+          active = [added];
+          page.mockRejectedValueOnce(new Error('Unable to refresh.'));
+          return added;
+        },
+      },
+    },
+  },
+  beforeEach: () => {
+    active = [];
+  },
+  play: async ({ canvas, userEvent }) => {
+    const region = within(
+      await canvas.findByRole('region', { name: 'Saved RetroAchievements games' }),
+    );
+    await expect(await region.findByText('No saved games yet.')).toBeVisible();
+    await userEvent.click(region.getByText('Save a game from a public page'));
+    await userEvent.type(
+      region.getByLabelText('Game page capture date and time (UTC)'),
+      '2026-12-04T14:00',
+    );
+    await userEvent.click(region.getByRole('button', { name: 'Choose game page and save' }));
+    await expect(await region.findByText(`Saved ${added.title} to Library.`)).toBeVisible();
+    await expect(await region.findByRole('alert')).toHaveTextContent('Unable to refresh.');
+    await expect(region.queryByText('No saved games yet.')).not.toBeInTheDocument();
+    await userEvent.click(region.getByRole('button', { name: 'Retry saved games' }));
     await expect(await region.findByText(added.title)).toBeVisible();
   },
 };

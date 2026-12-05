@@ -161,7 +161,10 @@ export function LibraryInventory({ rootIndex, search, onSearchChange, sample }: 
     setReconciledCursor(null);
     void navigate({
       search: validateLibrarySearch({ ...search, cursor }),
-      state: cursor ? { libraryPages: { scope: pageScope, cursor, previous: prior } } : {},
+      state: (current) => ({
+        ...(cursor ? { libraryPages: { scope: pageScope, cursor, previous: prior } } : {}),
+        ...(current.savedLibraryPages ? { savedLibraryPages: current.savedLibraryPages } : {}),
+      }),
     });
   }
 
