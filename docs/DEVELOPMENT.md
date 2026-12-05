@@ -482,6 +482,8 @@ The desktop sends the selected copy ID and its saved fingerprint to the same lau
 
 On Linux x64, open a local X11 session with a local PulseAudio socket. Use `/usr/bin/bwrap` with unprivileged user namespaces. The test environment used Bubblewrap 0.11.1. Run `raden play-ppsspp <copy-id> --appimage <path-to-appimage>` with the official PPSSPP 1.20.4 Linux x64 AppImage and a scanned, trusted PSP homebrew PBP of 16 MiB or less. [PPSSPP 1.20.4 release](https://github.com/hrydgard/ppsspp/releases/tag/v1.20.4) · [Bubblewrap 0.11.1](https://github.com/containers/bubblewrap/releases/tag/v0.11.1)
 
+Run `raden ppsspp-appimage <path-to-appimage>` to check and save the release for your selected channel. Run `raden ppsspp-appimage` to see its path. Use the same Stable or Preview channel to run `raden play-ppsspp <copy-id>` with the saved choice. Pass `--appimage` for a one-session override or when using an explicit data directory. An invalid replacement keeps the saved choice.
+
 RADen checks the AppImage and homebrew fingerprints before launch. PPSSPP extracts its AppImage and opens a private copy of the game. The session uses temporary settings and memory-stick storage with RetroAchievements tracking off. Close the window or press Escape to return. Ctrl+C interrupts play. The JSON receipt records the game fingerprint, emulator build, exit code and whether PPSSPP reported starting the supplied game. [PPSSPP command-line options](https://www.ppsspp.org/docs/reference/command-line/)
 
 #### Save the RetroAchievements system roster

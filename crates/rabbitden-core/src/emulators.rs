@@ -34,7 +34,7 @@ mod ppsspp;
 #[cfg(windows)]
 mod windows_workspace;
 pub use active_retroarch::{ActiveRetroArchPlay, RetroArchPlayScope, RetroArchWindowReturn};
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(any(target_os = "linux", windows), target_arch = "x86_64"))]
 mod device_preferences;
 pub(crate) mod retroarch_recovery;
 pub(crate) mod retroarch_session;
@@ -182,6 +182,19 @@ pub async fn save_ppsspp_archive(channel: Channel, archive: String) -> Result<St
         Ok(archive)
     })
     .await?
+}
+
+/// Read the channel's saved Linux PPSSPP AppImage path without creating configuration.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub async fn read_ppsspp_appimage(channel: Channel) -> Result<Option<String>> {
+    tokio::task::spawn_blocking(move || device_preferences::read_ppsspp_appimage(channel)).await?
+}
+
+/// Check the pinned Linux release before replacing the channel's saved AppImage.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub async fn save_ppsspp_appimage(channel: Channel, appimage: PathBuf) -> Result<String> {
+    tokio::task::spawn_blocking(move || device_preferences::save_ppsspp_appimage(channel, appimage))
+        .await?
 }
 
 /// Compare the selected files with the qualified temporary-play profile.
