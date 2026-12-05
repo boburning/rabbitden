@@ -440,6 +440,8 @@ For a checked raw Mega Drive / Genesis `.md` or `.gen` cartridge with one verifi
 
 For a reviewed raw Master System `.sms` or Game Gear `.gg`, choose **Save separate Master System copy** or **Save separate Game Gear copy** and use the matching suffix. Save to a new filename and use **Open prepared copy** to add the verified result from the same Library folder. The source and any adjacent save stay in place.
 
+For a checked raw Famicom Disk System `.fds` with a verified saved listing, choose **Save separate disk image**. The new `.fds` preserves every byte, including an optional header and disk-side order. Use **Open prepared copy** for an output inside the source’s registered folder. The original disk image and any adjacent save stay in place.
+
 #### Play a cartridge in a temporary RetroArch window
 
 In the Windows x64 desktop app, save the setup under **Emulators**. Open a NES/Famicom file's details in Library and check it against the public listings saved on your device. When the check finds one matching listing, select **Play temporarily** to discard save changes. Select **Keep a new cartridge save** and then **Play and keep a save** to keep a new battery save. Both actions start fresh with RetroAchievements tracking off. The app checks the copy and stages the current emulator files before opening RetroArch. Close the window normally to return. **Session details** shows the latest result and any saved snapshot ID.
