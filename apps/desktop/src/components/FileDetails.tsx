@@ -5,13 +5,13 @@ import { useEffect, useId, useRef } from 'react';
 
 import { Button } from '@/components/ui/button';
 
-import type { ApplicationClient } from '../lib/application-client';
 import { useApplication } from '../lib/application-context';
 import { errorMessage } from '../lib/errors';
 import { formatBytes, formatDate } from '../lib/format';
 import {
   capabilitiesQueryOptions,
   GAME_BOY_SYSTEM_ID,
+  type LocateCartridgeClient,
   NES_FAMICOM_SYSTEM_ID,
   refreshRelinkEvidence,
 } from '../lib/library-queries';
@@ -159,7 +159,7 @@ function LocateCartridge({
   onRelinked,
 }: {
   clientId: string;
-  locate: NonNullable<ApplicationClient['locateCartridge']>;
+  locate: LocateCartridgeClient;
   entry: LibraryEntry;
   extension: 'nes' | 'gb';
   onRelinked: (fileName: string, focus: boolean) => void;

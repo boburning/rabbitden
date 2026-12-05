@@ -247,6 +247,8 @@ export type CatalogPatchPreparationClient = NonNullable<
   ApplicationClient['catalogPatchPreparation']
 >;
 
+export type LocateCartridgeClient = NonNullable<ApplicationClient['locateCartridge']>;
+
 export const retroArchPlayKey = (clientId: string) => ['retroarch-play', clientId] as const;
 
 export function retroArchPlayTargetFromRequest(request: unknown): RetroArchPlayTarget | undefined {
