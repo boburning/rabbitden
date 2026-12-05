@@ -33,12 +33,13 @@ import kotlinx.coroutines.launch
 class FolderPickerActivity : ComponentActivity() {
     private val picker = registerForActivityResult(ActivityResultContracts.StartActivityForResult(), ::folderPicked)
     private val listing by viewModels<FolderListing>()
+    private val retainedRoot by lazy { intent.getStringExtra(RETAINED_ROOT) }
     private var failure: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(TextView(this).apply {
-            text = "Opening the folder…"
+            text = if (retainedRoot == null) "Opening the folder…" else "Scanning the folder…"
             gravity = android.view.Gravity.CENTER
             accessibilityLiveRegion = android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE
         })
@@ -51,9 +52,16 @@ class FolderPickerActivity : ComponentActivity() {
         when {
             previousFailure != null -> showFailure(previousFailure)
             savedInstanceState?.getBoolean("reading") == true && !listing.started ->
-                showFailure("Opening the folder was interrupted. Choose the folder again.")
+                showFailure(
+                    if (retainedRoot == null) {
+                        "Opening the folder was interrupted. Choose the folder again."
+                    } else {
+                        "Scanning the folder was interrupted. Rescan it from Library."
+                    },
+                )
             savedInstanceState == null && FolderListing.busy ->
                 showFailure("Another folder is still closing. Try again when it has stopped.")
+            savedInstanceState == null && retainedRoot != null -> scanRetained()
             savedInstanceState == null -> {
                 val treeIntent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
                     Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
@@ -107,6 +115,20 @@ class FolderPickerActivity : ComponentActivity() {
         }
     }
 
+    private fun scanRetained() {
+        val path = intent.getStringExtra(DATABASE_PATH)
+        val root = retainedRoot
+        val authority = intent.getStringExtra(AUTHORITY)
+        val document = intent.getCharArrayExtra(TREE_DOCUMENT_ID)
+        if (path == null || root == null || authority == null || document == null) {
+            showFailure("Could not open the Android Library.")
+            return
+        }
+        if (!listing.startRetained(applicationContext, path, root, authority, String(document))) {
+            showFailure("Another folder is still closing. Try again when it has stopped.")
+        }
+    }
+
     private fun showFailure(message: String) {
         failure = message
         setResult(Activity.RESULT_FIRST_USER)
@@ -120,6 +142,9 @@ class FolderPickerActivity : ComponentActivity() {
     companion object {
         internal const val DATABASE_PATH = "databasePath"
         internal const val ROOT_ID = "rootId"
+        internal const val RETAINED_ROOT = "retainedRoot"
+        internal const val AUTHORITY = "authority"
+        internal const val TREE_DOCUMENT_ID = "treeDocumentId"
     }
 }
 
@@ -133,19 +158,33 @@ internal class FolderListing : ViewModel() {
     val outcome = MutableStateFlow<Outcome?>(null)
     val started: Boolean get() = phase.get() != Phase.WAITING
 
-    fun start(app: Context, path: String, uri: Uri): Boolean {
+    fun start(app: Context, path: String, uri: Uri): Boolean =
+        startListing { keepFolder(app, path, uri, null) }
+
+    fun startRetained(app: Context, path: String, root: String, authority: String, document: String): Boolean =
+        startListing {
+            val tree = app.contentResolver.retainedTree(authority, document)
+            tree?.let { keepFolder(app, path, it, root) }
+        }
+
+    private fun startListing(read: () -> String?): Boolean {
         if (!ownsProvider.compareAndSet(false, true)) return false
         phase.set(Phase.LISTING)
-        Thread({
-            val root = try {
-                keepFolder(app, path, uri)
-            } catch (_: Exception) {
-                null
-            } finally {
-                ownsProvider.set(false)
-            }
-            if (phase.get() != Phase.CANCELED) outcome.value = Outcome(root)
-        }, "RAbbitDen Android inventory").start()
+        try {
+            Thread({
+                val root = try {
+                    read()
+                } catch (_: Exception) {
+                    null
+                } finally {
+                    ownsProvider.set(false)
+                }
+                if (phase.get() != Phase.CANCELED) outcome.value = Outcome(root)
+            }, "RAbbitDen Android inventory").start()
+        } catch (_: RuntimeException) {
+            ownsProvider.set(false)
+            outcome.value = Outcome(null)
+        }
         return true
     }
 
@@ -166,28 +205,37 @@ internal class FolderListing : ViewModel() {
         authority: String,
         documentId: CharArray,
         displayName: String?,
+        rootId: String?,
         cursor: ProviderInventoryCursor,
     ): String?
 
-    private fun keepFolder(app: Context, databasePath: String, tree: Uri): String? {
+    private fun keepFolder(app: Context, databasePath: String, tree: Uri, retainedRoot: String?): String? {
         val resolver = app.contentResolver
         val authority = tree.authority ?: return null
         val id = DocumentsContract.getTreeDocumentId(tree)
         val alreadyRetained = hasReadGrant(resolver, tree)
         cancellation.throwIfCanceled()
-        resolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        if (retainedRoot == null) {
+            resolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } else if (!alreadyRetained) {
+            return null
+        }
         var published: String? = null
         try {
             val folder = DocumentsContract.buildDocumentUriUsingTree(tree, id)
-            val name = resolver.query(
+            val metadata = resolver.query(
                 folder,
-                arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME),
+                arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE),
                 null,
                 null,
                 null,
                 cancellation,
-            )?.use { entry ->
-                if (entry.moveToFirst()) entry.getString(0)?.takeIf { it.isNotBlank() } else null
+            ) ?: return null
+            val name = metadata.use { entry ->
+                if (!entry.moveToFirst() || entry.getString(1) != DocumentsContract.Document.MIME_TYPE_DIR) {
+                    return null
+                }
+                entry.getString(0)?.takeIf { it.isNotBlank() }
             }
             ProviderInventoryCursor(
                 resolver,
@@ -200,11 +248,19 @@ internal class FolderListing : ViewModel() {
                     }
                 },
             ) { hasReadGrant(resolver, tree) }.use { entries ->
-                published = publishTree(databasePath, app.cacheDir.path, authority, id.toCharArray(), name, entries)
+                published = publishTree(
+                    databasePath,
+                    app.cacheDir.path,
+                    authority,
+                    id.toCharArray(),
+                    name,
+                    retainedRoot,
+                    entries,
+                )
             }
             return published
         } finally {
-            if (published == null && !alreadyRetained) {
+            if (published == null && retainedRoot == null && !alreadyRetained) {
                 // Keep the original listing failure if Android has already revoked the grant.
                 runCatching { resolver.releasePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
             }

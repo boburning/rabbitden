@@ -26,6 +26,14 @@ class PickFolderArgs {
 }
 
 @InvokeArg
+class RescanFolderArgs {
+    lateinit var databasePath: String
+    lateinit var rootId: String
+    lateinit var authority: String
+    lateinit var treeDocumentId: IntArray
+}
+
+@InvokeArg
 class FolderAccessArgs {
     lateinit var authority: String
     lateinit var document_id: IntArray
@@ -68,6 +76,22 @@ class AndroidLibraryPlugin(private val activity: Activity) : Plugin(activity) {
             startActivityForResult(invoke, intent, "folderPicked")
         } catch (_: Exception) {
             invoke.reject("The Android folder picker could not open.")
+        }
+    }
+
+    @Command
+    fun rescanFolder(invoke: Invoke) {
+        try {
+            val args = invoke.parseArgs(RescanFolderArgs::class.java)
+            val document = CharArray(args.treeDocumentId.size) { args.treeDocumentId[it].toChar() }
+            val intent = Intent(activity, FolderPickerActivity::class.java)
+                .putExtra(FolderPickerActivity.DATABASE_PATH, args.databasePath)
+                .putExtra(FolderPickerActivity.RETAINED_ROOT, args.rootId)
+                .putExtra(FolderPickerActivity.AUTHORITY, args.authority)
+                .putExtra(FolderPickerActivity.TREE_DOCUMENT_ID, document)
+            startActivityForResult(invoke, intent, "folderPicked")
+        } catch (_: Exception) {
+            invoke.reject("Could not rescan the Android folder.")
         }
     }
 
