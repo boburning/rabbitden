@@ -275,6 +275,11 @@ export const ImportsRetainedHashPage: Story = {
     exportNes.mockResolvedValueOnce({ state: 'copy_changed' });
     await userEvent.click(save);
     await expect(await canvas.findByText(/The cartridge changed/)).toBeVisible();
+    exportNes.mockResolvedValueOnce({ state: 'preparation_failed' });
+    await userEvent.click(save);
+    await expect(
+      await canvas.findByText('Could not prepare the cartridge. Try again.'),
+    ).toBeVisible();
     exportNes.mockResolvedValueOnce({
       state: 'exported',
       displayName: 'RAbbitDen-deadbeef.nes',

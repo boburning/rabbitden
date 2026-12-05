@@ -45,9 +45,11 @@ pub(super) struct AndroidNesExportRequest {
 )]
 pub(super) enum AndroidNesExport {
     Cancelled,
+    Busy,
     CopyUnavailable,
     CopyChanged,
     ListingChanged,
+    PreparationFailed,
     DestinationUnavailable,
     DestinationUnverified,
     Exported {

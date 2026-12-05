@@ -249,9 +249,11 @@ choose_output_folder() {
 }
 
 adb exec-out cat /sdcard/Documents/RAbbitDenAppProof/Reviewed/Evening.nes | cmp fixture.txt -
+echo 'Changing the source while the output folder picker is open'
+tap 'Save separate copy'
+show_fixture 'RAbbitDenOutput' 'Exported'
 adb push invalid-cartridge.nes /sdcard/Documents/RAbbitDenAppProof/Reviewed/Evening.nes
-echo 'Refusing a changed source before creating a destination document'
-choose_output_folder
+allow_fixture
 find_control 'The cartridge changed. Check the file again before saving a copy.' 20 contains
 test -z "$(adb shell "find /sdcard/Documents/RAbbitDenOutput -maxdepth 1 -name 'RAbbitDen-*.nes'" | tr -d '\r')"
 tap 'Check file'

@@ -31,12 +31,16 @@ function exportMessage(result: ExportResult) {
   switch (result.state) {
     case 'cancelled':
       return null;
+    case 'busy':
+      return 'Another cartridge copy is still being prepared. Try again shortly.';
     case 'copy_unavailable':
       return 'File unavailable. Reconnect its folder before saving a copy.';
     case 'copy_changed':
       return 'The cartridge changed. Check the file again before saving a copy.';
     case 'listing_changed':
       return 'The imported listing changed. Reopen the file check before saving a copy.';
+    case 'preparation_failed':
+      return 'Could not prepare the cartridge. Try again.';
     case 'destination_unavailable':
       return 'Could not save the copy. Choose a writable folder and try again.';
     case 'destination_unverified':

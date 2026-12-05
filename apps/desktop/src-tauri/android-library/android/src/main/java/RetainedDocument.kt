@@ -21,12 +21,12 @@ internal fun ContentResolver.openRetainedDocument(
     authority: String,
     treeId: String,
     documentId: String,
+    signal: CancellationSignal = CancellationSignal(),
 ): ParcelFileDescriptor? {
     val tree = retainedTree(authority, treeId) ?: return null
     val uri = DocumentsContract.buildDocumentUriUsingTree(tree, documentId)
     // A document ID with malformed UTF-16 can change during URI encoding.
     if (DocumentsContract.getDocumentId(uri) != documentId) return null
-    val signal = CancellationSignal()
     val handler = Handler(Looper.getMainLooper())
     val cancel = Runnable { signal.cancel() }
     handler.postDelayed(cancel, 10000)

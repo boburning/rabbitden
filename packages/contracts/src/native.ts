@@ -125,7 +125,7 @@ export type AndroidFolder_Serialize = {
 
 export type AndroidNesCheck = { state: "copy_unavailable" } | { state: "copy_changed" } | { state: "read_limit_exceeded" } | { state: "rejected_cartridge" } | { state: "checked" };
 
-export type AndroidNesExport = { state: "cancelled" } | { state: "copy_unavailable" } | { state: "copy_changed" } | { state: "listing_changed" } | { state: "destination_unavailable" } | { state: "destination_unverified" } | { state: "exported"; displayName: string; sizeBytes: number; sha256: string };
+export type AndroidNesExport = { state: "cancelled" } | { state: "busy" } | { state: "copy_unavailable" } | { state: "copy_changed" } | { state: "listing_changed" } | { state: "preparation_failed" } | { state: "destination_unavailable" } | { state: "destination_unverified" } | { state: "exported"; displayName: string; sizeBytes: number; sha256: string };
 
 export type AndroidNesExportRequest = {
 	rootId: string,

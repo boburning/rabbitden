@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
+import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.widget.TextView
@@ -21,6 +22,7 @@ import java.io.File
 import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -50,7 +52,7 @@ class PreparedNesActivity : ComponentActivity() {
         })
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (!export.started) finish()
+                if (!export.started || export.cancel()) finish()
             }
         })
         when {
@@ -115,17 +117,19 @@ class PreparedNesActivity : ComponentActivity() {
 private fun state(value: String): JSONObject = JSONObject().put("state", value)
 
 internal class NesExport : ViewModel() {
+    private enum class Phase { WAITING, PREPARING, CANCELLED, PUBLISHING }
+    private val phase = AtomicReference(Phase.WAITING)
+    private val cancellation = CancellationSignal()
     val outcome = MutableStateFlow<JSONObject?>(null)
-    var started = false
-        private set
+    val started get() = phase.get() != Phase.WAITING
 
     fun start(app: Context, request: Intent, tree: Uri) {
         if (started) return
         if (!busy.compareAndSet(false, true)) {
-            outcome.value = state("destination_unavailable")
+            outcome.value = state("busy")
             return
         }
-        started = true
+        phase.set(Phase.PREPARING)
         try {
             Thread({
                 val result = try {
@@ -135,12 +139,22 @@ internal class NesExport : ViewModel() {
                 } finally {
                     busy.set(false)
                 }
-                outcome.value = result
+                if (phase.get() != Phase.CANCELLED) outcome.value = result
             }, "RAbbitDen verified NES export").start()
         } catch (_: RuntimeException) {
             busy.set(false)
             outcome.value = state("destination_unavailable")
         }
+    }
+
+    fun cancel(): Boolean {
+        if (!phase.compareAndSet(Phase.PREPARING, Phase.CANCELLED)) return false
+        Thread({ cancellation.cancel() }, "RAbbitDen Android export cancel").start()
+        return true
+    }
+
+    override fun onCleared() {
+        cancel()
     }
 
     private fun exportCopy(app: Context, request: Intent, tree: Uri): JSONObject {
@@ -152,7 +166,7 @@ internal class NesExport : ViewModel() {
         val folderId = DocumentsContract.getTreeDocumentId(tree)
         val folder = DocumentsContract.buildDocumentUriUsingTree(tree, folderId)
         val columns = arrayOf(DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_FLAGS)
-        val writable = resolver.query(folder, columns, null, null, null)?.use { cursor ->
+        val writable = resolver.query(folder, columns, null, null, null, cancellation)?.use { cursor ->
             cursor.moveToFirst() && cursor.getString(0) == DocumentsContract.Document.MIME_TYPE_DIR &&
                 (cursor.getInt(1) and DocumentsContract.Document.FLAG_DIR_SUPPORTS_CREATE) != 0
         } ?: false
@@ -160,42 +174,51 @@ internal class NesExport : ViewModel() {
         val authority = requireNotNull(request.getStringExtra(AUTHORITY))
         val treeId = String(request.units(TREE))
         val documentId = request.units(DOCUMENT)
-        val source = resolver.openRetainedDocument(authority, treeId, String(documentId))
-            ?: return state("copy_unavailable")
-        source.use { input ->
-            val staged = File.createTempFile("raden-verified-nes-", ".tmp", app.cacheDir)
-            try {
-                val prepared = ParcelFileDescriptor.open(staged, ParcelFileDescriptor.MODE_READ_WRITE).use { output ->
-                    val json = stageDocument(
-                        requireNotNull(request.getStringExtra(DATABASE)),
-                        requireNotNull(request.getStringExtra(ROOT)),
-                        documentId,
-                        input,
-                        output,
-                        request.getLongExtra(PAGE, 0),
-                        requireNotNull(request.getStringExtra(SOURCE_SHA)),
-                        requireNotNull(request.getStringExtra(CAPTURE_SHA)),
-                    ) ?: return state("copy_unavailable")
-                    JSONObject(json)
+        val staged = try {
+            File.createTempFile("raden-verified-nes-", ".tmp", app.cacheDir)
+        } catch (_: Exception) {
+            return state("preparation_failed")
+        }
+        try {
+            val prepared = try {
+                val source = resolver.openRetainedDocument(authority, treeId, String(documentId), cancellation)
+                    ?: return state("copy_unavailable")
+                source.use { input ->
+                    ParcelFileDescriptor.open(staged, ParcelFileDescriptor.MODE_READ_WRITE).use { output ->
+                        val json = stageDocument(
+                            requireNotNull(request.getStringExtra(DATABASE)),
+                            requireNotNull(request.getStringExtra(ROOT)),
+                            documentId,
+                            input,
+                            output,
+                            request.getLongExtra(PAGE, 0),
+                            requireNotNull(request.getStringExtra(SOURCE_SHA)),
+                            requireNotNull(request.getStringExtra(CAPTURE_SHA)),
+                        ) ?: return state("preparation_failed")
+                        JSONObject(json)
+                    }
                 }
-                if (prepared.getString("state") != "prepared") return prepared
-                val size = prepared.getLong("sizeBytes")
-                val hash = prepared.getString("sha256")
-                if (staged.length() != size) return state("copy_changed")
-                val displayName = "RAbbitDen-${UUID.randomUUID().toString().take(8)}.nes"
-                val created = DocumentsContract.createDocument(resolver, folder, "application/octet-stream", displayName)
-                    ?: return state("destination_unavailable")
-                if (created.authority != tree.authority) return state("destination_unverified")
-                val createdId = runCatching { DocumentsContract.getDocumentId(created) }.getOrNull()
-                    ?: return state("destination_unverified")
-                if (createdId == folderId || (created.authority == authority && createdId == String(documentId))) {
-                    return state("destination_unverified")
-                }
-                val destination = DocumentsContract.buildDocumentUriUsingTree(tree, createdId)
-                return verifyPublished(app, destination, staged, size, hash, displayName)
-            } finally {
-                staged.delete()
+            } catch (_: Exception) {
+                return state("preparation_failed")
             }
+            if (prepared.getString("state") != "prepared") return prepared
+            val size = prepared.getLong("sizeBytes")
+            val hash = prepared.getString("sha256")
+            if (staged.length() != size) return state("preparation_failed")
+            if (!phase.compareAndSet(Phase.PREPARING, Phase.PUBLISHING)) return state("cancelled")
+            val displayName = "RAbbitDen-${UUID.randomUUID().toString().take(8)}.nes"
+            val created = DocumentsContract.createDocument(resolver, folder, "application/octet-stream", displayName)
+                ?: return state("destination_unavailable")
+            if (created.authority != tree.authority) return state("destination_unverified")
+            val createdId = runCatching { DocumentsContract.getDocumentId(created) }.getOrNull()
+                ?: return state("destination_unverified")
+            if (createdId == folderId || (created.authority == authority && createdId == String(documentId))) {
+                return state("destination_unverified")
+            }
+            val destination = DocumentsContract.buildDocumentUriUsingTree(tree, createdId)
+            return verifyPublished(app, destination, staged, size, hash, displayName)
+        } finally {
+            staged.delete()
         }
     }
 
