@@ -97,7 +97,7 @@ export const FailedReadCanRecover: Story = {
     await expect(await canvas.findByRole('alert')).toHaveTextContent(
       'Could not read the saved catalog.',
     );
-    await expect(canvas.queryByText('No public catalogs saved')).not.toBeInTheDocument();
+    await expect(canvas.queryByText('No All Games catalogs saved')).not.toBeInTheDocument();
     await userEvent.click(canvas.getByRole('button', { name: 'Try again' }));
     await expect(await canvas.findByText('Evening Colors')).toBeVisible();
     await expect(canvas.queryByRole('alert')).not.toBeInTheDocument();
@@ -126,14 +126,14 @@ export const EmptyCatalogRefreshCanFail: Story = {
   render: (args) => <ApplicationScenario {...args} client={emptyCatalogFixture()} />,
   play: async ({ canvas, userEvent }) => {
     await expect(
-      await canvas.findByRole('heading', { name: 'No public catalogs saved' }),
+      await canvas.findByRole('heading', { name: 'No All Games catalogs saved' }),
     ).toBeVisible();
     await userEvent.click(canvas.getByRole('button', { name: 'Check for saved catalogs' }));
     await expect(await canvas.findByRole('alert')).toHaveTextContent(
       'Could not read the saved catalog.',
     );
     await expect(
-      canvas.queryByRole('heading', { name: 'No public catalogs saved' }),
+      canvas.queryByRole('heading', { name: 'No All Games catalogs saved' }),
     ).not.toBeInTheDocument();
   },
 };
@@ -180,7 +180,7 @@ export const ImportSavedPagesAndKeepCatalogAfterRefusal: Story = {
     importCatalog.mockClear();
   },
   play: async ({ canvas, userEvent }) => {
-    await expect(await canvas.findByText('No public catalogs saved')).toBeVisible();
+    await expect(await canvas.findByText('No All Games catalogs saved')).toBeVisible();
     await userEvent.click(await canvas.findByText('Import a saved catalog'));
     await fireEvent.change(canvas.getByLabelText('Capture date and time (UTC)'), {
       target: { value: '2026-01-01T12:15' },

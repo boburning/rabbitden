@@ -184,7 +184,7 @@ function SavedCatalog({
       <>
         {importForms}
         <section className="no-results">
-          <h2>No public catalogs saved</h2>
+          <h2>No All Games catalogs saved</h2>
           {!importCatalog && (
             <p>
               Save every page of a system’s All Games catalog, then import them with{' '}
