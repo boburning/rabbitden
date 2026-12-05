@@ -383,6 +383,7 @@ export type DiscPlaylistReviewClient = NonNullable<ApplicationClient['reviewDisc
 export type CueSheetReviewClient = NonNullable<ApplicationClient['reviewCueSheet']>;
 export type DiscGdiReviewClient = NonNullable<ApplicationClient['reviewDiscGdi']>;
 export type DiscChdReviewClient = NonNullable<ApplicationClient['reviewDiscChd']>;
+export type DiscTocReviewClient = NonNullable<ApplicationClient['reviewDiscToc']>;
 export type VerifiedCartridgeCopyClient = NonNullable<ApplicationClient['verifiedNesCopy']>;
 
 export const retroArchPlayKey = (clientId: string) => ['retroarch-play', clientId] as const;
