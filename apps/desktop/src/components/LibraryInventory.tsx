@@ -451,7 +451,8 @@ function InventoryResults({
           entry={selected}
           sample={sample}
           onRelinked={onRelinked}
-          focusHeading={selection?.focus}
+          focusPrepared={selection?.prepared ? selection.focus : undefined}
+          focusOnReturn={selection?.prepared === false && selection.focus === true}
           onPreparedOpened={(entry, focus) => {
             setSelection({ entry, prepared: true, focus });
             updateReturnCopy();
