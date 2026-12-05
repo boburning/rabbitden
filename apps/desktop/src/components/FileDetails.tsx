@@ -15,6 +15,7 @@ import {
   GAME_BOY_COLOR_SYSTEM_ID,
   GAME_BOY_SYSTEM_ID,
   type LocateCartridgeClient,
+  MEGA_DRIVE_SYSTEM_ID,
   NES_FAMICOM_SYSTEM_ID,
   NINTENDO_64_SYSTEM_ID,
   SUPER_NINTENDO_SYSTEM_ID,
@@ -31,6 +32,12 @@ const zipCartridgeSystems = [
   { id: GAME_BOY_SYSTEM_ID, name: 'Game Boy' },
   { id: GAME_BOY_COLOR_SYSTEM_ID, name: 'Game Boy Color' },
   { id: GAME_BOY_ADVANCE_SYSTEM_ID, name: 'Game Boy Advance' },
+] as const;
+
+const desktopCartridgeSystems = [
+  { id: MEGA_DRIVE_SYSTEM_ID, name: 'Mega Drive / Genesis', extensions: ['md', 'gen'] },
+  { id: NINTENDO_64_SYSTEM_ID, name: 'Nintendo 64', extensions: ['z64', 'v64', 'n64'] },
+  { id: SUPER_NINTENDO_SYSTEM_ID, name: 'Super Nintendo', extensions: ['sfc', 'smc'] },
 ] as const;
 
 export function FileDetails({
@@ -67,12 +74,9 @@ export function FileDetails({
   const canUseDesktopActions =
     client.environment !== 'native' || capabilities.data?.localInventory === true;
   const review = canUseDesktopActions && manifestKind ? discReview[manifestKind] : null;
-  const desktopCartridge =
-    extension === 'sfc' || extension === 'smc'
-      ? ({ id: SUPER_NINTENDO_SYSTEM_ID, name: 'Super Nintendo' } as const)
-      : extension === 'z64' || extension === 'v64' || extension === 'n64'
-        ? ({ id: NINTENDO_64_SYSTEM_ID, name: 'Nintendo 64' } as const)
-        : null;
+  const desktopCartridge = desktopCartridgeSystems.find(({ extensions }) =>
+    extensions.some((candidate) => candidate === extension),
+  );
   const archiveSystemLabel = useId();
   const [archiveSystem, setArchiveSystem] =
     useState<(typeof zipCartridgeSystems)[number]['id']>(NES_FAMICOM_SYSTEM_ID);
