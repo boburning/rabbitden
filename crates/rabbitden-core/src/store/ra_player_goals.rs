@@ -3,11 +3,12 @@ use super::{
     ra_subset_preferences::{require_saved_account, validate_account},
 };
 use crate::{Error, Library, PlayMode, Result};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sqlx::SqliteConnection;
 use std::num::NonZeroU32;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RaPlayerGoalKind {
     Beat,
@@ -43,6 +44,7 @@ impl RaPlayerGoalKind {
     }
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RaPlayerGoal {
@@ -54,6 +56,7 @@ pub struct RaPlayerGoal {
     pub target_available: bool,
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum RaPlayerGoalSave {
@@ -113,12 +116,50 @@ impl Library {
         kind: RaPlayerGoalKind,
         mode: PlayMode,
     ) -> Result<RaPlayerGoalSave> {
+        self.write_ra_player_goal(account_ulid, game_id, set_id, kind, mode, false)
+            .await
+    }
+
+    /// Save only if the caller's profile is still selected when the write starts.
+    pub async fn save_selected_ra_player_goal(
+        &self,
+        account_ulid: &str,
+        game_id: NonZeroU32,
+        set_id: NonZeroU32,
+        kind: RaPlayerGoalKind,
+        mode: PlayMode,
+    ) -> Result<RaPlayerGoalSave> {
+        self.write_ra_player_goal(account_ulid, game_id, set_id, kind, mode, true)
+            .await
+    }
+
+    async fn write_ra_player_goal(
+        &self,
+        account_ulid: &str,
+        game_id: NonZeroU32,
+        set_id: NonZeroU32,
+        kind: RaPlayerGoalKind,
+        mode: PlayMode,
+        require_selection: bool,
+    ) -> Result<RaPlayerGoalSave> {
         if !kind.accepts(mode) {
             return Ok(RaPlayerGoalSave::InvalidGoalMode);
         }
         let account_ulid = validate_account(account_ulid)?;
         let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         require_saved_account(&mut write, &account_ulid).await?;
+        if require_selection {
+            let selected = sqlx::query_scalar!(
+                "SELECT account_ulid FROM ra_account_selection WHERE singleton = 1"
+            )
+            .fetch_optional(&mut *write)
+            .await?;
+            if selected.as_deref() != Some(account_ulid.as_str()) {
+                return Err(Error::InvalidRaAccountIdentifier(
+                    "The selected RetroAchievements profile changed. Reopen the goal.",
+                ));
+            }
+        }
         if !target_available(&mut write, game_id, set_id).await? {
             return Ok(RaPlayerGoalSave::TargetUnavailable);
         }

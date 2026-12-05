@@ -33,6 +33,7 @@ mod ra_account;
 mod ra_credentials;
 mod ra_launch_mode;
 mod ra_library_games;
+mod ra_player_goal;
 mod ra_public_catalog;
 mod ra_sets;
 
@@ -1233,6 +1234,8 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             refresh_ra_game_progress,
             ra_sets::get_ra_game_sets,
             ra_sets::refresh_ra_game_sets,
+            ra_player_goal::get_ra_player_goal,
+            ra_player_goal::save_ra_player_goal,
             ra_account::get_selected_ra_profile,
             ra_account::find_ra_profile,
             ra_account::select_ra_profile,

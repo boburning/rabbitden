@@ -4,32 +4,30 @@ import { useId, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
-import type { ApplicationClient } from '../lib/application-client';
 import { ApplicationError, errorMessage } from '../lib/errors';
 import { formatDate } from '../lib/format';
-import { applicationKeys } from '../lib/library-queries';
+import {
+  applicationKeys,
+  raSelectedProfileQueryOptions,
+  type RaProfileClient,
+} from '../lib/library-queries';
 
-type Profiles = NonNullable<ApplicationClient['retroAchievementsProfiles']>;
-type RaAccountProfile = Awaited<ReturnType<Profiles['find']>>;
+type RaAccountProfile = Awaited<ReturnType<RaProfileClient['find']>>;
 
 export function RetroAchievementsProfile({
   clientId,
   service,
 }: {
   clientId: string;
-  service: Profiles;
+  service: RaProfileClient;
 }) {
   const id = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const cache = useQueryClient();
-  const selectedKey = [...applicationKeys.raChecks(clientId), 'selected-profile'] as const;
+  const selectedOptions = raSelectedProfileQueryOptions(clientId, service);
+  const selectedKey = selectedOptions.queryKey;
   const selectionKey = [...selectedKey, 'select'] as const;
-  const selected = useQuery({
-    queryKey: selectedKey,
-    queryFn: service.selected,
-    networkMode: 'always',
-    retry: false,
-  });
+  const selected = useQuery(selectedOptions);
   const select = useMutation({
     mutationKey: selectionKey,
     mutationFn: (accountUlid: string | null) => service.select(accountUlid),

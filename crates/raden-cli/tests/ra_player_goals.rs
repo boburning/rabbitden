@@ -1,6 +1,7 @@
+use rabbitden_core::{Error, LibraryLocation, PlayMode, RaPlayerGoalKind, RaPlayerGoalSave};
 use serde_json::{Value, json};
 use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
-use std::{fs, process::Command};
+use std::{fs, num::NonZeroU32, process::Command};
 use tempfile::TempDir;
 
 #[tokio::test]
@@ -96,6 +97,42 @@ async fn retains_exact_goals_and_unavailable_targets_across_workspace_recovery()
     assert_eq!(run(&other_lookup, 0), other);
     assert_eq!(run(&launch_mode, 0), before_mode);
     assert_eq!(run(&subset, 0), before_subset);
+
+    let library = LibraryLocation::Explicit(temp.path().join("workspace/library.sqlite3"))
+        .open()
+        .await
+        .unwrap();
+    let game_id = NonZeroU32::new(42).unwrap();
+    let challenge = NonZeroU32::new(102).unwrap();
+    run(&["ra-account", "select", OTHER], 0);
+    assert!(matches!(
+        library
+            .save_selected_ra_player_goal(
+                PLAYER,
+                game_id,
+                challenge,
+                RaPlayerGoalKind::Master,
+                PlayMode::Hardcore,
+            )
+            .await,
+        Err(Error::InvalidRaAccountIdentifier(_))
+    ));
+    assert_eq!(run(&["ra-goal", "42", "--account", PLAYER], 0), first);
+    assert!(matches!(
+        library
+            .save_selected_ra_player_goal(
+                OTHER,
+                game_id,
+                challenge,
+                RaPlayerGoalKind::Master,
+                PlayMode::Hardcore,
+            )
+            .await,
+        Ok(RaPlayerGoalSave::Saved { .. })
+    ));
+    drop(library);
+    run(&["ra-account", "select", PLAYER], 0);
+
     for unavailable in ["103", "104", "201"] {
         assert_eq!(
             run(&["ra-goal", "42", "complete", unavailable], 1)["state"],

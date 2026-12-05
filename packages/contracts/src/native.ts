@@ -48,6 +48,8 @@ export const commands = {
 	refreshRaGameProgress: (gameId: number, accountUlid: string, options?: InvokeOptions) => typedError<null, CommandError_Serialize>(__TAURI_INVOKE("refresh_ra_game_progress", { gameId, accountUlid }, options)),
 	getRaGameSets: (gameId: number, options?: InvokeOptions) => typedError<RaGameSets_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_game_sets", { gameId }, options)),
 	refreshRaGameSets: (gameId: number, options?: InvokeOptions) => typedError<RaGameSets_Serialize, CommandError_Serialize>(__TAURI_INVOKE("refresh_ra_game_sets", { gameId }, options)),
+	getRaPlayerGoal: (gameId: number, accountUlid: string, options?: InvokeOptions) => typedError<RaPlayerGoal | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_player_goal", { gameId, accountUlid }, options)),
+	saveRaPlayerGoal: (gameId: number, accountUlid: string, setId: number, kind: RaPlayerGoalKind, mode: PlayMode, options?: InvokeOptions) => typedError<RaPlayerGoalSave, CommandError_Serialize>(__TAURI_INVOKE("save_ra_player_goal", { gameId, accountUlid, setId, kind, mode }, options)),
 	getSelectedRaProfile: (options?: InvokeOptions) => typedError<RaAccountProfile | null, CommandError_Serialize>(__TAURI_INVOKE("get_selected_ra_profile", undefined, options)),
 	findRaProfile: (identifier: string, options?: InvokeOptions) => typedError<RaAccountProfile, CommandError_Serialize>(__TAURI_INVOKE("find_ra_profile", { identifier }, options)),
 	selectRaProfile: (accountUlid: string | null, options?: InvokeOptions) => typedError<RaAccountProfile | null, CommandError_Serialize>(__TAURI_INVOKE("select_ra_profile", { accountUlid }, options)),
@@ -1032,6 +1034,19 @@ export type RaOwnerState_Serialize = { state: "hash_unavailable" } | { state: "u
 export type RaPatchListing = "supported_game_files" | "supported_game_hashes";
 
 export type RaPatchTransferFailure = "unavailable" | "access_denied" | "not_found" | "rate_limited" | "too_large";
+
+export type RaPlayerGoal = {
+	accountUlid: string,
+	gameId: number,
+	setId: number,
+	kind: RaPlayerGoalKind,
+	mode: PlayMode,
+	targetAvailable: boolean,
+};
+
+export type RaPlayerGoalKind = "beat" | "complete" | "master";
+
+export type RaPlayerGoalSave = { state: "saved"; goal: RaPlayerGoal } | { state: "target_unavailable" } | { state: "invalid_goal_mode" };
 
 export type RaPreparation = RaPreparation_Serialize | RaPreparation_Deserialize;
 

@@ -719,6 +719,8 @@ Run `raden ra-copy-game-sets <copy-id> --system-id <system-id>` to read saved se
 
 ### Save a local player goal
 
+On Game, use **Play plan** with a selected saved profile. Choose a published achievement set and a finish goal. For Beat, also choose Casual or Hardcore. Complete uses Casual-inclusive unlocks and Master uses Hardcore. Select **Save finish goal**. Reopen the same Game to see the saved goal. If its set becomes unavailable, the plan still shows that goal and lets you choose another published set.
+
 Run `raden ra-goal <game-id>` to read the selected account's goal. Choose a published set ID from `raden ra-game-sets <game-id>`. Use `raden ra-goal <game-id> beat <set-id> --mode casual` or choose `hardcore` for Beat. Use `complete <set-id>` for a Casual-inclusive completion goal or `master <set-id>` for a Hardcore mastery goal. Pass `--account <ULID>` before the goal action to use a different saved profile.
 
 The goal belongs to the account, game and exact set. Its mode stays independent of the launch preference. If an updated catalog removes the set or marks it unavailable, RADen keeps the goal and reports the unavailable target. A later catalog that lists the same published set makes the target available again. You can also choose another set or run `raden ra-goal <game-id> clear`. Saving a goal records your intention. Milestone completion uses its own sourced progress.
