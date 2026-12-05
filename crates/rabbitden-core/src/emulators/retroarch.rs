@@ -29,6 +29,8 @@ mod checkpoint;
 mod linux;
 #[cfg(windows)]
 mod windows;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub(crate) use linux::battery_save::known_checkpoint_context;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) use windows::checkpoint::known_checkpoint_context;
 #[cfg(all(windows, target_arch = "x86_64"))]
@@ -498,7 +500,12 @@ pub(super) async fn run_retroarch_session_tracked(
                 "The workspace changed while preparing the RetroArch launch",
             ))?;
         let guard = library
-            .guard_retroarch_session_launch(order, &scope)
+            .guard_retroarch_checkpoint_launch(
+                order,
+                &scope,
+                &copy.ra_hash,
+                input_snapshot_id.filter(|_| save_checkpoint && active.is_some()),
+            )
             .await?;
         Some((staged, context, save, scope, order, guard))
     } else {

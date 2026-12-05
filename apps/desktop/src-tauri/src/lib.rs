@@ -795,7 +795,7 @@ async fn play_retroarch(
     system: RetroArchSystem,
 ) -> Result<RetroArchPlayResult, CommandError> {
     let capabilities = capabilities();
-    if !(capabilities.emulator_launch || capabilities.retroarch_game_boy_temporary_play) {
+    if !(capabilities.emulator_launch || capabilities.retroarch_game_boy_play) {
         return Ok(RetroArchPlayResult::UnsupportedPlatform);
     }
     let LibraryLocation::Channel(channel) = state.location else {
@@ -828,7 +828,8 @@ async fn get_retroarch_checkpoint(
     ra_hash: String,
     system: RetroArchSystem,
 ) -> Result<Option<rabbitden_core::SaveSnapshot>, CommandError> {
-    if !capabilities().emulator_launch {
+    let capabilities = capabilities();
+    if !(capabilities.emulator_launch || capabilities.retroarch_game_boy_play) {
         return Ok(None);
     }
     rabbitden_core::read_retroarch_checkpoint(

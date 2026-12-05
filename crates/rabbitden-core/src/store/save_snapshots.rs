@@ -33,7 +33,7 @@ pub struct SaveSnapshot {
     context: Option<Json<RetroArchSaveContext>>,
 }
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 impl SaveSnapshot {
     pub(crate) fn retroarch_context(&self) -> Option<&RetroArchSaveContext> {
         self.context.as_ref().map(|context| &context.0)
@@ -501,7 +501,7 @@ impl Library {
         })
     }
 
-    #[cfg(any(test, all(windows, target_arch = "x86_64")))]
+    #[cfg(any(test, all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
     pub(crate) async fn latest_retroarch_checkpoint(
         &self,
         scope: &crate::RetroArchPlayScope,
@@ -539,7 +539,7 @@ impl Library {
         Ok(launch)
     }
 
-    #[cfg(any(test, all(windows, target_arch = "x86_64")))]
+    #[cfg(any(test, all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
     pub(crate) async fn guard_retroarch_checkpoint_launch(
         &self,
         order: i64,
@@ -662,7 +662,7 @@ impl Library {
     }
 }
 
-#[cfg(any(test, all(windows, target_arch = "x86_64")))]
+#[cfg(any(test, all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
 async fn latest_retroarch_checkpoint(
     connection: &mut SqliteConnection,
     scope: &crate::RetroArchPlayScope,
