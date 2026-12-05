@@ -372,7 +372,7 @@ impl Library {
         Ok(saved)
     }
 
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     pub(crate) async fn export_retroarch_snapshot(
         &self,
         id: &str,
@@ -414,7 +414,7 @@ impl Library {
         saved.compare(observed).await
     }
 
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     async fn retroarch_cartridge_snapshot(
         &self,
         id: &str,

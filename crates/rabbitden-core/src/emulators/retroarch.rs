@@ -30,7 +30,7 @@ mod linux;
 #[cfg(windows)]
 mod windows;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub(crate) use linux::battery_save::known_checkpoint_context;
+pub(crate) use linux::battery_save::{known_checkpoint_context, known_save_context};
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) use windows::checkpoint::known_checkpoint_context;
 #[cfg(all(windows, target_arch = "x86_64"))]

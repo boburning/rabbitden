@@ -32,7 +32,20 @@ pub(crate) fn known_checkpoint_context(
     system: RetroArchSystem,
 ) -> bool {
     matches!(system, RetroArchSystem::GameBoy)
-        && context.system_id == super::super::GAME_BOY_SYSTEM_ID
+        && known_session_context(context, page_game_id, ra_hash)
+        && context.format == CHECKPOINT_FORMAT
+}
+
+pub(crate) fn known_save_context(
+    context: &RetroArchSaveContext,
+    page_game_id: u32,
+    ra_hash: &str,
+) -> bool {
+    known_session_context(context, page_game_id, ra_hash) && context.format == "srm"
+}
+
+fn known_session_context(context: &RetroArchSaveContext, page_game_id: u32, ra_hash: &str) -> bool {
+    context.system_id == super::super::GAME_BOY_SYSTEM_ID
         && context.page_game_id == page_game_id
         && context.ra_hash == ra_hash
         && context.retroarch_version == VERSION
@@ -40,7 +53,6 @@ pub(crate) fn known_checkpoint_context(
         && context.core_sha256 == CORE_SHA256
         && context.account_observed.is_none()
         && context.mode_observed.is_none()
-        && context.format == CHECKPOINT_FORMAT
 }
 
 pub(in crate::emulators::retroarch) fn fingerprints() -> RetroArchBinaryFingerprints {
