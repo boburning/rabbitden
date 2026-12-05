@@ -347,8 +347,7 @@ export function retroArchPlayProfile(
 ) {
   if (capabilities?.emulatorLaunch) return 'windows';
   if (system === 'game_boy' && capabilities?.retroarchGameBoyPlay) return 'linux_game_boy';
-  if (system === 'nes_famicom' && capabilities?.retroarchNesTemporaryPlay)
-    return 'linux_nes_temporary';
+  if (system === 'nes_famicom' && capabilities?.retroarchNesTemporaryPlay) return 'linux_nes';
   return null;
 }
 export type RetroArchPlayTarget = NonNullable<

@@ -217,13 +217,7 @@ pub async fn play_saved_retroarch(
             expected_owner_game_id,
         } = play;
         #[cfg(target_os = "linux")]
-        if !matches!(
-            (system, session),
-            (
-                _,
-                RetroArchSession::TemporaryPlay | RetroArchSession::RecordLocalSave
-            ) | (RetroArchSystem::GameBoy, RetroArchSession::RecordCheckpoint)
-        ) {
+        if matches!(session, RetroArchSession::HeadlessProbe) {
             return Ok(RetroArchPlayResult::UnsupportedPlatform);
         }
         #[cfg(windows)]
