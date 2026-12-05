@@ -247,6 +247,8 @@ export function App() {
                     <Button variant="ghost" className="mobile-menu" aria-label="Open navigation" />
                   }
                   aria-label="Open navigation"
+                  // WebKitGTK exposes buttons with a popup hint as combo boxes.
+                  aria-haspopup={undefined}
                 >
                   <Menu size={21} />
                 </SheetTrigger>
