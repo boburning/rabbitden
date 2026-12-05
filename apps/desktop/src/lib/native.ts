@@ -45,6 +45,10 @@ export function cachedGameIconUrl(systemId: number, gameId: number, sourcePath: 
   return asset ? convertFileSrc(`${systemId}-${gameId}-${asset}`, 'raden-icon') : undefined;
 }
 
+export function cachedGamePageIconUrl(gameId: number) {
+  return convertFileSrc(`game-${gameId}`, 'raden-icon');
+}
+
 type CommandOutcome<T> = { status: 'ok'; data: T } | { status: 'error'; error: CommandError };
 
 /** A native framework rejection is not guaranteed to match the Rust error type. */

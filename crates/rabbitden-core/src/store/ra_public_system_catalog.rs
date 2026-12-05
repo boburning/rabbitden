@@ -26,6 +26,14 @@ struct CatalogIcon {
     game_icon_path: String,
 }
 
+#[cfg(feature = "ra-web-api")]
+#[derive(PartialEq, Eq)]
+struct GamePageIcon {
+    system_id: i64,
+    capture_sha256: String,
+    game_icon_path: Option<String>,
+}
+
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -135,6 +143,56 @@ struct Cursor {
 }
 
 impl Library {
+    /// Read cached art for a canonical game only when its current catalog match is unique.
+    #[cfg(feature = "ra-web-api")]
+    pub async fn cached_game_page_icon(
+        &self,
+        channel: Option<Channel>,
+        game_id: u32,
+    ) -> Result<Option<Vec<u8>>> {
+        let Some(reference) = self.game_page_icon(game_id).await? else {
+            return Ok(None);
+        };
+        let Some(path) = reference.game_icon_path.as_deref() else {
+            return Ok(None);
+        };
+        let system_id = u32::try_from(reference.system_id)
+            .map_err(|_| Error::InvalidStoredValue("Invalid catalog system ID".into()))?;
+        let icon = self
+            .ra_game_icon(channel, system_id, game_id, GameIconMode::CacheOnly)
+            .await?;
+        if icon.png.is_none()
+            || icon.source_path.as_deref() != Some(path)
+            || icon.capture_sha256.as_deref() != Some(reference.capture_sha256.as_str())
+            || self.game_page_icon(game_id).await?.as_ref() != Some(&reference)
+        {
+            return Ok(None);
+        }
+        Ok(icon.png)
+    }
+
+    #[cfg(feature = "ra-web-api")]
+    async fn game_page_icon(&self, game_id: u32) -> Result<Option<GamePageIcon>> {
+        let game_id = i64::from(game_id);
+        // Walk the saved systems and seek each system's game key. A second
+        // match is ambiguous even when one of the games has no artwork.
+        let mut matches = sqlx::query_as!(
+            GamePageIcon,
+            "SELECT catalog.system_id, catalog.capture_sha256, games.game_icon_path
+             FROM ra_public_system_catalog AS catalog
+             CROSS JOIN ra_public_system_games AS games
+             WHERE games.system_id = catalog.system_id AND games.game_id = ? LIMIT 2",
+            game_id,
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(if matches.len() == 1 {
+            matches.pop()
+        } else {
+            None
+        })
+    }
+
     /// Resolve only an icon referenced by the current saved catalog.
     #[cfg(feature = "ra-web-api")]
     pub async fn ra_game_icon(
@@ -641,6 +699,37 @@ mod tests {
                 .iter()
                 .all(|game| game.game_icon_path.is_none())
         );
+
+        #[cfg(feature = "ra-web-api")]
+        {
+            let reference = library.game_page_icon(1).await.unwrap().unwrap();
+            assert_eq!(reference.system_id, 4);
+            assert_eq!(
+                reference.game_icon_path.as_deref(),
+                Some("/Images/000001.png")
+            );
+            sqlx::query(
+                "INSERT INTO ra_public_system_catalog
+                 SELECT 5, system_name, source_url, captured_at, capture_sha256, 1, pages
+                 FROM ra_public_system_catalog WHERE system_id = 4",
+            )
+            .execute(&library.pool)
+            .await
+            .unwrap();
+            sqlx::query(
+                "INSERT INTO ra_public_system_games
+                 SELECT 5, game_id, title, search_title, published_achievements, NULL
+                 FROM ra_public_system_games WHERE system_id = 4 AND game_id = 1",
+            )
+            .execute(&library.pool)
+            .await
+            .unwrap();
+            assert!(library.game_page_icon(1).await.unwrap().is_none());
+            sqlx::query("DELETE FROM ra_public_system_catalog WHERE system_id = 5")
+                .execute(&library.pool)
+                .await
+                .unwrap();
+        }
 
         // An already imported catalog upgraded from before icon references had an empty column.
         sqlx::query("UPDATE ra_public_system_games SET game_icon_path = NULL WHERE game_id = 1")

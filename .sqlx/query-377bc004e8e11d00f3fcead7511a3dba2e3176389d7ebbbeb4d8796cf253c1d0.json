@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT catalog.system_id, catalog.capture_sha256, games.game_icon_path\n             FROM ra_public_system_catalog AS catalog\n             CROSS JOIN ra_public_system_games AS games\n             WHERE games.system_id = catalog.system_id AND games.game_id = ? LIMIT 2",
+  "describe": {
+    "columns": [
+      {
+        "name": "system_id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ra_public_system_catalog",
+            "name": "system_id"
+          }
+        }
+      },
+      {
+        "name": "capture_sha256",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_public_system_catalog",
+            "name": "capture_sha256"
+          }
+        }
+      },
+      {
+        "name": "game_icon_path",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_public_system_games",
+            "name": "game_icon_path"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "377bc004e8e11d00f3fcead7511a3dba2e3176389d7ebbbeb4d8796cf253c1d0"
+}

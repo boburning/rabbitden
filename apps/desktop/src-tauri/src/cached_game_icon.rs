@@ -31,10 +31,13 @@ impl RequestBudget {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-struct ArtRequest {
-    system_id: u32,
-    game_id: u32,
-    asset: String,
+enum ArtRequest {
+    Catalog {
+        system_id: u32,
+        game_id: u32,
+        asset: String,
+    },
+    Game(u32),
 }
 
 impl ArtRequest {
@@ -47,7 +50,11 @@ impl ArtRequest {
         {
             return None;
         }
-        let mut fields = uri.path().strip_prefix('/')?.split('-');
+        let path = uri.path().strip_prefix('/')?;
+        if let Some(game) = path.strip_prefix("game-") {
+            return public_id(game).map(Self::Game);
+        }
+        let mut fields = path.split('-');
         let system_id = public_id(fields.next()?)?;
         let game_id = public_id(fields.next()?)?;
         let asset = fields.next()?;
@@ -57,7 +64,7 @@ impl ArtRequest {
         {
             return None;
         }
-        Some(Self {
+        Some(Self::Catalog {
             system_id,
             game_id,
             asset: asset.to_owned(),
@@ -114,23 +121,25 @@ async fn cached_icon(state: &AppState, icon: ArtRequest) -> Option<Vec<u8>> {
         LibraryLocation::Channel(channel) => Some(*channel),
         LibraryLocation::Explicit(_) => None,
     };
-    let result = state
-        .library()
-        .await
-        .ok()?
-        .ra_game_icon(
-            channel,
-            icon.system_id,
-            icon.game_id,
-            GameIconMode::CacheOnly,
-        )
-        .await
-        .ok()?;
-    let path = format!("/Images/{}.png", icon.asset);
-    if result.source_path.as_deref() != Some(path.as_str()) {
-        return None;
+    let library = state.library().await.ok()?;
+    match icon {
+        ArtRequest::Game(game_id) => library.cached_game_page_icon(channel, game_id).await.ok()?,
+        ArtRequest::Catalog {
+            system_id,
+            game_id,
+            asset,
+        } => {
+            let result = library
+                .ra_game_icon(channel, system_id, game_id, GameIconMode::CacheOnly)
+                .await
+                .ok()?;
+            let path = format!("/Images/{asset}.png");
+            if result.source_path.as_deref() != Some(path.as_str()) {
+                return None;
+            }
+            result.png
+        }
     }
-    result.png
 }
 
 fn image_response(status: StatusCode, bytes: Vec<u8>) -> Response<Vec<u8>> {
@@ -177,12 +186,16 @@ mod tests {
             .unwrap();
         assert_eq!(
             ArtRequest::parse(&valid),
-            Some(ArtRequest {
+            Some(ArtRequest::Catalog {
                 system_id: 4,
                 game_id: 9172,
                 asset: "058804".into()
             })
         );
+        let game = Request::get("raden-icon://localhost/game-9172")
+            .body(Vec::new())
+            .unwrap();
+        assert_eq!(ArtRequest::parse(&game), Some(ArtRequest::Game(9172)));
         for url in [
             "raden-icon://localhost/4-9172-058804?other=true",
             "raden-icon://other/4-9172-058804",
@@ -190,6 +203,9 @@ mod tests {
             "raden-icon://localhost/4-9172-%2fetc",
             "raden-icon://localhost/4-9172-058804.png",
             "raden-icon://localhost/4-4294967296-058804",
+            "raden-icon://localhost/game-0",
+            "raden-icon://localhost/game-9172-058804",
+            "raden-icon://localhost/game-9172?system=4",
         ] {
             let request = Request::get(url).body(Vec::new()).unwrap();
             assert!(ArtRequest::parse(&request).is_none(), "{url}");
