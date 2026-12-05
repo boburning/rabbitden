@@ -30,6 +30,7 @@ mod cartridge_patch;
 mod ppsspp_play;
 mod ra_account;
 mod ra_credentials;
+mod ra_launch_mode;
 mod ra_public_catalog;
 mod ra_sets;
 
@@ -962,6 +963,8 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             ra_credentials::get_ra_credential_status,
             ra_credentials::store_ra_web_api_key,
             ra_credentials::remove_ra_web_api_key,
+            ra_launch_mode::get_default_launch_mode,
+            ra_launch_mode::save_default_launch_mode,
             identify_ra_copy,
             cartridge_patch::review_catalog_patch,
             cartridge_patch::save_reviewed_catalog_patch,

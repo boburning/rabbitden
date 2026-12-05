@@ -19,6 +19,7 @@ import {
   commands,
   events,
   type CommandError,
+  type PlayMode,
   type RaCatalogPatchReview,
   type RaNesPatchReview,
   type RaPreparedCopy,
@@ -468,6 +469,13 @@ export const retroAchievementsCredentials = {
   status: async () => unwrapCommand(await commands.getRaCredentialStatus()),
   store: async (key: string) => unwrapCommand(await commands.storeRaWebApiKey(key)),
   remove: async () => unwrapCommand(await commands.removeRaWebApiKey()),
+};
+
+export const launchModePreference = {
+  read: async () => unwrapCommand(await commands.getDefaultLaunchMode()),
+  save: async (mode: PlayMode | null): Promise<void> => {
+    unwrapCommand(await commands.saveDefaultLaunchMode(mode));
+  },
 };
 
 export const retroAchievementsProfiles = {

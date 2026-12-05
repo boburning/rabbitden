@@ -4,6 +4,7 @@ import { useEffect, useId, useRef } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { NativeSelect } from '@/components/ui/native-select';
 
 import type { ApplicationClient } from '../lib/application-client';
 import { useApplication } from '../lib/application-context';
@@ -12,6 +13,7 @@ import { capabilitiesQueryOptions } from '../lib/library-queries';
 import { RetroAchievementsProfile } from './RetroAchievementsProfile';
 
 type Credentials = NonNullable<ApplicationClient['retroAchievementsCredentials']>;
+type LaunchModePreference = NonNullable<ApplicationClient['launchModePreference']>;
 
 function isInvalidKey(error: unknown) {
   return error instanceof ApplicationError && error.code === 'invalid_credential_input';
@@ -23,37 +25,131 @@ export function RetroAchievementsSetup() {
   const focusKey = useRouterState({
     select: ({ resolvedLocation }) => resolvedLocation?.hash === 'web-api-key',
   });
+  const preference = capabilities.data?.localInventory && client.launchModePreference;
 
   return (
     <div className="ra-setup-workspace">
       <header className="page-heading">
         <div>
           <h1 tabIndex={-1}>RetroAchievements</h1>
-          <p>Set up progress refresh on this device.</p>
+          <p>
+            {preference
+              ? 'Choose a launch preference and set up progress refresh.'
+              : 'Set up progress refresh on this device.'}
+          </p>
         </div>
       </header>
-      {!client.retroAchievementsCredentials || capabilities.data?.raWebApiCredentials === false ? (
-        <p>Manage RetroAchievements progress settings in the desktop app.</p>
-      ) : capabilities.data ? (
-        <div className="ra-setup-sections">
-          {client.retroAchievementsProfiles && (
-            <RetroAchievementsProfile
+      <div className="ra-setup-sections">
+        {preference && <DefaultLaunchMode clientId={client.id} service={preference} />}
+        {!client.retroAchievementsCredentials ||
+        capabilities.data?.raWebApiCredentials === false ? (
+          <p>Manage RetroAchievements progress settings in the desktop app.</p>
+        ) : capabilities.data ? (
+          <>
+            {client.retroAchievementsProfiles && (
+              <RetroAchievementsProfile
+                clientId={client.id}
+                service={client.retroAchievementsProfiles}
+              />
+            )}
+            <WebApiKeyForm
               clientId={client.id}
-              service={client.retroAchievementsProfiles}
+              service={client.retroAchievementsCredentials}
+              focusHeading={focusKey}
             />
-          )}
-          <WebApiKeyForm
-            clientId={client.id}
-            service={client.retroAchievementsCredentials}
-            focusHeading={focusKey}
-          />
-        </div>
-      ) : capabilities.error ? (
-        <p role="status">{errorMessage(capabilities.error)}</p>
-      ) : (
-        <p role="status">Checking credential storage support…</p>
-      )}
+          </>
+        ) : capabilities.error ? (
+          <p role="status">{errorMessage(capabilities.error)}</p>
+        ) : (
+          <p role="status">Checking credential storage support…</p>
+        )}
+      </div>
     </div>
+  );
+}
+
+function DefaultLaunchMode({
+  clientId,
+  service,
+}: {
+  clientId: string;
+  service: LaunchModePreference;
+}) {
+  const id = useId();
+  const queryClient = useQueryClient();
+  const preferenceKey = ['default-launch-mode', clientId] as const;
+  const mutationKey = ['save-default-launch-mode', clientId] as const;
+  const saved = useQuery({
+    queryKey: preferenceKey,
+    queryFn: service.read,
+    networkMode: 'always',
+    retry: false,
+  });
+  const busy = useIsMutating({ mutationKey, exact: true }) > 0;
+  const write = useMutation({
+    mutationKey,
+    mutationFn: (mode: Parameters<LaunchModePreference['save']>[0]) => service.save(mode),
+    networkMode: 'always',
+    retry: false,
+    onSuccess: async (_result, mode) => {
+      await queryClient.cancelQueries({ queryKey: preferenceKey, exact: true });
+      queryClient.setQueryData(preferenceKey, mode);
+    },
+  });
+
+  return (
+    <section className="ra-setup-form" aria-labelledby={`${id}-heading`}>
+      <h2 id={`${id}-heading`}>Preferred launch mode</h2>
+      <div className="ra-setup-field">
+        <label htmlFor={id}>Default launch mode</label>
+        <NativeSelect
+          id={id}
+          aria-describedby={`${id}-help`}
+          aria-disabled={busy || undefined}
+          disabled={saved.isPending || saved.isError}
+          value={saved.data ?? 'unset'}
+          onChange={(event) => {
+            if (queryClient.isMutating({ mutationKey, exact: true })) return;
+            const mode = event.currentTarget.value;
+            if (mode === 'casual' || mode === 'hardcore' || mode === 'unset') {
+              write.mutate(mode === 'unset' ? null : mode);
+            }
+          }}
+        >
+          <option value="unset">No preference</option>
+          <option value="casual">Casual</option>
+          <option value="hardcore">Hardcore</option>
+        </NativeSelect>
+        <p id={`${id}-help`}>
+          Hardcore is recommended for supported online play. Temporary RetroArch play runs with
+          tracking off.
+        </p>
+      </div>
+      <div role="status">
+        {saved.isPending && <p>Checking the saved launch mode…</p>}
+        {saved.isError && <p>Could not read the saved launch mode. {errorMessage(saved.error)}</p>}
+        {busy && <p>Saving launch mode…</p>}
+        {!busy && !saved.isError && write.isError && <p>{errorMessage(write.error)}</p>}
+        {!busy && !saved.isError && write.isSuccess && (
+          <p>
+            {write.variables === null
+              ? 'Default launch mode cleared.'
+              : 'Default launch mode saved.'}
+          </p>
+        )}
+      </div>
+      {saved.isError && (
+        <Button
+          type="button"
+          variant="link"
+          disabled={busy || saved.isFetching}
+          focusableWhenDisabled
+          onClick={() => void saved.refetch()}
+        >
+          Check launch mode again
+        </Button>
+      )}
+    </section>
   );
 }
 

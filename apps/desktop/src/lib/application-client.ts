@@ -31,6 +31,7 @@ import {
   importSavedPublicCatalog,
   importSavedPublicHashPage,
   isNative,
+  launchModePreference,
   locateCartridge,
   nesPatchPreparation,
   portableFolders,
@@ -62,6 +63,7 @@ export interface ApplicationClient {
   readonly recovery: typeof workspaceRecovery | null;
   readonly retroAchievements: typeof retroAchievements | null;
   readonly retroAchievementsCredentials: typeof retroAchievementsCredentials | null;
+  readonly launchModePreference: typeof launchModePreference | null;
   readonly retroAchievementsProfiles: typeof retroAchievementsProfiles | null;
   readonly retroAchievementsSets: typeof retroAchievementsSets | null;
   readonly retroArchSetup: typeof retroArchSetup | null;
@@ -98,6 +100,7 @@ const nativeClient: ApplicationClient = {
   portable: portableFolders,
   retroAchievements,
   retroAchievementsCredentials,
+  launchModePreference,
   retroAchievementsProfiles,
   retroAchievementsSets,
   retroArchSetup,
@@ -159,6 +162,7 @@ export function createFixtureClient(
     portable: null,
     retroAchievements: null,
     retroAchievementsCredentials: null,
+    launchModePreference: null,
     retroAchievementsProfiles: null,
     retroAchievementsSets: null,
     retroArchSetup: null,
