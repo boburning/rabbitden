@@ -1,7 +1,7 @@
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { QueryFilters } from '@tanstack/react-query';
-import { getRouteApi, Link, useLocation } from '@tanstack/react-router';
-import { useId, useRef, useState } from 'react';
+import { getRouteApi, Link, useLocation, useRouter } from '@tanstack/react-router';
+import { useEffect, useId, useRef, useState, type MouseEvent } from 'react';
 
 import type { useApplication } from '../lib/application-context';
 import { errorMessage } from '../lib/errors';
@@ -28,13 +28,17 @@ export function SavedLibraryGames({
   const id = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const activated = useRef<HTMLButtonElement>(null);
+  const originLink = useRef<HTMLAnchorElement>(null);
   const cache = useQueryClient();
+  const router = useRouter();
   const key = applicationKeys.savedLibraryGames(clientId);
   const mutationKey = applicationKeys.savedGameMembershipUpdate(clientId);
   const [removal, setRemoval] = useState<Removal | null>(null);
   const after = library.useSearch({ select: (search) => search.savedAfter ?? null });
   const navigate = library.useNavigate();
   const history = useLocation({ select: (location) => location.state.savedLibraryPages });
+  const origin = useLocation({ select: (location) => location.state.savedLibraryGameOrigin });
+  const pendingOrigin = useRef(origin);
   const previous = history?.cursor === after ? history.previous : [];
   const last = previous.at(-1);
   const page = useQuery({
@@ -44,6 +48,20 @@ export function SavedLibraryGames({
     networkMode: 'always',
     retry: false,
   });
+  useEffect(() => {
+    if (origin !== pendingOrigin.current) pendingOrigin.current = undefined;
+    if (!pendingOrigin.current || page.isPending || page.isFetching) return;
+    pendingOrigin.current = undefined;
+
+    const active = document.activeElement;
+    const main = heading.current?.closest('main');
+    const pageHeading = main?.querySelector('h1[tabindex="-1"]');
+    if (active && active !== document.body && active !== main && active !== pageHeading) return;
+
+    const target = (!page.isError && originLink.current) || heading.current;
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [origin, page.isError, page.isFetching, page.isPending]);
   const busy = useIsMutating({ mutationKey, exact: true }) > 0;
   const refresh = async (imported?: SavedGame) => {
     const reads: QueryFilters[] = [
@@ -107,6 +125,25 @@ export function SavedLibraryGames({
     });
   }
 
+  function rememberOrigin(event: MouseEvent<HTMLAnchorElement>, gameId: number) {
+    if (
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    )
+      return;
+    const {
+      href,
+      state: { librarySelectedCopy: _copy, ...state },
+    } = router.history.location;
+    router.history.replace(href, { ...state, savedLibraryGameOrigin: gameId });
+    // Write the origin into this Library entry before the link pushes Game.
+    router.history.flush();
+  }
+
   const next = page.data?.nextAfterGameId;
   return (
     <section className="saved-library-games" aria-labelledby={id}>
@@ -167,7 +204,12 @@ export function SavedLibraryGames({
               <li className="saved-library-game" key={game.gameId}>
                 <div>
                   <strong>
-                    <Link to="/game/$gameId" params={{ gameId: String(game.gameId) }}>
+                    <Link
+                      ref={origin === game.gameId ? originLink : undefined}
+                      to="/game/$gameId"
+                      params={{ gameId: String(game.gameId) }}
+                      onClick={(event) => rememberOrigin(event, game.gameId)}
+                    >
                       {game.title}
                     </Link>
                   </strong>
