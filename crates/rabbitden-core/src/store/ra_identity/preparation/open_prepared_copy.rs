@@ -1,7 +1,7 @@
 use super::{
     super::{computed_cartridge_hash, write_ra_observation},
-    ArchiveReadLimits, CartridgeSystem, Library, ProbeSource, RaHashStatus, Result,
-    matches_extension, probe_source, read_cartridge_source, selected_listing,
+    ArchiveReadLimits, CartridgeSystem, Library, PreparationSourceFormat, ProbeSource,
+    RaHashStatus, Result, matches_extension, probe_source, read_cartridge_source, selected_listing,
 };
 use crate::{
     Availability, Compatibility, Error, LibraryEntry, inventory, jobs,
@@ -57,6 +57,8 @@ impl Library {
             | CartridgeSystem::MegaDrive
             | CartridgeSystem::MasterSystem
             | CartridgeSystem::GameGear
+            | CartridgeSystem::Sega32x
+            | CartridgeSystem::Sg1000
             | CartridgeSystem::FamicomDisk
             | CartridgeSystem::Nintendo64
             | CartridgeSystem::Snes
@@ -67,9 +69,11 @@ impl Library {
         else {
             return Ok(Outcome::OutputChanged);
         };
-        // The raw disk operation preserves the complete image, including an optional header.
-        if matches!(cartridge, CartridgeSystem::FamicomDisk)
-            && request.output_sha256 != request.source_sha256
+        // These raw operations preserve the complete image, including any optional header.
+        if matches!(
+            cartridge,
+            CartridgeSystem::FamicomDisk | CartridgeSystem::Sega32x | CartridgeSystem::Sg1000
+        ) && request.output_sha256 != request.source_sha256
         {
             return Ok(Outcome::OutputChanged);
         }
@@ -206,6 +210,13 @@ fn verify_output(
     let Ok(bytes) = read_cartridge_source(&target, limits)? else {
         return Ok(None);
     };
+    if matches!(
+        cartridge,
+        CartridgeSystem::Sega32x | CartridgeSystem::Sg1000
+    ) && !PreparationSourceFormat::Raw.accepts(&bytes)
+    {
+        return Ok(None);
+    }
     let extension = cartridge.prepared_extension(&bytes);
     if !matches_extension(&output, extension) {
         return Ok(None);

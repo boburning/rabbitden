@@ -444,6 +444,8 @@ For a checked raw Mega Drive / Genesis `.md` or `.gen` cartridge with one verifi
 
 For a reviewed raw Master System `.sms` or Game Gear `.gg`, choose **Save separate Master System copy** or **Save separate Game Gear copy** and use the matching suffix. Save to a new filename and use **Open prepared copy** to add the verified result from the same Library folder. The source and any adjacent save stay in place.
 
+For a checked raw Sega 32X `.32x` or SG-1000 `.sg` with one verified listing, choose **Save separate Sega 32X copy** or **Save separate SG-1000 copy**. Choose a new filename with the matching suffix. The new copy preserves the cartridge bytes and leaves the source and adjacent save in place. Use **Open prepared copy** to verify and add the output from inside the source’s registered folder.
+
 For a checked raw Famicom Disk System `.fds` with a verified saved listing, choose **Save separate disk image**. The new `.fds` preserves every byte, including an optional header and disk-side order. Use **Open prepared copy** for an output inside the source’s registered folder. The original disk image and any adjacent save stay in place.
 
 #### Play a cartridge in a temporary RetroArch window

@@ -2,8 +2,8 @@ use super::{
     ArchiveReadLimits, CartridgeSystem, FAMICOM_DISK_SYSTEM_ID, GAME_BOY_ADVANCE_SYSTEM_ID,
     GAME_BOY_COLOR_SYSTEM_ID, GAME_BOY_SYSTEM_ID, GAME_GEAR_SYSTEM_ID, MASTER_SYSTEM_ID,
     MEGA_DRIVE_SYSTEM_ID, NES_SYSTEM_ID, NINTENDO64_SYSTEM_ID, ProbeSource, RaHashStatus,
-    SNES_SYSTEM_ID, archive, decode_verified_cartridge, probe_source, read_cartridge_source,
-    selected_listing, verified_seekable_cartridge,
+    SEGA32X_SYSTEM_ID, SG1000_SYSTEM_ID, SNES_SYSTEM_ID, archive, decode_verified_cartridge,
+    probe_source, read_cartridge_source, selected_listing, verified_seekable_cartridge,
 };
 use crate::{
     Error, Library, RaListingMatch, Result,
@@ -214,6 +214,8 @@ impl PreparationSourceFormat {
         if let Some(extension) = match system_id {
             MASTER_SYSTEM_ID => Some("sms"),
             GAME_GEAR_SYSTEM_ID => Some("gg"),
+            SEGA32X_SYSTEM_ID => Some("32x"),
+            SG1000_SYSTEM_ID => Some("sg"),
             FAMICOM_DISK_SYSTEM_ID => Some("fds"),
             _ => None,
         } {
@@ -439,6 +441,32 @@ impl Library {
         let system_id = match extension {
             "sms" => MASTER_SYSTEM_ID,
             "gg" => GAME_GEAR_SYSTEM_ID,
+            _ => return Ok(rejected(RaHashStatus::UnsupportedSystem)),
+        };
+        self.prepare_reviewed_cartridge_copy(
+            copy_id,
+            system_id,
+            source_sha256,
+            page_game_id,
+            listing_capture_sha256,
+            output,
+        )
+        .await
+    }
+
+    /// Prepare a byte-identical separate Sega 32X or SG-1000 cartridge from the reviewed raw file.
+    pub async fn prepare_reviewed_sega_32x_or_sg1000_copy(
+        &self,
+        extension: &str,
+        copy_id: &str,
+        source_sha256: String,
+        page_game_id: u32,
+        listing_capture_sha256: String,
+        output: &Path,
+    ) -> Result<RaPreparation> {
+        let system_id = match extension {
+            "32x" => SEGA32X_SYSTEM_ID,
+            "sg" => SG1000_SYSTEM_ID,
             _ => return Ok(rejected(RaHashStatus::UnsupportedSystem)),
         };
         self.prepare_reviewed_cartridge_copy(
@@ -1231,34 +1259,58 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn prepares_and_reopens_verified_raw_master_system_and_game_gear_copies() {
+    async fn prepares_and_reopens_verified_raw_sega_cartridges() {
         let temp = tempfile::tempdir().unwrap();
         let games = temp.path().join("cartridges");
         fs::create_dir(&games).unwrap();
         let library = Library::open(temp.path().join("workspace/library.sqlite3"))
             .await
             .unwrap();
-        for (system, extension, region, page, hash) in [
+        let mut master_system = vec![0; 0x8000];
+        master_system[0] = 0x37;
+        master_system[0x7ff0..0x7ff8].copy_from_slice(b"TMR SEGA");
+        master_system[0x7fff] = 0x4c;
+        let mut game_gear = master_system.clone();
+        game_gear[0x7fff] = 0x6c;
+        let mut sega_32x = vec![0; 8192];
+        sega_32x[0x100..0x109].copy_from_slice(b"SEGA 32X ");
+        sega_32x[0x3d4..0x3d8].copy_from_slice(&0x800_u32.to_be_bytes());
+        sega_32x[0x3dc..0x3e0].copy_from_slice(&512_u32.to_be_bytes());
+        sega_32x[8191] = 0x37;
+        let mut sg_1000 = vec![0; 48 * 1024];
+        sg_1000[0] = 0x53;
+        sg_1000[48 * 1024 - 1] = 0x37;
+        for (system, extension, image, page, hash) in [
             (
                 MASTER_SYSTEM_ID,
                 "sms",
-                0x4c,
+                master_system,
                 7777,
                 "db5403050c176b2fdd42bd3e866a5d3f",
             ),
             (
                 GAME_GEAR_SYSTEM_ID,
                 "gg",
-                0x6c,
+                game_gear,
                 7778,
                 "b41129fe747ad9fbec7e4d3434cf9ba5",
             ),
+            (
+                SEGA32X_SYSTEM_ID,
+                "32x",
+                sega_32x,
+                7779,
+                "d5818f4a56dca8adf5db6c7e0f0c892e",
+            ),
+            (
+                SG1000_SYSTEM_ID,
+                "sg",
+                sg_1000,
+                7780,
+                "90b763c7bbf9589bd38591e632aca039",
+            ),
         ] {
             let name = format!("Source.{}", extension.to_ascii_uppercase());
-            let mut image = vec![0; 0x8000];
-            image[0] = 0x37;
-            image[0x7ff0..0x7ff8].copy_from_slice(b"TMR SEGA");
-            image[0x7fff] = region;
             fs::write(games.join(&name), &image).unwrap();
             let disguised = format!("Archive.{extension}");
             let mut zip = zip::ZipWriter::new(fs::File::create(games.join(&disguised)).unwrap());
@@ -1292,16 +1344,33 @@ mod tests {
                 .find(|entry| entry.file_name == name)
                 .unwrap();
             let output = games.join(format!("Verified.{extension}"));
-            let prepare = |extension, use_archive| {
+            let prepare = async |extension, use_archive| {
                 let entry = if use_archive { archive } else { source };
-                library.prepare_reviewed_master_system_or_game_gear_copy(
-                    extension,
-                    &entry.id,
-                    entry.sha256.clone(),
-                    page,
-                    capture.capture_sha256.clone(),
-                    &output,
-                )
+                let source_sha256 = entry.sha256.clone();
+                let capture_sha256 = capture.capture_sha256.clone();
+                if matches!(system, SEGA32X_SYSTEM_ID | SG1000_SYSTEM_ID) {
+                    library
+                        .prepare_reviewed_sega_32x_or_sg1000_copy(
+                            extension,
+                            &entry.id,
+                            source_sha256,
+                            page,
+                            capture_sha256,
+                            &output,
+                        )
+                        .await
+                } else {
+                    library
+                        .prepare_reviewed_master_system_or_game_gear_copy(
+                            extension,
+                            &entry.id,
+                            source_sha256,
+                            page,
+                            capture_sha256,
+                            &output,
+                        )
+                        .await
+                }
             };
             assert!(matches!(
                 prepare("nes", false).await.unwrap(),
