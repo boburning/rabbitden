@@ -14,6 +14,8 @@ import {
   GAME_BOY_ADVANCE_SYSTEM_ID,
   GAME_BOY_COLOR_SYSTEM_ID,
   GAME_BOY_SYSTEM_ID,
+  GAME_GEAR_SYSTEM_ID,
+  MASTER_SYSTEM_ID,
   type LocateCartridgeClient,
   MEGA_DRIVE_SYSTEM_ID,
   NES_FAMICOM_SYSTEM_ID,
@@ -38,6 +40,8 @@ const desktopCartridgeSystems = [
   { id: MEGA_DRIVE_SYSTEM_ID, name: 'Mega Drive / Genesis', extensions: ['md', 'gen'] },
   { id: NINTENDO_64_SYSTEM_ID, name: 'Nintendo 64', extensions: ['z64', 'v64', 'n64'] },
   { id: SUPER_NINTENDO_SYSTEM_ID, name: 'Super Nintendo', extensions: ['sfc', 'smc'] },
+  { id: MASTER_SYSTEM_ID, name: 'Master System', extensions: ['sms'] },
+  { id: GAME_GEAR_SYSTEM_ID, name: 'Game Gear', extensions: ['gg'] },
 ] as const;
 
 export function FileDetails({

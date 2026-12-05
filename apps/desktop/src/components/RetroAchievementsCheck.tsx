@@ -20,6 +20,8 @@ import {
   GAME_BOY_COLOR_SYSTEM_ID,
   NES_FAMICOM_SYSTEM_ID,
   MEGA_DRIVE_SYSTEM_ID,
+  MASTER_SYSTEM_ID,
+  GAME_GEAR_SYSTEM_ID,
   NINTENDO_64_SYSTEM_ID,
   GAME_BOY_SYSTEM_ID,
   SUPER_NINTENDO_SYSTEM_ID,
@@ -113,6 +115,16 @@ export function RetroAchievementsCheck(
   const gameBoyCopies = capabilities.data?.verifiedGameBoyCopy;
   const { extension, systemName, copyService } = (
     {
+      [MASTER_SYSTEM_ID]: {
+        extension: 'sms',
+        systemName: 'Master System',
+        copyService: null,
+      },
+      [GAME_GEAR_SYSTEM_ID]: {
+        extension: 'gg',
+        systemName: 'Game Gear',
+        copyService: null,
+      },
       [MEGA_DRIVE_SYSTEM_ID]: {
         extension: 'md',
         systemName: 'Mega Drive / Genesis',
