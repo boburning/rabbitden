@@ -37,7 +37,7 @@ impl SessionChild {
 }
 
 // Official Windows x64 executable and cores from the verified portable release.
-const RETROARCH_VERSION: &str = "1.22.2";
+pub(super) const RETROARCH_VERSION: &str = "1.22.2";
 const RETROARCH_SHA256: &str = "81c11b6f24932bf7918f05eee8928035bff3887335fd2a081507c75e9d94d06a";
 const FCEUMM_SHA256: &str = "88daadbb6f277144b97f363d489c4a91337c674d1393e5ab0955591cc21f3750";
 const GAMBATTE_SHA256: &str = "c5ff161df48f2905140d06d3e70bd22a9dbc3b01c6cafa9df2364a7a1bd41abd";
@@ -114,50 +114,6 @@ impl RetroArchBinaryFingerprints {
                 }
             })),
         }
-    }
-}
-
-#[cfg(target_arch = "x86_64")]
-pub(super) async fn require_game_boy_save(cartridge: &Path) -> Result<()> {
-    use tokio::io::{AsyncReadExt, AsyncSeekExt};
-
-    let check = async {
-        let mut file = tokio::fs::File::open(cartridge).await?;
-        let mut header = [0; 3];
-        file.seek(io::SeekFrom::Start(0x147)).await?;
-        file.read_exact(&mut header).await?;
-        Ok::<_, io::Error>(header)
-    };
-    let header = check.await.map_err(|error| file_error(cartridge, error))?;
-    // Only MBC1 battery-backed RAM is qualified for one-file SRAM capture.
-    if !matches!(header, [0x03, _, 0x02 | 0x03]) {
-        return Err(Error::InvalidSaveSnapshot(
-            "This Game Boy cartridge cannot keep a save in RAbbitDen. Clear Keep a new cartridge save to play temporarily.",
-        ));
-    }
-    Ok(())
-}
-
-#[cfg(target_arch = "x86_64")]
-pub(super) fn save_context(
-    copy: &crate::RaPreparedCopy,
-    fingerprints: &RetroArchBinaryFingerprints,
-    input_snapshot_id: Option<&str>,
-    format: &str,
-) -> crate::RetroArchSaveContext {
-    crate::RetroArchSaveContext {
-        system_id: copy.system_id,
-        page_game_id: copy.listing.page_game_id,
-        ra_hash: copy.ra_hash.clone(),
-        listing_capture_sha256: copy.listing.capture_sha256.clone(),
-        content_sha256: copy.output_sha256.clone(),
-        retroarch_version: RETROARCH_VERSION.into(),
-        executable_sha256: fingerprints.executable_sha256.clone(),
-        core_sha256: fingerprints.core_sha256.clone(),
-        format: format.into(),
-        account_observed: None,
-        mode_observed: None,
-        input_snapshot_id: input_snapshot_id.map(str::to_owned),
     }
 }
 

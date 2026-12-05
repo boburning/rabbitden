@@ -6,6 +6,9 @@ use std::{
 };
 use tokio::process::Command;
 
+#[cfg(target_arch = "x86_64")]
+pub(super) mod battery_save;
+
 pub(super) const WINDOWED_SETTINGS: &str = r#"
 video_driver = "gl"
 video_context_driver = "x"

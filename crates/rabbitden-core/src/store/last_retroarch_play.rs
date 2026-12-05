@@ -94,14 +94,14 @@ impl Library {
         .transpose()
     }
 
-    #[cfg(any(windows, test))]
+    #[cfg(any(windows, test, all(target_os = "linux", target_arch = "x86_64")))]
     pub(crate) async fn reserve_retroarch_play_order(&self) -> Result<i64> {
         self.reserve_retroarch_play_order_if_current(None)
             .await?
             .ok_or_else(|| sqlx::Error::RowNotFound.into())
     }
 
-    #[cfg(any(windows, test))]
+    #[cfg(any(windows, test, all(target_os = "linux", target_arch = "x86_64")))]
     pub(crate) async fn reserve_retroarch_play_order_if_current(
         &self,
         preparation_order: Option<i64>,

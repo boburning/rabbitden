@@ -59,7 +59,7 @@ pub struct RetroArchSaveContext {
     pub input_snapshot_id: Option<String>,
 }
 
-#[cfg(any(test, all(windows, target_arch = "x86_64")))]
+#[cfg(any(test, all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
 impl RetroArchSaveContext {
     fn matches_session_save(&self, expected: &Self) -> bool {
         // A refreshed listing can independently confirm the same game and hash.
@@ -307,7 +307,7 @@ impl Library {
         .await?
     }
 
-    #[cfg(any(test, all(windows, target_arch = "x86_64")))]
+    #[cfg(any(test, all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
     pub(crate) async fn stage_retroarch_snapshot(
         &self,
         id: &str,
@@ -341,7 +341,7 @@ impl Library {
         .await?
     }
 
-    #[cfg(any(test, all(windows, target_arch = "x86_64")))]
+    #[cfg(any(test, all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
     async fn retroarch_snapshot(
         &self,
         id: &str,
@@ -423,7 +423,7 @@ impl Library {
         Ok(saved)
     }
 
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     pub(crate) async fn snapshot_retroarch_save(
         &self,
         channel: crate::Channel,
@@ -436,15 +436,27 @@ impl Library {
         use crate::RetroArchSaveCapture;
 
         let file_name = snapshot_file_name(path)?;
+        #[cfg(target_os = "linux")]
+        let recovery_path = path.to_string_lossy().into_owned();
         let path = path.to_owned();
         let database = self.database_path.clone();
         let save =
             tokio::task::spawn_blocking(move || capture_file(&path, &workspace_files(&database)))
                 .await??;
+        #[cfg(windows)]
         if save.content.is_empty() {
             return Err(invalid("RetroArch produced an empty save"));
         }
+        #[cfg(target_os = "linux")]
+        if save.fingerprint.size_bytes
+            != crate::emulators::retroarch_session::LINUX_GAME_BOY_SAVE_SIZE
+        {
+            return Err(invalid("Expected an 8 KiB Game Boy cartridge save"));
+        }
+        #[cfg(windows)]
         let checkpoint = context.format == crate::emulators::retroarch_session::CHECKPOINT_FORMAT;
+        #[cfg(target_os = "linux")]
+        let _ = channel;
         let publication = self
             .publish_save_snapshot(
                 copy_id,
@@ -462,6 +474,7 @@ impl Library {
             Err(error) => RetroArchSaveCapture::Failed {
                 code: error.code(),
                 message: error.to_string(),
+                #[cfg(windows)]
                 retained_file: crate::emulators::retroarch_recovery::retain(
                     channel,
                     copy_id.to_owned(),
@@ -472,6 +485,8 @@ impl Library {
                 )
                 .await
                 .ok(),
+                #[cfg(target_os = "linux")]
+                retained_file: Some(recovery_path),
             },
         })
     }
@@ -486,13 +501,11 @@ impl Library {
         latest_retroarch_checkpoint(&mut read, scope, ra_hash).await
     }
 
-    #[cfg(any(test, all(windows, target_arch = "x86_64")))]
-    pub(crate) async fn guard_retroarch_checkpoint_launch(
+    #[cfg(any(test, all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
+    pub(crate) async fn guard_retroarch_session_launch(
         &self,
         order: i64,
         scope: &crate::RetroArchPlayScope,
-        ra_hash: &str,
-        expected_latest: Option<&str>,
     ) -> Result<sqlx::Transaction<'_, sqlx::Sqlite>> {
         // Launch holds the writer slot only until the child opens. Replacement
         // and newer checkpoint publication cannot interleave with this check.
@@ -510,9 +523,21 @@ impl Library {
         .await?;
         if !allowed {
             return Err(invalid(
-                "The workspace changed while preparing the checkpoint launch",
+                "The workspace changed while preparing the RetroArch launch",
             ));
         }
+        Ok(launch)
+    }
+
+    #[cfg(any(test, all(windows, target_arch = "x86_64")))]
+    pub(crate) async fn guard_retroarch_checkpoint_launch(
+        &self,
+        order: i64,
+        scope: &crate::RetroArchPlayScope,
+        ra_hash: &str,
+        expected_latest: Option<&str>,
+    ) -> Result<sqlx::Transaction<'_, sqlx::Sqlite>> {
+        let mut launch = self.guard_retroarch_session_launch(order, scope).await?;
         if let Some(expected) = expected_latest
             && latest_retroarch_checkpoint(&mut launch, scope, ra_hash)
                 .await?
@@ -561,7 +586,7 @@ impl Library {
         .await?
         .ok_or_else(|| {
             if launch_order.is_some() {
-                invalid("The workspace changed before it could store the checkpoint")
+                invalid("The workspace changed before it could store the RetroArch save")
             } else {
                 invalid("Choose a desktop copy from the library")
             }
@@ -1037,7 +1062,7 @@ mod tests {
                 .guard_retroarch_checkpoint_launch(next_order, &scope, "ra hash", Some(&next.id))
                 .await,
             Err(Error::InvalidSaveSnapshot(
-                "The workspace changed while preparing the checkpoint launch"
+                "The workspace changed while preparing the RetroArch launch"
             ))
         ));
         assert!(matches!(
