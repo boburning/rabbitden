@@ -81,6 +81,17 @@ export const publicCatalog = {
     unwrapCommand(await commands.getRaPublicCatalogPage(request)),
 };
 
+export async function importSavedPublicCatalog(capturedAt: string) {
+  const files = await open({
+    title: 'Choose saved All Games pages',
+    directory: false,
+    multiple: true,
+    filters: [{ name: 'Saved HTML pages', extensions: ['html', 'htm'] }],
+  });
+  if (!files?.length) return null;
+  return unwrapCommand(await commands.importSavedRaPublicCatalog(files, capturedAt));
+}
+
 export const androidInventory = {
   folders: async () => unwrapCommand(await commands.getAndroidFolders()),
   folderAccess: async (rootId: string) =>

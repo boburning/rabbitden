@@ -1,5 +1,7 @@
 use crate::{AppState, CommandError};
 use rabbitden_core::{RaPublicCatalogBrowsePage, RaPublicCatalogRequest, RaPublicCatalogSystems};
+use serde::Serialize;
+use specta::Type;
 use tauri::State;
 
 #[tauri::command]
@@ -28,4 +30,47 @@ pub(crate) async fn get_ra_public_catalog_page(
         .ra_public_catalog_browse_page(request)
         .await
         .map_err(CommandError::inventory)
+}
+
+#[derive(Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct RaPublicCatalogImportReceipt {
+    system_id: u32,
+    system_name: String,
+    game_count: u32,
+    updated: bool,
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn import_saved_ra_public_catalog(
+    files: Vec<String>,
+    captured_at: String,
+    state: State<'_, AppState>,
+) -> Result<RaPublicCatalogImportReceipt, CommandError> {
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+    {
+        let paths: Vec<std::path::PathBuf> = files.into_iter().map(Into::into).collect();
+        let imported = state
+            .library()
+            .await?
+            .import_ra_public_system_catalog(&paths, &captured_at)
+            .await
+            .map_err(CommandError::inventory)?;
+        Ok(RaPublicCatalogImportReceipt {
+            system_id: imported.catalog.system_id,
+            system_name: imported.catalog.system_name,
+            game_count: imported.catalog.game_count,
+            updated: imported.updated,
+        })
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+    {
+        let _ = (files, captured_at, state);
+        Err(CommandError::inventory(
+            rabbitden_core::Error::InvalidRaCapture(
+                "Open the desktop app to import a saved public catalog",
+            ),
+        ))
+    }
 }

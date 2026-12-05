@@ -17,6 +17,7 @@ export const commands = {
 	pickAndroidFolder: (options?: InvokeOptions) => typedError<string | null, CommandError_Serialize>(__TAURI_INVOKE("pick_android_folder", undefined, options)),
 	getRaPublicCatalogSystems: (after: number | null, options?: InvokeOptions) => typedError<RaPublicCatalogSystems_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_ra_public_catalog_systems", { after }, options)),
 	getRaPublicCatalogPage: (request: RaPublicCatalogRequest_Deserialize, options?: InvokeOptions) => typedError<RaPublicCatalogBrowsePage_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_public_catalog_page", { request }, options)),
+	importSavedRaPublicCatalog: (files: string[], capturedAt: string, options?: InvokeOptions) => typedError<RaPublicCatalogImportReceipt, CommandError_Serialize>(__TAURI_INVOKE("import_saved_ra_public_catalog", { files, capturedAt }, options)),
 	getRaGameOwnership: (copyId: string, systemId: number, options?: InvokeOptions) => typedError<RaGameOwnership_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_ra_game_ownership", { copyId, systemId }, options)),
 	getRaSavedGameProgress: (gameId: number, options?: InvokeOptions) => typedError<RaSelectedGameProgress_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_saved_game_progress", { gameId }, options)),
 	getRaSavedAchievementDates: (gameId: number, accountUlid: string, cursor: string | null, options?: InvokeOptions) => typedError<RaAchievementProgressPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_ra_saved_achievement_dates", { gameId, accountUlid, cursor }, options)),
@@ -760,6 +761,13 @@ export type RaPublicCatalogBrowsePage_Serialize = {
 	matchingGames: number,
 	games: RaPublicSystemGame[],
 	nextCursor: string | null,
+};
+
+export type RaPublicCatalogImportReceipt = {
+	systemId: number,
+	systemName: string,
+	gameCount: number,
+	updated: boolean,
 };
 
 export type RaPublicCatalogRequest = RaPublicCatalogRequest_Serialize | RaPublicCatalogRequest_Deserialize;

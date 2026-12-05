@@ -28,6 +28,7 @@ import {
   getScanActivity,
   getScanIssues,
   getScanJobPage,
+  importSavedPublicCatalog,
   isNative,
   locateCartridge,
   nesPatchPreparation,
@@ -53,6 +54,7 @@ export interface ApplicationClient {
   readonly environment: 'native' | 'preview' | 'fixture';
   readonly samples: boolean;
   readonly publicCatalog: typeof publicCatalog | null;
+  readonly importSavedPublicCatalog: typeof importSavedPublicCatalog | null;
   readonly recovery: typeof workspaceRecovery | null;
   readonly retroAchievements: typeof retroAchievements | null;
   readonly retroAchievementsCredentials: typeof retroAchievementsCredentials | null;
@@ -84,6 +86,7 @@ const nativeClient: ApplicationClient = {
   environment: 'native',
   samples: false,
   publicCatalog,
+  importSavedPublicCatalog,
   recovery: workspaceRecovery,
   portable: portableFolders,
   retroAchievements,
@@ -137,6 +140,7 @@ export function createFixtureClient(
     environment: 'preview',
     samples,
     publicCatalog: null,
+    importSavedPublicCatalog: null,
     recovery: null,
     portable: null,
     retroAchievements: null,

@@ -1,6 +1,6 @@
 import type { RaPublicSystemGame, RaPublicCatalogSummary } from '@rabbitden/contracts';
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect } from 'storybook/test';
+import { expect, fireEvent, fn } from 'storybook/test';
 
 import { createFixtureClient } from '../lib/application-client';
 import type { ApplicationClient } from '../lib/application-client';
@@ -135,5 +135,66 @@ export const EmptyCatalogRefreshCanFail: Story = {
     await expect(
       canvas.queryByRole('heading', { name: 'No public catalogs saved' }),
     ).not.toBeInTheDocument();
+  },
+};
+
+type ImportCatalog = NonNullable<ApplicationClient['importSavedPublicCatalog']>;
+const importCatalog = fn<ImportCatalog>();
+
+export const ImportSavedPagesAndKeepCatalogAfterRefusal: Story = {
+  render: (args) => {
+    const client = catalogFixture(false);
+    const saved = client.publicCatalog;
+    if (!saved) throw new Error('A catalog service is required.');
+    let published = false;
+    importCatalog.mockImplementation(async () => {
+      if (published) throw new Error('Choose all numbered pages from the capture.');
+      published = true;
+      return {
+        systemId: system.systemId,
+        systemName: system.systemName,
+        gameCount: 2,
+        updated: true,
+      };
+    });
+    return (
+      <ApplicationScenario
+        {...args}
+        client={{
+          ...client,
+          importSavedPublicCatalog: importCatalog,
+          readCapabilities: async () => ({
+            ...(await client.readCapabilities()),
+            localInventory: true,
+          }),
+          publicCatalog: {
+            systems: async () =>
+              published ? saved.systems(null) : { systems: [], nextSystemId: null },
+            page: saved.page,
+          },
+        }}
+      />
+    );
+  },
+  beforeEach: () => {
+    importCatalog.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByText('No public catalogs saved')).toBeVisible();
+    await userEvent.click(await canvas.findByText('Import a saved catalog'));
+    await fireEvent.change(canvas.getByLabelText('Capture date and time (UTC)'), {
+      target: { value: '2026-01-01T12:15' },
+    });
+    const choose = canvas.getByRole('button', { name: 'Choose pages and import' });
+    await userEvent.click(choose);
+    await expect(await canvas.findByText('Imported 2 games for Game Boy.')).toBeVisible();
+    await expect(await canvas.findByText('Evening Colors')).toBeVisible();
+    await expect(importCatalog).toHaveBeenLastCalledWith('2026-01-01T12:15:00Z');
+
+    await userEvent.click(choose);
+    await expect(await canvas.findByRole('alert')).toHaveTextContent(
+      'Choose all numbered pages from the capture.',
+    );
+    await expect(canvas.getByText('Evening Colors')).toBeVisible();
   },
 };

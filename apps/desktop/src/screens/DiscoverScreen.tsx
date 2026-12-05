@@ -1,26 +1,36 @@
 import type { RaPublicCatalogBrowsePage } from '@rabbitden/contracts';
-import { skipToken, useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { getRouteApi, useRouterState } from '@tanstack/react-router';
+import {
+  skipToken,
+  useInfiniteQuery,
+  useIsMutating,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
+import { getRouteApi, useRouter, useRouterState } from '@tanstack/react-router';
 import { Search } from 'lucide-react';
-import { useEffect } from 'react';
+import { useEffect, useId, useState } from 'react';
 
 import { LibraryPageNavigation } from '../components/LibraryPageNavigation';
 import { Button } from '../components/ui/button';
+import { Input } from '../components/ui/input';
 import { NativeSelect } from '../components/ui/native-select';
 import type { ApplicationClient } from '../lib/application-client';
 import { useApplication } from '../lib/application-context';
 import { discoverRequest, publicId } from '../lib/discover-search';
 import type { DiscoverSearch } from '../lib/discover-search';
-import { ApplicationError } from '../lib/errors';
+import { ApplicationError, errorMessage } from '../lib/errors';
 import { formatDate, plural } from '../lib/format';
 import { applicationKeys } from '../lib/library-queries';
 
 const discover = getRouteApi('/discover');
 
 type CatalogService = NonNullable<ApplicationClient['publicCatalog']>;
+type CatalogImport = NonNullable<ApplicationClient['importSavedPublicCatalog']>;
+type ImportReceipt = NonNullable<Awaited<ReturnType<CatalogImport>>>;
 
 export function DiscoverScreen() {
-  const { client } = useApplication();
+  const { client, data } = useApplication();
   return (
     <section className="catalog-surface">
       <header className="page-heading">
@@ -28,7 +38,11 @@ export function DiscoverScreen() {
         <p>Browse the public RetroAchievements catalogs saved on this device.</p>
       </header>
       {client.publicCatalog ? (
-        <SavedCatalog clientId={client.id} service={client.publicCatalog} />
+        <SavedCatalog
+          clientId={client.id}
+          service={client.publicCatalog}
+          importCatalog={data.canScan ? client.importSavedPublicCatalog : null}
+        />
       ) : (
         <section className="no-results">
           <h2>Open the RAbbitDen app</h2>
@@ -39,9 +53,19 @@ export function DiscoverScreen() {
   );
 }
 
-function SavedCatalog({ clientId, service }: { clientId: string; service: CatalogService }) {
+function SavedCatalog({
+  clientId,
+  service,
+  importCatalog,
+}: {
+  clientId: string;
+  service: CatalogService;
+  importCatalog: CatalogImport | null;
+}) {
+  const cache = useQueryClient();
   const search = discover.useSearch();
   const navigate = discover.useNavigate();
+  const router = useRouter();
   const history = useRouterState({ select: (state) => state.location.state.discoverPages });
   const key = applicationKeys.publicCatalog(clientId);
   const systems = useInfiniteQuery({
@@ -86,22 +110,52 @@ function SavedCatalog({ clientId, service }: { clientId: string; service: Catalo
     void navigate({ search: firstPage(next), replace: true, state: {} });
   };
 
+  const importForm = importCatalog && (
+    <SavedCatalogImport
+      clientId={clientId}
+      importCatalog={importCatalog}
+      onImported={async ({ systemId }) => {
+        if (router.state.location.pathname === '/discover') {
+          await navigate({ search: { system: systemId }, replace: true, state: {} });
+        }
+        await cache.invalidateQueries({ queryKey: key });
+      }}
+    />
+  );
+
   if (systems.isError && !systems.isFetchNextPageError && choices.length === 0) {
-    return <CatalogReadFailure retry={() => void systems.refetch()} />;
+    return (
+      <>
+        {importForm}
+        <CatalogReadFailure retry={() => void systems.refetch()} />
+      </>
+    );
   }
-  if (!systems.data) return <p>Loading saved catalogs…</p>;
+  if (!systems.data) {
+    return (
+      <>
+        {importForm}
+        <p>Loading saved catalogs…</p>
+      </>
+    );
+  }
   if (system === undefined && !systems.hasNextPage) {
     return (
-      <section className="no-results">
-        <h2>No public catalogs saved</h2>
-        <p>
-          Save every page of a system’s All Games catalog, then import them with{' '}
-          <code>raden import-ra-public-catalog</code>.
-        </p>
-        <Button type="button" variant="secondary" onClick={() => void systems.refetch()}>
-          Check for saved catalogs
-        </Button>
-      </section>
+      <>
+        {importForm}
+        <section className="no-results">
+          <h2>No public catalogs saved</h2>
+          {!importCatalog && (
+            <p>
+              Save every page of a system’s All Games catalog, then import them with{' '}
+              <code>raden import-ra-public-catalog</code>.
+            </p>
+          )}
+          <Button type="button" variant="secondary" onClick={() => void systems.refetch()}>
+            Check for saved catalogs
+          </Button>
+        </section>
+      </>
     );
   }
 
@@ -113,6 +167,7 @@ function SavedCatalog({ clientId, service }: { clientId: string; service: Catalo
     page.error.code === 'invalid_library_page';
   return (
     <>
+      {importForm}
       <search className="catalog-controls" aria-label="Catalog filters">
         <div className="catalog-field">
           <label htmlFor="catalog-system">System</label>
@@ -207,6 +262,74 @@ function SavedCatalog({ clientId, service }: { clientId: string; service: Catalo
           <p>Loading catalog…</p>
         ) : null)}
     </>
+  );
+}
+
+function SavedCatalogImport({
+  clientId,
+  importCatalog,
+  onImported,
+}: {
+  clientId: string;
+  importCatalog: CatalogImport;
+  onImported: (result: ImportReceipt) => Promise<void>;
+}) {
+  const timeLabel = useId();
+  const cache = useQueryClient();
+  const [time, setTime] = useState('');
+  const mutationKey = ['import-public-catalog', clientId] as const;
+  const pending = useIsMutating({ mutationKey, exact: true }) > 0;
+  const ingest = useMutation({
+    mutationKey,
+    mutationFn: (capturedAt: string) => importCatalog(capturedAt),
+    networkMode: 'always',
+    retry: false,
+    onSuccess: async (receipt) => {
+      if (receipt !== null) await onImported(receipt);
+    },
+  });
+  const receipt = ingest.data;
+
+  return (
+    <details className="catalog-import">
+      <summary>Import a saved catalog</summary>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!time || cache.isMutating({ mutationKey, exact: true })) return;
+          ingest.mutate(time.length === 16 ? `${time}:00Z` : `${time}Z`);
+        }}
+      >
+        <p>Select every saved All Games HTML page for one RetroAchievements system.</p>
+        <div className="catalog-field">
+          <label htmlFor={timeLabel}>Capture date and time (UTC)</label>
+          <Input
+            id={timeLabel}
+            type="datetime-local"
+            value={time}
+            required
+            onChange={(event) => setTime(event.currentTarget.value)}
+          />
+        </div>
+        <Button type="submit" variant="secondary" disabled={pending} focusableWhenDisabled>
+          Choose pages and import
+        </Button>
+        <div role="status">
+          {pending && <p>Waiting for selection or checking the saved pages…</p>}
+          {!pending && receipt && (
+            <p>
+              {receipt.updated ? 'Imported' : 'Already saved'} {plural(receipt.gameCount, 'game')}{' '}
+              for {receipt.systemName}.
+            </p>
+          )}
+        </div>
+        {!pending && ingest.error && (
+          <p className="recovery-error" role="alert">
+            {errorMessage(ingest.error)}
+          </p>
+        )}
+      </form>
+    </details>
   );
 }
 
