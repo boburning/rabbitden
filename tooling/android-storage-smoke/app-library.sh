@@ -33,6 +33,7 @@ adb install "$apk"
 install_control_driver "$package" "$driver_build"
 adb shell svc power stayon true
 adb shell mkdir -p /sdcard/Documents/RAbbitDenAppProof/Reviewed /sdcard/Documents/LibraryBaseline/Existing /sdcard/Documents/RAbbitDenOutput/Exported
+adb shell mkdir -p /sdcard/Documents/RAbbitDenWrong/OtherFiles
 printf 'Previously saved folder fixture\n' > baseline.txt
 adb push baseline.txt /sdcard/Documents/LibraryBaseline/Existing/Anchor.nes
 printf 'Unchanged file in the destination\n' > keep.txt
@@ -274,20 +275,25 @@ exported_path=$(adb shell "find /sdcard/Documents/RAbbitDenOutput -maxdepth 1 -n
 adb exec-out cat "$exported_path" | cmp fixture.txt -
 adb exec-out cat /sdcard/Documents/RAbbitDenOutput/Keep.nes | cmp keep.txt -
 assert_read_grant() {
+  local folder=${1:-RAbbitDenAppProof} expected=${2:-true}
   adb shell dumpsys activity permissions | python3 -c '
 import re
 import sys
 from urllib.parse import unquote
 
-tree = "content://com.android.externalstorage.documents/tree/primary:Documents/RAbbitDenAppProof"
+package, folder, expected = sys.argv[1:]
+tree = f"content://com.android.externalstorage.documents/tree/primary:Documents/{folder}"
+has_read = False
 for grant in re.split(r"(?m)^\s*UriPermission\{", sys.stdin.read())[1:]:
     uri = unquote(grant.splitlines()[0].split()[1])
     target = re.search(r"\btargetPkg=(\S+)", grant)
     persisted = re.search(r"\bpersisted=0x([0-9a-f]+)", grant)
-    if uri == tree and target and target[1] == sys.argv[1] and persisted and int(persisted[1], 16) & 1:
-        sys.exit(0)
-sys.exit("Android did not report a persisted read grant for the selected tree")
-' "$package"
+    if uri == tree and target and target[1] == package and persisted and int(persisted[1], 16) & 1:
+        has_read = True
+        break
+if has_read != (expected == "true"):
+    sys.exit(f"Unexpected persisted read grant for {folder}: {has_read}")
+' "$package" "$folder" "$expected"
 }
 assert_read_grant
 adb shell am force-stop "$package"
@@ -299,12 +305,29 @@ find_control 'Folder access unavailable.' 15 contains
 tap 'File check for Evening.nes'
 find_control "$expected_ra_hash" 15 contains
 find_control 'Listed as compatible' 15 contains
+tap 'Close file check'
+echo 'Canceling reconnect and refusing a different Android folder'
+tap 'Reconnect folder'
+find_picker_control 'Use this folder'
+cancel_folder_picker 'Reconnect folder'
+find_control 'File check for Evening.nes'
+assert_read_grant RAbbitDenWrong false
+tap 'Reconnect folder'
+show_fixture 'RAbbitDenWrong' 'OtherFiles'
+allow_fixture
+find_control 'Choose the original folder to restore access.'
+tap 'OK'
+find_control 'Folder access unavailable.' 15 contains
+find_control 'File check for Evening.nes'
+assert_read_grant RAbbitDenWrong false
 adb shell mv /sdcard/Documents/RAbbitDenAppMoved /sdcard/Documents/RAbbitDenAppProof
 printf 'New metadata fixture after reconnect\n' > returned.txt
 adb push returned.txt /sdcard/Documents/RAbbitDenAppProof/Reviewed/Returned.nes
-open_fixture_picker
+tap 'Reconnect folder'
+show_fixture
 allow_fixture
-# The new document must be published even if the original WebView disappeared again.
+find_control 'Folder reconnected.'
+assert_read_grant
 find_control 'File check for Returned.nes'
 find_control 'File check for Evening.nes'
 adb shell am force-stop "$package"

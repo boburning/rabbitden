@@ -361,6 +361,23 @@ pub(super) async fn rescan_android_folder(
     root_id: String,
     state: State<'_, AppState>,
 ) -> Result<Option<String>, CommandError> {
+    scan_registered_android_folder(&root_id, &state, false).await
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(super) async fn reconnect_android_folder(
+    root_id: String,
+    state: State<'_, AppState>,
+) -> Result<Option<String>, CommandError> {
+    scan_registered_android_folder(&root_id, &state, true).await
+}
+
+async fn scan_registered_android_folder(
+    root_id: &str,
+    state: &AppState,
+    reconnect: bool,
+) -> Result<Option<String>, CommandError> {
     #[cfg(all(target_os = "android", feature = "desktop-runtime"))]
     {
         let library = state.library().await?;
@@ -369,19 +386,25 @@ pub(super) async fn rescan_android_folder(
             .to_str()
             .ok_or_else(|| android_error("Could not open the Android Library."))?;
         let address = library
-            .android_tree_address(&root_id)
+            .android_tree_address(root_id)
             .await
             .map_err(CommandError::inventory)?;
         state
             .android_library
-            .rescan_folder(path, &root_id, &address)
+            .scan_registered_folder(path, root_id, &address, reconnect)
             .await
             .map(|folder| folder.root_id)
-            .map_err(|_| android_error("Could not rescan the Android folder."))
+            .map_err(|_| {
+                android_error(if reconnect {
+                    "Could not reconnect the Android folder."
+                } else {
+                    "Could not rescan the Android folder."
+                })
+            })
     }
     #[cfg(not(all(target_os = "android", feature = "desktop-runtime")))]
     {
-        let _ = (root_id, state);
+        let _ = (root_id, state, reconnect);
         Err(android_error(
             "This device does not support Android folders.",
         ))

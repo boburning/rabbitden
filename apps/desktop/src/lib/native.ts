@@ -134,6 +134,8 @@ export const androidInventory = {
     unwrapCommand(await commands.getAndroidFiles(rootId, cursor)),
   pickFolder: async () => unwrapCommand(await commands.pickAndroidFolder()),
   rescanFolder: async (rootId: string) => unwrapCommand(await commands.rescanAndroidFolder(rootId)),
+  reconnectFolder: async (rootId: string) =>
+    unwrapCommand(await commands.reconnectAndroidFolder(rootId)),
   checkNes: async (rootId: string, documentId: number[]) =>
     unwrapCommand(await commands.checkAndroidNes(rootId, documentId)),
   readNesCheck: async (rootId: string, documentId: number[]) =>

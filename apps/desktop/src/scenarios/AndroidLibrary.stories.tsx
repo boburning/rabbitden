@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { onlineManager } from '@tanstack/react-query';
-import { expect, fn } from 'storybook/test';
+import { expect, fn, waitFor } from 'storybook/test';
 
 import { createFixtureClient, type ApplicationClient } from '../lib/application-client';
 import { ApplicationError } from '../lib/errors';
@@ -31,6 +31,11 @@ const pickFolder = fn(async () => {
   return rootId;
 });
 type Inventory = NonNullable<ApplicationClient['androidInventory']>;
+const reconnectFolder = fn<Inventory['reconnectFolder']>(async (id) => {
+  retained = true;
+  revision += 1;
+  return id;
+});
 const rescanFolder = fn<Inventory['rescanFolder']>(async (id) => {
   revision += 1;
   checkRevision += 1;
@@ -130,6 +135,7 @@ const client = {
       };
     },
     pickFolder,
+    reconnectFolder,
     rescanFolder,
     checkNes,
     readNesCheck: async () =>
@@ -195,6 +201,7 @@ export const BrowseSavedFilesAndReconnect: Story = {
     checkRevision = 0;
     firstPageRead = undefined;
     pickFolder.mockClear();
+    reconnectFolder.mockClear();
     const online = onlineManager.isOnline();
     onlineManager.setOnline(false);
     return () => onlineManager.setOnline(online);
@@ -239,9 +246,19 @@ export const BrowseSavedFilesAndReconnect: Story = {
     await expect(canvas.queryByText('Weekend Game.nes')).not.toBeInTheDocument();
     await userEvent.click(canvas.getByRole('button', { name: 'Next page' }));
     await expect(await canvas.findByText('Weekend Game.nes')).toBeVisible();
-    canvas.getByRole('button', { name: 'Add folder' }).focus();
+    const reconnect = canvas.getByRole('button', { name: 'Reconnect folder' });
+    reconnectFolder.mockResolvedValueOnce(null);
+    reconnect.focus();
     await userEvent.keyboard('{Enter}');
-    await expect(await canvas.findByText('Folder ready.')).toBeVisible();
+    await waitFor(() => expect(reconnectFolder).toHaveBeenCalledWith(rootId));
+    await waitFor(() => expect(reconnect).not.toHaveAttribute('aria-disabled', 'true'));
+    await expect(canvas.getByText('Weekend Game.nes')).toBeVisible();
+    reconnectFolder.mockRejectedValueOnce(new Error('Could not reconnect the Android folder.'));
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText('Could not reconnect the Android folder.')).toBeVisible();
+    await expect(canvas.getByText('Weekend Game.nes')).toBeVisible();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText('Folder reconnected.')).toBeVisible();
     await expect(canvas.queryByText(/Folder access unavailable/)).not.toBeInTheDocument();
     await expect(canvas.getByRole('combobox', { name: 'Folder' })).toHaveValue(rootId);
     await expect(await canvas.findByText('Evening Game.nes')).toBeVisible();
@@ -250,7 +267,8 @@ export const BrowseSavedFilesAndReconnect: Story = {
       'aria-disabled',
       'true',
     );
-    await expect(pickFolder).toHaveBeenCalledTimes(1);
+    await expect(pickFolder).not.toHaveBeenCalled();
+    await expect(reconnectFolder.mock.calls.map(([id]) => id)).toEqual([rootId, rootId, rootId]);
     await userEvent.click(canvas.getByRole('button', { name: 'Next page' }));
     await expect(await canvas.findByText('Weekend Game.nes')).toBeVisible();
     await userEvent.selectOptions(canvas.getByRole('combobox', { name: 'Folder' }), secondRootId);

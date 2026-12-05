@@ -1,5 +1,5 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useLocation, useNavigate, useSearch } from '@tanstack/react-router';
+import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useLocation, useNavigate, useRouter, useSearch } from '@tanstack/react-router';
 import { FolderPlus } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 
@@ -28,10 +28,13 @@ export function AndroidLibrary({
   inventory: Inventory;
 }) {
   const navigate = useNavigate({ from: '/library' });
+  const router = useRouter();
   const selected = useSearch({ from: '/library', select: (search) => search.folder });
   const selectId = useId();
   const queryClient = useQueryClient();
   const folderQueryKey = [...applicationKeys.all(clientId), 'android-folders'];
+  const mutationKey = [...folderQueryKey, 'operation'];
+  const busy = useIsMutating({ mutationKey, exact: true }) > 0;
   const folders = useQuery({
     queryKey: folderQueryKey,
     queryFn: inventory.folders,
@@ -57,6 +60,7 @@ export function AndroidLibrary({
       queryClient.invalidateQueries({ queryKey: accessKey }),
     ]);
   const pick = useMutation({
+    mutationKey,
     mutationFn: inventory.pickFolder,
     networkMode: 'always',
     onSuccess: async (id) => {
@@ -68,18 +72,29 @@ export function AndroidLibrary({
     },
     onError: refreshAccess,
   });
-  const rescan = useMutation({
-    mutationFn: (rootId: string) => inventory.rescanFolder(rootId),
+  const scan = useMutation({
+    mutationKey,
+    mutationFn: ({ rootId, reconnect }: { rootId: string; reconnect: boolean }) =>
+      reconnect ? inventory.reconnectFolder(rootId) : inventory.rescanFolder(rootId),
     networkMode: 'always',
-    onSuccess: async (id) => {
+    onSuccess: async (id, { reconnect }) => {
       if (!id) return;
       await refreshAccess();
+      const location = router.state.location;
+      if (
+        reconnect &&
+        location.pathname === '/library' &&
+        (location.search.folder === undefined || location.search.folder === id)
+      ) {
+        await navigate({ search: { folder: id }, replace: true, state: {} });
+      }
       await queryClient.resetQueries({ queryKey: [...filesKey(clientId), id] });
     },
     onError: refreshAccess,
   });
-  const busy = pick.isPending || rescan.isPending;
-  const selectedRescan = rescan.variables === folder?.id;
+  const accessUnavailable = access.data === false || access.isError;
+  const accessAvailable = access.data === true && !access.isError;
+  const selectedScan = scan.variables?.rootId === folder?.id;
 
   return (
     <>
@@ -91,7 +106,8 @@ export function AndroidLibrary({
         <Button
           type="button"
           onClick={() => {
-            rescan.reset();
+            if (queryClient.isMutating({ mutationKey, exact: true })) return;
+            scan.reset();
             pick.mutate();
           }}
           disabled={busy}
@@ -104,11 +120,15 @@ export function AndroidLibrary({
       <div role="status">
         {pick.isPending && <p>Opening the folder…</p>}
         {pick.isSuccess && pick.data && <p>Folder ready.</p>}
-        {selectedRescan && rescan.isPending && <p>Scanning the folder…</p>}
-        {rescan.isSuccess && rescan.data === folder?.id && <p>Folder rescanned.</p>}
+        {selectedScan && scan.isPending && (
+          <p>{scan.variables?.reconnect ? 'Opening the folder…' : 'Scanning the folder…'}</p>
+        )}
+        {scan.isSuccess && scan.data === folder?.id && (
+          <p>{scan.variables?.reconnect ? 'Folder reconnected.' : 'Folder rescanned.'}</p>
+        )}
       </div>
       {pick.isError && <p role="alert">{errorMessage(pick.error)}</p>}
-      {selectedRescan && rescan.isError && <p role="alert">{errorMessage(rescan.error)}</p>}
+      {selectedScan && scan.isError && <p role="alert">{errorMessage(scan.error)}</p>}
       {folders.isPending && (
         <div className="loading-library">
           <IndeterminateProgress label="Opening your folders" />
@@ -140,24 +160,25 @@ export function AndroidLibrary({
                 </option>
               ))}
             </NativeSelect>
-            {access.data === true && (
+            {(accessAvailable || accessUnavailable) && (
               <Button
                 type="button"
                 variant="secondary"
                 disabled={busy}
                 focusableWhenDisabled
                 onClick={() => {
+                  if (queryClient.isMutating({ mutationKey, exact: true })) return;
                   pick.reset();
-                  rescan.mutate(folder.id);
+                  scan.mutate({ rootId: folder.id, reconnect: accessUnavailable });
                 }}
               >
-                Rescan folder
+                {accessUnavailable ? 'Reconnect folder' : 'Rescan folder'}
               </Button>
             )}
           </div>
-          {(access.data === false || access.isError) && (
+          {accessUnavailable && (
             <p className="page-notice">
-              Folder access unavailable. Choose the same folder to reconnect it.
+              Folder access unavailable. Reconnect this folder to read its current files.
             </p>
           )}
           {folder.completedAt ? (
@@ -166,7 +187,7 @@ export function AndroidLibrary({
               clientId={clientId}
               folder={folder}
               inventory={inventory}
-              available={access.data === true}
+              available={accessAvailable}
             />
           ) : (
             <p>Choose this folder again to read its files.</p>

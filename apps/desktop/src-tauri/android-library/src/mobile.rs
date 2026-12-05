@@ -27,11 +27,12 @@ struct PickRequest<'a> {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct RescanRequest<'a> {
+struct RegisteredFolderRequest<'a> {
     database_path: &'a str,
     root_id: &'a str,
     authority: &'a str,
     tree_document_id: &'a [u16],
+    reconnect: bool,
 }
 
 #[derive(Serialize)]
@@ -110,11 +111,12 @@ impl<R: Runtime> AndroidLibrary<R> {
             .await
     }
 
-    pub async fn rescan_folder(
+    pub async fn scan_registered_folder(
         &self,
         database_path: &str,
         root_id: &str,
         address: &AndroidTreeAddress,
+        reconnect: bool,
     ) -> Result<PickedFolder, PluginInvokeError> {
         let webview = self
             .app
@@ -123,12 +125,13 @@ impl<R: Runtime> AndroidLibrary<R> {
         self.plugin
             .run_mobile_plugin_with_webview_async(
                 webview.as_ref(),
-                "rescanFolder",
-                RescanRequest {
+                "scanRegisteredFolder",
+                RegisteredFolderRequest {
                     database_path,
                     root_id,
                     authority: &address.authority,
                     tree_document_id: &address.document_id,
+                    reconnect,
                 },
             )
             .await
