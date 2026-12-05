@@ -132,3 +132,85 @@ export const ChecksRawMegaDriveAndGenesisCartridges: Story = {
     );
   },
 };
+
+type MegaDriveCopy = NonNullable<ApplicationClient['verifiedMegaDriveCopy']>;
+const output = '/example/Games/Verified Seaside Harbor.md';
+const save = fn<MegaDriveCopy['save']>(async (copyId) => {
+  const checked = saved.get(copyId);
+  if (checked?.state !== 'listed_compatible' || !checked.observation) {
+    throw new Error('The story needs a checked Mega Drive cartridge.');
+  }
+  const { raHash, fileSha256, engineVersion, readerVersion, validatorVersion } =
+    checked.observation;
+  return {
+    state: 'prepared',
+    copy: {
+      copyId,
+      systemId: checked.systemId,
+      sourceSha256: fileSha256,
+      output,
+      outputSha256: fileSha256,
+      outputBytes: 131072,
+      directorySyncError: null,
+      raHash,
+      engineVersion,
+      readerVersion,
+      validatorVersion,
+      listing: checked.listing,
+    },
+  };
+});
+const open = fn<MegaDriveCopy['open']>(async () => ({ state: 'output_changed' }));
+
+export const SavesASeparateVerifiedMdCartridge: Story = {
+  args: {
+    client: {
+      ...client,
+      id: 'raw-mega-drive-verified-copy',
+      readCapabilities: async () => ({
+        ...(await fixture.readCapabilities()),
+        localInventory: true,
+        raIdentification: true,
+        verifiedMegaDriveCopy: true,
+      }),
+      verifiedMegaDriveCopy: { save, open },
+    },
+  },
+  beforeEach: () => {
+    saved.clear();
+    read.mockClear();
+    check.mockClear();
+    save.mockClear();
+    save.mockResolvedValueOnce(null);
+    open.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Seaside Harbor.GEN' }),
+    );
+    const checkFile = await canvas.findByRole('button', { name: 'Check file' });
+    await waitFor(() => expect(checkFile).not.toHaveAttribute('aria-disabled', 'true'));
+    await userEvent.click(checkFile);
+    const saveCopy = await canvas.findByRole('button', {
+      name: 'Save separate Mega Drive / Genesis copy',
+    });
+    await userEvent.click(saveCopy);
+    await waitFor(() => expect(saveCopy).not.toHaveAttribute('aria-disabled', 'true'));
+    await expect(
+      canvas.queryByRole('button', { name: 'Open prepared copy' }),
+    ).not.toBeInTheDocument();
+    await userEvent.click(saveCopy);
+    await expect(await canvas.findByText(output)).toBeVisible();
+    await expect(save).toHaveBeenLastCalledWith(
+      'mega-drive-gen',
+      original.sha256,
+      910000001,
+      'b'.repeat(64),
+    );
+    await userEvent.click(canvas.getByRole('button', { name: 'Open prepared copy' }));
+    await expect(open).toHaveBeenCalledWith(
+      expect.objectContaining({ systemId: MEGA_DRIVE_SYSTEM_ID, output }),
+    );
+    await expect(canvas.queryByRole('button', { name: /^Play/ })).not.toBeInTheDocument();
+  },
+};

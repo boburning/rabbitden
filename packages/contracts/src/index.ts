@@ -27,6 +27,7 @@ export type Capabilities = {
 	verifiedGameBoyCopy: boolean,
 	verifiedSuperNintendoCopy: boolean,
 	verifiedNintendo64Copy: boolean,
+	verifiedMegaDriveCopy: boolean,
 	creatorStudio: boolean,
 	offlineProxy: boolean,
 };

@@ -434,6 +434,8 @@ For a checked raw `.sfc` or `.smc` cartridge with one verified listing, choose *
 
 For a checked raw Nintendo 64 cartridge with one verified listing, choose **Save separate Nintendo 64 copy**. Choose a new filename with the extension for the original byte order. The app leaves the bytes in their original order and reports the required extension if the filename differs. Within the same Library folder, **Open prepared copy** rechecks the output bytes and listing before adding the separate copy.
 
+For a checked raw Mega Drive / Genesis `.md` or `.gen` cartridge with one verified listing, choose **Save separate Mega Drive / Genesis copy**. Choose a new `.md` filename. The app keeps the original image bytes, and **Open prepared copy** rechecks the output bytes and saved listing before adding a separate copy from the same Library folder.
+
 #### Play a cartridge in a temporary RetroArch window
 
 In the Windows x64 desktop app, save the setup under **Emulators**. Open a NES/Famicom file's details in Library and check it against the public listings saved on your device. When the check finds one matching listing, select **Play temporarily** to discard save changes. Select **Keep a new cartridge save** and then **Play and keep a save** to keep a new battery save. Both actions start fresh with RetroAchievements tracking off. The app checks the copy and stages the current emulator files before opening RetroArch. Close the window normally to return. **Session details** shows the latest result and any saved snapshot ID.

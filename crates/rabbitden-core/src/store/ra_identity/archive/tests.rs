@@ -2234,6 +2234,157 @@ fn mega_drive() -> Vec<u8> {
     image
 }
 
+#[tokio::test]
+async fn reviewed_mega_drive_copy_keeps_verified_raw_bytes_and_opens_separately() {
+    use crate::{RaPreparation, RaPreparedCopyOpen, RaPreparedCopyOpenRequest};
+    use sha2::{Digest, Sha256};
+
+    let temp = tempfile::tempdir().unwrap();
+    let games = temp.path().join("games");
+    fs::create_dir(&games).unwrap();
+    let bytes = mega_drive();
+    let source = games.join("source.GEN");
+    fs::write(&source, &bytes).unwrap();
+    fs::write(games.join("ambiguous.bin"), &bytes).unwrap();
+    fs::write(games.join("archive.MD"), zip(&[("cartridge.md", &bytes)])).unwrap();
+    let library = Library::open(temp.path().join("workspace.sqlite3"))
+        .await
+        .unwrap();
+    library.scan(&games).await.unwrap();
+    let snapshot = library.snapshot().await.unwrap();
+    let entry_for = |name| {
+        snapshot
+            .entries
+            .iter()
+            .find(|entry| entry.file_name == name)
+            .unwrap()
+    };
+    let selected = entry_for("source.GEN");
+    let page_game_id = 99;
+    let expected_hash = hash(CartridgeSystem::MegaDrive, &bytes);
+    let capture = temp.path().join("capture.json");
+    let listing = serde_json::json!({
+        "formatVersion": 1, "systemId": 1, "pageGameId": page_game_id,
+        "sourceUrl": "https://retroachievements.org/game/99/hashes",
+        "title": "Synthetic Mega Drive cartridge", "capturedAt": "2026-01-01T00:00:00Z",
+        "listedHashCount": 1, "hashes": [{"md5": expected_hash, "labels": []}],
+    })
+    .to_string();
+    fs::write(&capture, &listing).unwrap();
+    library.import_ra_capture(&capture).await.unwrap();
+    let capture_sha = hex::encode(Sha256::digest(listing.as_bytes()));
+
+    let output = games.join("prepared.md");
+    for name in ["ambiguous.bin", "archive.MD"] {
+        let entry = entry_for(name);
+        let denied = library
+            .prepare_reviewed_mega_drive_copy(
+                &entry.id,
+                entry.sha256.clone(),
+                page_game_id,
+                capture_sha.clone(),
+                &output,
+            )
+            .await
+            .unwrap();
+        assert!(matches!(
+            denied,
+            RaPreparation::CopyRejected {
+                reason: RaHashStatus::UnsupportedFormat
+            }
+        ));
+        assert!(!output.exists());
+    }
+
+    let mut changed = bytes.clone();
+    changed[0x200] ^= 1;
+    fs::write(&source, changed).unwrap();
+    let stale = library
+        .prepare_reviewed_mega_drive_copy(
+            &selected.id,
+            selected.sha256.clone(),
+            page_game_id,
+            capture_sha.clone(),
+            &output,
+        )
+        .await
+        .unwrap();
+    assert!(matches!(
+        stale,
+        RaPreparation::CopyRejected {
+            reason: RaHashStatus::CopyChanged
+        }
+    ));
+    assert!(!output.exists());
+    fs::write(&source, &bytes).unwrap();
+
+    let stale_listing = library
+        .prepare_reviewed_mega_drive_copy(
+            &selected.id,
+            selected.sha256.clone(),
+            page_game_id,
+            "a".repeat(64),
+            &output,
+        )
+        .await
+        .unwrap();
+    assert!(matches!(
+        stale_listing,
+        RaPreparation::ListingUnverified { .. }
+    ));
+    assert!(!output.exists());
+
+    let RaPreparation::Prepared { copy } = library
+        .prepare_reviewed_mega_drive_copy(
+            &selected.id,
+            selected.sha256.clone(),
+            page_game_id,
+            capture_sha.clone(),
+            &output,
+        )
+        .await
+        .unwrap()
+    else {
+        panic!("Expected a verified Mega Drive copy");
+    };
+    assert_eq!(copy.ra_hash, expected_hash);
+    assert_eq!(copy.output_sha256, selected.sha256);
+    let occupied = library
+        .prepare_reviewed_mega_drive_copy(
+            &selected.id,
+            selected.sha256.clone(),
+            page_game_id,
+            capture_sha.clone(),
+            &output,
+        )
+        .await
+        .unwrap();
+    assert!(matches!(occupied, RaPreparation::OutputExists { .. }));
+    assert_eq!(fs::read(&output).unwrap(), bytes);
+
+    let RaPreparedCopyOpen::Opened { entry } = library
+        .open_prepared_ra_copy(RaPreparedCopyOpenRequest {
+            source_copy_id: selected.id.clone(),
+            source_sha256: selected.sha256.clone(),
+            output,
+            output_sha256: copy.output_sha256,
+            output_bytes: u32::try_from(copy.output_bytes).unwrap(),
+            ra_hash: copy.ra_hash,
+            system_id: copy.system_id,
+            page_game_id,
+            listing_capture_sha256: capture_sha,
+        })
+        .await
+        .unwrap()
+    else {
+        panic!("Expected the separate .md copy to open");
+    };
+    assert_ne!(entry.id, selected.id);
+    assert_eq!(entry.extension.as_deref(), Some("md"));
+    assert_eq!(entry.sha256, selected.sha256);
+    assert_eq!(fs::read(source).unwrap(), bytes);
+}
+
 fn nintendo64(last_byte: u8) -> Vec<u8> {
     let mut image = vec![0; 32_768];
     image[..4].copy_from_slice(&[0x80, 0x37, 0x12, 0x40]);
