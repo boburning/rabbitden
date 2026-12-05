@@ -612,22 +612,22 @@ enum Command {
     #[cfg(all(any(target_os = "linux", windows), target_arch = "x86_64"))]
     PlayPpsspp {
         copy_id: String,
-        #[cfg_attr(
-            windows,
-            arg(
-                long = "portable",
-                help = "The official PPSSPP 1.20.4 Windows x64 portable ZIP."
-            )
-        )]
-        #[cfg_attr(
-            target_os = "linux",
-            arg(
-                long = "appimage",
-                help = "The official PPSSPP 1.20.4 Linux x64 AppImage."
-            )
+        #[cfg(windows)]
+        #[arg(
+            long = "portable",
+            help = "The official PPSSPP 1.20.4 Windows x64 portable ZIP."
         )]
         release: PathBuf,
+        #[cfg(target_os = "linux")]
+        #[arg(
+            long = "appimage",
+            help = "The official Linux x64 AppImage for this session."
+        )]
+        release: Option<PathBuf>,
     },
+    /// Show or save this channel's verified Linux PPSSPP AppImage.
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    PpssppAppimage { appimage: Option<PathBuf> },
     /// Save a copy of a local save file in the workspace.
     SaveSnapshot {
         /// ID of the library copy associated with the save.
@@ -1304,6 +1304,25 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                 location.preview_diagnostics(selection).await?
             };
         emit_json(&preview)?;
+        return Ok(0);
+    }
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    if let Command::PpssppAppimage { appimage } = &args.command {
+        let channel = channel.ok_or(rabbitden_core::Error::InvalidEmulatorInstallation(
+            "Choose the Stable or Preview channel to save a PPSSPP AppImage",
+        ))?;
+        let selected = if let Some(path) = appimage {
+            Some(rabbitden_core::save_ppsspp_appimage(channel, path.clone()).await?)
+        } else {
+            rabbitden_core::read_ppsspp_appimage(channel).await?
+        };
+        if args.json {
+            emit_json(&selected)?;
+        } else if let Some(path) = selected {
+            println!("PPSSPP AppImage for {}: {path}", channel.name());
+        } else {
+            println!("No PPSSPP AppImage is saved for {}.", channel.name());
+        }
         return Ok(0);
     }
     let directories = channel.and_then(Channel::directories);
@@ -2230,8 +2249,26 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         }
         #[cfg(all(any(target_os = "linux", windows), target_arch = "x86_64"))]
         Command::PlayPpsspp { copy_id, release } => {
+            #[cfg(target_os = "linux")]
+            let release = match release {
+                Some(path) => path,
+                None => {
+                    let channel =
+                        channel.ok_or(rabbitden_core::Error::InvalidEmulatorInstallation(
+                            "Pass --appimage when playing from an explicit data directory",
+                        ))?;
+                    let selected = rabbitden_core::read_ppsspp_appimage(channel).await?.ok_or(
+                        rabbitden_core::Error::InvalidEmulatorInstallation(
+                            "Pass --appimage or save a release with raden ppsspp-appimage",
+                        ),
+                    )?;
+                    PathBuf::from(selected)
+                }
+            };
             ppsspp::play(&library, &copy_id, &release, channel, args.json).await
         }
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        Command::PpssppAppimage { .. } => unreachable!("PPSSPP setup uses channel configuration"),
         Command::ExportDiscPlaylist { output, copy_ids } => {
             let exported = library.export_disc_playlist(copy_ids, output).await?;
             if args.json {

@@ -51,6 +51,8 @@ pub use emulators::{
 pub use emulators::{PpssppBuildProfile, inspect_ppsspp_appimage, inspect_ppsspp_portable};
 #[cfg(all(any(target_os = "linux", windows), target_arch = "x86_64"))]
 pub use emulators::{PpssppPlayReceipt, PpssppSessionResult, play_ppsspp_homebrew};
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub use emulators::{read_ppsspp_appimage, save_ppsspp_appimage};
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub use emulators::{read_ppsspp_archive, save_ppsspp_archive};
 pub use error::{Error, ErrorCode, RaWebApiFailure, Result};

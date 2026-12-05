@@ -1,5 +1,10 @@
+#[cfg(windows)]
 use super::{RetroArchFiles, RetroArchSystem};
+#[cfg(target_os = "linux")]
+mod linux;
 use crate::{Channel, Error, Result, paths::open_no_follow};
+#[cfg(target_os = "linux")]
+use linux::hold_emulator_config;
 use serde::{Serialize, de::DeserializeOwned};
 use std::{
     fs,
@@ -8,8 +13,10 @@ use std::{
 };
 
 const MAX_PREFERENCES_BYTES: u64 = 512 * 1024;
+#[cfg(windows)]
 const PPSSPP_ARCHIVE_FILE: &str = "ppsspp-windows-portable.json";
 
+#[cfg(windows)]
 fn retroarch_filename(system: RetroArchSystem) -> &'static str {
     match system {
         RetroArchSystem::NesFamicom => "retroarch.json",
@@ -17,6 +24,7 @@ fn retroarch_filename(system: RetroArchSystem) -> &'static str {
     }
 }
 
+#[cfg(windows)]
 pub(super) fn read_retroarch(
     channel: Channel,
     system: RetroArchSystem,
@@ -28,6 +36,7 @@ pub(super) fn read_retroarch(
     )
 }
 
+#[cfg(windows)]
 pub(super) fn save_retroarch(
     channel: Channel,
     system: RetroArchSystem,
@@ -41,12 +50,14 @@ pub(super) fn save_retroarch(
     )
 }
 
+#[cfg(windows)]
 pub(super) fn read_ppsspp_archive(channel: Channel) -> Result<Option<String>> {
     read(channel, PPSSPP_ARCHIVE_FILE, |archive: &String| {
         validate_ppsspp_path(archive)
     })
 }
 
+#[cfg(windows)]
 pub(super) fn save_ppsspp_archive(channel: Channel, archive: &str) -> Result<()> {
     validate_ppsspp_path(archive)
         .map_err(|_| Error::InvalidEmulatorInstallation("Choose a full path to the PPSSPP ZIP"))?;
@@ -54,12 +65,46 @@ pub(super) fn save_ppsspp_archive(channel: Channel, archive: &str) -> Result<()>
     save(channel, PPSSPP_ARCHIVE_FILE, archive, &[archive])
 }
 
+#[cfg(target_os = "linux")]
+const PPSSPP_APPIMAGE_FILE: &str = "ppsspp-linux-appimage.json";
+
+#[cfg(target_os = "linux")]
+pub(super) fn read_ppsspp_appimage(channel: Channel) -> Result<Option<String>> {
+    read(channel, PPSSPP_APPIMAGE_FILE, |appimage: &String| {
+        if Path::new(appimage).is_absolute() {
+            Ok(())
+        } else {
+            Err(io::Error::other(
+                "Choose a full path to the PPSSPP AppImage",
+            ))
+        }
+    })
+}
+
+#[cfg(target_os = "linux")]
+pub(super) fn save_ppsspp_appimage(
+    channel: Channel,
+    appimage: std::path::PathBuf,
+) -> Result<String> {
+    let absolute = std::path::absolute(&appimage).map_err(|error| file_error(&appimage, error))?;
+    let selected = absolute.to_str().ok_or(Error::InvalidEmulatorInstallation(
+        "Choose a PPSSPP AppImage with a valid Unicode path",
+    ))?;
+    super::ppsspp::inspect_ppsspp_appimage(&absolute)?;
+    save(channel, PPSSPP_APPIMAGE_FILE, selected, &[selected])?;
+    Ok(selected.to_owned())
+}
+
 fn read<T: DeserializeOwned>(
     channel: Channel,
     filename: &str,
     validate: impl FnOnce(&T) -> io::Result<()>,
 ) -> Result<Option<T>> {
-    let Some(directory) = channel.hold_emulator_config(false)? else {
+    #[cfg(windows)]
+    let held = channel.hold_emulator_config(false)?;
+    #[cfg(target_os = "linux")]
+    let held = hold_emulator_config(channel, false)?;
+    let Some(directory) = held else {
         return Ok(None);
     };
     let path = directory.path.join(filename);
@@ -81,7 +126,11 @@ fn read<T: DeserializeOwned>(
     match read() {
         Ok(files) => Ok(Some(files)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(file_error(&path, error)),
+        Err(error) => {
+            #[cfg(target_os = "linux")]
+            let path = directory.display_path.join(filename);
+            Err(file_error(&path, error))
+        }
     }
 }
 
@@ -98,9 +147,11 @@ fn save(
             "The emulator file paths are too long",
         ));
     }
-    let directory = channel
-        .hold_emulator_config(true)?
-        .ok_or(Error::DataDirectoryUnavailable)?;
+    #[cfg(windows)]
+    let held = channel.hold_emulator_config(true)?;
+    #[cfg(target_os = "linux")]
+    let held = hold_emulator_config(channel, true)?;
+    let directory = held.ok_or(Error::DataDirectoryUnavailable)?;
     let path = directory.path.join(filename);
     let save = || -> io::Result<()> {
         match fs::symlink_metadata(&path) {
@@ -125,9 +176,13 @@ fn save(
         pending.persist(&path).map_err(|error| error.error)?;
         Ok(())
     };
-    save().map_err(|error| file_error(&path, error))
+    let result = save();
+    #[cfg(target_os = "linux")]
+    let path = directory.display_path.join(filename);
+    result.map_err(|error| file_error(&path, error))
 }
 
+#[cfg(windows)]
 pub(super) fn validate_retroarch_paths(files: &RetroArchFiles) -> io::Result<()> {
     if [files.executable.as_str(), files.core.as_str()]
         .into_iter()
@@ -139,6 +194,7 @@ pub(super) fn validate_retroarch_paths(files: &RetroArchFiles) -> io::Result<()>
     }
 }
 
+#[cfg(windows)]
 fn validate_ppsspp_path(archive: &str) -> io::Result<()> {
     if Path::new(archive).is_absolute() {
         Ok(())
