@@ -125,7 +125,7 @@ async fn game_boy_save_size(cartridge: &Path) -> Result<u64> {
     match header {
         [0x03, _, 0x02] => Ok(8192),
         [0x03, _, 0x03] => Ok(32768),
-        #[cfg(target_os = "linux")]
+        #[cfg(any(windows, target_os = "linux"))]
         [0x1b, _, 0x04] => Ok(128 * 1024),
         _ => Err(Error::InvalidSaveSnapshot(if cfg!(windows) {
             "This Game Boy cartridge cannot keep a save in RAbbitDen. Clear Keep a new cartridge save to play temporarily."
@@ -1088,7 +1088,7 @@ fn file_error(path: &Path, source: io::Error) -> Error {
 mod tests {
     use super::{GAME_BOY_CARTRIDGE, NES_CARTRIDGE, RetroArchSession, observe};
 
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     #[tokio::test]
     async fn qualifies_only_the_verified_mbc5_battery_save_layout() {
         use super::game_boy_save_size;
