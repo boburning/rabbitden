@@ -79,7 +79,12 @@ class SmokeControls {
         }, timeoutMs) ?: throw AssertionError("Expected text field '$label' in $packageName")
         val value = requireNotNull(arguments.getString("value"))
         control.text = value
-        assertEquals(value, control.text)
+        // A WebView reports text on a refreshed virtual accessibility node.
+        val updatedField = By.pkg(packageName).clazz("android.widget.EditText").text(value)
+        assertTrue(
+            "The text field '$label' did not report the entered value in $packageName",
+            device.wait(Until.hasObject(updatedField), timeoutMs),
+        )
     }
 
     @Test
