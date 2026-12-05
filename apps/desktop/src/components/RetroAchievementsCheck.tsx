@@ -6,8 +6,8 @@ import type {
   RaOwnerState,
 } from '@rabbitden/contracts';
 import { useQuery } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
-import { useRef, type ReactNode } from 'react';
+import { Link, useRouter } from '@tanstack/react-router';
+import { useRef, type MouseEvent, type ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { IndeterminateProgress } from '@/components/ui/indeterminate-progress';
@@ -101,6 +101,7 @@ export function RetroAchievementsCheck(
   },
 ) {
   const { client, data: library } = useApplication();
+  const router = useRouter();
   const capabilities = useQuery(capabilitiesQueryOptions(client));
   const checkButton = useRef<HTMLButtonElement>(null);
   const gameBoy = request.systemId === GAME_BOY_SYSTEM_ID;
@@ -135,6 +136,26 @@ export function RetroAchievementsCheck(
       ? listing
       : undefined;
   const status = checkError || (result ? describeSavedRaIdentity(result) : null);
+
+  function rememberOriginCopy(event: MouseEvent<HTMLAnchorElement>) {
+    const { href, pathname, state } = router.history.location;
+    if (
+      pathname !== '/library' ||
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    )
+      return;
+    router.history.replace(href, {
+      ...state,
+      librarySelectedCopy: { id: request.copyId, sha256: request.sha256 },
+    });
+    // The link pushes the game next. Publish this separate Library entry first.
+    router.history.flush();
+  }
 
   const details = (
     <div className="ra-file-check">
@@ -212,7 +233,12 @@ export function RetroAchievementsCheck(
         )}
       </div>
       {game && (
-        <Link className="text-button" to="/game/$gameId" params={{ gameId: String(game.gameId) }}>
+        <Link
+          className="text-button"
+          to="/game/$gameId"
+          params={{ gameId: String(game.gameId) }}
+          onClick={rememberOriginCopy}
+        >
           View achievements
         </Link>
       )}

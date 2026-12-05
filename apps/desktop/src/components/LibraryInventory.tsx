@@ -78,6 +78,8 @@ export function LibraryInventory({ rootIndex, search, onSearchChange, sample }: 
   const queryClient = useQueryClient();
   const navigate = useNavigate({ from: '/library' });
   const history = useLocation({ select: (location) => location.state.libraryPages });
+  const historyCopy = useLocation({ select: (location) => location.state.librarySelectedCopy });
+  const [returnCopy, setReturnCopy] = useState(historyCopy);
   const searchId = useId();
   const [pageNotice, setPageNotice] = useState<{ text: string; focus: boolean } | null>(null);
   const notice = useRef<HTMLParagraphElement>(null);
@@ -281,6 +283,8 @@ export function LibraryInventory({ rootIndex, search, onSearchChange, sample }: 
           query,
         ])}
         entries={entries}
+        returnCopy={returnCopy}
+        onReturnHandled={() => setReturnCopy(undefined)}
         keepSelectionOffPage={!!reconciledCursor && !request.cursor}
         rootIndex={rootIndex}
         sample={sample}
@@ -297,6 +301,8 @@ export function LibraryInventory({ rootIndex, search, onSearchChange, sample }: 
 
 function InventoryResults({
   entries,
+  returnCopy,
+  onReturnHandled,
   keepSelectionOffPage,
   rootIndex,
   sample,
@@ -308,6 +314,8 @@ function InventoryResults({
   onRelinked,
 }: {
   entries: readonly LibraryEntry[] | undefined;
+  returnCopy: Pick<LibraryEntry, 'id' | 'sha256'> | undefined;
+  onReturnHandled: () => void;
   keepSelectionOffPage: boolean;
   rootIndex: ReadonlyMap<string, LibraryRoot>;
   sample: boolean;
@@ -319,16 +327,16 @@ function InventoryResults({
   onRelinked: (fileName: string, focus: boolean) => void;
 }) {
   const navigate = useNavigate({ from: '/library' });
-  const remembered = useLocation({ select: (location) => location.state.librarySelectedCopy });
+  const historyCopy = useLocation({ select: (location) => location.state.librarySelectedCopy });
   // A prepared copy can be opened directly even when it falls outside the current page.
   const [selection, setSelection] = useState<{
     entry: LibraryEntry;
     prepared: boolean;
     focus?: boolean;
   } | null>();
-  if (selection === undefined && remembered && entries && !waiting && !error) {
+  if (selection === undefined && returnCopy && entries && !waiting && !error) {
     const entry = entries.find(
-      ({ id, sha256 }) => id === remembered.id && sha256 === remembered.sha256,
+      ({ id, sha256 }) => id === returnCopy.id && sha256 === returnCopy.sha256,
     );
     setSelection(entry ? { entry, prepared: false, focus: true } : null);
   }
@@ -347,15 +355,17 @@ function InventoryResults({
   const invoker = useRef<HTMLButtonElement | null>(null);
   const restoreFocus = useRef(false);
 
-  function rememberCopy(entry?: LibraryEntry) {
+  useEffect(() => {
+    if (returnCopy && selection !== undefined) onReturnHandled();
+  }, [onReturnHandled, returnCopy, selection]);
+
+  function clearReturnCopy() {
+    if (!historyCopy) return;
     void navigate({
       search: true,
       replace: true,
       resetScroll: false,
-      state: ({ librarySelectedCopy: _previous, ...current }) =>
-        entry
-          ? { ...current, librarySelectedCopy: { id: entry.id, sha256: entry.sha256 } }
-          : current,
+      state: ({ librarySelectedCopy: _previous, ...current }) => current,
     });
   }
   useLayoutEffect(() => {
@@ -412,7 +422,6 @@ function InventoryResults({
               onSelect={(entry, control) => {
                 invoker.current = control;
                 setSelection({ entry, prepared: false });
-                rememberCopy(entry);
               }}
             />
           )
@@ -435,12 +444,12 @@ function InventoryResults({
           focusHeading={selection?.focus}
           onPreparedOpened={(entry, focus) => {
             setSelection({ entry, prepared: true, focus });
-            rememberCopy();
+            clearReturnCopy();
           }}
           onClose={() => {
             restoreFocus.current = true;
             setSelection(null);
-            rememberCopy();
+            clearReturnCopy();
           }}
         />
       )}

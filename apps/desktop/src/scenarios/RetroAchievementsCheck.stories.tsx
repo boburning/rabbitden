@@ -1063,9 +1063,38 @@ const gamePageClient = {
 } satisfies ApplicationClient;
 
 let gameHistory = createMemoryHistory({ initialEntries: ['/home'] });
+const savedGameId = owningGameId + 10;
+const gameReturnClient: ApplicationClient = {
+  ...gamePageClient,
+  savedLibraryGames: {
+    page: async (after) => {
+      const gameId = after === null ? savedGameId : savedGameId + 1;
+      return {
+        games: [
+          {
+            gameId,
+            title: 'Synthetic saved game ' + gameId,
+            systemId,
+            inLibrary: true,
+            sourceUrl: `https://retroachievements.org/game/${gameId}`,
+            capturedAt: observedAt,
+            savedAt: observedAt,
+            pageSha256: 'f'.repeat(64),
+            removedAt: null,
+            removalId: null,
+          },
+        ],
+        nextAfterGameId: after === null ? savedGameId : null,
+      };
+    },
+    save: async () => null,
+    remove: async () => null,
+    undo: async () => ({ state: 'unavailable' }),
+  },
+};
 
 export const OpenTheSameGameFromHomeAndLibrary: Story = {
-  args: { initialEntry: '/home', client: gamePageClient },
+  args: { initialEntry: '/home', client: gameReturnClient },
   render: (args) => <ApplicationScenario {...args} history={gameHistory} />,
   beforeEach: () => {
     gameHistory = createMemoryHistory({ initialEntries: ['/home'] });
@@ -1098,6 +1127,11 @@ export const OpenTheSameGameFromHomeAndLibrary: Story = {
       ),
     );
     await userEvent.click(await canvas.findByRole('button', { name: /^Orbit Runner\.nes/ }));
+    const savedGames = within(
+      await canvas.findByRole('region', { name: 'Saved RetroAchievements games' }),
+    );
+    await userEvent.click(savedGames.getByRole('button', { name: 'Next page' }));
+    await expect(await savedGames.findByText(`RA ${savedGameId + 1}`)).toBeVisible();
     const libraryLink = await canvas.findByRole('link', { name: 'View achievements' });
     await expect(libraryLink).toHaveAttribute('href', gamePath);
     await userEvent.click(libraryLink);
@@ -1109,6 +1143,10 @@ export const OpenTheSameGameFromHomeAndLibrary: Story = {
     const file = await canvas.findByRole('heading', { name: 'Orbit Runner.nes', level: 3 });
     await expect(file).toHaveFocus();
     await expect(canvas.getByRole('searchbox')).toHaveValue('Orbit');
+    const returnedGames = within(
+      await canvas.findByRole('region', { name: 'Saved RetroAchievements games' }),
+    );
+    await expect(await returnedGames.findByText(`RA ${savedGameId + 1}`)).toBeVisible();
     await expect(canvas.getByRole('link', { name: 'View achievements' })).toHaveAttribute(
       'href',
       gamePath,
