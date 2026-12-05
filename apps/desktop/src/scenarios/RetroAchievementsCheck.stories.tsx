@@ -3611,3 +3611,58 @@ export const LinuxHomePlaysFromAnEarlierNesCartridgeSave: Story = {
     await expect(readLinuxNesCheckpoint).not.toHaveBeenCalled();
   },
 };
+
+export const LinuxGamePlaysFromAnEarlierNesCartridgeSave: Story = {
+  args: {
+    initialEntry: '/library',
+    client: {
+      ...gamePageClient,
+      readCapabilities: linuxNesTemporaryPlayClient.readCapabilities,
+      retroArchSetup: {
+        ...linuxNesTemporaryPlayClient.retroArchSetup,
+        readRecentPlay: async () => null,
+        readHistory: readLinuxNesSaves,
+        readCheckpoint: readLinuxNesCheckpoint,
+        play: playLinuxNesSave,
+      },
+    },
+  },
+  beforeEach: () => {
+    resetProgressScenario();
+    readLinuxNesSaves.mockClear();
+    readLinuxNesCheckpoint.mockClear();
+    playLinuxNesSave.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: /^Orbit Runner\.nes/ }));
+    await userEvent.click(await canvas.findByRole('link', { name: 'View achievements' }));
+    await expect(
+      await canvas.findByRole('heading', { name: indexedGame.title, level: 1 }),
+    ).toBeVisible();
+    const play = within(await canvas.findByRole('region', { name: 'Play setup' }));
+    await expect(play.getByRole('button', { name: 'Play temporarily' })).toBeVisible();
+    await userEvent.click(play.getByRole('checkbox', { name: 'Keep a new cartridge save' }));
+    const select = await play.findByRole('combobox', { name: 'Start with' });
+    await waitFor(() =>
+      expect(select.querySelector(`option[value="${cartridgeSave.id}"]`)).not.toBeNull(),
+    );
+    await userEvent.selectOptions(select, cartridgeSave.id);
+    const resume = play.getByRole('button', { name: 'Play from selected save' });
+    resume.focus();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() =>
+      expect(playLinuxNesSave).toHaveBeenCalledWith(
+        homeTarget.copyId,
+        homeTarget.sourceSha256,
+        homeTarget.pageGameId,
+        'record_local_save',
+        cartridgeSave.id,
+        'nes_famicom',
+        owningGameId,
+      ),
+    );
+    await expect(resume).toHaveFocus();
+    await expect(play.queryByText('Checkpoint', { selector: 'summary' })).not.toBeInTheDocument();
+    await expect(readLinuxNesCheckpoint).not.toHaveBeenCalled();
+  },
+};
