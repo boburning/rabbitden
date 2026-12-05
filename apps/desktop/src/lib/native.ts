@@ -5,6 +5,7 @@ import type {
   LibraryPageRequest,
   PpssppPackage,
   RaPublicCatalogRequest,
+  RetroArchSetupProfile,
   ScanActivity,
   ScanIssuePage,
   ScanIssuePageRequest,
@@ -166,19 +167,27 @@ function chooseCartridgeSaveDestination(title: string, fileName: string) {
 }
 
 export const retroArchSetup = {
-  selectFile: async (kind: 'executable' | 'core', system: RetroArchSystem) => {
+  selectFile: async (
+    kind: 'executable' | 'core',
+    system: RetroArchSystem,
+    profile: RetroArchSetupProfile,
+  ) => {
     const executable = kind === 'executable';
-    const core = system === 'game_boy' ? 'gambatte_libretro.dll' : 'fceumm_libretro.dll';
+    const linux = profile === 'linux_game_boy';
+    const core = system === 'game_boy' ? 'gambatte_libretro' : 'fceumm_libretro';
+    const extension = linux ? 'so' : 'dll';
+    const filter = executable
+      ? { name: 'Windows program', extensions: ['exe'] }
+      : { name: 'Libretro core', extensions: [extension] };
     const selected = await open({
-      title: executable ? 'Choose retroarch.exe' : `Choose ${core}`,
+      title: executable
+        ? linux
+          ? 'Choose retroarch'
+          : 'Choose retroarch.exe'
+        : `Choose ${core}.${extension}`,
       directory: false,
       multiple: false,
-      filters: [
-        {
-          name: executable ? 'Windows program' : 'Libretro core',
-          extensions: [executable ? 'exe' : 'dll'],
-        },
-      ],
+      ...((!linux || !executable) && { filters: [filter] }),
     });
     return typeof selected === 'string' ? selected : null;
   },

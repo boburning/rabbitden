@@ -358,6 +358,14 @@ pub enum RaCredentialStatus {
 }
 
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RetroArchSetupProfile {
+    WindowsPortable,
+    LinuxGameBoy,
+}
+
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Capabilities {
@@ -367,6 +375,7 @@ pub struct Capabilities {
     pub account_sync: bool,
     pub ra_web_api_credentials: bool,
     pub retroarch_setup: bool,
+    pub retroarch_setup_profile: Option<RetroArchSetupProfile>,
     pub emulator_launch: bool,
     pub ppsspp_homebrew_play: bool,
     pub ppsspp_package: Option<PpssppPackage>,

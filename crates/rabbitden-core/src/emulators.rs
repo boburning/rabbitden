@@ -129,7 +129,14 @@ pub async fn read_retroarch_files(
         tokio::task::spawn_blocking(move || device_preferences::read_retroarch(channel, system))
             .await?
     }
-    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    {
+        match system {
+            RetroArchSystem::GameBoy => read_linux_game_boy_retroarch(channel).await,
+            RetroArchSystem::NesFamicom => Ok(None),
+        }
+    }
+    #[cfg(not(all(any(target_os = "linux", windows), target_arch = "x86_64")))]
     {
         let _ = (channel, system);
         Ok(None)
@@ -161,7 +168,19 @@ pub async fn save_retroarch_files(
         }
         Ok(result)
     }
-    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    {
+        match system {
+            RetroArchSystem::GameBoy => {
+                tokio::task::spawn_blocking(move || {
+                    device_preferences::save_linux_game_boy_retroarch(channel, &files)
+                })
+                .await?
+            }
+            RetroArchSystem::NesFamicom => Ok(RetroArchSetup::UnsupportedPlatform),
+        }
+    }
+    #[cfg(not(all(any(target_os = "linux", windows), target_arch = "x86_64")))]
     {
         let _ = (channel, files, system);
         Ok(RetroArchSetup::UnsupportedPlatform)
@@ -217,7 +236,7 @@ pub async fn save_ppsspp_appimage(channel: Channel, appimage: PathBuf) -> Result
         .await?
 }
 
-/// Compare the selected files with the qualified temporary-play profile.
+/// Compare the selected files with the qualified setup for this system.
 /// This check only reads the two files.
 pub async fn check_retroarch_setup(
     executable: PathBuf,
@@ -228,7 +247,19 @@ pub async fn check_retroarch_setup(
     {
         retroarch::check_setup(executable, core, system).await
     }
-    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    {
+        match system {
+            RetroArchSystem::GameBoy => {
+                tokio::task::spawn_blocking(move || {
+                    retroarch::check_linux_game_boy_setup(&executable, &core)
+                })
+                .await?
+            }
+            RetroArchSystem::NesFamicom => Ok(RetroArchSetup::UnsupportedPlatform),
+        }
+    }
+    #[cfg(not(all(any(target_os = "linux", windows), target_arch = "x86_64")))]
     {
         let _ = (executable, core, system);
         Ok(RetroArchSetup::UnsupportedPlatform)

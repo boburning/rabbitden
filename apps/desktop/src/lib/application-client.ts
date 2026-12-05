@@ -120,6 +120,7 @@ const previewCapabilities: Capabilities = {
   accountSync: false,
   raWebApiCredentials: false,
   retroarchSetup: false,
+  retroarchSetupProfile: null,
   emulatorLaunch: false,
   ppssppHomebrewPlay: false,
   ppssppPackage: null,

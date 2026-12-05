@@ -1012,11 +1012,17 @@ pub(super) async fn check_setup(
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub(super) fn check_linux_game_boy_setup(executable: &Path, core: &Path) -> Result<()> {
+pub(super) fn check_linux_game_boy_setup(
+    executable: &Path,
+    core: &Path,
+) -> Result<super::RetroArchSetup> {
     check_core_name(core, RetroArchSystem::GameBoy.as_cartridge().2)?;
     let executable = canonical_file(executable)?;
     let core = canonical_file(core)?;
-    linux::battery_save::check_setup(Path::new(&executable), Path::new(&core))
+    linux::battery_save::check_setup(Path::new(&executable), Path::new(&core))?;
+    Ok(super::RetroArchSetup::Qualified {
+        retroarch_version: linux::battery_save::VERSION,
+    })
 }
 
 fn canonical_file(path: &Path) -> Result<String> {

@@ -468,6 +468,7 @@ const temporaryPlayClient = {
   readCapabilities: async () => ({
     ...(await temporaryPlayScenario.readCapabilities()),
     retroarchSetup: true,
+    retroarchSetupProfile: 'windows_portable',
     emulatorLaunch: true,
   }),
   retroAchievements: {

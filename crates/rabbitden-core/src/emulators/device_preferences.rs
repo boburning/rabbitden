@@ -1,4 +1,6 @@
 use super::RetroArchFiles;
+#[cfg(target_os = "linux")]
+use super::RetroArchSetup;
 #[cfg(windows)]
 use super::RetroArchSystem;
 #[cfg(target_os = "linux")]
@@ -78,11 +80,11 @@ pub(super) fn read_linux_game_boy_retroarch(channel: Channel) -> Result<Option<R
 pub(super) fn save_linux_game_boy_retroarch(
     channel: Channel,
     files: &RetroArchFiles,
-) -> Result<()> {
+) -> Result<RetroArchSetup> {
     validate_retroarch_paths(files).map_err(|_| {
         Error::InvalidEmulatorInstallation("Choose full paths to the RetroArch files")
     })?;
-    super::retroarch::check_linux_game_boy_setup(
+    let qualified = super::retroarch::check_linux_game_boy_setup(
         Path::new(&files.executable),
         Path::new(&files.core),
     )?;
@@ -91,7 +93,8 @@ pub(super) fn save_linux_game_boy_retroarch(
         RETROARCH_GAME_BOY_FILE,
         files,
         &[&files.executable, &files.core],
-    )
+    )?;
+    Ok(qualified)
 }
 
 #[cfg(target_os = "linux")]

@@ -138,6 +138,13 @@ pub use transfer::{
 
 /// Capabilities reflect implemented adapters, not the prototype's feature list.
 pub fn capabilities() -> Capabilities {
+    let retroarch_setup_profile = if cfg!(all(windows, target_arch = "x86_64")) {
+        Some(RetroArchSetupProfile::WindowsPortable)
+    } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        Some(RetroArchSetupProfile::LinuxGameBoy)
+    } else {
+        None
+    };
     let ppsspp_package = if cfg!(all(windows, target_arch = "x86_64")) {
         Some(PpssppPackage::PortableZip)
     } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
@@ -158,7 +165,8 @@ pub fn capabilities() -> Capabilities {
             feature = "native-credentials",
             any(target_os = "linux", target_os = "macos", windows)
         )),
-        retroarch_setup: cfg!(all(windows, target_arch = "x86_64")),
+        retroarch_setup: retroarch_setup_profile.is_some(),
+        retroarch_setup_profile,
         emulator_launch: cfg!(all(windows, target_arch = "x86_64")),
         ppsspp_homebrew_play: ppsspp_package.is_some(),
         ppsspp_package,
