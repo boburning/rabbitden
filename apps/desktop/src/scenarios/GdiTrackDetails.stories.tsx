@@ -104,12 +104,66 @@ export const ReviewGdiTrackGeometryAndInventory: Story = {
     ]) {
       await expect(canvas.getByText(text)).toBeVisible();
     }
+    await expect(canvas.queryByText(/^Track bytes/)).not.toBeInTheDocument();
     await expect(review).toHaveBeenCalledWith(descriptor.id, descriptor.sha256);
     await expect(inspect).toHaveFocus();
     await userEvent.keyboard('{Enter}');
     await expect(await canvas.findByText(changed)).toBeVisible();
     await expect(canvas.queryByRole('list', { name: 'GDI track order' })).not.toBeInTheDocument();
     await expect(inspect).toHaveFocus();
+  },
+};
+
+export const VerifyCurrentGdiTrackBytes: Story = {
+  args: { client: { ...fixture, reviewDiscGdi: review } },
+  beforeEach: () => {
+    review.mockReset();
+    review
+      .mockResolvedValueOnce({
+        copyId: descriptor.id,
+        sha256: descriptor.sha256,
+        tracks: (['verified', 'changed', 'unavailable'] as const).map((verification, index) => ({
+          trackNumber: index + 1,
+          lineNumber: index + 2,
+          relativePath: `Track ${index + 1}.bin`,
+          startSector: index * 450,
+          trackType: 4,
+          sectorSize: 2048,
+          fileOffset: 0,
+          reference: {
+            state: 'recorded_present',
+            copyId: `track-${index + 1}`,
+            sha256: String(index + 1).repeat(64),
+          },
+          verification,
+        })),
+      })
+      .mockRejectedValueOnce(new Error(changed));
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Orchard Dream.gdi' }),
+    );
+    await expect(review).not.toHaveBeenCalled();
+    const verify = canvas.getByRole('button', { name: 'Verify track files' });
+    verify.focus();
+    await userEvent.keyboard('{Enter}');
+    const order = await canvas.findByRole('list', { name: 'GDI track order' });
+    await expect(
+      [...order.children].map((track) =>
+        [...track.querySelectorAll('p')].slice(0, 2).map((paragraph) => paragraph.textContent),
+      ),
+    ).toEqual([
+      ['Present at last scan.', 'Track bytes match the last scan.'],
+      ['Present at last scan.', 'Track bytes changed since the last scan.'],
+      ['Present at last scan.', 'Track bytes could not be read.'],
+    ]);
+    await expect(review).toHaveBeenCalledWith(descriptor.id, descriptor.sha256, true);
+    await expect(verify).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText(changed)).toBeVisible();
+    await expect(canvas.queryByRole('list', { name: 'GDI track order' })).not.toBeInTheDocument();
+    await expect(verify).toHaveFocus();
   },
 };
 
@@ -135,6 +189,9 @@ export const AndroidDoesNotOfferDesktopTrackReview: Story = {
     );
     await expect(canvas.getByRole('heading', { name: 'File details' })).toBeVisible();
     await expect(canvas.queryByRole('button', { name: 'Review GDI file' })).not.toBeInTheDocument();
+    await expect(
+      canvas.queryByRole('button', { name: 'Verify track files' }),
+    ).not.toBeInTheDocument();
     await expect(review).not.toHaveBeenCalled();
   },
 };

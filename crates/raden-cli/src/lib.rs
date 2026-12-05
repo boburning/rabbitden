@@ -3459,7 +3459,7 @@ fn print_disc_gdi(review: rabbitden_core::DiscGdiReview) {
         );
         print_disc_reference(
             inventory.reference,
-            track.verification,
+            inventory.verification,
             "Use a path inside the GDI folder.",
             "This GDI track type or sector size is unsupported.",
         );
