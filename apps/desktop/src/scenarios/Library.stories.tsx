@@ -163,6 +163,71 @@ export const RedirectedFolderKeepsItsInventory: Story = {
   },
 };
 
+const reconciliationSnapshot = sampleLibrary();
+const scannedFile = 'Found on rescan.gb';
+let reconciliationRevision = '1';
+let finishReconciliation: () => void = () => undefined;
+const reconcileFolders = fn<NonNullable<ApplicationClient['reconcileFolders']>>(async () => {
+  await new Promise<void>((resolve) => {
+    finishReconciliation = resolve;
+  });
+  reconciliationSnapshot.entries.push({
+    ...exampleCartridge,
+    id: 'found-by-reconciliation',
+    fileName: scannedFile,
+    relativePath: scannedFile,
+    path: `/example/Games/Handheld/${scannedFile}`,
+  });
+  reconciliationRevision = '2';
+  return {
+    completedRoots: 1,
+    partialRoots: 0,
+    failedRoots: 1,
+    firstProblem: {
+      kind: 'failed',
+      rootId: 'console',
+      code: 'invalid_root',
+      message: 'The console folder is unavailable.',
+    },
+  };
+});
+
+export const RescansRegisteredFolders: Story = {
+  args: {
+    scenario: 'offline',
+    client: {
+      ...createLibraryScenario('offline'),
+      ...fixtureLibraryReads(reconciliationSnapshot, [], () => reconciliationRevision),
+      reconcileFolders,
+    },
+  },
+  beforeEach: () => {
+    reconciliationSnapshot.entries = sampleLibrary().entries;
+    reconciliationRevision = '1';
+    reconcileFolders.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    const rescan = await canvas.findByRole('button', { name: 'Rescan all folders' });
+    rescan.focus();
+    try {
+      await userEvent.keyboard('{Enter}');
+      await expect(await canvas.findByText('Scanning registered folders…')).toBeVisible();
+      await expect(rescan).toHaveAttribute('aria-disabled', 'true');
+      await userEvent.keyboard('{Enter}');
+      await expect(reconcileFolders).toHaveBeenCalledTimes(1);
+      await expect(canvas.getByText('Moonlit Meadow.gbc')).toBeVisible();
+    } finally {
+      finishReconciliation();
+    }
+    await expect(
+      await canvas.findByText('1 folder scanned completely. 1 folder failed.'),
+    ).toBeVisible();
+    await expect(canvas.getByText('The console folder is unavailable.')).toBeVisible();
+    await expect(await canvas.findByText(scannedFile)).toBeVisible();
+    await expect(rescan).toHaveFocus();
+  },
+};
+
 export const OfflineInventory: Story = {
   args: { scenario: 'offline' },
   beforeEach: () => {

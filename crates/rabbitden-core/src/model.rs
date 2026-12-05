@@ -239,15 +239,20 @@ pub struct LibraryOverview {
 }
 
 /// Summary of one foreground reconciliation of registered desktop roots.
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReconciliationReport {
+    #[cfg_attr(feature = "bindings", specta(type = u32))]
     pub completed_roots: u64,
+    #[cfg_attr(feature = "bindings", specta(type = u32))]
     pub partial_roots: u64,
+    #[cfg_attr(feature = "bindings", specta(type = u32))]
     pub failed_roots: u64,
     pub first_problem: Option<ReconciliationProblem>,
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(
     tag = "kind",
@@ -258,6 +263,7 @@ pub enum ReconciliationProblem {
     Partial {
         root_id: String,
         job_id: String,
+        #[cfg_attr(feature = "bindings", specta(type = u32))]
         issue_count: u64,
     },
     Failed {

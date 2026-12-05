@@ -45,6 +45,7 @@ export const commands = {
 	playPspHomebrew: (copyId: string, sourceSha256: string, packagePath: string, options?: InvokeOptions) => typedError<PpssppDesktopReceipt | null, CommandError_Serialize>(__TAURI_INVOKE("play_psp_homebrew", { copyId, sourceSha256, packagePath }, options)),
 	scanLibrary: (rootPath: string, options?: InvokeOptions) => typedError<ScanReport, CommandError_Serialize>(__TAURI_INVOKE("scan_library", { rootPath }, options)),
 	refreshRoot: (rootId: string, options?: InvokeOptions) => typedError<ScanReport, CommandError_Serialize>(__TAURI_INVOKE("refresh_root", { rootId }, options)),
+	reconcileFolders: (options?: InvokeOptions) => typedError<ReconciliationReport_Serialize, CommandError_Serialize>(__TAURI_INVOKE("reconcile_folders", undefined, options)),
 	getScanActivity: (options?: InvokeOptions) => typedError<ScanActivity_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_scan_activity", undefined, options)),
 	getScanJobPage: (request: ScanJobPageRequest_Deserialize, options?: InvokeOptions) => typedError<ScanJobPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_scan_job_page", { request }, options)),
 	getScanIssues: (request: ScanIssuePageRequest_Deserialize, options?: InvokeOptions) => typedError<ScanIssuePage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_scan_issues", { request }, options)),
@@ -864,6 +865,27 @@ export type RaSupportedFileSource = {
 	capturedAt: string,
 	captureSha256: string,
 	sourceKind: RaCatalogSourceKind,
+};
+
+export type ReconciliationProblem = { kind: "partial"; rootId: string; jobId: string; issueCount: number } | { kind: "failed"; rootId: string; code: ErrorCode; message: string };
+
+/**  Summary of one foreground reconciliation of registered desktop roots. */
+export type ReconciliationReport = ReconciliationReport_Serialize | ReconciliationReport_Deserialize;
+
+/**  Summary of one foreground reconciliation of registered desktop roots. */
+export type ReconciliationReport_Deserialize = {
+	completedRoots: number,
+	partialRoots: number,
+	failedRoots: number,
+	firstProblem?: ReconciliationProblem | null,
+};
+
+/**  Summary of one foreground reconciliation of registered desktop roots. */
+export type ReconciliationReport_Serialize = {
+	completedRoots: number,
+	partialRoots: number,
+	failedRoots: number,
+	firstProblem: ReconciliationProblem | null,
 };
 
 export type RestoreDestination = { kind: "directory"; path: string } | { kind: "channel"; channel: WorkspaceChannel };

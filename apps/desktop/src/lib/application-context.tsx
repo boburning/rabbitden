@@ -15,6 +15,7 @@ interface ApplicationContextValue {
   scanReport: ScanReport | null;
   addFolder: () => void;
   refreshRoot: (root: LibraryRoot) => void;
+  rescanAllFolders: () => void;
   cancelScan: (jobId: string) => void;
   retryScan: (job: Pick<ScanJob, 'id' | 'rootPath'>) => void;
   refresh: () => Promise<void>;
@@ -50,6 +51,7 @@ export function useApplicationController(): ApplicationContextValue {
 
   function resetScanFeedback() {
     data.scan.reset();
+    data.reconcile.reset();
     data.retry.reset();
     data.cancel.reset();
     setDismissedError(null);
@@ -69,6 +71,12 @@ export function useApplicationController(): ApplicationContextValue {
 
   function refreshRoot(root: LibraryRoot) {
     scanLocation({ kind: 'root', rootId: root.id, rootPath: root.path });
+  }
+
+  function rescanAllFolders() {
+    if (!canScan || busy || !client.reconcileFolders || overview.roots.length === 0) return;
+    resetScanFeedback();
+    data.reconcile.mutate();
   }
 
   function addFolder() {
@@ -116,6 +124,7 @@ export function useApplicationController(): ApplicationContextValue {
     scanReport: !busyRoot && scanKey !== dismissedScan ? overview.lastScan : null,
     addFolder,
     refreshRoot,
+    rescanAllFolders,
     cancelScan,
     retryScan,
     refresh,

@@ -129,6 +129,10 @@ export async function refreshRoot(rootId: string): Promise<ScanReport> {
   return unwrapCommand(await commands.refreshRoot(rootId));
 }
 
+export async function reconcileFolders() {
+  return unwrapCommand(await commands.reconcileFolders());
+}
+
 export async function getScanActivity(): Promise<ScanActivity> {
   return unwrapCommand(await commands.getScanActivity());
 }
