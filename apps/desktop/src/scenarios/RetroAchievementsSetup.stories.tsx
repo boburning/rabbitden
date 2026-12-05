@@ -15,9 +15,14 @@ type Story = StoryObj<typeof meta>;
 type Credentials = NonNullable<ApplicationClient['retroAchievementsCredentials']>;
 type LaunchModePreference = NonNullable<ApplicationClient['launchModePreference']>;
 
-let savedMode: Awaited<ReturnType<LaunchModePreference['read']>> = null;
-const readMode = fn<LaunchModePreference['read']>(async () => savedMode);
-const saveMode = fn<LaunchModePreference['save']>(async (mode) => {
+let savedMode: Parameters<LaunchModePreference['save']>[1] = null;
+const readMode = fn<LaunchModePreference['read']>(async (gameId) => ({
+  gameId,
+  workspaceDefault: savedMode,
+  gameOverride: null,
+  preferredMode: savedMode,
+}));
+const saveMode = fn<LaunchModePreference['save']>(async (_gameId, mode) => {
   savedMode = mode;
 });
 const desktopFixture = createFixtureClient('default-launch-mode', emptyLibrary);
@@ -64,7 +69,12 @@ export const ChangePreferredLaunchModeWhileSignedOut: Story = {
     await userEvent.selectOptions(select, 'unset');
     await expect(await canvas.findByText('Default launch mode cleared.')).toBeVisible();
     await expect(select).toHaveValue('unset');
-    await expect(saveMode.mock.calls).toEqual([['hardcore'], ['casual'], ['casual'], [null]]);
+    await expect(saveMode.mock.calls).toEqual([
+      [null, 'hardcore'],
+      [null, 'casual'],
+      [null, 'casual'],
+      [null, null],
+    ]);
     await expect(canvas.queryByLabelText('Web API key')).not.toBeInTheDocument();
   },
 };

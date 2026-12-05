@@ -98,6 +98,67 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
+type LaunchModePreference = NonNullable<ApplicationClient['launchModePreference']>;
+let gameMode: Parameters<LaunchModePreference['save']>[1] = null;
+const readLaunchMode = fn<LaunchModePreference['read']>(async (gameId) => ({
+  gameId,
+  workspaceDefault: 'hardcore',
+  gameOverride: gameMode,
+  preferredMode: gameMode ?? 'hardcore',
+}));
+const saveLaunchMode = fn<LaunchModePreference['save']>(async (_gameId, mode) => {
+  gameMode = mode;
+});
+
+export const ChooseLaunchModeForTheSavedGame: Story = {
+  args: {
+    client: {
+      ...savedGameClient,
+      launchModePreference: { read: readLaunchMode, save: saveLaunchMode },
+    },
+    initialEntry: `/game/${first.gameId}`,
+  },
+  beforeEach: () => {
+    gameMode = null;
+    readLaunchMode.mockClear();
+    saveLaunchMode.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByRole('heading', { name: first.title })).toBeVisible();
+    const mode = await canvas.findByRole('combobox', { name: 'Game launch mode' });
+    await expect(await canvas.findByText('Uses the workspace default of Hardcore.')).toBeVisible();
+    await expect(mode).toHaveDisplayValue('Use workspace default');
+    await expect(readLaunchMode).toHaveBeenLastCalledWith(first.gameId);
+    await expect(
+      canvas.getByText('Temporary RetroArch play runs with tracking off.'),
+    ).toBeVisible();
+
+    saveLaunchMode.mockRejectedValueOnce(new Error('The game preference could not be written.'));
+    await userEvent.selectOptions(mode, 'casual');
+    await expect(
+      await canvas.findByText('The game preference could not be written.'),
+    ).toBeVisible();
+    await expect(mode).toHaveValue('unset');
+
+    await userEvent.selectOptions(mode, 'casual');
+    await expect(await canvas.findByText('Launch mode saved for this game.')).toBeVisible();
+    await expect(canvas.getByText('Requests Casual for this game.')).toBeVisible();
+    await expect(mode).toHaveValue('casual');
+    await expect(mode).toHaveFocus();
+
+    await userEvent.selectOptions(mode, 'unset');
+    await expect(
+      await canvas.findByText('This game now uses the workspace default.'),
+    ).toBeVisible();
+    await expect(canvas.getByText('Uses the workspace default of Hardcore.')).toBeVisible();
+    await expect(saveLaunchMode.mock.calls).toEqual([
+      [first.gameId, 'casual'],
+      [first.gameId, 'casual'],
+      [first.gameId, null],
+    ]);
+  },
+};
+
 export const OpenCanonicalSavedGameWithoutFiles: Story = {
   args: { client: savedGameClient },
   beforeEach: () => {

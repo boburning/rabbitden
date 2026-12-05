@@ -513,9 +513,10 @@ export const retroAchievementsCredentials = {
 };
 
 export const launchModePreference = {
-  read: async () => unwrapCommand(await commands.getDefaultLaunchMode()),
-  save: async (mode: PlayMode | null): Promise<void> => {
-    unwrapCommand(await commands.saveDefaultLaunchMode(mode));
+  read: async (gameId: number | null) =>
+    unwrapCommand(await commands.getLaunchModePreference(gameId)),
+  save: async (gameId: number | null, mode: PlayMode | null): Promise<void> => {
+    unwrapCommand(await commands.saveLaunchModePreference(gameId, mode));
   },
 };
 
