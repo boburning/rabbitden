@@ -82,6 +82,7 @@ export const libraryPageQueryOptions = (
     retry: false,
   });
 
+export const NINTENDO_64_SYSTEM_ID = 2;
 export const SUPER_NINTENDO_SYSTEM_ID = 3;
 export const GAME_BOY_SYSTEM_ID = 4;
 export const GAME_BOY_ADVANCE_SYSTEM_ID = 5;
@@ -93,6 +94,7 @@ export interface RetroAchievementsRequest {
   service: NonNullable<ApplicationClient['retroAchievements']>;
   copyId: string;
   systemId:
+    | typeof NINTENDO_64_SYSTEM_ID
     | typeof SUPER_NINTENDO_SYSTEM_ID
     | typeof GAME_BOY_SYSTEM_ID
     | typeof GAME_BOY_ADVANCE_SYSTEM_ID

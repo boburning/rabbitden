@@ -16,6 +16,7 @@ import {
   GAME_BOY_SYSTEM_ID,
   type LocateCartridgeClient,
   NES_FAMICOM_SYSTEM_ID,
+  NINTENDO_64_SYSTEM_ID,
   SUPER_NINTENDO_SYSTEM_ID,
   refreshCopyEvidence,
 } from '../lib/library-queries';
@@ -63,7 +64,12 @@ export function FileDetails({
   const canUseDesktopActions =
     client.environment !== 'native' || capabilities.data?.localInventory === true;
   const review = canUseDesktopActions && manifestKind ? discReview[manifestKind] : null;
-  const isSuperNintendo = extension === 'sfc' || extension === 'smc';
+  const desktopCartridge =
+    extension === 'sfc' || extension === 'smc'
+      ? ({ id: SUPER_NINTENDO_SYSTEM_ID, name: 'Super Nintendo' } as const)
+      : extension === 'z64' || extension === 'v64' || extension === 'n64'
+        ? ({ id: NINTENDO_64_SYSTEM_ID, name: 'Nintendo 64' } as const)
+        : null;
   const archiveSystemLabel = useId();
   const [archiveSystem, setArchiveSystem] =
     useState<(typeof zipCartridgeSystems)[number]['id']>(NES_FAMICOM_SYSTEM_ID);
@@ -78,11 +84,10 @@ export function FileDetails({
             ? NES_FAMICOM_SYSTEM_ID
             : undefined;
   const catalogPatch = capabilities.data?.patching ? client.catalogPatchPreparation : null;
-  const checkSystem = isSuperNintendo
-    ? SUPER_NINTENDO_SYSTEM_ID
-    : extension === 'zip'
+  const checkSystem =
+    extension === 'zip'
       ? archiveSystem
-      : (cartridgeSystem ?? NES_FAMICOM_SYSTEM_ID);
+      : (desktopCartridge?.id ?? cartridgeSystem ?? NES_FAMICOM_SYSTEM_ID);
   const panel = useRef<HTMLElement>(null);
   const name = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
@@ -171,13 +176,13 @@ export function FileDetails({
             <h4>RetroAchievements</h4>
             <Info size={16} />
           </div>
-          {isSuperNintendo && !canUseDesktopActions ? (
+          {desktopCartridge && !canUseDesktopActions ? (
             <p className="status-text">
               {capabilities.isPending
                 ? 'Opening file check…'
                 : capabilities.isError
                   ? 'Could not read file-check availability.'
-                  : 'Super Nintendo checks require desktop file access.'}
+                  : `${desktopCartridge.name} checks require desktop file access.`}
             </p>
           ) : client.retroAchievements ? (
             <>
