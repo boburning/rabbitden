@@ -6,7 +6,7 @@ use crate::Result;
 use serde::{Deserialize, Deserializer, Serialize, de::IgnoredAny};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::HashSet,
+    collections::{BTreeMap, HashSet},
     path::{Path, PathBuf},
 };
 
@@ -108,54 +108,21 @@ pub async fn inspect_ra_public_system_game_catalog(
             "Choose 1 to 32 saved pages from one system Games catalog",
         ));
     }
-    let captured_at = format!("{:.9}", parse_capture_time(captured_at)?);
-    let mut pages = Vec::with_capacity(paths.len());
+    let mut validator = PublicCatalogValidator::new(paths.len(), captured_at, scope)?;
+    let mut rows = BTreeMap::new();
     for path in paths {
-        pages.push(read_page(path, &captured_at, PageScope::Catalog(scope)).await?);
+        let (number, games) = validator.read(path).await?;
+        rows.insert(number, games);
     }
-    pages.sort_unstable_by_key(|page| page.report.current_page);
-    let first = &pages[0];
-    if first.report.last_page as usize != pages.len()
-        || pages.iter().enumerate().any(|(index, page)| {
-            page.report.current_page as usize != index + 1 || !page.same_scope(first)
-        })
-    {
-        return Err(invalid(
-            "Choose one of each page from the same displayed system Games catalog",
-        ));
-    }
-    let mut catalog = RaPublicSystemGameCatalog {
-        scope,
-        system_id: first.report.system_id,
-        system_name: first.report.system_name.clone(),
-        source_url: match scope {
-            RaPublicSystemCatalogScope::Published => first.default_url.clone(),
-            RaPublicSystemCatalogScope::AllGames => {
-                format!("{}?{ALL_GAMES_FILTER}", first.default_url)
-            }
-        },
-        captured_at,
-        page_size: first.report.page_size,
-        displayed_total: first.report.displayed_total,
-        unfiltered_total: first.report.unfiltered_total,
-        pages: Vec::with_capacity(pages.len()),
-        games: Vec::with_capacity(first.report.displayed_total as usize),
-    };
-    let mut seen = HashSet::with_capacity(catalog.games.capacity());
-    for ParsedPage { report, .. } in pages {
-        catalog.pages.push(RaPublicSystemCatalogPage {
-            page: report.current_page,
-            source_url: report.source_url,
-            page_sha256: report.page_sha256,
-        });
-        for game in report.games {
-            if !seen.insert(game.game_id) {
-                return Err(invalid(
-                    "The saved system Games catalog repeats a game across pages",
-                ));
-            }
-            catalog.games.push(game);
+    let mut catalog = validator.finish()?;
+    let mut seen = HashSet::with_capacity(catalog.displayed_total as usize);
+    for game in rows.into_values().flatten() {
+        if !seen.insert(game.game_id) {
+            return Err(invalid(
+                "The saved system Games catalog repeats a game across pages",
+            ));
         }
+        catalog.games.push(game);
     }
     if catalog.games.len() != catalog.displayed_total as usize {
         return Err(invalid(
@@ -163,6 +130,95 @@ pub async fn inspect_ra_public_system_game_catalog(
         ));
     }
     Ok(catalog)
+}
+
+/// Check the source and completeness while the caller consumes each page's rows.
+pub(in crate::store) struct PublicCatalogValidator {
+    page_count: usize,
+    captured_at: String,
+    scope: RaPublicSystemCatalogScope,
+    reference: Option<ParsedPage>,
+    pages: BTreeMap<u32, RaPublicSystemCatalogPage>,
+}
+
+impl PublicCatalogValidator {
+    pub(in crate::store) fn new(
+        page_count: usize,
+        captured_at: &str,
+        scope: RaPublicSystemCatalogScope,
+    ) -> Result<Self> {
+        if page_count == 0 {
+            return Err(invalid(
+                "Choose all saved pages from one system Games catalog",
+            ));
+        }
+        Ok(Self {
+            page_count,
+            captured_at: format!("{:.9}", parse_capture_time(captured_at)?),
+            scope,
+            reference: None,
+            pages: BTreeMap::new(),
+        })
+    }
+
+    pub(in crate::store) async fn read(
+        &mut self,
+        path: &Path,
+    ) -> Result<(u32, Vec<RaPublicSystemGame>)> {
+        let mut page = read_page(path, &self.captured_at, PageScope::Catalog(self.scope)).await?;
+        let number = page.report.current_page;
+        if page.report.last_page as usize != self.page_count
+            || self
+                .reference
+                .as_ref()
+                .is_some_and(|first| !page.same_scope(first))
+            || self.pages.contains_key(&number)
+        {
+            return Err(invalid(
+                "Choose one of each page from the same displayed system Games catalog",
+            ));
+        }
+        self.pages.insert(
+            number,
+            RaPublicSystemCatalogPage {
+                page: number,
+                source_url: page.report.source_url.clone(),
+                page_sha256: page.report.page_sha256.clone(),
+            },
+        );
+        let games = std::mem::take(&mut page.report.games);
+        if self.reference.is_none() {
+            self.reference = Some(page);
+        }
+        Ok((number, games))
+    }
+
+    pub(in crate::store) fn finish(self) -> Result<RaPublicSystemGameCatalog> {
+        let reference = self
+            .reference
+            .filter(|_| self.pages.len() == self.page_count)
+            .ok_or_else(|| {
+                invalid("Choose one of each page from the same displayed system Games catalog")
+            })?;
+        let source_url = match self.scope {
+            RaPublicSystemCatalogScope::Published => reference.default_url,
+            RaPublicSystemCatalogScope::AllGames => {
+                format!("{}?{ALL_GAMES_FILTER}", reference.default_url)
+            }
+        };
+        Ok(RaPublicSystemGameCatalog {
+            scope: self.scope,
+            system_id: reference.report.system_id,
+            system_name: reference.report.system_name,
+            source_url,
+            captured_at: self.captured_at,
+            page_size: reference.report.page_size,
+            displayed_total: reference.report.displayed_total,
+            unfiltered_total: reference.report.unfiltered_total,
+            pages: self.pages.into_values().collect(),
+            games: Vec::new(),
+        })
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

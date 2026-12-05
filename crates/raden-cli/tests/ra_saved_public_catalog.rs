@@ -204,3 +204,75 @@ async fn searches_complete_saved_catalog_and_restores_the_exact_capture() {
     assert_eq!(page(&[], 0)["catalog"], changed["catalog"]);
     assert_eq!(page(&["--query", "33"], 0)["games"][0]["gameId"], 33);
 }
+
+#[test]
+fn imports_all_saved_pages_beyond_the_direct_inspection_budget() {
+    let temp = TempDir::new().unwrap();
+    let route = "/system/18-nintendo-ds/games";
+    let canonical = format!("https://retroachievements.org{route}");
+    let mut pages = Vec::new();
+    for number in 1..=33 {
+        let url =
+            format!("{route}?filter%5BachievementsPublished%5D=either&page%5Bnumber%5D={number}");
+        let exact = format!("https://retroachievements.org{}", url.replace('&', "&amp;"));
+        let data = json!({
+            "component": "system/games", "url": url,
+            "props": {
+                "system": {"id": 18, "name": "Nintendo DS"},
+                "paginatedGameListEntries": {
+                    "currentPage": number, "lastPage": 33, "perPage": 1, "total": 33,
+                    "unfilteredTotal": 33,
+                    "items": [{"game": {"id": number, "title": format!("Game {number}"),
+                        "achievementsPublished": 0, "system": {"id": 18}}}]
+                }
+            }
+        });
+        let path = temp.path().join(format!("page-{number}.html"));
+        fs::write(
+            &path,
+            format!(
+                r#"<html><head><link rel="canonical" href="{canonical}">
+                   <link rel="canonical" href="{exact}" data-inertia></head><body>
+                   <script type="application/json" data-page="app">{data}</script></body></html>"#
+            ),
+        )
+        .unwrap();
+        pages.push(path);
+    }
+    let publish = Command::new(env!("CARGO_BIN_EXE_raden"))
+        .current_dir(temp.path())
+        .args([
+            "--data-dir",
+            "workspace",
+            "--json",
+            "import-ra-public-catalog",
+            "--captured-at",
+            "2026-01-01T00:00:00Z",
+        ])
+        .args(pages.iter().rev())
+        .output()
+        .unwrap();
+    assert!(publish.status.success(), "{publish:?}");
+    let saved: Value = serde_json::from_slice(&publish.stdout).unwrap();
+    assert_eq!(saved["catalog"]["gameCount"], 33);
+    assert_eq!(saved["catalog"]["pages"][0]["page"], 1);
+    assert_eq!(saved["catalog"]["pages"][32]["page"], 33);
+    let query = Command::new(env!("CARGO_BIN_EXE_raden"))
+        .current_dir(temp.path())
+        .args([
+            "--data-dir",
+            "workspace",
+            "--json",
+            "ra-public-catalog",
+            "--system-id",
+            "18",
+            "--query",
+            "Game 33",
+        ])
+        .output()
+        .unwrap();
+    assert!(query.status.success(), "{query:?}");
+    let page: Value = serde_json::from_slice(&query.stdout).unwrap();
+    assert_eq!(page["matchingGames"], 1);
+    assert_eq!(page["games"][0]["gameId"], 33);
+}

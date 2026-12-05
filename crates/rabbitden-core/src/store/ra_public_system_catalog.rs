@@ -1,10 +1,11 @@
 use super::ra_catalog::{
-    RaPublicSystemCatalogPage, RaPublicSystemCatalogScope, RaPublicSystemGame, capture_updates,
-    inspect_ra_public_system_game_catalog, parse_capture_time, source_url, valid_game_title,
+    PublicCatalogValidator, RaPublicSystemCatalogPage, RaPublicSystemCatalogScope,
+    RaPublicSystemGame, capture_updates, invalid, parse_capture_time, source_url, valid_game_title,
 };
 use crate::{Error, Library, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use sqlx::Connection;
 use std::path::PathBuf;
 
 const MAX_PAGE_SIZE: u16 = 100;
@@ -81,12 +82,60 @@ impl Library {
         paths: &[PathBuf],
         captured_at: &str,
     ) -> Result<RaPublicCatalogImport> {
-        let catalog = inspect_ra_public_system_game_catalog(
-            paths,
+        let mut validator = PublicCatalogValidator::new(
+            paths.len(),
             captured_at,
             RaPublicSystemCatalogScope::AllGames,
+        )?;
+        let mut stage = self.pool.acquire().await?;
+        // The temporary catalog belongs to this connection. Return no staging state to the pool.
+        stage.close_on_drop();
+        sqlx::query("PRAGMA temp_store = FILE")
+            .execute(&mut *stage)
+            .await?;
+        sqlx::query(
+            "CREATE TEMP TABLE staged_public_games (
+                 game_id INTEGER PRIMARY KEY,
+                 title TEXT NOT NULL,
+                 search_title TEXT NOT NULL,
+                 published_achievements INTEGER NOT NULL
+             ) STRICT, WITHOUT ROWID",
         )
+        .execute(&mut *stage)
         .await?;
+        let mut staged = stage.begin().await?;
+        for path in paths {
+            let (_, rows) = validator.read(path).await?;
+            for game in rows {
+                let search_title = search_key(&game.title);
+                sqlx::query(
+                    "INSERT INTO temp.staged_public_games (game_id, title, search_title,
+                         published_achievements) VALUES (?, ?, ?, ?)",
+                )
+                .bind(i64::from(game.game_id))
+                .bind(game.title)
+                .bind(search_title)
+                .bind(i64::from(game.published_achievements))
+                .execute(&mut *staged)
+                .await
+                .map_err(|error| match &error {
+                    sqlx::Error::Database(database) if database.is_unique_violation() => {
+                        invalid("The saved system Games catalog repeats a game across pages")
+                    }
+                    _ => error.into(),
+                })?;
+            }
+        }
+        let catalog = validator.finish()?;
+        let staged_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM temp.staged_public_games")
+            .fetch_one(&mut *staged)
+            .await?;
+        if staged_count != i64::from(catalog.displayed_total) {
+            return Err(invalid(
+                "The saved system Games catalog has an inconsistent game count",
+            ));
+        }
+        staged.commit().await?;
         let observed_at = parse_capture_time(&catalog.captured_at)?;
         let mut digest = Sha256::new();
         digest.update(b"raden-ra-public-system-catalog-v1");
@@ -98,7 +147,7 @@ impl Library {
         let game_count = i64::from(catalog.displayed_total);
         let pages = serde_json::to_string(&catalog.pages)?;
 
-        let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let mut write = stage.begin_with("BEGIN IMMEDIATE").await?;
         let previous = sqlx::query!(
             "SELECT captured_at, capture_sha256 FROM ra_public_system_catalog WHERE system_id = ?",
             system_id
@@ -131,22 +180,15 @@ impl Library {
             )
             .execute(&mut *write)
             .await?;
-            for game in catalog.games {
-                let game_id = i64::from(game.game_id);
-                let search_title = search_key(&game.title);
-                let published = i64::from(game.published_achievements);
-                sqlx::query!(
-                    "INSERT INTO ra_public_system_games (system_id, game_id, title, search_title,
-                         published_achievements) VALUES (?, ?, ?, ?, ?)",
-                    system_id,
-                    game_id,
-                    game.title,
-                    search_title,
-                    published
-                )
-                .execute(&mut *write)
-                .await?;
-            }
+            sqlx::query(
+                "INSERT INTO ra_public_system_games (system_id, game_id, title, search_title,
+                     published_achievements)
+                 SELECT ?, game_id, title, search_title, published_achievements
+                 FROM temp.staged_public_games",
+            )
+            .bind(system_id)
+            .execute(&mut *write)
+            .await?;
             catalog.captured_at
         } else {
             previous
