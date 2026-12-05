@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, fn, within } from 'storybook/test';
+import { expect, fireEvent, fn, within } from 'storybook/test';
 
 import { createFixtureClient, type ApplicationClient } from '../lib/application-client';
 import { emptyLibrary } from '../lib/library-state';
@@ -124,33 +124,39 @@ export const OpenCanonicalSavedGameWithoutFiles: Story = {
 };
 
 const corrected = { ...first, title: 'Synthetic corrected game title' };
-let publish = Promise.withResolvers<SavedGame>();
-let staleRead = Promise.withResolvers<RetainedIdentity>();
+const saveWhileReading = fn<SavedGames['save']>();
 const readWhileSaving = fn<RetroAchievements['readSavedGame']>();
 
 export const OpenAGameWhileSavingItsNewCapture: Story = {
   args: {
     client: {
       ...savedGameClient,
-      savedLibraryGames: { page, remove, undo, save: () => publish.promise },
+      savedLibraryGames: { page, remove, undo, save: saveWhileReading },
       retroAchievements: { ...savedGameClient.retroAchievements, readSavedGame: readWhileSaving },
     },
   },
   beforeEach: () => {
     active = [first, second];
-    publish = Promise.withResolvers<SavedGame>();
-    staleRead = Promise.withResolvers<RetainedIdentity>();
+    saveWhileReading.mockReset();
     readWhileSaving.mockReset();
-    readWhileSaving.mockImplementationOnce(() => staleRead.promise);
     readWhileSaving.mockImplementation(async () => retainedIdentity(corrected));
   },
   play: async ({ canvas, userEvent }) => {
+    let publish = () => {};
+    const saving = new Promise<SavedGame>((resolve) => {
+      publish = () => resolve(corrected);
+    });
+    let finishStaleRead = () => {};
+    const stale = new Promise<RetainedIdentity>((resolve) => {
+      finishStaleRead = () => resolve(retainedIdentity(first));
+    });
+    saveWhileReading.mockImplementationOnce(() => saving);
+    readWhileSaving.mockImplementationOnce(() => stale);
     const link = await canvas.findByRole('link', { name: first.title });
     await userEvent.click(canvas.getByText('Save a game from a public page'));
-    await userEvent.type(
-      canvas.getByLabelText('Game page capture date and time (UTC)'),
-      '2026-12-05T10:00',
-    );
+    await fireEvent.change(canvas.getByLabelText('Game page capture date and time (UTC)'), {
+      target: { value: '2026-12-05T10:00' },
+    });
     await userEvent.click(canvas.getByRole('button', { name: 'Choose game page and save' }));
     await expect(
       await canvas.findByText('Waiting for selection or checking the saved game page…'),
@@ -159,14 +165,14 @@ export const OpenAGameWhileSavingItsNewCapture: Story = {
     await expect(await canvas.findByText('Opening the saved game…')).toBeVisible();
     await expect(readWhileSaving).toHaveBeenCalledOnce();
     active = [corrected, second];
-    publish.resolve(corrected);
+    publish();
     try {
       await expect(
         await canvas.findByRole('heading', { name: corrected.title, level: 1 }),
       ).toBeVisible();
       await expect(readWhileSaving).toHaveBeenCalledTimes(2);
     } finally {
-      staleRead.resolve(retainedIdentity(first));
+      finishStaleRead();
     }
     await expect(
       canvas.queryByRole('heading', { name: first.title, level: 1 }),
