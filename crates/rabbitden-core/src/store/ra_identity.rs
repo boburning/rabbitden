@@ -526,6 +526,10 @@ impl Library {
             | GAME_GEAR_SYSTEM_ID
             | SEGA32X_SYSTEM_ID
             | SG1000_SYSTEM_ID
+            | ATARI2600_SYSTEM_ID
+            | ATARI7800_SYSTEM_ID
+            | ATARI_LYNX_SYSTEM_ID
+            | ATARI_JAGUAR_SYSTEM_ID
             | FAMICOM_DISK_SYSTEM_ID => CartridgeRead::RawOnly,
             _ => CartridgeRead::RawOrArchive,
         };
@@ -992,7 +996,7 @@ mod tests {
     use std::fs;
 
     #[tokio::test]
-    async fn desktop_sega_check_rejects_archives_that_raden_can_identify() {
+    async fn desktop_raw_checks_reject_archives_that_raden_can_identify() {
         use std::io::Write;
         use zip::{ZipWriter, write::SimpleFileOptions};
 
@@ -1013,11 +1017,28 @@ mod tests {
         let mut sg_1000 = vec![0; 48 * 1024];
         sg_1000[0] = 0x53;
         sg_1000[48 * 1024 - 1] = 0x37;
+        let mut atari_2600 = vec![0; 2048];
+        atari_2600[2047] = 0x37;
+        let mut atari_7800 = vec![0; 128 + 16_384];
+        atari_7800[0] = 4;
+        atari_7800[1..10].copy_from_slice(b"ATARI7800");
+        atari_7800[49..53].copy_from_slice(&16_384_u32.to_be_bytes());
+        let mut lynx = vec![0; 64 + 8192];
+        lynx[..4].copy_from_slice(b"LYNX");
+        lynx[4..6].copy_from_slice(&0x100_u16.to_le_bytes());
+        lynx[8..10].copy_from_slice(&1_u16.to_le_bytes());
+        let mut jaguar = vec![0; 0x2002];
+        jaguar[0x400..0x408].copy_from_slice(&[4, 4, 4, 4, 0, 0x80, 0x20, 0]);
+        jaguar[0x2000..].copy_from_slice(&[0x60, 0xfe]);
         let cases = [
             ("Game.SMS", MASTER_SYSTEM_ID, sega_8bit(0x4c)),
             ("Game.GG", GAME_GEAR_SYSTEM_ID, sega_8bit(0x6c)),
             ("Game.32X", SEGA32X_SYSTEM_ID, sega_32x),
             ("Game.SG", SG1000_SYSTEM_ID, sg_1000),
+            ("Game.A26", ATARI2600_SYSTEM_ID, atari_2600),
+            ("Game.A78", ATARI7800_SYSTEM_ID, atari_7800),
+            ("Game.LNX", ATARI_LYNX_SYSTEM_ID, lynx),
+            ("Game.JAG", ATARI_JAGUAR_SYSTEM_ID, jaguar),
         ];
         for (name, _, bytes) in &cases {
             let mut package = ZipWriter::new(fs::File::create(sources.join(name)).unwrap());

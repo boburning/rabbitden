@@ -77,7 +77,9 @@ export const UsesDistinctSystemsForRawCartridges: Story = {
       action.focus();
       await userEvent.keyboard('{Enter}');
       await expect(
-        await canvas.findByText(`File format not supported. Choose a ${system} cartridge file.`),
+        await canvas.findByText(
+          `File format not supported. Choose a cartridge file for ${system}.`,
+        ),
       ).toBeVisible();
       await expect(check).toHaveBeenLastCalledWith(name, systemId);
       await expect(action).toHaveFocus();

@@ -10,6 +10,10 @@ import { useApplication } from '../lib/application-context';
 import { errorMessage } from '../lib/errors';
 import { formatBytes, formatDate } from '../lib/format';
 import {
+  ATARI_2600_SYSTEM_ID,
+  ATARI_7800_SYSTEM_ID,
+  ATARI_JAGUAR_SYSTEM_ID,
+  ATARI_LYNX_SYSTEM_ID,
   capabilitiesQueryOptions,
   FAMICOM_DISK_SYSTEM_ID,
   GAME_BOY_ADVANCE_SYSTEM_ID,
@@ -39,18 +43,22 @@ const zipCartridgeSystems = [
   { id: GAME_BOY_ADVANCE_SYSTEM_ID, name: 'Game Boy Advance' },
 ] as const;
 
-const desktopCartridgeSystems = [
+const desktopRelinkableSystems = [
   { id: MEGA_DRIVE_SYSTEM_ID, name: 'Mega Drive / Genesis', extensions: ['md', 'gen'] },
   { id: NINTENDO_64_SYSTEM_ID, name: 'Nintendo 64', extensions: ['z64', 'v64', 'n64'] },
   { id: SUPER_NINTENDO_SYSTEM_ID, name: 'Super Nintendo', extensions: ['sfc', 'smc'] },
   { id: MASTER_SYSTEM_ID, name: 'Master System', extensions: ['sms'] },
   { id: GAME_GEAR_SYSTEM_ID, name: 'Game Gear', extensions: ['gg'] },
+  { id: SEGA_32X_SYSTEM_ID, name: 'Sega 32X', extensions: ['32x'] },
+  { id: SG_1000_SYSTEM_ID, name: 'SG-1000', extensions: ['sg'] },
+  { id: FAMICOM_DISK_SYSTEM_ID, name: 'Famicom Disk System', extensions: ['fds'] },
 ] as const;
 
 const desktopFileChecks = [
-  { id: SEGA_32X_SYSTEM_ID, name: 'Sega 32X', extension: '32x' },
-  { id: SG_1000_SYSTEM_ID, name: 'SG-1000', extension: 'sg' },
-  { id: FAMICOM_DISK_SYSTEM_ID, name: 'Famicom Disk System', extension: 'fds' },
+  { id: ATARI_2600_SYSTEM_ID, name: 'Atari 2600', extensions: ['a26'] },
+  { id: ATARI_7800_SYSTEM_ID, name: 'Atari 7800', extensions: ['a78'] },
+  { id: ATARI_LYNX_SYSTEM_ID, name: 'Atari Lynx', extensions: ['lnx'] },
+  { id: ATARI_JAGUAR_SYSTEM_ID, name: 'Atari Jaguar', extensions: ['jag', 'j64'] },
 ] as const;
 
 export function FileDetails({
@@ -95,11 +103,14 @@ export function FileDetails({
     client.environment !== 'native' || capabilities.data?.localInventory === true;
   const review = canUseDesktopActions && manifestKind ? discReview[manifestKind] : null;
   const [playStationPbpVerified, setPlayStationPbpVerified] = useState(false);
-  const desktopCartridge = desktopCartridgeSystems.find(({ extensions }) =>
+  const desktopRelinkable = desktopRelinkableSystems.find(({ extensions }) =>
     extensions.some((candidate) => candidate === extension),
   );
   const desktopFileCheck =
-    desktopCartridge ?? desktopFileChecks.find((check) => check.extension === extension);
+    desktopRelinkable ??
+    desktopFileChecks.find(({ extensions }) =>
+      extensions.some((candidate) => candidate === extension),
+    );
   const archiveSystemLabel = useId();
   const [archiveSystem, setArchiveSystem] =
     useState<(typeof zipCartridgeSystems)[number]['id']>(NES_FAMICOM_SYSTEM_ID);
@@ -176,7 +187,7 @@ export function FileDetails({
         canUseDesktopActions &&
         entry.availability === 'missing' &&
         extension &&
-        (desktopFileCheck || cartridgeSystem !== undefined) && (
+        (desktopRelinkable || cartridgeSystem !== undefined) && (
           <LocateCartridge
             clientId={client.id}
             locate={client.locateCartridge}
