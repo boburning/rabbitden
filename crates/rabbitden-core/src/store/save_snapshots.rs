@@ -454,18 +454,17 @@ impl Library {
         let save =
             tokio::task::spawn_blocking(move || capture_file(&path, &workspace_files(&database)))
                 .await??;
-        #[cfg(windows)]
+        let checkpoint = context.format == crate::emulators::retroarch_session::CHECKPOINT_FORMAT;
         if save.content.is_empty() {
             return Err(invalid("RetroArch produced an empty save"));
         }
         #[cfg(target_os = "linux")]
-        if save.fingerprint.size_bytes
-            != crate::emulators::retroarch_session::LINUX_GAME_BOY_SAVE_SIZE
+        if !checkpoint
+            && save.fingerprint.size_bytes
+                != crate::emulators::retroarch_session::LINUX_GAME_BOY_SAVE_SIZE
         {
             return Err(invalid("Expected an 8 KiB Game Boy cartridge save"));
         }
-        #[cfg(windows)]
-        let checkpoint = context.format == crate::emulators::retroarch_session::CHECKPOINT_FORMAT;
         #[cfg(target_os = "linux")]
         let _ = channel;
         let publication = self

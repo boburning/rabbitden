@@ -91,6 +91,24 @@ fn authority_file(path: &Path) -> Option<PathBuf> {
     fs::canonicalize(path).ok().filter(|path| path.is_file())
 }
 
+#[cfg(target_arch = "x86_64")]
+pub(super) fn retain_session_file(workspace: tempfile::TempDir, name: &str) -> std::io::Result<()> {
+    // Keep the already verified file in place. A full filesystem or a
+    // read-only temporary parent can prevent creating a second copy.
+    let directory = workspace.keep();
+    for item in fs::read_dir(directory)? {
+        let item = item?;
+        if item.file_name() != name {
+            if item.file_type()?.is_dir() {
+                fs::remove_dir_all(item.path())?;
+            } else {
+                fs::remove_file(item.path())?;
+            }
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::local_display;

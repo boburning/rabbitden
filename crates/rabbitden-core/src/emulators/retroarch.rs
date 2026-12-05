@@ -23,6 +23,8 @@ use tokio::time::timeout;
 use std::{os::unix::fs::PermissionsExt as _, process::Stdio};
 #[cfg(target_os = "linux")]
 use tokio::process::{Child, ChildStderr, Command};
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+mod checkpoint;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(windows)]
@@ -52,6 +54,7 @@ audio_driver = "null"
 input_driver = "null"
 menu_driver = "rgui"
 "#;
+#[cfg(windows)]
 const WINDOWED_SETTINGS: &str = r#"
 video_driver = "gdi"
 video_fullscreen = "false"
@@ -158,9 +161,12 @@ impl RetroArchSession {
         match self {
             Self::HeadlessProbe => HEADLESS_SETTINGS,
             #[cfg(target_os = "linux")]
-            Self::TemporaryPlay | Self::RecordLocalSave => linux::WINDOWED_SETTINGS,
+            Self::TemporaryPlay | Self::RecordLocalSave | Self::RecordCheckpoint => {
+                linux::WINDOWED_SETTINGS
+            }
             #[cfg(windows)]
             Self::TemporaryPlay | Self::RecordLocalSave => WINDOWED_SETTINGS,
+            #[cfg(windows)]
             Self::RecordCheckpoint => WINDOWED_SETTINGS,
         }
     }
@@ -238,10 +244,13 @@ pub(super) async fn run_retroarch_session_tracked(
     #[cfg(not(all(windows, target_arch = "x86_64")))]
     let _ = active;
     if matches!(session, RetroArchSession::RecordCheckpoint)
-        && !cfg!(all(windows, target_arch = "x86_64"))
+        && !cfg!(all(
+            any(windows, target_os = "linux"),
+            target_arch = "x86_64"
+        ))
     {
         return Err(Error::InvalidEmulatorInstallation(
-            "Recording a RetroArch checkpoint requires Windows x64",
+            "Keeping a RetroArch checkpoint requires a verified x64 setup",
         ));
     }
     if matches!(session, RetroArchSession::RecordLocalSave)
@@ -257,13 +266,15 @@ pub(super) async fn run_retroarch_session_tracked(
     #[cfg(target_os = "linux")]
     if matches!(
         session,
-        RetroArchSession::TemporaryPlay | RetroArchSession::RecordLocalSave
+        RetroArchSession::TemporaryPlay
+            | RetroArchSession::RecordLocalSave
+            | RetroArchSession::RecordCheckpoint
     ) && !probe
         .as_ref()
         .is_some_and(|probe| matches!(probe.system, RetroArchSystem::GameBoy))
     {
         return Err(Error::InvalidEmulatorInstallation(
-            "Choose the Linux Game Boy launch with Gambatte for temporary play",
+            "Choose the Linux Game Boy launch with Gambatte for windowed play",
         ));
     }
     let RetroArchSelection {
@@ -326,7 +337,10 @@ pub(super) async fn run_retroarch_session_tracked(
         fs::canonicalize(workspace.path()).map_err(|error| file_error(workspace.path(), error))?;
     let save_checkpoint = matches!(session, RetroArchSession::RecordCheckpoint);
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    let save_preparation_order = if matches!(session, RetroArchSession::RecordLocalSave) {
+    let save_preparation_order = if matches!(
+        session,
+        RetroArchSession::RecordLocalSave | RetroArchSession::RecordCheckpoint
+    ) {
         Some(library.reserve_retroarch_play_order().await?)
     } else {
         None
@@ -440,27 +454,37 @@ pub(super) async fn run_retroarch_session_tracked(
 
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     let linux_save = if let Some(preparation_order) = save_preparation_order {
-        if game_boy_save_size(&cartridge).await?
-            != super::retroarch_session::LINUX_GAME_BOY_SAVE_SIZE
-        {
-            return Err(Error::InvalidSaveSnapshot(
-                "This Linux Game Boy setup can keep only an 8 KiB MBC1 battery save",
-            ));
-        }
+        let (format, file_name) = if save_checkpoint {
+            (
+                super::retroarch_session::CHECKPOINT_FORMAT,
+                checkpoint::FILE_NAME,
+            )
+        } else {
+            if game_boy_save_size(&cartridge).await?
+                != super::retroarch_session::LINUX_GAME_BOY_SAVE_SIZE
+            {
+                return Err(Error::InvalidSaveSnapshot(
+                    "This Linux Game Boy setup can keep only an 8 KiB MBC1 battery save",
+                ));
+            }
+            ("srm", linux::battery_save::FILE_NAME)
+        };
         let staged = linux::battery_save::stage(&directory, &executable, &core).await?;
         let context = build_save_context(
             &copy,
             &linux::battery_save::fingerprints(),
             linux::battery_save::VERSION,
             input_snapshot_id,
-            "srm",
+            format,
         );
-        let save = directory.join(linux::battery_save::FILE_NAME);
+        let save = directory.join(file_name);
         if let Some(id) = input_snapshot_id {
             library
                 .stage_retroarch_snapshot(id, &copy.copy_id, &copy.source_sha256, &context, &save)
                 .await?;
-            linux::battery_save::check_length(&save).await?;
+            if !save_checkpoint {
+                linux::battery_save::check_length(&save).await?;
+            }
         }
         let scope = crate::RetroArchPlayScope {
             copy_id: copy.copy_id.clone(),
@@ -530,7 +554,7 @@ pub(super) async fn run_retroarch_session_tracked(
             RetroArchSession::RecordLocalSave => Some(("srm", windows::CARTRIDGE_SAVE)),
             RetroArchSession::RecordCheckpoint => Some((
                 super::retroarch_session::CHECKPOINT_FORMAT,
-                windows::checkpoint::FILE_NAME,
+                checkpoint::FILE_NAME,
             )),
             _ => None,
         } {
@@ -683,11 +707,21 @@ pub(super) async fn run_retroarch_session_tracked(
     };
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     if let Some((context, path, scope, order)) = linux_save {
-        receipt.save_capture = Some(
-            linux::battery_save::capture(library, channel, &receipt, &log, context, &path, order)
+        if save_checkpoint {
+            receipt.checkpoint_load_confirmed = load_checkpoint
+                .then(|| !receipt.observation.log_truncated && checkpoint::load_confirmed(&log));
+            receipt.checkpoint_capture = Some(
+                checkpoint::capture(library, channel, &receipt, &log, context, &path, order).await,
+            );
+        } else {
+            receipt.save_capture = Some(
+                linux::battery_save::capture(
+                    library, channel, &receipt, &log, context, &path, order,
+                )
                 .await,
-        );
-        if receipt.completed() {
+            );
+        }
+        if receipt.completed() && receipt.checkpoint_load_confirmed != Some(false) {
             let record = library
                 .record_last_retroarch_play(
                     &scope,
@@ -703,12 +737,17 @@ pub(super) async fn run_retroarch_session_tracked(
     #[cfg(all(windows, target_arch = "x86_64"))]
     if let Some(context) = save_context {
         if let Some(Ok(order)) = play_order.as_ref().filter(|_| save_checkpoint) {
-            receipt.checkpoint_load_confirmed = load_checkpoint.then(|| {
-                !receipt.observation.log_truncated && windows::checkpoint::load_confirmed(&log)
-            });
+            receipt.checkpoint_load_confirmed = load_checkpoint
+                .then(|| !receipt.observation.log_truncated && checkpoint::load_confirmed(&log));
             receipt.checkpoint_capture = Some(
-                windows::checkpoint::capture(
-                    library, channel, &directory, &receipt, &log, context, *order,
+                checkpoint::capture(
+                    library,
+                    channel,
+                    &receipt,
+                    &log,
+                    context,
+                    &directory.join(checkpoint::FILE_NAME),
+                    *order,
                 )
                 .await,
             );
@@ -744,13 +783,21 @@ pub(super) async fn run_retroarch_session_tracked(
     }
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     let cleanup = if matches!(
-        &receipt.save_capture,
+        receipt
+            .checkpoint_capture
+            .as_ref()
+            .or(receipt.save_capture.as_ref()),
         Some(crate::RetroArchSaveCapture::Failed {
             retained_file: Some(_),
             ..
         })
     ) {
-        linux::battery_save::retain_session_save(workspace)
+        let retained = if save_checkpoint {
+            checkpoint::FILE_NAME
+        } else {
+            linux::battery_save::FILE_NAME
+        };
+        linux::retain_session_file(workspace, retained)
     } else {
         workspace.close()
     };
