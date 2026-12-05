@@ -306,11 +306,11 @@ function openPreparedCopyMessage(result: PreparedCopyResult) {
     case 'outside_library_folder':
       return 'This copy is outside the source’s Library folder. Add its folder to Library and check the file.';
     case 'source_changed':
-      return 'The source copy changed in Library. Select it again and review the patch.';
+      return 'The source copy changed in Library. Select it again and prepare a new copy.';
     case 'output_changed':
       return 'The prepared file has changed. Check its location or prepare a new copy.';
     case 'listing_changed':
-      return 'The saved listing changed. Review the patch again before opening the file.';
+      return 'The saved listing changed. Prepare a new copy with the current listing.';
     case 'read_limit_exceeded':
       return 'The prepared file exceeds the read limit.';
     case 'location_occupied':
@@ -347,6 +347,7 @@ export function usePreparedCopyOpening<Copy>(
 }
 
 export type LocateCartridgeClient = NonNullable<ApplicationClient['locateCartridge']>;
+export type VerifiedNesCopyClient = NonNullable<ApplicationClient['verifiedNesCopy']>;
 
 export const retroArchPlayKey = (clientId: string) => ['retroarch-play', clientId] as const;
 

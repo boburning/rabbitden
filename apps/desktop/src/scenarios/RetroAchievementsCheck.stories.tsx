@@ -1802,7 +1802,7 @@ const catalogPatchReady = {
 } satisfies Awaited<ReturnType<CatalogPatch['review']>>;
 const findCatalogPatch = fn<CatalogPatch['review']>(async () => catalogPatchReady);
 
-const publishCatalogCopy = fn<CatalogPatch['save']>(async () => ({
+const preparedCopyResult = {
   state: 'prepared',
   copy: {
     copyId,
@@ -1818,12 +1818,118 @@ const publishCatalogCopy = fn<CatalogPatch['save']>(async () => ({
     validatorVersion: 'fixture',
     listing: compatible.listing,
   },
-}));
+} satisfies Awaited<ReturnType<CatalogPatch['save']>>;
+const publishCatalogCopy = fn<CatalogPatch['save']>(async () => preparedCopyResult);
 
 const openCatalogCopy = fn<CatalogPatch['open']>(async () => ({
   state: 'opened',
   entry: preparedEntry,
 }));
+
+type VerifiedCopy = NonNullable<ApplicationClient['verifiedNesCopy']>;
+const saveUnpatchedCopy = fn<VerifiedCopy['save']>();
+const openUnpatchedCopy = fn<VerifiedCopy['open']>(async () => ({
+  state: 'opened',
+  entry: preparedEntry,
+}));
+
+export const SaveASeparateVerifiedNesCopy: Story = {
+  args: {
+    client: {
+      ...temporaryPlayClient,
+      retroAchievements: {
+        ...temporaryPlayClient.retroAchievements,
+        read: async () => ({ identity: compatible, ownership: { state: 'hash_unavailable' } }),
+      },
+      readCapabilities: async () => ({
+        ...(await temporaryPlayClient.readCapabilities()),
+        verifiedNesCopy: true,
+      }),
+      verifiedNesCopy: { save: saveUnpatchedCopy, open: openUnpatchedCopy },
+    },
+  },
+  beforeEach: () => {
+    resetProgressScenario();
+    saveUnpatchedCopy.mockReset();
+    openUnpatchedCopy.mockReset();
+  },
+  play: async ({ canvas, userEvent }) => {
+    const details = await canvas.findByRole('button', {
+      name: 'View details for Orbit Runner.nes',
+    });
+    await userEvent.click(details);
+    const save = await canvas.findByRole('button', { name: 'Save separate NES copy' });
+    saveUnpatchedCopy.mockResolvedValueOnce(null);
+    await userEvent.click(save);
+    await expect(save).not.toHaveAttribute('aria-disabled', 'true');
+    await expect(
+      canvas.queryByRole('button', { name: 'Open prepared copy' }),
+    ).not.toBeInTheDocument();
+    saveUnpatchedCopy.mockResolvedValueOnce({
+      state: 'listing_unverified',
+      raHash: observation.raHash,
+    });
+    await userEvent.click(save);
+    await expect(
+      await canvas.findByText(
+        'The current listing no longer matches this check. Check the file again.',
+      ),
+    ).toBeVisible();
+    await expect(saveUnpatchedCopy).toHaveBeenLastCalledWith(
+      copyId,
+      observation.fileSha256,
+      compatible.listing.pageGameId,
+      compatible.listing.captureSha256,
+    );
+    let finish: (() => void) | undefined;
+    saveUnpatchedCopy.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve(preparedCopyResult);
+        }),
+    );
+    await userEvent.click(save);
+    try {
+      await expect(
+        await canvas.findByRole('button', { name: 'Saving cartridge copy…' }),
+      ).toHaveAttribute('aria-disabled', 'true');
+      await userEvent.click(canvas.getByRole('button', { name: 'Close file details' }));
+    } finally {
+      finish?.();
+    }
+    await userEvent.click(details);
+    await expect(await canvas.findByText('Saved a verified cartridge copy.')).toBeVisible();
+    let finishOpening: (() => void) | undefined;
+    openUnpatchedCopy.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishOpening = () => resolve({ state: 'opened', entry: preparedEntry });
+        }),
+    );
+    await userEvent.click(canvas.getByRole('button', { name: 'Open prepared copy' }));
+    try {
+      await expect(
+        await canvas.findByRole('button', { name: 'Checking prepared copy…' }),
+      ).toBeVisible();
+      await userEvent.click(canvas.getByRole('button', { name: 'Close file details' }));
+      await userEvent.click(details);
+      await expect(await canvas.findByRole('heading', { name: 'Orbit Runner.nes' })).toBeVisible();
+    } finally {
+      finishOpening?.();
+    }
+    await waitFor(async () => {
+      await expect(canvas.getByRole('heading', { name: 'Orbit Runner.nes' })).toBeVisible();
+      await expect(canvas.getByRole('button', { name: 'Open prepared copy' })).not.toHaveAttribute(
+        'aria-disabled',
+        'true',
+      );
+    });
+    await userEvent.click(canvas.getByRole('button', { name: 'Open prepared copy' }));
+    await expect(
+      await canvas.findByRole('heading', { name: preparedEntry.fileName }),
+    ).toHaveFocus();
+  },
+};
 
 export const ReviewAndSaveAListedPatch: Story = {
   args: {

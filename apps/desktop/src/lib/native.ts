@@ -337,6 +337,46 @@ async function openPreparedCopy(request: RaPreparedCopyOpenRequest) {
   return unwrapCommand(await commands.openPreparedCatalogCopy(request));
 }
 
+async function openPreparedCartridgeCopy(copy: RaPreparedCopy) {
+  if (copy.outputBytes === null) return { state: 'output_changed' } as const;
+  return openPreparedCopy({
+    sourceCopyId: copy.copyId,
+    sourceSha256: copy.sourceSha256,
+    output: copy.output,
+    outputSha256: copy.outputSha256,
+    outputBytes: copy.outputBytes,
+    raHash: copy.raHash,
+    systemId: copy.systemId,
+    pageGameId: copy.listing.pageGameId,
+    listingCaptureSha256: copy.listing.captureSha256,
+  });
+}
+
+function chooseNesCopyDestination(defaultPath: string) {
+  return save({
+    title: 'Save prepared cartridge',
+    defaultPath,
+    filters: [{ name: 'NES cartridge', extensions: ['nes'] }],
+  });
+}
+
+export const verifiedNesCopy = {
+  open: openPreparedCartridgeCopy,
+  save: async (copyId: string, sourceSha256: string, pageGameId: number, captureSha256: string) => {
+    const destination = await chooseNesCopyDestination('verified-copy.nes');
+    if (!destination) return null;
+    return unwrapCommand(
+      await commands.saveVerifiedNesCopy(
+        copyId,
+        sourceSha256,
+        pageGameId,
+        captureSha256,
+        destination,
+      ),
+    );
+  },
+};
+
 export const nesPatchPreparation = {
   open: openPreparedCopy,
   choosePatch: async () => {
@@ -351,31 +391,14 @@ export const nesPatchPreparation = {
   review: async (copyId: string, sourceSha256: string, pageGameId: number, patch: string) =>
     unwrapCommand(await commands.reviewNesPatch(copyId, sourceSha256, pageGameId, patch)),
   save: async (review: RaNesPatchReview, patch: string) => {
-    const destination = await save({
-      title: 'Save prepared cartridge',
-      defaultPath: 'prepared.nes',
-      filters: [{ name: 'NES cartridge', extensions: ['nes'] }],
-    });
+    const destination = await chooseNesCopyDestination('prepared.nes');
     if (!destination) return null;
     return unwrapCommand(await commands.saveReviewedNesPatch(review, patch, destination));
   },
 };
 
 export const catalogPatchPreparation = {
-  open: async (copy: RaPreparedCopy) => {
-    if (copy.outputBytes === null) return { state: 'output_changed' } as const;
-    return openPreparedCopy({
-      sourceCopyId: copy.copyId,
-      sourceSha256: copy.sourceSha256,
-      output: copy.output,
-      outputSha256: copy.outputSha256,
-      outputBytes: copy.outputBytes,
-      raHash: copy.raHash,
-      systemId: copy.systemId,
-      pageGameId: copy.listing.pageGameId,
-      listingCaptureSha256: copy.listing.captureSha256,
-    });
-  },
+  open: openPreparedCartridgeCopy,
   review: async (copyId: string, sourceSha256: string, systemId: number, pageGameId: number) =>
     unwrapCommand(await commands.reviewCatalogPatch(copyId, sourceSha256, systemId, pageGameId)),
   save: async (review: RaCatalogPatchReview, extensions: string[]) => {

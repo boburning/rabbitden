@@ -388,6 +388,7 @@ pub struct Capabilities {
     pub ppsspp_homebrew_play: bool,
     pub ppsspp_package: Option<PpssppPackage>,
     pub patching: bool,
+    pub verified_nes_copy: bool,
     pub creator_studio: bool,
     pub offline_proxy: bool,
 }

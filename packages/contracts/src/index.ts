@@ -23,6 +23,7 @@ export type Capabilities = {
 	ppssppHomebrewPlay: boolean,
 	ppssppPackage: PpssppPackage | null,
 	patching: boolean,
+	verifiedNesCopy: boolean,
 	creatorStudio: boolean,
 	offlineProxy: boolean,
 };

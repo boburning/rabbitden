@@ -1,11 +1,13 @@
 use super::{
-    ArchiveReadLimits, CartridgeSystem, ProbeSource, RaHashStatus, decode_verified_cartridge,
-    probe_source, read_cartridge_source, selected_listing, verified_seekable_cartridge,
+    ArchiveReadLimits, CartridgeSystem, NES_SYSTEM_ID, ProbeSource, RaHashStatus,
+    decode_verified_cartridge, probe_source, read_cartridge_source, selected_listing,
+    verified_seekable_cartridge,
 };
 use crate::{
     Error, Library, RaListingMatch, Result,
     backup::{StagedOutput, available_destination, file_error},
     fingerprint::{fingerprint_copy, fingerprint_reader},
+    scanner::observe_verified_copy,
 };
 use rabbitden_rcheevos::{VALIDATOR_REVISION, VERSION};
 use serde::Serialize;
@@ -218,8 +220,37 @@ impl Library {
         page_game_id: u32,
         output: &Path,
     ) -> Result<RaPreparation> {
-        self.start_cartridge_preparation(copy_id, system_id, page_game_id, output, None)
-            .await
+        self.start_cartridge_preparation(
+            copy_id,
+            ListingSelection::current(system_id, page_game_id),
+            output,
+            None,
+            None,
+        )
+        .await
+    }
+
+    /// Prepare the exact NES selection and public listing shown before choosing a destination.
+    pub async fn prepare_reviewed_nes_copy(
+        &self,
+        copy_id: &str,
+        source_sha256: String,
+        page_game_id: u32,
+        listing_capture_sha256: String,
+        output: &Path,
+    ) -> Result<RaPreparation> {
+        self.start_cartridge_preparation(
+            copy_id,
+            ListingSelection {
+                system_id: NES_SYSTEM_ID,
+                page_game_id,
+                capture_sha256: Some(listing_capture_sha256),
+            },
+            output,
+            None,
+            Some(source_sha256),
+        )
+        .await
     }
 
     /// Apply a local BPS patch and prepare a separate copy matching the selected listing.
@@ -233,10 +264,10 @@ impl Library {
     ) -> Result<RaPreparation> {
         self.start_cartridge_preparation(
             copy_id,
-            system_id,
-            page_game_id,
+            ListingSelection::current(system_id, page_game_id),
             output,
             Some(PatchInput::LocalBps(patch.to_owned())),
+            None,
         )
         .await
     }
@@ -259,13 +290,13 @@ impl Library {
         }
         self.start_cartridge_preparation(
             copy_id,
-            system_id,
-            page_game_id,
+            ListingSelection::current(system_id, page_game_id),
             output,
             Some(PatchInput::LocalIps {
                 path: patch.to_owned(),
                 source_sha256: source_sha256.to_ascii_lowercase(),
             }),
+            None,
         )
         .await
     }
@@ -456,10 +487,10 @@ impl Library {
     async fn start_cartridge_preparation(
         &self,
         copy_id: &str,
-        system_id: u32,
-        page_game_id: u32,
+        listing: ListingSelection,
         output: &Path,
         patch: Option<PatchInput>,
+        expected_source_sha256: Option<String>,
     ) -> Result<RaPreparation> {
         let library = self.clone();
         let copy_id = copy_id.to_owned();
@@ -467,7 +498,7 @@ impl Library {
         // Keep the publication guard with the operation if the caller stops waiting.
         tokio::spawn(async move {
             library
-                .prepare_listed_cartridge(copy_id, system_id, page_game_id, output, patch)
+                .prepare_listed_cartridge(copy_id, listing, output, patch, expected_source_sha256)
                 .await
         })
         .await?
@@ -476,10 +507,10 @@ impl Library {
     async fn prepare_listed_cartridge(
         &self,
         copy_id: String,
-        system_id: u32,
-        page_game_id: u32,
+        listing: ListingSelection,
         output: PathBuf,
         patch: Option<PatchInput>,
+        expected_source_sha256: Option<String>,
     ) -> Result<RaPreparation> {
         let mut read = self.pool.acquire().await?;
         let Some(source) = probe_source(&mut read, &copy_id).await? else {
@@ -488,6 +519,10 @@ impl Library {
         if source.availability != "present" {
             return Ok(rejected(RaHashStatus::CopyUnavailable));
         }
+        if expected_source_sha256.is_some_and(|expected| expected != source.sha256) {
+            return Ok(rejected(RaHashStatus::CopyChanged));
+        }
+        let system_id = listing.system_id;
         let Some(cartridge) = CartridgeSystem::for_system(system_id) else {
             return Ok(rejected(RaHashStatus::UnsupportedSystem));
         };
@@ -532,14 +567,8 @@ impl Library {
             Ok(verified) => verified,
             Err(refusal) => return Ok(refusal),
         };
-        self.publish_prepared_image(
-            copy_id,
-            ListingSelection::current(system_id, page_game_id),
-            output,
-            source,
-            verified,
-        )
-        .await
+        self.publish_prepared_image(copy_id, listing, output, source, verified)
+            .await
     }
 
     async fn publish_prepared_image(
@@ -609,8 +638,25 @@ impl Library {
         {
             return Ok(RaPreparation::PatchReferenceChanged);
         }
+        let reviewed_source =
+            (selection.capture_sha256.is_some() && patch.is_none()).then(|| source.clone());
         let publication = tokio::task::spawn_blocking(move || {
-            let publication = staged.publish_with_directory_sync(&output);
+            let publication = staged.publish_with_check(&output, || {
+                // A reviewed NES source can change on disk without a new Library scan.
+                let Some(source) = reviewed_source else {
+                    return Ok(None);
+                };
+                let size = u64::try_from(source.size_bytes)
+                    .map_err(|_| Error::InvalidStoredValue("Negative cartridge size".into()))?;
+                observe_verified_copy(
+                    Path::new(&source.locator),
+                    Path::new(&source.relative_path),
+                    size,
+                    &source.sha256,
+                )?
+                .map(Some)
+                .ok_or(Error::LibraryChanged)
+            });
             (output, publication)
         })
         .await?;
@@ -637,6 +683,7 @@ impl Library {
             Err(Error::BackupDestinationInUse(output)) => {
                 Ok(RaPreparation::OutputExists { output })
             }
+            Err(Error::LibraryChanged) => Ok(rejected(RaHashStatus::CopyChanged)),
             Err(error) => Err(error),
         }
     }
@@ -1518,6 +1565,92 @@ mod tests {
         assert_eq!(copied.validator_version, VALIDATOR_REVISION);
         assert_eq!(fs::read(&output).unwrap(), image);
         assert_eq!(fs::read(&source).unwrap(), archive);
+
+        let reviewed_output = temp.path().join("reviewed.nes");
+        let prepare_reviewed = |source: String, capture: String| {
+            library.prepare_reviewed_nes_copy(&copy_id, source, 99, capture, &reviewed_output)
+        };
+        assert!(matches!(
+            prepare_reviewed("0".repeat(64), copied.listing.capture_sha256.clone())
+                .await
+                .unwrap(),
+            RaPreparation::CopyRejected {
+                reason: RaHashStatus::CopyChanged
+            }
+        ));
+        listing["capturedAt"] = "2026-01-02T00:00:00Z".into();
+        fs::write(&capture, serde_json::to_vec(&listing).unwrap()).unwrap();
+        library.import_ra_capture(&capture).await.unwrap();
+        assert!(matches!(
+            prepare_reviewed(
+                copied.source_sha256.clone(),
+                copied.listing.capture_sha256.clone()
+            )
+            .await
+            .unwrap(),
+            RaPreparation::ListingUnverified { .. }
+        ));
+        assert!(!reviewed_output.exists());
+        let current_capture = hex::encode(Sha256::digest(fs::read(&capture).unwrap()));
+        let RaPreparation::Prepared { copy } =
+            prepare_reviewed(copied.source_sha256.clone(), current_capture.clone())
+                .await
+                .unwrap()
+        else {
+            panic!("Expected a verified copy for the current source and listing");
+        };
+        assert_eq!(copy.listing.capture_sha256, current_capture);
+        assert!(copy.patch.is_none());
+        assert_eq!(fs::read(&reviewed_output).unwrap(), image);
+
+        let raced_output = temp.path().join("changed-after-staging.nes");
+        let writer = library.pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+        let publish = {
+            let library = library.clone();
+            let copy_id = copy_id.clone();
+            let source_sha = copied.source_sha256.clone();
+            let output = raced_output.clone();
+            tokio::spawn(async move {
+                library
+                    .prepare_reviewed_nes_copy(&copy_id, source_sha, 99, current_capture, &output)
+                    .await
+            })
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                if fs::read_dir(temp.path()).unwrap().flatten().any(|entry| {
+                    entry
+                        .file_name()
+                        .to_string_lossy()
+                        .starts_with(".rabbitden-recovery-")
+                }) {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the checked copy was staged while the writer was held");
+        let modified = fs::metadata(&source).unwrap().modified().unwrap();
+        let mut changed_archive = archive.clone();
+        changed_archive[4] ^= 1;
+        fs::write(&source, &changed_archive).unwrap();
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&source)
+            .unwrap()
+            .set_times(fs::FileTimes::new().set_modified(modified))
+            .unwrap();
+        assert_eq!(fs::metadata(&source).unwrap().modified().unwrap(), modified);
+        writer.commit().await.unwrap();
+        assert!(matches!(
+            publish.await.unwrap().unwrap(),
+            RaPreparation::CopyRejected {
+                reason: RaHashStatus::CopyChanged
+            }
+        ));
+        assert!(!raced_output.exists());
+        fs::write(&source, &archive).unwrap();
 
         #[cfg(unix)]
         {

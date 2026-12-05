@@ -419,6 +419,15 @@ impl StagedOutput {
 
     /// Publish a new file and return any directory sync error after it becomes visible.
     pub(crate) fn publish_with_directory_sync(self, output: &Path) -> Result<Option<io::Error>> {
+        self.publish_with_check(output, || Ok(()))
+    }
+
+    /// Run the final check after syncing the staged file and keep its result alive through publication.
+    pub(crate) fn publish_with_check<T>(
+        self,
+        output: &Path,
+        check: impl FnOnce() -> Result<T>,
+    ) -> Result<Option<io::Error>> {
         let current = open_no_follow(&self.file)
             .and_then(same_file::Handle::from_file)
             .map_err(|error| file_error(&self.file, error))?;
@@ -437,6 +446,7 @@ impl StagedOutput {
             .map(|parent| fs::File::open(parent).map_err(|error| file_error(parent, error)))
             .transpose()?;
         drop((self.identity, current));
+        let _checked = check()?;
         // If another process claimed the destination, its content stays intact.
         self.file
             .persist_noclobber(output)

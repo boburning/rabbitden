@@ -45,6 +45,7 @@ import {
   retroArchSetup,
   retryScan,
   scanLibrary,
+  verifiedNesCopy,
   watchScanUpdates,
   workspaceRecovery,
 } from './native';
@@ -67,6 +68,7 @@ export interface ApplicationClient {
   readonly ppssppPlay: typeof ppssppPlay | null;
   readonly nesPatchPreparation: typeof nesPatchPreparation | null;
   readonly catalogPatchPreparation: typeof catalogPatchPreparation | null;
+  readonly verifiedNesCopy: typeof verifiedNesCopy | null;
   readonly locateCartridge: typeof locateCartridge | null;
   readonly portable: typeof portableFolders | null;
   readonly androidInventory: typeof androidInventory | null;
@@ -102,6 +104,7 @@ const nativeClient: ApplicationClient = {
   ppssppPlay,
   nesPatchPreparation,
   catalogPatchPreparation,
+  verifiedNesCopy,
   locateCartridge,
   androidInventory,
   reconcileFolders,
@@ -133,6 +136,7 @@ const previewCapabilities: Capabilities = {
   ppssppHomebrewPlay: false,
   ppssppPackage: null,
   patching: false,
+  verifiedNesCopy: false,
   creatorStudio: false,
   offlineProxy: false,
 };
@@ -161,6 +165,7 @@ export function createFixtureClient(
     ppssppPlay: null,
     nesPatchPreparation: null,
     catalogPatchPreparation: null,
+    verifiedNesCopy: null,
     locateCartridge: null,
     androidInventory: null,
     reconcileFolders: null,

@@ -176,6 +176,7 @@ pub fn capabilities() -> Capabilities {
         ppsspp_homebrew_play: ppsspp_package.is_some(),
         ppsspp_package,
         patching: false,
+        verified_nes_copy: false,
         creator_studio: false,
         offline_proxy: false,
     }
