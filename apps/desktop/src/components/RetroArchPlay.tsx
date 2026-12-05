@@ -68,6 +68,7 @@ export function RetroArchPlay({
 }) {
   const [keepLocalSave, setKeepLocalSave] = useState(false);
   const [keepCheckpoint, setKeepCheckpoint] = useState(false);
+  const [checkpointOpen, setCheckpointOpen] = useState(false);
   const [saveHistoryOpen, setSaveHistoryOpen] = useState(false);
   const [snapshotId, setSnapshotId] = useState('');
   const inputId = useId();
@@ -85,7 +86,8 @@ export function RetroArchPlay({
   const playKey = retroArchPlayKey(clientId);
   const mutationKey = [...playKey, copyId, sourceSha256, system, pageGameId] as const;
   const outcomeKey = [...mutationKey, 'outcome'] as const;
-  const recoveryKey = [...mutationKey, 'recovery-files'] as const;
+  const recoveryKey = [...mutationKey, 'recovery-files', 'cartridge_save'] as const;
+  const checkpointRecoveryKey = [...mutationKey, 'recovery-files', 'checkpoint'] as const;
   const historyKey = [...mutationKey, 'save-history', raHash] as const;
   const checkpointKey = [...mutationKey, 'checkpoint', raHash] as const;
   const saveFileKey = ['retroarch-save-file', clientId] as const;
@@ -96,21 +98,6 @@ export function RetroArchPlay({
       service.exportSave(...request),
     networkMode: 'always',
     retry: false,
-  });
-  const exportRecovery = useMutation({
-    mutationKey: [...saveFileKey, 'export-recovery'],
-    mutationFn: (request: Parameters<RetroArchSetupClient['exportRecovery']>) =>
-      service.exportRecovery(...request),
-    networkMode: 'always',
-    retry: false,
-    onError: (error) => {
-      if (
-        error instanceof ApplicationError &&
-        (error.code === 'invalid_save_snapshot' || error.code === 'filesystem_error')
-      ) {
-        void queryClient.invalidateQueries({ queryKey: recoveryKey, exact: true });
-      }
-    },
   });
   const compareSave = useMutation({
     mutationKey: [...saveFileKey, 'compare'],
@@ -146,12 +133,6 @@ export function RetroArchPlay({
   });
   // The details keep the latest outcome alive after the launch observer unmounts.
   const outcome = useQuery<PlayOutcome>({ queryKey: outcomeKey, queryFn: skipToken });
-  const recovery = useQuery({
-    queryKey: recoveryKey,
-    queryFn: windows ? () => service.readRecovery(copyId, sourceSha256) : skipToken,
-    networkMode: 'always',
-    retry: false,
-  });
   const history = useInfiniteQuery({
     queryKey: historyKey,
     queryFn: hasSaveScope
@@ -218,6 +199,16 @@ export function RetroArchPlay({
           .cancelQueries(savedHistory)
           .then(() => queryClient.invalidateQueries(savedHistory));
       }
+      if (
+        result?.state === 'process_exited' &&
+        result.receipt.checkpointCapture?.state === 'failed' &&
+        result.receipt.checkpointCapture.retainedFile
+      ) {
+        const retained = { queryKey: checkpointRecoveryKey, exact: true };
+        void queryClient
+          .cancelQueries(retained)
+          .then(() => queryClient.invalidateQueries(retained));
+      }
       const checkpointStored =
         result?.state === 'process_exited' && result.receipt.checkpointCapture?.state === 'stored';
       if (checkpointStored) setKeepCheckpoint(false);
@@ -241,31 +232,11 @@ export function RetroArchPlay({
     play?.error instanceof ApplicationError && play.error.code === 'invalid_save_snapshot';
   const receipt = play?.result?.state === 'process_exited' ? play.result.receipt : null;
   const capture = receipt?.saveCapture;
-  const recoveryPaths = recovery.isError
-    ? []
-    : (recovery.data?.files.map((file) => file.path) ?? []);
   const reportedPath = capture?.state === 'failed' ? capture.retainedFile : null;
-  const absentPath = reportedPath && !recoveryPaths.includes(reportedPath) ? reportedPath : null;
-  const completeRecoveryRead =
-    recovery.data && !recovery.isError && !recovery.isFetching && !recovery.data.truncated;
-  const recoveryExport =
-    exportRecovery.variables?.[0] === copyId && exportRecovery.variables[1] === sourceSha256
-      ? exportRecovery
-      : null;
-  let recoveryExportMessage: string | null = null;
-  if (recoveryExport?.isPending) recoveryExportMessage = 'Exporting the recovery save…';
-  else if (
-    recoveryExport?.error instanceof ApplicationError &&
-    recoveryExport.error.code === 'backup_destination_in_use'
-  ) {
-    recoveryExportMessage = 'Choose a new file. The selected destination is in use.';
-  } else if (recoveryExport?.error) recoveryExportMessage = errorMessage(recoveryExport.error);
-  else if (recoveryExport?.data) {
-    recoveryExportMessage = `Exported to ${recoveryExport.data.output}.`;
-    if (recoveryExport.data.directorySyncError) {
-      recoveryExportMessage += ' Could not confirm the folder update.';
-    }
-  }
+  const checkpointCapture = receipt?.checkpointCapture;
+  const reportedCheckpoint =
+    checkpointCapture?.state === 'failed' ? checkpointCapture.retainedFile : null;
+  const canExportCheckpoint = windows && hasCheckpointScope && surface !== 'home';
   const setupRequired = saved.data === null;
   const needsCopyCheck =
     expectedOwnerGameId !== undefined && gameCopyRefused(launch.data, launch.error);
@@ -368,7 +339,10 @@ export function RetroArchPlay({
             const keep = event.currentTarget.checked;
             setKeepLocalSave(keep);
             setSnapshotId('');
-            if (keep) setSaveHistoryOpen(true);
+            if (keep) {
+              setSaveHistoryOpen(true);
+              setCheckpointOpen(false);
+            }
           }}
         />
         Keep a new cartridge save
@@ -554,7 +528,10 @@ export function RetroArchPlay({
         </details>
       )}
       {hasCheckpointScope && !keepLocalSave && (
-        <details ref={checkpointDetails}>
+        <details
+          ref={checkpointDetails}
+          onToggle={(event) => setCheckpointOpen(event.currentTarget.open)}
+        >
           <summary>Checkpoint</summary>
           <div className="ra-save-history">
             {resumePoint && <p>Checkpoint saved {formatDate(resumePoint.capturedAt)}.</p>}
@@ -581,11 +558,29 @@ export function RetroArchPlay({
                 ? 'Keep a new checkpoint when starting over'
                 : 'Keep a checkpoint to continue later'}
             </label>
+            {canExportCheckpoint && (
+              <RetroArchRecoveryFiles
+                service={service}
+                copyId={copyId}
+                sourceSha256={sourceSha256}
+                kind="checkpoint"
+                queryKey={checkpointRecoveryKey}
+                playKey={playKey}
+                saveFileKey={saveFileKey}
+                active={checkpointOpen}
+                reportedPath={reportedCheckpoint}
+                allowExport
+                exportDisabled={pending || saveFileBusy}
+              />
+            )}
           </div>
         </details>
       )}
       <div role="status">
         {feedback && <p>{feedback}</p>}
+        {canExportCheckpoint && !keepLocalSave && reportedCheckpoint && !checkpointOpen && (
+          <p>Open Checkpoint to export the recovery file.</p>
+        )}
         {reviewCheckpoint ? (
           <p>The saved checkpoint could not be verified. Open Checkpoint to start a new game.</p>
         ) : (
@@ -700,39 +695,27 @@ export function RetroArchPlay({
                 <dd className="fingerprint">{receipt.checkpointCapture.snapshot.id}</dd>
               </div>
             )}
-            {receipt.checkpointCapture?.state === 'failed' &&
-              receipt.checkpointCapture.retainedFile && (
-                <div>
-                  <dt>Checkpoint recovery file</dt>
-                  <dd className="path-text">{receipt.checkpointCapture.retainedFile}</dd>
-                </div>
-              )}
+            {reportedCheckpoint && (
+              <div>
+                <dt>Checkpoint recovery file</dt>
+                <dd className="path-text">{reportedCheckpoint}</dd>
+              </div>
+            )}
           </dl>
         </details>
       )}
       {windows && (
         <RetroArchRecoveryFiles
-          paths={recoveryPaths}
-          reportedPath={completeRecoveryRead ? null : absentPath}
-          reportedFileUnavailable={Boolean(completeRecoveryRead && absentPath)}
-          truncated={recovery.data?.truncated ?? false}
-          changed={recovery.data?.changed ?? 0}
-          unreadable={recovery.data?.unreadable ?? 0}
-          failed={recovery.isError}
+          service={service}
+          copyId={copyId}
+          sourceSha256={sourceSha256}
+          kind="cartridge_save"
+          queryKey={recoveryKey}
+          playKey={playKey}
+          saveFileKey={saveFileKey}
+          reportedPath={reportedPath}
+          allowExport={surface === 'library'}
           exportDisabled={pending || saveFileBusy}
-          exportMessage={recoveryExportMessage}
-          onExport={
-            surface === 'library'
-              ? (path) => {
-                  if (
-                    !queryClient.isMutating({ mutationKey: playKey }) &&
-                    !queryClient.isMutating({ mutationKey: saveFileKey })
-                  ) {
-                    exportRecovery.mutate([copyId, sourceSha256, path]);
-                  }
-                }
-              : undefined
-          }
         />
       )}
     </section>

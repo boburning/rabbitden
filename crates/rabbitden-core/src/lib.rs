@@ -35,7 +35,8 @@ pub use emulators::retroarch::{RetroArchProbe, run_retroarch_probe, run_retroarc
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub use emulators::retroarch_recovery::export_retroarch_recovery_file;
 pub use emulators::retroarch_recovery::{
-    RetroArchRecoveryFile, RetroArchRecoveryFiles, read_retroarch_recovery_files,
+    RetroArchRecoveryFile, RetroArchRecoveryFiles, RetroArchRecoveryKind,
+    read_retroarch_recovery_files,
 };
 pub use emulators::retroarch_session::{
     RetroArchPlayResult, RetroArchProbePatch, RetroArchSaveCapture, RetroArchSelection,
