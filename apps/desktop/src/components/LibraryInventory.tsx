@@ -80,6 +80,12 @@ export function LibraryInventory({ rootIndex, search, onSearchChange, sample }: 
   const history = useLocation({ select: (location) => location.state.libraryPages });
   const historyCopy = useLocation({ select: (location) => location.state.librarySelectedCopy });
   const [returnCopy, setReturnCopy] = useState(historyCopy);
+  if (
+    returnCopy &&
+    (historyCopy?.id !== returnCopy.id || historyCopy.sha256 !== returnCopy.sha256)
+  ) {
+    setReturnCopy(undefined);
+  }
   const searchId = useId();
   const [pageNotice, setPageNotice] = useState<{ text: string; focus: boolean } | null>(null);
   const notice = useRef<HTMLParagraphElement>(null);
@@ -359,13 +365,16 @@ function InventoryResults({
     if (returnCopy && selection !== undefined) onReturnHandled();
   }, [onReturnHandled, returnCopy, selection]);
 
-  function clearReturnCopy() {
+  function updateReturnCopy(entry?: LibraryEntry) {
     if (!historyCopy) return;
     void navigate({
       search: true,
       replace: true,
       resetScroll: false,
-      state: ({ librarySelectedCopy: _previous, ...current }) => current,
+      state: ({ librarySelectedCopy: _previous, ...current }) =>
+        entry
+          ? { ...current, librarySelectedCopy: { id: entry.id, sha256: entry.sha256 } }
+          : current,
     });
   }
   useLayoutEffect(() => {
@@ -422,6 +431,7 @@ function InventoryResults({
               onSelect={(entry, control) => {
                 invoker.current = control;
                 setSelection({ entry, prepared: false });
+                updateReturnCopy(entry);
               }}
             />
           )
@@ -444,12 +454,12 @@ function InventoryResults({
           focusHeading={selection?.focus}
           onPreparedOpened={(entry, focus) => {
             setSelection({ entry, prepared: true, focus });
-            clearReturnCopy();
+            updateReturnCopy();
           }}
           onClose={() => {
             restoreFocus.current = true;
             setSelection(null);
-            clearReturnCopy();
+            updateReturnCopy();
           }}
         />
       )}
