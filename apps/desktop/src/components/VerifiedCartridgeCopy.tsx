@@ -16,7 +16,7 @@ import { type VerifiedCartridgeCopyClient, usePreparedCopyOpening } from '../lib
 type SaveResult = NonNullable<Awaited<ReturnType<VerifiedCartridgeCopyClient['save']>>>;
 type SaveOutcome = { result: SaveResult | null | undefined; error: Error | null };
 
-function saveStatus(result: SaveResult, extension: 'nes' | 'gb', system: string) {
+function saveStatus(result: SaveResult, extension: string, system: string) {
   switch (result.state) {
     case 'prepared':
       return result.copy.directorySyncError
@@ -27,6 +27,8 @@ function saveStatus(result: SaveResult, extension: 'nes' | 'gb', system: string)
         return 'The source file changed. Rescan its folder and check the file again.';
       if (result.reason.state === 'copy_unavailable')
         return 'The source file is unavailable. Check its folder and scan again.';
+      if (result.reason.state === 'unsupported_format' && extension !== 'nes')
+        return `Choose a raw .${extension} cartridge to save a separate ${system} copy.`;
       return `Could not read a supported ${system} cartridge from this file.`;
     case 'listing_unverified':
       return 'The current listing no longer matches this check. Check the file again.';
@@ -59,12 +61,12 @@ export function VerifiedCartridgeCopy({
   copyId: string;
   sourceSha256: string;
   listing: RaListingMatch;
-  extension: 'nes' | 'gb';
+  extension: 'nes' | 'gb' | 'gbc';
   service: VerifiedCartridgeCopyClient;
   onOpened: (entry: LibraryEntry) => void;
 }) {
   const cache = useQueryClient();
-  const system = extension === 'gb' ? 'Game Boy' : 'NES';
+  const system = extension === 'gbc' ? 'Game Boy Color' : extension === 'gb' ? 'Game Boy' : 'NES';
   const actions = useRef<HTMLDivElement>(null);
   const mutationKey = ['verified-cartridge-copy', clientId, copyId] as const;
   const selectionKey = [

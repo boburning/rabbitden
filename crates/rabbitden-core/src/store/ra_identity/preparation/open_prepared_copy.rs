@@ -52,8 +52,11 @@ impl Library {
     ) -> Result<RaPreparedCopyOpen> {
         use RaPreparedCopyOpen as Outcome;
 
-        let Some(cartridge @ (CartridgeSystem::Nes | CartridgeSystem::GameBoy)) =
-            CartridgeSystem::for_system(request.system_id)
+        let Some(
+            cartridge @ (CartridgeSystem::Nes
+            | CartridgeSystem::GameBoy
+            | CartridgeSystem::GameBoyColor),
+        ) = CartridgeSystem::for_system(request.system_id)
         else {
             return Ok(Outcome::OutputChanged);
         };
