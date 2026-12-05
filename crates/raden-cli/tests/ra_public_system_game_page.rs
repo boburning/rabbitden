@@ -8,7 +8,8 @@ fn inspects_a_saved_system_page_without_opening_a_workspace() {
     let canonical = "https://retroachievements.org/system/4-game-boy/games";
     let game = |id| {
         json!({"game": {
-            "id": id, "title": format!("Fixture {id}"), "achievementsPublished": 3, "system": {"id": 4}
+            "id": id, "title": format!("Fixture {id}"), "achievementsPublished": 3,
+            "system": {"id": 4, "name": "Game Boy"}
         }})
     };
     let page = json!({
@@ -18,7 +19,13 @@ fn inspects_a_saved_system_page_without_opening_a_workspace() {
             "system": {"id": 4, "name": "Game Boy"},
             "paginatedGameListEntries": {
                 "currentPage": 1, "lastPage": 2, "perPage": 2, "total": 3, "unfilteredTotal": 5,
-                "items": [game(81),game(19)]
+                "items": [game(81),game(19)],
+                "links": {
+                    "firstPageUrl": format!("{canonical}?page=1"),
+                    "lastPageUrl": format!("{canonical}?page=2"),
+                    "previousPageUrl": null,
+                    "nextPageUrl": format!("{canonical}?page=2")
+                }
             }
         }
     });
@@ -70,10 +77,23 @@ fn inspects_a_saved_system_page_without_opening_a_workspace() {
             .unwrap()
             .contains("ignored-test-fixture-data")
     );
+    let mut single_page = page.clone();
+    let listing = &mut single_page["props"]["paginatedGameListEntries"];
+    listing["total"] = 2.into();
+    listing["lastPage"] = 1.into();
+    listing["unfilteredTotal"] = Value::Null;
+    listing["links"]["lastPageUrl"] = format!("{canonical}?page=1").into();
+    listing["links"]["nextPageUrl"] = Value::Null;
+    save(&single_page);
+    let accepted = run();
+    assert!(accepted.status.success(), "{accepted:?}");
+    let report: Value = serde_json::from_slice(&accepted.stdout).unwrap();
+    assert!(report["unfilteredTotal"].is_null());
     for (field, value) in [
         ("/component", json!("game/[game]/hashes")),
         ("/url", json!("/system/4-game-boy/games?page=2")),
         ("/props/system/id", json!(7)),
+        ("/props/system/name", json!("PlayStation")),
         ("/props/paginatedGameListEntries/currentPage", json!(2)),
         ("/props/paginatedGameListEntries/lastPage", json!(1)),
         ("/props/paginatedGameListEntries/unfilteredTotal", json!(2)),
@@ -82,6 +102,14 @@ fn inspects_a_saved_system_page_without_opening_a_workspace() {
         (
             "/props/paginatedGameListEntries/items/1/game/system/id",
             json!(7),
+        ),
+        (
+            "/props/paginatedGameListEntries/links/lastPageUrl",
+            json!(format!("{canonical}?page=1")),
+        ),
+        (
+            "/props/paginatedGameListEntries/links/nextPageUrl",
+            Value::Null,
         ),
     ] {
         let mut invalid = page.clone();

@@ -4,7 +4,7 @@ use super::super::{
 };
 use super::{Object, document_fields};
 use crate::Result;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use sha2::{Digest, Sha256};
 use std::{collections::HashSet, path::Path};
 
@@ -22,7 +22,7 @@ pub struct RaPublicSystemGamePage {
     pub page_size: u32,
     pub last_page: u32,
     pub displayed_total: u32,
-    pub unfiltered_total: u32,
+    pub unfiltered_total: Option<u32>,
     pub games: Vec<RaPublicSystemGame>,
 }
 
@@ -76,12 +76,21 @@ pub async fn inspect_ra_public_system_game_page(
     }
     if listing.current_page != 1
         || !(1..=GAME_PAGE_SIZE_LIMIT).contains(&listing.per_page)
-        || listing.total > listing.unfiltered_total
+        || listing
+            .unfiltered_total
+            .is_some_and(|total| listing.total > total)
         || listing.last_page != listing.total.div_ceil(listing.per_page).max(1)
         || listing.items.len() != listing.total.min(listing.per_page) as usize
     {
         return Err(invalid(
             "The saved system Games page has inconsistent first-page counts",
+        ));
+    }
+    if let Some(Object(links)) = &listing.links
+        && !links.match_first_page(&canonical, listing.last_page)
+    {
+        return Err(invalid(
+            "The saved system Games page has inconsistent pagination links",
         ));
     }
 
@@ -90,6 +99,7 @@ pub async fn inspect_ra_public_system_game_page(
     for Object(Row { game: Object(game) }) in listing.items {
         if game.id == 0
             || game.system.0.id != system.id
+            || game.system.0.name.is_some_and(|name| name != system.name)
             || !valid_game_title(&game.title)
             || !ids.insert(game.id)
         {
@@ -164,8 +174,43 @@ struct Listing {
     last_page: u32,
     per_page: u32,
     total: u32,
-    unfiltered_total: u32,
+    unfiltered_total: Option<u32>,
     items: Vec<Object<Row>>,
+    links: Option<Object<PaginationLinks>>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PaginationLinks {
+    first_page_url: Option<String>,
+    last_page_url: Option<String>,
+    previous_page_url: Option<String>,
+    #[serde(default, deserialize_with = "present_link")]
+    next_page_url: Option<Option<String>>,
+}
+
+fn present_link<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<Option<String>>, D::Error> {
+    Option::deserialize(deserializer).map(Some)
+}
+
+impl PaginationLinks {
+    fn match_first_page(&self, canonical: &str, last_page: u32) -> bool {
+        let url = |page| format!("{canonical}?page={page}");
+        self.first_page_url
+            .as_ref()
+            .is_none_or(|first| *first == url(1))
+            && self
+                .last_page_url
+                .as_ref()
+                .is_none_or(|last| *last == url(last_page))
+            && self.previous_page_url.is_none()
+            && self
+                .next_page_url
+                .as_ref()
+                .is_none_or(|next| *next == (last_page > 1).then(|| url(2)))
+    }
 }
 
 #[derive(Deserialize)]
@@ -179,10 +224,11 @@ struct Game {
     id: u32,
     title: String,
     achievements_published: u32,
-    system: Object<Id>,
+    system: Object<RowSystem>,
 }
 
 #[derive(Deserialize)]
-struct Id {
+struct RowSystem {
     id: u32,
+    name: Option<String>,
 }

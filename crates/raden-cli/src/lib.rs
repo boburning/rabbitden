@@ -918,12 +918,14 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                     catalog.system_name, catalog.system_id
                 );
                 println!(
-                    "First page of {}. {} games shown here, {} in the displayed list, {} before filtering.",
+                    "First page of {}. {} games shown here, {} in the displayed list.",
                     catalog.last_page,
                     catalog.games.len(),
                     catalog.displayed_total,
-                    catalog.unfiltered_total,
                 );
+                if let Some(total) = catalog.unfiltered_total {
+                    println!("{total} games before filtering.");
+                }
                 println!(
                     "Captured {} from {}",
                     catalog.captured_at, catalog.source_url
