@@ -40,7 +40,11 @@ const manifestNames = {
     title: 'CUE sheet',
     verify: { action: 'Verify track files', pending: 'Verifying CUE track files…' },
   },
-  gdi: { subject: 'GDI file', title: 'GDI file', verify: null },
+  gdi: {
+    subject: 'GDI file',
+    title: 'GDI file',
+    verify: { action: 'Verify track files', pending: 'Verifying GDI track files…' },
+  },
 } as const;
 
 type ReviewResult = NonNullable<
@@ -112,6 +116,7 @@ function GdiTracks({ result }: { result: NonNullable<Awaited<ReturnType<DiscGdiR
               ? 'Unsupported track type or sector size.'
               : referenceStatus[track.reference.state]}
           </p>
+          {track.verification && <p>Track {verificationStatus[track.verification]}</p>}
           <p>
             {track.trackType === 0
               ? 'Audio'
@@ -168,7 +173,7 @@ export function DiscManifestDetails({
   const result = available && !reviewing && inspection.isSuccess ? inspection.data : null;
   let status = '';
   if (!available) status = `${title} missing at last scan.`;
-  else if (checkingFiles && verify) status = verify.pending;
+  else if (checkingFiles) status = verify.pending;
   else if (reviewing) status = `Reviewing ${subject}…`;
   else if (inspection.isError) status = errorMessage(inspection.error);
   else if (result) {
@@ -199,17 +204,15 @@ export function DiscManifestDetails({
         >
           Review {subject}
         </Button>
-        {verify && (
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={!available || reviewing || verifyingFiles}
-            focusableWhenDisabled
-            onClick={() => inspect('files')}
-          >
-            {verify.action}
-          </Button>
-        )}
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={!available || reviewing || verifyingFiles}
+          focusableWhenDisabled
+          onClick={() => inspect('files')}
+        >
+          {verify.action}
+        </Button>
       </div>
       <p className="status-text disc-playlist-status" role="status">
         {status}

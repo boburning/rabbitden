@@ -216,6 +216,7 @@ async fn review_library_cue_sheet(
 async fn review_library_disc_gdi(
     copy_id: String,
     source_sha256: String,
+    verify_files: bool,
     state: State<'_, AppState>,
 ) -> Result<Option<DiscGdiInventory>, CommandError> {
     if !cfg!(any(target_os = "linux", target_os = "macos", windows)) {
@@ -224,7 +225,7 @@ async fn review_library_disc_gdi(
     state
         .library()
         .await?
-        .inspect_selected_disc_gdi(&copy_id, &source_sha256)
+        .inspect_selected_disc_gdi(&copy_id, &source_sha256, verify_files)
         .await
         .map(Some)
         .map_err(CommandError::inventory)

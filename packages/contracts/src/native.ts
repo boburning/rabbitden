@@ -12,7 +12,7 @@ export const commands = {
 	getLibraryPage: (request: LibraryPageRequest_Deserialize, options?: InvokeOptions) => typedError<LibraryPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_library_page", { request }, options)),
 	reviewLibraryDiscPlaylist: (copyId: string, sourceSha256: string, verifyFiles: boolean, options?: InvokeOptions) => typedError<DiscPlaylistInventory_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("review_library_disc_playlist", { copyId, sourceSha256, verifyFiles }, options)),
 	reviewLibraryCueSheet: (copyId: string, sourceSha256: string, verifyFiles: boolean, options?: InvokeOptions) => typedError<DiscCueReview_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("review_library_cue_sheet", { copyId, sourceSha256, verifyFiles }, options)),
-	reviewLibraryDiscGdi: (copyId: string, sourceSha256: string, options?: InvokeOptions) => typedError<DiscGdiInventory_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("review_library_disc_gdi", { copyId, sourceSha256 }, options)),
+	reviewLibraryDiscGdi: (copyId: string, sourceSha256: string, verifyFiles: boolean, options?: InvokeOptions) => typedError<DiscGdiInventory_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("review_library_disc_gdi", { copyId, sourceSha256, verifyFiles }, options)),
 	relinkCartridge: (copyId: string, sourceSha256: string, path: string, options?: InvokeOptions) => typedError<CopyRelink, CommandError_Serialize>(__TAURI_INVOKE("relink_cartridge", { copyId, sourceSha256, path }, options)),
 	getAndroidFolders: (options?: InvokeOptions) => typedError<AndroidFolder_Serialize[], CommandError_Serialize>(__TAURI_INVOKE("get_android_folders", undefined, options)),
 	checkAndroidFolderAccess: (rootId: string, options?: InvokeOptions) => typedError<boolean, CommandError_Serialize>(__TAURI_INVOKE("check_android_folder_access", { rootId }, options)),
@@ -304,6 +304,7 @@ export type DiscGdiInventoryTrack_Deserialize = {
 	fileOffset: number,
 	relativePath?: string | null,
 	reference: DiscReference,
+	verification?: DiscMemberVerification | null,
 };
 
 export type DiscGdiInventoryTrack_Serialize = {
@@ -315,6 +316,7 @@ export type DiscGdiInventoryTrack_Serialize = {
 	fileOffset: number,
 	relativePath: string | null,
 	reference: DiscReference,
+	verification?: DiscMemberVerification,
 };
 
 export type DiscGdiInventory_Deserialize = {

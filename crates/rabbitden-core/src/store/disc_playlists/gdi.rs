@@ -38,6 +38,8 @@ pub struct DiscGdiInventoryTrack {
     pub file_offset: u32,
     pub relative_path: Option<String>,
     pub reference: DiscReference,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub verification: Option<DiscMemberVerification>,
 }
 
 #[derive(Debug, Serialize)]
@@ -45,8 +47,6 @@ pub struct DiscGdiInventoryTrack {
 pub struct DiscGdiTrack {
     #[serde(flatten)]
     pub inventory: DiscGdiInventoryTrack,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub verification: Option<DiscMemberVerification>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub file_extent: Option<DiscGdiTrackExtent>,
 }
@@ -117,17 +117,18 @@ impl Library {
             .await
     }
 
-    /// Read the selected GDI descriptor and the last scanned track inventory.
+    /// Inspect the selected GDI descriptor and optionally verify its indexed track files.
     pub async fn inspect_selected_disc_gdi(
         &self,
         copy_id: &str,
         source_sha256: &str,
+        verify_files: bool,
     ) -> Result<DiscGdiInventory> {
         let (manifest, bytes) = self
             .read_selected_disc_manifest(copy_id, DiscManifestKind::Gdi, Some(source_sha256))
             .await?;
         let review = self
-            .review_disc_gdi(copy_id, &manifest, &bytes, false)
+            .review_disc_gdi(copy_id, &manifest, &bytes, verify_files)
             .await?;
         Ok(DiscGdiInventory {
             copy_id: review.copy_id,
@@ -175,8 +176,8 @@ impl Library {
                         file_offset: track.file_offset,
                         reference: index.reference(target, supported),
                         relative_path: track.relative_path,
+                        verification,
                     },
-                    verification,
                     file_extent,
                 }
             })
@@ -258,7 +259,7 @@ fn take_field(line: &str) -> Option<(&str, &str)> {
 
 #[cfg(test)]
 mod tests {
-    use super::{DiscReference, Library};
+    use super::{DiscMemberVerification, DiscReference, Library};
     use crate::Error;
     use std::fs;
 
@@ -269,20 +270,24 @@ mod tests {
         fs::create_dir(&games).unwrap();
         let gdi = games.join("dream.gdi");
         let audio = games.join("music.raw");
+        let updated_audio = games.join("updated.raw");
         let contents = concat!(
-            "3\n",
+            "4\n",
             "1 0 4 2048 data.bin 16\n",
             "2 450 0 2352 music.raw 0\n",
-            "3 900 8 2048 unknown.bin 0\n",
+            "3 900 0 2352 updated.raw 0\n",
+            "4 1350 8 2048 unknown.bin 0\n",
         );
         fs::write(&gdi, contents).unwrap();
         fs::write(games.join("data.bin"), b"synthetic data track").unwrap();
         fs::write(&audio, b"synthetic audio track").unwrap();
+        fs::write(&updated_audio, b"synthetic audio track").unwrap();
         let library = Library::open(temp.path().join("workspace.sqlite3"))
             .await
             .unwrap();
         library.scan(&games).await.unwrap();
         fs::remove_file(&audio).unwrap();
+        fs::write(&updated_audio, b"Synthetic audio track").unwrap();
         let snapshot = library.snapshot().await.unwrap();
         let entry = snapshot
             .entries
@@ -290,12 +295,18 @@ mod tests {
             .find(|entry| entry.file_name == "dream.gdi")
             .unwrap();
         let review = library
-            .inspect_selected_disc_gdi(&entry.id, &entry.sha256)
+            .inspect_selected_disc_gdi(&entry.id, &entry.sha256, false)
             .await
             .unwrap();
         assert_eq!(review.copy_id, entry.id);
         assert_eq!(review.sha256, entry.sha256);
-        assert_eq!(review.tracks.len(), 3);
+        assert_eq!(review.tracks.len(), 4);
+        assert!(
+            review
+                .tracks
+                .iter()
+                .all(|track| track.verification.is_none())
+        );
         let data = &review.tracks[0];
         assert_eq!(
             (data.track_number, data.line_number, data.track_type),
@@ -320,13 +331,44 @@ mod tests {
             DiscReference::RecordedPresent { .. }
         ));
         assert!(matches!(
-            review.tracks[2].reference,
+            review.tracks[3].reference,
             DiscReference::UnsupportedFormat
         ));
 
+        let verified = library
+            .inspect_selected_disc_gdi(&entry.id, &entry.sha256, true)
+            .await
+            .unwrap();
+        assert_eq!(verified.sha256, entry.sha256);
+        assert!(matches!(
+            verified.tracks[0].verification,
+            Some(DiscMemberVerification::Verified)
+        ));
+        assert!(matches!(
+            verified.tracks[1].verification,
+            Some(DiscMemberVerification::Unavailable)
+        ));
+        assert!(matches!(
+            verified.tracks[2].verification,
+            Some(DiscMemberVerification::Changed)
+        ));
+        assert!(verified.tracks[3].verification.is_none());
+        assert!(
+            verified.tracks[..3]
+                .iter()
+                .all(|track| matches!(track.reference, DiscReference::RecordedPresent { .. }))
+        );
+        let cli_review = library.inspect_disc_gdi(&entry.id, true).await.unwrap();
+        let track = &serde_json::to_value(cli_review).unwrap()["tracks"][0];
+        assert_eq!(track["verification"], "verified");
+        assert_eq!(track["fileExtent"]["state"], "no_complete_sector");
+        assert_eq!(fs::read(&gdi).unwrap(), contents.as_bytes());
+        assert_eq!(fs::read(&updated_audio).unwrap(), b"Synthetic audio track");
+        assert!(!audio.exists());
+
         fs::write(&gdi, contents.replace("data.bin", "next.bin")).unwrap();
         let changed = library
-            .inspect_selected_disc_gdi(&entry.id, &entry.sha256)
+            .inspect_selected_disc_gdi(&entry.id, &entry.sha256, true)
             .await;
         assert!(
             matches!(changed, Err(Error::InvalidEmulatorContent(message)) if message.starts_with("The GDI file changed"))
@@ -342,7 +384,7 @@ mod tests {
             .find(|copy| copy.id == entry.id)
             .unwrap();
         let refreshed = library
-            .inspect_selected_disc_gdi(&changed.id, &changed.sha256)
+            .inspect_selected_disc_gdi(&changed.id, &changed.sha256, false)
             .await
             .unwrap();
         assert_eq!(
@@ -363,7 +405,7 @@ mod tests {
             .find(|copy| copy.file_name == "malformed.gdi")
             .unwrap();
         let result = library
-            .inspect_selected_disc_gdi(&invalid.id, &invalid.sha256)
+            .inspect_selected_disc_gdi(&invalid.id, &invalid.sha256, false)
             .await;
         assert!(
             matches!(result, Err(Error::InvalidEmulatorContent(message)) if message.contains("track count does not match"))
