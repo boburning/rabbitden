@@ -1,0 +1,244 @@
+use super::ra_catalog::{
+    RaPublicGameSetMembership, capture_updates, inspect_ra_public_game_set_page, parse_capture_time,
+};
+use crate::{Error, Library, Result};
+use serde::{Deserialize, Serialize};
+use sqlx::SqliteConnection;
+use std::path::Path;
+
+const MAX_PAGE_SIZE: u16 = 100;
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RaSavedPublicSetRoute {
+    pub game_id: u32,
+    pub set_id: u32,
+    pub backing_game_id: u32,
+    pub system_id: u32,
+    pub game_title: String,
+    pub source_url: String,
+    pub captured_at: String,
+    pub page_sha256: String,
+    pub memberships: Vec<RaPublicGameSetMembership>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RaPublicSetRouteImport {
+    pub updated: bool,
+    pub route: RaSavedPublicSetRoute,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RaPublicSetRoutePage {
+    pub backing_game_id: u32,
+    pub routes: Vec<RaSavedPublicSetRoute>,
+    pub next_cursor: Option<String>,
+}
+
+#[derive(Deserialize, Serialize)]
+struct Cursor {
+    backing_game_id: u32,
+    game_id: u32,
+    set_id: u32,
+}
+
+impl Library {
+    /// Save the parent/set relationship described by a public selected-set page.
+    pub async fn import_ra_public_set_route(
+        &self,
+        path: impl AsRef<Path>,
+        captured_at: &str,
+    ) -> Result<RaPublicSetRouteImport> {
+        let overview = inspect_ra_public_game_set_page(path, captured_at).await?;
+        let observed_at = parse_capture_time(&overview.game.captured_at)?;
+        let updated_route = RaSavedPublicSetRoute {
+            game_id: overview.game.game_id,
+            set_id: overview.selected_set_id,
+            backing_game_id: overview.backing_game_id,
+            system_id: overview.game.system_id,
+            game_title: overview.game.title,
+            source_url: overview.game.source_url,
+            captured_at: overview.game.captured_at,
+            page_sha256: overview.game.page_sha256,
+            memberships: overview
+                .game
+                .selectable_sets
+                .into_iter()
+                .filter(|membership| membership.set_id == overview.selected_set_id)
+                .collect(),
+        };
+        let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let previous = read_route(&mut write, updated_route.game_id, updated_route.set_id).await?;
+        let updated = capture_updates(
+            previous
+                .as_ref()
+                .map(|row| (row.captured_at.as_str(), row.page_sha256.as_str())),
+            observed_at,
+            &updated_route.page_sha256,
+        )?;
+        let route = if updated {
+            let memberships = serde_json::to_string(&updated_route.memberships)?;
+            let game_id = i64::from(updated_route.game_id);
+            let set_id = i64::from(updated_route.set_id);
+            let backing_game_id = i64::from(updated_route.backing_game_id);
+            let system_id = i64::from(updated_route.system_id);
+            sqlx::query!(
+                "INSERT INTO ra_public_set_routes (game_id, set_id, backing_game_id, system_id,
+                     game_title, source_url, captured_at, page_sha256, memberships)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 ON CONFLICT (game_id, set_id) DO UPDATE SET
+                     backing_game_id = excluded.backing_game_id, system_id = excluded.system_id,
+                     game_title = excluded.game_title, source_url = excluded.source_url,
+                     captured_at = excluded.captured_at, page_sha256 = excluded.page_sha256,
+                     memberships = excluded.memberships",
+                game_id,
+                set_id,
+                backing_game_id,
+                system_id,
+                updated_route.game_title,
+                updated_route.source_url,
+                updated_route.captured_at,
+                updated_route.page_sha256,
+                memberships
+            )
+            .execute(&mut *write)
+            .await?;
+            updated_route
+        } else {
+            previous.ok_or_else(|| {
+                Error::InvalidStoredValue("The saved public set route is missing".into())
+            })?
+        };
+        write.commit().await?;
+        Ok(RaPublicSetRouteImport { updated, route })
+    }
+
+    /// Read a saved route by its parent game and canonical set IDs.
+    pub async fn ra_public_set_route(
+        &self,
+        game_id: u32,
+        set_id: u32,
+    ) -> Result<Option<RaSavedPublicSetRoute>> {
+        read_route(&mut *self.pool.acquire().await?, game_id, set_id).await
+    }
+
+    /// Page the currently saved routes sharing a backing game.
+    pub async fn ra_public_set_routes_for_backing_game(
+        &self,
+        backing_game_id: u32,
+        page_size: u16,
+        cursor: Option<&str>,
+    ) -> Result<RaPublicSetRoutePage> {
+        if backing_game_id == 0 || !(1..=MAX_PAGE_SIZE).contains(&page_size) {
+            return Err(Error::InvalidLibraryPage(
+                "Choose a backing game ID and a page size between 1 and 100",
+            ));
+        }
+        let invalid = || Error::InvalidLibraryPage("The public set route cursor is invalid");
+        let (after_game, after_set) = if let Some(cursor) = cursor {
+            if cursor.len() > 256 {
+                return Err(invalid());
+            }
+            let cursor: Cursor = serde_json::from_str(cursor).map_err(|_| invalid())?;
+            if cursor.backing_game_id != backing_game_id
+                || cursor.game_id == 0
+                || cursor.set_id == 0
+            {
+                return Err(invalid());
+            }
+            (i64::from(cursor.game_id), i64::from(cursor.set_id))
+        } else {
+            (0, 0)
+        };
+        let database_id = i64::from(backing_game_id);
+        let fetch_limit = i64::from(page_size) + 1;
+        let mut rows = sqlx::query_as!(
+            StoredRoute,
+            "SELECT game_id, set_id, backing_game_id, system_id, game_title, source_url,
+                 captured_at, page_sha256, memberships
+             FROM ra_public_set_routes WHERE backing_game_id = ? AND (game_id, set_id) > (?, ?)
+             ORDER BY game_id, set_id LIMIT ?",
+            database_id,
+            after_game,
+            after_set,
+            fetch_limit
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        let next_cursor = if rows.len() > usize::from(page_size) {
+            rows.truncate(usize::from(page_size));
+            rows.last()
+                .map(|last| {
+                    serde_json::to_string(&Cursor {
+                        backing_game_id,
+                        game_id: last.game_id as u32,
+                        set_id: last.set_id as u32,
+                    })
+                })
+                .transpose()?
+        } else {
+            None
+        };
+        let routes = rows
+            .into_iter()
+            .map(RaSavedPublicSetRoute::try_from)
+            .collect::<Result<_>>()?;
+        Ok(RaPublicSetRoutePage {
+            backing_game_id,
+            routes,
+            next_cursor,
+        })
+    }
+}
+
+struct StoredRoute {
+    game_id: i64,
+    set_id: i64,
+    backing_game_id: i64,
+    system_id: i64,
+    game_title: String,
+    source_url: String,
+    captured_at: String,
+    page_sha256: String,
+    memberships: String,
+}
+
+impl TryFrom<StoredRoute> for RaSavedPublicSetRoute {
+    type Error = Error;
+
+    fn try_from(row: StoredRoute) -> Result<Self> {
+        Ok(Self {
+            game_id: row.game_id as u32,
+            set_id: row.set_id as u32,
+            backing_game_id: row.backing_game_id as u32,
+            system_id: row.system_id as u32,
+            game_title: row.game_title,
+            source_url: row.source_url,
+            captured_at: row.captured_at,
+            page_sha256: row.page_sha256,
+            memberships: serde_json::from_str(&row.memberships)?,
+        })
+    }
+}
+
+async fn read_route(
+    connection: &mut SqliteConnection,
+    game_id: u32,
+    set_id: u32,
+) -> Result<Option<RaSavedPublicSetRoute>> {
+    let game_id = i64::from(game_id);
+    let set_id = i64::from(set_id);
+    let route = sqlx::query_as!(
+        StoredRoute,
+        "SELECT game_id, set_id, backing_game_id, system_id, game_title, source_url,
+             captured_at, page_sha256, memberships
+         FROM ra_public_set_routes WHERE game_id = ? AND set_id = ?",
+        game_id,
+        set_id
+    )
+    .fetch_optional(connection)
+    .await?;
+    route.map(RaSavedPublicSetRoute::try_from).transpose()
+}

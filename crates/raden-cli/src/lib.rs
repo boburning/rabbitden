@@ -214,6 +214,24 @@ enum RaGoalCommand {
 }
 
 #[derive(Subcommand)]
+enum RaPublicSetRouteCommand {
+    /// Read a saved route by parent game ID and set ID.
+    Exact {
+        game_id: NonZeroU32,
+        set_id: NonZeroU32,
+    },
+    /// List the saved parent game and set routes for a backing game.
+    Backing {
+        backing_game_id: NonZeroU32,
+        #[arg(long, default_value_t = 50, value_parser = clap::value_parser!(u16).range(1..=100))]
+        limit: u16,
+        /// Continue from a cursor returned for this backing game.
+        #[arg(long)]
+        cursor: Option<String>,
+    },
+}
+
+#[derive(Subcommand)]
 enum RaLibraryGameCommand {
     /// Save a game from its default public page.
     Save {
@@ -302,6 +320,18 @@ enum Command {
         /// When you saved the page, including the time zone.
         #[arg(long, value_name = "TIMESTAMP")]
         captured_at: String,
+    },
+    /// Save the route from a signed-out public game page with a selected set.
+    ImportRaPublicSetRoute {
+        page: PathBuf,
+        /// When you saved the page, including the time zone.
+        #[arg(long, value_name = "TIMESTAMP")]
+        captured_at: String,
+    },
+    /// Look up saved public RetroAchievements set routes.
+    RaPublicSetRoute {
+        #[command(subcommand)]
+        command: RaPublicSetRouteCommand,
     },
     /// Inspect the first page of a saved public RetroAchievements system catalog.
     InspectRaSystemGamePage {
@@ -1511,6 +1541,67 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             library.import_ra_hash_page(page, &captured_at).await?,
             args.json,
         ),
+        Command::ImportRaPublicSetRoute { page, captured_at } => {
+            let imported = library
+                .import_ra_public_set_route(page, &captured_at)
+                .await?;
+            if args.json {
+                emit_json(&imported)?;
+            } else {
+                println!(
+                    "{}",
+                    if imported.updated {
+                        "Route saved."
+                    } else {
+                        "Route already saved."
+                    }
+                );
+                print_public_set_route(&imported.route);
+            }
+            Ok(0)
+        }
+        Command::RaPublicSetRoute { command } => match command {
+            RaPublicSetRouteCommand::Exact { game_id, set_id } => {
+                let route = library
+                    .ra_public_set_route(game_id.get(), set_id.get())
+                    .await?;
+                if args.json {
+                    emit_json(&route)?;
+                } else if let Some(route) = route {
+                    print_public_set_route(&route);
+                } else {
+                    println!("No route is saved for game {game_id} and set {set_id}.");
+                }
+                Ok(0)
+            }
+            RaPublicSetRouteCommand::Backing {
+                backing_game_id,
+                limit,
+                cursor,
+            } => {
+                let page = library
+                    .ra_public_set_routes_for_backing_game(
+                        backing_game_id.get(),
+                        limit,
+                        cursor.as_deref(),
+                    )
+                    .await?;
+                if args.json {
+                    emit_json(&page)?;
+                } else if page.routes.is_empty() {
+                    println!("No saved routes on this page for backing game {backing_game_id}.");
+                } else {
+                    for route in &page.routes {
+                        print_public_set_route(route);
+                    }
+                    if let Some(cursor) = page.next_cursor {
+                        println!("Next page cursor");
+                        println!("{cursor}");
+                    }
+                }
+                Ok(0)
+            }
+        },
         Command::ImportRaPublicCatalog { pages, captured_at } => {
             let imported = library
                 .import_ra_public_system_catalog(&pages, &captured_at)
@@ -2711,6 +2802,20 @@ fn print_public_game_overview(game: rabbitden_core::RaPublicGameOverview) {
             membership.relationship_id,
             membership.source_type,
             membership.published_achievements
+        );
+    }
+}
+
+fn print_public_set_route(route: &rabbitden_core::RaSavedPublicSetRoute) {
+    println!(
+        "{} (game {}), set {}, backing game {}",
+        route.game_title, route.game_id, route.set_id, route.backing_game_id
+    );
+    println!("Captured {} from {}", route.captured_at, route.source_url);
+    for membership in &route.memberships {
+        println!(
+            "Relationship {} ({})",
+            membership.relationship_id, membership.source_type
         );
     }
 }

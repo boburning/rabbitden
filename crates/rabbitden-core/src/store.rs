@@ -40,6 +40,8 @@ mod ra_library_game_membership;
 mod ra_player_goals;
 mod ra_provider;
 #[cfg(feature = "ra-public-html")]
+mod ra_public_set_routes;
+#[cfg(feature = "ra-public-html")]
 mod ra_public_system_catalog;
 mod ra_subset_preferences;
 mod ra_supported_files;
@@ -99,6 +101,10 @@ pub use ra_library_game_membership::{RaLibraryGameMembership, RaLibraryGameUndo}
 pub use ra_player_goals::{RaPlayerGoal, RaPlayerGoalKind, RaPlayerGoalSave};
 pub use ra_provider::{
     AndroidPreparedCartridge, AndroidRaPreparation, PreparedAndroidRaCheck, PreparedAndroidRaOutput,
+};
+#[cfg(feature = "ra-public-html")]
+pub use ra_public_set_routes::{
+    RaPublicSetRouteImport, RaPublicSetRoutePage, RaSavedPublicSetRoute,
 };
 #[cfg(feature = "ra-public-html")]
 pub use ra_public_system_catalog::{

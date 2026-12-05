@@ -44,6 +44,7 @@ const CONTENT_TABLES: &[&str] = &[
     "ra_system_roster",
     "ra_public_system_catalog",
     "ra_public_system_games",
+    "ra_public_set_routes",
     "ra_catalog_hashes",
     "ra_game_index",
     "ra_game_index_hashes",
