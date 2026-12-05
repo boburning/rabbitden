@@ -110,7 +110,7 @@ pub use ra_public_system_catalog::RaPublicCatalogImport;
 pub use ra_public_system_catalog::{
     RaCatalogAchievementFilter, RaPublicCatalogBrowsePage, RaPublicCatalogPage,
     RaPublicCatalogRequest, RaPublicCatalogSummary, RaPublicCatalogSystem, RaPublicCatalogSystems,
-    RaSavedPublicCatalog, RaSavedPublicCatalogGame,
+    RaSavedPublicCatalog,
 };
 pub use ra_subset_preferences::{
     RaEffectiveSubsetChoice, RaSubsetChoice, RaSubsetChoiceSource, RaSubsetDefault,

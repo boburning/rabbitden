@@ -25,7 +25,6 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         .register::<RaPublicCatalogRequest>()
         .register::<RaPublicCatalogBrowsePage>()
         .register::<RaPublicCatalogSystems>()
-        .register::<RaSavedPublicCatalogGame>()
         .register::<RaGameSets>()
         .register::<RaSelectedGameProgress>()
         .register::<Capabilities>()

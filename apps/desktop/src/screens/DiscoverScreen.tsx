@@ -1,7 +1,7 @@
 import type { RaPublicCatalogBrowsePage } from '@rabbitden/contracts';
 import { skipToken, useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { Link, getRouteApi, useRouter, useRouterState } from '@tanstack/react-router';
-import { ArrowLeft, ChevronRight, Search } from 'lucide-react';
+import { getRouteApi, useRouterState } from '@tanstack/react-router';
+import { Search } from 'lucide-react';
 import { useEffect } from 'react';
 
 import { LibraryPageNavigation } from '../components/LibraryPageNavigation';
@@ -16,7 +16,6 @@ import { formatDate, plural } from '../lib/format';
 import { applicationKeys } from '../lib/library-queries';
 
 const discover = getRouteApi('/discover');
-const game = getRouteApi('/game/$gameId');
 
 type CatalogService = NonNullable<ApplicationClient['publicCatalog']>;
 
@@ -236,18 +235,13 @@ function CatalogResults({ result }: { result: RaPublicCatalogBrowsePage }) {
         <ul className="catalog-game-list">
           {games.map((entry) => (
             <li key={entry.gameId}>
-              <Link
-                to="/game/$gameId"
-                params={{ gameId: String(entry.gameId) }}
-                state={{ fromDiscover: true }}
-                className="catalog-game-link"
-              >
+              <div className="catalog-game-row">
                 <span className="catalog-game-title">{entry.title}</span>
                 <span className="catalog-game-count">
                   {achievementCount(entry.publishedAchievements)}
                 </span>
-                <ChevronRight size={17} aria-hidden="true" />
-              </Link>
+                <span className="catalog-game-id">RA {entry.gameId}</span>
+              </div>
             </li>
           ))}
         </ul>
@@ -272,78 +266,6 @@ function CatalogReadFailure({ retry, stale = false }: { retry: () => void; stale
       <Button type="button" variant="secondary" onClick={retry}>
         {stale ? 'First page' : 'Try again'}
       </Button>
-    </section>
-  );
-}
-
-export function PublicGameScreen() {
-  const { client } = useApplication();
-  const router = useRouter();
-  const returning = useRouterState({
-    select: (state) => state.location.state.fromDiscover === true,
-  });
-  const gameId = publicId(game.useParams().gameId);
-  const service = client.publicCatalog;
-  const result = useQuery({
-    queryKey: [...applicationKeys.publicCatalog(client.id), 'game', gameId],
-    queryFn: service && gameId !== undefined ? () => service.game(gameId) : skipToken,
-    networkMode: 'always',
-    retry: false,
-    gcTime: 0,
-  });
-  const saved = result.isError ? undefined : result.data;
-
-  return (
-    <section className="catalog-surface">
-      <div className="catalog-back">
-        {returning && router.history.canGoBack() ? (
-          <Button type="button" variant="ghost" onClick={() => router.history.back()}>
-            <ArrowLeft size={16} /> Back to Discover
-          </Button>
-        ) : (
-          <Link to="/discover" search={{}} className="button secondary">
-            <ArrowLeft size={16} /> Browse Discover
-          </Link>
-        )}
-      </div>
-      <header className="page-heading">
-        <h1 tabIndex={-1}>{saved?.game.title ?? 'Game'}</h1>
-      </header>
-      {saved ? (
-        <dl className="catalog-game-facts">
-          <div>
-            <dt>System</dt>
-            <dd>{saved.system.systemName}</dd>
-          </div>
-          <div>
-            <dt>Published achievements</dt>
-            <dd>{saved.game.publishedAchievements.toLocaleString()}</dd>
-          </div>
-          <div>
-            <dt>RetroAchievements game ID</dt>
-            <dd>{saved.game.gameId}</dd>
-          </div>
-          <div>
-            <dt>Catalog captured</dt>
-            <dd>
-              <time dateTime={saved.capturedAt}>{formatDate(saved.capturedAt)}</time>
-            </dd>
-          </div>
-        </dl>
-      ) : result.isError ? (
-        <CatalogReadFailure retry={() => void result.refetch()} />
-      ) : gameId === undefined || !service || saved === null ? (
-        <section className="no-results">
-          <h2>Game unavailable</h2>
-          <p>
-            {service
-              ? 'This game is absent from the saved public catalogs.'
-              : 'Open the RAbbitDen app to read saved game details.'}
-          </p>
-        </section>
-      ) : (
-        <p>Loading game…</p>
-      )}
     </section>
   );
 }

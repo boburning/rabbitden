@@ -31,20 +31,13 @@ const games: RaPublicSystemGame[] = [
 ];
 const system = { systemId: catalog.systemId, systemName: catalog.systemName };
 
-function catalogFixture(fail: boolean, addEarlierSystemOnReturn = false): ApplicationClient {
+function catalogFixture(fail: boolean): ApplicationClient {
   let firstRead = fail;
-  let listedSystems = false;
-  const earlierSystem = { systemId: 1, systemName: 'Earlier system' };
   return {
     ...createFixtureClient('saved-public-catalog', emptyLibrary),
     environment: 'fixture',
     publicCatalog: {
-      systems: async () => {
-        const choices =
-          listedSystems && addEarlierSystemOnReturn ? [earlierSystem, system] : [system];
-        listedSystems = true;
-        return { systems: choices, nextSystemId: null };
-      },
+      systems: async () => ({ systems: [system], nextSystemId: null }),
       page: async ({ systemId, achievements, cursor, query }) => {
         if (systemId !== system.systemId) return null;
         if (firstRead) {
@@ -66,10 +59,6 @@ function catalogFixture(fail: boolean, addEarlierSystemOnReturn = false): Applic
           nextCursor: !cursor && filtered.length > 1 ? 'fixture-next' : null,
         };
       },
-      game: async (id) => {
-        const game = games.find((entry) => entry.gameId === id);
-        return game ? { game, system, capturedAt: catalog.capturedAt } : null;
-      },
     },
   };
 }
@@ -82,24 +71,21 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const BrowseAndReturn: Story = {
-  render: (args) => <ApplicationScenario {...args} client={catalogFixture(false, true)} />,
+export const BrowseSavedResults: Story = {
+  render: (args) => <ApplicationScenario {...args} client={catalogFixture(false)} />,
   play: async ({ canvas, userEvent }) => {
-    await expect(await canvas.findByRole('link', { name: /Evening Colors/ })).toBeVisible();
+    await expect(await canvas.findByText('Evening Colors')).toBeVisible();
     const next = canvas.getByRole('button', { name: 'Next page' });
     next.focus();
     await userEvent.keyboard('{Enter}');
-    const game = await canvas.findByRole('link', { name: /A Walk at Dawn/ });
+    await expect(await canvas.findByText('A Walk at Dawn')).toBeVisible();
     await expect(next).toHaveFocus();
-    await userEvent.click(game);
-    await expect(await canvas.findByRole('heading', { name: 'A Walk at Dawn' })).toBeVisible();
-    await userEvent.click(canvas.getByRole('button', { name: 'Back to Discover' }));
-    await expect(await canvas.findByRole('link', { name: /A Walk at Dawn/ })).toBeVisible();
-    await expect(await canvas.findByRole('option', { name: 'Earlier system' })).toBeInTheDocument();
     await expect(canvas.getByRole('combobox', { name: 'System' })).toHaveValue('4');
+    await userEvent.click(canvas.getByRole('button', { name: 'Previous page' }));
+    await expect(await canvas.findByText('Evening Colors')).toBeVisible();
     const filter = canvas.getByRole('combobox', { name: 'Achievements' });
     await userEvent.selectOptions(filter, 'published');
-    await expect(await canvas.findByRole('link', { name: /Evening Colors/ })).toBeVisible();
+    await expect(await canvas.findByText('Evening Colors')).toBeVisible();
     await userEvent.type(canvas.getByRole('searchbox', { name: 'Search' }), 'different');
     await expect(await canvas.findByRole('heading', { name: 'No matching games' })).toBeVisible();
   },
@@ -113,7 +99,7 @@ export const FailedReadCanRecover: Story = {
     );
     await expect(canvas.queryByText('No public catalogs saved')).not.toBeInTheDocument();
     await userEvent.click(canvas.getByRole('button', { name: 'Try again' }));
-    await expect(await canvas.findByRole('link', { name: /Evening Colors/ })).toBeVisible();
+    await expect(await canvas.findByText('Evening Colors')).toBeVisible();
     await expect(canvas.queryByRole('alert')).not.toBeInTheDocument();
   },
 };
@@ -132,7 +118,6 @@ function emptyCatalogFixture(): ApplicationClient {
         throw new Error('Synthetic refresh failure');
       },
       page: async () => null,
-      game: async () => null,
     },
   };
 }

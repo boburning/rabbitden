@@ -277,12 +277,6 @@ export type RaPublicSystemGame = {
 	hashesPageUrl: string,
 };
 
-export type RaSavedPublicCatalogGame = {
-	system: RaPublicCatalogSystem,
-	game: RaPublicSystemGame,
-	capturedAt: string,
-};
-
 export type RaSelectedGameProgress = {
 	accountUlid: string,
 	displayName: string,

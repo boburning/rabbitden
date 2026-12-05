@@ -18,7 +18,6 @@ interface DiscoverPageHistory {
 declare module '@tanstack/react-router' {
   interface HistoryState {
     discoverPages?: DiscoverPageHistory;
-    fromDiscover?: boolean;
   }
 }
 

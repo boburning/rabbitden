@@ -108,7 +108,7 @@ pub use store::{
 pub use store::{
     RaCatalogAchievementFilter, RaPublicCatalogBrowsePage, RaPublicCatalogPage,
     RaPublicCatalogRequest, RaPublicCatalogSummary, RaPublicCatalogSystem, RaPublicCatalogSystems,
-    RaSavedPublicCatalog, RaSavedPublicCatalogGame,
+    RaSavedPublicCatalog,
 };
 #[cfg(feature = "ra-public-html")]
 pub use store::{RaLibraryGameMembership, RaLibraryGameUndo};

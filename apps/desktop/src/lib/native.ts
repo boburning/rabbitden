@@ -77,7 +77,6 @@ export const publicCatalog = {
     unwrapCommand(await commands.getRaPublicCatalogSystems(after)),
   page: async (request: RaPublicCatalogRequest) =>
     unwrapCommand(await commands.getRaPublicCatalogPage(request)),
-  game: async (gameId: number) => unwrapCommand(await commands.getRaSavedPublicGame(gameId)),
 };
 
 export const androidInventory = {

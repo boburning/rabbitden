@@ -116,15 +116,6 @@ pub struct RaPublicCatalogSystems {
     pub next_system_id: Option<u32>,
 }
 
-#[cfg_attr(feature = "bindings", derive(specta::Type))]
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RaSavedPublicCatalogGame {
-    pub system: RaPublicCatalogSystem,
-    pub game: RaPublicSystemGame,
-    pub captured_at: String,
-}
-
 #[derive(Deserialize, Serialize)]
 struct Cursor {
     system_id: u32,
@@ -304,41 +295,6 @@ impl Library {
             systems,
             next_system_id,
         })
-    }
-
-    /// Resolve the canonical public game ID across complete captures in this workspace.
-    pub async fn ra_saved_public_catalog_game(
-        &self,
-        game_id: u32,
-    ) -> Result<Option<RaSavedPublicCatalogGame>> {
-        let database_id = i64::from(game_id);
-        let rows = sqlx::query!(
-            "SELECT c.system_id, c.system_name, c.captured_at, g.title, g.published_achievements
-             FROM ra_public_system_games g JOIN ra_public_system_catalog c USING (system_id)
-             WHERE g.game_id = ? ORDER BY g.system_id LIMIT 2",
-            database_id
-        )
-        .fetch_all(&self.pool)
-        .await?;
-        match rows.as_slice() {
-            [] => Ok(None),
-            [row] => Ok(Some(RaSavedPublicCatalogGame {
-                system: RaPublicCatalogSystem {
-                    system_id: row.system_id as u32,
-                    system_name: row.system_name.clone(),
-                },
-                game: RaPublicSystemGame {
-                    game_id,
-                    title: row.title.clone(),
-                    published_achievements: row.published_achievements as u32,
-                    hashes_page_url: source_url(database_id),
-                },
-                captured_at: row.captured_at.clone(),
-            })),
-            _ => Err(Error::InvalidStoredValue(
-                "Saved public catalogs assign this game to more than one system".into(),
-            )),
-        }
     }
 
     /// Read one page and the originating file provenance for an explicit report.
@@ -546,62 +502,34 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn resolves_a_public_game_before_local_files_and_refuses_conflicting_systems() {
+    async fn lists_only_saved_systems_after_the_requested_system() {
         let workspace = tempfile::tempdir().unwrap();
         let library = Library::open(workspace.path().join("library.sqlite3"))
             .await
             .unwrap();
-        let game_id = 81;
         assert!(
             library
-                .ra_saved_public_catalog_game(game_id)
+                .ra_public_catalog_systems(None)
                 .await
                 .unwrap()
-                .is_none()
+                .systems
+                .is_empty()
         );
-
         for system_id in [4, 7] {
             sqlx::query(
                 "INSERT INTO ra_public_system_catalog
                  (system_id, system_name, source_url, captured_at, capture_sha256, game_count, pages)
-                 VALUES (?, 'Fixture system', 'https://retroachievements.org', '2026-01-01T00:00:00Z', ?, 1, '[]')",
+                 VALUES (?, 'Fixture system', 'https://retroachievements.org', '2026-01-01T00:00:00Z', ?, 0, '[]')",
             )
             .bind(system_id)
             .bind("a".repeat(64))
             .execute(&library.pool)
             .await
             .unwrap();
-            sqlx::query(
-                "INSERT INTO ra_public_system_games
-                 (system_id, game_id, title, search_title, published_achievements)
-                 VALUES (?, ?, 'Fixture game', 'fixture game', 0)",
-            )
-            .bind(system_id)
-            .bind(game_id)
-            .execute(&library.pool)
-            .await
-            .unwrap();
-            if system_id == 4 {
-                let saved = library
-                    .ra_saved_public_catalog_game(game_id)
-                    .await
-                    .unwrap()
-                    .unwrap();
-                assert_eq!(saved.system.system_id, 4);
-                assert_eq!(saved.game.published_achievements, 0);
-                assert_eq!(
-                    saved.game.hashes_page_url,
-                    "https://retroachievements.org/game/81/hashes"
-                );
-            }
         }
         let systems = library.ra_public_catalog_systems(Some(4)).await.unwrap();
         assert_eq!(systems.systems.len(), 1);
         assert_eq!(systems.systems[0].system_id, 7);
         assert!(systems.next_system_id.is_none());
-        assert!(matches!(
-            library.ra_saved_public_catalog_game(game_id).await,
-            Err(Error::InvalidStoredValue(_))
-        ));
     }
 }
