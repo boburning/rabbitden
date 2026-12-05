@@ -515,14 +515,16 @@ impl Library {
             .await
     }
 
-    /// The desktop Master System and Game Gear actions support raw cartridges.
+    /// Some desktop file-check actions accept only raw images for their system.
     pub async fn identify_desktop_ra_copy(
         &self,
         copy_id: &str,
         system_id: u32,
     ) -> Result<RaIdentification> {
         let read = match system_id {
-            MASTER_SYSTEM_ID | GAME_GEAR_SYSTEM_ID => CartridgeRead::RawOnly,
+            MASTER_SYSTEM_ID | GAME_GEAR_SYSTEM_ID | FAMICOM_DISK_SYSTEM_ID => {
+                CartridgeRead::RawOnly
+            }
             _ => CartridgeRead::RawOrArchive,
         };
         self.identify_ra_copy_with(copy_id, system_id, read).await
@@ -1061,6 +1063,76 @@ mod tests {
             assert_eq!(saved.observed_at, previous.observed_at);
             assert_eq!(saved.ra_hash, previous.ra_hash);
         }
+    }
+
+    #[tokio::test]
+    async fn desktop_famicom_disk_check_accepts_raw_images_and_refuses_renamed_archives() {
+        use std::io::Write;
+        use zip::{ZipWriter, write::SimpleFileOptions};
+
+        let temp = tempfile::tempdir().unwrap();
+        let disks = temp.path().join("disks");
+        fs::create_dir(&disks).unwrap();
+        let mut first = vec![0; 65_500];
+        first[..15].copy_from_slice(b"\x01*NINTENDO-HVC*");
+        *first.last_mut().unwrap() = 0x81;
+        let mut second = first.clone();
+        *second.last_mut().unwrap() = 0x42;
+        let raw = [first, second].concat();
+        fs::write(disks.join("Game.FDS"), &raw).unwrap();
+        let mut archive = ZipWriter::new(fs::File::create(disks.join("Archive.FDS")).unwrap());
+        archive
+            .start_file("Game.fds", SimpleFileOptions::default())
+            .unwrap();
+        archive.write_all(&raw).unwrap();
+        archive.finish().unwrap();
+        let library = Library::open(temp.path().join("workspace/library.sqlite3"))
+            .await
+            .unwrap();
+        library.scan(&disks).await.unwrap();
+        let entries = library.snapshot().await.unwrap().entries;
+        let image = entries
+            .iter()
+            .find(|entry| entry.file_name == "Game.FDS")
+            .unwrap();
+        let wrapped = entries
+            .iter()
+            .find(|entry| entry.file_name == "Archive.FDS")
+            .unwrap();
+
+        let checked = library
+            .identify_desktop_ra_copy(&image.id, FAMICOM_DISK_SYSTEM_ID)
+            .await
+            .unwrap();
+        let state = checked.identity.unwrap().observation.unwrap();
+        assert_eq!(state.ra_hash, "883ab3c7dfcc02d19d0e428dd43f098e");
+        assert_eq!(state.file_sha256, image.sha256);
+        let rejected = library
+            .identify_desktop_ra_copy(&wrapped.id, FAMICOM_DISK_SYSTEM_ID)
+            .await
+            .unwrap();
+        assert!(matches!(
+            rejected.probe.result,
+            RaHashStatus::UnsupportedFormat
+        ));
+        assert!(rejected.identity.is_none());
+        assert!(
+            library
+                .ra_identity(&wrapped.id, FAMICOM_DISK_SYSTEM_ID)
+                .await
+                .unwrap()
+                .observation
+                .is_none()
+        );
+
+        let supported = library
+            .probe_ra_hash(&wrapped.id, FAMICOM_DISK_SYSTEM_ID)
+            .await
+            .unwrap();
+        assert!(
+            matches!(supported.result, RaHashStatus::Computed { ra_hash, .. } if ra_hash == state.ra_hash)
+        );
+        assert_eq!(fs::read(disks.join("Game.FDS")).unwrap(), raw);
     }
 
     #[tokio::test]

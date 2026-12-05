@@ -22,6 +22,7 @@ import {
   MEGA_DRIVE_SYSTEM_ID,
   MASTER_SYSTEM_ID,
   GAME_GEAR_SYSTEM_ID,
+  FAMICOM_DISK_SYSTEM_ID,
   NINTENDO_64_SYSTEM_ID,
   GAME_BOY_SYSTEM_ID,
   SUPER_NINTENDO_SYSTEM_ID,
@@ -77,18 +78,21 @@ function archiveStatus(reason: ArchiveReadError, system: string, extension: stri
 }
 
 function probeStatus(result: RaHashStatus, system: string, extension: string) {
+  const medium = extension === 'fds' ? 'disk image' : 'cartridge file';
   switch (result.state) {
     case 'unsupported_system':
       return 'System unsupported';
     case 'archive_rejected':
-      return archiveStatus(result.reason, system, extension);
+      return extension === 'fds' && result.reason.kind === 'resourceLimit'
+        ? 'This disk image exceeds the current read limit. Use RADen to check it with a larger read budget.'
+        : archiveStatus(result.reason, system, extension);
     case 'unsupported_format':
       return extension !== 'nes'
-        ? `File format not supported. Choose a ${system} cartridge file.`
+        ? `File format not supported. Choose a ${system} ${medium}.`
         : 'File format not supported. Choose a NES/Famicom cartridge image in iNES or NES 2.0 format.';
     case 'rejected_image':
       return extension !== 'nes'
-        ? `Couldn’t read a complete ${system} cartridge from this file.`
+        ? `Couldn’t read a complete ${system} ${extension === 'fds' ? 'disk image' : 'cartridge'} from this file.`
         : 'Couldn’t read a complete NES/Famicom image in iNES or NES 2.0 format.';
     case 'engine_rejected':
       return 'The hashing engine rejected this image.';
@@ -115,6 +119,11 @@ export function RetroAchievementsCheck(
   const gameBoyCopies = capabilities.data?.verifiedGameBoyCopy;
   const { extension, systemName, copyService } = (
     {
+      [FAMICOM_DISK_SYSTEM_ID]: {
+        extension: 'fds',
+        systemName: 'Famicom Disk System',
+        copyService: null,
+      },
       [MASTER_SYSTEM_ID]: {
         extension: 'sms',
         systemName: 'Master System',
@@ -227,7 +236,7 @@ export function RetroAchievementsCheck(
     <div className="ra-file-check">
       <p>
         {extension !== 'nes'
-          ? `Check this ${systemName} cartridge against saved RetroAchievements data.`
+          ? `Check this ${systemName} ${extension === 'fds' ? 'disk image' : 'cartridge'} against saved RetroAchievements data.`
           : 'Check a NES/Famicom cartridge image in iNES or NES 2.0 format against saved RetroAchievements data.'}
       </p>
       <div className="ra-check-actions">
