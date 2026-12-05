@@ -306,6 +306,11 @@ button {
   font-size: 0.875rem;
   font-weight: 550;
 }
+:root[data-larger-text] .nav-item > span:not(.nav-count) {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
 .nav-item.active {
   background: var(--selected);
   border-color: var(--selected-line);
@@ -2460,7 +2465,10 @@ input[type='search']::-webkit-search-cancel-button {
 }
 @media (max-width: 990px) {
   .app-shell {
-    grid-template-columns: 190px minmax(0, 1fr);
+    grid-template-columns: var(--desktop-sidebar-width, 190px) minmax(0, 1fr);
+  }
+  :root[data-larger-text] .app-shell {
+    --desktop-sidebar-width: 220px;
   }
   .brand {
     gap: 7px;

@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fireEvent, spyOn, waitFor, within } from 'storybook/test';
 
 import { ApplicationScenario } from './ApplicationScenario';
-import { createScanActivityScenario } from './library-scenarios';
+import { createLibraryScenario, createScanActivityScenario } from './library-scenarios';
 
 const meta = {
   component: ApplicationScenario,
@@ -188,7 +188,18 @@ export const IncreaseContrastWithTheKeyboard: Story = {
 
 const textStorageKey = 'rabbitden.larger-text';
 
+const offlineLibrary = createLibraryScenario('offline');
+
 export const KeepLargerTextOnThisDevice: Story = {
+  args: {
+    client: {
+      ...offlineLibrary,
+      readCapabilities: async () => ({
+        ...(await offlineLibrary.readCapabilities()),
+        raWebApiCredentials: true,
+      }),
+    },
+  },
   beforeEach: () => {
     const saved = localStorage.getItem(textStorageKey);
     localStorage.removeItem(textStorageKey);
@@ -225,6 +236,7 @@ export const KeepLargerTextOnThisDevice: Story = {
     await expect(setting).toHaveFocus();
     await expect(localStorage.getItem(textStorageKey)).toBe('true');
     await expect(Number.parseFloat(getComputedStyle(heading).fontSize)).toBe(normal * 1.25);
+    await expect(canvas.getByRole('link', { name: /^RetroAchievements$/ })).toBeVisible();
     await userEvent.keyboard(' ');
     await expect(setting).not.toBeChecked();
     await expect(localStorage.getItem(textStorageKey)).toBeNull();
