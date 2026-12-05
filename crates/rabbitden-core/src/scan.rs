@@ -34,6 +34,7 @@ pub(super) enum ScanTarget {
     },
     Rebind {
         root_id: String,
+        reviewed_path: Option<String>,
         replacement: PathBuf,
     },
     Watch(DesktopWatchRoot),
@@ -105,8 +106,16 @@ impl Operation {
             ScanTarget::Path(path) => (path, None, None, None),
             ScanTarget::Rebind {
                 root_id,
+                reviewed_path,
                 replacement,
-            } => (replacement, Some(root_id), None, None),
+            } => {
+                if let Some(reviewed_path) = reviewed_path
+                    && registered_desktop_path(&self.pool, &root_id).await? != reviewed_path
+                {
+                    return Err(Error::RootBindingChanged);
+                }
+                (replacement, Some(root_id), None, None)
+            }
             ScanTarget::Refresh {
                 root_id,
                 reviewed_path,

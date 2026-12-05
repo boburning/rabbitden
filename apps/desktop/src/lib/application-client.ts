@@ -36,6 +36,7 @@ import {
   portableFolders,
   ppssppPlay,
   publicCatalog,
+  rebindRoot,
   reconcileFolders,
   refreshRoot,
   retroAchievements,
@@ -73,11 +74,12 @@ export interface ApplicationClient {
   readonly portable: typeof portableFolders | null;
   readonly androidInventory: typeof androidInventory | null;
   readonly reconcileFolders: typeof reconcileFolders | null;
+  readonly rebindRoot: typeof rebindRoot | null;
   readLibraryOverview(): Promise<LibraryOverview>;
   readLibraryPage(request: LibraryPageRequest): Promise<LibraryPage>;
   readScanIssues(request: ScanIssuePageRequest): Promise<ScanIssuePage>;
   readCapabilities(): Promise<Capabilities>;
-  selectFolder(): Promise<string | null>;
+  selectFolder(title?: string): Promise<string | null>;
   scanFolder(rootPath: string): Promise<ScanReport>;
   refreshRoot(rootId: string): Promise<ScanReport>;
   readScanActivity(): Promise<ScanActivity>;
@@ -108,6 +110,7 @@ const nativeClient: ApplicationClient = {
   locateCartridge,
   androidInventory,
   reconcileFolders,
+  rebindRoot,
   readLibraryOverview: getLibraryOverview,
   readLibraryPage: getLibraryPage,
   readScanIssues: getScanIssues,
@@ -169,6 +172,7 @@ export function createFixtureClient(
     locateCartridge: null,
     androidInventory: null,
     reconcileFolders: null,
+    rebindRoot: null,
     ...fixtureLibraryReads(snapshot, issues),
     readCapabilities: async () => ({ ...previewCapabilities }),
     selectFolder: async () => {

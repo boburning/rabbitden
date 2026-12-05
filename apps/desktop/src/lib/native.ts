@@ -132,6 +132,10 @@ export async function refreshRoot(rootId: string): Promise<ScanReport> {
   return unwrapCommand(await commands.refreshRoot(rootId));
 }
 
+export async function rebindRoot(rootId: string, reviewedPath: string, replacement: string) {
+  return unwrapCommand(await commands.rebindDesktopFolder(rootId, reviewedPath, replacement));
+}
+
 export async function reconcileFolders() {
   return unwrapCommand(await commands.reconcileFolders());
 }

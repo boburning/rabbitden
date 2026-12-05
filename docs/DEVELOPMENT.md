@@ -151,6 +151,8 @@ The Library's Rescan button and `raden refresh-root <root-id>` use the registere
 
 An individually completed desktop scan opens its folder if you stayed on the same view. If you navigated during the picker or scan, the inventory and scan report still update and the newer view stays open.
 
+If a registered desktop folder moved, use **Locate folder** in its **Folder activity** row and select the new location. A complete scan updates that folder's saved path and keeps its Library ID and the IDs of files at matching relative paths. A changed saved location, an unreadable replacement, or a location already registered to another folder leaves the previous Library inventory in place.
+
 `raden reconcile` runs one foreground reconciliation pass over registered desktop roots. It reads root IDs in bounded batches and runs one ordinary refresh at a time. Each root retains its own atomic publication, progress, and scan history. A saved folder reported absent or unreadable, or detected at a redirected path, keeps its earlier inventory while reconciliation continues. A partial refresh preserves the earlier presence of unseen files. The command reports the first problem and returns status 3 for a finished pass with partial or failed roots. An active scan, cancellation, database failure, or fatal traversal error such as workspace scratch I/O ends the pass through the normal command error.
 
 A root added during the pass can be picked up by the next run. The command can run periodically through an OS scheduler. If an unmounted device leaves a readable directory at the same path, refresh can read that directory and publish missing entries. For an unattended run that uses removable or network volumes, have the scheduler require their mounts first.
