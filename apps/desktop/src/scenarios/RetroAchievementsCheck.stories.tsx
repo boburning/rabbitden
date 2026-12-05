@@ -503,6 +503,7 @@ const temporaryPlayClient = {
   retroArchSetup: {
     readActiveWindow: async () => null,
     readRecentPlay: async () => null,
+    readGamePlayTargets: async () => [],
     returnToWindow: async () => 'unavailable',
     exportSave: async () => null,
     exportRecovery,
@@ -1296,7 +1297,7 @@ export const PlayAndReturnFromTheOwningGame: Story = {
 
 export const GameRecoversFromAStaleRecentPlayRead: Story = {
   args: {
-    initialEntry: '/home',
+    initialEntry: `/game/${owningGameId}`,
     client: {
       ...gamePageClient,
       retroArchSetup: { ...gamePageClient.retroArchSetup, readRecentPlay },
@@ -1306,11 +1307,9 @@ export const GameRecoversFromAStaleRecentPlayRead: Story = {
     resetProgressScenario();
     readSavedGame.mockReset();
     readRecentPlay.mockReset();
+    readRecentPlay.mockRejectedValueOnce(new Error('Saved recent play is unavailable.'));
   },
   play: async ({ canvas, userEvent }) => {
-    const link = await canvas.findByRole('link', { name: 'View achievements' });
-    readRecentPlay.mockRejectedValueOnce(new Error('Saved recent play is unavailable.'));
-    await userEvent.click(link);
     const retry = await canvas.findByRole('button', { name: 'Reload recent play' });
     await expect(canvas.getByText(/Saved recent play is unavailable/)).toBeVisible();
     await expect(canvas.queryByRole('region', { name: 'Play setup' })).not.toBeInTheDocument();
@@ -1349,6 +1348,77 @@ export const ANonOwningGameDoesNotBorrowTheRecentCopy: Story = {
     ).toBeVisible();
     await expect(canvas.queryByRole('region', { name: 'Play setup' })).not.toBeInTheDocument();
     await expect(canvas.getByRole('link', { name: 'Open Library' })).toBeVisible();
+  },
+};
+
+const gamePlayTargets = fn<NonNullable<ApplicationClient['retroArchSetup']>['readGamePlayTargets']>(
+  async () => [homeTarget],
+);
+const directGamePlayClient = {
+  ...gamePageClient,
+  retroArchSetup: {
+    ...gamePageClient.retroArchSetup,
+    readRecentPlay: async () => null,
+    readGamePlayTargets: gamePlayTargets,
+  },
+} satisfies ApplicationClient;
+
+export const PlayTheUniqueCheckedCopyFromADirectGameLink: Story = {
+  args: { initialEntry: `/game/${owningGameId}`, client: directGamePlayClient },
+  beforeEach: () => {
+    resetProgressScenario();
+    readSavedGame.mockReset();
+    temporaryPlay.mockReset();
+    gamePlayTargets.mockReset();
+    gamePlayTargets.mockRejectedValueOnce(new Error('The workspace could not be read.'));
+  },
+  play: async ({ canvas, userEvent }) => {
+    const retry = await canvas.findByRole('button', { name: 'Retry copy lookup' });
+    await expect(canvas.queryByRole('button', { name: 'Play' })).not.toBeInTheDocument();
+    retry.focus();
+    await userEvent.keyboard('{Enter}');
+    const setup = within(await canvas.findByRole('region', { name: 'Play setup' }));
+    await expect(setup.getByText(homeTarget.fileName)).toBeVisible();
+    await expect(canvas.getByRole('heading', { name: indexedGame.title, level: 1 })).toHaveFocus();
+
+    const play = setup.getByRole('button', { name: 'Play' });
+    play.focus();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() =>
+      expect(temporaryPlay).toHaveBeenCalledWith(
+        copyId,
+        observation.fileSha256,
+        compatible.listing.pageGameId,
+        'temporary_play',
+        null,
+        'nes_famicom',
+        owningGameId,
+      ),
+    );
+    await expect(temporaryPlay).toHaveBeenCalledTimes(1);
+    await expect(play).toHaveFocus();
+  },
+};
+
+export const MultipleCheckedCopiesRequireAChoiceInLibrary: Story = {
+  args: { initialEntry: `/game/${owningGameId}`, client: directGamePlayClient },
+  beforeEach: () => {
+    resetProgressScenario();
+    readSavedGame.mockReset();
+    gamePlayTargets.mockReset();
+    gamePlayTargets.mockResolvedValueOnce([
+      homeTarget,
+      { ...homeTarget, copyId: 'another-orbit-copy', fileName: 'Orbit Runner alternate.nes' },
+    ]);
+  },
+  play: async ({ canvas, userEvent }) => {
+    const choose = await canvas.findByRole('link', { name: 'Choose a copy in Library' });
+    await expect(canvas.queryByRole('button', { name: 'Play' })).not.toBeInTheDocument();
+    choose.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(
+      await canvas.findByRole('heading', { name: 'Your library', level: 1 }),
+    ).toBeVisible();
   },
 };
 

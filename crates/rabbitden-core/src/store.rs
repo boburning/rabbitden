@@ -25,6 +25,7 @@ use tokio::sync::broadcast;
 mod android_inventory;
 mod copy_relink;
 mod disc_playlists;
+mod game_retroarch_play;
 mod last_retroarch_play;
 mod launch_mode;
 mod pbp;

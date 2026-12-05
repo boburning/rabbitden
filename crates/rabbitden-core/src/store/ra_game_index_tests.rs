@@ -114,6 +114,21 @@ async fn refresh_rematches_a_saved_hash_and_preserves_rows_on_invalid_pages() {
     .await
     .unwrap();
     library.import_ra_capture(&listing).await.unwrap();
+    let targets =
+        || library.game_retroarch_play_targets(101, &[crate::RetroArchSystem::NesFamicom]);
+    let ready = targets().await.unwrap();
+    assert_eq!(ready.len(), 1);
+    assert_eq!(&ready[0].copy_id, copy_id);
+    assert_eq!(ready[0].source_sha256, observation.file_sha256);
+    assert_eq!(ready[0].page_game_id, 107);
+    assert_eq!(ready[0].ra_hash, observation.ra_hash);
+    assert!(
+        library
+            .game_retroarch_play_targets(101, &[crate::RetroArchSystem::GameBoy])
+            .await
+            .unwrap()
+            .is_empty()
+    );
     let scope = crate::RetroArchPlayScope {
         copy_id: copy_id.clone(),
         source_sha256: observation.file_sha256.clone(),
@@ -130,6 +145,77 @@ async fn refresh_rematches_a_saved_hash_and_preserves_rows_on_invalid_pages() {
         )
     };
     launch().await.unwrap().rollback().await.unwrap();
+
+    tokio::fs::rename(temp.path().join("offline"), &directory)
+        .await
+        .unwrap();
+    let alternate = directory.join("alternate.NES");
+    tokio::fs::write(&alternate, &image).await.unwrap();
+    library.scan(&directory).await.unwrap();
+    assert_eq!(targets().await.unwrap().len(), 1);
+    let alternate_id = library
+        .snapshot()
+        .await
+        .unwrap()
+        .entries
+        .into_iter()
+        .find(|entry| entry.file_name == "alternate.NES")
+        .unwrap()
+        .id;
+    library
+        .identify_ra_copy(&alternate_id, page.system_id)
+        .await
+        .unwrap();
+    assert_eq!(targets().await.unwrap().len(), 2);
+    image[16] = 1;
+    tokio::fs::write(&alternate, &image).await.unwrap();
+    library.scan(&directory).await.unwrap();
+    assert_eq!(targets().await.unwrap().len(), 1);
+
+    let second_listing = |hash: &str, time| {
+        json!({
+            "formatVersion": 1, "systemId": 7, "pageGameId": 108,
+            "sourceUrl": "https://retroachievements.org/game/108/hashes",
+            "title": "Another synthetic public listing", "listedHashCount": 1,
+            "capturedAt": time,
+            "hashes": [{"md5": hash, "labels": []}]
+        })
+        .to_string()
+    };
+    tokio::fs::write(
+        &listing,
+        second_listing(&observation.ra_hash, "2026-11-20T00:00:00Z"),
+    )
+    .await
+    .unwrap();
+    library.import_ra_capture(&listing).await.unwrap();
+    assert!(targets().await.unwrap().is_empty());
+    tokio::fs::write(
+        &listing,
+        second_listing("a12b34c56789abcdeffedcba98765432", "2026-11-21T00:00:00Z"),
+    )
+    .await
+    .unwrap();
+    library.import_ra_capture(&listing).await.unwrap();
+    assert_eq!(targets().await.unwrap().len(), 1);
+
+    let duplicate_owner =
+        |hashes: &[&str]| json!([row(102, 7, "Second owner", hashes)]).to_string();
+    loopback_exchange(
+        path,
+        key,
+        "200 OK",
+        "",
+        &duplicate_owner(&[&observation.ra_hash]),
+        fetch,
+    )
+    .await
+    .unwrap();
+    assert!(targets().await.unwrap().is_empty());
+    loopback_exchange(path, key, "200 OK", "", &duplicate_owner(&[]), fetch)
+        .await
+        .unwrap();
+    assert_eq!(targets().await.unwrap().len(), 1);
 
     let replacement = row(101, 7, "Changed ownership", &[]);
     for invalid in [
@@ -180,6 +266,7 @@ async fn refresh_rematches_a_saved_hash_and_preserves_rows_on_invalid_pages() {
         crate::RaIdentityState::ListedCompatible { listing } if listing.page_game_id == 107
     ));
     assert!(matches!(launch().await, Err(Error::LibraryChanged)));
+    assert!(targets().await.unwrap().is_empty());
     assert_eq!(
         library.ra_saved_game(101).await.unwrap().unwrap().title,
         "Changed ownership"
