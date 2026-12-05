@@ -10,6 +10,7 @@ import { errorMessage } from '../lib/errors';
 import { formatBytes, formatDate } from '../lib/format';
 import {
   capabilitiesQueryOptions,
+  GAME_BOY_ADVANCE_SYSTEM_ID,
   GAME_BOY_COLOR_SYSTEM_ID,
   GAME_BOY_SYSTEM_ID,
   type LocateCartridgeClient,
@@ -45,9 +46,11 @@ export function FileDetails({
       ? GAME_BOY_SYSTEM_ID
       : extension === 'gbc'
         ? GAME_BOY_COLOR_SYSTEM_ID
-        : extension === 'nes'
-          ? NES_FAMICOM_SYSTEM_ID
-          : undefined;
+        : extension === 'gba'
+          ? GAME_BOY_ADVANCE_SYSTEM_ID
+          : extension === 'nes'
+            ? NES_FAMICOM_SYSTEM_ID
+            : undefined;
   const catalogPatch = capabilities.data?.patching ? client.catalogPatchPreparation : null;
   const panel = useRef<HTMLElement>(null);
   const name = useRef<HTMLHeadingElement>(null);
@@ -66,8 +69,7 @@ export function FileDetails({
     onPreparedOpened(prepared, panel.current?.contains(document.activeElement) ?? false);
   const renderCatalogPatch = (suggestedListing?: RaListingMatch, refreshListing?: () => void) =>
     catalogPatch &&
-    cartridgeSystem !== undefined &&
-    cartridgeSystem !== GAME_BOY_COLOR_SYSTEM_ID &&
+    (cartridgeSystem === GAME_BOY_SYSTEM_ID || cartridgeSystem === NES_FAMICOM_SYSTEM_ID) &&
     entry.availability === 'present' ? (
       <CatalogPatchPreparation
         key={`${entry.id}:${entry.sha256}`}

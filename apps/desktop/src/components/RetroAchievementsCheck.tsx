@@ -16,7 +16,9 @@ import { useApplication } from '../lib/application-context';
 import { errorMessage } from '../lib/errors';
 import { describeSavedRaIdentity, formatDate } from '../lib/format';
 import {
+  GAME_BOY_ADVANCE_SYSTEM_ID,
   GAME_BOY_COLOR_SYSTEM_ID,
+  NES_FAMICOM_SYSTEM_ID,
   GAME_BOY_SYSTEM_ID,
   capabilitiesQueryOptions,
   retroArchPlayProfile,
@@ -103,17 +105,36 @@ export function RetroAchievementsCheck(
   const { client, data: library } = useApplication();
   const capabilities = useQuery(capabilitiesQueryOptions(client));
   const checkButton = useRef<HTMLButtonElement>(null);
-  const gameBoy = request.systemId === GAME_BOY_SYSTEM_ID;
-  const gameBoyColor = request.systemId === GAME_BOY_COLOR_SYSTEM_ID;
-  const extension = gameBoyColor ? 'gbc' : gameBoy ? 'gb' : 'nes';
-  const systemName = gameBoyColor ? 'Game Boy Color' : gameBoy ? 'Game Boy' : 'NES/Famicom';
-  const copyService =
-    extension !== 'nes'
-      ? capabilities.data?.verifiedGameBoyCopy &&
-        (gameBoyColor ? client.verifiedGameBoyColorCopy : client.verifiedGameBoyCopy)
-      : capabilities.data?.verifiedNesCopy && client.verifiedNesCopy;
-  const system = gameBoy ? 'game_boy' : 'nes_famicom';
-  const playProfile = gameBoyColor ? null : retroArchPlayProfile(capabilities.data, system);
+  const gameBoyCopies = capabilities.data?.verifiedGameBoyCopy;
+  const { extension, systemName, copyService } = (
+    {
+      [GAME_BOY_SYSTEM_ID]: {
+        extension: 'gb',
+        systemName: 'Game Boy',
+        copyService: gameBoyCopies && client.verifiedGameBoyCopy,
+      },
+      [GAME_BOY_ADVANCE_SYSTEM_ID]: {
+        extension: 'gba',
+        systemName: 'Game Boy Advance',
+        copyService: gameBoyCopies && client.verifiedGameBoyAdvanceCopy,
+      },
+      [GAME_BOY_COLOR_SYSTEM_ID]: {
+        extension: 'gbc',
+        systemName: 'Game Boy Color',
+        copyService: gameBoyCopies && client.verifiedGameBoyColorCopy,
+      },
+      [NES_FAMICOM_SYSTEM_ID]: {
+        extension: 'nes',
+        systemName: 'NES/Famicom',
+        copyService: capabilities.data?.verifiedNesCopy && client.verifiedNesCopy,
+      },
+    } as const
+  )[request.systemId];
+  const system = extension === 'gb' ? 'game_boy' : 'nes_famicom';
+  const playProfile =
+    extension === 'gb' || extension === 'nes'
+      ? retroArchPlayProfile(capabilities.data, system)
+      : null;
   const { saved, check, checking } = useRetroAchievementsCheck(request);
   const probeFailure =
     check.data && !check.data.identity

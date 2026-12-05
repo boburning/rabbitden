@@ -61,12 +61,14 @@ export function VerifiedCartridgeCopy({
   copyId: string;
   sourceSha256: string;
   listing: RaListingMatch;
-  extension: 'nes' | 'gb' | 'gbc';
+  extension: 'nes' | 'gb' | 'gbc' | 'gba';
   service: VerifiedCartridgeCopyClient;
   onOpened: (entry: LibraryEntry) => void;
 }) {
   const cache = useQueryClient();
-  const system = extension === 'gbc' ? 'Game Boy Color' : extension === 'gb' ? 'Game Boy' : 'NES';
+  const system = { nes: 'NES', gb: 'Game Boy', gbc: 'Game Boy Color', gba: 'Game Boy Advance' }[
+    extension
+  ];
   const actions = useRef<HTMLDivElement>(null);
   const mutationKey = ['verified-cartridge-copy', clientId, copyId] as const;
   const selectionKey = [

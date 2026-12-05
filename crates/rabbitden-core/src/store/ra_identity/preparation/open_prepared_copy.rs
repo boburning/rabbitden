@@ -55,7 +55,8 @@ impl Library {
         let Some(
             cartridge @ (CartridgeSystem::Nes
             | CartridgeSystem::GameBoy
-            | CartridgeSystem::GameBoyColor),
+            | CartridgeSystem::GameBoyColor
+            | CartridgeSystem::GameBoyAdvance),
         ) = CartridgeSystem::for_system(request.system_id)
         else {
             return Ok(Outcome::OutputChanged);

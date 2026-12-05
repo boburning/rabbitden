@@ -83,6 +83,7 @@ export const libraryPageQueryOptions = (
   });
 
 export const GAME_BOY_SYSTEM_ID = 4;
+export const GAME_BOY_ADVANCE_SYSTEM_ID = 5;
 export const GAME_BOY_COLOR_SYSTEM_ID = 6;
 export const NES_FAMICOM_SYSTEM_ID = 7;
 
@@ -92,6 +93,7 @@ export interface RetroAchievementsRequest {
   copyId: string;
   systemId:
     | typeof GAME_BOY_SYSTEM_ID
+    | typeof GAME_BOY_ADVANCE_SYSTEM_ID
     | typeof GAME_BOY_COLOR_SYSTEM_ID
     | typeof NES_FAMICOM_SYSTEM_ID;
   sha256: string;

@@ -51,6 +51,7 @@ import {
   verifiedNesCopy,
   verifiedGameBoyCopy,
   verifiedGameBoyColorCopy,
+  verifiedGameBoyAdvanceCopy,
   watchScanUpdates,
   workspaceRecovery,
 } from './native';
@@ -78,6 +79,7 @@ export interface ApplicationClient {
   readonly verifiedNesCopy: typeof verifiedNesCopy | null;
   readonly verifiedGameBoyCopy: typeof verifiedGameBoyCopy | null;
   readonly verifiedGameBoyColorCopy: typeof verifiedGameBoyColorCopy | null;
+  readonly verifiedGameBoyAdvanceCopy: typeof verifiedGameBoyAdvanceCopy | null;
   readonly locateCartridge: typeof locateCartridge | null;
   readonly portable: typeof portableFolders | null;
   readonly androidInventory: typeof androidInventory | null;
@@ -119,6 +121,7 @@ const nativeClient: ApplicationClient = {
   verifiedNesCopy,
   verifiedGameBoyCopy,
   verifiedGameBoyColorCopy,
+  verifiedGameBoyAdvanceCopy,
   locateCartridge,
   androidInventory,
   reconcileFolders,
@@ -186,6 +189,7 @@ export function createFixtureClient(
     verifiedNesCopy: null,
     verifiedGameBoyCopy: null,
     verifiedGameBoyColorCopy: null,
+    verifiedGameBoyAdvanceCopy: null,
     locateCartridge: null,
     androidInventory: null,
     reconcileFolders: null,
