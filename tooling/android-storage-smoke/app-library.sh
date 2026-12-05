@@ -299,12 +299,26 @@ find_control 'Folder access unavailable.' 15 contains
 tap 'File check for Evening.nes'
 find_control "$expected_ra_hash" 15 contains
 find_control 'Listed as compatible' 15 contains
+tap 'Close file check'
+echo 'Canceling reconnect and refusing a different Android folder'
+tap 'Reconnect folder'
+find_picker_control 'Use this folder'
+cancel_folder_picker 'Reconnect folder'
+find_control 'File check for Evening.nes'
+tap 'Reconnect folder'
+show_fixture 'RAbbitDenOutput' 'Exported'
+allow_fixture
+find_control 'Choose the original folder to restore access.'
+tap 'OK'
+find_control 'Folder access unavailable.' 15 contains
+find_control 'File check for Evening.nes'
 adb shell mv /sdcard/Documents/RAbbitDenAppMoved /sdcard/Documents/RAbbitDenAppProof
 printf 'New metadata fixture after reconnect\n' > returned.txt
 adb push returned.txt /sdcard/Documents/RAbbitDenAppProof/Reviewed/Returned.nes
-open_fixture_picker
+tap 'Reconnect folder'
+show_fixture
 allow_fixture
-# The new document must be published even if the original WebView disappeared again.
+find_control 'Folder reconnected.'
 find_control 'File check for Returned.nes'
 find_control 'File check for Evening.nes'
 adb shell am force-stop "$package"
