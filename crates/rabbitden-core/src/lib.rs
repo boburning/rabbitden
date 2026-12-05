@@ -32,6 +32,8 @@ pub use diagnostics::{DiagnosticPreview, DiagnosticSelection};
 pub use emulators::retroarch::play_retroarch_game_boy;
 #[cfg(any(target_os = "linux", windows))]
 pub use emulators::retroarch::{RetroArchProbe, run_retroarch_probe, run_retroarch_session};
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub use emulators::retroarch_recovery::export_retroarch_recovery_file;
 pub use emulators::retroarch_recovery::{
     RetroArchRecoveryFile, RetroArchRecoveryFiles, read_retroarch_recovery_files,
 };
@@ -82,8 +84,9 @@ pub use store::{
     RaPreparedVerificationState, RaRankTracking, RaSelectedGameProgress, RaSetKind, RaSubsetChoice,
     RaSubsetChoiceSource, RaSubsetDefault, RaSubsetPreference, RaSupportedFile,
     RaSupportedFileImport, RaSupportedFileSource, RaSupportedFiles, RetroArchSaveContext,
-    SaveComparison, SaveRestore, SaveSnapshot, SaveSnapshotComparison, SaveSnapshotPage,
-    copy_restored_save, verify_prepared_copy_with_limit_overrides, verify_restored_save,
+    SaveComparison, SaveFileExport, SaveRestore, SaveSnapshot, SaveSnapshotComparison,
+    SaveSnapshotPage, copy_restored_save, verify_prepared_copy_with_limit_overrides,
+    verify_restored_save,
 };
 pub use store::{
     DiscChdHeader, DiscChdParentMatch, DiscChdParentReview, DiscChdReview, DiscCueFile,

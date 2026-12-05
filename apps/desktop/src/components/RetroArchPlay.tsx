@@ -77,6 +77,18 @@ export function RetroArchPlay({
     networkMode: 'always',
     retry: false,
   });
+  const exportRecovery = useMutation({
+    mutationKey: [...saveFileKey, 'export-recovery'],
+    mutationFn: (request: Parameters<RetroArchSetupClient['exportRecovery']>) =>
+      service.exportRecovery(...request),
+    networkMode: 'always',
+    retry: false,
+    onError: (error) => {
+      if (error instanceof ApplicationError && error.code === 'invalid_save_snapshot') {
+        void queryClient.invalidateQueries({ queryKey: recoveryKey, exact: true });
+      }
+    },
+  });
   const compareSave = useMutation({
     mutationKey: [...saveFileKey, 'compare'],
     mutationFn: (request: Parameters<RetroArchSetupClient['compareSave']>) =>
@@ -207,6 +219,24 @@ export function RetroArchPlay({
   const absentPath = reportedPath && !recoveryPaths.includes(reportedPath) ? reportedPath : null;
   const completeRecoveryRead =
     recovery.data && !recovery.isError && !recovery.isFetching && !recovery.data.truncated;
+  const recoveryExport =
+    exportRecovery.variables?.[0] === copyId && exportRecovery.variables[1] === sourceSha256
+      ? exportRecovery
+      : null;
+  let recoveryExportMessage: string | null = null;
+  if (recoveryExport?.isPending) recoveryExportMessage = 'Exporting the recovery save…';
+  else if (
+    recoveryExport?.error instanceof ApplicationError &&
+    recoveryExport.error.code === 'backup_destination_in_use'
+  ) {
+    recoveryExportMessage = 'Choose a new file. The selected destination is in use.';
+  } else if (recoveryExport?.error) recoveryExportMessage = errorMessage(recoveryExport.error);
+  else if (recoveryExport?.data) {
+    recoveryExportMessage = `Exported to ${recoveryExport.data.output}.`;
+    if (recoveryExport.data.directorySyncError) {
+      recoveryExportMessage += ' Could not confirm the folder update.';
+    }
+  }
   const setupRequired = saved.data === null;
   const snapshots = history.data?.pages.flatMap((page) => page.snapshots) ?? [];
   const selectedSave = snapshots.find((snapshot) => snapshot.id === snapshotId);
@@ -610,6 +640,20 @@ export function RetroArchPlay({
         changed={recovery.data?.changed ?? 0}
         unreadable={recovery.data?.unreadable ?? 0}
         failed={recovery.isError}
+        exportDisabled={pending || saveFileBusy}
+        exportMessage={recoveryExportMessage}
+        onExport={
+          surface === 'library'
+            ? (path) => {
+                if (
+                  !queryClient.isMutating({ mutationKey: playKey }) &&
+                  !queryClient.isMutating({ mutationKey: saveFileKey })
+                ) {
+                  exportRecovery.mutate([copyId, sourceSha256, path]);
+                }
+              }
+            : undefined
+        }
       />
     </section>
   );

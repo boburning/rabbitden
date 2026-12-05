@@ -38,6 +38,21 @@ pub async fn read_retroarch_recovery_files(
     }
 }
 
+/// Verify and export a retained cartridge save without removing it from recovery.
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub async fn export_retroarch_recovery_file(
+    channel: Channel,
+    copy_id: String,
+    source_sha256: String,
+    selected: std::path::PathBuf,
+    destination: std::path::PathBuf,
+) -> Result<crate::SaveFileExport> {
+    tokio::task::spawn_blocking(move || {
+        windows::export(channel, &copy_id, &source_sha256, &selected, &destination)
+    })
+    .await?
+}
+
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) use windows::retain;
 
@@ -49,8 +64,8 @@ mod windows {
         backup::file_error,
         channel::WindowsChannelDirectory,
         fingerprint::{FingerprintError, LocalFingerprint, fingerprint_copy, fingerprint_reader},
-        paths::open_no_follow,
-        store::MAX_SAVE_BYTES,
+        paths::{open_no_follow, workspace_files},
+        store::{MAX_SAVE_BYTES, SaveFileExport, export_verified_recovery_save},
     };
     use rabbitden_windows_process::hold_recovery_directory;
     use sha2::{Digest, Sha256};
@@ -58,7 +73,7 @@ mod windows {
         ffi::OsStr,
         fs::{self, File},
         io::{self, Read},
-        path::PathBuf,
+        path::{Path, PathBuf},
         time::SystemTime,
     };
 
@@ -136,6 +151,31 @@ mod windows {
             }
         }
         Ok(found)
+    }
+
+    pub(super) fn export(
+        channel: Channel,
+        copy_id: &str,
+        source_sha256: &str,
+        selected: &Path,
+        destination: &Path,
+    ) -> Result<SaveFileExport> {
+        let invalid_selection =
+            || Error::InvalidSaveSnapshot("Choose a retained cartridge save for this copy");
+        let name = selected
+            .file_name()
+            .and_then(OsStr::to_str)
+            .ok_or_else(invalid_selection)?;
+        let checksum = recovery_checksum(name).ok_or_else(invalid_selection)?;
+        let cache = channel.open_local_cache()?.ok_or_else(invalid_selection)?;
+        let folder = recovery_folder(&cache, copy_id, source_sha256, false, false)?
+            .ok_or_else(invalid_selection)?;
+        let source = folder.path.join(name);
+        if source != selected {
+            return Err(invalid_selection());
+        }
+        let reserved = workspace_files(&channel.checked_database_path()?);
+        export_verified_recovery_save(&source, &reserved, checksum, destination)
     }
 
     fn verify_candidate(candidate: RecoveryCandidate, remaining: &mut u64) -> RecoveryCheck {

@@ -58,6 +58,7 @@ export const commands = {
 	getRetroarchFiles: (system: RetroArchSystem, options?: InvokeOptions) => typedError<RetroArchFiles | null, CommandError_Serialize>(__TAURI_INVOKE("get_retroarch_files", { system }, options)),
 	saveRetroarchFiles: (files: RetroArchFiles, system: RetroArchSystem, options?: InvokeOptions) => typedError<RetroArchSetup, CommandError_Serialize>(__TAURI_INVOKE("save_retroarch_files", { files, system }, options)),
 	getRetroarchRecoveryFiles: (copyId: string, sourceSha256: string, options?: InvokeOptions) => typedError<RetroArchRecoveryFiles, CommandError_Serialize>(__TAURI_INVOKE("get_retroarch_recovery_files", { copyId, sourceSha256 }, options)),
+	exportRetroarchRecoveryFile: (copyId: string, sourceSha256: string, selected: string, destination: string, options?: InvokeOptions) => typedError<SaveFileExport_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("export_retroarch_recovery_file", { copyId, sourceSha256, selected, destination }, options)),
 	getRetroarchSaveHistory: (copyId: string, sourceSha256: string, pageGameId: number, raHash: string, before: string | null, options?: InvokeOptions) => typedError<SaveSnapshotPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_retroarch_save_history", { copyId, sourceSha256, pageGameId, raHash, before }, options)),
 	compareRetroarchSave: (copyId: string, sourceSha256: string, pageGameId: number, raHash: string, snapshotId: string, path: string, options?: InvokeOptions) => typedError<SaveComparison | null, CommandError_Serialize>(__TAURI_INVOKE("compare_retroarch_save", { copyId, sourceSha256, pageGameId, raHash, snapshotId, path }, options)),
 	exportRetroarchSave: (copyId: string, sourceSha256: string, pageGameId: number, raHash: string, snapshotId: string, destination: string, options?: InvokeOptions) => typedError<SaveRestore_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("export_retroarch_save", { copyId, sourceSha256, pageGameId, raHash, snapshotId, destination }, options)),
@@ -909,6 +910,22 @@ export type SaveComparison = {
 	sizeBytes: number,
 	sha256: string,
 	bytesMatch: boolean,
+};
+
+export type SaveFileExport = SaveFileExport_Serialize | SaveFileExport_Deserialize;
+
+export type SaveFileExport_Deserialize = {
+	output: string,
+	sizeBytes: number,
+	sha256: string,
+	directorySyncError?: string | null,
+};
+
+export type SaveFileExport_Serialize = {
+	output: string,
+	sizeBytes: number,
+	sha256: string,
+	directorySyncError: string | null,
 };
 
 export type SaveRestore = SaveRestore_Serialize | SaveRestore_Deserialize;

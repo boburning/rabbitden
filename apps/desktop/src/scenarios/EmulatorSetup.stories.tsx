@@ -35,6 +35,7 @@ function setupFixture(): ApplicationClient {
       readRecentPlay: async () => null,
       returnToWindow: async () => 'unavailable',
       exportSave: async () => null,
+      exportRecovery: async () => null,
       compareSave: async () => null,
       selectFile: async (kind) => {
         if (kind === 'executable') return program;

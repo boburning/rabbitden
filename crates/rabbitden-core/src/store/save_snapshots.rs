@@ -158,6 +158,17 @@ pub struct SaveRestore {
     pub directory_sync_error: Option<String>,
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveFileExport {
+    pub output: String,
+    #[cfg_attr(feature = "bindings", specta(type = u32))]
+    pub size_bytes: u64,
+    pub sha256: String,
+    pub directory_sync_error: Option<String>,
+}
+
 impl SaveRestore {
     fn matches_fingerprint(&self, observed: &LocalFingerprint) -> bool {
         observed.size_bytes == self.size_bytes && observed.sha256.eq_ignore_ascii_case(&self.sha256)
@@ -736,6 +747,43 @@ fn publish_snapshot_file(
     size_bytes: i64,
     sha256: &str,
 ) -> Result<SaveRestore> {
+    let exported = publish_save_file(requested, content, size_bytes, sha256)?;
+    Ok(SaveRestore {
+        snapshot_id,
+        output: exported.output,
+        size_bytes: exported.size_bytes,
+        sha256: exported.sha256,
+        directory_sync_error: exported.directory_sync_error,
+    })
+}
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub(crate) fn export_verified_recovery_save(
+    source: &Path,
+    reserved: &[PathBuf],
+    sha256: &str,
+    requested: &Path,
+) -> Result<SaveFileExport> {
+    let recovered = capture_file(source, reserved)?;
+    if recovered.content.is_empty() || recovered.fingerprint.sha256 != sha256 {
+        return Err(invalid(
+            "The recovery file does not match its saved fingerprint",
+        ));
+    }
+    publish_save_file(
+        requested,
+        &recovered.content,
+        recovered.fingerprint.size_bytes as i64,
+        sha256,
+    )
+}
+
+fn publish_save_file(
+    requested: &Path,
+    content: &[u8],
+    size_bytes: i64,
+    sha256: &str,
+) -> Result<SaveFileExport> {
     let output = available_destination(requested)?;
     let output_name = output
         .to_str()
@@ -745,8 +793,7 @@ fn publish_snapshot_file(
     let directory_sync_error = staged
         .publish_with_directory_sync(&output)?
         .map(|error| error.to_string());
-    Ok(SaveRestore {
-        snapshot_id,
+    Ok(SaveFileExport {
         output: output_name,
         size_bytes: verified.size_bytes,
         sha256: verified.sha256,

@@ -451,6 +451,15 @@ const readRecovery = fn<NonNullable<ApplicationClient['retroArchSetup']>['readRe
     unreadable: 0,
   }),
 );
+const recoveredSavePath = 'C:\\Example\\recovered-cartridge-save.srm';
+const exportRecovery = fn<NonNullable<ApplicationClient['retroArchSetup']>['exportRecovery']>(
+  async () => ({
+    output: recoveredSavePath,
+    sha256: 'b'.repeat(64),
+    sizeBytes: 8192,
+    directorySyncError: null,
+  }),
+);
 
 const temporaryPlayScenario = createLibraryScenario('offline');
 
@@ -473,6 +482,7 @@ const temporaryPlayClient = {
     readRecentPlay: async () => null,
     returnToWindow: async () => 'unavailable',
     exportSave: async () => null,
+    exportRecovery,
     compareSave: async () => null,
     readSaved: async () => ({
       executable: 'C:\\Example\\retroarch.exe',
@@ -1067,6 +1077,61 @@ export const HomeReadsSelectedAchievementDatesOffline: Story = {
       await canvas.findByText('No saved achievement details are available.'),
     ).toBeVisible();
     await expect(refreshProgress).not.toHaveBeenCalled();
+  },
+};
+
+export const ExportVerifiedSaveRecoveryFile: Story = {
+  args: { client: temporaryPlayClient },
+  beforeEach: () => {
+    readRecovery.mockReset();
+    exportRecovery.mockReset();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Orbit Runner.nes' }),
+    );
+    const summary = await canvas.findByText('Save recovery files');
+    await userEvent.click(summary);
+    const exportSave = await canvas.findByRole('button', { name: 'Export recovery save' });
+    await expect(exportSave).toHaveAccessibleDescription(recoveryPath);
+    exportSave.focus();
+    exportRecovery.mockResolvedValueOnce(null);
+    await userEvent.keyboard('{Enter}');
+    await expect(exportRecovery).toHaveBeenCalledWith(copyId, observation.fileSha256, recoveryPath);
+    await waitFor(() => expect(exportSave).not.toHaveAttribute('aria-disabled', 'true'));
+    await expect(canvas.queryByText(/Exported to/)).not.toBeInTheDocument();
+    await expect(exportSave).toHaveFocus();
+
+    exportRecovery.mockRejectedValueOnce(
+      new ApplicationError({
+        code: 'backup_destination_in_use',
+        message: 'The destination is occupied.',
+      }),
+    );
+    await userEvent.keyboard('{Enter}');
+    await expect(
+      await canvas.findByText('Choose a new file. The selected destination is in use.'),
+    ).toBeVisible();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText(`Exported to ${recoveredSavePath}.`)).toBeVisible();
+    await expect(exportSave).toHaveFocus();
+
+    readRecovery.mockResolvedValueOnce({ files: [], truncated: false, changed: 1, unreadable: 0 });
+    exportRecovery.mockRejectedValueOnce(
+      new ApplicationError({
+        code: 'invalid_save_snapshot',
+        message: 'The recovery file does not match its saved fingerprint.',
+      }),
+    );
+    await userEvent.keyboard('{Enter}');
+    await expect(
+      await canvas.findByText('The recovery file does not match its saved fingerprint.'),
+    ).toBeVisible();
+    await expect(
+      await canvas.findByText('Some files failed their saved fingerprint check.'),
+    ).toBeVisible();
+    await expect(exportSave).not.toBeInTheDocument();
+    await expect(summary).toHaveFocus();
   },
 };
 
