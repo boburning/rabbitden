@@ -1608,6 +1608,18 @@ input[type='search']::-webkit-search-cancel-button {
 .ra-achievement-dates-table th {
   color: var(--text);
 }
+.ra-achievement-dates-table thead th:first-child {
+  inline-size: 42%;
+}
+.ra-achievement-dates-table tbody th {
+  overflow-wrap: anywhere;
+}
+.ra-achievement-row-details {
+  display: block;
+  margin-block-start: 3px;
+  color: var(--muted);
+  font-weight: 400;
+}
 .path-text {
   color: var(--muted);
   font-family: var(--font-mono);

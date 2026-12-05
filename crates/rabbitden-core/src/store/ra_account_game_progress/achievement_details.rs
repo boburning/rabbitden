@@ -1,4 +1,4 @@
-use super::{source_url, validate_scope};
+use super::{source_url, valid_title, validate_scope};
 use crate::{Error, Library, Result};
 use jiff::{Timestamp, civil::DateTime};
 use serde::Serialize;
@@ -36,6 +36,7 @@ pub enum RaAchievementProgressState {
     SnapshotUnavailable,
     Unlisted,
     Listed {
+        title: Option<String>,
         earned_at: Option<String>,
         hardcore_earned_at: Option<String>,
         achievement_type: Option<RaAchievementType>,
@@ -43,6 +44,7 @@ pub enum RaAchievementProgressState {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "snake_case")]
 pub enum RaAchievementType {
     NoType,
@@ -61,11 +63,13 @@ impl RaAchievementType {
         }
     }
 
-    fn from_stored(value: &str) -> Result<Self> {
-        if value == "no_type" {
-            Ok(Self::NoType)
-        } else {
-            Self::from_source(value).ok_or_else(invalid_stored_progress)
+    fn from_stored(value: Option<&str>) -> Result<Option<Self>> {
+        match value {
+            None => Ok(None),
+            Some("no_type") => Ok(Some(Self::NoType)),
+            Some(value) => Self::from_source(value)
+                .map(Some)
+                .ok_or_else(invalid_stored_progress),
         }
     }
 
@@ -112,8 +116,10 @@ pub enum RaAchievementProgressPageState {
 #[serde(rename_all = "camelCase")]
 pub struct RaAchievementProgressEntry {
     pub achievement_id: u32,
+    pub title: Option<String>,
     pub earned_at: Option<String>,
     pub hardcore_earned_at: Option<String>,
+    pub achievement_type: Option<RaAchievementType>,
 }
 
 impl Library {
@@ -135,7 +141,7 @@ impl Library {
         let row = sqlx::query!(
             r#"SELECT p.has_achievement_details, p.source_url, p.fetched_at, p.response_sha256,
                       a.achievement_id AS "matched_achievement?", a.earned_at, a.hardcore_earned_at,
-                      a.source_type
+                      a.source_type, a.source_title
                FROM ra_account_game_progress p
                LEFT JOIN ra_account_achievement_progress a
                  ON p.account_ulid = a.account_ulid AND p.game_id = a.game_id AND a.achievement_id = ?
@@ -157,6 +163,10 @@ impl Library {
             return Ok(result);
         };
         if details.has_achievement_details != 1
+            || details
+                .source_title
+                .as_deref()
+                .is_some_and(|title| !valid_title(title))
             || !valid_dates(
                 details.earned_at.as_deref(),
                 details.hardcore_earned_at.as_deref(),
@@ -173,13 +183,10 @@ impl Library {
         )?);
         result.state = match details.matched_achievement {
             Some(_) => RaAchievementProgressState::Listed {
+                title: details.source_title,
                 earned_at: details.earned_at,
                 hardcore_earned_at: details.hardcore_earned_at,
-                achievement_type: details
-                    .source_type
-                    .as_deref()
-                    .map(RaAchievementType::from_stored)
-                    .transpose()?,
+                achievement_type: RaAchievementType::from_stored(details.source_type.as_deref())?,
             },
             None => RaAchievementProgressState::Unlisted,
         };
@@ -213,7 +220,8 @@ impl Library {
         // join differentiates a captured empty page from missing details.
         let rows = sqlx::query!(
             r#"SELECT p.source_url, p.fetched_at, p.response_sha256,
-                      a.achievement_id AS "achievement_id?", a.earned_at, a.hardcore_earned_at
+                      a.achievement_id AS "achievement_id?", a.earned_at, a.hardcore_earned_at,
+                      a.source_type, a.source_title
                FROM ra_account_game_progress p
                LEFT JOIN ra_account_achievement_progress a
                  ON p.account_ulid = a.account_ulid AND p.game_id = a.game_id AND a.achievement_id > ?
@@ -250,14 +258,25 @@ impl Library {
                             .ok()
                             .filter(|id| *id > 0)
                             .ok_or_else(invalid_stored_progress)?;
-                        if !valid_dates(row.earned_at.as_deref(), row.hardcore_earned_at.as_deref())
+                        if row
+                            .source_title
+                            .as_deref()
+                            .is_some_and(|title| !valid_title(title))
+                            || !valid_dates(
+                                row.earned_at.as_deref(),
+                                row.hardcore_earned_at.as_deref(),
+                            )
                         {
                             return Err(invalid_stored_progress());
                         }
                         Ok(RaAchievementProgressEntry {
                             achievement_id,
+                            title: row.source_title,
                             earned_at: row.earned_at,
                             hardcore_earned_at: row.hardcore_earned_at,
+                            achievement_type: RaAchievementType::from_stored(
+                                row.source_type.as_deref(),
+                            )?,
                         })
                     })
                     .collect::<Result<Vec<_>>>()?;
@@ -349,7 +368,7 @@ fn valid_dates(earned_at: Option<&str>, hardcore_earned_at: Option<&str>) -> boo
 
 #[cfg(feature = "ra-web-api")]
 mod web {
-    use super::{RaAchievementType, valid_dates};
+    use super::{RaAchievementType, valid_dates, valid_title};
     use crate::{RaWebApiFailure, Result};
     use serde::{
         Deserialize, Deserializer,
@@ -364,19 +383,21 @@ mod web {
     struct WebAchievement {
         #[serde(rename = "ID")]
         achievement_id: u32,
-        #[serde(rename = "DateEarned", default, deserialize_with = "present_date")]
+        #[serde(rename = "Title", default, deserialize_with = "present_text")]
+        title: Option<String>,
+        #[serde(rename = "DateEarned", default, deserialize_with = "present_text")]
         earned_at: Option<String>,
         #[serde(
             rename = "DateEarnedHardcore",
             default,
-            deserialize_with = "present_date"
+            deserialize_with = "present_text"
         )]
         hardcore_earned_at: Option<String>,
         #[serde(rename = "Type", default, deserialize_with = "present_type")]
         achievement_type: Option<RaAchievementType>,
     }
 
-    fn present_date<'de, D: Deserializer<'de>>(
+    fn present_text<'de, D: Deserializer<'de>>(
         deserializer: D,
     ) -> std::result::Result<Option<String>, D::Error> {
         String::deserialize(deserializer).map(Some)
@@ -443,7 +464,10 @@ mod web {
         ) -> Result<()> {
             if self.0.len() != published as usize
                 || self.0.values().any(|row| {
-                    !valid_dates(row.earned_at.as_deref(), row.hardcore_earned_at.as_deref())
+                    row.title
+                        .as_deref()
+                        .is_some_and(|title| !valid_title(title) || title.contains(key))
+                        || !valid_dates(row.earned_at.as_deref(), row.hardcore_earned_at.as_deref())
                         || [row.earned_at.as_deref(), row.hardcore_earned_at.as_deref()]
                             .into_iter()
                             .flatten()
@@ -472,14 +496,15 @@ mod web {
                 let source_type = row.achievement_type.map(RaAchievementType::stored_name);
                 sqlx::query!(
                     "INSERT INTO ra_account_achievement_progress
-                     (account_ulid, game_id, achievement_id, earned_at, hardcore_earned_at, source_type)
-                     VALUES (?, ?, ?, ?, ?, ?)",
+                     (account_ulid, game_id, achievement_id, earned_at, hardcore_earned_at, source_type, source_title)
+                     VALUES (?, ?, ?, ?, ?, ?, ?)",
                     account_ulid,
                     game_id,
                     row.achievement_id,
                     row.earned_at,
                     row.hardcore_earned_at,
                     source_type,
+                    row.title,
                 )
                 .execute(&mut *write)
                 .await?;

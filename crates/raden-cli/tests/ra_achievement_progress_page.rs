@@ -88,18 +88,28 @@ async fn pages_one_saved_capture_and_refuses_to_mix_captures() {
         .unwrap();
     }
     sqlx::query(
-        "UPDATE ra_account_achievement_progress SET source_type = 'win_condition'
+        "UPDATE ra_account_achievement_progress SET source_type = 'win_condition', source_title = 'The Last Gate'
          WHERE account_ulid = ? AND game_id = 42 AND achievement_id = 40",
     )
     .bind(ACCOUNT)
     .execute(&mut db)
     .await
     .unwrap();
+    sqlx::query(
+        "UPDATE ra_account_achievement_progress SET source_type = 'no_type'
+         WHERE account_ulid = ? AND game_id = 42 AND achievement_id = 70",
+    )
+    .bind(ACCOUNT)
+    .execute(&mut db)
+    .await
+    .unwrap();
     let typed = run(&["ra-achievement-progress", "42", "40"]);
+    assert_eq!(typed["title"], "The Last Gate");
     assert_eq!(typed["achievementType"], "win_condition");
     assert_eq!(typed["earnedAt"], EARNED);
     assert_eq!(typed["hardcoreEarnedAt"], HARDCORE);
     let old = run(&["ra-achievement-progress", "42", "10"]);
+    assert!(old["title"].is_null());
     assert!(old["achievementType"].is_null());
 
     let first = run(&["ra-achievement-progress-page", "42", "--page-size", "2"]);
@@ -110,8 +120,8 @@ async fn pages_one_saved_capture_and_refuses_to_mix_captures() {
     assert_eq!(
         first["entries"],
         json!([
-            {"achievementId": 10, "earnedAt": null, "hardcoreEarnedAt": null},
-            {"achievementId": 40, "earnedAt": EARNED, "hardcoreEarnedAt": HARDCORE}
+            {"achievementId": 10, "title": null, "earnedAt": null, "hardcoreEarnedAt": null, "achievementType": null},
+            {"achievementId": 40, "title": "The Last Gate", "earnedAt": EARNED, "hardcoreEarnedAt": HARDCORE, "achievementType": "win_condition"}
         ])
     );
     let cursor = first["nextCursor"].as_str().unwrap();
@@ -119,7 +129,7 @@ async fn pages_one_saved_capture_and_refuses_to_mix_captures() {
     assert_eq!(second["source"], first["source"]);
     assert_eq!(
         second["entries"],
-        json!([{"achievementId": 70, "earnedAt": EARNED, "hardcoreEarnedAt": null}])
+        json!([{"achievementId": 70, "title": null, "earnedAt": EARNED, "hardcoreEarnedAt": null, "achievementType": "no_type"}])
     );
     assert!(second["nextCursor"].is_null());
 
@@ -146,12 +156,21 @@ async fn pages_one_saved_capture_and_refuses_to_mix_captures() {
         .execute(&mut db)
         .await
         .unwrap();
+    sqlx::query(
+        "UPDATE ra_account_achievement_progress SET source_title = 'A Different Gate'
+         WHERE account_ulid = ? AND game_id = 42 AND achievement_id = 40",
+    )
+    .bind(ACCOUNT)
+    .execute(&mut db)
+    .await
+    .unwrap();
     let changed = run(&["ra-achievement-progress-page", "42", "--cursor", cursor]);
     assert_eq!(changed["state"], "snapshot_changed");
     assert!(changed.get("entries").is_none());
     let restarted = run(&["ra-achievement-progress-page", "42"]);
     assert_eq!(restarted["source"]["fetchedAt"], "2026-01-02T00:00:00Z");
     assert_eq!(restarted["entries"].as_array().unwrap().len(), 3);
+    assert_eq!(restarted["entries"][1]["title"], "A Different Gate");
     assert_eq!(
         command(&["ra-achievement-progress-page", "42", "--cursor", "invalid"])
             .status

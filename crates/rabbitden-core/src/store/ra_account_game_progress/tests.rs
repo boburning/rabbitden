@@ -80,7 +80,8 @@ async fn workspace_replacement_and_undo_move_the_exact_achievement_snapshot() {
     };
 
     let mut locked = response(None, None);
-    locked["Achievements"]["100"] = serde_json::json!({"ID": 100, "Type": "missable"});
+    locked["Achievements"]["100"] =
+        serde_json::json!({"ID": 100, "Title": "First Route", "Type": "missable"});
     locked["NumAwardedToUser"] = 2.into();
     locked["NumAwardedToUserHardcore"] = 1.into();
     respond(&library, &client, ACCOUNT, key, &locked.to_string())
@@ -88,16 +89,27 @@ async fn workspace_replacement_and_undo_move_the_exact_achievement_snapshot() {
         .unwrap();
     let earlier = read().await;
     assert_eq!(earlier["achievementType"], "missable");
+    assert_eq!(earlier["title"], "First Route");
     location.backup_workspace(&incoming).await.unwrap();
 
     let mut updated = response(None, None);
     updated["Achievements"]["100"]["Type"] = "future_type".into();
+    updated["Achievements"]["100"]["Title"] = "Second Route".into();
     respond(&library, &client, ACCOUNT, key, &updated.to_string())
         .await
         .unwrap();
     let later = read().await;
     assert!(later["achievementType"].is_null());
+    assert_eq!(later["title"], "Second Route");
     assert_ne!(earlier, later);
+    let mut invalid = updated;
+    invalid["Achievements"]["100"]["Title"] = key.into();
+    assert!(
+        respond(&library, &client, ACCOUNT, key, &invalid.to_string())
+            .await
+            .is_err()
+    );
+    assert_eq!(read().await, later);
     location.backup_workspace(&preserved).await.unwrap();
 
     let review = preview_workspace_replacement(&incoming, &preserved, target)
