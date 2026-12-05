@@ -68,6 +68,7 @@ const importHashPage = fn<Inventory['importHashPage']>(async (_folder, document)
   importedHashPage = true;
   return { state: 'imported', pageGameId: 73, updated };
 });
+const exportPsp = fn<Inventory['exportPsp']>(async () => ({ state: 'cancelled' }));
 const exportNes = fn<Inventory['exportNes']>(async () => ({ state: 'cancelled' }));
 const pspSha256 = '1'.repeat(64);
 const checkPspHomebrew = fn<Inventory['checkPspHomebrew']>(async (_folder, document) =>
@@ -162,6 +163,7 @@ const client = {
         : lastCheck,
     importHashPage,
     exportNes,
+    exportPsp,
   },
 } satisfies ApplicationClient;
 
@@ -184,6 +186,7 @@ export const CheckARetainedPspHomebrewPackage: Story = {
   beforeEach: () => {
     retained = true;
     checkPspHomebrew.mockClear();
+    exportPsp.mockClear();
     return () => {
       retained = false;
     };
@@ -208,6 +211,36 @@ export const CheckARetainedPspHomebrewPackage: Story = {
     await expect(canvas.getByText(pspSha256)).toBeVisible();
     await expect(checkPspHomebrew).toHaveBeenLastCalledWith(rootId, [72]);
     await expect(check).toHaveFocus();
+
+    const save = canvas.getByRole('button', { name: 'Save separate PSP copy' });
+    await userEvent.click(save);
+    await expect(exportPsp).toHaveBeenLastCalledWith({
+      rootId,
+      documentId: [72],
+      sourceSha256: pspSha256,
+    });
+    await expect(save).toHaveFocus();
+    await expect(canvas.queryByText(/Saved verified copy/)).not.toBeInTheDocument();
+
+    exportPsp.mockResolvedValueOnce({ state: 'copy_changed' });
+    await userEvent.click(save);
+    await expect(await canvas.findByText(/The package changed/)).toBeVisible();
+    await expect(canvas.queryByText('PSP homebrew package verified.')).not.toBeInTheDocument();
+    await expect(canvas.queryByText(pspSha256)).not.toBeInTheDocument();
+    await expect(save).toHaveAttribute('aria-disabled', 'true');
+    await expect(save).toHaveFocus();
+    await userEvent.click(check);
+    await expect(await canvas.findByText('PSP homebrew package verified.')).toBeVisible();
+    exportPsp.mockResolvedValueOnce({
+      state: 'exported',
+      displayName: 'RAbbitDen-01234567.pbp',
+      sizeBytes: 92,
+      sha256: pspSha256,
+    });
+    await userEvent.click(canvas.getByRole('button', { name: 'Save separate PSP copy' }));
+    await expect(
+      await canvas.findByText(/Saved verified copy RAbbitDen-01234567.pbp/),
+    ).toBeVisible();
   },
 };
 

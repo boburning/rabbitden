@@ -37,16 +37,18 @@ private const val DOCUMENT = "documentId"
 private const val PAGE = "pageGameId"
 private const val SOURCE_SHA = "sourceSha256"
 private const val CAPTURE_SHA = "captureSha256"
+private const val PSP_REVISION = "pspRevision"
 
 /** Write only after the player chooses the output folder and Rust verifies the staged copy. */
-class PreparedNesActivity : ComponentActivity() {
+class PreparedCopyActivity : ComponentActivity() {
     private val picker = registerForActivityResult(ActivityResultContracts.StartActivityForResult(), ::folderPicked)
-    private val export by viewModels<NesExport>()
+    private val export by viewModels<PreparedCopyExport>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(TextView(this).apply {
-            text = "Saving a verified cartridge copy…"
+            text = if (intent.hasExtra(PSP_REVISION)) "Saving a verified PSP package…"
+            else "Saving a verified cartridge copy…"
             gravity = android.view.Gravity.CENTER
             accessibilityLiveRegion = android.view.View.ACCESSIBILITY_LIVE_REGION_POLITE
         })
@@ -102,21 +104,38 @@ class PreparedNesActivity : ComponentActivity() {
         internal const val RESULT = "preparedCopy"
 
         internal fun intent(activity: Activity, args: ExportNesArgs): Intent =
-            Intent(activity, PreparedNesActivity::class.java)
-                .putExtra(DATABASE, args.databasePath)
-                .putExtra(ROOT, args.rootId)
-                .putExtra(AUTHORITY, args.authority)
-                .putExtra(TREE, args.treeDocumentId)
-                .putExtra(DOCUMENT, args.documentId)
+            copyIntent(activity, args.databasePath, args.rootId, args.authority,
+                args.treeDocumentId, args.documentId, args.sourceSha256)
                 .putExtra(PAGE, args.pageGameId)
-                .putExtra(SOURCE_SHA, args.sourceSha256)
                 .putExtra(CAPTURE_SHA, args.captureSha256)
+
+        internal fun intent(activity: Activity, args: ExportPspArgs): Intent =
+            copyIntent(activity, args.databasePath, args.rootId, args.authority,
+                args.treeDocumentId, args.documentId, args.sourceSha256)
+                .putExtra(PSP_REVISION, requireNotNull(args.inventoryRevision))
+
+        private fun copyIntent(
+            activity: Activity,
+            database: String,
+            root: String,
+            authority: String,
+            tree: IntArray,
+            document: IntArray,
+            sha256: String,
+        ): Intent = Intent(activity, PreparedCopyActivity::class.java)
+            .putExtra(DATABASE, database)
+            .putExtra(ROOT, root)
+            .putExtra(AUTHORITY, authority)
+            .putExtra(TREE, tree)
+            .putExtra(DOCUMENT, document)
+            .putExtra(SOURCE_SHA, sha256)
+
     }
 }
 
 private fun state(value: String): JSONObject = JSONObject().put("state", value)
 
-internal class NesExport : ViewModel() {
+internal class PreparedCopyExport : ViewModel() {
     private enum class Phase { WAITING, PREPARING, CANCELLED, PUBLISHING }
     private val phase = AtomicReference(Phase.WAITING)
     private val cancellation = CancellationSignal()
@@ -140,7 +159,7 @@ internal class NesExport : ViewModel() {
                     busy.set(false)
                 }
                 if (phase.get() != Phase.CANCELLED) outcome.value = result
-            }, "RAbbitDen verified NES export").start()
+            }, "RAbbitDen verified copy export").start()
         } catch (_: RuntimeException) {
             busy.set(false)
             outcome.value = state("destination_unavailable")
@@ -175,7 +194,7 @@ internal class NesExport : ViewModel() {
         val treeId = String(request.units(TREE))
         val documentId = request.units(DOCUMENT)
         val staged = try {
-            File.createTempFile("raden-verified-nes-", ".tmp", app.cacheDir)
+            File.createTempFile("raden-verified-copy-", ".tmp", app.cacheDir)
         } catch (_: Exception) {
             return state("preparation_failed")
         }
@@ -185,17 +204,18 @@ internal class NesExport : ViewModel() {
                     ?: return state("copy_unavailable")
                 source.use { input ->
                     ParcelFileDescriptor.open(staged, ParcelFileDescriptor.MODE_READ_WRITE).use { output ->
-                        val json = stageDocument(
-                            requireNotNull(request.getStringExtra(DATABASE)),
-                            requireNotNull(request.getStringExtra(ROOT)),
-                            documentId,
-                            input,
-                            output,
-                            request.getLongExtra(PAGE, 0),
-                            requireNotNull(request.getStringExtra(SOURCE_SHA)),
-                            requireNotNull(request.getStringExtra(CAPTURE_SHA)),
-                        ) ?: return state("preparation_failed")
-                        JSONObject(json)
+                        val database = requireNotNull(request.getStringExtra(DATABASE))
+                        val root = requireNotNull(request.getStringExtra(ROOT))
+                        val sha256 = requireNotNull(request.getStringExtra(SOURCE_SHA))
+                        val json = if (request.hasExtra(PSP_REVISION)) {
+                            stagePspDocument(database, root, documentId, input, output,
+                                request.getLongExtra(PSP_REVISION, -1), sha256)
+                        } else {
+                            stageNesDocument(database, root, documentId, input, output,
+                                request.getLongExtra(PAGE, 0), sha256,
+                                requireNotNull(request.getStringExtra(CAPTURE_SHA)))
+                        }
+                        JSONObject(json ?: return state("preparation_failed"))
                     }
                 }
             } catch (_: Exception) {
@@ -206,7 +226,8 @@ internal class NesExport : ViewModel() {
             val hash = prepared.getString("sha256")
             if (staged.length() != size) return state("preparation_failed")
             if (!phase.compareAndSet(Phase.PREPARING, Phase.PUBLISHING)) return state("cancelled")
-            val displayName = "RAbbitDen-${UUID.randomUUID().toString().take(8)}.nes"
+            val extension = if (request.hasExtra(PSP_REVISION)) "pbp" else "nes"
+            val displayName = "RAbbitDen-${UUID.randomUUID().toString().take(8)}.$extension"
             val created = DocumentsContract.createDocument(resolver, folder, "application/octet-stream", displayName)
                 ?: return state("destination_unavailable")
             if (created.authority != tree.authority) return state("destination_unverified")
@@ -279,7 +300,7 @@ internal class NesExport : ViewModel() {
     private fun Intent.units(key: String): CharArray =
         requireNotNull(getIntArrayExtra(key)).map { it.toChar() }.toCharArray()
 
-    private external fun stageDocument(
+    private external fun stageNesDocument(
         databasePath: String,
         rootId: String,
         documentId: CharArray,
@@ -288,6 +309,16 @@ internal class NesExport : ViewModel() {
         pageGameId: Long,
         sourceSha256: String,
         captureSha256: String,
+    ): String?
+
+    private external fun stagePspDocument(
+        databasePath: String,
+        rootId: String,
+        documentId: CharArray,
+        source: ParcelFileDescriptor,
+        staging: ParcelFileDescriptor,
+        inventoryRevision: Long,
+        sourceSha256: String,
     ): String?
 
     private companion object {

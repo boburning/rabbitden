@@ -5,7 +5,7 @@
             android:exported="false"
             android:theme="@android:style/Theme.Material.Light.NoActionBar" />
         <activity
-            android:name="io.github.boburning.rabbitden.androidlibrary.PreparedNesActivity"
+            android:name="io.github.boburning.rabbitden.androidlibrary.PreparedCopyActivity"
             android:exported="false"
             android:theme="@android:style/Theme.Material.Light.NoActionBar" />
     </application>

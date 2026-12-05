@@ -83,6 +83,18 @@ pub struct NesExportRequest<'a> {
     pub page_game_id: u32,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PspExportRequest<'a> {
+    pub database_path: &'a str,
+    pub root_id: &'a str,
+    pub authority: &'a str,
+    pub tree_document_id: &'a [u16],
+    pub document_id: &'a [u16],
+    pub source_sha256: &'a str,
+    pub inventory_revision: i64,
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PickedFolder {
@@ -211,12 +223,27 @@ impl<R: Runtime> AndroidLibrary<R> {
         &self,
         request: NesExportRequest<'_>,
     ) -> Result<T, PluginInvokeError> {
+        self.export_copy("exportNes", request).await
+    }
+
+    pub async fn export_psp<T: DeserializeOwned>(
+        &self,
+        request: PspExportRequest<'_>,
+    ) -> Result<T, PluginInvokeError> {
+        self.export_copy("exportPsp", request).await
+    }
+
+    async fn export_copy<T: DeserializeOwned>(
+        &self,
+        command: &str,
+        request: impl Serialize,
+    ) -> Result<T, PluginInvokeError> {
         let webview = self
             .app
             .get_webview_window("main")
             .ok_or(PluginInvokeError::UnreachableWebview)?;
         self.plugin
-            .run_mobile_plugin_with_webview_async(webview.as_ref(), "exportNes", request)
+            .run_mobile_plugin_with_webview_async(webview.as_ref(), command, request)
             .await
     }
 }

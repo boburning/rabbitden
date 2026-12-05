@@ -136,7 +136,7 @@ pub unsafe extern "system" fn Java_io_github_boburning_rabbitden_androidlibrary_
     reason = "JNI entry point for a retained Android cartridge"
 )]
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_io_github_boburning_rabbitden_androidlibrary_NesExport_stageDocument(
+pub unsafe extern "system" fn Java_io_github_boburning_rabbitden_androidlibrary_PreparedCopyExport_stageNesDocument(
     mut env: JNIEnv<'_>,
     _export: JObject<'_>,
     database_path: JString<'_>,
@@ -192,6 +192,58 @@ pub unsafe extern "system" fn Java_io_github_boburning_rabbitden_androidlibrary_
             AndroidRaPreparation::CopyRejected { .. } => {
                 serde_json::json!({ "state": "copy_changed" })
             }
+        };
+        env.new_string(result.to_string()).ok()
+    })();
+    result.map_or(ptr::null_mut(), JString::into_raw)
+}
+
+/// Stage one exact checked PSP package after the retained descriptor read succeeds.
+///
+/// # Safety
+/// The Android worker supplies valid JNI arguments and holds both descriptors open.
+#[allow(unsafe_code, reason = "JNI entry point for a verified PSP package")]
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_io_github_boburning_rabbitden_androidlibrary_PreparedCopyExport_stagePspDocument(
+    mut env: JNIEnv<'_>,
+    _export: JObject<'_>,
+    database_path: JString<'_>,
+    root_id: JString<'_>,
+    document_id: JCharArray<'_>,
+    source: JObject<'_>,
+    staging: JObject<'_>,
+    inventory_revision: jlong,
+    source_sha256: JString<'_>,
+) -> jstring {
+    let result = (|| {
+        let (path, root, id, reader) =
+            read_document_args(&mut env, &database_path, &root_id, &document_id, &source)?;
+        let source_sha256: String = env.get_string(&source_sha256).ok()?.into();
+        let runtime = runtime()?;
+        let library = runtime.block_on(Library::open(path)).ok()?;
+        let prepared = runtime
+            .block_on(library.prepare_android_psp_homebrew_check(
+                &root,
+                &id,
+                inventory_revision,
+                reader,
+            ))
+            .ok()?;
+        env.call_method(&source, "checkError", "()V", &[]).ok()?;
+        let result = match runtime.block_on(prepared.export_bytes(&source_sha256)) {
+            Ok(Some(bytes)) => {
+                let mut stage = duplicate_document(&mut env, &staging)?;
+                stage.write_all(&bytes).ok()?;
+                stage.sync_all().ok()?;
+                serde_json::json!({
+                    "state": "prepared",
+                    "sizeBytes": bytes.len(),
+                    "sha256": source_sha256,
+                })
+            }
+            Ok(None) => serde_json::json!({ "state": "copy_unavailable" }),
+            Err(Error::LibraryChanged) => serde_json::json!({ "state": "copy_changed" }),
+            Err(_) => return None,
         };
         env.new_string(result.to_string()).ok()
     })();
