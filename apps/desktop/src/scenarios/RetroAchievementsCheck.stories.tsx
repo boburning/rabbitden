@@ -1606,7 +1606,10 @@ export const CheckTheGameBoyCartridge: Story = {
     await expect(checkGameBoy).toHaveBeenCalledTimes(1);
     await expect(checkGameBoy).toHaveBeenCalledWith(gameBoyCopyId, GAME_BOY_SYSTEM_ID);
     await expect(play).not.toHaveAttribute('aria-disabled', 'true');
-    await expect(canvas.queryByText('Keep a new cartridge save')).not.toBeInTheDocument();
+    await expect(
+      canvas.getByRole('checkbox', { name: 'Keep a new cartridge save' }),
+    ).not.toBeChecked();
+    await expect(canvas.queryByText('Checkpoint', { selector: 'summary' })).not.toBeInTheDocument();
     await expect(canvas.queryByText('Prepare a patched NES copy')).not.toBeInTheDocument();
     await expect(canvas.getByText('Prepare a listed patch')).toBeVisible();
     let endSession = () => {};

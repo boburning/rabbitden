@@ -3,6 +3,7 @@ use std::path::Path;
 use crate::emulators::retroarch_session::CHECKPOINT_FORMAT;
 use crate::{
     Channel, Library, RetroArchSaveCapture, RetroArchSaveContext, RetroArchSessionReceipt,
+    RetroArchSystem,
 };
 
 pub(in crate::emulators::retroarch) const FILE_NAME: &str = "cartridge.state.auto";
@@ -11,7 +12,7 @@ pub(crate) fn known_checkpoint_context(
     page_game_id: u32,
     ra_hash: &str,
 ) -> bool {
-    super::known_session_context(context, page_game_id, ra_hash)
+    super::known_session_context(context, page_game_id, ra_hash, RetroArchSystem::NesFamicom)
         && context.format == CHECKPOINT_FORMAT
 }
 
