@@ -1387,6 +1387,80 @@ const readGameViewSets = fn<SetClient['read']>(async (gameId) => {
   };
 });
 
+const readUnplayedCopy = fn<RetroAchievementsClient['read']>(progressClient.retroAchievements.read);
+const readRecentForCheckedCopy = fn<
+  NonNullable<ApplicationClient['retroArchSetup']>['readRecentPlay']
+>(async () => null);
+
+export const PlayTheCheckedLibraryCopyFromTheGamePage: Story = {
+  args: {
+    initialEntry: '/library',
+    client: {
+      ...gamePageClient,
+      retroAchievements: { ...gamePageClient.retroAchievements, read: readUnplayedCopy },
+      retroAchievementsSets: { read: readGameViewSets, refresh: refreshSets },
+      retroArchSetup: {
+        ...gamePageClient.retroArchSetup,
+        readRecentPlay: readRecentForCheckedCopy,
+      },
+    },
+  },
+  beforeEach: () => {
+    resetProgressScenario();
+    readUnplayedCopy.mockReset();
+    readGameViewSets.mockReset();
+    readRecentForCheckedCopy.mockReset();
+    temporaryPlay.mockReset();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: /^Orbit Runner\.nes/ }));
+    const link = await canvas.findByRole('link', { name: 'View achievements' });
+    link.focus();
+    await userEvent.keyboard('{Enter}');
+
+    const readiness = within(await canvas.findByRole('region', { name: 'Play setup' }));
+    const play = readiness.getByRole('button', { name: 'Play' });
+    await expect(readiness.getByText(homeTarget.fileName)).toBeVisible();
+
+    const selector = await canvas.findByRole('combobox', { name: 'View set' });
+    await userEvent.selectOptions(selector, '71');
+    await expect(await canvas.findByText('Challenge · 1 published achievement')).toBeVisible();
+    await expect(play).toBeVisible();
+    play.focus();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() =>
+      expect(temporaryPlay).toHaveBeenCalledWith(
+        copyId,
+        observation.fileSha256,
+        compatible.listing.pageGameId,
+        'temporary_play',
+        null,
+        'nes_famicom',
+      ),
+    );
+
+    readUnplayedCopy.mockResolvedValue({
+      identity: { ...compatible, state: 'unknown' },
+      ownership: { state: 'matched', game: indexedGame },
+    });
+    try {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      await expect(
+        await canvas.findByText('This copy is no longer ready to play. Check it again in Library.'),
+      ).toBeVisible();
+      await expect(play).not.toBeInTheDocument();
+      await expect(
+        canvas.getByRole('heading', { name: indexedGame.title, level: 1 }),
+      ).toHaveFocus();
+      await expect(readRecentForCheckedCopy).not.toHaveBeenCalled();
+      await expect(temporaryPlay).toHaveBeenCalledTimes(1);
+    } finally {
+      focusManager.setFocused(undefined);
+    }
+  },
+};
+
 export const BrowseTheSavedSetWithoutBorrowingBaseAchievements: Story = {
   args: {
     initialEntry: `/game/${owningGameId}?set=71`,

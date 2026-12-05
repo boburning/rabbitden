@@ -24,6 +24,7 @@ import {
   retroArchPlayProfile,
   useRetroAchievementsCheck,
   type RetroAchievementsRequest,
+  type RetroArchPlayTarget,
 } from '../lib/library-queries';
 import { NesPatchPreparation } from './NesPatchPreparation';
 import { RetroAchievementsProgress } from './RetroAchievementsProgress';
@@ -157,6 +158,18 @@ export function RetroAchievementsCheck(
       ? listing
       : undefined;
   const status = checkError || (result ? describeSavedRaIdentity(result) : null);
+  const hash = result?.observation?.raHash;
+  const gamePlayCopy: RetroArchPlayTarget | undefined =
+    playProfile && confirmedListing && hash
+      ? {
+          copyId: request.copyId,
+          sourceSha256: request.sha256,
+          fileName: request.fileName,
+          pageGameId: confirmedListing.pageGameId,
+          raHash: hash,
+          system,
+        }
+      : undefined;
 
   function rememberOriginCopy(event: MouseEvent<HTMLAnchorElement>) {
     const { href, pathname, state } = router.history.location;
@@ -258,6 +271,7 @@ export function RetroAchievementsCheck(
           className="text-button"
           to="/game/$gameId"
           params={{ gameId: String(game.gameId) }}
+          state={gamePlayCopy ? { gamePlayCopy } : {}}
           onClick={rememberOriginCopy}
         >
           View achievements
