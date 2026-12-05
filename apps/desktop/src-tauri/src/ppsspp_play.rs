@@ -13,19 +13,21 @@ pub(super) struct PpssppDesktopReceipt {
 
 #[tauri::command]
 #[specta::specta]
-pub(super) async fn get_ppsspp_archive(
+pub(super) async fn get_ppsspp_package_path(
     state: State<'_, AppState>,
 ) -> Result<Option<String>, CommandError> {
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     {
         let rabbitden_core::LibraryLocation::Channel(channel) = state.location else {
             return Ok(None);
         };
-        rabbitden_core::read_ppsspp_archive(channel)
-            .await
-            .map_err(CommandError::inventory)
+        #[cfg(windows)]
+        let path = rabbitden_core::read_ppsspp_archive(channel).await;
+        #[cfg(target_os = "linux")]
+        let path = rabbitden_core::read_ppsspp_appimage(channel).await;
+        path.map_err(CommandError::inventory)
     }
-    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    #[cfg(not(all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
     {
         let _ = state;
         Ok(None)
@@ -34,23 +36,24 @@ pub(super) async fn get_ppsspp_archive(
 
 #[tauri::command]
 #[specta::specta]
-pub(super) async fn save_ppsspp_archive(
+pub(super) async fn save_ppsspp_package_path(
     state: State<'_, AppState>,
-    archive: String,
+    package_path: String,
 ) -> Result<Option<String>, CommandError> {
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     {
         let rabbitden_core::LibraryLocation::Channel(channel) = state.location else {
             return Ok(None);
         };
-        rabbitden_core::save_ppsspp_archive(channel, archive)
-            .await
-            .map(Some)
-            .map_err(CommandError::inventory)
+        #[cfg(windows)]
+        let saved = rabbitden_core::save_ppsspp_archive(channel, package_path).await;
+        #[cfg(target_os = "linux")]
+        let saved = rabbitden_core::save_ppsspp_appimage(channel, package_path.into()).await;
+        saved.map(Some).map_err(CommandError::inventory)
     }
-    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    #[cfg(not(all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
     {
-        let _ = (state, archive);
+        let _ = (state, package_path);
         Ok(None)
     }
 }
@@ -61,22 +64,23 @@ pub(super) async fn play_psp_homebrew(
     state: State<'_, AppState>,
     copy_id: String,
     source_sha256: String,
-    portable_zip: String,
+    package_path: String,
 ) -> Result<Option<PpssppDesktopReceipt>, CommandError> {
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     {
         use rabbitden_core::{LibraryLocation, PpssppSessionResult, play_ppsspp_homebrew};
         use std::path::Path;
 
-        let LibraryLocation::Channel(channel) = state.location else {
+        let LibraryLocation::Channel(_channel) = state.location else {
             return Ok(None);
         };
         let result = play_ppsspp_homebrew(
             state.library().await?,
             &copy_id,
             Some(&source_sha256),
-            Path::new(&portable_zip),
-            channel,
+            Path::new(&package_path),
+            #[cfg(windows)]
+            _channel,
             std::future::pending(),
         )
         .await
@@ -88,9 +92,9 @@ pub(super) async fn play_psp_homebrew(
             cleanup_pending,
         }))
     }
-    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    #[cfg(not(all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
     {
-        let _ = (state, copy_id, source_sha256, portable_zip);
+        let _ = (state, copy_id, source_sha256, package_path);
         Ok(None)
     }
 }

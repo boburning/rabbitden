@@ -36,7 +36,7 @@ export function FileDetails({
   focusPrepared: boolean | undefined;
 }) {
   const { client, data } = useApplication();
-  const ppsspp = data.ppssppHomebrewPlay ? client.ppssppPlay : null;
+  const ppsspp = client.ppssppPlay;
   const capabilities = useQuery(capabilitiesQueryOptions(client));
   const extension = entry.extension?.toLowerCase();
   const cartridgeSystem =
@@ -106,11 +106,12 @@ export function FileDetails({
             onRelinked={onRelinked}
           />
         )}
-      {ppsspp && entry.availability === 'present' && extension === 'pbp' && (
+      {ppsspp && data.ppssppPackage && entry.availability === 'present' && extension === 'pbp' && (
         <PpssppPlay
           key={`${entry.id}:${entry.sha256}`}
           clientId={client.id}
           service={ppsspp}
+          format={data.ppssppPackage}
           copyId={entry.id}
           sourceSha256={entry.sha256}
         />

@@ -3,6 +3,7 @@ import type {
   LibraryOverview,
   LibraryPage,
   LibraryPageRequest,
+  PpssppPackage,
   RaPublicCatalogRequest,
   ScanActivity,
   ScanIssuePage,
@@ -29,6 +30,7 @@ import { isTauri } from '@tauri-apps/api/core';
 import { open, save } from '@tauri-apps/plugin-dialog';
 
 import { ApplicationError } from './errors';
+import { ppssppPackages } from './ppsspp-package';
 
 export const isNative = isTauri();
 
@@ -339,26 +341,32 @@ export const catalogPatchPreparation = {
   },
 };
 
-async function choosePpssppZip() {
-  const zip = await open({
-    title: 'Choose a PPSSPP portable ZIP',
+async function choosePpssppPackage(format: PpssppPackage) {
+  const { pickerTitle, release, extensions } = ppssppPackages[format];
+  const path = await open({
+    title: pickerTitle,
     directory: false,
     multiple: false,
-    filters: [{ name: 'PPSSPP portable ZIP', extensions: ['zip'] }],
+    filters: [{ name: `PPSSPP ${release}`, extensions }],
   });
-  return typeof zip === 'string' ? zip : null;
+  return typeof path === 'string' ? path : null;
 }
 
 export const ppssppPlay = {
-  readSavedArchive: async () => unwrapCommand(await commands.getPpssppArchive()),
-  chooseAndSaveArchive: async () => {
-    const zip = await choosePpssppZip();
-    return zip ? unwrapCommand(await commands.savePpssppArchive(zip)) : null;
+  readSavedPackage: async () => unwrapCommand(await commands.getPpssppPackagePath()),
+  chooseAndSavePackage: async (format: PpssppPackage) => {
+    const path = await choosePpssppPackage(format);
+    return path ? unwrapCommand(await commands.savePpssppPackagePath(path)) : null;
   },
-  play: async (copyId: string, sourceSha256: string, archive: string | null) => {
-    const zip = archive ?? (await choosePpssppZip());
-    if (!zip) return { state: 'cancelled' } as const;
-    const receipt = unwrapCommand(await commands.playPspHomebrew(copyId, sourceSha256, zip));
+  play: async (
+    copyId: string,
+    sourceSha256: string,
+    savedPath: string | null,
+    format: PpssppPackage,
+  ) => {
+    const path = savedPath ?? (await choosePpssppPackage(format));
+    if (!path) return { state: 'cancelled' } as const;
+    const receipt = unwrapCommand(await commands.playPspHomebrew(copyId, sourceSha256, path));
     return receipt
       ? ({ state: 'returned', receipt } as const)
       : ({ state: 'unavailable' } as const);

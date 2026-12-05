@@ -35,9 +35,9 @@ export const commands = {
 	openPreparedCatalogCopy: (request: RaPreparedCopyOpenRequest, options?: InvokeOptions) => typedError<RaPreparedCopyOpen_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("open_prepared_catalog_copy", { request }, options)),
 	reviewNesPatch: (copyId: string, sourceSha256: string, pageGameId: number, patch: string, options?: InvokeOptions) => typedError<RaNesPatchResult_Serialize, CommandError_Serialize>(__TAURI_INVOKE("review_nes_patch", { copyId, sourceSha256, pageGameId, patch }, options)),
 	saveReviewedNesPatch: (review: RaNesPatchReview, patch: string, destination: string, options?: InvokeOptions) => typedError<RaNesPatchResult_Serialize, CommandError_Serialize>(__TAURI_INVOKE("save_reviewed_nes_patch", { review, patch, destination }, options)),
-	getPpssppArchive: (options?: InvokeOptions) => typedError<string | null, CommandError_Serialize>(__TAURI_INVOKE("get_ppsspp_archive", undefined, options)),
-	savePpssppArchive: (archive: string, options?: InvokeOptions) => typedError<string | null, CommandError_Serialize>(__TAURI_INVOKE("save_ppsspp_archive", { archive }, options)),
-	playPspHomebrew: (copyId: string, sourceSha256: string, portableZip: string, options?: InvokeOptions) => typedError<PpssppDesktopReceipt | null, CommandError_Serialize>(__TAURI_INVOKE("play_psp_homebrew", { copyId, sourceSha256, portableZip }, options)),
+	getPpssppPackagePath: (options?: InvokeOptions) => typedError<string | null, CommandError_Serialize>(__TAURI_INVOKE("get_ppsspp_package_path", undefined, options)),
+	savePpssppPackagePath: (packagePath: string, options?: InvokeOptions) => typedError<string | null, CommandError_Serialize>(__TAURI_INVOKE("save_ppsspp_package_path", { packagePath }, options)),
+	playPspHomebrew: (copyId: string, sourceSha256: string, packagePath: string, options?: InvokeOptions) => typedError<PpssppDesktopReceipt | null, CommandError_Serialize>(__TAURI_INVOKE("play_psp_homebrew", { copyId, sourceSha256, packagePath }, options)),
 	scanLibrary: (rootPath: string, options?: InvokeOptions) => typedError<ScanReport, CommandError_Serialize>(__TAURI_INVOKE("scan_library", { rootPath }, options)),
 	refreshRoot: (rootId: string, options?: InvokeOptions) => typedError<ScanReport, CommandError_Serialize>(__TAURI_INVOKE("refresh_root", { rootId }, options)),
 	getScanActivity: (options?: InvokeOptions) => typedError<ScanActivity_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_scan_activity", undefined, options)),
@@ -68,7 +68,7 @@ export const commands = {
 	getRetroarchCheckpoint: (copyId: string, sourceSha256: string, pageGameId: number, raHash: string, system: RetroArchSystem, options?: InvokeOptions) => typedError<SaveSnapshot_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_retroarch_checkpoint", { copyId, sourceSha256, pageGameId, raHash, system }, options)),
 	getRetroarchActiveWindow: (copyId: string, sourceSha256: string, pageGameId: number, options?: InvokeOptions) => typedError<number | null, CommandError_Serialize>(__TAURI_INVOKE("get_retroarch_active_window", { copyId, sourceSha256, pageGameId }, options)),
 	returnToRetroarchWindow: (copyId: string, sourceSha256: string, pageGameId: number, sessionId: number, options?: InvokeOptions) => typedError<RetroArchWindowReturn, CommandError_Serialize>(__TAURI_INVOKE("return_to_retroarch_window", { copyId, sourceSha256, pageGameId, sessionId }, options)),
-	getCapabilities: (options?: InvokeOptions) => __TAURI_INVOKE<Capabilities>("get_capabilities", undefined, options),
+	getCapabilities: (options?: InvokeOptions) => __TAURI_INVOKE<Capabilities_Serialize>("get_capabilities", undefined, options),
 };
 
 /** Events */
@@ -130,7 +130,9 @@ export type ArchiveResource = "sourceBytes" | "decodedBytes" | "metadataBytes" |
 
 export type Availability = "present" | "missing";
 
-export type Capabilities = {
+export type Capabilities = Capabilities_Serialize | Capabilities_Deserialize;
+
+export type Capabilities_Deserialize = {
 	localInventory: boolean,
 	androidLibrary: boolean,
 	raIdentification: boolean,
@@ -139,6 +141,22 @@ export type Capabilities = {
 	retroarchSetup: boolean,
 	emulatorLaunch: boolean,
 	ppssppHomebrewPlay: boolean,
+	ppssppPackage?: PpssppPackage | null,
+	patching: boolean,
+	creatorStudio: boolean,
+	offlineProxy: boolean,
+};
+
+export type Capabilities_Serialize = {
+	localInventory: boolean,
+	androidLibrary: boolean,
+	raIdentification: boolean,
+	accountSync: boolean,
+	raWebApiCredentials: boolean,
+	retroarchSetup: boolean,
+	emulatorLaunch: boolean,
+	ppssppHomebrewPlay: boolean,
+	ppssppPackage: PpssppPackage | null,
 	patching: boolean,
 	creatorStudio: boolean,
 	offlineProxy: boolean,
@@ -350,6 +368,9 @@ export type PpssppDesktopReceipt = {
 	completed: boolean,
 	cleanupPending: boolean,
 };
+
+/**  The qualified package format used by the host's PSP homebrew launch adapter. */
+export type PpssppPackage = "portable_zip" | "app_image";
 
 export type RaAccountGameProgress = RaAccountGameProgress_Serialize | RaAccountGameProgress_Deserialize;
 

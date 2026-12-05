@@ -18,6 +18,7 @@ export type Capabilities = {
 	retroarchSetup: boolean,
 	emulatorLaunch: boolean,
 	ppssppHomebrewPlay: boolean,
+	ppssppPackage: PpssppPackage | null,
 	patching: boolean,
 	creatorStudio: boolean,
 	offlineProxy: boolean,
@@ -133,6 +134,9 @@ export type LibrarySnapshot = {
 	entries: LibraryEntry[],
 	lastScan: ScanReport | null,
 };
+
+/**  The qualified package format used by the host's PSP homebrew launch adapter. */
+export type PpssppPackage = "portable_zip" | "app_image";
 
 export type RaAccountGameProgress = {
 	accountUlid: string,

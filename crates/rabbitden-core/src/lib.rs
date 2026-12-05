@@ -138,6 +138,13 @@ pub use transfer::{
 
 /// Capabilities reflect implemented adapters, not the prototype's feature list.
 pub fn capabilities() -> Capabilities {
+    let ppsspp_package = if cfg!(all(windows, target_arch = "x86_64")) {
+        Some(PpssppPackage::PortableZip)
+    } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        Some(PpssppPackage::AppImage)
+    } else {
+        None
+    };
     Capabilities {
         local_inventory: cfg!(any(
             target_os = "linux",
@@ -153,10 +160,8 @@ pub fn capabilities() -> Capabilities {
         )),
         retroarch_setup: cfg!(all(windows, target_arch = "x86_64")),
         emulator_launch: cfg!(all(windows, target_arch = "x86_64")),
-        ppsspp_homebrew_play: cfg!(all(
-            any(windows, target_os = "linux"),
-            target_arch = "x86_64"
-        )),
+        ppsspp_homebrew_play: ppsspp_package.is_some(),
+        ppsspp_package,
         patching: false,
         creator_studio: false,
         offline_proxy: false,

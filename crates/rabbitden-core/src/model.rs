@@ -369,7 +369,17 @@ pub struct Capabilities {
     pub retroarch_setup: bool,
     pub emulator_launch: bool,
     pub ppsspp_homebrew_play: bool,
+    pub ppsspp_package: Option<PpssppPackage>,
     pub patching: bool,
     pub creator_studio: bool,
     pub offline_proxy: bool,
+}
+
+/// The qualified package format used by the host's PSP homebrew launch adapter.
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PpssppPackage {
+    PortableZip,
+    AppImage,
 }
