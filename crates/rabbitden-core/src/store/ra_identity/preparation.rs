@@ -1,8 +1,8 @@
 use super::{
     ArchiveReadLimits, CartridgeSystem, GAME_BOY_ADVANCE_SYSTEM_ID, GAME_BOY_COLOR_SYSTEM_ID,
-    GAME_BOY_SYSTEM_ID, NES_SYSTEM_ID, ProbeSource, RaHashStatus, SNES_SYSTEM_ID, archive,
-    decode_verified_cartridge, probe_source, read_cartridge_source, selected_listing,
-    verified_seekable_cartridge,
+    GAME_BOY_SYSTEM_ID, NES_SYSTEM_ID, NINTENDO64_SYSTEM_ID, ProbeSource, RaHashStatus,
+    SNES_SYSTEM_ID, archive, decode_verified_cartridge, probe_source, read_cartridge_source,
+    selected_listing, verified_seekable_cartridge,
 };
 use crate::{
     Error, Library, RaListingMatch, Result,
@@ -195,6 +195,13 @@ enum PreparationSourceFormat {
 
 impl PreparationSourceFormat {
     fn for_reviewed_copy(system_id: u32, path: &Path) -> Option<Self> {
+        if system_id == NINTENDO64_SYSTEM_ID {
+            return CartridgeSystem::Nintendo64
+                .extensions()
+                .iter()
+                .any(|extension| matches_extension(path, extension))
+                .then_some(Self::Raw);
+        }
         if system_id == SNES_SYSTEM_ID {
             return (matches_extension(path, "sfc") || matches_extension(path, "smc"))
                 .then_some(Self::Raw);
@@ -358,6 +365,26 @@ impl Library {
         self.prepare_reviewed_cartridge_copy(
             copy_id,
             SNES_SYSTEM_ID,
+            source_sha256,
+            page_game_id,
+            listing_capture_sha256,
+            output,
+        )
+        .await
+    }
+
+    /// Prepare the exact raw Nintendo 64 selection and reviewed public listing.
+    pub async fn prepare_reviewed_nintendo_64_copy(
+        &self,
+        copy_id: &str,
+        source_sha256: String,
+        page_game_id: u32,
+        listing_capture_sha256: String,
+        output: &Path,
+    ) -> Result<RaPreparation> {
+        self.prepare_reviewed_cartridge_copy(
+            copy_id,
+            NINTENDO64_SYSTEM_ID,
             source_sha256,
             page_game_id,
             listing_capture_sha256,

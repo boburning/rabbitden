@@ -54,6 +54,7 @@ impl Library {
 
         let Some(
             cartridge @ (CartridgeSystem::Nes
+            | CartridgeSystem::Nintendo64
             | CartridgeSystem::Snes
             | CartridgeSystem::GameBoy
             | CartridgeSystem::GameBoyColor
@@ -102,7 +103,10 @@ impl Library {
         }) {
             return Ok(Outcome::LocationOccupied);
         }
-        if !matches_extension(&request.output, cartridge.extension())
+        if !cartridge
+            .output_extensions()
+            .iter()
+            .any(|extension| matches_extension(&request.output, extension))
             || workspace_files(&self.database_path).contains(&request.output)
         {
             return Ok(Outcome::OutputChanged);
@@ -192,6 +196,10 @@ fn verify_output(
     let Ok(bytes) = read_cartridge_source(&target, limits)? else {
         return Ok(None);
     };
+    let extension = cartridge.prepared_extension(&bytes);
+    if !matches_extension(&output, extension) {
+        return Ok(None);
+    }
     let Ok(ra_hash) = cartridge.hash(&bytes) else {
         return Ok(None);
     };
@@ -222,7 +230,7 @@ fn verify_output(
                 .into(),
             file_name: file_name.into(),
             relative_path: target.relative_path,
-            extension: Some(cartridge.extension().into()),
+            extension: Some(extension.into()),
             sha256: target.sha256,
             size_bytes,
             compatibility: Compatibility::NotChecked,
