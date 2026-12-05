@@ -300,8 +300,8 @@ export const retroArchSetup = {
       kind === 'checkpoint'
         ? await save({
             title: 'Export recovery checkpoint',
+            // Windows appends the compound suffix again when a filter supplies it.
             defaultPath: 'recovered-checkpoint.state.auto',
-            filters: [{ name: 'RetroArch checkpoint', extensions: ['state.auto'] }],
           })
         : await chooseCartridgeSaveDestination(
             'Export recovery save',
