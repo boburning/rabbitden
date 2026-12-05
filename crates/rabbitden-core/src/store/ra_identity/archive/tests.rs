@@ -103,7 +103,8 @@ async fn reviewed_game_boy_copy_accepts_raw_and_zip_within_the_decoded_budget() 
     fs::write(games.join("raw.gb"), &cartridge).unwrap();
     let archive = zip(&[("raw.gb", &cartridge)]);
     fs::write(games.join("wrapped.gb"), &archive).unwrap();
-    fs::write(games.join("wrapped.zip"), &archive).unwrap();
+    let alternate_suffix = zip(&[("nested/raw.GBC", &cartridge)]);
+    fs::write(games.join("wrapped.zip"), &alternate_suffix).unwrap();
     let library = Library::open(temp.path().join("library.sqlite3"))
         .await
         .unwrap();
@@ -196,7 +197,10 @@ async fn reviewed_game_boy_copy_accepts_raw_and_zip_within_the_decoded_budget() 
         assert_eq!(fs::read(output).unwrap(), cartridge);
     }
     assert_eq!(fs::read(games.join("wrapped.gb")).unwrap(), archive);
-    assert_eq!(fs::read(games.join("wrapped.zip")).unwrap(), archive);
+    assert_eq!(
+        fs::read(games.join("wrapped.zip")).unwrap(),
+        alternate_suffix
+    );
 }
 
 #[tokio::test]
@@ -209,7 +213,7 @@ async fn reviewed_game_boy_color_copy_reopens_as_its_own_library_entry() {
     fs::create_dir(&games).unwrap();
     let mut color = gb();
     color[0x143] = 0xc0;
-    let archive = zip(&[("nested/color.GBC", &color)]);
+    let archive = zip(&[("nested/color.GB", &color)]);
     let sources = [
         ("color.gbc", color.as_slice()),
         ("color.zip", archive.as_slice()),

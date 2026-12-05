@@ -306,6 +306,18 @@ export const ChooseGameBoyFamilySystemForAZip: Story = {
       ).toBeVisible();
       await expect(canvas.queryByText('RetroArch play')).not.toBeInTheDocument();
     }
+    saveArchive.mockResolvedValueOnce({
+      state: 'copy_rejected',
+      reason: { state: 'unsupported_format' },
+    });
+    await userEvent.click(
+      canvas.getByRole('button', { name: 'Save separate Game Boy Color copy' }),
+    );
+    await expect(
+      await canvas.findByText(
+        'Choose a .gbc cartridge or a ZIP with one compatible .gb or .gbc cartridge.',
+      ),
+    ).toBeVisible();
     await userEvent.selectOptions(picker, String(NES_FAMICOM_SYSTEM_ID));
     await expect(
       canvas.queryByRole('button', { name: /^Save separate Game Boy/ }),
