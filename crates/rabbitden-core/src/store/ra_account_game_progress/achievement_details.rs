@@ -1,7 +1,7 @@
 use super::{source_url, valid_title, validate_scope};
 use crate::{Error, Library, Result};
 use jiff::{Timestamp, civil::DateTime};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 const MAX_PAGE_SIZE: u32 = 100;
@@ -82,6 +82,14 @@ impl RaAchievementType {
             Self::Missable => "missable",
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[serde(rename_all = "snake_case")]
+pub enum RaAchievementProgressFilter {
+    All,
+    CasualToHardcore,
 }
 
 #[derive(Debug, Serialize)]
@@ -199,6 +207,7 @@ impl Library {
         account_ulid: &str,
         game_id: u32,
         page_size: u32,
+        filter: RaAchievementProgressFilter,
         cursor: Option<&str>,
     ) -> Result<RaAchievementProgressPage> {
         use RaAchievementProgressPageState::{Captured, SnapshotChanged, SnapshotUnavailable};
@@ -216,6 +225,7 @@ impl Library {
         };
         let game = i64::from(game_id);
         let limit = i64::from(page_size) + 1;
+        let casual_to_hardcore = matches!(filter, RaAchievementProgressFilter::CasualToHardcore);
         // Keep the capture and its rows in the same SQLite read snapshot. A left
         // join differentiates a captured empty page from missing details.
         let rows = sqlx::query!(
@@ -225,10 +235,12 @@ impl Library {
                FROM ra_account_game_progress p
                LEFT JOIN ra_account_achievement_progress a
                  ON p.account_ulid = a.account_ulid AND p.game_id = a.game_id AND a.achievement_id > ?
+                 AND (NOT ? OR (a.earned_at IS NOT NULL AND a.hardcore_earned_at IS NULL))
                WHERE p.account_ulid = ? AND p.game_id = ? AND p.has_achievement_details = 1
                ORDER BY a.achievement_id
                LIMIT ?"#,
             after,
+            casual_to_hardcore,
             account_ulid,
             game,
             limit
@@ -243,7 +255,7 @@ impl Library {
                 first.fetched_at.clone(),
                 first.response_sha256.clone(),
             )?;
-            let capture = capture_token(&source);
+            let capture = capture_token(&source, casual_to_hardcore);
             if expected_capture.is_some_and(|expected| expected != capture) {
                 SnapshotChanged
             } else {
@@ -317,13 +329,16 @@ fn parse_cursor(cursor: &str) -> Result<(u32, &str)> {
     ))
 }
 
-fn capture_token(source: &RaAchievementProgressSource) -> String {
+fn capture_token(source: &RaAchievementProgressSource, casual_to_hardcore: bool) -> String {
     let mut hash = Sha256::new();
     hash.update(source.source_url.as_bytes());
     hash.update(b"\0");
     hash.update(source.fetched_at.as_bytes());
     hash.update(b"\0");
     hash.update(source.response_sha256.as_bytes());
+    if casual_to_hardcore {
+        hash.update(b"\0casual_to_hardcore");
+    }
     hex::encode(hash.finalize())
 }
 

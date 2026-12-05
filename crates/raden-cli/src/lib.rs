@@ -3,17 +3,17 @@ use rabbitden_core::{
     Availability, Channel, DiagnosticSelection, Error, InventoryDifferenceCounts,
     LaunchModePreference, LibraryEntry, LibraryLocation, LibraryPageRequest, PlayMode,
     PortableCopyPage, PortableLibrary, RaAccountGameProgress, RaAccountProfile,
-    RaAchievementProgressPageState, RaAchievementProgressState, RaAchievementType,
-    RaCatalogSourceKind, RaGameIndexImport, RaGameOwnership, RaGameSets, RaHashStatus, RaIdentity,
-    RaIdentityState, RaOfficialAwardKind, RaOwnerState, RaPatchReference, RaPlayerGoal,
-    RaPlayerGoalKind, RaPlayerGoalSave, RaRankTracking, RaSetKind, RaSupportedFileImport, RaWebApi,
-    ReconciliationProblem, ReconciliationReport, ScanIssuePageRequest, ScanJob, ScanJobPageRequest,
-    ScanReport, WorkspaceBackup, WorkspaceInventoryComparison, WorkspaceReplacementReceipt,
-    WorkspaceReplacementReview, WorkspaceRestorePlan, WorkspaceRestoreStatus,
-    WorkspaceRestoreTarget, capabilities, inspect_portable_copies, inspect_portable_library,
-    inspect_workspace_backup, preview_workspace_replacement, preview_workspace_replacement_undo,
-    preview_workspace_restore, replace_workspace, restore_workspace_backup,
-    undo_workspace_replacement,
+    RaAchievementProgressFilter, RaAchievementProgressPageState, RaAchievementProgressState,
+    RaAchievementType, RaCatalogSourceKind, RaGameIndexImport, RaGameOwnership, RaGameSets,
+    RaHashStatus, RaIdentity, RaIdentityState, RaOfficialAwardKind, RaOwnerState, RaPatchReference,
+    RaPlayerGoal, RaPlayerGoalKind, RaPlayerGoalSave, RaRankTracking, RaSetKind,
+    RaSupportedFileImport, RaWebApi, ReconciliationProblem, ReconciliationReport,
+    ScanIssuePageRequest, ScanJob, ScanJobPageRequest, ScanReport, WorkspaceBackup,
+    WorkspaceInventoryComparison, WorkspaceReplacementReceipt, WorkspaceReplacementReview,
+    WorkspaceRestorePlan, WorkspaceRestoreStatus, WorkspaceRestoreTarget, capabilities,
+    inspect_portable_copies, inspect_portable_library, inspect_workspace_backup,
+    preview_workspace_replacement, preview_workspace_replacement_undo, preview_workspace_restore,
+    replace_workspace, restore_workspace_backup, undo_workspace_replacement,
 };
 use rabbitden_core::{
     DiscMemberVerification, DiscPlaylistTrackReview, DiscReference, RaPatchDownload, RaPreparation,
@@ -510,6 +510,9 @@ enum Command {
         /// Continue from the cursor printed by the previous page.
         #[arg(long)]
         cursor: Option<String>,
+        /// Show earned achievements that have no saved Hardcore date.
+        #[arg(long)]
+        casual_to_hardcore: bool,
     },
     /// Read or change the local goal for a RetroAchievements game.
     RaGoal {
@@ -1896,13 +1899,25 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             account,
             page_size,
             cursor,
+            casual_to_hardcore,
         } => {
             let account = match account {
                 Some(account) => account,
                 None => require_selected_account(&library).await?,
             };
+            let filter = if casual_to_hardcore {
+                RaAchievementProgressFilter::CasualToHardcore
+            } else {
+                RaAchievementProgressFilter::All
+            };
             let page = library
-                .ra_achievement_progress_page(&account, game_id.get(), page_size, cursor.as_deref())
+                .ra_achievement_progress_page(
+                    &account,
+                    game_id.get(),
+                    page_size,
+                    filter,
+                    cursor.as_deref(),
+                )
                 .await?;
             if args.json {
                 emit_json(&page)?;
@@ -1913,7 +1928,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                     }
                     RaAchievementProgressPageState::SnapshotChanged => {
                         println!(
-                            "The saved achievement capture changed. Run again without --cursor."
+                            "The saved capture or achievement filter changed. Run again without --cursor."
                         );
                     }
                     RaAchievementProgressPageState::Captured {

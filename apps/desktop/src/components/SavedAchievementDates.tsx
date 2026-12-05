@@ -7,6 +7,7 @@ import { formatDate } from '../lib/format';
 import {
   useSavedAchievementDates,
   type SavedAchievementDatesRequest,
+  type SavedAchievementFilter,
 } from '../lib/library-queries';
 
 const achievementTypes = {
@@ -46,9 +47,11 @@ function AchievementDatesPage(request: SavedAchievementDatesProps) {
   const { capture, inline, reloadProgress, reloadingProgress } = request;
   const captureKey = JSON.stringify([capture.sourceUrl, capture.fetchedAt, capture.responseSha256]);
   const [page, setPage] = useState<{ captureKey: string; cursors: readonly string[] } | null>(null);
+  const [filter, setFilter] = useState<SavedAchievementFilter>('all');
+  const casualToHardcore = filter === 'casual_to_hardcore';
   const cursors = page?.captureKey === captureKey ? page.cursors : [];
   const cursor = cursors.at(-1) ?? null;
-  const result = useSavedAchievementDates(request, cursor);
+  const result = useSavedAchievementDates(request, cursor, filter);
   const record = result.data;
   const saved = record?.state === 'captured' ? record : null;
   const changed =
@@ -63,6 +66,19 @@ function AchievementDatesPage(request: SavedAchievementDatesProps) {
 
   return (
     <div className="ra-achievement-date-page">
+      {inline && (
+        <label className="ra-achievement-filter">
+          <input
+            type="checkbox"
+            checked={casualToHardcore}
+            onChange={(event) => {
+              setFilter(event.currentTarget.checked ? 'casual_to_hardcore' : 'all');
+              setPage(null);
+            }}
+          />
+          Casual to Hardcore
+        </label>
+      )}
       <div role="status">
         {result.isFetching && <p>Opening saved achievements…</p>}
         {record?.state === 'snapshot_unavailable' && (
@@ -71,7 +87,13 @@ function AchievementDatesPage(request: SavedAchievementDatesProps) {
         {changed && (
           <p>The saved capture changed. Reload saved achievements to see its first page.</p>
         )}
-        {captured?.entries.length === 0 && <p>This capture lists no achievements.</p>}
+        {captured?.entries.length === 0 && (
+          <p>
+            {casualToHardcore
+              ? 'This capture lists no Casual unlocks without a Hardcore date.'
+              : 'This capture lists no achievements.'}
+          </p>
+        )}
         {captured && !inline && (
           <p>
             Captured{' '}

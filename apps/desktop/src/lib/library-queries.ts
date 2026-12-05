@@ -172,9 +172,14 @@ export type SavedAchievementDatesRequest = Pick<
   capture: { sourceUrl: string; fetchedAt: string; responseSha256: string };
 };
 
+export type SavedAchievementFilter = Parameters<
+  SavedAchievementDatesRequest['service']['readAchievementDates']
+>[3];
+
 export function useSavedAchievementDates(
   { clientId, service, gameId, accountUlid, capture }: SavedAchievementDatesRequest,
   cursor: string | null,
+  filter: SavedAchievementFilter,
 ) {
   return useQuery({
     queryKey: [
@@ -184,9 +189,10 @@ export function useSavedAchievementDates(
       capture.sourceUrl,
       capture.fetchedAt,
       capture.responseSha256,
+      filter,
       cursor,
     ],
-    queryFn: () => service.readAchievementDates(gameId, accountUlid, cursor),
+    queryFn: () => service.readAchievementDates(gameId, accountUlid, cursor, filter),
     gcTime: 0,
     networkMode: 'always',
     retry: false,

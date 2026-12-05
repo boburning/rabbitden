@@ -1664,7 +1664,12 @@ export const HomeReadsSelectedAchievementDatesOffline: Story = {
     await expect(older).toHaveTextContent('Type unavailable');
     await expect(within(table).getByText('2026-11-20 18:25:30')).toBeVisible();
     await expect(within(table).getByText('No date reported')).toBeVisible();
-    await expect(readSavedAchievementDates).toHaveBeenCalledWith(owningGameId, accountUlid, null);
+    await expect(readSavedAchievementDates).toHaveBeenCalledWith(
+      owningGameId,
+      accountUlid,
+      null,
+      'all',
+    );
     await expect(reload).toHaveFocus();
 
     const next = canvas.getByRole('button', { name: 'Next page' });
@@ -1683,6 +1688,7 @@ export const HomeReadsSelectedAchievementDatesOffline: Story = {
       owningGameId,
       accountUlid,
       datesNextPage,
+      'all',
     );
     await expect(next).toHaveFocus();
 
@@ -1713,6 +1719,7 @@ export const HomeReadsSelectedAchievementDatesOffline: Story = {
       owningGameId,
       accountUlid,
       datesChangedPage,
+      'all',
     );
     await expect(
       canvas.queryByRole('table', { name: 'Saved achievements and earned dates' }),
@@ -1735,6 +1742,70 @@ export const HomeReadsSelectedAchievementDatesOffline: Story = {
       await canvas.findByText('No saved achievement details are available.'),
     ).toBeVisible();
     await expect(refreshProgress).not.toHaveBeenCalled();
+  },
+};
+
+const filteredDates = fn<RetroAchievementsClient['readAchievementDates']>(
+  async (gameId, selectedAccount, cursor, filter) => {
+    const casualOnly = filter === 'casual_to_hardcore';
+    return {
+      gameId,
+      accountUlid: selectedAccount,
+      state: 'captured',
+      source: dateSource,
+      entries: [
+        {
+          achievementId: casualOnly ? 700 : cursor ? 605 : 501,
+          title: casualOnly ? 'Casual crossing' : cursor ? 'Later path' : 'First path',
+          achievementType: null,
+          earnedAt: '2026-11-20 18:25:30',
+          hardcoreEarnedAt: casualOnly ? null : '2026-11-20 18:25:30',
+        },
+      ],
+      nextCursor: casualOnly || cursor ? null : datesNextPage,
+    };
+  },
+);
+
+export const GameFiltersSavedCasualAchievements: Story = {
+  args: {
+    initialEntry: `/game/${owningGameId}`,
+    client: {
+      ...gamePageClient,
+      retroAchievements: {
+        ...gamePageClient.retroAchievements,
+        readAchievementDates: filteredDates,
+      },
+    },
+  },
+  beforeEach: () => {
+    filteredDates.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByRole('rowheader', { name: /First path/ })).toBeVisible();
+    await userEvent.click(canvas.getByRole('button', { name: 'Next page' }));
+    await expect(await canvas.findByRole('rowheader', { name: /Later path/ })).toBeVisible();
+    const filter = canvas.getByRole('checkbox', { name: 'Casual to Hardcore' });
+    filter.focus();
+    await userEvent.keyboard(' ');
+    await expect(filter).toBeChecked();
+    await expect(await canvas.findByRole('rowheader', { name: /Casual crossing/ })).toBeVisible();
+    await expect(canvas.queryByRole('rowheader', { name: /Later path/ })).not.toBeInTheDocument();
+    await expect(filteredDates).toHaveBeenLastCalledWith(
+      owningGameId,
+      accountUlid,
+      null,
+      'casual_to_hardcore',
+    );
+    await expect(filter).toHaveFocus();
+    await expect(canvas.getByRole('button', { name: 'Previous page' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    await userEvent.keyboard(' ');
+    await expect(await canvas.findByRole('rowheader', { name: /First path/ })).toBeVisible();
+    await expect(filteredDates).toHaveBeenLastCalledWith(owningGameId, accountUlid, null, 'all');
+    await expect(filter).toHaveFocus();
   },
 };
 

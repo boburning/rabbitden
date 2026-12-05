@@ -4,13 +4,13 @@ use rabbitden_core::{
     ActiveRetroArchPlay, Capabilities, Channel, CopyRelink, DiscChdParentMatch, DiscCueReview,
     DiscGdiInventory, DiscPlaylistInventory, DiscTocReview, ErrorCode, Library, LibraryLocation,
     LibraryOverview, LibraryPage, LibraryPageRequest, PortableBinding, PortableCopyPage,
-    PortableLibrary, RaAchievementProgressPage, RaGameOwnership, RaIdentification, RaSavedGame,
-    RaSelectedGameProgress, ReconciliationReport, RetroArchFiles, RetroArchPlayResult,
-    RetroArchPlayScope, RetroArchPlayTarget, RetroArchRecoveryFiles, RetroArchSession,
-    RetroArchSetup, RetroArchSystem, RetroArchWindowReturn, SaveComparison, SaveFileExport,
-    SaveRestore, SaveSnapshotPage, ScanActivity, ScanIssuePage, ScanIssuePageRequest, ScanJob,
-    ScanJobPage, ScanJobPageRequest, ScanReport, ScanUpdate, WorkspaceBackup,
-    WorkspaceReplacementReceipt, WorkspaceReplacementReview, WorkspaceRestorePlan,
+    PortableLibrary, RaAchievementProgressFilter, RaAchievementProgressPage, RaGameOwnership,
+    RaIdentification, RaSavedGame, RaSelectedGameProgress, ReconciliationReport, RetroArchFiles,
+    RetroArchPlayResult, RetroArchPlayScope, RetroArchPlayTarget, RetroArchRecoveryFiles,
+    RetroArchSession, RetroArchSetup, RetroArchSystem, RetroArchWindowReturn, SaveComparison,
+    SaveFileExport, SaveRestore, SaveSnapshotPage, ScanActivity, ScanIssuePage,
+    ScanIssuePageRequest, ScanJob, ScanJobPage, ScanJobPageRequest, ScanReport, ScanUpdate,
+    WorkspaceBackup, WorkspaceReplacementReceipt, WorkspaceReplacementReview, WorkspaceRestorePlan,
     WorkspaceRestoreTarget, backup_restore_destination, capabilities, inspect_portable_copies,
     inspect_portable_library, preview_workspace_replacement, preview_workspace_replacement_undo,
     preview_workspace_restore, replace_workspace, restore_workspace_backup,
@@ -728,6 +728,7 @@ async fn get_ra_saved_achievement_dates(
     game_id: u32,
     account_ulid: String,
     cursor: Option<String>,
+    filter: RaAchievementProgressFilter,
     state: State<'_, AppState>,
 ) -> Result<RaAchievementProgressPage, CommandError> {
     let library = state.library().await?;
@@ -743,7 +744,7 @@ async fn get_ra_saved_achievement_dates(
         ));
     }
     library
-        .ra_achievement_progress_page(&account_ulid, game_id, 10, cursor.as_deref())
+        .ra_achievement_progress_page(&account_ulid, game_id, 10, filter, cursor.as_deref())
         .await
         .map_err(CommandError::inventory)
 }
