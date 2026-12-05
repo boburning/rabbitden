@@ -85,7 +85,7 @@ pub struct NesExportRequest<'a> {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PspExportRequest<'a> {
+pub struct VerifiedPspRequest<'a> {
     pub database_path: &'a str,
     pub root_id: &'a str,
     pub authority: &'a str,
@@ -228,9 +228,18 @@ impl<R: Runtime> AndroidLibrary<R> {
 
     pub async fn export_psp<T: DeserializeOwned>(
         &self,
-        request: PspExportRequest<'_>,
+        request: VerifiedPspRequest<'_>,
     ) -> Result<T, PluginInvokeError> {
         self.export_copy("exportPsp", request).await
+    }
+
+    pub async fn open_psp_in_ppsspp<T: DeserializeOwned>(
+        &self,
+        request: VerifiedPspRequest<'_>,
+    ) -> Result<T, PluginInvokeError> {
+        self.plugin
+            .run_mobile_plugin_async("openPspInPpsspp", request)
+            .await
     }
 
     async fn export_copy<T: DeserializeOwned>(

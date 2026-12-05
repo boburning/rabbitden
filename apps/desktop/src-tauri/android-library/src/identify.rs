@@ -204,7 +204,7 @@ pub unsafe extern "system" fn Java_io_github_boburning_rabbitden_androidlibrary_
 /// The Android worker supplies valid JNI arguments and holds both descriptors open.
 #[allow(unsafe_code, reason = "JNI entry point for a verified PSP package")]
 #[unsafe(no_mangle)]
-pub unsafe extern "system" fn Java_io_github_boburning_rabbitden_androidlibrary_PreparedCopyExport_stagePspDocument(
+pub unsafe extern "system" fn Java_io_github_boburning_rabbitden_androidlibrary_PspStaging_stageDocument(
     mut env: JNIEnv<'_>,
     _export: JObject<'_>,
     database_path: JString<'_>,

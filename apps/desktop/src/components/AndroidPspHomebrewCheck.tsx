@@ -9,6 +9,7 @@ import { Button } from './ui/button';
 type Inventory = NonNullable<ReturnType<typeof useApplication>['client']['androidInventory']>;
 type Result = Awaited<ReturnType<Inventory['checkPspHomebrew']>>;
 type ExportResult = Awaited<ReturnType<Inventory['exportPsp']>>;
+type HandoffResult = Awaited<ReturnType<Inventory['openPspInPpsspp']>>;
 
 function checkMessage(result: Result): string {
   switch (result.state) {
@@ -44,6 +45,26 @@ function exportMessage(result: ExportResult) {
       return 'Could not verify the copy. Check the destination folder before trying again.';
     case 'exported':
       return `Saved verified copy ${result.displayName} (${formatBytes(result.sizeBytes)}).`;
+  }
+}
+
+function handoffMessage(result: HandoffResult) {
+  switch (result.state) {
+    case 'busy':
+      return 'A PSP package is still being prepared. Try again shortly.';
+    case 'copy_unavailable':
+      return 'File unavailable. Rescan its folder, or reconnect it if access was lost.';
+    case 'copy_changed':
+      return 'The package changed. Check the PSP package again before opening it.';
+    case 'preparation_failed':
+      return 'Could not prepare the package. Try again.';
+    case 'emulator_unavailable':
+    case 'emulator_unqualified':
+      return 'Install the official PPSSPP 1.20.4 Android APK to open this package.';
+    case 'handoff_failed':
+      return 'Could not open PPSSPP. Open it from Android, then try again.';
+    case 'handoff_requested':
+      return 'Sent the verified package to PPSSPP.';
   }
 }
 
@@ -90,11 +111,20 @@ export function AndroidPspHomebrewCheck({
     networkMode: 'always',
     retry: false,
   });
+  const handoff = useMutation({
+    mutationKey,
+    mutationFn: (sourceSha256: string) =>
+      inventory.openPspInPpsspp({ rootId, documentId, sourceSha256 }),
+    networkMode: 'always',
+    retry: false,
+  });
   const result = check.data;
   const copyChanged =
     saveCopy.data?.state === 'copy_changed' ||
     saveCopy.data?.state === 'copy_unavailable' ||
-    saveCopy.data?.state === 'listing_changed';
+    saveCopy.data?.state === 'listing_changed' ||
+    handoff.data?.state === 'copy_changed' ||
+    handoff.data?.state === 'copy_unavailable';
   const savedMessage = saveCopy.data ? exportMessage(saveCopy.data) : null;
 
   return (
@@ -116,6 +146,7 @@ export function AndroidPspHomebrewCheck({
         onClick={() => {
           if (available && !queryClient.isMutating({ mutationKey })) {
             saveCopy.reset();
+            handoff.reset();
             check.mutate();
           }
         }}
@@ -145,11 +176,27 @@ export function AndroidPspHomebrewCheck({
             focusableWhenDisabled
             onClick={() => {
               if (available && !copyChanged && !queryClient.isMutating({ mutationKey })) {
+                handoff.reset();
                 saveCopy.mutate(result.sha256);
               }
             }}
           >
             Save separate PSP copy
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            disabled={!available || busy || copyChanged}
+            focusableWhenDisabled
+            onClick={() => {
+              if (available && !copyChanged && !queryClient.isMutating({ mutationKey })) {
+                saveCopy.reset();
+                handoff.mutate(result.sha256);
+              }
+            }}
+          >
+            Open in PPSSPP
           </Button>
         </>
       )}
@@ -157,6 +204,9 @@ export function AndroidPspHomebrewCheck({
         {saveCopy.isPending && <p>Saving a separate PSP package…</p>}
         {saveCopy.isError && <p>{errorMessage(saveCopy.error)}</p>}
         {savedMessage && <p>{savedMessage}</p>}
+        {handoff.isPending && <p>Preparing the PSP package for PPSSPP…</p>}
+        {handoff.isError && <p>{errorMessage(handoff.error)}</p>}
+        {handoff.data && <p>{handoffMessage(handoff.data)}</p>}
       </div>
       <Button type="button" size="sm" variant="link" onClick={onClose}>
         Close package check

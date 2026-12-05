@@ -144,6 +144,8 @@ export const androidInventory = {
     unwrapCommand(await commands.getAndroidNesCheck(rootId, documentId)),
   importHashPage: async (rootId: string, documentId: number[], capturedAt: string) =>
     unwrapCommand(await commands.importAndroidRaHashPage(rootId, documentId, capturedAt)),
+  openPspInPpsspp: async (request: Parameters<typeof commands.openAndroidPspInPpsspp>[0]) =>
+    unwrapCommand(await commands.openAndroidPspInPpsspp(request)),
   exportPsp: async (request: Parameters<typeof commands.exportAndroidPspCopy>[0]) =>
     unwrapCommand(await commands.exportAndroidPspCopy(request)),
   exportNes: async (request: Parameters<typeof commands.exportAndroidNesCopy>[0]) =>

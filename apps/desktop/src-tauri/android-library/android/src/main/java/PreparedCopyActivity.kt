@@ -109,7 +109,7 @@ class PreparedCopyActivity : ComponentActivity() {
                 .putExtra(PAGE, args.pageGameId)
                 .putExtra(CAPTURE_SHA, args.captureSha256)
 
-        internal fun intent(activity: Activity, args: ExportPspArgs): Intent =
+        internal fun intent(activity: Activity, args: VerifiedPspArgs): Intent =
             copyIntent(activity, args.databasePath, args.rootId, args.authority,
                 args.treeDocumentId, args.documentId, args.sourceSha256)
                 .putExtra(PSP_REVISION, requireNotNull(args.inventoryRevision))
@@ -208,7 +208,7 @@ internal class PreparedCopyExport : ViewModel() {
                         val root = requireNotNull(request.getStringExtra(ROOT))
                         val sha256 = requireNotNull(request.getStringExtra(SOURCE_SHA))
                         val json = if (request.hasExtra(PSP_REVISION)) {
-                            stagePspDocument(database, root, documentId, input, output,
+                            PspStaging.stageDocument(database, root, documentId, input, output,
                                 request.getLongExtra(PSP_REVISION, -1), sha256)
                         } else {
                             stageNesDocument(database, root, documentId, input, output,
@@ -309,16 +309,6 @@ internal class PreparedCopyExport : ViewModel() {
         pageGameId: Long,
         sourceSha256: String,
         captureSha256: String,
-    ): String?
-
-    private external fun stagePspDocument(
-        databasePath: String,
-        rootId: String,
-        documentId: CharArray,
-        source: ParcelFileDescriptor,
-        staging: ParcelFileDescriptor,
-        inventoryRevision: Long,
-        sourceSha256: String,
     ): String?
 
     private companion object {
