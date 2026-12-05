@@ -897,6 +897,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             android_library::pick_android_folder,
             ra_public_catalog::get_ra_public_catalog_systems,
             ra_public_catalog::get_ra_public_catalog_page,
+            ra_public_catalog::import_saved_ra_public_catalog,
             get_ra_game_ownership,
             get_ra_saved_game_progress,
             get_ra_saved_achievement_dates,
