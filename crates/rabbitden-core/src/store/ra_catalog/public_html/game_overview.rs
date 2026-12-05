@@ -4,9 +4,12 @@ use super::super::{
 use super::{Object, document_fields};
 use crate::Result;
 use jiff::Timestamp;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::IgnoredAny};
 use sha2::{Digest, Sha256};
-use std::{collections::HashSet, path::Path};
+use std::{
+    collections::{HashMap, HashSet},
+    path::Path,
+};
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -76,12 +79,19 @@ pub async fn inspect_ra_public_game_overview(
     let Object(page): Object<Page> =
         serde_json::from_str(data).map_err(|_| invalid("Invalid game data in the saved page"))?;
     let Object(Props {
+        auth,
         game: Object(game),
         backing_game: Object(backing),
         initial_view,
         is_viewing_published_achievements,
+        target_achievement_set_id,
         selectable_game_achievement_sets,
     }) = page.props;
+    if auth.is_some() {
+        return Err(invalid(
+            "Save the RetroAchievements game page while signed out",
+        ));
+    }
     let route = format!("/game/{}", game.id);
     let source_url = format!("https://retroachievements.org{route}");
     if page.component != "game/[game]"
@@ -89,6 +99,7 @@ pub async fn inspect_ra_public_game_overview(
         || !fields.matches_default_canonical(&source_url)
         || initial_view != "achievements"
         || !is_viewing_published_achievements
+        || target_achievement_set_id.is_some()
         || game.id != backing.id
         || game.id == 0
         || game.system.0.id == 0
@@ -131,6 +142,7 @@ pub async fn inspect_ra_public_game_overview(
     }
 
     let mut relationships = HashSet::with_capacity(selectable_game_achievement_sets.len());
+    let mut published_counts = HashMap::with_capacity(selectable_game_achievement_sets.len());
     let mut selectable_sets = Vec::with_capacity(selectable_game_achievement_sets.len());
     for Object(row) in selectable_game_achievement_sets {
         let Object(set) = row.achievement_set;
@@ -142,6 +154,14 @@ pub async fn inspect_ra_public_game_overview(
         {
             return Err(invalid(
                 "The saved game page has an invalid or repeated set relationship",
+            ));
+        }
+        if published_counts
+            .insert(set.id, set.achievements_published)
+            .is_some_and(|count| count != set.achievements_published)
+        {
+            return Err(invalid(
+                "The saved game page has conflicting counts for one achievement set",
             ));
         }
         selectable_sets.push(RaPublicGameSetMembership {
@@ -184,10 +204,12 @@ struct Page {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Props {
+    auth: Option<IgnoredAny>,
     game: Object<Game>,
     backing_game: Object<BackingGame>,
     initial_view: String,
     is_viewing_published_achievements: bool,
+    target_achievement_set_id: Option<u32>,
     selectable_game_achievement_sets: Vec<Object<Relationship>>,
 }
 
