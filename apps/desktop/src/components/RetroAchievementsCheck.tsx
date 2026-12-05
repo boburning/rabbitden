@@ -116,7 +116,7 @@ export function RetroAchievementsCheck(
       [MEGA_DRIVE_SYSTEM_ID]: {
         extension: 'md',
         systemName: 'Mega Drive / Genesis',
-        copyService: null,
+        copyService: capabilities.data?.verifiedMegaDriveCopy && client.verifiedMegaDriveCopy,
       },
       [NINTENDO_64_SYSTEM_ID]: {
         extension: 'z64',

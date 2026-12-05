@@ -392,6 +392,7 @@ pub struct Capabilities {
     pub verified_game_boy_copy: bool,
     pub verified_super_nintendo_copy: bool,
     pub verified_nintendo_64_copy: bool,
+    pub verified_mega_drive_copy: bool,
     pub creator_studio: bool,
     pub offline_proxy: bool,
 }

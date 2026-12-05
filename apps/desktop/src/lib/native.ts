@@ -418,6 +418,7 @@ const cartridgeCopyFormats = {
   gba: 'Game Boy Advance cartridge',
   sfc: 'Super Nintendo cartridge',
   z64: 'Nintendo 64 cartridge',
+  md: 'Mega Drive / Genesis cartridge',
 };
 
 function chooseCartridgeCopyDestination(
@@ -490,6 +491,8 @@ export const verifiedNintendo64Copy = verifiedCopyService(
   commands.saveVerifiedNintendo64Copy,
   ['v64', 'n64'],
 );
+
+export const verifiedMegaDriveCopy = verifiedCopyService('md', commands.saveVerifiedMegaDriveCopy);
 
 export const nesPatchPreparation = {
   open: openPreparedCopy,

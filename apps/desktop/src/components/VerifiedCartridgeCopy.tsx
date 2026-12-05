@@ -27,6 +27,8 @@ function saveStatus(result: SaveResult, extension: string, system: string) {
         return 'The source file changed. Rescan its folder and check the file again.';
       if (result.reason.state === 'copy_unavailable')
         return 'The source file is unavailable. Check its folder and scan again.';
+      if (result.reason.state === 'unsupported_format' && extension === 'md')
+        return 'Choose a raw Mega Drive / Genesis cartridge in .md or .gen format.';
       if (result.reason.state === 'unsupported_format' && extension === 'z64')
         return 'Choose a raw Nintendo 64 cartridge in .z64, .v64, or .n64 format.';
       if (result.reason.state === 'unsupported_format' && extension === 'sfc')
@@ -69,7 +71,7 @@ export function VerifiedCartridgeCopy({
   copyId: string;
   sourceSha256: string;
   listing: RaListingMatch;
-  extension: 'nes' | 'gb' | 'gbc' | 'gba' | 'sfc' | 'z64';
+  extension: 'nes' | 'gb' | 'gbc' | 'gba' | 'sfc' | 'z64' | 'md';
   fileName: string;
   service: VerifiedCartridgeCopyClient;
   onOpened: (entry: LibraryEntry) => void;
@@ -82,6 +84,7 @@ export function VerifiedCartridgeCopy({
     gba: 'Game Boy Advance',
     sfc: 'Super Nintendo',
     z64: 'Nintendo 64',
+    md: 'Mega Drive / Genesis',
   }[extension];
   const actions = useRef<HTMLDivElement>(null);
   const mutationKey = ['verified-cartridge-copy', clientId, copyId] as const;

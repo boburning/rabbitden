@@ -54,6 +54,7 @@ impl Library {
 
         let Some(
             cartridge @ (CartridgeSystem::Nes
+            | CartridgeSystem::MegaDrive
             | CartridgeSystem::Nintendo64
             | CartridgeSystem::Snes
             | CartridgeSystem::GameBoy
