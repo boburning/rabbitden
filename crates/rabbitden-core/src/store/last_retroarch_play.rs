@@ -96,12 +96,26 @@ impl Library {
 
     #[cfg(any(windows, test))]
     pub(crate) async fn reserve_retroarch_play_order(&self) -> Result<i64> {
+        self.reserve_retroarch_play_order_if_current(None)
+            .await?
+            .ok_or_else(|| sqlx::Error::RowNotFound.into())
+    }
+
+    #[cfg(any(windows, test))]
+    pub(crate) async fn reserve_retroarch_play_order_if_current(
+        &self,
+        preparation_order: Option<i64>,
+    ) -> Result<Option<i64>> {
         let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         let order = sqlx::query_scalar!(
             "UPDATE retroarch_play_order SET last_order = last_order + 1
-             WHERE singleton = 1 RETURNING last_order",
+             WHERE singleton = 1
+               AND (? IS NULL OR ? > invalid_through_order)
+             RETURNING last_order",
+            preparation_order,
+            preparation_order,
         )
-        .fetch_one(&mut *write)
+        .fetch_optional(&mut *write)
         .await?;
         write.commit().await?;
         Ok(order)
@@ -337,6 +351,7 @@ mod tests {
             .unwrap();
         location.backup_workspace(&previous).await.unwrap();
         let open_before_replacement = library.reserve_retroarch_play_order().await.unwrap();
+        let preparing_before_replacement = library.reserve_retroarch_play_order().await.unwrap();
 
         let target = WorkspaceRestoreTarget::Directory(&workspace);
         let review = preview_workspace_replacement(&incoming, &previous, target)
@@ -362,9 +377,24 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(installed.page_game_id, 91);
+        // The incoming backup has the same copy ID and digest. An older
+        // preparation still cannot acquire an order for a new play record.
+        assert!(
+            library
+                .reserve_retroarch_play_order_if_current(Some(preparing_before_replacement))
+                .await
+                .unwrap()
+                .is_none()
+        );
 
-        let next_order = library.reserve_retroarch_play_order().await.unwrap();
-        assert!(next_order > open_before_replacement);
+        let new_preparation = library.reserve_retroarch_play_order().await.unwrap();
+        assert!(new_preparation > preparing_before_replacement);
+        let next_order = library
+            .reserve_retroarch_play_order_if_current(Some(new_preparation))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(next_order > new_preparation);
         let review = preview_workspace_replacement_undo(&previous, &incoming, target)
             .await
             .unwrap();

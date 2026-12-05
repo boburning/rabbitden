@@ -260,6 +260,17 @@ pub(super) async fn run_retroarch_session_tracked(
     } else {
         None
     };
+    // Bind a recordable preparation to this workspace before reading the copy.
+    // Ordinary play still reserves its ordering just before starting the emulator.
+    #[cfg(windows)]
+    let preparation_order = if !save_checkpoint
+        && !matches!(session, RetroArchSession::HeadlessProbe)
+        && patch.is_none()
+    {
+        Some(library.reserve_retroarch_play_order().await)
+    } else {
+        None
+    };
     // The core owns the publication task. Let it settle before removing the workspace.
     let cartridge = directory.join(cartridge_name);
     let preparation = match patch {
@@ -400,14 +411,19 @@ pub(super) async fn run_retroarch_session_tracked(
         }
         // Home can reopen the scanned copy. An in-session patch has no separately
         // scanned output to reopen as the played version.
-        let play_order =
-            if matches!(session, RetroArchSession::HeadlessProbe) || copy.patch.is_some() {
-                None
-            } else if let Some(order) = checkpoint_order {
-                Some(Ok(order))
-            } else {
-                Some(library.reserve_retroarch_play_order().await)
-            };
+        let play_order = if copy.patch.is_some() {
+            None
+        } else if let Some(order) = checkpoint_order {
+            Some(Ok(order))
+        } else {
+            match preparation_order {
+                Some(Ok(order)) => library
+                    .reserve_retroarch_play_order_if_current(Some(order))
+                    .await
+                    .transpose(),
+                outcome => outcome,
+            }
+        };
         #[cfg(target_arch = "x86_64")]
         let checkpoint_launch_guard = if let Some(order) = checkpoint_order {
             let scope = crate::RetroArchPlayScope {
