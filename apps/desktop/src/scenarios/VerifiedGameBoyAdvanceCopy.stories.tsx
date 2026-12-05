@@ -72,6 +72,10 @@ const save = fn<VerifiedCopy['save']>(async () => ({
 }));
 const open = fn<VerifiedCopy['open']>(async () => ({ state: 'output_changed' }));
 
+async function unexpectedCartridgeAction(): Promise<never> {
+  throw new Error('The raw Game Boy Advance copy story does not patch or launch games.');
+}
+
 export const CheckAndSaveASeparateGameBoyAdvanceCartridge: Story = {
   args: {
     client: {
@@ -99,6 +103,33 @@ export const CheckAndSaveASeparateGameBoyAdvanceCartridge: Story = {
           throw new Error('No RetroAchievements profile is selected.');
         },
       },
+      catalogPatchPreparation: {
+        review: unexpectedCartridgeAction,
+        save: unexpectedCartridgeAction,
+        open: unexpectedCartridgeAction,
+      },
+      nesPatchPreparation: {
+        choosePatch: unexpectedCartridgeAction,
+        review: unexpectedCartridgeAction,
+        save: unexpectedCartridgeAction,
+        open: unexpectedCartridgeAction,
+      },
+      retroArchSetup: {
+        readSaved: async () => null,
+        readRecentPlay: async () => null,
+        readActiveWindow: async () => null,
+        readCheckpoint: async () => null,
+        readHistory: async () => ({ snapshots: [], nextBefore: null }),
+        readRecovery: unexpectedCartridgeAction,
+        selectFile: unexpectedCartridgeAction,
+        check: unexpectedCartridgeAction,
+        save: unexpectedCartridgeAction,
+        exportRecovery: unexpectedCartridgeAction,
+        exportSave: unexpectedCartridgeAction,
+        compareSave: unexpectedCartridgeAction,
+        returnToWindow: unexpectedCartridgeAction,
+        play: unexpectedCartridgeAction,
+      },
       verifiedGameBoyAdvanceCopy: { save, open },
     },
   },
@@ -123,7 +154,8 @@ export const CheckAndSaveASeparateGameBoyAdvanceCartridge: Story = {
       identity.listing.pageGameId,
       identity.listing.captureSha256,
     );
-    await expect(canvas.queryByRole('button', { name: /^Play/ })).not.toBeInTheDocument();
+    await expect(canvas.queryByText('RetroArch play')).not.toBeInTheDocument();
+    await expect(canvas.queryByText('Prepare a listed patch')).not.toBeInTheDocument();
     await expect(canvas.queryByText('Prepare a patched NES copy')).not.toBeInTheDocument();
     await userEvent.click(canvas.getByRole('button', { name: 'Open prepared copy' }));
     await expect(await canvas.findByText(/^The prepared file has changed/)).toBeVisible();
