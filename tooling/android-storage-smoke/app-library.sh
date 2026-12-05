@@ -224,7 +224,7 @@ tap 'Close hash import'
 tap 'Import hashes for SignedIn.htm'
 set_control_text 'Capture date and time (UTC)' '2026-01-02 14:30'
 tap 'Import saved page'
-find_control 'while signed out' 20 contains
+find_control 'Save the Supported Game Hashes page while signed out' 20 contains
 tap 'Close hash import'
 tap 'File check for Evening.nes'
 find_control 'Listed as compatible' 15 contains

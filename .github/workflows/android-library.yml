@@ -28,6 +28,7 @@ on:
       - apps/desktop/src/components/AndroidNesCheck.tsx
       - apps/desktop/src/components/LibraryPageNavigation.tsx
       - apps/desktop/src/components/ui/button.tsx
+      - apps/desktop/src/components/ui/input.tsx
       - apps/desktop/src/components/ui/native-select.tsx
       - apps/desktop/src/screens/LibraryScreen.tsx
       - apps/desktop/src/lib/application-client.ts
