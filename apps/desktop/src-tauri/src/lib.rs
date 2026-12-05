@@ -296,6 +296,29 @@ async fn refresh_root(
 
 #[tauri::command]
 #[specta::specta]
+async fn rebind_desktop_folder(
+    root_id: String,
+    reviewed_path: String,
+    replacement: String,
+    state: State<'_, AppState>,
+) -> Result<ScanReport, CommandError> {
+    if !capabilities().local_inventory {
+        return Err(CommandError::Application {
+            code: ErrorCode::FilesystemError,
+            message: "This device does not support moving desktop folder locations.".into(),
+            recording_code: None,
+        });
+    }
+    state
+        .library()
+        .await?
+        .rebind_reviewed_root(&root_id, reviewed_path, Path::new(&replacement))
+        .await
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
 async fn reconcile_folders(
     state: State<'_, AppState>,
 ) -> Result<ReconciliationReport, CommandError> {
@@ -973,6 +996,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             ppsspp_play::play_psp_homebrew,
             scan_library,
             refresh_root,
+            rebind_desktop_folder,
             reconcile_folders,
             get_scan_activity,
             get_scan_job_page,

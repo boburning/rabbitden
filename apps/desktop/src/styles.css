@@ -1968,6 +1968,14 @@ input[type='search']::-webkit-search-cancel-button {
   font-size: 14px;
   font-weight: 550;
 }
+.folder-actions {
+  display: flex;
+  max-width: 50%;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
 .folder-path {
   display: block;
   font-family: var(--font-mono);

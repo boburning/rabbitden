@@ -15,6 +15,7 @@ interface ApplicationContextValue {
   scanReport: ScanReport | null;
   addFolder: () => void;
   refreshRoot: (root: LibraryRoot) => void;
+  locateFolder: (root: LibraryRoot) => void;
   rescanAllFolders: () => void;
   cancelScan: (jobId: string) => void;
   retryScan: (job: Pick<ScanJob, 'id' | 'rootPath'>) => void;
@@ -85,15 +86,27 @@ export function useApplicationController(): ApplicationContextValue {
     data.reconcile.mutate();
   }
 
-  function addFolder() {
+  function scanFromPicker(request: (path: string) => ScanRequest, title?: string) {
     if (!canScan || busy) return;
     setDismissedError(null);
     const onScanSuccess = selectFolderAfterScan();
-    data.picker.mutate(undefined, {
+    data.picker.mutate(title, {
       onSuccess: (path) => {
-        if (path) scanLocation({ kind: 'path', rootPath: path }, onScanSuccess);
+        if (path) scanLocation(request(path), onScanSuccess);
       },
     });
+  }
+
+  function addFolder() {
+    scanFromPicker((rootPath) => ({ kind: 'path', rootPath }));
+  }
+
+  function locateFolder(root: LibraryRoot) {
+    if (!client.rebindRoot) return;
+    scanFromPicker(
+      (rootPath) => ({ kind: 'rebind', rootId: root.id, reviewedPath: root.path, rootPath }),
+      'Choose the folder’s new location',
+    );
   }
 
   function cancelScan(jobId: string) {
@@ -127,6 +140,7 @@ export function useApplicationController(): ApplicationContextValue {
     scanReport: !busyRoot && scanKey !== dismissedScan ? overview.lastScan : null,
     addFolder,
     refreshRoot,
+    locateFolder,
     rescanAllFolders,
     cancelScan,
     retryScan,

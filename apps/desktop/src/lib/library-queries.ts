@@ -419,22 +419,30 @@ export const savedRetroArchQueryOptions = (
 export const selectFolderMutationOptions = (client: ApplicationClient) =>
   mutationOptions({
     mutationKey: [...applicationKeys.all(client.id), 'select-folder'],
-    mutationFn: () => client.selectFolder(),
+    mutationFn: (title: string | void) => client.selectFolder(title ?? undefined),
     networkMode: 'always',
     retry: false,
   });
 
 export type ScanRequest =
   | { kind: 'path'; rootPath: string }
-  | { kind: 'root'; rootId: string; rootPath: string };
+  | { kind: 'root'; rootId: string; rootPath: string }
+  | { kind: 'rebind'; rootId: string; reviewedPath: string; rootPath: string };
 
 export const scanMutationOptions = (client: ApplicationClient, queryClient: QueryClient) =>
   mutationOptions({
     mutationKey: scanMutationKey(client),
-    mutationFn: (request: ScanRequest) =>
-      request.kind === 'path'
-        ? client.scanFolder(request.rootPath)
-        : client.refreshRoot(request.rootId),
+    mutationFn: (request: ScanRequest) => {
+      switch (request.kind) {
+        case 'path':
+          return client.scanFolder(request.rootPath);
+        case 'root':
+          return client.refreshRoot(request.rootId);
+        case 'rebind':
+          if (!client.rebindRoot) throw new Error('Choosing a new folder location is unavailable.');
+          return client.rebindRoot(request.rootId, request.reviewedPath, request.rootPath);
+      }
+    },
     networkMode: 'always',
     // A failed command may have persisted scan evidence; refresh its authoritative reads.
     onSettled: () => refreshScanEvidence(queryClient, client),

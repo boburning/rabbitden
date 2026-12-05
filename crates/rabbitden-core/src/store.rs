@@ -419,13 +419,35 @@ impl Library {
         root_id: &str,
         replacement: impl AsRef<Path>,
     ) -> Result<ScanReport> {
+        self.rebind_desktop_root(root_id, None, replacement.as_ref())
+            .await
+    }
+
+    /// Move the saved root that was shown before the player chose a replacement.
+    pub async fn rebind_reviewed_root(
+        &self,
+        root_id: &str,
+        reviewed_path: String,
+        replacement: &Path,
+    ) -> Result<ScanReport> {
+        self.rebind_desktop_root(root_id, Some(reviewed_path), replacement)
+            .await
+    }
+
+    async fn rebind_desktop_root(
+        &self,
+        root_id: &str,
+        reviewed_path: Option<String>,
+        replacement: &Path,
+    ) -> Result<ScanReport> {
         scan::schedule(
             &self.pool,
             &self.database_path,
             &self.scan_updates,
             ScanTarget::Rebind {
                 root_id: root_id.into(),
-                replacement: replacement.as_ref().into(),
+                reviewed_path,
+                replacement: replacement.into(),
             },
             None,
         )
@@ -490,6 +512,7 @@ impl Library {
         } else if let Some(root_id) = job.rebind_root_id {
             ScanTarget::Rebind {
                 root_id,
+                reviewed_path: None,
                 replacement: job.root_path.into(),
             }
         } else {

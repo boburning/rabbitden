@@ -876,11 +876,30 @@ async fn rebind_preserves_entries_and_refuses_another_registered_root() {
     let replacement = temp.path().join("replacement");
     fs::create_dir(&replacement).unwrap();
     fs::rename(original.join("keep.bin"), replacement.join("keep.bin")).unwrap();
-    let report = library.rebind_root(&root_id, &replacement).await.unwrap();
+    let reviewed_path = before
+        .roots
+        .iter()
+        .find(|root| root.id == root_id)
+        .unwrap()
+        .path
+        .clone();
+    let report = library
+        .rebind_reviewed_root(&root_id, reviewed_path.clone(), &replacement)
+        .await
+        .unwrap();
     assert_eq!(report.root_id, root_id);
     assert_eq!(report.files_unchanged, 1);
     assert_eq!(report.files_missing, 1);
     let after = library.snapshot().await.unwrap();
+    let stale = library
+        .rebind_reviewed_root(&root_id, reviewed_path, &original)
+        .await
+        .unwrap_err();
+    assert_eq!(stale.code(), rabbitden_core::ErrorCode::RootBindingChanged);
+    assert_eq!(
+        serde_json::to_value(library.snapshot().await.unwrap()).unwrap(),
+        serde_json::to_value(&after).unwrap(),
+    );
     assert!(after.roots.iter().any(|root| root.id == other_id));
     let replacement = fs::canonicalize(&replacement).unwrap();
     for previous_entry in before.entries {

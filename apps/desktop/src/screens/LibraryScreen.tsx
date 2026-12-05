@@ -20,7 +20,8 @@ export function LibraryScreen() {
 }
 
 function DesktopLibrary() {
-  const { client, data, refreshRoot, rescanAllFolders, refresh, showLastScan } = useApplication();
+  const { client, data, refreshRoot, locateFolder, rescanAllFolders, refresh, showLastScan } =
+    useApplication();
   const search = useSearch({ from: '/library' });
   const navigate = useNavigate({ from: '/library' });
   const { overview, loading, refreshing, busy, canScan } = data;
@@ -112,22 +113,36 @@ function DesktopLibrary() {
                   {client.samples ? 'Example scan' : 'Last scan'}
                   <strong>{formatDate(root.lastScannedAt)}</strong>
                 </span>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  type="button"
-                  onClick={() => refreshRoot(root)}
-                  disabled={!canScan || busy || loading}
-                  focusableWhenDisabled={canScan}
-                  title={
-                    client.samples
-                      ? 'Rescanning requires a real folder in the desktop app.'
-                      : undefined
-                  }
-                >
-                  <RefreshCw size={15} />
-                  Rescan
-                </Button>
+                <span className="folder-actions">
+                  {canScan && client.rebindRoot && (
+                    <Button
+                      variant="link"
+                      size="sm"
+                      type="button"
+                      onClick={() => locateFolder(root)}
+                      disabled={busy || loading}
+                      focusableWhenDisabled
+                    >
+                      Locate folder
+                    </Button>
+                  )}
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    type="button"
+                    onClick={() => refreshRoot(root)}
+                    disabled={!canScan || busy || loading}
+                    focusableWhenDisabled={canScan}
+                    title={
+                      client.samples
+                        ? 'Rescanning requires a real folder in the desktop app.'
+                        : undefined
+                    }
+                  >
+                    <RefreshCw size={15} />
+                    Rescan
+                  </Button>
+                </span>
               </div>
             ))}
           </div>

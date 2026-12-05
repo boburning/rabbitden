@@ -279,6 +279,55 @@ export const KeepsNavigationDuringAScan: Story = {
   },
 };
 
+const relocatedLibrary = sampleLibrary();
+const oldLocation = '/example/Games/Handheld';
+const newLocation = '/example/Moved/Handheld';
+let relocationRevision = '1';
+const chooseRelocation = fn<ApplicationClient['selectFolder']>();
+const rebindFolder = fn<NonNullable<ApplicationClient['rebindRoot']>>(async (rootId) => {
+  const root = relocatedLibrary.roots.find(({ id }) => id === rootId);
+  if (!root) throw new Error('Missing fixture folder');
+  root.path = newLocation;
+  relocatedLibrary.entries = relocatedLibrary.entries.map((entry) =>
+    entry.rootId === rootId ? { ...entry, path: `${newLocation}/${entry.relativePath}` } : entry,
+  );
+  relocationRevision = '2';
+  relocatedLibrary.lastScan = fixtureScanReport(relocatedLibrary);
+  return relocatedLibrary.lastScan;
+});
+
+export const LocateMovedFolder: Story = {
+  args: {
+    scenario: 'offline',
+    client: {
+      ...createLibraryScenario('offline'),
+      ...fixtureLibraryReads(relocatedLibrary, [], () => relocationRevision),
+      selectFolder: chooseRelocation,
+      rebindRoot: rebindFolder,
+    },
+  },
+  beforeEach: () => {
+    Object.assign(relocatedLibrary, sampleLibrary());
+    relocationRevision = '1';
+    chooseRelocation.mockReset();
+    chooseRelocation.mockResolvedValueOnce(null).mockResolvedValueOnce(newLocation);
+    rebindFolder.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    const folder = await canvas.findByRole('group', { name: oldLocation });
+    const locate = within(folder).getByRole('button', { name: 'Locate folder' });
+    await userEvent.click(locate);
+    await waitFor(() => expect(locate).not.toHaveAttribute('aria-disabled', 'true'));
+    await expect(rebindFolder).not.toHaveBeenCalled();
+    await expect(folder).toBeVisible();
+    await userEvent.click(locate);
+    await expect(await canvas.findByRole('group', { name: newLocation })).toBeVisible();
+    await expect(canvas.getByText('Moonlit Meadow.gbc')).toBeVisible();
+    await expect(rebindFolder).toHaveBeenCalledWith('handheld', oldLocation, newLocation);
+    await expect(chooseRelocation).toHaveBeenLastCalledWith('Choose the folder’s new location');
+  },
+};
+
 export const OfflineInventory: Story = {
   args: { scenario: 'offline' },
   beforeEach: () => {
