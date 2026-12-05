@@ -44,7 +44,7 @@ export const commands = {
 	getRaGameOwnership: (copyId: string, systemId: number, options?: InvokeOptions) => typedError<RaGameOwnership_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_ra_game_ownership", { copyId, systemId }, options)),
 	getRaSavedGame: (gameId: number, options?: InvokeOptions) => typedError<RaSavedGame | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_saved_game", { gameId }, options)),
 	getRaSavedGameProgress: (gameId: number, options?: InvokeOptions) => typedError<RaSelectedGameProgress_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_saved_game_progress", { gameId }, options)),
-	getRaSavedAchievementDates: (gameId: number, accountUlid: string, cursor: string | null, options?: InvokeOptions) => typedError<RaAchievementProgressPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_ra_saved_achievement_dates", { gameId, accountUlid, cursor }, options)),
+	getRaSavedAchievementDates: (gameId: number, accountUlid: string, cursor: string | null, filter: RaAchievementProgressFilter, options?: InvokeOptions) => typedError<RaAchievementProgressPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_ra_saved_achievement_dates", { gameId, accountUlid, cursor, filter }, options)),
 	refreshRaGameProgress: (gameId: number, accountUlid: string, options?: InvokeOptions) => typedError<null, CommandError_Serialize>(__TAURI_INVOKE("refresh_ra_game_progress", { gameId, accountUlid }, options)),
 	getRaGameSets: (gameId: number, options?: InvokeOptions) => typedError<RaGameSets_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_game_sets", { gameId }, options)),
 	refreshRaGameSets: (gameId: number, options?: InvokeOptions) => typedError<RaGameSets_Serialize, CommandError_Serialize>(__TAURI_INVOKE("refresh_ra_game_sets", { gameId }, options)),
@@ -750,6 +750,8 @@ export type RaAchievementProgressEntry_Serialize = {
 	hardcoreEarnedAt: string | null,
 	achievementType: RaAchievementType | null,
 };
+
+export type RaAchievementProgressFilter = "all" | "casual_to_hardcore";
 
 export type RaAchievementProgressPage = RaAchievementProgressPage_Serialize | RaAchievementProgressPage_Deserialize;
 
