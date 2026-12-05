@@ -318,7 +318,7 @@ pub(super) async fn run_retroarch_session_tracked(
         fs::canonicalize(workspace.path()).map_err(|error| file_error(workspace.path(), error))?;
     let save_checkpoint = matches!(session, RetroArchSession::RecordCheckpoint);
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    let save_order = if matches!(session, RetroArchSession::RecordLocalSave) {
+    let save_preparation_order = if matches!(session, RetroArchSession::RecordLocalSave) {
         Some(library.reserve_retroarch_play_order().await?)
     } else {
         None
@@ -431,7 +431,7 @@ pub(super) async fn run_retroarch_session_tracked(
     .map_err(|error| file_error(&config, error))?;
 
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    let linux_save = if let Some(order) = save_order {
+    let linux_save = if let Some(preparation_order) = save_preparation_order {
         if game_boy_save_size(&cartridge).await?
             != super::retroarch_session::LINUX_GAME_BOY_SAVE_SIZE
         {
@@ -459,17 +459,23 @@ pub(super) async fn run_retroarch_session_tracked(
             source_sha256: copy.source_sha256.clone(),
             page_game_id: copy.listing.page_game_id,
         };
+        let order = library
+            .reserve_retroarch_play_order_if_current(Some(preparation_order))
+            .await?
+            .ok_or(Error::InvalidSaveSnapshot(
+                "The workspace changed while preparing the RetroArch launch",
+            ))?;
         let guard = library
             .guard_retroarch_session_launch(order, &scope)
             .await?;
-        Some((staged, context, save, guard))
+        Some((staged, context, save, scope, order, guard))
     } else {
         None
     };
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     let (launch_executable, launch_core) = linux_save.as_ref().map_or(
         (Path::new(&executable), Path::new(&core)),
-        |(staged, _, _, _)| (staged.executable.as_path(), staged.core.as_path()),
+        |(staged, _, _, _, _, _)| (staged.executable.as_path(), staged.core.as_path()),
     );
     #[cfg(all(target_os = "linux", not(target_arch = "x86_64")))]
     let (launch_executable, launch_core) = (Path::new(&executable), Path::new(&core));
@@ -479,6 +485,8 @@ pub(super) async fn run_retroarch_session_tracked(
         () = &mut cancelled => return Ok(RetroArchSessionResult::Interrupted),
         () = ready(()) => {},
     };
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    let started_at = jiff::Timestamp::now();
     #[cfg(target_os = "linux")]
     let (mut child, stderr) = start_linux_session(
         &directory,
@@ -491,9 +499,9 @@ pub(super) async fn run_retroarch_session_tracked(
     )
     .map_err(|error| file_error(Path::new(&executable), error))?;
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    let linux_save = linux_save.map(|(_, context, save, guard)| {
+    let linux_save = linux_save.map(|(_, context, save, scope, order, guard)| {
         drop(guard);
-        (context, save)
+        (context, save, scope, order)
     });
     #[cfg(all(windows, target_arch = "x86_64"))]
     let mut save_context = None;
@@ -664,11 +672,23 @@ pub(super) async fn run_retroarch_session_tracked(
         play_record_warning: None,
     };
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    if let Some(((context, path), order)) = linux_save.zip(save_order) {
+    if let Some((context, path, scope, order)) = linux_save {
         receipt.save_capture = Some(
             linux::battery_save::capture(library, channel, &receipt, &log, context, &path, order)
                 .await,
         );
+        if receipt.completed() {
+            let record = library
+                .record_last_retroarch_play(
+                    &scope,
+                    copy.system_id,
+                    &receipt.ra_hash,
+                    started_at,
+                    order,
+                )
+                .await;
+            receipt.play_record_warning = record.err().map(|error| error.to_string());
+        }
     }
     #[cfg(all(windows, target_arch = "x86_64"))]
     if let Some(context) = save_context {

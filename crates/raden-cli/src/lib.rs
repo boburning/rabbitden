@@ -465,6 +465,8 @@ enum Command {
         /// ID of the library copy whose play record to read.
         copy_id: String,
     },
+    /// Show the most recent verified RetroArch play for a current copy.
+    RecentRetroarchPlay,
     /// Inspect a scanned PSP homebrew and a verified PPSSPP release without running either.
     InspectPpsspp {
         copy_id: String,
@@ -1785,6 +1787,19 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                 println!("Public listing page {}", play.page_game_id);
             } else {
                 println!("No verified RetroArch play for the current copy.");
+            }
+            Ok(0)
+        }
+        Command::RecentRetroarchPlay => {
+            let play = library.recent_retroarch_play().await?;
+            if args.json {
+                emit_json(&play)?;
+            } else if let Some(play) = play {
+                println!("Last verified RetroArch play: {}", play.file_name);
+                println!("Copy {}", play.copy_id);
+                println!("Public listing page {}", play.page_game_id);
+            } else {
+                println!("No verified RetroArch play for a present library copy.");
             }
             Ok(0)
         }

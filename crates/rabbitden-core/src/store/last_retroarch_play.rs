@@ -1,9 +1,9 @@
 use crate::{Error, Library, Result, RetroArchSystem};
 use serde::Serialize;
 
-#[cfg(any(windows, test))]
+#[cfg(any(windows, test, all(target_os = "linux", target_arch = "x86_64")))]
 use crate::RetroArchPlayScope;
-#[cfg(any(windows, test))]
+#[cfg(any(windows, test, all(target_os = "linux", target_arch = "x86_64")))]
 use jiff::Timestamp;
 
 /// The last verified local RetroArch play of the currently inventoried copy.
@@ -121,7 +121,7 @@ impl Library {
         Ok(order)
     }
 
-    #[cfg(any(windows, test))]
+    #[cfg(any(windows, test, all(target_os = "linux", target_arch = "x86_64")))]
     pub(crate) async fn record_last_retroarch_play(
         &self,
         scope: &RetroArchPlayScope,
