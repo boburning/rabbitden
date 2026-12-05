@@ -52,7 +52,7 @@ pub struct RaPublicGameRelease {
     pub canonical_title: bool,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RaPublicGameSetMembership {
     pub relationship_id: u32,
