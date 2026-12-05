@@ -502,13 +502,32 @@ impl Library {
     }
 
     #[cfg(any(test, all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
-    pub(crate) async fn latest_retroarch_checkpoint(
+    pub(crate) async fn verified_retroarch_checkpoint(
         &self,
         scope: &crate::RetroArchPlayScope,
         ra_hash: &str,
+        compatible: impl FnOnce(&SaveSnapshot) -> bool,
     ) -> Result<Option<SaveSnapshot>> {
-        let mut read = self.pool.acquire().await?;
-        latest_retroarch_checkpoint(&mut read, scope, ra_hash).await
+        let mut read = self.pool.begin().await?;
+        let latest = latest_retroarch_checkpoint(&mut read, scope, ra_hash)
+            .await?
+            .filter(compatible);
+        let stored = match latest {
+            Some(snapshot) => Some(stored_snapshot(&mut read, &snapshot.id).await?),
+            None => None,
+        };
+        read.commit().await?;
+        let Some(stored) = stored else {
+            return Ok(None);
+        };
+        tokio::task::spawn_blocking(move || {
+            if stored.summary.size_bytes == 0 {
+                return Err(invalid("The saved checkpoint is empty"));
+            }
+            stored.verify()?;
+            Ok(Some(stored.summary))
+        })
+        .await?
     }
 
     #[cfg(any(test, all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
@@ -688,7 +707,7 @@ async fn latest_retroarch_checkpoint(
         r#"SELECT id, copy_id, copy_sha256, file_name, captured_at, size_bytes, sha256,
                   context as "context: Json<RetroArchSaveContext>"
            FROM save_snapshots
-           WHERE copy_id = ? AND copy_sha256 = ? AND size_bytes > 0
+           WHERE copy_id = ? AND copy_sha256 = ?
              AND json_extract(context, '$.format') = ?
              AND json_extract(context, '$.pageGameId') = ?
              AND json_extract(context, '$.raHash') = ?
@@ -1085,7 +1104,7 @@ mod tests {
         };
         assert!(
             library
-                .latest_retroarch_checkpoint(&scope, "ra hash")
+                .verified_retroarch_checkpoint(&scope, "ra hash", |_| true)
                 .await
                 .unwrap()
                 .is_none()
@@ -1104,14 +1123,14 @@ mod tests {
             .await
             .unwrap();
         let latest = library
-            .latest_retroarch_checkpoint(&scope, "ra hash")
+            .verified_retroarch_checkpoint(&scope, "ra hash", |_| true)
             .await
             .unwrap()
             .unwrap();
         assert_eq!(latest.id, checkpoint.id);
         assert!(
             library
-                .latest_retroarch_checkpoint(&scope, "another hash")
+                .verified_retroarch_checkpoint(&scope, "another hash", |_| true)
                 .await
                 .unwrap()
                 .is_none()
@@ -1176,13 +1195,59 @@ mod tests {
         ));
         assert_eq!(
             library
-                .latest_retroarch_checkpoint(&scope, "ra hash")
+                .verified_retroarch_checkpoint(&scope, "ra hash", |_| true)
                 .await
                 .unwrap()
                 .unwrap()
                 .id,
             next.id
         );
+        sqlx::query("UPDATE save_snapshots SET content = zeroblob(size_bytes) WHERE id = ?")
+            .bind(&next.id)
+            .execute(&library.pool)
+            .await
+            .unwrap();
+        assert!(matches!(
+            library
+                .verified_retroarch_checkpoint(&scope, "ra hash", |_| true)
+                .await,
+            Err(Error::InvalidSaveSnapshot(
+                "The saved bytes do not match the snapshot fingerprint"
+            ))
+        ));
+        sqlx::query("UPDATE save_snapshots SET content = X'', size_bytes = 0 WHERE id = ?")
+            .bind(&next.id)
+            .execute(&library.pool)
+            .await
+            .unwrap();
+        assert!(matches!(
+            library
+                .verified_retroarch_checkpoint(&scope, "ra hash", |_| true)
+                .await,
+            Err(Error::InvalidSaveSnapshot("The saved checkpoint is empty"))
+        ));
+        let later_order = library.reserve_retroarch_play_order().await.unwrap();
+        assert!(matches!(
+            library
+                .guard_retroarch_launch(later_order, &scope, "ra hash", Some(&older_id), None)
+                .await,
+            Err(Error::InvalidSaveSnapshot(
+                "The saved checkpoint changed. Open the latest checkpoint."
+            ))
+        ));
+        assert!(
+            library
+                .verified_retroarch_checkpoint(&scope, "ra hash", |_| false)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        library
+            .retroarch_snapshot(&older_id, &scope.copy_id, &scope.source_sha256)
+            .await
+            .unwrap()
+            .verify()
+            .unwrap();
     }
 
     #[tokio::test]
