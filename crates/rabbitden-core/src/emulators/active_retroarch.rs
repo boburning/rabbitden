@@ -3,6 +3,8 @@ use crate::Error;
 use crate::Result;
 use serde::Serialize;
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(all(windows, target_arch = "x86_64"))]
 use {
     rabbitden_windows_process::{ProcessWindow, WindowActivation},
@@ -30,9 +32,19 @@ pub enum RetroArchWindowReturn {
 pub struct ActiveRetroArchPlay {
     #[cfg(all(windows, target_arch = "x86_64"))]
     state: Mutex<PlayState>,
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    reserved: AtomicBool,
 }
 
 impl ActiveRetroArchPlay {
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    pub(super) fn reserve(&self, _scope: &RetroArchPlayScope) -> Option<PlayReservation<'_>> {
+        if self.reserved.swap(true, Ordering::AcqRel) {
+            return None;
+        }
+        Some(PlayReservation(self))
+    }
+
     pub fn active_window(&self, scope: &RetroArchPlayScope) -> Result<Option<u32>> {
         #[cfg(all(windows, target_arch = "x86_64"))]
         if let Some((id, window)) = self.matching_window(scope, None) {
@@ -122,12 +134,41 @@ impl ActiveRetroArchPlay {
     }
 }
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub(super) struct PlayReservation<'a>(&'a ActiveRetroArchPlay);
 
-#[cfg(all(windows, target_arch = "x86_64"))]
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 impl Drop for PlayReservation<'_> {
     fn drop(&mut self) {
-        self.0.state().session = None;
+        #[cfg(windows)]
+        {
+            self.0.state().session = None;
+        }
+        #[cfg(target_os = "linux")]
+        self.0.reserved.store(false, Ordering::Release);
+    }
+}
+
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+mod tests {
+    use super::{ActiveRetroArchPlay, RetroArchPlayScope};
+
+    #[test]
+    fn linux_launch_reservation_blocks_other_copies_until_released() {
+        let active = ActiveRetroArchPlay::default();
+        let first = RetroArchPlayScope {
+            copy_id: "first".into(),
+            source_sha256: "a".repeat(64),
+            page_game_id: 1,
+        };
+        let second = RetroArchPlayScope {
+            copy_id: "second".into(),
+            ..first.clone()
+        };
+
+        let reservation = active.reserve(&first).expect("initial reservation");
+        assert!(active.reserve(&second).is_none());
+        drop(reservation);
+        assert!(active.reserve(&second).is_some());
     }
 }

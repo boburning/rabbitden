@@ -794,7 +794,8 @@ async fn play_retroarch(
     input_snapshot_id: Option<String>,
     system: RetroArchSystem,
 ) -> Result<RetroArchPlayResult, CommandError> {
-    if !capabilities().emulator_launch {
+    let capabilities = capabilities();
+    if !(capabilities.emulator_launch || capabilities.retroarch_game_boy_temporary_play) {
         return Ok(RetroArchPlayResult::UnsupportedPlatform);
     }
     let LibraryLocation::Channel(channel) = state.location else {
