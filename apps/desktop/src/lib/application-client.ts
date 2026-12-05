@@ -65,6 +65,7 @@ import {
   verifiedMegaDriveCopy,
   verifiedMasterSystemCopy,
   verifiedGameGearCopy,
+  verifiedFamicomDiskCopy,
   watchScanUpdates,
   workspaceRecovery,
 } from './native';
@@ -99,6 +100,7 @@ export interface ApplicationClient {
   readonly verifiedMegaDriveCopy: typeof verifiedMegaDriveCopy | null;
   readonly verifiedMasterSystemCopy: typeof verifiedMasterSystemCopy | null;
   readonly verifiedGameGearCopy: typeof verifiedGameGearCopy | null;
+  readonly verifiedFamicomDiskCopy: typeof verifiedFamicomDiskCopy | null;
   readonly locateCartridge: typeof locateCartridge | null;
   readonly reviewDiscPlaylist: typeof reviewDiscPlaylist | null;
   readonly reviewCueSheet: typeof reviewCueSheet | null;
@@ -154,6 +156,7 @@ const nativeClient: ApplicationClient = {
   verifiedMegaDriveCopy,
   verifiedMasterSystemCopy,
   verifiedGameGearCopy,
+  verifiedFamicomDiskCopy,
   locateCartridge,
   reviewDiscPlaylist,
   reviewCueSheet,
@@ -199,6 +202,7 @@ const previewCapabilities: Capabilities = {
   verifiedNintendo64Copy: false,
   verifiedMegaDriveCopy: false,
   verifiedMasterSystemAndGameGearCopy: false,
+  verifiedFamicomDiskCopy: false,
   creatorStudio: false,
   offlineProxy: false,
 };
@@ -239,6 +243,7 @@ export function createFixtureClient(
     verifiedMegaDriveCopy: null,
     verifiedMasterSystemCopy: null,
     verifiedGameGearCopy: null,
+    verifiedFamicomDiskCopy: null,
     locateCartridge: null,
     reviewDiscPlaylist: null,
     reviewCueSheet: null,

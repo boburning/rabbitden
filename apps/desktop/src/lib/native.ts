@@ -459,6 +459,7 @@ const cartridgeCopyFormats = {
   md: 'Mega Drive / Genesis cartridge',
   sms: 'Master System cartridge',
   gg: 'Game Gear cartridge',
+  fds: 'Famicom Disk System disk image',
 };
 
 function chooseCartridgeCopyDestination(
@@ -467,7 +468,7 @@ function chooseCartridgeCopyDestination(
   extensions: string[] = [extension],
 ) {
   return save({
-    title: 'Save prepared cartridge',
+    title: extension === 'fds' ? 'Save prepared disk image' : 'Save prepared cartridge',
     defaultPath,
     filters: [
       {
@@ -542,6 +543,10 @@ function verifiedMasterSystemOrGameGearCopy(extension: 'sms' | 'gg') {
 
 export const verifiedMasterSystemCopy = verifiedMasterSystemOrGameGearCopy('sms');
 export const verifiedGameGearCopy = verifiedMasterSystemOrGameGearCopy('gg');
+export const verifiedFamicomDiskCopy = verifiedCopyService(
+  'fds',
+  commands.saveVerifiedFamicomDiskCopy,
+);
 
 export const nesPatchPreparation = {
   open: openPreparedCopy,
