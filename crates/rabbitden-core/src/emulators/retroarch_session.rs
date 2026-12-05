@@ -1,12 +1,17 @@
-use crate::{ActiveRetroArchPlay, RetroArchPlayScope, SaveRestore, SaveSnapshotPage};
+use crate::{
+    ActiveRetroArchPlay, RetroArchPlayScope, RetroArchSystem, SaveRestore, SaveSnapshotPage,
+};
 use crate::{
     Channel, ErrorCode, Library, RaHashStatus, RaPreparation, RaPreparedPatch, Result, SaveSnapshot,
 };
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
-#[cfg(any(test, all(windows, target_arch = "x86_64")))]
+#[cfg(any(test, all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
 pub(crate) const CHECKPOINT_FORMAT: &str = "retroarch_state_auto";
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub(crate) const LINUX_GAME_BOY_SAVE_SIZE: u64 = 8192;
 
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Clone, Copy, Deserialize, Serialize)]
@@ -99,6 +104,8 @@ pub(super) struct RuntimeObservation {
     pub(super) core_initialization_reported: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) windows_display_server_reported: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) linux_x11_display_server_reported: Option<bool>,
     pub(super) content_run_reported: bool,
     pub(super) log_truncated: bool,
 }
@@ -127,6 +134,10 @@ impl RetroArchSessionReceipt {
             && self
                 .observation
                 .windows_display_server_reported
+                .unwrap_or(true)
+            && self
+                .observation
+                .linux_x11_display_server_reported
                 .unwrap_or(true)
             && !self.observation.log_truncated
     }
@@ -185,6 +196,7 @@ pub async fn play_saved_retroarch(
     channel: Channel,
     active: &ActiveRetroArchPlay,
     scope: &RetroArchPlayScope,
+    system: RetroArchSystem,
     session: RetroArchSession,
     input_snapshot_id: Option<&str>,
 ) -> Result<RetroArchPlayResult> {
@@ -198,7 +210,7 @@ pub async fn play_saved_retroarch(
         let Some(_reservation) = active.reserve(scope) else {
             return Ok(RetroArchPlayResult::AlreadyRunning);
         };
-        let Some(files) = crate::read_retroarch_files(channel).await? else {
+        let Some(files) = crate::read_retroarch_files(channel, system).await? else {
             return Ok(RetroArchPlayResult::SetupRequired);
         };
         let result = super::retroarch::run_retroarch_session_tracked(
@@ -215,7 +227,10 @@ pub async fn play_saved_retroarch(
             session,
             std::future::pending(),
             Some(active),
-            None,
+            Some(super::retroarch::RetroArchProbe {
+                system,
+                patch: None,
+            }),
         )
         .await?;
         let completed = result.completed();
@@ -236,7 +251,15 @@ pub async fn play_saved_retroarch(
     }
     #[cfg(not(all(windows, target_arch = "x86_64")))]
     {
-        let _ = (library, channel, active, scope, session, input_snapshot_id);
+        let _ = (
+            library,
+            channel,
+            active,
+            scope,
+            system,
+            session,
+            input_snapshot_id,
+        );
         Ok(RetroArchPlayResult::UnsupportedPlatform)
     }
 }
@@ -247,6 +270,7 @@ pub async fn read_retroarch_checkpoint(
     library: &Library,
     scope: &RetroArchPlayScope,
     ra_hash: &str,
+    system: RetroArchSystem,
 ) -> Result<Option<SaveSnapshot>> {
     #[cfg(all(windows, target_arch = "x86_64"))]
     {
@@ -255,13 +279,18 @@ pub async fn read_retroarch_checkpoint(
             .await?
             .filter(|snapshot| {
                 snapshot.retroarch_context().is_some_and(|context| {
-                    super::retroarch::known_checkpoint_context(context, scope.page_game_id, ra_hash)
+                    super::retroarch::known_checkpoint_context(
+                        context,
+                        scope.page_game_id,
+                        ra_hash,
+                        system,
+                    )
                 })
             }))
     }
     #[cfg(not(all(windows, target_arch = "x86_64")))]
     {
-        let _ = (library, scope, ra_hash);
+        let _ = (library, scope, ra_hash, system);
         Ok(None)
     }
 }

@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT captured_at, capture_sha256 FROM ra_system_roster WHERE id = 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "captured_at",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_system_roster",
+            "name": "captured_at"
+          }
+        }
+      },
+      {
+        "name": "capture_sha256",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_system_roster",
+            "name": "capture_sha256"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "9ed0c375792f59f085d4b460880f49facbda49454c24870265290f26cba6cf43"
+}

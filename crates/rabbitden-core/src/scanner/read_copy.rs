@@ -1,11 +1,11 @@
-use super::{open_at_current_path, open_root_directory, verify_root, verify_unchanged};
+use super::{ScanRoot, open_at_current_path, open_root_directory, verify_root, verify_unchanged};
 use crate::{
     Error, Result,
     fingerprint::{FingerprintError, fingerprint_copy, fingerprint_reader},
     paths::verify_saved_root_path,
 };
 use std::{
-    fs::File,
+    fs::{File, Metadata},
     io::{self, Read, Seek, Write},
     path::{Component, Path, PathBuf},
 };
@@ -187,7 +187,32 @@ pub(crate) fn read_verified_prefix<const N: usize>(
     expected_bytes: u64,
     expected_sha256: &str,
 ) -> Result<Option<Vec<u8>>> {
-    let observed = observe_copy(root, relative, expected_bytes, |file| {
+    Ok(
+        verified_prefix::<N>(root, relative, expected_bytes, expected_sha256)?
+            .map(|(prefix, _)| prefix),
+    )
+}
+
+/// Hold the registered source identity for a final check after verifying its bytes.
+pub(crate) fn observe_verified_copy(
+    root: &Path,
+    relative: &Path,
+    expected_bytes: u64,
+    expected_sha256: &str,
+) -> Result<Option<CopyObservation>> {
+    Ok(
+        verified_prefix::<0>(root, relative, expected_bytes, expected_sha256)?
+            .map(|(_, observation)| observation),
+    )
+}
+
+fn verified_prefix<const N: usize>(
+    root: &Path,
+    relative: &Path,
+    expected_bytes: u64,
+    expected_sha256: &str,
+) -> Result<Option<(Vec<u8>, CopyObservation)>> {
+    let observed = observe_open_copy(root, relative, expected_bytes, |file| {
         let mut prefix = vec![0; expected_bytes.min(N as u64) as usize];
         match file.read_exact(&mut prefix) {
             Ok(()) => {}
@@ -205,7 +230,7 @@ pub(crate) fn read_verified_prefix<const N: usize>(
             Err(FingerprintError::Io(error) | FingerprintError::Cancelled(error)) => Err(error),
         }
     })?;
-    Ok(observed.flatten())
+    Ok(observed.and_then(|(prefix, observation)| prefix.map(|prefix| (prefix, observation))))
 }
 
 fn observe_copy<T>(
@@ -214,6 +239,47 @@ fn observe_copy<T>(
     expected_bytes: u64,
     read: impl FnOnce(&mut File) -> io::Result<Option<T>>,
 ) -> Result<Option<T>> {
+    Ok(observe_open_copy(root, relative, expected_bytes, read)?.map(|(result, _)| result))
+}
+
+pub(crate) struct CopyObservation {
+    root: PathBuf,
+    relative: PathBuf,
+    source: ScanRoot,
+    file: File,
+    opened: Metadata,
+}
+
+impl CopyObservation {
+    pub(crate) fn file_identity(&self) -> Result<super::FileIdentity> {
+        super::FileIdentity::read(&self.file).map_err(|source| Error::ScanSource {
+            path: self.root.join(&self.relative),
+            source,
+        })
+    }
+
+    pub(crate) fn recheck(&self) -> Result<()> {
+        let access_error = |source| Error::ScanSource {
+            path: self.root.join(&self.relative),
+            source,
+        };
+        verify_unchanged(
+            || open_at_current_path(&self.source.directory, &self.relative),
+            &self.file,
+            &self.opened,
+        )
+        .map_err(|(_, error)| access_error(error))?;
+        verify_root(&self.root, Some(&self.source)).map_err(access_error)?;
+        verify_saved_root_path(&self.root)
+    }
+}
+
+fn observe_open_copy<T>(
+    root: &Path,
+    relative: &Path,
+    expected_bytes: u64,
+    read: impl FnOnce(&mut File) -> io::Result<Option<T>>,
+) -> Result<Option<(T, CopyObservation)>> {
     if relative.as_os_str().is_empty()
         || !relative
             .components()
@@ -240,15 +306,15 @@ fn observe_copy<T>(
     let Some(result) = read(&mut file).map_err(access_error)? else {
         return Ok(None);
     };
-    verify_unchanged(
-        || open_at_current_path(&source.directory, relative),
-        &file,
-        &opened,
-    )
-    .map_err(|(_, error)| access_error(error))?;
-    verify_root(root, Some(&source)).map_err(access_error)?;
-    verify_saved_root_path(root)?;
-    Ok(Some(result))
+    let observation = CopyObservation {
+        root: root.to_owned(),
+        relative: relative.to_owned(),
+        source,
+        file,
+        opened,
+    };
+    observation.recheck()?;
+    Ok(Some((result, observation)))
 }
 
 #[cfg(test)]

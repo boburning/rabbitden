@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "capturedOn": "2026-12-04",
+  "timeZone": "America/New_York",
+  "siteVersion": 26,
+  "sourceCommit": "7a74dc544243c88a0f0dbc8d125f7b00b40a1726",
+  "sourceUrl": "https://retroachievements-hub-concept.boburning.chatgpt.site",
+  "publishedAt": "2026-12-05T00:29:14.034211+00:00",
+  "previousReferenceCommit": "1164c4cea10243fad17705b0a86f094281538fa3",
+  "scope": "Seven selected text reports copied byte for byte from the published v26 source. No application source, artwork, screenshots, binaries, credentials, private conversations or runtime data. Original relative artifact links resolve in the source prototype. Earlier game-type report examples are superseded where the play-flow refinement states a change. Prototype evidence does not establish native qualification.",
+  "files": [
+    {
+      "path": "docs/GAME-TYPES-SETS-PREPARATION.md",
+      "bytes": 8849,
+      "sha256": "f7dbb833f99f634c13d7aeb3ae6d1222913facf8155667c8853411775057f64a"
+    },
+    {
+      "path": "docs/PLAY-FLOW-REFINEMENT.md",
+      "bytes": 8794,
+      "sha256": "32d55712eeb20b5807a3e19d74a30367ed191c0433abe9617971fb90e7e42408"
+    },
+    {
+      "path": ".impeccable/review/play-flow-refinement/verification.md",
+      "bytes": 6078,
+      "sha256": "064b014a8485744e26a685ba60a6054710f913f27a5b9faa372eab6e9a652469"
+    },
+    {
+      "path": ".impeccable/review/play-flow-refinement/documentation.md",
+      "bytes": 12423,
+      "sha256": "76dc5a492a24de04e1b59804a53d22d9cca99c795475b632e343f2e50d7127cd"
+    },
+    {
+      "path": ".impeccable/review/play-flow-refinement/finish-review.md",
+      "bytes": 5689,
+      "sha256": "ec60241d2cc0910e21a877788154a81f798df2696e1b4ac06000aa157d9754be"
+    },
+    {
+      "path": ".impeccable/review/play-flow-refinement/verdict.md",
+      "bytes": 644,
+      "sha256": "7e5cf518dfb086051a8b91bf47749e3b94f85b53fc00e8cf7421bc9ef8a2cf87"
+    },
+    {
+      "path": ".impeccable/review/play-flow-refinement/detector-disposition.md",
+      "bytes": 838,
+      "sha256": "6598e3fad988c2bf2649d48ff5b8c356b160ac812f2261d485511678d4457406"
+    }
+  ]
+}

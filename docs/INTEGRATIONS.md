@@ -1,6 +1,6 @@
 # Integrations, automation, and source authority
 
-The bootstrap has **no live RA account, RA identification, emulator launch, patch, Studio runtime, RomM, or RAOfflineProxy adapter**. Its capability report says so. This document is the maintained contract for adding those integrations. [Implementation status](IMPLEMENTATION-STATUS.md) identifies what is actually implemented and tested.
+This document defines source authority and integration contracts. [Implementation status](IMPLEMENTATION-STATUS.md), current source and the linked delivery issues identify implemented capabilities and their evidence. The original bootstrap's absent integrations do not describe the later delivered slices.
 
 Primary sources were spot-checked on **2026-12-02**. The full earlier prototype research remains pinned and dated in [the archive](research/prototype/ARCHIVE.md); that snapshot is not relabeled as a fresh exhaustive crawl.
 
@@ -19,6 +19,12 @@ Primary sources were spot-checked on **2026-12-02**. The full earlier prototype 
 | RomM / other user-selected sources | Library/source discovery, selected download-on-play, keep-local copies, and later qualified save continuity.     | Optional user-owned provider; RomM is the historical first-provider recommendation. Metadata does not prove local bytes or RA compatibility. Local backup/restore/export precedes broad sync; see WF-02. |
 | Guides / collections               | Credited versioned content exchange and optionally existing provider-backed discovery.                           | Keep public revisions separate from private notes/participation; no mandatory hosted community service.                                                                                                  |
 | OS services                        | Credential protection, file/document selection, process/lifecycle, notifications, native capture, and packaging. | Platform-specific adapters with narrow access; no universal assumption that settings or another app's private data are accessible.                                                                       |
+
+## Catalog and game-page API reference — 2026-12-04
+
+The v28 [catalog/API audit](research/prototype/v28/docs/RETROACHIEVEMENTS-CATALOG-API.md) compares the RA games directory and game page with the documented API and pinned official source. It records supported reads, required joins/indexes and gaps for #11/#12/#29/#32/#34/#35. [WF-12](WORKFLOW-CONTRACTS.md#wf-12--catalog-browsing-library-membership-and-shared-game-pages) owns the resulting behavior contract. Prefer the supported V2 contract for new data, retain justified V1 fallbacks within the existing adapter, and recheck authorization, paging, visibility, error and rate-limit behavior when implementing. The source audit did not obtain authenticated live responses.
+
+Complete catalog search/filter/sort/count/random claims require sufficient indexed coverage; a fetched page or fixture is not the full catalog. Retain game, set, account and local membership as separate identities. Structured game-type tags, the exact core-set mastery denominator, full credits/gallery context and direct game-to-hub/Similar Games relationships have documented gaps. Use supported fields, partial labels or explicit official handoffs. Do not infer authority from a title prefix, reuse game players as a set denominator, or invent removed ratings. Public reads do not authorize comments, Want to Play updates, requests, votes or ticket writes. Membership changes in RAbbitDen do not change an RA list.
 
 ## Dynamic data contract
 

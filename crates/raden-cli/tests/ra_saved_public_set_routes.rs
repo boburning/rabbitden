@@ -1,0 +1,157 @@
+use serde_json::{Value, json};
+use std::{fs, process::Command};
+use tempfile::TempDir;
+
+#[test]
+fn saves_distinct_parent_routes_and_preserves_them_through_workspace_replacement() {
+    let temp = TempDir::new().unwrap();
+    let run = |args: &[&str], expected| {
+        let output = Command::new(env!("CARGO_BIN_EXE_raden"))
+            .current_dir(temp.path())
+            .args(["--data-dir", "workspace", "--json"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(expected), "{args:?} {output:?}");
+        if expected == 0 {
+            serde_json::from_slice::<Value>(&output.stdout).unwrap()
+        } else {
+            Value::Null
+        }
+    };
+    let write_page = |game_id: u32, backing_game_id: u32, role: &str, signed_in: bool| {
+        let route = format!("/game/{game_id}?set=789");
+        let page = json!({
+            "component": "game/[game]", "url": route,
+            "props": {
+                "game": {
+                    "id": game_id, "title": format!("Fixture {game_id}"),
+                    "system": {"id": 4, "name": "Game Boy"},
+                    "achievementsPublished": 4, "releases": []
+                },
+                "auth": if signed_in {json!({"user": {"id": 1}})} else {Value::Null},
+                "initialView": "achievements", "isViewingPublishedAchievements": true,
+                "targetAchievementSetId": 789, "backingGame": {"id": backing_game_id},
+                "selectableGameAchievementSets": [
+                    {"id": 123, "type": "core", "achievementSet": {"id": 123, "achievementsPublished": 4}},
+                    {"id": game_id + 500, "type": role,
+                     "achievementSet": {"id": 789, "achievementsPublished": 4}}
+                ]
+            }
+        });
+        fs::write(
+            temp.path().join("route.html"),
+            format!(
+                r#"<html><head><link rel="canonical" href="https://retroachievements.org/game/{game_id}">
+                   <link rel="canonical" href="https://retroachievements.org{route}" data-inertia></head>
+                   <body><script data-page="app" type="application/json">{page}</script></body></html>"#
+            ),
+        )
+        .unwrap();
+    };
+    let import = |time, expected| {
+        run(
+            &[
+                "import-ra-public-set-route",
+                "route.html",
+                "--captured-at",
+                time,
+            ],
+            expected,
+        )
+    };
+    let exact = |game_id| run(&["ra-public-set-route", "exact", game_id, "789"], 0);
+    let at = "2026-01-10T00:00:00Z";
+    assert!(exact("81").is_null());
+
+    write_page(81, 193, "exclusive", false);
+    let first = import(at, 0);
+    assert_eq!(first["updated"], true);
+    let repeated = import(at, 0);
+    assert_eq!(repeated["updated"], false);
+    let first = &first["route"];
+    assert_eq!(first["memberships"].as_array().unwrap().len(), 1);
+    assert_eq!(first["memberships"][0]["relationshipId"], 581);
+    assert_eq!(
+        first["sourceUrl"],
+        "https://retroachievements.org/game/81?set=789"
+    );
+    assert_eq!(first["pageSha256"].as_str().unwrap().len(), 64);
+
+    write_page(82, 193, "bonus", false);
+    let second = import(at, 0);
+    let second = &second["route"];
+    assert_eq!(second["memberships"][0]["relationshipId"], 582);
+    assert_eq!(second["memberships"][0]["sourceType"], "bonus");
+    assert_eq!(&exact("81"), first);
+    assert_eq!(&exact("82"), second);
+    assert!(run(&["ra-library-game", "81"], 0).is_null());
+
+    let page = run(
+        &["ra-public-set-route", "backing", "193", "--limit", "1"],
+        0,
+    );
+    assert_eq!(page["routes"], json!([first]));
+    let cursor = page["nextCursor"].as_str().unwrap();
+    let page = run(
+        &["ra-public-set-route", "backing", "193", "--cursor", cursor],
+        0,
+    );
+    assert_eq!(page["routes"], json!([second]));
+    assert!(page["nextCursor"].is_null());
+    run(
+        &["ra-public-set-route", "backing", "194", "--cursor", cursor],
+        1,
+    );
+    run(&["backup-workspace", "before.sqlite3"], 0);
+
+    write_page(81, 194, "bonus", true);
+    import("2026-01-11T00:00:00Z", 1);
+    write_page(81, 194, "bonus", false);
+    import(at, 1);
+    import("2026-01-09T00:00:00Z", 1);
+    assert_eq!(&exact("81"), first);
+    let refreshed = import("2026-01-11T00:00:00Z", 0);
+    assert_eq!(refreshed["updated"], true);
+    assert_eq!(exact("81"), refreshed["route"]);
+    assert_eq!(&exact("82"), second);
+    let page = run(&["ra-public-set-route", "backing", "193"], 0);
+    assert_eq!(page["routes"], json!([second]));
+    run(&["backup-workspace", "after.sqlite3"], 0);
+
+    let replace = [
+        "before.sqlite3",
+        "workspace",
+        "--preserved-backup",
+        "after.sqlite3",
+    ];
+    let preview = run(&[&["preview-replace"][..], &replace].concat(), 0);
+    run(
+        &[
+            &["replace-workspace"][..],
+            &replace,
+            &["--fingerprint", preview["fingerprint"].as_str().unwrap()],
+        ]
+        .concat(),
+        0,
+    );
+    assert_eq!(&exact("81"), first);
+    let undo = [
+        "after.sqlite3",
+        "workspace",
+        "--installed-backup",
+        "before.sqlite3",
+    ];
+    let preview = run(&[&["preview-undo-replacement"][..], &undo].concat(), 0);
+    run(
+        &[
+            &["undo-replacement"][..],
+            &undo,
+            &["--fingerprint", preview["fingerprint"].as_str().unwrap()],
+        ]
+        .concat(),
+        0,
+    );
+    assert_eq!(exact("81"), refreshed["route"]);
+    assert_eq!(&exact("82"), second);
+}

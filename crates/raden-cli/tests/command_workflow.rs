@@ -3125,7 +3125,11 @@ fn rematches_game_index_ownership_without_reopening_the_copy() {
     let inventory = run(&["library"]);
     let copy_id = inventory["entries"][0]["id"].as_str().unwrap();
     let lookup = ["ra-game-ownership", copy_id, "--system-id", "7"];
+    let sets_lookup = ["ra-copy-game-sets", copy_id, "--system-id", "7"];
     assert_eq!(run(&lookup)["ownership"]["state"], "hash_unavailable");
+    let no_hash = run(&sets_lookup);
+    assert_eq!(no_hash["ownership"]["state"], "hash_unavailable");
+    assert!(no_hash["catalog"].is_null());
     let checked = run(&["identify-ra-copy", copy_id, "--system-id", "7"]);
     let observation = &checked["identity"]["observation"];
     let hash = observation["raHash"].as_str().unwrap();
@@ -3203,6 +3207,62 @@ fn rematches_game_index_ownership_without_reopening_the_copy() {
     assert_eq!(owned["identity"]["listing"]["pageGameId"], 90);
     assert_eq!(owned["identity"]["observation"], *observation);
 
+    let import_sets = |game_id, captured_at, sets: &[(u32, &str)]| {
+        let links: Vec<_> = sets
+            .iter()
+            .map(|(id, _)| serde_json::json!({"type": "achievement-sets", "id": id.to_string()}))
+            .collect();
+        let included: Vec<_> = sets
+            .iter()
+            .map(|(id, kind)| {
+                serde_json::json!({
+                    "type": "achievement-sets",
+                    "id": id.to_string(),
+                    "attributes": {
+                        "title": null,
+                        "achievementsPublished": 3,
+                        "updatedAt": null,
+                        "types": [{"gameId": game_id, "type": kind}]
+                    }
+                })
+            })
+            .collect();
+        let capture = serde_json::json!({
+            "formatVersion": 1, "gameId": game_id, "statusCode": 200, "capturedAt": captured_at,
+            "sourceUrl": format!("https://retroachievements.org/api/v2/games/{game_id}?include=achievementSets"),
+            "response": {
+                "data": {
+                    "type": "games", "id": format!("{game_id}"),
+                    "relationships": {"achievementSets": {"data": links}}
+                },
+                "included": included
+            }
+        });
+        fs::write(
+            temp.path().join("sets.json"),
+            serde_json::to_vec(&capture).unwrap(),
+        )
+        .unwrap();
+        run(&["import-ra-game-sets", "sets.json"])
+    };
+    import_sets(90, "2026-01-02T00:00:00Z", &[(901, "core")]);
+    let unavailable = run(&sets_lookup);
+    assert_eq!(unavailable["ownership"], owned["ownership"]);
+    assert!(unavailable["catalog"].is_null());
+
+    let empty = import_sets(10, "2026-01-02T00:00:00Z", &[]);
+    assert_eq!(run(&sets_lookup)["catalog"], empty);
+    assert_eq!(empty["sets"], serde_json::json!([]));
+    let catalog = import_sets(
+        10,
+        "2026-01-03T00:00:00Z",
+        &[(101, "core"), (102, "challenge")],
+    );
+    let copy_sets = run(&sets_lookup);
+    assert_eq!(copy_sets["catalog"], catalog);
+    assert_eq!(copy_sets["catalog"], run(&["ra-game-sets", "10"]));
+    assert_eq!(copy_sets["identity"], owned["identity"]);
+
     let mut invalid = first.clone();
     invalid["statusCode"] = 403.into();
     save(&invalid);
@@ -3240,6 +3300,9 @@ fn rematches_game_index_ownership_without_reopening_the_copy() {
     save(&page("2026-01-03T00:00:00Z", vec![alternate_owner]));
     run(&import);
     assert_eq!(run(&lookup)["ownership"]["state"], "multiple_games");
+    let ambiguous = run(&sets_lookup);
+    assert_eq!(ambiguous["ownership"]["state"], "multiple_games");
+    assert!(ambiguous["catalog"].is_null());
     save(&page("2026-01-04T00:00:00Z", vec![game(11, &[])]));
     run(&import);
     assert_eq!(
@@ -3266,12 +3329,21 @@ fn rematches_game_index_ownership_without_reopening_the_copy() {
         serde_json::from_slice::<Value>(&restored.stdout).unwrap(),
         owned
     );
+    let restored_sets = invoke("restore", &sets_lookup);
+    assert!(restored_sets.status.success(), "{restored_sets:?}");
+    assert_eq!(
+        serde_json::from_slice::<Value>(&restored_sets.stdout).unwrap(),
+        copy_sets
+    );
 
     save(&page("2026-01-04T00:00:00Z", vec![game(10, &[])]));
     run(&import);
     let withdrawn = run(&lookup);
     assert_eq!(withdrawn["ownership"]["state"], "unknown");
     assert_eq!(withdrawn["identity"], owned["identity"]);
+    let owner_missing = run(&sets_lookup);
+    assert_eq!(owner_missing["ownership"]["state"], "unknown");
+    assert!(owner_missing["catalog"].is_null());
     fs::rename(&offline, &games).unwrap();
     assert_eq!(fs::read(game_file).unwrap(), image);
 }

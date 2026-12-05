@@ -58,7 +58,7 @@ Public source excludes raw private conversation/attachment archives and internal
 
 ## Evidence and current scope
 
-F0 names the original local-inventory baseline. Later shared core, RADen and desktop slices have their own evidence and availability. Use the dated source review in `docs/IMPLEMENTATION-STATUS.md`, current code and linked issues before calling a capability implemented or absent. F1 remains an integrated acceptance gate. `docs/PROTOTYPE-ALIGNMENT.md` reconciles version 24 with the existing 93 scope IDs and issue owners. Prototype samples, screenshots and review verdicts do not establish native or live-service capability.
+F0 names the original local-inventory baseline. Later shared core, RADen and desktop slices have their own evidence and availability. Use the dated source review in `docs/IMPLEMENTATION-STATUS.md`, current code and linked issues before calling a capability implemented or absent. F1 remains an integrated acceptance gate. `docs/PROTOTYPE-ALIGNMENT.md` points to published version 28 and reconciles its catalog, Library membership, shared game pages, game types, sets, preparation, recovery and play flow with the existing 93 scope IDs and issue owners. Prototype samples, screenshots and review verdicts do not establish native or live-service capability.
 
 <!--VITE PLUS START-->
 

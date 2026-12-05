@@ -205,19 +205,17 @@ fn effective_choice(
     Some(RaEffectiveSubsetChoice { choice, source })
 }
 
-fn validate_account(account_ulid: &str) -> Result<String> {
+pub(super) fn validate_account(account_ulid: &str) -> Result<String> {
     normalize_ulid(account_ulid).ok_or(Error::InvalidRaAccountIdentifier(
         "Choose a stable RetroAchievements account ULID",
     ))
 }
 
 fn unknown_account() -> Error {
-    Error::InvalidRaAccountIdentifier(
-        "Save this RetroAchievements profile before setting its preferences",
-    )
+    Error::InvalidRaAccountIdentifier("Save this RetroAchievements profile first")
 }
 
-async fn require_saved_account(
+pub(super) async fn require_saved_account(
     connection: &mut SqliteConnection,
     account_ulid: &str,
 ) -> Result<()> {

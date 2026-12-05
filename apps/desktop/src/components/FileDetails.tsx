@@ -1,31 +1,80 @@
-import type { LibraryEntry } from '@rabbitden/contracts';
+import type { LibraryEntry, RaListingMatch } from '@rabbitden/contracts';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { File, Info, X } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef } from 'react';
 
 import { Button } from '@/components/ui/button';
 
 import { useApplication } from '../lib/application-context';
+import { errorMessage } from '../lib/errors';
 import { formatBytes, formatDate } from '../lib/format';
+import {
+  capabilitiesQueryOptions,
+  GAME_BOY_SYSTEM_ID,
+  type LocateCartridgeClient,
+  NES_FAMICOM_SYSTEM_ID,
+  refreshCopyEvidence,
+} from '../lib/library-queries';
+import { CatalogPatchPreparation } from './CatalogPatchPreparation';
 import { CopyText } from './CopyText';
+import { PpssppPlay } from './PpssppPlay';
 import { RetroAchievementsCheck } from './RetroAchievementsCheck';
 
 export function FileDetails({
   entry,
   sample,
   onClose,
+  onRelinked,
+  onPreparedOpened,
+  focusPrepared,
 }: {
   entry: LibraryEntry;
   sample: boolean;
   onClose: () => void;
+  onRelinked: (fileName: string, focus: boolean) => void;
+  onPreparedOpened: (entry: LibraryEntry, focus: boolean) => void;
+  focusPrepared: boolean | undefined;
 }) {
-  const { client } = useApplication();
+  const { client, data } = useApplication();
+  const ppsspp = data.ppssppHomebrewPlay ? client.ppssppPlay : null;
+  const capabilities = useQuery(capabilitiesQueryOptions(client));
+  const extension = entry.extension?.toLowerCase();
+  const cartridgeSystem =
+    extension === 'gb'
+      ? GAME_BOY_SYSTEM_ID
+      : extension === 'nes'
+        ? NES_FAMICOM_SYSTEM_ID
+        : undefined;
+  const catalogPatch = capabilities.data?.patching ? client.catalogPatchPreparation : null;
   const panel = useRef<HTMLElement>(null);
+  const name = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    if (!focusPrepared) return;
+    name.current?.focus({ preventScroll: true });
+    name.current?.scrollIntoView({ block: 'nearest' });
+  }, [focusPrepared]);
   useEffect(() => {
-    if (window.matchMedia('(max-width: 990px)').matches) {
+    if (focusPrepared === undefined && window.matchMedia('(max-width: 990px)').matches) {
       panel.current?.scrollIntoView({ block: 'start' });
       panel.current?.focus({ preventScroll: true });
     }
-  }, [entry.id]);
+  }, [entry.id, focusPrepared]);
+  const renderCatalogPatch = (suggestedListing?: RaListingMatch, refreshListing?: () => void) =>
+    catalogPatch && cartridgeSystem !== undefined && entry.availability === 'present' ? (
+      <CatalogPatchPreparation
+        key={`${entry.id}:${entry.sha256}`}
+        clientId={client.id}
+        copyId={entry.id}
+        sourceSha256={entry.sha256}
+        systemId={cartridgeSystem}
+        service={catalogPatch}
+        suggestedListing={suggestedListing}
+        refreshListing={refreshListing}
+        onOpened={(prepared) =>
+          onPreparedOpened(prepared, panel.current?.contains(document.activeElement) ?? false)
+        }
+      />
+    ) : null;
   return (
     <aside ref={panel} className="file-details" aria-label="Selected file details" tabIndex={-1}>
       <div className="detail-heading">
@@ -38,12 +87,34 @@ export function FileDetails({
         <File size={34} strokeWidth={1.4} />
         <span>{entry.extension?.toUpperCase() || 'FILE'}</span>
       </div>
-      <h3 className="detail-name">{entry.fileName}</h3>
+      <h3 ref={name} className="detail-name" tabIndex={-1}>
+        {entry.fileName}
+      </h3>
       <p className={`availability ${entry.availability === 'missing' ? 'is-missing' : ''}`}>
         <span className="status-dot" />
-        {entry.availability === 'missing' ? 'Missing from folder' : 'Present at last scan'}
+        {entry.availability === 'missing' ? 'Missing from folder' : 'Present when last checked'}
       </p>
       {sample && <p className="sample-note">Synthetic sample · no file on your device</p>}
+      {client.locateCartridge &&
+        entry.availability === 'missing' &&
+        (extension === 'nes' || extension === 'gb') && (
+          <LocateCartridge
+            clientId={client.id}
+            locate={client.locateCartridge}
+            entry={entry}
+            extension={extension}
+            onRelinked={onRelinked}
+          />
+        )}
+      {ppsspp && entry.availability === 'present' && extension === 'pbp' && (
+        <PpssppPlay
+          key={`${entry.id}:${entry.sha256}`}
+          clientId={client.id}
+          service={ppsspp}
+          copyId={entry.id}
+          sourceSha256={entry.sha256}
+        />
+      )}
       <section className="detail-section compatibility-detail">
         <div className="section-title">
           <h4>RetroAchievements</h4>
@@ -54,14 +125,17 @@ export function FileDetails({
             clientId={client.id}
             service={client.retroAchievements}
             copyId={entry.id}
+            systemId={cartridgeSystem ?? NES_FAMICOM_SYSTEM_ID}
             fileName={entry.fileName}
             sha256={entry.sha256}
             available={entry.availability === 'present'}
+            renderCatalogPatch={renderCatalogPatch}
           />
         ) : (
           <>
             <p className="status-text">Compatibility not checked</p>
             <p>Open the desktop app to check local files.</p>
+            {renderCatalogPatch()}
           </>
         )}
       </section>
@@ -94,5 +168,53 @@ export function FileDetails({
         </p>
       </section>
     </aside>
+  );
+}
+
+function LocateCartridge({
+  clientId,
+  locate,
+  entry,
+  extension,
+  onRelinked,
+}: {
+  clientId: string;
+  locate: LocateCartridgeClient;
+  entry: LibraryEntry;
+  extension: 'nes' | 'gb';
+  onRelinked: (fileName: string, focus: boolean) => void;
+}) {
+  const helpId = useId();
+  const action = useRef<HTMLButtonElement>(null);
+  const cache = useQueryClient();
+  const relink = useMutation({
+    mutationFn: () => locate(entry.id, entry.sha256, extension),
+    networkMode: 'always',
+    retry: false,
+    onSuccess: (result) => {
+      if (!result) return;
+      if (action.current?.isConnected) {
+        onRelinked(result.fileName, action.current === document.activeElement);
+      }
+      return refreshCopyEvidence(cache, clientId);
+    },
+  });
+  return (
+    <section className="detail-section" aria-label="Locate cartridge">
+      <p id={helpId}>Choose the matching .{extension} file inside its Library folder.</p>
+      <Button
+        ref={action}
+        type="button"
+        variant="secondary"
+        aria-describedby={helpId}
+        disabled={relink.isPending}
+        focusableWhenDisabled
+        onClick={() => relink.mutate()}
+      >
+        Locate file
+      </Button>
+      {relink.isPending && <p role="status">Locating the cartridge…</p>}
+      {relink.isError && <p role="alert">{errorMessage(relink.error)}</p>}
+    </section>
   );
 }

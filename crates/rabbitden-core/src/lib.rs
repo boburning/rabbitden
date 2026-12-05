@@ -28,8 +28,12 @@ mod transfer;
 pub use backup::inspect_workspace_backup;
 pub use channel::{Channel, ChannelDirectories, LibraryLocation};
 pub use diagnostics::{DiagnosticPreview, DiagnosticSelection};
+#[cfg(any(target_os = "linux", all(windows, target_arch = "x86_64")))]
+pub use emulators::retroarch::play_retroarch_game_boy;
 #[cfg(any(target_os = "linux", windows))]
-pub use emulators::retroarch::{run_retroarch_patch_probe, run_retroarch_session};
+pub use emulators::retroarch::{RetroArchProbe, run_retroarch_probe, run_retroarch_session};
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub use emulators::retroarch_recovery::export_retroarch_recovery_file;
 pub use emulators::retroarch_recovery::{
     RetroArchRecoveryFile, RetroArchRecoveryFiles, read_retroarch_recovery_files,
 };
@@ -41,11 +45,16 @@ pub use emulators::retroarch_session::{
 pub use emulators::{ActiveRetroArchPlay, RetroArchPlayScope, RetroArchWindowReturn};
 pub use emulators::{
     LibretroCoreDeclaration, RetroArchBuild, RetroArchFiles, RetroArchInstallation, RetroArchSetup,
-    check_retroarch_setup, inspect_retroarch, read_retroarch_files, save_retroarch_files,
+    RetroArchSystem, check_retroarch_setup, inspect_retroarch, read_retroarch_files,
+    save_retroarch_files,
 };
 pub use emulators::{PpssppBuildProfile, inspect_ppsspp_appimage, inspect_ppsspp_portable};
 #[cfg(all(any(target_os = "linux", windows), target_arch = "x86_64"))]
 pub use emulators::{PpssppPlayReceipt, PpssppSessionResult, play_ppsspp_homebrew};
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub use emulators::{read_ppsspp_appimage, save_ppsspp_appimage};
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub use emulators::{read_ppsspp_archive, save_ppsspp_archive};
 pub use error::{Error, ErrorCode, RaWebApiFailure, Result};
 pub use model::*;
 #[cfg(feature = "ra-web-api")]
@@ -56,6 +65,7 @@ pub use restore::{
     preview_workspace_restore, replace_workspace, restore_workspace_backup,
     undo_workspace_replacement,
 };
+pub use store::CopyRelink;
 pub use store::RaBatchIpsPatch;
 pub use store::{
     AndroidInventoryFile, AndroidInventoryFolder, AndroidInventoryPage, AndroidPreparedCartridge,
@@ -63,23 +73,29 @@ pub use store::{
     ArchiveReadLimits, ArchiveResource, DesktopWatchRoot, DiscMemberVerification,
     DiscPlaylistMember, DiscPlaylistReview, DiscReference, LaunchModePreference, Library, PlayMode,
     PreparedAndroidRaCheck, PreparedAndroidRaOutput, RaAccountGameProgress, RaAccountProfile,
-    RaCaptureImport, RaCatalogSourceKind, RaEffectiveSubsetChoice, RaGameIndexImport, RaGameOwner,
+    RaAchievementProgress, RaAchievementProgressEntry, RaAchievementProgressPage,
+    RaAchievementProgressPageState, RaAchievementProgressSource, RaAchievementProgressState,
+    RaAchievementType, RaCaptureImport, RaCatalogPatchReview, RaCatalogPatchReviewResult,
+    RaCatalogSourceKind, RaCopyGameSets, RaEffectiveSubsetChoice, RaGameIndexImport, RaGameOwner,
     RaGameOwnership, RaGameSet, RaGameSets, RaHashProbe, RaHashStatus, RaIdentification,
     RaIdentity, RaIdentityState, RaListingMatch, RaNesPatchResult, RaNesPatchReview, RaObservation,
-    RaOfficialAward, RaOfficialAwardKind, RaOwnerState, RaPatchReference, RaPreparation,
-    RaPreparationBatch, RaPreparationBatchItem, RaPreparationBatchOutcome,
-    RaPreparationBatchRequest, RaPreparedCopy, RaPreparedPatch, RaPreparedVerification,
+    RaOfficialAward, RaOfficialAwardKind, RaOwnerState, RaPatchListing, RaPatchReference,
+    RaPlayerGoal, RaPlayerGoalKind, RaPlayerGoalSave, RaPreparation, RaPreparationBatch,
+    RaPreparationBatchItem, RaPreparationBatchOutcome, RaPreparationBatchRequest, RaPreparedCopy,
+    RaPreparedCopyOpen, RaPreparedCopyOpenRequest, RaPreparedPatch, RaPreparedVerification,
     RaPreparedVerificationState, RaRankTracking, RaSelectedGameProgress, RaSetKind, RaSubsetChoice,
     RaSubsetChoiceSource, RaSubsetDefault, RaSubsetPreference, RaSupportedFile,
     RaSupportedFileImport, RaSupportedFileSource, RaSupportedFiles, RetroArchSaveContext,
-    SaveComparison, SaveRestore, SaveSnapshot, SaveSnapshotComparison, SaveSnapshotPage,
-    copy_restored_save, verify_prepared_copy_with_limit_overrides, verify_restored_save,
+    SaveComparison, SaveFileExport, SaveRestore, SaveSnapshot, SaveSnapshotComparison,
+    SaveSnapshotPage, copy_restored_save, verify_prepared_copy_with_limit_overrides,
+    verify_restored_save,
 };
 pub use store::{
     DiscChdHeader, DiscChdParentMatch, DiscChdParentReview, DiscChdReview, DiscCueFile,
     DiscCueIndex, DiscCueReview, DiscCueTrack, DiscCueTrackIssue, DiscGdiReview, DiscGdiTrack,
-    DiscGdiTrackExtent, DiscPbpReview, DiscPlaylistTrackReview, DiscTocFile, DiscTocReview,
-    DiscTocSourceIssue, DiscTocTrack, PspHomebrewInspection,
+    DiscGdiTrackExtent, DiscPbpReview, DiscPlaylistExport, DiscPlaylistExportMember,
+    DiscPlaylistTrackReview, DiscTocFile, DiscTocReview, DiscTocSourceIssue, DiscTocTrack,
+    PspHomebrewInspection,
 };
 pub use store::{LastRetroArchPlay, RetroArchPlayTarget};
 #[cfg(feature = "ra-web-api")]
@@ -87,11 +103,29 @@ pub use store::{
     RaBatchCatalogPatch, RaPatchArchiveReceipt, RaPatchDownload, RaPatchTransferFailure,
     RaPreparedPatchCatalog,
 };
+#[cfg(feature = "ra-public-html")]
+pub use store::{
+    RaCatalogAchievementFilter, RaPublicCatalogImport, RaPublicCatalogPage, RaPublicCatalogRequest,
+    RaSavedPublicCatalog,
+};
+#[cfg(feature = "ra-public-html")]
+pub use store::{RaLibraryGameMembership, RaLibraryGameUndo};
 pub use store::{
     RaPreparationBatchItemVerification, RaPreparationBatchResume, RaPreparationBatchVerification,
     RaPreparationBatchVerificationOutcome, verify_ra_preparation_batch,
     verify_ra_preparation_batch_from,
 };
+#[cfg(feature = "ra-public-html")]
+pub use store::{
+    RaPublicGameOverview, RaPublicGameRelease, RaPublicGameSetMembership, RaPublicGameSetOverview,
+    RaPublicSystemCatalogPage, RaPublicSystemCatalogScope, RaPublicSystemGame,
+    RaPublicSystemGameCatalog, RaPublicSystemGamePage, inspect_ra_public_game_overview,
+    inspect_ra_public_game_set_page, inspect_ra_public_system_game_catalog,
+    inspect_ra_public_system_game_page,
+};
+#[cfg(feature = "ra-public-html")]
+pub use store::{RaPublicSetRouteImport, RaPublicSetRoutePage, RaSavedPublicSetRoute};
+pub use store::{RaSystemRoster, RaSystemRosterEntry, RaSystemRosterImport};
 pub use transfer::{
     PortableBinding, PortableCopy, PortableCopyPage, PortableLibrary, PortableRoot,
     inspect_portable_copies, inspect_portable_library,
@@ -114,6 +148,10 @@ pub fn capabilities() -> Capabilities {
         )),
         retroarch_setup: cfg!(all(windows, target_arch = "x86_64")),
         emulator_launch: cfg!(all(windows, target_arch = "x86_64")),
+        ppsspp_homebrew_play: cfg!(all(
+            any(windows, target_os = "linux"),
+            target_arch = "x86_64"
+        )),
         patching: false,
         creator_studio: false,
         offline_proxy: false,

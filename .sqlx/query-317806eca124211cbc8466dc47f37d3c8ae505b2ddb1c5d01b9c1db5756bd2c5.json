@@ -1,0 +1,110 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT p.source_url, p.fetched_at, p.response_sha256,\n                      a.achievement_id AS \"achievement_id?\", a.earned_at, a.hardcore_earned_at,\n                      a.source_type, a.source_title\n               FROM ra_account_game_progress p\n               LEFT JOIN ra_account_achievement_progress a\n                 ON p.account_ulid = a.account_ulid AND p.game_id = a.game_id AND a.achievement_id > ?\n               WHERE p.account_ulid = ? AND p.game_id = ? AND p.has_achievement_details = 1\n               ORDER BY a.achievement_id\n               LIMIT ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "source_url",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_account_game_progress",
+            "name": "source_url"
+          }
+        }
+      },
+      {
+        "name": "fetched_at",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_account_game_progress",
+            "name": "fetched_at"
+          }
+        }
+      },
+      {
+        "name": "response_sha256",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_account_game_progress",
+            "name": "response_sha256"
+          }
+        }
+      },
+      {
+        "name": "achievement_id?",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ra_account_achievement_progress",
+            "name": "achievement_id"
+          }
+        }
+      },
+      {
+        "name": "earned_at",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_account_achievement_progress",
+            "name": "earned_at"
+          }
+        }
+      },
+      {
+        "name": "hardcore_earned_at",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_account_achievement_progress",
+            "name": "hardcore_earned_at"
+          }
+        }
+      },
+      {
+        "name": "source_type",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_account_achievement_progress",
+            "name": "source_type"
+          }
+        }
+      },
+      {
+        "name": "source_title",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_account_achievement_progress",
+            "name": "source_title"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "317806eca124211cbc8466dc47f37d3c8ae505b2ddb1c5d01b9c1db5756bd2c5"
+}

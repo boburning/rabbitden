@@ -1,7 +1,7 @@
 use super::emulator_signals::interruptions;
 use rabbitden_core::{
-    Channel, Error, Library, RetroArchProbePatch, RetroArchSaveCapture, RetroArchSelection,
-    RetroArchSession, RetroArchSessionResult, run_retroarch_patch_probe, run_retroarch_session,
+    Channel, Error, Library, RetroArchProbe, RetroArchSaveCapture, RetroArchSelection,
+    RetroArchSession, RetroArchSessionResult, run_retroarch_probe, run_retroarch_session,
 };
 
 pub(super) async fn run(
@@ -9,7 +9,7 @@ pub(super) async fn run(
     channel: Channel,
     selection: RetroArchSelection<'_>,
     session: RetroArchSession,
-    patch: Option<RetroArchProbePatch<'_>>,
+    probe: Option<RetroArchProbe<'_>>,
     json: bool,
 ) -> Result<u8, Error> {
     let cancelled = interruptions().map_err(|source| Error::Io {
@@ -35,11 +35,28 @@ pub(super) async fn run(
             }
         }
     }
-    let result = match patch {
-        Some(patch) => {
-            run_retroarch_patch_probe(library, channel, selection, patch, cancelled).await
+    let result = match (session, probe) {
+        #[cfg(any(target_os = "linux", all(windows, target_arch = "x86_64")))]
+        (
+            RetroArchSession::TemporaryPlay
+            | RetroArchSession::RecordLocalSave
+            | RetroArchSession::RecordCheckpoint,
+            Some(probe),
+        ) => {
+            rabbitden_core::play_retroarch_game_boy(
+                library,
+                channel,
+                selection,
+                probe.patch,
+                session,
+                cancelled,
+            )
+            .await
         }
-        None => run_retroarch_session(library, channel, selection, session, cancelled).await,
+        (_, Some(probe)) => {
+            run_retroarch_probe(library, channel, selection, probe, cancelled).await
+        }
+        (_, None) => run_retroarch_session(library, channel, selection, session, cancelled).await,
     }?;
     if json {
         super::emit_json(&result)?;

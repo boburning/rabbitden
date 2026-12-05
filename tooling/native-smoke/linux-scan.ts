@@ -1,20 +1,18 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { open, opendir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 
-import { createNativeFixture, isRecord } from './linux-fixture.ts';
+import { createNativeFixture } from './linux-fixture.ts';
 
 export async function cancellationAndHistory(t: TestContext) {
-  const { folder, source, bytes, channel, env, cli, runCli, readCli, start, restart } =
-    await createNativeFixture(t);
+  const { folder, source, bytes, runCli, readCli, start, restart } = await createNativeFixture(t);
   runCli('scan', folder);
   const snapshot = readCli('library');
   const [firstEntry] = snapshot.entries;
   assert(firstEntry, 'The scanned entry was missing');
   let activeSession = await start();
-  await activeSession.$('button.file-choice').waitForDisplayed();
+  await activeSession.$('button*=fixture.nes').waitForDisplayed();
   const sparseSize = 256 * 1024 * 1024;
   const fixtureNames = ['synthetic-a.bin', 'synthetic-b.bin', 'synthetic-c.bin'];
   for (const name of fixtureNames) await writeFile(join(folder, name), '0', { flag: 'wx' });
@@ -71,17 +69,17 @@ export async function cancellationAndHistory(t: TestContext) {
       },
     );
   } catch (error) {
-    const updates = await activeSession.execute(() => window.rabbitdenSmokeScanEvents);
-    const jobs = readCli('scan-jobs');
-    console.error(
-      'Observed events and persisted jobs:',
-      updates.map((update) => (isRecord(update) ? [update.state, update.filesExamined] : update)),
-      jobs.map((job) => [job.state, job.filesExamined]),
-    );
+    const diagnostics = await Promise.allSettled([
+      activeSession.execute(() => window.rabbitdenSmokeScanEvents),
+      Promise.resolve().then(() => readCli('scan-jobs')),
+    ]);
+    console.error('Observed events and persisted jobs:', diagnostics);
     throw error;
   }
+  const progress = activeSession.$('progress[aria-label="Scanning local files"]');
+  const examined = progress.$('..').$('p');
   await activeSession.waitUntil(
-    async () => /[1-9]\d* files? examined/.test(await activeSession.$('.scan-message').getText()),
+    async () => /[1-9]\d* files? examined/.test(await examined.getText()),
     { interval: 40, timeoutMsg: 'The native view did not show observed progress' },
   );
   const cancelScan = activeSession.$('button=Cancel scan');
@@ -126,13 +124,13 @@ export async function cancellationAndHistory(t: TestContext) {
   );
 
   for (let attempt = 0; attempt < 20; attempt += 1) {
-    execFileSync(cli, ['--channel', channel, 'scan', folder, '--json'], { env });
+    runCli('scan', folder);
   }
   await activeSession.$('a=Recovery').click();
   await activeSession.$('summary=Scan history').click();
   const olderAttempts = activeSession.$('button=Older attempts');
   await olderAttempts.waitForEnabled();
-  const history = activeSession.$('.scan-history-list');
+  const history = activeSession.$('ul[aria-label="Scan attempts on this page"]');
   assert.equal((await history.$$('li')).length, 20);
   assert.equal((await history.$$('button=Retry scan')).length, 0);
   await activeSession.execute(

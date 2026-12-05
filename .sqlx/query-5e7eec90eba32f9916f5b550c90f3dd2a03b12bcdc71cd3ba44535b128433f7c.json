@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT COUNT(*) FROM ra_public_system_games WHERE system_id = ?\n                 AND (COALESCE(?, published_achievements > 0) = (published_achievements > 0))\n                 AND (? IS NULL OR instr(search_title, ?) > 0 OR game_id = ?)",
+  "describe": {
+    "columns": [
+      {
+        "name": "COUNT(*)",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "5e7eec90eba32f9916f5b550c90f3dd2a03b12bcdc71cd3ba44535b128433f7c"
+}

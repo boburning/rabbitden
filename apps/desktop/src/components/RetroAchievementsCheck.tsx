@@ -2,10 +2,11 @@ import type {
   ArchiveReadError,
   RaHashStatus,
   RaIdentity,
+  RaListingMatch,
   RaOwnerState,
 } from '@rabbitden/contracts';
 import { useQuery } from '@tanstack/react-query';
-import { useRef } from 'react';
+import { useRef, type ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { IndeterminateProgress } from '@/components/ui/indeterminate-progress';
@@ -14,6 +15,7 @@ import { useApplication } from '../lib/application-context';
 import { errorMessage } from '../lib/errors';
 import { formatDate } from '../lib/format';
 import {
+  GAME_BOY_SYSTEM_ID,
   capabilitiesQueryOptions,
   useRetroAchievementsCheck,
   type RetroAchievementsRequest,
@@ -60,12 +62,14 @@ function ownerStatus(ownership: RaOwnerState | undefined) {
   }
 }
 
-function archiveStatus(reason: ArchiveReadError) {
+function archiveStatus(reason: ArchiveReadError, gameBoy: boolean) {
+  const system = gameBoy ? 'Game Boy' : 'NES/Famicom';
+  const extension = gameBoy ? '.gb' : '.nes';
   switch (reason.kind) {
     case 'noMatchingMember':
-      return 'This archive has no NES/Famicom cartridge file. Choose a .nes file or an archive that contains one.';
+      return `This archive has no ${system} cartridge file. Choose a ${extension} file or an archive that contains one.`;
     case 'ambiguousMembers':
-      return 'This archive has more than one cartridge file. Choose an extracted .nes file to check.';
+      return `This archive has more than one cartridge file. Choose an extracted ${extension} file to check.`;
     case 'encrypted':
       return 'This archive is encrypted. Choose an extracted cartridge copy.';
     case 'unsupportedCodec':
@@ -83,16 +87,20 @@ function archiveStatus(reason: ArchiveReadError) {
   }
 }
 
-function probeStatus(result: RaHashStatus) {
+function probeStatus(result: RaHashStatus, gameBoy: boolean) {
   switch (result.state) {
     case 'unsupported_system':
       return 'System unsupported';
     case 'archive_rejected':
-      return archiveStatus(result.reason);
+      return archiveStatus(result.reason, gameBoy);
     case 'unsupported_format':
-      return 'File format not supported. Choose a NES/Famicom cartridge image in iNES or NES 2.0 format.';
+      return gameBoy
+        ? 'File format not supported. Choose a Game Boy cartridge file.'
+        : 'File format not supported. Choose a NES/Famicom cartridge image in iNES or NES 2.0 format.';
     case 'rejected_image':
-      return 'Couldn’t read a complete NES/Famicom image in iNES or NES 2.0 format.';
+      return gameBoy
+        ? 'Couldn’t read a complete Game Boy cartridge from this file.'
+        : 'Couldn’t read a complete NES/Famicom image in iNES or NES 2.0 format.';
     case 'engine_rejected':
       return 'The hashing engine rejected this image.';
     case 'copy_unavailable':
@@ -104,13 +112,19 @@ function probeStatus(result: RaHashStatus) {
   }
 }
 
-export function RetroAchievementsCheck(request: RetroAchievementsRequest & { fileName: string }) {
+export function RetroAchievementsCheck(
+  request: RetroAchievementsRequest & {
+    fileName: string;
+    renderCatalogPatch?: (suggestion: RaListingMatch | undefined, refresh: () => void) => ReactNode;
+  },
+) {
   const { client, data: library } = useApplication();
   const capabilities = useQuery(capabilitiesQueryOptions(client));
   const checkButton = useRef<HTMLButtonElement>(null);
+  const gameBoy = request.systemId === GAME_BOY_SYSTEM_ID;
   const { saved, check, checking } = useRetroAchievementsCheck(request);
   const probeFailure =
-    check.data && !check.data.identity ? probeStatus(check.data.probe.result) : null;
+    check.data && !check.data.identity ? probeStatus(check.data.probe.result, gameBoy) : null;
   const checkError = check.error ? errorMessage(check.error) : probeFailure;
   const staleSnapshot = saved.isError && saved.data?.ownership;
   const data = checkError || checking || staleSnapshot ? undefined : saved.data;
@@ -118,13 +132,22 @@ export function RetroAchievementsCheck(request: RetroAchievementsRequest & { fil
   const game = data?.ownership?.state === 'matched' ? data.ownership.game : undefined;
   const indexStatus = ownerStatus(data?.ownership);
   const listing = result?.state === 'listed_compatible' ? result.listing : undefined;
+  const patchSuggestion =
+    request.available &&
+    !saved.isError &&
+    result?.copyId === request.copyId &&
+    result.systemId === request.systemId &&
+    result.observation?.fileSha256 === request.sha256
+      ? listing
+      : undefined;
   const status = checkError || (result ? savedStatus(result) : null);
 
-  return (
+  const details = (
     <div className="ra-file-check">
       <p>
-        Check a NES/Famicom cartridge image in iNES or NES 2.0 format against saved
-        RetroAchievements data.
+        {gameBoy
+          ? 'Check this Game Boy cartridge against saved RetroAchievements data.'
+          : 'Check a NES/Famicom cartridge image in iNES or NES 2.0 format against saved RetroAchievements data.'}
       </p>
       <div className="ra-check-actions">
         <Button
@@ -199,6 +222,7 @@ export function RetroAchievementsCheck(request: RetroAchievementsRequest & { fil
           key={`${request.copyId}:${request.sha256}`}
           clientId={request.clientId}
           service={client.retroArchSetup}
+          system={gameBoy ? 'game_boy' : 'nes_famicom'}
           copyId={request.copyId}
           fileName={request.fileName}
           sourceSha256={request.sha256}
@@ -232,15 +256,18 @@ export function RetroAchievementsCheck(request: RetroAchievementsRequest & { fil
           canManageKey={capabilities.data?.raWebApiCredentials === true}
         />
       )}
-      {request.available && client.nesPatchPreparation && capabilities.data?.patching && (
-        <NesPatchPreparation
-          key={`nes-patch:${request.copyId}:${request.sha256}`}
-          clientId={request.clientId}
-          copyId={request.copyId}
-          sourceSha256={request.sha256}
-          service={client.nesPatchPreparation}
-        />
-      )}
+      {!gameBoy &&
+        request.available &&
+        client.nesPatchPreparation &&
+        capabilities.data?.patching && (
+          <NesPatchPreparation
+            key={`nes-patch:${request.copyId}:${request.sha256}`}
+            clientId={request.clientId}
+            copyId={request.copyId}
+            sourceSha256={request.sha256}
+            service={client.nesPatchPreparation}
+          />
+        )}
       {saved.isError && (
         <p role="alert">
           {result
@@ -250,5 +277,11 @@ export function RetroAchievementsCheck(request: RetroAchievementsRequest & { fil
         </p>
       )}
     </div>
+  );
+  return (
+    <>
+      {details}
+      {request.renderCatalogPatch?.(patchSuggestion, () => void saved.refetch())}
+    </>
   );
 }

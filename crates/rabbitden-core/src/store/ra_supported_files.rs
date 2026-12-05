@@ -22,6 +22,7 @@ mod download;
 #[cfg(feature = "ra-web-api")]
 pub(super) use download::{
     CatalogPatchReference, CatalogPatchSelection, catalog_patch_reference_is_current,
+    discover_catalog_patch_in,
 };
 #[cfg(feature = "ra-web-api")]
 pub use download::{RaPatchArchiveReceipt, RaPatchDownload, RaPatchTransferFailure};
@@ -56,6 +57,7 @@ struct ApiFile {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RaSupportedFileSource {
     pub game_id: u32,
@@ -63,6 +65,14 @@ pub struct RaSupportedFileSource {
     pub captured_at: String,
     pub capture_sha256: String,
     pub source_kind: RaCatalogSourceKind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[serde(rename_all = "snake_case")]
+pub enum RaPatchListing {
+    SupportedGameFiles,
+    SupportedGameHashes,
 }
 
 #[derive(Debug, Serialize)]

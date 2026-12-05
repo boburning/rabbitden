@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM ra_player_goals WHERE account_ulid = ? AND game_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "dd767b34e5385c8ea3dce35d27bc4fbca6597c7dc3fd0eecafd521ed5dd990e4"
+}

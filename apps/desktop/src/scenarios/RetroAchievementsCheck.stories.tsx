@@ -1,12 +1,13 @@
-import type { RaIdentity } from '@rabbitden/contracts';
+import type { LibraryEntry, RaIdentity } from '@rabbitden/contracts';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { focusManager } from '@tanstack/react-query';
-import { expect, fn, within } from 'storybook/test';
+import { expect, fn, waitFor, within } from 'storybook/test';
 
 import type { ApplicationClient } from '../lib/application-client';
 import { ApplicationError } from '../lib/errors';
+import { GAME_BOY_SYSTEM_ID } from '../lib/library-queries';
 import { ApplicationScenario } from './ApplicationScenario';
-import { createLibraryScenario } from './library-scenarios';
+import { createLibraryScenario, unavailableAchievementDates } from './library-scenarios';
 
 const meta = {
   component: ApplicationScenario,
@@ -125,6 +126,7 @@ const progressClient = {
     },
     check,
     readProgress,
+    readAchievementDates: unavailableAchievementDates,
     refreshProgress,
   },
 } satisfies ApplicationClient;
@@ -194,7 +196,7 @@ export const SavedSetsRemainVisibleWithoutAProfile: Story = {
     await expect(readSavedSets).not.toHaveBeenCalledWith(compatible.listing.pageGameId);
     await expect(canvas.getByText(/Imported capture/)).toBeVisible();
     await expect(
-      await canvas.findByRole('link', { name: 'Choose a profile for Library progress' }),
+      await canvas.findByRole('link', { name: 'Choose a progress profile' }),
     ).toBeVisible();
 
     const button = canvas.getByRole('button', { name: 'Refresh sets' });
@@ -417,6 +419,7 @@ export const ReaderChangeAndReadLimit: Story = {
           identity: null,
         }),
         readProgress: async () => null,
+        readAchievementDates: unavailableAchievementDates,
         refreshProgress: async () => {},
       },
     },
@@ -448,6 +451,15 @@ const readRecovery = fn<NonNullable<ApplicationClient['retroArchSetup']>['readRe
     unreadable: 0,
   }),
 );
+const recoveredSavePath = 'C:\\Example\\recovered-cartridge-save.srm';
+const exportRecovery = fn<NonNullable<ApplicationClient['retroArchSetup']>['exportRecovery']>(
+  async () => ({
+    output: recoveredSavePath,
+    sha256: 'b'.repeat(64),
+    sizeBytes: 8192,
+    directorySyncError: null,
+  }),
+);
 
 const temporaryPlayScenario = createLibraryScenario('offline');
 
@@ -462,6 +474,7 @@ const temporaryPlayClient = {
     read: async () => ({ identity: compatible, ownership: { state: 'hash_unavailable' } }),
     check,
     readProgress: async () => null,
+    readAchievementDates: unavailableAchievementDates,
     refreshProgress: async () => {},
   },
   retroArchSetup: {
@@ -469,6 +482,8 @@ const temporaryPlayClient = {
     readRecentPlay: async () => null,
     returnToWindow: async () => 'unavailable',
     exportSave: async () => null,
+    exportRecovery,
+    compareSave: async () => null,
     readSaved: async () => ({
       executable: 'C:\\Example\\retroarch.exe',
       core: 'C:\\Example\\fceumm_libretro.dll',
@@ -519,10 +534,10 @@ export const ControllerSelectsCopyAndPlays: Story = {
     try {
       await mount();
       const file = await canvas.findByRole('button', { name: 'View details for Orbit Runner.nes' });
-      const neighbour = file
-        .closest('tr')
-        ?.nextElementSibling?.querySelector<HTMLButtonElement>('button.row-detail');
-      if (!neighbour) throw new Error('The controller fixture needs a row after the target.');
+      const nextRow = file.closest('tr')?.nextElementSibling;
+      if (!(nextRow instanceof HTMLElement))
+        throw new Error('The controller fixture needs a row after the target.');
+      const neighbour = within(nextRow).getByRole('button', { name: /^View details for / });
       const scrollport = canvas.getByRole('region', {
         name: 'Indexed files and their last observed availability',
       });
@@ -581,6 +596,7 @@ export const ControllerSelectsCopyAndPlays: Story = {
         compatible.listing.pageGameId,
         'temporary_play',
         null,
+        'nes_famicom',
       );
       canvas.getByRole('button', { name: 'Close file details' }).focus();
       await press(0);
@@ -677,6 +693,7 @@ const homeTarget = {
   copyId,
   sourceSha256: observation.fileSha256,
   fileName: 'Orbit Runner.nes',
+  system: 'nes_famicom' as const,
   pageGameId: compatible.listing.pageGameId,
   raHash: observation.raHash,
 };
@@ -783,6 +800,7 @@ export const HomeStartsARecentCopyWithoutACheckpoint: Story = {
     initialEntry: '/home',
     client: {
       ...temporaryPlayClient,
+      retroAchievements: { ...temporaryPlayClient.retroAchievements, readProgress },
       retroArchSetup: {
         ...temporaryPlayClient.retroArchSetup,
         readRecentPlay: async () => homeTarget,
@@ -791,6 +809,7 @@ export const HomeStartsARecentCopyWithoutACheckpoint: Story = {
   },
   beforeEach: () => {
     temporaryPlay.mockClear();
+    readProgress.mockClear();
   },
   play: async ({ canvas, userEvent }) => {
     const play = await canvas.findByRole('button', { name: /^Play$/ });
@@ -802,7 +821,57 @@ export const HomeStartsARecentCopyWithoutACheckpoint: Story = {
       compatible.listing.pageGameId,
       'temporary_play',
       null,
+      'nes_famicom',
     );
+    await expect(canvas.queryByText('Saved achievement progress')).not.toBeInTheDocument();
+    await expect(readProgress).not.toHaveBeenCalled();
+  },
+};
+
+export const HomeRefreshesProgressForTheOwningGame: Story = {
+  args: {
+    initialEntry: '/home',
+    client: {
+      ...temporaryPlayClient,
+      readCapabilities: async () => ({
+        ...(await temporaryPlayClient.readCapabilities()),
+        raWebApiCredentials: true,
+      }),
+      retroAchievements: progressClient.retroAchievements,
+      retroArchSetup: {
+        ...temporaryPlayClient.retroArchSetup,
+        readRecentPlay: async () => homeTarget,
+      },
+    },
+  },
+  beforeEach: () => {
+    resetProgressScenario();
+    refreshProgress.mockRejectedValueOnce(
+      new ApplicationError({
+        code: 'ra_web_api_key_missing',
+        message: 'Save a Web API key.',
+      }),
+    );
+  },
+  play: async ({ canvas, userEvent }) => {
+    const summary = await canvas.findByText('Saved achievement progress');
+    await userEvent.click(summary);
+    await expect(summary.closest('details')).toHaveAttribute('open');
+    await expect(summary).toHaveFocus();
+    const panel = within(await canvas.findByRole('region', { name: 'Saved achievement progress' }));
+    await expect(await panel.findByText('Synthetic player')).toBeVisible();
+    await expect(panel.getByText('3 of 3')).toBeVisible();
+    await expect(readProgress).toHaveBeenCalledWith(owningGameId);
+    await expect(readProgress).not.toHaveBeenCalledWith(homeTarget.pageGameId);
+
+    const refresh = panel.getByRole('button', { name: 'Refresh progress' });
+    refresh.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await panel.findByRole('link', { name: 'Manage Web API key' })).toBeVisible();
+    await expect(panel.getByText('3 of 3')).toBeVisible();
+    await expect(refresh).toHaveFocus();
+    await expect(refreshProgress).toHaveBeenCalledTimes(1);
+    await expect(refreshProgress).toHaveBeenCalledWith(owningGameId, accountUlid);
   },
 };
 
@@ -836,6 +905,231 @@ export const HomeKeepsKeyboardFocusWhileReloadingRecentPlay: Story = {
     }
     await expect(await canvas.findByRole('button', { name: /^Play$/ })).toBeVisible();
     await expect(heading).toHaveFocus();
+  },
+};
+
+const readSavedAchievementDates = fn<RetroAchievementsClient['readAchievementDates']>(
+  unavailableAchievementDates,
+);
+const datesRequestScope = { accountUlid, gameId: owningGameId };
+const dateSource = {
+  sourceUrl: savedProgress.progress.sourceUrl,
+  responseSha256: savedProgress.progress.responseSha256,
+  fetchedAt: savedProgress.progress.fetchedAt,
+};
+const refreshedDateSource = {
+  ...dateSource,
+  fetchedAt: '2026-12-04T23:08:12Z',
+  responseSha256: 'd'.repeat(64),
+};
+const emptyDateSource = {
+  ...dateSource,
+  fetchedAt: '2026-12-04T23:10:25Z',
+  responseSha256: 'f'.repeat(64),
+};
+const datesNextPage = `501:${'a'.repeat(64)}`;
+const datesChangedPage = `605:${'a'.repeat(64)}`;
+let currentDateSource = dateSource;
+let detailsAvailable = true;
+
+export const HomeReadsSelectedAchievementDatesOffline: Story = {
+  args: {
+    initialEntry: '/home',
+    client: {
+      ...temporaryPlayClient,
+      retroAchievements: {
+        ...progressClient.retroAchievements,
+        readAchievementDates: readSavedAchievementDates,
+      },
+      retroArchSetup: {
+        ...temporaryPlayClient.retroArchSetup,
+        readRecentPlay: async () => homeTarget,
+      },
+    },
+  },
+  beforeEach: () => {
+    resetProgressScenario();
+    currentDateSource = dateSource;
+    detailsAvailable = true;
+    readProgress.mockImplementation(async () => ({
+      ...savedProgress,
+      progress: { ...savedProgress.progress, ...currentDateSource },
+    }));
+    readSavedAchievementDates
+      .mockReset()
+      .mockImplementation(async (gameId, selectedAccount, cursor) => {
+        if (!detailsAvailable) return unavailableAchievementDates(gameId, selectedAccount);
+        if (cursor && currentDateSource !== refreshedDateSource) {
+          return { ...datesRequestScope, state: 'snapshot_changed' };
+        }
+        if (currentDateSource === emptyDateSource) {
+          return {
+            ...datesRequestScope,
+            state: 'captured',
+            source: currentDateSource,
+            entries: [],
+            nextCursor: null,
+          };
+        }
+        return {
+          ...datesRequestScope,
+          state: 'captured',
+          source: currentDateSource,
+          entries:
+            cursor === datesNextPage
+              ? [
+                  {
+                    achievementId: 604,
+                    title: 'A narrow escape through the Lantern Gate',
+                    achievementType: 'win_condition',
+                    earnedAt: '2026-11-22 21:14:39',
+                    hardcoreEarnedAt: '2026-11-22 21:14:39',
+                  },
+                  {
+                    achievementId: 605,
+                    title: 'Hidden path',
+                    achievementType: 'no_type',
+                    earnedAt: null,
+                    hardcoreEarnedAt: null,
+                  },
+                ]
+              : [
+                  {
+                    achievementId: 501,
+                    title: null,
+                    achievementType: null,
+                    earnedAt: '2026-11-20 18:25:30',
+                    hardcoreEarnedAt: null,
+                  },
+                ],
+          nextCursor: cursor === datesNextPage ? datesChangedPage : datesNextPage,
+        };
+      });
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByText('Saved achievement progress'));
+    const disclosure = await canvas.findByText('Saved achievements');
+    await expect(readSavedAchievementDates).not.toHaveBeenCalled();
+    currentDateSource = refreshedDateSource;
+    await userEvent.click(disclosure);
+    const reload = await canvas.findByRole('button', { name: 'Reload saved achievements' });
+    await expect(
+      canvas.queryByRole('table', { name: 'Saved achievements and earned dates' }),
+    ).not.toBeInTheDocument();
+    reload.focus();
+    await userEvent.keyboard('{Enter}');
+    const table = await canvas.findByRole('table', { name: 'Saved achievements and earned dates' });
+    const older = within(table).getByRole('rowheader', { name: /Achievement 501/ });
+    await expect(older).toHaveTextContent('Type unavailable');
+    await expect(within(table).getByText('2026-11-20 18:25:30')).toBeVisible();
+    await expect(within(table).getByText('No date reported')).toBeVisible();
+    await expect(readSavedAchievementDates).toHaveBeenCalledWith(owningGameId, accountUlid, null);
+    await expect(reload).toHaveFocus();
+
+    const next = canvas.getByRole('button', { name: 'Next page' });
+    next.focus();
+    await userEvent.keyboard('{Enter}');
+    const later = await canvas.findByRole('rowheader', { name: /Lantern Gate/ });
+    await expect(later).toHaveTextContent('#604 · Win Condition');
+    await expect(canvas.getByRole('rowheader', { name: /Hidden path/ })).toHaveTextContent(
+      '#605 · No type',
+    );
+    await expect(
+      canvas.queryByRole('rowheader', { name: /Achievement 501/ }),
+    ).not.toBeInTheDocument();
+    await expect(canvas.getAllByText('2026-11-22 21:14:39')).toHaveLength(2);
+    await expect(readSavedAchievementDates).toHaveBeenCalledWith(
+      owningGameId,
+      accountUlid,
+      datesNextPage,
+    );
+    await expect(next).toHaveFocus();
+
+    currentDateSource = emptyDateSource;
+    await userEvent.keyboard('{Enter}');
+    await expect(
+      await canvas.findByText(
+        'The saved capture changed. Reload saved achievements to see its first page.',
+      ),
+    ).toBeVisible();
+    await expect(readSavedAchievementDates).toHaveBeenCalledWith(
+      owningGameId,
+      accountUlid,
+      datesChangedPage,
+    );
+    await expect(
+      canvas.queryByRole('table', { name: 'Saved achievements and earned dates' }),
+    ).not.toBeInTheDocument();
+    await expect(canvas.queryByText('This capture lists no achievements.')).not.toBeInTheDocument();
+    await expect(
+      canvas.queryByText('A narrow escape through the Lantern Gate'),
+    ).not.toBeInTheDocument();
+    await userEvent.click(canvas.getByRole('button', { name: 'Reload saved achievements' }));
+    await expect(await canvas.findByText('This capture lists no achievements.')).toBeVisible();
+
+    await userEvent.click(disclosure);
+    await waitFor(() =>
+      expect(canvas.queryByText('This capture lists no achievements.')).not.toBeInTheDocument(),
+    );
+    detailsAvailable = false;
+    await userEvent.click(disclosure);
+    await expect(
+      await canvas.findByText('No saved achievement details are available.'),
+    ).toBeVisible();
+    await expect(refreshProgress).not.toHaveBeenCalled();
+  },
+};
+
+export const ExportVerifiedSaveRecoveryFile: Story = {
+  args: { client: temporaryPlayClient },
+  beforeEach: () => {
+    readRecovery.mockReset();
+    exportRecovery.mockReset();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Orbit Runner.nes' }),
+    );
+    const summary = await canvas.findByText('Save recovery files');
+    await userEvent.click(summary);
+    const exportSave = await canvas.findByRole('button', { name: 'Export recovery save' });
+    await expect(exportSave).toHaveAccessibleDescription(recoveryPath);
+    exportSave.focus();
+    exportRecovery.mockResolvedValueOnce(null);
+    await userEvent.keyboard('{Enter}');
+    await expect(exportRecovery).toHaveBeenCalledWith(copyId, observation.fileSha256, recoveryPath);
+    await waitFor(() => expect(exportSave).not.toHaveAttribute('aria-disabled', 'true'));
+    await expect(canvas.queryByText(/Exported to/)).not.toBeInTheDocument();
+    await expect(exportSave).toHaveFocus();
+
+    exportRecovery.mockRejectedValueOnce(
+      new ApplicationError({
+        code: 'backup_destination_in_use',
+        message: 'The destination is occupied.',
+      }),
+    );
+    await userEvent.keyboard('{Enter}');
+    await expect(
+      await canvas.findByText('Choose a new file. The selected destination is in use.'),
+    ).toBeVisible();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText(`Exported to ${recoveredSavePath}.`)).toBeVisible();
+    await expect(exportSave).toHaveFocus();
+
+    readRecovery.mockResolvedValueOnce({ files: [], truncated: false, changed: 0, unreadable: 1 });
+    exportRecovery.mockRejectedValueOnce(
+      new ApplicationError({
+        code: 'filesystem_error',
+        message: 'The selected recovery file could not be read.',
+      }),
+    );
+    await userEvent.keyboard('{Enter}');
+    await expect(
+      await canvas.findByText('The selected recovery file could not be read.'),
+    ).toBeVisible();
+    await expect(await canvas.findByText('Some recovery files could not be read.')).toBeVisible();
+    await expect(exportSave).not.toBeInTheDocument();
+    await expect(summary).toHaveFocus();
   },
 };
 
@@ -901,6 +1195,7 @@ export const TemporaryPlayRechecksListing: Story = {
       compatible.listing.pageGameId,
       'temporary_play',
       null,
+      'nes_famicom',
     );
     await expect(reopened).toHaveFocus();
     const save = canvas.getByRole('checkbox', { name: 'Keep a new cartridge save' });
@@ -916,6 +1211,7 @@ export const TemporaryPlayRechecksListing: Story = {
       compatible.listing.pageGameId,
       'record_local_save',
       null,
+      'nes_famicom',
     );
   },
 };
@@ -1018,6 +1314,7 @@ export const ContinueFromVerifiedCheckpoint: Story = {
         compatible.listing.pageGameId,
         'record_checkpoint',
         checkpoint.id,
+        'nes_famicom',
       );
     } finally {
       completeRead();
@@ -1031,6 +1328,7 @@ export const ContinueFromVerifiedCheckpoint: Story = {
       compatible.listing.pageGameId,
       'record_checkpoint',
       next.id,
+      'nes_famicom',
     );
     await userEvent.click(await canvas.findByText('Checkpoint', { selector: 'summary' }));
     await userEvent.click(await canvas.findByRole('button', { name: 'Play from start' }));
@@ -1040,6 +1338,7 @@ export const ContinueFromVerifiedCheckpoint: Story = {
       compatible.listing.pageGameId,
       'temporary_play',
       null,
+      'nes_famicom',
     );
   },
 };
@@ -1094,6 +1393,7 @@ export const RestoreAnEarlierCartridgeSave: Story = {
       compatible.listing.pageGameId,
       'record_local_save',
       inputSaveId,
+      'nes_famicom',
     );
     await expect(start).toHaveFocus();
     try {
@@ -1175,6 +1475,59 @@ export const ExportSaveWithoutEmulatorSetup: Story = {
       observation.raHash,
       inputSaveId,
       cartridgeSave.fileName,
+    );
+    await expect(temporaryPlay).not.toHaveBeenCalled();
+  },
+};
+
+const compareSave = fn<NonNullable<ApplicationClient['retroArchSetup']>['compareSave']>();
+
+export const CompareCartridgeSaveWithoutStartingAnEmulator: Story = {
+  args: {
+    client: {
+      ...temporaryPlayClient,
+      retroArchSetup: {
+        ...temporaryPlayClient.retroArchSetup,
+        readSaved: async () => null,
+        readHistory: async () => ({ snapshots: [cartridgeSave], nextBefore: null }),
+        compareSave,
+      },
+    },
+  },
+  beforeEach: () => {
+    compareSave.mockReset();
+    temporaryPlay.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Orbit Runner.nes' }),
+    );
+    await userEvent.click(await canvas.findByText('Cartridge saves', { selector: 'summary' }));
+    const select = await canvas.findByRole('combobox', { name: 'Cartridge save' });
+    const action = canvas.getByRole('button', { name: 'Compare with a local save' });
+    await expect(action).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.selectOptions(select, inputSaveId);
+    compareSave.mockResolvedValueOnce({
+      source: exportedSavePath,
+      result: {
+        snapshotId: inputSaveId,
+        bytesMatch: false,
+        sizeBytes: cartridgeSave.sizeBytes,
+        sha256: '4'.repeat(64),
+      },
+    });
+    action.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(
+      await canvas.findByText('exported-save.srm has different bytes from the selected save.'),
+    ).toBeVisible();
+    await expect(action).toHaveFocus();
+    await expect(compareSave).toHaveBeenCalledWith(
+      copyId,
+      observation.fileSha256,
+      compatible.listing.pageGameId,
+      observation.raHash,
+      inputSaveId,
     );
     await expect(temporaryPlay).not.toHaveBeenCalled();
   },
@@ -1284,5 +1637,574 @@ export const ReviewThenSaveANesPatch: Story = {
     );
     await expect(await canvas.findByText(preparedCopyPath)).toBeVisible();
     await expect(savePreparedCopy).toHaveBeenLastCalledWith(patchReview, patchPath);
+  },
+};
+
+type CatalogPatch = NonNullable<ApplicationClient['catalogPatchPreparation']>;
+const catalogReview = {
+  copyId,
+  systemId: 7,
+  pageGameId: compatible.listing.pageGameId,
+  sourceSha256: observation.fileSha256,
+  targetRaHash: 'e'.repeat(32),
+  listingCaptureSha256: 'a'.repeat(64),
+  patchCaptureSha256: 'b'.repeat(64),
+  downloadUrl: 'https://raw.githubusercontent.com/RetroAchievements/RAPatches/main/NES/Example.zip',
+};
+
+const catalogPatchReady = {
+  state: 'ready',
+  review: catalogReview,
+  listing: compatible.listing,
+  patchListing: 'supported_game_files',
+  patchSource: {
+    gameId: catalogReview.pageGameId,
+    captureSha256: catalogReview.patchCaptureSha256,
+    sourceUrl: `https://retroachievements.org/API/API_GetGameHashes.php?i=${catalogReview.pageGameId}`,
+    capturedAt: compatible.listing.capturedAt,
+    sourceKind: 'offline_capture',
+  },
+  outputExtensions: ['nes'],
+} satisfies Awaited<ReturnType<CatalogPatch['review']>>;
+const findCatalogPatch = fn<CatalogPatch['review']>(async () => catalogPatchReady);
+
+const publishCatalogCopy = fn<CatalogPatch['save']>(async () => ({
+  state: 'prepared',
+  copy: {
+    copyId,
+    systemId: catalogReview.systemId,
+    sourceSha256: catalogReview.sourceSha256,
+    output: preparedCopyPath,
+    outputSha256: 'c'.repeat(64),
+    outputBytes: 16400,
+    directorySyncError: null,
+    raHash: catalogReview.targetRaHash,
+    engineVersion: 'fixture',
+    readerVersion: 'fixture',
+    validatorVersion: 'fixture',
+    listing: compatible.listing,
+  },
+}));
+
+const preparedEntry = {
+  id: 'fixture-prepared-orbit-runner',
+  rootId: 'console',
+  fileName: 'prepared.nes',
+  path: preparedCopyPath,
+  relativePath: 'prepared.nes',
+  extension: 'nes',
+  sizeBytes: 16400,
+  sha256: 'c'.repeat(64),
+  availability: 'present',
+  compatibility: 'not_checked',
+  firstSeenAt: observedAt,
+  scannedAt: observedAt,
+} satisfies LibraryEntry;
+const openCatalogCopy = fn<CatalogPatch['open']>(async () => ({
+  state: 'opened',
+  entry: preparedEntry,
+}));
+
+export const ReviewAndSaveAListedPatch: Story = {
+  args: {
+    client: {
+      ...temporaryPlayClient,
+      retroAchievements: {
+        ...temporaryPlayClient.retroAchievements,
+        read: async (copy) => ({
+          identity:
+            copy === preparedEntry.id
+              ? {
+                  ...compatible,
+                  copyId: copy,
+                  observation: { ...observation, fileSha256: preparedEntry.sha256 },
+                }
+              : compatible,
+          ownership: { state: 'hash_unavailable' },
+        }),
+      },
+      readCapabilities: async () => ({
+        ...(await temporaryPlayClient.readCapabilities()),
+        patching: true,
+      }),
+      catalogPatchPreparation: {
+        review: findCatalogPatch,
+        save: publishCatalogCopy,
+        open: openCatalogCopy,
+      },
+    },
+  },
+  beforeEach: () => {
+    resetProgressScenario();
+    findCatalogPatch.mockClear();
+    publishCatalogCopy.mockClear();
+    openCatalogCopy.mockClear();
+    temporaryPlay.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Orbit Runner.nes' }),
+    );
+    await userEvent.click(
+      await canvas.findByText('Prepare a listed patch', { selector: 'summary' }),
+    );
+    const page = await canvas.findByRole('spinbutton', { name: 'RetroAchievements game page ID' });
+    await waitFor(() => expect(page).toHaveValue(catalogReview.pageGameId));
+    const find = canvas.getByRole('button', { name: 'Find listed patch' });
+    const save = () => canvas.getByRole('button', { name: 'Download patch and save copy' });
+    const reviewHeading = () => canvas.getByRole('heading', { name: 'Review listed patch' });
+    await userEvent.click(find);
+    await waitFor(() => expect(reviewHeading()).toHaveFocus());
+    await expect(await canvas.findByText(/^Supported Game Files ·/)).toBeVisible();
+    await expect(findCatalogPatch).toHaveBeenCalledWith(
+      copyId,
+      catalogReview.sourceSha256,
+      7,
+      catalogReview.pageGameId,
+    );
+    await expect(publishCatalogCopy).not.toHaveBeenCalled();
+
+    publishCatalogCopy.mockResolvedValueOnce({ state: 'patch_reference_changed' });
+    await userEvent.click(save());
+    await expect(
+      await canvas.findByText('The saved patch listing changed. Review the patch again.'),
+    ).toBeVisible();
+    await expect(save()).toHaveAttribute('aria-disabled', 'true');
+    await expect(save()).toHaveFocus();
+
+    await userEvent.click(find);
+    await waitFor(() => expect(reviewHeading()).toHaveFocus());
+    await expect(findCatalogPatch).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(save()).not.toHaveAttribute('aria-disabled', 'true'));
+    await userEvent.click(save());
+    await expect(await canvas.findByRole('heading', { name: 'Verified copy saved' })).toHaveFocus();
+    await expect(publishCatalogCopy).toHaveBeenLastCalledWith(catalogReview, ['nes']);
+    await expect(canvas.getByRole('heading', { name: 'Orbit Runner.nes' })).toBeVisible();
+    await expect(openCatalogCopy).not.toHaveBeenCalled();
+    const open = canvas.getByRole('button', { name: 'Open prepared copy' });
+    openCatalogCopy.mockResolvedValueOnce({ state: 'output_changed' });
+    await userEvent.click(open);
+    await expect(
+      await canvas.findByText(
+        'The prepared file has changed. Check its location or prepare a new copy.',
+      ),
+    ).toBeVisible();
+    await expect(open).toHaveFocus();
+    await expect(canvas.getByRole('heading', { name: 'Orbit Runner.nes' })).toBeVisible();
+    let completeOpen: (() => void) | undefined;
+    openCatalogCopy.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          completeOpen = () => resolve({ state: 'opened', entry: preparedEntry });
+        }),
+    );
+    await userEvent.keyboard('{Enter}');
+    const copyPath = canvas.getByRole('button', { name: 'Copy file path' });
+    copyPath.focus();
+    await expect(copyPath).toHaveFocus();
+    if (!completeOpen) throw new Error('Expected the prepared-copy request to start');
+    completeOpen();
+    await expect(
+      await canvas.findByRole('heading', { name: preparedEntry.fileName }),
+    ).toHaveFocus();
+    const play = await canvas.findByRole('button', { name: 'Play temporarily' });
+    await waitFor(() => expect(play).not.toHaveAttribute('aria-disabled', 'true'));
+    await userEvent.click(play);
+    await waitFor(() =>
+      expect(temporaryPlay).toHaveBeenCalledWith(
+        preparedEntry.id,
+        preparedEntry.sha256,
+        catalogReview.pageGameId,
+        'temporary_play',
+        null,
+        'nes_famicom',
+      ),
+    );
+    await expect(open).not.toBeInTheDocument();
+    await expect(temporaryPlay).toHaveBeenCalledTimes(1);
+  },
+};
+
+const readPatchListing = fn<RetroAchievementsClient['read']>(async () => ({
+  identity: compatible,
+  ownership: { state: 'hash_unavailable' },
+}));
+
+export const RecheckTheSuggestedPatchListingBeforeSaving: Story = {
+  args: {
+    client: {
+      ...temporaryPlayClient,
+      readCapabilities: async () => ({
+        ...(await temporaryPlayClient.readCapabilities()),
+        patching: true,
+      }),
+      retroAchievements: { ...temporaryPlayClient.retroAchievements, read: readPatchListing },
+      catalogPatchPreparation: {
+        review: findCatalogPatch,
+        save: publishCatalogCopy,
+        open: openCatalogCopy,
+      },
+    },
+  },
+  beforeEach: () => {
+    readPatchListing.mockReset();
+    findCatalogPatch.mockReset();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Orbit Runner.nes' }),
+    );
+    await userEvent.click(
+      await canvas.findByText('Prepare a listed patch', { selector: 'summary' }),
+    );
+    const page = await canvas.findByRole('spinbutton', { name: 'RetroAchievements game page ID' });
+    await waitFor(() => expect(page).toHaveValue(catalogReview.pageGameId));
+    const find = canvas.getByRole('button', { name: 'Find listed patch' });
+    const changedListing = {
+      ...compatible.listing,
+      captureSha256: 'c'.repeat(64),
+      title: 'Synthetic refreshed patch listing',
+    };
+    findCatalogPatch.mockResolvedValueOnce({
+      ...catalogPatchReady,
+      listing: changedListing,
+      review: { ...catalogReview, listingCaptureSha256: changedListing.captureSha256 },
+    });
+    const reads = readPatchListing.mock.calls.length;
+    await userEvent.click(find);
+    await expect(
+      await canvas.findByText('The verified listing changed. Find the patch again.'),
+    ).toBeVisible();
+    await expect(
+      canvas.queryByRole('button', { name: 'Download patch and save copy' }),
+    ).not.toBeInTheDocument();
+    await waitFor(() => expect(readPatchListing.mock.calls.length).toBeGreaterThan(reads));
+
+    await waitFor(() => expect(find).not.toHaveAttribute('aria-disabled', 'true'));
+    await userEvent.click(find);
+    await expect(await canvas.findByRole('heading', { name: 'Review listed patch' })).toBeVisible();
+    const save = canvas.getByRole('button', { name: 'Download patch and save copy' });
+    save.focus();
+    const refreshFromWindow = () => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    };
+    try {
+      readPatchListing.mockResolvedValue({
+        identity: { ...compatible, listing: changedListing },
+        ownership: { state: 'hash_unavailable' },
+      });
+      refreshFromWindow();
+      await expect(
+        await canvas.findByText('The verified listing changed. Find the patch again.'),
+      ).toBeVisible();
+      await expect(await canvas.findByText(changedListing.title)).toBeVisible();
+      await expect(save).not.toBeInTheDocument();
+      await expect(find).toHaveFocus();
+      await expect(page).toHaveValue(catalogReview.pageGameId);
+
+      readPatchListing.mockResolvedValue({
+        identity: compatible,
+        ownership: { state: 'hash_unavailable' },
+      });
+      refreshFromWindow();
+      await waitFor(() => expect(canvas.queryByText(changedListing.title)).not.toBeInTheDocument());
+      await expect(
+        canvas.queryByRole('button', { name: 'Download patch and save copy' }),
+      ).not.toBeInTheDocument();
+      await expect(find).toHaveFocus();
+
+      readPatchListing.mockResolvedValue({
+        identity: { copyId, observation, systemId: 7, state: 'unknown' },
+        ownership: { state: 'unknown' },
+      });
+      refreshFromWindow();
+      await waitFor(() => expect(page).toHaveValue(null));
+      const override = catalogReview.pageGameId + 1;
+      await userEvent.type(page, String(override));
+      await expect(page).toHaveValue(override);
+      readPatchListing.mockResolvedValue({
+        identity: compatible,
+        ownership: { state: 'hash_unavailable' },
+      });
+      refreshFromWindow();
+      await expect(await canvas.findByText('Listed as compatible')).toBeVisible();
+      await expect(page).toHaveValue(override);
+      findCatalogPatch.mockResolvedValueOnce({ state: 'patch_not_listed' });
+      await userEvent.click(find);
+      await expect(
+        await canvas.findByText('The saved catalog has no downloadable patch for this game page.'),
+      ).toBeVisible();
+      await expect(findCatalogPatch).toHaveBeenLastCalledWith(
+        copyId,
+        catalogReview.sourceSha256,
+        7,
+        override,
+      );
+    } finally {
+      focusManager.setFocused(undefined);
+    }
+  },
+};
+
+const gameBoyCopyId = 'sample-3';
+const gameBoyObservation = { ...observation, fileSha256: '3'.repeat(64), raHash: 'f'.repeat(32) };
+const gameBoyListing = {
+  ...compatible,
+  copyId: gameBoyCopyId,
+  systemId: GAME_BOY_SYSTEM_ID,
+  observation: gameBoyObservation,
+  listing: { ...compatible.listing, title: 'Synthetic Pocket Circuit' },
+} satisfies RaIdentity;
+const gameBoyOwner = {
+  gameId: 910000003,
+  title: 'Synthetic Pocket Circuit base game',
+  publishedAchievements: 3,
+  achievementsModifiedAt: null,
+  iconPath: null,
+  sourceUrl: 'https://retroachievements.org/API/API_GetGameList.php?i=4&h=1&o=0&c=1',
+  capturedAt: observedAt,
+  captureSha256: 'b'.repeat(64),
+  sourceKind: 'offline_capture',
+} as const;
+let gameBoyChecked = false;
+const readGameBoy = fn<RetroAchievementsClient['read']>(async (copyId, systemId) =>
+  gameBoyChecked && copyId === gameBoyCopyId && systemId === GAME_BOY_SYSTEM_ID
+    ? { identity: gameBoyListing, ownership: { state: 'matched', game: gameBoyOwner } }
+    : {
+        identity: { copyId, systemId, observation: null, state: 'unobserved' },
+        ownership: { state: 'hash_unavailable' },
+      },
+);
+const checkGameBoy = fn<RetroAchievementsClient['check']>(async (copyId, systemId) => {
+  gameBoyChecked = copyId === gameBoyCopyId && systemId === GAME_BOY_SYSTEM_ID;
+  return {
+    probe: {
+      copyId,
+      systemId,
+      result: gameBoyChecked
+        ? { state: 'computed', ...gameBoyObservation }
+        : { state: 'unsupported_system' },
+    },
+    identity: gameBoyChecked ? gameBoyListing : null,
+  };
+});
+
+export const CheckTheGameBoyCartridge: Story = {
+  args: {
+    client: {
+      ...temporaryPlayClient,
+      retroArchSetup: {
+        ...temporaryPlayClient.retroArchSetup,
+        readActiveWindow: async () => 42,
+        returnToWindow: async () => 'activated',
+        readSaved: async (system) =>
+          system === 'game_boy'
+            ? {
+                executable: 'C:\\Example\\retroarch.exe',
+                core: 'C:\\Example\\gambatte_libretro.dll',
+              }
+            : null,
+      },
+      readCapabilities: async () => ({
+        ...(await temporaryPlayClient.readCapabilities()),
+        patching: true,
+      }),
+      nesPatchPreparation: {
+        choosePatch: async () => patchPath,
+        review: reviewPatch,
+        save: savePreparedCopy,
+      },
+      catalogPatchPreparation: {
+        review: findCatalogPatch,
+        save: publishCatalogCopy,
+        open: openCatalogCopy,
+      },
+      retroAchievements: {
+        ...progressClient.retroAchievements,
+        read: readGameBoy,
+        check: checkGameBoy,
+        readProgress: async () => null,
+      },
+    },
+  },
+  beforeEach: () => {
+    gameBoyChecked = false;
+    readGameBoy.mockClear();
+    checkGameBoy.mockClear();
+    temporaryPlay.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Pocket Circuit.gb' }),
+    );
+    await expect(
+      await canvas.findByText(
+        'Check this Game Boy cartridge against saved RetroAchievements data.',
+      ),
+    ).toBeVisible();
+    await expect(await canvas.findByText('No saved file check')).toBeVisible();
+    const play = canvas.getByRole('button', { name: /^Play$/ });
+    await expect(play).toHaveAttribute('aria-disabled', 'true');
+    const check = canvas.getByRole('button', { name: 'Check file' });
+    check.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText('Synthetic Pocket Circuit')).toBeVisible();
+    await expect(await canvas.findByText('Indexed RetroAchievements game 910000003')).toBeVisible();
+    await expect(check).toHaveFocus();
+    await expect(readGameBoy).toHaveBeenLastCalledWith(gameBoyCopyId, GAME_BOY_SYSTEM_ID);
+    await expect(checkGameBoy).toHaveBeenCalledTimes(1);
+    await expect(checkGameBoy).toHaveBeenCalledWith(gameBoyCopyId, GAME_BOY_SYSTEM_ID);
+    await waitFor(() => expect(play).not.toHaveAttribute('aria-disabled', 'true'));
+    await expect(
+      canvas.getByRole('checkbox', { name: 'Keep a new cartridge save' }),
+    ).not.toBeChecked();
+    await expect(canvas.getByText('Checkpoint', { selector: 'summary' })).toBeVisible();
+    await expect(canvas.queryByText('Prepare a patched NES copy')).not.toBeInTheDocument();
+    await expect(canvas.getByText('Prepare a listed patch')).toBeVisible();
+    let endSession = () => {};
+    const liveSession = new Promise<Awaited<ReturnType<typeof temporaryPlay>>>((resolve) => {
+      endSession = () => resolve({ state: 'interrupted' });
+    });
+    temporaryPlay.mockReturnValueOnce(liveSession);
+    try {
+      play.focus();
+      await userEvent.keyboard('{Enter}');
+      await expect(temporaryPlay).toHaveBeenCalledTimes(1);
+      await expect(temporaryPlay).toHaveBeenCalledWith(
+        gameBoyCopyId,
+        gameBoyObservation.fileSha256,
+        gameBoyListing.listing.pageGameId,
+        'temporary_play',
+        null,
+        'game_boy',
+      );
+      await expect(play).toHaveFocus();
+      await userEvent.click(canvas.getByRole('button', { name: 'Close file details' }));
+      await userEvent.click(canvas.getByRole('link', { name: /^Home$/ }));
+      await expect(await canvas.findByRole('button', { name: 'Return to session' })).toBeVisible();
+      const progress = await canvas.findByText('Saved achievement progress', {
+        selector: 'summary',
+      });
+      progress.focus();
+      await expect(progress).toHaveFocus();
+      endSession();
+      await expect(
+        await canvas.findByText('Play a checked game from Library to find it here.'),
+      ).toBeVisible();
+      await expect(canvas.getByRole('heading', { name: 'Home' })).toHaveFocus();
+    } finally {
+      endSession();
+    }
+  },
+};
+
+const readGameBoyCheckpoint = fn<
+  NonNullable<ApplicationClient['retroArchSetup']>['readCheckpoint']
+>(async () => null);
+
+export const HomeStartsAndContinuesTheRecentGameBoyCopy: Story = {
+  args: {
+    initialEntry: '/home',
+    client: {
+      ...temporaryPlayClient,
+      retroArchSetup: {
+        ...temporaryPlayClient.retroArchSetup,
+        readCheckpoint: readGameBoyCheckpoint,
+        readRecentPlay: async () => ({
+          copyId: gameBoyCopyId,
+          sourceSha256: gameBoyObservation.fileSha256,
+          fileName: 'Pocket Circuit.gb',
+          system: 'game_boy',
+          pageGameId: gameBoyListing.listing.pageGameId,
+          raHash: gameBoyObservation.raHash,
+        }),
+        readSaved: async (system) =>
+          system === 'game_boy'
+            ? {
+                executable: 'C:\\Example\\retroarch.exe',
+                core: 'C:\\Example\\gambatte_libretro.dll',
+              }
+            : null,
+      },
+      retroAchievements: {
+        ...progressClient.retroAchievements,
+        read: async (copyId, systemId) =>
+          copyId === gameBoyCopyId && systemId === GAME_BOY_SYSTEM_ID
+            ? { identity: gameBoyListing, ownership: { state: 'matched', game: gameBoyOwner } }
+            : {
+                identity: { copyId, systemId, observation: null, state: 'unobserved' },
+                ownership: { state: 'hash_unavailable' },
+              },
+        readProgress: async () => ({
+          ...savedProgress,
+          progress: {
+            ...savedProgress.progress,
+            gameId: gameBoyOwner.gameId,
+            systemId: GAME_BOY_SYSTEM_ID,
+            title: gameBoyOwner.title,
+          },
+        }),
+      },
+    },
+  },
+  beforeEach: () => {
+    temporaryPlay.mockReset();
+    readGameBoyCheckpoint.mockReset();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByRole('heading', { name: 'Pocket Circuit.gb' })).toBeVisible();
+    await expect(await canvas.findByText('Saved achievement progress')).toBeVisible();
+    await expect(
+      canvas.queryByRole('button', { name: 'Continue playing' }),
+    ).not.toBeInTheDocument();
+    const play = await canvas.findByRole('button', { name: /^Play$/ });
+    await waitFor(() => expect(play).not.toHaveAttribute('aria-disabled', 'true'));
+    play.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(temporaryPlay).toHaveBeenCalledTimes(1);
+    await expect(temporaryPlay).toHaveBeenCalledWith(
+      gameBoyCopyId,
+      gameBoyObservation.fileSha256,
+      gameBoyListing.listing.pageGameId,
+      'temporary_play',
+      null,
+      'game_boy',
+    );
+    await expect(play).toHaveFocus();
+
+    const gameBoyCheckpoint = {
+      ...checkpoint,
+      copyId: gameBoyCopyId,
+      copySha256: gameBoyObservation.fileSha256,
+    };
+    readGameBoyCheckpoint.mockResolvedValue(gameBoyCheckpoint);
+    try {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      const resume = await canvas.findByRole('button', { name: 'Continue playing' });
+      await waitFor(() => expect(resume).not.toHaveAttribute('aria-disabled', 'true'));
+      await expect(readGameBoyCheckpoint).toHaveBeenLastCalledWith(
+        gameBoyCopyId,
+        gameBoyObservation.fileSha256,
+        gameBoyListing.listing.pageGameId,
+        gameBoyObservation.raHash,
+        'game_boy',
+      );
+      await expect(resume).toBe(play);
+      await expect(resume).toHaveFocus();
+      await userEvent.keyboard('{Enter}');
+      await expect(temporaryPlay).toHaveBeenLastCalledWith(
+        gameBoyCopyId,
+        gameBoyObservation.fileSha256,
+        gameBoyListing.listing.pageGameId,
+        'record_checkpoint',
+        gameBoyCheckpoint.id,
+        'game_boy',
+      );
+      await expect(temporaryPlay).toHaveBeenCalledTimes(2);
+    } finally {
+      focusManager.setFocused(undefined);
+    }
   },
 };

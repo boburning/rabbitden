@@ -120,6 +120,9 @@ An **Achievement** type that marks progress required for a **Game**'s **Beaten**
 **Win Condition**:
 An **Achievement** type that marks an ending that can satisfy a **Game**'s **Beaten** milestone.
 
+**Missable**:
+An **Achievement** type that marks an unlock opportunity a player can miss during a playthrough. [Achievement Set Requirements](https://docs.retroachievements.org/guidelines/content/achievement-set-requirements.html#recommended-but-not-required)
+
 **Beaten**:
 The RetroAchievements milestone for satisfying a **Game**'s **Progression** and **Win Condition** requirements.
 _Distinguish from_: **Completion**, **Mastery**, or a completed personal checklist.

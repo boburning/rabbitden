@@ -1,7 +1,7 @@
 use std::{fs::File, io};
 
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum FileIdentity {
+pub(crate) enum FileIdentity {
     DeviceIndex {
         device: u64,
         index: u64,
@@ -13,13 +13,27 @@ pub(super) enum FileIdentity {
 impl FileIdentity {
     #[cfg(unix)]
     pub(super) fn read(file: &File) -> io::Result<Self> {
+        Ok(Self::from_metadata(&file.metadata()?))
+    }
+
+    #[cfg(unix)]
+    fn from_metadata(metadata: &std::fs::Metadata) -> Self {
         use std::os::unix::fs::MetadataExt;
 
-        let metadata = file.metadata()?;
-        Ok(Self::DeviceIndex {
+        Self::DeviceIndex {
             device: metadata.dev(),
             index: metadata.ino(),
-        })
+        }
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn at_path(path: &std::path::Path) -> io::Result<Self> {
+        Ok(Self::from_metadata(&std::fs::symlink_metadata(path)?))
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn at_path(path: &std::path::Path) -> io::Result<Self> {
+        Self::read(&crate::paths::open_no_follow(path)?)
     }
 
     #[cfg(windows)]

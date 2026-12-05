@@ -11,11 +11,13 @@ use std::{
 
 mod chd;
 mod cue;
+mod export;
 mod gdi;
 mod ps1_pbp;
 mod toc;
 pub use chd::{DiscChdHeader, DiscChdParentMatch, DiscChdParentReview, DiscChdReview};
 pub use cue::{DiscCueFile, DiscCueIndex, DiscCueReview, DiscCueTrack, DiscCueTrackIssue};
+pub use export::{DiscPlaylistExport, DiscPlaylistExportMember};
 pub use gdi::{DiscGdiReview, DiscGdiTrack, DiscGdiTrackExtent};
 pub use ps1_pbp::DiscPbpReview;
 pub use toc::{DiscTocFile, DiscTocReview, DiscTocSourceIssue, DiscTocTrack};
@@ -38,6 +40,7 @@ pub struct DiscPlaylistReview {
 pub enum DiscPlaylistTrackReview {
     Cue { review: DiscCueReview },
     Gdi { review: DiscGdiReview },
+    Toc { review: DiscTocReview },
     Chd { review: DiscChdReview },
     DescriptorChanged,
     Failed { code: ErrorCode, message: String },
@@ -125,6 +128,12 @@ enum DiscManifestKind {
 }
 
 impl DiscManifestKind {
+    fn track_descriptor(path: &Path) -> Option<Self> {
+        [Self::Cue, Self::Gdi, Self::Toc]
+            .into_iter()
+            .find(|kind| has_extension(path, kind.expected_file().0))
+    }
+
     fn error(self, message: &'static str) -> Error {
         match self {
             Self::Playlist => Error::InvalidDiscPlaylist(message),
@@ -225,7 +234,7 @@ impl Library {
             .await
     }
 
-    /// Verify playlist members, CUE and GDI track files, and declared CHD headers.
+    /// Verify playlist members, their declared track files, and CHD headers.
     pub async fn verify_disc_playlist_tracks(&self, copy_id: &str) -> Result<DiscPlaylistReview> {
         self.review_disc_playlist(copy_id, DiscFileCheck::Tracks)
             .await
@@ -302,14 +311,13 @@ impl Library {
             let Some(path) = member.relative_path.as_deref().map(Path::new) else {
                 continue;
             };
-            let cue = has_extension(path, "cue");
-            if !cue && !has_extension(path, "gdi") {
+            let Some(kind) = DiscManifestKind::track_descriptor(path) else {
                 continue;
-            }
+            };
             let Entry::Vacant(entry) = reviews.entry(copy_id.clone()) else {
                 continue;
             };
-            let result = self.review_playlist_descriptor(copy_id, sha256, cue).await;
+            let result = self.review_playlist_descriptor(copy_id, sha256, kind).await;
             entry.insert(result.unwrap_or_else(DiscPlaylistTrackReview::failed));
         }
     }
@@ -318,28 +326,33 @@ impl Library {
         &self,
         copy_id: &str,
         expected_sha256: &str,
-        is_cue: bool,
+        kind: DiscManifestKind,
     ) -> Result<DiscPlaylistTrackReview> {
-        let kind = if is_cue {
-            DiscManifestKind::Cue
-        } else {
-            DiscManifestKind::Gdi
-        };
         let source = self.disc_manifest_source(copy_id, kind).await?;
         if source.sha256 != expected_sha256 {
             return Ok(DiscPlaylistTrackReview::DescriptorChanged);
         }
         let (manifest, bytes) = Self::read_disc_manifest_bytes(source, kind).await?;
-        if is_cue {
-            let review = self
-                .review_disc_cue(copy_id, &manifest, &bytes, true)
-                .await?;
-            Ok(DiscPlaylistTrackReview::Cue { review })
-        } else {
-            let review = self
-                .review_disc_gdi(copy_id, &manifest, &bytes, true)
-                .await?;
-            Ok(DiscPlaylistTrackReview::Gdi { review })
+        match kind {
+            DiscManifestKind::Cue => {
+                let review = self
+                    .review_disc_cue(copy_id, &manifest, &bytes, true)
+                    .await?;
+                Ok(DiscPlaylistTrackReview::Cue { review })
+            }
+            DiscManifestKind::Gdi => {
+                let review = self
+                    .review_disc_gdi(copy_id, &manifest, &bytes, true)
+                    .await?;
+                Ok(DiscPlaylistTrackReview::Gdi { review })
+            }
+            DiscManifestKind::Toc => {
+                let review = self
+                    .review_disc_toc(copy_id, &manifest, &bytes, true)
+                    .await?;
+                Ok(DiscPlaylistTrackReview::Toc { review })
+            }
+            DiscManifestKind::Playlist => unreachable!("only track descriptors are selected"),
         }
     }
 
@@ -585,7 +598,7 @@ fn has_extension(path: &Path, extension: &str) -> bool {
 
 fn disc_format(target: &str) -> bool {
     let path = Path::new(target);
-    has_extension(path, "cue") || has_extension(path, "gdi") || has_extension(path, "chd")
+    DiscManifestKind::track_descriptor(path).is_some() || has_extension(path, "chd")
 }
 
 fn invalid(message: &'static str) -> Error {

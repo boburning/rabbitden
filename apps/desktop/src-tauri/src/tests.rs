@@ -49,6 +49,57 @@ fn invoke(window: &WebviewWindow<MockRuntime>, command: &str, body: Value) -> Re
     .map(|body| body.deserialize::<Value>().expect("JSON response"))
 }
 
+#[cfg(not(all(windows, target_arch = "x86_64")))]
+#[test]
+fn unavailable_catalog_patch_commands_do_not_open_the_workspace() {
+    let directory = tempfile::tempdir().expect("temporary directory");
+    let database = directory.path().join("data/library.sqlite3");
+    let app = application(database.clone());
+    let window = WebviewWindowBuilder::new(&app, "main", Default::default())
+        .build()
+        .expect("mock webview");
+    let capabilities = invoke(&window, "get_capabilities", json!({})).expect("capabilities");
+    assert_eq!(capabilities["patching"], false);
+    let review = invoke(
+        &window,
+        "review_catalog_patch",
+        json!({"copyId": "synthetic", "sourceSha256": "0".repeat(64), "systemId": 4, "pageGameId": 1}),
+    )
+    .expect("catalog patch review command");
+    assert_eq!(review, Value::Null);
+    let save = invoke(
+        &window,
+        "save_reviewed_catalog_patch",
+        json!({
+            "review": {
+                "copyId": "synthetic", "sourceSha256": "0".repeat(64), "systemId": 4,
+                "pageGameId": 1, "targetRaHash": "1".repeat(32),
+                "listingCaptureSha256": "2".repeat(64), "patchCaptureSha256": "3".repeat(64),
+                "downloadUrl": "https://example.invalid/fixture.zip"
+            },
+            "destination": directory.path().join("never-written.gb")
+        }),
+    )
+    .expect("catalog patch save command");
+    assert_eq!(save, Value::Null);
+    let opened = invoke(
+        &window,
+        "open_prepared_catalog_copy",
+        json!({
+            "request": {
+                "sourceCopyId": "synthetic", "sourceSha256": "0".repeat(64),
+                "output": directory.path().join("never-written.gb"), "outputSha256": "1".repeat(64),
+                "outputBytes": 32768, "raHash": "2".repeat(32), "systemId": 4, "pageGameId": 1,
+                "listingCaptureSha256": "3".repeat(64)
+            }
+        }),
+    )
+    .expect("open prepared catalog copy command");
+    assert_eq!(opened, Value::Null);
+    assert!(!database.exists());
+    assert!(!directory.path().join("never-written.gb").exists());
+}
+
 #[test]
 fn registered_commands_scan_and_read_through_the_tauri_boundary() {
     let directory = tempfile::tempdir().expect("temporary directory");

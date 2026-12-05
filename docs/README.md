@@ -13,7 +13,7 @@ The [scope-to-issue map](SCOPE-ISSUES.json) connects all 93 retained requirement
 Use the root [domain glossary](../GLOSSARY.md) for shared vocabulary. It follows current official RetroAchievements naming, with RAbbitDen terms for local workflows. Definitions do not establish whether a feature has shipped.
 
 1. [Implementation evidence](IMPLEMENTATION-STATUS.md): a dated current-source review and retained historical verification. Use linked GitHub issues for live status.
-2. [Prototype alignment](PROTOTYPE-ALIGNMENT.md): version 24 requirements, all-section coverage, remaining product boundaries and issue ownership.
+2. [Prototype alignment](PROTOTYPE-ALIGNMENT.md): the current published version 28 reference, catalog/Library/game-page requirements, retained all-section coverage and issue ownership.
 3. [Decision register](DECISIONS.md): confirmed choices, implementation defaults, and genuinely open decisions.
 4. [Product scope and traceability](PRODUCT-SCOPE.md): the complete feature inventory carried forward from the prototype.
 5. [Architecture](architecture/README.md): shared core, application boundaries, persistence, and platform adapters.
@@ -48,7 +48,7 @@ The private planning attachment corrected omissions and mistaken interpretations
 
 The [prototype archive guide](research/prototype/ARCHIVE.md) explains the preserved research and source fingerprints. It contains the original Studio/proxy research, community findings, iteration reports, product history, and the 132-document official-RA coverage ledger. The archive retains its old name and original wording deliberately; statements such as “implemented,” “passed,” or “ship” refer to the named prototype revision only.
 
-The original archive preserves version 14 at `32cffdea331302570df415fc1fb95d39a089d797`. The [version 24 supplement](research/prototype/v24/ARCHIVE.md) preserves the later achievement, copy, whole-interface and Home-flow reports at `1164c4cea10243fad17705b0a86f094281538fa3`. [Prototype alignment](PROTOTYPE-ALIGNMENT.md) carries their accepted behavior into current contracts. Original wording and hashes remain intact. Naming and implementation ownership come from the maintained glossary and decision register.
+The original archive preserves version 14 at `32cffdea331302570df415fc1fb95d39a089d797`. The [version 24 supplement](research/prototype/v24/ARCHIVE.md) preserves the later achievement, copy, whole-interface and Home-flow reports at `1164c4cea10243fad17705b0a86f094281538fa3`. [Prototype alignment](PROTOTYPE-ALIGNMENT.md) carries their accepted behavior into current contracts. The [version 26 supplement](research/prototype/v26/ARCHIVE.md) preserves the game-type/set/preparation and refined play-flow reports at `7a74dc544243c88a0f0dbc8d125f7b00b40a1726`. The [version 28 supplement](research/prototype/v28/ARCHIVE.md) preserves the catalog/API audit, shared game-page design and research-informed UX refinement at `759f13e9f3e9059671a8dd34a217ef7e76fdbb3b`, published December 4, 2026 (America/New_York). Original wording and hashes remain intact. Naming and implementation ownership come from the maintained glossary and decision register.
 
 ## Keeping this useful
 

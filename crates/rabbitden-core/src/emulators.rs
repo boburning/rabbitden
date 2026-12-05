@@ -22,6 +22,9 @@ use tokio::{
     time::timeout,
 };
 
+pub(crate) const NES_FAMICOM_SYSTEM_ID: u32 = 7;
+pub(crate) const GAME_BOY_SYSTEM_ID: u32 = 4;
+
 const MAX_BINARY_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_CORE_INFO_BYTES: u64 = 64 * 1024;
 const MAX_VERSION_BYTES: u64 = 4096;
@@ -31,8 +34,8 @@ mod ppsspp;
 #[cfg(windows)]
 mod windows_workspace;
 pub use active_retroarch::{ActiveRetroArchPlay, RetroArchPlayScope, RetroArchWindowReturn};
-#[cfg(all(windows, target_arch = "x86_64"))]
-mod retroarch_preferences;
+#[cfg(all(any(target_os = "linux", windows), target_arch = "x86_64"))]
+mod device_preferences;
 pub(crate) mod retroarch_recovery;
 pub(crate) mod retroarch_session;
 
@@ -87,6 +90,26 @@ pub enum RetroArchSetup {
     },
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Clone, Copy, Debug, serde::Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RetroArchSystem {
+    NesFamicom,
+    GameBoy,
+}
+
+impl RetroArchSystem {
+    pub(crate) fn from_system_id(system_id: i64) -> Result<Self> {
+        match u32::try_from(system_id).ok() {
+            Some(NES_FAMICOM_SYSTEM_ID) => Ok(Self::NesFamicom),
+            Some(GAME_BOY_SYSTEM_ID) => Ok(Self::GameBoy),
+            _ => Err(Error::InvalidStoredValue(
+                "Invalid RetroArch system ID".into(),
+            )),
+        }
+    }
+}
+
 /// Device choices. Current qualification is checked against the selected files.
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(serde::Deserialize, Serialize)]
@@ -97,14 +120,18 @@ pub struct RetroArchFiles {
 }
 
 /// Read the channel's last saved file choices without creating configuration.
-pub async fn read_retroarch_files(channel: Channel) -> Result<Option<RetroArchFiles>> {
+pub async fn read_retroarch_files(
+    channel: Channel,
+    system: RetroArchSystem,
+) -> Result<Option<RetroArchFiles>> {
     #[cfg(all(windows, target_arch = "x86_64"))]
     {
-        tokio::task::spawn_blocking(move || retroarch_preferences::read(channel)).await?
+        tokio::task::spawn_blocking(move || device_preferences::read_retroarch(channel, system))
+            .await?
     }
     #[cfg(not(all(windows, target_arch = "x86_64")))]
     {
-        let _ = channel;
+        let _ = (channel, system);
         Ok(None)
     }
 }
@@ -113,38 +140,77 @@ pub async fn read_retroarch_files(channel: Channel) -> Result<Option<RetroArchFi
 pub async fn save_retroarch_files(
     channel: Channel,
     files: RetroArchFiles,
+    system: RetroArchSystem,
 ) -> Result<RetroArchSetup> {
     #[cfg(all(windows, target_arch = "x86_64"))]
     {
-        retroarch_preferences::validate_paths(&files).map_err(|_| {
+        device_preferences::validate_retroarch_paths(&files).map_err(|_| {
             Error::InvalidEmulatorInstallation("Choose full paths to the RetroArch files")
         })?;
-        let result =
-            check_retroarch_setup(files.executable.as_str().into(), files.core.as_str().into())
-                .await?;
+        let result = check_retroarch_setup(
+            files.executable.as_str().into(),
+            files.core.as_str().into(),
+            system,
+        )
+        .await?;
         if matches!(result, RetroArchSetup::Qualified { .. }) {
-            tokio::task::spawn_blocking(move || retroarch_preferences::save(channel, &files))
-                .await??;
+            tokio::task::spawn_blocking(move || {
+                device_preferences::save_retroarch(channel, system, &files)
+            })
+            .await??;
         }
         Ok(result)
     }
     #[cfg(not(all(windows, target_arch = "x86_64")))]
     {
-        let _ = (channel, files);
+        let _ = (channel, files, system);
         Ok(RetroArchSetup::UnsupportedPlatform)
     }
 }
 
+/// Read the channel's saved Windows PPSSPP archive path without creating configuration.
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub async fn read_ppsspp_archive(channel: Channel) -> Result<Option<String>> {
+    tokio::task::spawn_blocking(move || device_preferences::read_ppsspp_archive(channel)).await?
+}
+
+/// Check the selected release before replacing the channel's saved archive.
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub async fn save_ppsspp_archive(channel: Channel, archive: String) -> Result<String> {
+    tokio::task::spawn_blocking(move || {
+        device_preferences::save_ppsspp_archive(channel, &archive)?;
+        Ok(archive)
+    })
+    .await?
+}
+
+/// Read the channel's saved Linux PPSSPP AppImage path without creating configuration.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub async fn read_ppsspp_appimage(channel: Channel) -> Result<Option<String>> {
+    tokio::task::spawn_blocking(move || device_preferences::read_ppsspp_appimage(channel)).await?
+}
+
+/// Check the pinned Linux release before replacing the channel's saved AppImage.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub async fn save_ppsspp_appimage(channel: Channel, appimage: PathBuf) -> Result<String> {
+    tokio::task::spawn_blocking(move || device_preferences::save_ppsspp_appimage(channel, appimage))
+        .await?
+}
+
 /// Compare the selected files with the qualified temporary-play profile.
 /// This check only reads the two files.
-pub async fn check_retroarch_setup(executable: PathBuf, core: PathBuf) -> Result<RetroArchSetup> {
+pub async fn check_retroarch_setup(
+    executable: PathBuf,
+    core: PathBuf,
+    system: RetroArchSystem,
+) -> Result<RetroArchSetup> {
     #[cfg(all(windows, target_arch = "x86_64"))]
     {
-        retroarch::check_setup(executable, core).await
+        retroarch::check_setup(executable, core, system).await
     }
     #[cfg(not(all(windows, target_arch = "x86_64")))]
     {
-        let _ = (executable, core);
+        let _ = (executable, core, system);
         Ok(RetroArchSetup::UnsupportedPlatform)
     }
 }

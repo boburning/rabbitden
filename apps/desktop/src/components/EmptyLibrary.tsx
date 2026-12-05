@@ -72,8 +72,8 @@ export function EmptyLibrary({
             <div>
               <h3>Review your files</h3>
               <p>
-                Browse your files and see what is present or missing. In the desktop app, select a
-                NES/Famicom file in iNES format to check it against imported RetroAchievements data.
+                Browse your files and see what is present or missing. In the desktop app, check a
+                Game Boy (.gb) or NES/Famicom cartridge against saved RetroAchievements data.
               </p>
             </div>
           </li>

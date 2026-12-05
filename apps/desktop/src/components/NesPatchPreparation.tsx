@@ -127,13 +127,13 @@ export function NesPatchPreparation({
   return (
     <details
       ref={disclosure}
-      className="nes-patch"
+      className="cartridge-patch"
       open={open}
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
       <summary>Prepare a patched NES copy</summary>
       <form
-        className="nes-patch-form"
+        className="cartridge-patch-form"
         onSubmit={(event) => {
           event.preventDefault();
           if (!patch || queryClient.isMutating({ mutationKey })) return;
@@ -193,7 +193,7 @@ export function NesPatchPreparation({
           />
         )}
         {review && patch && (
-          <div className="nes-patch-review">
+          <div className="cartridge-patch-review">
             <h5 tabIndex={-1} ref={reviewHeading}>
               Review patched copy
             </h5>
@@ -228,7 +228,7 @@ export function NesPatchPreparation({
             </Button>
           </div>
         )}
-        <div className="nes-patch-status" role="status">
+        <div className="cartridge-patch-status" role="status">
           {message && <p>{message}</p>}
           {saved && <p className="path-text">{saved.output}</p>}
         </div>

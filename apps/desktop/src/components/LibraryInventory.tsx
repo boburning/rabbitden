@@ -79,7 +79,11 @@ export function LibraryInventory({ rootIndex, search, onSearchChange, sample }: 
   const navigate = useNavigate({ from: '/library' });
   const history = useLocation({ select: (location) => location.state.libraryPages });
   const searchId = useId();
-  const [pageNotice, setPageNotice] = useState<string | null>(null);
+  const [pageNotice, setPageNotice] = useState<{ text: string; focus: boolean } | null>(null);
+  const notice = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    if (pageNotice?.focus) notice.current?.focus();
+  }, [pageNotice]);
   const [reconciledCursor, setReconciledCursor] = useState<string | null>(null);
   const reconciledScope = useRef<string | null>(null);
   const query = search.q ?? '';
@@ -113,11 +117,12 @@ export function LibraryInventory({ rootIndex, search, onSearchChange, sample }: 
       // An automatic return to page one keeps an unchanged selected file open.
       // Explicit navigation and a new scan still replace the selection scope.
       setReconciledCursor(search.cursor);
-      setPageNotice(
-        changed
+      setPageNotice({
+        focus: false,
+        text: changed
           ? 'The library changed. Returned to the first page of the current inventory.'
           : 'That page is no longer available. Returned to the first page.',
-      );
+      });
       onSearchChange(validateLibrarySearch({ ...search, cursor: null }), true);
     }
     // Reconcile one publication race per filter scope. Explicit retry starts a new attempt.
@@ -160,6 +165,14 @@ export function LibraryInventory({ rootIndex, search, onSearchChange, sample }: 
     });
   }
 
+  function reportRelink(fileName: string, focus: boolean) {
+    setPageNotice({ text: `Linked ${fileName} to this copy.`, focus });
+    setReconciledCursor(null);
+    if (search.cursor) {
+      onSearchChange(validateLibrarySearch({ ...search, cursor: null }), true);
+    }
+  }
+
   const entries = invalidCursor || searchPending ? undefined : page.data?.entries;
   const next = page.data?.nextCursor;
   const showPagination = !!request.cursor || !!next;
@@ -175,7 +188,7 @@ export function LibraryInventory({ rootIndex, search, onSearchChange, sample }: 
           <strong>Inventory and compatibility are separate.</strong>
           <span>
             {client.retroAchievements
-              ? 'Select a NES/Famicom file in iNES format, then use Check file in File details.'
+              ? 'Select a Game Boy (.gb) or NES/Famicom cartridge, then use Check file in File details.'
               : 'Open the desktop app to check local files against RetroAchievements data.'}
           </span>
         </p>
@@ -249,8 +262,8 @@ export function LibraryInventory({ rootIndex, search, onSearchChange, sample }: 
         </div>
       </div>
       {pageNotice && (
-        <p className="page-notice" role="status">
-          {pageNotice}
+        <p ref={notice} className="page-notice" role="status" tabIndex={-1}>
+          {pageNotice.text}
         </p>
       )}
       <InventoryResults
@@ -270,6 +283,7 @@ export function LibraryInventory({ rootIndex, search, onSearchChange, sample }: 
         error={page.isError && !invalidCursor && !waiting ? page.error : null}
         onRetry={() => void reloadPage()}
         onClearFilters={() => changeFilters({})}
+        onRelinked={reportRelink}
       />
     </>
   );
@@ -285,6 +299,7 @@ function InventoryResults({
   error,
   onRetry,
   onClearFilters,
+  onRelinked,
 }: {
   entries: readonly LibraryEntry[] | undefined;
   keepSelectionOffPage: boolean;
@@ -295,15 +310,24 @@ function InventoryResults({
   error: Error | null;
   onRetry: () => void;
   onClearFilters: () => void;
+  onRelinked: (fileName: string, focus: boolean) => void;
 }) {
-  // Keep only the user's selected file observation while identity publication
-  // reloads the bounded page. Scan/filter/navigation scope changes reset it.
-  const [selection, setSelection] = useState<LibraryEntry | null>(null);
-  const current = entries?.find((entry) => entry.id === selection?.id);
-  const selected = current ?? (entries === undefined || keepSelectionOffPage ? selection : null);
-  // Adopt a newer observation before rendering children, so a later loading gap
-  // cannot restore an older fingerprint or path for the same selected copy.
-  if (selected !== selection) setSelection(selected);
+  // A prepared copy can be opened directly even when it falls outside the current page.
+  const [selection, setSelection] = useState<{
+    entry: LibraryEntry;
+    prepared: boolean;
+    focus?: boolean;
+  } | null>(null);
+  const current = entries?.find((entry) => entry.id === selection?.entry.id);
+  const selected =
+    current ??
+    (entries === undefined || keepSelectionOffPage || selection?.prepared
+      ? selection?.entry
+      : null);
+  // Adopt a newer observation before rendering children so a loading gap cannot restore older evidence.
+  if (selection && selected !== selection.entry) {
+    setSelection(selected ? { ...selection, entry: selected } : null);
+  }
   const content = useRef<HTMLDivElement>(null);
   const resultsRegion = useRef<HTMLDivElement>(null);
   const invoker = useRef<HTMLButtonElement | null>(null);
@@ -361,7 +385,7 @@ function InventoryResults({
               selectedId={selected?.id ?? null}
               onSelect={(entry, control) => {
                 invoker.current = control;
-                setSelection(entry);
+                setSelection({ entry, prepared: false });
               }}
             />
           )
@@ -371,7 +395,7 @@ function InventoryResults({
           <span>
             {sample
               ? 'Sample inventory · no connection to your files or RetroAchievements'
-              : 'Read-only inventory · original files are never modified'}
+              : 'Scans record file locations and fingerprints.'}
           </span>
         </div>
       </div>
@@ -380,6 +404,11 @@ function InventoryResults({
           key={`${selected.id}-${selected.sha256}`}
           entry={selected}
           sample={sample}
+          onRelinked={onRelinked}
+          focusPrepared={selection?.focus}
+          onPreparedOpened={(entry, focus) => {
+            setSelection({ entry, prepared: true, focus });
+          }}
           onClose={() => {
             restoreFocus.current = true;
             setSelection(null);

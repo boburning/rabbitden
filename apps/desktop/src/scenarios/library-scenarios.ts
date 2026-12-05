@@ -25,6 +25,10 @@ export type LibraryScenario =
   | 'cancel-recording-error'
   | 'scan-recovery';
 
+export async function unavailableAchievementDates(gameId: number, accountUlid: string) {
+  return { gameId, accountUlid, state: 'snapshot_unavailable' as const };
+}
+
 const fixtureCapabilities: Capabilities = {
   localInventory: true,
   androidLibrary: false,
@@ -33,6 +37,7 @@ const fixtureCapabilities: Capabilities = {
   raWebApiCredentials: false,
   retroarchSetup: false,
   emulatorLaunch: false,
+  ppssppHomebrewPlay: false,
   patching: false,
   creatorStudio: false,
   offlineProxy: false,
@@ -349,6 +354,7 @@ export function createPagedLibraryScenario({ raChecks = false }: { raChecks?: bo
       };
     },
     readProgress: async () => null,
+    readAchievementDates: unavailableAchievementDates,
     refreshProgress: async () => {
       throw new Error('This fixture has no selected RetroAchievements profile.');
     },

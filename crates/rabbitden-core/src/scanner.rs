@@ -6,7 +6,7 @@ use crate::{
 };
 use cap_fs_ext::{FollowSymlinks, OpenOptionsFollowExt};
 use cap_std::fs::{Dir, OpenOptions};
-use identity::FileIdentity;
+pub(crate) use identity::FileIdentity;
 use serde::Serialize;
 use std::ffi::OsStr;
 use std::{
@@ -18,8 +18,8 @@ mod identity;
 mod read_copy;
 mod walk;
 pub(crate) use read_copy::{
-    VerifiedCopyInput, capture_verified_copy, read_verified_copy, read_verified_prefix,
-    snapshot_verified_copy, verify_copy_fingerprint,
+    CopyObservation, VerifiedCopyInput, capture_verified_copy, observe_verified_copy,
+    read_verified_copy, read_verified_prefix, snapshot_verified_copy, verify_copy_fingerprint,
 };
 
 // A transport representation limit, not a maximum ROM size or scan budget.

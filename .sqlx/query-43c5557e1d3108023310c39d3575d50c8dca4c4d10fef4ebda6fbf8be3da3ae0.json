@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT set_id, kind, mode FROM ra_player_goals WHERE account_ulid = ? AND game_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "set_id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ra_player_goals",
+            "name": "set_id"
+          }
+        }
+      },
+      {
+        "name": "kind",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_player_goals",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "mode",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_player_goals",
+            "name": "mode"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "43c5557e1d3108023310c39d3575d50c8dca4c4d10fef4ebda6fbf8be3da3ae0"
+}

@@ -1,11 +1,12 @@
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
 use rabbitden_core::RaWebApi;
 use rabbitden_core::{
-    ActiveRetroArchPlay, Capabilities, Channel, ErrorCode, Library, LibraryLocation,
+    ActiveRetroArchPlay, Capabilities, Channel, CopyRelink, ErrorCode, Library, LibraryLocation,
     LibraryOverview, LibraryPage, LibraryPageRequest, PortableBinding, PortableCopyPage,
-    PortableLibrary, RaGameOwnership, RaIdentification, RaSelectedGameProgress, RetroArchFiles,
-    RetroArchPlayResult, RetroArchPlayScope, RetroArchPlayTarget, RetroArchRecoveryFiles,
-    RetroArchSession, RetroArchSetup, RetroArchWindowReturn, SaveRestore, SaveSnapshotPage,
+    PortableLibrary, RaAchievementProgressPage, RaGameOwnership, RaIdentification,
+    RaSelectedGameProgress, RetroArchFiles, RetroArchPlayResult, RetroArchPlayScope,
+    RetroArchPlayTarget, RetroArchRecoveryFiles, RetroArchSession, RetroArchSetup, RetroArchSystem,
+    RetroArchWindowReturn, SaveComparison, SaveFileExport, SaveRestore, SaveSnapshotPage,
     ScanActivity, ScanIssuePage, ScanIssuePageRequest, ScanJob, ScanJobPage, ScanJobPageRequest,
     ScanReport, ScanUpdate, WorkspaceBackup, WorkspaceReplacementReceipt,
     WorkspaceReplacementReview, WorkspaceRestorePlan, WorkspaceRestoreTarget,
@@ -24,7 +25,8 @@ use tauri_specta::Event;
 use tokio::sync::{OnceCell, broadcast};
 
 mod android_library;
-mod nes_patch;
+mod cartridge_patch;
+mod ppsspp_play;
 mod ra_account;
 mod ra_credentials;
 mod ra_sets;
@@ -160,6 +162,22 @@ async fn get_library_page(
         .library()
         .await?
         .library_page(request)
+        .await
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn relink_cartridge(
+    copy_id: String,
+    source_sha256: String,
+    path: String,
+    state: State<'_, AppState>,
+) -> Result<CopyRelink, CommandError> {
+    state
+        .library()
+        .await?
+        .relink_cartridge(&copy_id, &source_sha256, path.into())
         .await
         .map_err(CommandError::inventory)
 }
@@ -343,7 +361,8 @@ async fn retry_scan(
 fn get_capabilities() -> Capabilities {
     Capabilities {
         android_library: cfg!(all(target_os = "android", feature = "desktop-runtime")),
-        patching: nes_patch::supported(),
+        ppsspp_homebrew_play: cfg!(all(windows, target_arch = "x86_64")),
+        patching: cartridge_patch::supported(),
         ..capabilities()
     }
 }
@@ -448,6 +467,32 @@ async fn review_workspace_change(
 
 #[tauri::command]
 #[specta::specta]
+async fn get_ra_saved_achievement_dates(
+    game_id: u32,
+    account_ulid: String,
+    cursor: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<RaAchievementProgressPage, CommandError> {
+    let library = state.library().await?;
+    let selected = library
+        .selected_ra_account()
+        .await
+        .map_err(CommandError::inventory)?;
+    if !selected.is_some_and(|profile| profile.account_ulid == account_ulid) {
+        return Err(CommandError::inventory(
+            rabbitden_core::Error::InvalidRaAccountIdentifier(
+                "The selected RetroAchievements profile changed. Reload saved progress.",
+            ),
+        ));
+    }
+    library
+        .ra_achievement_progress_page(&account_ulid, game_id, 10, cursor.as_deref())
+        .await
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
 async fn apply_workspace_change(
     request: WorkspaceChangeRequest,
     fingerprint: String,
@@ -536,8 +581,9 @@ async fn bind_portable_folder(
 async fn check_retroarch_setup(
     executable: String,
     core: String,
+    system: RetroArchSystem,
 ) -> Result<RetroArchSetup, CommandError> {
-    rabbitden_core::check_retroarch_setup(executable.into(), core.into())
+    rabbitden_core::check_retroarch_setup(executable.into(), core.into(), system)
         .await
         .map_err(CommandError::inventory)
 }
@@ -559,9 +605,10 @@ async fn get_recent_retroarch_play(
 #[specta::specta]
 async fn get_retroarch_files(
     state: State<'_, AppState>,
+    system: RetroArchSystem,
 ) -> Result<Option<RetroArchFiles>, CommandError> {
     match state.location {
-        LibraryLocation::Channel(channel) => rabbitden_core::read_retroarch_files(channel)
+        LibraryLocation::Channel(channel) => rabbitden_core::read_retroarch_files(channel, system)
             .await
             .map_err(CommandError::inventory),
         LibraryLocation::Explicit(_) => Ok(None),
@@ -573,11 +620,14 @@ async fn get_retroarch_files(
 async fn save_retroarch_files(
     state: State<'_, AppState>,
     files: RetroArchFiles,
+    system: RetroArchSystem,
 ) -> Result<RetroArchSetup, CommandError> {
     match state.location {
-        LibraryLocation::Channel(channel) => rabbitden_core::save_retroarch_files(channel, files)
-            .await
-            .map_err(CommandError::inventory),
+        LibraryLocation::Channel(channel) => {
+            rabbitden_core::save_retroarch_files(channel, files, system)
+                .await
+                .map_err(CommandError::inventory)
+        }
         LibraryLocation::Explicit(_) => Ok(RetroArchSetup::UnsupportedPlatform),
     }
 }
@@ -596,6 +646,38 @@ async fn get_retroarch_recovery_files(
                 .map_err(CommandError::inventory)
         }
         LibraryLocation::Explicit(_) => Ok(RetroArchRecoveryFiles::default()),
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn export_retroarch_recovery_file(
+    state: State<'_, AppState>,
+    copy_id: String,
+    source_sha256: String,
+    selected: String,
+    destination: String,
+) -> Result<Option<SaveFileExport>, CommandError> {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        let LibraryLocation::Channel(channel) = state.location else {
+            return Ok(None);
+        };
+        rabbitden_core::export_retroarch_recovery_file(
+            channel,
+            copy_id,
+            source_sha256,
+            selected.into(),
+            destination.into(),
+        )
+        .await
+        .map(Some)
+        .map_err(CommandError::inventory)
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = (state, copy_id, source_sha256, selected, destination);
+        Ok(None)
     }
 }
 
@@ -655,6 +737,54 @@ async fn export_retroarch_save(
 
 #[tauri::command]
 #[specta::specta]
+async fn compare_retroarch_save(
+    state: State<'_, AppState>,
+    copy_id: String,
+    source_sha256: String,
+    page_game_id: u32,
+    ra_hash: String,
+    snapshot_id: String,
+    path: String,
+) -> Result<Option<SaveComparison>, CommandError> {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        if !matches!(state.location, LibraryLocation::Channel(_)) {
+            return Ok(None);
+        }
+        state
+            .library()
+            .await?
+            .compare_retroarch_save(
+                &snapshot_id,
+                &RetroArchPlayScope {
+                    copy_id,
+                    source_sha256,
+                    page_game_id,
+                },
+                &ra_hash,
+                Path::new(&path),
+            )
+            .await
+            .map(Some)
+            .map_err(CommandError::inventory)
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = (
+            state,
+            copy_id,
+            source_sha256,
+            page_game_id,
+            ra_hash,
+            snapshot_id,
+            path,
+        );
+        Ok(None)
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
 async fn play_retroarch(
     state: State<'_, AppState>,
     copy_id: String,
@@ -662,6 +792,7 @@ async fn play_retroarch(
     page_game_id: u32,
     session: RetroArchSession,
     input_snapshot_id: Option<String>,
+    system: RetroArchSystem,
 ) -> Result<RetroArchPlayResult, CommandError> {
     if !capabilities().emulator_launch {
         return Ok(RetroArchPlayResult::UnsupportedPlatform);
@@ -678,6 +809,7 @@ async fn play_retroarch(
             source_sha256,
             page_game_id,
         },
+        system,
         session,
         input_snapshot_id.as_deref(),
     )
@@ -693,6 +825,7 @@ async fn get_retroarch_checkpoint(
     source_sha256: String,
     page_game_id: u32,
     ra_hash: String,
+    system: RetroArchSystem,
 ) -> Result<Option<rabbitden_core::SaveSnapshot>, CommandError> {
     if !capabilities().emulator_launch {
         return Ok(None);
@@ -705,6 +838,7 @@ async fn get_retroarch_checkpoint(
             page_game_id,
         },
         &ra_hash,
+        system,
     )
     .await
     .map_err(CommandError::inventory)
@@ -756,12 +890,14 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
         .commands(tauri_specta::collect_commands![
             get_library_overview,
             get_library_page,
+            relink_cartridge,
             android_library::get_android_folders,
             android_library::check_android_folder_access,
             android_library::get_android_files,
             android_library::pick_android_folder,
             get_ra_game_ownership,
             get_ra_saved_game_progress,
+            get_ra_saved_achievement_dates,
             refresh_ra_game_progress,
             ra_sets::get_ra_game_sets,
             ra_sets::refresh_ra_game_sets,
@@ -772,8 +908,14 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             ra_credentials::store_ra_web_api_key,
             ra_credentials::remove_ra_web_api_key,
             identify_ra_copy,
-            nes_patch::review_nes_patch,
-            nes_patch::save_reviewed_nes_patch,
+            cartridge_patch::review_catalog_patch,
+            cartridge_patch::save_reviewed_catalog_patch,
+            cartridge_patch::open_prepared_catalog_copy,
+            cartridge_patch::review_nes_patch,
+            cartridge_patch::save_reviewed_nes_patch,
+            ppsspp_play::get_ppsspp_archive,
+            ppsspp_play::save_ppsspp_archive,
+            ppsspp_play::play_psp_homebrew,
             scan_library,
             refresh_root,
             get_scan_activity,
@@ -796,7 +938,9 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             get_retroarch_files,
             save_retroarch_files,
             get_retroarch_recovery_files,
+            export_retroarch_recovery_file,
             get_retroarch_save_history,
+            compare_retroarch_save,
             export_retroarch_save,
             play_retroarch,
             get_retroarch_checkpoint,

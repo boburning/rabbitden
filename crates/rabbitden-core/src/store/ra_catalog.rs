@@ -8,7 +8,26 @@ use tokio::io::AsyncReadExt;
 
 use super::{ra_identity::supports_cartridge_system, ra_supported_files::is_rapatches_archive};
 
+#[cfg(feature = "ra-public-html")]
+mod public_html;
+
+#[cfg(feature = "ra-public-html")]
+pub use public_html::game_overview::{
+    RaPublicGameOverview, RaPublicGameRelease, RaPublicGameSetMembership, RaPublicGameSetOverview,
+    inspect_ra_public_game_overview, inspect_ra_public_game_set_page,
+};
+#[cfg(feature = "ra-public-html")]
+pub(super) use public_html::system_games::PublicCatalogValidator;
+#[cfg(feature = "ra-public-html")]
+pub use public_html::system_games::{
+    RaPublicSystemCatalogPage, RaPublicSystemCatalogScope, RaPublicSystemGame,
+    RaPublicSystemGameCatalog, RaPublicSystemGamePage, inspect_ra_public_system_game_catalog,
+    inspect_ra_public_system_game_page,
+};
+
 pub(super) const MAX_CAPTURE_BYTES: usize = 256 * 1024;
+#[cfg(feature = "ra-public-html")]
+const MAX_PUBLIC_HTML_BYTES: usize = 2 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
@@ -39,6 +58,7 @@ impl RaCatalogSourceKind {
 
 /// Offline transcription of the supported section of one RetroAchievements game hash listing.
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ra-public-html", derive(Serialize))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Capture {
     format_version: u32,
@@ -52,6 +72,7 @@ struct Capture {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(feature = "ra-public-html", derive(Serialize))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct CapturedHash {
     md5: String,
@@ -88,8 +109,35 @@ impl Library {
     pub async fn import_ra_capture(&self, path: impl AsRef<Path>) -> Result<RaCaptureImport> {
         let bytes = read_capture(path.as_ref()).await?;
         let capture_sha256 = hex::encode(Sha256::digest(&bytes));
-        let mut capture: Capture =
+        let capture =
             serde_json::from_slice(&bytes).map_err(|_| invalid("Invalid capture JSON"))?;
+        self.publish_ra_capture(capture, capture_sha256).await
+    }
+
+    /// Import the supported rows from a saved public hash page without retaining the HTML.
+    #[cfg(feature = "ra-public-html")]
+    pub async fn import_ra_hash_page(
+        &self,
+        path: impl AsRef<Path>,
+        captured_at: &str,
+    ) -> Result<RaCaptureImport> {
+        let time = parse_capture_time(captured_at)?;
+        let bytes = read_capture_file(
+            path.as_ref(),
+            MAX_PUBLIC_HTML_BYTES,
+            "The saved hash page exceeds 2 MiB",
+        )
+        .await?;
+        let capture = public_html::read(&bytes, format!("{time:.9}"))?;
+        let capture_sha256 = hex::encode(Sha256::digest(serde_json::to_vec(&capture)?));
+        self.publish_ra_capture(capture, capture_sha256).await
+    }
+
+    async fn publish_ra_capture(
+        &self,
+        mut capture: Capture,
+        capture_sha256: String,
+    ) -> Result<RaCaptureImport> {
         capture.validate()?;
 
         let system_id = i64::from(capture.system_id);
@@ -303,6 +351,10 @@ pub(super) fn invalid(reason: &'static str) -> Error {
 }
 
 pub(super) async fn read_capture(path: &Path) -> Result<Vec<u8>> {
+    read_capture_file(path, MAX_CAPTURE_BYTES, "The capture exceeds 256 KiB").await
+}
+
+async fn read_capture_file(path: &Path, limit: usize, size_error: &'static str) -> Result<Vec<u8>> {
     let io = |source| Error::Io {
         path: path.into(),
         source,
@@ -314,12 +366,12 @@ pub(super) async fn read_capture(path: &Path) -> Result<Vec<u8>> {
     tokio::fs::File::open(path)
         .await
         .map_err(io)?
-        .take((MAX_CAPTURE_BYTES + 1) as u64)
+        .take((limit + 1) as u64)
         .read_to_end(&mut bytes)
         .await
         .map_err(io)?;
-    if bytes.len() > MAX_CAPTURE_BYTES {
-        return Err(invalid("The capture exceeds 256 KiB"));
+    if bytes.len() > limit {
+        return Err(invalid(size_error));
     }
     Ok(bytes)
 }

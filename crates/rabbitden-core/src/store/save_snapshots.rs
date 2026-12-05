@@ -59,7 +59,7 @@ pub struct RetroArchSaveContext {
     pub input_snapshot_id: Option<String>,
 }
 
-#[cfg(any(test, all(windows, target_arch = "x86_64")))]
+#[cfg(any(test, all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
 impl RetroArchSaveContext {
     fn matches_session_save(&self, expected: &Self) -> bool {
         // A refreshed listing can independently confirm the same game and hash.
@@ -89,10 +89,12 @@ pub struct SaveSnapshotPage {
     pub next_before: Option<String>,
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SaveComparison {
     pub snapshot_id: String,
+    #[cfg_attr(feature = "bindings", specta(type = u32))]
     pub size_bytes: u64,
     pub sha256: String,
     pub bytes_match: bool,
@@ -128,6 +130,20 @@ impl StoredSaveSnapshot {
         }
         Ok(fingerprint)
     }
+
+    async fn compare(self, observed: LocalFingerprint) -> Result<SaveComparison> {
+        tokio::task::spawn_blocking(move || {
+            let verified = self.verify()?;
+            Ok(SaveComparison {
+                snapshot_id: self.summary.id,
+                bytes_match: observed.size_bytes == verified.size_bytes
+                    && observed.sha256 == verified.sha256,
+                size_bytes: observed.size_bytes,
+                sha256: observed.sha256,
+            })
+        })
+        .await?
+    }
 }
 
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
@@ -135,6 +151,17 @@ impl StoredSaveSnapshot {
 #[serde(rename_all = "camelCase")]
 pub struct SaveRestore {
     pub snapshot_id: String,
+    pub output: String,
+    #[cfg_attr(feature = "bindings", specta(type = u32))]
+    pub size_bytes: u64,
+    pub sha256: String,
+    pub directory_sync_error: Option<String>,
+}
+
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveFileExport {
     pub output: String,
     #[cfg_attr(feature = "bindings", specta(type = u32))]
     pub size_bytes: u64,
@@ -247,17 +274,7 @@ impl LibraryLocation {
         let mut read = library.pool.acquire().await?;
         let saved = stored_snapshot(&mut read, id).await?;
         drop(read);
-        tokio::task::spawn_blocking(move || {
-            let verified = saved.verify()?;
-            Ok(SaveComparison {
-                snapshot_id: saved.summary.id,
-                bytes_match: observed.size_bytes == verified.size_bytes
-                    && observed.sha256 == verified.sha256,
-                size_bytes: observed.size_bytes,
-                sha256: observed.sha256,
-            })
-        })
-        .await?
+        saved.compare(observed).await
     }
 
     async fn read_save(&self, path: &Path) -> Result<SaveBytes> {
@@ -301,7 +318,7 @@ impl Library {
         .await?
     }
 
-    #[cfg(any(test, all(windows, target_arch = "x86_64")))]
+    #[cfg(any(test, all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
     pub(crate) async fn stage_retroarch_snapshot(
         &self,
         id: &str,
@@ -335,7 +352,7 @@ impl Library {
         .await?
     }
 
-    #[cfg(any(test, all(windows, target_arch = "x86_64")))]
+    #[cfg(any(test, all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
     async fn retroarch_snapshot(
         &self,
         id: &str,
@@ -364,15 +381,8 @@ impl Library {
         requested: &Path,
     ) -> Result<SaveRestore> {
         let saved = self
-            .retroarch_snapshot(id, &scope.copy_id, &scope.source_sha256)
+            .retroarch_cartridge_snapshot(id, scope, ra_hash)
             .await?;
-        if !saved.summary.retroarch_context().is_some_and(|context| {
-            crate::emulators::retroarch::known_save_context(context, scope.page_game_id, ra_hash)
-        }) {
-            return Err(invalid(
-                "Choose a cartridge save for this copy and RetroArch setup",
-            ));
-        }
         publish_snapshot(
             id,
             requested,
@@ -383,7 +393,48 @@ impl Library {
         .await
     }
 
+    /// Read both the managed cartridge save and the selected local file without writing either.
     #[cfg(all(windows, target_arch = "x86_64"))]
+    pub async fn compare_retroarch_save(
+        &self,
+        id: &str,
+        scope: &crate::RetroArchPlayScope,
+        ra_hash: &str,
+        path: &Path,
+    ) -> Result<SaveComparison> {
+        let saved = self
+            .retroarch_cartridge_snapshot(id, scope, ra_hash)
+            .await?;
+        let path = path.to_owned();
+        let protected = workspace_files(&self.database_path);
+        let observed = tokio::task::spawn_blocking(move || {
+            capture_file(&path, &protected).map(|file| file.fingerprint)
+        })
+        .await??;
+        saved.compare(observed).await
+    }
+
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    async fn retroarch_cartridge_snapshot(
+        &self,
+        id: &str,
+        scope: &crate::RetroArchPlayScope,
+        ra_hash: &str,
+    ) -> Result<StoredSaveSnapshot> {
+        let saved = self
+            .retroarch_snapshot(id, &scope.copy_id, &scope.source_sha256)
+            .await?;
+        if !saved.summary.retroarch_context().is_some_and(|context| {
+            crate::emulators::retroarch::known_save_context(context, scope.page_game_id, ra_hash)
+        }) {
+            return Err(invalid(
+                "Choose a cartridge save for this copy and RetroArch setup",
+            ));
+        }
+        Ok(saved)
+    }
+
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     pub(crate) async fn snapshot_retroarch_save(
         &self,
         channel: crate::Channel,
@@ -396,15 +447,26 @@ impl Library {
         use crate::RetroArchSaveCapture;
 
         let file_name = snapshot_file_name(path)?;
+        #[cfg(target_os = "linux")]
+        let recovery_path = path.to_string_lossy().into_owned();
         let path = path.to_owned();
         let database = self.database_path.clone();
         let save =
             tokio::task::spawn_blocking(move || capture_file(&path, &workspace_files(&database)))
                 .await??;
+        let checkpoint = context.format == crate::emulators::retroarch_session::CHECKPOINT_FORMAT;
         if save.content.is_empty() {
             return Err(invalid("RetroArch produced an empty save"));
         }
-        let checkpoint = context.format == crate::emulators::retroarch_session::CHECKPOINT_FORMAT;
+        #[cfg(target_os = "linux")]
+        if !checkpoint
+            && save.fingerprint.size_bytes
+                != crate::emulators::retroarch_session::LINUX_GAME_BOY_SAVE_SIZE
+        {
+            return Err(invalid("Expected an 8 KiB Game Boy cartridge save"));
+        }
+        #[cfg(target_os = "linux")]
+        let _ = channel;
         let publication = self
             .publish_save_snapshot(
                 copy_id,
@@ -422,6 +484,7 @@ impl Library {
             Err(error) => RetroArchSaveCapture::Failed {
                 code: error.code(),
                 message: error.to_string(),
+                #[cfg(windows)]
                 retained_file: crate::emulators::retroarch_recovery::retain(
                     channel,
                     copy_id.to_owned(),
@@ -432,6 +495,8 @@ impl Library {
                 )
                 .await
                 .ok(),
+                #[cfg(target_os = "linux")]
+                retained_file: Some(recovery_path),
             },
         })
     }
@@ -446,13 +511,11 @@ impl Library {
         latest_retroarch_checkpoint(&mut read, scope, ra_hash).await
     }
 
-    #[cfg(any(test, all(windows, target_arch = "x86_64")))]
-    pub(crate) async fn guard_retroarch_checkpoint_launch(
+    #[cfg(any(test, all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
+    pub(crate) async fn guard_retroarch_session_launch(
         &self,
         order: i64,
         scope: &crate::RetroArchPlayScope,
-        ra_hash: &str,
-        expected_latest: Option<&str>,
     ) -> Result<sqlx::Transaction<'_, sqlx::Sqlite>> {
         // Launch holds the writer slot only until the child opens. Replacement
         // and newer checkpoint publication cannot interleave with this check.
@@ -470,9 +533,21 @@ impl Library {
         .await?;
         if !allowed {
             return Err(invalid(
-                "The workspace changed while preparing the checkpoint launch",
+                "The workspace changed while preparing the RetroArch launch",
             ));
         }
+        Ok(launch)
+    }
+
+    #[cfg(any(test, all(windows, target_arch = "x86_64")))]
+    pub(crate) async fn guard_retroarch_checkpoint_launch(
+        &self,
+        order: i64,
+        scope: &crate::RetroArchPlayScope,
+        ra_hash: &str,
+        expected_latest: Option<&str>,
+    ) -> Result<sqlx::Transaction<'_, sqlx::Sqlite>> {
+        let mut launch = self.guard_retroarch_session_launch(order, scope).await?;
         if let Some(expected) = expected_latest
             && latest_retroarch_checkpoint(&mut launch, scope, ra_hash)
                 .await?
@@ -521,7 +596,7 @@ impl Library {
         .await?
         .ok_or_else(|| {
             if launch_order.is_some() {
-                invalid("The workspace changed before it could store the checkpoint")
+                invalid("The workspace changed before it could store the RetroArch save")
             } else {
                 invalid("Choose a desktop copy from the library")
             }
@@ -671,6 +746,43 @@ fn publish_snapshot_file(
     size_bytes: i64,
     sha256: &str,
 ) -> Result<SaveRestore> {
+    let exported = publish_save_file(requested, content, size_bytes, sha256)?;
+    Ok(SaveRestore {
+        snapshot_id,
+        output: exported.output,
+        size_bytes: exported.size_bytes,
+        sha256: exported.sha256,
+        directory_sync_error: exported.directory_sync_error,
+    })
+}
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+pub(crate) fn export_verified_recovery_save(
+    source: &Path,
+    reserved: &[PathBuf],
+    sha256: &str,
+    requested: &Path,
+) -> Result<SaveFileExport> {
+    let recovered = capture_file(source, reserved)?;
+    if recovered.content.is_empty() || recovered.fingerprint.sha256 != sha256 {
+        return Err(invalid(
+            "The recovery file does not match its saved fingerprint",
+        ));
+    }
+    publish_save_file(
+        requested,
+        &recovered.content,
+        recovered.fingerprint.size_bytes as i64,
+        sha256,
+    )
+}
+
+fn publish_save_file(
+    requested: &Path,
+    content: &[u8],
+    size_bytes: i64,
+    sha256: &str,
+) -> Result<SaveFileExport> {
     let output = available_destination(requested)?;
     let output_name = output
         .to_str()
@@ -680,8 +792,7 @@ fn publish_snapshot_file(
     let directory_sync_error = staged
         .publish_with_directory_sync(&output)?
         .map(|error| error.to_string());
-    Ok(SaveRestore {
-        snapshot_id,
+    Ok(SaveFileExport {
         output: output_name,
         size_bytes: verified.size_bytes,
         sha256: verified.sha256,
@@ -997,7 +1108,7 @@ mod tests {
                 .guard_retroarch_checkpoint_launch(next_order, &scope, "ra hash", Some(&next.id))
                 .await,
             Err(Error::InvalidSaveSnapshot(
-                "The workspace changed while preparing the checkpoint launch"
+                "The workspace changed while preparing the RetroArch launch"
             ))
         ));
         assert!(matches!(

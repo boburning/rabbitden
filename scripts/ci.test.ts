@@ -113,6 +113,24 @@ await test('tooling changes receive types and tests without unrelated app suites
   });
 });
 
+await test('Android harness inputs preserve formatting and leave device checks to their workflows', () => {
+  const harness = 'tooling/android-storage-smoke/';
+  assert.deepEqual(selectChecks([harness + 'README.md']), none);
+  assert.deepEqual(
+    selectChecks(
+      ['boot.sh', 'controls.sh', 'driver/build.gradle.kts'].map((name) => harness + name),
+    ),
+    { ...none, tooling: true },
+  );
+  assert.deepEqual(selectChecks([harness + 'new-shared-config.json']), all);
+  assert.deepEqual(selectChecks([harness + 'boot.sh', 'Cargo.lock']), {
+    ...none,
+    core: true,
+    native: true,
+    tooling: true,
+  });
+});
+
 await test('renaming executable input to documentation cannot hide the removed code', () => {
   assert.deepEqual(selectChecks(['apps/desktop/src/App.tsx', 'docs/old-App.md']), {
     ...none,

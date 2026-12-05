@@ -1,6 +1,6 @@
 use super::{
-    RaPatchReference, RaSupportedFileSource, RaSupportedFiles, invalid, is_rapatches_archive,
-    normalize_ra_hash, rapatches_archive_path, supported_files_in,
+    RaPatchListing, RaPatchReference, RaSupportedFileSource, RaSupportedFiles, invalid,
+    is_rapatches_archive, normalize_ra_hash, rapatches_archive_path, supported_files_in,
 };
 use crate::{
     Error, Library, Result,
@@ -52,6 +52,7 @@ pub struct RaPatchArchiveReceipt {
 
 pub(in crate::store) struct CatalogPatchReference {
     pub source: RaSupportedFileSource,
+    pub listing: RaPatchListing,
     pub target_ra_hash: String,
     pub download_url: String,
     pub extension: &'static str,
@@ -59,6 +60,7 @@ pub(in crate::store) struct CatalogPatchReference {
 
 struct PatchRoutes {
     source: RaSupportedFileSource,
+    listing: RaPatchListing,
     archives: Vec<(String, String)>,
 }
 
@@ -74,6 +76,7 @@ impl From<RaSupportedFiles> for PatchRoutes {
             .collect();
         Self {
             source: catalog.source,
+            listing: RaPatchListing::SupportedGameFiles,
             archives,
         }
     }
@@ -144,52 +147,9 @@ impl Library {
         page_game_id: u32,
     ) -> Result<CatalogPatchSelection> {
         let mut read = self.pool.begin().await?;
-        let Some(routes) = preparation_patch_routes(&mut read, system_id, page_game_id).await?
-        else {
-            return Ok(CatalogPatchSelection::None);
-        };
-        let references = routes
-            .archives
-            .into_iter()
-            .filter_map(|(ra_hash, archive_url)| {
-                let mut hash = ra_hash.clone();
-                if !normalize_ra_hash(&mut hash) || hash != ra_hash {
-                    return None;
-                }
-                let (url, extension) = download_reference(&archive_url)?;
-                Some((hash, url, extension))
-            });
-        let mut matched = Vec::new();
-        let mut unverified = Vec::new();
-        for (hash, url, extension) in references {
-            if selected_listing(&mut read, system_id, page_game_id, &hash)
-                .await?
-                .is_some()
-            {
-                matched.push((hash, url, extension));
-            } else {
-                unverified.push(hash);
-            }
-        }
+        let selection = discover_catalog_patch_in(&mut read, system_id, page_game_id).await?;
         read.commit().await?;
-        let Some((target_ra_hash, download_url, extension)) = matched.pop() else {
-            return Ok(if unverified.is_empty() {
-                CatalogPatchSelection::None
-            } else {
-                CatalogPatchSelection::Unverified(unverified)
-            });
-        };
-        if !matched.is_empty() {
-            let mut targets: Vec<_> = matched.into_iter().map(|(hash, _, _)| hash).collect();
-            targets.push(target_ra_hash);
-            return Ok(CatalogPatchSelection::Multiple(targets));
-        }
-        Ok(CatalogPatchSelection::Single(CatalogPatchReference {
-            source: routes.source,
-            target_ra_hash,
-            download_url,
-            extension,
-        }))
+        Ok(selection)
     }
 
     async fn download_ra_patch_with<F>(
@@ -207,6 +167,7 @@ impl Library {
             target_ra_hash,
             download_url,
             extension,
+            ..
         }) = self
             .catalog_patch_reference(game_id, target_ra_hash)
             .await?
@@ -276,6 +237,58 @@ impl Library {
     }
 }
 
+pub(in crate::store) async fn discover_catalog_patch_in(
+    read: &mut SqliteConnection,
+    system_id: u32,
+    page_game_id: u32,
+) -> Result<CatalogPatchSelection> {
+    let Some(routes) = preparation_patch_routes(read, system_id, page_game_id).await? else {
+        return Ok(CatalogPatchSelection::None);
+    };
+    let references = routes
+        .archives
+        .into_iter()
+        .filter_map(|(ra_hash, archive_url)| {
+            let mut hash = ra_hash.clone();
+            if !normalize_ra_hash(&mut hash) || hash != ra_hash {
+                return None;
+            }
+            let (url, extension) = download_reference(&archive_url)?;
+            Some((hash, url, extension))
+        });
+    let mut matched = Vec::new();
+    let mut unverified = Vec::new();
+    for (hash, url, extension) in references {
+        if selected_listing(read, system_id, page_game_id, &hash)
+            .await?
+            .is_some()
+        {
+            matched.push((hash, url, extension));
+        } else {
+            unverified.push(hash);
+        }
+    }
+    let Some((target_ra_hash, download_url, extension)) = matched.pop() else {
+        return Ok(if unverified.is_empty() {
+            CatalogPatchSelection::None
+        } else {
+            CatalogPatchSelection::Unverified(unverified)
+        });
+    };
+    if !matched.is_empty() {
+        let mut targets: Vec<_> = matched.into_iter().map(|(hash, _, _)| hash).collect();
+        targets.push(target_ra_hash);
+        return Ok(CatalogPatchSelection::Multiple(targets));
+    }
+    Ok(CatalogPatchSelection::Single(CatalogPatchReference {
+        source: routes.source,
+        listing: routes.listing,
+        target_ra_hash,
+        download_url,
+        extension,
+    }))
+}
+
 async fn preparation_patch_routes(
     read: &mut SqliteConnection,
     system_id: u32,
@@ -316,7 +329,11 @@ async fn preparation_patch_routes(
         .into_iter()
         .map(|row| (row.ra_hash, row.patch_url))
         .collect();
-    Ok(Some(PatchRoutes { source, archives }))
+    Ok(Some(PatchRoutes {
+        source,
+        listing: RaPatchListing::SupportedGameHashes,
+        archives,
+    }))
 }
 
 pub(in crate::store) async fn catalog_patch_reference_is_current(
@@ -344,6 +361,7 @@ fn select_reference(routes: PatchRoutes, target_ra_hash: String) -> Option<Catal
     let (download_url, extension) = download_reference(&archive_url)?;
     Some(CatalogPatchReference {
         source: routes.source,
+        listing: routes.listing,
         target_ra_hash,
         download_url,
         extension,

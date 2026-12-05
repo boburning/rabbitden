@@ -1,5 +1,6 @@
 use super::{
-    DiscManifestKind, DiscMemberVerification, DiscReference, MAX_MEMBERS, relative_target,
+    DiscManifest, DiscManifestKind, DiscMemberVerification, DiscReference, MAX_MEMBERS,
+    relative_target,
 };
 use crate::{Library, Result};
 use serde::Serialize;
@@ -80,15 +81,26 @@ impl Library {
         let (manifest, bytes) = self
             .read_disc_manifest(copy_id, DiscManifestKind::Toc)
             .await?;
+        self.review_disc_toc(copy_id, &manifest, &bytes, verify_files)
+            .await
+    }
+
+    pub(super) async fn review_disc_toc(
+        &self,
+        copy_id: &str,
+        manifest: &DiscManifest,
+        bytes: &[u8],
+        verify_files: bool,
+    ) -> Result<DiscTocReview> {
         let (tracks, source_issues) =
-            parse_tracks(&bytes, Path::new(&manifest.source.relative_path))?;
+            parse_tracks(bytes, Path::new(&manifest.source.relative_path))?;
         let paths = tracks
             .iter()
             .flat_map(|track| &track.files)
             .filter_map(|file| file.relative_path.as_deref())
             .collect::<Vec<_>>();
         let index = self
-            .disc_file_index(copy_id, &manifest, &paths, verify_files.into())
+            .disc_file_index(copy_id, manifest, &paths, verify_files.into())
             .await?;
         let tracks = tracks
             .into_iter()
@@ -115,7 +127,7 @@ impl Library {
             .collect();
         Ok(DiscTocReview {
             copy_id: copy_id.into(),
-            sha256: manifest.source.sha256,
+            sha256: manifest.source.sha256.clone(),
             tracks,
             source_issues,
         })

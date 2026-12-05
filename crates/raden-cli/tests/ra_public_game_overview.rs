@@ -1,0 +1,159 @@
+use serde_json::{Value, json};
+use std::{fs, process::Command};
+use tempfile::TempDir;
+
+#[test]
+fn reports_release_and_selectable_set_identity_from_the_default_game_page() {
+    let temp = TempDir::new().unwrap();
+    let source = "https://retroachievements.org/game/81";
+    let game = json!({
+        "id": 81, "title": "Fixture A", "system": {"id": 4, "name": "Game Boy"},
+        "developer": null, "publisher": "Fixture studio", "genre": "Puzzle",
+        "achievementsPublished": 4,
+        "releases": [
+            {"id": 34, "title": "Fixture A", "region": "na", "releasedAt": null,
+             "releasedAtGranularity": null, "isCanonicalGameTitle": true},
+            {"id": 35, "title": "Fixture A Japanese release", "region": "jp",
+             "releasedAt": "1990-01-01T00:00:00+00:00", "releasedAtGranularity": "year",
+             "isCanonicalGameTitle": false}
+        ]
+    });
+    let page = json!({
+        "component": "game/[game]", "url": "/game/81",
+        "props": {
+            "game": game, "backingGame": {"id": 81},
+            "initialView": "achievements", "isViewingPublishedAchievements": true,
+            "selectableGameAchievementSets": [
+                {"id": 123, "type": "core", "achievementSet": {"id": 123, "achievementsPublished": 4}},
+                {"id": 456, "type": "will_be_bonus", "title": "Bonus",
+                 "achievementSet": {"id": 789, "achievementsPublished": 0}}
+            ],
+            "recentVisibleComments": [{"body": "excluded-private-fixture"}]
+        }
+    });
+    let inspect = |data: &Value, canonical: &str, command: &str| {
+        let source = format!(
+            "https://retroachievements.org{}",
+            data["url"].as_str().unwrap()
+        );
+        let html = format!(
+            r#"<html><head><link rel="canonical" href="{canonical}">
+               <link rel="canonical" href="{source}" data-inertia></head><body>
+               <script data-page="app" type="application/json">{data}</script></body></html>"#
+        );
+        fs::write(temp.path().join("overview.html"), html).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_raden"))
+            .current_dir(temp.path())
+            .args([
+                "--data-dir",
+                "unused",
+                "--json",
+                command,
+                "overview.html",
+                "--captured-at",
+                "2026-01-01T00:00:00Z",
+            ])
+            .output()
+            .unwrap()
+    };
+    let run = |data: &Value, canonical: &str| inspect(data, canonical, "inspect-ra-game-overview");
+    let run_selected = |data: &Value| inspect(data, source, "inspect-ra-game-set-page");
+    let accepted = run(&page, source);
+    assert!(accepted.status.success(), "{accepted:?}");
+    assert!(!String::from_utf8_lossy(&accepted.stdout).contains("excluded-private-fixture"));
+    let report: Value = serde_json::from_slice(&accepted.stdout).unwrap();
+    assert_eq!(report["sourceUrl"], source);
+    assert_eq!(report["gameId"], 81);
+    assert_eq!(report["pageSha256"].as_str().unwrap().len(), 64);
+    assert_eq!(report["developer"], Value::Null);
+    assert_eq!(report["publisher"], "Fixture studio");
+    assert_eq!(report["releases"][0]["releasedAt"], Value::Null);
+    assert_eq!(
+        report["releases"][1],
+        json!({
+            "releaseId": 35, "title": "Fixture A Japanese release", "region": "jp",
+            "releasedAt": "1990-01-01T00:00:00+00:00", "releasePrecision": "year",
+            "canonicalTitle": false
+        })
+    );
+    assert_eq!(
+        report["selectableSets"][1],
+        json!({
+            "relationshipId": 456, "setId": 789, "sourceType": "will_be_bonus",
+            "title": "Bonus", "publishedAchievements": 0
+        })
+    );
+
+    assert!(
+        !run(&page, "https://retroachievements.org/game/33")
+            .status
+            .success()
+    );
+    let mut shared = page.clone();
+    let same_set = &mut shared["props"]["selectableGameAchievementSets"][1]["achievementSet"];
+    *same_set = json!({"id": 123, "achievementsPublished": 4});
+    let shared = run(&shared, source);
+    assert!(shared.status.success(), "{shared:?}");
+    let shared: Value = serde_json::from_slice(&shared.stdout).unwrap();
+    assert_eq!(shared["selectableSets"][1]["relationshipId"], 456);
+    assert_eq!(shared["selectableSets"][1]["setId"], 123);
+
+    let mut signed_in = page.clone();
+    signed_in["props"]["auth"] = json!({"user": {"id": 1}});
+    assert!(!run(&signed_in, source).status.success());
+
+    let mut selected = page.clone();
+    selected["props"]["targetAchievementSetId"] = 789.into();
+    assert!(!run(&selected, source).status.success());
+
+    for (field, value) in [
+        ("/url", json!("/game/81?set=789")),
+        ("/props/backingGame/id", json!(789)),
+        ("/props/isViewingPublishedAchievements", json!(false)),
+        ("/props/game/releases/1/id", json!(34)),
+        ("/props/game/releases/1/releasedAt", json!("soon")),
+        ("/props/selectableGameAchievementSets/1/id", json!(123)),
+        (
+            "/props/selectableGameAchievementSets/1/achievementSet/id",
+            json!(123),
+        ),
+        (
+            "/props/selectableGameAchievementSets/1/achievementSet/id",
+            json!(0),
+        ),
+    ] {
+        let mut invalid = page.clone();
+        *invalid.pointer_mut(field).unwrap() = value;
+        let refused = run(&invalid, source);
+        assert_eq!(refused.status.code(), Some(1), "{field} {refused:?}");
+    }
+    let mut selected = page.clone();
+    selected["url"] = "/game/81?set=789".into();
+    selected["props"]["targetAchievementSetId"] = 789.into();
+    selected["props"]["backingGame"]["id"] = 193.into();
+    let exact = run_selected(&selected);
+    assert!(exact.status.success(), "{exact:?}");
+    let selected_report: Value = serde_json::from_slice(&exact.stdout).unwrap();
+    assert_eq!(selected_report["gameId"], 81);
+    assert_eq!(selected_report["backingGameId"], 193);
+    assert_eq!(selected_report["selectedSetId"], 789);
+    assert_eq!(selected_report["sourceUrl"], format!("{source}?set=789"));
+    assert_eq!(selected_report["selectableSets"][1]["relationshipId"], 456);
+    assert!(!run(&selected, source).status.success());
+    assert!(!run_selected(&page).status.success());
+    for (field, value) in [
+        ("/url", json!("/game/81?set=790")),
+        ("/url", json!("/game/81?set=789&unpublished=1")),
+        ("/props/backingGame/id", json!(0)),
+        (
+            "/props/selectableGameAchievementSets/1/achievementSet/id",
+            json!(790),
+        ),
+    ] {
+        let mut invalid = selected.clone();
+        *invalid.pointer_mut(field).unwrap() = value;
+        let refused = run_selected(&invalid);
+        assert_eq!(refused.status.code(), Some(1), "{field} {refused:?}");
+    }
+    assert!(!temp.path().join("unused").exists());
+}

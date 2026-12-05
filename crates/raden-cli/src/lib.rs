@@ -3,15 +3,17 @@ use rabbitden_core::{
     Availability, Channel, DiagnosticSelection, Error, InventoryDifferenceCounts,
     LaunchModePreference, LibraryEntry, LibraryLocation, LibraryPageRequest, PlayMode,
     PortableCopyPage, PortableLibrary, RaAccountGameProgress, RaAccountProfile,
-    RaCatalogSourceKind, RaGameIndexImport, RaGameSets, RaHashStatus, RaIdentity, RaIdentityState,
-    RaOfficialAwardKind, RaOwnerState, RaPatchReference, RaRankTracking, RaSetKind,
-    RaSupportedFileImport, RaWebApi, ReconciliationProblem, ReconciliationReport,
-    ScanIssuePageRequest, ScanJob, ScanJobPageRequest, ScanReport, WorkspaceBackup,
-    WorkspaceInventoryComparison, WorkspaceReplacementReceipt, WorkspaceReplacementReview,
-    WorkspaceRestorePlan, WorkspaceRestoreStatus, WorkspaceRestoreTarget, capabilities,
-    inspect_portable_copies, inspect_portable_library, inspect_workspace_backup,
-    preview_workspace_replacement, preview_workspace_replacement_undo, preview_workspace_restore,
-    replace_workspace, restore_workspace_backup, undo_workspace_replacement,
+    RaAchievementProgressPageState, RaAchievementProgressState, RaAchievementType,
+    RaCatalogSourceKind, RaGameIndexImport, RaGameOwnership, RaGameSets, RaHashStatus, RaIdentity,
+    RaIdentityState, RaOfficialAwardKind, RaOwnerState, RaPatchReference, RaPlayerGoal,
+    RaPlayerGoalKind, RaPlayerGoalSave, RaRankTracking, RaSetKind, RaSupportedFileImport, RaWebApi,
+    ReconciliationProblem, ReconciliationReport, ScanIssuePageRequest, ScanJob, ScanJobPageRequest,
+    ScanReport, WorkspaceBackup, WorkspaceInventoryComparison, WorkspaceReplacementReceipt,
+    WorkspaceReplacementReview, WorkspaceRestorePlan, WorkspaceRestoreStatus,
+    WorkspaceRestoreTarget, capabilities, inspect_portable_copies, inspect_portable_library,
+    inspect_workspace_backup, preview_workspace_replacement, preview_workspace_replacement_undo,
+    preview_workspace_restore, replace_workspace, restore_workspace_backup,
+    undo_workspace_replacement,
 };
 use rabbitden_core::{
     DiscMemberVerification, DiscPlaylistTrackReview, DiscReference, RaPatchDownload, RaPreparation,
@@ -41,13 +43,13 @@ mod watch;
 #[derive(Args)]
 struct RetroArchArguments {
     copy_id: String,
-    /// Game ID from an imported NES/Famicom Supported Game Hashes listing.
+    /// Game ID from the selected system’s imported Supported Game Hashes listing.
     #[arg(long)]
     page_game_id: NonZeroU32,
     /// Path to the executable in a complete RetroArch installation you trust.
     #[arg(long)]
     executable: PathBuf,
-    /// Path to the installed FCEUmm core.
+    /// Path to the installed core.
     #[arg(long)]
     core: PathBuf,
 }
@@ -189,6 +191,61 @@ enum RaAccountCommand {
     Clear,
 }
 
+#[derive(Clone, Copy, ValueEnum)]
+enum GoalModeChoice {
+    Casual,
+    Hardcore,
+}
+
+#[derive(Subcommand)]
+enum RaGoalCommand {
+    /// Save a Beat goal for the selected set and mode.
+    Beat {
+        set_id: NonZeroU32,
+        #[arg(long)]
+        mode: GoalModeChoice,
+    },
+    /// Save a Complete goal for the selected set.
+    Complete { set_id: NonZeroU32 },
+    /// Save a Master goal for the selected set.
+    Master { set_id: NonZeroU32 },
+    /// Clear this account's saved goal for the game.
+    Clear,
+}
+
+#[derive(Subcommand)]
+enum RaPublicSetRouteCommand {
+    /// Read a saved route by parent game ID and set ID.
+    Exact {
+        game_id: NonZeroU32,
+        set_id: NonZeroU32,
+    },
+    /// List the saved parent game and set routes for a backing game.
+    Backing {
+        backing_game_id: NonZeroU32,
+        #[arg(long, default_value_t = 50, value_parser = clap::value_parser!(u16).range(1..=100))]
+        limit: u16,
+        /// Continue from a cursor returned for this backing game.
+        #[arg(long)]
+        cursor: Option<String>,
+    },
+}
+
+#[derive(Subcommand)]
+enum RaLibraryGameCommand {
+    /// Save a game from its default public page.
+    Save {
+        page: PathBuf,
+        /// When you saved the page, including the time zone.
+        #[arg(long, value_name = "TIMESTAMP")]
+        captured_at: String,
+    },
+    /// Remove the game from Library and return a receipt for undo.
+    Remove,
+    /// Restore this game's exact removal using the receipt.
+    Undo { removal_id: String },
+}
+
 impl From<LaunchModeChoice> for Option<PlayMode> {
     fn from(choice: LaunchModeChoice) -> Self {
         match choice {
@@ -204,6 +261,23 @@ impl From<AvailabilityArgument> for Availability {
         match value {
             AvailabilityArgument::Present => Self::Present,
             AvailabilityArgument::Missing => Self::Missing,
+        }
+    }
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum CatalogAchievements {
+    Any,
+    Published,
+    None,
+}
+
+impl From<CatalogAchievements> for rabbitden_core::RaCatalogAchievementFilter {
+    fn from(value: CatalogAchievements) -> Self {
+        match value {
+            CatalogAchievements::Any => Self::Any,
+            CatalogAchievements::Published => Self::Published,
+            CatalogAchievements::None => Self::None,
         }
     }
 }
@@ -226,6 +300,86 @@ enum Command {
     },
     /// Import a complete supported-hash listing for one supported cartridge game.
     ImportRaCapture { capture: PathBuf },
+    /// Import the supported hashes from a saved public RetroAchievements HTML page.
+    ImportRaHashPage {
+        page: PathBuf,
+        /// When you saved the page, including the time zone.
+        #[arg(long, value_name = "TIMESTAMP")]
+        captured_at: String,
+    },
+    /// Inspect a saved public RetroAchievements game page.
+    InspectRaGameOverview {
+        page: PathBuf,
+        /// When you saved the page, including the time zone.
+        #[arg(long, value_name = "TIMESTAMP")]
+        captured_at: String,
+    },
+    /// Inspect the parent game, backing game and selected set from a saved public page.
+    InspectRaGameSetPage {
+        page: PathBuf,
+        /// When you saved the page, including the time zone.
+        #[arg(long, value_name = "TIMESTAMP")]
+        captured_at: String,
+    },
+    /// Save the route from a signed-out public game page with a selected set.
+    ImportRaPublicSetRoute {
+        page: PathBuf,
+        /// When you saved the page, including the time zone.
+        #[arg(long, value_name = "TIMESTAMP")]
+        captured_at: String,
+    },
+    /// Look up saved public RetroAchievements set routes.
+    RaPublicSetRoute {
+        #[command(subcommand)]
+        command: RaPublicSetRouteCommand,
+    },
+    /// Inspect the first page of a saved public RetroAchievements system catalog.
+    InspectRaSystemGamePage {
+        page: PathBuf,
+        /// When you saved the page, including the time zone.
+        #[arg(long, value_name = "TIMESTAMP")]
+        captured_at: String,
+    },
+    /// Inspect all saved pages of one displayed RetroAchievements system catalog.
+    InspectRaSystemGameCatalog {
+        /// Saved system Games HTML pages, in any order.
+        #[arg(required = true, num_args = 1..=32)]
+        pages: Vec<PathBuf>,
+        /// Read saved pages from the All Games view, including games without achievements.
+        #[arg(long)]
+        all_games: bool,
+        /// When you collected these pages, including the time zone.
+        #[arg(long, value_name = "TIMESTAMP")]
+        captured_at: String,
+    },
+    /// Save a complete set of public All Games catalog pages in the workspace.
+    ImportRaPublicCatalog {
+        #[arg(required = true, num_args = 1..)]
+        pages: Vec<PathBuf>,
+        /// When you collected these pages, including the time zone.
+        #[arg(long, value_name = "TIMESTAMP")]
+        captured_at: String,
+    },
+    /// Search or page through the saved public catalog for a system.
+    RaPublicCatalog {
+        #[arg(long)]
+        system_id: NonZeroU32,
+        /// Search titles or enter the exact RetroAchievements game ID.
+        #[arg(long)]
+        query: Option<String>,
+        /// Filter by whether games have published achievements.
+        #[arg(long, value_enum, default_value = "any")]
+        achievements: CatalogAchievements,
+        #[arg(long, default_value = "50", value_parser = clap::value_parser!(u16).range(1..=100))]
+        limit: u16,
+        /// Continue with the cursor from the previous page.
+        #[arg(long)]
+        cursor: Option<String>,
+    },
+    /// Import a saved, unfiltered RetroAchievements Get Console IDs response.
+    ImportRaSystems { capture: PathBuf },
+    /// Show the saved RetroAchievements system roster.
+    RaSystems,
     /// Import one captured game-index page for a RetroAchievements system, within the import limits.
     ImportRaGameIndex { capture: PathBuf },
     /// Refresh one page of a system's games and compatible hashes with the saved Web API key.
@@ -242,6 +396,13 @@ enum Command {
     RefreshRaGameSets { game_id: u32 },
     /// Show the saved achievement sets for one RetroAchievements game.
     RaGameSets { game_id: u32 },
+    /// Read the saved achievement sets for the game that owns a scanned copy.
+    RaCopyGameSets {
+        copy_id: String,
+        /// RetroAchievements system ID used for the saved hash.
+        #[arg(long)]
+        system_id: NonZeroU32,
+    },
     /// Show or save the local Bonus set default for an account.
     RaSubsetDefault {
         account_ulid: String,
@@ -297,6 +458,42 @@ enum Command {
         /// Use this account ULID instead of the local account selection.
         #[arg(long, value_name = "ULID")]
         account: Option<String>,
+    },
+    /// Read the saved earned dates for one RetroAchievements achievement.
+    RaAchievementProgress {
+        game_id: NonZeroU32,
+        achievement_id: NonZeroU32,
+        /// Use this account ULID instead of the local account selection.
+        #[arg(long, value_name = "ULID")]
+        account: Option<String>,
+    },
+    /// Browse saved achievement dates for one RetroAchievements game.
+    RaAchievementProgressPage {
+        game_id: NonZeroU32,
+        /// Use this account ULID instead of the local account selection.
+        #[arg(long, value_name = "ULID")]
+        account: Option<String>,
+        /// Number of achievements per page (1 to 100).
+        #[arg(long, default_value_t = 50, value_parser = clap::value_parser!(u32).range(1..=100))]
+        page_size: u32,
+        /// Continue from the cursor printed by the previous page.
+        #[arg(long)]
+        cursor: Option<String>,
+    },
+    /// Read or change the local goal for a RetroAchievements game.
+    RaGoal {
+        game_id: NonZeroU32,
+        /// Use this account ULID instead of the local account selection.
+        #[arg(long, value_name = "ULID")]
+        account: Option<String>,
+        #[command(subcommand)]
+        change: Option<RaGoalCommand>,
+    },
+    /// Read or change Library membership for a RetroAchievements game.
+    RaLibraryGame {
+        game_id: NonZeroU32,
+        #[command(subcommand)]
+        change: Option<RaLibraryGameCommand>,
     },
     /// Show the saved launch mode preference.
     LaunchMode {
@@ -374,9 +571,12 @@ enum Command {
         /// Path to the prepared file to check.
         output: PathBuf,
     },
-    /// Check that a listed NES cartridge runs in a local RetroArch and FCEUmm installation.
+    /// Check that a listed cartridge runs in a local RetroArch installation.
     #[cfg(any(target_os = "linux", windows))]
     ProbeRetroarch {
+        /// Use Game Boy and Gambatte on Linux. The default is NES/Famicom and FCEUmm.
+        #[arg(long)]
+        game_boy: bool,
         #[command(flatten)]
         selection: RetroArchArguments,
         #[command(flatten)]
@@ -400,11 +600,39 @@ enum Command {
         #[arg(long, requires = "keep_checkpoint", value_name = "SNAPSHOT_ID")]
         use_checkpoint: Option<String>,
     },
+    /// Play a verified Game Boy cartridge on Linux X11 or Windows x64.
+    #[cfg(any(target_os = "linux", all(windows, target_arch = "x86_64")))]
+    PlayRetroarchGameBoy {
+        #[command(flatten)]
+        selection: RetroArchArguments,
+        /// Download and apply a catalog BPS archive. Give the target RA hash if several targets match.
+        #[arg(long, value_name = "TARGET_MD5")]
+        catalog_patch: Option<Option<String>>,
+        /// Keep a battery save with the verified Linux x64 Gambatte setup.
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[arg(long, conflicts_with = "catalog_patch")]
+        keep_local_save: bool,
+        /// Load a saved snapshot for this copy and emulator setup.
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        #[arg(long, requires = "keep_local_save", value_name = "SNAPSHOT_ID")]
+        use_snapshot: Option<String>,
+        /// Keep a checkpoint with the verified x64 Gambatte setup.
+        #[cfg(all(any(target_os = "linux", windows), target_arch = "x86_64"))]
+        #[arg(long, conflicts_with = "catalog_patch")]
+        #[cfg_attr(target_os = "linux", arg(conflicts_with = "keep_local_save"))]
+        keep_checkpoint: bool,
+        /// Continue from an exact checkpoint for this copy and emulator build.
+        #[cfg(all(any(target_os = "linux", windows), target_arch = "x86_64"))]
+        #[arg(long, requires = "keep_checkpoint", value_name = "SNAPSHOT_ID")]
+        use_checkpoint: Option<String>,
+    },
     /// Show the last verified RetroArch play for a copy's saved fingerprint.
     LastRetroarchPlay {
         /// ID of the library copy whose play record to read.
         copy_id: String,
     },
+    /// Show the most recent verified RetroArch play for a current copy.
+    RecentRetroarchPlay,
     /// Inspect a scanned PSP homebrew and a verified PPSSPP release without running either.
     InspectPpsspp {
         copy_id: String,
@@ -423,22 +651,22 @@ enum Command {
     #[cfg(all(any(target_os = "linux", windows), target_arch = "x86_64"))]
     PlayPpsspp {
         copy_id: String,
-        #[cfg_attr(
-            windows,
-            arg(
-                long = "portable",
-                help = "The official PPSSPP 1.20.4 Windows x64 portable ZIP."
-            )
-        )]
-        #[cfg_attr(
-            target_os = "linux",
-            arg(
-                long = "appimage",
-                help = "The official PPSSPP 1.20.4 Linux x64 AppImage."
-            )
+        #[cfg(windows)]
+        #[arg(
+            long = "portable",
+            help = "The official PPSSPP 1.20.4 Windows x64 portable ZIP."
         )]
         release: PathBuf,
+        #[cfg(target_os = "linux")]
+        #[arg(
+            long = "appimage",
+            help = "The official Linux x64 AppImage for this session."
+        )]
+        release: Option<PathBuf>,
     },
+    /// Show or save this channel's verified Linux PPSSPP AppImage.
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    PpssppAppimage { appimage: Option<PathBuf> },
     /// Save a copy of a local save file in the workspace.
     SaveSnapshot {
         /// ID of the library copy associated with the save.
@@ -470,13 +698,21 @@ enum Command {
         snapshot_id: String,
         output: PathBuf,
     },
+    /// Write a new M3U from verified scanned disc files in the supplied order.
+    ExportDiscPlaylist {
+        /// Unused .m3u path in a folder containing all selected discs.
+        output: PathBuf,
+        /// Copy IDs for the discs, in order.
+        #[arg(required = true, num_args = 1..=64)]
+        copy_ids: Vec<String>,
+    },
     /// Review the ordered disc references in a scanned M3U playlist.
     InspectDiscPlaylist {
         copy_id: String,
-        /// Compare each indexed CUE, GDI, or CHD file with its saved fingerprint.
+        /// Compare each indexed CUE, GDI, TOC or CHD file with its saved fingerprint.
         #[arg(long)]
         verify_members: bool,
-        /// Also check CUE and GDI track files and report declared CHD headers.
+        /// Also check CUE, GDI and TOC track files and report declared CHD headers.
         #[arg(long)]
         verify_tracks: bool,
     },
@@ -526,6 +762,15 @@ enum Command {
         #[arg(long)]
         system_id: u32,
     },
+    /// Review saved RetroAchievements identities for 1 to 50 selected copies.
+    RaIdentityBatch {
+        /// Copy IDs in the order you want to review them.
+        #[arg(required = true, num_args = 1..=50)]
+        copy_ids: Vec<String>,
+        /// RetroAchievements system ID shared by these copies.
+        #[arg(long)]
+        system_id: NonZeroU32,
+    },
     /// Keep one registered desktop folder current while this command runs.
     WatchRoot {
         root_id: String,
@@ -538,6 +783,12 @@ enum Command {
     },
     /// Rebind a library root to its new folder and scan it under the same root ID.
     Rebind { root_id: String, path: PathBuf },
+    /// Locate a missing .nes or .gb cartridge with the same bytes inside its registered folder.
+    RelinkCartridge {
+        copy_id: String,
+        source_sha256: String,
+        path: PathBuf,
+    },
     /// Read one page of scan attempts, newest first.
     ScanJobs {
         /// Number of attempts per page.
@@ -815,6 +1066,104 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Command::VerifyRestoredSave { receipt, save } => {
             return saves::verify_restored(receipt, save, args.json).await;
         }
+        Command::InspectRaGameOverview { page, captured_at } => {
+            let game = rabbitden_core::inspect_ra_public_game_overview(page, captured_at).await?;
+            if args.json {
+                emit_json(&game)?;
+            } else {
+                print_public_game_overview(game);
+            }
+            return Ok(0);
+        }
+        Command::InspectRaGameSetPage { page, captured_at } => {
+            let report = rabbitden_core::inspect_ra_public_game_set_page(page, captured_at).await?;
+            if args.json {
+                emit_json(&report)?;
+            } else {
+                println!(
+                    "Selected set {} uses backing game {}.",
+                    report.selected_set_id, report.backing_game_id
+                );
+                print_public_game_overview(report.game);
+            }
+            return Ok(0);
+        }
+        Command::InspectRaSystemGamePage { page, captured_at } => {
+            let catalog =
+                rabbitden_core::inspect_ra_public_system_game_page(page, captured_at).await?;
+            if args.json {
+                emit_json(&catalog)?;
+            } else {
+                println!(
+                    "{} (RetroAchievements system {})",
+                    catalog.system_name, catalog.system_id
+                );
+                println!(
+                    "First page of {}. {} games shown here, {} in the displayed list.",
+                    catalog.last_page,
+                    catalog.games.len(),
+                    catalog.displayed_total,
+                );
+                if let Some(total) = catalog.unfiltered_total {
+                    println!("{total} games before filtering.");
+                }
+                println!(
+                    "Captured {} from {}",
+                    catalog.captured_at, catalog.source_url
+                );
+                for game in catalog.games {
+                    print_public_catalog_game(&game);
+                }
+            }
+            return Ok(0);
+        }
+        Command::InspectRaSystemGameCatalog {
+            pages,
+            all_games,
+            captured_at,
+        } => {
+            use rabbitden_core::RaPublicSystemCatalogScope;
+
+            let scope = if *all_games {
+                RaPublicSystemCatalogScope::AllGames
+            } else {
+                RaPublicSystemCatalogScope::Published
+            };
+            let catalog =
+                rabbitden_core::inspect_ra_public_system_game_catalog(pages, captured_at, scope)
+                    .await?;
+            if args.json {
+                emit_json(&catalog)?;
+            } else {
+                println!(
+                    "{} (RetroAchievements system {})",
+                    catalog.system_name, catalog.system_id
+                );
+                let scope_description = match scope {
+                    RaPublicSystemCatalogScope::Published => "games with published achievements",
+                    RaPublicSystemCatalogScope::AllGames => "games in the All Games view",
+                };
+                println!(
+                    "{} {} across {} saved pages.",
+                    catalog.displayed_total,
+                    scope_description,
+                    catalog.pages.len()
+                );
+                if scope == RaPublicSystemCatalogScope::Published
+                    && let Some(total) = catalog.unfiltered_total
+                {
+                    println!("{total} games before filtering.");
+                }
+                println!(
+                    "Captured {} from {}",
+                    catalog.captured_at, catalog.source_url
+                );
+                for game in catalog.games {
+                    print_public_catalog_game(&game);
+                }
+            }
+            return Ok(0);
+        }
         Command::CopyRestoredSave {
             receipt,
             save,
@@ -996,6 +1345,25 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         emit_json(&preview)?;
         return Ok(0);
     }
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    if let Command::PpssppAppimage { appimage } = &args.command {
+        let channel = channel.ok_or(rabbitden_core::Error::InvalidEmulatorInstallation(
+            "Choose the Stable or Preview channel to save a PPSSPP AppImage",
+        ))?;
+        let selected = if let Some(path) = appimage {
+            Some(rabbitden_core::save_ppsspp_appimage(channel, path.clone()).await?)
+        } else {
+            rabbitden_core::read_ppsspp_appimage(channel).await?
+        };
+        if args.json {
+            emit_json(&selected)?;
+        } else if let Some(path) = selected {
+            println!("PPSSPP AppImage for {}: {path}", channel.name());
+        } else {
+            println!("No PPSSPP AppImage is saved for {}.", channel.name());
+        }
+        return Ok(0);
+    }
     let directories = channel.and_then(Channel::directories);
     let data_dir = args
         .data_dir
@@ -1168,7 +1536,133 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             Ok(0)
         }
         Command::ImportRaCapture { capture } => {
-            let imported = library.import_ra_capture(capture).await?;
+            ra_capture_output(library.import_ra_capture(capture).await?, args.json)
+        }
+        Command::ImportRaHashPage { page, captured_at } => ra_capture_output(
+            library.import_ra_hash_page(page, &captured_at).await?,
+            args.json,
+        ),
+        Command::ImportRaPublicSetRoute { page, captured_at } => {
+            let imported = library
+                .import_ra_public_set_route(page, &captured_at)
+                .await?;
+            if args.json {
+                emit_json(&imported)?;
+            } else {
+                println!(
+                    "{}",
+                    if imported.updated {
+                        "Route saved."
+                    } else {
+                        "Route already saved."
+                    }
+                );
+                print_public_set_route(&imported.route);
+            }
+            Ok(0)
+        }
+        Command::RaPublicSetRoute { command } => match command {
+            RaPublicSetRouteCommand::Exact { game_id, set_id } => {
+                let route = library
+                    .ra_public_set_route(game_id.get(), set_id.get())
+                    .await?;
+                if args.json {
+                    emit_json(&route)?;
+                } else if let Some(route) = route {
+                    print_public_set_route(&route);
+                } else {
+                    println!("No route is saved for game {game_id} and set {set_id}.");
+                }
+                Ok(0)
+            }
+            RaPublicSetRouteCommand::Backing {
+                backing_game_id,
+                limit,
+                cursor,
+            } => {
+                let page = library
+                    .ra_public_set_routes_for_backing_game(
+                        backing_game_id.get(),
+                        limit,
+                        cursor.as_deref(),
+                    )
+                    .await?;
+                if args.json {
+                    emit_json(&page)?;
+                } else if page.routes.is_empty() {
+                    println!("No saved routes on this page for backing game {backing_game_id}.");
+                } else {
+                    for route in &page.routes {
+                        print_public_set_route(route);
+                    }
+                    if let Some(cursor) = page.next_cursor {
+                        println!("Next page cursor");
+                        println!("{cursor}");
+                    }
+                }
+                Ok(0)
+            }
+        },
+        Command::ImportRaPublicCatalog { pages, captured_at } => {
+            let imported = library
+                .import_ra_public_system_catalog(&pages, &captured_at)
+                .await?;
+            if args.json {
+                emit_json(&imported)?;
+            } else {
+                let action = if imported.updated {
+                    "Saved"
+                } else {
+                    "Already saved"
+                };
+                println!(
+                    "{action} {} games for {}.",
+                    imported.catalog.game_count, imported.catalog.system_name,
+                );
+            }
+            Ok(0)
+        }
+        Command::RaPublicCatalog {
+            system_id,
+            query,
+            achievements,
+            limit,
+            cursor,
+        } => {
+            let page = library
+                .ra_public_catalog_page(rabbitden_core::RaPublicCatalogRequest {
+                    system_id: system_id.get(),
+                    query,
+                    achievements: achievements.into(),
+                    page_size: limit,
+                    cursor,
+                })
+                .await?;
+            if args.json {
+                emit_json(&page)?;
+            } else if let Some(page) = page {
+                println!(
+                    "{} of {} games match in {}.",
+                    page.matching_games, page.catalog.game_count, page.catalog.system_name,
+                );
+                println!(
+                    "Captured {} from {}",
+                    page.catalog.captured_at, page.catalog.source_url
+                );
+                for game in page.games {
+                    print_public_catalog_game(&game);
+                }
+                if let Some(cursor) = page.next_cursor {
+                    println!("Next page cursor");
+                    println!("{cursor}");
+                }
+            } else {
+                println!("No public catalog is saved for system {system_id}.");
+            }
+            Ok(0)
+        }
+        Command::ImportRaSystems { capture } => {
+            let imported = library.import_ra_system_roster(capture).await?;
             if args.json {
                 emit_json(&imported)?;
             } else {
@@ -1178,13 +1672,30 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                     "Already saved"
                 };
                 println!(
-                    "{action} {} hashes from {}",
-                    imported.hash_count, imported.source_url
+                    "{action} {} systems from {}.",
+                    imported.roster.systems.len(),
+                    imported.roster.source_url,
                 );
-                println!(
-                    "Captured {} (SHA-256 {})",
-                    imported.captured_at, imported.capture_sha256
-                );
+            }
+            Ok(0)
+        }
+        Command::RaSystems => {
+            let roster = library.ra_system_roster().await?;
+            if args.json {
+                emit_json(&roster)?;
+            } else if let Some(roster) = roster {
+                println!("Captured {} from {}", roster.captured_at, roster.source_url);
+                for system in roster.systems {
+                    let activity = if system.active { "active" } else { "inactive" };
+                    let kind = if system.is_game_system {
+                        "game system"
+                    } else {
+                        "non-game entry"
+                    };
+                    println!("{} · {} · {activity} · {kind}", system.id, system.name);
+                }
+            } else {
+                println!("No RetroAchievements system roster is saved.");
             }
             Ok(0)
         }
@@ -1196,6 +1707,21 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         }
         Command::RaGameSets { game_id } => {
             game_sets_output(library.ra_game_sets(game_id).await?, args.json)
+        }
+        Command::RaCopyGameSets { copy_id, system_id } => {
+            let result = library.ra_copy_game_sets(&copy_id, system_id.get()).await?;
+            if args.json {
+                emit_json(&result)?;
+            } else {
+                print_game_ownership(&result.game_ownership);
+                if matches!(
+                    result.game_ownership.ownership,
+                    RaOwnerState::Matched { .. }
+                ) {
+                    return game_sets_output(result.catalog, false);
+                }
+            }
+            Ok(0)
         }
         Command::RaSubsetDefault {
             account_ulid,
@@ -1237,6 +1763,115 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             };
             game_progress_output(progress, args.json)
         }
+        Command::RaAchievementProgress {
+            game_id,
+            achievement_id,
+            account,
+        } => {
+            let account = match account {
+                Some(account) => account,
+                None => require_selected_account(&library).await?,
+            };
+            let progress = library
+                .ra_achievement_progress(&account, game_id.get(), achievement_id.get())
+                .await?;
+            if args.json {
+                emit_json(&progress)?;
+            } else {
+                match progress.state {
+                    RaAchievementProgressState::SnapshotUnavailable => {
+                        println!("No achievement details are saved for this game and account.");
+                    }
+                    RaAchievementProgressState::Unlisted => {
+                        println!(
+                            "Achievement {} was absent from the saved response.",
+                            progress.achievement_id
+                        );
+                    }
+                    RaAchievementProgressState::Listed {
+                        title,
+                        earned_at,
+                        hardcore_earned_at,
+                        achievement_type,
+                    } => {
+                        if let Some(title) = title {
+                            println!("Achievement {} · {title}", progress.achievement_id);
+                        }
+                        println!("{}", achievement_type_label(achievement_type));
+                        if let Some(earned) = earned_at {
+                            println!("Earned {earned}");
+                        } else {
+                            println!("No unlock was reported for this achievement.");
+                        }
+                        if let Some(earned) = hardcore_earned_at {
+                            println!("Hardcore unlock {earned}");
+                        }
+                    }
+                }
+                if let Some(source) = progress.source {
+                    println!("Captured {}", source.fetched_at);
+                }
+            }
+            Ok(0)
+        }
+        Command::RaAchievementProgressPage {
+            game_id,
+            account,
+            page_size,
+            cursor,
+        } => {
+            let account = match account {
+                Some(account) => account,
+                None => require_selected_account(&library).await?,
+            };
+            let page = library
+                .ra_achievement_progress_page(&account, game_id.get(), page_size, cursor.as_deref())
+                .await?;
+            if args.json {
+                emit_json(&page)?;
+            } else {
+                match page.state {
+                    RaAchievementProgressPageState::SnapshotUnavailable => {
+                        println!("No achievement details are saved for this game and account.");
+                    }
+                    RaAchievementProgressPageState::SnapshotChanged => {
+                        println!(
+                            "The saved achievement capture changed. Run again without --cursor."
+                        );
+                    }
+                    RaAchievementProgressPageState::Captured {
+                        source,
+                        entries,
+                        next_cursor,
+                    } => {
+                        println!("Captured {}", source.fetched_at);
+                        if entries.is_empty() {
+                            println!("No achievements on this page.");
+                        }
+                        for entry in entries {
+                            print!("Achievement {}", entry.achievement_id);
+                            if let Some(title) = entry.title {
+                                print!(" · {title}");
+                            }
+                            print!(" · {}", achievement_type_label(entry.achievement_type));
+                            if let Some(earned) = entry.earned_at {
+                                print!(" · Earned {earned}");
+                            } else {
+                                print!(" · No unlock reported");
+                            }
+                            if let Some(earned) = entry.hardcore_earned_at {
+                                print!(" · Hardcore unlock {earned}");
+                            }
+                            println!();
+                        }
+                        if let Some(cursor) = next_cursor {
+                            println!("Use --cursor {cursor} for the next page.");
+                        }
+                    }
+                }
+            }
+            Ok(0)
+        }
         Command::RaAccountProfile { account_ulid } => {
             profile_output(library.ra_account_profile(&account_ulid).await?, args.json)
         }
@@ -1257,6 +1892,116 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                 }
             }
             profile_output(profile, args.json)
+        }
+        Command::RaLibraryGame { game_id, change } => {
+            use rabbitden_core::RaLibraryGameUndo;
+
+            let game_id = game_id.get();
+            let membership = match change {
+                None => library.ra_library_game_membership(game_id).await?,
+                Some(RaLibraryGameCommand::Save { page, captured_at }) => Some(
+                    library
+                        .save_ra_library_game(game_id, page, &captured_at)
+                        .await?,
+                ),
+                Some(RaLibraryGameCommand::Remove) => {
+                    library.remove_ra_library_game(game_id).await?
+                }
+                Some(RaLibraryGameCommand::Undo { removal_id }) => {
+                    let outcome = library
+                        .undo_ra_library_game_removal(game_id, &removal_id)
+                        .await?;
+                    let restored = matches!(outcome, RaLibraryGameUndo::Restored { .. });
+                    if args.json {
+                        emit_json(&outcome)?;
+                    } else if let RaLibraryGameUndo::Restored { membership } = outcome {
+                        println!("Restored {} to Library.", membership.title);
+                    } else {
+                        println!("This Library removal is no longer available to undo.");
+                    }
+                    return Ok(u8::from(!restored));
+                }
+            };
+            if args.json {
+                emit_json(&membership)?;
+            } else if let Some(membership) = membership {
+                if let Some(receipt) = membership.removal_id {
+                    println!("{} is out of Library.", membership.title);
+                    println!(
+                        "With the same workspace options, run the ra-library-game {game_id} undo {receipt} subcommand."
+                    );
+                } else {
+                    println!("{} is in Library.", membership.title);
+                }
+            } else {
+                println!("Game {game_id} has no saved Library membership.");
+            }
+            Ok(0)
+        }
+        Command::RaGoal {
+            game_id,
+            account,
+            change,
+        } => {
+            let account = match account {
+                Some(account) => account,
+                None => require_selected_account(&library).await?,
+            };
+            let (set_id, kind, mode) = match change {
+                None => {
+                    let goal = library.ra_player_goal(&account, game_id).await?;
+                    if args.json {
+                        emit_json(&goal)?;
+                    } else if let Some(goal) = goal {
+                        print_ra_player_goal(&goal);
+                    } else {
+                        println!("No local goal saved for this game.");
+                    }
+                    return Ok(0);
+                }
+                Some(RaGoalCommand::Clear) => {
+                    let cleared = library.clear_ra_player_goal(&account, game_id).await?;
+                    if args.json {
+                        emit_json(&cleared)?;
+                    } else if cleared {
+                        println!("Cleared the local goal.");
+                    } else {
+                        println!("No local goal saved for this game.");
+                    }
+                    return Ok(0);
+                }
+                Some(RaGoalCommand::Beat { set_id, mode }) => (
+                    set_id,
+                    RaPlayerGoalKind::Beat,
+                    match mode {
+                        GoalModeChoice::Casual => PlayMode::Casual,
+                        GoalModeChoice::Hardcore => PlayMode::Hardcore,
+                    },
+                ),
+                Some(RaGoalCommand::Complete { set_id }) => {
+                    (set_id, RaPlayerGoalKind::Complete, PlayMode::Casual)
+                }
+                Some(RaGoalCommand::Master { set_id }) => {
+                    (set_id, RaPlayerGoalKind::Master, PlayMode::Hardcore)
+                }
+            };
+            let result = library
+                .save_ra_player_goal(&account, game_id, set_id, kind, mode)
+                .await?;
+            if args.json {
+                emit_json(&result)?;
+            } else {
+                match &result {
+                    RaPlayerGoalSave::Saved { goal } => print_ra_player_goal(goal),
+                    RaPlayerGoalSave::TargetUnavailable => {
+                        println!("Choose a published set from the saved catalog for this game.")
+                    }
+                    RaPlayerGoalSave::InvalidGoalMode => {
+                        println!("Choose a mode supported by this goal.")
+                    }
+                }
+            }
+            Ok(u8::from(!matches!(result, RaPlayerGoalSave::Saved { .. })))
         }
         Command::LaunchMode { game_id } => {
             launch_mode_output(library.launch_mode_preference(game_id).await?, args.json)
@@ -1351,30 +2096,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             if args.json {
                 emit_json(&match_result)?;
             } else {
-                print_ra_identity(&match_result.identity);
-                match &match_result.ownership {
-                    RaOwnerState::HashUnavailable => {
-                        println!("A current saved hash is required to check the owner index.")
-                    }
-                    RaOwnerState::Unknown => {
-                        println!("The saved game index has no owner for this hash.")
-                    }
-                    RaOwnerState::MultipleGames => {
-                        println!("The saved game index links this hash to multiple games.")
-                    }
-                    RaOwnerState::Matched { game } => {
-                        println!(
-                            "The saved game index links this hash to {} (RetroAchievements game {}).",
-                            game.title, game.game_id
-                        );
-                        println!(
-                            "{} from {} on {}.",
-                            catalog_source_label(game.source_kind),
-                            game.source_url,
-                            game.captured_at
-                        );
-                    }
-                }
+                print_game_ownership(&match_result);
             }
             Ok(0)
         }
@@ -1467,6 +2189,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         }
         #[cfg(any(target_os = "linux", windows))]
         Command::ProbeRetroarch {
+            game_boy,
             selection,
             patch:
                 CartridgePatchArguments {
@@ -1476,7 +2199,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                     ips_source_sha256,
                 },
         } => {
-            use rabbitden_core::RetroArchProbePatch;
+            use rabbitden_core::{RetroArchProbe, RetroArchProbePatch, RetroArchSystem};
 
             let patch = bps_patch
                 .as_deref()
@@ -1501,7 +2224,14 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                 channel.unwrap_or(Channel::Stable),
                 selection.selection(),
                 rabbitden_core::RetroArchSession::HeadlessProbe,
-                patch,
+                Some(RetroArchProbe {
+                    system: if game_boy {
+                        RetroArchSystem::GameBoy
+                    } else {
+                        RetroArchSystem::NesFamicom
+                    },
+                    patch,
+                }),
                 args.json,
             )
             .await
@@ -1534,6 +2264,57 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             )
             .await
         }
+        #[cfg(any(target_os = "linux", all(windows, target_arch = "x86_64")))]
+        Command::PlayRetroarchGameBoy {
+            selection,
+            catalog_patch,
+            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            keep_local_save,
+            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            use_snapshot,
+            #[cfg(all(any(target_os = "linux", windows), target_arch = "x86_64"))]
+            keep_checkpoint,
+            #[cfg(all(any(target_os = "linux", windows), target_arch = "x86_64"))]
+            use_checkpoint,
+        } => {
+            use rabbitden_core::{
+                RetroArchProbe, RetroArchProbePatch, RetroArchSelection, RetroArchSession,
+                RetroArchSystem,
+            };
+            #[cfg(all(any(target_os = "linux", windows), target_arch = "x86_64"))]
+            let (session, input_snapshot_id) = match keep_checkpoint {
+                true => (
+                    RetroArchSession::RecordCheckpoint,
+                    use_checkpoint.as_deref(),
+                ),
+                #[cfg(target_os = "linux")]
+                false if keep_local_save => {
+                    (RetroArchSession::RecordLocalSave, use_snapshot.as_deref())
+                }
+                false => (RetroArchSession::TemporaryPlay, None),
+            };
+            #[cfg(all(target_os = "linux", not(target_arch = "x86_64")))]
+            let (session, input_snapshot_id) = (RetroArchSession::TemporaryPlay, None);
+            retroarch::run(
+                &library,
+                channel.unwrap_or(Channel::Stable),
+                RetroArchSelection {
+                    input_snapshot_id,
+                    ..selection.selection()
+                },
+                session,
+                Some(RetroArchProbe {
+                    system: RetroArchSystem::GameBoy,
+                    patch: catalog_patch
+                        .as_ref()
+                        .map(|target| RetroArchProbePatch::Catalog {
+                            target_ra_hash: target.as_deref(),
+                        }),
+                }),
+                args.json,
+            )
+            .await
+        }
         Command::LastRetroarchPlay { copy_id } => {
             let play = library.last_retroarch_play(&copy_id).await?;
             if args.json {
@@ -1547,6 +2328,19 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                 println!("Public listing page {}", play.page_game_id);
             } else {
                 println!("No verified RetroArch play for the current copy.");
+            }
+            Ok(0)
+        }
+        Command::RecentRetroarchPlay => {
+            let play = library.recent_retroarch_play().await?;
+            if args.json {
+                emit_json(&play)?;
+            } else if let Some(play) = play {
+                println!("Last verified RetroArch play: {}", play.file_name);
+                println!("Copy {}", play.copy_id);
+                println!("Public listing page {}", play.page_game_id);
+            } else {
+                println!("No verified RetroArch play for a present library copy.");
             }
             Ok(0)
         }
@@ -1565,7 +2359,42 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         }
         #[cfg(all(any(target_os = "linux", windows), target_arch = "x86_64"))]
         Command::PlayPpsspp { copy_id, release } => {
+            #[cfg(target_os = "linux")]
+            let release = match release {
+                Some(path) => path,
+                None => {
+                    let channel =
+                        channel.ok_or(rabbitden_core::Error::InvalidEmulatorInstallation(
+                            "Pass --appimage when playing from an explicit data directory",
+                        ))?;
+                    let selected = rabbitden_core::read_ppsspp_appimage(channel).await?.ok_or(
+                        rabbitden_core::Error::InvalidEmulatorInstallation(
+                            "Pass --appimage or save a release with raden ppsspp-appimage",
+                        ),
+                    )?;
+                    PathBuf::from(selected)
+                }
+            };
             ppsspp::play(&library, &copy_id, &release, channel, args.json).await
+        }
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        Command::PpssppAppimage { .. } => unreachable!("PPSSPP setup uses channel configuration"),
+        Command::ExportDiscPlaylist { output, copy_ids } => {
+            let exported = library.export_disc_playlist(copy_ids, output).await?;
+            if args.json {
+                emit_json(&exported)?;
+            } else {
+                println!(
+                    "Wrote {} with {} discs (SHA-256 {}).",
+                    exported.output,
+                    exported.members.len(),
+                    exported.sha256
+                );
+                if let Some(error) = &exported.directory_sync_error {
+                    eprintln!("Could not sync the destination folder. {error}");
+                }
+            }
+            Ok(u8::from(exported.directory_sync_error.is_some()))
         }
         Command::InspectDiscPlaylist {
             copy_id,
@@ -1605,11 +2434,12 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                         member.reference,
                         member.verification,
                         "Use a path inside the playlist folder.",
-                        "This review accepts CUE, GDI, and CHD files.",
+                        "This review accepts CUE, GDI, TOC and CHD files.",
                     );
                     match tracks {
                         Some(DiscPlaylistTrackReview::Cue { review }) => print_disc_cue(review),
                         Some(DiscPlaylistTrackReview::Gdi { review }) => print_disc_gdi(review),
+                        Some(DiscPlaylistTrackReview::Toc { review }) => print_disc_toc(review),
                         Some(DiscPlaylistTrackReview::Chd { review }) => print_disc_chd(review),
                         Some(DiscPlaylistTrackReview::DescriptorChanged) => {
                             println!(
@@ -1709,6 +2539,21 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             }
             Ok(0)
         }
+        Command::RaIdentityBatch {
+            copy_ids,
+            system_id,
+        } => {
+            let identities = library.ra_identities(&copy_ids, system_id.get()).await?;
+            if args.json {
+                emit_json(&identities)?;
+            } else {
+                for identity in &identities {
+                    println!("Copy {}", identity.copy_id);
+                    print_ra_identity(identity);
+                }
+            }
+            Ok(0)
+        }
         Command::WatchRoot {
             root_id,
             reconcile_seconds,
@@ -1725,6 +2570,21 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         }
         Command::Rebind { root_id, path } => {
             scan_output(library.rebind_root(&root_id, path).await?, args.json)
+        }
+        Command::RelinkCartridge {
+            copy_id,
+            source_sha256,
+            path,
+        } => {
+            let relink = library
+                .relink_cartridge(&copy_id, &source_sha256, path)
+                .await?;
+            if args.json {
+                emit_json(&relink)?;
+            } else {
+                println!("Relinked {} to {}", relink.copy_id, relink.path);
+            }
+            Ok(0)
         }
         Command::ScanJobs { page_size, cursor } => {
             let page = library
@@ -1854,8 +2714,12 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         | Command::CopyRestoredSave { .. } => {
             unreachable!("receipt verification uses explicit paths")
         }
-        Command::InspectRetroarch { .. } => {
-            unreachable!("installation inspection uses explicit paths")
+        Command::InspectRetroarch { .. }
+        | Command::InspectRaGameOverview { .. }
+        | Command::InspectRaGameSetPage { .. }
+        | Command::InspectRaSystemGamePage { .. }
+        | Command::InspectRaSystemGameCatalog { .. } => {
+            unreachable!("inspection uses explicit paths")
         }
         Command::Diagnostics { .. } => unreachable!(
             "diagnostics can read an existing workspace without opening it for updates"
@@ -1877,6 +2741,30 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
     }
 }
 
+fn ra_capture_output(
+    imported: rabbitden_core::RaCaptureImport,
+    json: bool,
+) -> rabbitden_core::Result<u8> {
+    if json {
+        emit_json(&imported)?;
+    } else {
+        let action = if imported.updated {
+            "Imported"
+        } else {
+            "Already saved"
+        };
+        println!(
+            "{action} {} hashes from {}",
+            imported.hash_count, imported.source_url
+        );
+        println!(
+            "Captured {} (SHA-256 {})",
+            imported.captured_at, imported.capture_sha256
+        );
+    }
+    Ok(0)
+}
+
 fn game_index_output(result: RaGameIndexImport, json: bool) -> rabbitden_core::Result<u8> {
     if json {
         emit_json(&result)?;
@@ -1895,10 +2783,80 @@ fn game_index_output(result: RaGameIndexImport, json: bool) -> rabbitden_core::R
     Ok(0)
 }
 
+fn print_public_game_overview(game: rabbitden_core::RaPublicGameOverview) {
+    println!("{} (RetroAchievements game {})", game.title, game.game_id);
+    println!("{} (system {})", game.system_name, game.system_id);
+    println!(
+        "{} published achievements, {} release records, {} selectable sets.",
+        game.published_achievements,
+        game.releases.len(),
+        game.selectable_sets.len()
+    );
+    println!("Captured {} from {}", game.captured_at, game.source_url);
+    for membership in game.selectable_sets {
+        println!(
+            "Set {} (relationship {}, {}) — {} published achievements",
+            membership.set_id,
+            membership.relationship_id,
+            membership.source_type,
+            membership.published_achievements
+        );
+    }
+}
+
+fn print_public_set_route(route: &rabbitden_core::RaSavedPublicSetRoute) {
+    println!(
+        "{} (game {}), set {}, backing game {}",
+        route.game_title, route.game_id, route.set_id, route.backing_game_id
+    );
+    println!("Captured {} from {}", route.captured_at, route.source_url);
+    for membership in &route.memberships {
+        println!(
+            "Relationship {} ({})",
+            membership.relationship_id, membership.source_type
+        );
+    }
+}
+
+fn print_public_catalog_game(game: &rabbitden_core::RaPublicSystemGame) {
+    println!(
+        "{} · {} · {} published achievements",
+        game.game_id, game.title, game.published_achievements
+    );
+    println!("{}", game.hashes_page_url);
+}
+
 fn catalog_source_label(source: RaCatalogSourceKind) -> &'static str {
     match source {
         RaCatalogSourceKind::OfflineCapture => "Offline capture",
         RaCatalogSourceKind::WebApi => "Web API response",
+    }
+}
+
+fn print_game_ownership(result: &RaGameOwnership) {
+    print_ra_identity(&result.identity);
+    match &result.ownership {
+        RaOwnerState::HashUnavailable => {
+            println!("A current saved hash is required to check the owner index.")
+        }
+        RaOwnerState::Unknown => {
+            println!("The saved game index has no owner for this hash.")
+        }
+        RaOwnerState::MultipleGames => {
+            println!("The saved game index links this hash to multiple games.")
+        }
+        RaOwnerState::Matched { game } => {
+            println!(
+                "The saved game index links this hash to {} (RetroAchievements game {}).",
+                game.title, game.game_id
+            );
+            println!(
+                "{} from {} on {}.",
+                catalog_source_label(game.source_kind),
+                game.source_url,
+                game.captured_at
+            );
+        }
     }
 }
 
@@ -2017,6 +2975,22 @@ async fn require_selected_account(
         ))
 }
 
+fn print_ra_player_goal(goal: &RaPlayerGoal) {
+    let kind = match goal.kind {
+        RaPlayerGoalKind::Beat => "Beat",
+        RaPlayerGoalKind::Complete => "Complete",
+        RaPlayerGoalKind::Master => "Master",
+    };
+    let mode = match goal.mode {
+        PlayMode::Casual => "Casual",
+        PlayMode::Hardcore => "Hardcore",
+    };
+    println!("{kind} · {mode} · Achievement set {}", goal.set_id);
+    if !goal.target_available {
+        println!("The saved set is unavailable. You can keep this goal or choose another set.");
+    }
+}
+
 fn launch_mode_output(preference: LaunchModePreference, json: bool) -> rabbitden_core::Result<u8> {
     if json {
         emit_json(&preference)?;
@@ -2040,6 +3014,16 @@ fn launch_mode_output(preference: LaunchModePreference, json: bool) -> rabbitden
         println!("No launch mode preference saved.");
     }
     Ok(0)
+}
+
+fn achievement_type_label(kind: Option<RaAchievementType>) -> &'static str {
+    match kind {
+        Some(RaAchievementType::Progression) => "Progression",
+        Some(RaAchievementType::WinCondition) => "Win Condition",
+        Some(RaAchievementType::Missable) => "Missable",
+        Some(RaAchievementType::NoType) => "No type",
+        None => "Type unavailable",
+    }
 }
 
 fn game_progress_output(

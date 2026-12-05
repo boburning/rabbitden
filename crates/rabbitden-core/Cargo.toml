@@ -10,6 +10,7 @@ description = "Framework-independent local library core for RAbbitDen"
 [features]
 default = []
 bindings = ["dep:specta"]
+ra-public-html = ["dep:html5ever"]
 native-credentials = [
   "dep:apple-native-keyring-store",
   "dep:keyring-core",
@@ -30,6 +31,7 @@ cap-std.workspace = true
 directories.workspace = true
 flate2 = { version = "=1.1.11", default-features = false, features = ["zlib-rs"] }
 hex.workspace = true
+html5ever = { version = "=0.40.1", optional = true }
 jiff.workspace = true
 keyring-core = { workspace = true, optional = true }
 rabbitden-rcheevos = { path = "../rabbitden-rcheevos" }

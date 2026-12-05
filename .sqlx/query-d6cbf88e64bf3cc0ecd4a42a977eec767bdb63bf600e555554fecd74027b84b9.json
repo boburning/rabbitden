@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "WITH copies AS (\n                        SELECT relative_path FROM library_entries\n                        WHERE root_id = ?1 AND relative_path > ?2 AND id <> ?3\n                        ORDER BY relative_path LIMIT ?4\n                    ), anchors AS (\n                        SELECT relative_path FROM portable_copy_anchors\n                        WHERE root_id = ?1 AND relative_path > ?2\n                        ORDER BY relative_path LIMIT ?4\n                    )\n                    SELECT relative_path AS \"relative_path!: String\" FROM copies\n                    UNION SELECT relative_path FROM anchors ORDER BY 1 LIMIT ?4",
+  "describe": {
+    "columns": [
+      {
+        "name": "relative_path!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "library_entries",
+            "name": "relative_path"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d6cbf88e64bf3cc0ecd4a42a977eec767bdb63bf600e555554fecd74027b84b9"
+}

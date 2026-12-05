@@ -3,6 +3,7 @@ use super::{
         RaCatalogSourceKind, invalid, normalize_ra_hash, parse_capture_time, read_capture,
         require_capture_advances, valid_game_title,
     },
+    ra_game_sets::{RaGameSets, read_game_sets},
     ra_identity::interpret,
 };
 use crate::{Error, Library, RaIdentity, RaIdentityState, Result};
@@ -79,6 +80,14 @@ pub struct RaGameIndexImport {
 pub struct RaGameOwnership {
     pub identity: RaIdentity,
     pub ownership: RaOwnerState,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RaCopyGameSets {
+    #[serde(flatten)]
+    pub game_ownership: RaGameOwnership,
+    pub catalog: Option<RaGameSets>,
 }
 
 #[derive(Debug, Serialize)]
@@ -227,22 +236,46 @@ impl Library {
         system_id: u32,
     ) -> Result<RaGameOwnership> {
         let mut read = self.pool.begin().await?;
-        let identity = interpret(&mut read, copy_id, system_id).await?;
-        let ownership = match (&identity.state, &identity.observation) {
-            (
-                RaIdentityState::Unknown
-                | RaIdentityState::MultipleListings
-                | RaIdentityState::ListedCompatible { .. },
-                Some(observation),
-            ) => find_owner(&mut read, system_id, &observation.ra_hash).await?,
-            _ => RaOwnerState::HashUnavailable,
+        let ownership = read_game_ownership(&mut read, copy_id, system_id).await?;
+        read.commit().await?;
+        Ok(ownership)
+    }
+
+    /// Read only the catalog of the game that owns the copy's saved hash.
+    pub async fn ra_copy_game_sets(&self, copy_id: &str, system_id: u32) -> Result<RaCopyGameSets> {
+        let mut read = self.pool.begin().await?;
+        let game_ownership = read_game_ownership(&mut read, copy_id, system_id).await?;
+        let catalog = match &game_ownership.ownership {
+            RaOwnerState::Matched { game } => read_game_sets(&mut read, game.game_id).await?,
+            _ => None,
         };
         read.commit().await?;
-        Ok(RaGameOwnership {
-            identity,
-            ownership,
+        Ok(RaCopyGameSets {
+            game_ownership,
+            catalog,
         })
     }
+}
+
+async fn read_game_ownership(
+    read: &mut SqliteConnection,
+    copy_id: &str,
+    system_id: u32,
+) -> Result<RaGameOwnership> {
+    let identity = interpret(read, copy_id, system_id).await?;
+    let ownership = match (&identity.state, &identity.observation) {
+        (
+            RaIdentityState::Unknown
+            | RaIdentityState::MultipleListings
+            | RaIdentityState::ListedCompatible { .. },
+            Some(observation),
+        ) => find_owner(read, system_id, &observation.ra_hash).await?,
+        _ => RaOwnerState::HashUnavailable,
+    };
+    Ok(RaGameOwnership {
+        identity,
+        ownership,
+    })
 }
 
 impl IndexCapture {

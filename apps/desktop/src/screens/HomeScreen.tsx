@@ -1,17 +1,23 @@
 import { useMutationState, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { useRef } from 'react';
+import { useId, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
 
 import { Button } from '@/components/ui/button';
 
+import { RetroAchievementsProgress } from '../components/RetroAchievementsProgress';
 import { RetroArchPlay } from '../components/RetroArchPlay';
 import { useApplication } from '../lib/application-context';
 import { errorMessage } from '../lib/errors';
 import {
   capabilitiesQueryOptions,
+  GAME_BOY_SYSTEM_ID,
+  NES_FAMICOM_SYSTEM_ID,
   recentRetroArchPlayQueryOptions,
   retroArchPlayKey,
   retroArchPlayTargetFromRequest,
+  useSavedRetroAchievementsCheck,
+  type RetroAchievementsRequest,
+  type RetroArchPlayTarget,
   type RetroArchSetupClient,
 } from '../lib/library-queries';
 
@@ -31,7 +37,7 @@ export function HomeScreen() {
           key={client.id}
           clientId={client.id}
           service={service}
-          focusHeading={() => heading.current?.focus()}
+          heading={heading}
         />
       ) : (
         <LibraryLink />
@@ -43,18 +49,20 @@ export function HomeScreen() {
 function HomeRetroArchPlay({
   clientId,
   service,
-  focusHeading,
+  heading,
 }: {
   clientId: string;
   service: RetroArchSetupClient;
-  focusHeading: () => void;
+  heading: RefObject<HTMLHeadingElement | null>;
 }) {
+  const { client, data } = useApplication();
   const recent = useQuery(recentRetroArchPlayQueryOptions(clientId, service));
   const launch = useMutationState({
     filters: { mutationKey: retroArchPlayKey(clientId), status: 'pending' },
     select: (mutation) => retroArchPlayTargetFromRequest(mutation.state.variables),
   }).at(-1);
   const target = launch ?? recent.data;
+  const system = target?.system ?? 'nes_famicom';
 
   return (
     <>
@@ -67,7 +75,7 @@ function HomeRetroArchPlay({
             disabled={recent.isFetching}
             focusableWhenDisabled
             onClick={() => {
-              focusHeading();
+              heading.current?.focus();
               void recent.refetch();
             }}
           >
@@ -76,10 +84,12 @@ function HomeRetroArchPlay({
         </div>
       )}
       {target ? (
-        <article className="home-play-copy">
+        <HomeFeaturedCopy
+          key={[target.copyId, target.sourceSha256, target.pageGameId, system].join(':')}
+          focusFallback={system === 'game_boy' ? heading : undefined}
+        >
           <h2>{target.fileName}</h2>
           <RetroArchPlay
-            key={[target.copyId, target.sourceSha256, target.pageGameId].join(':')}
             clientId={clientId}
             service={service}
             copyId={target.copyId}
@@ -88,8 +98,18 @@ function HomeRetroArchPlay({
             pageGameId={target.pageGameId}
             raHash={target.raHash}
             surface="home"
+            system={system}
           />
-        </article>
+          {client.retroAchievements && (
+            <HomeGameProgress
+              key={[target.copyId, target.sourceSha256, target.raHash].join(':')}
+              clientId={clientId}
+              service={client.retroAchievements}
+              target={target}
+              canManageKey={data.raWebApiCredentials}
+            />
+          )}
+        </HomeFeaturedCopy>
       ) : recent.isPending ? (
         <p>Loading recent play…</p>
       ) : recent.isSuccess ? (
@@ -97,6 +117,70 @@ function HomeRetroArchPlay({
       ) : null}
       <LibraryLink />
     </>
+  );
+}
+
+function HomeFeaturedCopy({
+  focusFallback,
+  children,
+}: {
+  focusFallback: RefObject<HTMLHeadingElement | null> | undefined;
+  children: ReactNode;
+}) {
+  const article = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const region = article.current;
+    const fallback = focusFallback?.current;
+    return () => {
+      if (fallback?.isConnected && region?.contains(document.activeElement)) fallback.focus();
+    };
+  }, [focusFallback]);
+  return (
+    <article className="home-play-copy" ref={article}>
+      {children}
+    </article>
+  );
+}
+
+function HomeGameProgress({
+  clientId,
+  service,
+  target,
+  canManageKey,
+}: Pick<RetroAchievementsRequest, 'clientId' | 'service'> & {
+  target: RetroArchPlayTarget;
+  canManageKey: boolean;
+}) {
+  const label = useId();
+  const saved = useSavedRetroAchievementsCheck({
+    clientId,
+    service,
+    copyId: target.copyId,
+    systemId: target.system === 'game_boy' ? GAME_BOY_SYSTEM_ID : NES_FAMICOM_SYSTEM_ID,
+    sha256: target.sourceSha256,
+    available: true,
+  });
+  const ownership = saved.data?.ownership;
+  if (
+    !saved.isSuccess ||
+    ownership?.state !== 'matched' ||
+    saved.data.identity.observation?.raHash !== target.raHash
+  ) {
+    return null;
+  }
+  const gameId = ownership.game.gameId;
+
+  return (
+    <details className="home-play-progress" key={gameId}>
+      <summary id={label}>Saved achievement progress</summary>
+      <RetroAchievementsProgress
+        clientId={clientId}
+        service={service}
+        gameId={gameId}
+        canManageKey={canManageKey}
+        labelledBy={label}
+      />
+    </details>
   );
 }
 

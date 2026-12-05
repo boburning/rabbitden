@@ -73,12 +73,14 @@ export const libraryPageQueryOptions = (
     retry: false,
   });
 
-const NES_FAMICOM = 7;
+export const GAME_BOY_SYSTEM_ID = 4;
+export const NES_FAMICOM_SYSTEM_ID = 7;
 
 export interface RetroAchievementsRequest {
   clientId: string;
   service: NonNullable<ApplicationClient['retroAchievements']>;
   copyId: string;
+  systemId: typeof GAME_BOY_SYSTEM_ID | typeof NES_FAMICOM_SYSTEM_ID;
   sha256: string;
   available: boolean;
 }
@@ -88,10 +90,11 @@ type SavedRaCheck = Pick<RaGameOwnership, 'identity'> & Partial<Pick<RaGameOwner
 const retroAchievementsCheckKey = ({
   clientId,
   copyId,
+  systemId,
   sha256,
   available,
 }: RetroAchievementsRequest) =>
-  [...applicationKeys.raChecks(clientId), copyId, NES_FAMICOM, sha256, available] as const;
+  [...applicationKeys.raChecks(clientId), copyId, systemId, sha256, available] as const;
 
 export function retroAchievementsCheckMutationOptions(
   request: RetroAchievementsRequest,
@@ -100,7 +103,7 @@ export function retroAchievementsCheckMutationOptions(
   const queryKey = retroAchievementsCheckKey(request);
   return mutationOptions({
     mutationKey: [...queryKey, 'check'] as const,
-    mutationFn: () => request.service.check(request.copyId, NES_FAMICOM),
+    mutationFn: () => request.service.check(request.copyId, request.systemId),
     networkMode: 'always',
     retry: false,
     onSuccess: async (checked) => {
@@ -128,6 +131,36 @@ export function retroAchievementsCheckMutationOptions(
 
 const savedRaProgressKey = (clientId: string, gameId: number) =>
   [...applicationKeys.raSelectedProgress(clientId), gameId] as const;
+
+export type SavedAchievementDatesRequest = Pick<
+  RetroAchievementsRequest,
+  'clientId' | 'service'
+> & {
+  gameId: number;
+  accountUlid: string;
+  capture: { sourceUrl: string; fetchedAt: string; responseSha256: string };
+};
+
+export function useSavedAchievementDates(
+  { clientId, service, gameId, accountUlid, capture }: SavedAchievementDatesRequest,
+  cursor: string | null,
+) {
+  return useQuery({
+    queryKey: [
+      ...savedRaProgressKey(clientId, gameId),
+      'dates',
+      accountUlid,
+      capture.sourceUrl,
+      capture.fetchedAt,
+      capture.responseSha256,
+      cursor,
+    ],
+    queryFn: () => service.readAchievementDates(gameId, accountUlid, cursor),
+    gcTime: 0,
+    networkMode: 'always',
+    retry: false,
+  });
+}
 
 export function useSavedRetroAchievementsProgress(
   clientId: string,
@@ -174,14 +207,12 @@ export function useRefreshRetroAchievementsProgress(
   };
 }
 
-export function useRetroAchievementsCheck(request: RetroAchievementsRequest) {
-  const { service, copyId, sha256, available } = request;
-  const cache = useQueryClient();
-  const queryKey = retroAchievementsCheckKey(request);
-  const saved = useQuery({
-    queryKey,
+export function useSavedRetroAchievementsCheck(request: RetroAchievementsRequest) {
+  const { service, copyId, systemId, sha256, available } = request;
+  return useQuery({
+    queryKey: retroAchievementsCheckKey(request),
     queryFn: async (): Promise<SavedRaCheck> => {
-      const result = await service.read(copyId, NES_FAMICOM);
+      const result = await service.read(copyId, systemId);
       if (
         result.ownership.state !== 'hash_unavailable' &&
         (!available || result.identity.observation?.fileSha256 !== sha256)
@@ -197,6 +228,11 @@ export function useRetroAchievementsCheck(request: RetroAchievementsRequest) {
     networkMode: 'always',
     retry: false,
   });
+}
+
+export function useRetroAchievementsCheck(request: RetroAchievementsRequest) {
+  const cache = useQueryClient();
+  const saved = useSavedRetroAchievementsCheck(request);
   const options = retroAchievementsCheckMutationOptions(request, cache);
   const check = useMutation(options);
   const checking = useIsMutating({ mutationKey: options.mutationKey, exact: true }) > 0;
@@ -231,10 +267,17 @@ export const capabilitiesQueryOptions = (client: ApplicationClient) =>
 
 export type RetroAchievementsSetsClient = NonNullable<ApplicationClient['retroAchievementsSets']>;
 export type RetroArchSetupClient = NonNullable<ApplicationClient['retroArchSetup']>;
+export type RetroArchSystem = Parameters<RetroArchSetupClient['readSaved']>[0];
 export type RetroArchPlayTarget = NonNullable<
   Awaited<ReturnType<RetroArchSetupClient['readRecentPlay']>>
 >;
+export type PpssppPlayClient = NonNullable<ApplicationClient['ppssppPlay']>;
 export type NesPatchPreparationClient = NonNullable<ApplicationClient['nesPatchPreparation']>;
+export type CatalogPatchPreparationClient = NonNullable<
+  ApplicationClient['catalogPatchPreparation']
+>;
+
+export type LocateCartridgeClient = NonNullable<ApplicationClient['locateCartridge']>;
 
 export const retroArchPlayKey = (clientId: string) => ['retroarch-play', clientId] as const;
 
@@ -249,6 +292,8 @@ export function retroArchPlayTargetFromRequest(request: unknown): RetroArchPlayT
     typeof target.fileName === 'string' &&
     'sourceSha256' in target &&
     typeof target.sourceSha256 === 'string' &&
+    'system' in target &&
+    (target.system === 'game_boy' || target.system === 'nes_famicom') &&
     'pageGameId' in target &&
     typeof target.pageGameId === 'number' &&
     'raHash' in target &&
@@ -260,6 +305,7 @@ export function retroArchPlayTargetFromRequest(request: unknown): RetroArchPlayT
       sourceSha256: target.sourceSha256,
       pageGameId: target.pageGameId,
       raHash: target.raHash,
+      system: target.system,
     };
   }
   return undefined;
@@ -280,10 +326,22 @@ export async function refreshRecentRetroArchPlay(queryClient: QueryClient, clien
   await queryClient.invalidateQueries(recentPlay);
 }
 
-export const savedRetroArchQueryOptions = (clientId: string, service: RetroArchSetupClient) =>
+export const savedPpssppArchiveOptions = (clientId: string, service: PpssppPlayClient) =>
   queryOptions({
-    queryKey: [...applicationKeys.all(clientId), 'saved-retroarch-files'] as const,
-    queryFn: service.readSaved,
+    queryKey: [...applicationKeys.all(clientId), 'ppsspp-archive'],
+    queryFn: () => service.readSavedArchive(),
+    networkMode: 'always',
+    retry: false,
+  });
+
+export const savedRetroArchQueryOptions = (
+  clientId: string,
+  service: RetroArchSetupClient,
+  system: RetroArchSystem,
+) =>
+  queryOptions({
+    queryKey: [...applicationKeys.all(clientId), 'saved-retroarch-files', system] as const,
+    queryFn: () => service.readSaved(system),
     networkMode: 'always',
     retry: false,
   });
@@ -325,6 +383,13 @@ function refreshScannedInventory(queryClient: QueryClient, clientId: string) {
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: applicationKeys.library(clientId) }),
     refreshRecentRetroArchPlay(queryClient, clientId),
+  ]);
+}
+
+export function refreshCopyEvidence(queryClient: QueryClient, clientId: string) {
+  return Promise.all([
+    refreshScannedInventory(queryClient, clientId),
+    queryClient.invalidateQueries({ queryKey: applicationKeys.raChecks(clientId) }),
   ]);
 }
 
@@ -483,6 +548,7 @@ export function useLibraryData(client: ApplicationClient) {
     reloadRead: () => refreshScanEvidence(queryClient, client),
     canScan: client.environment !== 'preview' && capabilities.data?.localInventory === true,
     androidLibrary: capabilities.data?.androidLibrary === true,
+    ppssppHomebrewPlay: capabilities.data?.ppssppHomebrewPlay === true,
     raWebApiCredentials: capabilities.data?.raWebApiCredentials === true,
     loading: library.isPending,
     refreshing: inventoryFetching || capabilities.isFetching || jobs.isFetching,

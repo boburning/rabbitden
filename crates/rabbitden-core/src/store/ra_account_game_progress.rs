@@ -13,6 +13,15 @@ use {
     sha2::{Digest, Sha256},
 };
 
+mod achievement_details;
+#[cfg(feature = "ra-web-api")]
+use achievement_details::WebAchievements;
+pub use achievement_details::{
+    RaAchievementProgress, RaAchievementProgressEntry, RaAchievementProgressPage,
+    RaAchievementProgressPageState, RaAchievementProgressSource, RaAchievementProgressState,
+    RaAchievementType,
+};
+
 const PROGRESS_URL: &str = "https://retroachievements.org/API/API_GetGameInfoAndUserProgress.php";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -100,6 +109,8 @@ struct WebGameProgress {
     award_kind: Option<String>,
     #[serde(rename = "HighestAwardDate", deserialize_with = "Option::deserialize")]
     awarded_at: Option<String>,
+    #[serde(rename = "Achievements")]
+    achievements: WebAchievements,
 }
 
 #[cfg(feature = "ra-web-api")]
@@ -207,8 +218,8 @@ impl Library {
         let bytes = api
             .get(&format!("{endpoint}?{query}"), key, MAX_CAPTURE_BYTES)
             .await?;
-        let progress = parse_progress(&bytes, account_ulid, game_id, key, started)?;
-        self.publish_account_game_progress(&progress, started)
+        let (progress, details) = parse_progress(&bytes, account_ulid, game_id, key, started)?;
+        self.publish_account_game_progress(&progress, &details, started)
             .await?;
         Ok(progress)
     }
@@ -217,6 +228,7 @@ impl Library {
     async fn publish_account_game_progress(
         &self,
         progress: &RaAccountGameProgress,
+        details: &WebAchievements,
         started: Timestamp,
     ) -> Result<()> {
         let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
@@ -243,8 +255,8 @@ impl Library {
             "INSERT INTO ra_account_game_progress (
                 account_ulid, game_id, system_id, title, published_achievements,
                 unlocked_achievements, hardcore_unlocks, award_kind, awarded_at,
-                source_url, fetched_at, response_sha256
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                source_url, fetched_at, response_sha256, has_achievement_details
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
             ON CONFLICT(account_ulid, game_id) DO UPDATE SET
                 system_id = excluded.system_id,
                 title = excluded.title,
@@ -255,7 +267,8 @@ impl Library {
                 awarded_at = excluded.awarded_at,
                 source_url = excluded.source_url,
                 fetched_at = excluded.fetched_at,
-                response_sha256 = excluded.response_sha256",
+                response_sha256 = excluded.response_sha256,
+                has_achievement_details = excluded.has_achievement_details",
             progress.account_ulid,
             game_id,
             progress.system_id,
@@ -271,6 +284,9 @@ impl Library {
         )
         .execute(&mut *write)
         .await?;
+        details
+            .replace(&mut write, &progress.account_ulid, game_id)
+            .await?;
         write.commit().await?;
         Ok(())
     }
@@ -374,7 +390,7 @@ fn parse_progress(
     game_id: u32,
     key: &str,
     started: Timestamp,
-) -> Result<RaAccountGameProgress> {
+) -> Result<(RaAccountGameProgress, WebAchievements)> {
     if bytes.iter().find(|byte| !byte.is_ascii_whitespace()) != Some(&b'{') {
         if serde_json::from_slice::<serde_json::Value>(bytes)
             .is_ok_and(|value| value.as_array().is_some_and(Vec::is_empty))
@@ -398,19 +414,24 @@ fn parse_progress(
     }
     let highest_award = parse_award(wire.award_kind.as_deref(), wire.awarded_at)
         .map_err(|_| RaWebApiFailure::InvalidResponse)?;
-    Ok(RaAccountGameProgress {
-        account_ulid: account_ulid.to_owned(),
-        game_id,
-        system_id: wire.system_id,
-        title: wire.title,
-        published_achievements: wire.published_achievements,
-        unlocked_achievements: wire.unlocked_achievements,
-        hardcore_unlocks: wire.hardcore_unlocks,
-        highest_award,
-        source_url: source_url(account_ulid, game_id),
-        fetched_at: format!("{started:.9}"),
-        response_sha256: hex::encode(Sha256::digest(bytes)),
-    })
+    wire.achievements
+        .validate(wire.published_achievements, key)?;
+    Ok((
+        RaAccountGameProgress {
+            account_ulid: account_ulid.to_owned(),
+            game_id,
+            system_id: wire.system_id,
+            title: wire.title,
+            published_achievements: wire.published_achievements,
+            unlocked_achievements: wire.unlocked_achievements,
+            hardcore_unlocks: wire.hardcore_unlocks,
+            highest_award,
+            source_url: source_url(account_ulid, game_id),
+            fetched_at: format!("{started:.9}"),
+            response_sha256: hex::encode(Sha256::digest(bytes)),
+        },
+        wire.achievements,
+    ))
 }
 
 #[cfg(all(test, feature = "ra-web-api"))]

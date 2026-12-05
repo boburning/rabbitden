@@ -6,6 +6,21 @@ const lanes = ['core', 'frontend', 'native', 'tooling'] as const;
 type Selection = Record<(typeof lanes)[number], boolean>;
 const rustInputs = new Set(['Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'deny.toml']);
 const toolingScripts = new Set(['scripts/check-docs.ts', 'scripts/ci.ts', 'scripts/ci.test.ts']);
+const androidSmokeInputs = new Set([
+  'AndroidManifest.xml',
+  'InventoryCursorSmoke.kt',
+  'StorageSmokeActivity.kt',
+  'app-library.sh',
+  'boot.sh',
+  'controls.sh',
+  'run.sh',
+  'build.gradle.kts',
+  'settings.gradle.kts',
+  'gradle.properties',
+  'gradlew',
+  'gradlew.bat',
+]);
+const androidSmokeDirectory = 'tooling/android-storage-smoke/';
 const frontendToolingConfig = new Set([
   '.vite-hooks/pre-commit',
   '.vscode/extensions.json',
@@ -29,6 +44,7 @@ export function selectChecks(paths: readonly string[]): Selection {
   for (const path of paths) {
     if (
       rootDocumentation.has(path) ||
+      path === androidSmokeDirectory + 'README.md' ||
       /^docs\/.*\.md$/i.test(path) ||
       /^docs\/(?:verification\/.*|SCOPE-ISSUES)\.json$/.test(path) ||
       path === '.github/PULL_REQUEST_TEMPLATE.md' ||
@@ -81,7 +97,17 @@ export function selectChecks(paths: readonly string[]): Selection {
     ) {
       selected.core = true;
       selected.tooling = true;
-    } else if (toolingScripts.has(path) || path.startsWith('tooling/native-smoke/')) {
+    } else if (
+      toolingScripts.has(path) ||
+      path.startsWith('tooling/native-smoke/') ||
+      path === '.github/workflows/android-library.yml' ||
+      path === '.github/workflows/android-storage-smoke.yml' ||
+      (path.startsWith(androidSmokeDirectory) &&
+        (androidSmokeInputs.has(path.slice(androidSmokeDirectory.length)) ||
+          /^(?:driver|fixture|gradle)\//.test(path.slice(androidSmokeDirectory.length))))
+    ) {
+      // The separate Android workflows own these harness/build inputs.
+      // Keep repository formatting; Android JNI Rust still takes the conservative path.
       selected.tooling = true;
     } else {
       for (const lane of lanes) selected[lane] = true;

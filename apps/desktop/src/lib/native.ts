@@ -16,10 +16,13 @@ import {
   commands,
   events,
   type CommandError,
+  type RaCatalogPatchReview,
   type RaNesPatchReview,
+  type RaPreparedCopy,
   type RestoreDestination,
   type RetroArchFiles,
   type RetroArchSession,
+  type RetroArchSystem,
 } from '@rabbitden/contracts/native';
 import { isTauri } from '@tauri-apps/api/core';
 import { open, save } from '@tauri-apps/plugin-dialog';
@@ -117,11 +120,36 @@ export async function chooseFolder(title = 'Add a folder to RAbbitDen'): Promise
   return typeof result === 'string' ? result : null;
 }
 
+export async function locateCartridge(
+  copyId: string,
+  sourceSha256: string,
+  extension: 'nes' | 'gb',
+) {
+  const path = await open({
+    title: 'Locate cartridge file',
+    directory: false,
+    multiple: false,
+    filters: [{ name: 'Cartridge file', extensions: [extension] }],
+  });
+  return typeof path === 'string'
+    ? unwrapCommand(await commands.relinkCartridge(copyId, sourceSha256, path))
+    : null;
+}
+
+function chooseCartridgeSaveDestination(title: string, fileName: string) {
+  return save({
+    title,
+    defaultPath: fileName,
+    filters: [{ name: 'Cartridge save', extensions: ['srm'] }],
+  });
+}
+
 export const retroArchSetup = {
-  selectFile: async (kind: 'executable' | 'core') => {
+  selectFile: async (kind: 'executable' | 'core', system: RetroArchSystem) => {
     const executable = kind === 'executable';
+    const core = system === 'game_boy' ? 'gambatte_libretro.dll' : 'fceumm_libretro.dll';
     const selected = await open({
-      title: executable ? 'Choose retroarch.exe' : 'Choose fceumm_libretro.dll',
+      title: executable ? 'Choose retroarch.exe' : `Choose ${core}`,
       directory: false,
       multiple: false,
       filters: [
@@ -133,12 +161,23 @@ export const retroArchSetup = {
     });
     return typeof selected === 'string' ? selected : null;
   },
-  check: async (executable: string, core: string) =>
-    unwrapCommand(await commands.checkRetroarchSetup(executable, core)),
-  readSaved: async () => unwrapCommand(await commands.getRetroarchFiles()),
+  check: async (executable: string, core: string, system: RetroArchSystem) =>
+    unwrapCommand(await commands.checkRetroarchSetup(executable, core, system)),
+  readSaved: async (system: RetroArchSystem) =>
+    unwrapCommand(await commands.getRetroarchFiles(system)),
   readRecentPlay: async () => unwrapCommand(await commands.getRecentRetroarchPlay()),
   readRecovery: async (copyId: string, sourceSha256: string) =>
     unwrapCommand(await commands.getRetroarchRecoveryFiles(copyId, sourceSha256)),
+  exportRecovery: async (copyId: string, sourceSha256: string, path: string) => {
+    const destination = await chooseCartridgeSaveDestination(
+      'Export recovery save',
+      'recovered-cartridge-save.srm',
+    );
+    if (!destination) return null;
+    return unwrapCommand(
+      await commands.exportRetroarchRecoveryFile(copyId, sourceSha256, path, destination),
+    );
+  },
   readHistory: async (
     copyId: string,
     sourceSha256: string,
@@ -154,8 +193,11 @@ export const retroArchSetup = {
     sourceSha256: string,
     pageGameId: number,
     raHash: string,
+    system: RetroArchSystem,
   ) =>
-    unwrapCommand(await commands.getRetroarchCheckpoint(copyId, sourceSha256, pageGameId, raHash)),
+    unwrapCommand(
+      await commands.getRetroarchCheckpoint(copyId, sourceSha256, pageGameId, raHash, system),
+    ),
   exportSave: async (
     copyId: string,
     sourceSha256: string,
@@ -164,11 +206,7 @@ export const retroArchSetup = {
     snapshotId: string,
     fileName: string,
   ) => {
-    const destination = await save({
-      title: 'Export cartridge save',
-      defaultPath: fileName,
-      filters: [{ name: 'Cartridge save', extensions: ['srm'] }],
-    });
+    const destination = await chooseCartridgeSaveDestination('Export cartridge save', fileName);
     if (!destination) return null;
     return unwrapCommand(
       await commands.exportRetroarchSave(
@@ -181,7 +219,34 @@ export const retroArchSetup = {
       ),
     );
   },
-  save: async (files: RetroArchFiles) => unwrapCommand(await commands.saveRetroarchFiles(files)),
+  compareSave: async (
+    copyId: string,
+    sourceSha256: string,
+    pageGameId: number,
+    raHash: string,
+    snapshotId: string,
+  ) => {
+    const selected = await open({
+      title: 'Choose a cartridge save to compare',
+      directory: false,
+      multiple: false,
+      filters: [{ name: 'Cartridge save', extensions: ['srm'] }],
+    });
+    if (typeof selected !== 'string') return null;
+    const result = unwrapCommand(
+      await commands.compareRetroarchSave(
+        copyId,
+        sourceSha256,
+        pageGameId,
+        raHash,
+        snapshotId,
+        selected,
+      ),
+    );
+    return result ? { source: selected, result } : null;
+  },
+  save: async (files: RetroArchFiles, system: RetroArchSystem) =>
+    unwrapCommand(await commands.saveRetroarchFiles(files, system)),
   readActiveWindow: async (copyId: string, sourceSha256: string, pageGameId: number) =>
     unwrapCommand(await commands.getRetroarchActiveWindow(copyId, sourceSha256, pageGameId)),
   returnToWindow: async (
@@ -199,9 +264,17 @@ export const retroArchSetup = {
     pageGameId: number,
     session: Exclude<RetroArchSession, 'headless_probe'>,
     inputSnapshotId: string | null,
+    system: RetroArchSystem,
   ) =>
     unwrapCommand(
-      await commands.playRetroarch(copyId, sourceSha256, pageGameId, session, inputSnapshotId),
+      await commands.playRetroarch(
+        copyId,
+        sourceSha256,
+        pageGameId,
+        session,
+        inputSnapshotId,
+        system,
+      ),
     ),
 };
 
@@ -228,6 +301,62 @@ export const nesPatchPreparation = {
   },
 };
 
+export const catalogPatchPreparation = {
+  open: async (copy: RaPreparedCopy) => {
+    if (copy.outputBytes === null) return { state: 'output_changed' } as const;
+    return unwrapCommand(
+      await commands.openPreparedCatalogCopy({
+        sourceCopyId: copy.copyId,
+        sourceSha256: copy.sourceSha256,
+        output: copy.output,
+        outputSha256: copy.outputSha256,
+        outputBytes: copy.outputBytes,
+        raHash: copy.raHash,
+        systemId: copy.systemId,
+        pageGameId: copy.listing.pageGameId,
+        listingCaptureSha256: copy.listing.captureSha256,
+      }),
+    );
+  },
+  review: async (copyId: string, sourceSha256: string, systemId: number, pageGameId: number) =>
+    unwrapCommand(await commands.reviewCatalogPatch(copyId, sourceSha256, systemId, pageGameId)),
+  save: async (review: RaCatalogPatchReview, extensions: string[]) => {
+    const destination = await save({
+      title: 'Save prepared cartridge',
+      defaultPath: `prepared.${extensions[0]}`,
+      filters: [{ name: 'Cartridge copy', extensions }],
+    });
+    if (!destination) return null;
+    return unwrapCommand(await commands.saveReviewedCatalogPatch(review, destination));
+  },
+};
+
+async function choosePpssppZip() {
+  const zip = await open({
+    title: 'Choose a PPSSPP portable ZIP',
+    directory: false,
+    multiple: false,
+    filters: [{ name: 'PPSSPP portable ZIP', extensions: ['zip'] }],
+  });
+  return typeof zip === 'string' ? zip : null;
+}
+
+export const ppssppPlay = {
+  readSavedArchive: async () => unwrapCommand(await commands.getPpssppArchive()),
+  chooseAndSaveArchive: async () => {
+    const zip = await choosePpssppZip();
+    return zip ? unwrapCommand(await commands.savePpssppArchive(zip)) : null;
+  },
+  play: async (copyId: string, sourceSha256: string, archive: string | null) => {
+    const zip = archive ?? (await choosePpssppZip());
+    if (!zip) return { state: 'cancelled' } as const;
+    const receipt = unwrapCommand(await commands.playPspHomebrew(copyId, sourceSha256, zip));
+    return receipt
+      ? ({ state: 'returned', receipt } as const)
+      : ({ state: 'unavailable' } as const);
+  },
+};
+
 export const retroAchievements = {
   read: async (copyId: string, systemId: number) =>
     unwrapCommand(await commands.getRaGameOwnership(copyId, systemId)),
@@ -235,6 +364,8 @@ export const retroAchievements = {
     unwrapCommand(await commands.identifyRaCopy(copyId, systemId)),
   readProgress: async (gameId: number) =>
     unwrapCommand(await commands.getRaSavedGameProgress(gameId)),
+  readAchievementDates: async (gameId: number, accountUlid: string, cursor: string | null) =>
+    unwrapCommand(await commands.getRaSavedAchievementDates(gameId, accountUlid, cursor)),
   refreshProgress: async (gameId: number, accountUlid: string): Promise<void> => {
     unwrapCommand(await commands.refreshRaGameProgress(gameId, accountUlid));
   },

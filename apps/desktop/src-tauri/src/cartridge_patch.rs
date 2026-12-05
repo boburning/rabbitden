@@ -1,0 +1,119 @@
+use rabbitden_core::{
+    RaCatalogPatchReview, RaCatalogPatchReviewResult, RaNesPatchResult, RaNesPatchReview,
+    RaPreparation, RaPreparedCopyOpen, RaPreparedCopyOpenRequest,
+};
+use std::path::Path;
+use tauri::State;
+
+use crate::{AppState, CommandError};
+
+pub(crate) fn supported() -> bool {
+    cfg!(all(windows, target_arch = "x86_64"))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn review_catalog_patch(
+    state: State<'_, AppState>,
+    copy_id: String,
+    source_sha256: String,
+    system_id: u32,
+    page_game_id: u32,
+) -> Result<Option<RaCatalogPatchReviewResult>, CommandError> {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        state
+            .library()
+            .await?
+            .review_catalog_patch(&copy_id, &source_sha256, system_id, page_game_id)
+            .await
+            .map(Some)
+            .map_err(CommandError::inventory)
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = (state, copy_id, source_sha256, system_id, page_game_id);
+        Ok(None)
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn save_reviewed_catalog_patch(
+    state: State<'_, AppState>,
+    review: RaCatalogPatchReview,
+    destination: String,
+) -> Result<Option<RaPreparation>, CommandError> {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    {
+        state
+            .library()
+            .await?
+            .prepare_reviewed_catalog_patch(review, Path::new(&destination))
+            .await
+            .map(Some)
+            .map_err(CommandError::inventory)
+    }
+    #[cfg(not(all(windows, target_arch = "x86_64")))]
+    {
+        let _ = (state, review, destination);
+        Ok(None)
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn open_prepared_catalog_copy(
+    state: State<'_, AppState>,
+    request: RaPreparedCopyOpenRequest,
+) -> Result<Option<RaPreparedCopyOpen>, CommandError> {
+    if !supported() {
+        return Ok(None);
+    }
+    state
+        .library()
+        .await?
+        .open_prepared_ra_copy(request)
+        .await
+        .map(Some)
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn review_nes_patch(
+    state: State<'_, AppState>,
+    copy_id: String,
+    source_sha256: String,
+    page_game_id: u32,
+    patch: String,
+) -> Result<RaNesPatchResult, CommandError> {
+    if !supported() {
+        return Ok(RaNesPatchResult::UnsupportedPlatform);
+    }
+    state
+        .library()
+        .await?
+        .review_nes_patch(&copy_id, &source_sha256, page_game_id, Path::new(&patch))
+        .await
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(crate) async fn save_reviewed_nes_patch(
+    state: State<'_, AppState>,
+    review: RaNesPatchReview,
+    patch: String,
+    destination: String,
+) -> Result<RaNesPatchResult, CommandError> {
+    if !supported() {
+        return Ok(RaNesPatchResult::UnsupportedPlatform);
+    }
+    state
+        .library()
+        .await?
+        .save_reviewed_nes_patch(review, Path::new(&patch), Path::new(&destination))
+        .await
+        .map_err(CommandError::inventory)
+}

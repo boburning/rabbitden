@@ -20,6 +20,7 @@ import { emptyLibrary } from './library-state';
 import {
   androidInventory,
   cancelScan,
+  catalogPatchPreparation,
   chooseFolder,
   getCapabilities,
   getLibraryOverview,
@@ -28,8 +29,10 @@ import {
   getScanIssues,
   getScanJobPage,
   isNative,
+  locateCartridge,
   nesPatchPreparation,
   portableFolders,
+  ppssppPlay,
   refreshRoot,
   retroAchievements,
   retroAchievementsCredentials,
@@ -54,7 +57,10 @@ export interface ApplicationClient {
   readonly retroAchievementsProfiles: typeof retroAchievementsProfiles | null;
   readonly retroAchievementsSets: typeof retroAchievementsSets | null;
   readonly retroArchSetup: typeof retroArchSetup | null;
+  readonly ppssppPlay: typeof ppssppPlay | null;
   readonly nesPatchPreparation: typeof nesPatchPreparation | null;
+  readonly catalogPatchPreparation: typeof catalogPatchPreparation | null;
+  readonly locateCartridge: typeof locateCartridge | null;
   readonly portable: typeof portableFolders | null;
   readonly androidInventory: typeof androidInventory | null;
   readLibraryOverview(): Promise<LibraryOverview>;
@@ -82,7 +88,10 @@ const nativeClient: ApplicationClient = {
   retroAchievementsProfiles,
   retroAchievementsSets,
   retroArchSetup,
+  ppssppPlay,
   nesPatchPreparation,
+  catalogPatchPreparation,
+  locateCartridge,
   androidInventory,
   readLibraryOverview: getLibraryOverview,
   readLibraryPage: getLibraryPage,
@@ -106,6 +115,7 @@ const previewCapabilities: Capabilities = {
   raWebApiCredentials: false,
   retroarchSetup: false,
   emulatorLaunch: false,
+  ppssppHomebrewPlay: false,
   patching: false,
   creatorStudio: false,
   offlineProxy: false,
@@ -129,7 +139,10 @@ export function createFixtureClient(
     retroAchievementsProfiles: null,
     retroAchievementsSets: null,
     retroArchSetup: null,
+    ppssppPlay: null,
     nesPatchPreparation: null,
+    catalogPatchPreparation: null,
+    locateCartridge: null,
     androidInventory: null,
     ...fixtureLibraryReads(snapshot, issues),
     readCapabilities: async () => ({ ...previewCapabilities }),

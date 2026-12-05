@@ -70,7 +70,11 @@ select:focus-visible,
 a:focus-visible,
 summary:focus-visible,
 [data-controller-focus]:focus,
-h1[tabindex='-1']:focus-visible {
+h1[tabindex='-1']:focus-visible,
+#ppsspp-setup:focus-visible,
+.detail-name[tabindex='-1']:focus-visible,
+.page-notice:focus-visible,
+.cartridge-patch h5[tabindex='-1']:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 3px;
 }
@@ -589,6 +593,13 @@ button {
   padding-inline-start: 12px;
   border-inline-start: 1px solid var(--line);
 }
+.emulator-setup-system {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-block-end: 20px;
+}
 .emulator-setup-files {
   display: grid;
   gap: 16px;
@@ -613,6 +624,24 @@ button {
   margin: 0;
   color: var(--muted);
   overflow-wrap: anywhere;
+}
+.ppsspp-setup {
+  display: grid;
+  gap: 12px;
+  margin-block-start: 28px;
+  padding-block-start: 20px;
+  border-block-start: 1px solid var(--line);
+}
+.ppsspp-setup h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.ppsspp-setup > p {
+  margin: 0;
+  color: var(--muted);
+}
+.ppsspp-setup > button {
+  justify-self: start;
 }
 .emulator-setup-actions {
   display: flex;
@@ -1318,6 +1347,20 @@ input[type='search']::-webkit-search-cancel-button {
   margin-top: 22px;
   padding: 18px 0 14px;
 }
+.ppsspp-play {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.ppsspp-play h4 {
+  color: var(--text);
+  font-weight: 550;
+}
+.ppsspp-play-status:empty {
+  position: absolute;
+}
 .section-title {
   display: flex;
   align-items: center;
@@ -1372,29 +1415,29 @@ input[type='search']::-webkit-search-cancel-button {
 .ra-check-actions {
   margin-top: 4px;
 }
-.nes-patch {
+.cartridge-patch {
   padding-top: 12px;
   border-top: 1px solid var(--line);
   overflow-wrap: anywhere;
 }
-.nes-patch > summary {
+.cartridge-patch > summary {
   color: var(--text);
   cursor: pointer;
   font-weight: 550;
 }
-.nes-patch-form,
-.nes-patch-review {
+.cartridge-patch-form,
+.cartridge-patch-review {
   display: grid;
   justify-items: start;
   gap: 8px;
   margin-top: 8px;
 }
-.nes-patch-review h5 {
+.cartridge-patch-review h5 {
   color: var(--text);
   font-size: 12px;
   font-weight: 600;
 }
-.nes-patch-status:empty {
+.cartridge-patch-status:empty {
   position: absolute;
 }
 .ra-source {
@@ -1436,6 +1479,23 @@ input[type='search']::-webkit-search-cancel-button {
 .home-play-copy h2 {
   font-size: 20px;
   line-height: 1.35;
+}
+.home-play-progress {
+  border-block-start: 1px solid var(--line);
+  padding-block-start: 10px;
+}
+.home-play-progress > summary {
+  inline-size: fit-content;
+  padding-block: 4px;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+}
+.home-play-progress .ra-saved-progress {
+  border-block-start: 0;
+  padding-block-start: 4px;
+  color: var(--muted);
+  font-size: 13px;
 }
 .home-play-recovery {
   display: grid;
@@ -1504,6 +1564,9 @@ input[type='search']::-webkit-search-cancel-button {
 .ra-recovery-path > .path-text {
   min-inline-size: 0;
 }
+.ra-recovery-result {
+  overflow-wrap: anywhere;
+}
 .ra-progress-heading {
   display: flex;
   flex-wrap: wrap;
@@ -1538,6 +1601,46 @@ input[type='search']::-webkit-search-cancel-button {
   flex-wrap: wrap;
   justify-content: space-between;
   column-gap: 8px;
+}
+.ra-achievement-dates > summary {
+  inline-size: fit-content;
+  padding-block: 4px;
+  cursor: pointer;
+  color: var(--text);
+  font-weight: 600;
+}
+.ra-achievement-date-page {
+  display: grid;
+  gap: 8px;
+  margin-block-start: 6px;
+}
+.ra-achievement-dates-table {
+  inline-size: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.ra-achievement-dates-table :is(th, td) {
+  padding: 6px 4px;
+  border-block-end: 1px solid var(--line);
+  text-align: start;
+  vertical-align: top;
+}
+.ra-achievement-dates-table th {
+  color: var(--text);
+}
+.ra-achievement-dates-table thead th:first-child {
+  inline-size: 42%;
+}
+.ra-achievement-dates-table tbody th {
+  overflow-wrap: anywhere;
+}
+.ra-achievement-row-details {
+  display: block;
+  margin-block-start: 3px;
+  color: var(--muted);
+  font-weight: 400;
 }
 .path-text {
   color: var(--muted);

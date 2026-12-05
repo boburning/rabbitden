@@ -23,6 +23,7 @@ use std::{
 use tokio::sync::broadcast;
 
 mod android_inventory;
+mod copy_relink;
 mod disc_playlists;
 mod last_retroarch_play;
 mod launch_mode;
@@ -34,46 +35,81 @@ mod ra_catalog;
 mod ra_game_index;
 mod ra_game_sets;
 mod ra_identity;
+#[cfg(feature = "ra-public-html")]
+mod ra_library_game_membership;
+mod ra_player_goals;
 mod ra_provider;
+#[cfg(feature = "ra-public-html")]
+mod ra_public_set_routes;
+#[cfg(feature = "ra-public-html")]
+mod ra_public_system_catalog;
 mod ra_subset_preferences;
 mod ra_supported_files;
+mod ra_system_roster;
 mod save_snapshots;
 mod watch_root;
 pub use android_inventory::{
     AndroidInventoryFile, AndroidInventoryFolder, AndroidInventoryPage, AndroidTreeAddress,
 };
+pub use copy_relink::CopyRelink;
 pub use disc_playlists::{
     DiscChdHeader, DiscChdParentMatch, DiscChdParentReview, DiscChdReview, DiscCueFile,
     DiscCueIndex, DiscCueReview, DiscCueTrack, DiscCueTrackIssue, DiscGdiReview, DiscGdiTrack,
-    DiscGdiTrackExtent, DiscMemberVerification, DiscPbpReview, DiscPlaylistMember,
-    DiscPlaylistReview, DiscPlaylistTrackReview, DiscReference, DiscTocFile, DiscTocReview,
-    DiscTocSourceIssue, DiscTocTrack,
+    DiscGdiTrackExtent, DiscMemberVerification, DiscPbpReview, DiscPlaylistExport,
+    DiscPlaylistExportMember, DiscPlaylistMember, DiscPlaylistReview, DiscPlaylistTrackReview,
+    DiscReference, DiscTocFile, DiscTocReview, DiscTocSourceIssue, DiscTocTrack,
 };
 pub use last_retroarch_play::{LastRetroArchPlay, RetroArchPlayTarget};
 pub use launch_mode::{LaunchModePreference, PlayMode};
 pub use psp_homebrew::PspHomebrewInspection;
 pub use ra_account_game_progress::{
-    RaAccountGameProgress, RaOfficialAward, RaOfficialAwardKind, RaSelectedGameProgress,
+    RaAccountGameProgress, RaAchievementProgress, RaAchievementProgressEntry,
+    RaAchievementProgressPage, RaAchievementProgressPageState, RaAchievementProgressSource,
+    RaAchievementProgressState, RaAchievementType, RaOfficialAward, RaOfficialAwardKind,
+    RaSelectedGameProgress,
 };
 pub use ra_account_profile::{RaAccountProfile, RaRankTracking};
 pub use ra_catalog::{RaCaptureImport, RaCatalogSourceKind, RaListingMatch};
-pub use ra_game_index::{RaGameIndexImport, RaGameOwner, RaGameOwnership, RaOwnerState};
+#[cfg(feature = "ra-public-html")]
+pub use ra_catalog::{
+    RaPublicGameOverview, RaPublicGameRelease, RaPublicGameSetMembership, RaPublicGameSetOverview,
+    RaPublicSystemCatalogPage, RaPublicSystemCatalogScope, RaPublicSystemGame,
+    RaPublicSystemGameCatalog, RaPublicSystemGamePage, inspect_ra_public_game_overview,
+    inspect_ra_public_game_set_page, inspect_ra_public_system_game_catalog,
+    inspect_ra_public_system_game_page,
+};
+pub use ra_game_index::{
+    RaCopyGameSets, RaGameIndexImport, RaGameOwner, RaGameOwnership, RaOwnerState,
+};
 pub use ra_game_sets::{RaGameSet, RaGameSets, RaSetKind};
 pub use ra_identity::RaBatchIpsPatch;
 pub use ra_identity::{
-    ArchiveReadError, ArchiveReadLimitOverrides, ArchiveReadLimits, ArchiveResource, RaHashProbe,
-    RaHashStatus, RaIdentification, RaIdentity, RaIdentityState, RaNesPatchResult,
-    RaNesPatchReview, RaObservation, RaPreparation, RaPreparationBatch, RaPreparationBatchItem,
-    RaPreparationBatchItemVerification, RaPreparationBatchOutcome, RaPreparationBatchRequest,
-    RaPreparationBatchResume, RaPreparationBatchVerification,
-    RaPreparationBatchVerificationOutcome, RaPreparedCopy, RaPreparedPatch, RaPreparedVerification,
+    ArchiveReadError, ArchiveReadLimitOverrides, ArchiveReadLimits, ArchiveResource,
+    RaCatalogPatchReview, RaCatalogPatchReviewResult, RaHashProbe, RaHashStatus, RaIdentification,
+    RaIdentity, RaIdentityState, RaNesPatchResult, RaNesPatchReview, RaObservation, RaPreparation,
+    RaPreparationBatch, RaPreparationBatchItem, RaPreparationBatchItemVerification,
+    RaPreparationBatchOutcome, RaPreparationBatchRequest, RaPreparationBatchResume,
+    RaPreparationBatchVerification, RaPreparationBatchVerificationOutcome, RaPreparedCopy,
+    RaPreparedCopyOpen, RaPreparedCopyOpenRequest, RaPreparedPatch, RaPreparedVerification,
     RaPreparedVerificationState, verify_prepared_copy_with_limit_overrides,
     verify_ra_preparation_batch, verify_ra_preparation_batch_from,
 };
 #[cfg(feature = "ra-web-api")]
 pub use ra_identity::{RaBatchCatalogPatch, RaPreparedPatchCatalog};
+#[cfg(feature = "ra-public-html")]
+pub use ra_library_game_membership::{RaLibraryGameMembership, RaLibraryGameUndo};
+pub use ra_player_goals::{RaPlayerGoal, RaPlayerGoalKind, RaPlayerGoalSave};
 pub use ra_provider::{
     AndroidPreparedCartridge, AndroidRaPreparation, PreparedAndroidRaCheck, PreparedAndroidRaOutput,
+};
+#[cfg(feature = "ra-public-html")]
+pub use ra_public_set_routes::{
+    RaPublicSetRouteImport, RaPublicSetRoutePage, RaSavedPublicSetRoute,
+};
+#[cfg(feature = "ra-public-html")]
+pub use ra_public_system_catalog::{
+    RaCatalogAchievementFilter, RaPublicCatalogImport, RaPublicCatalogPage, RaPublicCatalogRequest,
+    RaSavedPublicCatalog,
 };
 pub use ra_subset_preferences::{
     RaEffectiveSubsetChoice, RaSubsetChoice, RaSubsetChoiceSource, RaSubsetDefault,
@@ -82,14 +118,15 @@ pub use ra_subset_preferences::{
 #[cfg(feature = "ra-web-api")]
 pub use ra_supported_files::{RaPatchArchiveReceipt, RaPatchDownload, RaPatchTransferFailure};
 pub use ra_supported_files::{
-    RaPatchReference, RaSupportedFile, RaSupportedFileImport, RaSupportedFileSource,
-    RaSupportedFiles,
+    RaPatchListing, RaPatchReference, RaSupportedFile, RaSupportedFileImport,
+    RaSupportedFileSource, RaSupportedFiles,
 };
+pub use ra_system_roster::{RaSystemRoster, RaSystemRosterEntry, RaSystemRosterImport};
 #[cfg(all(windows, target_arch = "x86_64"))]
-pub(crate) use save_snapshots::MAX_SAVE_BYTES;
+pub(crate) use save_snapshots::{MAX_SAVE_BYTES, export_verified_recovery_save};
 pub use save_snapshots::{
-    RetroArchSaveContext, SaveComparison, SaveRestore, SaveSnapshot, SaveSnapshotComparison,
-    SaveSnapshotPage, copy_restored_save, verify_restored_save,
+    RetroArchSaveContext, SaveComparison, SaveFileExport, SaveRestore, SaveSnapshot,
+    SaveSnapshotComparison, SaveSnapshotPage, copy_restored_save, verify_restored_save,
 };
 pub use watch_root::DesktopWatchRoot;
 
