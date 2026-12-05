@@ -401,7 +401,7 @@ async fn identify_ra_copy(
     state
         .library()
         .await?
-        .identify_ra_copy(&copy_id, system_id)
+        .identify_desktop_ra_copy(&copy_id, system_id)
         .await
         .map_err(CommandError::inventory)
 }
