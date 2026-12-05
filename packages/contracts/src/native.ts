@@ -391,14 +391,18 @@ export type RaAchievementProgressEntry = RaAchievementProgressEntry_Serialize | 
 
 export type RaAchievementProgressEntry_Deserialize = {
 	achievementId: number,
+	title?: string | null,
 	earnedAt?: string | null,
 	hardcoreEarnedAt?: string | null,
+	achievementType?: RaAchievementType | null,
 };
 
 export type RaAchievementProgressEntry_Serialize = {
 	achievementId: number,
+	title: string | null,
 	earnedAt: string | null,
 	hardcoreEarnedAt: string | null,
+	achievementType: RaAchievementType | null,
 };
 
 export type RaAchievementProgressPage = RaAchievementProgressPage_Serialize | RaAchievementProgressPage_Deserialize;
@@ -424,6 +428,8 @@ export type RaAchievementProgressSource = {
 	fetchedAt: string,
 	responseSha256: string,
 };
+
+export type RaAchievementType = "no_type" | "progression" | "win_condition" | "missable";
 
 export type RaCatalogPatchReview = {
 	copyId: string,

@@ -9,6 +9,13 @@ import {
   type SavedAchievementDatesRequest,
 } from '../lib/library-queries';
 
+const achievementTypes = {
+  progression: 'Progression',
+  win_condition: 'Win Condition',
+  missable: 'Missable',
+  no_type: 'No type',
+} as const;
+
 type SavedAchievementDatesProps = SavedAchievementDatesRequest & {
   reloadingProgress: boolean;
   reloadProgress: () => Promise<unknown>;
@@ -21,7 +28,7 @@ export function SavedAchievementDates(request: SavedAchievementDatesProps) {
       className="ra-achievement-dates"
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      <summary>Saved achievement dates</summary>
+      <summary>Saved achievements</summary>
       {open && (
         <AchievementDatesPage
           key={JSON.stringify([request.gameId, request.accountUlid])}
@@ -53,12 +60,12 @@ function AchievementDatesPage(request: SavedAchievementDatesProps) {
   return (
     <div className="ra-achievement-date-page">
       <div role="status">
-        {result.isFetching && <p>Opening saved achievement dates…</p>}
+        {result.isFetching && <p>Opening saved achievements…</p>}
         {record?.state === 'snapshot_unavailable' && (
-          <p>No saved achievement dates are available.</p>
+          <p>No saved achievement details are available.</p>
         )}
         {changed && (
-          <p>The saved capture changed. Reload progress and dates to see its first page.</p>
+          <p>The saved capture changed. Reload saved achievements to see its first page.</p>
         )}
         {captured?.entries.length === 0 && <p>This capture lists no achievements.</p>}
         {captured && (
@@ -70,12 +77,10 @@ function AchievementDatesPage(request: SavedAchievementDatesProps) {
           </p>
         )}
       </div>
-      {retry && (
-        <p role="alert">Couldn’t read saved achievement dates. {errorMessage(result.error)}</p>
-      )}
+      {retry && <p role="alert">Couldn’t read saved achievements. {errorMessage(result.error)}</p>}
       {captured && captured.entries.length > 0 && (
         <table className="ra-achievement-dates-table">
-          <caption className="sr-only">Saved dates by achievement</caption>
+          <caption className="sr-only">Saved achievements and earned dates</caption>
           <thead>
             <tr>
               <th scope="col">Achievement</th>
@@ -86,7 +91,15 @@ function AchievementDatesPage(request: SavedAchievementDatesProps) {
           <tbody>
             {captured.entries.map((entry) => (
               <tr key={entry.achievementId}>
-                <th scope="row">{entry.achievementId}</th>
+                <th scope="row">
+                  {entry.title ?? `Achievement ${entry.achievementId}`}
+                  <span className="ra-achievement-row-details">
+                    {entry.title && `#${entry.achievementId} · `}
+                    {entry.achievementType
+                      ? achievementTypes[entry.achievementType]
+                      : 'Type unavailable'}
+                  </span>
+                </th>
                 <td>
                   <EarnedDate value={entry.earnedAt} />
                 </td>
@@ -98,7 +111,7 @@ function AchievementDatesPage(request: SavedAchievementDatesProps) {
           </tbody>
         </table>
       )}
-      <div className="ra-check-actions" role="group" aria-label="Achievement date pages">
+      <div className="ra-check-actions" role="group" aria-label="Achievement pages">
         <Button
           type="button"
           size="sm"
@@ -110,7 +123,7 @@ function AchievementDatesPage(request: SavedAchievementDatesProps) {
             if (changed) void reloadProgress();
           }}
         >
-          {changed ? 'Reload progress and dates' : 'First page'}
+          {changed ? 'Reload saved achievements' : 'First page'}
         </Button>
         <Button
           type="button"
@@ -123,7 +136,7 @@ function AchievementDatesPage(request: SavedAchievementDatesProps) {
             else if (next) setPage({ captureKey, cursor: next });
           }}
         >
-          {retry ? 'Retry dates' : 'Next page'}
+          {retry ? 'Retry achievements' : 'Next page'}
         </Button>
       </div>
     </div>

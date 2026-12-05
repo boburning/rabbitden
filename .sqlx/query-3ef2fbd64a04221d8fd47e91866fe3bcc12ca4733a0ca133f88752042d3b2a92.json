@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO ra_account_achievement_progress\n                     (account_ulid, game_id, achievement_id, earned_at, hardcore_earned_at, source_type, source_title)\n                     VALUES (?, ?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": []
+  },
+  "hash": "3ef2fbd64a04221d8fd47e91866fe3bcc12ca4733a0ca133f88752042d3b2a92"
+}

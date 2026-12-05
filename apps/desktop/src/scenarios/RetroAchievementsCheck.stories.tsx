@@ -918,7 +918,7 @@ const emptyDateSource = {
   responseSha256: 'f'.repeat(64),
 };
 const datesNextPage = `501:${'a'.repeat(64)}`;
-const datesChangedPage = `604:${'a'.repeat(64)}`;
+const datesChangedPage = `605:${'a'.repeat(64)}`;
 let currentDateSource = dateSource;
 let detailsAvailable = true;
 
@@ -970,29 +970,47 @@ export const HomeReadsSelectedAchievementDatesOffline: Story = {
               ? [
                   {
                     achievementId: 604,
+                    title: 'A narrow escape through the Lantern Gate',
+                    achievementType: 'win_condition',
                     earnedAt: '2026-11-22 21:14:39',
                     hardcoreEarnedAt: '2026-11-22 21:14:39',
                   },
+                  {
+                    achievementId: 605,
+                    title: 'Hidden path',
+                    achievementType: 'no_type',
+                    earnedAt: null,
+                    hardcoreEarnedAt: null,
+                  },
                 ]
-              : [{ achievementId: 501, earnedAt: '2026-11-20 18:25:30', hardcoreEarnedAt: null }],
+              : [
+                  {
+                    achievementId: 501,
+                    title: null,
+                    achievementType: null,
+                    earnedAt: '2026-11-20 18:25:30',
+                    hardcoreEarnedAt: null,
+                  },
+                ],
           nextCursor: cursor === datesNextPage ? datesChangedPage : datesNextPage,
         };
       });
   },
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(await canvas.findByText('Saved achievement progress'));
-    const disclosure = await canvas.findByText('Saved achievement dates');
+    const disclosure = await canvas.findByText('Saved achievements');
     await expect(readSavedAchievementDates).not.toHaveBeenCalled();
     currentDateSource = refreshedDateSource;
     await userEvent.click(disclosure);
-    const reload = await canvas.findByRole('button', { name: 'Reload progress and dates' });
+    const reload = await canvas.findByRole('button', { name: 'Reload saved achievements' });
     await expect(
-      canvas.queryByRole('table', { name: 'Saved dates by achievement' }),
+      canvas.queryByRole('table', { name: 'Saved achievements and earned dates' }),
     ).not.toBeInTheDocument();
     reload.focus();
     await userEvent.keyboard('{Enter}');
-    const table = await canvas.findByRole('table', { name: 'Saved dates by achievement' });
-    await expect(within(table).getByRole('rowheader', { name: '501' })).toBeVisible();
+    const table = await canvas.findByRole('table', { name: 'Saved achievements and earned dates' });
+    const older = within(table).getByRole('rowheader', { name: /Achievement 501/ });
+    await expect(older).toHaveTextContent('Type unavailable');
     await expect(within(table).getByText('2026-11-20 18:25:30')).toBeVisible();
     await expect(within(table).getByText('No date reported')).toBeVisible();
     await expect(readSavedAchievementDates).toHaveBeenCalledWith(owningGameId, accountUlid, null);
@@ -1001,9 +1019,14 @@ export const HomeReadsSelectedAchievementDatesOffline: Story = {
     const next = canvas.getByRole('button', { name: 'Next page' });
     next.focus();
     await userEvent.keyboard('{Enter}');
-    const later = await canvas.findByRole('rowheader', { name: '604' });
-    await expect(later).toBeVisible();
-    await expect(canvas.queryByRole('rowheader', { name: '501' })).not.toBeInTheDocument();
+    const later = await canvas.findByRole('rowheader', { name: /Lantern Gate/ });
+    await expect(later).toHaveTextContent('#604 · Win Condition');
+    await expect(canvas.getByRole('rowheader', { name: /Hidden path/ })).toHaveTextContent(
+      '#605 · No type',
+    );
+    await expect(
+      canvas.queryByRole('rowheader', { name: /Achievement 501/ }),
+    ).not.toBeInTheDocument();
     await expect(canvas.getAllByText('2026-11-22 21:14:39')).toHaveLength(2);
     await expect(readSavedAchievementDates).toHaveBeenCalledWith(
       owningGameId,
@@ -1016,7 +1039,7 @@ export const HomeReadsSelectedAchievementDatesOffline: Story = {
     await userEvent.keyboard('{Enter}');
     await expect(
       await canvas.findByText(
-        'The saved capture changed. Reload progress and dates to see its first page.',
+        'The saved capture changed. Reload saved achievements to see its first page.',
       ),
     ).toBeVisible();
     await expect(readSavedAchievementDates).toHaveBeenCalledWith(
@@ -1025,10 +1048,13 @@ export const HomeReadsSelectedAchievementDatesOffline: Story = {
       datesChangedPage,
     );
     await expect(
-      canvas.queryByRole('table', { name: 'Saved dates by achievement' }),
+      canvas.queryByRole('table', { name: 'Saved achievements and earned dates' }),
     ).not.toBeInTheDocument();
     await expect(canvas.queryByText('This capture lists no achievements.')).not.toBeInTheDocument();
-    await userEvent.click(canvas.getByRole('button', { name: 'Reload progress and dates' }));
+    await expect(
+      canvas.queryByText('A narrow escape through the Lantern Gate'),
+    ).not.toBeInTheDocument();
+    await userEvent.click(canvas.getByRole('button', { name: 'Reload saved achievements' }));
     await expect(await canvas.findByText('This capture lists no achievements.')).toBeVisible();
 
     await userEvent.click(disclosure);
@@ -1038,7 +1064,7 @@ export const HomeReadsSelectedAchievementDatesOffline: Story = {
     detailsAvailable = false;
     await userEvent.click(disclosure);
     await expect(
-      await canvas.findByText('No saved achievement dates are available.'),
+      await canvas.findByText('No saved achievement details are available.'),
     ).toBeVisible();
     await expect(refreshProgress).not.toHaveBeenCalled();
   },

@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT p.has_achievement_details, p.source_url, p.fetched_at, p.response_sha256,\n                      a.achievement_id AS \"matched_achievement?\", a.earned_at, a.hardcore_earned_at,\n                      a.source_type\n               FROM ra_account_game_progress p\n               LEFT JOIN ra_account_achievement_progress a\n                 ON p.account_ulid = a.account_ulid AND p.game_id = a.game_id AND a.achievement_id = ?\n               WHERE p.account_ulid = ? AND p.game_id = ?",
+  "query": "SELECT p.has_achievement_details, p.source_url, p.fetched_at, p.response_sha256,\n                      a.achievement_id AS \"matched_achievement?\", a.earned_at, a.hardcore_earned_at,\n                      a.source_type, a.source_title\n               FROM ra_account_game_progress p\n               LEFT JOIN ra_account_achievement_progress a\n                 ON p.account_ulid = a.account_ulid AND p.game_id = a.game_id AND a.achievement_id = ?\n               WHERE p.account_ulid = ? AND p.game_id = ?",
   "describe": {
     "columns": [
       {
@@ -90,6 +90,17 @@
             "name": "source_type"
           }
         }
+      },
+      {
+        "name": "source_title",
+        "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_account_achievement_progress",
+            "name": "source_title"
+          }
+        }
       }
     ],
     "parameters": {
@@ -103,8 +114,9 @@
       true,
       true,
       true,
+      true,
       true
     ]
   },
-  "hash": "f0e620cace0c3ddd7c9abb4ce39d1df781cbead3fe3594ff9d8f25382adf91f8"
+  "hash": "98825bcd450a0f266a5e6c5f025492cb855dc2a8d651b7fbd1ba882356d39e0d"
 }

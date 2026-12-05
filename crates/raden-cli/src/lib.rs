@@ -1514,23 +1514,15 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                         );
                     }
                     RaAchievementProgressState::Listed {
+                        title,
                         earned_at,
                         hardcore_earned_at,
                         achievement_type,
                     } => {
-                        match achievement_type {
-                            Some(RaAchievementType::NoType) => {
-                                println!("The source lists no achievement type.");
-                            }
-                            Some(RaAchievementType::Progression) => {
-                                println!("Progression achievement.")
-                            }
-                            Some(RaAchievementType::WinCondition) => {
-                                println!("Win Condition achievement.")
-                            }
-                            Some(RaAchievementType::Missable) => println!("Missable achievement."),
-                            None => println!("Achievement type unavailable in the saved response."),
+                        if let Some(title) = title {
+                            println!("Achievement {} · {title}", progress.achievement_id);
                         }
+                        println!("{}", achievement_type_label(achievement_type));
                         if let Some(earned) = earned_at {
                             println!("Earned {earned}");
                         } else {
@@ -1583,6 +1575,10 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                         }
                         for entry in entries {
                             print!("Achievement {}", entry.achievement_id);
+                            if let Some(title) = entry.title {
+                                print!(" · {title}");
+                            }
+                            print!(" · {}", achievement_type_label(entry.achievement_type));
                             if let Some(earned) = entry.earned_at {
                                 print!(" · Earned {earned}");
                             } else {
@@ -2633,6 +2629,16 @@ fn launch_mode_output(preference: LaunchModePreference, json: bool) -> rabbitden
         println!("No launch mode preference saved.");
     }
     Ok(0)
+}
+
+fn achievement_type_label(kind: Option<RaAchievementType>) -> &'static str {
+    match kind {
+        Some(RaAchievementType::Progression) => "Progression",
+        Some(RaAchievementType::WinCondition) => "Win Condition",
+        Some(RaAchievementType::Missable) => "Missable",
+        Some(RaAchievementType::NoType) => "No type",
+        None => "Type unavailable",
+    }
 }
 
 fn game_progress_output(
