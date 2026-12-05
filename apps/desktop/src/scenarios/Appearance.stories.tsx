@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fireEvent, spyOn, waitFor, within } from 'storybook/test';
 
 import { ApplicationScenario } from './ApplicationScenario';
+import { createScanActivityScenario } from './library-scenarios';
 
 const meta = {
   component: ApplicationScenario,
@@ -11,6 +12,7 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 const storageKey = 'rabbitden.color-scheme';
+const motionStorageKey = 'rabbitden.reduce-motion';
 
 export const ChooseASavedColorScheme: Story = {
   beforeEach: () => {
@@ -66,5 +68,69 @@ export const ChooseASavedColorScheme: Story = {
     await expect(select).toHaveValue('system');
     await expect(localStorage.getItem(storageKey)).toBeNull();
     await expect(getComputedStyle(document.documentElement).colorScheme).toBe('light dark');
+  },
+};
+
+export const ReduceMotionDuringAScan: Story = {
+  args: { client: createScanActivityScenario(true) },
+  beforeEach: () => {
+    const saved = localStorage.getItem(motionStorageKey);
+    localStorage.removeItem(motionStorageKey);
+    return () => {
+      if (saved === null) localStorage.removeItem(motionStorageKey);
+      else localStorage.setItem(motionStorageKey, saved);
+    };
+  },
+  play: async ({ canvas, userEvent }) => {
+    const sidebar = within(
+      await canvas.findByRole('complementary', { name: 'Application navigation' }),
+    );
+    await userEvent.click(sidebar.getByText('Appearance'));
+    const setting = sidebar.getByRole('checkbox', { name: 'Reduce motion' });
+    const indicator = await canvas.findByRole('progressbar', { name: 'Scanning local files' });
+    await expect(setting).not.toBeChecked();
+    setting.focus();
+    await userEvent.keyboard(' ');
+    await expect(setting).toBeChecked();
+    await expect(setting).toHaveFocus();
+    await expect(localStorage.getItem(motionStorageKey)).toBe('true');
+    await expect(getComputedStyle(indicator).animationName).toBe('none');
+    await expect(indicator).toBeVisible();
+    await expect(indicator).not.toHaveAttribute('value');
+
+    const remove = localStorage.removeItem.bind(localStorage);
+    const blocked = spyOn(Storage.prototype, 'removeItem').mockImplementation((key) => {
+      if (key === motionStorageKey) throw new DOMException('Storage blocked', 'SecurityError');
+      remove(key);
+    });
+    try {
+      await userEvent.keyboard(' ');
+      await expect(await sidebar.findByText(/Could not save the motion preference/)).toBeVisible();
+      await expect(setting).toBeChecked();
+      await expect(getComputedStyle(indicator).animationName).toBe('none');
+      await expect(setting).toHaveFocus();
+      const get = localStorage.getItem.bind(localStorage);
+      const blockedRead = spyOn(Storage.prototype, 'getItem').mockImplementation((key) => {
+        if (key === motionStorageKey) throw new DOMException('Storage blocked', 'SecurityError');
+        return get(key);
+      });
+      try {
+        await fireEvent(window, new StorageEvent('storage', { key: motionStorageKey }));
+        await expect(setting).toBeChecked();
+        await expect(getComputedStyle(indicator).animationName).toBe('none');
+        await expect(sidebar.getByText(/Could not save the motion preference/)).toBeVisible();
+      } finally {
+        blockedRead.mockRestore();
+      }
+    } finally {
+      blocked.mockRestore();
+    }
+    await userEvent.keyboard(' ');
+    await expect(setting).not.toBeChecked();
+    await expect(localStorage.getItem(motionStorageKey)).toBeNull();
+    await expect(
+      sidebar.queryByText(/Could not save the motion preference/),
+    ).not.toBeInTheDocument();
+    await expect(indicator).toBeVisible();
   },
 };
