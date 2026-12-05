@@ -82,6 +82,23 @@ fn reports_release_and_selectable_set_identity_from_the_default_game_page() {
             .status
             .success()
     );
+    let mut shared = page.clone();
+    let same_set = &mut shared["props"]["selectableGameAchievementSets"][1]["achievementSet"];
+    *same_set = json!({"id": 123, "achievementsPublished": 4});
+    let shared = run(&shared, source);
+    assert!(shared.status.success(), "{shared:?}");
+    let shared: Value = serde_json::from_slice(&shared.stdout).unwrap();
+    assert_eq!(shared["selectableSets"][1]["relationshipId"], 456);
+    assert_eq!(shared["selectableSets"][1]["setId"], 123);
+
+    let mut signed_in = page.clone();
+    signed_in["props"]["auth"] = json!({"user": {"id": 1}});
+    assert!(!run(&signed_in, source).status.success());
+
+    let mut selected = page.clone();
+    selected["props"]["targetAchievementSetId"] = 789.into();
+    assert!(!run(&selected, source).status.success());
+
     for (field, value) in [
         ("/url", json!("/game/81?set=789")),
         ("/props/backingGame/id", json!(789)),
@@ -89,6 +106,10 @@ fn reports_release_and_selectable_set_identity_from_the_default_game_page() {
         ("/props/game/releases/1/id", json!(34)),
         ("/props/game/releases/1/releasedAt", json!("soon")),
         ("/props/selectableGameAchievementSets/1/id", json!(123)),
+        (
+            "/props/selectableGameAchievementSets/1/achievementSet/id",
+            json!(123),
+        ),
         (
             "/props/selectableGameAchievementSets/1/achievementSet/id",
             json!(0),
