@@ -122,7 +122,7 @@ export function RetroAchievementsCheck(
       [FAMICOM_DISK_SYSTEM_ID]: {
         extension: 'fds',
         systemName: 'Famicom Disk System',
-        copyService: null,
+        copyService: capabilities.data?.verifiedFamicomDiskCopy && client.verifiedFamicomDiskCopy,
       },
       [MASTER_SYSTEM_ID]: {
         extension: 'sms',

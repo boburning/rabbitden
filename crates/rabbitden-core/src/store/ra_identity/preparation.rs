@@ -1,9 +1,9 @@
 use super::{
-    ArchiveReadLimits, CartridgeSystem, GAME_BOY_ADVANCE_SYSTEM_ID, GAME_BOY_COLOR_SYSTEM_ID,
-    GAME_BOY_SYSTEM_ID, GAME_GEAR_SYSTEM_ID, MASTER_SYSTEM_ID, MEGA_DRIVE_SYSTEM_ID, NES_SYSTEM_ID,
-    NINTENDO64_SYSTEM_ID, ProbeSource, RaHashStatus, SNES_SYSTEM_ID, archive,
-    decode_verified_cartridge, probe_source, read_cartridge_source, selected_listing,
-    verified_seekable_cartridge,
+    ArchiveReadLimits, CartridgeSystem, FAMICOM_DISK_SYSTEM_ID, GAME_BOY_ADVANCE_SYSTEM_ID,
+    GAME_BOY_COLOR_SYSTEM_ID, GAME_BOY_SYSTEM_ID, GAME_GEAR_SYSTEM_ID, MASTER_SYSTEM_ID,
+    MEGA_DRIVE_SYSTEM_ID, NES_SYSTEM_ID, NINTENDO64_SYSTEM_ID, ProbeSource, RaHashStatus,
+    SNES_SYSTEM_ID, archive, decode_verified_cartridge, probe_source, read_cartridge_source,
+    selected_listing, verified_seekable_cartridge,
 };
 use crate::{
     Error, Library, RaListingMatch, Result,
@@ -214,6 +214,7 @@ impl PreparationSourceFormat {
         if let Some(extension) = match system_id {
             MASTER_SYSTEM_ID => Some("sms"),
             GAME_GEAR_SYSTEM_ID => Some("gg"),
+            FAMICOM_DISK_SYSTEM_ID => Some("fds"),
             _ => None,
         } {
             return matches_extension(path, extension).then_some(Self::Raw);
@@ -443,6 +444,26 @@ impl Library {
         self.prepare_reviewed_cartridge_copy(
             copy_id,
             system_id,
+            source_sha256,
+            page_game_id,
+            listing_capture_sha256,
+            output,
+        )
+        .await
+    }
+
+    /// Prepare a byte-identical separate Famicom Disk System image from the reviewed raw file.
+    pub async fn prepare_reviewed_famicom_disk_copy(
+        &self,
+        copy_id: &str,
+        source_sha256: String,
+        page_game_id: u32,
+        listing_capture_sha256: String,
+        output: &Path,
+    ) -> Result<RaPreparation> {
+        self.prepare_reviewed_cartridge_copy(
+            copy_id,
+            FAMICOM_DISK_SYSTEM_ID,
             source_sha256,
             page_game_id,
             listing_capture_sha256,
@@ -1117,6 +1138,97 @@ mod tests {
     use flate2::{Compression, write::GzEncoder};
     use sha2::{Digest, Sha256};
     use std::{fs, io::Write as _};
+
+    #[tokio::test]
+    async fn reopens_only_a_byte_identical_verified_famicom_disk_copy() {
+        let temp = tempfile::tempdir().unwrap();
+        let games = temp.path().join("disks");
+        fs::create_dir(&games).unwrap();
+        let source_path = games.join("Source.FDS");
+        let output = games.join("Verified.fds");
+        let different_layout = games.join("Headerless.fds");
+        let mut side = vec![0; 65_500];
+        side[..15].copy_from_slice(b"\x01*NINTENDO-HVC*");
+        side[65_499] = 0x81;
+        let mut body = side.clone();
+        side[65_499] = 0x42;
+        body.extend_from_slice(&side);
+        let mut original = b"FDS\x1a\x02\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00".to_vec();
+        original.extend_from_slice(&body);
+        fs::write(&source_path, &original).unwrap();
+        let library = Library::open(temp.path().join("workspace/library.sqlite3"))
+            .await
+            .unwrap();
+        let listing = temp.path().join("disk-listing.json");
+        let hash = "883ab3c7dfcc02d19d0e428dd43f098e";
+        fs::write(
+            &listing,
+            serde_json::json!({
+                "formatVersion": 2, "systemId": FAMICOM_DISK_SYSTEM_ID, "pageGameId": 77305,
+                "sourceUrl": "https://retroachievements.org/game/77305/hashes",
+                "title": "Synthetic disk", "capturedAt": "2026-01-01T00:00:00Z",
+                "listedHashCount": 1, "hashes": [{"md5": hash, "labels": []}],
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let capture = library.import_ra_capture(&listing).await.unwrap();
+        library.scan(&games).await.unwrap();
+        let current = library.snapshot().await.unwrap();
+        let source = &current.entries[0];
+        let RaPreparation::Prepared { copy } = library
+            .prepare_reviewed_famicom_disk_copy(
+                &source.id,
+                source.sha256.clone(),
+                77305,
+                capture.capture_sha256,
+                &output,
+            )
+            .await
+            .unwrap()
+        else {
+            panic!("A checked raw disk should produce a separate verified image");
+        };
+        assert_eq!(copy.ra_hash, hash);
+        assert_eq!(fs::read(&output).unwrap(), original);
+        assert_eq!(fs::read(&source_path).unwrap(), original);
+        fs::write(&different_layout, &body).unwrap();
+        let request = |path, sha256, bytes| RaPreparedCopyOpenRequest {
+            source_copy_id: copy.copy_id.clone(),
+            source_sha256: copy.source_sha256.clone(),
+            output: path,
+            output_sha256: sha256,
+            output_bytes: u32::try_from(bytes).unwrap(),
+            ra_hash: copy.ra_hash.clone(),
+            system_id: copy.system_id,
+            page_game_id: copy.listing.page_game_id,
+            listing_capture_sha256: copy.listing.capture_sha256.clone(),
+        };
+        assert!(matches!(
+            library
+                .open_prepared_ra_copy(request(
+                    different_layout,
+                    hex::encode(Sha256::digest(&body)),
+                    body.len()
+                ))
+                .await
+                .unwrap(),
+            RaPreparedCopyOpen::OutputChanged
+        ));
+        let RaPreparedCopyOpen::Opened { entry } = library
+            .open_prepared_ra_copy(request(
+                copy.output.clone(),
+                copy.output_sha256.clone(),
+                original.len(),
+            ))
+            .await
+            .unwrap()
+        else {
+            panic!("The byte-identical output should reopen");
+        };
+        assert_ne!(entry.id, source.id);
+        assert_eq!(entry.sha256, source.sha256);
+    }
 
     #[tokio::test]
     async fn prepares_and_reopens_verified_raw_master_system_and_game_gear_copies() {

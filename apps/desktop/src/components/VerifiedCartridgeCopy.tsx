@@ -17,16 +17,22 @@ type SaveResult = NonNullable<Awaited<ReturnType<VerifiedCartridgeCopyClient['sa
 type SaveOutcome = { result: SaveResult | null | undefined; error: Error | null };
 
 function saveStatus(result: SaveResult, extension: string, system: string) {
+  const medium = extension === 'fds' ? 'disk image' : 'cartridge copy';
   switch (result.state) {
     case 'prepared':
       return result.copy.directorySyncError
         ? 'The copy was written, but the app could not finish syncing the destination folder.'
-        : 'Saved a verified cartridge copy.';
+        : `Saved a verified ${medium}.`;
     case 'copy_rejected':
       if (result.reason.state === 'copy_changed')
         return 'The source file changed. Rescan its folder and check the file again.';
       if (result.reason.state === 'copy_unavailable')
         return 'The source file is unavailable. Check its folder and scan again.';
+      if (extension === 'fds') {
+        if (result.reason.state === 'unsupported_format')
+          return 'Choose a raw Famicom Disk System image in .fds format.';
+        return 'Could not read a supported Famicom Disk System disk image from this file.';
+      }
       if (result.reason.state === 'unsupported_format' && extension === 'md')
         return 'Choose a raw Mega Drive / Genesis cartridge in .md or .gen format.';
       if (result.reason.state === 'unsupported_format' && extension === 'z64')
@@ -58,7 +64,7 @@ function saveStatus(result: SaveResult, extension: string, system: string) {
     case 'patch_reference_changed':
     case 'patch_download_failed':
     case 'patch_target_mismatch':
-      return 'Could not save a verified cartridge copy.';
+      return `Could not save a verified ${medium}.`;
   }
 }
 
@@ -76,7 +82,7 @@ export function VerifiedCartridgeCopy({
   copyId: string;
   sourceSha256: string;
   listing: RaListingMatch;
-  extension: 'nes' | 'gb' | 'gbc' | 'gba' | 'sfc' | 'z64' | 'md' | 'sms' | 'gg';
+  extension: 'nes' | 'gb' | 'gbc' | 'gba' | 'sfc' | 'z64' | 'md' | 'sms' | 'gg' | 'fds';
   fileName: string;
   service: VerifiedCartridgeCopyClient;
   onOpened: (entry: LibraryEntry) => void;
@@ -92,6 +98,7 @@ export function VerifiedCartridgeCopy({
     md: 'Mega Drive / Genesis',
     sms: 'Master System',
     gg: 'Game Gear',
+    fds: 'Famicom Disk System',
   }[extension];
   const actions = useRef<HTMLDivElement>(null);
   const mutationKey = ['verified-cartridge-copy', clientId, copyId] as const;
@@ -141,6 +148,9 @@ export function VerifiedCartridgeCopy({
     : result
       ? saveStatus(result, extension, system)
       : null;
+  const savingText = extension === 'fds' ? 'Saving disk image…' : 'Saving cartridge copy…';
+  const saveAction =
+    extension === 'fds' ? 'Save separate disk image' : `Save separate ${system} copy`;
 
   return (
     <div className="ra-file-check">
@@ -157,7 +167,7 @@ export function VerifiedCartridgeCopy({
             save.mutate();
           }}
         >
-          {saving ? 'Saving cartridge copy…' : `Save separate ${system} copy`}
+          {saving ? savingText : saveAction}
         </Button>
         {copy && (
           <Button

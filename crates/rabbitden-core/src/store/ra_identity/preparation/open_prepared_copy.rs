@@ -45,7 +45,7 @@ pub enum RaPreparedCopyOpen {
 }
 
 impl Library {
-    /// Add one raw prepared cartridge to its source's registered folder without scanning other files.
+    /// Add one raw prepared image to its source's registered folder without scanning other files.
     pub async fn open_prepared_ra_copy(
         &self,
         request: RaPreparedCopyOpenRequest,
@@ -57,6 +57,7 @@ impl Library {
             | CartridgeSystem::MegaDrive
             | CartridgeSystem::MasterSystem
             | CartridgeSystem::GameGear
+            | CartridgeSystem::FamicomDisk
             | CartridgeSystem::Nintendo64
             | CartridgeSystem::Snes
             | CartridgeSystem::GameBoy
@@ -66,6 +67,12 @@ impl Library {
         else {
             return Ok(Outcome::OutputChanged);
         };
+        // The raw disk operation preserves the complete image, including an optional header.
+        if matches!(cartridge, CartridgeSystem::FamicomDisk)
+            && request.output_sha256 != request.source_sha256
+        {
+            return Ok(Outcome::OutputChanged);
+        }
         let limits = self
             .ra_read_limits
             .resolve(ArchiveReadLimits::for_seekable_desktop(request.system_id));
