@@ -1,4 +1,4 @@
-use super::ra_catalog::{inspect_ra_public_game_overview, invalid};
+use super::ra_catalog::{RaPublicGameOverview, inspect_ra_public_game_overview, invalid};
 use crate::{Error, Library, Result};
 use jiff::Timestamp;
 use serde::Serialize;
@@ -6,6 +6,7 @@ use sqlx::SqliteConnection;
 use std::path::Path;
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RaLibraryGameMembership {
     pub game_id: u32,
@@ -21,6 +22,7 @@ pub struct RaLibraryGameMembership {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(rename_all = "camelCase")]
 pub struct RaLibraryGamePage {
     pub games: Vec<RaLibraryGameMembership>,
@@ -28,6 +30,7 @@ pub struct RaLibraryGamePage {
 }
 
 #[derive(Debug, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum RaLibraryGameUndo {
     Restored { membership: RaLibraryGameMembership },
@@ -92,6 +95,24 @@ impl Library {
         if overview.game_id != game_id {
             return Err(invalid("The saved public page belongs to a different game"));
         }
+        self.save_inspected_ra_library_game(overview).await
+    }
+
+    /// Save the game identified by a default public page chosen by the player.
+    pub async fn save_ra_library_game_from_public_page(
+        &self,
+        page: impl AsRef<Path>,
+        captured_at: &str,
+    ) -> Result<RaLibraryGameMembership> {
+        let overview = inspect_ra_public_game_overview(page, captured_at).await?;
+        self.save_inspected_ra_library_game(overview).await
+    }
+
+    async fn save_inspected_ra_library_game(
+        &self,
+        overview: RaPublicGameOverview,
+    ) -> Result<RaLibraryGameMembership> {
+        let game_id = overview.game_id;
         let saved_at = format!("{:.9}", Timestamp::now());
         let stored_game = i64::from(game_id);
         let system_id = i64::from(overview.system_id);
@@ -127,9 +148,34 @@ impl Library {
         &self,
         game_id: u32,
     ) -> Result<Option<RaLibraryGameMembership>> {
+        self.remove_ra_library_game_with_review(game_id, None).await
+    }
+
+    /// Remove membership only if the active choice still matches the displayed row.
+    pub async fn remove_reviewed_ra_library_game(
+        &self,
+        game_id: u32,
+        saved_at: &str,
+    ) -> Result<Option<RaLibraryGameMembership>> {
+        self.remove_ra_library_game_with_review(game_id, Some(saved_at))
+            .await
+    }
+
+    async fn remove_ra_library_game_with_review(
+        &self,
+        game_id: u32,
+        reviewed_saved_at: Option<&str>,
+    ) -> Result<Option<RaLibraryGameMembership>> {
         let stored_game = i64::from(game_id);
         let removed_at = format!("{:.9}", Timestamp::now());
         let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        if let Some(saved_at) = reviewed_saved_at
+            && !read_membership(&mut write, game_id)
+                .await?
+                .is_some_and(|current| current.in_library && current.saved_at == saved_at)
+        {
+            return Ok(None);
+        }
         sqlx::query!(
             "UPDATE ra_library_game_membership
              SET removed_at = ?, removal_id = lower(hex(randomblob(16)))

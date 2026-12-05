@@ -107,6 +107,25 @@ export async function importSavedPublicHashPage(capturedAt: string) {
     : null;
 }
 
+export const savedLibraryGames = {
+  page: async (after: number | null) => unwrapCommand(await commands.getSavedLibraryGames(after)),
+  save: async (capturedAt: string) => {
+    const file = await open({
+      title: 'Choose a saved RetroAchievements game page',
+      directory: false,
+      multiple: false,
+      filters: [{ name: 'Saved HTML page', extensions: ['html', 'htm'] }],
+    });
+    return typeof file === 'string'
+      ? unwrapCommand(await commands.importSavedLibraryGame(file, capturedAt))
+      : null;
+  },
+  remove: async (gameId: number, savedAt: string) =>
+    unwrapCommand(await commands.removeSavedLibraryGame(gameId, savedAt)),
+  undo: async (gameId: number, removalId: string) =>
+    unwrapCommand(await commands.undoSavedLibraryGameRemoval(gameId, removalId)),
+};
+
 export const androidInventory = {
   folders: async () => unwrapCommand(await commands.getAndroidFolders()),
   folderAccess: async (rootId: string) =>

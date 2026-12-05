@@ -33,7 +33,14 @@ function DesktopLibrary() {
     data.reconcile.error.recordingCode === null;
 
   function updateSearch(next: LibrarySearch, replace = false) {
-    void navigate({ search: next, replace, state: {} });
+    void navigate({
+      search: next,
+      replace,
+      state: (current) =>
+        next.savedAfter && current.savedLibraryPages
+          ? { savedLibraryPages: current.savedLibraryPages }
+          : {},
+    });
   }
 
   return (

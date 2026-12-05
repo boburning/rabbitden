@@ -7,6 +7,7 @@ export interface LibrarySearch {
   q?: string;
   availability?: AvailabilityFilter;
   cursor?: string;
+  savedAfter?: number;
 }
 
 interface LibraryPageHistory {
@@ -18,6 +19,7 @@ interface LibraryPageHistory {
 declare module '@tanstack/react-router' {
   interface HistoryState {
     libraryPages?: LibraryPageHistory;
+    savedLibraryPages?: { cursor: number; previous: readonly (number | null)[] };
   }
 }
 
@@ -29,6 +31,14 @@ export function validateLibrarySearch(raw: Record<string, unknown>): LibrarySear
   if (raw.availability === 'present' || raw.availability === 'missing')
     search.availability = raw.availability;
   if (typeof raw.cursor === 'string' && raw.cursor) search.cursor = raw.cursor;
+  if (
+    typeof raw.savedAfter === 'number' &&
+    Number.isInteger(raw.savedAfter) &&
+    raw.savedAfter > 0 &&
+    raw.savedAfter <= 0xffff_ffff
+  ) {
+    search.savedAfter = raw.savedAfter;
+  }
   return search;
 }
 

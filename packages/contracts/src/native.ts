@@ -24,6 +24,10 @@ export const commands = {
 	getRaPublicCatalogPage: (request: RaPublicCatalogRequest_Deserialize, options?: InvokeOptions) => typedError<RaPublicCatalogBrowsePage_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_public_catalog_page", { request }, options)),
 	importSavedRaPublicCatalog: (files: string[], capturedAt: string, options?: InvokeOptions) => typedError<RaPublicCatalogImportReceipt, CommandError_Serialize>(__TAURI_INVOKE("import_saved_ra_public_catalog", { files, capturedAt }, options)),
 	importSavedRaHashPage: (file: string, capturedAt: string, options?: InvokeOptions) => typedError<RaPublicHashPageImportReceipt, CommandError_Serialize>(__TAURI_INVOKE("import_saved_ra_hash_page", { file, capturedAt }, options)),
+	getSavedLibraryGames: (after: number | null, options?: InvokeOptions) => typedError<RaLibraryGamePage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_saved_library_games", { after }, options)),
+	importSavedLibraryGame: (file: string, capturedAt: string, options?: InvokeOptions) => typedError<RaLibraryGameMembership_Serialize, CommandError_Serialize>(__TAURI_INVOKE("import_saved_library_game", { file, capturedAt }, options)),
+	removeSavedLibraryGame: (gameId: number, savedAt: string, options?: InvokeOptions) => typedError<RaLibraryGameMembership_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("remove_saved_library_game", { gameId, savedAt }, options)),
+	undoSavedLibraryGameRemoval: (gameId: number, removalId: string, options?: InvokeOptions) => typedError<RaLibraryGameUndo_Serialize, CommandError_Serialize>(__TAURI_INVOKE("undo_saved_library_game_removal", { gameId, removalId }, options)),
 	getRaGameOwnership: (copyId: string, systemId: number, options?: InvokeOptions) => typedError<RaGameOwnership_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_ra_game_ownership", { copyId, systemId }, options)),
 	getRaIndexedGame: (gameId: number, options?: InvokeOptions) => typedError<RaGameOwner_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_indexed_game", { gameId }, options)),
 	getRaSavedGameProgress: (gameId: number, options?: InvokeOptions) => typedError<RaSelectedGameProgress_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_saved_game_progress", { gameId }, options)),
@@ -644,6 +648,52 @@ export type RaIdentity_Serialize = {
 	systemId: number,
 	observation: RaObservation | null,
 } & RaIdentityState;
+
+export type RaLibraryGameMembership = RaLibraryGameMembership_Serialize | RaLibraryGameMembership_Deserialize;
+
+export type RaLibraryGameMembership_Deserialize = {
+	gameId: number,
+	systemId: number,
+	title: string,
+	inLibrary: boolean,
+	savedAt: string,
+	sourceUrl: string,
+	capturedAt: string,
+	pageSha256: string,
+	removedAt?: string | null,
+	removalId?: string | null,
+};
+
+export type RaLibraryGameMembership_Serialize = {
+	gameId: number,
+	systemId: number,
+	title: string,
+	inLibrary: boolean,
+	savedAt: string,
+	sourceUrl: string,
+	capturedAt: string,
+	pageSha256: string,
+	removedAt: string | null,
+	removalId: string | null,
+};
+
+export type RaLibraryGamePage = RaLibraryGamePage_Serialize | RaLibraryGamePage_Deserialize;
+
+export type RaLibraryGamePage_Deserialize = {
+	games: RaLibraryGameMembership_Deserialize[],
+	nextAfterGameId?: number | null,
+};
+
+export type RaLibraryGamePage_Serialize = {
+	games: RaLibraryGameMembership_Serialize[],
+	nextAfterGameId: number | null,
+};
+
+export type RaLibraryGameUndo = RaLibraryGameUndo_Serialize | RaLibraryGameUndo_Deserialize;
+
+export type RaLibraryGameUndo_Deserialize = { state: "restored"; membership: RaLibraryGameMembership_Deserialize } | { state: "unavailable" };
+
+export type RaLibraryGameUndo_Serialize = { state: "restored"; membership: RaLibraryGameMembership_Serialize } | { state: "unavailable" };
 
 export type RaListingMatch = {
 	pageGameId: number,

@@ -154,14 +154,20 @@ export function LibraryInventory({ rootIndex, search, onSearchChange, sample }: 
   function changeFilters(next: LibrarySearch, replace = false) {
     setPageNotice(null);
     setReconciledCursor(null);
-    onSearchChange(validateLibrarySearch({ ...next, cursor: null }), replace);
+    onSearchChange(
+      validateLibrarySearch({ ...next, cursor: null, savedAfter: search.savedAfter }),
+      replace,
+    );
   }
 
   function changePage(cursor: string | null, prior: readonly (string | null)[]) {
     setReconciledCursor(null);
     void navigate({
       search: validateLibrarySearch({ ...search, cursor }),
-      state: cursor ? { libraryPages: { scope: pageScope, cursor, previous: prior } } : {},
+      state: (current) => ({
+        ...(cursor ? { libraryPages: { scope: pageScope, cursor, previous: prior } } : {}),
+        ...(current.savedLibraryPages ? { savedLibraryPages: current.savedLibraryPages } : {}),
+      }),
     });
   }
 

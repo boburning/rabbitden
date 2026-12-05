@@ -307,6 +307,8 @@ Use `raden ra-library-game <ra-game-id> remove` to remove membership. The saved 
 
 Run `raden ra-library-games` to browse current Library membership, including games without local files. Use `--limit` to set the number of rows and `--after <game-id>` to continue from the returned game ID. The JSON page keeps the source and capture details for each game. Start from the first page to see newly saved or restored games that precede your current position.
 
+In desktop **Library**, open **Saved RetroAchievements games** to browse the same membership. Under **Save a game from a public page**, enter the capture time and choose the default game HTML page saved while signed out. **Remove** affects Library membership only. **Undo removal** restores that choice when the removal is still current. Scanned files and saved games appear in separate sections.
+
 In desktop **Discover**, open **Import saved supported hashes** to choose a complete signed-out Supported Game Hashes HTML page. Enter the capture date and time in UTC, then choose the file. The Library uses the new listing when it reads a saved cartridge check. An invalid or older capture leaves the current public listing available.
 
 Use a game's Supported Game Hashes page to obtain its source hash listing. The system Games page supplies metadata and leaves the workspace identity indexes untouched.

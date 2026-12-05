@@ -9,6 +9,7 @@ import { folderName, plural } from '../lib/format';
 import type { LibrarySearch } from '../lib/library-search';
 import { EmptyLibrary } from './EmptyLibrary';
 import { LibraryInventory } from './LibraryInventory';
+import { SavedLibraryGames } from './SavedLibraryGames';
 
 interface Props {
   search: LibrarySearch;
@@ -51,6 +52,9 @@ export function LibraryView({ search, onSearchChange }: Props) {
           Add folder
         </Button>
       </header>
+      {canScan && !search.folder && client.savedLibraryGames && (
+        <SavedLibraryGames clientId={client.id} service={client.savedLibraryGames} />
+      )}
       {library.isError && library.data === undefined ? (
         <section className="no-results library-read-failure" role="alert">
           <AlertCircle size={32} />
