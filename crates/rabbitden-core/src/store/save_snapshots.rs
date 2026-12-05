@@ -444,7 +444,7 @@ impl Library {
         context: RetroArchSaveContext,
         launch_order: Option<i64>,
     ) -> Result<crate::RetroArchSaveCapture> {
-        use crate::RetroArchSaveCapture;
+        use crate::{RetroArchRecoveryKind, RetroArchSaveCapture};
 
         let file_name = snapshot_file_name(file.path)?;
         #[cfg(target_os = "linux")]
@@ -454,7 +454,11 @@ impl Library {
         let save =
             tokio::task::spawn_blocking(move || capture_file(&path, &workspace_files(&database)))
                 .await??;
-        let checkpoint = context.format == crate::emulators::retroarch_session::CHECKPOINT_FORMAT;
+        let kind = if context.format == crate::emulators::retroarch_session::CHECKPOINT_FORMAT {
+            RetroArchRecoveryKind::Checkpoint
+        } else {
+            RetroArchRecoveryKind::CartridgeSave
+        };
         if save.content.is_empty() {
             return Err(invalid("RetroArch produced an empty save"));
         }
@@ -478,39 +482,26 @@ impl Library {
             Ok(snapshot) => RetroArchSaveCapture::Stored {
                 snapshot: Box::new(snapshot),
             },
-            Err(error) => RetroArchSaveCapture::Failed {
-                code: error.code(),
-                message: error.to_string(),
-                #[cfg(windows)]
-                retained_file: crate::emulators::retroarch_recovery::retain(
+            Err(error) => {
+                let retained = crate::emulators::retroarch_recovery::retain(
                     channel,
                     copy_id.to_owned(),
                     source_sha256.to_owned(),
                     save.content,
                     save.fingerprint,
-                    if checkpoint {
-                        crate::RetroArchRecoveryKind::Checkpoint
-                    } else {
-                        crate::RetroArchRecoveryKind::CartridgeSave
-                    },
+                    kind,
                 )
-                .await
-                .ok(),
+                .await;
+                #[cfg(windows)]
+                let retained_file = retained.ok();
                 #[cfg(target_os = "linux")]
-                retained_file: Some(if checkpoint {
-                    crate::emulators::retroarch_recovery::retain_checkpoint(
-                        channel,
-                        copy_id.to_owned(),
-                        source_sha256.to_owned(),
-                        save.content,
-                        save.fingerprint,
-                    )
-                    .await
-                    .unwrap_or(recovery_path)
-                } else {
-                    recovery_path
-                }),
-            },
+                let retained_file = Some(retained.unwrap_or(recovery_path));
+                RetroArchSaveCapture::Failed {
+                    code: error.code(),
+                    message: error.to_string(),
+                    retained_file,
+                }
+            }
         })
     }
 

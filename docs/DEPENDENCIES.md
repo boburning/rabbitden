@@ -53,6 +53,8 @@ Use each dependency's relevant supported capabilities. Installing a package is n
 
 Keep a small library when its capability is actually used: class variants and conditional class assembly remain separate responsibilities; serialization, typed errors and generated IPC serve separate boundaries. The follow-up review removed `tailwind-merge` after checking every class-composition caller, and removed `@tanstack/router-cli` after exercising the existing Vite plugin's generation and watched route renames. [TanStack's CLI guidance](https://tanstack.com/router/latest/docs/installation/with-router-cli) reserves that alternative for bundlers without a supported plugin. Fallow's package-use result and Cargo feature trees are supporting evidence, not authority to delete generated/peer/plugin dependencies blindly.
 
+On Linux x64, **rustix** 1.1.6 provides the effective user ID used to verify ownership of private recovery directories.
+
 ### Repository tooling ownership
 
 The **2026-12-03 tooling audit** used Context7 for Vite+, SQLx and WebdriverIO, then checked the installed or checksum-verified dependency versions where the documentation did not establish equivalence. Vite Task owns task dependencies and portable environment prefixes. Its project-local, unversioned `vpx` owns installed-binary lookup and argument/exit propagation for the guidance commands; a separate Node launcher is unnecessary. [Vite+ binary execution](https://viteplus.dev/guide/vpx)
