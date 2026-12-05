@@ -618,6 +618,8 @@ The report includes the Git revision when the executable provides it. Use `--jso
 
 An M3U playlist lists a game's disc files in order. Scan the folder with `raden scan`. Find the playlist's copy ID with `raden library-page --query <playlist-name> --json`. Run `raden inspect-disc-playlist <copy-id>` to review the references. [Libretro disc images guide](https://docs.libretro.com/guides/disc-images/#multi-disc-games-and-m3u)
 
+Run `raden export-disc-playlist <new-file.m3u> <copy-id>...` to write a playlist from 1 to 64 scanned CUE, GDI, TOC or CHD copies. Give the copy IDs in disc order. Choose a new path inside their registered folder, either beside the discs or in a parent shared by all of them. RADen verifies the selected file fingerprints and writes relative references. It preserves any existing destination. Rescan the folder to add the new playlist to the library and use `raden inspect-disc-playlist <playlist-id> --verify-tracks` to check the track dependencies.
+
 Use a UTF-8 M3U file of 64 KiB or less, with one CUE, GDI, TOC or CHD path per line and up to 64 discs. RADen skips blank lines and comments that start with `#`. Use relative paths to files beside the playlist or in its subfolders. RADen accepts forward slashes and Windows backslashes as path separators. Match the spelling, case, and spaces of each file in the saved inventory for the same registered folder.
 
 The review shows the copy ID and stored fingerprint for each indexed member. It reports whether the inventory records the copy as present or missing. It also identifies unindexed references, unsupported formats, and unusable paths. If the playlist changes, rescan its folder before reviewing it again.

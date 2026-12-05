@@ -11,11 +11,13 @@ use std::{
 
 mod chd;
 mod cue;
+mod export;
 mod gdi;
 mod ps1_pbp;
 mod toc;
 pub use chd::{DiscChdHeader, DiscChdParentMatch, DiscChdParentReview, DiscChdReview};
 pub use cue::{DiscCueFile, DiscCueIndex, DiscCueReview, DiscCueTrack, DiscCueTrackIssue};
+pub use export::{DiscPlaylistExport, DiscPlaylistExportMember};
 pub use gdi::{DiscGdiReview, DiscGdiTrack, DiscGdiTrackExtent};
 pub use ps1_pbp::DiscPbpReview;
 pub use toc::{DiscTocFile, DiscTocReview, DiscTocSourceIssue, DiscTocTrack};
