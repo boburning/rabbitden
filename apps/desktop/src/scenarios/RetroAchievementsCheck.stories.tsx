@@ -1510,10 +1510,21 @@ const gameBoyListing = {
   observation: gameBoyObservation,
   listing: { ...compatible.listing, title: 'Synthetic Pocket Circuit' },
 } satisfies RaIdentity;
+const gameBoyOwner = {
+  gameId: 910000003,
+  title: 'Synthetic Pocket Circuit base game',
+  publishedAchievements: 3,
+  achievementsModifiedAt: null,
+  iconPath: null,
+  sourceUrl: 'https://retroachievements.org/API/API_GetGameList.php?i=4&h=1&o=0&c=1',
+  capturedAt: observedAt,
+  captureSha256: 'b'.repeat(64),
+  sourceKind: 'offline_capture',
+} as const;
 let gameBoyChecked = false;
 const readGameBoy = fn<RetroAchievementsClient['read']>(async (copyId, systemId) =>
   gameBoyChecked && copyId === gameBoyCopyId && systemId === GAME_BOY_SYSTEM_ID
-    ? { identity: gameBoyListing, ownership: { state: 'unknown' } }
+    ? { identity: gameBoyListing, ownership: { state: 'matched', game: gameBoyOwner } }
     : {
         identity: { copyId, systemId, observation: null, state: 'unobserved' },
         ownership: { state: 'hash_unavailable' },
@@ -1563,6 +1574,7 @@ export const CheckTheGameBoyCartridge: Story = {
         ...progressClient.retroAchievements,
         read: readGameBoy,
         check: checkGameBoy,
+        readProgress: async () => null,
       },
     },
   },
@@ -1588,7 +1600,7 @@ export const CheckTheGameBoyCartridge: Story = {
     check.focus();
     await userEvent.keyboard('{Enter}');
     await expect(await canvas.findByText('Synthetic Pocket Circuit')).toBeVisible();
-    await expect(await canvas.findByText('No match in the saved game index.')).toBeVisible();
+    await expect(await canvas.findByText('Indexed RetroAchievements game 910000003')).toBeVisible();
     await expect(check).toHaveFocus();
     await expect(readGameBoy).toHaveBeenLastCalledWith(gameBoyCopyId, GAME_BOY_SYSTEM_ID);
     await expect(checkGameBoy).toHaveBeenCalledTimes(1);
@@ -1617,8 +1629,12 @@ export const CheckTheGameBoyCartridge: Story = {
       await expect(play).toHaveFocus();
       await userEvent.click(canvas.getByRole('button', { name: 'Close file details' }));
       await userEvent.click(canvas.getByRole('link', { name: /^Home$/ }));
-      const returnToSession = await canvas.findByRole('button', { name: 'Return to session' });
-      returnToSession.focus();
+      await expect(await canvas.findByRole('button', { name: 'Return to session' })).toBeVisible();
+      const progress = await canvas.findByText('Saved achievement progress', {
+        selector: 'summary',
+      });
+      progress.focus();
+      await expect(progress).toHaveFocus();
       endSession();
       await expect(
         await canvas.findByText('Play a checked game from Library to find it here.'),

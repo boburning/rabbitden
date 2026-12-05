@@ -1,6 +1,6 @@
 import { useMutationState, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { useId, useRef, type RefObject } from 'react';
+import { useId, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
 
 import { Button } from '@/components/ui/button';
 
@@ -84,10 +84,12 @@ function HomeRetroArchPlay({
         </div>
       )}
       {target ? (
-        <article className="home-play-copy">
+        <HomeFeaturedCopy
+          key={[target.copyId, target.sourceSha256, target.pageGameId, system].join(':')}
+          focusFallback={system === 'game_boy' ? heading : undefined}
+        >
           <h2>{target.fileName}</h2>
           <RetroArchPlay
-            key={[target.copyId, target.sourceSha256, target.pageGameId, system].join(':')}
             clientId={clientId}
             service={service}
             copyId={target.copyId}
@@ -97,7 +99,6 @@ function HomeRetroArchPlay({
             raHash={target.raHash}
             surface="home"
             system={system}
-            focusFallback={system === 'game_boy' ? heading : undefined}
           />
           {client.retroAchievements && (
             <HomeGameProgress
@@ -109,7 +110,7 @@ function HomeRetroArchPlay({
               canManageKey={data.raWebApiCredentials}
             />
           )}
-        </article>
+        </HomeFeaturedCopy>
       ) : recent.isPending ? (
         <p>Loading recent play…</p>
       ) : recent.isSuccess ? (
@@ -117,6 +118,28 @@ function HomeRetroArchPlay({
       ) : null}
       <LibraryLink />
     </>
+  );
+}
+
+function HomeFeaturedCopy({
+  focusFallback,
+  children,
+}: {
+  focusFallback: RefObject<HTMLHeadingElement | null> | undefined;
+  children: ReactNode;
+}) {
+  const article = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const region = article.current;
+    const fallback = focusFallback?.current;
+    return () => {
+      if (fallback?.isConnected && region?.contains(document.activeElement)) fallback.focus();
+    };
+  }, [focusFallback]);
+  return (
+    <article className="home-play-copy" ref={article}>
+      {children}
+    </article>
   );
 }
 

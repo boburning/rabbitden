@@ -8,7 +8,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useId, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { NativeSelect } from '@/components/ui/native-select';
@@ -39,7 +39,6 @@ export function RetroArchPlay({
   raHash,
   surface = 'library',
   system = 'nes_famicom',
-  focusFallback,
 }: {
   clientId: string;
   service: RetroArchSetupClient;
@@ -50,7 +49,6 @@ export function RetroArchPlay({
   raHash?: string | undefined;
   surface?: 'home' | 'library';
   system?: RetroArchSystem;
-  focusFallback?: RefObject<HTMLElement | null> | undefined;
 }) {
   const [keepLocalSave, setKeepLocalSave] = useState(false);
   const [keepCheckpoint, setKeepCheckpoint] = useState(false);
@@ -58,14 +56,6 @@ export function RetroArchPlay({
   const [snapshotId, setSnapshotId] = useState('');
   const inputId = useId();
   const snapshotSelect = useRef<HTMLSelectElement>(null);
-  const section = useRef<HTMLElement>(null);
-  useLayoutEffect(() => {
-    const region = section.current;
-    const fallback = focusFallback?.current;
-    return () => {
-      if (fallback?.isConnected && region?.contains(document.activeElement)) fallback.focus();
-    };
-  }, [focusFallback]);
   const canKeepSaves = system === 'nes_famicom';
   const queryClient = useQueryClient();
   const savedOptions = savedRetroArchQueryOptions(clientId, service, system);
@@ -286,7 +276,7 @@ export function RetroArchPlay({
   }
 
   return (
-    <section className="ra-play" ref={section}>
+    <section className="ra-play">
       {surface === 'library' && <h5>RetroArch play</h5>}
       <p>
         {canKeepSaves
