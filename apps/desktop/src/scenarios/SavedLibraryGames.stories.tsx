@@ -4,6 +4,7 @@ import { expect, fn, within } from 'storybook/test';
 import { createFixtureClient, type ApplicationClient } from '../lib/application-client';
 import { emptyLibrary } from '../lib/library-state';
 import { ApplicationScenario } from './ApplicationScenario';
+import { createPagedLibraryScenario } from './library-scenarios';
 
 type SavedGames = NonNullable<ApplicationClient['savedLibraryGames']>;
 type SavedGame = Awaited<ReturnType<SavedGames['page']>>['games'][number];
@@ -125,7 +126,13 @@ export const ManageSavedGamesWithNoLocalFiles: Story = {
 };
 
 export const OpenSavedGamePageFromLibraryUrl: Story = {
-  args: { initialEntry: '/library?savedAfter=228' },
+  args: {
+    client: {
+      ...createPagedLibraryScenario(),
+      savedLibraryGames: { page, save, remove, undo },
+    },
+    initialEntry: '/library?savedAfter=228&q=NothingMatchesThis',
+  },
   beforeEach: () => {
     active = [first, second];
   },
@@ -135,6 +142,9 @@ export const OpenSavedGamePageFromLibraryUrl: Story = {
     );
     await expect(await region.findByText(second.title)).toBeVisible();
     await expect(region.queryByText(first.title)).not.toBeInTheDocument();
+    await userEvent.click(await canvas.findByRole('button', { name: 'Clear filters' }));
+    await expect(await canvas.findByText('Synthetic file 001.bin')).toBeVisible();
+    await expect(region.getByText(second.title)).toBeVisible();
     await userEvent.click(region.getByRole('button', { name: 'First page' }));
     await expect(await region.findByText(first.title)).toBeVisible();
   },

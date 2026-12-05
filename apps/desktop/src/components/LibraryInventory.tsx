@@ -154,7 +154,10 @@ export function LibraryInventory({ rootIndex, search, onSearchChange, sample }: 
   function changeFilters(next: LibrarySearch, replace = false) {
     setPageNotice(null);
     setReconciledCursor(null);
-    onSearchChange(validateLibrarySearch({ ...next, cursor: null }), replace);
+    onSearchChange(
+      validateLibrarySearch({ ...next, cursor: null, savedAfter: search.savedAfter }),
+      replace,
+    );
   }
 
   function changePage(cursor: string | null, prior: readonly (string | null)[]) {
