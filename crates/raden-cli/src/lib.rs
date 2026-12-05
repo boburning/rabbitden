@@ -1420,6 +1420,25 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
     if let Command::RetroarchGameBoySetup { files } = &args.command {
         return retroarch::linux_game_boy_setup(channel, files, args.json).await;
     }
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    let linux_game_boy_paths = if let Command::PlayRetroarchGameBoy {
+        files,
+        keep_local_save,
+        keep_checkpoint,
+        ..
+    } = &args.command
+    {
+        Some(
+            retroarch::linux_game_boy_play_paths(
+                channel,
+                files,
+                *keep_local_save || *keep_checkpoint,
+            )
+            .await?,
+        )
+    } else {
+        None
+    };
     let directories = channel.and_then(Channel::directories);
     let data_dir = args
         .data_dir
@@ -2345,7 +2364,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
             copy,
             #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-            files,
+                files: _,
             catalog_patch,
             #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
             keep_local_save,
@@ -2377,9 +2396,11 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
             let selection = selection.selection();
             #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-            let paths = retroarch::linux_game_boy_play_paths(channel, files, session).await?;
+            let Some((executable, core)) = linux_game_boy_paths else {
+                unreachable!("Resolved Linux Game Boy paths before opening the workspace");
+            };
             #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-            let selection = copy.selection(&paths.0, &paths.1);
+            let selection = copy.selection(&executable, &core);
             retroarch::run(
                 &library,
                 channel.unwrap_or(Channel::Stable),

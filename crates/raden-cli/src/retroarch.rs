@@ -43,16 +43,13 @@ pub(super) async fn linux_game_boy_setup(
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub(super) async fn linux_game_boy_play_paths(
     channel: Option<Channel>,
-    files: LinuxGameBoyFiles,
-    session: RetroArchSession,
+    files: &LinuxGameBoyFiles,
+    managed_save: bool,
 ) -> Result<(PathBuf, PathBuf), Error> {
-    if let Some(paths) = files.executable.zip(files.core) {
-        return Ok(paths);
+    if let Some((executable, core)) = files.executable.as_ref().zip(files.core.as_ref()) {
+        return Ok((executable.clone(), core.clone()));
     }
-    if !matches!(
-        session,
-        RetroArchSession::RecordLocalSave | RetroArchSession::RecordCheckpoint
-    ) {
+    if !managed_save {
         return Err(Error::InvalidEmulatorInstallation(
             "Supply --executable and --core for temporary Linux Game Boy play",
         ));

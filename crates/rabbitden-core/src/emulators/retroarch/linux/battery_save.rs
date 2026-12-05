@@ -62,8 +62,14 @@ pub(in crate::emulators::retroarch) async fn stage(
 }
 
 pub(in crate::emulators::retroarch) fn check_setup(executable: &Path, core: &Path) -> Result<()> {
-    verify_binary(executable, io::sink(), EXECUTABLE_SIZE, EXECUTABLE_SHA256)?;
-    verify_binary(core, io::sink(), CORE_SIZE, CORE_SHA256)
+    verify_binary(
+        executable,
+        io::sink(),
+        executable,
+        EXECUTABLE_SIZE,
+        EXECUTABLE_SHA256,
+    )?;
+    verify_binary(core, io::sink(), core, CORE_SIZE, CORE_SHA256)
 }
 
 fn stage_binary(source: &Path, staged: &Path, size: u64, sha256: &str, mode: u32) -> Result<()> {
@@ -73,10 +79,16 @@ fn stage_binary(source: &Path, staged: &Path, size: u64, sha256: &str, mode: u32
         .mode(mode)
         .open(staged)
         .map_err(|error| file_error(staged, error))?;
-    verify_binary(source, output, size, sha256)
+    verify_binary(source, output, staged, size, sha256)
 }
 
-fn verify_binary(source: &Path, output: impl io::Write, size: u64, sha256: &str) -> Result<()> {
+fn verify_binary(
+    source: &Path,
+    output: impl io::Write,
+    copy_error_path: &Path,
+    size: u64,
+    sha256: &str,
+) -> Result<()> {
     let refused = || {
         Error::InvalidEmulatorInstallation(
             "This Linux Game Boy setup requires the verified Debian RetroArch and Gambatte builds",
@@ -90,7 +102,7 @@ fn verify_binary(source: &Path, output: impl io::Write, size: u64, sha256: &str)
         return Err(refused());
     }
     let fingerprint = fingerprint_copy(input, output, size, || Ok(()))
-        .map_err(|error| file_error(source, io::Error::other(error)))?;
+        .map_err(|error| file_error(copy_error_path, io::Error::other(error)))?;
     if fingerprint.sha256 != sha256 {
         return Err(refused());
     }
