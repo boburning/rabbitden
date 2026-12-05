@@ -28,6 +28,7 @@ export function FileDetails({
   onRelinked,
   onPreparedOpened,
   focusPrepared,
+  focusOnReturn,
 }: {
   entry: LibraryEntry;
   sample: boolean;
@@ -35,6 +36,7 @@ export function FileDetails({
   onRelinked: (fileName: string, focus: boolean) => void;
   onPreparedOpened: (entry: LibraryEntry, focus: boolean) => void;
   focusPrepared: boolean | undefined;
+  focusOnReturn: boolean;
 }) {
   const { client, data } = useApplication();
   const ppsspp = client.ppssppPlay;
@@ -57,11 +59,14 @@ export function FileDetails({
     name.current?.scrollIntoView({ block: 'nearest' });
   }, [focusPrepared]);
   useEffect(() => {
-    if (focusPrepared === undefined && window.matchMedia('(max-width: 990px)').matches) {
+    if (focusOnReturn) {
+      name.current?.focus({ preventScroll: true });
+      name.current?.scrollIntoView({ block: 'nearest' });
+    } else if (focusPrepared === undefined && window.matchMedia('(max-width: 990px)').matches) {
       panel.current?.scrollIntoView({ block: 'start' });
       panel.current?.focus({ preventScroll: true });
     }
-  }, [entry.id, focusPrepared]);
+  }, [entry.id, focusOnReturn, focusPrepared]);
   const openPrepared = (prepared: LibraryEntry) =>
     onPreparedOpened(prepared, panel.current?.contains(document.activeElement) ?? false);
   const renderCatalogPatch = (suggestedListing?: RaListingMatch, refreshListing?: () => void) =>

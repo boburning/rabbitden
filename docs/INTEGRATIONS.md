@@ -83,6 +83,8 @@ Desktop **View achievements** opens `/game/<raGameId>` from the matched owning g
 
 The game page shows **Play setup** when the current managed RetroArch launch or most recent eligible play matches the owning game and saved file fingerprint. Starting again requires the same current, unambiguous public listing. The current managed window can still be available if its historical listing has changed. A failed recent-play read offers a retry. The action uses the same launch, checkpoint and live-window checks as Home. Browsing an achievement set leaves the play setup as it was. The page can still open a saved game before any compatible copy is available.
 
+Back from a game to its previous desktop Library results restores the selected scanned copy when the current page still contains the same file ID and fingerprint. Keyboard focus returns to the file details. If the exact file is no longer on that page, Library shows the current results.
+
 Use stable source IDs for games, sets, systems, achievements, and hashes. Maintain explicit relationships for translations, hacks, editions, parallel releases, and subsets. Ambiguous matches require a visible choice or source correction. Do not merge identities merely because titles normalize to the same text.
 
 Identification dependencies include the hashing implementation/version and any filename-sensitive input, not only file bytes. Arcade identification's case-sensitive filename stem must participate in the relevant cache key/invalidation. A renamed copy may require re-identification even when its content fingerprint is unchanged. [Game identification](https://docs.retroachievements.org/developer-docs/game-identification.html).

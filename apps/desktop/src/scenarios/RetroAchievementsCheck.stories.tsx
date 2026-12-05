@@ -1,7 +1,8 @@
 import type { LibraryEntry, RaGameOwner, RaIdentity } from '@rabbitden/contracts';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { focusManager } from '@tanstack/react-query';
-import { expect, fn, waitFor, within } from 'storybook/test';
+import { createMemoryHistory } from '@tanstack/react-router';
+import { expect, fireEvent, fn, waitFor, within } from 'storybook/test';
 
 import type { ApplicationClient } from '../lib/application-client';
 import { ApplicationError } from '../lib/errors';
@@ -1061,9 +1062,55 @@ const gamePageClient = {
   },
 } satisfies ApplicationClient;
 
+let gameHistory = createMemoryHistory({ initialEntries: ['/home'] });
+const savedGameId = owningGameId + 10;
+const gameReturnClient: ApplicationClient = {
+  ...gamePageClient,
+  readLibraryPage: async (request) => {
+    const page = await gamePageClient.readLibraryPage(request);
+    const original = page.entries.find((entry) => entry.id === copyId);
+    return original
+      ? {
+          ...page,
+          entries: [
+            ...page.entries,
+            { ...original, id: 'alternate-orbit-copy', fileName: 'Orbit Runner alternate.nes' },
+          ],
+        }
+      : page;
+  },
+  savedLibraryGames: {
+    page: async (after) => {
+      const gameId = after === null ? savedGameId : savedGameId + 1;
+      return {
+        games: [
+          {
+            gameId,
+            title: 'Synthetic saved game ' + gameId,
+            systemId,
+            inLibrary: true,
+            sourceUrl: `https://retroachievements.org/game/${gameId}`,
+            capturedAt: observedAt,
+            savedAt: observedAt,
+            pageSha256: 'f'.repeat(64),
+            removedAt: null,
+            removalId: null,
+          },
+        ],
+        nextAfterGameId: after === null ? savedGameId : null,
+      };
+    },
+    save: async () => null,
+    remove: async () => null,
+    undo: async () => ({ state: 'unavailable' }),
+  },
+};
+
 export const OpenTheSameGameFromHomeAndLibrary: Story = {
-  args: { initialEntry: '/home', client: gamePageClient },
+  args: { initialEntry: '/home', client: gameReturnClient },
+  render: (args) => <ApplicationScenario {...args} history={gameHistory} />,
   beforeEach: () => {
+    gameHistory = createMemoryHistory({ initialEntries: ['/home'] });
     resetProgressScenario();
     readSavedGame.mockReset();
     readGamePageProgress.mockClear();
@@ -1082,13 +1129,95 @@ export const OpenTheSameGameFromHomeAndLibrary: Story = {
     await expect(readGamePageProgress).toHaveBeenLastCalledWith(owningGameId);
 
     await userEvent.click(canvas.getByRole('link', { name: 'Open Library' }));
+    const search = await canvas.findByRole('searchbox', { name: 'Search files' });
+    await fireEvent.change(search, { target: { value: 'Orbit' } });
+    await waitFor(() => expect(search).toHaveValue('Orbit'));
+    await waitFor(() => expect(gameHistory.location.search).toBe('?q=Orbit'));
+    await waitFor(() =>
+      expect(canvas.getByRole('region', { name: 'Library results' })).toHaveAttribute(
+        'aria-busy',
+        'false',
+      ),
+    );
     await userEvent.click(await canvas.findByRole('button', { name: /^Orbit Runner\.nes/ }));
+    const savedGames = within(
+      await canvas.findByRole('region', { name: 'Saved RetroAchievements games' }),
+    );
+    await userEvent.click(savedGames.getByRole('button', { name: 'Next page' }));
+    await expect(await savedGames.findByText(`RA ${savedGameId + 1}`)).toBeVisible();
     const libraryLink = await canvas.findByRole('link', { name: 'View achievements' });
     await expect(libraryLink).toHaveAttribute('href', gamePath);
     await userEvent.click(libraryLink);
     await expect(await canvas.findByRole('rowheader', { name: /Lantern Gate/ })).toBeVisible();
     await expect(readSavedGame).not.toHaveBeenCalledWith(compatible.listing.pageGameId);
     await expect(readGamePageProgress).not.toHaveBeenCalledWith(compatible.listing.pageGameId);
+
+    gameHistory.back();
+    const file = await canvas.findByRole('heading', { name: 'Orbit Runner.nes', level: 3 });
+    await expect(file).toHaveFocus();
+    await expect(canvas.getByRole('searchbox')).toHaveValue('Orbit');
+    const returnedGames = within(
+      await canvas.findByRole('region', { name: 'Saved RetroAchievements games' }),
+    );
+    await expect(await returnedGames.findByText(`RA ${savedGameId + 1}`)).toBeVisible();
+    await expect(canvas.getByRole('link', { name: 'View achievements' })).toHaveAttribute(
+      'href',
+      gamePath,
+    );
+
+    await userEvent.click(canvas.getByRole('button', { name: /^Orbit Runner alternate\.nes/ }));
+    await waitFor(() =>
+      expect(gameHistory.location.state.librarySelectedCopy?.id).toBe('alternate-orbit-copy'),
+    );
+    gameHistory.forward();
+    await expect(
+      await canvas.findByRole('heading', { name: indexedGame.title, level: 1 }),
+    ).toBeVisible();
+    gameHistory.back();
+    await expect(
+      await canvas.findByRole('heading', { name: 'Orbit Runner alternate.nes', level: 3 }),
+    ).toHaveFocus();
+  },
+};
+
+let delayedReturnHistory = createMemoryHistory({ initialEntries: ['/library?q=Orbit'] });
+let releaseReturnPage = () => {};
+const delayedReturnPage = fn<ApplicationClient['readLibraryPage']>();
+
+export const ChangingSearchCancelsThePendingCopyReturn: Story = {
+  args: { client: { ...gameReturnClient, readLibraryPage: delayedReturnPage } },
+  render: (args) => <ApplicationScenario {...args} history={delayedReturnHistory} />,
+  beforeEach: () => {
+    delayedReturnHistory = createMemoryHistory({ initialEntries: ['/library?q=Orbit'] });
+    delayedReturnHistory.replace('/library?q=Orbit', {
+      librarySelectedCopy: { id: copyId, sha256: observation.fileSha256 },
+    });
+    const delayed = new Promise<void>((resolve) => {
+      releaseReturnPage = resolve;
+    });
+    delayedReturnPage.mockReset();
+    delayedReturnPage.mockImplementation(async (request) => {
+      if (request.query === 'Orbit') await delayed;
+      return gameReturnClient.readLibraryPage(request);
+    });
+  },
+  play: async ({ canvas, userEvent }) => {
+    const search = await canvas.findByRole('searchbox', { name: 'Search files' });
+    await waitFor(() =>
+      expect(delayedReturnPage).toHaveBeenCalledWith(expect.objectContaining({ query: 'Orbit' })),
+    );
+    try {
+      await userEvent.click(search);
+      await fireEvent.change(search, { target: { value: 'Runner' } });
+      await expect(await canvas.findByRole('button', { name: /^Orbit Runner\.nes/ })).toBeVisible();
+      await expect(search).toHaveValue('Runner');
+      await expect(search).toHaveFocus();
+      await expect(
+        canvas.queryByRole('complementary', { name: 'Selected file details' }),
+      ).not.toBeInTheDocument();
+    } finally {
+      releaseReturnPage();
+    }
   },
 };
 
