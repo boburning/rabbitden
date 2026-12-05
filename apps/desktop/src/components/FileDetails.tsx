@@ -11,6 +11,7 @@ import { errorMessage } from '../lib/errors';
 import { formatBytes, formatDate } from '../lib/format';
 import {
   capabilitiesQueryOptions,
+  FAMICOM_DISK_SYSTEM_ID,
   GAME_BOY_ADVANCE_SYSTEM_ID,
   GAME_BOY_COLOR_SYSTEM_ID,
   GAME_BOY_SYSTEM_ID,
@@ -89,6 +90,9 @@ export function FileDetails({
   const desktopCartridge = desktopCartridgeSystems.find(({ extensions }) =>
     extensions.some((candidate) => candidate === extension),
   );
+  const desktopFileCheck =
+    desktopCartridge ??
+    (extension === 'fds' ? { id: FAMICOM_DISK_SYSTEM_ID, name: 'Famicom Disk System' } : undefined);
   const archiveSystemLabel = useId();
   const [archiveSystem, setArchiveSystem] =
     useState<(typeof zipCartridgeSystems)[number]['id']>(NES_FAMICOM_SYSTEM_ID);
@@ -106,7 +110,7 @@ export function FileDetails({
   const checkSystem =
     extension === 'zip'
       ? archiveSystem
-      : (desktopCartridge?.id ?? cartridgeSystem ?? NES_FAMICOM_SYSTEM_ID);
+      : (desktopFileCheck?.id ?? cartridgeSystem ?? NES_FAMICOM_SYSTEM_ID);
   const panel = useRef<HTMLElement>(null);
   const name = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
@@ -203,13 +207,13 @@ export function FileDetails({
             <h4>RetroAchievements</h4>
             <Info size={16} />
           </div>
-          {desktopCartridge && !canUseDesktopActions ? (
+          {desktopFileCheck && !canUseDesktopActions ? (
             <p className="status-text">
               {capabilities.isPending
                 ? 'Opening file check…'
                 : capabilities.isError
                   ? 'Could not read file-check availability.'
-                  : `${desktopCartridge.name} checks require desktop file access.`}
+                  : `${desktopFileCheck.name} checks require desktop file access.`}
             </p>
           ) : client.retroAchievements ? (
             <>
