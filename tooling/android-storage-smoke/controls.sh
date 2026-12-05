@@ -9,8 +9,9 @@ build_control_driver() {
 
 install_control_driver() {
   control_app_package=$1
-  adb install "$scratch/android-build/driver/outputs/apk/debug/driver-debug.apk"
-  adb install "$scratch/android-build/driver/outputs/apk/androidTest/debug/driver-debug-androidTest.apk"
+  local build_dir=${2:-$scratch/android-build}
+  adb install "$build_dir/driver/outputs/apk/debug/driver-debug.apk"
+  adb install "$build_dir/driver/outputs/apk/androidTest/debug/driver-debug-androidTest.apk"
 }
 
 adb_diagnostic() {

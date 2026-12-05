@@ -5,6 +5,7 @@ set -Eeuo pipefail
 : "${ANDROID_HOME:?Android SDK is required}"
 : "${ANDROID_NDK_HOME:?Android NDK r28c is required}"
 apk=$(realpath -e -- "${1:?Select the debug APK}")
+driver_build=${2:+$(realpath -e -- "$2")}
 source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
@@ -24,9 +25,12 @@ sections = [line.split() for line in sys.stdin if line.strip().startswith("LOAD 
 if not sections or any(int(section[-1], 0) < 16384 for section in sections):
     sys.exit("The packaged app library does not have 16 KB ELF alignment")
 '
-build_control_driver
+if [[ -z $driver_build ]]; then
+  build_control_driver
+  driver_build="$scratch/android-build"
+fi
 adb install "$apk"
-install_control_driver "$package"
+install_control_driver "$package" "$driver_build"
 adb shell svc power stayon true
 adb shell mkdir -p /sdcard/Documents/RAbbitDenAppProof/Reviewed /sdcard/Documents/LibraryBaseline/Existing
 printf 'Previously saved folder fixture\n' > baseline.txt
