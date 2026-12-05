@@ -99,16 +99,17 @@ impl Library {
             .await
     }
 
-    /// Inspect the CUE sheet selected in Library without reading its track files.
+    /// Inspect the selected CUE sheet and optionally verify its indexed track files.
     pub async fn inspect_selected_disc_cue(
         &self,
         copy_id: &str,
         sha256: &str,
+        verify_files: bool,
     ) -> Result<DiscCueReview> {
         let (manifest, bytes) = self
             .read_selected_disc_manifest(copy_id, DiscManifestKind::Cue, Some(sha256))
             .await?;
-        self.review_disc_cue(copy_id, &manifest, &bytes, false)
+        self.review_disc_cue(copy_id, &manifest, &bytes, verify_files)
             .await
     }
 
@@ -260,7 +261,7 @@ fn parse_file_arguments(arguments: &str) -> Option<(&str, &str)> {
 
 #[cfg(test)]
 mod tests {
-    use super::{DiscCueTrackIssue, DiscReference, Library};
+    use super::{DiscCueTrackIssue, DiscMemberVerification, DiscReference, Library};
 
     #[tokio::test]
     async fn selected_cue_review_checks_the_manifest_and_keeps_declared_track_details() {
@@ -294,7 +295,7 @@ mod tests {
             .find(|entry| entry.file_name == "disc.cue")
             .unwrap();
         let review = library
-            .inspect_selected_disc_cue(&selected.id, &selected.sha256)
+            .inspect_selected_disc_cue(&selected.id, &selected.sha256, false)
             .await
             .unwrap();
         assert_eq!(review.sha256, selected.sha256);
@@ -321,17 +322,86 @@ mod tests {
 
         fs::write(&cue, contents.replace("first.bin", "other.bin")).unwrap();
         let changed = library
-            .inspect_selected_disc_cue(&selected.id, &selected.sha256)
+            .inspect_selected_disc_cue(&selected.id, &selected.sha256, false)
             .await;
         assert!(
             matches!(changed, Err(Error::InvalidEmulatorContent(message)) if message.starts_with("The CUE sheet changed"))
         );
         library.scan(&games).await.unwrap();
         let stale = library
-            .inspect_selected_disc_cue(&selected.id, &selected.sha256)
+            .inspect_selected_disc_cue(&selected.id, &selected.sha256, false)
             .await;
         assert!(
             matches!(stale, Err(Error::InvalidEmulatorContent(message)) if message.starts_with("The CUE sheet changed"))
         );
+    }
+
+    #[tokio::test]
+    async fn selected_cue_track_verification_separates_saved_and_current_file_status() {
+        use crate::Error;
+        use std::fs;
+
+        let temp = tempfile::tempdir().unwrap();
+        let games = temp.path().join("games");
+        fs::create_dir(&games).unwrap();
+        let descriptor = games.join("disc.cue");
+        let content = concat!(
+            "FILE first.bin BINARY\n",
+            "FILE altered.bin BINARY\n",
+            "FILE removed.wav WAVE\n",
+            "FILE unknown.wav WAVE\n",
+        );
+        fs::write(&descriptor, content).unwrap();
+        for name in ["first.bin", "altered.bin", "removed.wav"] {
+            fs::write(games.join(name), b"abcd").unwrap();
+        }
+        let library = Library::open(temp.path().join("workspace.sqlite3"))
+            .await
+            .unwrap();
+        library.scan(&games).await.unwrap();
+        let stored = library.snapshot().await.unwrap();
+        let copy = stored
+            .entries
+            .iter()
+            .find(|entry| entry.file_name == "disc.cue")
+            .unwrap();
+        fs::write(games.join("altered.bin"), b"efgh").unwrap();
+        fs::remove_file(games.join("removed.wav")).unwrap();
+        let review = library
+            .inspect_selected_disc_cue(&copy.id, &copy.sha256, true)
+            .await
+            .unwrap();
+        assert_eq!(review.files.len(), 4);
+        assert!(matches!(
+            review
+                .files
+                .iter()
+                .map(|file| file.verification)
+                .collect::<Vec<_>>()
+                .as_slice(),
+            [
+                Some(DiscMemberVerification::Verified),
+                Some(DiscMemberVerification::Changed),
+                Some(DiscMemberVerification::Unavailable),
+                None,
+            ]
+        ));
+        assert!(
+            review.files[..3]
+                .iter()
+                .all(|file| matches!(file.reference, DiscReference::RecordedPresent { .. }))
+        );
+        assert!(matches!(
+            review.files[3].reference,
+            DiscReference::Unindexed
+        ));
+        assert_eq!(fs::read(games.join("altered.bin")).unwrap(), b"efgh");
+        assert_eq!(fs::read_to_string(&descriptor).unwrap(), content);
+
+        fs::write(&descriptor, content.replace("first.bin", "other.bin")).unwrap();
+        assert!(matches!(
+            library.inspect_selected_disc_cue(&copy.id, &copy.sha256, true).await,
+            Err(Error::InvalidEmulatorContent(message)) if message.starts_with("The CUE sheet changed")
+        ));
     }
 }

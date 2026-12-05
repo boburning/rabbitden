@@ -195,6 +195,7 @@ async fn review_library_disc_playlist(
 async fn review_library_cue_sheet(
     copy_id: String,
     source_sha256: String,
+    verify_files: bool,
     state: State<'_, AppState>,
 ) -> Result<Option<DiscCueReview>, CommandError> {
     if !cfg!(any(target_os = "linux", target_os = "macos", windows)) {
@@ -203,7 +204,7 @@ async fn review_library_cue_sheet(
     state
         .library()
         .await?
-        .inspect_selected_disc_cue(&copy_id, &source_sha256)
+        .inspect_selected_disc_cue(&copy_id, &source_sha256, verify_files)
         .await
         .map(Some)
         .map_err(CommandError::inventory)
