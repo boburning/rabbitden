@@ -2012,6 +2012,77 @@ export const ExportVerifiedSaveRecoveryFile: Story = {
   },
 };
 
+const linuxRecoverySavePath = '/example/cache/retroarch-recovery/verified.srm';
+const linuxRecoverySaveOutput = '/example/Saves/recovered.srm';
+const exportLinuxRecoverySave = fn<
+  NonNullable<ApplicationClient['retroArchSetup']>['exportRecovery']
+>(async () => ({
+  output: linuxRecoverySaveOutput,
+  sizeBytes: cartridgeSave.sizeBytes,
+  sha256: cartridgeSave.sha256,
+  directorySyncError: null,
+}));
+
+export const LinuxExportsACartridgeSaveForAMissingCopy: Story = {
+  args: {
+    client: {
+      ...linuxNesTemporaryPlayClient,
+      readLibraryPage: async (request) => {
+        const page = await linuxNesTemporaryPlayClient.readLibraryPage(request);
+        return {
+          ...page,
+          entries: page.entries.map((entry) =>
+            entry.id === copyId ? { ...entry, availability: 'missing' } : entry,
+          ),
+        };
+      },
+      retroArchSetup: {
+        ...linuxNesTemporaryPlayClient.retroArchSetup,
+        readRecovery: async (id, sha256, kind) => ({
+          files:
+            id === copyId && sha256 === observation.fileSha256 && kind === 'cartridge_save'
+              ? [
+                  {
+                    path: linuxRecoverySavePath,
+                    sizeBytes: cartridgeSave.sizeBytes,
+                    savedSha256: cartridgeSave.sha256,
+                  },
+                ]
+              : [],
+          truncated: false,
+          changed: 0,
+          unreadable: 0,
+        }),
+        exportRecovery: exportLinuxRecoverySave,
+      },
+    },
+  },
+  beforeEach: () => {
+    exportLinuxRecoverySave.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Orbit Runner.nes' }),
+    );
+    await userEvent.click(await canvas.findByText('Save recovery files', { selector: 'summary' }));
+    const action = canvas.getByRole('button', { name: 'Export recovery save' });
+    await expect(action).toHaveAccessibleDescription(linuxRecoverySavePath);
+    action.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(exportLinuxRecoverySave).toHaveBeenCalledWith(
+      copyId,
+      observation.fileSha256,
+      'cartridge_save',
+      linuxRecoverySavePath,
+    );
+    await expect(await canvas.findByText(`Exported to ${linuxRecoverySaveOutput}.`)).toBeVisible();
+    await expect(action).toHaveFocus();
+    await expect(
+      canvas.queryByRole('button', { name: 'Continue playing' }),
+    ).not.toBeInTheDocument();
+  },
+};
+
 export const TemporaryPlayRechecksListing: Story = {
   args: { client: temporaryPlayClient },
   beforeEach: () => {

@@ -810,7 +810,7 @@ pub(crate) fn export_verified_recovery_save(
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub(crate) fn export_verified_linux_recovery_checkpoint(
+pub(crate) fn export_verified_linux_recovery_file(
     source: &Path,
     reserved: &[PathBuf],
     sha256: &str,

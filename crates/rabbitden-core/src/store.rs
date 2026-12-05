@@ -145,7 +145,7 @@ pub use save_snapshots::{
     SaveSnapshotComparison, SaveSnapshotPage, copy_restored_save, verify_restored_save,
 };
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub(crate) use save_snapshots::{export_verified_linux_recovery_checkpoint, stage_snapshot_bytes};
+pub(crate) use save_snapshots::{export_verified_linux_recovery_file, stage_snapshot_bytes};
 pub use watch_root::DesktopWatchRoot;
 
 async fn upsert_android_tree<'e>(

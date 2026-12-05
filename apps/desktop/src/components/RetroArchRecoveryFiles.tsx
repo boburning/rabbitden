@@ -136,7 +136,12 @@ export function RetroArchRecoveryFiles({
       )}
       <div role="status">
         {exportMessage && <p className="ra-recovery-result">{exportMessage}</p>}
-        {reportedFileUnavailable && <p>The file reported by the latest session is unavailable.</p>}
+        {reportedFileUnavailable && (
+          <p>
+            The latest session file could not be verified for export. See Session details for its
+            path.
+          </p>
+        )}
         {Boolean(changed) && <p>Some files failed their saved fingerprint check.</p>}
         {Boolean(unreadable) && <p>Some recovery files could not be read.</p>}
         {recovery.isError && (
