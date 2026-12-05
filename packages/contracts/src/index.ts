@@ -289,6 +289,7 @@ export type RaPublicSystemGame = {
 	title: string,
 	publishedAchievements: number,
 	hashesPageUrl: string,
+	gameIconPath?: string | null,
 };
 
 export type RaSelectedGameProgress = {

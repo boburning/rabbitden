@@ -331,6 +331,7 @@ async fn read_page(path: &Path, captured_at: &str, scope: PageScope) -> Result<P
             title: game.title,
             published_achievements: game.achievements_published,
             hashes_page_url: super::super::source_url(i64::from(game.id)),
+            game_icon_path: game_icon_path(game.badge_url.as_ref()).map(str::to_owned),
         });
     }
     Ok(ParsedPage {
@@ -471,10 +472,47 @@ struct Game {
     title: String,
     achievements_published: u32,
     system: Object<RowSystem>,
+    badge_url: Option<serde_json::Value>,
+}
+
+fn game_icon_path(value: Option<&serde_json::Value>) -> Option<&str> {
+    let path = value?
+        .as_str()?
+        .strip_prefix("https://media.retroachievements.org")?;
+    let asset = path.strip_prefix("/Images/")?.strip_suffix(".png")?;
+    ((1..=12).contains(&asset.len()) && asset.bytes().all(|byte| byte.is_ascii_digit()))
+        .then_some(path)
 }
 
 #[derive(Deserialize)]
 struct RowSystem {
     id: u32,
     name: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::game_icon_path;
+    use serde_json::json;
+
+    #[test]
+    fn accepts_only_official_game_icon_paths() {
+        let valid = json!("https://media.retroachievements.org/Images/058804.png");
+        assert_eq!(game_icon_path(Some(&valid)), Some("/Images/058804.png"));
+        assert_eq!(game_icon_path(None), None);
+        for invalid in [
+            json!(null),
+            json!({ "filename": "058804.png" }),
+            json!("http://media.retroachievements.org/Images/058804.png"),
+            json!("https://media.retroachievements.org.example.net/Images/058804.png"),
+            json!("https://media.retroachievements.org:443/Images/058804.png"),
+            json!("https://media.retroachievements.org/Badge/058804.png"),
+            json!("https://media.retroachievements.org/Images/%2e%2e/058804.png"),
+            json!("https://media.retroachievements.org/Images/058804.png?other=1"),
+            json!("https://media.retroachievements.org/Images/058804.png#other"),
+            json!("https://media.retroachievements.org/Images/058804.svg"),
+        ] {
+            assert_eq!(game_icon_path(Some(&invalid)), None, "{invalid}");
+        }
+    }
 }

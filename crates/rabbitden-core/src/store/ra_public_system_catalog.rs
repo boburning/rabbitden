@@ -149,7 +149,8 @@ impl Library {
                  game_id INTEGER PRIMARY KEY,
                  title TEXT NOT NULL,
                  search_title TEXT NOT NULL,
-                 published_achievements INTEGER NOT NULL
+                 published_achievements INTEGER NOT NULL,
+                 game_icon_path TEXT
              ) STRICT, WITHOUT ROWID",
         )
         .execute(&mut *stage)
@@ -161,12 +162,13 @@ impl Library {
                 let search_title = search_key(&game.title);
                 sqlx::query(
                     "INSERT INTO temp.staged_public_games (game_id, title, search_title,
-                         published_achievements) VALUES (?, ?, ?, ?)",
+                         published_achievements, game_icon_path) VALUES (?, ?, ?, ?, ?)",
                 )
                 .bind(i64::from(game.game_id))
                 .bind(game.title)
                 .bind(search_title)
                 .bind(i64::from(game.published_achievements))
+                .bind(game.game_icon_path)
                 .execute(&mut *staged)
                 .await
                 .map_err(|error| match &error {
@@ -205,14 +207,14 @@ impl Library {
         )
         .fetch_optional(&mut *write)
         .await?;
-        let updated = capture_updates(
+        let new_capture = capture_updates(
             previous
                 .as_ref()
                 .map(|row| (row.captured_at.as_str(), row.capture_sha256.as_str())),
             observed_at,
             &capture_sha256,
         )?;
-        let captured_at = if updated {
+        let (captured_at, updated) = if new_capture {
             sqlx::query!(
                 "INSERT INTO ra_public_system_catalog (system_id, system_name, source_url, captured_at,
                      capture_sha256, game_count, pages) VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -233,18 +235,29 @@ impl Library {
             .await?;
             sqlx::query(
                 "INSERT INTO ra_public_system_games (system_id, game_id, title, search_title,
-                     published_achievements)
-                 SELECT ?, game_id, title, search_title, published_achievements
+                     published_achievements, game_icon_path)
+                 SELECT ?, game_id, title, search_title, published_achievements, game_icon_path
                  FROM temp.staged_public_games",
             )
             .bind(system_id)
             .execute(&mut *write)
             .await?;
-            catalog.captured_at
+            (catalog.captured_at, true)
         } else {
-            previous
+            let captured_at = previous
                 .ok_or_else(|| Error::InvalidStoredValue("Missing saved public catalog".into()))?
-                .captured_at
+                .captured_at;
+            // Reimporting the same source can fill references missing from an older workspace.
+            let recovered = sqlx::query(
+                "UPDATE ra_public_system_games AS saved SET game_icon_path = staged.game_icon_path
+                 FROM temp.staged_public_games AS staged
+                 WHERE saved.system_id = ? AND saved.game_id = staged.game_id
+                   AND saved.game_icon_path IS NULL AND staged.game_icon_path IS NOT NULL",
+            )
+            .bind(system_id)
+            .execute(&mut *write)
+            .await?;
+            (captured_at, recovered.rows_affected() > 0)
         };
         write.commit().await?;
 
@@ -432,7 +445,7 @@ impl Library {
         .await?;
         let limit = i64::from(request.page_size) + 1;
         let rows = sqlx::query!(
-            "SELECT game_id, title, published_achievements FROM ra_public_system_games
+            "SELECT game_id, title, published_achievements, game_icon_path FROM ra_public_system_games
              WHERE system_id = ? AND game_id > ?
                  AND (COALESCE(?, published_achievements > 0) = (published_achievements > 0))
                  AND (? IS NULL OR instr(search_title, ?) > 0 OR game_id = ?)
@@ -480,6 +493,7 @@ impl Library {
                         title: row.title,
                         published_achievements: row.published_achievements as u32,
                         hashes_page_url: source_url(row.game_id),
+                        game_icon_path: row.game_icon_path,
                     })
                     .collect(),
                 next_cursor,
@@ -500,6 +514,134 @@ fn search_key(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "ra-public-html")]
+    #[tokio::test]
+    async fn catalog_icons_are_optional_and_follow_the_exact_capture() {
+        let workspace = tempfile::tempdir().unwrap();
+        let library = Library::open(workspace.path().join("library.sqlite3"))
+            .await
+            .unwrap();
+        let path = workspace.path().join("games.html");
+        let capture = "2026-01-01T00:00:00Z";
+        let write_page = |badge| {
+            let items = [badge, serde_json::json!("https://media.retroachievements.org.example.net/Images/000002.png"), serde_json::json!({ "id": 3 }), serde_json::Value::Null]
+                .into_iter()
+                .enumerate()
+                .map(|(index, badge)| serde_json::json!({"game": {
+                    "id": index + 1, "title": format!("Fixture {index}"), "achievementsPublished": 3,
+                    "system": {"id": 4, "name": "Game Boy"}, "badgeUrl": badge
+                }}))
+                .collect::<Vec<_>>();
+            let page = serde_json::json!({
+                "component": "system/games",
+                "url": "/system/4-game-boy/games?filter%5BachievementsPublished%5D=either&page%5Bnumber%5D=1",
+                "props": {
+                    "system": {"id": 4, "name": "Game Boy"},
+                    "paginatedGameListEntries": {
+                        "currentPage": 1, "lastPage": 1, "perPage": 4, "total": 4,
+                        "unfilteredTotal": 4, "items": items
+                    }
+                }
+            });
+            let canonical = "https://retroachievements.org/system/4-game-boy/games";
+            let inertia = "https://retroachievements.org/system/4-game-boy/games?filter%5BachievementsPublished%5D=either&amp;page%5Bnumber%5D=1";
+            std::fs::write(&path, format!(r#"<html><head><link rel="canonical" href="{canonical}">
+                <link rel="canonical" href="{inertia}" data-inertia></head>
+                <body><script type="application/json" data-page="app">{page}</script></body></html>"#)).unwrap();
+        };
+        let read = || {
+            library.ra_public_catalog_browse_page(RaPublicCatalogRequest {
+                system_id: 4,
+                query: None,
+                achievements: RaCatalogAchievementFilter::Any,
+                page_size: 25,
+                cursor: None,
+            })
+        };
+        write_page(serde_json::json!(
+            "https://media.retroachievements.org/Images/000001.png"
+        ));
+        let saved = library
+            .import_ra_public_system_catalog(std::slice::from_ref(&path), capture)
+            .await
+            .unwrap();
+        let page = read().await.unwrap().unwrap();
+        assert_eq!(
+            page.games[0].game_icon_path.as_deref(),
+            Some("/Images/000001.png")
+        );
+        assert!(
+            page.games[1..]
+                .iter()
+                .all(|game| game.game_icon_path.is_none())
+        );
+
+        // An already imported catalog upgraded from before icon references had an empty column.
+        sqlx::query("UPDATE ra_public_system_games SET game_icon_path = NULL WHERE game_id = 1")
+            .execute(&library.pool)
+            .await
+            .unwrap();
+        let recovered = library
+            .import_ra_public_system_catalog(std::slice::from_ref(&path), capture)
+            .await
+            .unwrap();
+        assert!(recovered.updated);
+        assert_eq!(recovered.catalog.captured_at, saved.catalog.captured_at);
+        assert_eq!(
+            recovered.catalog.capture_sha256,
+            saved.catalog.capture_sha256
+        );
+        assert_eq!(
+            read().await.unwrap().unwrap().games[0]
+                .game_icon_path
+                .as_deref(),
+            Some("/Images/000001.png")
+        );
+        assert!(
+            !library
+                .import_ra_public_system_catalog(std::slice::from_ref(&path), capture)
+                .await
+                .unwrap()
+                .updated
+        );
+
+        write_page(serde_json::json!(
+            "https://media.retroachievements.org/Images/000042.png"
+        ));
+        assert!(
+            library
+                .import_ra_public_system_catalog(std::slice::from_ref(&path), capture)
+                .await
+                .is_err()
+        );
+        assert_eq!(
+            read().await.unwrap().unwrap().games[0]
+                .game_icon_path
+                .as_deref(),
+            Some("/Images/000001.png")
+        );
+        library
+            .import_ra_public_system_catalog(std::slice::from_ref(&path), "2026-01-02T00:00:00Z")
+            .await
+            .unwrap();
+        assert_eq!(
+            read().await.unwrap().unwrap().games[0]
+                .game_icon_path
+                .as_deref(),
+            Some("/Images/000042.png")
+        );
+        write_page(serde_json::Value::Null);
+        library
+            .import_ra_public_system_catalog(std::slice::from_ref(&path), "2026-01-03T00:00:00Z")
+            .await
+            .unwrap();
+        assert!(
+            read().await.unwrap().unwrap().games[0]
+                .game_icon_path
+                .is_none()
+        );
+    }
 
     #[tokio::test]
     async fn lists_only_saved_systems_after_the_requested_system() {

@@ -26,6 +26,10 @@ The v28 [catalog/API audit](research/prototype/v28/docs/RETROACHIEVEMENTS-CATALO
 
 Complete catalog search/filter/sort/count/random claims require sufficient indexed coverage; a fetched page or fixture is not the full catalog. Retain game, set, account and local membership as separate identities. Structured game-type tags, the exact core-set mastery denominator, full credits/gallery context and direct game-to-hub/Similar Games relationships have documented gaps. Use supported fields, partial labels or explicit official handoffs. Do not infer authority from a title prefix, reuse game players as a set denominator, or invent removed ratings. Public reads do not authorize comments, Want to Play updates, requests, votes or ticket writes. Membership changes in RAbbitDen do not change an RA list.
 
+### Saved catalog game icon references
+
+The signed-out All Games response supplies `game.badgeUrl`. The importer records `gameIconPath` for the exact catalog game and capture only when the value refers to a numbered PNG in `/Images/` on `https://media.retroachievements.org`. Missing or invalid icon references leave the game available. A newer catalog replaces its game references with the same transaction that activates its game rows. Reimporting identical source pages can fill references in an older workspace while preserving the capture time and fingerprint. The saved reference is independent of account progress, local copies, and any later image cache. [Official game image guidelines](https://docs.retroachievements.org/guidelines/content/game-info-and-hub-guidelines.html#game-images) · [Artwork delivery](https://github.com/boburning/rabbitden/issues/415)
+
 ## Dynamic data contract
 
 The earlier design separates four kinds of input. No adapter should collapse them into a single `supported` flag or overwrite one with another:

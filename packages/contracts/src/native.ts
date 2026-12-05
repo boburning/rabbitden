@@ -1137,14 +1137,14 @@ export type RaPublicCatalogBrowsePage = RaPublicCatalogBrowsePage_Serialize | Ra
 export type RaPublicCatalogBrowsePage_Deserialize = {
 	catalog: RaPublicCatalogSummary,
 	matchingGames: number,
-	games: RaPublicSystemGame[],
+	games: RaPublicSystemGame_Deserialize[],
 	nextCursor?: string | null,
 };
 
 export type RaPublicCatalogBrowsePage_Serialize = {
 	catalog: RaPublicCatalogSummary,
 	matchingGames: number,
-	games: RaPublicSystemGame[],
+	games: RaPublicSystemGame_Serialize[],
 	nextCursor: string | null,
 };
 
@@ -1204,11 +1204,22 @@ export type RaPublicHashPageImportReceipt = {
 	updated: boolean,
 };
 
-export type RaPublicSystemGame = {
+export type RaPublicSystemGame = RaPublicSystemGame_Serialize | RaPublicSystemGame_Deserialize;
+
+export type RaPublicSystemGame_Deserialize = {
 	gameId: number,
 	title: string,
 	publishedAchievements: number,
 	hashesPageUrl: string,
+	gameIconPath?: string | null,
+};
+
+export type RaPublicSystemGame_Serialize = {
+	gameId: number,
+	title: string,
+	publishedAchievements: number,
+	hashesPageUrl: string,
+	gameIconPath?: string,
 };
 
 export type RaRankTracking = "tracked" | "untracked";

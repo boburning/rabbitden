@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT game_id, title, published_achievements FROM ra_public_system_games\n             WHERE system_id = ? AND game_id > ?\n                 AND (COALESCE(?, published_achievements > 0) = (published_achievements > 0))\n                 AND (? IS NULL OR instr(search_title, ?) > 0 OR game_id = ?)\n             ORDER BY game_id LIMIT ?",
+  "query": "SELECT game_id, title, published_achievements, game_icon_path FROM ra_public_system_games\n             WHERE system_id = ? AND game_id > ?\n                 AND (COALESCE(?, published_achievements > 0) = (published_achievements > 0))\n                 AND (? IS NULL OR instr(search_title, ?) > 0 OR game_id = ?)\n             ORDER BY game_id LIMIT ?",
   "describe": {
     "columns": [
       {
@@ -35,6 +35,17 @@
             "name": "published_achievements"
           }
         }
+      },
+      {
+        "name": "game_icon_path",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_public_system_games",
+            "name": "game_icon_path"
+          }
+        }
       }
     ],
     "parameters": {
@@ -43,8 +54,9 @@
     "nullable": [
       false,
       false,
-      false
+      false,
+      true
     ]
   },
-  "hash": "9ec822fcb37dc7b1479f2959729523a776b8e4af05fbb1b1f2d23a86f196fc98"
+  "hash": "379e8f8c6e06ba39523f96469ba7b24bcdd854a7461e2583b3b4be8d02f9a43f"
 }
