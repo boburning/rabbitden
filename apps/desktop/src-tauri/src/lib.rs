@@ -853,21 +853,49 @@ async fn check_retroarch_setup(
 async fn get_recent_retroarch_play(
     state: State<'_, AppState>,
 ) -> Result<Option<RetroArchPlayTarget>, CommandError> {
-    let capabilities = capabilities();
-    let system = match (
-        capabilities.emulator_launch,
-        capabilities.retroarch_game_boy_play,
-        capabilities.retroarch_nes_temporary_play,
-    ) {
-        (true, _, _) | (false, true, true) => None,
-        (false, true, false) => Some(RetroArchSystem::GameBoy),
-        (false, false, true) => Some(RetroArchSystem::NesFamicom),
-        (false, false, false) => return Ok(None),
+    let system = match retroarch_play_systems() {
+        [] => return Ok(None),
+        [only] => Some(*only),
+        _ => None,
     };
     state
         .library()
         .await?
         .recent_retroarch_play(system)
+        .await
+        .map_err(CommandError::inventory)
+}
+
+fn retroarch_play_systems() -> &'static [RetroArchSystem] {
+    let capabilities = capabilities();
+    match (
+        capabilities.emulator_launch,
+        capabilities.retroarch_game_boy_play,
+        capabilities.retroarch_nes_temporary_play,
+    ) {
+        (true, _, _) | (false, true, true) => {
+            &[RetroArchSystem::GameBoy, RetroArchSystem::NesFamicom]
+        }
+        (false, true, false) => &[RetroArchSystem::GameBoy],
+        (false, false, true) => &[RetroArchSystem::NesFamicom],
+        (false, false, false) => &[],
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn get_game_retroarch_play_targets(
+    game_id: u32,
+    state: State<'_, AppState>,
+) -> Result<Vec<RetroArchPlayTarget>, CommandError> {
+    let systems = retroarch_play_systems();
+    if systems.is_empty() {
+        return Ok(Vec::new());
+    }
+    state
+        .library()
+        .await?
+        .game_retroarch_play_targets(game_id, systems)
         .await
         .map_err(CommandError::inventory)
 }
@@ -1283,6 +1311,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             bind_portable_folder,
             check_retroarch_setup,
             get_recent_retroarch_play,
+            get_game_retroarch_play_targets,
             get_retroarch_files,
             save_retroarch_files,
             get_retroarch_recovery_files,

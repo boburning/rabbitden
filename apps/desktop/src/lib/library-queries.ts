@@ -45,6 +45,8 @@ export const applicationKeys = {
   raChecks: (clientId: string) => [...applicationKeys.all(clientId), 'retro-achievements'] as const,
   raSavedGame: (clientId: string, gameId: number | null) =>
     [...applicationKeys.raChecks(clientId), 'saved-game', gameId] as const,
+  raGamePlayTargets: (clientId: string) =>
+    [...applicationKeys.raChecks(clientId), 'game-play-targets'] as const,
   raSelectedProgress: (clientId: string) =>
     [...applicationKeys.raChecks(clientId), 'selected-account-progress'] as const,
   raSelectedProfile: (clientId: string) =>
@@ -156,6 +158,7 @@ export function retroAchievementsCheckMutationOptions(
           queryKey: applicationKeys.overview(request.clientId),
           exact: true,
         }),
+        cache.invalidateQueries({ queryKey: applicationKeys.raGamePlayTargets(request.clientId) }),
         sameObservation
           ? cache.invalidateQueries({ queryKey, exact: true })
           : cache.resetQueries({ queryKey, exact: true }),
@@ -248,23 +251,26 @@ export function useRefreshRetroAchievementsProgress(
   };
 }
 
-function useSavedRetroAchievementsCheck(request: RetroAchievementsRequest) {
-  const { service, copyId, systemId, sha256, available } = request;
+function useSavedRetroAchievementsCheck(request: RetroAchievementsRequest | null) {
   return useQuery({
-    queryKey: retroAchievementsCheckKey(request),
-    queryFn: async (): Promise<SavedRaCheck> => {
-      const result = await service.read(copyId, systemId);
-      if (
-        result.ownership.state !== 'hash_unavailable' &&
-        (!available || result.identity.observation?.fileSha256 !== sha256)
-      ) {
-        throw new ApplicationError({
-          code: 'library_changed',
-          message: 'The saved check and file details refer to different inventory observations.',
-        });
-      }
-      return result;
-    },
+    queryKey: request ? retroAchievementsCheckKey(request) : ['no-retro-achievements-copy'],
+    queryFn: request
+      ? async (): Promise<SavedRaCheck> => {
+          const { service, copyId, systemId, sha256, available } = request;
+          const result = await service.read(copyId, systemId);
+          if (
+            result.ownership.state !== 'hash_unavailable' &&
+            (!available || result.identity.observation?.fileSha256 !== sha256)
+          ) {
+            throw new ApplicationError({
+              code: 'library_changed',
+              message:
+                'The saved check and file details refer to different inventory observations.',
+            });
+          }
+          return result;
+        }
+      : skipToken,
     gcTime: 0,
     networkMode: 'always',
     retry: false,
@@ -481,20 +487,25 @@ export function useRetroArchPlayTarget(
 export function useRetroArchGameMatch(
   clientId: string,
   service: RetroAchievementsRequest['service'],
-  target: RetroArchPlayTarget,
+  target: RetroArchPlayTarget | undefined,
 ) {
-  const systemId = target.system === 'game_boy' ? GAME_BOY_SYSTEM_ID : NES_FAMICOM_SYSTEM_ID;
-  const saved = useSavedRetroAchievementsCheck({
-    clientId,
-    service,
-    copyId: target.copyId,
-    systemId,
-    sha256: target.sourceSha256,
-    available: true,
-  });
+  const systemId = target?.system === 'game_boy' ? GAME_BOY_SYSTEM_ID : NES_FAMICOM_SYSTEM_ID;
+  const saved = useSavedRetroAchievementsCheck(
+    target
+      ? {
+          clientId,
+          service,
+          copyId: target.copyId,
+          systemId,
+          sha256: target.sourceSha256,
+          available: true,
+        }
+      : null,
+  );
   const ownership = saved.data?.ownership;
   const identity = saved.data?.identity;
   const matches =
+    target &&
     saved.isSuccess &&
     ownership?.state === 'matched' &&
     identity?.copyId === target.copyId &&

@@ -19,7 +19,7 @@ pub struct LastRetroArchPlay {
     pub started_at: String,
 }
 
-/// The most recent verified play with a current, present library copy.
+/// A copy and listing that can be passed to the checked RetroArch launch.
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
