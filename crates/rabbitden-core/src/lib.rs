@@ -102,10 +102,10 @@ pub use store::{AndroidNesCheck, AndroidRaHashPageImport, PreparedAndroidNesChec
 pub use store::{AndroidPspHomebrewCheck, PreparedAndroidPspHomebrewCheck};
 pub use store::{
     DiscChdHeader, DiscChdParentMatch, DiscChdParentReview, DiscChdReview, DiscCueFile,
-    DiscCueIndex, DiscCueReview, DiscCueTrack, DiscCueTrackIssue, DiscGdiReview, DiscGdiTrack,
-    DiscGdiTrackExtent, DiscPbpReview, DiscPlaylistExport, DiscPlaylistExportMember,
-    DiscPlaylistTrackReview, DiscTocFile, DiscTocReview, DiscTocSourceIssue, DiscTocTrack,
-    PspHomebrewInspection,
+    DiscCueIndex, DiscCueReview, DiscCueTrack, DiscCueTrackIssue, DiscGdiInventory,
+    DiscGdiInventoryTrack, DiscGdiReview, DiscGdiTrack, DiscGdiTrackExtent, DiscPbpReview,
+    DiscPlaylistExport, DiscPlaylistExportMember, DiscPlaylistTrackReview, DiscTocFile,
+    DiscTocReview, DiscTocSourceIssue, DiscTocTrack, PspHomebrewInspection,
 };
 pub use store::{LastRetroArchPlay, RetroArchPlayTarget};
 #[cfg(feature = "ra-web-api")]

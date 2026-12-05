@@ -4,7 +4,11 @@ import { useIsMutating, useMutation } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 
 import { errorMessage } from '../lib/errors';
-import type { CueSheetReviewClient, DiscPlaylistReviewClient } from '../lib/library-queries';
+import type {
+  CueSheetReviewClient,
+  DiscGdiReviewClient,
+  DiscPlaylistReviewClient,
+} from '../lib/library-queries';
 
 const referenceStatus = {
   unusable_path: 'Use a relative path in this folder.',
@@ -14,7 +18,13 @@ const referenceStatus = {
   recorded_present: 'Present at last scan.',
 } as const;
 
-type ReviewClient = CueSheetReviewClient | DiscPlaylistReviewClient;
+const manifestNames = {
+  m3u: { subject: 'playlist', title: 'Disc playlist' },
+  cue: { subject: 'CUE sheet', title: 'CUE sheet' },
+  gdi: { subject: 'GDI file', title: 'GDI file' },
+} as const;
+
+type ReviewClient = CueSheetReviewClient | DiscGdiReviewClient | DiscPlaylistReviewClient;
 type ReviewResult = NonNullable<Awaited<ReturnType<ReviewClient>>>;
 type CueReview = NonNullable<Awaited<ReturnType<CueSheetReviewClient>>>;
 
@@ -64,19 +74,46 @@ function CueFiles({ result }: { result: CueReview }) {
   );
 }
 
+function GdiTracks({ result }: { result: NonNullable<Awaited<ReturnType<DiscGdiReviewClient>>> }) {
+  return (
+    <ol className="disc-playlist-members" aria-label="GDI track order">
+      {result.tracks.map((track) => (
+        <li key={track.lineNumber} value={track.trackNumber}>
+          <strong>{track.relativePath ?? `Line ${track.lineNumber}`}</strong>
+          <p>
+            {track.reference.state === 'unsupported_format'
+              ? 'Unsupported track type or sector size.'
+              : referenceStatus[track.reference.state]}
+          </p>
+          <p>
+            {track.trackType === 0
+              ? 'Audio'
+              : track.trackType === 4
+                ? 'Data'
+                : `Type ${track.trackType}`}{' '}
+            · {track.sectorSize} bytes per sector
+          </p>
+          <p>
+            Start sector {track.startSector} · File offset {track.fileOffset} bytes
+          </p>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 export function DiscManifestDetails({
   clientId,
   entry,
   review,
-  cue,
+  kind,
 }: {
   clientId: string;
   entry: LibraryEntry;
   review: ReviewClient;
-  cue: boolean;
+  kind: keyof typeof manifestNames;
 }) {
-  const subject = cue ? 'CUE sheet' : 'playlist';
-  const title = cue ? 'CUE sheet' : 'Disc playlist';
+  const { subject, title } = manifestNames[kind];
   const mutationKey = ['disc-manifest-review', clientId, entry.id, entry.sha256] as const;
   const reviewing = useIsMutating({ mutationKey, exact: true }) > 0;
   const available = entry.availability === 'present';
@@ -95,9 +132,12 @@ export function DiscManifestDetails({
     if ('members' in result) {
       const count = result.members.length;
       status = `${count} playlist ${count === 1 ? 'entry' : 'entries'}.`;
-    } else {
+    } else if ('files' in result) {
       const count = result.files.length;
       status = `${count} CUE file ${count === 1 ? 'reference' : 'references'}.`;
+    } else {
+      const count = result.tracks.length;
+      status = `${count} GDI ${count === 1 ? 'track' : 'tracks'}.`;
     }
   } else if (inspection.isSuccess) status = `${title} review is unavailable on this device.`;
 
@@ -129,6 +169,7 @@ export function DiscManifestDetails({
         </ol>
       )}
       {result && 'files' in result && <CueFiles result={result} />}
+      {result && 'tracks' in result && <GdiTracks result={result} />}
     </section>
   );
 }

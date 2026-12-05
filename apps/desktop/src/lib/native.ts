@@ -77,6 +77,10 @@ export async function reviewCueSheet(copyId: string, sourceSha256: string) {
   return unwrapCommand(await commands.reviewLibraryCueSheet(copyId, sourceSha256));
 }
 
+export async function reviewDiscGdi(copyId: string, sourceSha256: string) {
+  return unwrapCommand(await commands.reviewLibraryDiscGdi(copyId, sourceSha256));
+}
+
 export async function getScanIssues(request: ScanIssuePageRequest): Promise<ScanIssuePage> {
   return unwrapCommand(await commands.getScanIssues(request));
 }

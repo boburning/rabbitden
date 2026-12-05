@@ -52,8 +52,16 @@ export function FileDetails({
   const ppsspp = client.ppssppPlay;
   const capabilities = useQuery(capabilitiesQueryOptions(client));
   const extension = entry.extension?.toLowerCase();
-  const discReview = { m3u: client.reviewDiscPlaylist, cue: client.reviewCueSheet };
-  const review = extension === 'm3u' || extension === 'cue' ? discReview[extension] : null;
+  const discReview = {
+    m3u: client.reviewDiscPlaylist,
+    cue: client.reviewCueSheet,
+    gdi: client.reviewDiscGdi,
+  };
+  const manifestKind =
+    extension === 'm3u' || extension === 'cue' || extension === 'gdi' ? extension : null;
+  const canReviewManifest =
+    client.environment !== 'native' || capabilities.data?.localInventory === true;
+  const review = canReviewManifest && manifestKind ? discReview[manifestKind] : null;
   const archiveSystemLabel = useId();
   const [archiveSystem, setArchiveSystem] =
     useState<(typeof zipCartridgeSystems)[number]['id']>(NES_FAMICOM_SYSTEM_ID);
@@ -145,12 +153,12 @@ export function FileDetails({
           sourceSha256={entry.sha256}
         />
       )}
-      {review ? (
+      {review && manifestKind ? (
         <DiscManifestDetails
           clientId={client.id}
           entry={entry}
           review={review}
-          cue={extension === 'cue'}
+          kind={manifestKind}
         />
       ) : (
         <section className="detail-section compatibility-detail">

@@ -375,6 +375,7 @@ export function usePreparedCopyOpening<Copy>(
 export type LocateCartridgeClient = NonNullable<ApplicationClient['locateCartridge']>;
 export type DiscPlaylistReviewClient = NonNullable<ApplicationClient['reviewDiscPlaylist']>;
 export type CueSheetReviewClient = NonNullable<ApplicationClient['reviewCueSheet']>;
+export type DiscGdiReviewClient = NonNullable<ApplicationClient['reviewDiscGdi']>;
 export type VerifiedCartridgeCopyClient = NonNullable<ApplicationClient['verifiedNesCopy']>;
 
 export const retroArchPlayKey = (clientId: string) => ['retroarch-play', clientId] as const;

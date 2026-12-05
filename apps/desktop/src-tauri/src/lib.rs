@@ -1,15 +1,16 @@
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
 use rabbitden_core::RaWebApi;
 use rabbitden_core::{
-    ActiveRetroArchPlay, Capabilities, Channel, CopyRelink, DiscCueReview, DiscPlaylistInventory,
-    ErrorCode, Library, LibraryLocation, LibraryOverview, LibraryPage, LibraryPageRequest,
-    PortableBinding, PortableCopyPage, PortableLibrary, RaAchievementProgressPage, RaGameOwnership,
-    RaIdentification, RaSavedGame, RaSelectedGameProgress, ReconciliationReport, RetroArchFiles,
-    RetroArchPlayResult, RetroArchPlayScope, RetroArchPlayTarget, RetroArchRecoveryFiles,
-    RetroArchSession, RetroArchSetup, RetroArchSystem, RetroArchWindowReturn, SaveComparison,
-    SaveFileExport, SaveRestore, SaveSnapshotPage, ScanActivity, ScanIssuePage,
-    ScanIssuePageRequest, ScanJob, ScanJobPage, ScanJobPageRequest, ScanReport, ScanUpdate,
-    WorkspaceBackup, WorkspaceReplacementReceipt, WorkspaceReplacementReview, WorkspaceRestorePlan,
+    ActiveRetroArchPlay, Capabilities, Channel, CopyRelink, DiscCueReview, DiscGdiInventory,
+    DiscPlaylistInventory, ErrorCode, Library, LibraryLocation, LibraryOverview, LibraryPage,
+    LibraryPageRequest, PortableBinding, PortableCopyPage, PortableLibrary,
+    RaAchievementProgressPage, RaGameOwnership, RaIdentification, RaSavedGame,
+    RaSelectedGameProgress, ReconciliationReport, RetroArchFiles, RetroArchPlayResult,
+    RetroArchPlayScope, RetroArchPlayTarget, RetroArchRecoveryFiles, RetroArchSession,
+    RetroArchSetup, RetroArchSystem, RetroArchWindowReturn, SaveComparison, SaveFileExport,
+    SaveRestore, SaveSnapshotPage, ScanActivity, ScanIssuePage, ScanIssuePageRequest, ScanJob,
+    ScanJobPage, ScanJobPageRequest, ScanReport, ScanUpdate, WorkspaceBackup,
+    WorkspaceReplacementReceipt, WorkspaceReplacementReview, WorkspaceRestorePlan,
     WorkspaceRestoreTarget, backup_restore_destination, capabilities, inspect_portable_copies,
     inspect_portable_library, preview_workspace_replacement, preview_workspace_replacement_undo,
     preview_workspace_restore, replace_workspace, restore_workspace_backup,
@@ -203,6 +204,25 @@ async fn review_library_cue_sheet(
         .library()
         .await?
         .inspect_selected_disc_cue(&copy_id, &source_sha256)
+        .await
+        .map(Some)
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn review_library_disc_gdi(
+    copy_id: String,
+    source_sha256: String,
+    state: State<'_, AppState>,
+) -> Result<Option<DiscGdiInventory>, CommandError> {
+    if !cfg!(any(target_os = "linux", target_os = "macos", windows)) {
+        return Ok(None);
+    }
+    state
+        .library()
+        .await?
+        .inspect_selected_disc_gdi(&copy_id, &source_sha256)
         .await
         .map(Some)
         .map_err(CommandError::inventory)
@@ -1016,6 +1036,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             get_library_page,
             review_library_disc_playlist,
             review_library_cue_sheet,
+            review_library_disc_gdi,
             relink_cartridge,
             android_library::get_android_folders,
             android_library::check_android_folder_access,
