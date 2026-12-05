@@ -48,6 +48,7 @@ class ReadDocumentArgs {
     lateinit var treeDocumentId: IntArray
     lateinit var documentId: IntArray
     var capturedAt: String? = null
+    var inventoryRevision: Long? = null
 }
 
 @InvokeArg
@@ -142,6 +143,20 @@ class AndroidLibraryPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     @Command
+    fun checkPspHomebrew(invoke: Invoke) {
+        readDocument(invoke, "Could not read this PSP package. Try checking it again.") {
+            args, id, descriptor ->
+            checkPspHomebrewDocument(
+                args.databasePath,
+                args.rootId,
+                id,
+                requireNotNull(args.inventoryRevision),
+                descriptor,
+            )
+        }
+    }
+
+    @Command
     fun importHashPage(invoke: Invoke) {
         readDocument(invoke, "Could not read the saved hash page. Try importing it again.") {
             args, id, descriptor ->
@@ -210,6 +225,14 @@ class AndroidLibraryPlugin(private val activity: Activity) : Plugin(activity) {
         databasePath: String,
         rootId: String,
         documentId: CharArray,
+        descriptor: ParcelFileDescriptor,
+    ): String?
+
+    private external fun checkPspHomebrewDocument(
+        databasePath: String,
+        rootId: String,
+        documentId: CharArray,
+        inventoryRevision: Long,
         descriptor: ParcelFileDescriptor,
     ): String?
 

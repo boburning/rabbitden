@@ -1,5 +1,7 @@
 use super::{AppState, CommandError};
-use rabbitden_core::{AndroidNesCheck, AndroidRaHashPageImport, ErrorCode, RaIdentity};
+use rabbitden_core::{
+    AndroidNesCheck, AndroidPspHomebrewCheck, AndroidRaHashPageImport, ErrorCode, RaIdentity,
+};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::State;
@@ -181,6 +183,42 @@ pub(super) async fn check_android_nes(
             .map_err(|_| {
                 android_error("Could not read this Android cartridge. Try checking it again.")
             })
+    }
+    #[cfg(not(all(target_os = "android", feature = "desktop-runtime")))]
+    {
+        let _ = (root_id, document_id, state);
+        Err(android_error(
+            "This device does not support Android folders.",
+        ))
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(super) async fn check_android_psp_homebrew(
+    root_id: String,
+    document_id: Vec<u16>,
+    state: State<'_, AppState>,
+) -> Result<AndroidPspHomebrewCheck, CommandError> {
+    #[cfg(all(target_os = "android", feature = "desktop-runtime"))]
+    {
+        let library = state.library().await?;
+        let path = library
+            .database_path()
+            .to_str()
+            .ok_or_else(|| android_error("Could not open the Android Library."))?;
+        let Some((address, revision)) = library
+            .android_psp_homebrew_address(&root_id, &document_id)
+            .await
+            .map_err(CommandError::inventory)?
+        else {
+            return Ok(AndroidPspHomebrewCheck::CopyUnavailable);
+        };
+        state
+            .android_library
+            .check_psp_homebrew(path, &root_id, &address, &document_id, revision)
+            .await
+            .map_err(|_| android_error("Could not read this PSP package. Try checking it again."))
     }
     #[cfg(not(all(target_os = "android", feature = "desktop-runtime")))]
     {

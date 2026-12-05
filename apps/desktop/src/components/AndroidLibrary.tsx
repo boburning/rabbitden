@@ -9,6 +9,7 @@ import { formatBytes, plural } from '../lib/format';
 import { applicationKeys } from '../lib/library-queries';
 import { AndroidHashPageImport } from './AndroidHashPageImport';
 import { AndroidNesCheck } from './AndroidNesCheck';
+import { AndroidPspHomebrewCheck } from './AndroidPspHomebrewCheck';
 import { LibraryPageNavigation } from './LibraryPageNavigation';
 import { Button } from './ui/button';
 import { IndeterminateProgress } from './ui/indeterminate-progress';
@@ -17,6 +18,7 @@ import { NativeSelect } from './ui/native-select';
 type Inventory = NonNullable<ReturnType<typeof useApplication>['client']['androidInventory']>;
 type Folder = Awaited<ReturnType<Inventory['folders']>>[number];
 type FileEntry = Awaited<ReturnType<Inventory['files']>>['files'][number];
+const fileActions = { check: 'File check', psp: 'PSP package check', import: 'Import hashes' };
 
 const filesKey = (clientId: string) => [...applicationKeys.all(clientId), 'android-files'] as const;
 
@@ -217,7 +219,7 @@ function AndroidFolderFiles({
   const [pageNotice, setPageNotice] = useState<string | null>(null);
   const [selection, setSelection] = useState<{
     file: FileEntry;
-    action: 'check' | 'import';
+    action: keyof typeof fileActions;
     completedAt: string | null;
   } | null>(null);
   const selected = selection?.completedAt === folder.completedAt ? selection : null;
@@ -367,6 +369,20 @@ function AndroidFolderFiles({
           onClose={closeAction}
         />
       )}
+      {selected?.action === 'psp' && (
+        <AndroidPspHomebrewCheck
+          key={selected.file.documentId.join(',')}
+          id={actionId}
+          clientId={clientId}
+          rootId={folder.id}
+          documentId={selected.file.documentId}
+          fileName={selected.file.displayName}
+          inventory={inventory}
+          available={available}
+          onChecked={() => queryClient.invalidateQueries({ queryKey: filesKey(clientId) })}
+          onClose={closeAction}
+        />
+      )}
       {entries?.length === 0 && <p>No files were found in this folder.</p>}
       {entries && entries.length > 0 && (
         <ul className="folder-activity-list android-file-list" aria-label="Saved files">
@@ -374,9 +390,11 @@ function AndroidFolderFiles({
             const key = entry.documentId.join(',');
             const action = /\.nes$/i.test(entry.displayName)
               ? 'check'
-              : /[^/]+\.html?$/i.test(entry.displayName)
-                ? 'import'
-                : null;
+              : /\.pbp$/i.test(entry.displayName)
+                ? 'psp'
+                : /[^/]+\.html?$/i.test(entry.displayName)
+                  ? 'import'
+                  : null;
             const active =
               action === selected?.action && selected?.file.documentId.join(',') === key;
             return (
@@ -393,7 +411,8 @@ function AndroidFolderFiles({
                       type="button"
                       size="sm"
                       variant="secondary"
-                      aria-label={`${action === 'check' ? 'File check' : 'Import hashes'} for ${entry.displayName}`}
+                      className={action === 'psp' ? 'android-psp-check-trigger' : ''}
+                      aria-label={`${fileActions[action]} for ${entry.displayName}`}
                       aria-expanded={active}
                       aria-controls={active ? actionId : undefined}
                       onClick={(event) => {
@@ -403,7 +422,7 @@ function AndroidFolderFiles({
                         );
                       }}
                     >
-                      {action === 'check' ? 'File check' : 'Import hashes'}
+                      {fileActions[action]}
                     </Button>
                   )}
                 </div>

@@ -26,6 +26,7 @@ on:
       - apps/desktop/src/components/AndroidLibrary.tsx
       - apps/desktop/src/components/AndroidHashPageImport.tsx
       - apps/desktop/src/components/AndroidNesCheck.tsx
+      - apps/desktop/src/components/AndroidPspHomebrewCheck.tsx
       - apps/desktop/src/components/LibraryPageNavigation.tsx
       - apps/desktop/src/components/ui/button.tsx
       - apps/desktop/src/components/ui/input.tsx
@@ -56,6 +57,9 @@ on:
       - crates/rabbitden-core/src/storage.rs
       - crates/rabbitden-core/src/store.rs
       - crates/rabbitden-core/src/store/android_inventory.rs
+      - crates/rabbitden-core/src/store/pbp.rs
+      - crates/rabbitden-core/src/store/psp_homebrew.rs
+      - crates/rabbitden-core/src/store/psp_homebrew/**
       - crates/rabbitden-core/src/store/ra_catalog.rs
       - crates/rabbitden-core/src/store/ra_catalog/**
       - crates/rabbitden-core/src/store/ra_provider.rs

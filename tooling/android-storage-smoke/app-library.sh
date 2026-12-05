@@ -439,3 +439,75 @@ adb exec-out cat "$exported_path" | cmp revised.nes -
 adb exec-out cat /sdcard/Documents/RAbbitDenOutput/Keep.nes | cmp keep.txt -
 adb exec-out cat /sdcard/Documents/RAbbitDenAppProof/Reviewed/Evening.nes | cmp fixture.txt -
 echo 'The Android application rescanned a retained folder without another picker, detected the new document, and kept existing folder and copy IDs. An explicit file check verified the same-size replacement. Restart and an unavailable-folder rescan preserved the last inventory.'
+
+echo 'Checking a retained PSP homebrew package in the Android Library'
+python3 - <<'PYTHON'
+from hashlib import sha256
+from pathlib import Path
+from struct import pack_into
+
+package = bytearray(92)
+package[:4] = b"\0PBP"
+pack_into("<8I", package, 8, *(40,) * 7, len(package))
+package[40:47] = b"\x7fELF\x01\x01\x01"
+package[58:64] = b"\x08\0\x01\0\0\0"
+pack_into("<H", package, 80, 52)
+Path("Homebrew.PBP").write_bytes(package)
+Path("homebrew-sha256").write_text(sha256(package).hexdigest())
+Path("changed.pbp").write_bytes(package + b"\0")
+package[40:44] = b"~PSP"
+Path("Unsupported.pbp").write_bytes(package)
+PYTHON
+psp_folder=/sdcard/Documents/RAbbitDenPspProof/Packages
+psp_digest=$(cat homebrew-sha256)
+adb shell mkdir -p "$psp_folder"
+adb push Homebrew.PBP Unsupported.pbp "$psp_folder/"
+open_fixture_picker RAbbitDenPspProof Packages
+allow_fixture
+find_control 'PSP package check for Unsupported.pbp'
+tap 'PSP package check for Unsupported.pbp'
+tap 'Check PSP package'
+find_control 'Choose a PBP with a PSP ELF32 executable and an empty data archive.' 20 contains
+tap 'Close package check'
+
+check_psp_package() {
+  tap 'PSP package check for Homebrew.PBP'
+  tap 'Check PSP package'
+  find_control 'PSP homebrew package verified.' 20 contains
+  find_control "$psp_digest" 15 contains
+}
+
+psp_observation() {
+  snapshot_database
+  python3 - "$psp_digest" <<'PYTHON'
+import sqlite3
+import sys
+
+with sqlite3.connect("file:workspace.sqlite3?mode=ro", uri=True) as db:
+    rows = db.execute(
+        "SELECT i.display_name, d.root_id, d.copy_id, d.sha256, d.size_bytes "
+        "FROM android_inventory_files i "
+        "JOIN provider_document_observations d USING (root_id, document_id) "
+        "WHERE i.display_name IN ('Homebrew.PBP', 'Unsupported.pbp')"
+    ).fetchall()
+assert len(rows) == 1 and rows[0][0] == 'Homebrew.PBP' and rows[0][3:] == (sys.argv[1], 92), rows
+print(*rows[0][1:3])
+PYTHON
+}
+
+check_psp_package
+adb push changed.pbp "$psp_folder/Homebrew.PBP"
+tap 'Check PSP package'
+find_control 'File or folder changed. Rescan its folder before checking again.' 20 contains
+adb push Homebrew.PBP "$psp_folder/Homebrew.PBP"
+adb shell am force-stop "$package"
+psp_observation > psp-checked-identity
+start
+find_control 'PSP package check for Homebrew.PBP'
+check_psp_package
+adb shell am force-stop "$package"
+psp_observation > psp-reopened-identity
+cmp psp-checked-identity psp-reopened-identity
+adb exec-out cat "$psp_folder/Homebrew.PBP" | cmp Homebrew.PBP -
+adb exec-out cat "$psp_folder/Unsupported.pbp" | cmp Unsupported.pbp -
+echo 'The Android Library verified the retained PSP package, refused an unsupported package and changed size, and kept its saved fingerprint and identity after restart.'
