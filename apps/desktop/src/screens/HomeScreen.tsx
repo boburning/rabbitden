@@ -121,7 +121,11 @@ function HomeRetroArchPlay({
       ) : recent.isPending ? (
         <p>Loading recent play…</p>
       ) : recent.isSuccess ? (
-        <p>Play a checked game from Library to find it here.</p>
+        <p>
+          {linuxGameBoy
+            ? 'Play a checked Game Boy cartridge from Library to find it here.'
+            : 'Play a checked game from Library to find it here.'}
+        </p>
       ) : null}
       <LibraryLink />
     </>
