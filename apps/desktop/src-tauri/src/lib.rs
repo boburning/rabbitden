@@ -484,6 +484,7 @@ fn get_capabilities() -> Capabilities {
         patching: cartridge_patch::supported(),
         verified_nes_copy: cartridge_patch::supported(),
         verified_game_boy_copy: cartridge_patch::supported(),
+        verified_super_nintendo_copy: cartridge_patch::supported(),
         ..capabilities()
     }
 }
@@ -1085,6 +1086,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             cartridge_patch::save_verified_game_boy_copy,
             cartridge_patch::save_verified_game_boy_color_copy,
             cartridge_patch::save_verified_game_boy_advance_copy,
+            cartridge_patch::save_verified_super_nintendo_copy,
             ppsspp_play::get_ppsspp_package_path,
             ppsspp_play::save_ppsspp_package_path,
             ppsspp_play::play_psp_homebrew,

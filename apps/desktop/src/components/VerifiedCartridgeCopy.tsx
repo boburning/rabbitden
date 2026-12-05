@@ -27,6 +27,8 @@ function saveStatus(result: SaveResult, extension: string, system: string) {
         return 'The source file changed. Rescan its folder and check the file again.';
       if (result.reason.state === 'copy_unavailable')
         return 'The source file is unavailable. Check its folder and scan again.';
+      if (result.reason.state === 'unsupported_format' && extension === 'sfc')
+        return 'Choose a raw Super Nintendo cartridge in .sfc or .smc format.';
       if (result.reason.state === 'unsupported_format' && extension === 'gba')
         return 'Choose a .gba cartridge or a ZIP containing one .gba cartridge.';
       if (result.reason.state === 'unsupported_format' && extension !== 'nes')
@@ -63,14 +65,18 @@ export function VerifiedCartridgeCopy({
   copyId: string;
   sourceSha256: string;
   listing: RaListingMatch;
-  extension: 'nes' | 'gb' | 'gbc' | 'gba';
+  extension: 'nes' | 'gb' | 'gbc' | 'gba' | 'sfc';
   service: VerifiedCartridgeCopyClient;
   onOpened: (entry: LibraryEntry) => void;
 }) {
   const cache = useQueryClient();
-  const system = { nes: 'NES', gb: 'Game Boy', gbc: 'Game Boy Color', gba: 'Game Boy Advance' }[
-    extension
-  ];
+  const system = {
+    nes: 'NES',
+    gb: 'Game Boy',
+    gbc: 'Game Boy Color',
+    gba: 'Game Boy Advance',
+    sfc: 'Super Nintendo',
+  }[extension];
   const actions = useRef<HTMLDivElement>(null);
   const mutationKey = ['verified-cartridge-copy', clientId, copyId] as const;
   const selectionKey = [

@@ -402,6 +402,7 @@ const cartridgeCopyFormats = {
   gb: 'Game Boy cartridge',
   gbc: 'Game Boy Color cartridge',
   gba: 'Game Boy Advance cartridge',
+  sfc: 'Super Nintendo cartridge',
 };
 
 function chooseCartridgeCopyDestination(
@@ -453,6 +454,11 @@ export const verifiedGameBoyColorCopy = verifiedCopyService(
 export const verifiedGameBoyAdvanceCopy = verifiedCopyService(
   'gba',
   commands.saveVerifiedGameBoyAdvanceCopy,
+);
+
+export const verifiedSuperNintendoCopy = verifiedCopyService(
+  'sfc',
+  commands.saveVerifiedSuperNintendoCopy,
 );
 
 export const nesPatchPreparation = {

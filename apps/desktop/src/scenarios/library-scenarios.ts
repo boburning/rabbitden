@@ -45,6 +45,7 @@ const fixtureCapabilities: Capabilities = {
   patching: false,
   verifiedNesCopy: false,
   verifiedGameBoyCopy: false,
+  verifiedSuperNintendoCopy: false,
   creatorStudio: false,
   offlineProxy: false,
 };
