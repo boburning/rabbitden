@@ -2,7 +2,7 @@ import type { LibraryEntry, RaGameOwner, RaIdentity } from '@rabbitden/contracts
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { focusManager } from '@tanstack/react-query';
 import { createMemoryHistory } from '@tanstack/react-router';
-import { expect, fn, waitFor, within } from 'storybook/test';
+import { expect, fireEvent, fn, waitFor, within } from 'storybook/test';
 
 import type { ApplicationClient } from '../lib/application-client';
 import { ApplicationError } from '../lib/errors';
@@ -1087,8 +1087,16 @@ export const OpenTheSameGameFromHomeAndLibrary: Story = {
     await expect(readGamePageProgress).toHaveBeenLastCalledWith(owningGameId);
 
     await userEvent.click(canvas.getByRole('link', { name: 'Open Library' }));
-    const search = await canvas.findByRole('searchbox');
-    await userEvent.type(search, 'Orbit');
+    const search = await canvas.findByRole('searchbox', { name: 'Search files' });
+    await fireEvent.change(search, { target: { value: 'Orbit' } });
+    await waitFor(() => expect(search).toHaveValue('Orbit'));
+    await waitFor(() => expect(gameHistory.location.search).toBe('?q=Orbit'));
+    await waitFor(() =>
+      expect(canvas.getByRole('region', { name: 'Library results' })).toHaveAttribute(
+        'aria-busy',
+        'false',
+      ),
+    );
     await userEvent.click(await canvas.findByRole('button', { name: /^Orbit Runner\.nes/ }));
     const libraryLink = await canvas.findByRole('link', { name: 'View achievements' });
     await expect(libraryLink).toHaveAttribute('href', gamePath);
