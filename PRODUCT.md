@@ -49,7 +49,7 @@ The user requested the RetroAchievements website as the original style reference
 
 The retained prototype is **RetroAchievements Hub — Launcher Prototype**. Its source, feature reports, official-document review ledger, community research, and native companion describe prior exploration. They are references and scope evidence, not proof that the corresponding native functionality has shipped here.
 
-The current reconciled prototype is version 24 at `1164c4cea10243fad17705b0a86f094281538fa3`. [Prototype alignment](docs/PROTOTYPE-ALIGNMENT.md) maps its achievement identity, state-aware Home flow and whole-interface refinements to the existing scope and issues. The original text archive remains historical.
+The current reconciled reference is [published prototype version 26](https://retroachievements-hub-concept.boburning.chatgpt.site), source `7a74dc544243c88a0f0dbc8d125f7b00b40a1726`, verified December 4, 2026 (America/New_York). [Prototype alignment](docs/PROTOTYPE-ALIGNMENT.md) maps the retained achievement experience and the newer game classifications, set targets, preparation/repair, versioned saves and exact continuation to the existing scope and issues. [WF-11](docs/WORKFLOW-CONTRACTS.md#wf-11--game-types-set-targets-and-copy-recovery) preserves the detailed contract. Historical text archives retain their original evidence.
 
 The implementation imports generated contracts from `packages/contracts/src/index.ts`. `docs/IMPLEMENTATION-STATUS.md` preserves dated source and verification evidence. GitHub Issues and the Project own live delivery status.
 

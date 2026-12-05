@@ -4,6 +4,8 @@ Recorded **2026-12-02** during the [conversation audit](CONVERSATION-AUDIT.md). 
 
 The **2026-12-03** [prototype alignment audit](PROTOTYPE-ALIGNMENT.md) adds WF-09 and WF-10 for the achievement experience and Home continuation retained in Site v24. Existing scope and issue owners remain unchanged.
 
+The **2026-12-04** update carries the published v26 game-type, set, preparation and play-flow behavior into WF-11 and the related clauses below. All 93 scope IDs retain their existing owners.
+
 Historical recommendations, prototype demonstrations, official authority, and actual native observations have different status. Use current, versioned sources when implementing policy-sensitive behavior. Do not embed the archive's eligibility thresholds, vote windows, platform lists, or tool versions as timeless constants. A source-linked handoff can satisfy a workflow boundary without recreating an official service.
 
 ## WF-01 — Player compatibility testing
@@ -36,6 +38,7 @@ Related scope: **LIB-03/04, RUN-01/05, PLAY-03, UX-01**.
 
 - Each count names its scope. Game-category badges share the shelf/system/search scope **before** the active category is applied. Heading and repair totals remain explicitly whole-library totals. Shelf choices count active members. The current F0 folder and filtered-result counts retain their own documented scopes; do not force unrelated counts to match.
 - Subset preferences preserve account defaults and explicit per-game overrides. Requested sets and actually loaded sets remain separate. Do not infer successful upstream preference writes from a local selection.
+- Game classifications can overlap without duplicating a game. Keep set scope independent of game type. Viewing a set does not select it for play; a deliberate target action resolves its required dependencies under WF-11. Keep requested, eligible and actually loaded sets distinct.
 - Notification profiles name their game/device scope and inheritance. Define deterministic precedence before implementation; show the effective profile and why. A scoped editor or preview is not evidence that an emulator accepted the configuration.
 - The game Overview retains source-attributed contributor roles and the official contributor handoff. Studio's credit editor does not replace player-visible credits.
 - Readiness includes required BIOS/support files, save-format compatibility and unresolved save conflicts where the adapter can observe them. Missing or inaccessible prerequisites remain explicit. Do not distribute BIOS files or infer valid prerequisites from a game title.
@@ -53,6 +56,8 @@ Enabling global Blind immediately closes already-open spoiler disclosures across
 An imported plan starts with spoiler reveals and briefing acknowledgements cleared, while the previous local plan remains recoverable. Ordinary adoption of a newer guide revision preserves the user's existing local choices unless the global preference changes. Importing another workspace and updating a locally adopted guide are intentionally different operations.
 
 Set-change review distinguishes **proposed** and **released** revisions, explains affected goals, permits local proposal following, and preserves the active personal plan while the user reviews a comparison. A proposal cannot alter the current run or become released metadata. Reveal titles deliberately under the same spoiler policy. Official set changes, guide revisions, personal plan adoption and point-history adjustments have distinct owners.
+
+If a viewed set becomes unavailable, retain its progress and notes and explain any browsing fallback. Keep an unavailable launch selection visible and blocked until the player deliberately chooses another target. A display fallback cannot silently change the next session.
 
 Sources: [iteration 12](research/prototype/docs/PROTOTYPE-ITERATION-12.md), [library disclosure fixes](research/prototype/docs/ITERATION-13-LIBRARY.md), [play hub](research/prototype/docs/PLAY-HUB-ITERATION-10.md), and [prototype product](research/prototype/PRODUCT.md).
 
@@ -154,14 +159,14 @@ Sources: [v24 prototype alignment and source record](PROTOTYPE-ALIGNMENT.md), [o
 
 Related scope: **LIB-10, RUN-01/04/06/07, PLAY-05, SAVE-01, UX-05/06**. Home and Play → Continue share the same selected game and primary action. Keep View play plan as the secondary action and size empty Working on content to its useful next step.
 
-| Current state                                                                                                       | Action and result                                                                                                       |
-| ------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| Ready for a fresh start, or no successful initialized local play is recorded                                        | Play runs the current checks and starts the supported launch.                                                           |
-| Ready, with successful initialized local play and a verified in-game checkpoint matching the game and selected copy | Continue playing follows the same checked launch path.                                                                  |
-| The relevant session is open                                                                                        | Return to session opens that session without starting another.                                                          |
-| Selected sets, saves, emulator build or setup need attention                                                        | A specific recovery action opens the workflow that owns the blocker.                                                    |
-| The requested goal mode differs from the emulator profile                                                           | Review play mode retains the explicit mode-change decision.                                                             |
-| Prepared Offline play is active                                                                                     | Review Casual launch retains the offline decision. Preparation or routing-restoration blockers keep their own recovery. |
+| Current state                                                                                                                         | Action and result                                                                                                       |
+| ------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| Ready for a fresh start, or no successful initialized local play is recorded                                                          | Play runs the current checks and starts the supported launch.                                                           |
+| Ready, with initialized local play and a verified in-game checkpoint matching the game, copy/version, sets, mode and emulator/profile | Continue playing follows the same checked launch path.                                                                  |
+| The relevant session is open                                                                                                          | Return to session opens that session without starting another.                                                          |
+| Selected sets, saves, emulator build or setup need attention                                                                          | A specific recovery action opens the workflow that owns the blocker.                                                    |
+| The requested goal mode differs from the emulator profile                                                                             | Review play mode retains the explicit mode-change decision.                                                             |
+| Prepared Offline play is active                                                                                                       | Review Casual launch retains the offline decision. Preparation or routing-restoration blockers keep their own recovery. |
 
 When the current readiness checks pass, the primary action can proceed without a redundant generic confirmation. Preserve consequential copy, set, mode and permission choices. Run the final checks against the selected copy and environment. A prior dialog's fallback or failed-initialization options cannot carry into a fresh action. A process start alone does not establish successful initialization, a checkpoint or RA tracking.
 
@@ -169,9 +174,41 @@ Choose the featured game from the explicit Home choice, relevant active session,
 
 Record successful local initialization with its game, copy, mode and session start identity. Failed initialization is not play. A successful retry can create the record. Do not seed real play history from illustrative activity, plan edits, notes, checkpoints or preview recaps. Revalidate continuation when the copy or relevant evidence changes. Unsupported native observations remain unknown and retain a useful manual or setup route.
 
+Continue also requires the recorded copy version, selected set IDs, mode, emulator/profile and a verified matching checkpoint. A newly prepared version or fresh save profile does not satisfy an older setup. Keep the active session's captured selection unchanged when the player edits next-session preferences. Library, game pages, set previews and the session summary share the same readiness owner. Target previews must not persist a new selection. A known missing copy takes the player to copy recovery before connection recovery; pending routing restoration still blocks launch. Show effective offline Casual separately from the saved direct-play preference.
+
 Keep the play action visually primary and reachable on narrow screens. Place the account record, selected goal and next step around that task without letting empty or optional sections displace it. This contract preserves the interaction and evidence rules. It does not require the browser prototype's storage architecture or exact panel layout.
 
 Sources: [v24 prototype alignment and source record](PROTOTYPE-ALIGNMENT.md), [readiness and account boundaries](INTEGRATIONS.md), and WF-03/05 above. The prototype demonstrates this flow with browser-local simulated sessions. Native continuation requires the implemented adapter's actual initialization and checkpoint evidence.
+
+## WF-11 — Game types, set targets and copy recovery
+
+Related scope: **LIB-02/03/07/08/09, DIS-01, PLAY-01/02/03/10, RUN-01–06/09, SAVE-01–03, OFF-01–06**. Existing owners are #11/#12/#14/#15/#16/#24/#27/#28/#29. The [roadmap](ROADMAP.md#game-types-sets-patching-and-repair) supplies delivery order and the [alignment record](PROTOTYPE-ALIGNMENT.md#game-types-sets-and-preparation-after-version-24) supplies the accepted UX.
+
+### Resolve the requested experience
+
+Retail, Hack, Homebrew, Prototype, Unlicensed and Demo classify games and can overlap. They do not determine set role, file health or preparation needs. Keep game identity, set identity, its relationship to each game, copy/version, preparation recipe and save profile separate. Preserve unknown metadata and historical records. A shared set has one identity and progress record across its supported games. Additional-set progress cannot inflate Base awards.
+
+Browsing a set changes only the viewed context. A deliberate Play or Set up action chooses that experience and its required dependencies. The prototype demonstrates Base alone, Base with a Bonus/Challenge/Specialty target, and Exclusive/Legacy targets alone. These are illustrative relationships. Production resolves the available set IDs, dependencies, copy requirements and runtime capabilities from current supported sources. Preserve account defaults and explicit overrides, and require the appropriate opt-in for challenge rules. Never infer that every subset needs a patch, every hack starts from the same base ROM, or a role name proves that a copy is compatible.
+
+### Prepare only the missing prerequisite
+
+Resolve the target before proposing work. Reuse an existing verified copy or suitable configuration when it satisfies the request. Select a unique compatible source automatically and retain a Change source action. Missing, mismatched or ambiguous input needs a specific choice. Show the intended result, original-copy preservation and save treatment before technical detail.
+
+When patching is required, resolve the exact source revision and ordered recipe or patch chain. Keep full-file input/output checks separate from the system-specific RA hash and authoritative identity match. Produce a separate output and validate it before offering it as ready or selecting it. A failed or canceled operation preserves the source, saves and prior working selection. Receipts retain source evidence, recipe/version, output, verification result and save treatment. Reopening setup reuses a still-valid result rather than applying the patch again. A changed input or recipe invalidates the affected evidence.
+
+### Recover the selected version
+
+Healthy copies offer management. Diagnose faults before offering Locate file, Rebuild copy or Choose matching file. A verified relink changes location while retaining copy identity and save context. A rebuild needs recorded lineage and reconstructs the recorded version; it must not substitute a newer recipe. Unknown imported lineage stays unknown and requires a compatible replacement or an explicit new preparation route. Verify replacement bytes before associating them with the expected copy/version.
+
+An update prepares a separate version. Keep the working version selected until the player explicitly switches, and retain it if update preparation fails or is canceled. Verified same-version recovery retains the save profile. New versions default to separate fresh profiles. An optional in-game-save copy requires compatibility review and a recoverable destination backup. Save states never transfer automatically. A save copy or restore does not award achievements or establish valid session history.
+
+### Launch and evidence
+
+The next-session summary names selected sets, copy/version, effective mode and the specific blocker or primary action. The shared launch owner revalidates file, set, emulator, environment, save and connection prerequisites. Unsupported or unknown requirements remain explicit. Requested and eligible sets never become actually loaded sets without qualified runtime evidence. Apply WF-05/09/10 to session capture, progress and exact continuation.
+
+The prototype's offline route is Base-only and Casual. Native support must report the capabilities of its qualified adapter rather than importing that sample as proof of multiset support. Preserve unsupported or unscoped pending records for review. Do not credit them to Base, discard them during routing restoration or rewrite the direct-play preference.
+
+Sources: [v26 text reference and provenance](research/prototype/v26/ARCHIVE.md), [current game/set terminology](../GLOSSARY.md#games-and-achievement-sets), and the existing [integration authority boundaries](INTEGRATIONS.md). The prototype catalog, recipes, checksums, copy operations and sessions are simulations.
 
 ## Applying these contracts
 

@@ -2,6 +2,14 @@
 
 Original bootstrap recorded 2026-12-02. Product: **RAbbitDen**. CLI: **RADen**, invoked as **`raden`**. The earlier `rden` name is superseded; no old alias ships. F0 is the original preparatory baseline. Later slices are summarized below and in their linked issues. The original F1 production-foundation milestone requires its own integrated acceptance evidence.
 
+## Prototype reference and bounded source comparison — 2026-12-04
+
+The [published prototype](https://retroachievements-hub-concept.boburning.chatgpt.site) is version **26**, source **`7a74dc544243c88a0f0dbc8d125f7b00b40a1726`**, with successful publication verified on December 4, 2026 (America/New_York). [Prototype alignment](PROTOTYPE-ALIGNMENT.md), [WF-11](WORKFLOW-CONTRACTS.md#wf-11--game-types-set-targets-and-copy-recovery) and the [roadmap](ROADMAP.md) carry its game types, set targets, preparation/repair, save isolation and play-flow requirements into the existing owners. The [text reference](research/prototype/v26/ARCHIVE.md) retains the original reports and their evidence limits.
+
+A bounded source comparison at native main `f2dfeb75c60e27457a8c21587df6e2d15fac28cb` found existing [set catalogs](../crates/rabbitden-core/src/store/ra_game_sets.rs), [subset preferences](../crates/rabbitden-core/src/store/ra_subset_preferences.rs), BPS and bounded local IPS preparation, and [save snapshots/checkpoint guards](../crates/rabbitden-core/src/store/save_snapshots.rs). Extend those owners. This comparison ran no native, emulator or account checks and does not establish complete v26 parity.
+
+The existing [RetroArch continuation owner](../crates/rabbitden-core/src/store/last_retroarch_play.rs) and [desktop action](../apps/desktop/src/components/RetroArchPlay.tsx) provide a bounded save-state route. Its saved context checks copy, game/hash and emulator/core evidence, but does not contain achievement-set identity. That route does not satisfy the broader verified in-game checkpoint and exact set/version/mode/profile requirements of WF-10/11. Keep those remaining qualifications in #15/#16/#24. Prototype publication closes no native delivery issue or F1 gate.
+
 ## Source review for prototype alignment — 2026-12-03
 
 Reviewed repository source at **`7efe4329e56220f4dee4191c3b40a71f3972ab7f`** against prototype **version 24**, source **`1164c4cea10243fad17705b0a86f094281538fa3`**, on December 3, 2026 (America/New_York). This is a dated source/requirements audit. It does not rerun or extend the original implementation checks. [GitHub Issues](https://github.com/boburning/rabbitden/issues) own later changes, current status and acceptance evidence.
