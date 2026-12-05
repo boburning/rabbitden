@@ -41,7 +41,7 @@ export function RetroArchPlay({
   raHash,
   surface = 'library',
   allowStart = true,
-  expectedOwnerGameId = null,
+  expectedOwnerGameId,
   system = 'nes_famicom',
   profile = 'windows',
 }: {
@@ -176,7 +176,7 @@ export function RetroArchPlay({
         request.session,
         request.inputSnapshotId,
         request.system,
-        expectedOwnerGameId,
+        expectedOwnerGameId ?? null,
       ),
     networkMode: 'always',
     onSuccess: async (result) => {
@@ -191,7 +191,7 @@ export function RetroArchPlay({
         session: request.session,
       });
       if (
-        expectedOwnerGameId !== null &&
+        expectedOwnerGameId !== undefined &&
         error instanceof ApplicationError &&
         error.code === 'library_changed'
       ) {
