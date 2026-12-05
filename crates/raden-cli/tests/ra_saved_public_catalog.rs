@@ -16,7 +16,7 @@ async fn searches_complete_saved_catalog_and_restores_the_exact_capture() {
         assert_eq!(output.status.code(), Some(expected), "{args:?} {output:?}");
         serde_json::from_slice::<Value>(&output.stdout).unwrap()
     };
-    let save = |number, rows: &[(u32, &str, u32)]| {
+    let save = |number, rows: &[(u32, &str, u32)], auth: Option<Value>| {
         let route = "/system/4-game-boy/games";
         let url =
             format!("{route}?filter%5BachievementsPublished%5D=either&page%5Bnumber%5D={number}");
@@ -26,6 +26,7 @@ async fn searches_complete_saved_catalog_and_restores_the_exact_capture() {
         let data = json!({
             "component": "system/games", "url": url,
             "props": {
+                "auth": auth,
                 "system": {"id": 4, "name": "Game Boy"},
                 "paginatedGameListEntries": {
                     "currentPage": number, "lastPage": 2, "perPage": 2,
@@ -63,8 +64,12 @@ async fn searches_complete_saved_catalog_and_restores_the_exact_capture() {
         )
     };
     assert!(page(&[], 0).is_null());
-    save(1, &[(8, "Minigame", 2), (5, "Ärger 100% _", 0)]);
-    save(2, &[(12, "Later Game", 1), (4, "Last in source order", 0)]);
+    save(1, &[(8, "ΚΟΣΜΟΣ", 2), (5, "Ärger 100% _", 0)], None);
+    save(
+        2,
+        &[(12, "Later Game", 1), (4, "Last in source order", 0)],
+        None,
+    );
     let original = import(first_time, 0);
     assert_eq!(original["updated"], true);
     assert_eq!(original["catalog"]["gameCount"], 4);
@@ -89,12 +94,30 @@ async fn searches_complete_saved_catalog_and_restores_the_exact_capture() {
     assert_eq!(page(&["--query", "%_"], 0)["matchingGames"], 0);
     assert_eq!(page(&["--query", "12"], 0)["games"][0]["gameId"], 12);
     assert_eq!(page(&["--query", "Later"], 0)["games"][0]["gameId"], 12);
+    for prefix in ["ΚΟΣ", "κος"] {
+        assert_eq!(page(&["--query", prefix], 0)["games"][0]["gameId"], 8);
+    }
 
     run(&["backup-workspace", "prior.sqlite3"], 0);
-    save(2, &[(12, "Later Game", 1), (5, "Conflicting game", 1)]);
+    save(
+        2,
+        &[(12, "Later Game", 1), (5, "Conflicting game", 1)],
+        None,
+    );
     import(later_time, 1);
     assert_eq!(page(&[], 0)["catalog"], original["catalog"]);
-    save(2, &[(12, "Later Game", 1), (33, "New addition", 1)]);
+    let turkish_title = "İ".repeat(171);
+    let replacement_rows = [(12, turkish_title.as_str(), 1), (33, "New addition", 1)];
+    save(2, &replacement_rows, Some(json!({"user": {"id": 1}})));
+    let signed_in = import(later_time, 1);
+    assert!(
+        signed_in["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("signed out")
+    );
+    assert_eq!(page(&[], 0)["catalog"], original["catalog"]);
+    save(2, &replacement_rows, None);
     import(first_time, 1);
     assert_eq!(page(&[], 0)["catalog"], original["catalog"]);
     let database = temp.path().join("workspace/library.sqlite3");
@@ -131,6 +154,10 @@ async fn searches_complete_saved_catalog_and_restores_the_exact_capture() {
 
     let changed = import(later_time, 0);
     assert_eq!(changed["updated"], true);
+    assert_eq!(
+        page(&["--query", &turkish_title], 0)["games"][0]["gameId"],
+        12
+    );
     page(&["--achievements", "none", "--cursor", cursor], 1);
     assert_eq!(
         page(&["--query", "new addition"], 0)["games"][0]["gameId"],

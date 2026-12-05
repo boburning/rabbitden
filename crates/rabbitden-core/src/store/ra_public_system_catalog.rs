@@ -133,7 +133,7 @@ impl Library {
             .await?;
             for game in catalog.games {
                 let game_id = i64::from(game.game_id);
-                let search_title = game.title.to_lowercase();
+                let search_title = search_key(&game.title);
                 let published = i64::from(game.published_achievements);
                 sqlx::query!(
                     "INSERT INTO ra_public_system_games (system_id, game_id, title, search_title,
@@ -179,20 +179,17 @@ impl Library {
                 "Choose a positive system ID and a page size between 1 and 100",
             ));
         }
-        request.query = request
-            .query
-            .take()
-            .map(|query| query.trim().to_lowercase())
-            .filter(|query| !query.is_empty());
-        if request
+        let query = request
             .query
             .as_deref()
-            .is_some_and(|query| !valid_game_title(query))
-        {
+            .map(str::trim)
+            .filter(|query| !query.is_empty());
+        if query.is_some_and(|query| !valid_game_title(query)) {
             return Err(Error::InvalidLibraryPage(
                 "The catalog search text is invalid",
             ));
         }
+        request.query = query.map(search_key);
         let cursor = request
             .cursor
             .as_deref()
@@ -315,4 +312,12 @@ impl Library {
             next_cursor,
         }))
     }
+}
+
+// Fold each character independently so a search prefix has the same key inside a longer title.
+fn search_key(text: &str) -> String {
+    text.chars()
+        .map(|character| if character == 'ς' { 'σ' } else { character })
+        .flat_map(char::to_lowercase)
+        .collect()
 }
