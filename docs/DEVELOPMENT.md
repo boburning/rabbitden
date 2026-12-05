@@ -446,6 +446,23 @@ On Linux x64, open a local X11 session with a local PulseAudio socket. Use `/usr
 
 RADen checks the AppImage and homebrew fingerprints before launch. PPSSPP extracts its AppImage and opens a private copy of the game. The session uses temporary settings and memory-stick storage with RetroAchievements tracking off. Close the window or press Escape to return. Ctrl+C interrupts play. The JSON receipt records the game fingerprint, emulator build, exit code and whether PPSSPP reported starting the supplied game. [PPSSPP command-line options](https://www.ppsspp.org/docs/reference/command-line/)
 
+#### Save the RetroAchievements system roster
+
+Use `raden import-ra-systems <file>` with a saved successful, unfiltered Get Console IDs response. Keep the API key out of the file. Record the capture time and the number of rows in the full response. The importer checks the source address, count, and unique system IDs before replacing the saved roster. A re-import of the same capture reports that it is already saved. Older and conflicting same-time captures leave the current roster intact. [RetroAchievements Get Console IDs](https://api-docs.retroachievements.org/v1/get-console-ids.html)
+
+```json
+{
+  "formatVersion": 1,
+  "sourceUrl": "https://retroachievements.org/API/API_GetConsoleIDs.php?a=0&g=0",
+  "capturedAt": "2026-01-01T00:00:00Z",
+  "statusCode": 200,
+  "recordCount": 1,
+  "response": [{ "ID": 7, "Name": "NES/Famicom", "Active": true, "IsGameSystem": true }]
+}
+```
+
+This example shows one entry. Include every returned row, including inactive and non-game entries. `raden ra-systems` reads the saved roster in system ID order. Use `--json` to include the source and capture fingerprint. The activity flags describe the RetroAchievements site. RAbbitDen’s hash readers and emulator adapters track local capabilities separately.
+
 #### Save one game-index page
 
 RetroAchievements returns owning game IDs and compatible hashes on the same `API_GetGameList` row when the request includes hashes. A public listing can also include hashes for related achievement sets. `raden ra-game-ownership <copy-id> --system-id 7` checks both sources against a saved hash. Desktop File details shows the two results separately. It labels the game index source as **Offline capture** or **Web API response** and shows the time of the capture or request. [RetroAchievements game-index API](https://api-docs.retroachievements.org/v1/get-game-list.html)

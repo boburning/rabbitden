@@ -41,6 +41,7 @@ const CONTENT_TABLES: &[&str] = &[
     "ra_copy_hash_observations",
     "ra_provider_hash_observations",
     "ra_catalog_captures",
+    "ra_system_roster",
     "ra_catalog_hashes",
     "ra_game_index",
     "ra_game_index_hashes",

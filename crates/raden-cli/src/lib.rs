@@ -234,6 +234,10 @@ enum Command {
         #[arg(long, value_name = "TIMESTAMP")]
         captured_at: String,
     },
+    /// Import a saved, unfiltered RetroAchievements Get Console IDs response.
+    ImportRaSystems { capture: PathBuf },
+    /// Show the saved RetroAchievements system roster.
+    RaSystems,
     /// Import one captured game-index page for a RetroAchievements system, within the import limits.
     ImportRaGameIndex { capture: PathBuf },
     /// Refresh one page of a system's games and compatible hashes with the saved Web API key.
@@ -1210,6 +1214,44 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             library.import_ra_hash_page(page, &captured_at).await?,
             args.json,
         ),
+        Command::ImportRaSystems { capture } => {
+            let imported = library.import_ra_system_roster(capture).await?;
+            if args.json {
+                emit_json(&imported)?;
+            } else {
+                let action = if imported.updated {
+                    "Imported"
+                } else {
+                    "Already saved"
+                };
+                println!(
+                    "{action} {} systems from {}.",
+                    imported.roster.systems.len(),
+                    imported.roster.source_url,
+                );
+            }
+            Ok(0)
+        }
+        Command::RaSystems => {
+            let roster = library.ra_system_roster().await?;
+            if args.json {
+                emit_json(&roster)?;
+            } else if let Some(roster) = roster {
+                println!("Captured {} from {}", roster.captured_at, roster.source_url);
+                for system in roster.systems {
+                    let activity = if system.active { "active" } else { "inactive" };
+                    let kind = if system.is_game_system {
+                        "game system"
+                    } else {
+                        "non-game entry"
+                    };
+                    println!("{} · {} · {activity} · {kind}", system.id, system.name);
+                }
+            } else {
+                println!("No RetroAchievements system roster is saved.");
+            }
+            Ok(0)
+        }
         Command::ImportRaGameIndex { capture } => {
             game_index_output(library.import_ra_game_index(capture).await?, args.json)
         }

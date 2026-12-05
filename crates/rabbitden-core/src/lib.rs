@@ -99,6 +99,7 @@ pub use store::{
     RaPreparationBatchVerificationOutcome, verify_ra_preparation_batch,
     verify_ra_preparation_batch_from,
 };
+pub use store::{RaSystemRoster, RaSystemRosterEntry, RaSystemRosterImport};
 pub use transfer::{
     PortableBinding, PortableCopy, PortableCopyPage, PortableLibrary, PortableRoot,
     inspect_portable_copies, inspect_portable_library,

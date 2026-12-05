@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO ra_system_roster (id, source_url, captured_at, capture_sha256, systems)\n                 VALUES (1, ?, ?, ?, ?)\n                 ON CONFLICT (id) DO UPDATE SET source_url = excluded.source_url,\n                     captured_at = excluded.captured_at, capture_sha256 = excluded.capture_sha256,\n                     systems = excluded.systems",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "b83c255935c61d30ddaaf45dd52a01b63b89e99d9389dc9d7200f7995aa8d88b"
+}
