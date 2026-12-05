@@ -36,6 +36,8 @@ pub struct RaPublicSystemGame {
     pub title: String,
     pub published_achievements: u32,
     pub hashes_page_url: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub game_icon_path: Option<String>,
 }
 
 #[cfg_attr(feature = "bindings", derive(specta::Type))]

@@ -1,4 +1,4 @@
-import type { RaPublicSystemGame, RaPublicCatalogSummary } from '@rabbitden/contracts';
+import type { RaPublicCatalogSummary } from '@rabbitden/contracts';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { createMemoryHistory } from '@tanstack/react-router';
 import { expect, fireEvent, fn, waitFor } from 'storybook/test';
@@ -18,7 +18,7 @@ const catalog: RaPublicCatalogSummary = {
   captureSha256: 'a'.repeat(64),
   gameCount: 2,
 };
-const games: RaPublicSystemGame[] = [
+const games = [
   {
     gameId: 81,
     title: 'Evening Colors',
