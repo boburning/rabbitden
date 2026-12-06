@@ -3,19 +3,20 @@ use rabbitden_core::RaWebApi;
 use rabbitden_core::{
     ActiveRetroArchPlay, Capabilities, Channel, CopyRelink, DiscCcdReview, DiscChdParentMatch,
     DiscCueReview, DiscGdiInventory, DiscMdsReview, DiscMemberVerification, DiscPlaylistInventory,
-    DiscReference, DiscTocReview, DiscWbfsExtent, ErrorCode, Library, LibraryLocation,
-    LibraryOverview, LibraryPage, LibraryPageRequest, PortableBinding, PortableCopyPage,
-    PortableLibrary, RaAchievementProgressFilter, RaAchievementProgressPage, RaGameOwnership,
-    RaIdentification, RaSavedGame, RaSelectedGameProgress, ReconciliationReport, RetroArchFiles,
-    RetroArchPlayResult, RetroArchPlayScope, RetroArchPlayTarget, RetroArchRecoveryFiles,
-    RetroArchRecoveryKind, RetroArchSession, RetroArchSetup, RetroArchSystem,
-    RetroArchWindowReturn, RootRebindReview, SaveComparison, SaveFileExport, SaveRestore,
-    SaveSnapshotPage, ScanActivity, ScanIssuePage, ScanIssuePageRequest, ScanJob, ScanJobPage,
-    ScanJobPageRequest, ScanReport, ScanUpdate, WorkspaceBackup, WorkspaceReplacementReceipt,
-    WorkspaceReplacementReview, WorkspaceRestorePlan, WorkspaceRestoreTarget,
-    backup_restore_destination, capabilities, inspect_portable_copies, inspect_portable_library,
-    preview_workspace_replacement, preview_workspace_replacement_undo, preview_workspace_restore,
-    replace_workspace, restore_workspace_backup, undo_workspace_replacement,
+    DiscReference, DiscTocReview, DiscUsbExtremeReview, DiscWbfsExtent, ErrorCode, Library,
+    LibraryLocation, LibraryOverview, LibraryPage, LibraryPageRequest, PortableBinding,
+    PortableCopyPage, PortableLibrary, RaAchievementProgressFilter, RaAchievementProgressPage,
+    RaGameOwnership, RaIdentification, RaSavedGame, RaSelectedGameProgress, ReconciliationReport,
+    RetroArchFiles, RetroArchPlayResult, RetroArchPlayScope, RetroArchPlayTarget,
+    RetroArchRecoveryFiles, RetroArchRecoveryKind, RetroArchSession, RetroArchSetup,
+    RetroArchSystem, RetroArchWindowReturn, RootRebindReview, SaveComparison, SaveFileExport,
+    SaveRestore, SaveSnapshotPage, ScanActivity, ScanIssuePage, ScanIssuePageRequest, ScanJob,
+    ScanJobPage, ScanJobPageRequest, ScanReport, ScanUpdate, WorkspaceBackup,
+    WorkspaceReplacementReceipt, WorkspaceReplacementReview, WorkspaceRestorePlan,
+    WorkspaceRestoreTarget, backup_restore_destination, capabilities, inspect_portable_copies,
+    inspect_portable_library, preview_workspace_replacement, preview_workspace_replacement_undo,
+    preview_workspace_restore, replace_workspace, restore_workspace_backup,
+    undo_workspace_replacement,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -370,6 +371,32 @@ async fn review_library_disc_wbfs(
             .collect(),
         continuation_verification_requested: review.continuation_verification_requested,
     }))
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn review_library_disc_usb_extreme(
+    copy_id: String,
+    source_sha256: String,
+    entry_number: Option<u16>,
+    verify_files: bool,
+    state: State<'_, AppState>,
+) -> Result<Option<DiscUsbExtremeReview>, CommandError> {
+    if !cfg!(any(target_os = "linux", target_os = "macos", windows)) {
+        return Ok(None);
+    }
+    state
+        .library()
+        .await?
+        .inspect_selected_disc_usb_extreme(
+            &copy_id,
+            &source_sha256,
+            entry_number.map(usize::from),
+            verify_files,
+        )
+        .await
+        .map(Some)
+        .map_err(CommandError::inventory)
 }
 
 #[derive(Serialize, Type)]
@@ -1516,6 +1543,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             review_library_disc_ccd,
             review_library_disc_mds,
             review_library_disc_wbfs,
+            review_library_disc_usb_extreme,
             review_library_disc_pbp,
             relink_cartridge,
             android_library::get_android_folders,

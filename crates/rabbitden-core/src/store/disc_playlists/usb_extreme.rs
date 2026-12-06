@@ -2,7 +2,7 @@ use super::{
     DiscMemberVerification, DiscReference, IndexedMember, MAX_MANIFEST_BYTES, indexed_disc_files,
     open_disc_review_workspace, probe_source, relative_target, verify_indexed_disc_files,
 };
-use crate::{Error, LibraryLocation, Result, scanner::observe_verified_prefix};
+use crate::{Error, Library, LibraryLocation, Result, scanner::observe_verified_prefix};
 use serde::Serialize;
 use sqlx::SqlitePool;
 use std::{collections::HashMap, path::Path};
@@ -10,6 +10,7 @@ use std::{collections::HashMap, path::Path};
 const ENTRY_BYTES: usize = 64;
 const MAX_PARTS: u8 = 10;
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiscUsbExtremeReview {
@@ -20,14 +21,17 @@ pub struct DiscUsbExtremeReview {
     pub selected: Option<DiscUsbExtremeSelection>,
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiscUsbExtremeEntry {
+    #[cfg_attr(feature = "bindings", specta(type = u32))]
     pub number: usize,
     #[serde(flatten)]
     pub status: DiscUsbExtremeEntryStatus,
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(
     tag = "state",
@@ -48,6 +52,7 @@ pub enum DiscUsbExtremeEntryStatus {
     },
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DiscUsbExtremeMedia {
@@ -55,13 +60,16 @@ pub enum DiscUsbExtremeMedia {
     Dvd,
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiscUsbExtremeSelection {
+    #[cfg_attr(feature = "bindings", specta(type = u32))]
     pub entry_number: usize,
     pub parts: Vec<DiscUsbExtremePart>,
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiscUsbExtremePart {
@@ -80,28 +88,49 @@ impl LibraryLocation {
         entry_number: Option<usize>,
         verify_files: bool,
     ) -> Result<DiscUsbExtremeReview> {
-        if verify_files && entry_number.is_none() {
-            return Err(Error::InvalidEmulatorContent(
-                "Choose a USBExtreme entry before verifying its files",
-            ));
-        }
         let pool = open_disc_review_workspace(
             self,
             "Open and update the workspace before reviewing the USBExtreme configuration",
         )
         .await?;
-        let result = review_usb_extreme(&pool, copy_id, entry_number, verify_files).await;
+        let result = review_usb_extreme(&pool, copy_id, None, entry_number, verify_files).await;
         pool.close().await;
         result
+    }
+}
+
+impl Library {
+    /// Review the exact USBExtreme configuration selected in desktop Library.
+    pub async fn inspect_selected_disc_usb_extreme(
+        &self,
+        copy_id: &str,
+        source_sha256: &str,
+        entry_number: Option<usize>,
+        verify_files: bool,
+    ) -> Result<DiscUsbExtremeReview> {
+        review_usb_extreme(
+            &self.pool,
+            copy_id,
+            Some(source_sha256),
+            entry_number,
+            verify_files,
+        )
+        .await
     }
 }
 
 async fn review_usb_extreme(
     pool: &SqlitePool,
     copy_id: &str,
+    selected_sha256: Option<&str>,
     entry_number: Option<usize>,
     verify_files: bool,
 ) -> Result<DiscUsbExtremeReview> {
+    if verify_files && entry_number.is_none() {
+        return Err(Error::InvalidEmulatorContent(
+            "Choose a USBExtreme entry before verifying its files",
+        ));
+    }
     let source = {
         let mut read = pool.acquire().await?;
         probe_source(&mut read, copy_id).await?
@@ -115,6 +144,9 @@ async fn review_usb_extreme(
     .ok_or(Error::InvalidEmulatorContent(
         "Choose a present ul.cfg file from the desktop library",
     ))?;
+    if selected_sha256.is_some_and(|sha256| sha256 != source.sha256) {
+        return Err(changed());
+    }
     let size = u64::try_from(source.size_bytes)
         .map_err(|_| Error::InvalidStoredValue("Negative USBExtreme configuration size".into()))?;
     if size > MAX_MANIFEST_BYTES as u64 {
@@ -326,7 +358,6 @@ fn changed() -> Error {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Library;
     use std::fs;
 
     fn record(title: &[u8], part_count: u8) -> [u8; ENTRY_BYTES] {
@@ -384,12 +415,12 @@ mod tests {
         let library = Library::open(database).await.unwrap();
         library.scan(&games).await.unwrap();
         let snapshot = library.snapshot().await.unwrap();
-        let id = &snapshot
+        let config = snapshot
             .entries
             .iter()
             .find(|entry| entry.file_name == "UL.CFG")
-            .unwrap()
-            .id;
+            .unwrap();
+        let id = &config.id;
         let list = location
             .inspect_disc_usb_extreme(id, None, false)
             .await
@@ -461,5 +492,28 @@ mod tests {
             location.inspect_disc_usb_extreme(id, Some(1), true).await,
             Err(Error::InvalidEmulatorContent(message)) if message.contains("Rescan")
         ));
+        library.scan(&games).await.unwrap();
+        assert!(matches!(
+            library
+                .inspect_selected_disc_usb_extreme(id, &config.sha256, Some(1), true)
+                .await,
+            Err(Error::InvalidEmulatorContent(message)) if message.contains("Rescan")
+        ));
+        let current = location
+            .inspect_disc_usb_extreme(id, None, false)
+            .await
+            .unwrap();
+        let kept = library
+            .inspect_selected_disc_usb_extreme(id, &current.sha256, Some(1), true)
+            .await
+            .unwrap()
+            .selected
+            .unwrap();
+        assert_eq!(kept.parts.len(), 1);
+        assert!(
+            kept.parts[0]
+                .relative_path
+                .ends_with("ul.680FC2A5.SLUS_123.45.00")
+        );
     }
 }

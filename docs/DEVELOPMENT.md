@@ -911,6 +911,8 @@ Run `raden inspect-disc-usb-extreme <copy-id>` in an existing workspace to list 
 
 Add `--verify-files` along with the entry number to compare each indexed part with its saved SHA-256. Scan newly added files before verifying them. The review shows dependency and file verification results. Image reconstruction, ISO sector contents, and emulator loading require separate checks.
 
+In desktop Library, open a scanned `ul.cfg` and choose **Review USBExtreme configuration**. Select a supported entry to see its numbered split files and their saved state. Choose **Verify split files** to compare their current bytes with the fingerprints from the scan. If the configuration changed, rescan the folder and review it again.
+
 ### Save a local snapshot
 
 In desktop Library, open a file’s details and expand **Save snapshots**. Select **Keep a save file** and choose a regular local file of 8 MiB or less. The snapshot records the selected copy’s last inventoried fingerprint and leaves the source file in place. Return to **Save snapshots** to export a saved file to an unused filename. History labels snapshots kept for earlier file versions. File format, emulator compatibility, account and play mode are unknown for a manual snapshot.
