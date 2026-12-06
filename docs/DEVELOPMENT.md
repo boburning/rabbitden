@@ -373,7 +373,7 @@ A Library link to a manual shelf can reopen the same shelf and game page in the 
 
 From a saved Game, choose **Add to shelf**, choose an active manual shelf and select **Add game**. Use the page controls to find a shelf or **Open shelf** to check the saved entry. If someone archives the chosen shelf before the write, reload the shelf choices. The game must still be saved in Library when the write runs.
 
-On an active shelf, choose **Edit shelf games**, then **Remove from shelf** beside a game. The game remains in Library and any other shelves. Adding the game to this shelf again restores its saved position.
+On an active shelf, choose **Edit shelf games**, then **Remove from shelf** beside a game. The game remains in Library and any other shelves. Choose **Undo removal** in the receipt to restore that exact entry at its saved position. Adding the game to this shelf again also restores its saved position.
 
 Use **Move earlier** or **Move later** in **Edit shelf games** to exchange a game’s place with its visible neighbor. If the game moves to another page, use the shelf page controls to find it. Removed entries keep their saved positions.
 

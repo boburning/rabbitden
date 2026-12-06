@@ -158,7 +158,7 @@ pub(super) async fn remove_manual_shelf_game(
     shelf_id: String,
     game_id: NonZeroU32,
     state: State<'_, AppState>,
-) -> Result<bool, CommandError> {
+) -> Result<Option<String>, CommandError> {
     require_desktop()?;
     state
         .library()
@@ -196,6 +196,23 @@ pub(super) async fn save_manual_shelf_notes(
         .library()
         .await?
         .save_active_ra_library_shelf_notes(&shelf_id, &expected_notes, &notes)
+        .await
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(super) async fn undo_manual_shelf_game_removal(
+    shelf_id: String,
+    game_id: NonZeroU32,
+    removal_id: String,
+    state: State<'_, AppState>,
+) -> Result<bool, CommandError> {
+    require_desktop()?;
+    state
+        .library()
+        .await?
+        .undo_ra_library_game_removal_from_active_shelf(&shelf_id, game_id, &removal_id)
         .await
         .map_err(CommandError::inventory)
 }
