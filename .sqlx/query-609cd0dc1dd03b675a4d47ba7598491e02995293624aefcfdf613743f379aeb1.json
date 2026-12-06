@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "WITH target(account_ulid, game_id, set_id, achievement_id, notes) AS (VALUES (?, ?, ?, ?, ?))\n             INSERT INTO ra_working_on_notes (account_ulid, game_id, set_id, achievement_id, notes)\n             SELECT account_ulid, game_id, set_id, achievement_id, notes FROM target\n             WHERE EXISTS (\n                 SELECT 1 FROM ra_working_on AS objective\n                 WHERE (objective.account_ulid, objective.game_id, objective.set_id, objective.achievement_id)\n                     = (target.account_ulid, target.game_id, target.set_id, target.achievement_id)\n             ) OR EXISTS (\n                 SELECT 1 FROM ra_working_on_notes AS retained\n                 WHERE (retained.account_ulid, retained.game_id, retained.set_id, retained.achievement_id)\n                     = (target.account_ulid, target.game_id, target.set_id, target.achievement_id)\n             )\n             ON CONFLICT(account_ulid, game_id, set_id, achievement_id) DO UPDATE SET notes = excluded.notes",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "609cd0dc1dd03b675a4d47ba7598491e02995293624aefcfdf613743f379aeb1"
+}

@@ -8,6 +8,9 @@ use serde::{Deserialize, Serialize};
 use sqlx::SqliteConnection;
 use std::{collections::HashSet, num::NonZeroU32};
 
+mod notes;
+pub use notes::RaWorkingOnNoteSave;
+
 #[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RaWorkingOnAdd {

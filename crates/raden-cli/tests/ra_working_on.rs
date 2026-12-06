@@ -72,6 +72,12 @@ async fn isolates_ordered_objectives_and_restores_them_when_source_membership_is
         run(&["ra-working-on", "43", "102", "add", "11"], 1),
         "membership_unavailable"
     );
+    let note = ["ra-working-on", "42", "102", "notes", "13"];
+    let set_note = [&note[..], &["set", "note.txt"]].concat();
+    let text = "Private objective draft\r\nUnicode café\n";
+    let revised = "Revised retained note\n";
+    fs::write(temp.path().join("note.txt"), text).unwrap();
+    assert_eq!(run(&set_note, 1), "objective_unavailable");
     for id in ["13", "11", "12"] {
         assert_eq!(run(&["ra-working-on", "42", "102", "add", id], 0), "added");
     }
@@ -103,6 +109,8 @@ async fn isolates_ordered_objectives_and_restores_them_when_source_membership_is
     );
     assert_eq!(run(&["ra-account", "show"], 0)["accountUlid"], PLAYER);
 
+    assert_eq!(run(&set_note, 0), "saved");
+    assert_eq!(run(&note, 0), json!({"notes":text}));
     run(&["backup-workspace", "older.sqlite3"], 0);
     assert_eq!(
         run(&["ra-working-on", "42", "102", "add", "14"], 0),
@@ -148,7 +156,31 @@ async fn isolates_ordered_objectives_and_restores_them_when_source_membership_is
         )["error"]["code"],
         "invalid_library_page"
     );
+    assert_eq!(
+        run(
+            &[
+                "ra-working-on",
+                "42",
+                "102",
+                "--account",
+                OTHER,
+                "notes",
+                "13"
+            ],
+            0
+        ),
+        json!({"notes":null})
+    );
+    assert_eq!(
+        run(&["ra-working-on", "42", "103", "notes", "13"], 0),
+        json!({"notes":null})
+    );
     assert_eq!(fs::read(&path).unwrap(), before_read);
+    fs::write(temp.path().join("note.txt"), [0xff]).unwrap();
+    assert_eq!(run(&set_note, 1)["error"]["code"], "filesystem_error");
+    fs::write(temp.path().join("note.txt"), "").unwrap();
+    assert_eq!(run(&set_note, 1), "invalid_note_length");
+    assert_eq!(run(&note, 0), json!({"notes":text}));
 
     sqlx::query(
         "UPDATE ra_public_set_routes SET published_achievement_ids = NULL WHERE set_id = 102",
@@ -179,6 +211,10 @@ async fn isolates_ordered_objectives_and_restores_them_when_source_membership_is
             {"achievementId": 12, "publishedInSavedSet": null}
         ])
     );
+    assert_eq!(run(&note, 0), json!({"notes":text}));
+    fs::write(temp.path().join("note.txt"), revised).unwrap();
+    assert_eq!(run(&set_note, 0), "saved");
+    assert_eq!(run(&note, 0), json!({"notes":revised}));
     assert_eq!(run(&["launch-mode", "--game-id", "42"], 0), mode);
     let remaining = run(&list, 0);
     let others = run(
@@ -217,6 +253,12 @@ async fn isolates_ordered_objectives_and_restores_them_when_source_membership_is
         0,
     );
     assert_eq!(destination(&list, 0), remaining);
+    assert_eq!(destination(&note, 0), json!({"notes":revised}));
+    let clear_note = [&note[..], &["clear"]].concat();
+    assert_eq!(destination(&clear_note, 0), true);
+    assert_eq!(destination(&clear_note, 0), false);
+    assert_eq!(destination(&note, 0), json!({"notes":null}));
+    assert_eq!(run(&note, 0), json!({"notes":revised}));
     let mut restored = SqliteConnection::connect_with(
         &SqliteConnectOptions::new()
             .filename(temp.path().join("destination/library.sqlite3"))

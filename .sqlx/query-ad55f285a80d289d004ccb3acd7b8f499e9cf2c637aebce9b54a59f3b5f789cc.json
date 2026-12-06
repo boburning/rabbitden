@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT notes FROM ra_working_on_notes\n             WHERE account_ulid = ? AND game_id = ? AND set_id = ? AND achievement_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "notes",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_working_on_notes",
+            "name": "notes"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "ad55f285a80d289d004ccb3acd7b8f499e9cf2c637aebce9b54a59f3b5f789cc"
+}

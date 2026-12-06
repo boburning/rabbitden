@@ -175,7 +175,7 @@ pub use store::{
 pub use store::{
     RaChecklistSavedSetRoute, RaPublicGameSetMembership, RaPublicSetRoutePage,
     RaSavedPublicSetAchievements, RaSavedPublicSetRoute, RaWorkingOnAdd, RaWorkingOnEntry,
-    RaWorkingOnPage,
+    RaWorkingOnNoteSave, RaWorkingOnPage,
 };
 #[cfg(feature = "ra-public-html")]
 pub use store::{RaLibraryGameMembership, RaLibraryGamePage, RaLibraryGameUndo};
