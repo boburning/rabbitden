@@ -36,7 +36,10 @@ pub(crate) async fn get_folder_watch(
 ) -> Result<FolderWatchStatus, CommandError> {
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     {
-        state.folder_watch.status(state.library().await?).await
+        let Some(library) = state.library.get() else {
+            return Ok(FolderWatchStatus::Idle);
+        };
+        state.folder_watch.status(library).await
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
     {
