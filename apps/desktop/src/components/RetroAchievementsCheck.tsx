@@ -403,7 +403,7 @@ export function RetroAchievementsCheck(
     request.systemId === SUPER_NINTENDO_SYSTEM_ID && /\.(sfc|smc)$/i.test(request.fileName);
   const rawGameBoyAdvance =
     request.systemId === GAME_BOY_ADVANCE_SYSTEM_ID && /\.gba$/i.test(request.fileName);
-  const rawTemporary = rawSuperNintendo || rawGameBoyAdvance;
+  const rawCartridge = rawSuperNintendo || rawGameBoyAdvance;
   const supportedCartridge = rawGameBoy || extension === 'nes';
   const playSystem = rawGameBoyAdvance
     ? 'game_boy_advance'
@@ -411,7 +411,7 @@ export function RetroAchievementsCheck(
       ? 'super_nintendo'
       : system;
   const playProfile =
-    supportedCartridge || rawGameBoyColor || rawTemporary
+    supportedCartridge || rawGameBoyColor || rawCartridge
       ? retroArchPlayProfile(capabilities.data, playSystem, rawGameBoyColor)
       : null;
   const queryClient = useQueryClient();
@@ -600,14 +600,14 @@ export function RetroAchievementsCheck(
           fileName={request.fileName}
           sourceSha256={request.sha256}
           pageGameId={
-            rawGameBoyColor || rawTemporary
+            rawGameBoyColor || rawCartridge
               ? confirmedListing?.pageGameId
               : request.available
                 ? listing?.pageGameId
                 : undefined
           }
           listingCaptureSha256={
-            rawGameBoyColor || (rawTemporary && result?.observation?.rawInput === true)
+            rawGameBoyColor || (rawCartridge && result?.observation?.rawInput === true)
               ? confirmedListing?.captureSha256
               : undefined
           }

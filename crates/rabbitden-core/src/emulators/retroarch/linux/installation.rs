@@ -55,10 +55,12 @@ const SNES: Core = Core {
 
 // mGBA from the official Linux x64 RetroArch 1.20.0 cores archive.
 pub(in crate::emulators::retroarch) const GBA_CORE_NAME: &str = "mgba_libretro.so";
+pub(super) const GAME_BOY_ADVANCE_CORE_SHA256: &str =
+    "549b94ed59e685eae0948b249aebc32879490aeafedb8890e8343a40f9e4bce4";
 const GBA: Core = Core {
     file_name: GBA_CORE_NAME,
     size: 3_166_280,
-    sha256: "549b94ed59e685eae0948b249aebc32879490aeafedb8890e8343a40f9e4bce4",
+    sha256: GAME_BOY_ADVANCE_CORE_SHA256,
     unqualified_message: "This Linux Game Boy Advance setup requires the verified Debian RetroArch and Libretro mGBA builds",
 };
 

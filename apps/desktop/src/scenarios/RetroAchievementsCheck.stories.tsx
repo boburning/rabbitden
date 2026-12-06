@@ -6341,6 +6341,7 @@ const playGameBoyAdvance = fn<NonNullable<ApplicationClient['retroArchSetup']>['
 function gameBoyAdvanceClient(
   windows: boolean,
   setup: Partial<NonNullable<ApplicationClient['retroArchSetup']>>,
+  refreshedListing?: () => number | undefined,
 ) {
   const library = sampleLibrary();
   const original = library.entries[0];
@@ -6387,7 +6388,19 @@ function gameBoyAdvanceClient(
           probe: { copyId, systemId, result: { state: 'computed', ...identity.observation } },
         };
       },
-      read: async () => ({ identity: saved, ownership: { state: 'unknown' } }),
+      read: async () => {
+        const pageGameId = refreshedListing?.();
+        return {
+          identity:
+            saved.state === 'listed_compatible' && pageGameId
+              ? {
+                  ...saved,
+                  listing: { ...saved.listing, pageGameId, captureSha256: 'b'.repeat(64) },
+                }
+              : saved,
+          ownership: { state: 'unknown' },
+        };
+      },
     },
     retroArchSetup: {
       ...platform.retroArchSetup,
@@ -6519,5 +6532,138 @@ export const WindowsGameBoyAdvanceReturnsToItsWindow: Story = {
       expect.any(String),
     );
     await expect(await canvas.findByText('RetroArch play was interrupted.')).toBeVisible();
+  },
+};
+
+let refreshedGameBoyAdvancePage: number | undefined;
+const readGameBoyAdvanceCheckpoint = fn<
+  NonNullable<ApplicationClient['retroArchSetup']>['readCheckpoint']
+>(async () => null);
+const playGameBoyAdvanceCheckpoint = fn<NonNullable<ApplicationClient['retroArchSetup']>['play']>(
+  async (id, sha, pageId, session, inputSnapshotId) => {
+    const saved = { ...checkpoint, copyId: id, copySha256: sha, sizeBytes: 528_472 };
+    readGameBoyAdvanceCheckpoint.mockImplementation(async (_copy, _sha, page) =>
+      page === pageId ? saved : null,
+    );
+    return {
+      state: 'process_exited',
+      completed: true,
+      receipt: {
+        ...linuxGameBoyReceipt,
+        session,
+        copyId: id,
+        sourceSha256: sha,
+        contentSha256: sha,
+        pageGameId: pageId,
+        raHash: observation.raHash,
+        listingCaptureSha256: compatible.listing.captureSha256,
+        executable: 'C:\\Example\\retroarch.exe',
+        core: 'C:\\Example\\mgba_libretro.dll',
+        observation: {
+          ...linuxGameBoyReceipt.observation,
+          retroarchVersion: '1.22.2',
+          linuxX11DisplayServerReported: false,
+          windowsDisplayServerReported: true,
+        },
+        ...(inputSnapshotId === null ? {} : { inputSnapshotId, checkpointLoadConfirmed: true }),
+        checkpointCapture: { state: 'stored', snapshot: saved },
+      },
+    };
+  },
+);
+
+export const WindowsGameBoyAdvanceKeepsAndResumesACheckpoint: Story = {
+  beforeEach: () => {
+    refreshedGameBoyAdvancePage = undefined;
+    readGameBoyAdvanceCheckpoint.mockReset();
+    playGameBoyAdvanceCheckpoint.mockClear();
+  },
+  render: (args) => (
+    <ApplicationScenario
+      {...args}
+      client={gameBoyAdvanceClient(
+        true,
+        {
+          readCheckpoint: readGameBoyAdvanceCheckpoint,
+          play: playGameBoyAdvanceCheckpoint,
+        },
+        () => refreshedGameBoyAdvancePage,
+      )}
+    />
+  ),
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: 'View details for Orchard Circuit.GBA' }),
+    );
+    await userEvent.click(await canvas.findByText('Checkpoint', { selector: 'summary' }));
+    const keepLabel = 'Keep a checkpoint to continue later';
+    await expect(canvas.queryByRole('checkbox', { name: keepLabel })).not.toBeInTheDocument();
+    await expect(readGameBoyAdvanceCheckpoint).not.toHaveBeenCalled();
+
+    await userEvent.click(await canvas.findByRole('button', { name: 'Check file' }));
+    const keep = await canvas.findByRole('checkbox', { name: keepLabel });
+    await expect(keep).not.toBeChecked();
+    keep.focus();
+    await userEvent.keyboard(' ');
+    await expect(keep).toBeChecked();
+
+    const capture = await canvas.findByRole('button', { name: 'Play and keep a checkpoint' });
+    await waitFor(() => expect(capture).not.toHaveAttribute('aria-disabled', 'true'));
+    await userEvent.click(capture);
+    const resume = await canvas.findByRole('button', { name: 'Continue playing' });
+    await waitFor(() => expect(resume).not.toHaveAttribute('aria-disabled', 'true'));
+    await expect(resume).toHaveFocus();
+    const launched = playGameBoyAdvanceCheckpoint.mock.lastCall;
+    await expect(launched).toEqual([
+      'synthetic-gba',
+      expect.any(String),
+      compatible.listing.pageGameId,
+      'record_checkpoint',
+      null,
+      'game_boy_advance',
+      null,
+      compatible.listing.captureSha256,
+    ]);
+    await expect(readGameBoyAdvanceCheckpoint).toHaveBeenLastCalledWith(
+      'synthetic-gba',
+      launched?.[1],
+      compatible.listing.pageGameId,
+      observation.raHash,
+      'game_boy_advance',
+    );
+    await userEvent.keyboard('{Enter}');
+    await expect(playGameBoyAdvanceCheckpoint).toHaveBeenLastCalledWith(
+      'synthetic-gba',
+      launched?.[1],
+      compatible.listing.pageGameId,
+      'record_checkpoint',
+      checkpoint.id,
+      'game_boy_advance',
+      null,
+      compatible.listing.captureSha256,
+    );
+    await userEvent.click(await canvas.findByText('Session details', { selector: 'summary' }));
+    await expect(await canvas.findByText('Confirmed by RetroArch')).toBeVisible();
+
+    const refreshed = compatible.listing.pageGameId + 1;
+    refreshedGameBoyAdvancePage = refreshed;
+    try {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      await waitFor(() =>
+        expect(readGameBoyAdvanceCheckpoint).toHaveBeenCalledWith(
+          'synthetic-gba',
+          launched?.[1],
+          refreshed,
+          observation.raHash,
+          'game_boy_advance',
+        ),
+      );
+      const newPlay = await canvas.findByRole('button', { name: 'Play temporarily' });
+      await waitFor(() => expect(newPlay).not.toHaveAttribute('aria-disabled', 'true'));
+      await expect(canvas.queryByRole('button', { name: 'Continue playing' })).toBeNull();
+    } finally {
+      focusManager.setFocused(undefined);
+    }
   },
 };

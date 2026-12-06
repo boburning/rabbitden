@@ -54,8 +54,6 @@ pub use emulators::retroarch_recovery::{
     read_retroarch_recovery_files,
 };
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-pub use emulators::retroarch_session::play_saved_retroarch_game_boy_advance;
-#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub use emulators::retroarch_session::play_saved_retroarch_super_nintendo;
 pub use emulators::retroarch_session::{
     RetroArchPlayResult, RetroArchProbePatch, RetroArchSaveCapture, RetroArchSelection,
@@ -63,6 +61,10 @@ pub use emulators::retroarch_session::{
     export_retroarch_save, export_retroarch_save_receipt, play_saved_retroarch,
     play_saved_retroarch_game_boy_color, read_retroarch_checkpoint,
     read_retroarch_game_boy_color_checkpoint, read_retroarch_save_history,
+};
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+pub use emulators::retroarch_session::{
+    play_saved_retroarch_game_boy_advance, read_retroarch_game_boy_advance_checkpoint,
 };
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub use emulators::{ActiveLinuxPlay, play_managed_ppsspp_homebrew};

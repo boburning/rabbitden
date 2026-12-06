@@ -350,12 +350,16 @@ pub async fn play_saved_retroarch_super_nintendo(
         active,
         scope,
         super::retroarch::RawCartridge::SuperNintendo,
-        listing_capture_sha256,
+        SavedRawCartridgePlay {
+            listing_capture_sha256,
+            session: RetroArchSession::TemporaryPlay,
+            input_snapshot_id: None,
+        },
     )
     .await
 }
 
-/// Start a temporary Game Boy Advance session from a checked raw Library copy.
+/// Play a checked raw Game Boy Advance copy or keep a local checkpoint with the saved setup.
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub async fn play_saved_retroarch_game_boy_advance(
     library: &Library,
@@ -363,16 +367,35 @@ pub async fn play_saved_retroarch_game_boy_advance(
     active: &ActiveRetroArchPlay,
     scope: &RetroArchPlayScope,
     listing_capture_sha256: &str,
+    session: RetroArchSession,
+    input_snapshot_id: Option<&str>,
 ) -> Result<RetroArchPlayResult> {
+    if !matches!(
+        session,
+        RetroArchSession::TemporaryPlay | RetroArchSession::RecordCheckpoint
+    ) {
+        return Ok(RetroArchPlayResult::UnsupportedPlatform);
+    }
     play_saved_raw_cartridge(
         library,
         channel,
         active,
         scope,
         super::retroarch::RawCartridge::GameBoyAdvance,
-        listing_capture_sha256,
+        SavedRawCartridgePlay {
+            listing_capture_sha256,
+            session,
+            input_snapshot_id,
+        },
     )
     .await
+}
+
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+struct SavedRawCartridgePlay<'a> {
+    listing_capture_sha256: &'a str,
+    session: RetroArchSession,
+    input_snapshot_id: Option<&'a str>,
 }
 
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
@@ -382,9 +405,14 @@ async fn play_saved_raw_cartridge(
     active: &ActiveRetroArchPlay,
     scope: &RetroArchPlayScope,
     cartridge: super::retroarch::RawCartridge,
-    listing_capture_sha256: &str,
+    play: SavedRawCartridgePlay<'_>,
 ) -> Result<RetroArchPlayResult> {
-    use super::retroarch::RawCartridge;
+    use super::retroarch::{RawCartridge, RetroArchContent};
+    let SavedRawCartridgePlay {
+        listing_capture_sha256,
+        session,
+        input_snapshot_id,
+    } = play;
     let Some(_reservation) = active.reserve(scope) else {
         return Ok(RetroArchPlayResult::AlreadyRunning);
     };
@@ -400,7 +428,7 @@ async fn play_saved_raw_cartridge(
     let cancelled = active.cancelled();
     #[cfg(windows)]
     let cancelled = std::future::pending();
-    match super::retroarch::run_raw_session(
+    match super::retroarch::run_retroarch_content(
         library,
         Some(channel),
         RetroArchSelection {
@@ -409,12 +437,15 @@ async fn play_saved_raw_cartridge(
             page_game_id: scope.page_game_id,
             executable: Path::new(&files.executable),
             core: Path::new(&files.core),
-            input_snapshot_id: None,
+            input_snapshot_id,
         },
+        session,
         cancelled,
-        Some(active),
-        cartridge,
-        Some(listing_capture_sha256),
+        Some(super::retroarch::ManagedRetroArchPlay {
+            active,
+            expected_owner_game_id: None,
+        }),
+        RetroArchContent::Raw(cartridge, Some(listing_capture_sha256)),
     )
     .await
     {
@@ -422,9 +453,11 @@ async fn play_saved_raw_cartridge(
         Err(crate::Error::ScanSource { .. }) => Ok(RetroArchPlayResult::CopyRejected {
             reason: RaHashStatus::CopyUnavailable,
         }),
-        // Raw temporary play has no snapshot. The launch guard uses this error
-        // when the prepared copy or its workspace is no longer current.
-        Err(crate::Error::RootBindingChanged | crate::Error::InvalidSaveSnapshot(_)) => {
+        Err(crate::Error::RootBindingChanged) => Ok(RetroArchPlayResult::CopyRejected {
+            reason: RaHashStatus::CopyChanged,
+        }),
+        // Without an input checkpoint, the error describes a changed copy or workspace.
+        Err(crate::Error::InvalidSaveSnapshot(_)) if input_snapshot_id.is_none() => {
             Ok(RetroArchPlayResult::CopyRejected {
                 reason: RaHashStatus::CopyChanged,
             })
@@ -510,6 +543,32 @@ pub async fn read_retroarch_game_boy_color_checkpoint(
         let _ = (library, scope, ra_hash);
         Ok(None)
     }
+}
+
+/// Verify the latest local checkpoint for the selected raw Game Boy Advance cartridge.
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+pub async fn read_retroarch_game_boy_advance_checkpoint(
+    library: &Library,
+    scope: &RetroArchPlayScope,
+    ra_hash: &str,
+) -> Result<Option<SaveSnapshot>> {
+    library
+        .verified_retroarch_checkpoint(
+            scope,
+            ra_hash,
+            crate::store::GAME_BOY_ADVANCE_SYSTEM_ID,
+            |snapshot| {
+                snapshot.retroarch_context().is_some_and(|context| {
+                    context.content_sha256 == scope.source_sha256
+                        && super::retroarch::known_game_boy_advance_checkpoint_context(
+                            context,
+                            scope.page_game_id,
+                            ra_hash,
+                        )
+                })
+            },
+        )
+        .await
 }
 
 /// List snapshots recorded for the selected source and pinned play profile.
