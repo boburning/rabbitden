@@ -201,7 +201,7 @@ pub(crate) fn read_verified_prefix<const N: usize>(
     expected_sha256: &str,
 ) -> Result<Option<Vec<u8>>> {
     Ok(
-        verified_prefix::<N>(root, relative, expected_bytes, expected_sha256)?
+        observe_verified_prefix::<N>(root, relative, expected_bytes, expected_sha256)?
             .map(|(prefix, _)| prefix),
     )
 }
@@ -214,12 +214,13 @@ pub(crate) fn observe_verified_copy(
     expected_sha256: &str,
 ) -> Result<Option<CopyObservation>> {
     Ok(
-        verified_prefix::<0>(root, relative, expected_bytes, expected_sha256)?
+        observe_verified_prefix::<0>(root, relative, expected_bytes, expected_sha256)?
             .map(|(_, observation)| observation),
     )
 }
 
-fn verified_prefix<const N: usize>(
+/// Capture a prefix and retain the open source for a final path and metadata check.
+pub(crate) fn observe_verified_prefix<const N: usize>(
     root: &Path,
     relative: &Path,
     expected_bytes: u64,
