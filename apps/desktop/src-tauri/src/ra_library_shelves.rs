@@ -153,6 +153,22 @@ pub(super) async fn rename_manual_shelf(
 
 #[tauri::command]
 #[specta::specta]
+pub(super) async fn remove_manual_shelf_game(
+    shelf_id: String,
+    game_id: NonZeroU32,
+    state: State<'_, AppState>,
+) -> Result<bool, CommandError> {
+    require_desktop()?;
+    state
+        .library()
+        .await?
+        .remove_ra_library_game_from_active_shelf(&shelf_id, game_id)
+        .await
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
 pub(super) async fn get_manual_shelf_games(
     shelf_id: String,
     after: Option<String>,

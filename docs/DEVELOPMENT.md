@@ -371,6 +371,8 @@ Choose **New shelf** in the desktop **Manual shelves** list, enter a name and ch
 
 From a saved Game, choose **Add to shelf**, choose an active manual shelf and select **Add game**. Use the page controls to find a shelf or **Open shelf** to check the saved entry. If someone archives the chosen shelf before the write, reload the shelf choices. The game must still be saved in Library when the write runs.
 
+On an active shelf, choose **Edit shelf games**, then **Remove from shelf** beside a game. The game remains in Library and any other shelves. Adding the game to this shelf again restores its saved position.
+
 Choose **Archived shelves** from Manual shelves to browse archived shelves. Use **Restore** beside a shelf to make it active with its saved name, games, notes and checklist history. Choose **Open restored shelf** from the receipt to browse its games.
 
 On an active shelf, choose **Archive shelf** to move it into the archived list. The receipt offers **View archived shelves**, where the same shelf is available to restore.

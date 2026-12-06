@@ -268,6 +268,9 @@ const shelfFixture: NonNullable<ApplicationClient['manualShelves']> = {
   addGame: async () => {
     throw new Error('Adding games is unavailable in this scenario.');
   },
+  removeGame: async () => {
+    throw new Error('Removing games is unavailable in this scenario.');
+  },
   rename: async () => {
     throw new Error('Renaming shelves is unavailable in this scenario.');
   },
