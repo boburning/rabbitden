@@ -107,7 +107,8 @@ pub use ra_game_index::{
 pub use ra_game_sets::{RaGameSet, RaGameSets, RaSetKind};
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub(crate) use ra_identity::GAME_BOY_ADVANCE_SYSTEM_ID;
-#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+// Snapshot tests on every platform use it; product code only on x64.
+#[cfg(any(test, all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
 pub(crate) use ra_identity::GAME_BOY_COLOR_SYSTEM_ID;
 pub use ra_identity::RaBatchIpsPatch;
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
