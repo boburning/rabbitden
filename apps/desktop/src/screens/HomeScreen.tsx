@@ -160,13 +160,18 @@ function HomeRetroArchPlay({
   onPrimaryAction,
 }: HomePlayProps & { onPrimaryAction: (element: HTMLElement | null) => void }) {
   const { client, data } = useApplication();
-  const { recent, launch, target } = useRetroArchPlayTarget(
-    clientId,
-    service,
-    capabilities,
-    true,
-    true,
-  );
+  const [recoveryTarget, setRecoveryTarget] = useState<RetroArchPlayTarget | null>(null);
+  const {
+    recent,
+    launch,
+    target: selected,
+  } = useRetroArchPlayTarget(clientId, service, capabilities, true, true);
+  // A recent-play refresh can omit a refused copy. Keep its recovery visible
+  // while allowing a newly verified listing for that copy to take over.
+  const target =
+    recoveryTarget && !launch && selected?.copyId !== recoveryTarget.copyId
+      ? recoveryTarget
+      : selected;
   const colorTarget = target?.system === 'game_boy' && target.listingCaptureSha256 !== undefined;
   const profile = target && retroArchPlayProfile(capabilities, target.system, colorTarget);
   const listingCaptureSha256 = target?.listingCaptureSha256;
@@ -216,6 +221,9 @@ function HomeRetroArchPlay({
             raHash={target.raHash}
             surface="home"
             onPrimaryAction={refreshingRecent ? undefined : onPrimaryAction}
+            onCopyRecoveryChange={
+              target.system === 'game_boy_advance' ? setRecoveryTarget : undefined
+            }
             allowStart={!refreshingRecent}
             system={target.system}
             profile={profile}

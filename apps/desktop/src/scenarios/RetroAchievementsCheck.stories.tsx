@@ -7186,13 +7186,16 @@ const homeGameBoyAdvanceTarget = {
   listingCaptureSha256: compatible.listing.captureSha256,
 } as const;
 
+const readRecentHomeGameBoyAdvance =
+  fn<NonNullable<ApplicationClient['retroArchSetup']>['readRecentPlay']>();
+
 export const HomeContinuesTheCheckedGameBoyAdvanceCheckpoint: Story = {
   args: { initialEntry: '/home' },
   render: (args) => (
     <ApplicationScenario
       {...args}
       client={gameBoyAdvanceClient(false, {
-        readRecentPlay: async (forHome) => (forHome ? homeGameBoyAdvanceTarget : null),
+        readRecentPlay: readRecentHomeGameBoyAdvance,
         readCheckpoint: async () => ({
           ...checkpoint,
           copyId: homeGameBoyAdvanceTarget.copyId,
@@ -7203,7 +7206,10 @@ export const HomeContinuesTheCheckedGameBoyAdvanceCheckpoint: Story = {
     />
   ),
   beforeEach: () => {
-    playHomeGameBoyAdvance.mockClear();
+    playHomeGameBoyAdvance.mockReset();
+    playHomeGameBoyAdvance.mockImplementation(async () => ({ state: 'interrupted' }));
+    readRecentHomeGameBoyAdvance.mockReset();
+    readRecentHomeGameBoyAdvance.mockResolvedValue(homeGameBoyAdvanceTarget);
   },
   play: async ({ canvas, userEvent }) => {
     await expect(await canvas.findByRole('heading', { name: 'Orchard Circuit.GBA' })).toBeVisible();
@@ -7222,6 +7228,21 @@ export const HomeContinuesTheCheckedGameBoyAdvanceCheckpoint: Story = {
       null,
       compatible.listing.captureSha256,
     );
+    await expect(await canvas.findByText('RetroArch play was interrupted.')).toBeVisible();
+    playHomeGameBoyAdvance.mockImplementationOnce(async () => {
+      readRecentHomeGameBoyAdvance.mockResolvedValue(homeTarget);
+      return { state: 'listing_unverified' };
+    });
+    await userEvent.keyboard('{Enter}');
+    const recovery = await canvas.findByRole('link', { name: 'Check file in Library' });
+    await expect(recovery).toHaveAttribute('href', expect.stringContaining('Orchard'));
+    await expect(
+      canvas.getByRole('heading', { name: homeGameBoyAdvanceTarget.fileName }),
+    ).toBeVisible();
+    await expect(
+      canvas.queryByRole('heading', { name: homeTarget.fileName }),
+    ).not.toBeInTheDocument();
+    await expect(playHomeGameBoyAdvance).toHaveBeenCalledTimes(2);
   },
 };
 

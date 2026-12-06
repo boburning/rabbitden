@@ -46,6 +46,7 @@ export function RetroArchPlay({
   allowStart = true,
   isFileCheckPending,
   onPrimaryAction,
+  onCopyRecoveryChange,
   expectedOwnerGameId,
   listingCaptureSha256,
   gameBoyColorRaw = false,
@@ -63,6 +64,7 @@ export function RetroArchPlay({
   allowStart?: boolean;
   isFileCheckPending?: (() => boolean) | undefined;
   onPrimaryAction?: ((action: HTMLElement | null) => void) | undefined;
+  onCopyRecoveryChange?: ((target: RetroArchPlayTarget | null) => void) | undefined;
   expectedOwnerGameId?: number;
   listingCaptureSha256?: string | undefined;
   gameBoyColorRaw?: boolean;
@@ -254,6 +256,7 @@ export function RetroArchPlay({
         session: request.session,
       });
       const copyRefused = retroArchCopyRefused(result, error);
+      onCopyRecoveryChange?.(copyRefused ? request.playTarget : null);
       if (request.ownerGameId !== null && copyRefused) {
         const check = { queryKey: [...applicationKeys.raCopyChecks(clientId), copyId] };
         await queryClient.cancelQueries(check);
