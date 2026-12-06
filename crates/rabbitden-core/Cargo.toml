@@ -10,6 +10,7 @@ description = "Framework-independent local library core for RAbbitDen"
 [features]
 default = []
 bindings = ["dep:specta"]
+desktop-notifications = ["dep:notify"]
 ra-public-html = ["dep:html5ever"]
 native-credentials = [
   "dep:apple-native-keyring-store",
@@ -34,6 +35,7 @@ hex.workspace = true
 html5ever = { version = "=0.40.1", optional = true }
 jiff.workspace = true
 keyring-core = { workspace = true, optional = true }
+notify = { workspace = true, optional = true }
 png = { version = "=0.18.1", optional = true }
 rabbitden-rcheevos = { path = "../rabbitden-rcheevos" }
 reqwest = { workspace = true, optional = true }

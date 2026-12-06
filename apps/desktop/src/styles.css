@@ -2222,6 +2222,14 @@ input[type='search']::-webkit-search-cancel-button {
   justify-content: flex-end;
   gap: 6px;
 }
+.folder-watch-status {
+  display: block;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+.folder-watch-status:empty {
+  display: none;
+}
 .folder-path {
   display: block;
   font-family: var(--font-mono);

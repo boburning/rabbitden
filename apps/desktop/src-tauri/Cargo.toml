@@ -47,6 +47,7 @@ tauri-specta.workspace = true
 
 [target.'cfg(any(target_os = "linux", target_os = "macos", windows))'.dependencies]
 rabbitden-core = { path = "../../../crates/rabbitden-core", features = [
+  "desktop-notifications",
   "ra-public-html",
   "ra-web-api",
 ] }

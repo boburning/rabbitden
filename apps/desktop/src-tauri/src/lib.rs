@@ -33,6 +33,7 @@ mod android_library;
 ))]
 mod cached_game_icon;
 mod cartridge_patch;
+mod folder_watch;
 mod ppsspp_play;
 mod ra_account;
 mod ra_credentials;
@@ -107,6 +108,8 @@ struct AppState {
         any(target_os = "linux", target_os = "macos", windows)
     ))]
     cached_icon_budget: cached_game_icon::RequestBudget,
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+    folder_watch: folder_watch::FolderWatch,
     retroarch_play: ActiveRetroArchPlay,
     emit_scan_update: Arc<dyn Fn(Option<ScanUpdate>) + Send + Sync>,
 }
@@ -155,6 +158,8 @@ fn manage_library<R: Runtime>(app: &tauri::App<R>, location: LibraryLocation) {
             any(target_os = "linux", target_os = "macos", windows)
         ))]
         cached_icon_budget: cached_game_icon::RequestBudget::new(),
+        #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+        folder_watch: folder_watch::FolderWatch::default(),
         retroarch_play: ActiveRetroArchPlay::default(),
         emit_scan_update: Arc::new(move |update| {
             let _ = ScanProgressChanged(update).emit(&handle);
@@ -532,12 +537,15 @@ async fn rebind_desktop_folder(
             recording_code: None,
         });
     }
-    state
+    let report = state
         .library()
         .await?
         .rebind_reviewed_root(&root_id, reviewed_path, Path::new(&replacement))
         .await
-        .map_err(CommandError::inventory)
+        .map_err(CommandError::inventory)?;
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+    state.folder_watch.stop(&root_id).await;
+    Ok(report)
 }
 
 #[tauri::command]
@@ -1291,6 +1299,9 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             ppsspp_play::play_psp_homebrew,
             scan_library,
             refresh_root,
+            folder_watch::get_folder_watch,
+            folder_watch::start_folder_watch,
+            folder_watch::stop_folder_watch,
             rebind_desktop_folder,
             reconcile_folders,
             get_scan_activity,

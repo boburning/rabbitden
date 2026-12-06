@@ -4,6 +4,8 @@
 
 mod backup;
 mod channel;
+#[cfg(feature = "desktop-notifications")]
+mod desktop_notifications;
 mod diagnostics;
 mod emulators;
 mod error;
@@ -29,6 +31,8 @@ mod transfer;
 
 pub use backup::inspect_workspace_backup;
 pub use channel::{Channel, ChannelDirectories, LibraryLocation};
+#[cfg(feature = "desktop-notifications")]
+pub use desktop_notifications::{DesktopNotifications, DesktopWatchTrigger};
 pub use diagnostics::{DiagnosticPreview, DiagnosticSelection};
 #[cfg(any(target_os = "linux", all(windows, target_arch = "x86_64")))]
 pub use emulators::retroarch::play_retroarch_game_boy;
