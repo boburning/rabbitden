@@ -241,6 +241,74 @@ fn write_game_fixture(temp: &TempDir, file: &str, id: u32, title: &str) -> std::
 }
 
 #[test]
+fn archives_and_restores_the_same_adopted_shelf_with_scoped_paging() {
+    let temp = TempDir::new().unwrap();
+    let run = |args: &[&str], expected| raden_json(&temp, args, expected).unwrap();
+    let shelf =
+        |args: &[&str], expected| run(&[&["ra-library-shelf"][..], args].concat(), expected);
+    let original = "https://retroachievements.org/user/Example/game-checklist?list=Pinned:81";
+    write_game_fixture(&temp, "game.html", 81, "Saved game").unwrap();
+    run(
+        &[
+            "ra-library-game",
+            "81",
+            "save",
+            "game.html",
+            "--captured-at",
+            "2026-01-01T00:00:00Z",
+        ],
+        0,
+    );
+    let adopted = shelf(&["adopt-checklist", "Pinned shelf", original], 0);
+    let id = adopted["shelf"]["shelfId"].as_str().unwrap();
+    let second = shelf(&["create", "Other archived shelf"], 0);
+    let second_id = second["shelfId"].as_str().unwrap();
+    let active = shelf(&["create", "Active shelf"], 0);
+    let before = shelf(&["show", id], 0);
+    fs::write(temp.path().join("notes.txt"), "Private shelf note").unwrap();
+    shelf(&["notes", id, "set", "notes.txt"], 0);
+
+    assert_eq!(shelf(&["list", "--archived"], 0)["shelves"], json!([]));
+    assert_eq!(shelf(&["archive", id], 0), json!({"updated":true}));
+    assert_eq!(shelf(&["archive", id], 0), json!({"updated":false}));
+    shelf(&["archive", second_id], 0);
+    assert_eq!(shelf(&["list"], 0)["shelves"], json!([active]));
+    let archived = shelf(&["list", "--archived"], 0);
+    assert_eq!(archived["shelves"].as_array().unwrap().len(), 2);
+    let first = shelf(&["list", "--archived", "--limit", "1"], 0);
+    assert_eq!(first["shelves"], json!([archived["shelves"][0]]));
+    let after = first["nextAfterShelfId"].as_str().unwrap();
+    let last = shelf(&["list", "--archived", "--limit", "1", "--after", after], 0);
+    assert_eq!(last["shelves"], json!([archived["shelves"][1]]));
+    assert!(last["nextAfterShelfId"].is_null());
+    assert_eq!(shelf(&["show", id], 0), before);
+    assert_eq!(
+        shelf(&["notes", id], 0),
+        json!({"notes":"Private shelf note"})
+    );
+    assert_eq!(shelf(&["checklist-source", id], 0), adopted);
+
+    assert_eq!(shelf(&["restore", id], 0), json!({"updated":true}));
+    assert_eq!(shelf(&["restore", id], 0), json!({"updated":false}));
+    assert_eq!(shelf(&["show", id], 0), before);
+    assert_eq!(
+        shelf(&["list", "--archived"], 0)["shelves"],
+        json!([second])
+    );
+    assert!(
+        shelf(&["list"], 0)["shelves"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["shelfId"] == id)
+    );
+    assert_eq!(
+        shelf(&["restore", "33333333333333333333333333333333"], 1)["error"]["code"],
+        "invalid_ra_library_shelf"
+    );
+}
+
+#[test]
 fn stores_membership_before_local_files_and_undoes_only_the_exact_removal() {
     let temp = TempDir::new().unwrap();
     let run = |args: &[&str], expected| raden_json(&temp, args, expected).unwrap();

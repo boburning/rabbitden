@@ -18,7 +18,14 @@ pub(crate) enum Command {
         /// Continue after the shelf ID from the previous page.
         #[arg(long)]
         after: Option<String>,
+        /// Browse archived shelves.
+        #[arg(long)]
+        archived: bool,
     },
+    /// Hide a shelf from the active list and keep its contents.
+    Archive { shelf_id: String },
+    /// Return an archived shelf to the active list.
+    Restore { shelf_id: String },
     /// Show games in their saved shelf order.
     Show {
         shelf_id: String,
@@ -102,20 +109,57 @@ pub(crate) async fn run(library: &Library, command: Command, json: bool) -> Resu
                 print_shelf(&shelf);
             }
         }
-        Command::List { limit, after } => {
-            let page = library.ra_library_shelves(limit, after.as_deref()).await?;
+        Command::List {
+            limit,
+            after,
+            archived,
+        } => {
+            let page = library
+                .ra_library_shelves(limit, after.as_deref(), archived)
+                .await?;
             if json {
                 emit_json(&page)?;
             } else if page.shelves.is_empty() {
-                println!("No saved shelves on this page.");
+                println!(
+                    "{}",
+                    if archived {
+                        "No archived shelves on this page."
+                    } else {
+                        "No saved shelves on this page."
+                    }
+                );
             } else {
                 for shelf in &page.shelves {
                     print_shelf(shelf);
                 }
                 if let Some(after) = page.next_after_shelf_id {
-                    println!("Use --after {after} for the next shelf page.");
+                    println!(
+                        "Use --after {after} with the same list options for the next shelf page."
+                    );
                 }
             }
+        }
+        Command::Archive { shelf_id } => {
+            let updated = library
+                .set_ra_library_shelf_archived(&shelf_id, true)
+                .await?;
+            print_change(
+                json,
+                updated,
+                "Archived the shelf.",
+                "The shelf is already archived.",
+            )?;
+        }
+        Command::Restore { shelf_id } => {
+            let updated = library
+                .set_ra_library_shelf_archived(&shelf_id, false)
+                .await?;
+            print_change(
+                json,
+                updated,
+                "Restored the shelf.",
+                "The shelf is already active.",
+            )?;
         }
         Command::Show {
             shelf_id,

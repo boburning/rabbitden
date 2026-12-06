@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE ra_library_shelves SET archived = ? WHERE shelf_id = ? AND archived != ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "be714456554fb3a966fa7dc674611d2a3ed7fa81036d6de0954301b532c5f8dd"
+}
