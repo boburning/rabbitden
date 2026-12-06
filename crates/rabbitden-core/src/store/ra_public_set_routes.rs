@@ -12,6 +12,10 @@ use std::{collections::HashSet, path::PathBuf};
 #[cfg(feature = "ra-public-html")]
 use std::path::Path;
 
+mod content_advisories;
+pub use content_advisories::{
+    RaPublicGameAdvisory, RaPublicGameAdvisoryKind, RaSavedPublicSetAdvisories,
+};
 mod achievement_groups;
 mod published_achievements;
 pub use achievement_groups::{
@@ -191,6 +195,7 @@ impl Library {
                 .filter(|membership| membership.set_id == overview.selected_set_id)
                 .collect(),
         };
+        let advisories = &overview.game.advisories;
         let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         let previous = read_route(&mut write, updated_route.game_id, updated_route.set_id).await?;
         let mut updated = capture_updates(
@@ -201,6 +206,8 @@ impl Library {
             &updated_route.page_sha256,
         )?;
         let route = if updated {
+            let (mature_content_seen, photosensitivity_warning_seen) =
+                content_advisories::captured_advisory_flags(&updated_route, advisories);
             let memberships = serde_json::to_string(&updated_route.memberships)?;
             let game_id = i64::from(updated_route.game_id);
             let set_id = i64::from(updated_route.set_id);
@@ -209,15 +216,18 @@ impl Library {
             sqlx::query!(
                 "INSERT INTO ra_public_set_routes (game_id, set_id, backing_game_id, system_id,
                      game_title, source_url, captured_at, page_sha256, memberships,
-                     published_achievement_ids, achievement_groups)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     published_achievement_ids, achievement_groups, mature_content_seen,
+                     photosensitivity_warning_seen)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                  ON CONFLICT (game_id, set_id) DO UPDATE SET
                      backing_game_id = excluded.backing_game_id, system_id = excluded.system_id,
                      game_title = excluded.game_title, source_url = excluded.source_url,
                      captured_at = excluded.captured_at, page_sha256 = excluded.page_sha256,
                      memberships = excluded.memberships,
                      published_achievement_ids = excluded.published_achievement_ids,
-                     achievement_groups = excluded.achievement_groups",
+                     achievement_groups = excluded.achievement_groups,
+                     mature_content_seen = excluded.mature_content_seen,
+                     photosensitivity_warning_seen = excluded.photosensitivity_warning_seen",
                 game_id,
                 set_id,
                 backing_game_id,
@@ -229,6 +239,8 @@ impl Library {
                 memberships,
                 published_achievement_ids,
                 achievement_groups,
+                mature_content_seen,
+                photosensitivity_warning_seen,
             )
             .execute(&mut *write)
             .await?;
@@ -238,19 +250,34 @@ impl Library {
                 Error::InvalidStoredValue("The saved public set route is missing".into())
             })?;
             // The identical source can supply newly supported fields at its existing capture time.
-            if published_achievement_ids.is_some() || achievement_groups.is_some() {
+            let (mature_content_seen, photosensitivity_warning_seen) =
+                content_advisories::captured_advisory_flags(&previous, advisories);
+            if published_achievement_ids.is_some()
+                || achievement_groups.is_some()
+                || mature_content_seen != 0
+                || photosensitivity_warning_seen != 0
+            {
                 let game_id = i64::from(previous.game_id);
                 let set_id = i64::from(previous.set_id);
                 updated = sqlx::query!(
                     "UPDATE ra_public_set_routes SET
                        published_achievement_ids = COALESCE(published_achievement_ids, ?1),
-                       achievement_groups = COALESCE(achievement_groups, ?2)
-                     WHERE game_id = ?3 AND set_id = ?4
+                       achievement_groups = CASE
+                         WHEN ?1 IS NOT NULL AND (published_achievement_ids IS NULL
+                           OR published_achievement_ids = ?1)
+                         THEN COALESCE(achievement_groups, ?2) ELSE achievement_groups END,
+                       mature_content_seen = MAX(mature_content_seen, ?3),
+                       photosensitivity_warning_seen = MAX(photosensitivity_warning_seen, ?4)
+                     WHERE game_id = ?5 AND set_id = ?6
                        AND ((?1 IS NOT NULL AND published_achievement_ids IS NULL)
                          OR (?2 IS NOT NULL AND achievement_groups IS NULL
-                             AND published_achievement_ids = ?1))",
+                             AND published_achievement_ids = ?1)
+                         OR (mature_content_seen = 0 AND ?3 = 1)
+                         OR (photosensitivity_warning_seen = 0 AND ?4 = 1))",
                     published_achievement_ids,
                     achievement_groups,
+                    mature_content_seen,
+                    photosensitivity_warning_seen,
                     game_id,
                     set_id,
                 )

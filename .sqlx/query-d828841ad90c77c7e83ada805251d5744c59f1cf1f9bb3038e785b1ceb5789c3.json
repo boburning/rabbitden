@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO ra_public_set_routes (game_id, set_id, backing_game_id, system_id,\n                     game_title, source_url, captured_at, page_sha256, memberships,\n                     published_achievement_ids, achievement_groups, mature_content_seen,\n                     photosensitivity_warning_seen)\n                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\n                 ON CONFLICT (game_id, set_id) DO UPDATE SET\n                     backing_game_id = excluded.backing_game_id, system_id = excluded.system_id,\n                     game_title = excluded.game_title, source_url = excluded.source_url,\n                     captured_at = excluded.captured_at, page_sha256 = excluded.page_sha256,\n                     memberships = excluded.memberships,\n                     published_achievement_ids = excluded.published_achievement_ids,\n                     achievement_groups = excluded.achievement_groups,\n                     mature_content_seen = excluded.mature_content_seen,\n                     photosensitivity_warning_seen = excluded.photosensitivity_warning_seen",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 13
+    },
+    "nullable": []
+  },
+  "hash": "d828841ad90c77c7e83ada805251d5744c59f1cf1f9bb3038e785b1ceb5789c3"
+}

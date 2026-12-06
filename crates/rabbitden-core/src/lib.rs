@@ -178,7 +178,8 @@ pub use store::{
 };
 pub use store::{
     RaChecklistSavedSetRoute, RaPublicAchievementGroup, RaPublicAchievementGroups,
-    RaPublicGameSetMembership, RaPublicSetRoutePage, RaSavedPublicSetAchievements,
+    RaPublicGameAdvisory, RaPublicGameAdvisoryKind, RaPublicGameSetMembership,
+    RaPublicSetRoutePage, RaSavedPublicSetAchievements, RaSavedPublicSetAdvisories,
     RaSavedPublicSetGroups, RaSavedPublicSetRoute, RaWorkingOnAdd, RaWorkingOnEntry,
     RaWorkingOnNoteSave, RaWorkingOnPage,
 };
@@ -196,11 +197,10 @@ pub use store::{
 };
 #[cfg(feature = "ra-public-html")]
 pub use store::{
-    RaPublicGameAdvisory, RaPublicGameAdvisoryKind, RaPublicGameCredit, RaPublicGameCreditRole,
-    RaPublicGameOverview, RaPublicGameRelease, RaPublicGameSetOverview, RaPublicSystemCatalogScope,
-    RaPublicSystemGameCatalog, RaPublicSystemGamePage, inspect_ra_public_game_overview,
-    inspect_ra_public_game_set_page, inspect_ra_public_system_game_catalog,
-    inspect_ra_public_system_game_page,
+    RaPublicGameCredit, RaPublicGameCreditRole, RaPublicGameOverview, RaPublicGameRelease,
+    RaPublicGameSetOverview, RaPublicSystemCatalogScope, RaPublicSystemGameCatalog,
+    RaPublicSystemGamePage, inspect_ra_public_game_overview, inspect_ra_public_game_set_page,
+    inspect_ra_public_system_game_catalog, inspect_ra_public_system_game_page,
 };
 pub use store::{RaPublicSystemCatalogPage, RaPublicSystemGame};
 pub use store::{RaSystemRoster, RaSystemRosterEntry, RaSystemRosterImport};

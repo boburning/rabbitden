@@ -19,7 +19,10 @@ mod set_achievements;
 pub use credits::{RaPublicGameCredit, RaPublicGameCreditRole};
 use set_achievements::LoadedGameSets;
 
-use crate::{RaPublicAchievementGroups, RaPublicGameSetMembership};
+use crate::{
+    RaPublicAchievementGroups, RaPublicGameAdvisory, RaPublicGameAdvisoryKind,
+    RaPublicGameSetMembership,
+};
 
 const EPILEPSY_WARNING_HUB_ID: u64 = 25577;
 
@@ -44,21 +47,6 @@ pub struct RaPublicGameOverview {
     /// Credits published for the parent game, including on a selected set page.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub contributor_credits: Vec<RaPublicGameCredit>,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RaPublicGameAdvisory {
-    pub kind: RaPublicGameAdvisoryKind,
-    pub game_id: u32,
-    pub official_url: &'static str,
-}
-
-#[derive(Clone, Copy, Debug, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RaPublicGameAdvisoryKind {
-    MatureContent,
-    PhotosensitiveEpilepsyWarning,
 }
 
 #[derive(Debug, Serialize)]
@@ -338,22 +326,14 @@ fn game_advisories(
     // RAWeb renders the mature flag for the backing game, and checks the parent game's hubs
     // for the photosensitivity warning. The signed-out hub list is filtered by view permission.
     if has_mature_content.as_bool() == Some(true) {
-        advisories.push(RaPublicGameAdvisory {
-            kind: RaPublicGameAdvisoryKind::MatureContent,
-            game_id: backing_game_id,
-            official_url: "https://retroachievements.org/hub/7869",
-        });
+        advisories.push(RaPublicGameAdvisoryKind::MatureContent.for_game(backing_game_id));
     }
     if let Some(PageHubs::Entries(hubs)) = hubs
         && hubs.iter().any(|hub| {
             matches!(hub, PageHub::Identified(Object(hub)) if hub.id == EPILEPSY_WARNING_HUB_ID)
         })
     {
-        advisories.push(RaPublicGameAdvisory {
-            kind: RaPublicGameAdvisoryKind::PhotosensitiveEpilepsyWarning,
-            game_id: parent_game_id,
-            official_url: "https://retroachievements.org/hub/25577",
-        });
+        advisories.push(RaPublicGameAdvisoryKind::PhotosensitiveEpilepsyWarning.for_game(parent_game_id));
     }
     advisories
 }

@@ -268,6 +268,11 @@ enum RaPublicSetRouteCommand {
         game_id: NonZeroU32,
         set_id: NonZeroU32,
     },
+    /// Read positive content advisories from one saved parent game and set route.
+    Advisories {
+        game_id: NonZeroU32,
+        set_id: NonZeroU32,
+    },
     /// List the saved parent game and set routes for a backing game.
     Backing {
         backing_game_id: NonZeroU32,
@@ -1982,6 +1987,27 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         }
         return Ok(0);
     }
+    if let Command::RaPublicSetRoute {
+        command: RaPublicSetRouteCommand::Advisories { game_id, set_id },
+    } = &args.command
+    {
+        let evidence = location
+            .ra_saved_public_set_advisories(*game_id, *set_id)
+            .await?;
+        if args.json {
+            emit_json(&evidence)?;
+        } else if let Some(evidence) = evidence {
+            print_public_set_route(&evidence.route);
+            if let Some(advisories) = evidence.advisories {
+                print_public_game_advisories(&advisories);
+            } else {
+                println!("Content advisory status is unavailable in this saved capture.");
+            }
+        } else {
+            println!("No route is saved for game {game_id} and set {set_id}.");
+        }
+        return Ok(0);
+    }
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     if let Command::RetroarchRecovery { command } = &args.command {
         return Box::pin(saves::recover(location, command, args.json)).await;
@@ -2183,7 +2209,8 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         }
         Command::RaPublicSetRoute { command } => match command {
             RaPublicSetRouteCommand::Achievements { .. }
-            | RaPublicSetRouteCommand::Groups { .. } => {
+            | RaPublicSetRouteCommand::Groups { .. }
+            | RaPublicSetRouteCommand::Advisories { .. } => {
                 unreachable!("published set evidence reads an existing workspace")
             }
             RaPublicSetRouteCommand::Exact { game_id, set_id } => {
@@ -3757,17 +3784,8 @@ fn terminal_label(text: &str) -> String {
     displayed
 }
 
-fn print_public_game_overview(game: rabbitden_core::RaPublicGameOverview) {
-    println!("{} (RetroAchievements game {})", game.title, game.game_id);
-    println!("{} (system {})", game.system_name, game.system_id);
-    println!(
-        "{} published achievements, {} release records, {} selectable sets.",
-        game.published_achievements,
-        game.releases.len(),
-        game.selectable_sets.len()
-    );
-    println!("Captured {} from {}", game.captured_at, game.source_url);
-    for advisory in game.advisories {
+fn print_public_game_advisories(advisories: &[rabbitden_core::RaPublicGameAdvisory]) {
+    for advisory in advisories {
         use rabbitden_core::RaPublicGameAdvisoryKind;
         let label = match advisory.kind {
             RaPublicGameAdvisoryKind::MatureContent => "Mature Content",
@@ -3778,6 +3796,19 @@ fn print_public_game_overview(game: rabbitden_core::RaPublicGameOverview) {
         println!("{label} (game {})", advisory.game_id);
         println!("{}", advisory.official_url);
     }
+}
+
+fn print_public_game_overview(game: rabbitden_core::RaPublicGameOverview) {
+    println!("{} (RetroAchievements game {})", game.title, game.game_id);
+    println!("{} (system {})", game.system_name, game.system_id);
+    println!(
+        "{} published achievements, {} release records, {} selectable sets.",
+        game.published_achievements,
+        game.releases.len(),
+        game.selectable_sets.len()
+    );
+    println!("Captured {} from {}", game.captured_at, game.source_url);
+    print_public_game_advisories(&game.advisories);
     if !game.contributor_credits.is_empty() {
         println!("Contributor credits published for game {}", game.game_id);
         for credit in game.contributor_credits {

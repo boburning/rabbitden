@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE ra_public_set_routes SET\n                       published_achievement_ids = COALESCE(published_achievement_ids, ?1),\n                       achievement_groups = CASE\n                         WHEN ?1 IS NOT NULL AND (published_achievement_ids IS NULL\n                           OR published_achievement_ids = ?1)\n                         THEN COALESCE(achievement_groups, ?2) ELSE achievement_groups END,\n                       mature_content_seen = MAX(mature_content_seen, ?3),\n                       photosensitivity_warning_seen = MAX(photosensitivity_warning_seen, ?4)\n                     WHERE game_id = ?5 AND set_id = ?6\n                       AND ((?1 IS NOT NULL AND published_achievement_ids IS NULL)\n                         OR (?2 IS NOT NULL AND achievement_groups IS NULL\n                             AND published_achievement_ids = ?1)\n                         OR (mature_content_seen = 0 AND ?3 = 1)\n                         OR (photosensitivity_warning_seen = 0 AND ?4 = 1))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "561a699ecde6f18796bbbffc20476647f8c3fd525510a7c41a9dcffbd3eb3c06"
+}
