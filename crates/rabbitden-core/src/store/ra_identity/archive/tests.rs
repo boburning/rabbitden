@@ -66,6 +66,14 @@ fn seven_zip_with_configuration(
     writer.finish().unwrap().into_inner()
 }
 
+/// Create the scanned folder in the scanner's canonical form, which is a
+/// verbatim path on Windows, so hand-built output paths share its prefix.
+fn library_folder(temp: &tempfile::TempDir) -> std::path::PathBuf {
+    let games = temp.path().join("games");
+    fs::create_dir(&games).unwrap();
+    fs::canonicalize(games).unwrap()
+}
+
 fn gb() -> Vec<u8> {
     let mut bytes = vec![0; 32_768];
     bytes[0x14d] = 0xe7;
@@ -209,8 +217,7 @@ async fn reviewed_game_boy_color_copy_reopens_as_its_own_library_entry() {
     use sha2::{Digest, Sha256};
 
     let temp = tempfile::tempdir().unwrap();
-    let games = temp.path().join("games");
-    fs::create_dir(&games).unwrap();
+    let games = library_folder(&temp);
     let mut color = gb();
     color[0x143] = 0xc0;
     let archive = zip(&[("nested/color.GB", &color)]);
@@ -391,8 +398,7 @@ async fn saves_and_reopens_desktop_nintendo_ds_and_dsi_without_changing_original
     use sha2::{Digest, Sha256};
 
     let temp = tempfile::tempdir().unwrap();
-    let games = temp.path().join("games");
-    fs::create_dir(&games).unwrap();
+    let games = library_folder(&temp);
     let (_, dual) = nintendo_ds_images();
     let source = games.join("Dual.NDS");
     let ids = games.join("Dual.IDS");
@@ -831,8 +837,7 @@ async fn reviewed_game_boy_advance_copy_reopens_as_its_own_library_entry() {
     use sha2::{Digest, Sha256};
 
     let temp = tempfile::tempdir().unwrap();
-    let games = temp.path().join("games");
-    fs::create_dir(&games).unwrap();
+    let games = library_folder(&temp);
     let mut cartridge = vec![0; 256];
     cartridge[0xb2] = 0x96;
     cartridge[255] = 0x3a;
@@ -912,8 +917,7 @@ async fn reviewed_game_boy_advance_zip_prepares_only_one_verified_cartridge() {
     use sha2::{Digest, Sha256};
 
     let temp = tempfile::tempdir().unwrap();
-    let games = temp.path().join("games");
-    fs::create_dir(&games).unwrap();
+    let games = library_folder(&temp);
     let mut cartridge = vec![0; 256];
     cartridge[0xb2] = 0x96;
     cartridge[255] = 0x3a;
@@ -2764,8 +2768,7 @@ async fn reviewed_mega_drive_copy_keeps_verified_raw_bytes_and_opens_separately(
     use sha2::{Digest, Sha256};
 
     let temp = tempfile::tempdir().unwrap();
-    let games = temp.path().join("games");
-    fs::create_dir(&games).unwrap();
+    let games = library_folder(&temp);
     let bytes = mega_drive();
     let source = games.join("source.GEN");
     fs::write(&source, &bytes).unwrap();
@@ -2922,8 +2925,7 @@ async fn reviewed_raw_nintendo64_copies_keep_byte_order_and_verify_the_opened_su
     use sha2::{Digest, Sha256};
 
     let temp = tempfile::tempdir().unwrap();
-    let games = temp.path().join("games");
-    fs::create_dir(&games).unwrap();
+    let games = library_folder(&temp);
     let original = nintendo64(0x37);
     let expected_hash = "8d598e04af6e3ae643c06316f4eb2be6";
     let variants = [("z64", 0), ("v64", 1), ("n64", 3)].map(|(suffix, swap)| {

@@ -2555,6 +2555,8 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let games = temp.path().join("games");
         fs::create_dir(&games).unwrap();
+        // Match the scanner's canonical root, a verbatim path on Windows.
+        let games = fs::canonicalize(games).unwrap();
         let mut input = vec![0_u8; 16 + 16_384];
         input[..4].copy_from_slice(b"NES\x1a");
         input[4] = 1;
