@@ -6341,6 +6341,7 @@ const playGameBoyAdvance = fn<NonNullable<ApplicationClient['retroArchSetup']>['
 function gameBoyAdvanceClient(
   windows: boolean,
   setup: Partial<NonNullable<ApplicationClient['retroArchSetup']>>,
+  refreshedListing?: () => number | undefined,
 ) {
   const library = sampleLibrary();
   const original = library.entries[0];
@@ -6387,7 +6388,19 @@ function gameBoyAdvanceClient(
           probe: { copyId, systemId, result: { state: 'computed', ...identity.observation } },
         };
       },
-      read: async () => ({ identity: saved, ownership: { state: 'unknown' } }),
+      read: async () => {
+        const pageGameId = refreshedListing?.();
+        return {
+          identity:
+            saved.state === 'listed_compatible' && pageGameId
+              ? {
+                  ...saved,
+                  listing: { ...saved.listing, pageGameId, captureSha256: 'b'.repeat(64) },
+                }
+              : saved,
+          ownership: { state: 'unknown' },
+        };
+      },
     },
     retroArchSetup: {
       ...platform.retroArchSetup,
@@ -6522,13 +6535,16 @@ export const WindowsGameBoyAdvanceReturnsToItsWindow: Story = {
   },
 };
 
+let refreshedGameBoyAdvancePage: number | undefined;
 const readGameBoyAdvanceCheckpoint = fn<
   NonNullable<ApplicationClient['retroArchSetup']>['readCheckpoint']
 >(async () => null);
 const playGameBoyAdvanceCheckpoint = fn<NonNullable<ApplicationClient['retroArchSetup']>['play']>(
   async (id, sha, pageId, session, inputSnapshotId) => {
     const saved = { ...checkpoint, copyId: id, copySha256: sha, sizeBytes: 528_472 };
-    readGameBoyAdvanceCheckpoint.mockResolvedValue(saved);
+    readGameBoyAdvanceCheckpoint.mockImplementation(async (_copy, _sha, page) =>
+      page === pageId ? saved : null,
+    );
     return {
       state: 'process_exited',
       completed: true,
@@ -6558,16 +6574,21 @@ const playGameBoyAdvanceCheckpoint = fn<NonNullable<ApplicationClient['retroArch
 
 export const WindowsGameBoyAdvanceKeepsAndResumesACheckpoint: Story = {
   beforeEach: () => {
+    refreshedGameBoyAdvancePage = undefined;
     readGameBoyAdvanceCheckpoint.mockReset();
     playGameBoyAdvanceCheckpoint.mockClear();
   },
   render: (args) => (
     <ApplicationScenario
       {...args}
-      client={gameBoyAdvanceClient(true, {
-        readCheckpoint: readGameBoyAdvanceCheckpoint,
-        play: playGameBoyAdvanceCheckpoint,
-      })}
+      client={gameBoyAdvanceClient(
+        true,
+        {
+          readCheckpoint: readGameBoyAdvanceCheckpoint,
+          play: playGameBoyAdvanceCheckpoint,
+        },
+        () => refreshedGameBoyAdvancePage,
+      )}
     />
   ),
   play: async ({ canvas, userEvent }) => {
@@ -6623,5 +6644,26 @@ export const WindowsGameBoyAdvanceKeepsAndResumesACheckpoint: Story = {
     );
     await userEvent.click(await canvas.findByText('Session details', { selector: 'summary' }));
     await expect(await canvas.findByText('Confirmed by RetroArch')).toBeVisible();
+
+    const refreshed = compatible.listing.pageGameId + 1;
+    refreshedGameBoyAdvancePage = refreshed;
+    try {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      await waitFor(() =>
+        expect(readGameBoyAdvanceCheckpoint).toHaveBeenCalledWith(
+          'synthetic-gba',
+          launched?.[1],
+          refreshed,
+          observation.raHash,
+          'game_boy_advance',
+        ),
+      );
+      const newPlay = await canvas.findByRole('button', { name: 'Play temporarily' });
+      await waitFor(() => expect(newPlay).not.toHaveAttribute('aria-disabled', 'true'));
+      await expect(canvas.queryByRole('button', { name: 'Continue playing' })).toBeNull();
+    } finally {
+      focusManager.setFocused(undefined);
+    }
   },
 };
