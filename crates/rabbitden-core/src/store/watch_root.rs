@@ -15,7 +15,8 @@ use std::{
 pub struct DesktopWatchRoot {
     pub(crate) root_id: String,
     pub(crate) path: PathBuf,
-    pub(crate) rebind_sequence: Option<i64>,
+    rebind_sequence: Option<i64>,
+    replacement_generation: i64,
     pub(crate) anchor: Arc<WatchAnchor>,
     database: PathBuf,
     workspace_files: [PathBuf; 6],
@@ -37,13 +38,26 @@ impl DesktopWatchRoot {
                         .starts_with(SCAN_SCRATCH_PREFIX.as_bytes())
                 }))
     }
+
+    pub(crate) async fn require_current_binding(&self, pool: &sqlx::SqlitePool) -> Result<()> {
+        let (stored, rebind_sequence, replacement_generation) =
+            watched_desktop_binding(pool, &self.root_id).await?;
+        if Path::new(&stored) != self.path
+            || rebind_sequence != self.rebind_sequence
+            || replacement_generation != self.replacement_generation
+        {
+            return Err(Error::RootBindingChanged);
+        }
+        Ok(())
+    }
 }
 
 impl Library {
     /// Inspect a registered desktop root before scheduling background refreshes.
     /// The adapter owns notification collection and the watch's lifetime.
     pub async fn review_watch_root(&self, root_id: &str) -> Result<DesktopWatchRoot> {
-        let (path, rebind_sequence) = watched_desktop_binding(&self.pool, root_id).await?;
+        let (path, rebind_sequence, replacement_generation) =
+            watched_desktop_binding(&self.pool, root_id).await?;
         let path = PathBuf::from(path);
         let read_error = |source| Error::ScanSource {
             path: path.clone(),
@@ -57,10 +71,23 @@ impl Library {
             root_id: root_id.into(),
             path,
             rebind_sequence,
+            replacement_generation,
             anchor: Arc::new(anchor),
             workspace_files: workspace_files(&database),
             database,
         })
+    }
+
+    /// Whether the watch still belongs to the registered workspace and folder binding.
+    pub async fn watch_binding_is_current(&self, root: &DesktopWatchRoot) -> Result<bool> {
+        if self.database_path() != root.database {
+            return Ok(false);
+        }
+        match root.require_current_binding(&self.pool).await {
+            Ok(()) => Ok(true),
+            Err(Error::RootBindingChanged | Error::RootNotFound(_)) => Ok(false),
+            Err(error) => Err(error),
+        }
     }
 
     /// Refresh only while the originally chosen binding and directory still match.

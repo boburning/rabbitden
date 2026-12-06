@@ -36,7 +36,7 @@ pub(crate) async fn get_folder_watch(
 ) -> Result<FolderWatchStatus, CommandError> {
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     {
-        Ok(state.folder_watch.status().await)
+        state.folder_watch.status(state.library().await?).await
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
     {
@@ -100,14 +100,31 @@ mod desktop {
     struct Watch {
         status: FolderWatchStatus,
         stop: Option<oneshot::Sender<()>>,
+        root: Option<DesktopWatchRoot>,
+        binding_changed: bool,
     }
 
     #[derive(Default)]
     pub(crate) struct FolderWatch(Arc<Mutex<Watch>>);
 
     impl FolderWatch {
-        pub(super) async fn status(&self) -> FolderWatchStatus {
-            self.0.lock().await.status.clone()
+        pub(super) async fn status(
+            &self,
+            library: &Library,
+        ) -> Result<FolderWatchStatus, CommandError> {
+            let mut watch = self.0.lock().await;
+            if let FolderWatchStatus::Watching { root_id, .. } = &watch.status
+                && let Some(root) = &watch.root
+                && !library
+                    .watch_binding_is_current(root)
+                    .await
+                    .map_err(CommandError::inventory)?
+            {
+                let root_id = root_id.clone();
+                watch.binding_changed = true;
+                watch.stop(&root_id);
+            }
+            Ok(watch.status.clone())
         }
 
         pub(super) async fn start(
@@ -140,13 +157,20 @@ mod desktop {
                 notifications: notifications.has_notifications(),
             };
             watch.stop = Some(stop);
+            watch.root = Some(root.clone());
             let state = Arc::clone(&self.0);
             let library = library.clone();
             tauri::async_runtime::spawn(async move {
                 let result = refresh_while_watching(&library, &root, notifications, stopping).await;
                 let mut watch = state.lock().await;
                 watch.stop = None;
+                watch.root = None;
+                let binding_changed = std::mem::take(&mut watch.binding_changed);
                 watch.status = match result {
+                    Ok(()) if binding_changed => FolderWatchStatus::Stopped {
+                        root_id,
+                        message: Error::RootBindingChanged.to_string(),
+                    },
                     Ok(()) => FolderWatchStatus::Idle,
                     Err(error) => FolderWatchStatus::Stopped {
                         root_id,
@@ -157,17 +181,23 @@ mod desktop {
             Ok(watch.status.clone())
         }
 
-        pub(crate) async fn stop(&self, root_id: &str) -> FolderWatchStatus {
+        pub(super) async fn stop(&self, root_id: &str) -> FolderWatchStatus {
             let mut watch = self.0.lock().await;
-            if matches!(&watch.status, FolderWatchStatus::Watching { root_id: current, .. } if current == root_id)
-                && let Some(stop) = watch.stop.take()
+            watch.stop(root_id);
+            watch.status.clone()
+        }
+    }
+
+    impl Watch {
+        fn stop(&mut self, root_id: &str) {
+            if matches!(&self.status, FolderWatchStatus::Watching { root_id: current, .. } if current == root_id)
+                && let Some(stop) = self.stop.take()
             {
-                watch.status = FolderWatchStatus::Stopping {
+                self.status = FolderWatchStatus::Stopping {
                     root_id: root_id.to_owned(),
                 };
                 let _ = stop.send(());
             }
-            watch.status.clone()
         }
     }
 

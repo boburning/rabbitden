@@ -516,10 +516,16 @@ async fn record_operation(
 async fn table_matches(connection: &mut SqliteConnection, table: &str) -> Result<bool> {
     // The table names come from the supported schema above. Column names come
     // from that validated schema and are quoted as identifiers.
-    let columns: Vec<String> = sqlx::query_scalar("SELECT name FROM pragma_table_info(?, 'main')")
-        .bind(table)
-        .fetch_all(&mut *connection)
-        .await?;
+    // The watch generation belongs to the occupied workspace. Older backups
+    // lack that column and still carry the publication revision for review.
+    let columns: Vec<String> = sqlx::query_scalar(
+        "SELECT name FROM pragma_table_info(?, 'main')
+         WHERE ? != 'inventory_publication' OR name != 'replacement_generation'",
+    )
+    .bind(table)
+    .bind(table)
+    .fetch_all(&mut *connection)
+    .await?;
     let equal = columns
         .iter()
         .map(|column| {
@@ -591,7 +597,8 @@ async fn replace_state(connection: &mut SqliteConnection) -> Result<i64> {
         .await?;
     Ok(sqlx::query_scalar(
         "UPDATE main.inventory_publication
-         SET revision = max(revision, (SELECT revision FROM incoming.inventory_publication WHERE id = 1)) + 1
+         SET revision = max(revision, (SELECT revision FROM incoming.inventory_publication WHERE id = 1)) + 1,
+             replacement_generation = replacement_generation + 1
          WHERE id = 1 RETURNING revision",
     ).fetch_one(connection).await?)
 }

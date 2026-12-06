@@ -537,15 +537,12 @@ async fn rebind_desktop_folder(
             recording_code: None,
         });
     }
-    let report = state
+    state
         .library()
         .await?
         .rebind_reviewed_root(&root_id, reviewed_path, Path::new(&replacement))
         .await
-        .map_err(CommandError::inventory)?;
-    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
-    state.folder_watch.stop(&root_id).await;
-    Ok(report)
+        .map_err(CommandError::inventory)
 }
 
 #[tauri::command]
