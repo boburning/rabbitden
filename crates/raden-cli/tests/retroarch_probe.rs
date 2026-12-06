@@ -221,3 +221,41 @@ fn game_boy_play_refuses_missing_setup_before_opening_a_workspace() {
     assert!(!data.exists());
     assert!(!explicit.exists());
 }
+
+#[cfg(target_arch = "x86_64")]
+#[test]
+fn game_boy_color_rejects_the_other_modes_snapshot_before_opening_a_workspace() {
+    let temp = tempfile::tempdir().unwrap();
+    for (keeper, selector) in [
+        ("--keep-checkpoint", "--use-snapshot"),
+        ("--keep-local-save", "--use-checkpoint"),
+    ] {
+        let workspace = temp.path().join("unopened");
+        let output = Command::new(env!("CARGO_BIN_EXE_raden"))
+            .current_dir(temp.path())
+            .arg("--data-dir")
+            .arg(&workspace)
+            .args([
+                "play-retroarch-game-boy-color",
+                "copy",
+                "--page-game-id",
+                "100",
+                "--executable",
+                "retroarch",
+                "--core",
+                "gambatte_libretro.so",
+                keeper,
+                selector,
+                "snapshot",
+            ])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        let error = String::from_utf8(output.stderr).unwrap();
+        assert!(
+            error.contains(selector) && error.contains(keeper),
+            "{error}"
+        );
+        assert!(!workspace.exists());
+    }
+}
