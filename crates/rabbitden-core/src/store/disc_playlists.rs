@@ -1,7 +1,10 @@
 use super::ra_identity::{ProbeSource, probe_source};
 use crate::{
-    Error, ErrorCode, Library, Result,
-    scanner::{read_verified_copy, read_verified_prefix, verify_copy_fingerprint},
+    Error, ErrorCode, Library, LibraryLocation, Result,
+    scanner::{
+        observe_verified_copy, read_verified_copy, read_verified_prefix, verify_copy_fingerprint,
+    },
+    schema::{inspect_workspace, open_read_only},
 };
 use serde::Serialize;
 use sqlx::SqlitePool;
@@ -18,6 +21,7 @@ mod gdi;
 mod mds;
 mod ps1_pbp;
 mod toc;
+mod usb_extreme;
 mod wbfs;
 pub use ccd::{DiscCcdFile, DiscCcdReview, DiscCcdSidecar};
 pub use chd::{DiscChdHeader, DiscChdParentMatch, DiscChdParentReview, DiscChdReview};
@@ -29,6 +33,10 @@ pub use gdi::{
 pub use mds::{DiscMdsFile, DiscMdsReview};
 pub use ps1_pbp::DiscPbpReview;
 pub use toc::{DiscTocFile, DiscTocReview, DiscTocSourceIssue, DiscTocTrack};
+pub use usb_extreme::{
+    DiscUsbExtremeEntry, DiscUsbExtremeEntryStatus, DiscUsbExtremeMedia, DiscUsbExtremePart,
+    DiscUsbExtremeReview, DiscUsbExtremeSelection,
+};
 pub use wbfs::{DiscWbfsExtent, DiscWbfsPart, DiscWbfsReview};
 
 const MAX_MANIFEST_BYTES: usize = 64 * 1024;
@@ -637,6 +645,56 @@ async fn indexed_disc_files(
     .await?;
     read.commit().await?;
     Ok(rows)
+}
+
+async fn open_disc_review_workspace(
+    location: &LibraryLocation,
+    update_message: &'static str,
+) -> Result<SqlitePool> {
+    let path = match location {
+        LibraryLocation::Channel(channel) => channel.checked_database_path()?,
+        LibraryLocation::Explicit(path) => {
+            std::fs::canonicalize(path).map_err(|source| Error::Io {
+                path: path.clone(),
+                source,
+            })?
+        }
+    };
+    let pool = open_read_only(&path).await?;
+    let mut read = pool.begin().await?;
+    if !inspect_workspace(&mut read, &path).await? {
+        return Err(Error::InvalidWorkspaceSchema(update_message));
+    }
+    read.commit().await?;
+    Ok(pool)
+}
+
+fn verify_indexed_disc_files(
+    root: &Path,
+    indexed: &[IndexedMember],
+) -> Result<HashMap<String, DiscMemberVerification>> {
+    let mut verification = HashMap::new();
+    let mut observations = Vec::new();
+    for member in indexed {
+        let size = u64::try_from(member.size_bytes)
+            .map_err(|_| Error::InvalidStoredValue("Negative disc file size".into()))?;
+        let path = &member.relative_path;
+        let status = match observe_verified_copy(root, Path::new(path), size, &member.sha256) {
+            Ok(Some(observation)) => {
+                observations.push((path, observation));
+                DiscMemberVerification::Verified
+            }
+            Ok(None) => DiscMemberVerification::Changed,
+            Err(_) => DiscMemberVerification::Unavailable,
+        };
+        verification.insert(path.clone(), status);
+    }
+    for (path, observation) in observations {
+        if observation.recheck().is_err() {
+            verification.insert(path.clone(), DiscMemberVerification::Unavailable);
+        }
+    }
+    Ok(verification)
 }
 
 fn parse_members(bytes: &[u8], path: &Path) -> Result<Vec<Reference>> {

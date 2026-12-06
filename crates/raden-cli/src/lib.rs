@@ -890,6 +890,16 @@ enum Command {
         #[arg(long)]
         verify_files: bool,
     },
+    /// Review USBExtreme split ISO entries from a scanned ul.cfg.
+    InspectDiscUsbExtreme {
+        copy_id: String,
+        /// Select one numbered entry to review its part files.
+        #[arg(long, value_name = "NUMBER")]
+        entry: Option<usize>,
+        /// Compare each indexed part with its saved fingerprint.
+        #[arg(long, requires = "entry")]
+        verify_files: bool,
+    },
     /// Review the declared disc order of a scanned PlayStation PBP.
     InspectDiscPbp { copy_id: String },
     /// Review the declared geometry and parent requirement of a scanned CHD v5 image.
@@ -1681,6 +1691,22 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         }
         return Ok(0);
     }
+    if let Command::InspectDiscUsbExtreme {
+        copy_id,
+        entry,
+        verify_files,
+    } = &args.command
+    {
+        let review = location
+            .inspect_disc_usb_extreme(copy_id, *entry, *verify_files)
+            .await?;
+        if args.json {
+            emit_json(&review)?;
+        } else {
+            print_disc_usb_extreme(review);
+        }
+        return Ok(0);
+    }
     if matches!(
         args.command,
         Command::SaveSnapshot { .. }
@@ -1706,6 +1732,9 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Command::BackupWorkspace { .. } => unreachable!("backup reads an existing workspace"),
         Command::ExportLibrary { .. } => unreachable!("export reads an existing workspace"),
         Command::InspectDiscWbfs { .. } => unreachable!("WBFS review reads an existing workspace"),
+        Command::InspectDiscUsbExtreme { .. } => {
+            unreachable!("USBExtreme review reads an existing workspace")
+        }
         Command::BindLibraryRoot {
             export,
             root_id,
@@ -3818,6 +3847,63 @@ fn print_disc_wbfs(review: rabbitden_core::DiscWbfsReview) {
             "Use a continuation beside the WBFS first file.",
             "Use a numbered WBFS continuation.",
         );
+    }
+}
+
+fn print_disc_usb_extreme(review: rabbitden_core::DiscUsbExtremeReview) {
+    use rabbitden_core::{DiscUsbExtremeEntryStatus, DiscUsbExtremeMedia};
+    println!(
+        "USBExtreme configuration {} (SHA-256 {})",
+        review.copy_id, review.sha256
+    );
+    if review.entries.is_empty() {
+        println!("No USBExtreme entries.");
+    }
+    for entry in review.entries {
+        if review
+            .selected
+            .as_ref()
+            .is_some_and(|selection| entry.number != selection.entry_number)
+        {
+            continue;
+        }
+        let number = entry.number;
+        match entry.status {
+            DiscUsbExtremeEntryStatus::Disc {
+                title,
+                startup,
+                media,
+                part_count,
+            } => {
+                let media = match media {
+                    DiscUsbExtremeMedia::Cd => "CD",
+                    DiscUsbExtremeMedia::Dvd => "DVD",
+                };
+                println!("{number}. {title:?} · {startup} · {media} · {part_count} parts");
+            }
+            DiscUsbExtremeEntryStatus::InvalidRecord => {
+                println!("{number}. Invalid USBExtreme record.")
+            }
+            DiscUsbExtremeEntryStatus::UnsupportedTitle => {
+                println!("{number}. USBExtreme title requires supported ASCII characters.")
+            }
+            DiscUsbExtremeEntryStatus::UnsupportedPartCount { part_count } => {
+                println!(
+                    "{number}. The declared {part_count} parts exceed the supported limit of 10."
+                );
+            }
+        }
+    }
+    if let Some(selection) = review.selected {
+        for part in selection.parts {
+            println!("Part {:02} {:?}", part.number, part.relative_path);
+            print_disc_reference(
+                part.reference,
+                part.verification,
+                "Use part files beside ul.cfg.",
+                "Choose a supported USBExtreme part.",
+            );
+        }
     }
 }
 
