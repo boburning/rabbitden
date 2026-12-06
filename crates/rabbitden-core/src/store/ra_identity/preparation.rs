@@ -1,15 +1,16 @@
 use super::{
-    AMSTRAD_CPC_SYSTEM_ID, APPLE_II_SYSTEM_ID, ARCADE_SYSTEM_ID, ATARI_JAGUAR_SYSTEM_ID,
-    ATARI_LYNX_SYSTEM_ID, ATARI2600_SYSTEM_ID, ATARI7800_SYSTEM_ID, ArchiveReadLimits,
-    CHANNEL_F_SYSTEM_ID, COLECOVISION_SYSTEM_ID, CartridgeSystem, FAMICOM_DISK_SYSTEM_ID,
-    GAME_BOY_ADVANCE_SYSTEM_ID, GAME_BOY_COLOR_SYSTEM_ID, GAME_BOY_SYSTEM_ID, GAME_GEAR_SYSTEM_ID,
-    MASTER_SYSTEM_ID, MEGA_DRIVE_SYSTEM_ID, MEGA_DUCK_SYSTEM_ID, MSX_SYSTEM_ID,
-    NEO_GEO_POCKET_SYSTEM_ID, NES_SYSTEM_ID, NINTENDO_DS_SYSTEM_ID, NINTENDO_DSI_SYSTEM_ID,
-    NINTENDO64_SYSTEM_ID, PC_ENGINE_SYSTEM_ID, PC8800_SYSTEM_ID, POKEMON_MINI_SYSTEM_ID,
-    ProbeSource, RaHashStatus, SEGA32X_SYSTEM_ID, SG1000_SYSTEM_ID, SNES_SYSTEM_ID,
-    SUPERVISION_SYSTEM_ID, VECTREX_SYSTEM_ID, VIRTUAL_BOY_SYSTEM_ID, WONDERSWAN_SYSTEM_ID,
-    apple2_desktop_extension, archive, decode_verified_cartridge, probe_source,
-    read_cartridge_source, selected_listing, verified_seekable_cartridge,
+    AMSTRAD_CPC_SYSTEM_ID, APPLE_II_SYSTEM_ID, ARCADE_SYSTEM_ID, ARDUBOY_SYSTEM_ID,
+    ATARI_JAGUAR_SYSTEM_ID, ATARI_LYNX_SYSTEM_ID, ATARI2600_SYSTEM_ID, ATARI7800_SYSTEM_ID,
+    ArchiveReadLimits, CHANNEL_F_SYSTEM_ID, COLECOVISION_SYSTEM_ID, CartridgeSystem,
+    FAMICOM_DISK_SYSTEM_ID, GAME_BOY_ADVANCE_SYSTEM_ID, GAME_BOY_COLOR_SYSTEM_ID,
+    GAME_BOY_SYSTEM_ID, GAME_GEAR_SYSTEM_ID, MASTER_SYSTEM_ID, MEGA_DRIVE_SYSTEM_ID,
+    MEGA_DUCK_SYSTEM_ID, MSX_SYSTEM_ID, NEO_GEO_POCKET_SYSTEM_ID, NES_SYSTEM_ID,
+    NINTENDO_DS_SYSTEM_ID, NINTENDO_DSI_SYSTEM_ID, NINTENDO64_SYSTEM_ID, PC_ENGINE_SYSTEM_ID,
+    PC8800_SYSTEM_ID, POKEMON_MINI_SYSTEM_ID, ProbeSource, RaHashStatus, SEGA32X_SYSTEM_ID,
+    SG1000_SYSTEM_ID, SNES_SYSTEM_ID, SUPERVISION_SYSTEM_ID, VECTREX_SYSTEM_ID,
+    VIRTUAL_BOY_SYSTEM_ID, WONDERSWAN_SYSTEM_ID, apple2_desktop_extension, archive,
+    decode_verified_cartridge, probe_source, read_cartridge_source, selected_listing,
+    verified_arduboy_package, verified_seekable_cartridge,
 };
 use crate::{
     Error, Library, RaListingMatch, Result,
@@ -213,14 +214,19 @@ fn raw_retroarch_extension(system_id: u32, path: &Path) -> bool {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum PreparationSourceFormat {
     Auto,
     Raw,
     Zip,
+    ArduboyPackage,
 }
 
 impl PreparationSourceFormat {
     fn for_reviewed_copy(system_id: u32, path: &Path) -> Option<Self> {
+        if system_id == ARDUBOY_SYSTEM_ID {
+            return matches_extension(path, "arduboy").then_some(Self::ArduboyPackage);
+        }
         if system_id == MEGA_DRIVE_SYSTEM_ID {
             return (matches_extension(path, "md") || matches_extension(path, "gen"))
                 .then_some(Self::Raw);
@@ -302,7 +308,7 @@ impl PreparationSourceFormat {
         match self {
             Self::Auto => true,
             Self::Raw => !archive::archive_signature(bytes),
-            Self::Zip => archive::zip_signature(bytes),
+            Self::Zip | Self::ArduboyPackage => archive::zip_signature(bytes),
         }
     }
 }
@@ -659,7 +665,7 @@ impl Library {
         .await
     }
 
-    /// Prepare an independent copy of a checked raw image with a dedicated desktop suffix.
+    /// Prepare an independent copy of a checked native image with a dedicated desktop suffix.
     pub async fn prepare_reviewed_dedicated_desktop_copy(
         &self,
         extension: &str,
@@ -670,6 +676,7 @@ impl Library {
         output: &Path,
     ) -> Result<RaPreparation> {
         let system_id = match extension {
+            "arduboy" => ARDUBOY_SYSTEM_ID,
             "pce" => PC_ENGINE_SYSTEM_ID,
             "dsk" => AMSTRAD_CPC_SYSTEM_ID,
             "po" | "2mg" => APPLE_II_SYSTEM_ID,
@@ -1087,7 +1094,12 @@ impl Library {
         } else {
             None
         };
-        if let Some(expected) = desktop_ds_extension
+        let fixed_extension = if format == PreparationSourceFormat::ArduboyPackage {
+            Some("arduboy")
+        } else {
+            desktop_ds_extension
+        };
+        if let Some(expected) = fixed_extension
             && !matches_extension(&output, expected)
         {
             return Ok(RaPreparation::InvalidOutputExtension { expected });
@@ -1100,7 +1112,7 @@ impl Library {
                     | NEO_GEO_POCKET_SYSTEM_ID
                     | WONDERSWAN_SYSTEM_ID
             );
-        if desktop_ds_extension.is_none()
+        if fixed_extension.is_none()
             && !uses_verified_output_extension
             && let Some(refusal) = invalid_requested_output(&output, cartridge)
         {
@@ -1319,6 +1331,16 @@ fn verified_image(
     limits: ArchiveReadLimits,
     format: PreparationSourceFormat,
 ) -> Result<std::result::Result<VerifiedImage, RaPreparation>> {
+    if format == PreparationSourceFormat::ArduboyPackage {
+        return Ok(verified_arduboy_package(source, limits)?
+            .map(|(bytes, ra_hash)| VerifiedImage {
+                extension: "arduboy",
+                bytes,
+                ra_hash,
+                patch: None,
+            })
+            .map_err(rejected));
+    }
     let bytes = match read_cartridge_source(source, limits)? {
         Ok(bytes) => bytes,
         Err(reason) => return Ok(Err(rejected(reason))),

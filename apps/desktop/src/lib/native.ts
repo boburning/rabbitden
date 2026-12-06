@@ -583,6 +583,7 @@ export async function exportPreparedCopyReceipt(copy: RaPreparedCopy) {
 }
 
 const cartridgeCopyFormats = {
+  arduboy: 'Arduboy package',
   nds: 'Nintendo DS cartridge',
   dsi: 'Nintendo DSi cartridge',
   col: 'ColecoVision cartridge',
@@ -626,11 +627,13 @@ function chooseCartridgeCopyDestination(
 ) {
   return save({
     title:
-      extension === 'cas'
-        ? 'Save prepared cassette image'
-        : ['fds', 'd88', 'dsk', 'po', '2mg'].includes(extension)
-          ? 'Save prepared disk image'
-          : 'Save prepared cartridge',
+      extension === 'arduboy'
+        ? 'Save prepared Arduboy package'
+        : extension === 'cas'
+          ? 'Save prepared cassette image'
+          : ['fds', 'd88', 'dsk', 'po', '2mg'].includes(extension)
+            ? 'Save prepared disk image'
+            : 'Save prepared cartridge',
     defaultPath,
     filters: [
       {
@@ -774,6 +777,9 @@ export const verifiedAmstradCpcDiskCopy = verifiedCopyService('dsk', (...args) =
 );
 export const verifiedPc8800DiskCopy = verifiedCopyService('d88', (...args) =>
   commands.saveVerifiedDedicatedCartridgeCopy('d88', ...args),
+);
+export const verifiedArduboyPackageCopy = verifiedCopyService('arduboy', (...args) =>
+  commands.saveVerifiedDedicatedCartridgeCopy('arduboy', ...args),
 );
 export const verifiedMegaDuckCopy = verifiedCopyService('duck', (...args) =>
   commands.saveVerifiedDedicatedCartridgeCopy('duck', ...args),

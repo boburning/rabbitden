@@ -95,6 +95,7 @@ import {
   verifiedApple2ProDosCopy,
   verifiedApple2ContainerCopy,
   verifiedMsxCassetteCopy,
+  verifiedArduboyPackageCopy,
   verifiedMegaDuckCopy,
   verifiedNeoGeoCopy,
   verifiedColecoVisionCopy,
@@ -160,6 +161,7 @@ export interface ApplicationClient {
   readonly verifiedChannelFCopy: typeof verifiedChannelFCopy | null;
   readonly verifiedSupervisionCopy: typeof verifiedSupervisionCopy | null;
   readonly verifiedPcEngineCopy: typeof verifiedPcEngineCopy | null;
+  readonly verifiedArduboyPackageCopy: typeof verifiedArduboyPackageCopy | null;
   readonly verifiedMegaDuckCopy: typeof verifiedMegaDuckCopy | null;
   readonly verifiedNeoGeoCopy: typeof verifiedNeoGeoCopy | null;
   readonly verifiedNintendoDsiCopy: typeof verifiedNintendoDsiCopy | null;
@@ -258,6 +260,7 @@ const nativeClient: ApplicationClient = {
   verifiedApple2ProDosCopy,
   verifiedApple2ContainerCopy,
   verifiedMsxCassetteCopy,
+  verifiedArduboyPackageCopy,
   verifiedMegaDuckCopy,
   verifiedNeoGeoCopy,
   verifiedColecoVisionCopy,
@@ -384,6 +387,7 @@ export function createFixtureClient(
     verifiedChannelFCopy: null,
     verifiedSupervisionCopy: null,
     verifiedPcEngineCopy: null,
+    verifiedArduboyPackageCopy: null,
     verifiedMegaDuckCopy: null,
     verifiedNeoGeoCopy: null,
     verifiedNintendoDsiCopy: null,

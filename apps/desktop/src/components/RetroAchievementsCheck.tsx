@@ -359,7 +359,8 @@ export function RetroAchievementsCheck(
       [ARDUBOY_SYSTEM_ID]: {
         extension: 'arduboy',
         systemName: 'Arduboy',
-        copyService: null,
+        copyService:
+          capabilities.data?.verifiedDedicatedCartridgeCopy && client.verifiedArduboyPackageCopy,
       },
       [ELEKTOR_SYSTEM_ID]: {
         extension: 'tvc',
