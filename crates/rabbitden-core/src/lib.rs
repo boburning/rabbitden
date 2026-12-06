@@ -152,6 +152,10 @@ pub use store::{
     RaSavedPublicCatalog,
 };
 #[cfg(feature = "ra-public-html")]
+pub use store::{
+    RaChecklistSavedSetRoute, RaPublicSetRouteImport, RaPublicSetRoutePage, RaSavedPublicSetRoute,
+};
+#[cfg(feature = "ra-public-html")]
 pub use store::{RaLibraryGameMembership, RaLibraryGamePage, RaLibraryGameUndo};
 pub use store::{
     RaPreparationBatchItemVerification, RaPreparationBatchResume, RaPreparationBatchVerification,
@@ -165,8 +169,6 @@ pub use store::{
     inspect_ra_public_game_overview, inspect_ra_public_game_set_page,
     inspect_ra_public_system_game_catalog, inspect_ra_public_system_game_page,
 };
-#[cfg(feature = "ra-public-html")]
-pub use store::{RaPublicSetRouteImport, RaPublicSetRoutePage, RaSavedPublicSetRoute};
 pub use store::{RaPublicSystemCatalogPage, RaPublicSystemGame};
 pub use store::{RaSystemRoster, RaSystemRosterEntry, RaSystemRosterImport};
 pub use transfer::{

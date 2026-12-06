@@ -746,6 +746,8 @@ raden --json preview-ra-checklist 'https://retroachievements.org/user/Example/ga
 
 RADen shows the target account, headings and each submitted reference in order. Game links accept game IDs and game/set pairs. Achievement links use `achievement-checklist` with achievement IDs. The preview reads the URL locally and leaves the references unresolved. The official page can show its live account progress. [Checklist source and scope](INTEGRATIONS.md#checklist-urls-advisories-and-groups)
 
+Add `--saved-set-routes` to read the selected workspace in read-only mode. For each distinct game/set pair, RADen shows the backing game and capture date when the workspace contains a matching public set route. JSON includes the full source evidence in `savedSetRoutes`. A pair stays unresolved until the saved page verifies both the parent’s additional-set membership and its backing game. Other parents that use the same set retain their own evidence. Use `raden import-ra-public-set-route` to save evidence from a supported public selected-set page.
+
 ### Store a RetroAchievements Web API key locally
 
 In the desktop app, open **RetroAchievements**. Copy the Web API key from **Keys** in your RetroAchievements account settings. Paste it into **Web API key** and choose **Save key**. **Remove stored key** clears that credential from the current app channel. Both actions use the same system store as RADen. Saving makes no request to RetroAchievements. [RetroAchievements Web API setup](https://api-docs.retroachievements.org/getting-started.html#get-your-web-api-key)

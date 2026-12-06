@@ -1,10 +1,14 @@
 use super::ra_catalog::{
     RaPublicGameSetMembership, capture_updates, inspect_ra_public_game_set_page, parse_capture_time,
 };
-use crate::{Error, Library, Result};
+use crate::{
+    Error, Library, LibraryLocation, RaChecklistPreview, RaChecklistReference, Result,
+    backup::file_error,
+    schema::{self, BACKUP_APPLICATION_ID},
+};
 use serde::{Deserialize, Serialize};
 use sqlx::SqliteConnection;
-use std::path::Path;
+use std::{collections::HashSet, path::Path};
 
 const MAX_PAGE_SIZE: u16 = 100;
 
@@ -20,6 +24,14 @@ pub struct RaSavedPublicSetRoute {
     pub captured_at: String,
     pub page_sha256: String,
     pub memberships: Vec<RaPublicGameSetMembership>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RaChecklistSavedSetRoute {
+    pub game_id: u32,
+    pub set_id: u32,
+    pub evidence: Option<RaSavedPublicSetRoute>,
 }
 
 #[derive(Debug, Serialize)]
@@ -42,6 +54,69 @@ struct Cursor {
     backing_game_id: u32,
     game_id: u32,
     set_id: u32,
+}
+
+impl LibraryLocation {
+    /// Find saved public evidence for the checklist's distinct parent and set pairs.
+    pub async fn preview_saved_checklist_set_routes(
+        &self,
+        preview: &RaChecklistPreview,
+    ) -> Result<Vec<RaChecklistSavedSetRoute>> {
+        let mut seen = HashSet::new();
+        let pairs: Vec<_> = preview
+            .groups
+            .iter()
+            .flat_map(|group| &group.references)
+            .filter_map(|reference| match reference {
+                RaChecklistReference::GameSet { game_id, set_id } => Some((*game_id, *set_id)),
+                _ => None,
+            })
+            .filter(|pair| seen.insert(*pair))
+            .collect();
+        if pairs.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let path = match self {
+            Self::Channel(channel) => channel.checked_database_path()?,
+            Self::Explicit(path) => {
+                std::fs::canonicalize(path).map_err(|error| file_error(path, error))?
+            }
+        };
+        let pool = schema::open_read_only(&path).await?;
+        let mut read = pool.begin().await?;
+        if schema::application_id(&mut read).await? == BACKUP_APPLICATION_ID {
+            return Err(Error::WorkspaceIsBackup(path));
+        }
+        let mut routes = Vec::with_capacity(pairs.len());
+        for (game_id, set_id) in pairs {
+            let evidence = read_route(&mut read, game_id, set_id)
+                .await?
+                .filter(|route| {
+                    // A selected RA page can fall back to the parent when the
+                    // set's backing game is unavailable. An equal ID needs its
+                    // own core relationship to support a checklist match.
+                    let has_non_core = route
+                        .memberships
+                        .iter()
+                        .any(|member| member.source_type != "core");
+                    let backing_observed = route.backing_game_id != route.game_id
+                        || route
+                            .memberships
+                            .iter()
+                            .any(|member| member.source_type == "core");
+                    has_non_core && backing_observed
+                });
+            routes.push(RaChecklistSavedSetRoute {
+                game_id,
+                set_id,
+                evidence,
+            });
+        }
+        read.commit().await?;
+        pool.close().await;
+        Ok(routes)
+    }
 }
 
 impl Library {

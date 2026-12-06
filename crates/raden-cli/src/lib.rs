@@ -342,6 +342,9 @@ enum Command {
     PreviewRaChecklist {
         /// Game or achievement checklist HTTPS link.
         url: String,
+        /// Read saved public evidence about exact game and set pairs.
+        #[arg(long)]
+        saved_set_routes: bool,
     },
     /// Inspect a saved public RetroAchievements game page.
     InspectRaGameOverview {
@@ -1244,12 +1247,44 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Command::VerifyRestoredSave { receipt, save } => {
             return saves::verify_restored(receipt, save, args.json).await;
         }
-        Command::PreviewRaChecklist { url } => {
+        Command::PreviewRaChecklist {
+            url,
+            saved_set_routes,
+        } => {
             let preview = rabbitden_core::preview_ra_checklist(url)?;
-            if args.json {
-                emit_json(&preview)?;
+            let routes = if *saved_set_routes {
+                let location = match &args.data_dir {
+                    Some(directory) => LibraryLocation::Explicit(directory.join("library.sqlite3")),
+                    None => LibraryLocation::Channel(
+                        args.channel.map_or(Channel::Stable, Channel::from),
+                    ),
+                };
+                Some(
+                    location
+                        .preview_saved_checklist_set_routes(&preview)
+                        .await?,
+                )
             } else {
-                print_ra_checklist(&preview);
+                None
+            };
+            if args.json {
+                if let Some(routes) = &routes {
+                    #[derive(Serialize)]
+                    #[serde(rename_all = "camelCase")]
+                    struct PreviewWithRoutes<'a> {
+                        #[serde(flatten)]
+                        preview: &'a rabbitden_core::RaChecklistPreview,
+                        saved_set_routes: &'a [rabbitden_core::RaChecklistSavedSetRoute],
+                    }
+                    emit_json(&PreviewWithRoutes {
+                        preview: &preview,
+                        saved_set_routes: routes,
+                    })?;
+                } else {
+                    emit_json(&preview)?;
+                }
+            } else {
+                print_ra_checklist(&preview, routes.as_deref());
             }
             return Ok(0);
         }
@@ -3223,8 +3258,17 @@ fn game_index_output(result: RaGameIndexImport, json: bool) -> rabbitden_core::R
     Ok(0)
 }
 
-fn print_ra_checklist(preview: &rabbitden_core::RaChecklistPreview) {
+fn print_ra_checklist(
+    preview: &rabbitden_core::RaChecklistPreview,
+    routes: Option<&[rabbitden_core::RaChecklistSavedSetRoute]>,
+) {
     use rabbitden_core::{RaChecklistKind as Kind, RaChecklistReference as Reference};
+    let saved = routes.map(|routes| {
+        routes
+            .iter()
+            .filter_map(|route| Some(((route.game_id, route.set_id), route.evidence.as_ref()?)))
+            .collect::<std::collections::HashMap<_, _>>()
+    });
 
     let label = match preview.kind {
         Kind::Game => "Game checklist",
@@ -3234,7 +3278,11 @@ fn print_ra_checklist(preview: &rabbitden_core::RaChecklistPreview) {
         "{label} for {}",
         checklist_terminal_text(&preview.target_account)
     );
-    println!("Preview of the link’s list. Identity and progress are unverified.");
+    if saved.is_some() {
+        println!("Preview with saved set-route evidence. Player progress is unverified.");
+    } else {
+        println!("Preview of the link’s list. Identity and progress are unverified.");
+    }
     for group in &preview.groups {
         println!();
         if let Some(heading) = &group.heading {
@@ -3244,7 +3292,17 @@ fn print_ra_checklist(preview: &rabbitden_core::RaChecklistPreview) {
             match reference {
                 Reference::Game { game_id } => println!("- Game {game_id}"),
                 Reference::GameSet { game_id, set_id } => {
-                    println!("- Game {game_id}, set {set_id}");
+                    let description = match &saved {
+                        Some(routes) => match routes.get(&(*game_id, *set_id)) {
+                            Some(route) => format!(
+                                " (backing game {}, saved {})",
+                                route.backing_game_id, route.captured_at
+                            ),
+                            None => " (unresolved from saved set routes)".to_owned(),
+                        },
+                        None => String::new(),
+                    };
+                    println!("- Game {game_id}, set {set_id}{description}");
                 }
                 Reference::Achievement { achievement_id } => {
                     println!("- Achievement {achievement_id}");

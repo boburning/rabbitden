@@ -85,6 +85,28 @@ fn saves_distinct_parent_routes_and_preserves_them_through_workspace_replacement
     assert_eq!(second["memberships"][0]["sourceType"], "bonus");
     assert_eq!(&exact("81"), first);
     assert_eq!(&exact("82"), second);
+
+    write_page(83, 83, "bonus", false);
+    import(at, 0);
+    assert_eq!(exact("83")["backingGameId"], 83);
+    let link = "https://retroachievements.org/user/Preview/game-checklist?list=Section:81-789,83-789,84-789%7C82-789,81-789";
+    let plain = run(&["preview-ra-checklist", link], 0);
+    let database = temp.path().join("workspace/library.sqlite3");
+    let before = fs::read(&database).unwrap();
+    let looked_up = run(&["preview-ra-checklist", link, "--saved-set-routes"], 0);
+    assert_eq!(fs::read(&database).unwrap(), before);
+    assert_eq!(looked_up["sourceUrl"], link);
+    assert_eq!(looked_up["groups"], plain["groups"]);
+    assert_eq!(
+        looked_up["savedSetRoutes"],
+        json!([
+            {"gameId": 81, "setId": 789, "evidence": first},
+            {"gameId": 83, "setId": 789, "evidence": null},
+            {"gameId": 84, "setId": 789, "evidence": null},
+            {"gameId": 82, "setId": 789, "evidence": second},
+        ])
+    );
+    assert!(plain.get("savedSetRoutes").is_none());
     assert!(run(&["ra-library-game", "81"], 0).is_null());
 
     let page = run(
