@@ -146,12 +146,18 @@ pub(in crate::emulators::retroarch) fn check_setup(
     )
 }
 
-pub(in crate::emulators::retroarch) fn stage_mgba_checkpoint_info(
+pub(in crate::emulators::retroarch) fn stage_raw_checkpoint_info(
     directory: &Path,
+    cartridge: CartridgeProfile,
 ) -> Result<&'static str> {
-    // RetroArch reads core-info metadata before it enables automatic state capture.
-    // These capabilities are verified for the pinned mGBA binary staged by this profile.
-    let path = directory.join(Path::new(GBA_CORE_NAME).with_extension("info"));
+    let core_name = match cartridge {
+        CartridgeProfile::SuperNintendo => SNES_CORE_NAME,
+        CartridgeProfile::GameBoyAdvance => GBA_CORE_NAME,
+        CartridgeProfile::Standard(_) => return Ok(""),
+    };
+    // RetroArch reads this metadata before enabling automatic checkpoints.
+    // The pinned Snes9x and mGBA profiles both support deterministic save states.
+    let path = directory.join(Path::new(core_name).with_extension("info"));
     fs::write(
         &path,
         "savestate = \"true\"\nsavestate_features = \"deterministic\"\n",
