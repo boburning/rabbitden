@@ -81,6 +81,55 @@ fn exports_verified_disc_order_without_clobbering_files_or_updating_inventory() 
     assert_eq!(run(&["library"], 0), before);
     assert_eq!(fs::read(&save).unwrap(), b"existing save");
 
+    #[cfg(windows)]
+    let has_ntfs_binding = tokio::runtime::Runtime::new().unwrap().block_on(async {
+        use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
+
+        let options = SqliteConnectOptions::new()
+            .filename(work.path().join("workspace/library.sqlite3"))
+            .read_only(true);
+        let mut connection = SqliteConnection::connect_with(&options).await.unwrap();
+        sqlx::query_scalar::<_, bool>(
+            "SELECT root.windows_ntfs_identity IS NOT NULL
+             FROM library_entries entry JOIN library_roots root ON root.id = entry.root_id
+             WHERE entry.id = ?",
+        )
+        .bind(&first_id)
+        .fetch_one(&mut connection)
+        .await
+        .unwrap()
+    });
+    #[cfg(windows)]
+    if has_ntfs_binding {
+        let original_root = work.path().join("registered-original");
+        let substitute = work.path().join("substitute");
+        fs::rename(&root, &original_root).unwrap();
+        fs::create_dir_all(game.join("Disc one")).unwrap();
+        for file in ["# first.chd", "Disc one/Second.toc", "original.srm"] {
+            fs::copy(original_root.join("Game").join(file), game.join(file)).unwrap();
+        }
+        let reclaimed = "games/Game/recovered.m3u";
+        let retry = ["export-disc-playlist", reclaimed, &second_id, &first_id];
+        let refused = run(&retry, 1);
+        assert_eq!(refused["error"]["code"], "root_binding_changed");
+        assert!(!work.path().join(reclaimed).exists());
+        assert_eq!(run(&["library"], 0), before);
+
+        fs::rename(&root, &substitute).unwrap();
+        fs::rename(&original_root, &root).unwrap();
+        run(&retry, 0);
+        assert_eq!(
+            fs::read(work.path().join(reclaimed)).unwrap(),
+            b"#EXTM3U\n./Disc one/Second.toc\n./# first.chd\n"
+        );
+        assert!(!substitute.join("Game/recovered.m3u").exists());
+        assert_eq!(
+            fs::read(substitute.join("Game/original.srm")).unwrap(),
+            b"existing save"
+        );
+        assert_eq!(run(&["library"], 0), before);
+    }
+
     run(&["scan", "games"], 0);
     let playlist_id = id(&run(&["library"], 0), "ordered.m3u");
     let review = run(

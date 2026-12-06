@@ -181,6 +181,7 @@ fn prepare_playlist(
                         ),
                     )
                 })?;
+            observation.require_ntfs_root_binding(source.windows_ntfs_identity.as_deref())?;
             observations.push(observation);
         }
         text.push_str(&link);
@@ -232,6 +233,7 @@ mod tests {
         let evidence = ProbeSource {
             root_id: "root".into(),
             locator: root.to_str().unwrap().into(),
+            windows_ntfs_identity: None,
             relative_path: "Disc.chd".into(),
             size_bytes: 13,
             sha256: hex::encode(Sha256::digest(b"first version")),
