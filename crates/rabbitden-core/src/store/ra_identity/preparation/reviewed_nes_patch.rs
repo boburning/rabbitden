@@ -137,6 +137,7 @@ impl Library {
                     output,
                     checked.source,
                     checked.image.map_bytes(PreparedBytes::Buffered),
+                    None,
                 )
                 .await?;
             match prepared {
