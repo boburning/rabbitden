@@ -2356,6 +2356,32 @@ const writeGoal = fn<GoalClient['save']>(async (gameId, account, setId, kind, mo
   return { state: 'saved', goal };
 });
 
+const goalSetEvidence = {
+  backingGameId: owningGameId,
+  sourceUrl: `https://retroachievements.org/game/${owningGameId}?set=70`,
+  capturedAt: observedAt,
+  pageSha256: 'a'.repeat(64),
+};
+const goalProgressSource = {
+  sourceUrl: `https://retroachievements.org/API/API_GetGameInfoAndUserProgress.php?g=${owningGameId}&u=${accountUlid}&a=1`,
+  fetchedAt: observedAt,
+  responseSha256: 'b'.repeat(64),
+};
+const readGoalAssessment = fn<GoalClient['assess']>(async (gameId, account) => {
+  if (storedGoal?.accountUlid !== account || storedGoal.gameId !== gameId) {
+    return { state: 'no_goal' };
+  }
+  return {
+    state: 'assessed',
+    goal: storedGoal,
+    setEvidence: goalSetEvidence,
+    progressSource: goalProgressSource,
+    remainingRequired: 1,
+    winConditionRemaining: true,
+    requirementsMet: false,
+  };
+});
+
 export const GameSavesAFinishGoalForAnExactSet: Story = {
   args: {
     initialEntry: `/game/${owningGameId}?set=71`,
@@ -2367,7 +2393,7 @@ export const GameSavesAFinishGoalForAnExactSet: Story = {
         find: async () => goalProfile,
         select: async () => goalProfile,
       },
-      raPlayerGoal: { read: readGoal, save: writeGoal },
+      raPlayerGoal: { assess: readGoalAssessment, read: readGoal, save: writeGoal },
     },
   },
   beforeEach: () => {
@@ -2376,6 +2402,7 @@ export const GameSavesAFinishGoalForAnExactSet: Story = {
     readGamePageProgress.mockClear();
     goalProfileSelection.mockReset();
     readGoal.mockReset();
+    readGoalAssessment.mockReset();
     writeGoal.mockReset();
   },
   play: async ({ canvas, userEvent }) => {
@@ -2452,6 +2479,218 @@ export const GameSavesAFinishGoalForAnExactSet: Story = {
     } finally {
       focusManager.setFocused(undefined);
     }
+  },
+};
+
+const assessedGoal = {
+  accountUlid,
+  gameId: owningGameId,
+  setId: 70,
+  kind: 'beat',
+  mode: 'hardcore',
+  targetAvailable: true,
+} as const;
+
+export const GameAssessesTheSavedGoalWithoutChangingTheViewedSet: Story = {
+  args: {
+    initialEntry: `/game/${owningGameId}?set=71&achievementFilter=casual_to_hardcore`,
+    client: {
+      ...gamePageClient,
+      retroAchievementsSets: { read: async (gameId) => setCapture(gameId), refresh: refreshSets },
+      retroAchievementsProfiles: {
+        selected: goalProfileSelection,
+        find: async () => goalProfile,
+        select: async () => goalProfile,
+      },
+      raPlayerGoal: { assess: readGoalAssessment, read: readGoal, save: writeGoal },
+    },
+  },
+  beforeEach: () => {
+    storedGoal = assessedGoal;
+    readSavedGame.mockReset();
+    goalProfileSelection.mockReset();
+    readGoal.mockReset();
+    readGoalAssessment.mockReset();
+    writeGoal.mockReset();
+  },
+  play: async ({ canvas, userEvent }) => {
+    const progress = within(await canvas.findByRole('region', { name: 'Goal progress' }));
+    const viewed = canvas.getByRole('combobox', { name: 'View set' });
+    await expect(await progress.findByText('1 Progression achievement remaining.')).toBeVisible();
+    await expect(progress.getByText('Earn any one Win Condition in Hardcore.')).toBeVisible();
+    await expect(viewed).toHaveValue('71');
+    await expect(readGoalAssessment).toHaveBeenLastCalledWith(owningGameId, accountUlid);
+
+    await userEvent.selectOptions(
+      canvas.getByRole('combobox', { name: 'Finish goal' }),
+      'complete',
+    );
+    await expect(progress.getByText('Earn any one Win Condition in Hardcore.')).toBeVisible();
+    await expect(writeGoal).not.toHaveBeenCalled();
+
+    const reload = progress.getByRole('button', { name: 'Reload goal progress' });
+    readGoalAssessment.mockResolvedValueOnce({
+      state: 'unavailable',
+      goal: assessedGoal,
+      reason: 'published_catalog_mismatch',
+      setEvidence: goalSetEvidence,
+      progressSource: null,
+    });
+    reload.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(
+      await progress.findByText(/saved catalog and the set capture disagree/),
+    ).toBeVisible();
+    await expect(reload).toHaveFocus();
+    await userEvent.click(progress.getByText('Saved evidence'));
+    await expect(progress.getByText(/Set captured/)).toBeVisible();
+
+    readGoalAssessment.mockResolvedValueOnce({
+      state: 'assessed',
+      goal: assessedGoal,
+      setEvidence: goalSetEvidence,
+      progressSource: goalProgressSource,
+      remainingRequired: 0,
+      winConditionRemaining: false,
+      requirementsMet: true,
+    });
+    await userEvent.click(reload);
+    const browse = await progress.findByRole('button', { name: 'Browse achievements' });
+    await expect(progress.getByText('Goal requirements met in saved progress.')).toBeVisible();
+    browse.focus();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(viewed).toHaveValue(''));
+    await expect(canvas.getByRole('heading', { name: /^Achievements$/ })).toHaveFocus();
+
+    readGoalAssessment.mockResolvedValueOnce({ state: 'no_goal' });
+    await userEvent.click(reload);
+    await expect(await progress.findByText(/The saved goal changed/)).toBeVisible();
+    await userEvent.click(reload);
+    await expect(await progress.findByText('1 Progression achievement remaining.')).toBeVisible();
+
+    readGoalAssessment.mockRejectedValueOnce(
+      new ApplicationError({
+        code: 'invalid_ra_account_identifier',
+        message: 'The selected RetroAchievements profile changed. Reopen the goal.',
+      }),
+    );
+    await userEvent.click(reload);
+    await expect(await progress.findByText(/Couldn’t assess the saved goal/)).toBeVisible();
+    readGamePageProgress.mockClear();
+    goalProfileSelection.mockResolvedValue(null);
+    await userEvent.click(reload);
+    await expect(await canvas.findByText(/Select a saved RetroAchievements profile/)).toBeVisible();
+    await expect(canvas.queryByRole('region', { name: 'Goal progress' })).not.toBeInTheDocument();
+    await expect(canvas.getByRole('heading', { name: 'Play plan' })).toHaveFocus();
+    await waitFor(() => expect(readGamePageProgress).toHaveBeenCalledWith(owningGameId));
+  },
+};
+
+export const GameShowsTheExactAdditionalGoalSet: Story = {
+  ...GameAssessesTheSavedGoalWithoutChangingTheViewedSet,
+  args: {
+    ...GameAssessesTheSavedGoalWithoutChangingTheViewedSet.args,
+    initialEntry: `/game/${owningGameId}`,
+  },
+  beforeEach: () => {
+    const additionalGoal = { ...assessedGoal, kind: 'master', setId: 71 } as const;
+    storedGoal = additionalGoal;
+    readSavedGame.mockReset();
+    goalProfileSelection.mockReset();
+    readGoal.mockReset();
+    readGoalAssessment.mockReset();
+    readGoalAssessment.mockResolvedValue({
+      state: 'assessed',
+      goal: additionalGoal,
+      setEvidence: {
+        ...goalSetEvidence,
+        sourceUrl: `https://retroachievements.org/game/${owningGameId}?set=71`,
+      },
+      progressSource: goalProgressSource,
+      remainingRequired: 0,
+      winConditionRemaining: false,
+      requirementsMet: true,
+    });
+  },
+  play: async ({ canvas, userEvent }) => {
+    const progress = within(await canvas.findByRole('region', { name: 'Goal progress' }));
+    const set = canvas.getByRole('combobox', { name: 'View set' });
+    await expect(set).toHaveValue('');
+    const browse = await progress.findByRole('button', { name: 'View achievement set' });
+    await userEvent.click(progress.getByText('Saved evidence'));
+    await expect(
+      progress.getByText(`https://retroachievements.org/game/${owningGameId}?set=71`),
+    ).toBeVisible();
+    browse.focus();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(set).toHaveValue('71'));
+    await expect(canvas.getByRole('heading', { name: /^Achievements$/ })).toHaveFocus();
+  },
+};
+
+let finishSupersededAssessment = () => {};
+
+export const GameReassessesAfterProgressRefreshDuringTheFirstRead: Story = {
+  ...GameAssessesTheSavedGoalWithoutChangingTheViewedSet,
+  args: {
+    ...GameAssessesTheSavedGoalWithoutChangingTheViewedSet.args,
+    initialEntry: `/game/${owningGameId}`,
+  },
+  beforeEach: () => {
+    storedGoal = assessedGoal;
+    readSavedGame.mockReset();
+    goalProfileSelection.mockReset();
+    readGoal.mockReset();
+    refreshProgress.mockReset();
+    writeGoal.mockReset();
+    readGamePageProgress.mockReset();
+    readGoalAssessment.mockReset();
+    readGoalAssessment.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishSupersededAssessment = () => resolve({ state: 'no_goal' });
+      }),
+    );
+  },
+  play: async ({ canvas, userEvent }) => {
+    const progress = within(await canvas.findByRole('region', { name: 'Goal progress' }));
+    try {
+      await expect(progress.getByText('Checking saved goal progress…')).toBeVisible();
+      await waitFor(() => expect(readGoalAssessment).toHaveBeenCalledTimes(1));
+      await userEvent.click(await canvas.findByRole('button', { name: 'Refresh progress' }));
+      await expect(refreshProgress).toHaveBeenCalledWith(owningGameId, accountUlid);
+      await expect(await progress.findByText('1 Progression achievement remaining.')).toBeVisible();
+      await expect(readGoalAssessment).toHaveBeenCalledTimes(2);
+    } finally {
+      finishSupersededAssessment();
+    }
+    await expect(progress.queryByText(/The saved goal changed/)).not.toBeInTheDocument();
+
+    const nextAccount = '00000000000000000000000ABD';
+    goalProfileSelection.mockResolvedValue({
+      ...goalProfile,
+      accountUlid: nextAccount,
+      displayName: 'New progress profile',
+    });
+    readGamePageProgress.mockResolvedValueOnce({
+      ...savedProgress,
+      accountUlid: nextAccount,
+      displayName: 'New progress profile',
+      progress: null,
+    });
+    writeGoal.mockRejectedValueOnce(
+      new ApplicationError({
+        code: 'invalid_ra_account_identifier',
+        message: 'The selected RetroAchievements profile changed. Reopen the goal.',
+      }),
+    );
+    await userEvent.selectOptions(
+      canvas.getByRole('combobox', { name: 'Finish goal' }),
+      'complete',
+    );
+    await userEvent.click(canvas.getByRole('button', { name: 'Save finish goal' }));
+    await expect(await canvas.findByText('New progress profile', { exact: true })).toBeVisible();
+    await expect(canvas.getByRole('heading', { name: 'Play plan' })).toHaveFocus();
+    await expect(canvas.queryByRole('region', { name: 'Goal progress' })).not.toBeInTheDocument();
   },
 };
 

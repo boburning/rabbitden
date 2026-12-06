@@ -49,6 +49,8 @@ export const applicationKeys = {
   publicCatalog: (clientId: string) =>
     [...applicationKeys.all(clientId), 'public-catalog'] as const,
   raChecks: (clientId: string) => [...applicationKeys.all(clientId), 'retro-achievements'] as const,
+  raGoalAssessments: (clientId: string) =>
+    [...applicationKeys.raChecks(clientId), 'goal-assessment'] as const,
   raCopyChecks: (clientId: string) =>
     [...applicationKeys.raChecks(clientId), 'copy-checks'] as const,
   raSavedGame: (clientId: string, gameId: number | null) =>
@@ -328,6 +330,11 @@ export function useRefreshRetroAchievementsProgress(
     // The native Web API client reports its own connection failure. Do not queue this click.
     networkMode: 'always',
     retry: false,
+    onSuccess: async () => {
+      const assessments = { queryKey: applicationKeys.raGoalAssessments(clientId) };
+      await cache.cancelQueries(assessments);
+      await cache.invalidateQueries(assessments);
+    },
     onSettled: async () => {
       await cache.cancelQueries({ queryKey, exact: true });
       await cache.invalidateQueries({ queryKey, exact: true });

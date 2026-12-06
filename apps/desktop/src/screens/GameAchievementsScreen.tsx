@@ -33,6 +33,7 @@ export function GameAchievementsScreen() {
   const capabilities = useQuery(capabilitiesQueryOptions(client));
   const heading = useRef<HTMLHeadingElement>(null);
   const achievementsHeading = useId();
+  const achievements = useRef<HTMLHeadingElement>(null);
   const result = useQuery({
     queryKey: applicationKeys.raSavedGame(client.id, gameId),
     queryFn: gameId !== null && service ? () => service.readSavedGame(gameId) : skipToken,
@@ -53,6 +54,20 @@ export function GameAchievementsScreen() {
     retroArchPlayProfile(playCapabilities, 'game_boy') ||
     retroArchPlayProfile(playCapabilities, 'nes_famicom') ||
     retroArchPlayProfile(playCapabilities, 'game_boy', true);
+
+  function showSet(setId: number | undefined, browseAll = false) {
+    return navigate({
+      search: (current) => {
+        const next = { ...current };
+        if (setId === undefined) delete next.set;
+        else next.set = setId;
+        if (browseAll) delete next.achievementFilter;
+        return next;
+      },
+      state: true,
+      resetScroll: false,
+    });
+  }
 
   return (
     <div className="ra-game-workspace">
@@ -119,7 +134,9 @@ export function GameAchievementsScreen() {
               selectedCopy={selectedCopy}
             />
           )}
-          <h2 id={achievementsHeading}>Achievements</h2>
+          <h2 id={achievementsHeading} tabIndex={-1} ref={achievements}>
+            Achievements
+          </h2>
           <GameAchievementSets
             key={game.gameId}
             gameId={game.gameId}
@@ -140,18 +157,7 @@ export function GameAchievementsScreen() {
                   ),
                 }
               : {})}
-            onViewSet={(setId) =>
-              void navigate({
-                search: (current) => {
-                  const next = { ...current };
-                  if (setId === undefined) delete next.set;
-                  else next.set = setId;
-                  return next;
-                },
-                state: true,
-                resetScroll: false,
-              })
-            }
+            onViewSet={(setId) => void showSet(setId)}
           >
             <RetroAchievementsProgress
               gameId={game.gameId}
@@ -186,6 +192,9 @@ export function GameAchievementsScreen() {
                 profiles={client.retroAchievementsProfiles}
                 sets={client.retroAchievementsSets}
                 service={client.raPlayerGoal}
+                onBrowseAchievements={(setId) => {
+                  void showSet(setId, true).then(() => achievements.current?.focus());
+                }}
               />
             )}
           {result.isSuccess && capabilities.data?.localInventory && client.launchModePreference && (

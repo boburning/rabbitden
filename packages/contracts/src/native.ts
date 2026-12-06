@@ -56,6 +56,7 @@ export const commands = {
 	getRaGameSets: (gameId: number, options?: InvokeOptions) => typedError<RaGameSets_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_game_sets", { gameId }, options)),
 	refreshRaGameSets: (gameId: number, options?: InvokeOptions) => typedError<RaGameSets_Serialize, CommandError_Serialize>(__TAURI_INVOKE("refresh_ra_game_sets", { gameId }, options)),
 	getRaPlayerGoal: (gameId: number, accountUlid: string, options?: InvokeOptions) => typedError<RaPlayerGoal | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_player_goal", { gameId, accountUlid }, options)),
+	getRaPlayerGoalAssessment: (gameId: number, accountUlid: string, options?: InvokeOptions) => typedError<RaPlayerGoalAssessment_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_ra_player_goal_assessment", { gameId, accountUlid }, options)),
 	saveRaPlayerGoal: (gameId: number, accountUlid: string, setId: number, kind: RaPlayerGoalKind, mode: PlayMode, options?: InvokeOptions) => typedError<RaPlayerGoalSave, CommandError_Serialize>(__TAURI_INVOKE("save_ra_player_goal", { gameId, accountUlid, setId, kind, mode }, options)),
 	getRaWorkingOnPage: (gameId: number, setId: number, accountUlid: string, pageSize: number, cursor: string | null, options?: InvokeOptions) => typedError<RaWorkingOnPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_ra_working_on_page", { gameId, setId, accountUlid, pageSize, cursor }, options)),
 	getSelectedRaProfile: (options?: InvokeOptions) => typedError<RaAccountProfile | null, CommandError_Serialize>(__TAURI_INVOKE("get_selected_ra_profile", undefined, options)),
@@ -1321,9 +1322,33 @@ export type RaPlayerGoal = {
 	targetAvailable: boolean,
 };
 
+export type RaPlayerGoalAssessment = RaPlayerGoalAssessment_Serialize | RaPlayerGoalAssessment_Deserialize;
+
+export type RaPlayerGoalAssessment_Deserialize = { state: "no_goal" } | { state: "unavailable"; goal: RaPlayerGoal; reason: RaPlayerGoalEvidenceGap; setEvidence?: RaPlayerGoalSetEvidence_Deserialize | null; progressSource?: RaAchievementProgressSource | null } | { state: "assessed"; goal: RaPlayerGoal; setEvidence: RaPlayerGoalSetEvidence_Deserialize; progressSource: RaAchievementProgressSource; remainingRequired: number; winConditionRemaining: boolean; requirementsMet: boolean };
+
+export type RaPlayerGoalAssessment_Serialize = { state: "no_goal" } | { state: "unavailable"; goal: RaPlayerGoal; reason: RaPlayerGoalEvidenceGap; setEvidence: RaPlayerGoalSetEvidence_Serialize | null; progressSource: RaAchievementProgressSource | null } | { state: "assessed"; goal: RaPlayerGoal; setEvidence: RaPlayerGoalSetEvidence_Serialize; progressSource: RaAchievementProgressSource; remainingRequired: number; winConditionRemaining: boolean; requirementsMet: boolean };
+
+export type RaPlayerGoalEvidenceGap = "target_unavailable" | "published_membership_unavailable" | "backing_game_unavailable" | "progress_details_unavailable" | "published_membership_mismatch" | "published_catalog_mismatch" | "unlock_counts_mismatch" | "achievement_types_unavailable" | "no_beat_requirements";
+
 export type RaPlayerGoalKind = "beat" | "complete" | "master";
 
 export type RaPlayerGoalSave = { state: "saved"; goal: RaPlayerGoal } | { state: "target_unavailable" } | { state: "invalid_goal_mode" };
+
+export type RaPlayerGoalSetEvidence = RaPlayerGoalSetEvidence_Serialize | RaPlayerGoalSetEvidence_Deserialize;
+
+export type RaPlayerGoalSetEvidence_Deserialize = {
+	backingGameId?: number | null,
+	sourceUrl: string,
+	capturedAt: string,
+	pageSha256: string,
+};
+
+export type RaPlayerGoalSetEvidence_Serialize = {
+	backingGameId: number | null,
+	sourceUrl: string,
+	capturedAt: string,
+	pageSha256: string,
+};
 
 export type RaPreparation = RaPreparation_Serialize | RaPreparation_Deserialize;
 

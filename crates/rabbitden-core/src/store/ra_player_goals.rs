@@ -226,8 +226,29 @@ impl Library {
         account_ulid: &str,
         game_id: NonZeroU32,
     ) -> Result<Option<RaPlayerGoal>> {
+        self.read_ra_player_goal(account_ulid, game_id, false).await
+    }
+
+    /// Read the goal only if its profile remains selected in the same snapshot.
+    pub async fn ra_selected_player_goal(
+        &self,
+        account_ulid: &str,
+        game_id: NonZeroU32,
+    ) -> Result<Option<RaPlayerGoal>> {
+        self.read_ra_player_goal(account_ulid, game_id, true).await
+    }
+
+    async fn read_ra_player_goal(
+        &self,
+        account_ulid: &str,
+        game_id: NonZeroU32,
+        require_selection: bool,
+    ) -> Result<Option<RaPlayerGoal>> {
         let account_ulid = validate_account(account_ulid)?;
         let mut read = self.pool.begin().await?;
+        if require_selection {
+            require_goal_selection(&mut read, &account_ulid).await?;
+        }
         require_saved_account(&mut read, &account_ulid).await?;
         let goal = read_goal(&mut read, &account_ulid, game_id).await?;
         read.commit().await?;
@@ -276,16 +297,7 @@ impl Library {
         let mut write = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         require_saved_account(&mut write, &account_ulid).await?;
         if require_selection {
-            let selected = sqlx::query_scalar!(
-                "SELECT account_ulid FROM ra_account_selection WHERE singleton = 1"
-            )
-            .fetch_optional(&mut *write)
-            .await?;
-            if selected.as_deref() != Some(account_ulid.as_str()) {
-                return Err(Error::InvalidRaAccountIdentifier(
-                    "The selected RetroAchievements profile changed. Reopen the goal.",
-                ));
-            }
+            require_goal_selection(&mut write, &account_ulid).await?;
         }
         if !target_available(&mut write, game_id, set_id).await? {
             return Ok(RaPlayerGoalSave::TargetUnavailable);
@@ -340,6 +352,19 @@ impl Library {
         write.commit().await?;
         Ok(removed)
     }
+}
+
+async fn require_goal_selection(read: &mut SqliteConnection, account_ulid: &str) -> Result<()> {
+    let selected =
+        sqlx::query_scalar!("SELECT account_ulid FROM ra_account_selection WHERE singleton = 1")
+            .fetch_optional(read)
+            .await?;
+    if selected.as_deref() != Some(account_ulid) {
+        return Err(Error::InvalidRaAccountIdentifier(
+            "The selected RetroAchievements profile changed. Reopen the goal.",
+        ));
+    }
+    Ok(())
 }
 
 async fn read_goal(

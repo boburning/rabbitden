@@ -1,5 +1,5 @@
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { NativeSelect } from '@/components/ui/native-select';
@@ -13,6 +13,7 @@ import {
   type RaProfileClient,
   type RetroAchievementsSetsClient,
 } from '../lib/library-queries';
+import { GameFinishGoalProgress } from './GameFinishGoalProgress';
 
 type Kind = Parameters<RaPlayerGoalClient['save']>[3];
 type Mode = Parameters<RaPlayerGoalClient['save']>[4];
@@ -35,12 +36,29 @@ type Props = {
   profiles: RaProfileClient;
   sets: RetroAchievementsSetsClient | null;
   service: RaPlayerGoalClient;
+  onBrowseAchievements: (setId: number) => void;
 };
 
 export function GameFinishGoal({ profiles, ...props }: Props) {
+  const id = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const cache = useQueryClient();
   const profile = useQuery(raSelectedProfileQueryOptions(props.clientId, profiles));
+  function focusHeading() {
+    heading.current?.focus();
+  }
+  async function reloadProfile() {
+    focusHeading();
+    await Promise.all([
+      cache.resetQueries({ queryKey: applicationKeys.raSelectedProgress(props.clientId) }),
+      profile.refetch(),
+    ]);
+  }
   return (
-    <>
+    <section className="ra-setup-form" aria-labelledby={id}>
+      <h2 id={id} tabIndex={-1} ref={heading}>
+        Play plan
+      </h2>
       {profile.isError && (
         <div role="status">
           <p>
@@ -54,11 +72,14 @@ export function GameFinishGoal({ profiles, ...props }: Props) {
             variant="link"
             disabled={profile.isFetching}
             focusableWhenDisabled
-            onClick={() => void profile.refetch()}
+            onClick={() => void reloadProfile()}
           >
             Reload goal profile
           </Button>
         </div>
+      )}
+      {profile.isSuccess && profile.data === null && (
+        <p role="status">Select a saved RetroAchievements profile to use a finish goal.</p>
       )}
       {profile.data && (
         <FinishGoalEditor
@@ -67,9 +88,12 @@ export function GameFinishGoal({ profiles, ...props }: Props) {
           accountUlid={profile.data.accountUlid}
           displayName={profile.data.displayName}
           profileReady={profile.isSuccess && !profile.isFetching}
+          headingId={id}
+          focusHeading={focusHeading}
+          reloadProfile={reloadProfile}
         />
       )}
-    </>
+    </section>
   );
 }
 
@@ -82,10 +106,17 @@ function FinishGoalEditor({
   accountUlid,
   displayName,
   profileReady,
+  headingId,
+  focusHeading,
+  reloadProfile,
+  onBrowseAchievements,
 }: Omit<Props, 'profiles'> & {
   accountUlid: string;
   displayName: string;
   profileReady: boolean;
+  headingId: string;
+  focusHeading: () => void;
+  reloadProfile: () => Promise<void>;
 }) {
   const id = useId();
   const cache = useQueryClient();
@@ -118,7 +149,7 @@ function FinishGoalEditor({
     retry: false,
     onError: (error) => {
       if (profileChanged(error)) {
-        void cache.invalidateQueries({ queryKey: profileKey, exact: true });
+        void reloadSelectedProfile();
       }
     },
     onSuccess: async (result) => {
@@ -134,6 +165,7 @@ function FinishGoalEditor({
   });
   const busy = useIsMutating({ mutationKey: goalScope, exact: true }) > 0;
   const goal = saved.data;
+  const savedGoalSet = available.find((set) => set.setId === goal?.setId);
   const choice: GoalDraft = draft ?? goal ?? { setId: null, kind: '', mode: 'casual' };
   const goalModes = { beat: choice.mode, complete: 'casual', master: 'hardcore' } as const;
   const mode = choice.kind ? goalModes[choice.kind] : choice.mode;
@@ -152,20 +184,21 @@ function FinishGoalEditor({
     write.reset();
   }
 
+  async function reloadSelectedProfile() {
+    await reloadProfile();
+    const selection =
+      cache.getQueryState<Awaited<ReturnType<RaProfileClient['selected']>>>(profileKey);
+    return selection?.status === 'success' && selection.data?.accountUlid === accountUlid;
+  }
+
   async function reloadGoal() {
     if (catalog.isError) void catalog.refetch();
-    if (profileChanged(saved.error)) {
-      await cache.invalidateQueries({ queryKey: profileKey, exact: true });
-      const selection =
-        cache.getQueryState<Awaited<ReturnType<RaProfileClient['selected']>>>(profileKey);
-      if (selection?.status !== 'success' || selection.data?.accountUlid !== accountUlid) return;
-    }
+    if (profileChanged(saved.error) && !(await reloadSelectedProfile())) return;
     if (saved.isError) await saved.refetch();
   }
 
   return (
-    <section className="ra-setup-form" aria-labelledby={`${id}-heading`}>
-      <h2 id={`${id}-heading`}>Play plan</h2>
+    <>
       <div role="status">
         {goal && (
           <p>
@@ -202,10 +235,45 @@ function FinishGoalEditor({
           Reload finish goal
         </Button>
       )}
+      {goal?.targetAvailable && (
+        <GameFinishGoalProgress
+          clientId={clientId}
+          service={service}
+          goal={goal}
+          catalogSha={catalog.data?.captureSha256 ?? null}
+          profileReady={profileReady && !saved.isError && !catalog.isError}
+          viewSetKind={savedGoalSet ? (savedGoalSet.kind === 'base' ? 'base' : 'additional') : null}
+          onBrowseAchievements={(setId) => {
+            if (savedGoalSet?.kind === 'base') {
+              void cache.resetQueries({ queryKey: applicationKeys.raSelectedProgress(clientId) });
+            }
+            onBrowseAchievements(setId);
+          }}
+          onProfileChange={async () => {
+            if (await reloadSelectedProfile()) {
+              const assessments = { queryKey: applicationKeys.raGoalAssessments(clientId) };
+              await cache.cancelQueries(assessments);
+              await cache.invalidateQueries(assessments);
+            }
+          }}
+          onGoalChange={async () => {
+            focusHeading();
+            const [{ data: current }] = await Promise.all([
+              saved.refetch(),
+              sets ? catalog.refetch() : null,
+            ]);
+            return (
+              current?.setId === goal.setId &&
+              current.kind === goal.kind &&
+              current.mode === goal.mode
+            );
+          }}
+        />
+      )}
       {(available.length > 0 || draft) && (
         <form
           className="ra-setup-form"
-          aria-labelledby={`${id}-heading`}
+          aria-labelledby={headingId}
           onSubmit={(event) => {
             event.preventDefault();
             if (
@@ -290,6 +358,6 @@ function FinishGoalEditor({
           </div>
         </form>
       )}
-    </section>
+    </>
   );
 }
