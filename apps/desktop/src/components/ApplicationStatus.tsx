@@ -38,7 +38,6 @@ function ScanAction({
       ref={button}
       variant="secondary"
       type="button"
-      className="scan-job-action"
       disabled={pending}
       focusableWhenDisabled
       onClick={() => {
