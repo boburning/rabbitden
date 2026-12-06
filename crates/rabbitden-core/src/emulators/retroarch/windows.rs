@@ -256,7 +256,7 @@ fn selected_install_directory(original: &Path) -> Result<&Path> {
 pub(in crate::emulators::retroarch) async fn check_setup(
     executable: std::path::PathBuf,
     core: std::path::PathBuf,
-    system: RetroArchSystem,
+    profile: CartridgeProfile,
 ) -> Result<RetroArchSetup> {
     use crate::emulators::{MAX_BINARY_BYTES, SelectedFile};
 
@@ -270,7 +270,7 @@ pub(in crate::emulators::retroarch) async fn check_setup(
         };
         executable.confirm()?;
         core.confirm()?;
-        Ok(observed.setup(CartridgeProfile::Standard(system)))
+        Ok(observed.setup(profile))
     })
     .await?
 }

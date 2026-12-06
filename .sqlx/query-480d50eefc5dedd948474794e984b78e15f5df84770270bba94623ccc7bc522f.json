@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT position FROM ra_library_shelf_games\n             WHERE shelf_id = ? AND game_id = ? AND removed_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "position",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ra_library_shelf_games",
+            "name": "position"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "480d50eefc5dedd948474794e984b78e15f5df84770270bba94623ccc7bc522f"
+}

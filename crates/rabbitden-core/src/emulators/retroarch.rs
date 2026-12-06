@@ -1418,11 +1418,11 @@ fn check_core_name(core: &Path, expected: &str) -> Result<()> {
 pub(super) async fn check_setup(
     executable: PathBuf,
     core: PathBuf,
-    system: RetroArchSystem,
+    profile: CartridgeProfile,
 ) -> Result<super::RetroArchSetup> {
-    let (_, _, expected_core) = system.as_cartridge();
+    let (_, _, expected_core) = profile.as_cartridge();
     check_core_name(&core, expected_core)?;
-    windows::check_setup(executable, core, system).await
+    windows::check_setup(executable, core, profile).await
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]

@@ -1,7 +1,8 @@
 use crate::{checklist_reference_label, emit_json, print_ra_checklist, terminal_label};
-use clap::Subcommand;
+use clap::{Subcommand, ValueEnum};
 use rabbitden_core::{
-    Library, LibraryLocation, RaAdoptedGameChecklist, RaChecklistReference, RaLibraryShelf, Result,
+    Library, LibraryLocation, RaAdoptedGameChecklist, RaChecklistReference, RaLibraryShelf,
+    RaLibraryShelfMoveDirection, Result,
 };
 use serde::Serialize;
 use std::{num::NonZeroU32, path::PathBuf};
@@ -37,6 +38,13 @@ pub(crate) enum Command {
         shelf_id: String,
         game_id: NonZeroU32,
     },
+    /// Move a visible game earlier or later by one position.
+    Move {
+        shelf_id: String,
+        game_id: NonZeroU32,
+        #[arg(value_enum)]
+        direction: ShelfMove,
+    },
     /// Pin a previewed RetroAchievements game checklist to a new manual shelf.
     AdoptChecklist { name: String, link: String },
     /// Show the pinned checklist source and its initial matches.
@@ -51,6 +59,12 @@ pub(crate) enum Command {
         #[command(subcommand)]
         change: Option<NotesChange>,
     },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+pub(crate) enum ShelfMove {
+    Earlier,
+    Later,
 }
 
 #[derive(Subcommand)]
@@ -143,6 +157,28 @@ pub(crate) async fn run(library: &Library, command: Command, json: bool) -> Resu
                 "Removed the game from the shelf.",
                 "The shelf already has no active entry for this game.",
             )?;
+        }
+        Command::Move {
+            shelf_id,
+            game_id,
+            direction,
+        } => {
+            let (direction, moved, boundary) = match direction {
+                ShelfMove::Earlier => (
+                    RaLibraryShelfMoveDirection::Earlier,
+                    "Moved the game earlier.",
+                    "The game is already first on this shelf.",
+                ),
+                ShelfMove::Later => (
+                    RaLibraryShelfMoveDirection::Later,
+                    "Moved the game later.",
+                    "The game is already last on this shelf.",
+                ),
+            };
+            let updated = library
+                .move_ra_library_shelf_game(&shelf_id, game_id, direction)
+                .await?;
+            print_change(json, updated, moved, boundary)?;
         }
         Command::AdoptChecklist { name, link } => {
             let adopted = library.adopt_ra_game_checklist(&name, &link).await?;

@@ -87,10 +87,11 @@ pub use ra_catalog::{
 };
 #[cfg(feature = "ra-public-html")]
 pub use ra_catalog::{
-    RaPublicGameOverview, RaPublicGameRelease, RaPublicGameSetMembership, RaPublicGameSetOverview,
-    RaPublicSystemCatalogScope, RaPublicSystemGameCatalog, RaPublicSystemGamePage,
-    inspect_ra_public_game_overview, inspect_ra_public_game_set_page,
-    inspect_ra_public_system_game_catalog, inspect_ra_public_system_game_page,
+    RaPublicGameAdvisory, RaPublicGameAdvisoryKind, RaPublicGameOverview, RaPublicGameRelease,
+    RaPublicGameSetMembership, RaPublicGameSetOverview, RaPublicSystemCatalogScope,
+    RaPublicSystemGameCatalog, RaPublicSystemGamePage, inspect_ra_public_game_overview,
+    inspect_ra_public_game_set_page, inspect_ra_public_system_game_catalog,
+    inspect_ra_public_system_game_page,
 };
 pub use ra_catalog::{RaPublicSystemCatalogPage, RaPublicSystemGame};
 #[cfg(feature = "ra-public-html")]
@@ -127,7 +128,8 @@ pub use ra_library_game_membership::{
     RaLibraryGameMembership, RaLibraryGamePage, RaLibraryGameUndo,
 };
 pub use ra_library_shelves::{
-    RaLibraryShelf, RaLibraryShelfGame, RaLibraryShelfGamePage, RaLibraryShelfPage,
+    RaLibraryShelf, RaLibraryShelfGame, RaLibraryShelfGamePage, RaLibraryShelfMoveDirection,
+    RaLibraryShelfPage,
 };
 pub use ra_player_goals::{RaPlayerGoal, RaPlayerGoalKind, RaPlayerGoalSave};
 pub use ra_provider::{

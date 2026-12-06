@@ -336,7 +336,7 @@ pub async fn play_saved_retroarch_game_boy_color(
 }
 
 /// Start a temporary Super Nintendo session from a checked raw Library copy.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub async fn play_saved_retroarch_super_nintendo(
     library: &Library,
     channel: Channel,
@@ -344,7 +344,7 @@ pub async fn play_saved_retroarch_super_nintendo(
     scope: &RetroArchPlayScope,
     listing_capture_sha256: &str,
 ) -> Result<RetroArchPlayResult> {
-    play_saved_linux_raw_cartridge(
+    play_saved_raw_cartridge(
         library,
         channel,
         active,
@@ -364,7 +364,7 @@ pub async fn play_saved_retroarch_game_boy_advance(
     scope: &RetroArchPlayScope,
     listing_capture_sha256: &str,
 ) -> Result<RetroArchPlayResult> {
-    play_saved_linux_raw_cartridge(
+    play_saved_raw_cartridge(
         library,
         channel,
         active,
@@ -375,8 +375,8 @@ pub async fn play_saved_retroarch_game_boy_advance(
     .await
 }
 
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-async fn play_saved_linux_raw_cartridge(
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+async fn play_saved_raw_cartridge(
     library: &Library,
     channel: Channel,
     active: &ActiveRetroArchPlay,
@@ -389,7 +389,8 @@ async fn play_saved_linux_raw_cartridge(
         return Ok(RetroArchPlayResult::AlreadyRunning);
     };
     let files = match cartridge {
-        RawCartridge::SuperNintendo => crate::read_linux_super_nintendo_retroarch(channel).await?,
+        RawCartridge::SuperNintendo => crate::read_super_nintendo_retroarch(channel).await?,
+        #[cfg(target_os = "linux")]
         RawCartridge::GameBoyAdvance => {
             crate::read_linux_game_boy_advance_retroarch(channel).await?
         }
@@ -397,6 +398,11 @@ async fn play_saved_linux_raw_cartridge(
     let Some(files) = files else {
         return Ok(RetroArchPlayResult::SetupRequired);
     };
+    // Windows ends the emulator through the session job when the app closes.
+    #[cfg(target_os = "linux")]
+    let cancelled = active.cancelled();
+    #[cfg(windows)]
+    let cancelled = std::future::pending();
     match super::retroarch::run_raw_session(
         library,
         channel,
@@ -408,7 +414,7 @@ async fn play_saved_linux_raw_cartridge(
             core: Path::new(&files.core),
             input_snapshot_id: None,
         },
-        active.cancelled(),
+        cancelled,
         Some(active),
         cartridge,
         Some(listing_capture_sha256),

@@ -53,16 +53,16 @@ pub use emulators::retroarch_recovery::{
     RetroArchRecoveryFile, RetroArchRecoveryFiles, RetroArchRecoveryKind,
     read_retroarch_recovery_files,
 };
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub use emulators::retroarch_session::play_saved_retroarch_game_boy_advance;
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+pub use emulators::retroarch_session::play_saved_retroarch_super_nintendo;
 pub use emulators::retroarch_session::{
     RetroArchPlayResult, RetroArchProbePatch, RetroArchSaveCapture, RetroArchSelection,
     RetroArchSession, RetroArchSessionReceipt, RetroArchSessionResult, SavedRetroArchPlay,
     export_retroarch_save, export_retroarch_save_receipt, play_saved_retroarch,
     play_saved_retroarch_game_boy_color, read_retroarch_checkpoint,
     read_retroarch_game_boy_color_checkpoint, read_retroarch_save_history,
-};
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub use emulators::retroarch_session::{
-    play_saved_retroarch_game_boy_advance, play_saved_retroarch_super_nintendo,
 };
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub use emulators::{ActiveLinuxPlay, play_managed_ppsspp_homebrew};
@@ -77,11 +77,13 @@ pub use emulators::{PpssppBuildProfile, inspect_ppsspp_appimage, inspect_ppsspp_
 pub use emulators::{PpssppPlayReceipt, PpssppSessionResult, play_ppsspp_homebrew};
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub use emulators::{
-    check_linux_game_boy_advance_retroarch, check_linux_super_nintendo_retroarch,
-    read_linux_game_boy_advance_retroarch, read_linux_game_boy_retroarch,
-    read_linux_super_nintendo_retroarch, read_ppsspp_appimage,
-    save_linux_game_boy_advance_retroarch, save_linux_game_boy_retroarch,
-    save_linux_super_nintendo_retroarch, save_ppsspp_appimage,
+    check_linux_game_boy_advance_retroarch, read_linux_game_boy_advance_retroarch,
+    read_linux_game_boy_retroarch, read_ppsspp_appimage, save_linux_game_boy_advance_retroarch,
+    save_linux_game_boy_retroarch, save_ppsspp_appimage,
+};
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+pub use emulators::{
+    check_super_nintendo_retroarch, read_super_nintendo_retroarch, save_super_nintendo_retroarch,
 };
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub use emulators::{read_ppsspp_archive, save_ppsspp_archive};
@@ -166,7 +168,10 @@ pub use store::{
 };
 #[cfg(feature = "ra-public-html")]
 pub use store::{RaLibraryGameMembership, RaLibraryGamePage, RaLibraryGameUndo};
-pub use store::{RaLibraryShelf, RaLibraryShelfGame, RaLibraryShelfGamePage, RaLibraryShelfPage};
+pub use store::{
+    RaLibraryShelf, RaLibraryShelfGame, RaLibraryShelfGamePage, RaLibraryShelfMoveDirection,
+    RaLibraryShelfPage,
+};
 pub use store::{
     RaPreparationBatchItemVerification, RaPreparationBatchResume, RaPreparationBatchVerification,
     RaPreparationBatchVerificationOutcome, verify_ra_preparation_batch,
@@ -174,10 +179,11 @@ pub use store::{
 };
 #[cfg(feature = "ra-public-html")]
 pub use store::{
-    RaPublicGameOverview, RaPublicGameRelease, RaPublicGameSetMembership, RaPublicGameSetOverview,
-    RaPublicSystemCatalogScope, RaPublicSystemGameCatalog, RaPublicSystemGamePage,
-    inspect_ra_public_game_overview, inspect_ra_public_game_set_page,
-    inspect_ra_public_system_game_catalog, inspect_ra_public_system_game_page,
+    RaPublicGameAdvisory, RaPublicGameAdvisoryKind, RaPublicGameOverview, RaPublicGameRelease,
+    RaPublicGameSetMembership, RaPublicGameSetOverview, RaPublicSystemCatalogScope,
+    RaPublicSystemGameCatalog, RaPublicSystemGamePage, inspect_ra_public_game_overview,
+    inspect_ra_public_game_set_page, inspect_ra_public_system_game_catalog,
+    inspect_ra_public_system_game_page,
 };
 pub use store::{RaPublicSystemCatalogPage, RaPublicSystemGame};
 pub use store::{RaSystemRoster, RaSystemRosterEntry, RaSystemRosterImport};
@@ -224,7 +230,7 @@ pub fn capabilities() -> Capabilities {
             target_arch = "x86_64"
         )),
         retroarch_super_nintendo_temporary_play: cfg!(all(
-            target_os = "linux",
+            any(windows, target_os = "linux"),
             target_arch = "x86_64"
         )),
         retroarch_game_boy_advance_temporary_play: cfg!(all(

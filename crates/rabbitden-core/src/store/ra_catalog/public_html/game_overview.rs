@@ -5,11 +5,14 @@ use super::{Object, document_fields};
 use crate::Result;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize, de::IgnoredAny};
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, HashSet},
     path::Path,
 };
+
+const EPILEPSY_WARNING_HUB_ID: u64 = 25577;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -27,6 +30,23 @@ pub struct RaPublicGameOverview {
     pub page_sha256: String,
     pub releases: Vec<RaPublicGameRelease>,
     pub selectable_sets: Vec<RaPublicGameSetMembership>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub advisories: Vec<RaPublicGameAdvisory>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RaPublicGameAdvisory {
+    pub kind: RaPublicGameAdvisoryKind,
+    pub game_id: u32,
+    pub official_url: &'static str,
+}
+
+#[derive(Clone, Copy, Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RaPublicGameAdvisoryKind {
+    MatureContent,
+    PhotosensitiveEpilepsyWarning,
 }
 
 #[derive(Debug, Serialize)]
@@ -131,6 +151,8 @@ async fn read_game_page(
         is_viewing_published_achievements,
         target_achievement_set_id,
         selectable_game_achievement_sets,
+        has_mature_content,
+        hubs,
     }) = page.props;
     if auth.is_some() {
         return Err(invalid(
@@ -278,9 +300,40 @@ async fn read_game_page(
             page_sha256: hex::encode(Sha256::digest(bytes)),
             releases,
             selectable_sets,
+            advisories: game_advisories(game.id, backing.id, &has_mature_content, hubs.as_ref()),
         },
         selected,
     ))
+}
+
+fn game_advisories(
+    parent_game_id: u32,
+    backing_game_id: u32,
+    has_mature_content: &Value,
+    hubs: Option<&PageHubs>,
+) -> Vec<RaPublicGameAdvisory> {
+    let mut advisories = Vec::new();
+    // RAWeb renders the mature flag for the backing game, and checks the parent game's hubs
+    // for the photosensitivity warning. The signed-out hub list is filtered by view permission.
+    if has_mature_content.as_bool() == Some(true) {
+        advisories.push(RaPublicGameAdvisory {
+            kind: RaPublicGameAdvisoryKind::MatureContent,
+            game_id: backing_game_id,
+            official_url: "https://retroachievements.org/hub/7869",
+        });
+    }
+    if let Some(PageHubs::Entries(hubs)) = hubs
+        && hubs.iter().any(|hub| {
+            matches!(hub, PageHub::Identified(Object(hub)) if hub.id == EPILEPSY_WARNING_HUB_ID)
+        })
+    {
+        advisories.push(RaPublicGameAdvisory {
+            kind: RaPublicGameAdvisoryKind::PhotosensitiveEpilepsyWarning,
+            game_id: parent_game_id,
+            official_url: "https://retroachievements.org/hub/25577",
+        });
+    }
+    advisories
 }
 
 fn valid_optional_text(value: Option<&str>) -> bool {
@@ -304,6 +357,28 @@ struct Props {
     is_viewing_published_achievements: bool,
     target_achievement_set_id: Option<u32>,
     selectable_game_achievement_sets: Vec<Object<Relationship>>,
+    #[serde(default)]
+    has_mature_content: Value,
+    hubs: Option<PageHubs>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum PageHubs {
+    Entries(Vec<PageHub>),
+    Unavailable(IgnoredAny),
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum PageHub {
+    Identified(Object<PageHubId>),
+    Unavailable(IgnoredAny),
+}
+
+#[derive(Deserialize)]
+struct PageHubId {
+    id: u64,
 }
 
 #[derive(Deserialize)]
