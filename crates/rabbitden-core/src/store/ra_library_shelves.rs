@@ -630,7 +630,10 @@ async fn read_shelf_games(
     })
 }
 
-async fn read_shelf_notes(connection: &mut SqliteConnection, shelf_id: &str) -> Result<String> {
+pub(super) async fn read_shelf_notes(
+    connection: &mut SqliteConnection,
+    shelf_id: &str,
+) -> Result<String> {
     sqlx::query_scalar!(
         "SELECT notes FROM ra_library_shelves WHERE shelf_id = ?",
         shelf_id
