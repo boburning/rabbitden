@@ -503,6 +503,7 @@ export type DiscChdReviewClient = NonNullable<ApplicationClient['reviewDiscChd']
 export type ChdParentComparisonClient = NonNullable<ApplicationClient['compareDiscChdParent']>;
 export type DiscTocReviewClient = NonNullable<ApplicationClient['reviewDiscToc']>;
 export type DiscCcdReviewClient = NonNullable<ApplicationClient['reviewDiscCcd']>;
+export type DiscMdsReviewClient = NonNullable<ApplicationClient['reviewDiscMds']>;
 export type VerifiedCartridgeCopyClient = NonNullable<ApplicationClient['verifiedNesCopy']>;
 export type ExportPreparedCopyReceiptClient = NonNullable<
   ApplicationClient['exportPreparedCopyReceipt']

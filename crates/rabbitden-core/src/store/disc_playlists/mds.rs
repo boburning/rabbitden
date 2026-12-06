@@ -13,6 +13,7 @@ const TRACK_BYTES: usize = 0x50;
 const FOOTER_BYTES: usize = 0x10;
 const MDF_EXTENSIONS: [&str; 8] = ["mdf", "mdF", "mDf", "mDF", "Mdf", "MdF", "MDf", "MDF"];
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiscMdsReview {
@@ -23,6 +24,7 @@ pub struct DiscMdsReview {
     pub files: Vec<DiscMdsFile>,
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiscMdsFile {
@@ -45,8 +47,30 @@ impl Library {
         copy_id: &str,
         verify_files: bool,
     ) -> Result<DiscMdsReview> {
+        self.review_disc_mds(copy_id, None, verify_files).await
+    }
+
+    /// Inspect the selected MDS descriptor and optionally verify its indexed MDF.
+    pub async fn inspect_selected_disc_mds(
+        &self,
+        copy_id: &str,
+        source_sha256: &str,
+        verify_files: bool,
+    ) -> Result<DiscMdsReview> {
+        self.review_disc_mds(copy_id, Some(source_sha256), verify_files)
+            .await
+    }
+
+    async fn review_disc_mds(
+        &self,
+        copy_id: &str,
+        source_sha256: Option<&str>,
+        verify_files: bool,
+    ) -> Result<DiscMdsReview> {
         let kind = DiscManifestKind::Mds;
-        let (manifest, bytes) = self.read_disc_manifest(copy_id, kind).await?;
+        let (manifest, bytes) = self
+            .read_selected_disc_manifest(copy_id, kind, source_sha256)
+            .await?;
         let MdsDataReference {
             version,
             declared_name,
@@ -233,6 +257,7 @@ fn offset(bytes: &[u8], field: usize) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     fn descriptor(name: &str, wide: bool) -> Vec<u8> {
         let session = HEADER_BYTES;
@@ -340,5 +365,29 @@ mod tests {
         let mut split = source;
         split[HEADER_BYTES + SESSION_BYTES + TRACK_BYTES + 0x30] = 2;
         assert!(data_reference(&split, path).is_err());
+    }
+
+    #[tokio::test]
+    async fn the_selected_descriptor_is_refused_after_an_external_rescan() {
+        let temp = tempfile::tempdir().unwrap();
+        let games = temp.path().join("games");
+        fs::create_dir(&games).unwrap();
+        let control = games.join("Disc.mds");
+        fs::write(&control, descriptor("First.mdf", false)).unwrap();
+        let library = Library::open(temp.path().join("workspace.sqlite3"))
+            .await
+            .unwrap();
+        library.scan(&games).await.unwrap();
+        let snapshot = library.snapshot().await.unwrap();
+        let original = snapshot.entries.first().unwrap();
+        fs::write(&control, descriptor("Other.mdf", false)).unwrap();
+        library.scan(&games).await.unwrap();
+        assert!(matches!(
+            library.inspect_selected_disc_mds(&original.id, &original.sha256, true).await,
+            Err(crate::Error::InvalidEmulatorContent(message)) if message.starts_with("The MDS file changed")
+        ));
+        let current = library.inspect_disc_mds(&original.id, true).await.unwrap();
+        assert_eq!(current.declared_name, "Other.mdf");
+        assert_ne!(current.sha256, original.sha256);
     }
 }
