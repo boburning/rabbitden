@@ -244,40 +244,44 @@ describe('local application operations', () => {
     },
   );
 
-  it('discards a checked-copy lookup that started before the scan published', async () => {
-    const client = createLibraryScenario('offline');
-    const cache = new QueryClient();
-    let finishRetiredRead = () => {};
-    const retiredRead = new Promise<string[]>((resolve) => {
-      finishRetiredRead = () => resolve(['removed-copy']);
-    });
-    const readTargets = vi
-      .fn<() => Promise<string[]>>()
-      .mockReturnValueOnce(retiredRead)
-      .mockResolvedValue([]);
-    const targets = new QueryObserver(cache, {
-      queryKey: [...applicationKeys.raGamePlayTargets(client.id), 6070],
-      queryFn: readTargets,
-    });
-    const stop = targets.subscribe(() => undefined);
-    const scan = new MutationObserver(cache, scanMutationOptions(client, cache));
+  it.each(['Game copy lookup', 'saved copy check'] as const)(
+    'discards a %s read that started before the scan published',
+    async (read) => {
+      const client = createLibraryScenario('offline');
+      const cache = new QueryClient();
+      let finishRetiredRead = () => {};
+      const retiredRead = new Promise<string[]>((resolve) => {
+        finishRetiredRead = () => resolve(['removed-copy']);
+      });
+      const readCopyEvidence = vi
+        .fn<() => Promise<string[]>>()
+        .mockReturnValueOnce(retiredRead)
+        .mockResolvedValue([]);
+      const queryKey =
+        read === 'Game copy lookup'
+          ? [...applicationKeys.raGamePlayTargets(client.id), 6070]
+          : [...applicationKeys.raCopyChecks(client.id), 'removed-copy', 7, 'f'.repeat(64), true];
+      const evidence = new QueryObserver(cache, { queryKey, queryFn: readCopyEvidence });
+      const stop = evidence.subscribe(() => undefined);
+      const scan = new MutationObserver(cache, scanMutationOptions(client, cache));
 
-    try {
-      const root = await client.selectFolder();
-      if (!root) throw new Error('The fixture must supply its synthetic folder.');
-      const publishing = scan.mutate({ kind: 'path', rootPath: root });
       try {
-        await vi.waitFor(() => expect(readTargets).toHaveBeenCalledTimes(2));
+        const root = await client.selectFolder();
+        if (!root) throw new Error('The fixture must supply its synthetic folder.');
+        const publishing = scan.mutate({ kind: 'path', rootPath: root });
+        try {
+          await vi.waitFor(() => expect(readCopyEvidence).toHaveBeenCalledTimes(2));
+        } finally {
+          finishRetiredRead();
+          await publishing;
+        }
+        expect(evidence.getCurrentResult().data).toEqual([]);
       } finally {
-        finishRetiredRead();
-        await publishing;
+        stop();
+        cache.clear();
       }
-      expect(targets.getCurrentResult().data).toEqual([]);
-    } finally {
-      stop();
-      cache.clear();
-    }
-  });
+    },
+  );
 
   it('completes offline operations and refreshes data before success callbacks', async () => {
     onlineManager.setOnline(false);

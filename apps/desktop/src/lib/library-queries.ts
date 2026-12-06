@@ -43,6 +43,8 @@ export const applicationKeys = {
   publicCatalog: (clientId: string) =>
     [...applicationKeys.all(clientId), 'public-catalog'] as const,
   raChecks: (clientId: string) => [...applicationKeys.all(clientId), 'retro-achievements'] as const,
+  raCopyChecks: (clientId: string) =>
+    [...applicationKeys.raChecks(clientId), 'copy-checks'] as const,
   raSavedGame: (clientId: string, gameId: number | null) =>
     [...applicationKeys.raChecks(clientId), 'saved-game', gameId] as const,
   raGamePlayTargets: (clientId: string) =>
@@ -170,7 +172,7 @@ const retroAchievementsCheckKey = ({
   sha256,
   available,
 }: RetroAchievementsRequest) =>
-  [...applicationKeys.raChecks(clientId), copyId, systemId, sha256, available] as const;
+  [...applicationKeys.raCopyChecks(clientId), copyId, systemId, sha256, available] as const;
 
 export function retroAchievementsCheckMutationOptions(
   request: RetroAchievementsRequest,
@@ -635,20 +637,15 @@ const relatedScanEvidenceKeys = (clientId: string) => [
   applicationKeys.scanHistory(clientId),
 ];
 
-function refreshScannedInventory(queryClient: QueryClient, clientId: string) {
+export function refreshCopyEvidence(queryClient: QueryClient, clientId: string) {
   return Promise.all([
     queryClient.invalidateQueries({ queryKey: applicationKeys.library(clientId) }),
     refreshRecentRetroArchPlay(queryClient, clientId),
-  ]);
-}
-
-export function refreshCopyEvidence(queryClient: QueryClient, clientId: string) {
-  return Promise.all([
-    refreshScannedInventory(queryClient, clientId),
-    // A pending first lookup can still be reading the previous inventory snapshot.
-    queryClient
-      .cancelQueries({ queryKey: applicationKeys.raGamePlayTargets(clientId) })
-      .then(() => queryClient.invalidateQueries({ queryKey: applicationKeys.raChecks(clientId) })),
+    // Pending first reads may still be using the previous inventory snapshot.
+    Promise.all([
+      queryClient.cancelQueries({ queryKey: applicationKeys.raGamePlayTargets(clientId) }),
+      queryClient.cancelQueries({ queryKey: applicationKeys.raCopyChecks(clientId) }),
+    ]).then(() => queryClient.invalidateQueries({ queryKey: applicationKeys.raChecks(clientId) })),
   ]);
 }
 
@@ -812,7 +809,7 @@ export function useLibraryData(client: ApplicationClient) {
   }, [client.id, latestScanId, latestScanState, queryClient]);
   useEffect(() => {
     if (hasInventory && completedAt && completedAt !== shownScanAt && !writingScan) {
-      void refreshScannedInventory(queryClient, client.id);
+      void refreshCopyEvidence(queryClient, client.id);
     }
   }, [client.id, completedAt, hasInventory, queryClient, shownScanAt, writingScan]);
   const busy = writingScan || picker.isPending || cancel.isPending || !!activeScan;

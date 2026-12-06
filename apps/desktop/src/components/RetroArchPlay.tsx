@@ -192,7 +192,7 @@ export function RetroArchPlay({
         session: request.session,
       });
       if (expectedOwnerGameId !== undefined && gameCopyRefused(result, error)) {
-        const check = { queryKey: [...applicationKeys.raChecks(clientId), copyId] };
+        const check = { queryKey: [...applicationKeys.raCopyChecks(clientId), copyId] };
         await queryClient.cancelQueries(check);
         await queryClient.invalidateQueries(check);
       }

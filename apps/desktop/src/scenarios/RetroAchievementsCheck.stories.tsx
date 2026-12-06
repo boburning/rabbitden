@@ -8,7 +8,11 @@ import type { ApplicationClient } from '../lib/application-client';
 import { ApplicationError } from '../lib/errors';
 import { GAME_BOY_COLOR_SYSTEM_ID, GAME_BOY_SYSTEM_ID } from '../lib/library-queries';
 import { ApplicationScenario } from './ApplicationScenario';
-import { createLibraryScenario, unavailableAchievementDates } from './library-scenarios';
+import {
+  createLibraryScenario,
+  createScanActivityScenario,
+  unavailableAchievementDates,
+} from './library-scenarios';
 
 const meta = {
   component: ApplicationScenario,
@@ -1419,6 +1423,52 @@ export const MultipleCheckedCopiesRequireAChoiceInLibrary: Story = {
     await expect(
       await canvas.findByRole('heading', { name: 'Your library', level: 1 }),
     ).toBeVisible();
+  },
+};
+
+function missedScanCompletionFixture() {
+  const scan = createScanActivityScenario(true);
+  let copyIsCurrent = true;
+  return {
+    client: {
+      ...directGamePlayClient,
+      readLibraryOverview: () => scan.readLibraryOverview(),
+      readScanActivity: scan.readScanActivity,
+      watchScanUpdates: scan.watchScanUpdates,
+      retroArchSetup: {
+        ...directGamePlayClient.retroArchSetup,
+        readGamePlayTargets: async () => (copyIsCurrent ? [homeTarget] : []),
+      },
+    } satisfies ApplicationClient,
+    completeScan() {
+      copyIsCurrent = false;
+      scan.finishWithoutEvent();
+    },
+  };
+}
+
+export const GameWithdrawsAStaleCopyAfterAMissedScanEvent: Story = {
+  args: { initialEntry: `/game/${owningGameId}` },
+  loaders: [async () => ({ fixture: missedScanCompletionFixture() })],
+  render: (args, { loaded }) => {
+    const fixture = loaded.fixture as ReturnType<typeof missedScanCompletionFixture>;
+    return <ApplicationScenario {...args} client={fixture.client} />;
+  },
+  beforeEach: () => {
+    resetProgressScenario();
+    readSavedGame.mockReset();
+  },
+  play: async ({ canvas, loaded }) => {
+    const fixture = loaded.fixture as ReturnType<typeof missedScanCompletionFixture>;
+    const setup = within(await canvas.findByRole('region', { name: 'Play setup' }));
+    await expect(setup.getByText(homeTarget.fileName)).toBeVisible();
+    await expect(await canvas.findByText('3 files examined')).toBeVisible();
+
+    fixture.completeScan();
+    await expect(await canvas.findByText(/3 files read/, {}, { timeout: 4000 })).toBeVisible();
+    const recovery = await canvas.findByRole('link', { name: 'Check files in Library' });
+    await expect(recovery).toBeVisible();
+    await expect(canvas.queryByRole('region', { name: 'Play setup' })).not.toBeInTheDocument();
   },
 };
 
