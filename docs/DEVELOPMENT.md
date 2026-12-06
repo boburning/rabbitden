@@ -367,6 +367,8 @@ Create a manual shelf with `raden ra-library-shelf create "Weekend games"`. Copy
 
 In desktop **Library**, open **Manual shelves** and choose an active shelf. Its games keep their saved order. An entry removed from the wider Library still opens its Game page and shows **Removed from Library**. Back from a Game page returns to the same shelf page. If a shelf is archived or missing, choose **All shelves** to return to the active list.
 
+Choose **New shelf** in the desktop **Manual shelves** list, enter a name and choose **Create shelf**. **Open shelf** opens the empty shelf using its saved ID, even when the list is on another page.
+
 Choose **Archived shelves** from Manual shelves to browse archived shelves. Use **Restore** beside a shelf to make it active with its saved name, games, notes and checklist history. Choose **Open restored shelf** from the receipt to browse its games.
 
 On an active shelf, choose **Archive shelf** to move it into the archived list. The receipt offers **View archived shelves**, where the same shelf is available to restore.

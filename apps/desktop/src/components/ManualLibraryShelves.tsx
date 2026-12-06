@@ -9,6 +9,7 @@ import { applicationKeys, type ManualShelvesClient } from '../lib/library-querie
 import { validateLibrarySearch } from '../lib/library-search';
 import { LibraryPageNavigation } from './LibraryPageNavigation';
 import { ManualShelfChecklistSource } from './ManualShelfChecklistSource';
+import { ManualShelfCreate } from './ManualShelfCreate';
 
 const library = getRouteApi('/library');
 
@@ -243,6 +244,9 @@ function ShelfBrowser({ clientId, service, shelf }: Props & { shelf: string }) {
         <Button type="button" size="sm" variant="secondary" onClick={() => openShelf('all')}>
           {archived ? 'Active shelves' : 'All shelves'}
         </Button>
+      )}
+      {shelf === 'all' && (
+        <ManualShelfCreate clientId={clientId} createShelf={service.create} onOpen={openShelf} />
       )}
       {games && (
         <Button

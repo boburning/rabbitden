@@ -71,6 +71,21 @@ pub(super) async fn get_manual_shelves(
 
 #[tauri::command]
 #[specta::specta]
+pub(super) async fn create_manual_shelf(
+    name: String,
+    state: State<'_, AppState>,
+) -> Result<RaLibraryShelf, CommandError> {
+    require_desktop()?;
+    state
+        .library()
+        .await?
+        .create_ra_library_shelf(&name)
+        .await
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
 pub(super) async fn restore_manual_shelf(
     shelf_id: String,
     state: State<'_, AppState>,

@@ -214,6 +214,7 @@ export const savedLibraryGames = {
 };
 
 export const manualShelves = {
+  create: async (name: string) => unwrapCommand(await commands.createManualShelf(name)),
   list: async (after: string | null, archived: boolean) =>
     unwrapCommand(await commands.getManualShelves(after, archived)),
   games: async (shelfId: string, after: string | null) =>
