@@ -567,7 +567,8 @@ async fn keeps_positive_advisories_with_their_exact_route_and_game_scope() {
         ])
     );
     assert!(read("193").is_null());
-    let artwork = LibraryLocation::Explicit(workspace.clone());
+    let database = workspace.join("library.sqlite3");
+    let artwork = LibraryLocation::Explicit(database.clone());
     let parent = 81_u32.try_into().unwrap();
     let notices = artwork
         .ra_saved_public_artwork_advisories(parent)
@@ -596,7 +597,6 @@ async fn keeps_positive_advisories_with_their_exact_route_and_game_scope() {
         original["advisories"][0]
     );
 
-    let database = workspace.join("library.sqlite3");
     let mut db = SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&database))
         .await
         .unwrap();
