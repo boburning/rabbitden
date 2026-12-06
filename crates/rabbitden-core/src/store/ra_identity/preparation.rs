@@ -1250,25 +1250,20 @@ impl Library {
         {
             return Ok(RaPreparation::PatchReferenceChanged);
         }
-        let reviewed = selection.capture_sha256.is_some();
         let selected = source.clone();
         let publication = tokio::task::spawn_blocking(move || {
             let publication = staged.publish_with_check(&output, || {
-                // A reviewed source can change on disk without a new Library scan.
-                if !reviewed {
-                    return Ok((open_preparation_root(&selected)?, None));
-                }
+                // A same-size edit can preserve the saved modification time.
                 let size = u64::try_from(selected.size_bytes)
                     .map_err(|_| Error::InvalidStoredValue("Negative cartridge size".into()))?;
-                let observation = observe_verified_copy(
+                observe_verified_copy(
                     Path::new(&selected.locator),
                     Path::new(&selected.relative_path),
                     size,
                     &selected.sha256,
                     selected.windows_ntfs_identity.as_deref(),
                 )?
-                .ok_or(Error::LibraryChanged)?;
-                Ok((None, Some(observation)))
+                .ok_or(Error::LibraryChanged)
             });
             (output, publication)
         })
@@ -3305,39 +3300,65 @@ mod tests {
         assert_eq!(fs::read(&reviewed_output).unwrap(), image);
 
         let raced_output = temp.path().join("changed-after-staging.nes");
-        let writer = library.pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
-        let publish = {
-            let library = library.clone();
-            let copy_id = copy_id.clone();
-            let source_sha = copied.source_sha256.clone();
-            let output = raced_output.clone();
-            tokio::spawn(async move {
-                library
-                    .prepare_reviewed_nes_copy(&copy_id, source_sha, 99, current_capture, &output)
-                    .await
-            })
-        };
-        wait_for_staged_output(temp.path()).await;
-        let modified = fs::metadata(&source).unwrap().modified().unwrap();
+        let save = games.join("game.srm");
+        fs::write(&save, b"existing save").unwrap();
+        let revision = library.library_overview().await.unwrap().revision;
         let mut changed_archive = archive.clone();
         changed_archive[4] ^= 1;
-        fs::write(&source, &changed_archive).unwrap();
-        fs::OpenOptions::new()
-            .write(true)
-            .open(&source)
-            .unwrap()
-            .set_times(fs::FileTimes::new().set_modified(modified))
-            .unwrap();
-        assert_eq!(fs::metadata(&source).unwrap().modified().unwrap(), modified);
-        writer.commit().await.unwrap();
+        for reviewed in [true, false] {
+            let writer = library.pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+            let publish = {
+                let library = library.clone();
+                let copy_id = copy_id.clone();
+                let source_sha = copied.source_sha256.clone();
+                let capture = current_capture.clone();
+                let output = raced_output.clone();
+                tokio::spawn(async move {
+                    if reviewed {
+                        library
+                            .prepare_reviewed_nes_copy(&copy_id, source_sha, 99, capture, &output)
+                            .await
+                    } else {
+                        library.prepare_ra_copy(&copy_id, 7, 99, &output).await
+                    }
+                })
+            };
+            wait_for_staged_output(temp.path()).await;
+            let modified = fs::metadata(&source).unwrap().modified().unwrap();
+            fs::write(&source, &changed_archive).unwrap();
+            fs::OpenOptions::new()
+                .write(true)
+                .open(&source)
+                .unwrap()
+                .set_times(fs::FileTimes::new().set_modified(modified))
+                .unwrap();
+            assert_eq!(fs::metadata(&source).unwrap().modified().unwrap(), modified);
+            writer.commit().await.unwrap();
+            let result = publish.await.unwrap().unwrap();
+            assert!(
+                matches!(
+                    result,
+                    RaPreparation::CopyRejected {
+                        reason: RaHashStatus::CopyChanged
+                    }
+                ),
+                "Preparation with reviewed={reviewed} returned {result:?}"
+            );
+            assert!(!raced_output.exists());
+            assert_eq!(fs::read(&source).unwrap(), changed_archive);
+            fs::write(&source, &archive).unwrap();
+        }
         assert!(matches!(
-            publish.await.unwrap().unwrap(),
-            RaPreparation::CopyRejected {
-                reason: RaHashStatus::CopyChanged
-            }
+            library
+                .prepare_ra_copy(&copy_id, 7, 99, &raced_output)
+                .await
+                .unwrap(),
+            RaPreparation::Prepared { .. }
         ));
-        assert!(!raced_output.exists());
-        fs::write(&source, &archive).unwrap();
+        assert_eq!(fs::read(&raced_output).unwrap(), image);
+        assert_eq!(fs::read(&source).unwrap(), archive);
+        assert_eq!(fs::read(&save).unwrap(), b"existing save");
+        assert_eq!(library.library_overview().await.unwrap().revision, revision);
 
         #[cfg(unix)]
         {
