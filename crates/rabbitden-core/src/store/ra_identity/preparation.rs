@@ -2704,6 +2704,7 @@ mod tests {
             panic!("Expected a matching review for the refreshed listing");
         };
         let RaNesPatchResult::Saved {
+            copy,
             open_request: Some(open_request),
             ..
         } = library
@@ -2713,6 +2714,19 @@ mod tests {
         else {
             panic!("Expected a verified opening request for the saved file");
         };
+        assert_eq!(copy.source_sha256, source_sha256);
+        assert_eq!(copy.output, reviewed_output);
+        assert_eq!(copy.output_sha256, open_request.output_sha256);
+        assert_eq!(
+            copy.listing.capture_sha256,
+            open_request.listing_capture_sha256
+        );
+        let patch_evidence = copy.patch.as_ref().expect("saved BPS receipt");
+        assert_eq!(patch_evidence.format, "bps");
+        assert_eq!(
+            patch_evidence.patch_sha256,
+            hex::encode(Sha256::digest(&patch))
+        );
         assert_eq!(library.snapshot().await.unwrap().entries.len(), 1);
         let RaPreparedCopyOpen::Opened { entry } =
             library.open_prepared_ra_copy(*open_request).await.unwrap()

@@ -3439,12 +3439,34 @@ const savedNesCopy = {
   output: preparedCopyPath,
   directorySyncError: null,
   openRequest: localOpenRequest,
+  copy: {
+    copyId,
+    systemId: 7,
+    sourceSha256: patchReview.sourceSha256,
+    output: preparedCopyPath,
+    outputSha256: patchReview.outputSha256,
+    outputBytes: preparedEntry.sizeBytes,
+    directorySyncError: null,
+    raHash: patchReview.raHash,
+    engineVersion: 'fixture',
+    readerVersion: 'fixture',
+    validatorVersion: 'fixture',
+    listing: { ...compatible.listing, title: patchReview.listingTitle },
+    patch: {
+      format: 'bps',
+      patchSha256: patchReview.patchSha256,
+      inputRaHash: observation.raHash,
+    },
+  },
 } as const;
 const reviewPatch = fn<PatchPreparation['review']>(async () => ({
   state: 'ready',
   review: patchReview,
 }));
 const savePreparedCopy = fn<PatchPreparation['save']>(async () => savedNesCopy);
+const exportLocalPatchReceipt = fn<NonNullable<ApplicationClient['exportPreparedCopyReceipt']>>(
+  async () => ({ output: preparedCopyPath + '.receipt.json', directorySyncError: null }),
+);
 
 export const ReviewThenSaveANesPatch: Story = {
   args: {
@@ -3454,6 +3476,7 @@ export const ReviewThenSaveANesPatch: Story = {
         ...(await progressClient.readCapabilities()),
         patching: true,
       }),
+      exportPreparedCopyReceipt: exportLocalPatchReceipt,
       nesPatchPreparation: {
         choosePatch: async () => patchPath,
         review: reviewPatch,
@@ -3467,6 +3490,7 @@ export const ReviewThenSaveANesPatch: Story = {
     reviewPatch.mockClear();
     savePreparedCopy.mockClear();
     openNesCopy.mockReset();
+    exportLocalPatchReceipt.mockClear();
   },
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(
@@ -3501,6 +3525,7 @@ export const ReviewThenSaveANesPatch: Story = {
     await expect(
       await canvas.findByText('The patch or saved listing changed. Review the patch again.'),
     ).toBeVisible();
+    await expect(canvas.queryByRole('button', { name: 'Export receipt' })).not.toBeInTheDocument();
     await expect(save).toHaveAttribute('aria-disabled', 'true');
     await expect(save).toHaveFocus();
     await userEvent.click(review);
@@ -3528,6 +3553,11 @@ export const ReviewThenSaveANesPatch: Story = {
     );
     await expect(await canvas.findByText(preparedCopyPath)).toBeVisible();
     await expect(savePreparedCopy).toHaveBeenLastCalledWith(patchReview, patchPath);
+    const exportReceipt = canvas.getByRole('button', { name: 'Export receipt' });
+    await userEvent.click(exportReceipt);
+    await expect(await canvas.findByText('Preparation receipt exported.')).toBeVisible();
+    await expect(exportLocalPatchReceipt).toHaveBeenCalledWith(savedNesCopy.copy);
+    await expect(exportReceipt).toHaveFocus();
     const openCopy = canvas.getByRole('button', { name: 'Open prepared copy' });
     openNesCopy.mockResolvedValueOnce({ state: 'output_changed' });
     await userEvent.click(openCopy);
