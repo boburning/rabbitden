@@ -208,7 +208,6 @@ fn raw_retroarch_extension(system_id: u32, path: &Path) -> bool {
         GAME_BOY_COLOR_SYSTEM_ID => matches_extension(path, "gbc"),
         #[cfg(target_os = "linux")]
         GAME_BOY_ADVANCE_SYSTEM_ID => matches_extension(path, "gba"),
-        #[cfg(target_os = "linux")]
         super::SNES_SYSTEM_ID => matches_extension(path, "sfc") || matches_extension(path, "smc"),
         _ => false,
     }

@@ -3536,7 +3536,7 @@ async fn reviewed_super_nintendo_copy_preserves_the_copier_header_and_opens_sepa
     assert_eq!(entry.sha256, selected.sha256);
     assert_eq!(fs::read(&source).unwrap(), cartridge);
 
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     {
         let launch_path = temp.path().join("cartridge.sfc");
         assert!(matches!(
