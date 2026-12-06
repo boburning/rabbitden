@@ -10,7 +10,11 @@ import { useApplication } from '../lib/application-context';
 import { ApplicationError, errorMessage } from '../lib/errors';
 import { plural } from '../lib/format';
 import { applicationKeys, libraryPageQueryOptions } from '../lib/library-queries';
-import { libraryPageRequest, validateLibrarySearch } from '../lib/library-search';
+import {
+  libraryPageRequest,
+  manualShelfPaginationState,
+  validateLibrarySearch,
+} from '../lib/library-search';
 import type { LibrarySearch } from '../lib/library-search';
 import { FileDetails } from './FileDetails';
 import { FileTable } from './FileTable';
@@ -168,6 +172,9 @@ export function LibraryInventory({ rootIndex, search, onSearchChange, sample }: 
         cursor: null,
         savedAfter: search.savedAfter,
         savedQuery: search.savedQuery,
+        manualShelf: search.manualShelf,
+        shelfListAfter: search.shelfListAfter,
+        shelfGamesAfter: search.shelfGamesAfter,
       }),
       replace,
     );
@@ -180,6 +187,7 @@ export function LibraryInventory({ rootIndex, search, onSearchChange, sample }: 
       state: (current) => ({
         ...(cursor ? { libraryPages: { scope: pageScope, cursor, previous: prior } } : {}),
         ...(current.savedLibraryPages ? { savedLibraryPages: current.savedLibraryPages } : {}),
+        ...manualShelfPaginationState(current),
       }),
     });
   }

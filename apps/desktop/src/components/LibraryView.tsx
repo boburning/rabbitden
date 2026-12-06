@@ -10,6 +10,7 @@ import type { LibrarySearch } from '../lib/library-search';
 import { EmptyLibrary } from './EmptyLibrary';
 import { LibraryFinishGoals } from './LibraryFinishGoals';
 import { LibraryInventory } from './LibraryInventory';
+import { ManualLibraryShelves } from './ManualLibraryShelves';
 import { SavedLibraryGames } from './SavedLibraryGames';
 import { VerifyPreparationReceipt } from './VerifyPreparationReceipt';
 
@@ -63,6 +64,9 @@ export function LibraryView({ search, onSearchChange }: Props) {
           profiles={client.retroAchievementsProfiles}
           service={client.savedRaGoals}
         />
+      )}
+      {canScan && !search.folder && client.manualShelves && (
+        <ManualLibraryShelves clientId={client.id} service={client.manualShelves} />
       )}
       {canScan && !search.folder && client.savedLibraryGames && (
         <SavedLibraryGames clientId={client.id} service={client.savedLibraryGames} />

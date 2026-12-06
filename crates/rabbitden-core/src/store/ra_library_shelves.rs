@@ -1,12 +1,13 @@
 use super::private_notes::{MAX_NOTES_BYTES, read_notes_file};
-use crate::{Error, Library, Result};
+use crate::{Error, Library, LibraryLocation, Result, backup::file_error, schema};
 use jiff::Timestamp;
 use serde::Serialize;
-use sqlx::SqliteConnection;
+use sqlx::{Sqlite, SqliteConnection, Transaction};
 use std::{num::NonZeroU32, path::Path};
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 pub struct RaLibraryShelf {
     pub shelf_id: String,
     pub name: String,
@@ -14,6 +15,7 @@ pub struct RaLibraryShelf {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 pub struct RaLibraryShelfPage {
     pub shelves: Vec<RaLibraryShelf>,
     pub next_after_shelf_id: Option<String>,
@@ -157,32 +159,13 @@ impl Library {
         after_shelf_id: Option<&str>,
         archived: bool,
     ) -> Result<RaLibraryShelfPage> {
-        let limit = page_limit(page_size)?;
-        let after = after_shelf_id
-            .map(normalize_shelf_id)
-            .transpose()?
-            .unwrap_or_default();
-        let archived = i64::from(archived);
-        let mut shelves = sqlx::query_as!(
-            RaLibraryShelf,
-            "SELECT shelf_id, name FROM ra_library_shelves WHERE archived = ? AND shelf_id > ?
-             ORDER BY shelf_id LIMIT ?",
+        read_shelves(
+            &mut *self.pool.acquire().await?,
+            page_size,
+            after_shelf_id,
             archived,
-            after,
-            limit
         )
-        .fetch_all(&self.pool)
-        .await?;
-        let next_after_shelf_id = if shelves.len() > usize::from(page_size) {
-            shelves.truncate(usize::from(page_size));
-            shelves.last().map(|shelf| shelf.shelf_id.clone())
-        } else {
-            None
-        };
-        Ok(RaLibraryShelfPage {
-            shelves,
-            next_after_shelf_id,
-        })
+        .await
     }
 
     /// Read a shelf and one page of its active entries from the same snapshot.
@@ -192,44 +175,10 @@ impl Library {
         page_size: u16,
         after_position: Option<i64>,
     ) -> Result<RaLibraryShelfGamePage> {
-        let shelf_id = normalize_shelf_id(shelf_id)?;
-        let limit = page_limit(page_size)?;
-        let after = after_position.unwrap_or_default();
-        if after_position.is_some() && after <= 0 {
-            return Err(Error::InvalidLibraryPage(
-                "Choose a positive shelf position to continue",
-            ));
-        }
-
         let mut read = self.pool.begin().await?;
-        let shelf = read_shelf(&mut read, &shelf_id).await?;
-        let mut games = sqlx::query_as!(
-            RaLibraryShelfGame,
-            r#"SELECT games.game_id AS "game_id: u32", games.title, members.position,
-                      (games.removed_at IS NULL) AS "in_library!: bool"
-               FROM ra_library_shelf_games AS members
-               JOIN ra_library_game_membership AS games ON games.game_id = members.game_id
-               WHERE members.shelf_id = ? AND members.position > ? AND members.removed_at IS NULL
-               ORDER BY members.position LIMIT ?"#,
-            shelf_id,
-            after,
-            limit
-        )
-        .fetch_all(&mut *read)
-        .await?;
+        let page = read_shelf_games(&mut read, shelf_id, page_size, after_position, false).await?;
         read.commit().await?;
-
-        let next_after_position = if games.len() > usize::from(page_size) {
-            games.truncate(usize::from(page_size));
-            games.last().map(|game| game.position)
-        } else {
-            None
-        };
-        Ok(RaLibraryShelfGamePage {
-            shelf,
-            games,
-            next_after_position,
-        })
+        Ok(page)
     }
 
     /// Append a saved Library game or restore its earlier position on this shelf.
@@ -383,6 +332,140 @@ impl Library {
         write.commit().await?;
         Ok(true)
     }
+}
+
+impl LibraryLocation {
+    /// Browse active shelves in an existing workspace without changing it.
+    pub async fn active_ra_library_shelf_page(
+        &self,
+        page_size: u16,
+        after_shelf_id: Option<&str>,
+    ) -> Result<RaLibraryShelfPage> {
+        let mut read = self.open_shelf_snapshot().await?;
+        let page = read_shelves(&mut read, page_size, after_shelf_id, false).await?;
+        read.commit().await?;
+        Ok(page)
+    }
+
+    /// Browse an active shelf and its ordered members from one read-only snapshot.
+    pub async fn active_ra_library_shelf_games(
+        &self,
+        shelf_id: &str,
+        page_size: u16,
+        after_position: Option<i64>,
+    ) -> Result<RaLibraryShelfGamePage> {
+        let mut read = self.open_shelf_snapshot().await?;
+        let page = read_shelf_games(&mut read, shelf_id, page_size, after_position, true).await?;
+        read.commit().await?;
+        Ok(page)
+    }
+
+    async fn open_shelf_snapshot(&self) -> Result<Transaction<'static, Sqlite>> {
+        let path = match self {
+            Self::Channel(channel) => channel.checked_database_path()?,
+            Self::Explicit(path) => {
+                std::fs::canonicalize(path).map_err(|error| file_error(path, error))?
+            }
+        };
+        let pool = schema::open_read_only(&path).await?;
+        let mut read = pool.begin().await?;
+        if !schema::inspect_workspace(&mut read, &path).await? {
+            return Err(Error::InvalidWorkspaceSchema(
+                "Open this workspace in RAbbitDen to update it before browsing saved shelves.",
+            ));
+        }
+        Ok(read)
+    }
+}
+
+async fn read_shelves(
+    connection: &mut SqliteConnection,
+    page_size: u16,
+    after_shelf_id: Option<&str>,
+    archived: bool,
+) -> Result<RaLibraryShelfPage> {
+    let limit = page_limit(page_size)?;
+    let after = after_shelf_id
+        .map(normalize_shelf_id)
+        .transpose()?
+        .unwrap_or_default();
+    let archived = i64::from(archived);
+    let mut shelves = sqlx::query_as!(
+        RaLibraryShelf,
+        "SELECT shelf_id, name FROM ra_library_shelves WHERE archived = ? AND shelf_id > ?
+             ORDER BY shelf_id LIMIT ?",
+        archived,
+        after,
+        limit
+    )
+    .fetch_all(connection)
+    .await?;
+    let next_after_shelf_id = if shelves.len() > usize::from(page_size) {
+        shelves.truncate(usize::from(page_size));
+        shelves.last().map(|shelf| shelf.shelf_id.clone())
+    } else {
+        None
+    };
+    Ok(RaLibraryShelfPage {
+        shelves,
+        next_after_shelf_id,
+    })
+}
+
+async fn read_shelf_games(
+    connection: &mut SqliteConnection,
+    shelf_id: &str,
+    page_size: u16,
+    after_position: Option<i64>,
+    active_only: bool,
+) -> Result<RaLibraryShelfGamePage> {
+    let shelf_id = normalize_shelf_id(shelf_id)?;
+    let limit = page_limit(page_size)?;
+    let after = after_position.unwrap_or_default();
+    if after_position.is_some() && after <= 0 {
+        return Err(Error::InvalidLibraryPage(
+            "Choose a positive shelf position to continue",
+        ));
+    }
+
+    let shelf = if active_only {
+        sqlx::query_as!(
+            RaLibraryShelf,
+            "SELECT shelf_id, name FROM ra_library_shelves WHERE shelf_id = ? AND archived = 0",
+            shelf_id
+        )
+        .fetch_optional(&mut *connection)
+        .await?
+        .ok_or_else(shelf_missing)?
+    } else {
+        read_shelf(connection, &shelf_id).await?
+    };
+    let mut games = sqlx::query_as!(
+        RaLibraryShelfGame,
+        r#"SELECT games.game_id AS "game_id: u32", games.title, members.position,
+                      (games.removed_at IS NULL) AS "in_library!: bool"
+               FROM ra_library_shelf_games AS members
+               JOIN ra_library_game_membership AS games ON games.game_id = members.game_id
+               WHERE members.shelf_id = ? AND members.position > ? AND members.removed_at IS NULL
+               ORDER BY members.position LIMIT ?"#,
+        shelf_id,
+        after,
+        limit
+    )
+    .fetch_all(connection)
+    .await?;
+
+    let next_after_position = if games.len() > usize::from(page_size) {
+        games.truncate(usize::from(page_size));
+        games.last().map(|game| game.position)
+    } else {
+        None
+    };
+    Ok(RaLibraryShelfGamePage {
+        shelf,
+        games,
+        next_after_position,
+    })
 }
 
 pub(super) async fn read_shelf(
