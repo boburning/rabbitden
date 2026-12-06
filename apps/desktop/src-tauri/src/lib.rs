@@ -1323,6 +1323,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             ra_launch_mode::get_launch_mode_preference,
             ra_launch_mode::save_launch_mode_preference,
             identify_ra_copy,
+            cartridge_patch::verify_prepared_copy_receipt,
             cartridge_patch::review_catalog_patch,
             cartridge_patch::save_reviewed_catalog_patch,
             cartridge_patch::open_prepared_catalog_copy,

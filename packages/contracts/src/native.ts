@@ -59,6 +59,7 @@ export const commands = {
 	getLaunchModePreference: (gameId: number | null, options?: InvokeOptions) => typedError<LaunchModePreference_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_launch_mode_preference", { gameId }, options)),
 	saveLaunchModePreference: (gameId: number | null, mode: PlayMode | null, options?: InvokeOptions) => typedError<null, CommandError_Serialize>(__TAURI_INVOKE("save_launch_mode_preference", { gameId, mode }, options)),
 	identifyRaCopy: (copyId: string, systemId: number, options?: InvokeOptions) => typedError<RaIdentification_Serialize, CommandError_Serialize>(__TAURI_INVOKE("identify_ra_copy", { copyId, systemId }, options)),
+	verifyPreparedCopyReceipt: (receipt: string, candidate: string, options?: InvokeOptions) => typedError<RaPreparedVerificationState_Serialize, CommandError_Serialize>(__TAURI_INVOKE("verify_prepared_copy_receipt", { receipt, candidate }, options)),
 	reviewCatalogPatch: (copyId: string, sourceSha256: string, systemId: number, pageGameId: number, options?: InvokeOptions) => typedError<RaCatalogPatchReviewResult_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("review_catalog_patch", { copyId, sourceSha256, systemId, pageGameId }, options)),
 	saveReviewedCatalogPatch: (review: RaCatalogPatchReview, destination: string, options?: InvokeOptions) => typedError<RaPreparation_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("save_reviewed_catalog_patch", { review, destination }, options)),
 	openPreparedCatalogCopy: (request: RaPreparedCopyOpenRequest, options?: InvokeOptions) => typedError<RaPreparedCopyOpen_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("open_prepared_catalog_copy", { request }, options)),
@@ -1170,6 +1171,12 @@ export type RaPreparedReceiptExport_Serialize = {
 	output: string,
 	directorySyncError: string | null,
 };
+
+export type RaPreparedVerificationState = RaPreparedVerificationState_Serialize | RaPreparedVerificationState_Deserialize;
+
+export type RaPreparedVerificationState_Deserialize = { state: "verified"; raHash: string } | { state: "output_missing" } | { state: "output_changed" } | { state: "engine_changed" } | { state: "reader_changed" } | { state: "identity_mismatch"; expected: string; actual: string } | { state: "unsupported_cartridge"; reason: RaHashStatus_Deserialize };
+
+export type RaPreparedVerificationState_Serialize = { state: "verified"; raHash: string } | { state: "output_missing" } | { state: "output_changed" } | { state: "engine_changed" } | { state: "reader_changed" } | { state: "identity_mismatch"; expected: string; actual: string } | { state: "unsupported_cartridge"; reason: RaHashStatus_Serialize };
 
 export type RaPublicCatalogBrowsePage = RaPublicCatalogBrowsePage_Serialize | RaPublicCatalogBrowsePage_Deserialize;
 

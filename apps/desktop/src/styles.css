@@ -599,6 +599,13 @@ button {
   margin-top: 3px;
   flex-shrink: 0;
 }
+.receipt-verification {
+  margin-bottom: 20px;
+}
+.receipt-verification p {
+  margin: 8px 0 0;
+  overflow-wrap: anywhere;
+}
 .emulator-workspace {
   max-width: 48rem;
 }

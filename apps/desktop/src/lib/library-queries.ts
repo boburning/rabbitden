@@ -463,6 +463,9 @@ export function usePreparedCopyOpening<Copy>(
   return { ...mutation, status };
 }
 
+export type VerifyPreparationReceiptClient = NonNullable<
+  ApplicationClient['verifyPreparedCopyReceipt']
+>;
 export type LocateCartridgeClient = NonNullable<ApplicationClient['locateCartridge']>;
 export type DiscPlaylistReviewClient = NonNullable<ApplicationClient['reviewDiscPlaylist']>;
 export type CueSheetReviewClient = NonNullable<ApplicationClient['reviewCueSheet']>;
