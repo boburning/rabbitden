@@ -1,7 +1,7 @@
 use super::RetroArchFiles;
-#[cfg(target_os = "linux")]
-use super::RetroArchSetup;
 use super::RetroArchSystem;
+#[cfg(target_os = "linux")]
+use super::{RetroArchSetup, retroarch::CartridgeProfile};
 #[cfg(target_os = "linux")]
 mod linux;
 use crate::{Channel, Error, Result, paths::open_no_follow};
@@ -68,21 +68,22 @@ pub(super) fn save_ppsspp_archive(channel: Channel, archive: &str) -> Result<()>
 }
 
 #[cfg(target_os = "linux")]
-fn linux_retroarch_filename(system: RetroArchSystem) -> &'static str {
-    match system {
-        RetroArchSystem::GameBoy => "retroarch-linux-game-boy.json",
-        RetroArchSystem::NesFamicom => "retroarch-linux-nes.json",
+fn linux_retroarch_filename(profile: CartridgeProfile) -> &'static str {
+    match profile {
+        CartridgeProfile::Standard(RetroArchSystem::GameBoy) => "retroarch-linux-game-boy.json",
+        CartridgeProfile::Standard(RetroArchSystem::NesFamicom) => "retroarch-linux-nes.json",
+        CartridgeProfile::SuperNintendo => "retroarch-linux-super-nintendo.json",
     }
 }
 
 #[cfg(target_os = "linux")]
 pub(super) fn read_linux_retroarch(
     channel: Channel,
-    system: RetroArchSystem,
+    profile: CartridgeProfile,
 ) -> Result<Option<RetroArchFiles>> {
     read(
         channel,
-        linux_retroarch_filename(system),
+        linux_retroarch_filename(profile),
         validate_retroarch_paths,
     )
 }
@@ -90,7 +91,7 @@ pub(super) fn read_linux_retroarch(
 #[cfg(target_os = "linux")]
 pub(super) fn save_linux_retroarch(
     channel: Channel,
-    system: RetroArchSystem,
+    profile: CartridgeProfile,
     files: &RetroArchFiles,
 ) -> Result<RetroArchSetup> {
     validate_retroarch_paths(files).map_err(|_| {
@@ -99,11 +100,11 @@ pub(super) fn save_linux_retroarch(
     let qualified = super::retroarch::check_linux_setup(
         Path::new(&files.executable),
         Path::new(&files.core),
-        system,
+        profile,
     )?;
     save(
         channel,
-        linux_retroarch_filename(system),
+        linux_retroarch_filename(profile),
         files,
         &[&files.executable, &files.core],
     )?;

@@ -113,9 +113,9 @@ pub(in crate::emulators::retroarch) async fn stage(
 pub(in crate::emulators::retroarch) fn check_setup(
     executable: &Path,
     core: &Path,
-    system: RetroArchSystem,
+    cartridge: CartridgeProfile,
 ) -> Result<()> {
-    let profile = profile_for(CartridgeProfile::Standard(system));
+    let profile = profile_for(cartridge);
     verify_binary(
         executable,
         io::sink(),

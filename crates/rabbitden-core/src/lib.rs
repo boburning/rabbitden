@@ -68,8 +68,8 @@ pub use emulators::{PpssppBuildProfile, inspect_ppsspp_appimage, inspect_ppsspp_
 pub use emulators::{PpssppPlayReceipt, PpssppSessionResult, play_ppsspp_homebrew};
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub use emulators::{
-    read_linux_game_boy_retroarch, read_ppsspp_appimage, save_linux_game_boy_retroarch,
-    save_ppsspp_appimage,
+    read_linux_game_boy_retroarch, read_linux_super_nintendo_retroarch, read_ppsspp_appimage,
+    save_linux_game_boy_retroarch, save_linux_super_nintendo_retroarch, save_ppsspp_appimage,
 };
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub use emulators::{read_ppsspp_archive, save_ppsspp_archive};
