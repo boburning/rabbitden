@@ -587,6 +587,7 @@ const cartridgeCopyFormats = {
   vb: 'Virtual Boy cartridge',
   min: 'Pokémon Mini cartridge',
   fds: 'Famicom Disk System disk image',
+  d88: 'PC-8000 / PC-8800 disk image',
 };
 
 function chooseCartridgeCopyDestination(
@@ -595,7 +596,10 @@ function chooseCartridgeCopyDestination(
   extensions: string[] = [extension],
 ) {
   return save({
-    title: extension === 'fds' ? 'Save prepared disk image' : 'Save prepared cartridge',
+    title:
+      extension === 'fds' || extension === 'd88'
+        ? 'Save prepared disk image'
+        : 'Save prepared cartridge',
     defaultPath,
     filters: [
       {
@@ -724,6 +728,9 @@ export const verifiedSupervisionCopy = verifiedCopyService('sv', (...args) =>
 );
 export const verifiedPcEngineCopy = verifiedCopyService('pce', (...args) =>
   commands.saveVerifiedDedicatedCartridgeCopy('pce', ...args),
+);
+export const verifiedPc8800DiskCopy = verifiedCopyService('d88', (...args) =>
+  commands.saveVerifiedDedicatedCartridgeCopy('d88', ...args),
 );
 export const verifiedMegaDuckCopy = verifiedCopyService('duck', (...args) =>
   commands.saveVerifiedDedicatedCartridgeCopy('duck', ...args),

@@ -210,10 +210,11 @@ impl CartridgeSystem {
         }
     }
 
-    fn is_dedicated_desktop_cartridge(self) -> bool {
+    fn is_dedicated_desktop_image(self) -> bool {
         matches!(
             self,
             Self::PcEngine
+                | Self::Pc8800
                 | Self::MegaDuck
                 | Self::NeoGeoCartridge
                 | Self::ColecoVision
@@ -572,9 +573,8 @@ impl Library {
         system_id: u32,
     ) -> Result<RaIdentification> {
         let read = match system_id {
-            PC8800_SYSTEM_ID => CartridgeRead::DedicatedRaw,
             _ if CartridgeSystem::for_system(system_id)
-                .is_some_and(CartridgeSystem::is_dedicated_desktop_cartridge) =>
+                .is_some_and(CartridgeSystem::is_dedicated_desktop_image) =>
             {
                 CartridgeRead::DedicatedRaw
             }

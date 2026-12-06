@@ -192,7 +192,8 @@ export function RetroAchievementsCheck(
       [PC_8800_SYSTEM_ID]: {
         extension: 'd88',
         systemName: 'PC-8000 / PC-8800',
-        copyService: undefined,
+        copyService:
+          capabilities.data?.verifiedDedicatedCartridgeCopy && client.verifiedPc8800DiskCopy,
       },
       [SEGA_32X_SYSTEM_ID]: {
         extension: '32x',
@@ -336,6 +337,7 @@ export function RetroAchievementsCheck(
     result.observation?.fileSha256 === request.sha256
       ? listing
       : undefined;
+  const canSaveCopy = extension !== 'd88' || result?.observation?.rawInput === true;
   const status = checkError || (result ? describeSavedRaIdentity(result) : null);
   const hash = result?.observation?.raHash;
   const gamePlayCopy: RetroArchPlayTarget | undefined =
@@ -463,7 +465,7 @@ export function RetroAchievementsCheck(
           View achievements
         </Link>
       )}
-      {confirmedListing && request.onPreparedOpened && copyService && (
+      {confirmedListing && canSaveCopy && request.onPreparedOpened && copyService && (
         <VerifiedCartridgeCopy
           key={`${request.copyId}:${request.sha256}:${confirmedListing.captureSha256}`}
           clientId={request.clientId}
