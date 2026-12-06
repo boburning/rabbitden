@@ -30,7 +30,7 @@ struct MissingCopy {
 }
 
 impl Library {
-    /// Update only the location of a missing raw cartridge or Famicom disk image.
+    /// Update only the location of a missing cartridge, Famicom disk image, or PBP file.
     pub async fn relink_cartridge(
         &self,
         copy_id: &str,
@@ -173,10 +173,11 @@ fn verify_location(
                     | "chf"
                     | "sv"
                     | "fds"
+                    | "pbp"
             )
         })
         .ok_or(Error::InvalidCopyRelink(
-            "Choose a missing raw cartridge or Famicom Disk System image.",
+            "Choose a missing cartridge, Famicom Disk System image, or PBP file.",
         ))?;
     if !requested
         .extension()
@@ -407,7 +408,7 @@ mod tests {
             "NES", "GB", "GBC", "GBA", "MD", "GEN", "SFC", "SMC", "Z64", "V64", "N64", "SMS", "GG",
             "32X", "SG", "A26", "A78", "LNX", "JAG", "J64", "NGP", "NGC", "NGPC", "WS", "WSC",
             "VB", "VBOY", "MIN", "NDS", "DSI", "IDS", "PCE", "DUCK", "NEO", "COL", "CV", "VEC",
-            "CHF", "SV", "FDS", "BIN", "NPC", "ZIP",
+            "CHF", "SV", "FDS", "PBP", "BIN", "NPC", "ZIP",
         ];
         for suffix in suffixes {
             fs::write(root.join(format!("Original.{suffix}")), suffix).unwrap();

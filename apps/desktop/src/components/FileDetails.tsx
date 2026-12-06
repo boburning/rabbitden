@@ -235,7 +235,7 @@ export function FileDetails({
         canUseDesktopActions &&
         entry.availability === 'missing' &&
         extension &&
-        (desktopFileCheck?.locate || cartridgeSystem !== undefined) && (
+        (desktopFileCheck?.locate || cartridgeSystem !== undefined || extension === 'pbp') && (
           <LocateCartridge
             clientId={client.id}
             locate={client.locateCartridge}
@@ -376,7 +376,7 @@ function LocateCartridge({
   onRelinked: (fileName: string, focus: boolean) => void;
 }) {
   const helpId = useId();
-  const medium = extension === 'fds' ? 'disk image' : 'cartridge';
+  const medium = extension === 'fds' ? 'disk image' : extension === 'pbp' ? 'file' : 'cartridge';
   const action = useRef<HTMLButtonElement>(null);
   const cache = useQueryClient();
   const relink = useMutation({

@@ -208,6 +208,7 @@ const locatedSuffixes = [
   ['Orbit.VEC', 'vec'],
   ['Harbor.CHF', 'chf'],
   ['Trail.SV', 'sv'],
+  ['Disc Set.PBP', 'pbp'],
 ] as const;
 const unsupportedRelinkFiles = ['Cartridges.ZIP', 'Generic.BIN', 'Generic.ROM', 'Generic.NPC'];
 const fileRelinkCases = [
@@ -247,7 +248,8 @@ export const LocatesMissingFilesByTheirSavedSuffix: Story = {
       await userEvent.click(
         await canvas.findByRole('button', { name: `View details for ${fileName}` }),
       );
-      const medium = extension === 'fds' ? 'disk image' : 'cartridge';
+      const medium =
+        extension === 'fds' ? 'disk image' : extension === 'pbp' ? 'file' : 'cartridge';
       await expect(canvas.getByRole('region', { name: `Locate ${medium}` })).toBeVisible();
       const locate = canvas.getByRole('button', { name: 'Locate file' });
       await expect(locate).toHaveAccessibleDescription(
