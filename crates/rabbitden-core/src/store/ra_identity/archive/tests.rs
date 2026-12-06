@@ -1213,6 +1213,153 @@ async fn desktop_apple2_check_requires_the_representation_for_new_suffixes() {
     }
 }
 
+#[tokio::test]
+async fn reviewed_apple2_prodos_and_container_copies_reopen_with_exact_bytes() {
+    use crate::{
+        RaPreparation, RaPreparedCopyOpen, RaPreparedCopyOpenRequest,
+        store::ra_identity::APPLE_II_SYSTEM_ID,
+    };
+
+    let temp = tempfile::tempdir().unwrap();
+    let games = library_folder(&temp);
+    let prodos = apple2_prodos_disk();
+    let container = apple2_two_img(&prodos, 1);
+    let mislabeled = games.join("Mislabeled.PO");
+    fs::write(&mislabeled, &container).unwrap();
+    let cases = [
+        (
+            "Volume.PO",
+            "po",
+            71,
+            "25912f470317f265efe951eb538cfcd6",
+            &prodos,
+        ),
+        (
+            "Volume.2IMG",
+            "2mg",
+            72,
+            "722ef64d6615128d04bff452a88e9924",
+            &container,
+        ),
+    ];
+    for (name, _, _, _, bytes) in cases {
+        fs::write(games.join(name), bytes).unwrap();
+    }
+    let library = Library::open(temp.path().join("workspace/library.sqlite3"))
+        .await
+        .unwrap();
+    library.scan(&games).await.unwrap();
+    let entries = library.snapshot().await.unwrap().entries;
+    let wrong = entries
+        .iter()
+        .find(|row| row.file_name == "Mislabeled.PO")
+        .unwrap();
+    for (name, extension, page_game_id, ra_hash, image) in cases {
+        let source = entries.iter().find(|row| row.file_name == name).unwrap();
+        let destination = games.join(format!("Verified.{extension}"));
+        let capture = temp.path().join(format!("listing-{extension}.json"));
+        fs::write(
+            &capture,
+            serde_json::json!({
+                "formatVersion": 2, "systemId": APPLE_II_SYSTEM_ID, "pageGameId": page_game_id,
+                "sourceUrl": format!("https://retroachievements.org/game/{page_game_id}/hashes"),
+                "title": "Synthetic Apple II volume", "capturedAt": "2026-01-01T00:00:00Z",
+                "listedHashCount": 1, "hashes": [{"md5": ra_hash, "labels": []}],
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let capture = library.import_ra_capture(&capture).await.unwrap();
+        let alternative = if extension == "2mg" { "2img" } else { "dsk" };
+        let wrong_output = games.join(format!("WrongOutput.{alternative}"));
+        assert!(matches!(
+            library
+                .prepare_reviewed_dedicated_desktop_copy(
+                    extension,
+                    &source.id,
+                    source.sha256.clone(),
+                    page_game_id,
+                    capture.capture_sha256.clone(),
+                    &wrong_output,
+                )
+                .await
+                .unwrap(),
+            RaPreparation::InvalidOutputExtension { expected } if expected == extension
+        ));
+        assert!(!wrong_output.exists());
+        let RaPreparation::Prepared { copy } = library
+            .prepare_reviewed_dedicated_desktop_copy(
+                extension,
+                &source.id,
+                source.sha256.clone(),
+                page_game_id,
+                capture.capture_sha256.clone(),
+                &destination,
+            )
+            .await
+            .unwrap()
+        else {
+            panic!("Expected a verified Apple II disk copy");
+        };
+        assert_eq!(fs::read(&destination).unwrap(), *image);
+        assert_eq!(copy.ra_hash, ra_hash);
+        assert_eq!(copy.source_sha256, copy.output_sha256);
+        let request = || RaPreparedCopyOpenRequest {
+            source_copy_id: source.id.clone(),
+            source_sha256: copy.source_sha256.clone(),
+            output: copy.output.clone(),
+            output_sha256: copy.output_sha256.clone(),
+            output_bytes: u32::try_from(copy.output_bytes).unwrap(),
+            ra_hash: copy.ra_hash.clone(),
+            system_id: APPLE_II_SYSTEM_ID,
+            page_game_id,
+            listing_capture_sha256: copy.listing.capture_sha256.clone(),
+        };
+        assert!(matches!(
+            library.open_prepared_ra_copy(request()).await.unwrap(),
+            RaPreparedCopyOpen::OutputChanged
+        ));
+        if extension == "2mg" {
+            let refused = games.join("Refused.2mg");
+            assert!(matches!(
+                library
+                    .prepare_reviewed_dedicated_desktop_copy(
+                        extension,
+                        &wrong.id,
+                        wrong.sha256.clone(),
+                        page_game_id,
+                        capture.capture_sha256,
+                        &refused,
+                    )
+                    .await
+                    .unwrap(),
+                RaPreparation::CopyRejected {
+                    reason: RaHashStatus::UnsupportedFormat
+                }
+            ));
+            assert!(!refused.exists());
+            let mut swapped = request();
+            swapped.source_copy_id = wrong.id.clone();
+            assert!(matches!(
+                library
+                    .open_desktop_prepared_ra_copy(swapped)
+                    .await
+                    .unwrap(),
+                RaPreparedCopyOpen::SourceChanged
+            ));
+        }
+        let RaPreparedCopyOpen::Opened { entry } = library
+            .open_desktop_prepared_ra_copy(request())
+            .await
+            .unwrap()
+        else {
+            panic!("Expected a separate Library copy");
+        };
+        assert_ne!(entry.id, source.id);
+        assert_eq!(entry.sha256, source.sha256);
+    }
+}
+
 #[test]
 fn apple2_800k_prodos_images_require_consistent_block_counts() {
     use crate::store::ra_identity::decode_verified_cartridge;

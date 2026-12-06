@@ -1,8 +1,8 @@
 use super::{
     super::{CartridgeProbe, CartridgeRead, computed_cartridge_hash, write_ra_observation},
     ArchiveReadLimits, CartridgeSystem, Library, PreparationSourceFormat, ProbeSource, Result,
-    desktop_nintendo_ds_extension, matches_extension, probe_source, read_cartridge_source,
-    selected_listing, verified_seekable_cartridge,
+    apple2_desktop_extension, desktop_nintendo_ds_extension, matches_extension, probe_source,
+    read_cartridge_source, selected_listing, verified_seekable_cartridge,
 };
 use crate::{
     Availability, Compatibility, Error, LibraryEntry, inventory, jobs,
@@ -93,6 +93,7 @@ impl Library {
             | CartridgeSystem::GameBoyColor
             | CartridgeSystem::GameBoyAdvance
             | CartridgeSystem::PcEngine
+            | CartridgeSystem::Apple2
             | CartridgeSystem::AmstradCpc
             | CartridgeSystem::Pc8800
             | CartridgeSystem::MegaDuck
@@ -226,6 +227,12 @@ impl Library {
         else {
             return Ok(Outcome::OutputChanged);
         };
+        if matches!(cartridge, CartridgeSystem::Apple2)
+            && apple2_desktop_extension(Path::new(&source.relative_path))
+                != verified.entry.extension.as_deref()
+        {
+            return Ok(Outcome::SourceChanged);
+        }
         // The prepared file must remain an independent copy even if a replacement
         // points at the same bytes through a different directory entry.
         if let Some(original) = &source_observation

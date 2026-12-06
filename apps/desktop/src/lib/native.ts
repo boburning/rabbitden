@@ -613,6 +613,8 @@ const cartridgeCopyFormats = {
   fds: 'Famicom Disk System disk image',
   d88: 'PC-8000 / PC-8800 disk image',
   dsk: 'Amstrad CPC disk image',
+  po: 'Apple II ProDOS disk image',
+  '2mg': 'Apple II 2IMG disk image',
 };
 
 function chooseCartridgeCopyDestination(
@@ -621,10 +623,9 @@ function chooseCartridgeCopyDestination(
   extensions: string[] = [extension],
 ) {
   return save({
-    title:
-      extension === 'fds' || extension === 'd88' || extension === 'dsk'
-        ? 'Save prepared disk image'
-        : 'Save prepared cartridge',
+    title: ['fds', 'd88', 'dsk', 'po', '2mg'].includes(extension)
+      ? 'Save prepared disk image'
+      : 'Save prepared cartridge',
     defaultPath,
     filters: [
       {
@@ -753,6 +754,12 @@ export const verifiedSupervisionCopy = verifiedCopyService('sv', (...args) =>
 );
 export const verifiedPcEngineCopy = verifiedCopyService('pce', (...args) =>
   commands.saveVerifiedDedicatedCartridgeCopy('pce', ...args),
+);
+export const verifiedApple2ProDosCopy = verifiedCopyService('po', (...args) =>
+  commands.saveVerifiedDedicatedCartridgeCopy('po', ...args),
+);
+export const verifiedApple2ContainerCopy = verifiedCopyService('2mg', (...args) =>
+  commands.saveVerifiedDedicatedCartridgeCopy('2mg', ...args),
 );
 export const verifiedAmstradCpcDiskCopy = verifiedCopyService('dsk', (...args) =>
   commands.saveVerifiedDedicatedCartridgeCopy('dsk', ...args),
