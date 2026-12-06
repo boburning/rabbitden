@@ -3,6 +3,7 @@ import type { RouterHistory } from '@tanstack/react-router';
 
 import { RouteError } from './components/RouteError';
 import type { RetroArchPlayTarget } from './lib/library-queries';
+import { parseApplicationSearch } from './lib/library-search';
 import { routeTree } from './routeTree.gen';
 
 /** Native packaging uses hashes; isolated component scenarios supply memory history. */
@@ -10,6 +11,7 @@ export function createApplicationRouter(history: RouterHistory = createHashHisto
   return createRouter({
     routeTree,
     history,
+    parseSearch: parseApplicationSearch,
     defaultPreload: false,
     defaultErrorComponent: RouteError,
   });

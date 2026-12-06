@@ -369,6 +369,8 @@ In desktop **Library**, open **Manual shelves** and choose an active shelf. Its 
 
 Choose **New shelf** in the desktop **Manual shelves** list, enter a name and choose **Create shelf**. **Open shelf** opens the empty shelf using its saved ID, even when the list is on another page.
 
+A Library link to a manual shelf can reopen the same shelf and game page in the current workspace. Shelf IDs and large page positions retain their exact text when they resemble numbers.
+
 From a saved Game, choose **Add to shelf**, choose an active manual shelf and select **Add game**. Use the page controls to find a shelf or **Open shelf** to check the saved entry. If someone archives the chosen shelf before the write, reload the shelf choices. The game must still be saved in Library when the write runs.
 
 On an active shelf, choose **Edit shelf games**, then **Remove from shelf** beside a game. The game remains in Library and any other shelves. Adding the game to this shelf again restores its saved position.
