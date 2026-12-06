@@ -1,9 +1,10 @@
-use super::{RetroArchRecoveryFiles, RetroArchRecoveryKind, reader, recovery_scope};
+use super::{
+    RetroArchRecoveryFiles, RetroArchRecoveryKind, reader, recovery_scope, workspace_files,
+};
 use crate::{
-    Channel, Error, Result, SaveFileExport,
+    Channel, Error, LibraryLocation, Result, SaveFileExport,
     backup::file_error,
     fingerprint::{LocalFingerprint, fingerprint_reader},
-    paths::workspace_files,
     store::{export_verified_linux_recovery_file, stage_snapshot_bytes},
 };
 use cap_fs_ext::DirExt as _;
@@ -29,26 +30,19 @@ pub(crate) async fn retain(
 ) -> Result<String> {
     let database = database.to_owned();
     tokio::task::spawn_blocking(move || {
-        let scope = recovery_scope(&copy_id, &source_sha256, kind);
-        let Some(channel) = channel else {
-            use crate::channel::{RETROARCH_WORKSPACE_NAMESPACE, explicit_retroarch_cache};
-
-            let (root, workspace) = explicit_retroarch_cache(&database)?;
-            fs::create_dir_all(&root).map_err(|error| file_error(&root, error))?;
-            let parts = [RETROARCH_WORKSPACE_NAMESPACE, &workspace, &scope];
-            return retain_at(&root, parts, &content, &fingerprint, kind);
+        let location = match channel {
+            Some(channel) => LibraryLocation::Channel(channel),
+            None => LibraryLocation::Explicit(database),
         };
-        let directories = channel
-            .directories()
-            .ok_or(Error::DataDirectoryUnavailable)?;
-        let root = directories
-            .cache
-            .parent()
-            .and_then(Path::parent)
-            .ok_or(Error::DataDirectoryUnavailable)?;
-        let parts = [channel.application_id(), "cache", &scope];
-        fs::create_dir_all(root).map_err(|error| file_error(root, error))?;
-        retain_at(root, parts, &content, &fingerprint, kind)
+        let (root, parts) = scope_path(&location, &copy_id, &source_sha256, kind)?;
+        fs::create_dir_all(&root).map_err(|error| file_error(&root, error))?;
+        retain_at(
+            &root,
+            parts.each_ref().map(String::as_str),
+            &content,
+            &fingerprint,
+            kind,
+        )
     })
     .await?
 }
@@ -97,23 +91,51 @@ fn directory_path(directory: &Dir) -> PathBuf {
     PathBuf::from(format!("/proc/self/fd/{}", directory.as_raw_fd()))
 }
 
+fn scope_path(
+    location: &LibraryLocation,
+    copy_id: &str,
+    source_sha256: &str,
+    kind: RetroArchRecoveryKind,
+) -> Result<(PathBuf, [String; 3])> {
+    use crate::channel::{RETROARCH_WORKSPACE_NAMESPACE, explicit_retroarch_cache};
+
+    let scope = recovery_scope(copy_id, source_sha256, kind);
+    match location {
+        LibraryLocation::Channel(channel) => {
+            let directories = channel
+                .directories()
+                .ok_or(Error::DataDirectoryUnavailable)?;
+            let root = directories
+                .cache
+                .parent()
+                .and_then(Path::parent)
+                .ok_or(Error::DataDirectoryUnavailable)?;
+            Ok((
+                root.to_owned(),
+                [channel.application_id().into(), "cache".into(), scope],
+            ))
+        }
+        LibraryLocation::Explicit(database) => {
+            let (root, workspace) = explicit_retroarch_cache(database)?;
+            Ok((
+                root,
+                [RETROARCH_WORKSPACE_NAMESPACE.into(), workspace, scope],
+            ))
+        }
+    }
+}
+
 fn existing_scope(
-    channel: Channel,
+    location: &LibraryLocation,
     copy_id: &str,
     source_sha256: &str,
     kind: RetroArchRecoveryKind,
 ) -> Result<Option<(PathBuf, Dir)>> {
-    let paths = channel
-        .directories()
-        .ok_or(Error::DataDirectoryUnavailable)?;
-    let root = paths
-        .cache
-        .parent()
-        .and_then(Path::parent)
-        .ok_or(Error::DataDirectoryUnavailable)?;
-    let scope = recovery_scope(copy_id, source_sha256, kind);
-    let display = paths.cache.join(&scope);
-    match open_scope(root, [channel.application_id(), "cache", &scope], false) {
+    let (root, parts) = scope_path(location, copy_id, source_sha256, kind)?;
+    let display = parts
+        .iter()
+        .fold(root.clone(), |path, part| path.join(part));
+    match open_scope(&root, parts.each_ref().map(String::as_str), false) {
         Ok(directory) => Ok(Some((display, directory))),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(file_error(&display, error)),
@@ -139,12 +161,12 @@ fn recovery_checksum(name: &str, kind: RetroArchRecoveryKind) -> Option<&str> {
 }
 
 pub(super) fn read(
-    channel: Channel,
+    location: &LibraryLocation,
     copy_id: &str,
     source_sha256: &str,
     kind: RetroArchRecoveryKind,
 ) -> Result<RetroArchRecoveryFiles> {
-    let Some((display, directory)) = existing_scope(channel, copy_id, source_sha256, kind)? else {
+    let Some((display, directory)) = existing_scope(location, copy_id, source_sha256, kind)? else {
         return Ok(RetroArchRecoveryFiles::default());
     };
     reader::read(&directory_path(&directory), &display, |name| {
@@ -153,7 +175,7 @@ pub(super) fn read(
 }
 
 pub(super) fn export(
-    channel: Channel,
+    location: &LibraryLocation,
     copy_id: &str,
     source_sha256: &str,
     kind: RetroArchRecoveryKind,
@@ -161,8 +183,8 @@ pub(super) fn export(
     destination: &Path,
 ) -> Result<SaveFileExport> {
     let (display, directory) =
-        existing_scope(channel, copy_id, source_sha256, kind)?.ok_or_else(|| wrong_file(kind))?;
-    let reserved = workspace_files(&channel.checked_database_path()?);
+        existing_scope(location, copy_id, source_sha256, kind)?.ok_or_else(|| wrong_file(kind))?;
+    let reserved = workspace_files(location)?;
     export_from_scope(&directory, &display, &reserved, kind, selected, destination)
 }
 
@@ -459,6 +481,7 @@ mod tests {
         fs::create_dir(&selected).unwrap();
         fs::create_dir(&other).unwrap();
         let database = fs::canonicalize(&selected).unwrap().join("library.sqlite3");
+        fs::write(&database, b"original workspace").unwrap();
         let (base, key) = explicit_retroarch_cache(&database).unwrap();
         let cache = base.join(RETROARCH_WORKSPACE_NAMESPACE).join(key);
 
@@ -486,6 +509,46 @@ mod tests {
         );
         assert_eq!(fs::read(&retained).unwrap(), content);
         assert!(fs::read_dir(&other).unwrap().next().is_none());
+        fs::write(other.join("library.sqlite3"), b"replacement workspace").unwrap();
+
+        let kind = RetroArchRecoveryKind::Checkpoint;
+        let replaced = super::super::read_retroarch_recovery_files(
+            LibraryLocation::Explicit(database.clone()),
+            "copy".into(),
+            "source".into(),
+            kind,
+        )
+        .await
+        .unwrap();
+        assert!(replaced.files.is_empty());
+
+        fs::remove_file(&selected).unwrap();
+        fs::rename(root.path().join("moved"), &selected).unwrap();
+        let listed = super::super::read_retroarch_recovery_files(
+            LibraryLocation::Explicit(selected.join(".").join("library.sqlite3")),
+            "copy".into(),
+            "source".into(),
+            kind,
+        )
+        .await
+        .unwrap();
+        assert_eq!(listed.files.len(), 1);
+        assert_eq!(Path::new(&listed.files[0].path), retained);
+        let output = root.path().join("export.state.auto");
+        let exported = super::super::export_retroarch_recovery_file(
+            LibraryLocation::Explicit(database.clone()),
+            "copy".into(),
+            "source".into(),
+            kind,
+            retained.clone(),
+            output.clone(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(exported.sha256, listed.files[0].saved_sha256);
+        assert_eq!(fs::read(output).unwrap(), content);
+        assert_eq!(fs::read(&retained).unwrap(), content);
+        assert_eq!(fs::read(database).unwrap(), b"original workspace");
         fs::remove_dir_all(cache).unwrap();
     }
 

@@ -1328,11 +1328,14 @@ async fn get_retroarch_recovery_files(
     kind: RetroArchRecoveryKind,
 ) -> Result<RetroArchRecoveryFiles, CommandError> {
     match state.location {
-        LibraryLocation::Channel(channel) => {
-            rabbitden_core::read_retroarch_recovery_files(channel, copy_id, source_sha256, kind)
-                .await
-                .map_err(CommandError::inventory)
-        }
+        LibraryLocation::Channel(channel) => rabbitden_core::read_retroarch_recovery_files(
+            LibraryLocation::Channel(channel),
+            copy_id,
+            source_sha256,
+            kind,
+        )
+        .await
+        .map_err(CommandError::inventory),
         LibraryLocation::Explicit(_) => Ok(RetroArchRecoveryFiles::default()),
     }
 }
@@ -1353,7 +1356,7 @@ async fn export_retroarch_recovery_file(
             return Ok(None);
         };
         rabbitden_core::export_retroarch_recovery_file(
-            channel,
+            LibraryLocation::Channel(channel),
             copy_id,
             source_sha256,
             kind,

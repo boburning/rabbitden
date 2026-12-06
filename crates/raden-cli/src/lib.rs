@@ -895,6 +895,12 @@ enum Command {
         save: PathBuf,
         output: PathBuf,
     },
+    /// Find or export verified RetroArch files kept after a workspace save failed.
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+    RetroarchRecovery {
+        #[command(subcommand)]
+        command: saves::RecoveryCommand,
+    },
     /// Restore a saved snapshot to an unused path.
     RestoreSaveSnapshot {
         snapshot_id: String,
@@ -1955,6 +1961,10 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         }
         return Ok(0);
     }
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+    if let Command::RetroarchRecovery { command } = &args.command {
+        return Box::pin(saves::recover(location, command, args.json)).await;
+    }
     if let Command::RaWorkingOn(request) = &args.command {
         return ra_working_on::run(&location, request, args.json).await;
     }
@@ -2074,6 +2084,10 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Command::BackupWorkspace { .. } => unreachable!("backup reads an existing workspace"),
         Command::ExportLibrary { .. } => unreachable!("export reads an existing workspace"),
         Command::RaGoals { .. } => unreachable!("goal pages read an existing workspace"),
+        #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+        Command::RetroarchRecovery { .. } => {
+            unreachable!("recovery files use their own workspace access")
+        }
         Command::RaWorkingOn(_) => unreachable!("Working on uses its own workspace access"),
         Command::InspectDiscWbfs { .. } => unreachable!("WBFS review reads an existing workspace"),
         Command::InspectDiscUsbExtreme { .. } => {
