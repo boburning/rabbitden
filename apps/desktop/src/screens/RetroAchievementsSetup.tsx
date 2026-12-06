@@ -67,6 +67,8 @@ export function RetroAchievementsSetup() {
           <RetroAchievementsChecklistPreview
             preview={client.previewRaChecklistLink}
             checkRoutes={client.checkRaChecklistSavedRoutes}
+            adopt={client.adoptRaGameChecklist}
+            clientId={client.id}
           />
         )}
       </div>

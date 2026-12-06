@@ -1,5 +1,5 @@
 import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query';
-import { useId, useRef, useState } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -8,9 +8,11 @@ import { LibraryPageNavigation } from '../components/LibraryPageNavigation';
 import type { ApplicationClient } from '../lib/application-client';
 import { ApplicationError, errorMessage } from '../lib/errors';
 import { formatDate } from '../lib/format';
+import { RetroAchievementsChecklistAdoption } from './RetroAchievementsChecklistAdoption';
 
 type PreviewLink = NonNullable<ApplicationClient['previewRaChecklistLink']>;
 type CheckRoutes = NonNullable<ApplicationClient['checkRaChecklistSavedRoutes']>;
+type AdoptChecklist = NonNullable<ApplicationClient['adoptRaGameChecklist']>;
 type Preview = Awaited<ReturnType<PreviewLink>>;
 type Reference = Preview['groups'][number]['references'][number];
 type RouteStatus = Awaited<ReturnType<CheckRoutes>>[number]['status'];
@@ -30,9 +32,13 @@ function referenceLabel(reference: Reference) {
 export function RetroAchievementsChecklistPreview({
   preview,
   checkRoutes,
+  adopt,
+  clientId,
 }: {
   preview: PreviewLink;
   checkRoutes: CheckRoutes | null;
+  adopt: AdoptChecklist | null;
+  clientId: string;
 }) {
   const id = useId();
   const inputId = useId();
@@ -41,6 +47,8 @@ export function RetroAchievementsChecklistPreview({
   const [hasLink, setHasLink] = useState(false);
   const queryClient = useQueryClient();
   const mutationKey = ['preview-ra-checklist-link', inputId] as const;
+  const adoptionKey = ['adopt-ra-game-checklist', inputId] as const;
+  const adopting = useIsMutating({ mutationKey: adoptionKey, exact: true }) > 0;
   const result = useMutation({
     mutationKey,
     networkMode: 'always',
@@ -63,6 +71,7 @@ export function RetroAchievementsChecklistPreview({
           event.preventDefault();
           if (
             input.current?.value.trim() &&
+            !queryClient.isMutating({ mutationKey: adoptionKey, exact: true }) &&
             !queryClient.isMutating({ mutationKey, exact: true })
           ) {
             result.mutate();
@@ -77,7 +86,7 @@ export function RetroAchievementsChecklistPreview({
           autoComplete="off"
           autoCapitalize="none"
           spellCheck={false}
-          readOnly={result.isPending}
+          readOnly={result.isPending || adopting}
           aria-invalid={invalid || undefined}
           aria-describedby={result.isError ? `${inputId}-error` : undefined}
           onChange={(event) => {
@@ -90,7 +99,7 @@ export function RetroAchievementsChecklistPreview({
           type="submit"
           size="sm"
           variant="secondary"
-          disabled={!hasLink || result.isPending}
+          disabled={!hasLink || result.isPending || adopting}
           focusableWhenDisabled
         >
           {result.isPending ? 'Reading link…' : 'Preview checklist'}
@@ -108,6 +117,17 @@ export function RetroAchievementsChecklistPreview({
           checkRoutes={
             checkRoutes && ((offset) => checkRoutes(submittedLink.current, offset, PAGE_SIZE))
           }
+          actions={
+            result.data.kind === 'game' &&
+            adopt && (
+              <RetroAchievementsChecklistAdoption
+                adopt={adopt}
+                readLink={() => submittedLink.current}
+                mutationKey={adoptionKey}
+                clientId={clientId}
+              />
+            )
+          }
         />
       )}
     </section>
@@ -117,9 +137,11 @@ export function RetroAchievementsChecklistPreview({
 function ChecklistPage({
   preview,
   checkRoutes,
+  actions,
 }: {
   preview: Preview;
   checkRoutes: ((offset: number) => ReturnType<CheckRoutes>) | null;
+  actions: ReactNode;
 }) {
   const [page, setPage] = useState(0);
   const id = useId();
@@ -184,6 +206,7 @@ function ChecklistPage({
           {routes.isSuccess && <p role="status">Checked saved set routes for this page.</p>}
         </div>
       )}
+      {actions}
       {groups.map(({ heading, index, first, pageIndex, references }) => (
         <div key={index}>
           {heading && (

@@ -657,6 +657,9 @@ button {
   color: var(--muted);
   font-size: 0.875rem;
 }
+.ra-checklist-adoption form {
+  margin-block-start: 0.5rem;
+}
 .ra-setup-field {
   width: min(100%, 30rem);
   gap: 6px;

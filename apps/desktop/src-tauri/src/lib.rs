@@ -42,6 +42,7 @@ mod manual_save;
 mod ppsspp_play;
 mod ra_account;
 mod ra_checklist;
+mod ra_checklist_adoption;
 mod ra_credentials;
 mod ra_launch_mode;
 mod ra_library_games;
@@ -1788,6 +1789,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             ra_sets::get_ra_game_sets,
             ra_checklist::preview_ra_checklist_link,
             ra_checklist::check_ra_checklist_saved_routes,
+            ra_checklist_adoption::adopt_ra_game_checklist,
             ra_sets::refresh_ra_game_sets,
             ra_sets::get_ra_saved_set_advisories,
             ra_sets::get_ra_saved_artwork_advisories,

@@ -71,7 +71,7 @@ function ShelfBrowser({ clientId, service, shelf }: Props & { shelf: string }) {
   const history = useLocation({ select: (location) => location.state[historyKey] });
   const cursor = listOpen ? shelfListAfter : shelfGamesAfter;
   const previous = history?.shelf === shelf && history.after === cursor ? history.previous : [];
-  const key = [...applicationKeys.savedLibraryGames(clientId), 'manual-shelves'] as const;
+  const key = applicationKeys.manualShelves(clientId);
   const list = useQuery({
     queryKey: [...key, 'list', shelfListAfter],
     queryFn: () => service.list(shelfListAfter ?? null),
