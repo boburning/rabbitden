@@ -233,7 +233,7 @@ pub(super) async fn capture_save(
     log: &[u8],
     context: crate::RetroArchSaveContext,
     file: crate::emulators::retroarch_session::RetroArchSaveFile<'_>,
-    order: Option<i64>,
+    order: i64,
 ) -> crate::RetroArchSaveCapture {
     use crate::RetroArchSaveCapture;
 

@@ -961,7 +961,9 @@ pub(super) async fn run_retroarch_content(
             }
         };
         #[cfg(target_arch = "x86_64")]
-        let mut launch_guard = if save_checkpoint || expected_owner.is_some() || raw_cartridge {
+        let guard_launch = save_context.is_some() || expected_owner.is_some() || raw_cartridge;
+        #[cfg(target_arch = "x86_64")]
+        let mut launch_guard = if guard_launch {
             let order = match play_order {
                 Some(Ok(order)) => order,
                 Some(Err(error)) => return Err(error),
@@ -1145,8 +1147,9 @@ pub(super) async fn run_retroarch_content(
         (path, held)
     };
     #[cfg(all(windows, target_arch = "x86_64"))]
-    if let Some((context, expected_bytes)) = save_context {
-        if let Some(Ok(order)) = play_order.as_ref().filter(|_| save_checkpoint) {
+    if let (Some((context, expected_bytes)), Some(Ok(order))) = (save_context, play_order.as_ref())
+    {
+        if save_checkpoint {
             receipt.checkpoint_load_confirmed = load_checkpoint
                 .then(|| !receipt.observation.log_truncated && checkpoint::load_confirmed(&log));
             receipt.checkpoint_capture = Some(
@@ -1167,11 +1170,7 @@ pub(super) async fn run_retroarch_content(
                         path: &save_path,
                         expected_bytes,
                     },
-                    play_order
-                        .as_ref()
-                        .filter(|_| game_boy_color)
-                        .and_then(|order| order.as_ref().ok())
-                        .copied(),
+                    *order,
                 )
                 .await,
             );

@@ -573,7 +573,7 @@ impl Library {
         source_sha256: &str,
         file: crate::emulators::retroarch_session::RetroArchSaveFile<'_>,
         context: RetroArchSaveContext,
-        launch_order: Option<i64>,
+        launch_order: i64,
     ) -> Result<crate::RetroArchSaveCapture> {
         use crate::{RetroArchRecoveryKind, RetroArchSaveCapture};
 
@@ -605,7 +605,7 @@ impl Library {
                 file_name,
                 &save,
                 Some(context),
-                launch_order,
+                Some(launch_order),
             )
             .await;
         Ok(match publication {
@@ -1350,6 +1350,7 @@ mod tests {
             tokio::fs::write(&truncated, vec![0_u8; 8192])
                 .await
                 .unwrap();
+            let order = library.reserve_retroarch_play_order().await.unwrap();
             let result = library
                 .snapshot_retroarch_save(
                     None,
@@ -1360,11 +1361,10 @@ mod tests {
                         expected_bytes: Some(128 * 1024),
                     },
                     context(),
-                    None,
+                    order,
                 )
                 .await;
             assert!(matches!(result, Err(Error::InvalidSaveSnapshot(_))));
-            let order = library.reserve_retroarch_play_order().await.unwrap();
             let recovered = library
                 .snapshot_retroarch_save(
                     None,
@@ -1375,7 +1375,7 @@ mod tests {
                         expected_bytes: Some(8192),
                     },
                     context(),
-                    Some(order),
+                    order,
                 )
                 .await
                 .unwrap();

@@ -138,7 +138,7 @@ pub(in crate::emulators::retroarch) async fn capture(
             &receipt.source_sha256,
             file,
             context,
-            Some(order),
+            order,
         )
         .await;
     saved.unwrap_or_else(|error| RetroArchSaveCapture::Failed {
