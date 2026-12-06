@@ -79,8 +79,10 @@
   }
 }
 
-/* Keep native High Contrast in control. Components use real outlines/borders,
- * and selected foregrounds follow HighlightText instead of ordinary text. */
+/* Keep native High Contrast in control. Components use real outlines/borders.
+ * Selection and primary hover/press use Highlight text and lines on Canvas:
+ * Chromium's Canvas readability backplate hides HighlightText on a Highlight
+ * fill, and these colors never opt out of forced-color adjustment. */
 @media (forced-colors: active) {
   :root:has(> head > meta[name='color-scheme'][content]) {
     color-scheme: light dark;
@@ -98,17 +100,17 @@
     --primary: ButtonFace;
     --primary-line: ButtonText;
     --action-ink: ButtonText;
-    --action-hover: Highlight;
-    --action-hover-ink: HighlightText;
-    --action-pressed: Highlight;
-    --action-pressed-ink: HighlightText;
+    --action-hover: Canvas;
+    --action-hover-ink: Highlight;
+    --action-pressed: Canvas;
+    --action-pressed-ink: Highlight;
     --blue: LinkText;
     --focus: Highlight;
-    --selected: Highlight;
-    --selected-text: HighlightText;
-    --selected-link: HighlightText;
+    --selected: Canvas;
+    --selected-text: Highlight;
+    --selected-link: Highlight;
     --selected-line: Highlight;
-    --focus-on-selected: HighlightText;
+    --focus-on-selected: Highlight;
     --blue-dim: Canvas;
     --blue-line: CanvasText;
     --blue-text: CanvasText;

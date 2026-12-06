@@ -3044,15 +3044,23 @@ input[type='search']::-webkit-search-cancel-button {
     background: Highlight;
     color: HighlightText;
   }
-  .file-table tbody tr.selected {
-    --text: HighlightText;
-    --muted: HighlightText;
-    --gold: HighlightText;
-    --green: HighlightText;
-    --red: HighlightText;
+  /* Selection keeps a line wider than an ordinary boundary, not color alone. */
+  .nav-item.active:not(:focus-visible, [data-controller-focus]:focus),
+  .folder-nav-item.active:not(:focus-visible, [data-controller-focus]:focus) {
+    outline: 1px solid Highlight;
   }
-  .file-table tbody tr.selected .icon-button:hover {
-    background: Highlight;
+  .file-table tbody tr.selected {
+    --text: Highlight;
+    --muted: Highlight;
+    --gold: Highlight;
+    --green: Highlight;
+    --red: Highlight;
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .button.primary:hover:not(:disabled, [aria-disabled='true']),
+  .button.primary:active:not(:disabled, [aria-disabled='true']) {
+    border-color: Highlight;
   }
   * {
     scrollbar-color: auto;
