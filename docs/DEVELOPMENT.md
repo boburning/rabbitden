@@ -885,6 +885,8 @@ In desktop Library, choose **Export selected save** under **Cartridge saves**. A
 
 Use `raden copy-restored-save <receipt.json> <received-save> <new-destination> --json` to publish a checked copy on the receiving device. Choose an unused filename in an existing folder. RADen verifies the received save and the staged copy, then publishes it in the chosen folder. The returned JSON receipt keeps the original snapshot ID and records the new destination. Verify that copy again with the new receipt if you move it. Existing saves and the received files stay intact. Automatic synchronization and emulator loading use separate checks.
 
+In desktop Recovery, use **Receive a cartridge save** to choose a receipt and received file. Select **Verify received save**. If the bytes match, choose **Keep a separate save copy** and select a new destination. RAbbitDen checks the reviewed receipt and bytes again before writing. If the files changed, verify them again. An occupied destination stays intact. This transfer does not open the save in an emulator.
+
 The live workspace and its backups contain the saved file bytes. Use a workspace and backup folder that other users cannot read. On Unix, RADen refuses to store snapshots in a shared workspace. If the workspace is shared, restore a backup into your private directory before saving snapshots.
 
 Restoring a workspace also restores its snapshots. Use `restore-save-snapshot` to write a file from a restored record.

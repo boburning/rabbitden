@@ -94,6 +94,7 @@ import {
   verifiedPcEngineCopy,
   watchScanUpdates,
   workspaceRecovery,
+  saveHandoff,
 } from './native';
 import { sampleLibrary } from './samples';
 
@@ -111,6 +112,7 @@ export interface ApplicationClient {
   readonly importSavedPublicCatalog: typeof importSavedPublicCatalog | null;
   readonly importSavedPublicHashPage: typeof importSavedPublicHashPage | null;
   readonly recovery: typeof workspaceRecovery | null;
+  readonly saveHandoff: typeof saveHandoff | null;
   readonly retroAchievements: typeof retroAchievements | null;
   readonly retroAchievementsCredentials: typeof retroAchievementsCredentials | null;
   readonly launchModePreference: typeof launchModePreference | null;
@@ -192,6 +194,7 @@ const nativeClient: ApplicationClient = {
   importSavedPublicCatalog,
   importSavedPublicHashPage,
   recovery: workspaceRecovery,
+  saveHandoff,
   portable: portableFolders,
   retroAchievements,
   retroAchievementsCredentials,
@@ -309,6 +312,7 @@ export function createFixtureClient(
     importSavedPublicCatalog: null,
     importSavedPublicHashPage: null,
     recovery: null,
+    saveHandoff: null,
     portable: null,
     retroAchievements: null,
     retroAchievementsCredentials: null,

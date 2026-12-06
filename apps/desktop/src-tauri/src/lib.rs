@@ -42,6 +42,7 @@ mod ra_library_games;
 mod ra_player_goal;
 mod ra_public_catalog;
 mod ra_sets;
+mod save_handoff;
 
 #[derive(Clone, Debug, Deserialize, Serialize, Type)]
 struct ScanProgressChanged(Option<ScanUpdate>);
@@ -1420,6 +1421,8 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             cancel_scan,
             retry_scan,
             create_workspace_backup,
+            save_handoff::verify_save_handoff,
+            save_handoff::keep_save_handoff_copy,
             create_restore_destination_backup,
             preview_restore,
             restore_workspace,

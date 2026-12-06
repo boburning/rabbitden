@@ -90,7 +90,7 @@ pub struct SaveSnapshotPage {
 }
 
 #[cfg_attr(feature = "bindings", derive(specta::Type))]
-#[derive(Debug, Serialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SaveComparison {
     pub snapshot_id: String,
@@ -246,13 +246,44 @@ pub async fn verify_restored_save(receipt: &Path, save: &Path) -> Result<SaveCom
 
 /// Verify a received save against its restore receipt and publish it to a new path.
 pub async fn copy_restored_save(receipt: &Path, save: &Path, output: &Path) -> Result<SaveRestore> {
+    publish_restored_save(receipt, save, output, None).await
+}
+
+/// Keep a separate received save only if it still matches the reviewed receipt and bytes.
+pub async fn copy_reviewed_restored_save(
+    receipt: &Path,
+    save: &Path,
+    output: &Path,
+    reviewed: SaveComparison,
+) -> Result<SaveRestore> {
+    publish_restored_save(receipt, save, output, Some(reviewed)).await
+}
+
+async fn publish_restored_save(
+    receipt: &Path,
+    save: &Path,
+    output: &Path,
+    reviewed: Option<SaveComparison>,
+) -> Result<SaveRestore> {
     let receipt = receipt.to_owned();
     let save = save.to_owned();
     let output = output.to_owned();
     tokio::task::spawn_blocking(move || {
         let receipt = read_restore_receipt(&receipt)?;
         let received = capture_file(&save, &[])?;
-        if !receipt.matches_fingerprint(&received.fingerprint) {
+        let matches = receipt.matches_fingerprint(&received.fingerprint);
+        if reviewed.is_some_and(|review| {
+            !review.bytes_match
+                || !matches
+                || review.snapshot_id != receipt.snapshot_id
+                || review.size_bytes != received.fingerprint.size_bytes
+                || review.sha256 != received.fingerprint.sha256
+        }) {
+            return Err(invalid(
+                "The received save or receipt changed. Verify them again",
+            ));
+        }
+        if !matches {
             return Err(invalid(
                 "The received save does not match the restore receipt",
             ));
@@ -1445,6 +1476,47 @@ mod tests {
             assert!(!output.exists());
             current_id = malformed;
         }
+    }
+
+    #[tokio::test]
+    async fn reviewed_save_handoff_refuses_a_different_matching_pair() {
+        let directory = tempfile::tempdir().unwrap();
+        let receipt = directory.path().join("save.json");
+        let candidate = directory.path().join("received.srm");
+        let output = directory.path().join("kept.srm");
+        let write_pair = |id, bytes: &[u8]| {
+            let measured = fingerprint_reader(bytes, None, || Ok(())).unwrap();
+            std::fs::write(&candidate, bytes).unwrap();
+            std::fs::write(
+                &receipt,
+                serde_json::to_vec(&SaveRestore {
+                    snapshot_id: id,
+                    output: "exported.srm".into(),
+                    size_bytes: measured.size_bytes,
+                    sha256: measured.sha256,
+                    directory_sync_error: None,
+                })
+                .unwrap(),
+            )
+            .unwrap();
+        };
+        write_pair("a".repeat(32), b"earlier save");
+        let original = verify_restored_save(&receipt, &candidate).await.unwrap();
+        assert!(original.bytes_match);
+        write_pair("b".repeat(32), b"changed save");
+        let changed = verify_restored_save(&receipt, &candidate).await.unwrap();
+        assert!(changed.bytes_match);
+        assert!(matches!(
+            copy_reviewed_restored_save(&receipt, &candidate, &output, original).await,
+            Err(Error::InvalidSaveSnapshot(_))
+        ));
+        assert!(!output.exists());
+        let kept = copy_reviewed_restored_save(&receipt, &candidate, &output, changed)
+            .await
+            .unwrap();
+        assert_eq!(kept.snapshot_id, "b".repeat(32));
+        assert_eq!(std::fs::read(&output).unwrap(), b"changed save");
+        assert_eq!(std::fs::read(&candidate).unwrap(), b"changed save");
     }
 
     #[tokio::test]
