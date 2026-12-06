@@ -144,6 +144,11 @@ const locatedSuffixes = [
   ['Harbor.PCE', 'pce'],
   ['Horizon.DUCK', 'duck'],
   ['Summit.NEO', 'neo'],
+  ['Palace.COL', 'col'],
+  ['Garden.CV', 'cv'],
+  ['Orbit.VEC', 'vec'],
+  ['Harbor.CHF', 'chf'],
+  ['Trail.SV', 'sv'],
 ] as const;
 const unsupportedRelinkFiles = ['Cartridges.ZIP', 'Generic.BIN', 'Generic.ROM', 'Generic.NPC'];
 const fileRelinkCases = [
