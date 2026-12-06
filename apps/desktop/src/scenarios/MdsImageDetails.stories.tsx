@@ -65,7 +65,7 @@ export const ReviewsTheDeclaredMdfAndRejectsAChangedDescriptor: Story = {
     await userEvent.click(canvas.getByRole('button', { name: 'Review MDS file' }));
     await expect(await canvas.findByText('MDS version 1.5.')).toBeVisible();
     for (const path of [declaredName, relativePath]) {
-      const text = canvas.getByText((_, element) => element?.textContent === path);
+      const text = canvas.getByText(path, { normalizer: (value) => value });
       await expect(text).toBeVisible();
       await expect(text).toHaveStyle({ whiteSpace: 'pre-wrap' });
     }
@@ -82,7 +82,7 @@ export const ReviewsTheDeclaredMdfAndRejectsAChangedDescriptor: Story = {
     await userEvent.keyboard('{Enter}');
     await expect(await canvas.findByText(changed)).toBeVisible();
     await expect(
-      canvas.queryByText((_, element) => element?.textContent === relativePath),
+      canvas.queryByText(relativePath, { normalizer: (value) => value }),
     ).not.toBeInTheDocument();
     await expect(verify).toHaveFocus();
   },
