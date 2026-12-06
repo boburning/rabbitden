@@ -397,7 +397,10 @@ fn print(result: &RetroArchSessionResult) {
                 }) => {
                     eprintln!("Could not store the new save. {message}");
                     if let Some(path) = retained_file {
-                        eprintln!("Kept a recovery copy at {path}.");
+                        eprintln!(
+                            "Kept a recovery copy at {}.",
+                            rabbitden_core::display_path(path)
+                        );
                     }
                 }
                 None => {}
@@ -420,7 +423,10 @@ fn print(result: &RetroArchSessionResult) {
                 }) => {
                     eprintln!("Could not store the checkpoint. {message}");
                     if let Some(path) = retained_file {
-                        eprintln!("Kept a recovery copy at {path}.");
+                        eprintln!(
+                            "Kept a recovery copy at {}.",
+                            rabbitden_core::display_path(path)
+                        );
                     }
                 }
                 Some(_) => eprintln!("RADen could not verify a new checkpoint."),

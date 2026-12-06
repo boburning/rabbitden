@@ -39,6 +39,8 @@ const rootDocumentation = new Set([
 
 // These are component boundaries, not a per-test dependency graph. Unknown
 // inputs run everything; native and generated contracts include their consumers.
+const sharedDisplayPathCases = 'crates/rabbitden-core/src/paths/display-cases.json';
+
 export function selectChecks(paths: readonly string[]): Selection {
   const selected: Selection = { core: false, frontend: false, native: false, tooling: false };
   for (const path of paths) {
@@ -76,6 +78,8 @@ export function selectChecks(paths: readonly string[]): Selection {
         !path.startsWith('vendor/')
       )
         selected.tooling = true;
+      // The desktop display-path tests read the same shared cases.
+      if (path === sharedDisplayPathCases) selected.frontend = true;
     } else if (
       path === 'apps/desktop/package.json' ||
       path === 'pnpm-lock.yaml' ||
