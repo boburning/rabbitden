@@ -20,6 +20,7 @@ export type Capabilities = {
 	emulatorLaunch: boolean,
 	retroarchGameBoyPlay: boolean,
 	retroarchGameBoyColorTemporaryPlay: boolean,
+	retroarchSuperNintendoTemporaryPlay: boolean,
 	retroarchNesTemporaryPlay: boolean,
 	ppssppHomebrewPlay: boolean,
 	ppssppPackage: PpssppPackage | null,

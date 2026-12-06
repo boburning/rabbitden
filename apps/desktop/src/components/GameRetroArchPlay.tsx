@@ -283,6 +283,7 @@ function GamePlayControls({
         surface={surface}
         onPrimaryAction={onPrimaryAction}
         expectedOwnerGameId={gameId}
+        listingCaptureSha256={target.gameBoyColorListingSha256}
         gameBoyColorRaw={target.gameBoyColorListingSha256 !== undefined}
         allowStart={allowStart}
       />

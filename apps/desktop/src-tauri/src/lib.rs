@@ -882,16 +882,44 @@ async fn bind_portable_folder(
         .map_err(CommandError::inventory)
 }
 
+#[derive(Clone, Copy, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+enum RetroArchSetupSystem {
+    NesFamicom,
+    GameBoy,
+    SuperNintendo,
+}
+
+impl RetroArchSetupSystem {
+    fn standard(self) -> Option<RetroArchSystem> {
+        match self {
+            Self::NesFamicom => Some(RetroArchSystem::NesFamicom),
+            Self::GameBoy => Some(RetroArchSystem::GameBoy),
+            Self::SuperNintendo => None,
+        }
+    }
+}
+
 #[tauri::command]
 #[specta::specta]
 async fn check_retroarch_setup(
     executable: String,
     core: String,
-    system: RetroArchSystem,
+    system: RetroArchSetupSystem,
 ) -> Result<RetroArchSetup, CommandError> {
-    rabbitden_core::check_retroarch_setup(executable.into(), core.into(), system)
-        .await
-        .map_err(CommandError::inventory)
+    if let Some(system) = system.standard() {
+        return rabbitden_core::check_retroarch_setup(executable.into(), core.into(), system)
+            .await
+            .map_err(CommandError::inventory);
+    }
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    {
+        rabbitden_core::check_linux_super_nintendo_retroarch(executable.into(), core.into())
+            .await
+            .map_err(CommandError::inventory)
+    }
+    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    Ok(RetroArchSetup::UnsupportedPlatform)
 }
 
 #[tauri::command]
@@ -953,14 +981,24 @@ async fn get_game_retroarch_play_targets(
 #[specta::specta]
 async fn get_retroarch_files(
     state: State<'_, AppState>,
-    system: RetroArchSystem,
+    system: RetroArchSetupSystem,
 ) -> Result<Option<RetroArchFiles>, CommandError> {
-    match state.location {
-        LibraryLocation::Channel(channel) => rabbitden_core::read_retroarch_files(channel, system)
+    let LibraryLocation::Channel(channel) = state.location else {
+        return Ok(None);
+    };
+    if let Some(system) = system.standard() {
+        return rabbitden_core::read_retroarch_files(channel, system)
             .await
-            .map_err(CommandError::inventory),
-        LibraryLocation::Explicit(_) => Ok(None),
+            .map_err(CommandError::inventory);
     }
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    {
+        rabbitden_core::read_linux_super_nintendo_retroarch(channel)
+            .await
+            .map_err(CommandError::inventory)
+    }
+    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    Ok(None)
 }
 
 #[tauri::command]
@@ -968,16 +1006,24 @@ async fn get_retroarch_files(
 async fn save_retroarch_files(
     state: State<'_, AppState>,
     files: RetroArchFiles,
-    system: RetroArchSystem,
+    system: RetroArchSetupSystem,
 ) -> Result<RetroArchSetup, CommandError> {
-    match state.location {
-        LibraryLocation::Channel(channel) => {
-            rabbitden_core::save_retroarch_files(channel, files, system)
-                .await
-                .map_err(CommandError::inventory)
-        }
-        LibraryLocation::Explicit(_) => Ok(RetroArchSetup::UnsupportedPlatform),
+    let LibraryLocation::Channel(channel) = state.location else {
+        return Ok(RetroArchSetup::UnsupportedPlatform);
+    };
+    if let Some(system) = system.standard() {
+        return rabbitden_core::save_retroarch_files(channel, files, system)
+            .await
+            .map_err(CommandError::inventory);
     }
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    {
+        rabbitden_core::save_linux_super_nintendo_retroarch(channel, files)
+            .await
+            .map_err(CommandError::inventory)
+    }
+    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    Ok(RetroArchSetup::UnsupportedPlatform)
 }
 
 #[tauri::command]
@@ -1180,9 +1226,9 @@ struct RetroArchPlayRequest {
     page_game_id: u32,
     session: RetroArchSession,
     input_snapshot_id: Option<String>,
-    system: RetroArchSystem,
+    system: RetroArchSetupSystem,
     expected_owner_game_id: Option<u32>,
-    game_boy_color_listing_sha256: Option<String>,
+    raw_listing_capture_sha256: Option<String>,
 }
 
 fn retroarch_play_available(system: RetroArchSystem) -> bool {
@@ -1208,7 +1254,7 @@ async fn play_retroarch(
         input_snapshot_id,
         system,
         expected_owner_game_id,
-        game_boy_color_listing_sha256,
+        raw_listing_capture_sha256,
     } = request;
     let LibraryLocation::Channel(channel) = state.location else {
         return Ok(RetroArchPlayResult::UnsupportedPlatform);
@@ -1218,13 +1264,32 @@ async fn play_retroarch(
         source_sha256,
         page_game_id,
     };
+    let Some(system) = system.standard() else {
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        if let Some(capture) = raw_listing_capture_sha256.as_deref()
+            && matches!(session, RetroArchSession::TemporaryPlay)
+            && input_snapshot_id.is_none()
+            && expected_owner_game_id.is_none()
+        {
+            return rabbitden_core::play_saved_retroarch_super_nintendo(
+                state.library().await?,
+                channel,
+                &state.retroarch_play,
+                &scope,
+                capture,
+            )
+            .await
+            .map_err(CommandError::inventory);
+        }
+        return Ok(RetroArchPlayResult::UnsupportedPlatform);
+    };
     let play = rabbitden_core::SavedRetroArchPlay {
         system,
         session,
         input_snapshot_id: input_snapshot_id.as_deref(),
         expected_owner_game_id,
     };
-    if let Some(capture) = game_boy_color_listing_sha256 {
+    if let Some(capture) = raw_listing_capture_sha256 {
         let temporary =
             matches!(session, RetroArchSession::TemporaryPlay) && input_snapshot_id.is_none();
         let retain_progress = cfg!(target_os = "linux")

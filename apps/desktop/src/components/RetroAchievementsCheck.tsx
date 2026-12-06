@@ -301,10 +301,13 @@ export function RetroAchievementsCheck(
   const rawGameBoyColor = extension === 'gbc' && request.fileName.toLowerCase().endsWith('.gbc');
   const system = extension === 'gb' || rawGameBoyColor ? 'game_boy' : 'nes_famicom';
   const rawGameBoy = extension === 'gb' && request.fileName.toLowerCase().endsWith('.gb');
+  const rawSuperNintendo =
+    request.systemId === SUPER_NINTENDO_SYSTEM_ID && /\.(sfc|smc)$/i.test(request.fileName);
   const supportedCartridge = rawGameBoy || extension === 'nes';
+  const playSystem = rawSuperNintendo ? 'super_nintendo' : system;
   const playProfile =
-    supportedCartridge || rawGameBoyColor
-      ? retroArchPlayProfile(capabilities.data, system, rawGameBoyColor)
+    supportedCartridge || rawGameBoyColor || rawSuperNintendo
+      ? retroArchPlayProfile(capabilities.data, playSystem, rawGameBoyColor)
       : null;
   const { saved, check, checking } = useRetroAchievementsCheck(request);
   const probeFailure =
@@ -472,18 +475,22 @@ export function RetroAchievementsCheck(
           key={`${request.copyId}:${request.sha256}`}
           clientId={request.clientId}
           service={client.retroArchSetup}
-          system={system}
+          system={playSystem}
           copyId={request.copyId}
           fileName={request.fileName}
           sourceSha256={request.sha256}
           pageGameId={
-            rawGameBoyColor
+            rawGameBoyColor || rawSuperNintendo
               ? confirmedListing?.pageGameId
               : request.available
                 ? listing?.pageGameId
                 : undefined
           }
-          gameBoyColorListingSha256={rawGameBoyColor ? confirmedListing?.captureSha256 : undefined}
+          listingCaptureSha256={
+            rawGameBoyColor || (rawSuperNintendo && result?.observation?.rawInput === true)
+              ? confirmedListing?.captureSha256
+              : undefined
+          }
           gameBoyColorRaw={rawGameBoyColor && result?.observation?.rawInput === true}
           raHash={result?.observation?.raHash}
           profile={playProfile}

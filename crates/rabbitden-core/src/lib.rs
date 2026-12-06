@@ -48,6 +48,8 @@ pub use emulators::retroarch_recovery::{
     RetroArchRecoveryFile, RetroArchRecoveryFiles, RetroArchRecoveryKind,
     read_retroarch_recovery_files,
 };
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub use emulators::retroarch_session::play_saved_retroarch_super_nintendo;
 pub use emulators::retroarch_session::{
     RetroArchPlayResult, RetroArchProbePatch, RetroArchSaveCapture, RetroArchSelection,
     RetroArchSession, RetroArchSessionReceipt, RetroArchSessionResult, SavedRetroArchPlay,
@@ -68,8 +70,9 @@ pub use emulators::{PpssppBuildProfile, inspect_ppsspp_appimage, inspect_ppsspp_
 pub use emulators::{PpssppPlayReceipt, PpssppSessionResult, play_ppsspp_homebrew};
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub use emulators::{
-    read_linux_game_boy_retroarch, read_linux_super_nintendo_retroarch, read_ppsspp_appimage,
-    save_linux_game_boy_retroarch, save_linux_super_nintendo_retroarch, save_ppsspp_appimage,
+    check_linux_super_nintendo_retroarch, read_linux_game_boy_retroarch,
+    read_linux_super_nintendo_retroarch, read_ppsspp_appimage, save_linux_game_boy_retroarch,
+    save_linux_super_nintendo_retroarch, save_ppsspp_appimage,
 };
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub use emulators::{read_ppsspp_archive, save_ppsspp_archive};
@@ -194,6 +197,10 @@ pub fn capabilities() -> Capabilities {
         retroarch_game_boy_play: cfg!(all(target_os = "linux", target_arch = "x86_64")),
         retroarch_game_boy_color_temporary_play: cfg!(all(
             any(windows, target_os = "linux"),
+            target_arch = "x86_64"
+        )),
+        retroarch_super_nintendo_temporary_play: cfg!(all(
+            target_os = "linux",
             target_arch = "x86_64"
         )),
         retroarch_nes_temporary_play: cfg!(all(target_os = "linux", target_arch = "x86_64")),

@@ -46,7 +46,8 @@ pub(super) async fn linux_setup(
                 rabbitden_core::save_linux_game_boy_retroarch(channel, files).await?
             }
             LinuxSetup::SuperNintendo => {
-                rabbitden_core::save_linux_super_nintendo_retroarch(channel, files).await?
+                rabbitden_core::save_linux_super_nintendo_retroarch(channel, files.clone()).await?;
+                files
             }
         })
     } else {

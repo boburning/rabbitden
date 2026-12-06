@@ -277,6 +277,7 @@ const previewCapabilities: Capabilities = {
   emulatorLaunch: false,
   retroarchGameBoyPlay: false,
   retroarchGameBoyColorTemporaryPlay: false,
+  retroarchSuperNintendoTemporaryPlay: false,
   retroarchNesTemporaryPlay: false,
   ppssppHomebrewPlay: false,
   ppssppPackage: null,

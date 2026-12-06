@@ -5723,15 +5723,17 @@ export const LinuxHomeKeepsTheChosenGameBoyColorSession: Story = {
       const resume = await canvas.findByRole('button', { name: 'Continue playing' });
       await waitFor(() => expect(resume).not.toHaveAttribute('aria-disabled', 'true'));
       await userEvent.click(resume);
-      await expect(temporaryPlay).toHaveBeenLastCalledWith(
-        gameBoyColorCopyId,
-        gameBoyColorObservation.fileSha256,
-        gameBoyColorIdentity.listing.pageGameId,
-        'record_checkpoint',
-        colorCheckpoint.id,
-        'game_boy',
-        owningGameId,
-        gameBoyColorIdentity.listing.captureSha256,
+      await waitFor(() =>
+        expect(temporaryPlay).toHaveBeenLastCalledWith(
+          gameBoyColorCopyId,
+          gameBoyColorObservation.fileSha256,
+          gameBoyColorIdentity.listing.pageGameId,
+          'record_checkpoint',
+          colorCheckpoint.id,
+          'game_boy',
+          owningGameId,
+          gameBoyColorIdentity.listing.captureSha256,
+        ),
       );
       await userEvent.click(canvas.getByRole('link', { name: 'Home' }));
       await expect(
@@ -5744,7 +5746,7 @@ export const LinuxHomeKeepsTheChosenGameBoyColorSession: Story = {
     } finally {
       finish();
     }
-    await expect(await canvas.findByText('RetroArch play was interrupted.')).toBeVisible();
+    await waitFor(() => expect(canvas.getByText('RetroArch play was interrupted.')).toBeVisible());
   },
 };
 

@@ -218,7 +218,7 @@ function HomeRetroArchPlay({
             allowStart={!refreshingRecent}
             system={target.system}
             profile={profile}
-            gameBoyColorListingSha256={target.gameBoyColorListingSha256}
+            listingCaptureSha256={target.gameBoyColorListingSha256}
             gameBoyColorRaw={colorTarget}
           />
           {client.retroAchievements && (

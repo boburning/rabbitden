@@ -18,27 +18,21 @@ import { folderName, formatDate } from '../lib/format';
 import {
   applicationKeys,
   refreshRecentRetroArchPlay,
+  retroArchCopyRefused,
   retroArchPlayKey,
   retroArchLaunchOwner,
+  retroArchSuperNintendoPlayKey,
   type retroArchPlayProfile,
   savedRetroArchQueryOptions,
+  type RetroArchPlayOutcome,
   type RetroArchPlayTarget,
   type RetroArchSetupClient,
-  type RetroArchSystem,
+  type RetroArchSetupSystem,
 } from '../lib/library-queries';
 import { RetroArchRecoveryFiles } from './RetroArchRecoveryFiles';
 
 type PlayResult = Awaited<ReturnType<RetroArchSetupClient['play']>>;
 type PlaySession = Parameters<RetroArchSetupClient['play']>[3];
-type PlayOutcome = { result: PlayResult | undefined; error: Error | null; session: PlaySession };
-
-function gameCopyRefused(result: PlayResult | undefined, error: Error | null) {
-  return (
-    result?.state === 'copy_rejected' ||
-    result?.state === 'listing_unverified' ||
-    (error instanceof ApplicationError && error.code === 'library_changed')
-  );
-}
 
 export function RetroArchPlay({
   clientId,
@@ -52,7 +46,7 @@ export function RetroArchPlay({
   allowStart = true,
   onPrimaryAction,
   expectedOwnerGameId,
-  gameBoyColorListingSha256,
+  listingCaptureSha256,
   gameBoyColorRaw = false,
   system = 'nes_famicom',
   profile = 'windows',
@@ -68,9 +62,9 @@ export function RetroArchPlay({
   allowStart?: boolean;
   onPrimaryAction?: ((action: HTMLElement | null) => void) | undefined;
   expectedOwnerGameId?: number;
-  gameBoyColorListingSha256?: string | undefined;
+  listingCaptureSha256?: string | undefined;
   gameBoyColorRaw?: boolean;
-  system?: RetroArchSystem;
+  system?: RetroArchSetupSystem;
   profile?: NonNullable<ReturnType<typeof retroArchPlayProfile>>;
 }) {
   const [keepLocalSaveSelected, setKeepLocalSave] = useState(false);
@@ -82,28 +76,32 @@ export function RetroArchPlay({
   const snapshotSelect = useRef<HTMLSelectElement>(null);
   const checkpointDetails = useRef<HTMLDetailsElement>(null);
   const gameBoyColor = profile === 'linux_game_boy_color' || profile === 'windows_game_boy_color';
+  const superNintendo = system === 'super_nintendo';
+  const standardSystem = superNintendo ? null : system;
+  const needsListingCapture = gameBoyColor || superNintendo;
   const gameBoy = system === 'game_boy' && !gameBoyColor;
   const windows = profile === 'windows' || profile === 'windows_game_boy_color';
   const homeColor = surface === 'home' && profile === 'linux_game_boy_color';
   const canKeepCartridgeSave =
-    !gameBoyColor || (profile === 'linux_game_boy_color' && gameBoyColorRaw);
+    !superNintendo && (!gameBoyColor || (profile === 'linux_game_boy_color' && gameBoyColorRaw));
   const keepLocalSave = canKeepCartridgeSave && keepLocalSaveSelected;
   const hasSaveScope = canKeepCartridgeSave && pageGameId !== undefined && raHash !== undefined;
-  const hasCheckpointScope =
-    hasSaveScope && (!gameBoyColor || gameBoyColorListingSha256 !== undefined);
+  const hasCheckpointScope = hasSaveScope && (!gameBoyColor || listingCaptureSha256 !== undefined);
   const keepCheckpoint = hasCheckpointScope && keepCheckpointSelected;
   const queryClient = useQueryClient();
   const savedOptions = savedRetroArchQueryOptions(clientId, service, system);
   const saved = useQuery(savedOptions);
   const playKey = retroArchPlayKey(clientId);
-  const mutationKey = [
-    ...playKey,
-    copyId,
-    sourceSha256,
-    system,
-    pageGameId,
-    ...(gameBoyColor ? [profile, gameBoyColorListingSha256] : []),
-  ] as const;
+  const mutationKey = superNintendo
+    ? retroArchSuperNintendoPlayKey(clientId, copyId, sourceSha256)
+    : ([
+        ...playKey,
+        copyId,
+        sourceSha256,
+        system,
+        pageGameId,
+        ...(gameBoyColor ? [profile, listingCaptureSha256] : []),
+      ] as const);
   const outcomeKey = [...mutationKey, 'outcome'] as const;
   const recoveryScope = ['retroarch-recovery-files', clientId, copyId, sourceSha256] as const;
   const recoveryKey = [...recoveryScope, 'cartridge_save'] as const;
@@ -169,7 +167,10 @@ export function RetroArchPlay({
     retry: false,
   });
   // The details keep the latest outcome alive after the launch observer unmounts.
-  const outcome = useQuery<PlayOutcome>({ queryKey: outcomeKey, queryFn: skipToken });
+  const outcome = useQuery<RetroArchPlayOutcome | null>({
+    queryKey: outcomeKey,
+    queryFn: skipToken,
+  });
   const history = useInfiniteQuery({
     queryKey: historyKey,
     queryFn: hasSaveScope
@@ -183,17 +184,18 @@ export function RetroArchPlay({
   });
   const checkpoint = useQuery({
     queryKey: checkpointKey,
-    queryFn: hasCheckpointScope
-      ? () =>
-          service.readCheckpoint(
-            copyId,
-            sourceSha256,
-            pageGameId,
-            raHash,
-            system,
-            ...(gameBoyColor ? ([true] as const) : ([] as const)),
-          )
-      : skipToken,
+    queryFn:
+      hasCheckpointScope && standardSystem
+        ? () =>
+            service.readCheckpoint(
+              copyId,
+              sourceSha256,
+              pageGameId,
+              raHash,
+              standardSystem,
+              ...(gameBoyColor ? ([true] as const) : ([] as const)),
+            )
+        : skipToken,
     networkMode: 'always',
     retry: false,
   });
@@ -201,11 +203,12 @@ export function RetroArchPlay({
     mutationKey,
     mutationFn: (request: {
       page: number;
-      system: RetroArchSystem;
+      system: RetroArchSetupSystem;
       session: PlaySession;
       inputSnapshotId: string | null;
       playTarget: RetroArchPlayTarget | null;
       ownerGameId: number | null;
+      listingCaptureSha256?: string | undefined;
     }) =>
       service.play(
         copyId,
@@ -215,7 +218,9 @@ export function RetroArchPlay({
         request.inputSnapshotId,
         request.system,
         request.ownerGameId,
-        ...(gameBoyColorListingSha256 ? ([gameBoyColorListingSha256] as const) : ([] as const)),
+        ...(request.listingCaptureSha256
+          ? ([request.listingCaptureSha256] as const)
+          : ([] as const)),
       ),
     networkMode: 'always',
     onSuccess: async (result) => {
@@ -224,12 +229,12 @@ export function RetroArchPlay({
       queryClient.setQueryData(savedOptions.queryKey, null);
     },
     onSettled: async (result, error, request) => {
-      queryClient.setQueryData<PlayOutcome>(outcomeKey, {
+      queryClient.setQueryData<RetroArchPlayOutcome>(outcomeKey, {
         result,
         error,
         session: request.session,
       });
-      const copyRefused = gameCopyRefused(result, error);
+      const copyRefused = retroArchCopyRefused(result, error);
       if (request.ownerGameId !== null && copyRefused) {
         const check = { queryKey: [...applicationKeys.raCopyChecks(clientId), copyId] };
         await queryClient.cancelQueries(check);
@@ -279,7 +284,8 @@ export function RetroArchPlay({
         await queryClient.invalidateQueries(savedCheckpoint);
       }
       if (
-        ((!gameBoyColor || profile === 'linux_game_boy_color') &&
+        (!superNintendo &&
+          (!gameBoyColor || profile === 'linux_game_boy_color') &&
           result?.state === 'process_exited') ||
         (homeColor && copyRefused)
       ) {
@@ -300,13 +306,16 @@ export function RetroArchPlay({
   const reportedCheckpoint =
     checkpointCapture?.state === 'failed' ? checkpointCapture.retainedFile : null;
   const canExportCheckpoint =
+    !superNintendo &&
     surface !== 'home' &&
     (!gameBoyColor || (surface === 'library' && profile === 'linux_game_boy_color'));
   const setupRequired = saved.data === null;
-  const needsCopyCheck =
-    (expectedOwnerGameId !== undefined || homeColor) && gameCopyRefused(launch.data, launch.error);
+  const needsCopyCheck = superNintendo
+    ? retroArchCopyRefused(play?.result, play?.error ?? null)
+    : (expectedOwnerGameId !== undefined || homeColor) &&
+      retroArchCopyRefused(launch.data, launch.error);
   const canStart =
-    allowStart && !needsCopyCheck && (!gameBoyColor || gameBoyColorListingSha256 !== undefined);
+    allowStart && !needsCopyCheck && (!needsListingCapture || listingCaptureSha256 !== undefined);
   const snapshots = history.data?.pages.flatMap((page) => page.snapshots) ?? [];
   const selectedSave = snapshots.find((snapshot) => snapshot.id === snapshotId);
   const hasSelection = keepLocalSave && snapshotId !== '';
@@ -392,7 +401,9 @@ export function RetroArchPlay({
       session,
       inputSnapshotId: id ?? (hasSelection ? snapshotId : null),
       ownerGameId: expectedOwnerGameId ?? null,
+      listingCaptureSha256,
       playTarget:
+        standardSystem === null ||
         raHash === undefined ||
         (profile === 'windows_game_boy_color' && expectedOwnerGameId === undefined)
           ? null
@@ -400,10 +411,10 @@ export function RetroArchPlay({
               copyId,
               fileName,
               sourceSha256,
-              system,
+              system: standardSystem,
               pageGameId,
               raHash,
-              ...(gameBoyColorListingSha256 ? { gameBoyColorListingSha256 } : {}),
+              ...(listingCaptureSha256 ? { gameBoyColorListingSha256: listingCaptureSha256 } : {}),
             },
     });
   }
@@ -734,7 +745,9 @@ export function RetroArchPlay({
           )}
         {saved.isPending && <p>Opening saved emulator setup…</p>}
         {saved.isError && !saved.data && <p>{errorMessage(saved.error)}</p>}
-        {pageGameId === undefined && <p>Check this file for a single matching public listing.</p>}
+        {(pageGameId === undefined || (superNintendo && !listingCaptureSha256)) && (
+          <p>Check this file for a single matching public listing.</p>
+        )}
         {receipt?.cleanupWarning && <p>Some session files could not be cleaned up.</p>}
         {showHistory && history.isPending && <p>Opening cartridge saves…</p>}
         {showHistory && history.isError && (
@@ -757,7 +770,7 @@ export function RetroArchPlay({
           <p>No cartridge saves for this copy yet.</p>
         )}
       </div>
-      {needsCopyCheck && (
+      {needsCopyCheck && !superNintendo && (
         <Link
           ref={primaryDisabled ? onPrimaryAction : undefined}
           to="/library"
@@ -774,13 +787,15 @@ export function RetroArchPlay({
         <Link
           ref={primaryDisabled ? onPrimaryAction : undefined}
           to="/emulators"
-          search={system === 'game_boy' ? { system } : {}}
+          search={system === 'nes_famicom' ? {} : { system }}
           className="text-button"
         >
           {setupRequired
             ? system === 'game_boy'
               ? 'Set up Gambatte'
-              : 'Set up RetroArch'
+              : superNintendo
+                ? 'Set up Snes9x'
+                : 'Set up RetroArch'
             : 'Review RetroArch setup'}
         </Link>
       )}
@@ -891,7 +906,8 @@ export function RetroArchPlay({
           </dl>
         </details>
       )}
-      {(windows || surface === 'library') &&
+      {!superNintendo &&
+        (windows || surface === 'library') &&
         (!gameBoyColor || (canKeepCartridgeSave && (keepLocalSave || reportedPath))) && (
           <RetroArchRecoveryFiles
             service={service}

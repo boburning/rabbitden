@@ -13,7 +13,7 @@ import {
   capabilitiesQueryOptions,
   savedRetroArchQueryOptions,
   type RetroArchSetupClient,
-  type RetroArchSystem,
+  type RetroArchSetupSystem,
 } from '../lib/library-queries';
 
 type SetupResult = Awaited<ReturnType<RetroArchSetupClient['check']>>;
@@ -24,12 +24,18 @@ const supportedSetup = 'RetroArch setup is available on Windows and Linux x64.';
 const systems = {
   nes_famicom: { label: 'NES and Famicom', core: 'FCEUmm' },
   game_boy: { label: 'Game Boy', core: 'Gambatte' },
-} satisfies Record<RetroArchSystem, { label: string; core: string }>;
+  super_nintendo: { label: 'Super Nintendo', core: 'Snes9x' },
+} satisfies Record<RetroArchSetupSystem, { label: string; core: string }>;
 
 export function EmulatorSetup() {
   const { client } = useApplication();
   const capabilities = useQuery(capabilitiesQueryOptions(client));
-  const { system = 'nes_famicom' } = useSearch({ from: '/emulators' });
+  const { system: requestedSystem } = useSearch({ from: '/emulators' });
+  const superNintendo = capabilities.data?.retroarchSuperNintendoTemporaryPlay === true;
+  const system =
+    requestedSystem === 'super_nintendo' && !superNintendo
+      ? 'nes_famicom'
+      : (requestedSystem ?? 'nes_famicom');
   const profile = capabilities.data?.retroarchSetupProfile;
   const navigate = useNavigate({ from: '/emulators' });
   const systemId = useId();
@@ -51,15 +57,22 @@ export function EmulatorSetup() {
             <NativeSelect
               id={systemId}
               value={system}
-              onChange={(event) =>
+              onChange={(event) => {
+                const selected = event.currentTarget.value;
                 void navigate({
-                  search: event.currentTarget.value === 'game_boy' ? { system: 'game_boy' } : {},
+                  search:
+                    selected === 'game_boy' || selected === 'super_nintendo'
+                      ? { system: selected }
+                      : {},
                   replace: true,
-                })
-              }
+                });
+              }}
             >
               <option value="nes_famicom">{systems.nes_famicom.label}</option>
               <option value="game_boy">{systems.game_boy.label}</option>
+              {superNintendo && (
+                <option value="super_nintendo">{systems.super_nintendo.label}</option>
+              )}
             </NativeSelect>
           </div>
           <RetroArchForm
@@ -91,7 +104,7 @@ function RetroArchForm({
   profile,
 }: {
   client: RetroArchSetupClient;
-  system: RetroArchSystem;
+  system: RetroArchSetupSystem;
   profile: RetroArchSetupProfile;
 }) {
   const { label, core: coreName } = systems[system];
@@ -167,7 +180,7 @@ function RetroArchForm({
             Choose Debian RetroArch 1.20.0 and{' '}
             {system === 'game_boy'
               ? 'the verified Debian Gambatte core.'
-              : 'FCEUmm from the official Libretro 1.20.0 Linux x64 core archive.'}
+              : `${coreName} from the official Libretro 1.20.0 Linux x64 core archive.`}
           </p>
         ) : (
           <p>
