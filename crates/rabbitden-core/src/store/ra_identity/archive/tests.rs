@@ -2261,6 +2261,134 @@ async fn desktop_arduboy_check_hashes_only_the_selected_native_package() {
     assert!(result.identity.is_none());
 }
 
+#[tokio::test]
+async fn reviewed_arduboy_package_preserves_and_reopens_only_the_verified_bytes() {
+    use crate::{
+        RaPreparation, RaPreparedCopyOpen, RaPreparedCopyOpenRequest,
+        store::ra_identity::ARDUBOY_SYSTEM_ID,
+    };
+
+    let temp = tempfile::tempdir().unwrap();
+    let games = library_folder(&temp);
+    let package = arduboy_package();
+    let original = games.join("Original.ARDUBOY");
+    let wrapper = games.join("Wrapped.arduboy");
+    let destination = games.join("Separate.arduboy");
+    fs::write(&original, &package).unwrap();
+    fs::write(&wrapper, zip(&[("inside/Game.arduboy", &package)])).unwrap();
+    let library = Library::open(temp.path().join("workspace/library.sqlite3"))
+        .await
+        .unwrap();
+    library.scan(&games).await.unwrap();
+    let entries = library.snapshot().await.unwrap().entries;
+    let source = entries
+        .iter()
+        .find(|row| row.file_name == "Original.ARDUBOY")
+        .unwrap();
+    let wrapped = entries
+        .iter()
+        .find(|row| row.file_name == "Wrapped.arduboy")
+        .unwrap();
+    let page = 7110;
+    let capture_path = temp.path().join("listing.json");
+    fs::write(
+        &capture_path,
+        serde_json::json!({
+            "formatVersion": 2, "systemId": ARDUBOY_SYSTEM_ID, "pageGameId": page,
+            "sourceUrl": format!("https://retroachievements.org/game/{page}/hashes"),
+            "title": "Synthetic Arduboy package", "capturedAt": "2026-01-01T00:00:00Z",
+            "listedHashCount": 1, "hashes": [{"md5": ARDUBOY_HASH, "labels": []}],
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let capture = library.import_ra_capture(&capture_path).await.unwrap();
+    let prepare = |entry: &crate::LibraryEntry, output: &Path| {
+        let id = entry.id.clone();
+        let sha256 = entry.sha256.clone();
+        let capture_sha256 = capture.capture_sha256.clone();
+        let output = output.to_owned();
+        let library = &library;
+        async move {
+            library
+                .prepare_reviewed_dedicated_desktop_copy(
+                    "arduboy",
+                    &id,
+                    sha256,
+                    page,
+                    capture_sha256,
+                    &output,
+                )
+                .await
+                .unwrap()
+        }
+    };
+    let wrong_output = games.join("Wrong.hex");
+    assert!(matches!(
+        prepare(source, &wrong_output).await,
+        RaPreparation::InvalidOutputExtension {
+            expected: "arduboy"
+        }
+    ));
+    assert!(!wrong_output.exists());
+    assert!(matches!(
+        prepare(wrapped, &destination).await,
+        RaPreparation::CopyRejected {
+            reason: RaHashStatus::ArchiveRejected {
+                reason: ArchiveReadError::UnsupportedLayout
+            },
+        }
+    ));
+    assert!(!destination.exists());
+
+    let RaPreparation::Prepared { copy } = prepare(source, &destination).await else {
+        panic!("Expected a separate Arduboy package");
+    };
+    assert_eq!(fs::read(&destination).unwrap(), package);
+    assert_eq!(copy.ra_hash, ARDUBOY_HASH);
+    assert_eq!(copy.source_sha256, copy.output_sha256);
+    let request = || RaPreparedCopyOpenRequest {
+        source_copy_id: source.id.clone(),
+        source_sha256: copy.source_sha256.clone(),
+        output: copy.output.clone(),
+        output_sha256: copy.output_sha256.clone(),
+        output_bytes: u32::try_from(copy.output_bytes).unwrap(),
+        ra_hash: copy.ra_hash.clone(),
+        system_id: ARDUBOY_SYSTEM_ID,
+        page_game_id: page,
+        listing_capture_sha256: copy.listing.capture_sha256.clone(),
+    };
+    let mut changed = package.clone();
+    changed[10] ^= 1;
+    fs::write(&destination, &changed).unwrap();
+    assert!(matches!(
+        library
+            .open_desktop_prepared_ra_copy(request())
+            .await
+            .unwrap(),
+        RaPreparedCopyOpen::OutputChanged
+    ));
+    fs::write(&destination, &package).unwrap();
+    let RaPreparedCopyOpen::Opened { entry } = library
+        .open_desktop_prepared_ra_copy(request())
+        .await
+        .unwrap()
+    else {
+        panic!("Expected a separate Library copy");
+    };
+    assert_ne!(entry.id, source.id);
+    assert_eq!(entry.sha256, source.sha256);
+    assert_eq!(fs::read(&original).unwrap(), package);
+    let observation = library
+        .ra_identity(&entry.id, ARDUBOY_SYSTEM_ID)
+        .await
+        .unwrap()
+        .observation
+        .unwrap();
+    assert_eq!(observation.ra_hash, ARDUBOY_HASH);
+    assert!(!observation.raw_input);
+}
+
 #[test]
 fn arduboy_archive_rejects_incomplete_packages_and_ambiguous_wrappers() {
     let cartridge = CartridgeSystem::Arduboy;

@@ -914,35 +914,17 @@ fn analyze_cartridge(
         };
         return Ok(result.into());
     }
+    if matches!(input, CartridgeRead::ArduboyPackage) {
+        let result = match verified_arduboy_package(source, limits)? {
+            Ok((_, hash)) => computed_cartridge_hash(cartridge, hash, &source.sha256),
+            Err(status) => status,
+        };
+        return Ok(result.into());
+    }
     let size = match cartridge_source_size(source, limits)? {
         Ok(size) => size,
         Err(status) => return Ok(status.into()),
     };
-    if matches!(input, CartridgeRead::ArduboyPackage) {
-        // The whole package is the selected image, so its ZIP length also
-        // counts toward the decoded limit before any buffer is allocated.
-        if size > limits.decoded_bytes {
-            return Ok(RaHashStatus::ArchiveRejected {
-                reason: ArchiveReadError::ResourceLimit {
-                    resource: ArchiveResource::DecodedBytes,
-                    limit: limits.decoded_bytes,
-                },
-            }
-            .into());
-        }
-        let Some(bytes) = read_verified_copy(
-            Path::new(&source.locator),
-            Path::new(&source.relative_path),
-            size,
-            &source.sha256,
-            size as usize,
-        )?
-        else {
-            return Ok(RaHashStatus::CopyChanged.into());
-        };
-        // Send the package directly to the reader instead of unwrapping it.
-        return Ok(hash_cartridge_image(cartridge, &bytes, &source.sha256, limits, true).into());
-    }
     let Some(snapshot) = capture_verified_copy(
         Path::new(&source.locator),
         Path::new(&source.relative_path),
@@ -1067,6 +1049,40 @@ fn cartridge_source_size(
         }));
     }
     Ok(Ok(size))
+}
+
+fn verified_arduboy_package(
+    source: &ProbeSource,
+    limits: ArchiveReadLimits,
+) -> Result<std::result::Result<(Vec<u8>, String), RaHashStatus>> {
+    // The manifest ZIP is the selected image. Bound its full size before
+    // buffering and send it directly to the reader without unwrapping it.
+    let size = match cartridge_source_size(source, limits)? {
+        Ok(size) => size,
+        Err(status) => return Ok(Err(status)),
+    };
+    if size > limits.decoded_bytes {
+        return Ok(Err(RaHashStatus::ArchiveRejected {
+            reason: ArchiveReadError::ResourceLimit {
+                resource: ArchiveResource::DecodedBytes,
+                limit: limits.decoded_bytes,
+            },
+        }));
+    }
+    let Some(bytes) = read_verified_copy(
+        Path::new(&source.locator),
+        Path::new(&source.relative_path),
+        size,
+        &source.sha256,
+        size as usize,
+    )?
+    else {
+        return Ok(Err(RaHashStatus::CopyChanged));
+    };
+    Ok(
+        hash_decoded_cartridge(CartridgeSystem::Arduboy, &bytes, limits, true)
+            .map(|hash| (bytes, hash)),
+    )
 }
 
 fn read_cartridge_source(

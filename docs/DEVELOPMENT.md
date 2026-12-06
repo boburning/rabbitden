@@ -292,7 +292,7 @@ After a raw cassette matches one current saved listing, choose **Save separate c
 
 MSX source selection considers both cartridges and CAS cassettes. A fresh check applies the current reader to old MSX observations. A new preparation records the updated reader version in its receipt.
 
-In the desktop Library, use **Check file** on a native `.arduboy` package. The reader checks the package manifest, program and declared flash files. Use RADen to select an Arduboy HEX file or a supported outer archive.
+In the desktop Library, use **Check file** on a native `.arduboy` package. The reader checks the package manifest, program and declared flash files. After a current listing match, **Save separate Arduboy package** keeps the entire package in a new `.arduboy` file. Use **Open prepared copy** to verify both files and open the new Library entry within its registered folder. Use RADen to select an Arduboy HEX file or a supported outer archive.
 
 **Check file** also accepts raw Elektor TV Games Computer programs with a `.tvc` suffix and raw Uzebox packages with a `.uze` suffix. Uzebox checks cover the whole file, including any declared appended dependency. Use RADen to check a supported archive for either system.
 

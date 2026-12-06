@@ -24,6 +24,7 @@ type SaveOutcome = { result: SaveResult | null | undefined; error: Error | null 
 
 function mediumName(extension: string) {
   if (extension === 'cas') return 'cassette image';
+  if (extension === 'arduboy') return 'Arduboy package';
   return ['fds', 'd88', 'dsk', 'po', '2mg'].includes(extension) ? 'disk image' : 'cartridge copy';
 }
 
@@ -39,6 +40,11 @@ function saveStatus(result: SaveResult, extension: string, system: string) {
         return 'The source file changed. Rescan its folder and check the file again.';
       if (result.reason.state === 'copy_unavailable')
         return 'The source file is unavailable. Check its folder and scan again.';
+      if (extension === 'arduboy') {
+        return result.reason.state === 'unsupported_format'
+          ? 'Choose a native .arduboy package.'
+          : 'Could not read a supported Arduboy package from this file.';
+      }
       if (medium === 'cassette image') {
         return result.reason.state === 'unsupported_format'
           ? 'Choose a raw MSX cassette in .cas format.'
@@ -164,7 +170,8 @@ export function VerifiedCartridgeCopy({
     | 'sv'
     | 'pce'
     | 'duck'
-    | 'neo';
+    | 'neo'
+    | 'arduboy';
   fileName: string;
   service: VerifiedCartridgeCopyClient;
   exportReceipt?: ExportPreparedCopyReceiptClient | undefined;
@@ -181,6 +188,7 @@ export function VerifiedCartridgeCopy({
     sv: 'Watara Supervision',
     pce: 'PC Engine HuCard',
     duck: 'Mega Duck',
+    arduboy: 'Arduboy',
     neo: 'consolidated Neo Geo',
     gb: 'Game Boy',
     gbc: 'Game Boy Color',
