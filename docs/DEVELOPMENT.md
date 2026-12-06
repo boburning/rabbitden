@@ -90,6 +90,8 @@ SQLX_OFFLINE=true vp run @rabbitden/desktop#tauri build --bundles deb --ci --no-
 
 These commands build unsigned candidates. Review package bytes and platform behavior before promoting an artifact. Add `--debug` before the final `--` for local qualification of a debug package. To test the installed binary with the Linux smoke runner, set `RABBITDEN_NATIVE_BINARY` to its absolute path and select the matching channel with `RABBITDEN_NATIVE_CHANNEL`.
 
+On Windows, Tauri reads `tauri.windows.conf.json` for both channels. It sets `boburning` as the installer publisher. NSIS uses each channel's product name for its installation directory and uninstall entry. Signing custody and distribution qualification are tracked in [#39](https://github.com/boburning/rabbitden/issues/39).
+
 TanStack's Vite plugin owns route generation during normal development and builds. After adding, renaming or removing a route, run `vp run dev` to regenerate `apps/desktop/src/routeTree.gen.ts`, then run strict checks and commit the generated tree with the route change. No separate Router CLI or generation command is required.
 
 ```sh
