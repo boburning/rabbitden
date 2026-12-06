@@ -1,7 +1,7 @@
 use super::{AppState, CommandError};
 use rabbitden_core::{
-    Error, ErrorCode, Library, PlayMode, RaPlayerGoal, RaPlayerGoalKind, RaPlayerGoalSave,
-    capabilities,
+    ErrorCode, Library, PlayMode, RaPlayerGoal, RaPlayerGoalAssessment, RaPlayerGoalKind,
+    RaPlayerGoalSave, capabilities,
 };
 use std::num::NonZeroU32;
 use tauri::State;
@@ -24,18 +24,24 @@ pub(super) async fn get_ra_player_goal(
     account_ulid: String,
     state: State<'_, AppState>,
 ) -> Result<Option<RaPlayerGoal>, CommandError> {
-    let library = desktop_library(&state).await?;
-    let profile = library
-        .selected_ra_account()
+    desktop_library(&state)
+        .await?
+        .ra_selected_player_goal(&account_ulid, game_id)
         .await
-        .map_err(CommandError::inventory)?;
-    if !profile.is_some_and(|profile| profile.account_ulid == account_ulid) {
-        return Err(CommandError::inventory(Error::InvalidRaAccountIdentifier(
-            "The selected RetroAchievements profile changed. Reopen the goal.",
-        )));
-    }
-    library
-        .ra_player_goal(&account_ulid, game_id)
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(super) async fn get_ra_player_goal_assessment(
+    game_id: NonZeroU32,
+    account_ulid: String,
+    state: State<'_, AppState>,
+) -> Result<RaPlayerGoalAssessment, CommandError> {
+    desktop_library(&state).await?;
+    state
+        .location
+        .ra_selected_player_goal_assessment(&account_ulid, game_id)
         .await
         .map_err(CommandError::inventory)
 }

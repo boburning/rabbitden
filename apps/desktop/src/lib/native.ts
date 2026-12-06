@@ -928,6 +928,8 @@ export const retroAchievementsSets = {
 };
 
 export const raPlayerGoal = {
+  assess: async (gameId: number, accountUlid: string) =>
+    unwrapCommand(await commands.getRaPlayerGoalAssessment(gameId, accountUlid)),
   read: async (gameId: number, accountUlid: string) =>
     unwrapCommand(await commands.getRaPlayerGoal(gameId, accountUlid)),
   save: async (

@@ -1,4 +1,4 @@
-use super::{RaPlayerGoal, RaPlayerGoalKind, read_goal};
+use super::{RaPlayerGoal, RaPlayerGoalKind, read_goal, require_goal_selection};
 use crate::{
     Error, LibraryLocation, PlayMode, RaAchievementProgressSource, RaAchievementType, Result,
     schema,
@@ -13,6 +13,7 @@ use serde::Serialize;
 use sqlx::SqliteConnection;
 use std::{collections::HashSet, num::NonZeroU32};
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(
     tag = "state",
@@ -31,12 +32,14 @@ pub enum RaPlayerGoalAssessment {
         goal: RaPlayerGoal,
         set_evidence: RaPlayerGoalSetEvidence,
         progress_source: RaAchievementProgressSource,
+        #[cfg_attr(feature = "bindings", specta(type = u32))]
         remaining_required: usize,
         win_condition_remaining: bool,
         requirements_met: bool,
     },
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RaPlayerGoalEvidenceGap {
@@ -51,6 +54,7 @@ pub enum RaPlayerGoalEvidenceGap {
     NoBeatRequirements,
 }
 
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RaPlayerGoalSetEvidence {
@@ -67,6 +71,26 @@ impl LibraryLocation {
         account: Option<&str>,
         game_id: NonZeroU32,
     ) -> Result<RaPlayerGoalAssessment> {
+        self.read_ra_player_goal_assessment(account, None, game_id)
+            .await
+    }
+
+    /// Assess only the profile that remains selected when the read starts.
+    pub async fn ra_selected_player_goal_assessment(
+        &self,
+        expected_account: &str,
+        game_id: NonZeroU32,
+    ) -> Result<RaPlayerGoalAssessment> {
+        self.read_ra_player_goal_assessment(None, Some(expected_account), game_id)
+            .await
+    }
+
+    async fn read_ra_player_goal_assessment(
+        &self,
+        account: Option<&str>,
+        expected_account: Option<&str>,
+        game_id: NonZeroU32,
+    ) -> Result<RaPlayerGoalAssessment> {
         let path = route_database_path(self)?;
         let pool = schema::open_read_only(&path).await?;
         let mut read = pool.begin().await?;
@@ -75,7 +99,10 @@ impl LibraryLocation {
                 "Open this workspace in RAbbitDen to update it before assessing a saved goal.",
             ));
         }
-        let account = saved_account(&mut read, account).await?;
+        if let Some(expected) = expected_account {
+            require_goal_selection(&mut read, expected).await?;
+        }
+        let account = saved_account(&mut read, account.or(expected_account)).await?;
         let assessment = match read_goal(&mut read, &account, game_id).await? {
             Some(goal) => assess(&mut read, goal).await?,
             None => RaPlayerGoalAssessment::NoGoal,
