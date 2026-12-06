@@ -9,6 +9,7 @@ import { GameAchievementSets } from '../components/GameAchievementSets';
 import { GameFinishGoal } from '../components/GameFinishGoal';
 import { GameLibraryMembership } from '../components/GameLibraryMembership';
 import { GameRetroArchPlay } from '../components/GameRetroArchPlay';
+import { GameWorkingOn } from '../components/GameWorkingOn';
 import { LaunchModeSetting } from '../components/LaunchModeSetting';
 import { RetroAchievementsProgress } from '../components/RetroAchievementsProgress';
 import { useApplication } from '../lib/application-context';
@@ -46,6 +47,8 @@ export function GameAchievementsScreen() {
       : undefined;
   const indexed = game?.source.kind === 'game_index' ? game.source : null;
   const playCapabilities = capabilities.data;
+  const workingOn = capabilities.data?.localInventory ? client.raWorkingOn : null;
+  const profiles = client.retroAchievementsProfiles;
   const canPlay =
     retroArchPlayProfile(playCapabilities, 'game_boy') ||
     retroArchPlayProfile(playCapabilities, 'nes_famicom') ||
@@ -124,6 +127,19 @@ export function GameAchievementsScreen() {
             service={client.retroAchievementsSets}
             revision={library.overview.revision}
             requestedSet={set}
+            {...(workingOn && profiles
+              ? {
+                  renderWorkingOn: (setId) => (
+                    <GameWorkingOn
+                      gameId={game.gameId}
+                      setId={setId}
+                      clientId={client.id}
+                      profiles={profiles}
+                      service={workingOn}
+                    />
+                  ),
+                }
+              : {})}
             onViewSet={(setId) =>
               void navigate({
                 search: (current) => {

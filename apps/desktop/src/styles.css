@@ -1682,6 +1682,18 @@ input[type='search']::-webkit-search-cancel-button {
   cursor: pointer;
   font-weight: 600;
 }
+.ra-working-on {
+  margin-block: 24px;
+}
+.ra-working-on-entries {
+  margin: 0;
+  padding-inline-start: 0;
+  list-style-type: '';
+  display: flow-root;
+}
+.ra-working-on-entries li + li {
+  margin-block-start: 8px;
+}
 .ra-game-set-choice {
   display: grid;
   gap: 4px;

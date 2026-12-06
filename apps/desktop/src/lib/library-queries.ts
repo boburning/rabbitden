@@ -409,12 +409,36 @@ export const capabilitiesQueryOptions = (client: ApplicationClient) =>
 export type RetroAchievementsSetsClient = NonNullable<ApplicationClient['retroAchievementsSets']>;
 export type LaunchModeClient = NonNullable<ApplicationClient['launchModePreference']>;
 export type RaPlayerGoalClient = NonNullable<ApplicationClient['raPlayerGoal']>;
+export type RaWorkingOnClient = NonNullable<ApplicationClient['raWorkingOn']>;
 export type RaProfileClient = NonNullable<ApplicationClient['retroAchievementsProfiles']>;
 
 export const raSelectedProfileQueryOptions = (clientId: string, service: RaProfileClient) =>
   queryOptions({
     queryKey: applicationKeys.raSelectedProfile(clientId),
     queryFn: service.selected,
+    networkMode: 'always',
+    retry: false,
+  });
+
+export const raWorkingOnPageQueryOptions = (
+  clientId: string,
+  service: RaWorkingOnClient,
+  gameId: number,
+  setId: number,
+  accountUlid: string,
+  cursor: string | null,
+) =>
+  queryOptions({
+    queryKey: [
+      ...applicationKeys.raChecks(clientId),
+      'working-on',
+      gameId,
+      setId,
+      accountUlid,
+      cursor,
+    ] as const,
+    queryFn: () => service.read(gameId, setId, accountUlid, cursor),
+    gcTime: 0,
     networkMode: 'always',
     retry: false,
   });

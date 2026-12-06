@@ -2455,6 +2455,99 @@ export const GameSavesAFinishGoalForAnExactSet: Story = {
   },
 };
 
+type WorkingOnClient = NonNullable<ApplicationClient['raWorkingOn']>;
+const workingOnProfile = fn<GoalProfiles['selected']>(async () => goalProfile);
+const nextWorkingOnPage = 'base-working-on-page-2';
+const readWorkingOn = fn<WorkingOnClient['read']>(async (gameId, setId, account, cursor) => ({
+  gameId,
+  setId,
+  accountUlid: account,
+  entries:
+    account !== accountUlid
+      ? []
+      : [
+          {
+            achievementId: setId === 71 ? 7112 : cursor ? 7002 : 7001,
+            publishedInSavedSet: setId === 71 ? null : true,
+          },
+        ],
+  nextCursor: account === accountUlid && setId === 70 && !cursor ? nextWorkingOnPage : null,
+}));
+
+export const GameReadsWorkingOnForTheViewedSetAndProfile: Story = {
+  args: {
+    initialEntry: `/game/${owningGameId}`,
+    client: {
+      ...gamePageClient,
+      retroAchievementsSets: { read: async (gameId) => setCapture(gameId), refresh: refreshSets },
+      retroAchievementsProfiles: {
+        selected: workingOnProfile,
+        find: async () => goalProfile,
+        select: async () => goalProfile,
+      },
+      raWorkingOn: { read: readWorkingOn },
+    },
+  },
+  beforeEach: () => {
+    readSavedGame.mockReset();
+    workingOnProfile.mockReset();
+    workingOnProfile.mockRejectedValueOnce(new Error('The profile read failed.'));
+    readWorkingOn.mockReset();
+  },
+  play: async ({ canvas, userEvent }) => {
+    const plan = within(await canvas.findByRole('region', { name: 'Working on' }));
+    const heading = plan.getByRole('heading', { name: 'Working on' });
+    const retryProfile = await plan.findByRole('button', { name: 'Retry profile' });
+    retryProfile.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await plan.findByText('Achievement 7001')).toBeVisible();
+    await expect(heading).toHaveFocus();
+
+    const next = plan.getByRole('button', { name: 'Next page' });
+    next.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await plan.findByText('Achievement 7002')).toBeVisible();
+    await expect(getComputedStyle(plan.getByRole('list')).listStyleType).toBe('""');
+    await expect(next).toHaveFocus();
+    const prev = plan.getByRole('button', { name: 'Previous page' });
+    prev.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await plan.findByText('Achievement 7001')).toBeVisible();
+    await expect(prev).toHaveFocus();
+
+    const selector = canvas.getByRole('combobox', { name: 'View set' });
+    await userEvent.selectOptions(selector, '71');
+    await expect(await plan.findByText('Achievement 7112')).toBeVisible();
+    await expect(plan.getByText('Saved set membership unavailable.')).toBeVisible();
+    await expect(plan.queryByText('Achievement 7001')).not.toBeInTheDocument();
+    await expect(readWorkingOn).toHaveBeenLastCalledWith(owningGameId, 71, accountUlid, null);
+
+    readWorkingOn.mockRejectedValueOnce(
+      new ApplicationError({
+        code: 'invalid_ra_account_identifier',
+        message: 'The selected profile changed.',
+      }),
+    );
+    await userEvent.click(plan.getByRole('button', { name: 'Reload objectives' }));
+    await expect(await plan.findByText(/Couldn’t open saved objectives/)).toBeVisible();
+    await expect(plan.queryByText('Achievement 7112')).not.toBeInTheDocument();
+
+    const other = '00000000000000000000000ABD';
+    workingOnProfile.mockResolvedValue({
+      ...goalProfile,
+      accountUlid: other,
+      displayName: 'Other synthetic profile',
+    });
+    plan.getByRole('button', { name: 'Retry objectives' }).focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await plan.findByText('No saved objectives for this set.')).toBeVisible();
+    await expect(heading).toHaveFocus();
+    await expect(readWorkingOn).toHaveBeenLastCalledWith(owningGameId, 71, other, null);
+    await expect(selector).toHaveValue('71');
+    await expect(refreshSets).not.toHaveBeenCalled();
+  },
+};
+
 const refreshedDateSource = {
   ...dateSource,
   fetchedAt: '2026-12-04T23:08:12Z',

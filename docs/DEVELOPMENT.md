@@ -925,6 +925,8 @@ Working on belongs to the local plan. It does not change the saved finish goal, 
 
 Run `raden ra-working-on <game-id> <set-id> notes <achievement-id>` to read one private note. Add `set <file>` to save nonempty UTF-8 text from a local file up to 64 KiB. Add the objective to Working on before its first note. You can still read or edit the note after removing the objective or losing saved set evidence. Use `clear` to delete the note. The normal objective list omits note text. A full workspace backup includes private notes.
 
+In desktop Game, **Working on** shows objectives for the saved profile and the set currently selected under **View set**. Switching profiles or sets opens the first page of that plan. Use **Reload objectives** after editing the plan in RADen. The view shows achievement IDs and flags unavailable set membership. It keeps note text private and leaves the next launch setup alone.
+
 ### Read saved achievement details
 
 Run `raden ra-achievement-progress <game-id> <achievement-id>` to read the earned dates captured by the existing game progress refresh. Add `--account <ULID>` to read a different saved profile, or `--json` to include the capture source and fingerprint. RADen checks the exact published ID in the account's saved response. The result distinguishes a missing detail snapshot, an achievement absent from the captured list, and a listed achievement with no reported unlock. The command reads the workspace without contacting RetroAchievements.

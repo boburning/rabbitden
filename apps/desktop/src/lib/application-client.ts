@@ -40,6 +40,7 @@ import {
   ppssppPlay,
   publicCatalog,
   raPlayerGoal,
+  raWorkingOn,
   rebindRoot,
   folderWatch,
   reconcileFolders,
@@ -134,6 +135,7 @@ export interface ApplicationClient {
   readonly retroAchievementsProfiles: typeof retroAchievementsProfiles | null;
   readonly retroAchievementsSets: typeof retroAchievementsSets | null;
   readonly raPlayerGoal: typeof raPlayerGoal | null;
+  readonly raWorkingOn: typeof raWorkingOn | null;
   readonly retroArchSetup: typeof retroArchSetup | null;
   readonly ppssppPlay: typeof ppssppPlay | null;
   readonly nesPatchPreparation: typeof nesPatchPreparation | null;
@@ -231,6 +233,7 @@ const nativeClient: ApplicationClient = {
   retroAchievementsProfiles,
   retroAchievementsSets,
   raPlayerGoal,
+  raWorkingOn,
   retroArchSetup,
   ppssppPlay,
   nesPatchPreparation,
@@ -365,6 +368,7 @@ export function createFixtureClient(
     retroAchievementsProfiles: null,
     retroAchievementsSets: null,
     raPlayerGoal: null,
+    raWorkingOn: null,
     retroArchSetup: null,
     ppssppPlay: null,
     nesPatchPreparation: null,

@@ -57,6 +57,7 @@ export const commands = {
 	refreshRaGameSets: (gameId: number, options?: InvokeOptions) => typedError<RaGameSets_Serialize, CommandError_Serialize>(__TAURI_INVOKE("refresh_ra_game_sets", { gameId }, options)),
 	getRaPlayerGoal: (gameId: number, accountUlid: string, options?: InvokeOptions) => typedError<RaPlayerGoal | null, CommandError_Serialize>(__TAURI_INVOKE("get_ra_player_goal", { gameId, accountUlid }, options)),
 	saveRaPlayerGoal: (gameId: number, accountUlid: string, setId: number, kind: RaPlayerGoalKind, mode: PlayMode, options?: InvokeOptions) => typedError<RaPlayerGoalSave, CommandError_Serialize>(__TAURI_INVOKE("save_ra_player_goal", { gameId, accountUlid, setId, kind, mode }, options)),
+	getRaWorkingOnPage: (gameId: number, setId: number, accountUlid: string, pageSize: number, cursor: string | null, options?: InvokeOptions) => typedError<RaWorkingOnPage_Serialize, CommandError_Serialize>(__TAURI_INVOKE("get_ra_working_on_page", { gameId, setId, accountUlid, pageSize, cursor }, options)),
 	getSelectedRaProfile: (options?: InvokeOptions) => typedError<RaAccountProfile | null, CommandError_Serialize>(__TAURI_INVOKE("get_selected_ra_profile", undefined, options)),
 	findRaProfile: (identifier: string, options?: InvokeOptions) => typedError<RaAccountProfile, CommandError_Serialize>(__TAURI_INVOKE("find_ra_profile", { identifier }, options)),
 	selectRaProfile: (accountUlid: string | null, options?: InvokeOptions) => typedError<RaAccountProfile | null, CommandError_Serialize>(__TAURI_INVOKE("select_ra_profile", { accountUlid }, options)),
@@ -1551,6 +1552,36 @@ export type RaSupportedFileSource = {
 	capturedAt: string,
 	captureSha256: string,
 	sourceKind: RaCatalogSourceKind,
+};
+
+export type RaWorkingOnEntry = RaWorkingOnEntry_Serialize | RaWorkingOnEntry_Deserialize;
+
+export type RaWorkingOnEntry_Deserialize = {
+	achievementId: number,
+	publishedInSavedSet?: boolean | null,
+};
+
+export type RaWorkingOnEntry_Serialize = {
+	achievementId: number,
+	publishedInSavedSet: boolean | null,
+};
+
+export type RaWorkingOnPage = RaWorkingOnPage_Serialize | RaWorkingOnPage_Deserialize;
+
+export type RaWorkingOnPage_Deserialize = {
+	accountUlid: string,
+	gameId: number,
+	setId: number,
+	entries: RaWorkingOnEntry_Deserialize[],
+	nextCursor?: string | null,
+};
+
+export type RaWorkingOnPage_Serialize = {
+	accountUlid: string,
+	gameId: number,
+	setId: number,
+	entries: RaWorkingOnEntry_Serialize[],
+	nextCursor: string | null,
 };
 
 export type ReconciliationProblem = { kind: "partial"; rootId: string; jobId: string; issueCount: number } | { kind: "failed"; rootId: string; code: ErrorCode; message: string };
