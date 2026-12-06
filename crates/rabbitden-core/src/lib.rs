@@ -38,10 +38,10 @@ pub use diagnostics::{DiagnosticPreview, DiagnosticSelection};
 pub use emulators::retroarch::play_retroarch_game_boy;
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub use emulators::retroarch::play_retroarch_game_boy_color;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub use emulators::retroarch::play_retroarch_super_nintendo;
 #[cfg(any(target_os = "linux", windows))]
 pub use emulators::retroarch::{RetroArchProbe, run_retroarch_probe, run_retroarch_session};
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub use emulators::retroarch::{play_retroarch_game_boy_advance, play_retroarch_super_nintendo};
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub use emulators::retroarch_recovery::export_retroarch_recovery_file;
 pub use emulators::retroarch_recovery::{

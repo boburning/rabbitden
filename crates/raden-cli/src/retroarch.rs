@@ -199,10 +199,17 @@ pub(super) async fn run_game_boy_color(
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub(super) async fn run_super_nintendo(
+pub(super) enum LinuxRawPlay {
+    SuperNintendo,
+    GameBoyAdvance,
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub(super) async fn run_linux_raw(
     library: &Library,
     channel: Channel,
     selection: RetroArchSelection<'_>,
+    system: LinuxRawPlay,
     json: bool,
 ) -> Result<u8, Error> {
     let cancelled = interruptions().map_err(|source| Error::Io {
@@ -213,10 +220,19 @@ pub(super) async fn run_super_nintendo(
     if !json {
         print_play_notice(session, None);
     }
-    let result =
-        rabbitden_core::play_retroarch_super_nintendo(library, channel, selection, cancelled)
-            .await?;
-    emit_raw_play(&result, 3, session, json)
+    let (system_id, result) = match system {
+        LinuxRawPlay::SuperNintendo => (
+            3,
+            rabbitden_core::play_retroarch_super_nintendo(library, channel, selection, cancelled)
+                .await?,
+        ),
+        LinuxRawPlay::GameBoyAdvance => (
+            5,
+            rabbitden_core::play_retroarch_game_boy_advance(library, channel, selection, cancelled)
+                .await?,
+        ),
+    };
+    emit_raw_play(&result, system_id, session, json)
 }
 
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]

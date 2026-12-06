@@ -114,6 +114,8 @@ pub(super) enum CartridgeProfile {
     Standard(RetroArchSystem),
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     SuperNintendo,
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    GameBoyAdvance,
 }
 
 impl CartridgeProfile {
@@ -125,6 +127,12 @@ impl CartridgeProfile {
                 crate::store::SNES_SYSTEM_ID,
                 "cartridge.sfc",
                 linux::installation::SNES_CORE_NAME,
+            ),
+            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+            Self::GameBoyAdvance => (
+                crate::store::GAME_BOY_ADVANCE_SYSTEM_ID,
+                "cartridge.gba",
+                linux::installation::GBA_CORE_NAME,
             ),
         }
     }
@@ -272,6 +280,26 @@ pub async fn play_retroarch_super_nintendo(
     run_super_nintendo_session(library, channel, selection, cancelled, None, None).await
 }
 
+/// Play a verified raw Game Boy Advance cartridge in a private Linux x64 session.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub async fn play_retroarch_game_boy_advance(
+    library: &Library,
+    channel: Channel,
+    selection: RetroArchSelection<'_>,
+    cancelled: impl Future<Output = ()>,
+) -> Result<RetroArchSessionResult> {
+    run_retroarch_content(
+        library,
+        channel,
+        selection,
+        RetroArchSession::TemporaryPlay,
+        cancelled,
+        None,
+        RetroArchContent::GameBoyAdvance,
+    )
+    .await
+}
+
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub(super) async fn run_super_nintendo_session(
     library: &Library,
@@ -386,6 +414,8 @@ enum RetroArchContent<'a> {
     GameBoyColor(Option<&'a str>),
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     SuperNintendo(Option<&'a str>),
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    GameBoyAdvance,
 }
 
 async fn run_retroarch_content(
@@ -446,6 +476,8 @@ async fn run_retroarch_content(
         RetroArchContent::Standard(_) => (false, None),
         #[cfg(target_os = "linux")]
         RetroArchContent::SuperNintendo(capture) => (false, *capture),
+        #[cfg(target_os = "linux")]
+        RetroArchContent::GameBoyAdvance => (false, None),
     };
     #[cfg(all(windows, not(target_arch = "x86_64")))]
     let game_boy_color = false;
@@ -463,6 +495,8 @@ async fn run_retroarch_content(
         }
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
         RetroArchContent::SuperNintendo(_) => (CartridgeProfile::SuperNintendo, None),
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        RetroArchContent::GameBoyAdvance => (CartridgeProfile::GameBoyAdvance, None),
     };
     #[cfg(windows)]
     let CartridgeProfile::Standard(system) = profile;
@@ -471,16 +505,19 @@ async fn run_retroarch_content(
         CartridgeProfile::Standard(RetroArchSystem::GameBoy)
     );
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    let super_nintendo = matches!(profile, CartridgeProfile::SuperNintendo);
+    let linux_raw_profile = matches!(
+        profile,
+        CartridgeProfile::SuperNintendo | CartridgeProfile::GameBoyAdvance
+    );
     #[cfg(any(
         all(target_os = "linux", not(target_arch = "x86_64")),
         all(windows, target_arch = "x86_64")
     ))]
-    let super_nintendo = false;
+    let linux_raw_profile = false;
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-    let raw_cartridge = game_boy_color || super_nintendo;
+    let raw_cartridge = game_boy_color || linux_raw_profile;
     #[cfg(target_os = "linux")]
-    let linux_pinned_play = super_nintendo
+    let linux_pinned_play = linux_raw_profile
         || (cfg!(target_arch = "x86_64")
             && matches!(
                 profile,
@@ -704,6 +741,11 @@ async fn run_retroarch_content(
                     CartridgeProfile::SuperNintendo => {
                         return Err(Error::InvalidEmulatorInstallation(
                             "This Super Nintendo setup supports temporary play",
+                        ));
+                    }
+                    CartridgeProfile::GameBoyAdvance => {
+                        return Err(Error::InvalidEmulatorInstallation(
+                            "This Game Boy Advance setup supports temporary play",
                         ));
                     }
                 }),
@@ -1026,7 +1068,7 @@ async fn run_retroarch_content(
                 );
             }
         }
-        if (!(super_nintendo || game_boy_color) || active.is_some())
+        if (!(linux_raw_profile || game_boy_color) || active.is_some())
             && receipt.completed()
             && receipt.checkpoint_load_confirmed != Some(false)
         {
