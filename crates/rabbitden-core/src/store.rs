@@ -1,8 +1,8 @@
 use crate::{
     Error, LibraryOverview, LibraryPage, LibraryPageRequest, LibraryRoot, LibrarySnapshot,
-    PortableBinding, ReconciliationProblem, ReconciliationReport, Result, ScanActivity,
-    ScanIssuePage, ScanIssuePageRequest, ScanJob, ScanJobPage, ScanJobPageRequest, ScanJobState,
-    ScanReport, ScanUpdate,
+    PortableBinding, ReconciliationProblem, ReconciliationReport, Result, RootRebindReview,
+    ScanActivity, ScanIssuePage, ScanIssuePageRequest, ScanJob, ScanJobPage, ScanJobPageRequest,
+    ScanJobState, ScanReport, ScanUpdate,
     fingerprint::LocalFingerprint,
     inventory, issues, jobs,
     paths::{claim_schema, try_claim_scan},
@@ -432,25 +432,37 @@ impl Library {
         root_id: &str,
         replacement: impl AsRef<Path>,
     ) -> Result<ScanReport> {
-        self.rebind_desktop_root(root_id, None, replacement.as_ref())
+        self.rebind_desktop_root(root_id.into(), None, replacement.as_ref())
             .await
+    }
+
+    /// Capture the current binding before presenting a picker for the displayed folder.
+    pub async fn review_root_rebind(
+        &self,
+        root_id: &str,
+        displayed_path: &str,
+    ) -> Result<RootRebindReview> {
+        let reviewed = scan::root_rebind_review(&self.pool, root_id).await?;
+        if reviewed.path != displayed_path {
+            return Err(Error::RootBindingChanged);
+        }
+        Ok(reviewed)
     }
 
     /// Move the saved root that was shown before the player chose a replacement.
     pub async fn rebind_reviewed_root(
         &self,
-        root_id: &str,
-        reviewed_path: String,
+        reviewed: RootRebindReview,
         replacement: &Path,
     ) -> Result<ScanReport> {
-        self.rebind_desktop_root(root_id, Some(reviewed_path), replacement)
+        self.rebind_desktop_root(reviewed.root_id.clone(), Some(reviewed), replacement)
             .await
     }
 
     async fn rebind_desktop_root(
         &self,
-        root_id: &str,
-        reviewed_path: Option<String>,
+        root_id: String,
+        reviewed: Option<RootRebindReview>,
         replacement: &Path,
     ) -> Result<ScanReport> {
         scan::schedule(
@@ -458,8 +470,8 @@ impl Library {
             &self.database_path,
             &self.scan_updates,
             ScanTarget::Rebind {
-                root_id: root_id.into(),
-                reviewed_path,
+                root_id,
+                reviewed,
                 replacement: replacement.into(),
             },
             None,
@@ -525,7 +537,7 @@ impl Library {
         } else if let Some(root_id) = job.rebind_root_id {
             ScanTarget::Rebind {
                 root_id,
-                reviewed_path: None,
+                reviewed: None,
                 replacement: job.root_path.into(),
             }
         } else {

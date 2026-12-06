@@ -8,9 +8,9 @@ use rabbitden_core::{
     RaIdentification, RaSavedGame, RaSelectedGameProgress, ReconciliationReport, RetroArchFiles,
     RetroArchPlayResult, RetroArchPlayScope, RetroArchPlayTarget, RetroArchRecoveryFiles,
     RetroArchRecoveryKind, RetroArchSession, RetroArchSetup, RetroArchSystem,
-    RetroArchWindowReturn, SaveComparison, SaveFileExport, SaveRestore, SaveSnapshotPage,
-    ScanActivity, ScanIssuePage, ScanIssuePageRequest, ScanJob, ScanJobPage, ScanJobPageRequest,
-    ScanReport, ScanUpdate, WorkspaceBackup, WorkspaceReplacementReceipt,
+    RetroArchWindowReturn, RootRebindReview, SaveComparison, SaveFileExport, SaveRestore,
+    SaveSnapshotPage, ScanActivity, ScanIssuePage, ScanIssuePageRequest, ScanJob, ScanJobPage,
+    ScanJobPageRequest, ScanReport, ScanUpdate, WorkspaceBackup, WorkspaceReplacementReceipt,
     WorkspaceReplacementReview, WorkspaceRestorePlan, WorkspaceRestoreTarget,
     backup_restore_destination, capabilities, inspect_portable_copies, inspect_portable_library,
     preview_workspace_replacement, preview_workspace_replacement_undo, preview_workspace_restore,
@@ -528,9 +528,23 @@ async fn refresh_root(
 
 #[tauri::command]
 #[specta::specta]
-async fn rebind_desktop_folder(
+async fn review_desktop_folder_rebind(
     root_id: String,
-    reviewed_path: String,
+    displayed_path: String,
+    state: State<'_, AppState>,
+) -> Result<RootRebindReview, CommandError> {
+    state
+        .library()
+        .await?
+        .review_root_rebind(&root_id, &displayed_path)
+        .await
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+async fn rebind_desktop_folder(
+    review: RootRebindReview,
     replacement: String,
     state: State<'_, AppState>,
 ) -> Result<ScanReport, CommandError> {
@@ -544,7 +558,7 @@ async fn rebind_desktop_folder(
     state
         .library()
         .await?
-        .rebind_reviewed_root(&root_id, reviewed_path, Path::new(&replacement))
+        .rebind_reviewed_root(review, Path::new(&replacement))
         .await
         .map_err(CommandError::inventory)
 }
@@ -1365,6 +1379,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             folder_watch::get_folder_watch,
             folder_watch::start_folder_watch,
             folder_watch::stop_folder_watch,
+            review_desktop_folder_rebind,
             rebind_desktop_folder,
             reconcile_folders,
             get_scan_activity,

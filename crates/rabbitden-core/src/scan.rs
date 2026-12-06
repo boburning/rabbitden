@@ -3,6 +3,7 @@ use crate::{
     paths::{try_claim_scan, verify_saved_root_path},
     scanner::{self, CollectedScan, CollectionFailure, ScanProgress, ScanRoot},
 };
+use serde::{Deserialize, Serialize};
 use sqlx::{SqliteConnection, SqlitePool};
 use std::{
     fs, io,
@@ -34,10 +35,21 @@ pub(super) enum ScanTarget {
     },
     Rebind {
         root_id: String,
-        reviewed_path: Option<String>,
+        reviewed: Option<RootRebindReview>,
         replacement: PathBuf,
     },
     Watch(Box<DesktopWatchRoot>),
+}
+
+/// The saved folder binding presented before a replacement folder is chosen.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[cfg_attr(feature = "bindings", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct RootRebindReview {
+    pub(crate) root_id: String,
+    pub(crate) path: String,
+    completed_rebind: Option<String>,
+    workspace_generation: String,
 }
 
 pub(super) async fn schedule(
@@ -76,7 +88,7 @@ pub(crate) async fn registered_desktop_path(pool: &SqlitePool, root_id: &str) ->
 }
 
 /// Read the path, completed rebind and occupied-workspace generation together.
-pub(crate) async fn watched_desktop_binding(
+pub(crate) async fn desktop_root_binding(
     pool: &SqlitePool,
     root_id: &str,
 ) -> Result<(String, Option<i64>, i64)> {
@@ -101,6 +113,20 @@ pub(crate) async fn watched_desktop_binding(
     ))
 }
 
+pub(crate) async fn root_rebind_review(
+    pool: &SqlitePool,
+    root_id: &str,
+) -> Result<RootRebindReview> {
+    let (path, completed_rebind, workspace_generation) =
+        desktop_root_binding(pool, root_id).await?;
+    Ok(RootRebindReview {
+        root_id: root_id.into(),
+        path,
+        completed_rebind: completed_rebind.map(|sequence| sequence.to_string()),
+        workspace_generation: workspace_generation.to_string(),
+    })
+}
+
 impl Operation {
     async fn scan_location(
         &self,
@@ -112,11 +138,11 @@ impl Operation {
             ScanTarget::Path(path) => (path, None, None, None),
             ScanTarget::Rebind {
                 root_id,
-                reviewed_path,
+                reviewed,
                 replacement,
             } => {
-                if let Some(reviewed_path) = reviewed_path
-                    && registered_desktop_path(&self.pool, &root_id).await? != reviewed_path
+                if let Some(reviewed) = reviewed
+                    && root_rebind_review(&self.pool, &root_id).await? != reviewed
                 {
                     return Err(Error::RootBindingChanged);
                 }

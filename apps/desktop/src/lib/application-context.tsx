@@ -86,27 +86,24 @@ export function useApplicationController(): ApplicationContextValue {
     data.reconcile.mutate();
   }
 
-  function scanFromPicker(request: (path: string) => ScanRequest, title?: string) {
+  function scanFromPicker(root?: LibraryRoot) {
     if (!canScan || busy) return;
     setDismissedError(null);
     const onScanSuccess = selectFolderAfterScan();
-    data.picker.mutate(title, {
-      onSuccess: (path) => {
-        if (path) scanLocation(request(path), onScanSuccess);
+    data.picker.mutate(root, {
+      onSuccess: (request) => {
+        if (request) scanLocation(request, onScanSuccess);
       },
     });
   }
 
   function addFolder() {
-    scanFromPicker((rootPath) => ({ kind: 'path', rootPath }));
+    scanFromPicker();
   }
 
   function locateFolder(root: LibraryRoot) {
     if (!client.rebindRoot) return;
-    scanFromPicker(
-      (rootPath) => ({ kind: 'rebind', rootId: root.id, reviewedPath: root.path, rootPath }),
-      'Choose the folder’s new location',
-    );
+    scanFromPicker(root);
   }
 
   function cancelScan(jobId: string) {

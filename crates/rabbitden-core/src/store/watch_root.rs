@@ -1,7 +1,7 @@
 use crate::{
     Error, Library, Result, ScanReport,
     paths::{SCAN_SCRATCH_PREFIX, verify_saved_root_path, workspace_files},
-    scan::{self, ScanTarget, watched_desktop_binding},
+    scan::{self, ScanTarget, desktop_root_binding},
     scanner::{WatchAnchor, open_watch_anchor},
 };
 use std::{
@@ -41,7 +41,7 @@ impl DesktopWatchRoot {
 
     pub(crate) async fn require_current_binding(&self, pool: &sqlx::SqlitePool) -> Result<()> {
         let (stored, rebind_sequence, replacement_generation) =
-            watched_desktop_binding(pool, &self.root_id).await?;
+            desktop_root_binding(pool, &self.root_id).await?;
         if Path::new(&stored) != self.path
             || rebind_sequence != self.rebind_sequence
             || replacement_generation != self.replacement_generation
@@ -57,7 +57,7 @@ impl Library {
     /// The adapter owns notification collection and the watch's lifetime.
     pub async fn review_watch_root(&self, root_id: &str) -> Result<DesktopWatchRoot> {
         let (path, rebind_sequence, replacement_generation) =
-            watched_desktop_binding(&self.pool, root_id).await?;
+            desktop_root_binding(&self.pool, root_id).await?;
         let path = PathBuf::from(path);
         let read_error = |source| Error::ScanSource {
             path: path.clone(),

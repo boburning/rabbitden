@@ -2,7 +2,9 @@ import type {
   Capabilities,
   LibraryEntry,
   LibraryPageRequest,
+  LibraryRoot,
   RaGameOwnership,
+  RootRebindReview,
   ScanIssuePageRequest,
   ScanJob,
   ScanJobPageRequest,
@@ -678,10 +680,27 @@ export const savedRetroArchQueryOptions = (
     retry: false,
   });
 
-export const selectFolderMutationOptions = (client: ApplicationClient) =>
+export const selectFolderMutationOptions = (client: ApplicationClient, queryClient: QueryClient) =>
   mutationOptions({
     mutationKey: [...applicationKeys.all(client.id), 'select-folder'],
-    mutationFn: (title: string | void) => client.selectFolder(title ?? undefined),
+    mutationFn: async (root: LibraryRoot | void): Promise<ScanRequest | null> => {
+      if (!root) {
+        const rootPath = await client.selectFolder();
+        return rootPath ? { kind: 'path', rootPath } : null;
+      }
+      if (!client.rebindRoot) throw new Error('Choosing a new folder location is unavailable.');
+      const review = await client.rebindRoot.review(root.id, root.path);
+      const rootPath = await client.selectFolder('Choose the folder’s new location');
+      return rootPath ? { kind: 'rebind', review, rootPath } : null;
+    },
+    onError: (error) => {
+      if (
+        error instanceof ApplicationError &&
+        (error.code === 'root_binding_changed' || error.code === 'root_not_found')
+      ) {
+        return refreshScanEvidence(queryClient, client);
+      }
+    },
     networkMode: 'always',
     retry: false,
   });
@@ -689,7 +708,7 @@ export const selectFolderMutationOptions = (client: ApplicationClient) =>
 export type ScanRequest =
   | { kind: 'path'; rootPath: string }
   | { kind: 'root'; rootId: string; rootPath: string }
-  | { kind: 'rebind'; rootId: string; reviewedPath: string; rootPath: string };
+  | { kind: 'rebind'; review: RootRebindReview; rootPath: string };
 
 export const scanMutationOptions = (client: ApplicationClient, queryClient: QueryClient) =>
   mutationOptions({
@@ -702,7 +721,7 @@ export const scanMutationOptions = (client: ApplicationClient, queryClient: Quer
           return client.refreshRoot(request.rootId);
         case 'rebind':
           if (!client.rebindRoot) throw new Error('Choosing a new folder location is unavailable.');
-          return client.rebindRoot(request.rootId, request.reviewedPath, request.rootPath);
+          return client.rebindRoot.apply(request.review, request.rootPath);
       }
     },
     networkMode: 'always',
@@ -832,7 +851,7 @@ export function useLibraryData(client: ApplicationClient) {
   const library = useQuery(libraryOverviewQueryOptions(client));
   const inventoryFetching = useIsFetching({ queryKey: applicationKeys.library(client.id) }) > 0;
   const capabilities = useQuery(capabilitiesQueryOptions(client));
-  const picker = useMutation(selectFolderMutationOptions(client));
+  const picker = useMutation(selectFolderMutationOptions(client, queryClient));
   const scan = useMutation(scanMutationOptions(client, queryClient));
   const reconcile = useMutation({
     mutationKey: scanMutationKey(client),
