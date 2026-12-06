@@ -175,17 +175,33 @@ function HomeRetroArchPlay({
   const colorTarget = target?.system === 'game_boy' && target.listingCaptureSha256 !== undefined;
   const profile = target && retroArchPlayProfile(capabilities, target.system, colorTarget);
   const listingCaptureSha256 = target?.listingCaptureSha256;
-  const indexedTarget = target?.system === 'super_nintendo' ? undefined : (target ?? undefined);
-  const { match, saved } = useRetroArchGameMatch(clientId, client.retroAchievements, indexedTarget);
+  const { match, saved, listing } = useRetroArchGameMatch(
+    clientId,
+    client.retroAchievements,
+    target ?? undefined,
+  );
+  const currentListing =
+    target &&
+    listing?.pageGameId === target.pageGameId &&
+    (listingCaptureSha256 === undefined || listing.captureSha256 === listingCaptureSha256);
+  const currentOwnerGameId = currentListing ? match?.game.gameId : undefined;
+  const recentSuperNintendo = !launch && target?.system === 'super_nintendo';
+  const recordedOwner = target?.recentOwnerGameId ?? null;
   const ownerGameId = launch
     ? launch.ownerGameId
-    : match?.listing?.pageGameId === target?.pageGameId &&
-        (listingCaptureSha256 === undefined ||
-          match?.listing?.captureSha256 === listingCaptureSha256)
-      ? match?.game.gameId
-      : undefined;
+    : recentSuperNintendo
+      ? recordedOwner
+      : currentOwnerGameId;
   const refreshingRecent = !launch && recent.isFetching;
   const readingOwner = !launch && saved.isFetching;
+  const checkingRecent = recentSuperNintendo && saved.isPending && readingOwner;
+  const needsRecentCheck =
+    recentSuperNintendo &&
+    !checkingRecent &&
+    (!currentListing ||
+      (recordedOwner === null
+        ? saved.data?.ownership?.state !== 'unknown'
+        : recordedOwner !== currentOwnerGameId));
 
   return (
     <>
@@ -215,32 +231,66 @@ function HomeRetroArchPlay({
             target.pageGameId,
             target.system,
             listingCaptureSha256,
+            target.system === 'super_nintendo' ? ownerGameId : undefined,
+            needsRecentCheck,
           ].join(':')}
           focusFallback={
             profile !== 'windows' || target.system === 'game_boy' ? heading : undefined
           }
         >
           <h2>{target.fileName}</h2>
-          <RetroArchPlay
-            clientId={clientId}
-            service={service}
-            copyId={target.copyId}
-            fileName={target.fileName}
-            sourceSha256={target.sourceSha256}
-            pageGameId={target.pageGameId}
-            raHash={target.raHash}
-            surface="home"
-            onPrimaryAction={refreshingRecent || readingOwner ? undefined : onPrimaryAction}
-            onCopyRecoveryChange={
-              target.system === 'game_boy_advance' ? setRecoveryTarget : undefined
-            }
-            allowStart={!refreshingRecent && !readingOwner}
-            expectedOwnerGameId={ownerGameId}
-            system={target.system}
-            profile={profile}
-            listingCaptureSha256={listingCaptureSha256}
-            gameBoyColorRaw={colorTarget}
-          />
+          {checkingRecent ? (
+            <p role="status">Checking the saved game match…</p>
+          ) : needsRecentCheck ? (
+            <>
+              <p role="status">
+                {saved.isError
+                  ? 'Could not check the saved game match.'
+                  : 'The copy or its saved game match changed.'}
+              </p>
+              <Link
+                ref={onPrimaryAction}
+                to="/library"
+                search={{ q: target.fileName }}
+                state={{ librarySelectedCopy: { id: target.copyId, sha256: target.sourceSha256 } }}
+                className="text-button"
+              >
+                Check file in Library
+              </Link>
+            </>
+          ) : (
+            <RetroArchPlay
+              clientId={clientId}
+              service={service}
+              copyId={target.copyId}
+              fileName={target.fileName}
+              sourceSha256={target.sourceSha256}
+              pageGameId={target.pageGameId}
+              raHash={target.raHash}
+              surface="home"
+              onPrimaryAction={refreshingRecent || readingOwner ? undefined : onPrimaryAction}
+              onCopyRecoveryChange={
+                target.system === 'super_nintendo'
+                  ? (copy) =>
+                      setRecoveryTarget(
+                        copy && typeof ownerGameId === 'number'
+                          ? { ...copy, recentOwnerGameId: ownerGameId }
+                          : copy,
+                      )
+                  : target.system === 'game_boy_advance'
+                    ? setRecoveryTarget
+                    : undefined
+              }
+              allowStart={
+                !refreshingRecent && !readingOwner && (!recentSuperNintendo || recent.isSuccess)
+              }
+              expectedOwnerGameId={ownerGameId}
+              system={target.system}
+              profile={profile}
+              listingCaptureSha256={listingCaptureSha256}
+              gameBoyColorRaw={colorTarget}
+            />
+          )}
           {client.retroAchievements &&
             match &&
             target.system !== 'super_nintendo' &&

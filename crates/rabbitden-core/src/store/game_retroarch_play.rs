@@ -1,4 +1,6 @@
-use super::ra_identity::{CartridgeSystem, GAME_BOY_ADVANCE_SYSTEM_ID, GAME_BOY_COLOR_SYSTEM_ID};
+use super::ra_identity::{
+    CartridgeSystem, GAME_BOY_ADVANCE_SYSTEM_ID, GAME_BOY_COLOR_SYSTEM_ID, SNES_SYSTEM_ID,
+};
 use crate::{
     Error, Library, Result, RetroArchPlayTarget, RetroArchPlayTargetSystem, RetroArchSystem,
 };
@@ -13,6 +15,7 @@ impl Library {
         game_id: u32,
         systems: &[RetroArchSystem],
         game_boy_color: bool,
+        super_nintendo: bool,
         game_boy_advance: bool,
     ) -> Result<Vec<RetroArchPlayTarget>> {
         if game_id == 0 {
@@ -43,6 +46,17 @@ impl Library {
                 GAME_BOY_COLOR_SYSTEM_ID,
                 CartridgeSystem::GameBoyColor,
                 RetroArchPlayTargetSystem::GameBoy,
+                &mut targets,
+            )
+            .await?;
+        }
+        if super_nintendo {
+            checked_raw_targets(
+                &mut read,
+                game_id,
+                SNES_SYSTEM_ID,
+                CartridgeSystem::Snes,
+                RetroArchPlayTargetSystem::SuperNintendo,
                 &mut targets,
             )
             .await?;
@@ -83,11 +97,12 @@ async fn checked_raw_targets(
 ) -> Result<()> {
     let listing_required = matches!(
         cartridge,
-        CartridgeSystem::GameBoyColor | CartridgeSystem::GameBoyAdvance
+        CartridgeSystem::GameBoyColor | CartridgeSystem::Snes | CartridgeSystem::GameBoyAdvance
     );
     let system_id = i64::from(system_id);
     let game_id = i64::from(game_id);
     let extension = cartridge.extension();
+    let alternate_extension = matches!(cartridge, CartridgeSystem::Snes).then_some("smc");
     let reader_version = cartridge.reader_version();
     // Start with the owner's indexed hashes, then seek saved local observations.
     // The uniqueness predicates use the same scoped owner and listing indexes as identification.
@@ -107,7 +122,7 @@ async fn checked_raw_targets(
            AND p.page_game_id = l.page_game_id AND p.ra_hash = h.ra_hash AND p.owner_game_id = h.game_id
          WHERE h.system_id = ? AND h.game_id = ? AND o.raw_input = 1
            AND o.engine_version = ? AND o.reader_version = ? AND o.validator_version = ?
-           AND e.extension = ? AND e.availability = 'present' AND r.storage_kind = 'desktop_directory'
+           AND e.extension IN (?, ?) AND e.availability = 'present' AND r.storage_kind = 'desktop_directory'
            AND NOT EXISTS (
                SELECT 1 FROM ra_game_index_hashes AS other
                WHERE other.system_id = h.system_id AND other.ra_hash = h.ra_hash
@@ -126,6 +141,7 @@ async fn checked_raw_targets(
         reader_version,
         VALIDATOR_REVISION,
         extension,
+        alternate_extension,
     )
     .fetch_all(read)
     .await?;
@@ -138,6 +154,7 @@ async fn checked_raw_targets(
                 source_sha256: row.file_sha256,
                 system,
                 listing_capture_sha256: listing_required.then_some(row.capture_sha256),
+                recent_owner_game_id: None,
                 page_game_id: u32::try_from(row.page_game_id)
                     .ok()
                     .filter(|id| *id > 0)
@@ -161,13 +178,42 @@ mod tests {
 
     #[tokio::test]
     async fn checked_game_boy_advance_targets_keep_listing_and_copy_identity() {
+        let mut cartridge = vec![0; 256];
+        cartridge[0xb2] = 0x96;
+        checked_targets_keep_listing_and_copy_identity(
+            &cartridge,
+            ["original.gba", "separate.gba"],
+            GAME_BOY_ADVANCE_SYSTEM_ID,
+            RetroArchPlayTargetSystem::GameBoyAdvance,
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn checked_super_nintendo_targets_keep_listing_and_copy_identity() {
+        let mut cartridge = vec![0; 0x8000];
+        cartridge[0x7fd5] = 0x20; // LoROM map mode.
+        cartridge[0x7ffd] = 0x80; // Reset vector points into ROM.
+        checked_targets_keep_listing_and_copy_identity(
+            &cartridge,
+            ["original.sfc", "separate.smc"],
+            SNES_SYSTEM_ID,
+            RetroArchPlayTargetSystem::SuperNintendo,
+        )
+        .await;
+    }
+
+    async fn checked_targets_keep_listing_and_copy_identity(
+        cartridge: &[u8],
+        [original_name, separate_name]: [&str; 2],
+        system_id: u32,
+        system: RetroArchPlayTargetSystem,
+    ) {
         let temp = tempfile::tempdir().unwrap();
         let games = temp.path().join("games");
         fs::create_dir(&games).unwrap();
-        let mut cartridge = vec![0; 256];
-        cartridge[0xb2] = 0x96;
-        fs::write(games.join("original.gba"), &cartridge).unwrap();
-        fs::write(games.join("separate.gba"), &cartridge).unwrap();
+        fs::write(games.join(original_name), cartridge).unwrap();
+        fs::write(games.join(separate_name), cartridge).unwrap();
         fs::write(games.join("unrelated.nes"), b"fixture").unwrap();
         let library = Library::open(temp.path().join("library.sqlite3"))
             .await
@@ -176,14 +222,14 @@ mod tests {
         let entries = library.snapshot().await.unwrap().entries;
         let original = entries
             .iter()
-            .find(|entry| entry.file_name == "original.gba")
+            .find(|entry| entry.file_name == original_name)
             .unwrap();
         let separate = entries
             .iter()
-            .find(|entry| entry.file_name == "separate.gba")
+            .find(|entry| entry.file_name == separate_name)
             .unwrap();
         let observation = library
-            .identify_ra_copy(&original.id, GAME_BOY_ADVANCE_SYSTEM_ID)
+            .identify_ra_copy(&original.id, system_id)
             .await
             .unwrap()
             .identity
@@ -194,7 +240,7 @@ mod tests {
         fs::write(
             &listing,
             json!({
-                "formatVersion": 1, "systemId": 5, "pageGameId": 90, "listedHashCount": 1,
+                "formatVersion": 1, "systemId": system_id, "pageGameId": 90, "listedHashCount": 1,
                 "capturedAt": "2026-01-01T00:00:00Z", "title": "Synthetic public listing",
                 "sourceUrl": "https://retroachievements.org/game/90/hashes",
                 "hashes": [{"md5": observation.ra_hash, "labels": []}]
@@ -209,11 +255,11 @@ mod tests {
             .capture_sha256;
         let index = temp.path().join("index.json");
         let mut capture = json!({
-            "formatVersion": 1, "systemId": 5, "offset": 0, "requestedCount": 1,
+            "formatVersion": 1, "systemId": system_id, "offset": 0, "requestedCount": 1,
             "receivedCount": 1, "statusCode": 200, "capturedAt": "2026-01-01T00:00:00Z",
-            "sourceUrl": "https://retroachievements.org/API/API_GetGameList.php?i=5&h=1&o=0&c=1",
+            "sourceUrl": format!("https://retroachievements.org/API/API_GetGameList.php?i={system_id}&h=1&o=0&c=1"),
             "response": [{
-                "ID": 101, "ConsoleID": 5, "Title": "Synthetic owner",
+                "ID": 101, "ConsoleID": system_id, "Title": "Synthetic owner",
                 "NumAchievements": 0, "DateModified": null, "ImageIcon": null,
                 "Hashes": [observation.ra_hash]
             }]
@@ -221,12 +267,14 @@ mod tests {
         fs::write(&index, capture.to_string()).unwrap();
         library.import_ra_game_index(&index).await.unwrap();
 
-        let targets = || library.game_retroarch_play_targets(101, &[], false, true);
+        let snes = system == RetroArchPlayTargetSystem::SuperNintendo;
+        let gba = system == RetroArchPlayTargetSystem::GameBoyAdvance;
+        let targets = || library.game_retroarch_play_targets(101, &[], false, snes, gba);
         let ready = targets().await.unwrap();
         assert_eq!(ready.len(), 1);
         assert_eq!(ready[0].copy_id, original.id);
         assert_eq!(ready[0].source_sha256, original.sha256);
-        assert_eq!(ready[0].system, RetroArchPlayTargetSystem::GameBoyAdvance);
+        assert_eq!(ready[0].system, system);
         assert_eq!(ready[0].page_game_id, 90);
         assert_eq!(
             ready[0].listing_capture_sha256.as_deref(),
@@ -234,14 +282,14 @@ mod tests {
         );
         assert!(
             library
-                .game_retroarch_play_targets(90, &[], false, true)
+                .game_retroarch_play_targets(90, &[], false, snes, gba)
                 .await
                 .unwrap()
                 .is_empty()
         );
 
         library
-            .identify_ra_copy(&separate.id, GAME_BOY_ADVANCE_SYSTEM_ID)
+            .identify_ra_copy(&separate.id, system_id)
             .await
             .unwrap();
         let two = targets().await.unwrap();
@@ -259,7 +307,7 @@ mod tests {
         for (entry, system_id, page_game_id, hash, owner) in [
             (
                 original,
-                GAME_BOY_ADVANCE_SYSTEM_ID,
+                system_id,
                 90,
                 observation.ra_hash.as_str(),
                 Some(101),
@@ -282,9 +330,16 @@ mod tests {
                 .record_last_retroarch_play(&scope, system_id, hash, started_at, order, owner)
                 .await
                 .unwrap();
+            let recorded = library
+                .recent_retroarch_target(None, false, snes, gba)
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(recorded.copy_id, entry.id);
+            assert_eq!(recorded.recent_owner_game_id, owner);
         }
         let workspace_recent = library
-            .recent_retroarch_target(None, false, false, true)
+            .recent_retroarch_target(None, false, snes, gba)
             .await
             .unwrap()
             .unwrap();
@@ -298,15 +353,16 @@ mod tests {
         capture["capturedAt"] = json!("2026-01-03T00:00:00Z");
         capture["requestedCount"] = json!(2);
         capture["receivedCount"] = json!(2);
-        capture["sourceUrl"] =
-            json!("https://retroachievements.org/API/API_GetGameList.php?i=5&h=1&o=0&c=2");
+        capture["sourceUrl"] = json!(format!(
+            "https://retroachievements.org/API/API_GetGameList.php?i={system_id}&h=1&o=0&c=2"
+        ));
         capture["response"][0]["Hashes"] = json!([]);
         capture["response"].as_array_mut().unwrap().push(new_owner);
         fs::write(&index, capture.to_string()).unwrap();
         library.import_ra_game_index(index).await.unwrap();
         assert!(targets().await.unwrap().is_empty());
         let reassigned = library
-            .game_retroarch_play_targets(102, &[], false, true)
+            .game_retroarch_play_targets(102, &[], false, snes, gba)
             .await
             .unwrap();
         assert_eq!(reassigned.len(), 2);

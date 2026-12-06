@@ -96,6 +96,7 @@ export function GameAchievementsScreen() {
     retroArchPlayProfile(playCapabilities, 'game_boy') ||
     retroArchPlayProfile(playCapabilities, 'nes_famicom') ||
     retroArchPlayProfile(playCapabilities, 'game_boy', true) ||
+    retroArchPlayProfile(playCapabilities, 'super_nintendo') ||
     retroArchPlayProfile(playCapabilities, 'game_boy_advance');
 
   function showSet(setId: number | undefined, browseAll = false) {

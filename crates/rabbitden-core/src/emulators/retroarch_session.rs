@@ -253,6 +253,7 @@ pub async fn play_saved_retroarch(
             Some(super::retroarch::ManagedRetroArchPlay {
                 active,
                 expected_owner_game_id,
+                require_unowned: false,
             }),
             Some(super::retroarch::RetroArchProbe {
                 system,
@@ -315,6 +316,7 @@ pub async fn play_saved_retroarch_game_boy_color(
             Some(super::retroarch::ManagedRetroArchPlay {
                 active,
                 expected_owner_game_id,
+                require_unowned: false,
             }),
             Some(listing_capture_sha256),
         )
@@ -341,6 +343,7 @@ pub struct SavedRawCartridgePlay<'a> {
     pub session: RetroArchSession,
     pub input_snapshot_id: Option<&'a str>,
     pub expected_owner_game_id: Option<u32>,
+    pub require_unowned: bool,
 }
 
 /// Play a checked raw cartridge or keep a checkpoint with its saved emulator setup.
@@ -359,6 +362,7 @@ pub async fn play_saved_raw_cartridge(
         session,
         input_snapshot_id,
         expected_owner_game_id,
+        require_unowned,
     } = play;
     let supported = match session {
         RetroArchSession::TemporaryPlay => input_snapshot_id.is_none(),
@@ -399,6 +403,7 @@ pub async fn play_saved_raw_cartridge(
         Some(super::retroarch::ManagedRetroArchPlay {
             active,
             expected_owner_game_id,
+            require_unowned,
         }),
         RetroArchContent::Raw(cartridge, Some(listing_capture_sha256)),
     )

@@ -1258,14 +1258,21 @@ async fn get_game_retroarch_play_targets(
     let systems = retroarch_play_systems();
     let supported = capabilities();
     let game_boy_color = supported.retroarch_game_boy_color_temporary_play;
+    let super_nintendo = supported.retroarch_super_nintendo_temporary_play;
     let game_boy_advance = supported.retroarch_game_boy_advance_temporary_play;
-    if systems.is_empty() && !game_boy_color && !game_boy_advance {
+    if systems.is_empty() && !game_boy_color && !super_nintendo && !game_boy_advance {
         return Ok(Vec::new());
     }
     state
         .library()
         .await?
-        .game_retroarch_play_targets(game_id, systems, game_boy_color, game_boy_advance)
+        .game_retroarch_play_targets(
+            game_id,
+            systems,
+            game_boy_color,
+            super_nintendo,
+            game_boy_advance,
+        )
         .await
         .map_err(CommandError::inventory)
 }
@@ -1538,6 +1545,8 @@ struct RetroArchPlayRequest {
     input_snapshot_id: Option<String>,
     system: RetroArchSetupSystem,
     expected_owner_game_id: Option<u32>,
+    #[serde(default)]
+    require_unowned: bool,
     raw_listing_capture_sha256: Option<String>,
 }
 
@@ -1564,8 +1573,11 @@ async fn play_retroarch(
         input_snapshot_id,
         system,
         expected_owner_game_id,
+        require_unowned,
         raw_listing_capture_sha256,
     } = request;
+    #[cfg(not(all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
+    let _ = require_unowned;
     let LibraryLocation::Channel(channel) = state.location else {
         return Ok(RetroArchPlayResult::UnsupportedPlatform);
     };
@@ -1590,6 +1602,7 @@ async fn play_retroarch(
                     session,
                     input_snapshot_id: input_snapshot_id.as_deref(),
                     expected_owner_game_id,
+                    require_unowned,
                 },
             )
             .await

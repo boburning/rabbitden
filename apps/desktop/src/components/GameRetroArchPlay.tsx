@@ -118,7 +118,7 @@ export function GameRetroArchPlay(props: Props) {
         profile={profile}
         allowStart={allowStart && samePlayTarget(candidate, target)}
         onCopyRecoveryChange={
-          target.system === 'game_boy_advance'
+          target.system === 'game_boy_advance' || target.system === 'super_nintendo'
             ? (target) => setRefused(target ? { gameId, target } : null)
             : undefined
         }

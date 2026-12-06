@@ -531,6 +531,7 @@ export const retroArchSetup = {
     system: RetroArchSetupSystem,
     expectedOwnerGameId: number | null,
     rawListingCaptureSha256: string | null = null,
+    requireUnowned?: boolean,
   ) =>
     unwrapCommand(
       await commands.playRetroarch({
@@ -542,6 +543,7 @@ export const retroArchSetup = {
         system,
         expectedOwnerGameId,
         rawListingCaptureSha256,
+        ...(requireUnowned ? { requireUnowned } : {}),
       }),
     ),
 };

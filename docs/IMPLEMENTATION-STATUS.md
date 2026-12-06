@@ -2,6 +2,12 @@
 
 Original bootstrap recorded 2026-12-02. Product: **RAbbitDen**. CLI: **RADen**, invoked as **`raden`**. The earlier `rden` name is superseded; no old alias ships. F0 is the original preparatory baseline. Later slices are summarized below and in their linked issues. The original F1 production-foundation milestone requires its own integrated acceptance evidence.
 
+## Super Nintendo continuation from Home and Game — 2026-12-06
+
+Home can continue the most recent checked Super Nintendo cartridge or a checked copy for a chosen saved game. Recent play requires the owner recorded when the session started. The owning Game page can use a recent or explicitly selected copy. If several checked copies match and the game has no recent copy, choose a copy in Library.
+
+The production Linux x64 desktop used Ubuntu 26.04 under WSL2, X11, WebKitGTK 2.52.6 and the pinned RetroArch 1.20.0 Snes9x setup. A synthetic cartridge produced an 823,432-byte checkpoint from the Game page after a copy was chosen in Library. After restarts, RetroArch confirmed loading the exact checkpoint from recent play and from a chosen Home game. A changed saved game owner blocked continuation before launch. The new owner had to choose a copy and start fresh. Restoring the prior owner let the same Game page resume its checkpoint. The source cartridges, adjacent save and earlier checkpoints kept their bytes. This replay used signed-out play. [Delivery scope](https://github.com/boburning/rabbitden/issues/15#issuecomment-7465647919)
+
 ## Super Nintendo checkpoints in desktop Library — 2026-12-06
 
 Library can keep and resume a checkpoint for a checked raw Super Nintendo copy with the pinned Snes9x setups on Linux and Windows x64. Core checks the source, public listing, known game owner and emulator before launch. Home offers a fresh start for Super Nintendo.
