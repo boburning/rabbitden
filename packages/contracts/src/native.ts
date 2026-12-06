@@ -1852,6 +1852,7 @@ export type RetroArchPlayRequest_Deserialize = {
 	inputSnapshotId?: string | null,
 	system: RetroArchSetupSystem,
 	expectedOwnerGameId?: number | null,
+	requireUnowned?: boolean,
 	rawListingCaptureSha256?: string | null,
 };
 
@@ -1863,6 +1864,7 @@ export type RetroArchPlayRequest_Serialize = {
 	inputSnapshotId: string | null,
 	system: RetroArchSetupSystem,
 	expectedOwnerGameId: number | null,
+	requireUnowned: boolean,
 	rawListingCaptureSha256: string | null,
 };
 
@@ -1885,6 +1887,8 @@ export type RetroArchPlayTarget_Deserialize = {
 	fileName: string,
 	system: RetroArchPlayTargetSystem,
 	listingCaptureSha256?: string | null,
+	/**  The saved game owner observed at the start of the most recent play, if known. */
+	recentOwnerGameId?: number | null,
 	pageGameId: number,
 	raHash: string,
 };
@@ -1896,6 +1900,8 @@ export type RetroArchPlayTarget_Serialize = {
 	fileName: string,
 	system: RetroArchPlayTargetSystem,
 	listingCaptureSha256?: string,
+	/**  The saved game owner observed at the start of the most recent play, if known. */
+	recentOwnerGameId?: number,
 	pageGameId: number,
 	raHash: string,
 };

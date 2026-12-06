@@ -220,6 +220,7 @@ pub struct RetroArchProbe<'a> {
 pub(super) struct ManagedRetroArchPlay<'a> {
     pub active: &'a ActiveRetroArchPlay,
     pub expected_owner_game_id: Option<u32>,
+    pub require_unowned: bool,
 }
 
 impl RetroArchSession {
@@ -492,11 +493,16 @@ pub(super) async fn run_retroarch_content(
     managed: Option<ManagedRetroArchPlay<'_>>,
     content: RetroArchContent<'_>,
 ) -> Result<RetroArchSessionResult> {
-    let (active, expected_owner_game_id) = managed.map_or((None, None), |play| {
-        (Some(play.active), play.expected_owner_game_id)
-    });
+    let (active, expected_owner_game_id, require_unowned) =
+        managed.map_or((None, None, false), |play| {
+            (
+                Some(play.active),
+                play.expected_owner_game_id,
+                play.require_unowned,
+            )
+        });
     #[cfg(not(all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
-    let _ = active;
+    let _ = (active, require_unowned);
     if matches!(session, RetroArchSession::RecordCheckpoint)
         && !cfg!(all(
             any(windows, target_os = "linux"),
@@ -753,6 +759,7 @@ pub(super) async fn run_retroarch_content(
     };
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     let launch_owner = if expected_owner_game_id.is_none()
+        && !require_unowned
         && !matches!(session, RetroArchSession::HeadlessProbe)
     {
         library
@@ -766,8 +773,8 @@ pub(super) async fn run_retroarch_content(
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     let checkpoint_owner = launch_owner.filter(|_| save_checkpoint);
     #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-    let expected_owner =
-        (save_checkpoint || launch_owner.is_some()).then_some((copy.system_id, launch_owner));
+    let expected_owner = (save_checkpoint || launch_owner.is_some() || require_unowned)
+        .then_some((copy.system_id, launch_owner));
     let config = directory.join(CONFIG);
     #[cfg(windows)]
     if !matches!(session, RetroArchSession::HeadlessProbe) {
@@ -884,6 +891,7 @@ pub(super) async fn run_retroarch_content(
                     .filter(|_| save_checkpoint && active.is_some())
                     .map(|id| (id, copy.system_id)),
                 expected_owner,
+                require_unowned,
             )
             .await?;
         if raw_cartridge {
@@ -1018,6 +1026,7 @@ pub(super) async fn run_retroarch_content(
                             .filter(|_| save_checkpoint && active.is_some())
                             .map(|id| (id, copy.system_id)),
                         expected_owner,
+                        require_unowned,
                     )
                     .await?,
             )

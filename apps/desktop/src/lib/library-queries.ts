@@ -692,16 +692,16 @@ export function retroArchCopyRefused(result: RetroArchPlayOutcome['result'], err
   );
 }
 
-export function retroArchLaunchOwner(request: unknown): number | undefined {
-  return request &&
-    typeof request === 'object' &&
-    'ownerGameId' in request &&
-    typeof request.ownerGameId === 'number'
-    ? request.ownerGameId
-    : undefined;
+export function retroArchLaunchOwner(request: unknown): number | null | undefined {
+  if (!request || typeof request !== 'object' || !('ownerGameId' in request)) return undefined;
+  if (typeof request.ownerGameId === 'number') return request.ownerGameId;
+  if ('requireUnowned' in request && request.requireUnowned === true) return null;
+  return undefined;
 }
 
-function retroArchLaunchFromRequest(request: unknown) {
+function retroArchLaunchFromRequest(
+  request: unknown,
+): { target: RetroArchPlayTarget; ownerGameId: number | null | undefined } | undefined {
   if (!request || typeof request !== 'object' || !('playTarget' in request)) return undefined;
   const target = request.playTarget;
   if (!target || typeof target !== 'object') return undefined;
@@ -735,7 +735,7 @@ function retroArchLaunchFromRequest(request: unknown) {
         raHash: target.raHash,
         system: target.system,
         ...(typeof capture === 'string' ? { listingCaptureSha256: capture } : {}),
-      } satisfies RetroArchPlayTarget,
+      },
       ownerGameId: retroArchLaunchOwner(request),
     };
   }
@@ -763,14 +763,13 @@ export function useHomeRetroArchPlayTarget(
     capabilities.retroarchSuperNintendoTemporaryPlay === true ||
     capabilities.retroarchGameBoyAdvanceTemporaryPlay === true;
   const recent = useQuery(recentRetroArchPlayQueryOptions(clientId, service, includeHomeProfiles));
-  const launch = useActiveRetroArchLaunch(clientId, capabilities, true);
+  const launch = useActiveRetroArchLaunch(clientId, capabilities);
   return { recent, launch, target: launch?.target ?? recent.data };
 }
 
 export function useActiveRetroArchLaunch(
   clientId: string,
   capabilities: RetroArchPlayCapabilities,
-  includeSuperNintendo = false,
 ) {
   return useMutationState({
     filters: { mutationKey: retroArchPlayKey(clientId), status: 'pending' },
@@ -780,10 +779,7 @@ export function useActiveRetroArchLaunch(
       if (!play) return false;
       const gameBoyColor =
         play.target.system === 'game_boy' && play.target.listingCaptureSha256 !== undefined;
-      return (
-        (includeSuperNintendo || play.target.system !== 'super_nintendo') &&
-        retroArchPlayProfile(capabilities, play.target.system, gameBoyColor)
-      );
+      return retroArchPlayProfile(capabilities, play.target.system, gameBoyColor);
     })
     .at(-1);
 }
@@ -794,16 +790,15 @@ export function useRetroArchGameMatch(
   target: RetroArchPlayTarget | undefined,
 ) {
   const scopedRaw = target?.listingCaptureSha256 !== undefined;
-  const systemId =
-    target?.system === 'game_boy_advance'
-      ? GAME_BOY_ADVANCE_SYSTEM_ID
-      : target?.system === 'game_boy'
-        ? scopedRaw
-          ? GAME_BOY_COLOR_SYSTEM_ID
-          : GAME_BOY_SYSTEM_ID
-        : NES_FAMICOM_SYSTEM_ID;
+  const systems = {
+    game_boy: scopedRaw ? GAME_BOY_COLOR_SYSTEM_ID : GAME_BOY_SYSTEM_ID,
+    game_boy_advance: GAME_BOY_ADVANCE_SYSTEM_ID,
+    nes_famicom: NES_FAMICOM_SYSTEM_ID,
+    super_nintendo: SUPER_NINTENDO_SYSTEM_ID,
+  } as const;
+  const systemId = target && systems[target.system];
   const saved = useSavedRetroAchievementsCheck(
-    target && service
+    target && service && systemId !== undefined
       ? {
           clientId,
           service,
@@ -816,23 +811,19 @@ export function useRetroArchGameMatch(
   );
   const ownership = saved.data?.ownership;
   const identity = saved.data?.identity;
-  const matches =
+  const currentCopy =
     target &&
     saved.isSuccess &&
-    ownership?.state === 'matched' &&
     identity?.copyId === target.copyId &&
     identity.systemId === systemId &&
     identity.observation?.raHash === target.raHash &&
     identity.observation.fileSha256 === target.sourceSha256 &&
     (!scopedRaw || identity.observation.rawInput === true);
+  const listing = currentCopy && identity.state === 'listed_compatible' ? identity.listing : null;
   return {
     saved,
-    match: matches
-      ? {
-          game: ownership.game,
-          listing: identity.state === 'listed_compatible' ? identity.listing : null,
-        }
-      : null,
+    listing,
+    match: currentCopy && ownership?.state === 'matched' ? { game: ownership.game, listing } : null,
   };
 }
 

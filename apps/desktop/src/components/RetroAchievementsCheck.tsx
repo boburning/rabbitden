@@ -449,7 +449,7 @@ export function RetroAchievementsCheck(
   const canSaveCopy = !requiresRawSave || result?.observation?.rawInput === true;
   const status = checkError || (result ? describeSavedRaIdentity(result) : null);
   const hash = result?.observation?.raHash;
-  const scopedRawPlay = rawGameBoyColor || rawGameBoyAdvance;
+  const scopedRawPlay = rawGameBoyColor || rawCartridge;
   const gamePlayCopy: RetroArchPlayTarget | undefined =
     (supportedCartridge || (scopedRawPlay && result?.observation?.rawInput === true)) &&
     confirmedListing &&

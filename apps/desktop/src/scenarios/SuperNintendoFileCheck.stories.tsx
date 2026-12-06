@@ -1,4 +1,4 @@
-import type { RaIdentity } from '@rabbitden/contracts';
+import type { RaGameOwner, RaIdentity } from '@rabbitden/contracts';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, fn, waitFor } from 'storybook/test';
 
@@ -512,36 +512,46 @@ const recentTarget = {
 } as const;
 const readRecentPlay = fn<SetupClient['readRecentPlay']>();
 
+async function saveRecentCheck(captureSha256 = recentTarget.listingCaptureSha256) {
+  const { identity } = await check(recentTarget.copyId, SUPER_NINTENDO_SYSTEM_ID);
+  if (identity?.state !== 'listed_compatible') throw new Error('The recent copy needs a check.');
+  identities.set(recentTarget.copyId, {
+    ...identity,
+    listing: { ...identity.listing, captureSha256 },
+  });
+}
+
+const recentPlayClient = {
+  ...client,
+  id: 'linux-super-nintendo-recent-play',
+  readCapabilities: async () => ({
+    ...(await client.readCapabilities()),
+    retroarchSetup: true,
+    retroarchSetupProfile: 'linux_x11',
+    retroarchSuperNintendoTemporaryPlay: true,
+  }),
+  retroArchSetup: { ...setup, readRecentPlay },
+} satisfies ApplicationClient;
+
 export const HomeReplaysTheCheckedSuperNintendoCartridge: Story = {
-  args: {
-    initialEntry: '/home',
-    client: {
-      ...client,
-      id: 'linux-super-nintendo-recent-play',
-      readCapabilities: async () => ({
-        ...(await client.readCapabilities()),
-        retroarchSetup: true,
-        retroarchSetupProfile: 'linux_x11',
-        retroarchSuperNintendoTemporaryPlay: true,
-      }),
-      retroArchSetup: { ...setup, readRecentPlay },
-    },
-  },
-  beforeEach: () => {
+  args: { initialEntry: '/home', client: recentPlayClient },
+  beforeEach: async () => {
     readSaved.mockClear();
     play.mockReset();
+    await saveRecentCheck();
     readRecentPlay.mockReset();
     readRecentPlay.mockResolvedValue(recentTarget);
   },
   play: async ({ canvas, userEvent }) => {
     await expect(await canvas.findByRole('heading', { name: recentTarget.fileName })).toBeVisible();
-    const firstAction = await canvas.findByRole('button', { name: 'Play temporarily' });
+    const firstAction = await canvas.findByRole('button', { name: 'Play' });
     await waitFor(() => expect(firstAction).not.toHaveAttribute('aria-disabled', 'true'));
     await expect(readSaved).toHaveBeenCalledWith('super_nintendo');
     await expect(readRecentPlay).toHaveBeenCalledWith(true);
     await expect(canvas.queryByRole('checkbox', { name: 'Keep a new cartridge save' })).toBeNull();
     const updatedCapture = 'e'.repeat(64);
     play.mockImplementationOnce(async () => {
+      await saveRecentCheck(updatedCapture);
       readRecentPlay.mockResolvedValue({
         ...recentTarget,
         listingCaptureSha256: updatedCapture,
@@ -560,9 +570,10 @@ export const HomeReplaysTheCheckedSuperNintendoCartridge: Story = {
       'super_nintendo',
       null,
       recentTarget.listingCaptureSha256,
+      true,
     );
     await waitFor(() => expect(firstAction).not.toBeInTheDocument());
-    const retry = await canvas.findByRole('button', { name: 'Play temporarily' });
+    const retry = await canvas.findByRole('button', { name: 'Play' });
     await waitFor(() => expect(retry).not.toHaveAttribute('aria-disabled', 'true'));
     play.mockResolvedValueOnce({ state: 'interrupted' });
     await userEvent.click(retry);
@@ -577,12 +588,127 @@ export const HomeReplaysTheCheckedSuperNintendoCartridge: Story = {
       'super_nintendo',
       null,
       updatedCapture,
+      true,
     );
     await expect(retry).toHaveFocus();
   },
 };
 
-export const WindowsHomeKeepsTemporaryWording: Story = {
+const currentOwner = {
+  gameId: 910000004,
+  title: 'Synthetic Orchard World owner',
+  publishedAchievements: 5,
+  achievementsModifiedAt: null,
+  iconPath: null,
+  sourceUrl: 'https://retroachievements.org/API/API_GetGameList.php?i=3&h=1&o=0&c=1',
+  capturedAt: '2026-12-03T12:00:00Z',
+  captureSha256: 'e'.repeat(64),
+  sourceKind: 'web_api',
+} satisfies RaGameOwner;
+const ownedRecentTarget = { ...recentTarget, recentOwnerGameId: currentOwner.gameId };
+const homeCheckpoint = {
+  id: 'synthetic-home-checkpoint',
+  copyId: recentTarget.copyId,
+  copySha256: recentTarget.sourceSha256,
+  fileName: 'cartridge.state.auto',
+  capturedAt: '2026-12-03T12:00:00Z',
+  sizeBytes: 823432,
+  sha256: 'd'.repeat(64),
+  context: {
+    systemId: SUPER_NINTENDO_SYSTEM_ID,
+    pageGameId: recentTarget.pageGameId,
+    ownerGameId: currentOwner.gameId,
+    raHash: recentTarget.raHash,
+    listingCaptureSha256: recentTarget.listingCaptureSha256,
+    contentSha256: recentTarget.sourceSha256,
+    retroarchVersion: '1.20.0',
+    executableSha256: '1'.repeat(64),
+    coreSha256: '2'.repeat(64),
+    format: 'retroarch_state_auto',
+    accountObserved: null,
+    modeObserved: null,
+  },
+};
+const readHomeCheckpoint = fn<SetupClient['readCheckpoint']>(async () => homeCheckpoint);
+const ownedRecentClient = {
+  ...recentPlayClient,
+  id: 'linux-super-nintendo-recent-checkpoint',
+  retroAchievements: {
+    check,
+    read: async (copyId, systemId) => {
+      const saved = await read(copyId, systemId);
+      return saved.identity.state === 'listed_compatible'
+        ? { ...saved, ownership: { state: 'matched', game: currentOwner } }
+        : saved;
+    },
+    readSavedGame: async () => null,
+    readProgress: async () => null,
+    refreshProgress: async () => {},
+    readAchievementDates: unavailableAchievementDates,
+  },
+  retroArchSetup: { ...recentPlayClient.retroArchSetup, readCheckpoint: readHomeCheckpoint },
+} satisfies ApplicationClient;
+
+export const HomeContinuesTheExactSuperNintendoCheckpoint: Story = {
+  args: { initialEntry: '/home', client: ownedRecentClient },
+  beforeEach: async () => {
+    readHomeCheckpoint.mockClear();
+    await saveRecentCheck();
+    readRecentPlay.mockReset();
+    readRecentPlay.mockResolvedValue(ownedRecentTarget);
+    play.mockReset();
+    play.mockResolvedValue({ state: 'interrupted' });
+  },
+  play: async ({ canvas, userEvent }) => {
+    const resume = await canvas.findByRole('button', { name: 'Continue playing' });
+    await waitFor(() => expect(resume).not.toHaveAttribute('aria-disabled', 'true'));
+    await expect(readHomeCheckpoint).toHaveBeenCalledWith(
+      recentTarget.copyId,
+      recentTarget.sourceSha256,
+      recentTarget.pageGameId,
+      recentTarget.raHash,
+      recentTarget.system,
+    );
+    resume.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText('RetroArch play was interrupted.')).toBeVisible();
+    await expect(play).toHaveBeenCalledTimes(1);
+    await expect(play).toHaveBeenCalledWith(
+      recentTarget.copyId,
+      recentTarget.sourceSha256,
+      recentTarget.pageGameId,
+      'record_checkpoint',
+      homeCheckpoint.id,
+      recentTarget.system,
+      currentOwner.gameId,
+      recentTarget.listingCaptureSha256,
+    );
+  },
+};
+
+export const HomeRefusesAnotherOwnersCheckpoint: Story = {
+  ...HomeContinuesTheExactSuperNintendoCheckpoint,
+  beforeEach: async () => {
+    await saveRecentCheck();
+    readHomeCheckpoint.mockClear();
+    play.mockReset();
+    readRecentPlay.mockReset();
+    readRecentPlay.mockResolvedValue({
+      ...recentTarget,
+      recentOwnerGameId: currentOwner.gameId + 1,
+    });
+  },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByRole('link', { name: 'Check file in Library' })).toBeVisible();
+    await expect(canvas.getByText('The copy or its saved game match changed.')).toBeVisible();
+    await expect(canvas.queryByRole('button', { name: 'Continue playing' })).toBeNull();
+    await expect(canvas.queryByRole('button', { name: 'Play' })).toBeNull();
+    await expect(readHomeCheckpoint).not.toHaveBeenCalled();
+    await expect(play).not.toHaveBeenCalled();
+  },
+};
+
+export const WindowsHomeOffersFreshPlayWithoutACheckpoint: Story = {
   args: {
     initialEntry: '/home',
     client: {
@@ -598,14 +724,15 @@ export const WindowsHomeKeepsTemporaryWording: Story = {
       retroArchSetup: { ...setup, readRecentPlay },
     },
   },
-  beforeEach: () => {
+  beforeEach: async () => {
+    await saveRecentCheck();
     readRecentPlay.mockReset();
     readRecentPlay.mockResolvedValue(recentTarget);
   },
   play: async ({ canvas }) => {
     await expect(await canvas.findByRole('heading', { name: recentTarget.fileName })).toBeVisible();
-    await expect(await canvas.findByRole('button', { name: 'Play temporarily' })).toBeVisible();
-    await expect(canvas.queryByRole('button', { name: 'Play' })).toBeNull();
+    await expect(await canvas.findByRole('button', { name: 'Play' })).toBeVisible();
+    await expect(canvas.queryByRole('button', { name: 'Continue playing' })).toBeNull();
     await expect(
       canvas.getByText(/Cartridge saves from this session are temporary\./),
     ).toBeVisible();
@@ -614,16 +741,17 @@ export const WindowsHomeKeepsTemporaryWording: Story = {
 
 export const HomeRecoversAfterCheckingTheSameSuperNintendoCopy: Story = {
   ...HomeReplaysTheCheckedSuperNintendoCartridge,
-  beforeEach: () => {
+  beforeEach: async () => {
     identities.clear();
-    check.mockClear();
     play.mockReset();
     play.mockResolvedValueOnce({ state: 'copy_rejected', reason: { state: 'copy_changed' } });
+    await saveRecentCheck();
+    check.mockClear();
     readRecentPlay.mockReset();
     readRecentPlay.mockResolvedValue(recentTarget);
   },
   play: async ({ canvas, userEvent }) => {
-    const firstAction = await canvas.findByRole('button', { name: 'Play temporarily' });
+    const firstAction = await canvas.findByRole('button', { name: 'Play' });
     await waitFor(() => expect(firstAction).not.toHaveAttribute('aria-disabled', 'true'));
     await userEvent.click(firstAction);
     await expect(
@@ -640,7 +768,7 @@ export const HomeRecoversAfterCheckingTheSameSuperNintendoCopy: Story = {
     await expect(check).toHaveBeenCalledWith(recentTarget.copyId, SUPER_NINTENDO_SYSTEM_ID);
     await userEvent.click(canvas.getByRole('link', { name: /^Home$/ }));
     await expect(await canvas.findByRole('heading', { name: recentTarget.fileName })).toBeVisible();
-    const retry = await canvas.findByRole('button', { name: 'Play temporarily' });
+    const retry = await canvas.findByRole('button', { name: 'Play' });
     await waitFor(() => expect(retry).not.toHaveAttribute('aria-disabled', 'true'));
     play.mockResolvedValueOnce({ state: 'interrupted' });
     await userEvent.click(retry);
@@ -654,6 +782,7 @@ export const HomeRecoversAfterCheckingTheSameSuperNintendoCopy: Story = {
       'super_nintendo',
       null,
       recentTarget.listingCaptureSha256,
+      true,
     );
   },
 };

@@ -51,6 +51,9 @@ pub struct RetroArchPlayTarget {
     pub system: RetroArchPlayTargetSystem,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub listing_capture_sha256: Option<String>,
+    /// The saved game owner observed at the start of the most recent play, if known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recent_owner_game_id: Option<u32>,
     pub page_game_id: u32,
     pub ra_hash: String,
 }
@@ -111,7 +114,7 @@ impl Library {
         let gba_id = i64::from(GAME_BOY_ADVANCE_SYSTEM_ID);
         let row = sqlx::query!(
             r#"SELECT play.copy_id, play.source_sha256, entry.file_name,
-                      play.system_id, play.page_game_id, play.ra_hash,
+                      play.system_id, play.page_game_id, play.ra_hash, play.owner_game_id,
                       capture.capture_sha256 AS "raw_listing_sha256?"
                FROM last_retroarch_play AS play
                CROSS JOIN library_entries AS entry
@@ -180,6 +183,9 @@ impl Library {
                 file_name: play.file_name,
                 system,
                 listing_capture_sha256: play.raw_listing_sha256,
+                recent_owner_game_id: play.owner_game_id.map(u32::try_from).transpose().map_err(
+                    |_| Error::InvalidStoredValue("Invalid RetroArch game owner ID".into()),
+                )?,
                 page_game_id: u32::try_from(play.page_game_id).map_err(|_| {
                     Error::InvalidStoredValue("Invalid RetroArch listing ID".into())
                 })?,

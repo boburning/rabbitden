@@ -121,6 +121,7 @@ async fn refresh_rematches_a_saved_hash_and_preserves_rows_on_invalid_pages() {
             &[crate::RetroArchSystem::NesFamicom],
             false,
             false,
+            false,
         )
     };
     let ready = targets().await.unwrap();
@@ -131,7 +132,7 @@ async fn refresh_rematches_a_saved_hash_and_preserves_rows_on_invalid_pages() {
     assert_eq!(ready[0].ra_hash, observation.ra_hash);
     assert!(
         library
-            .game_retroarch_play_targets(101, &[crate::RetroArchSystem::GameBoy], true, true)
+            .game_retroarch_play_targets(101, &[crate::RetroArchSystem::GameBoy], true, false, true)
             .await
             .unwrap()
             .is_empty()
@@ -149,6 +150,7 @@ async fn refresh_rematches_a_saved_hash_and_preserves_rows_on_invalid_pages() {
             &observation.ra_hash,
             None,
             Some((crate::RetroArchSystem::NesFamicom.system_id(), Some(101))),
+            false,
         )
     };
     launch().await.unwrap().rollback().await.unwrap();
