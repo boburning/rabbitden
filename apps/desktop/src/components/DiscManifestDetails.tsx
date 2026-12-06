@@ -165,7 +165,27 @@ function CueFiles({ result }: { result: CueReview }) {
   );
 }
 
-function GdiTracks({ result }: { result: NonNullable<Awaited<ReturnType<DiscGdiReviewClient>>> }) {
+type GdiReview = NonNullable<Awaited<ReturnType<DiscGdiReviewClient>>>;
+
+function gdiExtentSummary(extent: NonNullable<GdiReview['tracks'][number]['fileExtent']>) {
+  switch (extent.state) {
+    case 'offset_beyond_end': {
+      const bytes = BigInt(extent.fileBytes);
+      return `File offset is past the end of the file. Verified length is ${bytes.toLocaleString()} ${bytes === 1n ? 'byte' : 'bytes'}.`;
+    }
+    case 'no_complete_sector': {
+      const bytes = BigInt(extent.remainingBytes);
+      return `No complete sectors. ${bytes.toLocaleString()} ${bytes === 1n ? 'byte remains' : 'bytes remain'} after the offset.`;
+    }
+    case 'sectors': {
+      const sectors = BigInt(extent.completeSectors);
+      const trailing = BigInt(extent.trailingBytes);
+      return `${sectors.toLocaleString()} complete ${sectors === 1n ? 'sector' : 'sectors'} · ${trailing.toLocaleString()} trailing ${trailing === 1n ? 'byte' : 'bytes'}`;
+    }
+  }
+}
+
+function GdiTracks({ result }: { result: GdiReview }) {
   return (
     <ol className="disc-playlist-members" aria-label="GDI track order">
       {result.tracks.map((track) => (
@@ -190,6 +210,7 @@ function GdiTracks({ result }: { result: NonNullable<Awaited<ReturnType<DiscGdiR
           <p>
             Start sector {track.startSector} · File offset {track.fileOffset} bytes
           </p>
+          {track.fileExtent && <p>{gdiExtentSummary(track.fileExtent)}</p>}
         </li>
       ))}
     </ol>

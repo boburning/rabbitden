@@ -27,9 +27,7 @@ pub use ccd::{DiscCcdFile, DiscCcdReview, DiscCcdSidecar};
 pub use chd::{DiscChdHeader, DiscChdParentMatch, DiscChdParentReview, DiscChdReview};
 pub use cue::{DiscCueFile, DiscCueIndex, DiscCueReview, DiscCueTrack, DiscCueTrackIssue};
 pub use export::{DiscPlaylistExport, DiscPlaylistExportMember};
-pub use gdi::{
-    DiscGdiInventory, DiscGdiInventoryTrack, DiscGdiReview, DiscGdiTrack, DiscGdiTrackExtent,
-};
+pub use gdi::{DiscGdiInventoryTrack, DiscGdiReview, DiscGdiTrack, DiscGdiTrackExtent};
 pub use mds::{DiscMdsFile, DiscMdsReview};
 pub use ps1_pbp::DiscPbpReview;
 pub use toc::{DiscTocFile, DiscTocReview, DiscTocSourceIssue, DiscTocTrack};
