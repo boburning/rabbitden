@@ -121,6 +121,8 @@ export const ATARI_2600_SYSTEM_ID = 25;
 export const NEO_GEO_CARTRIDGE_SYSTEM_ID = 27;
 export const VIRTUAL_BOY_SYSTEM_ID = 28;
 export const SG_1000_SYSTEM_ID = 33;
+export const AMSTRAD_CPC_SYSTEM_ID = 37;
+export const APPLE_II_SYSTEM_ID = 38;
 export const COLECOVISION_SYSTEM_ID = 44;
 export const VECTREX_SYSTEM_ID = 46;
 export const PC_8800_SYSTEM_ID = 47;
@@ -149,6 +151,8 @@ export interface RetroAchievementsRequest {
     | typeof NEO_GEO_CARTRIDGE_SYSTEM_ID
     | typeof COLECOVISION_SYSTEM_ID
     | typeof VECTREX_SYSTEM_ID
+    | typeof AMSTRAD_CPC_SYSTEM_ID
+    | typeof APPLE_II_SYSTEM_ID
     | typeof PC_8800_SYSTEM_ID
     | typeof CHANNEL_F_SYSTEM_ID
     | typeof SUPERVISION_SYSTEM_ID

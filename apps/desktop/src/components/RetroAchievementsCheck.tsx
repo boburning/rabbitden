@@ -16,6 +16,8 @@ import { useApplication } from '../lib/application-context';
 import { errorMessage } from '../lib/errors';
 import { describeSavedRaIdentity, formatDate } from '../lib/format';
 import {
+  AMSTRAD_CPC_SYSTEM_ID,
+  APPLE_II_SYSTEM_ID,
   ATARI_2600_SYSTEM_ID,
   ATARI_7800_SYSTEM_ID,
   ATARI_JAGUAR_SYSTEM_ID,
@@ -97,8 +99,12 @@ function archiveStatus(reason: ArchiveReadError, system: string, extension: stri
   }
 }
 
+function isDiskImage(extension: string) {
+  return extension === 'fds' || extension === 'd88' || extension === 'dsk';
+}
+
 function probeStatus(result: RaHashStatus, system: string, extension: string) {
-  const diskImage = extension === 'fds' || extension === 'd88';
+  const diskImage = isDiskImage(extension);
   const medium = diskImage ? 'disk image' : 'cartridge file';
   switch (result.state) {
     case 'unsupported_system':
@@ -188,6 +194,16 @@ export function RetroAchievementsCheck(
         extension: 'fds',
         systemName: 'Famicom Disk System',
         copyService: capabilities.data?.verifiedFamicomDiskCopy && client.verifiedFamicomDiskCopy,
+      },
+      [AMSTRAD_CPC_SYSTEM_ID]: {
+        extension: 'dsk',
+        systemName: 'Amstrad CPC',
+        copyService: null,
+      },
+      [APPLE_II_SYSTEM_ID]: {
+        extension: 'dsk',
+        systemName: 'Apple II',
+        copyService: null,
       },
       [PC_8800_SYSTEM_ID]: {
         extension: 'd88',
@@ -383,7 +399,7 @@ export function RetroAchievementsCheck(
     <div className="ra-file-check">
       <p>
         {extension !== 'nes'
-          ? `Check this ${systemName} ${extension === 'fds' || extension === 'd88' ? 'disk image' : 'cartridge'} against saved RetroAchievements data.`
+          ? `Check this ${systemName} ${isDiskImage(extension) ? 'disk image' : 'cartridge'} against saved RetroAchievements data.`
           : 'Check a NES/Famicom cartridge image in iNES or NES 2.0 format against saved RetroAchievements data.'}
       </p>
       <div className="ra-check-actions">
