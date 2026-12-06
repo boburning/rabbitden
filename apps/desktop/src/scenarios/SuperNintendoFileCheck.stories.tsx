@@ -181,6 +181,25 @@ const readSaved = fn<SetupClient['readSaved']>(async () => ({
 }));
 const play = fn<SetupClient['play']>(async () => ({ state: 'listing_unverified' }));
 
+const setup = {
+  readSaved,
+  play,
+  readActiveWindow: async () => null,
+  readRecentPlay: async () => null,
+  readGamePlayTargets: async () => [],
+  returnToWindow: async () => 'unavailable',
+  exportSave: async () => null,
+  exportSaveReceipt: async () => null,
+  exportRecovery: async () => null,
+  compareSave: async () => null,
+  readRecovery: async () => ({ files: [], truncated: false, changed: 0, unreadable: 0 }),
+  readHistory: async () => ({ snapshots: [], nextBefore: null }),
+  readCheckpoint: async () => null,
+  selectFile: async () => null,
+  check: async () => ({ state: 'unsupported_platform' }),
+  save: async () => ({ state: 'unsupported_platform' }),
+} satisfies SetupClient;
+
 export const RequiresAFreshCheckAfterAPlayRefusal: Story = {
   args: {
     client: {
@@ -192,24 +211,7 @@ export const RequiresAFreshCheckAfterAPlayRefusal: Story = {
         retroarchSetupProfile: 'linux_x11',
         retroarchSuperNintendoTemporaryPlay: true,
       }),
-      retroArchSetup: {
-        readSaved,
-        play,
-        readActiveWindow: async () => null,
-        readRecentPlay: async () => null,
-        readGamePlayTargets: async () => [],
-        returnToWindow: async () => 'unavailable',
-        exportSave: async () => null,
-        exportSaveReceipt: async () => null,
-        exportRecovery: async () => null,
-        compareSave: async () => null,
-        readRecovery: async () => ({ files: [], truncated: false, changed: 0, unreadable: 0 }),
-        readHistory: async () => ({ snapshots: [], nextBefore: null }),
-        readCheckpoint: async () => null,
-        selectFile: async () => null,
-        check: async () => ({ state: 'unsupported_platform' }),
-        save: async () => ({ state: 'unsupported_platform' }),
-      },
+      retroArchSetup: setup,
     },
   },
   beforeEach: () => {
@@ -279,6 +281,133 @@ export const RequiresAFreshCheckAfterAPlayRefusal: Story = {
 
     await playWhileChecking('interrupted', 4);
     await waitFor(() => expect(canvas.getByText('RetroArch play was interrupted.')).toBeVisible());
+  },
+};
+
+const recentTarget = {
+  copyId: 'snes-smc',
+  sourceSha256: '4'.repeat(64),
+  fileName: 'Orchard World.SMC',
+  system: 'super_nintendo',
+  pageGameId: 910000003,
+  raHash: 'c'.repeat(32),
+  superNintendoListingSha256: 'b'.repeat(64),
+} as const;
+const readRecentPlay = fn<SetupClient['readRecentPlay']>();
+
+export const HomeReplaysTheCheckedSuperNintendoCartridge: Story = {
+  args: {
+    initialEntry: '/home',
+    client: {
+      ...client,
+      id: 'linux-super-nintendo-recent-play',
+      readCapabilities: async () => ({
+        ...(await client.readCapabilities()),
+        retroarchSetup: true,
+        retroarchSetupProfile: 'linux_x11',
+        retroarchSuperNintendoTemporaryPlay: true,
+      }),
+      retroArchSetup: { ...setup, readRecentPlay },
+    },
+  },
+  beforeEach: () => {
+    readSaved.mockClear();
+    play.mockReset();
+    readRecentPlay.mockReset();
+    readRecentPlay.mockResolvedValue(recentTarget);
+  },
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByRole('heading', { name: recentTarget.fileName })).toBeVisible();
+    const firstAction = await canvas.findByRole('button', { name: 'Play temporarily' });
+    await waitFor(() => expect(firstAction).not.toHaveAttribute('aria-disabled', 'true'));
+    await expect(readSaved).toHaveBeenCalledWith('super_nintendo');
+    await expect(readRecentPlay).toHaveBeenCalledWith(true);
+    await expect(canvas.queryByRole('checkbox', { name: 'Keep a new cartridge save' })).toBeNull();
+    const updatedCapture = 'e'.repeat(64);
+    play.mockImplementationOnce(async () => {
+      readRecentPlay.mockResolvedValue({
+        ...recentTarget,
+        superNintendoListingSha256: updatedCapture,
+      });
+      return { state: 'listing_unverified' };
+    });
+    firstAction.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(play).toHaveBeenCalledTimes(1);
+    await expect(play).toHaveBeenLastCalledWith(
+      recentTarget.copyId,
+      recentTarget.sourceSha256,
+      recentTarget.pageGameId,
+      'temporary_play',
+      null,
+      'super_nintendo',
+      null,
+      recentTarget.superNintendoListingSha256,
+    );
+    await waitFor(() => expect(firstAction).not.toBeInTheDocument());
+    const retry = await canvas.findByRole('button', { name: 'Play temporarily' });
+    await waitFor(() => expect(retry).not.toHaveAttribute('aria-disabled', 'true'));
+    play.mockResolvedValueOnce({ state: 'interrupted' });
+    await userEvent.click(retry);
+    await expect(await canvas.findByText('RetroArch play was interrupted.')).toBeVisible();
+    await expect(play).toHaveBeenCalledTimes(2);
+    await expect(play).toHaveBeenLastCalledWith(
+      recentTarget.copyId,
+      recentTarget.sourceSha256,
+      recentTarget.pageGameId,
+      'temporary_play',
+      null,
+      'super_nintendo',
+      null,
+      updatedCapture,
+    );
+    await expect(retry).toHaveFocus();
+  },
+};
+
+export const HomeRecoversAfterCheckingTheSameSuperNintendoCopy: Story = {
+  ...HomeReplaysTheCheckedSuperNintendoCartridge,
+  beforeEach: () => {
+    identities.clear();
+    check.mockClear();
+    play.mockReset();
+    play.mockResolvedValueOnce({ state: 'copy_rejected', reason: { state: 'copy_changed' } });
+    readRecentPlay.mockReset();
+    readRecentPlay.mockResolvedValue(recentTarget);
+  },
+  play: async ({ canvas, userEvent }) => {
+    const firstAction = await canvas.findByRole('button', { name: 'Play temporarily' });
+    await waitFor(() => expect(firstAction).not.toHaveAttribute('aria-disabled', 'true'));
+    await userEvent.click(firstAction);
+    await expect(
+      await canvas.findByText(
+        'The selected copy could not be verified. Check the file again before playing.',
+      ),
+    ).toBeVisible();
+    await expect(firstAction).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(await canvas.findByRole('link', { name: 'Check file in Library' }));
+    const checkFile = await canvas.findByRole('button', { name: 'Check file' });
+    await waitFor(() => expect(checkFile).not.toHaveAttribute('aria-disabled', 'true'));
+    await userEvent.click(checkFile);
+    await expect(await canvas.findByText('Listed as compatible')).toBeVisible();
+    await expect(check).toHaveBeenCalledWith(recentTarget.copyId, SUPER_NINTENDO_SYSTEM_ID);
+    await userEvent.click(canvas.getByRole('link', { name: /^Home$/ }));
+    await expect(await canvas.findByRole('heading', { name: recentTarget.fileName })).toBeVisible();
+    const retry = await canvas.findByRole('button', { name: 'Play temporarily' });
+    await waitFor(() => expect(retry).not.toHaveAttribute('aria-disabled', 'true'));
+    play.mockResolvedValueOnce({ state: 'interrupted' });
+    await userEvent.click(retry);
+    await expect(await canvas.findByText('RetroArch play was interrupted.')).toBeVisible();
+    await expect(play).toHaveBeenLastCalledWith(
+      recentTarget.copyId,
+      recentTarget.sourceSha256,
+      recentTarget.pageGameId,
+      'temporary_play',
+      null,
+      'super_nintendo',
+      null,
+      recentTarget.superNintendoListingSha256,
+    );
   },
 };
 

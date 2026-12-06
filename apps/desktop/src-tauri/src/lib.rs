@@ -1192,10 +1192,13 @@ async fn check_retroarch_setup(
 #[tauri::command]
 #[specta::specta]
 async fn get_recent_retroarch_play(
+    include_super_nintendo: bool,
     state: State<'_, AppState>,
 ) -> Result<Option<RetroArchPlayTarget>, CommandError> {
+    let super_nintendo =
+        include_super_nintendo && capabilities().retroarch_super_nintendo_temporary_play;
     let system = match retroarch_play_systems() {
-        [] => return Ok(None),
+        [] if !super_nintendo => return Ok(None),
         [only] => Some(*only),
         _ => None,
     };
@@ -1204,7 +1207,7 @@ async fn get_recent_retroarch_play(
     state
         .library()
         .await?
-        .recent_retroarch_target(system, game_boy_color)
+        .recent_retroarch_target(system, game_boy_color, super_nintendo)
         .await
         .map_err(CommandError::inventory)
 }

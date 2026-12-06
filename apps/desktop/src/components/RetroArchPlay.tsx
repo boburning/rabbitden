@@ -102,7 +102,11 @@ export function RetroArchPlay({
         pageGameId,
         ...(gameBoyColor ? [profile, listingCaptureSha256] : []),
       ] as const);
-  const outcomeKey = [...mutationKey, 'outcome'] as const;
+  const outcomeKey = [
+    ...mutationKey,
+    'outcome',
+    ...(superNintendo && surface === 'home' ? [listingCaptureSha256] : []),
+  ] as const;
   const recoveryScope = ['retroarch-recovery-files', clientId, copyId, sourceSha256] as const;
   const recoveryKey = [...recoveryScope, 'cartridge_save'] as const;
   const checkpointRecoveryKey = [...recoveryScope, 'checkpoint'] as const;
@@ -284,10 +288,9 @@ export function RetroArchPlay({
         await queryClient.invalidateQueries(savedCheckpoint);
       }
       if (
-        (!superNintendo &&
-          (!gameBoyColor || profile === 'linux_game_boy_color') &&
+        ((!gameBoyColor || profile === 'linux_game_boy_color') &&
           result?.state === 'process_exited') ||
-        (homeColor && copyRefused)
+        ((homeColor || (surface === 'home' && superNintendo)) && copyRefused)
       ) {
         await refreshRecentRetroArchPlay(queryClient, clientId);
       }
@@ -403,7 +406,6 @@ export function RetroArchPlay({
       ownerGameId: expectedOwnerGameId ?? null,
       listingCaptureSha256,
       playTarget:
-        standardSystem === null ||
         raHash === undefined ||
         (profile === 'windows_game_boy_color' && expectedOwnerGameId === undefined)
           ? null
@@ -411,10 +413,14 @@ export function RetroArchPlay({
               copyId,
               fileName,
               sourceSha256,
-              system: standardSystem,
+              system,
               pageGameId,
               raHash,
-              ...(listingCaptureSha256 ? { gameBoyColorListingSha256: listingCaptureSha256 } : {}),
+              ...(listingCaptureSha256
+                ? superNintendo
+                  ? { superNintendoListingSha256: listingCaptureSha256 }
+                  : { gameBoyColorListingSha256: listingCaptureSha256 }
+                : {}),
             },
     });
   }
@@ -770,7 +776,7 @@ export function RetroArchPlay({
           <p>No cartridge saves for this copy yet.</p>
         )}
       </div>
-      {needsCopyCheck && !superNintendo && (
+      {needsCopyCheck && (!superNintendo || surface === 'home') && (
         <Link
           ref={primaryDisabled ? onPrimaryAction : undefined}
           to="/library"

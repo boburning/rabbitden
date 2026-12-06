@@ -36,7 +36,8 @@ export function HomeScreen() {
   const { data: capabilities } = useQuery(capabilitiesQueryOptions(client));
   const canPlay =
     retroArchPlayProfile(capabilities, 'game_boy') ||
-    retroArchPlayProfile(capabilities, 'nes_famicom');
+    retroArchPlayProfile(capabilities, 'nes_famicom') ||
+    retroArchPlayProfile(capabilities, 'super_nintendo');
 
   return (
     <section className="home-play">
@@ -166,9 +167,12 @@ function HomeRetroArchPlay({
     capabilities,
     true,
     linuxColor,
+    true,
   );
   const colorTarget = target?.gameBoyColorListingSha256 !== undefined;
   const profile = target && retroArchPlayProfile(capabilities, target.system, colorTarget);
+  const listingCaptureSha256 =
+    target?.superNintendoListingSha256 ?? target?.gameBoyColorListingSha256;
   const refreshingRecent = !launch && recent.isError && recent.isFetching;
 
   return (
@@ -198,7 +202,7 @@ function HomeRetroArchPlay({
             target.sourceSha256,
             target.pageGameId,
             target.system,
-            target.gameBoyColorListingSha256,
+            listingCaptureSha256,
           ].join(':')}
           focusFallback={
             profile !== 'windows' || target.system === 'game_boy' ? heading : undefined
@@ -218,10 +222,10 @@ function HomeRetroArchPlay({
             allowStart={!refreshingRecent}
             system={target.system}
             profile={profile}
-            listingCaptureSha256={target.gameBoyColorListingSha256}
+            listingCaptureSha256={listingCaptureSha256}
             gameBoyColorRaw={colorTarget}
           />
-          {client.retroAchievements && (
+          {client.retroAchievements && target.system !== 'super_nintendo' && (
             <HomeGameProgress
               key={[target.copyId, target.sourceSha256, target.raHash].join(':')}
               clientId={clientId}

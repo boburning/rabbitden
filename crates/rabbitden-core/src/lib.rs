@@ -131,7 +131,7 @@ pub use store::{
     DiscUsbExtremeReview, DiscUsbExtremeSelection, DiscWbfsExtent, DiscWbfsPart, DiscWbfsReview,
     PspHomebrewInspection,
 };
-pub use store::{LastRetroArchPlay, RetroArchPlayTarget};
+pub use store::{LastRetroArchPlay, RetroArchPlayTarget, RetroArchPlayTargetSystem};
 #[cfg(feature = "ra-web-api")]
 pub use store::{
     RaBatchCatalogPatch, RaPatchArchiveReceipt, RaPatchDownload, RaPatchTransferFailure,
