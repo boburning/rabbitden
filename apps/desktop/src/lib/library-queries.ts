@@ -456,7 +456,8 @@ export function retroArchPlayProfile(
   gameBoyColor = false,
 ) {
   if (system === 'super_nintendo') {
-    return capabilities?.retroarchSuperNintendoTemporaryPlay ? 'linux_super_nintendo' : null;
+    if (!capabilities?.retroarchSuperNintendoTemporaryPlay) return null;
+    return capabilities.emulatorLaunch ? 'windows_super_nintendo' : 'linux_super_nintendo';
   }
   if (system === 'game_boy_advance') {
     return capabilities?.retroarchGameBoyAdvanceTemporaryPlay ? 'linux_game_boy_advance' : null;

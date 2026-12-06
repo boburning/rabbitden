@@ -1,7 +1,9 @@
 use super::RetroArchFiles;
-use super::RetroArchSystem;
 #[cfg(target_os = "linux")]
-use super::{RetroArchSetup, retroarch::CartridgeProfile};
+use super::RetroArchSetup;
+use super::RetroArchSystem;
+#[cfg(any(windows, target_os = "linux"))]
+use super::retroarch::CartridgeProfile;
 #[cfg(target_os = "linux")]
 mod linux;
 use crate::{Channel, Error, Result, paths::open_no_follow};
@@ -19,21 +21,23 @@ const MAX_PREFERENCES_BYTES: u64 = 512 * 1024;
 const PPSSPP_ARCHIVE_FILE: &str = "ppsspp-windows-portable.json";
 
 #[cfg(windows)]
-fn retroarch_filename(system: RetroArchSystem) -> &'static str {
-    match system {
-        RetroArchSystem::NesFamicom => "retroarch.json",
-        RetroArchSystem::GameBoy => "retroarch-game-boy.json",
+fn retroarch_filename(profile: CartridgeProfile) -> &'static str {
+    match profile {
+        CartridgeProfile::Standard(RetroArchSystem::NesFamicom) => "retroarch.json",
+        CartridgeProfile::Standard(RetroArchSystem::GameBoy) => "retroarch-game-boy.json",
+        #[cfg(target_arch = "x86_64")]
+        CartridgeProfile::SuperNintendo => "retroarch-super-nintendo.json",
     }
 }
 
 #[cfg(windows)]
 pub(super) fn read_retroarch(
     channel: Channel,
-    system: RetroArchSystem,
+    profile: CartridgeProfile,
 ) -> Result<Option<RetroArchFiles>> {
     read(
         channel,
-        retroarch_filename(system),
+        retroarch_filename(profile),
         validate_retroarch_paths,
     )
 }
@@ -41,12 +45,12 @@ pub(super) fn read_retroarch(
 #[cfg(windows)]
 pub(super) fn save_retroarch(
     channel: Channel,
-    system: RetroArchSystem,
+    profile: CartridgeProfile,
     files: &RetroArchFiles,
 ) -> Result<()> {
     save(
         channel,
-        retroarch_filename(system),
+        retroarch_filename(profile),
         files,
         &[&files.executable, &files.core],
     )

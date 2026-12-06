@@ -84,7 +84,10 @@ export function RetroArchPlay({
   const standardSystem = rawTemporary ? null : system;
   const needsListingCapture = gameBoyColor || rawTemporary;
   const gameBoy = system === 'game_boy' && !gameBoyColor;
-  const windows = profile === 'windows' || profile === 'windows_game_boy_color';
+  const windows =
+    profile === 'windows' ||
+    profile === 'windows_game_boy_color' ||
+    profile === 'windows_super_nintendo';
   const homeColor = surface === 'home' && gameBoyColor;
   const canKeepCartridgeSave = !rawTemporary && (!gameBoyColor || gameBoyColorRaw);
   const keepLocalSave = canKeepCartridgeSave && keepLocalSaveSelected;
