@@ -50,6 +50,7 @@ function ChecklistSourcePages({ clientId, shelfId, read, revisions }: Props) {
   const openedRevision = useRef<number | null>(null);
   const [offset, setOffset] = useState(0);
   const [pinRead, setPinRead] = useState(0);
+  const [latestKnownRevision, setLatestKnownRevision] = useState<number | null>(null);
   const adoptionKey = [
     ...applicationKeys.manualShelves(clientId),
     'adopt-checklist-revision',
@@ -68,8 +69,11 @@ function ChecklistSourcePages({ clientId, shelfId, read, revisions }: Props) {
     queryFn: async ({ signal }) => {
       const revision = openedRevision.current;
       const source = await read(shelfId, revision, offset);
-      // The first successful read fixes the exact revision for this open view.
-      if (!signal.aborted && source) openedRevision.current ??= source.revision;
+      // An explicit latest read fixes the exact revision for this open view.
+      if (!signal.aborted && source && revision === null && openedRevision.current === null) {
+        openedRevision.current = source.revision;
+        setLatestKnownRevision(source.revision);
+      }
       return { source, revision };
     },
     enabled: !adopting,
@@ -82,11 +86,66 @@ function ChecklistSourcePages({ clientId, shelfId, read, revisions }: Props) {
   const next = source?.nextOffset;
   const shown = source?.groups.reduce((count, group) => count + group.entries.length, 0) ?? 0;
 
+  function selectRevision(revision: number | null) {
+    openedRevision.current = revision;
+    setOffset(0);
+    setPinRead((value) => value + 1);
+  }
+
+  function browseRevision(revision: number | null) {
+    headingRef.current?.focus();
+    selectRevision(revision);
+  }
+
   return (
     <section className="manual-shelf-checklist-content" aria-labelledby={heading}>
       <h3 id={heading} tabIndex={-1} ref={headingRef}>
         Saved checklist source
       </h3>
+      {latestKnownRevision !== null && (
+        <nav className="manual-shelf-checklist-revisions" aria-label="Checklist revisions">
+          {latestKnownRevision > 1 && (
+            <>
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                disabled={!source || source.revision <= 1 || result.isFetching || adopting}
+                focusableWhenDisabled
+                onClick={() => {
+                  if (source) browseRevision(source.revision - 1);
+                }}
+              >
+                Earlier revision
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                disabled={
+                  !source || source.revision >= latestKnownRevision || result.isFetching || adopting
+                }
+                focusableWhenDisabled
+                onClick={() => {
+                  if (source) browseRevision(source.revision + 1);
+                }}
+              >
+                Later revision
+              </Button>
+            </>
+          )}
+          <Button
+            type="button"
+            size="sm"
+            variant="secondary"
+            disabled={result.isFetching || adopting}
+            focusableWhenDisabled
+            onClick={() => browseRevision(null)}
+          >
+            Open latest revision
+          </Button>
+        </nav>
+      )}
       {result.isPending && <p role="status">Reading saved checklist…</p>}
       {result.isError && (
         <>
@@ -167,9 +226,8 @@ function ChecklistSourcePages({ clientId, shelfId, read, revisions }: Props) {
           service={revisions}
           onUnavailableClose={() => headingRef.current?.focus()}
           onAdopted={(revision) => {
-            openedRevision.current = revision;
-            setOffset(0);
-            setPinRead((value) => value + 1);
+            setLatestKnownRevision((known) => Math.max(known ?? revision, revision));
+            selectRevision(revision);
           }}
         />
       )}
