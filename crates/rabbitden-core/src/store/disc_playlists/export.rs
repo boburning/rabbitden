@@ -58,7 +58,7 @@ impl Library {
                 })
                 .ok_or_else(|| {
                     invalid(
-                        "Choose present CCD, CUE, GDI, TOC or CHD copies from the desktop library",
+                        "Choose present CCD, CUE, GDI, MDS, TOC or CHD copies from the desktop library",
                     )
                 })?;
             selected.push((id, source));

@@ -1,6 +1,6 @@
 use super::{
-    DiscFileIndex, DiscManifestKind, DiscMemberVerification, DiscReference, has_extension,
-    relative_target,
+    DiscFileIndex, DiscManifest, DiscManifestKind, DiscMemberVerification, DiscReference,
+    has_extension, relative_target,
 };
 use crate::{Library, Result};
 use serde::Serialize;
@@ -71,11 +71,22 @@ impl Library {
         let (manifest, bytes) = self
             .read_selected_disc_manifest(copy_id, kind, source_sha256)
             .await?;
+        self.review_mds_data(copy_id, &manifest, &bytes, verify_files)
+            .await
+    }
+
+    pub(super) async fn review_mds_data(
+        &self,
+        copy_id: &str,
+        manifest: &DiscManifest,
+        bytes: &[u8],
+        verify_files: bool,
+    ) -> Result<DiscMdsReview> {
         let MdsDataReference {
             version,
             declared_name,
             candidates,
-        } = data_reference(&bytes, &manifest.source.relative_path)?;
+        } = data_reference(bytes, &manifest.source.relative_path)?;
         let supported = candidates
             .first()
             .is_some_and(|path| has_extension(Path::new(path), "mdf"));
@@ -85,7 +96,7 @@ impl Library {
             Vec::new()
         };
         let index = self
-            .disc_file_index(copy_id, &manifest, &paths, verify_files.into())
+            .disc_file_index(copy_id, manifest, &paths, verify_files.into())
             .await?;
         let mut files = paths
             .into_iter()
@@ -101,7 +112,7 @@ impl Library {
         }
         Ok(DiscMdsReview {
             copy_id: copy_id.to_owned(),
-            sha256: manifest.source.sha256,
+            sha256: manifest.source.sha256.clone(),
             version,
             declared_name,
             files,
@@ -257,6 +268,7 @@ fn offset(bytes: &[u8], field: usize) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::DiscPlaylistTrackReview;
     use std::fs;
 
     fn descriptor(name: &str, wide: bool) -> Vec<u8> {
@@ -365,6 +377,67 @@ mod tests {
         let mut split = source;
         split[HEADER_BYTES + SESSION_BYTES + TRACK_BYTES + 0x30] = 2;
         assert!(data_reference(&split, path).is_err());
+    }
+
+    #[tokio::test]
+    async fn verifies_declared_data_for_a_later_mds_playlist_disc() {
+        let temp = tempfile::tempdir().unwrap();
+        let games = temp.path().join("games");
+        let later = games.join("Volume 2");
+        fs::create_dir_all(&later).unwrap();
+        fs::write(games.join("First.cue"), b"FILE \"Track.bin\" BINARY\n").unwrap();
+        fs::write(games.join("Track.bin"), b"track").unwrap();
+        fs::write(
+            games.join("Shelf.m3u"),
+            b"First.cue\nVolume 2/Later.MDS\nVolume 2/Later.MDS\n",
+        )
+        .unwrap();
+        let descriptor = descriptor("Declared  Data.mdf", true);
+        fs::write(later.join("Later.MDS"), descriptor).unwrap();
+        fs::write(later.join("Later.mdf"), b"same stem decoy").unwrap();
+        let data = later.join("Declared  Data.mdf");
+        fs::write(&data, b"original").unwrap();
+        let library = Library::open(temp.path().join("workspace.sqlite3"))
+            .await
+            .unwrap();
+        library.scan(&games).await.unwrap();
+        let inventory = library.snapshot().await.unwrap();
+        let id = |name| {
+            &inventory
+                .entries
+                .iter()
+                .find(|entry| entry.file_name == name)
+                .unwrap()
+                .id
+        };
+        fs::write(&data, b"modified").unwrap();
+        let result = library
+            .verify_disc_playlist_tracks(id("Shelf.m3u"))
+            .await
+            .unwrap();
+        assert_eq!(result.members.len(), 3);
+        for member in &result.members {
+            assert!(matches!(
+                member.verification,
+                Some(DiscMemberVerification::Verified)
+            ));
+        }
+        let nested = result.track_reviews.unwrap();
+        assert_eq!(nested.len(), 2);
+        let DiscPlaylistTrackReview::Mds { review } = &nested[id("Later.MDS")] else {
+            panic!("Expected an MDS track review for the later discs");
+        };
+        assert_eq!(review.declared_name, "Declared  Data.mdf");
+        assert_eq!(review.files.len(), 1);
+        let file = &review.files[0];
+        assert!(matches!(
+            file.verification,
+            Some(DiscMemberVerification::Changed)
+        ));
+        assert!(matches!(
+            &file.reference,
+            DiscReference::RecordedPresent { copy_id, .. } if copy_id == id("Declared  Data.mdf")
+        ));
     }
 
     #[tokio::test]
