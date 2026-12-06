@@ -19,6 +19,7 @@ export const commands = {
 	reviewLibraryDiscCcd: (copyId: string, sourceSha256: string, verifyFiles: boolean, options?: InvokeOptions) => typedError<DiscCcdReview_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("review_library_disc_ccd", { copyId, sourceSha256, verifyFiles }, options)),
 	reviewLibraryDiscMds: (copyId: string, sourceSha256: string, verifyFiles: boolean, options?: InvokeOptions) => typedError<DiscMdsReview_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("review_library_disc_mds", { copyId, sourceSha256, verifyFiles }, options)),
 	reviewLibraryDiscWbfs: (copyId: string, sourceSha256: string, verifyFiles: boolean, options?: InvokeOptions) => typedError<WbfsReviewDetails_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("review_library_disc_wbfs", { copyId, sourceSha256, verifyFiles }, options)),
+	reviewLibraryDiscUsbExtreme: (copyId: string, sourceSha256: string, entryNumber: number | null, verifyFiles: boolean, options?: InvokeOptions) => typedError<DiscUsbExtremeReview_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("review_library_disc_usb_extreme", { copyId, sourceSha256, entryNumber, verifyFiles }, options)),
 	reviewLibraryDiscPbp: (copyId: string, sourceSha256: string, options?: InvokeOptions) => typedError<PbpDiscDetails | null, CommandError_Serialize>(__TAURI_INVOKE("review_library_disc_pbp", { copyId, sourceSha256 }, options)),
 	relinkCartridge: (copyId: string, sourceSha256: string, path: string, options?: InvokeOptions) => typedError<CopyRelink, CommandError_Serialize>(__TAURI_INVOKE("relink_cartridge", { copyId, sourceSha256, path }, options)),
 	getAndroidFolders: (options?: InvokeOptions) => typedError<AndroidFolder_Serialize[], CommandError_Serialize>(__TAURI_INVOKE("get_android_folders", undefined, options)),
@@ -596,6 +597,58 @@ export type DiscTocTrack_Serialize = {
 	mode: string,
 	subchannelMode: string | null,
 	files: DiscTocFile_Serialize[],
+};
+
+export type DiscUsbExtremeEntry = {
+	number: number,
+} & DiscUsbExtremeEntryStatus;
+
+export type DiscUsbExtremeEntryStatus = { state: "disc"; title: string; startup: string; media: DiscUsbExtremeMedia; partCount: number } | { state: "invalid_record" } | { state: "unsupported_title" } | { state: "unsupported_part_count"; partCount: number };
+
+export type DiscUsbExtremeMedia = "cd" | "dvd";
+
+export type DiscUsbExtremePart = DiscUsbExtremePart_Serialize | DiscUsbExtremePart_Deserialize;
+
+export type DiscUsbExtremePart_Deserialize = {
+	number: number,
+	relativePath: string,
+	reference: DiscReference,
+	verification?: DiscMemberVerification | null,
+};
+
+export type DiscUsbExtremePart_Serialize = {
+	number: number,
+	relativePath: string,
+	reference: DiscReference,
+	verification?: DiscMemberVerification,
+};
+
+export type DiscUsbExtremeReview = DiscUsbExtremeReview_Serialize | DiscUsbExtremeReview_Deserialize;
+
+export type DiscUsbExtremeReview_Deserialize = {
+	copyId: string,
+	sha256: string,
+	entries: DiscUsbExtremeEntry[],
+	selected?: DiscUsbExtremeSelection_Deserialize | null,
+};
+
+export type DiscUsbExtremeReview_Serialize = {
+	copyId: string,
+	sha256: string,
+	entries: DiscUsbExtremeEntry[],
+	selected?: DiscUsbExtremeSelection_Serialize,
+};
+
+export type DiscUsbExtremeSelection = DiscUsbExtremeSelection_Serialize | DiscUsbExtremeSelection_Deserialize;
+
+export type DiscUsbExtremeSelection_Deserialize = {
+	entryNumber: number,
+	parts: DiscUsbExtremePart_Deserialize[],
+};
+
+export type DiscUsbExtremeSelection_Serialize = {
+	entryNumber: number,
+	parts: DiscUsbExtremePart_Serialize[],
 };
 
 export type DiscWbfsExtent = "shorter_than_declared" | "matches_declared_length" | "longer_than_declared";

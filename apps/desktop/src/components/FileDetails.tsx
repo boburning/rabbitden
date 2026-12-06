@@ -47,7 +47,7 @@ import {
 } from '../lib/library-queries';
 import { CatalogPatchPreparation } from './CatalogPatchPreparation';
 import { CopyText } from './CopyText';
-import { DiscManifestDetails } from './DiscManifestDetails';
+import { DiscManifestDetails, UsbExtremeDetails } from './DiscManifestDetails';
 import { ManualSaveSnapshots } from './ManualSaveSnapshots';
 import { PpssppPlay } from './PpssppPlay';
 import { RetroAchievementsCheck } from './RetroAchievementsCheck';
@@ -168,6 +168,10 @@ export function FileDetails({
   const canUseDesktopActions =
     client.environment !== 'native' || capabilities.data?.localInventory === true;
   const review = canUseDesktopActions && manifestKind ? discReview[manifestKind] : null;
+  const usbExtremeReview =
+    canUseDesktopActions && entry.fileName.toLowerCase() === 'ul.cfg'
+      ? client.reviewDiscUsbExtreme
+      : null;
   const [playStationPbpVerified, setPlayStationPbpVerified] = useState(false);
   const [pspZipOpen, setPspZipOpen] = useState(false);
   const desktopFileCheck = desktopCheckSystems.find(({ extensions }) =>
@@ -294,7 +298,9 @@ export function FileDetails({
       ) : (
         pspPlay
       )}
-      {review && manifestKind ? (
+      {usbExtremeReview ? (
+        <UsbExtremeDetails clientId={client.id} entry={entry} review={usbExtremeReview} />
+      ) : review && manifestKind ? (
         !checkedPsp && (
           <DiscManifestDetails
             clientId={client.id}

@@ -115,6 +115,17 @@ export async function reviewDiscWbfs(copyId: string, sourceSha256: string, verif
   return unwrapCommand(await commands.reviewLibraryDiscWbfs(copyId, sourceSha256, verifyFiles));
 }
 
+export async function reviewDiscUsbExtreme(
+  copyId: string,
+  sourceSha256: string,
+  entryNumber: number | null = null,
+  verifyFiles = false,
+) {
+  return unwrapCommand(
+    await commands.reviewLibraryDiscUsbExtreme(copyId, sourceSha256, entryNumber, verifyFiles),
+  );
+}
+
 export async function reviewDiscPbp(copyId: string, sourceSha256: string) {
   return unwrapCommand(await commands.reviewLibraryDiscPbp(copyId, sourceSha256));
 }

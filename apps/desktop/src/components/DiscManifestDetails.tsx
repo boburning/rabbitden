@@ -5,6 +5,7 @@ import {
   useMutation,
   useQueryClient,
 } from '@tanstack/react-query';
+import { useRef } from 'react';
 
 import { Button } from '@/components/ui/button';
 
@@ -19,6 +20,7 @@ import type {
   DiscPbpReviewClient,
   DiscPlaylistReviewClient,
   DiscTocReviewClient,
+  DiscUsbExtremeReviewClient,
   DiscWbfsReviewClient,
 } from '../lib/library-queries';
 import { ChdParentComparison } from './ChdParentComparison';
@@ -98,6 +100,16 @@ type ReviewClient = (
   verifyFiles?: boolean,
 ) => Promise<ReviewResult | null>;
 type ReviewAction = 'inventory' | 'files';
+const isFileVerification: NonNullable<MutationFilters['predicate']> = ({ state }) => {
+  const { variables } = state;
+  return (
+    variables === 'files' ||
+    (typeof variables === 'object' &&
+      variables !== null &&
+      'action' in variables &&
+      variables.action === 'files')
+  );
+};
 type CueReview = NonNullable<Awaited<ReturnType<CueSheetReviewClient>>>;
 
 function CueFiles({ result }: { result: CueReview }) {
@@ -269,6 +281,7 @@ function ChdHeader({ result }: { result: NonNullable<Awaited<ReturnType<DiscChdR
 type CcdReview = NonNullable<Awaited<ReturnType<DiscCcdReviewClient>>>;
 type MdsReview = NonNullable<Awaited<ReturnType<DiscMdsReviewClient>>>;
 type WbfsReview = NonNullable<Awaited<ReturnType<DiscWbfsReviewClient>>>;
+type UsbExtremeReview = NonNullable<Awaited<ReturnType<DiscUsbExtremeReviewClient>>>;
 const wbfsExtentStatus = {
   shorter_than_declared: 'The contiguous files are shorter than the declared length.',
   matches_declared_length: 'The contiguous files match the declared length.',
@@ -281,7 +294,11 @@ function DiscSidecarFiles({
   ordered = false,
 }: {
   label: string;
-  files: CcdReview['data']['files'] | MdsReview['files'] | WbfsReview['continuations'];
+  files:
+    | CcdReview['data']['files']
+    | MdsReview['files']
+    | WbfsReview['continuations']
+    | NonNullable<UsbExtremeReview['selected']>['parts'];
   ordered?: boolean;
 }) {
   const List = ordered ? 'ol' : 'ul';
@@ -291,7 +308,10 @@ function DiscSidecarFiles({
       className={`grid gap-2 pl-4 ${ordered ? 'list-decimal' : 'list-disc'}`}
     >
       {files.map((file) => (
-        <li key={file.relativePath ?? file.reference.state}>
+        <li
+          key={file.relativePath ?? file.reference.state}
+          value={'number' in file ? file.number : undefined}
+        >
           {file.relativePath !== null && (
             <p className="path-text whitespace-pre-wrap">{file.relativePath}</p>
           )}
@@ -397,7 +417,7 @@ export function DiscManifestDetails({
   const currentReview = { mutationKey, exact: true };
   const fileVerification: MutationFilters = {
     mutationKey: manifestReviews,
-    predicate: (mutation) => mutation.state.variables === 'files',
+    predicate: isFileVerification,
   };
   const reviewing = useIsMutating(currentReview) > 0;
   const comparisonKey = ['chd-parent-comparison', clientId, entry.id, entry.sha256] as const;
@@ -527,6 +547,158 @@ export function DiscManifestDetails({
             />
           )}
         </>
+      )}
+    </section>
+  );
+}
+
+const usbExtremeEntryStatus = {
+  invalid_record: 'Invalid configuration entry.',
+  unsupported_title: 'The title contains unsupported characters.',
+  unsupported_part_count: 'Unsupported file count.',
+} as const;
+
+export function UsbExtremeDetails({
+  clientId,
+  entry,
+  review,
+}: {
+  clientId: string;
+  entry: LibraryEntry;
+  review: DiscUsbExtremeReviewClient;
+}) {
+  const queryClient = useQueryClient();
+  const manifestReviews = ['disc-manifest-review', clientId] as const;
+  const mutationKey = [...manifestReviews, entry.id, entry.sha256] as const;
+  const currentReview = { mutationKey, exact: true };
+  const fileVerification: MutationFilters = {
+    mutationKey: manifestReviews,
+    predicate: isFileVerification,
+  };
+  const pending = useIsMutating(currentReview) > 0;
+  const verifyingFiles = useIsMutating(fileVerification) > 0;
+  const available = entry.availability === 'present';
+  const reviewButton = useRef<HTMLButtonElement>(null);
+  const entryList = useRef<HTMLOListElement>(null);
+  const inventory = useMutation({
+    mutationKey,
+    mutationFn: () => review(entry.id, entry.sha256),
+    networkMode: 'always',
+    retry: false,
+  });
+  const files = useMutation({
+    mutationKey,
+    mutationFn: ({ action, number }: { action: ReviewAction; number: number }) =>
+      review(entry.id, entry.sha256, number, action === 'files'),
+    networkMode: 'always',
+    retry: false,
+    onError: () => {
+      if (entryList.current?.contains(document.activeElement)) reviewButton.current?.focus();
+      inventory.reset();
+    },
+  });
+  const entries = available && inventory.isSuccess ? inventory.data?.entries : undefined;
+  const result = available && files.isSuccess ? files.data?.selected : undefined;
+  const reviewInventory = () => {
+    if (queryClient.isMutating(currentReview)) return;
+    files.reset();
+    inventory.mutate();
+  };
+  const reviewEntry = (number: number) => {
+    if (queryClient.isMutating(currentReview)) return;
+    files.mutate({ action: 'inventory', number });
+  };
+  const verifyEntry = () => {
+    if (
+      !result ||
+      queryClient.isMutating(currentReview) ||
+      queryClient.isMutating(fileVerification)
+    )
+      return;
+    files.mutate({ action: 'files', number: result.entryNumber });
+  };
+  let status = '';
+  if (!available) status = 'USBExtreme configuration missing at last scan.';
+  else if (inventory.isPending) status = 'Reviewing USBExtreme configuration…';
+  else if (files.isPending) {
+    status =
+      files.variables?.action === 'files' ? 'Verifying split files…' : 'Reviewing split files…';
+  } else if (inventory.isError) status = errorMessage(inventory.error);
+  else if (files.isError) status = errorMessage(files.error);
+  else if (entries?.length === 0) status = 'No USBExtreme entries.';
+  else if (result) {
+    status = `Entry ${result.entryNumber} · ${result.parts.length} split ${result.parts.length === 1 ? 'file' : 'files'}.`;
+  } else if ((inventory.isSuccess && !entries) || (files.isSuccess && !result)) {
+    status = 'USBExtreme review is unavailable on this device.';
+  }
+
+  return (
+    <section className="detail-section" aria-label="USBExtreme configuration">
+      <div className="section-title">
+        <h4>USBExtreme configuration</h4>
+      </div>
+      <div className="disc-review-actions">
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={!available || pending}
+          focusableWhenDisabled
+          ref={reviewButton}
+          onClick={reviewInventory}
+        >
+          Review USBExtreme configuration
+        </Button>
+      </div>
+      <p className="status-text disc-playlist-status" role="status">
+        {status}
+      </p>
+      {entries && entries.length > 0 && (
+        <ol ref={entryList} className="disc-playlist-members" aria-label="USBExtreme entry order">
+          {entries.map((disc) => (
+            <li key={disc.number} value={disc.number}>
+              {disc.state === 'disc' ? (
+                <>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    className="h-auto min-h-8 text-left [overflow-wrap:anywhere] whitespace-pre-wrap"
+                    disabled={pending}
+                    focusableWhenDisabled
+                    aria-pressed={files.variables?.number === disc.number}
+                    aria-label={`Review entry ${disc.number}, ${disc.title}`}
+                    onClick={() => reviewEntry(disc.number)}
+                  >
+                    {disc.title}
+                  </Button>
+                  <p>
+                    {disc.startup} · {disc.media.toUpperCase()} · {disc.partCount}{' '}
+                    {disc.partCount === 1 ? 'file' : 'files'}
+                  </p>
+                </>
+              ) : (
+                <p>{usbExtremeEntryStatus[disc.state]}</p>
+              )}
+              {(result?.entryNumber === disc.number ||
+                (files.isPending &&
+                  files.variables.action === 'files' &&
+                  files.variables.number === disc.number)) && (
+                <div className="grid gap-2">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    className="justify-self-start"
+                    disabled={pending || verifyingFiles}
+                    focusableWhenDisabled
+                    onClick={verifyEntry}
+                  >
+                    Verify split files
+                  </Button>
+                  {result && <DiscSidecarFiles label="Split files" files={result.parts} ordered />}
+                </div>
+              )}
+            </li>
+          ))}
+        </ol>
       )}
     </section>
   );
