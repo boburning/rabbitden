@@ -170,4 +170,9 @@ jobs:
       # replaced. Keep an incomplete dependency download out of main's cache.
       - name: Discard an incomplete Gradle cache on main
         if: always() && steps.gradle-complete.outcome != 'success' && github.ref_name == github.event.repository.default_branch
-        run: rm -rf "${GRADLE_USER_HOME:-$HOME/.gradle}/caches" "${GRADLE_USER_HOME:-$HOME/.gradle}/wrapper"
+        run: |
+          # A daemon left by a failed build could recreate the cache folders.
+          daemon=org.gradle.launcher.daemon.bootstrap.GradleDaemon
+          pkill -f "$daemon" || true
+          timeout 30s bash -c "while pgrep -f $daemon >/dev/null; do sleep 1; done" || pkill -9 -f "$daemon" || true
+          rm -rf "${GRADLE_USER_HOME:-$HOME/.gradle}/caches" "${GRADLE_USER_HOME:-$HOME/.gradle}/wrapper"
