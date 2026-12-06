@@ -20,7 +20,7 @@ mod walk;
 pub(crate) use read_copy::{
     CopyObservation, VerifiedCopyInput, capture_verified_copy, observe_verified_copy,
     observe_verified_prefix, observe_verified_snapshot, read_verified_copy, read_verified_prefix,
-    snapshot_verified_copy, verify_copy_fingerprint,
+    snapshot_verified_copy,
 };
 
 // A transport representation limit, not a maximum ROM size or scan budget.
@@ -81,6 +81,13 @@ pub(crate) struct ScanRoot {
 impl ScanRoot {
     pub(crate) fn matches_watch(&self, anchor: &WatchAnchor) -> bool {
         self.identity == anchor.identity
+    }
+
+    fn require_ntfs_binding(&self, expected: Option<&[u8]>) -> crate::Result<()> {
+        if expected.is_some_and(|saved| self.ntfs_key() != Some(saved)) {
+            return Err(crate::Error::RootBindingChanged);
+        }
+        Ok(())
     }
 
     #[cfg(windows)]

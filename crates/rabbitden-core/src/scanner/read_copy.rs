@@ -58,7 +58,7 @@ pub(crate) fn observe_verified_snapshot(
     expected_bytes: u64,
     expected_sha256: &str,
 ) -> Result<Option<(File, CopyObservation)>> {
-    observe_open_copy(root, relative, expected_bytes, |file| {
+    observe_open_copy(root, relative, expected_bytes, None, |file| {
         snapshot_open_copy(file, expected_bytes, expected_sha256)
     })
     .map_err(classify_scratch_error)
@@ -183,27 +183,22 @@ fn read_copy_bytes(
     Ok((bytes.len() as u64 == expected_bytes).then_some(bytes))
 }
 
-/// Verify a scanned copy in fixed-size chunks without buffering its contents.
-pub(crate) fn verify_copy_fingerprint(
-    root: &Path,
-    relative: &Path,
-    expected_bytes: u64,
-    expected_sha256: &str,
-) -> Result<bool> {
-    Ok(read_verified_prefix::<0>(root, relative, expected_bytes, expected_sha256)?.is_some())
-}
-
 /// Keep only the prefix while fingerprinting the entire open registered file.
 pub(crate) fn read_verified_prefix<const N: usize>(
     root: &Path,
     relative: &Path,
     expected_bytes: u64,
     expected_sha256: &str,
+    expected_ntfs_key: Option<&[u8]>,
 ) -> Result<Option<Vec<u8>>> {
-    Ok(
-        observe_verified_prefix::<N>(root, relative, expected_bytes, expected_sha256)?
-            .map(|(prefix, _)| prefix),
-    )
+    Ok(observe_verified_prefix::<N>(
+        root,
+        relative,
+        expected_bytes,
+        expected_sha256,
+        expected_ntfs_key,
+    )?
+    .map(|(prefix, _)| prefix))
 }
 
 /// Hold the registered source identity for a final check after verifying its bytes.
@@ -214,7 +209,7 @@ pub(crate) fn observe_verified_copy(
     expected_sha256: &str,
 ) -> Result<Option<CopyObservation>> {
     Ok(
-        observe_verified_prefix::<0>(root, relative, expected_bytes, expected_sha256)?
+        observe_verified_prefix::<0>(root, relative, expected_bytes, expected_sha256, None)?
             .map(|(_, observation)| observation),
     )
 }
@@ -225,8 +220,9 @@ pub(crate) fn observe_verified_prefix<const N: usize>(
     relative: &Path,
     expected_bytes: u64,
     expected_sha256: &str,
+    expected_ntfs_key: Option<&[u8]>,
 ) -> Result<Option<(Vec<u8>, CopyObservation)>> {
-    let observed = observe_open_copy(root, relative, expected_bytes, |file| {
+    let observed = observe_open_copy(root, relative, expected_bytes, expected_ntfs_key, |file| {
         let mut prefix = vec![0; expected_bytes.min(N as u64) as usize];
         match file.read_exact(&mut prefix) {
             Ok(()) => {}
@@ -253,7 +249,7 @@ fn observe_copy<T>(
     expected_bytes: u64,
     read: impl FnOnce(&mut File) -> io::Result<Option<T>>,
 ) -> Result<Option<T>> {
-    Ok(observe_open_copy(root, relative, expected_bytes, read)?.map(|(result, _)| result))
+    Ok(observe_open_copy(root, relative, expected_bytes, None, read)?.map(|(result, _)| result))
 }
 
 pub(crate) struct CopyObservation {
@@ -266,10 +262,7 @@ pub(crate) struct CopyObservation {
 
 impl CopyObservation {
     pub(crate) fn require_ntfs_root_binding(&self, expected: Option<&[u8]>) -> Result<()> {
-        if expected.is_some_and(|saved| self.source.ntfs_key() != Some(saved)) {
-            return Err(Error::RootBindingChanged);
-        }
-        Ok(())
+        self.source.require_ntfs_binding(expected)
     }
 
     pub(crate) fn file_identity(&self) -> Result<super::FileIdentity> {
@@ -299,6 +292,7 @@ fn observe_open_copy<T>(
     root: &Path,
     relative: &Path,
     expected_bytes: u64,
+    expected_ntfs_key: Option<&[u8]>,
     read: impl FnOnce(&mut File) -> io::Result<Option<T>>,
 ) -> Result<Option<(T, CopyObservation)>> {
     if relative.as_os_str().is_empty()
@@ -317,6 +311,7 @@ fn observe_open_copy<T>(
     };
     verify_saved_root_path(root)?;
     let source = open_root_directory(root).map_err(access_error)?;
+    source.require_ntfs_binding(expected_ntfs_key)?;
     verify_root(root, Some(&source)).map_err(access_error)?;
     verify_saved_root_path(root)?;
     let mut file = open_at_current_path(&source.directory, relative).map_err(access_error)?;
