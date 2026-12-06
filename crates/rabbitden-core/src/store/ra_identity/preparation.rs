@@ -1279,12 +1279,65 @@ mod tests {
                 .unwrap(),
             RaPreparedCopyOpen::OutputChanged
         ));
-        let RaPreparedCopyOpen::Opened { entry } = library
-            .open_prepared_ra_copy(request(
+        let original_request = || {
+            request(
                 copy.output.clone(),
                 copy.output_sha256.clone(),
                 original.len(),
-            ))
+            )
+        };
+        let read_inventory = || {
+            library.library_page(crate::LibraryPageRequest {
+                root_id: None,
+                availability: None,
+                query: None,
+                page_size: 20,
+                cursor: None,
+            })
+        };
+        let before = read_inventory().await.unwrap();
+        let mut edited_header = original.clone();
+        edited_header[5] ^= 1;
+        assert_eq!(
+            CartridgeSystem::FamicomDisk.hash(&edited_header).as_deref(),
+            Ok(hash)
+        );
+        fs::write(&source_path, edited_header).unwrap();
+        assert!(matches!(
+            library
+                .open_prepared_ra_copy(original_request())
+                .await
+                .unwrap(),
+            RaPreparedCopyOpen::SourceChanged
+        ));
+        assert_eq!(read_inventory().await.unwrap().revision, before.revision);
+        assert_eq!(fs::read(&output).unwrap(), original);
+        fs::write(&source_path, &original).unwrap();
+
+        fs::remove_file(&output).unwrap();
+        fs::hard_link(&source_path, &output).unwrap();
+        assert!(matches!(
+            library
+                .open_prepared_ra_copy(original_request())
+                .await
+                .unwrap(),
+            RaPreparedCopyOpen::OutputChanged
+        ));
+        let after = read_inventory().await.unwrap();
+        assert_eq!(after.revision, before.revision);
+        assert_eq!(after.entries.len(), before.entries.len());
+        assert!(
+            after
+                .entries
+                .iter()
+                .all(|entry| Path::new(&entry.path) != output)
+        );
+        assert_eq!(fs::read(&source_path).unwrap(), original);
+        fs::remove_file(&output).unwrap();
+        fs::write(&output, &original).unwrap();
+
+        let RaPreparedCopyOpen::Opened { entry } = library
+            .open_prepared_ra_copy(original_request())
             .await
             .unwrap()
         else {
