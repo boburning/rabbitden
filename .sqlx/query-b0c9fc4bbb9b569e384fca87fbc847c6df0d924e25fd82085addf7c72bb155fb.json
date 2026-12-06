@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT mature_content_seen, photosensitivity_warning_seen\n                 FROM ra_public_set_routes WHERE game_id = ? AND set_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "mature_content_seen",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ra_public_set_routes",
+            "name": "mature_content_seen"
+          }
+        }
+      },
+      {
+        "name": "photosensitivity_warning_seen",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "ra_public_set_routes",
+            "name": "photosensitivity_warning_seen"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "b0c9fc4bbb9b569e384fca87fbc847c6df0d924e25fd82085addf7c72bb155fb"
+}

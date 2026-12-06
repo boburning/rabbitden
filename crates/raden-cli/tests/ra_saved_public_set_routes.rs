@@ -470,3 +470,175 @@ fn saves_distinct_parent_routes_and_preserves_them_through_workspace_replacement
     assert_eq!(run(&read_source, 0), adopted);
     assert_eq!(run(&show, 0), edited);
 }
+
+#[tokio::test]
+async fn keeps_positive_advisories_with_their_exact_route_and_game_scope() {
+    use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
+
+    let temp = TempDir::new().unwrap();
+    let capture = temp.path().join("advisories.html");
+    let workspace = temp.path().join("workspace");
+    let run = |data, args: &[&str], exit| {
+        let output = Command::new(env!("CARGO_BIN_EXE_raden"))
+            .current_dir(temp.path())
+            .args(["--data-dir", data, "--json"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(exit), "{args:?} {output:?}");
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    let read = |game| {
+        run(
+            "workspace",
+            &["ra-public-set-route", "advisories", game, "789"],
+            0,
+        )
+    };
+    let import = |stamp, exit| {
+        run(
+            "workspace",
+            &[
+                "import-ra-public-set-route",
+                "advisories.html",
+                "--captured-at",
+                stamp,
+            ],
+            exit,
+        )
+    };
+    let write = |game, backing, mature, hubs: Value| {
+        let route = format!("/game/{game}?set=789");
+        let page = json!({
+            "component": "game/[game]",
+            "url": route,
+            "props": {
+                "game": {
+                    "id": game, "title": "Fixture", "system": {"id":4,"name":"Game Boy"},
+                    "achievementsPublished": 1, "releases": [],
+                    "gameAchievementSets": [{"id":456,
+                        "achievementSet":{"id":789,"achievementsPublished":1,
+                            "achievements":[{"id":42,"groupId":11}],
+                            "achievementGroups":[{"id":11,"label":"Fixture group","orderColumn":0,"achievementCount":1}]}}]
+                },
+                "backingGame": {"id": backing},
+                "initialView": "achievements",
+                "isViewingPublishedAchievements": true,
+                "targetAchievementSetId": 789,
+                "hasMatureContent": mature,
+                "hubs": hubs,
+                "selectableGameAchievementSets": [{"id":456,"type":"bonus",
+                    "achievementSet":{"id":789,"achievementsPublished":1}}]
+            }
+        });
+        fs::write(
+            &capture,
+            format!(
+                r#"<head><link rel="canonical" href="https://retroachievements.org/game/{game}">
+            <link rel="canonical" href="https://retroachievements.org{route}" data-inertia></head>
+            <script data-page="app" type="application/json">{page}</script>"#,
+            ),
+        )
+        .unwrap();
+    };
+
+    assert_eq!(
+        run(
+            "workspace",
+            &["ra-public-set-route", "advisories", "81", "789"],
+            1
+        )["error"]["code"],
+        "filesystem_error"
+    );
+    assert!(!workspace.exists());
+    let warning = json!([{"id": 25577}]);
+    let expected_warning = json!({"kind":"photosensitive_epilepsy_warning", "gameId":81,
+        "officialUrl":"https://retroachievements.org/hub/25577"});
+    write(81, 193, true, warning.clone());
+    let imported = import("2026-01-01T00:00:00Z", 0);
+    let original = read("81");
+    assert_eq!(original["pageSha256"], imported["route"]["pageSha256"]);
+    assert_eq!(
+        original["advisories"],
+        json!([
+            {"kind":"mature_content", "gameId":193, "officialUrl":"https://retroachievements.org/hub/7869"},
+            expected_warning,
+        ])
+    );
+    assert!(read("193").is_null());
+
+    let database = workspace.join("library.sqlite3");
+    let mut db = SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&database))
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE ra_public_set_routes SET mature_content_seen=0, photosensitivity_warning_seen=0,
+            published_achievement_ids='[7]', achievement_groups=NULL",
+    )
+    .execute(&mut db)
+    .await
+    .unwrap();
+    db.close().await.unwrap();
+    assert!(read("81")["advisories"].is_null());
+    let same_page = import("2026-01-02T00:00:00Z", 0);
+    assert_eq!(same_page["updated"], true);
+    assert_eq!(read("81"), original);
+    assert_eq!(
+        run(
+            "workspace",
+            &["ra-public-set-route", "achievements", "81", "789"],
+            0
+        )["publishedAchievementIds"],
+        json!([7])
+    );
+    assert!(
+        run(
+            "workspace",
+            &["ra-public-set-route", "groups", "81", "789"],
+            0
+        )["achievementGroups"]
+            .is_null()
+    );
+
+    write(82, 193, false, json!([]));
+    import("2026-01-02T00:00:00Z", 0);
+    assert!(read("82")["advisories"].is_null());
+    assert_eq!(read("81"), original);
+
+    run("workspace", &["backup-workspace", "advisories.sqlite3"], 0);
+    write(81, 81, true, warning);
+    import("2026-01-03T00:00:00Z", 0);
+    assert_eq!(read("81")["advisories"], json!([expected_warning]));
+
+    write(81, 193, false, json!([]));
+    import("2026-01-04T00:00:00Z", 0);
+    let unknown = read("81");
+    assert!(unknown["advisories"].is_null());
+    assert_ne!(unknown["pageSha256"], original["pageSha256"]);
+
+    fs::create_dir(temp.path().join("restored")).unwrap();
+    let plan = run(
+        "workspace",
+        &["preview-restore", "advisories.sqlite3", "restored"],
+        0,
+    );
+    run(
+        "workspace",
+        &[
+            "restore-workspace",
+            "advisories.sqlite3",
+            "restored",
+            "--fingerprint",
+            plan["fingerprint"].as_str().unwrap(),
+        ],
+        0,
+    );
+    assert_eq!(
+        run(
+            "restored",
+            &["ra-public-set-route", "advisories", "81", "789"],
+            0
+        ),
+        original
+    );
+}
