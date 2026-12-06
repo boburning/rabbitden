@@ -1776,6 +1776,117 @@ fn msx_binary_cassette_wrappers_preserve_bytes_and_detect_mixed_media() {
 }
 
 #[tokio::test]
+async fn msx_desktop_checks_only_the_selected_raw_media() {
+    use crate::{RaHashStatus, RaIdentityState};
+
+    let temp = tempfile::tempdir().unwrap();
+    let games = temp.path().join("games");
+    fs::create_dir(&games).unwrap();
+    let mut cartridge = b"AB\x10\x40".to_vec();
+    cartridge.resize(16, 0);
+    let mut second_cartridge = cartridge.clone();
+    cartridge.extend_from_slice(b"MSX synthetic ROM");
+    second_cartridge.extend_from_slice(b"MSX synthetic TWO");
+    let mut cassette = b"\x1f\xa6\xde\xba\xcc\x13\x7d\x74".to_vec();
+    cassette.extend_from_slice(&[0xd0; 10]);
+    cassette
+        .extend_from_slice(b"GAME  \x1f\xa6\xde\xba\xcc\x13\x7d\x74\x00\xc0\x02\xc0\x00\xc0cas");
+    let archive = zip(&[("tape.CAS", &cassette)]);
+    let cases: &[(&str, &[u8], Option<&str>)] = &[
+        (
+            "First.MX1",
+            &cartridge,
+            Some("2450b0046e2c3717764a00735fe49e5f"),
+        ),
+        (
+            "Second.MX2",
+            &second_cartridge,
+            Some("90e32dbb2d25170791ef5d206dbdff1e"),
+        ),
+        (
+            "Tape.CAS",
+            &cassette,
+            Some("8b1841adc8ec4935c28a80e773884cf5"),
+        ),
+        ("Cart as tape.cas", &cartridge, None),
+        ("Tape as cart.mx2", &cassette, None),
+        ("Archive.CAS", &archive, None),
+        ("Generic.ROM", &cartridge, None),
+        ("Generic.RI", &cartridge, None),
+    ];
+    for (name, bytes, _) in cases {
+        fs::write(games.join(name), bytes).unwrap();
+    }
+    let library = Library::open(temp.path().join("workspace/library.sqlite3"))
+        .await
+        .unwrap();
+    library.scan(&games).await.unwrap();
+    let entries = library.snapshot().await.unwrap().entries;
+    for (name, _, expected) in cases {
+        let copy = entries
+            .iter()
+            .find(|entry| entry.file_name == *name)
+            .unwrap();
+        let checked = library
+            .identify_desktop_ra_copy(&copy.id, 29)
+            .await
+            .unwrap();
+        if let Some(expected) = expected {
+            let identity = checked.identity.unwrap();
+            assert!(matches!(identity.state, RaIdentityState::Unknown), "{name}");
+            let observation = identity.observation.unwrap();
+            assert_eq!(observation.ra_hash, *expected, "{name}");
+            assert!(observation.raw_input, "{name}");
+        } else {
+            assert!(
+                matches!(checked.probe.result, RaHashStatus::UnsupportedFormat),
+                "{name}"
+            );
+            assert!(checked.identity.is_none(), "{name}");
+            assert!(
+                library
+                    .ra_identity(&copy.id, 29)
+                    .await
+                    .unwrap()
+                    .observation
+                    .is_none()
+            );
+        }
+    }
+
+    let copy = entries
+        .iter()
+        .find(|entry| entry.file_name == "Archive.CAS")
+        .unwrap();
+    let previous = library
+        .identify_ra_copy(&copy.id, 29)
+        .await
+        .unwrap()
+        .identity
+        .unwrap();
+    let previous = previous.observation.unwrap();
+    assert!(!previous.raw_input);
+    assert!(matches!(
+        library
+            .identify_desktop_ra_copy(&copy.id, 29)
+            .await
+            .unwrap()
+            .probe
+            .result,
+        RaHashStatus::UnsupportedFormat
+    ));
+    let retained = library
+        .ra_identity(&copy.id, 29)
+        .await
+        .unwrap()
+        .observation
+        .unwrap();
+    assert_eq!(retained.ra_hash, previous.ra_hash);
+    assert_eq!(retained.observed_at, previous.observed_at);
+    assert!(!retained.raw_input);
+}
+
+#[tokio::test]
 async fn msx_reader_change_requires_rechecking_old_mixed_archive_observations_and_receipts() {
     use crate::{
         RaIdentityState, RaPreparedVerificationState, verify_prepared_copy_with_limit_overrides,
