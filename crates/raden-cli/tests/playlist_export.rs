@@ -112,6 +112,11 @@ fn exports_verified_disc_order_without_clobbering_files_or_updating_inventory() 
         let retry = ["export-disc-playlist", reclaimed, &second_id, &first_id];
         let refused = run(&retry, 1);
         assert_eq!(refused["error"]["code"], "root_binding_changed");
+        let mut substitute_disc = fs::read(&second).unwrap();
+        substitute_disc[0] ^= 1;
+        fs::write(&second, &substitute_disc).unwrap();
+        let refused = run(&retry, 1);
+        assert_eq!(refused["error"]["code"], "root_binding_changed");
         assert!(!work.path().join(reclaimed).exists());
         assert_eq!(run(&["library"], 0), before);
 
@@ -123,6 +128,10 @@ fn exports_verified_disc_order_without_clobbering_files_or_updating_inventory() 
             b"#EXTM3U\n./Disc one/Second.toc\n./# first.chd\n"
         );
         assert!(!substitute.join("Game/recovered.m3u").exists());
+        assert_eq!(
+            fs::read(substitute.join("Game/Disc one/Second.toc")).unwrap(),
+            substitute_disc
+        );
         assert_eq!(
             fs::read(substitute.join("Game/original.srm")).unwrap(),
             b"existing save"
@@ -150,7 +159,14 @@ fn exports_verified_disc_order_without_clobbering_files_or_updating_inventory() 
 
     fs::write(&first, b"First file").unwrap();
     let failed = "games/Game/changed.m3u";
-    run(&["export-disc-playlist", failed, &second_id, &first_id], 1);
+    let refused = run(&["export-disc-playlist", failed, &second_id, &first_id], 1);
+    assert_eq!(refused["error"]["code"], "filesystem_error");
+    assert!(
+        refused["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("The selected disc changed")
+    );
     assert!(!work.path().join(failed).exists());
     assert_eq!(fs::read(work.path().join(output)).unwrap(), playlist);
     assert_eq!(fs::read(&save).unwrap(), b"existing save");

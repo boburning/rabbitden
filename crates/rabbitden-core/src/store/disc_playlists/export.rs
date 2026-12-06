@@ -172,16 +172,21 @@ fn prepare_playlist(
         if verified.insert(id) {
             let size = u64::try_from(source.size_bytes)
                 .map_err(|_| Error::InvalidStoredValue("Negative disc size".into()))?;
-            let observation = observe_verified_copy(root, path, size, &source.sha256, None)?
-                .ok_or_else(|| {
-                    file_error(
-                        &root.join(path),
-                        io::Error::other(
-                            "The selected disc changed. Rescan its folder and choose it again",
-                        ),
-                    )
-                })?;
-            observation.require_ntfs_root_binding(source.windows_ntfs_identity.as_deref())?;
+            let observation = observe_verified_copy(
+                root,
+                path,
+                size,
+                &source.sha256,
+                source.windows_ntfs_identity.as_deref(),
+            )?
+            .ok_or_else(|| {
+                file_error(
+                    &root.join(path),
+                    io::Error::other(
+                        "The selected disc changed. Rescan its folder and choose it again",
+                    ),
+                )
+            })?;
             observations.push(observation);
         }
         text.push_str(&link);

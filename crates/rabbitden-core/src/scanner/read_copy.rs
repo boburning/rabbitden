@@ -278,10 +278,6 @@ pub(crate) struct CopyObservation {
 }
 
 impl CopyObservation {
-    pub(crate) fn require_ntfs_root_binding(&self, expected: Option<&[u8]>) -> Result<()> {
-        self.source.require_ntfs_binding(expected)
-    }
-
     pub(crate) fn file_identity(&self) -> Result<super::FileIdentity> {
         super::FileIdentity::read(&self.file).map_err(|source| Error::ScanSource {
             path: self.root.join(&self.relative),
