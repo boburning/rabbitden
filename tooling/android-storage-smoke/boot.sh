@@ -38,7 +38,7 @@ sed -i '/^disk\.dataPartition\.size=/d' "$avd_config"
 printf 'disk.dataPartition.size=6G\n' >> "$avd_config"
 sed -n 's/^disk\.dataPartition\.size=/Configured AVD data partition: /p' "$avd_config"
 emulator="$ANDROID_HOME/emulator/emulator"
-"$emulator" -version | sed -n '1s/^/Android emulator: /p'
+sed -n 's/^Pkg\.Revision=/Android emulator revision: /p' "$ANDROID_HOME/emulator/source.properties"
 # The API 36.1 guest graphics mapper asserts that the host does not offer
 # ReadColorBufferDma; with it, surfaceflinger aborts and system services restart.
 "$emulator" -list-avds | grep -Fx rabbitden-storage
