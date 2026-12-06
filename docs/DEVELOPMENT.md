@@ -510,6 +510,8 @@ In Linux x64 RADen, use `--keep-checkpoint` with the Game Boy Color command to c
 
 On Windows x64, use the temporary play command with the official RetroArch 1.22.2 portable `retroarch.exe` and `gambatte_libretro.dll` from the matching core archive. RADen checks both staged Windows fingerprints before launch. The session receipt and its limits match Linux. Game Boy Color play does not record recent play for Home. [Official Windows x64 release archives](https://buildbot.libretro.com/stable/1.22.2/windows/x86_64/)
 
+In Linux x64 desktop **Library**, open **Checkpoint** then **Checkpoint recovery files** to export a retained Game Boy Color checkpoint. You can open those files from the same Library copy after its cartridge becomes missing. **Export recovery checkpoint** verifies the bytes and writes them to a new path while preserving the retained file.
+
 In Linux x64 desktop **Library**, check a raw Game Boy Color `.gbc` against one saved Game Boy Color listing. With the verified Debian Gambatte pair saved under **Game Boy** in **Emulators**, choose **Play temporarily**. Close RetroArch normally to see the observed result and open **Session details** for the listing and prepared cartridge fingerprint. The private session discards progress and leaves RetroAchievements tracking off.
 
 In Linux x64 desktop **Game** or **Library**, select **Keep a new cartridge save** for a checked raw Game Boy Color copy. Choose a fresh game or a previous snapshot under **Cartridge saves**, and close RetroArch normally to keep a new save. The selected snapshot stays intact, and the receipt records the new cartridge snapshot.
