@@ -744,7 +744,15 @@ enum Command {
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     PlayRetroarchGameBoyAdvance {
         #[command(flatten)]
-        selection: RetroArchArguments,
+        copy: RetroArchCopyArguments,
+        #[command(flatten)]
+        files: LinuxRetroArchFiles,
+    },
+    /// Show or save the Linux x64 RetroArch and mGBA setup.
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    RetroarchGameBoyAdvanceSetup {
+        #[command(flatten)]
+        files: LinuxRetroArchFiles,
     },
     /// Show or save the Linux x64 RetroArch and Snes9x setup.
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -1543,6 +1551,16 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         .await;
     }
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    if let Command::RetroarchGameBoyAdvanceSetup { files } = &args.command {
+        return retroarch::linux_setup(
+            channel,
+            files,
+            retroarch::LinuxSetup::GameBoyAdvance,
+            args.json,
+        )
+        .await;
+    }
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     let linux_game_boy_paths = if let Command::PlayRetroarchGameBoy {
         files,
         keep_local_save,
@@ -1562,12 +1580,23 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         None
     };
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    let linux_super_nintendo_paths =
-        if let Command::PlayRetroarchSuperNintendo { files, .. } = &args.command {
-            Some(retroarch::linux_super_nintendo_play_paths(channel, files).await?)
-        } else {
-            None
-        };
+    let linux_raw_play = match &args.command {
+        Command::PlayRetroarchSuperNintendo { files, .. } => {
+            let system = retroarch::LinuxRawPlay::SuperNintendo;
+            Some((
+                system,
+                retroarch::linux_raw_play_paths(channel, files, system).await?,
+            ))
+        }
+        Command::PlayRetroarchGameBoyAdvance { files, .. } => {
+            let system = retroarch::LinuxRawPlay::GameBoyAdvance;
+            Some((
+                system,
+                retroarch::linux_raw_play_paths(channel, files, system).await?,
+            ))
+        }
+        _ => None,
+    };
     let directories = channel.and_then(Channel::directories);
     let data_dir = args
         .data_dir
@@ -2669,29 +2698,19 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             .await
         }
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-        Command::PlayRetroarchSuperNintendo { copy, .. } => {
-            let (executable, core) =
-                linux_super_nintendo_paths
+        Command::PlayRetroarchSuperNintendo { copy, .. }
+        | Command::PlayRetroarchGameBoyAdvance { copy, .. } => {
+            let (system, (executable, core)) =
+                linux_raw_play
                     .as_ref()
                     .ok_or(Error::InvalidEmulatorInstallation(
-                        "Choose RetroArch and Snes9x first",
+                        "Choose a RetroArch setup first",
                     ))?;
             retroarch::run_linux_raw(
                 &library,
                 channel.unwrap_or(Channel::Stable),
                 copy.selection(executable, core),
-                retroarch::LinuxRawPlay::SuperNintendo,
-                args.json,
-            )
-            .await
-        }
-        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-        Command::PlayRetroarchGameBoyAdvance { selection } => {
-            retroarch::run_linux_raw(
-                &library,
-                channel.unwrap_or(Channel::Stable),
-                selection.selection(),
-                retroarch::LinuxRawPlay::GameBoyAdvance,
+                *system,
                 args.json,
             )
             .await
@@ -2761,8 +2780,10 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
         Command::PpssppAppimage { .. } => unreachable!("PPSSPP setup uses channel configuration"),
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-        Command::RetroarchGameBoySetup { .. } | Command::RetroarchSuperNintendoSetup { .. } => {
-            unreachable!("Linux Game Boy setup uses channel configuration")
+        Command::RetroarchGameBoySetup { .. }
+        | Command::RetroarchSuperNintendoSetup { .. }
+        | Command::RetroarchGameBoyAdvanceSetup { .. } => {
+            unreachable!("Linux RetroArch setup uses channel configuration")
         }
         Command::ExportDiscPlaylist { output, copy_ids } => {
             let exported = library.export_disc_playlist(copy_ids, output).await?;
