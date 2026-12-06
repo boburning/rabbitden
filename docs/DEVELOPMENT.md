@@ -117,7 +117,7 @@ CARGO_BUILD_WARNINGS=deny cargo clippy --locked --all-targets
 vp run check:backend-boundaries
 ```
 
-Use disposable directories and synthetic files for examples/tests. Do not add game ROMs, BIOS files, account tokens, or personal saves to the repository. The first scan fingerprints bytes and inventories files; it does not establish RA compatibility. Exact argument placement and availability are defined by `--help` and the source. No account sign-in is needed for this first local slice.
+Use disposable directories and synthetic files for examples/tests. Do not add game ROMs, BIOS files, account tokens, or personal saves to the repository. The first scan fingerprints bytes and inventories files; it does not establish RA compatibility. Exact argument placement and availability are defined by `--help` and the source. No account sign-in is needed for this first local slice. On Windows, RADen text output shows stored paths in the plain drive or UNC form when that form names the same file, as the desktop does. `--json` keeps the exact stored `\\?\` paths.
 
 RADen uses Clap to build a subcommand's argument rules when you select that command. This keeps parsing within the Windows debug stack. Run `raden --help` to list commands. Run `raden <command> --help` to view its arguments. [Clap derive options](https://docs.rs/clap/4.6.10/clap/_derive/index.html)
 

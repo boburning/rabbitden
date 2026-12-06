@@ -126,7 +126,7 @@ fn print_restore_result(result: SaveRestore, json: bool, action: &str) -> Result
     if json {
         emit_json(&result)?;
     } else {
-        println!("{action} {}", result.output);
+        println!("{action} {}", rabbitden_core::display_path(&result.output));
         println!("SHA-256 {}", result.sha256);
         if let Some(error) = &result.directory_sync_error {
             eprintln!(

@@ -1,3 +1,7 @@
+mod display;
+
+pub use display::display_path;
+
 use crate::{Error, Result};
 use std::{
     fs::{File, OpenOptions, TryLockError},

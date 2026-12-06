@@ -76,8 +76,11 @@ pub(super) async fn linux_setup(
         super::emit_json(&selected)?;
     } else if let Some(files) = selected {
         println!("Linux {system} setup for {}:", channel.name());
-        println!("RetroArch  {}", files.executable);
-        println!("{core:<11}{}", files.core);
+        println!(
+            "RetroArch  {}",
+            rabbitden_core::display_path(&files.executable)
+        );
+        println!("{core:<11}{}", rabbitden_core::display_path(&files.core));
     } else {
         println!("No Linux {system} setup is saved for {}.", channel.name());
     }
@@ -397,7 +400,10 @@ fn print(result: &RetroArchSessionResult) {
                 }) => {
                     eprintln!("Could not store the new save. {message}");
                     if let Some(path) = retained_file {
-                        eprintln!("Kept a recovery copy at {path}.");
+                        eprintln!(
+                            "Kept a recovery copy at {}.",
+                            rabbitden_core::display_path(path)
+                        );
                     }
                 }
                 None => {}
@@ -420,7 +426,10 @@ fn print(result: &RetroArchSessionResult) {
                 }) => {
                     eprintln!("Could not store the checkpoint. {message}");
                     if let Some(path) = retained_file {
-                        eprintln!("Kept a recovery copy at {path}.");
+                        eprintln!(
+                            "Kept a recovery copy at {}.",
+                            rabbitden_core::display_path(path)
+                        );
                     }
                 }
                 Some(_) => eprintln!("RADen could not verify a new checkpoint."),

@@ -1842,7 +1842,10 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             if let Some(channel_name) = report.channel {
                 println!("Channel: {channel_name}");
             }
-            println!("Database: {}", report.database_path);
+            println!(
+                "Database: {}",
+                rabbitden_core::display_path(&report.database_path)
+            );
             println!(
                 "Local file inventory: {}",
                 if report.capabilities.local_inventory {
@@ -2060,7 +2063,11 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             if args.json {
                 emit_json(&binding)?;
             } else {
-                println!("Bound {} to {}", binding.root_id, binding.folder);
+                println!(
+                    "Bound {} to {}",
+                    binding.root_id,
+                    rabbitden_core::display_path(&binding.folder)
+                );
                 println!("{} copy identities await a local scan", binding.copy_count);
                 println!(
                     "Run refresh-root {} with the same workspace options.",
@@ -2658,7 +2665,10 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                     }
                     RaPatchDownload::DownloadFailed { reason } => eprintln!("{reason}"),
                     RaPatchDownload::Downloaded { archive } => {
-                        println!("Downloaded {}", archive.output.display());
+                        println!(
+                            "Downloaded {}",
+                            rabbitden_core::display_path(&archive.output.to_string_lossy())
+                        );
                         println!("Patch format {}", archive.patch_format.to_ascii_uppercase());
                         println!("Archive SHA-256 {}", archive.archive_sha256);
                         if let Some(error) = &archive.directory_sync_error {
@@ -3096,7 +3106,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             } else {
                 println!(
                     "Wrote {} with {} discs (SHA-256 {}).",
-                    exported.output,
+                    rabbitden_core::display_path(&exported.output),
                     exported.members.len(),
                     exported.sha256
                 );
@@ -3318,7 +3328,11 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             if args.json {
                 emit_json(&relink)?;
             } else {
-                println!("Relinked {} to {}", relink.copy_id, relink.path);
+                println!(
+                    "Relinked {} to {}",
+                    relink.copy_id,
+                    rabbitden_core::display_path(&relink.path)
+                );
             }
             Ok(0)
         }
@@ -3365,7 +3379,12 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                 emit_json(&page)?;
             } else {
                 for issue in &page.issues {
-                    println!("{}: {} ({})", issue.code, issue.path, issue.message);
+                    println!(
+                        "{}: {} ({})",
+                        issue.code,
+                        rabbitden_core::display_path(&issue.path),
+                        issue.message
+                    );
                 }
                 println!("{} diagnostics on this page", page.issues.len());
                 if let Some(cursor) = &page.next_cursor {
@@ -3412,7 +3431,9 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                 for root in &overview.roots {
                     println!(
                         "{} ({} files, {} missing)",
-                        root.root.path, root.counts.files, root.counts.missing
+                        rabbitden_core::display_path(&root.root.path),
+                        root.counts.files,
+                        root.counts.missing
                     );
                 }
                 println!(
@@ -4040,7 +4061,10 @@ fn print_ra_preparation(preparation: &RaPreparation) {
             eprintln!("The output already exists at {}.", output.display());
         }
         RaPreparation::Prepared { copy } => {
-            println!("Prepared {}", copy.output.display());
+            println!(
+                "Prepared {}",
+                rabbitden_core::display_path(&copy.output.to_string_lossy())
+            );
             println!("RetroAchievements hash {}", copy.ra_hash);
             println!("Output SHA-256 {}", copy.output_sha256);
             if let Some(patch) = &copy.patch {
@@ -4564,7 +4588,10 @@ fn restore_output(plan: &WorkspaceRestorePlan, json: bool) -> rabbitden_core::Re
         if let Some(channel) = plan.destination_channel {
             println!("Destination channel: {}", channel.name());
         }
-        println!("Destination: {}", plan.database_path);
+        println!(
+            "Destination: {}",
+            rabbitden_core::display_path(&plan.database_path)
+        );
         match plan.status {
             WorkspaceRestoreStatus::Ready => println!("Ready to restore this workspace."),
             WorkspaceRestoreStatus::DestinationInUse => {
@@ -4609,8 +4636,14 @@ fn replacement_review_output(
         emit_json(review)?;
     } else {
         backup_output(&review.incoming, false)?;
-        println!("Destination: {}", review.database_path);
-        println!("Preserved backup: {}", review.preserved.path);
+        println!(
+            "Destination: {}",
+            rabbitden_core::display_path(&review.database_path)
+        );
+        println!(
+            "Preserved backup: {}",
+            rabbitden_core::display_path(&review.preserved.path)
+        );
         print_inventory_comparison(&review.inventory_comparison);
         print_difference_counts("Pending copy identities", &review.pending_copy_comparison);
         println!("{fingerprint_label}: {}", review.fingerprint);
@@ -4626,8 +4659,14 @@ fn replacement_receipt_output(
     if json {
         emit_json(receipt)?;
     } else {
-        println!("{action}: {}", receipt.database_path);
-        println!("Preserved backup: {}", receipt.preserved_backup);
+        println!(
+            "{action}: {}",
+            rabbitden_core::display_path(&receipt.database_path)
+        );
+        println!(
+            "Preserved backup: {}",
+            rabbitden_core::display_path(&receipt.preserved_backup)
+        );
     }
     Ok(0)
 }
@@ -4653,7 +4692,10 @@ fn backup_output(backup: &WorkspaceBackup, json: bool) -> rabbitden_core::Result
         let origin = backup
             .source_channel
             .map_or("explicit workspace", Channel::name);
-        println!("Workspace backup: {}", backup.path);
+        println!(
+            "Workspace backup: {}",
+            rabbitden_core::display_path(&backup.path)
+        );
         println!(
             "Created {} · origin {origin} on {}",
             backup.created_at, backup.source_platform
@@ -4677,7 +4719,8 @@ fn print_entry(entry: &LibraryEntry) {
     };
     println!(
         "{availability}\t{} bytes\t{}\tRA: not checked",
-        entry.size_bytes, entry.path
+        entry.size_bytes,
+        rabbitden_core::display_path(&entry.path)
     );
 }
 
@@ -4701,7 +4744,7 @@ fn scan_output(report: ScanReport, json: bool) -> rabbitden_core::Result<u8> {
     if json {
         emit_json(&report)?;
     } else {
-        println!("{}", report.root_path);
+        println!("{}", rabbitden_core::display_path(&report.root_path));
         println!(
             "{} files fingerprinted · {} added · {} changed · {} unchanged",
             report.files_scanned, report.files_added, report.files_updated, report.files_unchanged

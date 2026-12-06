@@ -54,7 +54,7 @@ pub(super) async fn run(
         super::emit_json(&batch)?;
     } else {
         for (index, item) in batch.items.iter().enumerate() {
-            let output = item.output.display();
+            let output = rabbitden_core::display_path(&item.output.to_string_lossy()).into_owned();
             print!("Item {} ({output}) ", index + 1);
             match &item.outcome {
                 RaPreparationBatchOutcome::Reviewed { preparation, .. } => match preparation
