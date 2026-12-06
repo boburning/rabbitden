@@ -615,6 +615,7 @@ const cartridgeCopyFormats = {
   dsk: 'Amstrad CPC disk image',
   po: 'Apple II ProDOS disk image',
   '2mg': 'Apple II 2IMG disk image',
+  cas: 'MSX cassette image',
 };
 
 function chooseCartridgeCopyDestination(
@@ -623,9 +624,12 @@ function chooseCartridgeCopyDestination(
   extensions: string[] = [extension],
 ) {
   return save({
-    title: ['fds', 'd88', 'dsk', 'po', '2mg'].includes(extension)
-      ? 'Save prepared disk image'
-      : 'Save prepared cartridge',
+    title:
+      extension === 'cas'
+        ? 'Save prepared cassette image'
+        : ['fds', 'd88', 'dsk', 'po', '2mg'].includes(extension)
+          ? 'Save prepared disk image'
+          : 'Save prepared cartridge',
     defaultPath,
     filters: [
       {
@@ -760,6 +764,9 @@ export const verifiedApple2ProDosCopy = verifiedCopyService('po', (...args) =>
 );
 export const verifiedApple2ContainerCopy = verifiedCopyService('2mg', (...args) =>
   commands.saveVerifiedDedicatedCartridgeCopy('2mg', ...args),
+);
+export const verifiedMsxCassetteCopy = verifiedCopyService('cas', (...args) =>
+  commands.saveVerifiedDedicatedCartridgeCopy('cas', ...args),
 );
 export const verifiedAmstradCpcDiskCopy = verifiedCopyService('dsk', (...args) =>
   commands.saveVerifiedDedicatedCartridgeCopy('dsk', ...args),

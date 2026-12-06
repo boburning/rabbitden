@@ -3,13 +3,13 @@ use super::{
     ATARI_LYNX_SYSTEM_ID, ATARI2600_SYSTEM_ID, ATARI7800_SYSTEM_ID, ArchiveReadLimits,
     CHANNEL_F_SYSTEM_ID, COLECOVISION_SYSTEM_ID, CartridgeSystem, FAMICOM_DISK_SYSTEM_ID,
     GAME_BOY_ADVANCE_SYSTEM_ID, GAME_BOY_COLOR_SYSTEM_ID, GAME_BOY_SYSTEM_ID, GAME_GEAR_SYSTEM_ID,
-    MASTER_SYSTEM_ID, MEGA_DRIVE_SYSTEM_ID, MEGA_DUCK_SYSTEM_ID, NEO_GEO_POCKET_SYSTEM_ID,
-    NES_SYSTEM_ID, NINTENDO_DS_SYSTEM_ID, NINTENDO_DSI_SYSTEM_ID, NINTENDO64_SYSTEM_ID,
-    PC_ENGINE_SYSTEM_ID, PC8800_SYSTEM_ID, POKEMON_MINI_SYSTEM_ID, ProbeSource, RaHashStatus,
-    SEGA32X_SYSTEM_ID, SG1000_SYSTEM_ID, SNES_SYSTEM_ID, SUPERVISION_SYSTEM_ID, VECTREX_SYSTEM_ID,
-    VIRTUAL_BOY_SYSTEM_ID, WONDERSWAN_SYSTEM_ID, apple2_desktop_extension, archive,
-    decode_verified_cartridge, probe_source, read_cartridge_source, selected_listing,
-    verified_seekable_cartridge,
+    MASTER_SYSTEM_ID, MEGA_DRIVE_SYSTEM_ID, MEGA_DUCK_SYSTEM_ID, MSX_SYSTEM_ID,
+    NEO_GEO_POCKET_SYSTEM_ID, NES_SYSTEM_ID, NINTENDO_DS_SYSTEM_ID, NINTENDO_DSI_SYSTEM_ID,
+    NINTENDO64_SYSTEM_ID, PC_ENGINE_SYSTEM_ID, PC8800_SYSTEM_ID, POKEMON_MINI_SYSTEM_ID,
+    ProbeSource, RaHashStatus, SEGA32X_SYSTEM_ID, SG1000_SYSTEM_ID, SNES_SYSTEM_ID,
+    SUPERVISION_SYSTEM_ID, VECTREX_SYSTEM_ID, VIRTUAL_BOY_SYSTEM_ID, WONDERSWAN_SYSTEM_ID,
+    apple2_desktop_extension, archive, decode_verified_cartridge, probe_source,
+    read_cartridge_source, selected_listing, verified_seekable_cartridge,
 };
 use crate::{
     Error, Library, RaListingMatch, Result,
@@ -232,6 +232,9 @@ impl PreparationSourceFormat {
         }
         if system_id == APPLE_II_SYSTEM_ID {
             return apple2_desktop_extension(path).map(|_| Self::Raw);
+        }
+        if system_id == MSX_SYSTEM_ID {
+            return matches_extension(path, "cas").then_some(Self::Raw);
         }
         if let Some(cartridge) = CartridgeSystem::for_system(system_id) {
             if cartridge.is_dedicated_desktop_image() {
@@ -668,6 +671,7 @@ impl Library {
             "pce" => PC_ENGINE_SYSTEM_ID,
             "dsk" => AMSTRAD_CPC_SYSTEM_ID,
             "po" | "2mg" => APPLE_II_SYSTEM_ID,
+            "cas" => MSX_SYSTEM_ID,
             "d88" => PC8800_SYSTEM_ID,
             "duck" => MEGA_DUCK_SYSTEM_ID,
             "neo" => ARCADE_SYSTEM_ID,
@@ -1089,7 +1093,10 @@ impl Library {
         let uses_verified_output_extension = reviewed
             && matches!(
                 system_id,
-                APPLE_II_SYSTEM_ID | NEO_GEO_POCKET_SYSTEM_ID | WONDERSWAN_SYSTEM_ID
+                APPLE_II_SYSTEM_ID
+                    | MSX_SYSTEM_ID
+                    | NEO_GEO_POCKET_SYSTEM_ID
+                    | WONDERSWAN_SYSTEM_ID
             );
         if desktop_ds_extension.is_none()
             && !uses_verified_output_extension
@@ -1141,9 +1148,14 @@ impl Library {
             Err(refusal) => return Ok(refusal),
         };
         if reviewed
-            && matches!(cartridge, CartridgeSystem::Apple2)
-            && apple2_desktop_extension(Path::new(&source.relative_path))
-                != Some(verified.extension)
+            && match cartridge {
+                CartridgeSystem::Apple2 => {
+                    apple2_desktop_extension(Path::new(&source.relative_path))
+                        != Some(verified.extension)
+                }
+                CartridgeSystem::Msx => verified.extension != "cas",
+                _ => false,
+            }
         {
             return Ok(rejected(RaHashStatus::UnsupportedFormat));
         }
@@ -1569,7 +1581,7 @@ mod tests {
         let mut original = disk.clone();
         disk[0] = b'N';
         original.extend_from_slice(&disk);
-        verify_dedicated_disk_copy(
+        verify_dedicated_media_copy(
             "d88",
             PC8800_SYSTEM_ID,
             "91c7032e1b5582f90cefb0ac9ded4215",
@@ -1590,7 +1602,7 @@ mod tests {
         for (byte, value) in image[512..].iter_mut().zip(0..=u8::MAX) {
             *byte = value;
         }
-        verify_dedicated_disk_copy(
+        verify_dedicated_media_copy(
             "dsk",
             AMSTRAD_CPC_SYSTEM_ID,
             "a5c8ba3ab048409f6809ccb64194ff4b",
@@ -1599,14 +1611,65 @@ mod tests {
         .await;
     }
 
-    async fn verify_dedicated_disk_copy(
+    #[tokio::test]
+    async fn prepares_and_reopens_a_verified_msx_cassette() {
+        let mut cassette = b"\x1f\xa6\xde\xba\xcc\x13\x7d\x74".to_vec();
+        cassette.extend_from_slice(&[0xd0; 10]);
+        cassette.extend_from_slice(
+            b"GAME  \x1f\xa6\xde\xba\xcc\x13\x7d\x74\x00\xc0\x02\xc0\x00\xc0cas",
+        );
+        verify_dedicated_media_copy(
+            "cas",
+            MSX_SYSTEM_ID,
+            "8b1841adc8ec4935c28a80e773884cf5",
+            &cassette,
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn desktop_msx_cassette_preparation_refuses_a_cartridge_named_cas() {
+        let temp = tempfile::tempdir().unwrap();
+        let media = temp.path().join("media");
+        fs::create_dir(&media).unwrap();
+        let mut cartridge = b"AB\x10\x40".to_vec();
+        cartridge.resize(16, 0);
+        cartridge.push(0xc9);
+        fs::write(media.join("Cartridge.CAS"), cartridge).unwrap();
+        let library = Library::open(temp.path().join("library.sqlite3"))
+            .await
+            .unwrap();
+        library.scan(&media).await.unwrap();
+        let source = library.snapshot().await.unwrap().entries.remove(0);
+        let output = media.join("Separate.cas");
+        let result = library
+            .prepare_reviewed_dedicated_desktop_copy(
+                "cas",
+                &source.id,
+                source.sha256,
+                78110,
+                "a".repeat(64),
+                &output,
+            )
+            .await
+            .unwrap();
+        assert!(matches!(
+            result,
+            RaPreparation::CopyRejected {
+                reason: RaHashStatus::UnsupportedFormat
+            }
+        ));
+        assert!(!output.exists());
+    }
+
+    async fn verify_dedicated_media_copy(
         extension: &str,
         system_id: u32,
         hash: &str,
         original: &[u8],
     ) {
         let temp = tempfile::tempdir().unwrap();
-        let games = temp.path().join("disks");
+        let games = temp.path().join("media");
         fs::create_dir(&games).unwrap();
         let games = fs::canonicalize(games).unwrap();
         let source_path = games.join(format!("Source.{}", extension.to_ascii_uppercase()));
@@ -1621,7 +1684,7 @@ mod tests {
             serde_json::json!({
                 "formatVersion": 2, "systemId": system_id, "pageGameId": page_game_id,
                 "sourceUrl": format!("https://retroachievements.org/game/{page_game_id}/hashes"),
-                "title": "Synthetic disk volumes", "capturedAt": "2026-01-01T00:00:00Z",
+                "title": "Synthetic media", "capturedAt": "2026-01-01T00:00:00Z",
                 "listedHashCount": 1, "hashes": [{"md5": hash, "labels": []}],
             })
             .to_string(),
@@ -1630,6 +1693,23 @@ mod tests {
         let capture = library.import_ra_capture(&listing).await.unwrap();
         library.scan(&games).await.unwrap();
         let source = library.snapshot().await.unwrap().entries.remove(0);
+        let unrelated_suffix = games.join("Verified.bin");
+        let refused = library
+            .prepare_reviewed_dedicated_desktop_copy(
+                extension,
+                &source.id,
+                source.sha256.clone(),
+                page_game_id,
+                capture.capture_sha256.clone(),
+                &unrelated_suffix,
+            )
+            .await
+            .unwrap();
+        assert!(matches!(
+            refused,
+            RaPreparation::InvalidOutputExtension { expected } if expected == extension
+        ));
+        assert!(!unrelated_suffix.exists());
         let destination = games.join(format!("Verified.{extension}"));
         let RaPreparation::Prepared { copy } = library
             .prepare_reviewed_dedicated_desktop_copy(

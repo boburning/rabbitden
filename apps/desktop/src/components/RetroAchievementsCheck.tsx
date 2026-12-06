@@ -215,11 +215,14 @@ export function RetroAchievementsCheck(
         systemName: 'Famicom Disk System',
         copyService: capabilities.data?.verifiedFamicomDiskCopy && client.verifiedFamicomDiskCopy,
       },
-      [MSX_SYSTEM_ID]: {
-        extension: request.fileName.toLowerCase().endsWith('.cas') ? 'cas' : 'mx1',
-        systemName: 'MSX',
-        copyService: null,
-      },
+      [MSX_SYSTEM_ID]: request.fileName.toLowerCase().endsWith('.cas')
+        ? {
+            extension: 'cas' as const,
+            systemName: 'MSX',
+            copyService:
+              capabilities.data?.verifiedDedicatedCartridgeCopy && client.verifiedMsxCassetteCopy,
+          }
+        : { extension: 'mx1' as const, systemName: 'MSX', copyService: null },
       [AMSTRAD_CPC_SYSTEM_ID]: {
         extension: 'dsk',
         systemName: 'Amstrad CPC',
@@ -379,7 +382,7 @@ export function RetroAchievementsCheck(
     result.observation?.fileSha256 === request.sha256
       ? listing
       : undefined;
-  const requiresRawSave = ['d88', 'dsk', 'po', '2mg'].includes(extension);
+  const requiresRawSave = ['d88', 'dsk', 'po', '2mg', 'cas'].includes(extension);
   const canSaveCopy = !requiresRawSave || result?.observation?.rawInput === true;
   const status = checkError || (result ? describeSavedRaIdentity(result) : null);
   const hash = result?.observation?.raHash;

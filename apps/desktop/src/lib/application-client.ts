@@ -94,6 +94,7 @@ import {
   verifiedAmstradCpcDiskCopy,
   verifiedApple2ProDosCopy,
   verifiedApple2ContainerCopy,
+  verifiedMsxCassetteCopy,
   verifiedMegaDuckCopy,
   verifiedNeoGeoCopy,
   verifiedColecoVisionCopy,
@@ -169,6 +170,7 @@ export interface ApplicationClient {
   readonly verifiedAmstradCpcDiskCopy: typeof verifiedAmstradCpcDiskCopy | null;
   readonly verifiedApple2ProDosCopy: typeof verifiedApple2ProDosCopy | null;
   readonly verifiedApple2ContainerCopy: typeof verifiedApple2ContainerCopy | null;
+  readonly verifiedMsxCassetteCopy: typeof verifiedMsxCassetteCopy | null;
   readonly locateCartridge: typeof locateCartridge | null;
   readonly reviewDiscPlaylist: typeof reviewDiscPlaylist | null;
   readonly verifyDiscPlaylistTracks: typeof verifyDiscPlaylistTracks | null;
@@ -255,6 +257,7 @@ const nativeClient: ApplicationClient = {
   verifiedAmstradCpcDiskCopy,
   verifiedApple2ProDosCopy,
   verifiedApple2ContainerCopy,
+  verifiedMsxCassetteCopy,
   verifiedMegaDuckCopy,
   verifiedNeoGeoCopy,
   verifiedColecoVisionCopy,
@@ -389,6 +392,7 @@ export function createFixtureClient(
     verifiedAmstradCpcDiskCopy: null,
     verifiedApple2ProDosCopy: null,
     verifiedApple2ContainerCopy: null,
+    verifiedMsxCassetteCopy: null,
     locateCartridge: null,
     reviewDiscPlaylist: null,
     verifyDiscPlaylistTracks: null,

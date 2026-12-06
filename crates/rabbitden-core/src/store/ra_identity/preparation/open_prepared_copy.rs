@@ -94,6 +94,7 @@ impl Library {
             | CartridgeSystem::GameBoyAdvance
             | CartridgeSystem::PcEngine
             | CartridgeSystem::Apple2
+            | CartridgeSystem::Msx
             | CartridgeSystem::AmstradCpc
             | CartridgeSystem::Pc8800
             | CartridgeSystem::MegaDuck
@@ -108,6 +109,7 @@ impl Library {
                     && !matches!(
                         cartridge,
                         CartridgeSystem::VirtualBoy
+                            | CartridgeSystem::Msx
                             | CartridgeSystem::PokemonMini
                             | CartridgeSystem::NintendoDs
                             | CartridgeSystem::NintendoDsi
@@ -162,7 +164,9 @@ impl Library {
         }) {
             return Ok(Outcome::LocationOccupied);
         }
-        let valid_extension = if let Some(extension) = desktop_nintendo_ds_extension(cartridge) {
+        let valid_extension = if matches!(cartridge, CartridgeSystem::Msx) {
+            matches_extension(&request.output, "cas")
+        } else if let Some(extension) = desktop_nintendo_ds_extension(cartridge) {
             matches_extension(&request.output, extension)
         } else {
             cartridge
@@ -331,6 +335,7 @@ fn requires_identical_raw_source(cartridge: CartridgeSystem, desktop: bool) -> b
                     | CartridgeSystem::GameGear
                     | CartridgeSystem::Nintendo64
                     | CartridgeSystem::Snes
+                    | CartridgeSystem::Msx
                     | CartridgeSystem::VirtualBoy
                     | CartridgeSystem::PokemonMini
                     | CartridgeSystem::NintendoDs
