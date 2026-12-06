@@ -18,7 +18,11 @@ path = "src/bin/rabbitden.rs"
 
 [dependencies]
 clap.workspace = true
-rabbitden-core = { path = "../rabbitden-core", features = ["desktop-notifications", "ra-public-html", "ra-web-api"] }
+rabbitden-core = { path = "../rabbitden-core", features = [
+  "desktop-notifications",
+  "ra-public-html",
+  "ra-web-api",
+] }
 rpassword = "=7.5.5"
 serde.workspace = true
 serde_json.workspace = true
