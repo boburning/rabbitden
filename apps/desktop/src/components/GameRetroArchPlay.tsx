@@ -53,7 +53,7 @@ export function GameRetroArchPlay(props: Props) {
     preferredProfile ? preferred : undefined,
   );
   const matchesGame = match?.game.gameId === gameId;
-  const capture = preferred?.gameBoyColorListingSha256;
+  const capture = preferred?.listingCaptureSha256;
   const currentListing =
     matchesGame &&
     match.listing?.pageGameId === preferred?.pageGameId &&
@@ -145,7 +145,7 @@ export function GameRetroArchPlay(props: Props) {
           target.pageGameId,
           target.raHash,
           target.system,
-          target.gameBoyColorListingSha256,
+          target.listingCaptureSha256,
           profile,
         ].join(':')}
         {...props}
@@ -221,7 +221,7 @@ function samePlayTarget(
     left.pageGameId === right.pageGameId &&
     left.raHash === right.raHash &&
     left.system === right.system &&
-    left.gameBoyColorListingSha256 === right.gameBoyColorListingSha256
+    left.listingCaptureSha256 === right.listingCaptureSha256
   );
 }
 
@@ -229,7 +229,7 @@ function profileForTarget(capabilities: RetroArchPlayCapabilities, target: Retro
   return retroArchPlayProfile(
     capabilities,
     target.system,
-    target.gameBoyColorListingSha256 !== undefined,
+    target.listingCaptureSha256 !== undefined,
   );
 }
 
@@ -276,8 +276,7 @@ function GamePlayControls({
         surface={surface}
         onPrimaryAction={onPrimaryAction}
         expectedOwnerGameId={gameId}
-        listingCaptureSha256={target.gameBoyColorListingSha256}
-        gameBoyColorRaw={target.gameBoyColorListingSha256 !== undefined}
+        gameBoyColorRaw={target.listingCaptureSha256 !== undefined}
         allowStart={allowStart}
       />
     </section>

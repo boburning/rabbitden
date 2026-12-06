@@ -102,8 +102,7 @@ async fn checked_raw_targets(
             file_name: row.file_name,
             source_sha256: row.file_sha256,
             system: system.into(),
-            game_boy_color_listing_sha256: game_boy_color.then_some(row.capture_sha256),
-            super_nintendo_listing_sha256: None,
+            listing_capture_sha256: game_boy_color.then_some(row.capture_sha256),
             page_game_id: u32::try_from(row.page_game_id)
                 .ok()
                 .filter(|id| *id > 0)

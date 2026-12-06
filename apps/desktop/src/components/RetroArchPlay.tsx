@@ -46,6 +46,7 @@ export function RetroArchPlay({
   allowStart = true,
   isFileCheckPending,
   onPrimaryAction,
+  onCopyRecoveryChange,
   expectedOwnerGameId,
   listingCaptureSha256,
   gameBoyColorRaw = false,
@@ -63,6 +64,7 @@ export function RetroArchPlay({
   allowStart?: boolean;
   isFileCheckPending?: (() => boolean) | undefined;
   onPrimaryAction?: ((action: HTMLElement | null) => void) | undefined;
+  onCopyRecoveryChange?: ((target: RetroArchPlayTarget | null) => void) | undefined;
   expectedOwnerGameId?: number;
   listingCaptureSha256?: string | undefined;
   gameBoyColorRaw?: boolean;
@@ -115,7 +117,7 @@ export function RetroArchPlay({
   const outcomeKey = [
     ...mutationKey,
     'outcome',
-    ...(superNintendo && surface === 'home' ? [listingCaptureSha256] : []),
+    ...(rawCartridge && surface === 'home' ? [listingCaptureSha256] : []),
   ] as const;
   const recoveryScope = ['retroarch-recovery-files', clientId, copyId, sourceSha256] as const;
   const recoveryKey = [...recoveryScope, 'cartridge_save'] as const;
@@ -254,6 +256,7 @@ export function RetroArchPlay({
         session: request.session,
       });
       const copyRefused = retroArchCopyRefused(result, error);
+      onCopyRecoveryChange?.(copyRefused ? request.playTarget : null);
       if (request.ownerGameId !== null && copyRefused) {
         const check = { queryKey: [...applicationKeys.raCopyChecks(clientId), copyId] };
         await queryClient.cancelQueries(check);
@@ -303,8 +306,8 @@ export function RetroArchPlay({
         await queryClient.invalidateQueries(savedCheckpoint);
       }
       if (
-        (!gameBoyAdvance && result?.state === 'process_exited') ||
-        ((homeColor || (surface === 'home' && superNintendo)) && copyRefused)
+        result?.state === 'process_exited' ||
+        ((homeColor || (surface === 'home' && rawCartridge)) && copyRefused)
       ) {
         await refreshRecentRetroArchPlay(queryClient, clientId);
       }
@@ -424,7 +427,7 @@ export function RetroArchPlay({
       ownerGameId: expectedOwnerGameId ?? null,
       listingCaptureSha256,
       playTarget:
-        gameBoyAdvance || raHash === undefined
+        raHash === undefined
           ? null
           : {
               copyId,
@@ -433,11 +436,7 @@ export function RetroArchPlay({
               system,
               pageGameId,
               raHash,
-              ...(listingCaptureSha256
-                ? superNintendo
-                  ? { superNintendoListingSha256: listingCaptureSha256 }
-                  : { gameBoyColorListingSha256: listingCaptureSha256 }
-                : {}),
+              ...(listingCaptureSha256 ? { listingCaptureSha256 } : {}),
             },
     });
   }
@@ -510,7 +509,8 @@ export function RetroArchPlay({
                     ? 'Play and keep a checkpoint'
                     : hasCheckpointScope && checkpoint.isPending
                       ? 'Opening saved checkpoint…'
-                      : (!gameBoyColor && !rawCartridge && surface !== 'library' && windows) ||
+                      : (gameBoyAdvance && surface === 'home') ||
+                          (!gameBoyColor && !rawCartridge && surface !== 'library' && windows) ||
                           gameBoy
                         ? 'Play'
                         : 'Play temporarily'}
