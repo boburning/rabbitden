@@ -841,10 +841,10 @@ enum Command {
     /// Review the ordered disc references in a scanned M3U playlist.
     InspectDiscPlaylist {
         copy_id: String,
-        /// Compare each indexed CCD, CUE, GDI, TOC or CHD file with its saved fingerprint.
+        /// Compare each indexed CCD, CUE, GDI, MDS, TOC or CHD file with its saved fingerprint.
         #[arg(long)]
         verify_members: bool,
-        /// Also check CCD sidecars, CUE/GDI/TOC track files and CHD headers.
+        /// Also check CCD sidecars, CUE/GDI/TOC track files, declared MDF files, and CHD headers.
         #[arg(long)]
         verify_tracks: bool,
     },
@@ -2805,12 +2805,13 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                         member.reference,
                         member.verification,
                         "Use a path inside the playlist folder.",
-                        "This review accepts CCD, CUE, GDI, TOC and CHD files.",
+                        "This review accepts CCD, CUE, GDI, MDS, TOC and CHD files.",
                     );
                     match tracks {
                         Some(DiscPlaylistTrackReview::Ccd { review }) => print_disc_ccd(review),
                         Some(DiscPlaylistTrackReview::Cue { review }) => print_disc_cue(review),
                         Some(DiscPlaylistTrackReview::Gdi { review }) => print_disc_gdi(review),
+                        Some(DiscPlaylistTrackReview::Mds { review }) => print_disc_mds(review),
                         Some(DiscPlaylistTrackReview::Toc { review }) => print_disc_toc(review),
                         Some(DiscPlaylistTrackReview::Chd { review }) => print_disc_chd(review),
                         Some(DiscPlaylistTrackReview::DescriptorChanged) => {

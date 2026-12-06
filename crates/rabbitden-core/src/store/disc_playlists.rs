@@ -67,6 +67,7 @@ pub enum DiscPlaylistTrackReview {
     Ccd { review: DiscCcdReview },
     Cue { review: DiscCueReview },
     Gdi { review: DiscGdiReview },
+    Mds { review: DiscMdsReview },
     Toc { review: DiscTocReview },
     Chd { review: DiscChdReview },
     DescriptorChanged,
@@ -175,7 +176,7 @@ enum DiscManifestKind {
 
 impl DiscManifestKind {
     fn track_descriptor(path: &Path) -> Option<Self> {
-        [Self::Ccd, Self::Cue, Self::Gdi, Self::Toc]
+        [Self::Ccd, Self::Cue, Self::Gdi, Self::Mds, Self::Toc]
             .into_iter()
             .find(|kind| has_extension(path, kind.expected_file().0))
     }
@@ -414,13 +415,19 @@ impl Library {
                     .await?;
                 Ok(DiscPlaylistTrackReview::Gdi { review })
             }
+            DiscManifestKind::Mds => {
+                let review = self
+                    .review_mds_data(copy_id, &manifest, &bytes, true)
+                    .await?;
+                Ok(DiscPlaylistTrackReview::Mds { review })
+            }
             DiscManifestKind::Toc => {
                 let review = self
                     .review_disc_toc(copy_id, &manifest, &bytes, true)
                     .await?;
                 Ok(DiscPlaylistTrackReview::Toc { review })
             }
-            DiscManifestKind::Mds | DiscManifestKind::Playlist => {
+            DiscManifestKind::Playlist => {
                 unreachable!("only supported playlist track descriptors are selected")
             }
         }
