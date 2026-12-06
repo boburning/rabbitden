@@ -1531,6 +1531,15 @@ input[type='search']::-webkit-search-cancel-button {
   gap: 8px;
   margin-top: 8px;
 }
+.cartridge-patch-target {
+  grid-template-columns: minmax(0, 1fr);
+}
+.cartridge-patch-target .select-field {
+  inline-size: min(100%, 22rem);
+}
+.cartridge-patch-target select {
+  inline-size: 100%;
+}
 .cartridge-patch-review h5 {
   color: var(--text);
   font-size: 0.75rem;

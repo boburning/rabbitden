@@ -131,14 +131,11 @@ impl Library {
         game_id: u32,
         target_ra_hash: &str,
     ) -> Result<Option<CatalogPatchReference>> {
-        let mut target_ra_hash = target_ra_hash.to_owned();
-        if !normalize_ra_hash(&mut target_ra_hash) {
-            return Err(invalid("Expected a 32-digit RetroAchievements hash"));
-        }
         let mut read = self.pool.begin().await?;
-        let routes = preparation_patch_routes(&mut read, system_id, game_id).await?;
+        let reference =
+            preparation_patch_reference_in(&mut read, system_id, game_id, target_ra_hash).await?;
         read.commit().await?;
-        Ok(routes.and_then(|routes| select_reference(routes, target_ra_hash)))
+        Ok(reference)
     }
 
     pub(in crate::store) async fn discover_catalog_patch(
@@ -235,6 +232,21 @@ impl Library {
         })
         .await?
     }
+}
+
+pub(in crate::store) async fn preparation_patch_reference_in(
+    read: &mut SqliteConnection,
+    system_id: u32,
+    game_id: u32,
+    target_ra_hash: &str,
+) -> Result<Option<CatalogPatchReference>> {
+    let mut target_ra_hash = target_ra_hash.to_owned();
+    if !normalize_ra_hash(&mut target_ra_hash) {
+        return Err(invalid("Expected a 32-digit RetroAchievements hash"));
+    }
+    Ok(preparation_patch_routes(read, system_id, game_id)
+        .await?
+        .and_then(|routes| select_reference(routes, target_ra_hash)))
 }
 
 pub(in crate::store) async fn discover_catalog_patch_in(

@@ -62,7 +62,7 @@ export const commands = {
 	saveLaunchModePreference: (gameId: number | null, mode: PlayMode | null, options?: InvokeOptions) => typedError<null, CommandError_Serialize>(__TAURI_INVOKE("save_launch_mode_preference", { gameId, mode }, options)),
 	identifyRaCopy: (copyId: string, systemId: number, options?: InvokeOptions) => typedError<RaIdentification_Serialize, CommandError_Serialize>(__TAURI_INVOKE("identify_ra_copy", { copyId, systemId }, options)),
 	verifyPreparedCopyReceipt: (receipt: string, candidate: string, options?: InvokeOptions) => typedError<RaPreparedVerificationState_Serialize, CommandError_Serialize>(__TAURI_INVOKE("verify_prepared_copy_receipt", { receipt, candidate }, options)),
-	reviewCatalogPatch: (copyId: string, sourceSha256: string, systemId: number, pageGameId: number, options?: InvokeOptions) => typedError<RaCatalogPatchReviewResult_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("review_catalog_patch", { copyId, sourceSha256, systemId, pageGameId }, options)),
+	reviewCatalogPatch: (copyId: string, sourceSha256: string, systemId: number, pageGameId: number, targetRaHash: string | null, options?: InvokeOptions) => typedError<RaCatalogPatchReviewResult_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("review_catalog_patch", { copyId, sourceSha256, systemId, pageGameId, targetRaHash }, options)),
 	saveReviewedCatalogPatch: (review: RaCatalogPatchReview, destination: string, options?: InvokeOptions) => typedError<RaPreparation_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("save_reviewed_catalog_patch", { review, destination }, options)),
 	openPreparedCatalogCopy: (request: RaPreparedCopyOpenRequest, options?: InvokeOptions) => typedError<RaPreparedCopyOpen_Serialize | null, CommandError_Serialize>(__TAURI_INVOKE("open_prepared_catalog_copy", { request }, options)),
 	reviewNesPatch: (copyId: string, sourceSha256: string, pageGameId: number, patch: string, ipsSourceSha256: string | null, options?: InvokeOptions) => typedError<RaNesPatchResult_Serialize, CommandError_Serialize>(__TAURI_INVOKE("review_nes_patch", { copyId, sourceSha256, pageGameId, patch, ipsSourceSha256 }, options)),
@@ -869,9 +869,9 @@ export type RaCatalogPatchReview = {
 
 export type RaCatalogPatchReviewResult = RaCatalogPatchReviewResult_Serialize | RaCatalogPatchReviewResult_Deserialize;
 
-export type RaCatalogPatchReviewResult_Deserialize = { state: "copy_rejected"; reason: RaHashStatus_Deserialize } | { state: "patch_not_listed" } | { state: "patch_selection_required" } | { state: "listing_unverified" } | { state: "ready"; review: RaCatalogPatchReview; listing: RaListingMatch; patchSource: RaSupportedFileSource; patchListing: RaPatchListing; outputExtensions: string[] };
+export type RaCatalogPatchReviewResult_Deserialize = { state: "copy_rejected"; reason: RaHashStatus_Deserialize } | { state: "patch_not_listed" } | { state: "patch_selection_required"; targetRaHashes: string[] } | { state: "patch_target_unavailable" } | { state: "listing_unverified" } | { state: "ready"; review: RaCatalogPatchReview; listing: RaListingMatch; patchSource: RaSupportedFileSource; patchListing: RaPatchListing; outputExtensions: string[] };
 
-export type RaCatalogPatchReviewResult_Serialize = { state: "copy_rejected"; reason: RaHashStatus_Serialize } | { state: "patch_not_listed" } | { state: "patch_selection_required" } | { state: "listing_unverified" } | { state: "ready"; review: RaCatalogPatchReview; listing: RaListingMatch; patchSource: RaSupportedFileSource; patchListing: RaPatchListing; outputExtensions: string[] };
+export type RaCatalogPatchReviewResult_Serialize = { state: "copy_rejected"; reason: RaHashStatus_Serialize } | { state: "patch_not_listed" } | { state: "patch_selection_required"; targetRaHashes: string[] } | { state: "patch_target_unavailable" } | { state: "listing_unverified" } | { state: "ready"; review: RaCatalogPatchReview; listing: RaListingMatch; patchSource: RaSupportedFileSource; patchListing: RaPatchListing; outputExtensions: string[] };
 
 export type RaCatalogSourceKind = "offline_capture" | "web_api";
 

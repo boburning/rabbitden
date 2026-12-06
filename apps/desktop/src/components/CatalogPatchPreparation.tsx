@@ -11,6 +11,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { Button } from '@/components/ui/button';
 import { IndeterminateProgress } from '@/components/ui/indeterminate-progress';
 import { Input } from '@/components/ui/input';
+import { NativeSelect } from '@/components/ui/native-select';
 
 import { errorMessage } from '../lib/errors';
 import { folderName, formatDate } from '../lib/format';
@@ -25,7 +26,11 @@ type ReviewResult = NonNullable<Awaited<ReturnType<CatalogPatchPreparationClient
 type ReadyReview = Extract<ReviewResult, { state: 'ready' }>;
 type SaveResult = NonNullable<Awaited<ReturnType<CatalogPatchPreparationClient['save']>>>;
 type SaveOutcome = { result: SaveResult | null | undefined; error: Error | null };
-type ReviewPage = { pageId: number; captureSha256: string | undefined };
+type ReviewPage = {
+  pageId: number;
+  captureSha256: string | undefined;
+  targetRaHash?: string;
+};
 
 function listingCaptureChanged(
   result: ReviewResult | null | undefined,
@@ -59,7 +64,9 @@ function preparationMessage(result: ReviewResult | SaveResult) {
     case 'patch_not_listed':
       return 'The saved catalog has no downloadable patch for this game page.';
     case 'patch_selection_required':
-      return 'Several targets are listed. Use RADen to choose a target hash.';
+      return null;
+    case 'patch_target_unavailable':
+      return 'This patch target is unavailable. Find listed patches again.';
     case 'listing_unverified':
     case 'patch_listings_unverified':
       return 'The target does not match a saved Supported Game Hashes listing. Check the saved listing and review again.';
@@ -114,6 +121,7 @@ export function CatalogPatchPreparation({
   const outcome = useQuery<SaveOutcome | null>({ queryKey: outcomeKey, queryFn: skipToken });
   const [open, setOpen] = useState(saving || !!outcome.data);
   const [pageOverride, setPageOverride] = useState<string>();
+  const [selectedTargetHash, setSelectedTargetHash] = useState('');
   const [reviewInvalidated, setReviewInvalidated] = useState(false);
   const automaticListing = pageOverride === undefined ? suggestedListing : undefined;
   const page = pageOverride ?? automaticListing?.pageGameId.toString() ?? '';
@@ -121,6 +129,17 @@ export function CatalogPatchPreparation({
   const disclosure = useRef<HTMLDetailsElement>(null);
   const reviewHeading = useRef<HTMLHeadingElement>(null);
   const findButton = useRef<HTMLButtonElement>(null);
+  const targetSelect = useRef<HTMLSelectElement>(null);
+  const targetPicker = useRef<HTMLDivElement>(null);
+  const reviewFocusOrigin = useRef<Element | null>(null);
+  const setTargetPicker = useCallback((picker: HTMLDivElement | null) => {
+    const active = document.activeElement;
+    if (!picker && targetPicker.current?.contains(active) && findButton.current?.isConnected) {
+      findButton.current.focus();
+      if (reviewFocusOrigin.current === active) reviewFocusOrigin.current = findButton.current;
+    }
+    targetPicker.current = picker;
+  }, []);
   const saveButton = useRef<HTMLButtonElement>(null);
   const setSaveButton = useCallback((button: HTMLButtonElement | null) => {
     if (!button && document.activeElement === saveButton.current && findButton.current?.isConnected)
@@ -135,7 +154,14 @@ export function CatalogPatchPreparation({
   };
   const check = useMutation({
     mutationKey: key,
-    mutationFn: ({ pageId }: ReviewPage) => service.review(copyId, sourceSha256, systemId, pageId),
+    mutationFn: ({ pageId, targetRaHash }: ReviewPage) =>
+      service.review(
+        copyId,
+        sourceSha256,
+        systemId,
+        pageId,
+        ...(targetRaHash !== undefined ? ([targetRaHash] as const) : ([] as const)),
+      ),
     onSuccess: (result, request) => {
       if (listingCaptureChanged(result, request.captureSha256)) refreshListing?.();
     },
@@ -163,6 +189,8 @@ export function CatalogPatchPreparation({
     (!currentCheck || listingCaptureChanged(check.data, check.variables.captureSha256));
   const checked = invalidateReview ? undefined : check.data;
   const review = checked?.state === 'ready' ? checked : null;
+  const targetHashes =
+    checked?.state === 'patch_selection_required' ? checked.targetRaHashes : undefined;
   const savedResult = saving ? null : outcome.data?.result;
   const result = savedResult ?? checked;
   const error = (saving ? null : outcome.data?.error) ?? (invalidateReview ? null : check.error);
@@ -180,6 +208,20 @@ export function CatalogPatchPreparation({
     savedResult?.state === 'patch_reference_changed';
   const resetCheck = check.reset;
 
+  function findPatch(targetRaHash?: string) {
+    if (cache.isMutating({ mutationKey: key })) return;
+    reviewFocusOrigin.current = document.activeElement;
+    clearOutcome();
+    openCopy.reset();
+    setReviewInvalidated(false);
+    if (targetRaHash === undefined) {
+      setSelectedTargetHash('');
+      check.mutate(target);
+    } else {
+      check.mutate({ ...target, targetRaHash });
+    }
+  }
+
   useLayoutEffect(() => {
     if (invalidateReview) {
       resetCheck();
@@ -188,11 +230,13 @@ export function CatalogPatchPreparation({
   }, [invalidateReview, resetCheck]);
 
   useEffect(() => {
-    if (review && disclosure.current?.open) {
-      reviewHeading.current?.focus({ preventScroll: true });
-      reviewHeading.current?.scrollIntoView({ block: 'nearest' });
+    const next = targetHashes ? targetSelect.current : review ? reviewHeading.current : null;
+    if (next && disclosure.current?.open && document.activeElement === reviewFocusOrigin.current) {
+      reviewFocusOrigin.current = null;
+      next.focus({ preventScroll: true });
+      next.scrollIntoView({ block: 'nearest' });
     }
-  }, [check.submittedAt, review]);
+  }, [check.submittedAt, review, targetHashes]);
 
   useEffect(() => {
     if (saved && disclosure.current?.open && document.activeElement === saveButton.current) {
@@ -213,11 +257,7 @@ export function CatalogPatchPreparation({
         className="cartridge-patch-form"
         onSubmit={(event) => {
           event.preventDefault();
-          if (cache.isMutating({ mutationKey: key })) return;
-          clearOutcome();
-          openCopy.reset();
-          setReviewInvalidated(false);
-          check.mutate(target);
+          findPatch();
         }}
       >
         <label htmlFor={id}>RetroAchievements game page ID</label>
@@ -237,6 +277,7 @@ export function CatalogPatchPreparation({
           readOnly={busy}
           onChange={(event) => {
             setPageOverride(event.currentTarget.value);
+            setSelectedTargetHash('');
             check.reset();
             setReviewInvalidated(false);
             clearOutcome();
@@ -266,6 +307,39 @@ export function CatalogPatchPreparation({
                   : 'Checking saved listings'
           }
         />
+      )}
+      {targetHashes && (
+        <div ref={setTargetPicker} className="cartridge-patch-review cartridge-patch-target">
+          <label htmlFor={`${id}-target`}>Patch target hash</label>
+          <NativeSelect
+            ref={targetSelect}
+            id={`${id}-target`}
+            value={selectedTargetHash}
+            disabled={busy}
+            onChange={(event) => setSelectedTargetHash(event.currentTarget.value)}
+          >
+            <option value="">Choose a target hash</option>
+            {targetHashes.map((hash) => (
+              <option key={hash} value={hash}>
+                {hash}
+              </option>
+            ))}
+          </NativeSelect>
+          {selectedTargetHash && (
+            <p className="fingerprint cartridge-patch-selected-target" aria-hidden="true">
+              {selectedTargetHash}
+            </p>
+          )}
+          <Button
+            type="button"
+            size="sm"
+            disabled={busy || !targetHashes.includes(selectedTargetHash)}
+            focusableWhenDisabled
+            onClick={() => findPatch(selectedTargetHash)}
+          >
+            Review selected target
+          </Button>
+        </div>
       )}
       {review && (
         <div className="cartridge-patch-review">

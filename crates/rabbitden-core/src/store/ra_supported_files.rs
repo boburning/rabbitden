@@ -22,7 +22,7 @@ mod download;
 #[cfg(feature = "ra-web-api")]
 pub(super) use download::{
     CatalogPatchReference, CatalogPatchSelection, catalog_patch_reference_is_current,
-    discover_catalog_patch_in,
+    discover_catalog_patch_in, preparation_patch_reference_in,
 };
 #[cfg(feature = "ra-web-api")]
 pub use download::{RaPatchArchiveReceipt, RaPatchDownload, RaPatchTransferFailure};
