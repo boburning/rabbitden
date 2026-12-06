@@ -87,13 +87,21 @@ pub(crate) async fn registered_desktop_path(pool: &SqlitePool, root_id: &str) ->
     .ok_or_else(|| Error::RootNotFound(root_id.into()))
 }
 
-/// Read the path, completed rebind and occupied-workspace generation together.
+pub(crate) struct DesktopRootBinding {
+    pub(crate) locator: String,
+    pub(crate) windows_ntfs_identity: Option<Vec<u8>>,
+    pub(crate) rebind_sequence: Option<i64>,
+    pub(crate) replacement_generation: i64,
+}
+
+/// Read the directory identity, path, completed rebind and workspace generation together.
 pub(crate) async fn desktop_root_binding(
     pool: &SqlitePool,
     root_id: &str,
-) -> Result<(String, Option<i64>, i64)> {
-    let binding = sqlx::query!(
-        r#"SELECT locator, (
+) -> Result<DesktopRootBinding> {
+    sqlx::query_as!(
+        DesktopRootBinding,
+        r#"SELECT locator, windows_ntfs_identity, (
              SELECT sequence FROM scan_jobs
              WHERE rebind_root_id = library_roots.id AND state = 'completed'
              ORDER BY sequence DESC LIMIT 1
@@ -105,25 +113,19 @@ pub(crate) async fn desktop_root_binding(
     )
     .fetch_optional(pool)
     .await?
-    .ok_or_else(|| Error::RootNotFound(root_id.into()))?;
-    Ok((
-        binding.locator,
-        binding.rebind_sequence,
-        binding.replacement_generation,
-    ))
+    .ok_or_else(|| Error::RootNotFound(root_id.into()))
 }
 
 pub(crate) async fn root_rebind_review(
     pool: &SqlitePool,
     root_id: &str,
 ) -> Result<RootRebindReview> {
-    let (path, completed_rebind, workspace_generation) =
-        desktop_root_binding(pool, root_id).await?;
+    let binding = desktop_root_binding(pool, root_id).await?;
     Ok(RootRebindReview {
         root_id: root_id.into(),
-        path,
-        completed_rebind: completed_rebind.map(|sequence| sequence.to_string()),
-        workspace_generation: workspace_generation.to_string(),
+        path: binding.locator,
+        completed_rebind: binding.rebind_sequence.map(|sequence| sequence.to_string()),
+        workspace_generation: binding.replacement_generation.to_string(),
     })
 }
 

@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT locator, windows_ntfs_identity, (\n             SELECT sequence FROM scan_jobs\n             WHERE rebind_root_id = library_roots.id AND state = 'completed'\n             ORDER BY sequence DESC LIMIT 1\n         ) AS \"rebind_sequence?: i64\", p.replacement_generation\n         FROM library_roots\n         CROSS JOIN inventory_publication p\n         WHERE library_roots.id = ? AND storage_kind = 'desktop_directory' AND p.id = 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "locator",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "library_roots",
+            "name": "locator"
+          }
+        }
+      },
+      {
+        "name": "windows_ntfs_identity",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "library_roots",
+            "name": "windows_ntfs_identity"
+          }
+        }
+      },
+      {
+        "name": "rebind_sequence?: i64",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "scan_jobs",
+            "name": "sequence"
+          }
+        }
+      },
+      {
+        "name": "replacement_generation",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "inventory_publication",
+            "name": "replacement_generation"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "6a744bd175aab7ac5c2a99793aedd5f06ab95823f55c5e17013dabf404bac7fd"
+}

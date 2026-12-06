@@ -84,10 +84,7 @@ impl ScanRoot {
     }
 
     fn require_ntfs_binding(&self, expected: Option<&[u8]>) -> crate::Result<()> {
-        if expected.is_some_and(|saved| self.ntfs_key() != Some(saved)) {
-            return Err(crate::Error::RootBindingChanged);
-        }
-        Ok(())
+        require_ntfs_binding(expected, self.ntfs_key())
     }
 
     #[cfg(windows)]
@@ -107,14 +104,37 @@ pub(crate) struct WatchAnchor {
     identity: FileIdentity,
 }
 
-pub(crate) fn open_watch_anchor(path: &Path) -> io::Result<WatchAnchor> {
+pub(crate) fn open_watch_anchor(
+    path: &Path,
+    expected_ntfs_key: Option<&[u8]>,
+) -> crate::Result<WatchAnchor> {
+    let read_error = |source| crate::Error::ScanSource {
+        path: path.into(),
+        source,
+    };
     // Windows' default sharing mode lets the original be renamed or deleted.
-    let file = open_no_follow(path)?;
-    let identity = directory_identity(&file)?;
+    let file = open_no_follow(path).map_err(read_error)?;
+    let identity = directory_identity(&file).map_err(read_error)?;
+    if expected_ntfs_key.is_some() {
+        #[cfg(windows)]
+        let key = identity.local_ntfs_key(&file);
+        #[cfg(windows)]
+        let observed = key.as_ref().map(<[u8; 24]>::as_slice);
+        #[cfg(not(windows))]
+        let observed = None;
+        require_ntfs_binding(expected_ntfs_key, observed)?;
+    }
     Ok(WatchAnchor {
         _handle: file,
         identity,
     })
+}
+
+fn require_ntfs_binding(expected: Option<&[u8]>, observed: Option<&[u8]>) -> crate::Result<()> {
+    if expected.is_some_and(|saved| observed != Some(saved)) {
+        return Err(crate::Error::RootBindingChanged);
+    }
+    Ok(())
 }
 
 pub(crate) fn open_root_directory(path: &Path) -> io::Result<ScanRoot> {

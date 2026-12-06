@@ -40,11 +40,10 @@ impl DesktopWatchRoot {
     }
 
     pub(crate) async fn require_current_binding(&self, pool: &sqlx::SqlitePool) -> Result<()> {
-        let (stored, rebind_sequence, replacement_generation) =
-            desktop_root_binding(pool, &self.root_id).await?;
-        if Path::new(&stored) != self.path
-            || rebind_sequence != self.rebind_sequence
-            || replacement_generation != self.replacement_generation
+        let binding = desktop_root_binding(pool, &self.root_id).await?;
+        if Path::new(&binding.locator) != self.path
+            || binding.rebind_sequence != self.rebind_sequence
+            || binding.replacement_generation != self.replacement_generation
         {
             return Err(Error::RootBindingChanged);
         }
@@ -56,22 +55,17 @@ impl Library {
     /// Inspect a registered desktop root before scheduling background refreshes.
     /// The adapter owns notification collection and the watch's lifetime.
     pub async fn review_watch_root(&self, root_id: &str) -> Result<DesktopWatchRoot> {
-        let (path, rebind_sequence, replacement_generation) =
-            desktop_root_binding(&self.pool, root_id).await?;
-        let path = PathBuf::from(path);
-        let read_error = |source| Error::ScanSource {
-            path: path.clone(),
-            source,
-        };
+        let binding = desktop_root_binding(&self.pool, root_id).await?;
+        let path = PathBuf::from(binding.locator);
         verify_saved_root_path(&path)?;
-        let anchor = open_watch_anchor(&path).map_err(read_error)?;
+        let anchor = open_watch_anchor(&path, binding.windows_ntfs_identity.as_deref())?;
         verify_saved_root_path(&path)?;
         let database = self.database_path().to_owned();
         Ok(DesktopWatchRoot {
             root_id: root_id.into(),
             path,
-            rebind_sequence,
-            replacement_generation,
+            rebind_sequence: binding.rebind_sequence,
+            replacement_generation: binding.replacement_generation,
             anchor: Arc::new(anchor),
             workspace_files: workspace_files(&database),
             database,
