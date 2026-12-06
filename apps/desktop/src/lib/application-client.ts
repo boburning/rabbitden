@@ -91,6 +91,7 @@ import {
   verifyPreparedCopyReceipt,
   verifiedFamicomDiskCopy,
   verifiedPc8800DiskCopy,
+  verifiedAmstradCpcDiskCopy,
   verifiedMegaDuckCopy,
   verifiedNeoGeoCopy,
   verifiedColecoVisionCopy,
@@ -163,6 +164,7 @@ export interface ApplicationClient {
   readonly verifyPreparedCopyReceipt?: typeof verifyPreparedCopyReceipt;
   readonly verifiedFamicomDiskCopy: typeof verifiedFamicomDiskCopy | null;
   readonly verifiedPc8800DiskCopy: typeof verifiedPc8800DiskCopy | null;
+  readonly verifiedAmstradCpcDiskCopy: typeof verifiedAmstradCpcDiskCopy | null;
   readonly locateCartridge: typeof locateCartridge | null;
   readonly reviewDiscPlaylist: typeof reviewDiscPlaylist | null;
   readonly verifyDiscPlaylistTracks: typeof verifyDiscPlaylistTracks | null;
@@ -246,6 +248,7 @@ const nativeClient: ApplicationClient = {
   verifyPreparedCopyReceipt,
   verifiedFamicomDiskCopy,
   verifiedPc8800DiskCopy,
+  verifiedAmstradCpcDiskCopy,
   verifiedMegaDuckCopy,
   verifiedNeoGeoCopy,
   verifiedColecoVisionCopy,
@@ -377,6 +380,7 @@ export function createFixtureClient(
     verifiedNintendoDsiCopy: null,
     verifiedFamicomDiskCopy: null,
     verifiedPc8800DiskCopy: null,
+    verifiedAmstradCpcDiskCopy: null,
     locateCartridge: null,
     reviewDiscPlaylist: null,
     verifyDiscPlaylistTracks: null,

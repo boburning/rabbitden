@@ -214,6 +214,7 @@ impl CartridgeSystem {
         matches!(
             self,
             Self::PcEngine
+                | Self::AmstradCpc
                 | Self::Pc8800
                 | Self::MegaDuck
                 | Self::NeoGeoCartridge
@@ -578,7 +579,7 @@ impl Library {
             {
                 CartridgeRead::DedicatedRaw
             }
-            AMSTRAD_CPC_SYSTEM_ID | APPLE_II_SYSTEM_ID => CartridgeRead::DedicatedRaw,
+            APPLE_II_SYSTEM_ID => CartridgeRead::DedicatedRaw,
             MASTER_SYSTEM_ID
             | GAME_GEAR_SYSTEM_ID
             | SEGA32X_SYSTEM_ID

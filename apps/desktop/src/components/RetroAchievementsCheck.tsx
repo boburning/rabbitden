@@ -198,7 +198,8 @@ export function RetroAchievementsCheck(
       [AMSTRAD_CPC_SYSTEM_ID]: {
         extension: 'dsk',
         systemName: 'Amstrad CPC',
-        copyService: null,
+        copyService:
+          capabilities.data?.verifiedDedicatedCartridgeCopy && client.verifiedAmstradCpcDiskCopy,
       },
       [APPLE_II_SYSTEM_ID]: {
         extension: 'dsk',
@@ -353,7 +354,8 @@ export function RetroAchievementsCheck(
     result.observation?.fileSha256 === request.sha256
       ? listing
       : undefined;
-  const canSaveCopy = extension !== 'd88' || result?.observation?.rawInput === true;
+  const requiresRawSave = extension === 'd88' || extension === 'dsk';
+  const canSaveCopy = !requiresRawSave || result?.observation?.rawInput === true;
   const status = checkError || (result ? describeSavedRaIdentity(result) : null);
   const hash = result?.observation?.raHash;
   const gamePlayCopy: RetroArchPlayTarget | undefined =
