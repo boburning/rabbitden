@@ -572,3 +572,111 @@ export const ReloadScanHistory: Story = {
     await expect(empty).toHaveFocus();
   },
 };
+
+type SaveHandoffClient = NonNullable<ApplicationClient['saveHandoff']>;
+const saveReceipt = '/receive/Transferred.receipt.json';
+const changedSave = '/receive/Changed.srm';
+const receivedSave = '/receive/Received.srm';
+const keptSave = '/receive/Separate copy.srm';
+const match = {
+  snapshotId: 'a'.repeat(32),
+  sizeBytes: 8192,
+  sha256: 'b'.repeat(64),
+  bytesMatch: true,
+};
+const selectReceivedSave = fn<SaveHandoffClient['selectSave']>(async () => receivedSave);
+const verifySave = fn<SaveHandoffClient['verify']>(async (_receipt, source) => ({
+  ...match,
+  bytesMatch: source === receivedSave,
+}));
+const keepSave = fn<SaveHandoffClient['keepCopy']>(async () => ({
+  snapshotId: match.snapshotId,
+  sizeBytes: match.sizeBytes,
+  sha256: match.sha256,
+  output: keptSave,
+  directorySyncError: null,
+}));
+
+export const ReviewAndKeepAReceivedSave: Story = {
+  args: {
+    client: {
+      ...fixture(),
+      saveHandoff: {
+        selectReceipt: async () => saveReceipt,
+        selectSave: selectReceivedSave,
+        verify: verifySave,
+        keepCopy: keepSave,
+      },
+    },
+  },
+  beforeEach: () => {
+    selectReceivedSave.mockClear();
+    verifySave.mockClear();
+    keepSave.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    const verify = await canvas.findByRole('button', { name: 'Verify received save' });
+    const keep = canvas.getByRole('button', { name: 'Keep a separate save copy' });
+    const pickSave = canvas.getByRole('button', { name: 'Choose received save' });
+    await expect(verify).toHaveAttribute('aria-disabled', 'true');
+    await expect(keep).toHaveAttribute('aria-disabled', 'true');
+    selectReceivedSave.mockResolvedValueOnce(changedSave);
+    await userEvent.click(canvas.getByRole('button', { name: 'Choose save receipt' }));
+    await expect(await canvas.findByText('Transferred.receipt.json')).toBeVisible();
+    await userEvent.click(pickSave);
+    await expect(await canvas.findByText('Changed.srm')).toBeVisible();
+    await userEvent.click(verify);
+    await expect(await canvas.findByText(/The save differs from the receipt/)).toBeVisible();
+    await expect(keep).toHaveAttribute('aria-disabled', 'true');
+    await expect(keepSave).not.toHaveBeenCalled();
+
+    await userEvent.click(pickSave);
+    await expect(await canvas.findByText('Received.srm')).toBeVisible();
+    let finishReview: (() => void) | undefined;
+    verifySave.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishReview = () => resolve(match);
+        }),
+    );
+    await userEvent.click(verify);
+    try {
+      pickSave.focus();
+      await expect(verify).toHaveTextContent('Verifying save…');
+    } finally {
+      finishReview?.();
+    }
+    await canvas.findByText(/matches the receipt byte for byte/);
+    await expect(pickSave).toHaveFocus();
+
+    await userEvent.click(verify);
+    const review = await canvas.findByText(/matches the receipt byte for byte/);
+    await expect(review).toHaveFocus();
+    await expect(verifySave).toHaveBeenLastCalledWith(saveReceipt, receivedSave);
+
+    keepSave.mockResolvedValueOnce(null);
+    await userEvent.tab();
+    await expect(keep).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(keep).not.toHaveAttribute('aria-disabled', 'true'));
+    await expect(canvas.queryByText(/Kept a verified copy/)).not.toBeInTheDocument();
+
+    keepSave.mockRejectedValueOnce(
+      new ApplicationError({
+        code: 'invalid_save_snapshot',
+        message: 'The received save or receipt changed. Verify them again',
+      }),
+    );
+    await userEvent.keyboard('{Enter}');
+    await expect(await canvas.findByText(/The received save or receipt changed/)).toBeVisible();
+    await expect(keep).toHaveAttribute('aria-disabled', 'true');
+
+    await userEvent.click(verify);
+    await expect(await canvas.findByText(/matches the receipt byte for byte/)).toBeVisible();
+    await userEvent.click(keep);
+    const result = await canvas.findByText(/Kept a verified copy at/);
+    await expect(result).toHaveFocus();
+    await expect(canvas.getByText(keptSave)).toBeVisible();
+    await expect(keepSave).toHaveBeenLastCalledWith(saveReceipt, receivedSave, match);
+  },
+};

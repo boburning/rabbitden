@@ -17,6 +17,7 @@ import { errorMessage } from '../lib/errors';
 import { formatDate, plural } from '../lib/format';
 import { refreshWorkspaceEvidence } from '../lib/library-queries';
 import { PortableFolderTransfer } from './PortableFolderTransfer';
+import { SaveHandoff } from './SaveHandoff';
 
 type RecoveryClient = NonNullable<ApplicationClient['recovery']>;
 type RestoreDestination = Parameters<RecoveryClient['preview']>[1];
@@ -37,6 +38,7 @@ export function WorkspaceRecovery() {
   const available = !data.androidLibrary && (client.environment !== 'native' || data.canScan);
   const recovery = available ? client.recovery : null;
   const portable = available ? client.portable : null;
+  const saveHandoff = available ? client.saveHandoff : null;
 
   return (
     <div className="recovery-workspace">
@@ -52,6 +54,7 @@ export function WorkspaceRecovery() {
           />
         </>
       )}
+      {saveHandoff && <SaveHandoff client={saveHandoff} />}
       {portable && <PortableFolderTransfer client={portable} clientId={client.id} />}
       {recovery || portable ? (
         <ScanHistory />

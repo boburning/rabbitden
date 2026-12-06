@@ -27,6 +27,7 @@ import {
   type RaPreparedCopy,
   type RaPreparedCopyOpenRequest,
   type RestoreDestination,
+  type SaveComparison,
   type RetroArchFiles,
   type RetroArchRecoveryKind,
   type RetroArchSession,
@@ -872,6 +873,30 @@ export const retroAchievementsProfiles = {
   find: async (identifier: string) => unwrapCommand(await commands.findRaProfile(identifier)),
   select: async (accountUlid: string | null) =>
     unwrapCommand(await commands.selectRaProfile(accountUlid)),
+};
+
+export const saveHandoff = {
+  selectReceipt: async () => {
+    const path = await open({
+      title: 'Choose save receipt',
+      multiple: false,
+      directory: false,
+      filters: [{ name: 'Save receipt', extensions: ['json'] }],
+    });
+    return typeof path === 'string' ? path : null;
+  },
+  selectSave: async () => {
+    const path = await open({ title: 'Choose received save', multiple: false, directory: false });
+    return typeof path === 'string' ? path : null;
+  },
+  verify: async (receipt: string, source: string) =>
+    unwrapCommand(await commands.verifySaveHandoff(receipt, source)),
+  keepCopy: async (receipt: string, source: string, reviewed: SaveComparison) => {
+    const destination = await save({ title: 'Keep a separate save copy' });
+    return destination
+      ? unwrapCommand(await commands.keepSaveHandoffCopy(receipt, source, reviewed, destination))
+      : null;
+  },
 };
 
 export const workspaceRecovery = {

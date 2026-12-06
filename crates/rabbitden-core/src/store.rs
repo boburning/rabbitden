@@ -145,7 +145,8 @@ pub(crate) use save_snapshots::MAX_SAVE_BYTES;
 pub(crate) use save_snapshots::export_verified_recovery_save;
 pub use save_snapshots::{
     RetroArchSaveContext, SaveComparison, SaveFileExport, SaveRestore, SaveSnapshot,
-    SaveSnapshotComparison, SaveSnapshotPage, copy_restored_save, verify_restored_save,
+    SaveSnapshotComparison, SaveSnapshotPage, copy_restored_save, copy_reviewed_restored_save,
+    verify_restored_save,
 };
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub(crate) use save_snapshots::{export_verified_linux_recovery_file, stage_snapshot_bytes};
