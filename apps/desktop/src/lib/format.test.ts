@@ -19,7 +19,7 @@ describe('displayPath', () => {
   it('keeps the verbatim form when the plain path could name a different file', () => {
     const kept = [
       // A plain path of 260 characters or more needs long-path support.
-      `\\\\?\\C:\\${'a'.repeat(250)}\\game.gbc`,
+      `\\\\?\\C:\\${'a'.repeat(248)}\\game.gbc`,
       // Windows maps these names to devices or rewrites them in plain paths.
       '\\\\?\\C:\\Games\\CON',
       '\\\\?\\C:\\Games\\nul.gbc',
