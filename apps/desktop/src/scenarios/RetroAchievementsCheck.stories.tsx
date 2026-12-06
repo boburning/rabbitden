@@ -6327,11 +6327,11 @@ const homeColorTarget = {
   sourceSha256: gameBoyColorObservation.fileSha256,
   fileName: 'Pocket Circuit.gbc',
   system: 'game_boy',
-  gameBoyColorListingSha256: gameBoyColorIdentity.listing.captureSha256,
+  listingCaptureSha256: gameBoyColorIdentity.listing.captureSha256,
   pageGameId: gameBoyColorIdentity.listing.pageGameId,
   raHash: gameBoyColorObservation.raHash,
 } as const;
-const refreshedColorTarget = { ...homeColorTarget, gameBoyColorListingSha256: 'e'.repeat(64) };
+const refreshedColorTarget = { ...homeColorTarget, listingCaptureSha256: 'e'.repeat(64) };
 const readRecentColor = fn<NonNullable<ApplicationClient['retroArchSetup']>['readRecentPlay']>();
 
 export const LinuxHomeContinuesTheVerifiedGameBoyColorCopy: Story = {
@@ -6387,7 +6387,7 @@ export const LinuxHomeContinuesTheVerifiedGameBoyColorCopy: Story = {
       colorCheckpoint.id,
       'game_boy',
       null,
-      refreshedColorTarget.gameBoyColorListingSha256,
+      refreshedColorTarget.listingCaptureSha256,
     );
     await expect(await canvas.findByText('RetroArch play was interrupted.')).toBeVisible();
     await expect(readWindowsPlayOptions).not.toHaveBeenCalled();
@@ -6429,7 +6429,7 @@ export const WindowsHomeContinuesTheVerifiedGameBoyColorCopy: Story = {
       colorCheckpoint.id,
       'game_boy',
       null,
-      homeColorTarget.gameBoyColorListingSha256,
+      homeColorTarget.listingCaptureSha256,
     );
     await expect(await canvas.findByText('RetroArch play was interrupted.')).toBeVisible();
     await expect(resume).toHaveFocus();
@@ -6782,7 +6782,7 @@ export const GameBoyColorTemporaryPlayFromTheOwningGame: Story = {
         raHash: gameBoyColorObservation.raHash,
         pageGameId: gameBoyColorIdentity.listing.pageGameId,
         system: 'game_boy',
-        gameBoyColorListingSha256: gameBoyColorIdentity.listing.captureSha256,
+        listingCaptureSha256: gameBoyColorIdentity.listing.captureSha256,
       } as const;
       const client = {
         ...directGamePlayClient,
@@ -6835,7 +6835,7 @@ export const GameBoyColorTemporaryPlayFromTheOwningGame: Story = {
   play: async ({ canvas, userEvent, loaded }) => {
     const { history, target, otherGameId } = loaded.fixture as {
       history: ReturnType<typeof createMemoryHistory>;
-      target: typeof homeTarget & { gameBoyColorListingSha256: string };
+      target: typeof homeTarget & { listingCaptureSha256: string };
       otherGameId: number;
     };
     let finish: (() => void) | undefined;
@@ -6865,7 +6865,7 @@ export const GameBoyColorTemporaryPlayFromTheOwningGame: Story = {
         null,
         'game_boy',
         owningGameId,
-        target.gameBoyColorListingSha256,
+        target.listingCaptureSha256,
       );
       history.push(`/game/${otherGameId}`);
       await expect(await canvas.findByRole('heading', { name: 'A different game' })).toBeVisible();
@@ -7140,6 +7140,12 @@ export const WindowsGameBoyAdvanceReturnsToItsWindow: Story = {
     try {
       const active = await canvas.findByRole('button', { name: 'Return to session' });
       await expect(active).toHaveFocus();
+      await userEvent.click(await canvas.findByRole('link', { name: 'Home' }));
+      await expect(
+        await canvas.findByRole('heading', { name: 'Orchard Circuit.GBA' }),
+      ).toBeVisible();
+      const returnFromHome = await canvas.findByRole('button', { name: 'Return to session' });
+      returnFromHome.focus();
       await userEvent.keyboard('{Enter}');
       await expect(returnToGameBoyAdvanceWindow).toHaveBeenCalledWith(
         'synthetic-gba',
@@ -7161,9 +7167,67 @@ export const WindowsGameBoyAdvanceReturnsToItsWindow: Story = {
       null,
       expect.any(String),
     );
-    await expect(await canvas.findByText('RetroArch play was interrupted.')).toBeVisible();
+    await expect(playWindowsGameBoyAdvance).toHaveBeenCalledTimes(1);
+    await expect(
+      await canvas.findByText('Play a checked game from Library to find it here.'),
+    ).toBeVisible();
   },
 };
+
+const homeGameBoyAdvanceSource = sampleLibrary().entries[0];
+if (!homeGameBoyAdvanceSource) throw new Error('The Game Boy Advance story needs a scanned file.');
+const homeGameBoyAdvanceTarget = {
+  copyId: 'synthetic-gba',
+  sourceSha256: homeGameBoyAdvanceSource.sha256,
+  fileName: 'Orchard Circuit.GBA',
+  pageGameId: compatible.listing.pageGameId,
+  raHash: observation.raHash,
+  system: 'game_boy_advance',
+  listingCaptureSha256: compatible.listing.captureSha256,
+} as const;
+
+export const HomeContinuesTheCheckedGameBoyAdvanceCheckpoint: Story = {
+  args: { initialEntry: '/home' },
+  render: (args) => (
+    <ApplicationScenario
+      {...args}
+      client={gameBoyAdvanceClient(false, {
+        readRecentPlay: async (forHome) => (forHome ? homeGameBoyAdvanceTarget : null),
+        readCheckpoint: async () => ({
+          ...checkpoint,
+          copyId: homeGameBoyAdvanceTarget.copyId,
+          copySha256: homeGameBoyAdvanceTarget.sourceSha256,
+        }),
+        play: playHomeGameBoyAdvance,
+      })}
+    />
+  ),
+  beforeEach: () => {
+    playHomeGameBoyAdvance.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await expect(await canvas.findByRole('heading', { name: 'Orchard Circuit.GBA' })).toBeVisible();
+    const resume = await canvas.findByRole('button', { name: 'Continue playing' });
+    await waitFor(() => expect(resume).not.toHaveAttribute('aria-disabled', 'true'));
+    resume.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(playHomeGameBoyAdvance).toHaveBeenCalledTimes(1);
+    await expect(playHomeGameBoyAdvance).toHaveBeenCalledWith(
+      'synthetic-gba',
+      homeGameBoyAdvanceTarget.sourceSha256,
+      compatible.listing.pageGameId,
+      'record_checkpoint',
+      checkpoint.id,
+      'game_boy_advance',
+      null,
+      compatible.listing.captureSha256,
+    );
+  },
+};
+
+const playHomeGameBoyAdvance = fn<NonNullable<ApplicationClient['retroArchSetup']>['play']>(
+  async () => ({ state: 'interrupted' }),
+);
 
 let refreshedGameBoyAdvancePage: number | undefined;
 const readGameBoyAdvanceCheckpoint = fn<

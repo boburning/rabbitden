@@ -1,0 +1,98 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT play.copy_id, play.source_sha256, entry.file_name,\n                      play.system_id, play.page_game_id, play.ra_hash,\n                      capture.capture_sha256 AS \"raw_listing_sha256?\"\n               FROM last_retroarch_play AS play\n               CROSS JOIN library_entries AS entry\n                 ON entry.id = play.copy_id AND entry.sha256 = play.source_sha256\n               LEFT JOIN ra_catalog_captures AS capture\n                 ON ((? AND play.system_id = ?) OR (? AND play.system_id = ?)\n                      OR (? AND play.system_id = ?))\n                 AND capture.system_id = play.system_id AND capture.page_game_id = play.page_game_id\n               WHERE entry.availability = 'present'\n                 AND (\n                     (play.system_id NOT IN (?, ?, ?) AND (? IS NULL OR play.system_id = ?))\n                     OR (\n                         capture.capture_sha256 IS NOT NULL\n                         AND (\n                             (play.system_id = ? AND entry.extension = 'gbc')\n                             OR (play.system_id = ? AND entry.extension IN ('sfc', 'smc'))\n                             OR (play.system_id = ? AND entry.extension = 'gba')\n                         )\n                         AND EXISTS (\n                             SELECT 1 FROM library_roots AS root\n                             WHERE root.id = entry.root_id AND root.storage_kind = 'desktop_directory'\n                         )\n                         AND EXISTS (\n                             SELECT 1 FROM ra_catalog_hashes AS listed\n                             WHERE listed.system_id = play.system_id\n                               AND listed.page_game_id = play.page_game_id\n                               AND listed.ra_hash = play.ra_hash\n                         )\n                         AND NOT EXISTS (\n                             SELECT 1 FROM ra_catalog_hashes AS other\n                             WHERE other.system_id = play.system_id\n                               AND other.ra_hash = play.ra_hash\n                               AND other.page_game_id <> play.page_game_id\n                         )\n                     )\n                 )\n               ORDER BY play.launch_order DESC, play.copy_id\n               LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "copy_id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "last_retroarch_play",
+            "name": "copy_id"
+          }
+        }
+      },
+      {
+        "name": "source_sha256",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "last_retroarch_play",
+            "name": "source_sha256"
+          }
+        }
+      },
+      {
+        "name": "file_name",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "library_entries",
+            "name": "file_name"
+          }
+        }
+      },
+      {
+        "name": "system_id",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "last_retroarch_play",
+            "name": "system_id"
+          }
+        }
+      },
+      {
+        "name": "page_game_id",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "last_retroarch_play",
+            "name": "page_game_id"
+          }
+        }
+      },
+      {
+        "name": "ra_hash",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "last_retroarch_play",
+            "name": "ra_hash"
+          }
+        }
+      },
+      {
+        "name": "raw_listing_sha256?",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "ra_catalog_captures",
+            "name": "capture_sha256"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 14
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "fb965172aa5569aa14f3c6bf46ce835b3eeb3fecfa4bb6f9f4f56b06f2ca5a29"
+}

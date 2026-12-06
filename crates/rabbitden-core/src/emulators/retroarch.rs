@@ -123,16 +123,6 @@ pub(super) enum CartridgeProfile {
 }
 
 impl CartridgeProfile {
-    /// Game Boy Advance sessions have no Home continuation yet.
-    #[cfg(any(windows, all(target_os = "linux", target_arch = "x86_64")))]
-    fn records_recent_play(self) -> bool {
-        match self {
-            #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
-            Self::GameBoyAdvance => false,
-            _ => true,
-        }
-    }
-
     fn as_cartridge(self) -> (u32, &'static str, &'static str) {
         match self {
             Self::Standard(system) => system.as_cartridge(),
@@ -1114,8 +1104,7 @@ pub(super) async fn run_retroarch_content(
                 );
             }
         }
-        if profile.records_recent_play()
-            && (!(raw_profile || game_boy_color) || active.is_some())
+        if (!(raw_profile || game_boy_color) || active.is_some())
             && receipt.completed()
             && receipt.checkpoint_load_confirmed != Some(false)
         {
@@ -1180,7 +1169,6 @@ pub(super) async fn run_retroarch_content(
     if let Some(play_order) = play_order
         && receipt.completed()
         && (!raw_cartridge || active.is_some())
-        && profile.records_recent_play()
         && receipt.checkpoint_load_confirmed != Some(false)
     {
         let record = match play_order {

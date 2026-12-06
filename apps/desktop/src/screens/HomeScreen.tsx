@@ -37,7 +37,8 @@ export function HomeScreen() {
   const canPlay =
     retroArchPlayProfile(capabilities, 'game_boy') ||
     retroArchPlayProfile(capabilities, 'nes_famicom') ||
-    retroArchPlayProfile(capabilities, 'super_nintendo');
+    retroArchPlayProfile(capabilities, 'super_nintendo') ||
+    retroArchPlayProfile(capabilities, 'game_boy_advance');
 
   return (
     <section className="home-play">
@@ -166,10 +167,9 @@ function HomeRetroArchPlay({
     true,
     true,
   );
-  const colorTarget = target?.gameBoyColorListingSha256 !== undefined;
+  const colorTarget = target?.system === 'game_boy' && target.listingCaptureSha256 !== undefined;
   const profile = target && retroArchPlayProfile(capabilities, target.system, colorTarget);
-  const listingCaptureSha256 =
-    target?.superNintendoListingSha256 ?? target?.gameBoyColorListingSha256;
+  const listingCaptureSha256 = target?.listingCaptureSha256;
   const refreshingRecent = !launch && recent.isError && recent.isFetching;
 
   return (
@@ -222,15 +222,17 @@ function HomeRetroArchPlay({
             listingCaptureSha256={listingCaptureSha256}
             gameBoyColorRaw={colorTarget}
           />
-          {client.retroAchievements && target.system !== 'super_nintendo' && (
-            <HomeGameProgress
-              key={[target.copyId, target.sourceSha256, target.raHash].join(':')}
-              clientId={clientId}
-              service={client.retroAchievements}
-              target={target}
-              canManageKey={data.raWebApiCredentials}
-            />
-          )}
+          {client.retroAchievements &&
+            target.system !== 'super_nintendo' &&
+            target.system !== 'game_boy_advance' && (
+              <HomeGameProgress
+                key={[target.copyId, target.sourceSha256, target.raHash].join(':')}
+                clientId={clientId}
+                service={client.retroAchievements}
+                target={target}
+                canManageKey={data.raWebApiCredentials}
+              />
+            )}
         </HomeFeaturedCopy>
       ) : recent.isPending ? (
         <p>Loading recent play…</p>

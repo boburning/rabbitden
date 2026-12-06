@@ -460,7 +460,7 @@ export function RetroAchievementsCheck(
           pageGameId: confirmedListing.pageGameId,
           raHash: hash,
           system,
-          ...(rawGameBoyColor ? { gameBoyColorListingSha256: confirmedListing.captureSha256 } : {}),
+          ...(rawGameBoyColor ? { listingCaptureSha256: confirmedListing.captureSha256 } : {}),
         }
       : undefined;
 

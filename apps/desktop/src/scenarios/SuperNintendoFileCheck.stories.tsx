@@ -375,7 +375,7 @@ const recentTarget = {
   system: 'super_nintendo',
   pageGameId: 910000003,
   raHash: 'c'.repeat(32),
-  superNintendoListingSha256: 'b'.repeat(64),
+  listingCaptureSha256: 'b'.repeat(64),
 } as const;
 const readRecentPlay = fn<SetupClient['readRecentPlay']>();
 
@@ -411,7 +411,7 @@ export const HomeReplaysTheCheckedSuperNintendoCartridge: Story = {
     play.mockImplementationOnce(async () => {
       readRecentPlay.mockResolvedValue({
         ...recentTarget,
-        superNintendoListingSha256: updatedCapture,
+        listingCaptureSha256: updatedCapture,
       });
       return { state: 'listing_unverified' };
     });
@@ -426,7 +426,7 @@ export const HomeReplaysTheCheckedSuperNintendoCartridge: Story = {
       null,
       'super_nintendo',
       null,
-      recentTarget.superNintendoListingSha256,
+      recentTarget.listingCaptureSha256,
     );
     await waitFor(() => expect(firstAction).not.toBeInTheDocument());
     const retry = await canvas.findByRole('button', { name: 'Play temporarily' });
@@ -520,7 +520,7 @@ export const HomeRecoversAfterCheckingTheSameSuperNintendoCopy: Story = {
       null,
       'super_nintendo',
       null,
-      recentTarget.superNintendoListingSha256,
+      recentTarget.listingCaptureSha256,
     );
   },
 };
