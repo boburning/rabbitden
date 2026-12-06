@@ -1247,6 +1247,80 @@ fn saved_root_retries_refuse_a_superseded_binding() {
 
 #[test]
 #[cfg(windows)]
+fn ntfs_relocation_retry_requires_the_original_destination() {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let temp = TempDir::new().unwrap();
+    let data = temp.path().join("work");
+    let source = temp.path().join("registered");
+    let selected = temp.path().join("selected");
+    let moved = temp.path().join("moved");
+    let run = |args: &[&str], expected| {
+        let output = Command::new(env!("CARGO_BIN_EXE_raden"))
+            .arg("--data-dir")
+            .arg(&data)
+            .arg("--json")
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(expected), "{args:?} {output:?}");
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    fs::create_dir(&source).unwrap();
+    fs::create_dir(&selected).unwrap();
+    let contents = b"synthetic cartridge";
+    fs::write(source.join("cartridge.nes"), contents).unwrap();
+    fs::write(selected.join("cartridge.nes"), contents).unwrap();
+    let held_file = selected.join("locked.bin");
+    fs::write(&held_file, b"locked during relocation").unwrap();
+    let first = run(&["scan", source.to_str().unwrap()], 0);
+    let root = first["rootId"].as_str().unwrap();
+    let inventory = run(&["library"], 0);
+    let overview = run(&["library-overview"], 0);
+
+    let held = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(held_file)
+        .unwrap();
+    let failure = run(&["rebind", root, selected.to_str().unwrap()], 1);
+    drop(held);
+    assert_eq!(failure["error"]["code"], "rebind_incomplete");
+    let history = run(&["scan-jobs"], 0);
+    let attempt = &history["jobs"][0];
+    assert_eq!(attempt["state"], "failed");
+    let job = attempt["id"].as_str().unwrap();
+
+    fs::rename(&selected, &moved).unwrap();
+    fs::create_dir(&selected).unwrap();
+    fs::write(selected.join("unrelated.nes"), b"other bytes").unwrap();
+    let refused = run(&["retry-scan", job], 1);
+    assert_eq!(refused["error"]["code"], "root_binding_changed");
+    assert_eq!(run(&["library"], 0), inventory);
+    assert_eq!(run(&["library-overview"], 0), overview);
+    assert_eq!(run(&["scan-jobs"], 0), history);
+
+    fs::rename(&selected, temp.path().join("unrelated")).unwrap();
+    fs::rename(&moved, &selected).unwrap();
+    let retried = run(&["retry-scan", job], 0);
+    assert_eq!(retried["rootId"], root);
+    assert_eq!(retried["filesUnchanged"], 1);
+    assert_eq!(run(&["scan-jobs"], 0)["jobs"][0]["retryOf"], job);
+    let restored = run(&["library"], 0);
+    let cartridge = restored["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["fileName"] == "cartridge.nes")
+        .unwrap();
+    assert_eq!(cartridge["id"], inventory["entries"][0]["id"]);
+    assert_eq!(cartridge["sha256"], inventory["entries"][0]["sha256"]);
+    assert_eq!(fs::read(source.join("cartridge.nes")).unwrap(), contents);
+    assert_eq!(fs::read(selected.join("cartridge.nes")).unwrap(), contents);
+}
+
+#[test]
+#[cfg(windows)]
 fn ntfs_refresh_refuses_another_folder_at_the_saved_path() {
     let temp = TempDir::new().unwrap();
     let data = temp.path().join("work");

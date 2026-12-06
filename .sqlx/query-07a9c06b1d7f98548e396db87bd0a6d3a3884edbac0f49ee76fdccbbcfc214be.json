@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "INSERT INTO scan_jobs (id, root_path, rebind_root_id, refresh_root_id, retry_of, state, started_at, updated_at) VALUES (lower(hex(randomblob(16))), ?, ?, ?, ?, 'running', ?, ?) RETURNING id",
+  "query": "INSERT INTO scan_jobs (id, root_path, rebind_root_id, rebind_ntfs_identity, refresh_root_id, retry_of, state, started_at, updated_at)\n         VALUES (lower(hex(randomblob(16))), ?, ?, ?, ?, ?, 'running', ?, ?) RETURNING id",
   "describe": {
     "columns": [
       {
@@ -16,11 +16,11 @@
       }
     ],
     "parameters": {
-      "Right": 6
+      "Right": 7
     },
     "nullable": [
       false
     ]
   },
-  "hash": "cb04f56f615bc9bdb3574c7d255a11aaaf9a7764c4c3f60ed7153e2ceb08cb8c"
+  "hash": "07a9c06b1d7f98548e396db87bd0a6d3a3884edbac0f49ee76fdccbbcfc214be"
 }

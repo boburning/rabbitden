@@ -196,8 +196,16 @@ impl Operation {
                         }
                     }
                 })?;
+        let selected_ntfs_key = selected_root.as_ref().and_then(ScanRoot::ntfs_key);
         if let Some(saved) = saved_ntfs_key.as_deref()
-            && selected_root.as_ref().and_then(ScanRoot::ntfs_key) != Some(saved)
+            && selected_ntfs_key != Some(saved)
+        {
+            return Err(Error::RootBindingChanged);
+        }
+        if root_to_rebind.is_some()
+            && let Some(prior) = retry_of.as_deref()
+            && let Some(reviewed) = jobs::rebind_ntfs_identity(&self.pool, prior).await?
+            && selected_ntfs_key != Some(reviewed.as_slice())
         {
             return Err(Error::RootBindingChanged);
         }
@@ -217,6 +225,7 @@ impl Operation {
             &self.pool,
             &root_path,
             root_to_rebind.as_deref(),
+            root_to_rebind.as_ref().and(selected_ntfs_key),
             root_to_refresh.as_deref(),
             retry_of.as_deref(),
             &started_at,
@@ -593,6 +602,7 @@ mod tests {
             None,
             None,
             None,
+            None,
             &started_at,
         )
         .await
@@ -648,6 +658,7 @@ mod tests {
         let id = jobs::start(
             &operation.pool,
             &first.root_path,
+            None,
             None,
             None,
             None,
@@ -737,9 +748,17 @@ mod tests {
         let root = fs::canonicalize(root).unwrap();
         let root_path = root.to_str().unwrap().to_owned();
         let started_at = jobs::now();
-        let id = jobs::start(&operation.pool, &root_path, None, None, None, &started_at)
-            .await
-            .unwrap();
+        let id = jobs::start(
+            &operation.pool,
+            &root_path,
+            None,
+            None,
+            None,
+            None,
+            &started_at,
+        )
+        .await
+        .unwrap();
         assert_eq!(
             reader.scan_activity().await.unwrap().latest.unwrap().state,
             ScanJobState::Running
