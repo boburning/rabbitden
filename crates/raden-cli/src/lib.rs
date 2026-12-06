@@ -338,6 +338,11 @@ enum Command {
         #[arg(long, value_name = "TIMESTAMP")]
         captured_at: String,
     },
+    /// Preview the account, headings and IDs in an official RetroAchievements checklist link.
+    PreviewRaChecklist {
+        /// Game or achievement checklist HTTPS link.
+        url: String,
+    },
     /// Inspect a saved public RetroAchievements game page.
     InspectRaGameOverview {
         page: PathBuf,
@@ -1228,6 +1233,15 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         }
         Command::VerifyRestoredSave { receipt, save } => {
             return saves::verify_restored(receipt, save, args.json).await;
+        }
+        Command::PreviewRaChecklist { url } => {
+            let preview = rabbitden_core::preview_ra_checklist(url)?;
+            if args.json {
+                emit_json(&preview)?;
+            } else {
+                print_ra_checklist(&preview);
+            }
+            return Ok(0);
         }
         Command::InspectRaGameOverview { page, captured_at } => {
             let game = rabbitden_core::inspect_ra_public_game_overview(page, captured_at).await?;
@@ -3126,6 +3140,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
             unreachable!("receipt verification uses explicit paths")
         }
         Command::InspectRetroarch { .. }
+        | Command::PreviewRaChecklist { .. }
         | Command::InspectRaGameOverview { .. }
         | Command::InspectRaGameSetPage { .. }
         | Command::InspectRaSystemGamePage { .. }
@@ -3192,6 +3207,53 @@ fn game_index_output(result: RaGameIndexImport, json: bool) -> rabbitden_core::R
         );
     }
     Ok(0)
+}
+
+fn print_ra_checklist(preview: &rabbitden_core::RaChecklistPreview) {
+    use rabbitden_core::{RaChecklistKind as Kind, RaChecklistReference as Reference};
+
+    let label = match preview.kind {
+        Kind::Game => "Game checklist",
+        Kind::Achievement => "Achievement checklist",
+    };
+    println!(
+        "{label} for {}",
+        checklist_terminal_text(&preview.target_account)
+    );
+    println!("Preview of the link’s list. Identity and progress are unverified.");
+    for group in &preview.groups {
+        println!();
+        if let Some(heading) = &group.heading {
+            println!("{}", checklist_terminal_text(heading));
+        }
+        for reference in &group.references {
+            match reference {
+                Reference::Game { game_id } => println!("- Game {game_id}"),
+                Reference::GameSet { game_id, set_id } => {
+                    println!("- Game {game_id}, set {set_id}");
+                }
+                Reference::Achievement { achievement_id } => {
+                    println!("- Achievement {achievement_id}");
+                }
+            }
+        }
+    }
+}
+
+fn checklist_terminal_text(text: &str) -> String {
+    let mut displayed = String::with_capacity(text.len());
+    for character in text.chars() {
+        // Escape the Unicode Bidi_Control property while retaining RTL letters.
+        if matches!(
+            character,
+            '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+        ) {
+            displayed.extend(character.escape_unicode());
+        } else {
+            displayed.push(character);
+        }
+    }
+    displayed
 }
 
 fn print_public_game_overview(game: rabbitden_core::RaPublicGameOverview) {

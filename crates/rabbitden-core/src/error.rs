@@ -45,6 +45,7 @@ pub enum ErrorCode {
     InvalidRaAccountIdentifier,
     InvalidRaIndexPage,
     InvalidRaSubsetChoice,
+    InvalidRaChecklistLink,
     RaWebApiKeyMissing,
     RaWebApiAccessDenied,
     RaWebApiRateLimited,
@@ -94,6 +95,7 @@ impl std::fmt::Display for ErrorCode {
             Self::InvalidRaAccountIdentifier => "invalid_ra_account_identifier",
             Self::InvalidRaIndexPage => "invalid_ra_index_page",
             Self::InvalidRaSubsetChoice => "invalid_ra_subset_choice",
+            Self::InvalidRaChecklistLink => "invalid_ra_checklist_link",
             Self::RaWebApiKeyMissing => "ra_web_api_key_missing",
             Self::RaWebApiAccessDenied => "ra_web_api_access_denied",
             Self::RaWebApiRateLimited => "ra_web_api_rate_limited",
@@ -134,6 +136,8 @@ pub enum Error {
     InvalidRaIndexPage,
     #[error("Choose a Bonus or Challenge set from the saved catalog for this game")]
     InvalidRaSubsetChoice,
+    #[error("{0}")]
+    InvalidRaChecklistLink(&'static str),
     #[error(transparent)]
     RaWebApi(#[from] RaWebApiFailure),
     #[error("The scan root must be an existing directory: {0}")]
@@ -240,6 +244,7 @@ impl Error {
             Self::InvalidRaAccountIdentifier(_) => ErrorCode::InvalidRaAccountIdentifier,
             Self::InvalidRaIndexPage => ErrorCode::InvalidRaIndexPage,
             Self::InvalidRaSubsetChoice => ErrorCode::InvalidRaSubsetChoice,
+            Self::InvalidRaChecklistLink(_) => ErrorCode::InvalidRaChecklistLink,
             Self::RaWebApi(failure) => match failure {
                 RaWebApiFailure::KeyMissing => ErrorCode::RaWebApiKeyMissing,
                 RaWebApiFailure::AccessDenied => ErrorCode::RaWebApiAccessDenied,
