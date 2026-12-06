@@ -1214,8 +1214,7 @@ async fn get_recent_retroarch_play(
         [only] => Some(*only),
         _ => None,
     };
-    let game_boy_color = cfg!(all(target_os = "linux", target_arch = "x86_64"))
-        && capabilities().retroarch_game_boy_color_temporary_play;
+    let game_boy_color = capabilities().retroarch_game_boy_color_temporary_play;
     state
         .library()
         .await?
@@ -1590,8 +1589,7 @@ async fn play_retroarch(
     if let Some(capture) = raw_listing_capture_sha256 {
         let supported_session = match session {
             RetroArchSession::TemporaryPlay => input_snapshot_id.is_none(),
-            RetroArchSession::RecordLocalSave => true,
-            RetroArchSession::RecordCheckpoint => cfg!(target_os = "linux"),
+            RetroArchSession::RecordLocalSave | RetroArchSession::RecordCheckpoint => true,
             RetroArchSession::HeadlessProbe => false,
         };
         if !capabilities().retroarch_game_boy_color_temporary_play
@@ -1642,8 +1640,7 @@ async fn get_retroarch_checkpoint(
         page_game_id,
     };
     if game_boy_color {
-        if !(cfg!(target_os = "linux")
-            && capabilities().retroarch_game_boy_color_temporary_play
+        if !(capabilities().retroarch_game_boy_color_temporary_play
             && matches!(system, RetroArchSystem::GameBoy))
         {
             return Ok(None);

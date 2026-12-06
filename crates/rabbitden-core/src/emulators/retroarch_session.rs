@@ -479,13 +479,13 @@ pub async fn read_retroarch_checkpoint(
     }
 }
 
-/// Verify the newest checkpoint for the pinned Linux Game Boy Color profile.
+/// Verify the newest checkpoint for this platform's pinned Game Boy Color profile.
 pub async fn read_retroarch_game_boy_color_checkpoint(
     library: &Library,
     scope: &RetroArchPlayScope,
     ra_hash: &str,
 ) -> Result<Option<SaveSnapshot>> {
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
     {
         library
             .verified_retroarch_checkpoint(
@@ -504,7 +504,7 @@ pub async fn read_retroarch_game_boy_color_checkpoint(
             )
             .await
     }
-    #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
+    #[cfg(not(all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
     {
         let _ = (library, scope, ra_hash);
         Ok(None)

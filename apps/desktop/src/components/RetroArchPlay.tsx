@@ -85,13 +85,11 @@ export function RetroArchPlay({
   const needsListingCapture = gameBoyColor || rawTemporary;
   const gameBoy = system === 'game_boy' && !gameBoyColor;
   const windows = profile === 'windows' || profile === 'windows_game_boy_color';
-  const homeColor = surface === 'home' && profile === 'linux_game_boy_color';
+  const homeColor = surface === 'home' && gameBoyColor;
   const canKeepCartridgeSave = !rawTemporary && (!gameBoyColor || gameBoyColorRaw);
   const keepLocalSave = canKeepCartridgeSave && keepLocalSaveSelected;
   const hasSaveScope = canKeepCartridgeSave && pageGameId !== undefined && raHash !== undefined;
-  const hasCheckpointScope =
-    hasSaveScope &&
-    (!gameBoyColor || (profile === 'linux_game_boy_color' && listingCaptureSha256 !== undefined));
+  const hasCheckpointScope = hasSaveScope && (!gameBoyColor || listingCaptureSha256 !== undefined);
   const keepCheckpoint = hasCheckpointScope && keepCheckpointSelected;
   const queryClient = useQueryClient();
   const savedOptions = savedRetroArchQueryOptions(clientId, service, system);
@@ -293,9 +291,7 @@ export function RetroArchPlay({
         await queryClient.invalidateQueries(savedCheckpoint);
       }
       if (
-        (!gameBoyAdvance &&
-          (!gameBoyColor || profile === 'linux_game_boy_color') &&
-          result?.state === 'process_exited') ||
+        (!gameBoyAdvance && result?.state === 'process_exited') ||
         ((homeColor || (surface === 'home' && superNintendo)) && copyRefused)
       ) {
         await refreshRecentRetroArchPlay(queryClient, clientId);
@@ -315,9 +311,7 @@ export function RetroArchPlay({
   const reportedCheckpoint =
     checkpointCapture?.state === 'failed' ? checkpointCapture.retainedFile : null;
   const canExportCheckpoint =
-    !rawTemporary &&
-    surface !== 'home' &&
-    (!gameBoyColor || (surface === 'library' && profile === 'linux_game_boy_color'));
+    !rawTemporary && surface !== 'home' && (!gameBoyColor || surface === 'library');
   const setupRequired = saved.data === null;
   const needsCopyCheck = rawTemporary
     ? retroArchCopyRefused(play?.result, play?.error ?? null)
@@ -417,9 +411,7 @@ export function RetroArchPlay({
       ownerGameId: expectedOwnerGameId ?? null,
       listingCaptureSha256,
       playTarget:
-        gameBoyAdvance ||
-        raHash === undefined ||
-        (profile === 'windows_game_boy_color' && expectedOwnerGameId === undefined)
+        gameBoyAdvance || raHash === undefined
           ? null
           : {
               copyId,

@@ -159,14 +159,11 @@ function HomeRetroArchPlay({
   onPrimaryAction,
 }: HomePlayProps & { onPrimaryAction: (element: HTMLElement | null) => void }) {
   const { client, data } = useApplication();
-  const linuxColor =
-    retroArchPlayProfile(capabilities, 'game_boy', true) === 'linux_game_boy_color';
   const { recent, launch, target } = useRetroArchPlayTarget(
     clientId,
     service,
     capabilities,
     true,
-    linuxColor,
     true,
   );
   const colorTarget = target?.gameBoyColorListingSha256 !== undefined;
