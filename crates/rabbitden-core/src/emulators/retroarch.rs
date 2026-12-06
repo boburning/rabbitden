@@ -232,9 +232,10 @@ pub async fn play_retroarch_game_boy_color(
     library: &Library,
     channel: Channel,
     selection: RetroArchSelection<'_>,
+    session: RetroArchSession,
     cancelled: impl Future<Output = ()>,
 ) -> Result<RetroArchSessionResult> {
-    run_game_boy_color_session(library, channel, selection, cancelled, None, None).await
+    run_game_boy_color_session(library, channel, selection, session, cancelled, None, None).await
 }
 
 #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
@@ -242,15 +243,23 @@ pub(super) async fn run_game_boy_color_session(
     library: &Library,
     channel: Channel,
     selection: RetroArchSelection<'_>,
+    session: RetroArchSession,
     cancelled: impl Future<Output = ()>,
     managed: Option<ManagedRetroArchPlay<'_>>,
     listing_capture_sha256: Option<&str>,
 ) -> Result<RetroArchSessionResult> {
+    if !(matches!(session, RetroArchSession::TemporaryPlay)
+        || cfg!(target_os = "linux") && matches!(session, RetroArchSession::RecordLocalSave))
+    {
+        return Err(Error::InvalidEmulatorInstallation(
+            "This Game Boy Color setup does not support the requested session",
+        ));
+    }
     run_retroarch_content(
         library,
         channel,
         selection,
-        RetroArchSession::TemporaryPlay,
+        session,
         cancelled,
         managed,
         RetroArchContent::GameBoyColor(listing_capture_sha256),

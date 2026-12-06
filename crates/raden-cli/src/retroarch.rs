@@ -93,21 +93,7 @@ pub(super) async fn run(
         source,
     })?;
     if !json {
-        match session {
-            RetroArchSession::HeadlessProbe => {}
-            RetroArchSession::TemporaryPlay => eprintln!("{TEMPORARY_PLAY_NOTICE}"),
-            RetroArchSession::RecordLocalSave if selection.input_snapshot_id.is_none() => {
-                eprintln!(
-                    "Starts a fresh game. Close RetroArch normally to keep the save it writes."
-                )
-            }
-            RetroArchSession::RecordLocalSave => eprintln!(
-                "RADen will check the selected snapshot before play. Close RetroArch normally to keep the save it writes."
-            ),
-            RetroArchSession::RecordCheckpoint => {
-                eprintln!("Close RetroArch normally to keep a checkpoint of the current game.")
-            }
-        }
+        print_play_notice(session, selection.input_snapshot_id);
     }
     let result = match (session, probe) {
         #[cfg(any(target_os = "linux", all(windows, target_arch = "x86_64")))]
@@ -145,6 +131,7 @@ pub(super) async fn run_game_boy_color(
     library: &Library,
     channel: Channel,
     selection: RetroArchSelection<'_>,
+    session: RetroArchSession,
     json: bool,
 ) -> Result<u8, Error> {
     let cancelled = interruptions().map_err(|source| Error::Io {
@@ -152,11 +139,12 @@ pub(super) async fn run_game_boy_color(
         source,
     })?;
     if !json {
-        eprintln!("{TEMPORARY_PLAY_NOTICE}");
+        print_play_notice(session, selection.input_snapshot_id);
     }
-    let result =
-        rabbitden_core::play_retroarch_game_boy_color(library, channel, selection, cancelled)
-            .await?;
+    let result = rabbitden_core::play_retroarch_game_boy_color(
+        library, channel, selection, session, cancelled,
+    )
+    .await?;
     if json {
         #[derive(serde::Serialize)]
         #[serde(rename_all = "camelCase")]
@@ -172,7 +160,23 @@ pub(super) async fn run_game_boy_color(
     } else {
         print(&result);
     }
-    Ok(exit_code(&result, RetroArchSession::TemporaryPlay))
+    Ok(exit_code(&result, session))
+}
+
+fn print_play_notice(session: RetroArchSession, input_snapshot_id: Option<&str>) {
+    match session {
+        RetroArchSession::HeadlessProbe => {}
+        RetroArchSession::TemporaryPlay => eprintln!("{TEMPORARY_PLAY_NOTICE}"),
+        RetroArchSession::RecordLocalSave if input_snapshot_id.is_none() => {
+            eprintln!("Starts a fresh game. Close RetroArch normally to keep the save it writes.")
+        }
+        RetroArchSession::RecordLocalSave => eprintln!(
+            "RADen will check the selected snapshot before play. Close RetroArch normally to keep the save it writes."
+        ),
+        RetroArchSession::RecordCheckpoint => {
+            eprintln!("Close RetroArch normally to keep a checkpoint of the current game.")
+        }
+    }
 }
 
 fn exit_code(result: &RetroArchSessionResult, session: RetroArchSession) -> u8 {
