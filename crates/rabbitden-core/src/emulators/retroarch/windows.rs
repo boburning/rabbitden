@@ -223,7 +223,7 @@ impl RetroArchBinaryFingerprints {
 #[cfg(target_arch = "x86_64")]
 pub(super) async fn capture_save(
     library: &crate::Library,
-    channel: crate::Channel,
+    channel: Option<crate::Channel>,
     receipt: &crate::RetroArchSessionReceipt,
     log: &[u8],
     context: crate::RetroArchSaveContext,

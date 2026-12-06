@@ -30,7 +30,7 @@ pub(super) fn load_confirmed(log: &[u8]) -> bool {
 
 pub(super) async fn capture(
     library: &Library,
-    channel: Channel,
+    channel: Option<Channel>,
     receipt: &RetroArchSessionReceipt,
     log: &[u8],
     context: RetroArchSaveContext,

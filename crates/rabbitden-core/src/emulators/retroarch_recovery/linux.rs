@@ -19,14 +19,25 @@ use std::{
 };
 
 pub(crate) async fn retain(
-    channel: Channel,
+    channel: Option<Channel>,
+    database: &Path,
     copy_id: String,
     source_sha256: String,
     content: Vec<u8>,
     fingerprint: LocalFingerprint,
     kind: RetroArchRecoveryKind,
 ) -> Result<String> {
+    let database = database.to_owned();
     tokio::task::spawn_blocking(move || {
+        let scope = recovery_scope(&copy_id, &source_sha256, kind);
+        let Some(channel) = channel else {
+            use crate::channel::{RETROARCH_WORKSPACE_NAMESPACE, explicit_retroarch_cache};
+
+            let (root, workspace) = explicit_retroarch_cache(&database)?;
+            fs::create_dir_all(&root).map_err(|error| file_error(&root, error))?;
+            let parts = [RETROARCH_WORKSPACE_NAMESPACE, &workspace, &scope];
+            return retain_at(&root, parts, &content, &fingerprint, kind);
+        };
         let directories = channel
             .directories()
             .ok_or(Error::DataDirectoryUnavailable)?;
@@ -35,7 +46,6 @@ pub(crate) async fn retain(
             .parent()
             .and_then(Path::parent)
             .ok_or(Error::DataDirectoryUnavailable)?;
-        let scope = recovery_scope(&copy_id, &source_sha256, kind);
         let parts = [channel.application_id(), "cache", &scope];
         fs::create_dir_all(root).map_err(|error| file_error(root, error))?;
         retain_at(root, parts, &content, &fingerprint, kind)
@@ -437,6 +447,46 @@ mod tests {
             assert!(!output.exists());
             assert_eq!(fs::read(source).unwrap(), content);
         }
+    }
+
+    #[tokio::test]
+    async fn explicit_recovery_uses_the_opened_path_after_workspace_replacement() {
+        use crate::channel::{RETROARCH_WORKSPACE_NAMESPACE, explicit_retroarch_cache};
+
+        let root = tempfile::tempdir().unwrap();
+        let selected = root.path().join("selected");
+        let other = root.path().join("other");
+        fs::create_dir(&selected).unwrap();
+        fs::create_dir(&other).unwrap();
+        let database = fs::canonicalize(&selected).unwrap().join("library.sqlite3");
+        let (base, key) = explicit_retroarch_cache(&database).unwrap();
+        let cache = base.join(RETROARCH_WORKSPACE_NAMESPACE).join(key);
+
+        fs::rename(&selected, root.path().join("moved")).unwrap();
+        std::os::unix::fs::symlink(&other, &selected).unwrap();
+        let content = b"captured checkpoint";
+        let fingerprint = fingerprint_reader(content.as_slice(), None, || Ok(())).unwrap();
+        let retained = PathBuf::from(
+            retain(
+                None,
+                &database,
+                "copy".into(),
+                "source".into(),
+                content.to_vec(),
+                fingerprint,
+                RetroArchRecoveryKind::Checkpoint,
+            )
+            .await
+            .unwrap(),
+        );
+        assert!(
+            fs::canonicalize(&retained)
+                .unwrap()
+                .starts_with(fs::canonicalize(&cache).unwrap())
+        );
+        assert_eq!(fs::read(&retained).unwrap(), content);
+        assert!(fs::read_dir(&other).unwrap().next().is_none());
+        fs::remove_dir_all(cache).unwrap();
     }
 
     #[test]
