@@ -327,8 +327,8 @@ pub async fn play_retroarch_game_boy_advance(
     .await
 }
 
-/// Keep a checkpoint from a verified raw Game Boy Advance cartridge on Linux x64.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+/// Keep a checkpoint from a verified raw Game Boy Advance cartridge on Linux or Windows x64.
+#[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
 pub async fn checkpoint_retroarch_game_boy_advance(
     library: &Library,
     channel: Option<Channel>,
@@ -586,9 +586,18 @@ async fn run_retroarch_content(
         ));
     }
     #[cfg(all(windows, target_arch = "x86_64"))]
-    if raw_profile && !matches!(session, RetroArchSession::TemporaryPlay) {
+    if raw_profile
+        && !matches!(session, RetroArchSession::TemporaryPlay)
+        && !matches!(
+            (profile, session),
+            (
+                CartridgeProfile::GameBoyAdvance,
+                RetroArchSession::RecordCheckpoint
+            )
+        )
+    {
         return Err(Error::InvalidEmulatorInstallation(
-            "This Windows emulator setup supports temporary play only",
+            "This Windows emulator setup does not support the requested play mode",
         ));
     }
     #[cfg(windows)]
