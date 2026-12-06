@@ -11,7 +11,12 @@ import { Link } from '@tanstack/react-router';
 import { Button } from '@/components/ui/button';
 
 import { ApplicationError, errorMessage } from '../lib/errors';
-import { savedPpssppPackageOptions, type PpssppPlayClient } from '../lib/library-queries';
+import {
+  pspHomebrewCheckOptions,
+  savedPpssppPackageOptions,
+  type PpssppPlayClient,
+  type PspHomebrewCheckOutcome,
+} from '../lib/library-queries';
 import { ppssppPackages } from '../lib/ppsspp-package';
 
 type PlayOutcome = {
@@ -20,23 +25,48 @@ type PlayOutcome = {
   error: Error | null;
 };
 
+function copyChanged(error: Error | null) {
+  return error instanceof ApplicationError && error.code === 'library_changed';
+}
+
+function pspActionError(error: Error) {
+  return copyChanged(error)
+    ? 'This copy changed. Scan its folder and select the copy again.'
+    : errorMessage(error);
+}
+
 export function PpssppPlay({
   clientId,
   service,
   format,
   copyId,
   sourceSha256,
+  checkOutcome,
 }: {
   clientId: string;
   service: PpssppPlayClient;
   format: PpssppPackage;
   copyId: string;
   sourceSha256: string;
+  checkOutcome: PspHomebrewCheckOutcome | null;
 }) {
   const { name, article } = ppssppPackages[format];
   const queryClient = useQueryClient();
   const savedPackage = useQuery(savedPpssppPackageOptions(clientId, service));
   const savedPath = savedPackage.data;
+  const checkKey = pspHomebrewCheckOptions(clientId, copyId, sourceSha256).queryKey;
+  const checking = useIsMutating({ mutationKey: checkKey, exact: true }) > 0;
+  const check = useMutation({
+    mutationKey: checkKey,
+    mutationFn: () => service.checkHomebrew(copyId, sourceSha256),
+    onSettled: (result, error) =>
+      queryClient.setQueryData(checkKey, (): PspHomebrewCheckOutcome => ({
+        sha256: result ?? null,
+        error,
+      })),
+    networkMode: 'always',
+    retry: false,
+  });
   const playKey = ['ppsspp-play', clientId] as const;
   const mutationKey = [...playKey, copyId, sourceSha256] as const;
   const outcomeKey = [...mutationKey, 'outcome'] as const;
@@ -49,6 +79,7 @@ export function PpssppPlay({
     mutationFn: (selected: string | null) => service.play(copyId, sourceSha256, selected, format),
     onSettled: (result, error, selected) => {
       queryClient.setQueryData<PlayOutcome>(outcomeKey, { savedPath: selected, result, error });
+      if (copyChanged(error)) queryClient.setQueryData(checkKey, null);
     },
     networkMode: 'always',
     retry: false,
@@ -64,9 +95,7 @@ export function PpssppPlay({
       : `Choose ${article}, then close PPSSPP when you finish playing.`;
   else if (pending) status = 'A PPSSPP play request is in progress.';
   else if (savedPackage.isPending) status = 'Opening saved PPSSPP setup…';
-  else if (error instanceof ApplicationError && error.code === 'library_changed')
-    status = 'This copy changed. Scan its folder and select the copy again.';
-  else if (error) status = errorMessage(error);
+  else if (error) status = pspActionError(error);
   else if (result?.state === 'unavailable')
     status = 'Temporary PPSSPP play is unavailable on this device.';
   else if (receipt)
@@ -82,18 +111,55 @@ export function PpssppPlay({
         <Button
           type="button"
           size="sm"
-          disabled={pending || savedPath === undefined}
+          disabled={pending || checking || savedPath === undefined}
           focusableWhenDisabled
           onClick={() => {
-            if (savedPath !== undefined && !queryClient.isMutating({ mutationKey: playKey }))
+            if (
+              savedPath !== undefined &&
+              !queryClient.isMutating({ mutationKey: playKey }) &&
+              !queryClient.isMutating({ mutationKey: checkKey, exact: true })
+            )
               play.mutate(savedPath);
           }}
         >
           {savedPath ? 'Play' : 'Play PSP homebrew'}
         </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          disabled={checking || ownPending}
+          focusableWhenDisabled
+          onClick={() => {
+            if (
+              !queryClient.isMutating({ mutationKey: checkKey, exact: true }) &&
+              !queryClient.isMutating({ mutationKey, exact: true })
+            )
+              check.mutate();
+          }}
+        >
+          {checking ? 'Checking PSP homebrew…' : 'Check PSP homebrew'}
+        </Button>
         <Link to="/emulators" hash="ppsspp-setup" className="text-button small">
           {savedPath === null ? 'Set up PPSSPP' : 'PPSSPP setup'}
         </Link>
+      </div>
+      <div className="ppsspp-play-status" role="status">
+        {!checking && checkOutcome?.error && <p>{pspActionError(checkOutcome.error)}</p>}
+        {!checking && checkOutcome?.sha256 === null && !checkOutcome.error && (
+          <p>PSP homebrew checks are unavailable.</p>
+        )}
+        {!checking && checkOutcome?.sha256 === sourceSha256 && (
+          <>
+            <p>PSP homebrew checked.</p>
+            <dl className="detail-facts">
+              <div>
+                <dt>Checked homebrew SHA-256</dt>
+                <dd className="fingerprint">{checkOutcome.sha256}</dd>
+              </div>
+            </dl>
+          </>
+        )}
       </div>
       <div className="ppsspp-play-status" role="status">
         {status}

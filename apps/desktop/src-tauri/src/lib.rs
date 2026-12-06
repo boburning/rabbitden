@@ -1353,6 +1353,7 @@ pub fn command_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             cartridge_patch::save_verified_famicom_disk_copy,
             ppsspp_play::get_ppsspp_package_path,
             ppsspp_play::save_ppsspp_package_path,
+            ppsspp_play::check_psp_homebrew,
             ppsspp_play::play_psp_homebrew,
             scan_library,
             refresh_root,

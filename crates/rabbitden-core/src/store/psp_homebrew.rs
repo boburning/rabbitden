@@ -24,6 +24,16 @@ impl Library {
         Ok(inspection)
     }
 
+    /// Inspect the selected homebrew only while its Library fingerprint is current.
+    pub async fn inspect_selected_psp_homebrew(
+        &self,
+        copy_id: &str,
+        source_sha256: &str,
+    ) -> Result<PspHomebrewInspection> {
+        let (inspection, _) = self.read_psp_homebrew(copy_id, Some(source_sha256)).await?;
+        Ok(inspection)
+    }
+
     pub(crate) async fn read_psp_homebrew(
         &self,
         copy_id: &str,
@@ -150,10 +160,11 @@ mod tests {
             .unwrap();
         library.scan(&games).await.unwrap();
         let selected = library.snapshot().await.unwrap().entries.remove(0);
-        library
-            .read_psp_homebrew(&selected.id, Some(&selected.sha256))
+        let inspection = library
+            .inspect_selected_psp_homebrew(&selected.id, &selected.sha256)
             .await
             .unwrap();
+        assert_eq!(inspection.sha256, selected.sha256);
 
         cartridge.extend_from_slice(&[0, 1]);
         cartridge[36..40].copy_from_slice(&94_u32.to_le_bytes());
@@ -163,7 +174,7 @@ mod tests {
         assert_ne!(current.sha256, selected.sha256);
         assert!(matches!(
             library
-                .read_psp_homebrew(&selected.id, Some(&selected.sha256))
+                .inspect_selected_psp_homebrew(&selected.id, &selected.sha256)
                 .await,
             Err(Error::LibraryChanged)
         ));

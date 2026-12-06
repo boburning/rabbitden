@@ -41,6 +41,7 @@ import {
   SUPER_NINTENDO_SYSTEM_ID,
   VIRTUAL_BOY_SYSTEM_ID,
   WONDERSWAN_SYSTEM_ID,
+  pspHomebrewCheckOptions,
   refreshCopyEvidence,
 } from '../lib/library-queries';
 import { CatalogPatchPreparation } from './CatalogPatchPreparation';
@@ -130,6 +131,11 @@ export function FileDetails({
   const ppsspp = client.ppssppPlay;
   const capabilities = useQuery(capabilitiesQueryOptions(client));
   const extension = entry.extension?.toLowerCase();
+  const pspHomebrew = useQuery(pspHomebrewCheckOptions(client.id, entry.id, entry.sha256));
+  const checkedPsp =
+    extension === 'pbp' &&
+    entry.availability === 'present' &&
+    pspHomebrew.data?.sha256 === entry.sha256;
   const discReview = {
     m3u: client.reviewDiscPlaylist,
     cue: client.reviewCueSheet,
@@ -256,17 +262,20 @@ export function FileDetails({
             format={data.ppssppPackage}
             copyId={entry.id}
             sourceSha256={entry.sha256}
+            checkOutcome={pspHomebrew.data ?? null}
           />
         )}
       {review && manifestKind ? (
-        <DiscManifestDetails
-          clientId={client.id}
-          entry={entry}
-          review={review}
-          compareChdParent={client.compareDiscChdParent}
-          kind={manifestKind}
-          onPlayStationVerified={() => setPlayStationPbpVerified(true)}
-        />
+        !checkedPsp && (
+          <DiscManifestDetails
+            clientId={client.id}
+            entry={entry}
+            review={review}
+            compareChdParent={client.compareDiscChdParent}
+            kind={manifestKind}
+            onPlayStationVerified={() => setPlayStationPbpVerified(true)}
+          />
+        )
       ) : (
         <section className="detail-section compatibility-detail">
           <div className="section-title">

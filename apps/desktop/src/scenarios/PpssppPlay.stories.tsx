@@ -26,6 +26,7 @@ type Ppsspp = NonNullable<ApplicationClient['ppssppPlay']>;
 const portableZip = 'C:\\Fixtures\\PPSSPP-v1.20.4-Windows-x64.zip';
 let savedArchive: string | null = null;
 const readSavedPackage = fn<Ppsspp['readSavedPackage']>(async () => savedArchive);
+const checkHomebrew = fn<Ppsspp['checkHomebrew']>(async () => sourceSha256);
 const chooseAndSavePackage = fn<Ppsspp['chooseAndSavePackage']>(async () => {
   savedArchive = portableZip;
   return savedArchive;
@@ -43,7 +44,7 @@ const play = fn<Ppsspp['play']>(async () => ({
 const client: ApplicationClient = {
   ...baseClient,
   environment: 'fixture',
-  ppssppPlay: { play, readSavedPackage, chooseAndSavePackage },
+  ppssppPlay: { play, readSavedPackage, chooseAndSavePackage, checkHomebrew },
   readCapabilities: async () => ({
     ...(await baseClient.readCapabilities()),
     localInventory: true,
@@ -318,5 +319,73 @@ export const SaveLinuxAppImageAndPlayFromLibrary: Story = {
     await expect(
       canvas.queryByText('Session details', { selector: 'summary' }),
     ).not.toBeInTheDocument();
+  },
+};
+
+export const CheckPspHomebrewWithoutStartingIt: Story = {
+  args: {
+    client: {
+      ...client,
+      reviewDiscPbp: async () => null,
+    },
+  },
+  beforeEach: () => {
+    savedArchive = null;
+    readSavedPackage.mockReset();
+    checkHomebrew.mockReset();
+    play.mockClear();
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(
+      await canvas.findByRole('button', { name: (label) => label.startsWith(fileName) }),
+    );
+    const check = await canvas.findByRole('button', { name: 'Check PSP homebrew' });
+    await expect(
+      canvas.getByRole('button', { name: 'Review PlayStation disc layout' }),
+    ).toBeVisible();
+    await userEvent.click(check);
+    await expect(await canvas.findByText('PSP homebrew checked.')).toBeVisible();
+    await expect(canvas.getByText('Checked homebrew SHA-256')).toBeVisible();
+    await expect(checkHomebrew).toHaveBeenCalledWith(copyId, sourceSha256);
+    await expect(check).toHaveFocus();
+    await expect(
+      canvas.queryByRole('button', { name: 'Review PlayStation disc layout' }),
+    ).not.toBeInTheDocument();
+    await expect(canvas.getByRole('button', { name: 'Play PSP homebrew' })).toBeVisible();
+    await expect(play).not.toHaveBeenCalled();
+
+    let declineCheck: (() => void) | undefined;
+    checkHomebrew.mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          declineCheck = () =>
+            reject(
+              new ApplicationError({
+                code: 'library_changed',
+                message: 'Selection no longer matches',
+              }),
+            );
+        }),
+    );
+    await userEvent.click(check);
+    try {
+      await userEvent.click(canvas.getByRole('button', { name: 'Close file details' }));
+      await userEvent.click(
+        await canvas.findByRole('button', { name: (label) => label.startsWith(fileName) }),
+      );
+      await expect(
+        await canvas.findByRole('button', { name: 'Checking PSP homebrew…' }),
+      ).toHaveAttribute('aria-disabled', 'true');
+    } finally {
+      declineCheck?.();
+    }
+    await expect(
+      await canvas.findByText('This copy changed. Scan its folder and select the copy again.'),
+    ).toBeVisible();
+    await expect(canvas.queryByText('PSP homebrew checked.')).not.toBeInTheDocument();
+    await expect(
+      canvas.getByRole('button', { name: 'Review PlayStation disc layout' }),
+    ).toBeVisible();
+    await expect(play).not.toHaveBeenCalled();
   },
 };

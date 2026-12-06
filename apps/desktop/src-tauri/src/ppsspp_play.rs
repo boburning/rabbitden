@@ -70,6 +70,30 @@ pub(super) async fn save_ppsspp_package_path(
 
 #[tauri::command]
 #[specta::specta]
+pub(super) async fn check_psp_homebrew(
+    state: State<'_, AppState>,
+    copy_id: String,
+    source_sha256: String,
+) -> Result<Option<String>, CommandError> {
+    #[cfg(all(any(windows, target_os = "linux"), target_arch = "x86_64"))]
+    {
+        state
+            .library()
+            .await?
+            .inspect_selected_psp_homebrew(&copy_id, &source_sha256)
+            .await
+            .map(|inspection| Some(inspection.sha256))
+            .map_err(CommandError::inventory)
+    }
+    #[cfg(not(all(any(windows, target_os = "linux"), target_arch = "x86_64")))]
+    {
+        let _ = (state, copy_id, source_sha256);
+        Ok(None)
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
 pub(super) async fn play_psp_homebrew(
     state: State<'_, AppState>,
     copy_id: String,

@@ -622,6 +622,17 @@ export async function refreshRecentRetroArchPlay(queryClient: QueryClient, clien
   await queryClient.invalidateQueries(recentPlay);
 }
 
+export type PspHomebrewCheckOutcome = {
+  sha256: string | null;
+  error: Error | null;
+};
+
+export const pspHomebrewCheckOptions = (clientId: string, copyId: string, sourceSha256: string) =>
+  queryOptions<PspHomebrewCheckOutcome | null>({
+    queryKey: ['psp-homebrew-check', clientId, copyId, sourceSha256] as const,
+    queryFn: skipToken,
+  });
+
 export const savedPpssppPackageOptions = (clientId: string, service: PpssppPlayClient) =>
   queryOptions({
     queryKey: [...applicationKeys.all(clientId), 'ppsspp-package'],
