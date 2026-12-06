@@ -475,7 +475,16 @@ export type VerifiedCartridgeCopyClient = NonNullable<ApplicationClient['verifie
 
 export const retroArchPlayKey = (clientId: string) => ['retroarch-play', clientId] as const;
 
-function retroArchPlayTargetFromRequest(request: unknown): RetroArchPlayTarget | undefined {
+export function retroArchLaunchOwner(request: unknown): number | undefined {
+  return request &&
+    typeof request === 'object' &&
+    'ownerGameId' in request &&
+    typeof request.ownerGameId === 'number'
+    ? request.ownerGameId
+    : undefined;
+}
+
+function retroArchLaunchFromRequest(request: unknown) {
   if (!request || typeof request !== 'object' || !('playTarget' in request)) return undefined;
   const target = request.playTarget;
   if (!target || typeof target !== 'object') return undefined;
@@ -494,12 +503,15 @@ function retroArchPlayTargetFromRequest(request: unknown): RetroArchPlayTarget |
     typeof target.raHash === 'string'
   ) {
     return {
-      copyId: target.copyId,
-      fileName: target.fileName,
-      sourceSha256: target.sourceSha256,
-      pageGameId: target.pageGameId,
-      raHash: target.raHash,
-      system: target.system,
+      target: {
+        copyId: target.copyId,
+        fileName: target.fileName,
+        sourceSha256: target.sourceSha256,
+        pageGameId: target.pageGameId,
+        raHash: target.raHash,
+        system: target.system,
+      } satisfies RetroArchPlayTarget,
+      ownerGameId: retroArchLaunchOwner(request),
     };
   }
   return undefined;
@@ -525,11 +537,11 @@ export function useRetroArchPlayTarget(
   });
   const launch = useMutationState({
     filters: { mutationKey: retroArchPlayKey(clientId), status: 'pending' },
-    select: (mutation) => retroArchPlayTargetFromRequest(mutation.state.variables),
+    select: (mutation) => retroArchLaunchFromRequest(mutation.state.variables),
   })
-    .filter((target) => target && retroArchPlayProfile(capabilities, target.system))
+    .filter((play) => play && retroArchPlayProfile(capabilities, play.target.system))
     .at(-1);
-  return { recent, launch, target: launch ?? recent.data };
+  return { recent, launch, target: launch?.target ?? recent.data };
 }
 
 export function useRetroArchGameMatch(
