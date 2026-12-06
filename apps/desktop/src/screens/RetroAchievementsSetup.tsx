@@ -10,6 +10,7 @@ import type { ApplicationClient } from '../lib/application-client';
 import { useApplication } from '../lib/application-context';
 import { ApplicationError, errorMessage } from '../lib/errors';
 import { capabilitiesQueryOptions } from '../lib/library-queries';
+import { RetroAchievementsChecklistPreview } from './RetroAchievementsChecklistPreview';
 import { RetroAchievementsProfile } from './RetroAchievementsProfile';
 
 type Credentials = NonNullable<ApplicationClient['retroAchievementsCredentials']>;
@@ -61,6 +62,9 @@ export function RetroAchievementsSetup() {
           <p role="status">{errorMessage(capabilities.error)}</p>
         ) : (
           <p role="status">Checking credential storage support…</p>
+        )}
+        {capabilities.data?.localInventory && client.previewRaChecklistLink && (
+          <RetroAchievementsChecklistPreview preview={client.previewRaChecklistLink} />
         )}
       </div>
     </div>

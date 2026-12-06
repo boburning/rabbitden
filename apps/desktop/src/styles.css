@@ -633,6 +633,20 @@ button {
   margin: 0;
   color: var(--muted);
 }
+.ra-checklist-preview form,
+.ra-checklist-page {
+  display: grid;
+  gap: 0.5rem;
+}
+.ra-checklist-preview form button {
+  justify-self: start;
+}
+.ra-checklist-page {
+  overflow-wrap: anywhere;
+}
+.ra-checklist-page :is(h3, ol) {
+  margin-block: 0;
+}
 .ra-setup-field {
   width: min(100%, 30rem);
   gap: 6px;
