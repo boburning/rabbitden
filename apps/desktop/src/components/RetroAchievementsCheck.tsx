@@ -21,6 +21,8 @@ import {
   ATARI_JAGUAR_SYSTEM_ID,
   ATARI_LYNX_SYSTEM_ID,
   NEO_GEO_POCKET_SYSTEM_ID,
+  POKEMON_MINI_SYSTEM_ID,
+  VIRTUAL_BOY_SYSTEM_ID,
   WONDERSWAN_SYSTEM_ID,
   GAME_BOY_ADVANCE_SYSTEM_ID,
   GAME_BOY_COLOR_SYSTEM_ID,
@@ -158,6 +160,16 @@ export function RetroAchievementsCheck(
         systemName: 'WonderSwan',
         copyService:
           capabilities.data?.verifiedPocketAndWonderswanCopy && client.verifiedWonderSwanCopy,
+      },
+      [VIRTUAL_BOY_SYSTEM_ID]: {
+        extension: 'vb',
+        systemName: 'Virtual Boy',
+        copyService: false,
+      },
+      [POKEMON_MINI_SYSTEM_ID]: {
+        extension: 'min',
+        systemName: 'Pokémon Mini',
+        copyService: false,
       },
       [FAMICOM_DISK_SYSTEM_ID]: {
         extension: 'fds',

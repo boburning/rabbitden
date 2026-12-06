@@ -103,7 +103,9 @@ export const ATARI_LYNX_SYSTEM_ID = 13;
 export const NEO_GEO_POCKET_SYSTEM_ID = 14;
 export const GAME_GEAR_SYSTEM_ID = 15;
 export const ATARI_JAGUAR_SYSTEM_ID = 17;
+export const POKEMON_MINI_SYSTEM_ID = 24;
 export const ATARI_2600_SYSTEM_ID = 25;
+export const VIRTUAL_BOY_SYSTEM_ID = 28;
 export const SG_1000_SYSTEM_ID = 33;
 export const ATARI_7800_SYSTEM_ID = 51;
 export const WONDERSWAN_SYSTEM_ID = 53;
@@ -127,6 +129,8 @@ export interface RetroAchievementsRequest {
     | typeof ATARI_LYNX_SYSTEM_ID
     | typeof ATARI_JAGUAR_SYSTEM_ID
     | typeof NEO_GEO_POCKET_SYSTEM_ID
+    | typeof POKEMON_MINI_SYSTEM_ID
+    | typeof VIRTUAL_BOY_SYSTEM_ID
     | typeof WONDERSWAN_SYSTEM_ID
     | typeof MASTER_SYSTEM_ID
     | typeof GAME_GEAR_SYSTEM_ID
