@@ -1,6 +1,6 @@
 use super::{
-    DiscMemberVerification, DiscReference, IndexedMember, has_extension, indexed_disc_files,
-    open_disc_review_workspace, probe_source, verify_indexed_disc_files,
+    DiscMemberVerification, DiscReference, IndexedMember, ProbeSource, has_extension,
+    indexed_disc_files, open_disc_review_workspace, probe_source, verify_indexed_disc_files,
 };
 use crate::{Error, Library, LibraryLocation, Result, scanner::observe_verified_prefix};
 use serde::Serialize;
@@ -111,11 +111,11 @@ async fn review_wbfs(
             Path::new(&inspected_source.relative_path),
             first_file_bytes,
             &inspected_source.sha256,
-            None,
+            inspected_source.windows_ntfs_identity.as_deref(),
         )?
         .ok_or_else(changed)?;
         let declared_bytes = declared_bytes(&header)?;
-        let continuations = review_continuations(root, paths, &indexed, verify_files)?;
+        let continuations = review_continuations(&inspected_source, paths, &indexed, verify_files)?;
         first_file.recheck().map_err(|_| changed())?;
         let (contiguous_bytes, extent, continuations) = measure_extent(
             first_file_bytes,
@@ -146,7 +146,7 @@ async fn review_wbfs(
 }
 
 fn review_continuations(
-    root: &Path,
+    source: &ProbeSource,
     paths: [String; MAX_CONTINUATIONS],
     indexed: &[IndexedMember],
     verify_files: bool,
@@ -156,7 +156,7 @@ fn review_continuations(
         .map(|member| (member.relative_path.as_str(), member))
         .collect();
     let verification = if verify_files {
-        verify_indexed_disc_files(root, indexed)?
+        verify_indexed_disc_files(source, indexed)?
     } else {
         HashMap::new()
     };

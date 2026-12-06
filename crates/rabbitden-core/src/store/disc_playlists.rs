@@ -705,22 +705,29 @@ async fn open_disc_review_workspace(
 }
 
 fn verify_indexed_disc_files(
-    root: &Path,
+    source: &ProbeSource,
     indexed: &[IndexedMember],
 ) -> Result<HashMap<String, DiscMemberVerification>> {
+    let root = Path::new(&source.locator);
     let mut verification = HashMap::new();
     let mut observations = Vec::new();
     for member in indexed {
         let size = u64::try_from(member.size_bytes)
             .map_err(|_| Error::InvalidStoredValue("Negative disc file size".into()))?;
         let path = &member.relative_path;
-        let status = match observe_verified_copy(root, Path::new(path), size, &member.sha256, None)
-        {
+        let status = match observe_verified_copy(
+            root,
+            Path::new(path),
+            size,
+            &member.sha256,
+            source.windows_ntfs_identity.as_deref(),
+        ) {
             Ok(Some(observation)) => {
                 observations.push((path, observation));
                 DiscMemberVerification::Verified
             }
             Ok(None) => DiscMemberVerification::Changed,
+            Err(Error::RootBindingChanged) => return Err(Error::RootBindingChanged),
             Err(_) => DiscMemberVerification::Unavailable,
         };
         verification.insert(path.clone(), status);

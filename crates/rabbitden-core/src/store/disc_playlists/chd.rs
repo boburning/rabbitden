@@ -81,7 +81,7 @@ impl VerifiedChd {
             Path::new(&source.relative_path),
             size,
             &source.sha256,
-            None,
+            source.windows_ntfs_identity.as_deref(),
         )?
         .ok_or_else(changed)?;
         Ok(Self {

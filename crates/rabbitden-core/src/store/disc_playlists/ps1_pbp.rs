@@ -85,8 +85,14 @@ fn review_copy(copy_id: String, source: &ProbeSource) -> Result<DiscPbpReview> {
     let relative = Path::new(&source.relative_path);
     let stored_bytes = u64::try_from(source.size_bytes)
         .map_err(|_| Error::InvalidStoredValue("Negative PBP file size".into()))?;
-    let mut snapshot = snapshot_verified_copy(root, relative, stored_bytes, &source.sha256, None)?
-        .ok_or(Error::LibraryChanged)?;
+    let mut snapshot = snapshot_verified_copy(
+        root,
+        relative,
+        stored_bytes,
+        &source.sha256,
+        source.windows_ntfs_identity.as_deref(),
+    )?
+    .ok_or(Error::LibraryChanged)?;
     let path = root.join(relative);
     let header = read_at::<PBP_HEADER_BYTES>(&mut snapshot, &path, 0, stored_bytes)?;
     let sections = pbp_section_offsets(&header, stored_bytes).ok_or_else(invalid)?;
