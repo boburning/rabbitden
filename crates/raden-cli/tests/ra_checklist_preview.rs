@@ -122,6 +122,96 @@ fn qualifies_an_achievement_checklist_against_only_the_saved_set() {
         Some(2)
     );
     assert!(!workspace.exists());
+
+    let exact = ["--saved-set", "81", "789"];
+    let missing_workspace = run(link, &exact, true);
+    assert_eq!(missing_workspace.status.code(), Some(1));
+    assert!(!workspace.exists());
+    let import = |captured_at: &str| {
+        let output = Command::new(env!("CARGO_BIN_EXE_raden"))
+            .arg("--data-dir")
+            .arg(&workspace)
+            .args([
+                "--json",
+                "import-ra-public-set-route",
+                path,
+                "--captured-at",
+                captured_at,
+            ])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+    };
+    let read = |options: &[&str]| {
+        let output = run(link, options, true);
+        assert!(output.status.success(), "{output:?}");
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+
+    write(3, json!([{"id":9},{"id":42},{"id":7}]));
+    import("2026-01-01T00:00:00Z");
+    let complete = read(&exact);
+    assert_eq!(complete["gameId"], 81);
+    assert_eq!(complete["setId"], 789);
+    assert_eq!(complete["groups"], expected["groups"]);
+    assert_eq!(complete["targetAccount"], expected["targetAccount"]);
+    let saved = &complete["savedSet"];
+    assert_eq!(saved["backingGameId"], 193);
+    assert_eq!(saved["matchedAchievementIds"], json!([42, 9]));
+    assert_eq!(saved["absentAchievementIds"], json!([8]));
+    assert_eq!(read(&["--saved-set", "82", "789"])["savedSet"], Value::Null);
+    assert_eq!(read(&["--saved-set", "81", "790"])["savedSet"], Value::Null);
+
+    write(3, json!([{"id":42}]));
+    import("2026-01-02T00:00:00Z");
+    let partial = read(&exact);
+    assert_eq!(partial["savedSet"]["state"], "capture_unavailable");
+    assert!(partial["savedSet"].get("absentAchievementIds").is_none());
+    write(0, json!([]));
+    import("2026-01-03T00:00:00Z");
+    let empty = read(&exact);
+    assert_eq!(empty["savedSet"]["state"], "complete");
+    assert_eq!(empty["savedSet"]["matchedAchievementIds"], json!([]));
+    assert_eq!(empty["savedSet"]["absentAchievementIds"], json!([42, 8, 9]));
+
+    // The public page can fall back to the parent when the additional set's backing game is unresolved.
+    write(1, json!([{"id":42}]));
+    let unlinked = std::fs::read_to_string(&capture)
+        .unwrap()
+        .replace(r#""backingGame":{"id":193}"#, r#""backingGame":{"id":81}"#);
+    std::fs::write(&capture, unlinked).unwrap();
+    import("2026-01-04T00:00:00Z");
+    let fallback = read(&exact);
+    assert_eq!(fallback["savedSet"]["backingGameId"], Value::Null);
+    assert_eq!(fallback["savedSet"]["matchedAchievementIds"], json!([42]));
+
+    for options in [
+        vec!["--saved-set", "81"],
+        vec!["--saved-set", "81", "789", "--saved-set", "82", "789"],
+        vec!["--saved-set", "81", "789", "--saved-set-routes"],
+        vec![
+            "--saved-set",
+            "81",
+            "789",
+            "--captured-at",
+            "2026-01-01T00:00:00Z",
+        ],
+        vec![
+            "--saved-set",
+            "81",
+            "789",
+            "--saved-set-page",
+            path,
+            "--captured-at",
+            "2026-01-01T00:00:00Z",
+        ],
+    ] {
+        assert_eq!(
+            run(link, &options, true).status.code(),
+            Some(2),
+            "{options:?}"
+        );
+    }
 }
 
 #[tokio::test]

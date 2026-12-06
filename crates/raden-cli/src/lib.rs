@@ -362,6 +362,15 @@ enum Command {
         /// Read saved public evidence about exact game and set pairs.
         #[arg(long)]
         saved_set_routes: bool,
+        /// Compare an achievement checklist with one exact set already in the workspace.
+        #[arg(
+            long,
+            num_args = 2,
+            value_names = ["GAME_ID", "SET_ID"],
+            action = clap::ArgAction::Set,
+            conflicts_with_all = ["saved_set_routes", "saved_set_page", "captured_at"]
+        )]
+        saved_set: Vec<NonZeroU32>,
         /// Compare an achievement checklist with a saved selected-set page.
         #[arg(
             long,
@@ -1351,6 +1360,7 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
         Command::PreviewRaChecklist {
             url,
             saved_set_routes,
+            saved_set,
             saved_set_page,
             captured_at,
         } => {
@@ -1368,14 +1378,25 @@ async fn run(args: Arguments) -> rabbitden_core::Result<u8> {
                 }
                 return Ok(0);
             }
+            let location = match &args.data_dir {
+                Some(directory) => LibraryLocation::Explicit(directory.join("library.sqlite3")),
+                None => {
+                    LibraryLocation::Channel(args.channel.map_or(Channel::Stable, Channel::from))
+                }
+            };
+            if let [game_id, set_id] = saved_set.as_slice() {
+                let review = location
+                    .preview_ra_achievement_checklist_in_stored_set(url, *game_id, *set_id)
+                    .await?;
+                if args.json {
+                    emit_json(&review)?;
+                } else {
+                    print_achievement_checklist_stored_set_review(&review);
+                }
+                return Ok(0);
+            }
             let preview = rabbitden_core::preview_ra_checklist(url)?;
             let routes = if *saved_set_routes {
-                let location = match &args.data_dir {
-                    Some(directory) => LibraryLocation::Explicit(directory.join("library.sqlite3")),
-                    None => LibraryLocation::Channel(
-                        args.channel.map_or(Channel::Stable, Channel::from),
-                    ),
-                };
                 Some(
                     location
                         .preview_saved_checklist_set_routes(&preview)
@@ -3637,7 +3658,6 @@ fn print_ra_checklist_definition(
 fn print_achievement_checklist_set_review(
     review: &rabbitden_core::RaAchievementChecklistSetReview,
 ) {
-    use rabbitden_core::RaAchievementChecklistSetMatches as Matches;
     print_ra_checklist_definition(
         &review.preview,
         None,
@@ -3649,7 +3669,40 @@ fn print_achievement_checklist_set_review(
         set.set_id, set.game_id, set.backing_game_id,
     );
     println!("Captured {} from {}", set.captured_at, set.source_url);
-    match &set.membership {
+    print_achievement_checklist_membership(&set.membership);
+}
+
+fn print_achievement_checklist_stored_set_review(
+    review: &rabbitden_core::RaSavedAchievementChecklistSetReview,
+) {
+    print_ra_checklist_definition(
+        &review.preview,
+        None,
+        "Preview with saved set-route evidence. Player progress is unverified.",
+    );
+    let (game_id, set_id) = (review.game_id, review.set_id);
+    let Some(set) = &review.saved_set else {
+        println!("\nNo saved route for game {game_id} and set {set_id}.");
+        return;
+    };
+    print!("\nSaved set {set_id} for game {game_id}");
+    if let Some(backing_game_id) = set.backing_game_id {
+        print!(" (backing game {backing_game_id})");
+    }
+    println!();
+    println!(
+        "Captured {} from {}",
+        set.captured_at,
+        terminal_label(&set.source_url)
+    );
+    print_achievement_checklist_membership(&set.membership);
+}
+
+fn print_achievement_checklist_membership(
+    membership: &rabbitden_core::RaAchievementChecklistSetMatches,
+) {
+    use rabbitden_core::RaAchievementChecklistSetMatches as Matches;
+    match membership {
         Matches::CaptureUnavailable => {
             println!("Published achievement membership is unavailable in this capture.")
         }
