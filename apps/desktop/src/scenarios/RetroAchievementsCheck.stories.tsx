@@ -786,6 +786,66 @@ const readRecentPlay = fn<NonNullable<ApplicationClient['retroArchSetup']>['read
   async () => homeTarget,
 );
 
+export const DesktopExplainsAnUnconfirmedRetroArchRun: Story = {
+  args: {
+    initialEntry: '/home',
+    client: {
+      ...temporaryPlayClient,
+      retroArchSetup: {
+        ...temporaryPlayClient.retroArchSetup,
+        readRecentPlay: async () => homeTarget,
+        play: async () => ({
+          state: 'process_exited',
+          completed: false,
+          receipt: {
+            session: 'temporary_play',
+            copyId,
+            sourceSha256: observation.fileSha256,
+            contentSha256: observation.fileSha256,
+            pageGameId: compatible.listing.pageGameId,
+            raHash: observation.raHash,
+            listingCaptureSha256: 'd'.repeat(64),
+            executable: 'retroarch.exe',
+            core: 'fceumm_libretro.dll',
+            exitCode: null,
+            exitSuccess: false,
+            observation: {
+              retroarchVersion: null,
+              contentLoadReported: true,
+              differentContentLoadReported: true,
+              coreInitializationReported: true,
+              windowsDisplayServerReported: true,
+              contentRunReported: true,
+              logTruncated: true,
+            },
+          },
+        }),
+      },
+    },
+  },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: 'Play' }));
+    await expect(
+      await canvas.findByText('RetroArch closed before RAbbitDen could confirm play.'),
+    ).toBeVisible();
+    const summary = await canvas.findByText('Session details', { selector: 'summary' });
+    await userEvent.click(summary);
+    const details = within(summary.closest('details') ?? summary);
+    await waitFor(() => expect(details.getByText('Different cartridge reported')).toBeVisible());
+    await expect(details.getByText('RetroArch’s log was incomplete.')).toBeVisible();
+    await expect(
+      details.getByText('The reported activity may belong to a different cartridge.'),
+    ).toBeVisible();
+    for (const label of ['RetroArch version', 'Exit code']) {
+      await expect(details.getByText(label).nextElementSibling).toHaveTextContent('Not reported');
+    }
+    for (const label of ['Core initialization', 'Content execution']) {
+      await expect(details.getByText(label).nextElementSibling).toHaveTextContent(/^Reported$/);
+    }
+    await expect(details.getByText('Win32 reported')).toBeVisible();
+  },
+};
+
 export const LinuxHomeReopensTheVerifiedNesCopy: Story = {
   args: {
     initialEntry: '/home',
@@ -913,6 +973,9 @@ export const HomeReturnsToTheLibrarySession: Story = {
         await canvas.findByText('RetroArch ran the selected cartridge and closed.'),
       ).toBeVisible();
       await expect(readRecentPlay).toHaveBeenCalledTimes(2);
+      await userEvent.click(canvas.getByText('Session details', { selector: 'summary' }));
+      await expect(canvas.getByText('Selected cartridge reported')).toBeVisible();
+      await expect(canvas.getByText('Exit code').nextElementSibling).toHaveTextContent(/^0$/);
     } finally {
       windowOpen = false;
       finish?.();
