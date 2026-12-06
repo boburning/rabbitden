@@ -4,7 +4,8 @@ import { useId, useRef, useState } from 'react';
 
 import type { useApplication } from '../lib/application-context';
 import { errorMessage } from '../lib/errors';
-import { applicationKeys } from '../lib/library-queries';
+import { applicationKeys, type ManualShelvesClient } from '../lib/library-queries';
+import { GameManualShelfPicker } from './GameManualShelfPicker';
 import { SavedPageImport } from './SavedPageImport';
 import { Button } from './ui/button';
 
@@ -18,10 +19,12 @@ export function GameLibraryMembership({
   gameId,
   clientId,
   service,
+  shelves,
 }: {
   gameId: number;
   clientId: string;
   service: MembershipService;
+  shelves: ManualShelvesClient | null;
 }) {
   const cache = useQueryClient();
   const panel = useRef<HTMLElement>(null);
@@ -128,6 +131,18 @@ export function GameLibraryMembership({
             >
               In Library
             </Button>
+            {shelves && (
+              <GameManualShelfPicker
+                clientId={clientId}
+                gameId={gameId}
+                service={shelves}
+                membershipBusy={busy}
+                reloadMembership={() => {
+                  holdFocus();
+                  void query.refetch();
+                }}
+              />
+            )}
             <div id={optionsId} className="ra-game-membership-actions" hidden={!showChoices}>
               <Button
                 type="button"

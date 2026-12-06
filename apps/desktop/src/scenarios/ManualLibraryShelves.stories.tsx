@@ -14,6 +14,9 @@ const featured = { shelfId: '1'.repeat(32), name: 'Weekend shelf' };
 const empty = { shelfId: '2'.repeat(32), name: 'Empty shelf' };
 const archived = '3'.repeat(32);
 const exactCursor = '9007199254740993';
+const rejectAdd: Shelves['addGame'] = async () => {
+  throw new Error('Adding games is unavailable in this scenario.');
+};
 const rejectCreate: Shelves['create'] = async () => {
   throw new Error('Shelf creation is unavailable in this scenario.');
 };
@@ -48,6 +51,7 @@ const client: ApplicationClient = {
   environment: 'fixture',
   readCapabilities: async () => ({ ...(await fixture.readCapabilities()), localInventory: true }),
   manualShelves: {
+    addGame: rejectAdd,
     create: rejectCreate,
     list,
     games,
@@ -133,6 +137,7 @@ export const KeepInventoryAndShelfPagingIndependent: Story = {
     client: {
       ...createPagedLibraryScenario(),
       manualShelves: {
+        addGame: rejectAdd,
         create: rejectCreate,
         list,
         games,
@@ -181,6 +186,7 @@ const restoreArchive = fn<Shelves['restore']>(async () => {
 const archiveClient: ApplicationClient = {
   ...client,
   manualShelves: {
+    addGame: rejectAdd,
     create: rejectCreate,
     list: async (_after, browseArchived) => {
       if (browseArchived && !shelfArchived && delayArchiveRefresh) {
@@ -269,6 +275,7 @@ const restoreActiveShelf = fn<Shelves['restore']>(async () => {
   return true;
 });
 const activeShelfService: Shelves = {
+  addGame: rejectAdd,
   create: rejectCreate,
   list: async (_after, archivedView) => ({
     shelves: archivedView === activeShelfMovedToArchive ? [featured] : [],
@@ -475,6 +482,7 @@ export const BrowseThePinnedChecklistSourceFromAShelf: Story = {
     client: {
       ...createPagedLibraryScenario(),
       manualShelves: {
+        addGame: rejectAdd,
         create: rejectCreate,
         list,
         games,

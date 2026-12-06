@@ -4,6 +4,7 @@ use rabbitden_core::{
 };
 use serde::Serialize;
 use specta::Type;
+use std::num::NonZeroU32;
 use tauri::State;
 
 const PAGE_SIZE: u16 = 20;
@@ -112,6 +113,22 @@ async fn set_manual_shelf_archived(
         .library()
         .await?
         .set_ra_library_shelf_archived(shelf_id, archived)
+        .await
+        .map_err(CommandError::inventory)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub(super) async fn add_manual_shelf_game(
+    shelf_id: String,
+    game_id: NonZeroU32,
+    state: State<'_, AppState>,
+) -> Result<bool, CommandError> {
+    require_desktop()?;
+    state
+        .library()
+        .await?
+        .add_ra_library_game_to_active_shelf(&shelf_id, game_id)
         .await
         .map_err(CommandError::inventory)
 }

@@ -1,5 +1,6 @@
+use rabbitden_core::{Error, Library};
 use serde_json::{Value, json};
-use std::{fs, process::Command};
+use std::{fs, num::NonZeroU32, process::Command};
 use tempfile::TempDir;
 
 fn raden_json(
@@ -240,8 +241,8 @@ fn write_game_fixture(temp: &TempDir, file: &str, id: u32, title: &str) -> std::
     )
 }
 
-#[test]
-fn archives_and_restores_the_same_adopted_shelf_with_scoped_paging() {
+#[tokio::test]
+async fn archives_and_restores_the_same_adopted_shelf_with_scoped_paging() {
     let temp = TempDir::new().unwrap();
     let run = |args: &[&str], expected| raden_json(&temp, args, expected).unwrap();
     let shelf =
@@ -288,6 +289,32 @@ fn archives_and_restores_the_same_adopted_shelf_with_scoped_paging() {
     );
     assert_eq!(shelf(&["checklist-source", id], 0), adopted);
 
+    write_game_fixture(&temp, "second.html", 82, "Another saved game").unwrap();
+    run(
+        &[
+            "ra-library-game",
+            "82",
+            "save",
+            "second.html",
+            "--captured-at",
+            "2026-01-01T00:00:00Z",
+        ],
+        0,
+    );
+    let library = Library::open(temp.path().join("isolated workspace/library.sqlite3"))
+        .await
+        .unwrap();
+    let another_game = NonZeroU32::new(82).unwrap();
+    assert!(matches!(
+        library
+            .add_ra_library_game_to_active_shelf(id, another_game)
+            .await,
+        Err(Error::InvalidRaLibraryShelf(
+            "This shelf could not be found in the selected workspace"
+        ))
+    ));
+    assert_eq!(shelf(&["show", id], 0), before);
+
     assert_eq!(shelf(&["restore", id], 0), json!({"updated":true}));
     assert_eq!(shelf(&["restore", id], 0), json!({"updated":false}));
     assert_eq!(shelf(&["show", id], 0), before);
@@ -305,6 +332,38 @@ fn archives_and_restores_the_same_adopted_shelf_with_scoped_paging() {
     assert_eq!(
         shelf(&["restore", "33333333333333333333333333333333"], 1)["error"]["code"],
         "invalid_ra_library_shelf"
+    );
+
+    assert!(
+        library
+            .add_ra_library_game_to_active_shelf(id, another_game)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !library
+            .add_ra_library_game_to_active_shelf(id, another_game)
+            .await
+            .unwrap()
+    );
+    run(&["ra-library-game", "82", "remove"], 0);
+    assert!(matches!(
+        library
+            .add_ra_library_game_to_active_shelf(id, another_game)
+            .await,
+        Err(Error::InvalidRaLibraryShelf(
+            "Save this game to Library before adding it to a shelf"
+        ))
+    ));
+    let updated = shelf(&["show", id], 0);
+    assert_eq!(updated["games"].as_array().unwrap().len(), 2);
+    assert_eq!(updated["games"][0], before["games"][0]);
+    assert_eq!(updated["games"][1]["gameId"], 82);
+    assert_eq!(updated["games"][1]["inLibrary"], false);
+    assert_eq!(shelf(&["checklist-source", id], 0), adopted);
+    assert_eq!(
+        shelf(&["notes", id], 0),
+        json!({"notes":"Private shelf note"})
     );
 }
 
