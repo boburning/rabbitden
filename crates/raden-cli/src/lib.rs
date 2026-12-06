@@ -648,13 +648,23 @@ enum Command {
         #[arg(long)]
         keep_local_save: bool,
         /// Start with a save from this copy's RetroArch snapshot history.
-        #[arg(long, requires = "keep_local_save", value_name = "SNAPSHOT_ID")]
+        #[arg(
+            long,
+            requires = "keep_local_save",
+            conflicts_with = "keep_checkpoint",
+            value_name = "SNAPSHOT_ID"
+        )]
         use_snapshot: Option<String>,
         /// Keep a new in-game checkpoint after a verified session.
         #[arg(long, conflicts_with = "keep_local_save")]
         keep_checkpoint: bool,
         /// Continue from an exact checkpoint for this copy and emulator build.
-        #[arg(long, requires = "keep_checkpoint", value_name = "SNAPSHOT_ID")]
+        #[arg(
+            long,
+            requires = "keep_checkpoint",
+            conflicts_with = "keep_local_save",
+            value_name = "SNAPSHOT_ID"
+        )]
         use_checkpoint: Option<String>,
     },
     /// Play a verified Game Boy cartridge on Linux X11 or Windows x64.
@@ -678,7 +688,7 @@ enum Command {
         keep_local_save: bool,
         /// Load a saved snapshot for this copy and emulator setup.
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-        #[arg(long, requires = "keep_local_save", value_name = "SNAPSHOT_ID")]
+        #[arg(long, requires = "keep_local_save", conflicts_with_all = ["keep_checkpoint", "catalog_patch"], value_name = "SNAPSHOT_ID")]
         use_snapshot: Option<String>,
         /// Keep a checkpoint with the verified x64 Gambatte setup.
         #[cfg(all(any(target_os = "linux", windows), target_arch = "x86_64"))]
@@ -687,7 +697,13 @@ enum Command {
         keep_checkpoint: bool,
         /// Continue from an exact checkpoint for this copy and emulator build.
         #[cfg(all(any(target_os = "linux", windows), target_arch = "x86_64"))]
-        #[arg(long, requires = "keep_checkpoint", value_name = "SNAPSHOT_ID")]
+        #[arg(
+            long,
+            requires = "keep_checkpoint",
+            conflicts_with = "catalog_patch",
+            value_name = "SNAPSHOT_ID"
+        )]
+        #[cfg_attr(target_os = "linux", arg(conflicts_with = "keep_local_save"))]
         use_checkpoint: Option<String>,
     },
     /// Play a verified raw Game Boy Color cartridge on Linux x64 X11 or Windows x64.

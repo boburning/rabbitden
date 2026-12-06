@@ -181,6 +181,61 @@ printf '%s\n' '[INFO] Version: 1.20.0' \
 
 #[cfg(target_arch = "x86_64")]
 #[test]
+fn retroarch_play_rejects_mixed_resume_options_before_opening_a_workspace() {
+    let temp = tempfile::tempdir().unwrap();
+    for (command, mode, input) in [
+        ("play-retroarch", "--keep-local-save", "--use-checkpoint"),
+        ("play-retroarch", "--keep-checkpoint", "--use-snapshot"),
+        (
+            "play-retroarch-game-boy",
+            "--keep-local-save",
+            "--use-checkpoint",
+        ),
+        (
+            "play-retroarch-game-boy",
+            "--keep-checkpoint",
+            "--use-snapshot",
+        ),
+        (
+            "play-retroarch-game-boy",
+            "--catalog-patch",
+            "--use-snapshot",
+        ),
+        (
+            "play-retroarch-game-boy",
+            "--catalog-patch",
+            "--use-checkpoint",
+        ),
+    ] {
+        let workspace = temp.path().join("unopened");
+        let output = Command::new(env!("CARGO_BIN_EXE_raden"))
+            .current_dir(temp.path())
+            .arg("--data-dir")
+            .arg(&workspace)
+            .args([
+                command,
+                "copy",
+                "--page-game-id",
+                "100",
+                "--executable",
+                "retroarch",
+                "--core",
+                "missing-libretro",
+                input,
+                "snapshot",
+                mode,
+            ])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        let error = String::from_utf8(output.stderr).unwrap();
+        assert!(error.contains(mode) && error.contains(input), "{error}");
+        assert!(!workspace.exists());
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+#[test]
 fn game_boy_play_refuses_missing_setup_before_opening_a_workspace() {
     let temp = tempfile::tempdir().unwrap();
     let config = temp.path().join("config");
